@@ -212,6 +212,9 @@ pub(crate) struct Drops {
     pub inputs: BTreeMap<Txid, crate::tx_actions::OwnInputs>,
 }
 
+/// No record locked only by an unverified stored row.
+pub(crate) static NO_UNVERIFIED: BTreeSet<Txid> = BTreeSet::new();
+
 /// A view that shows no transaction as dropped.
 #[cfg(test)]
 pub(crate) static NO_DROPS: Drops = Drops {
@@ -1699,6 +1702,10 @@ pub(crate) struct WalletHistory {
     /// block, with the context they were stored with and whether they were
     /// InstantSend-locked before their mark.
     pub(crate) fork_demoted: BTreeMap<Txid, (TransactionContext, bool)>,
+    /// Of [`Self::fork_replaced`], the records locked only by an
+    /// unverified stored lock row (#1311): they count as locked, but list
+    /// without a lock and offer Abandon, as on the sweep path (#859).
+    pub(crate) fork_unverified: BTreeSet<Txid>,
     /// Coins forks this session restored or found unspent. A verified lock
     /// arriving after the fork can identify a restored coin in this set.
     detected_fork_coins: HashSet<OutPoint>,
@@ -1797,6 +1804,14 @@ impl WalletHistory {
         instant_locked(entry) || (!entry.abandoned && self.session_locks.contains(txid))
     }
 
+    /// [`Self::knows_instant_lock`] for Abandon: a record locked only by
+    /// an unverified stored row ([`Self::fork_unverified`]) can be
+    /// abandoned unless this session verified its lock.
+    pub(crate) fn lock_refuses_abandon(&self, txid: &Txid, entry: &TxEntry) -> bool {
+        (instant_locked(entry) && !self.fork_unverified.contains(txid))
+            || (!entry.abandoned && self.session_locks.contains(txid))
+    }
+
     fn owns_output(&self, o: &OutPoint) -> bool {
         self.own_outputs
             .get(&o.txid)
@@ -1847,6 +1862,7 @@ impl WalletHistory {
 
     fn remember_session_lock(&mut self, txid: Txid, inputs: &[OutPoint]) {
         self.session_locks.insert(txid);
+        self.fork_unverified.remove(&txid);
         self.session_lock_parents
             .entry(txid)
             .or_insert_with(|| inputs.iter().map(|o| o.txid).collect());
@@ -2179,16 +2195,18 @@ impl WalletHistory {
     /// load: a record still in its marked block loads out of a block, as
     /// key-wallet left it, InstantSend-locked when its mark says so or
     /// `locked` (the locks the store holds) has it, and
-    /// is kept in [`Self::fork_replaced`]. Returns the marks no record
+    /// is kept in [`Self::fork_replaced`]. One locked only by unverified
+    /// rows is also kept in [`Self::fork_unverified`]. Returns the marks no record
     /// needs any more: one in another block, or gone.
     pub(crate) fn replaced_by_forks(
         &mut self,
         marks: crate::fork_marks::ForkMarks,
-        locked: &HashSet<Txid>,
+        locked: &crate::history_ops::StoredLocks,
     ) -> Vec<Txid> {
         let mut stale = Vec::new();
         self.fork_replaced.clear();
         self.fork_demoted.clear();
+        self.fork_unverified.clear();
         for (txid, replaced) in marks {
             let Some(entry) = self.txs.get_mut(&txid) else {
                 stale.push(txid);
@@ -2199,13 +2217,18 @@ impl WalletHistory {
                 stale.push(txid);
                 continue;
             }
+            let was_locked = instant_locked(entry);
             if block.is_some() {
                 let stored = std::mem::replace(&mut entry.context, TransactionContext::Mempool);
                 self.fork_demoted
                     .insert(txid, (stored, entry.instant_locked));
             }
-            if replaced.locked || locked.contains(&txid) {
+            let verified = replaced.locked || locked.verified.contains(&txid);
+            if verified || locked.unverified.contains(&txid) {
                 entry.instant_locked = true;
+            }
+            if !was_locked && !verified && locked.unverified.contains(&txid) {
+                self.fork_unverified.insert(txid);
             }
             self.fork_replaced.insert(txid, replaced);
         }
@@ -2230,6 +2253,7 @@ impl WalletHistory {
     /// no longer withheld. Returns whether it was still out of a block.
     pub(crate) fn back_in_its_block(&mut self, txid: &Txid) -> bool {
         self.fork_replaced.remove(txid);
+        self.fork_unverified.remove(txid);
         let Some((stored, was_locked)) = self.fork_demoted.remove(txid) else {
             return false;
         };
@@ -2849,6 +2873,9 @@ pub(crate) struct ChainView<'a> {
     pub payees: &'a Payees,
     /// The transactions this app dropped, resolved ([`drop_states`]).
     pub drops: &'a Drops,
+    /// [`WalletHistory::fork_unverified`]: listed without a lock, and
+    /// Abandon is offered.
+    pub lock_unverified: &'a BTreeSet<Txid>,
 }
 
 fn depth(context: &TransactionContext, tip: u32) -> u32 {
@@ -3280,6 +3307,7 @@ pub(crate) fn records_of(
     let txid_s = txid.to_string();
     let d = decompose_with(entry, view, labels.coinjoin_sends.contains(&txid_s));
     let (mut status, counts) = status_of(entry, view, d.all_from_me);
+    status.instant_locked &= !view.lock_unverified.contains(txid);
     if status.kind == TxStatusKind::Abandoned {
         status.dropped = view.drops.states.get(txid).copied();
     }
@@ -3818,6 +3846,7 @@ mod tests {
                 network: NET,
                 payees: &self.payees,
                 drops: &crate::history::NO_DROPS,
+                lock_unverified: &crate::history::NO_UNVERIFIED,
             }
         }
 

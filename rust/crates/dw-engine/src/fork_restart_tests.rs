@@ -307,3 +307,111 @@ fn abandoning_a_payment_a_fork_took_out_gives_its_coin_back() {
     assert_eq!(fx.total(), COIN, "a restart: only the coin counts");
     assert!(!fx.offered(), "a restart: the change is offered");
 }
+
+impl Fx {
+    /// Stores a lock row for the payment in the wallet store, `verified`
+    /// or not.
+    fn store_lock_row(&self, verified: bool) {
+        use platform_wallet::changeset::PlatformWalletPersistence;
+        self.session
+            .live()
+            .unwrap()
+            .persister
+            .flush(self.id.0)
+            .unwrap();
+        let lock = dashcore::InstantLock {
+            txid: self.p.txid(),
+            inputs: self.p.input.iter().map(|i| i.previous_output).collect(),
+            ..Default::default()
+        };
+        let blob = bincode::serde::encode_to_vec(&lock, bincode::config::standard()).unwrap();
+        let db = self.session.data_dir().join(crate::session::WALLET_DB_FILE);
+        let conn = rusqlite::Connection::open(db).unwrap();
+        conn.busy_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO core_instant_locks (wallet_id, txid, islock_blob, verified) \
+             VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![
+                &self.id.0[..],
+                AsRef::<[u8]>::as_ref(&self.p.txid()),
+                blob,
+                verified
+            ],
+        )
+        .unwrap();
+    }
+
+    /// Whether Activity lists the payment InstantSend-locked.
+    fn listed_locked(&self) -> bool {
+        let txid = self.p.txid().to_string();
+        (rows(&self.engine, &self.session, self.id).into_iter()).any(|r| r.0 == txid && r.2)
+    }
+
+    fn can_abandon(&self) -> bool {
+        (self.engine)
+            .block_on(self.session.tx_detail_extras(self.id, self.p.txid()))
+            .unwrap()
+            .can_abandon
+    }
+
+    fn try_abandon(&self) -> Result<BTreeSet<dashcore::Txid>, crate::EngineError> {
+        let (s, id, txid) = (Arc::clone(&self.session), self.id, self.p.txid());
+        self.engine.block_on(self.session.on_runtime(async move {
+            let manager = s.manager()?;
+            s.abandon_inner(&manager, id, txid).await
+        }))
+    }
+}
+
+/// #1311: the payment's only stored lock row is unverified, so the network
+/// may never have locked it. After a restart its change stays withheld and
+/// its coin spent, but it lists out of a block without a lock and Abandon
+/// is the way out, as for an unverified lock on the sweep path (#859).
+#[test]
+fn a_payment_a_fork_took_out_with_only_an_unverified_lock_can_be_abandoned() {
+    let fx = forked_out();
+    fx.truncate(TIP);
+    eventually("the payment is marked", || fx.marked());
+    fx.store_lock_row(false);
+    let fx = fx.reopen();
+    fx.assert_change_withheld("a restart");
+    assert!(!fx.listed_locked(), "listed InstantSend-locked");
+    assert!(fx.can_abandon(), "Abandon is not offered");
+    fx.try_abandon().expect("Abandon goes ahead");
+    assert_eq!(fx.status(), Some(TxStatusKind::Abandoned));
+    for (height, txs) in [
+        (FUNDED_AT, vec![fx.funded.clone()]),
+        (TIP, vec![foreign()]),
+        (TIP + 1, vec![foreign()]),
+    ] {
+        mined(&fx.engine, &fx.session, fx.id, height, txs);
+    }
+    eventually("the coin counts", || fx.total() == COIN);
+    assert!(!fx.offered(), "the change is offered");
+    let fx = fx.reopen();
+    assert_eq!(fx.status(), Some(TxStatusKind::Abandoned), "a restart");
+    assert_eq!(fx.total(), COIN, "a restart: only the coin counts");
+    assert!(!fx.offered(), "a restart: the change is offered");
+    assert!(!fx.listed_locked(), "a restart: listed InstantSend-locked");
+}
+
+/// A verified lock row still keeps the payment locked: Abandon is refused
+/// and it lists InstantSend-locked, with its change withheld.
+#[test]
+fn a_payment_a_fork_took_out_with_a_verified_lock_stays_locked() {
+    let fx = forked_out();
+    fx.truncate(TIP);
+    eventually("the payment is marked", || fx.marked());
+    fx.store_lock_row(true);
+    let fx = fx.reopen();
+    fx.assert_change_withheld("a restart");
+    assert!(fx.listed_locked(), "not listed InstantSend-locked");
+    assert!(!fx.can_abandon(), "Abandon is offered");
+    assert!(matches!(
+        fx.try_abandon(),
+        Err(crate::EngineError::TxActionRefused(
+            crate::tx_actions::TxActionRefusal::InstantLocked
+        ))
+    ));
+}
