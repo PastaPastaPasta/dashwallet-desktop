@@ -57,6 +57,12 @@ fail() {
   tail -n 80 "$out"/app*.log >&2 || true
   if [[ "$os" == windows ]]; then
     tasklist > "$out/tasks-at-fail.txt" 2>&1 || true
+    powershell -NoProfile -Command "Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-30)} -ErrorAction SilentlyContinue | Where-Object { \$_.ProviderName -in 'Application Error','Windows Error Reporting','.NET Runtime' } | Format-List TimeCreated,ProviderName,Id,Message" > "$out/app-events.txt" 2>&1 || true
+    # The OS-started launch has no console; the same launch run here shows what it printed.
+    if [[ -n "${cold_link:-}" ]]; then
+      RUST_BACKTRACE=1 DW_LOG=info timeout 90 "$exe" "$cold_link" > "$out/app-cold-direct.log" 2>&1 || echo "exit $?" >> "$out/app-cold-direct.log"
+      taskkill //IM dash-wallet.exe //F >/dev/null 2>&1 || true
+    fi
     powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; [System.Drawing.Graphics]::FromImage(\$i).CopyFromScreen(\$b.Location,[System.Drawing.Point]::Empty,\$b.Size); \$i.Save('$(cygpath -w "$out/screen-at-fail.png")')" || true
   fi
   exit 1
@@ -241,7 +247,8 @@ case "$os" in
   *) export DW_SELFTEST_LINK_TRACE="$trace" ;;
 esac
 step "cold start through the OS"
-open_link "dashpay://connect?v=2&n=t&r=$CONNECT_R&cb=https%3A%2F%2Fapp.example%2Fconnect"
+cold_link="dashpay://connect?v=2&n=t&r=$CONNECT_R&cb=https%3A%2F%2Fapp.example%2Fconnect"
+open_link "$cold_link"
 # macOS hands the link over as an Apple Event, after three while the app ran.
 if [[ "$os" == macos ]]; then expect "received opened dashpay" 4; else expect "received launch dashpay"; fi
 expect "routed appConnect" 2
