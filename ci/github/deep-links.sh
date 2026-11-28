@@ -178,8 +178,75 @@ open_link "dash:XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg"
 expect "routed rejected payment invalidAddress"
 
 kill -0 "$app_pid" 2>/dev/null || fail "the app is no longer running"
-# DP5-01 D14: no link text in the trace or the app's log.
+
+# The app not running: the OS starts it to open a sign-in request, as a click on a site's
+# "Open in DashPay" does. The launch has no options, so the trace comes from the environment
+# (macOS: launchd's, which LaunchServices launches take). Its network is the saved choice
+# (mainnet here); a request is routed on any network.
+stop_app
+app_pid=
+case "$os" in
+  macos) launchctl setenv DW_SELFTEST_LINK_TRACE "$trace" ;;
+  *) export DW_SELFTEST_LINK_TRACE="$trace" ;;
+esac
+step "cold start through the OS"
+open_link "dashpay://connect?v=2&n=t&r=$CONNECT_R&cb=https%3A%2F%2Fapp.example%2Fconnect"
+# macOS hands the link over as an Apple Event, after three while the app ran.
+if [[ "$os" == macos ]]; then expect "received opened dashpay" 4; else expect "received launch dashpay"; fi
+expect "routed appConnect" 2
+expect "routed ready" 2
+case "$os" in
+  windows) taskkill //IM dash-wallet.exe //F >/dev/null 2>&1 || true ;;
+  macos)
+    launchctl unsetenv DW_SELFTEST_LINK_TRACE
+    pkill -f "^$exe" || true
+    ;;
+  *) pkill -f "^$exe" || true ;;
+esac
+
+# An AppImage (U-01 D26): nothing is registered until the app runs, which then claims each
+# scheme that has no handler for its own file. A stand-in file runs the extracted binary with
+# $APPIMAGE set, as the AppImage runtime does; its path has a space and a `$`. A handler the
+# user already has (here for pay:) is left alone.
+if [[ "$os" == linux ]]; then
+  export XDG_DATA_HOME="$work/appimage-share" XDG_CONFIG_HOME="$work/appimage-config"
+  mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME"
+  printf '[Desktop Entry]\nType=Application\nName=Other\nExec=true %%u\nMimeType=x-scheme-handler/pay;\n' \
+    > "$XDG_DATA_HOME/applications/other-wallet.desktop"
+  xdg-mime default other-wallet.desktop x-scheme-handler/pay
+  for scheme in dash dashwallet dashpay; do
+    [[ -z $(xdg-mime query default "x-scheme-handler/$scheme") ]] || fail "x-scheme-handler/$scheme has a handler before the AppImage runs"
+  done
+  appimage="$work/My Apps/Dash \$Wallet.AppImage"
+  mkdir -p "$work/My Apps"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$root/usr/bin/dash-wallet" > "$appimage"
+  chmod +x "$appimage"
+  export APPIMAGE="$appimage"
+  step "AppImage launch"
+  "$appimage" "${CHAIN[@]}" --selftest-link-trace "$trace" > "$out/app-appimage.log" 2>&1 &
+  app_pid=$!
+  expect "routed ready" 3
+  waited=0
+  until [[ $(xdg-mime query default x-scheme-handler/dashpay) == dash-wallet-appimage.desktop ]]; do
+    ((waited++ < TIMEOUT)) || fail "the AppImage did not claim dashpay:"
+    sleep 1
+  done
+  cp "$XDG_DATA_HOME/applications/dash-wallet-appimage.desktop" "$out/"
+  for scheme in dash dashwallet dashpay; do
+    [[ $(xdg-mime query default "x-scheme-handler/$scheme") == dash-wallet-appimage.desktop ]] || fail "the AppImage did not claim $scheme:"
+  done
+  [[ $(xdg-mime query default x-scheme-handler/pay) == other-wallet.desktop ]] || fail "the AppImage took pay: from the user's handler"
+  open_link "dashpay://connect?v=2&n=t&r=$CONNECT_R&cb=https%3A%2F%2Fapp.example%2Fconnect"
+  expect "received forwarded dashpay" 4
+  expect "routed appConnect" 3
+  open_link "dashwallet://scanqr"
+  expect "received forwarded dashwallet" 2
+  expect "routed scanQr" 2
+  stop_app
+fi
+
+# DP5-01 D14: no link text in the trace or the app's logs.
 for secret in "$ADDRESS" "$IDENTITY" cDeepLinksPlantedKey "$CONNECT_R" app.example; do
-  ! grep -qF -- "$secret" "$trace" "$out/app.log" || fail "a log carries $secret"
+  ! grep -qF -- "$secret" "$trace" "$out"/app*.log || fail "a log carries $secret"
 done
 echo "deep-links: PASS ($os)"

@@ -215,6 +215,13 @@ pub fn run() {
             std::process::exit(2);
         }
     };
+    // A link the OS opens starts the app without options: the CI link leg
+    // names its trace in the environment (U-01 D25).
+    #[cfg(feature = "selftest")]
+    if launch.selftest_link_trace.is_none() {
+        launch.selftest_link_trace =
+            std::env::var_os(launch::LINK_TRACE_ENV).map(std::path::PathBuf::from);
+    }
     startup_phase(started, "args");
     let context = tauri::generate_context!();
     // The data root first, created and canonical: the instance name, its
@@ -302,6 +309,8 @@ pub fn run() {
     shell::sleep::install(app.handle());
     shell::protect_secrets(app.handle());
     shell::files::install(app.handle());
+    #[cfg(target_os = "linux")]
+    shell::appimage::install(app.env().appimage.map(std::path::PathBuf::from));
     if let Err(e) = shell::tray::install(app.handle()) {
         eprintln!("dw-app: tray icon: {e}");
     }
