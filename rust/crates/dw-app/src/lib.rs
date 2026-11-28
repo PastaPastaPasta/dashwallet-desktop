@@ -185,7 +185,7 @@ static SELFTEST_TRACE: std::sync::OnceLock<std::path::PathBuf> = std::sync::Once
 /// starts has no console, so the trace is where it says how far it got
 /// (U-01 D25, #1314).
 #[cfg(feature = "selftest")]
-fn selftest_trace(line: &str) {
+pub(crate) fn selftest_trace(line: &str) {
     use std::io::Write;
     if let Some(trace) = SELFTEST_TRACE.get()
         && let Ok(mut file) = std::fs::OpenOptions::new()
@@ -442,6 +442,8 @@ fn app_builder<R: Runtime>(
         })
         .invoke_handler(api::invoke)
         .setup(move |app| {
+            #[cfg(windows)]
+            shell::native::create_main_window(app)?;
             startup_phase(started, "setup");
             // `--theme` wins; otherwise the appearance Settings saved (U-04 D3).
             let theme = launch.theme.or_else(|| {

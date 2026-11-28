@@ -62,6 +62,39 @@ pub fn single_instance<R: Runtime>(root: &Path) -> Option<TauriPlugin<R>> {
     }
 }
 
+/// Windows: creates the main window, which `tauri.windows.conf.json` leaves
+/// to the setup hook, and waits out a busy WebView2 profile (#1314). The last
+/// instance's WebView2 processes can hold the profile for a while after it
+/// ends; a launch then got "The requested resource is in use" (0x800700AA),
+/// Tauri's own window creation panicked, and a link the OS opened was lost.
+#[cfg(windows)]
+pub fn create_main_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
+    use std::time::{Duration, Instant};
+    let Some(config) = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .cloned()
+    else {
+        return Ok(());
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        match tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.build() {
+            Ok(_) => return Ok(()),
+            Err(e) if Instant::now() < deadline => {
+                eprintln!("dw-app: the window's webview could not start yet ({e}); retrying");
+                #[cfg(feature = "selftest")]
+                crate::selftest_trace("startup webview-retry");
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// Debug builds only: set, a refused launch prints its refusal and shows no
 /// dialog (the e2e harness's refused launches, which no one answers).
 #[cfg(debug_assertions)]

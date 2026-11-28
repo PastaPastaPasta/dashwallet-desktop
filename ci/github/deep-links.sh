@@ -255,14 +255,7 @@ cold_start() {
   expect "routed appConnect" 2
   expect "routed ready" 2
 }
-if [[ "$os" == windows ]]; then
-  # Non-blocking on Windows until the follow-up lands: the OS-started launch takes the link and
-  # then exits (proof run 46170730017). A subshell, so its failure keeps the diagnostics and the
-  # run goes on.
-  (cold_start) || echo "::warning::deep-links: the Windows cold start did not route its link (non-blocking, #1314)"
-else
-  cold_start
-fi
+cold_start
 stop_os_started "$exe"
 case "$os" in
   macos) launchctl unsetenv DW_SELFTEST_LINK_TRACE ;;
