@@ -4,9 +4,9 @@ import { expect, test, type Page } from "@playwright/test";
 import type { LinkRoute } from "../src/api/generated/LinkRoute";
 import type { Route } from "../src/api/generated/Route";
 import type { ShellCommand } from "../src/api/generated/ShellCommand";
-import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
+import { FIXTURE_WALLET_ID, SECOND_WALLET_ID } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, fixtureUrl, fontsReady, lateFrames, THEMES, trackPageErrors } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, lateFrames, openProfileFromHeader, selectWallet, THEMES, trackPageErrors } from "./helpers";
 
 // U-01: every route of the shell (DASHPAY §4) renders in light and dark with 0 serious axe
 // issues; links, menu commands and the toolbar route as dw-app's shell asks. dw-app's routing of
@@ -287,13 +287,18 @@ test("in a browser the menus' shortcuts work from the keyboard", async ({ page }
   await expect(page.getByTestId("open-uri")).toBeVisible();
 });
 
-test("toolbar: identity chip, bell and Contacts badge follow DashPay", async ({ page }) => {
+test("toolbar: single merged header control opens the wallet menu, My Profile and bell popover", async ({ page }) => {
   await open(page, "dashpay-registered");
-  const chip = page.getByTestId("toolbar-chip");
-  await expect(chip).toContainText("@alice");
+  // Only one control on the left side of the header (the separate identity chip is gone).
+  await expect(page.getByTestId("toolbar-chip")).toHaveCount(0);
+  const trigger = page.getByTestId("toolbar-wallet-picker");
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toContainText("Main");
+  await expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByTestId("toolbar-bell-badge")).toBeVisible();
   await expect(page.getByTestId("sidebar-contacts-badge")).toBeVisible();
-  await chip.click();
+  await openProfileFromHeader(page);
   await expect(page.getByTestId("page-profile")).toBeVisible();
   // The bell opens its popover (DP2-09 D11), and the popover the page.
   await page.getByTestId("toolbar-bell").click();
@@ -301,26 +306,32 @@ test("toolbar: identity chip, bell and Contacts badge follow DashPay", async ({ 
   await expect(page.getByTestId("page-notifications")).toBeVisible();
 });
 
-test("toolbar: without an identity there is no chip; the sidebar leads to Join DashPay", async ({ page }) => {
+test("toolbar: without an identity the single wallet control shows the wallet name and the sidebar leads to Join DashPay", async ({ page }) => {
   await open(page, "dashpay-no-identity");
   await expect(page.getByTestId("toolbar-chip")).toHaveCount(0);
+  await expect(page.getByTestId("toolbar-wallet-picker")).toContainText("Main");
   await expect(page.getByTestId("sidebar-contacts")).toHaveCount(0);
   await page.getByTestId("sidebar-joinDashPay").click();
   await expect(page.getByTestId("page-joinDashPay")).toBeVisible();
   await expect(page.getByTestId("toolbar-bell-badge")).toHaveCount(0);
 });
 
-test("toolbar: a registration in progress shows on the chip", async ({ page }) => {
+test("toolbar: a registration in progress appears in the wallet menu", async ({ page }) => {
   await open(page, "dashpay-registering");
-  // DP1-08 S11: the registration's username once its row is read.
-  await expect(page.getByTestId("toolbar-chip")).toHaveText("@alice · Registering");
+  await expect(page.getByTestId("toolbar-chip")).toHaveCount(0);
+  await page.getByTestId("toolbar-wallet-picker").click();
+  await expect(page.getByTestId("toolbar-menu-registering")).toHaveText("@alice · Registering");
+  await page.keyboard.press("Escape");
   await expect(page.getByTestId("sidebar-contacts")).toHaveCount(0);
   await expect(page.getByTestId("sidebar-joinDashPay")).toBeVisible();
 });
 
-test("toolbar: a contested username shows Pending and keeps Contacts, its bell and badge", async ({ page }) => {
+test("toolbar: a contested username appears in the wallet menu and keeps Contacts, its bell and badge", async ({ page }) => {
   await open(page, "dashpay-contest-pending");
-  await expect(page.getByTestId("toolbar-chip")).toHaveText("@alice · Pending");
+  await expect(page.getByTestId("toolbar-chip")).toHaveCount(0);
+  await page.getByTestId("toolbar-wallet-picker").click();
+  await expect(page.getByTestId("toolbar-menu-profile")).toHaveText("@alice · Pending");
+  await page.keyboard.press("Escape");
   await expect(page.getByTestId("sidebar-joinDashPay")).toHaveCount(0);
   await expect(page.getByTestId("sidebar-contacts-badge")).toBeVisible();
   await expect(page.getByTestId("toolbar-bell-badge")).toBeVisible();
@@ -328,11 +339,66 @@ test("toolbar: a contested username shows Pending and keeps Contacts, its bell a
   await expect(page.getByTestId("contact-row").first()).toBeVisible();
 });
 
-test("toolbar: the wallet picker switches the wallet the window shows", async ({ page }) => {
+test("toolbar: the wallet switcher menu switches the wallet the window shows (mouse and keyboard)", async ({ page }) => {
   await open(page, "two-wallets");
   await page.getByTestId("hero").waitFor();
   const picker = page.getByTestId("toolbar-wallet-picker");
-  await expect(picker).toHaveValue(FIXTURE_WALLET_ID);
-  await picker.selectOption({ label: "Savings" });
+  await expect(picker).toHaveAttribute("data-wallet-id", FIXTURE_WALLET_ID);
+  await selectWallet(page, { label: "Savings" });
+  await expect(picker).toHaveAttribute("data-wallet-id", SECOND_WALLET_ID);
   await expect(page.getByTestId("history-empty")).toBeVisible();
+
+  // Keyboard switching: ArrowDown opens menu, first item is Main, Enter selects it.
+  await picker.focus();
+  await page.keyboard.press("ArrowDown");
+  const menu = page.getByTestId("toolbar-wallet-menu");
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitemradio").first()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
+  await expect(picker).toBeFocused();
+  await expect(picker).toHaveAttribute("data-wallet-id", FIXTURE_WALLET_ID);
 });
+
+for (const theme of THEMES) {
+  test(`toolbar: wallet display name priority (user-set > DPNS > Wallet N) and axe clean (${theme})`, async ({ page }) => {
+    const errors = await open(page, "dashpay-two-wallets", theme);
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      const w = f.world;
+      const thirdId = "c3".repeat(32);
+      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1" };
+      w.wallets[1].summary = { ...w.wallets[1].summary, name: "Savings" };
+      w.wallets.push({
+        ...w.wallets[1],
+        summary: { ...w.wallets[1].summary, walletId: thirdId, name: "Wallet 3" },
+      });
+      w.dashpayOf = {
+        ...(w.dashpayOf ?? {}),
+        [thirdId]: { ...w.dashpay, status: { kind: "noIdentity", reason: null }, identities: [], contacts: [], journal: [] },
+      };
+      f.emit({ kind: "walletCreated", network: "testnet", walletId: thirdId });
+    });
+
+    const picker = page.getByTestId("toolbar-wallet-picker");
+    await expect(picker).toContainText("@alice");
+    await expect(picker).toHaveAttribute("aria-label", /Wallet.*@alice/);
+
+    await picker.click();
+    const menu = page.getByTestId("toolbar-wallet-menu");
+    await expect(menu).toBeVisible();
+    const options = menu.getByRole("menuitemradio");
+    await expect(options).toHaveCount(3);
+    await expect(options.nth(0)).toContainText("@alice");
+    await expect(options.nth(0)).toHaveAttribute("aria-checked", "true");
+    await expect(options.nth(1)).toContainText("Savings");
+    await expect(options.nth(2)).toContainText("Wallet 3");
+
+    await fontsReady(page);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+
+    await options.nth(2).click();
+    await expect(picker).toContainText("Wallet 3");
+    expect(errors).toEqual([]);
+  });
+}

@@ -4,13 +4,14 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
-import { keys, useBackend, useQrMatrix, useRestored, useWallets } from "../../api/queries";
+import { keys, useBackend, useQrMatrix, useRestored, useWalletDashPayInfoMap, useWallets } from "../../api/queries";
 import { ui } from "../../app/ui";
 import { Chip, DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { PassphrasePrompt } from "../../components/passphrase";
 import { QrCode } from "../../components/qr";
 import { Sheet } from "../../components/sheet";
+import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
 import { RemoveWalletModel, WalletsModel, WalletsText, WatchOnlyModel, type WalletRow } from "../../settings/wallets";
@@ -28,6 +29,8 @@ export function WalletsTab() {
   // Every wallet event refreshes the list too: the shell's list and this one move together.
   const wallets = useWallets();
   useEffect(() => void model.load(), [model, wallets.dataUpdatedAt]);
+  const dashpayMap = useWalletDashPayInfoMap(model.rows.filter((r) => r.loaded).map((r) => r.walletId));
+  const displayNameOf = (row: WalletRow) => walletDisplayName(row.name, dashpayMap.get(row.walletId)?.mainName);
   const [sheet, setSheet] = useState<WalletSheet>(null);
   const restoreOnly = useRestored().data === true;
   const [notice, setNotice] = useState<string | null>(null);
@@ -66,6 +69,7 @@ export function WalletsTab() {
               <WalletItem
                 key={row.walletId}
                 row={row}
+                displayName={displayNameOf(row)}
                 model={model}
                 onSheet={(kind) => setSheet({ kind, row })}
                 onChanged={(message) => {
@@ -78,8 +82,8 @@ export function WalletsTab() {
         )}
       </SettingsCard>
       {sheet?.kind === "rename" && <RenameSheet row={sheet.row} model={model} onClose={closeSheet} />}
-      {sheet?.kind === "remove" && <RemoveSheet row={sheet.row} onClose={closeSheet} />}
-      {sheet?.kind === "xpub" && <XpubSheet row={sheet.row} onClose={() => setSheet(null)} />}
+      {sheet?.kind === "remove" && <RemoveSheet row={sheet.row} displayName={displayNameOf(sheet.row)} onClose={closeSheet} />}
+      {sheet?.kind === "xpub" && <XpubSheet row={sheet.row} displayName={displayNameOf(sheet.row)} onClose={() => setSheet(null)} />}
       {sheet?.kind === "watchOnly" && !restoreOnly && <WatchOnlySheet onClose={closeSheet} />}
     </>
   );
@@ -87,11 +91,13 @@ export function WalletsTab() {
 
 function WalletItem({
   row,
+  displayName,
   model,
   onSheet,
   onChanged,
 }: {
   row: WalletRow;
+  displayName: string;
   model: WalletsModel;
   onSheet: (kind: "rename" | "remove" | "xpub") => void;
   onChanged: (message?: string) => void;
@@ -116,7 +122,7 @@ function WalletItem({
     <li className="settings-wallet" data-testid={testId} aria-labelledby={`${id}-name`}>
       <div className="settings-wallet-head">
         <span id={`${id}-name`} className="settings-wallet-name">
-          {row.name}
+          <bdi>{displayName}</bdi>
         </span>
         <span className="field-hint" data-testid={`${testId}-state`}>
           {row.loaded ? t("settings.wallets.open") : t("settings.wallets.closed")}
@@ -215,7 +221,7 @@ function RenameSheet({ row, model, onClose }: { row: WalletRow; model: WalletsMo
   );
 }
 
-function RemoveSheet({ row, onClose }: { row: WalletRow; onClose: (message?: string) => void }) {
+function RemoveSheet({ row, displayName, onClose }: { row: WalletRow; displayName: string; onClose: (message?: string) => void }) {
   const t = useT();
   const backend = useBackend();
   const [model] = useState(() => new RemoveWalletModel(backend, row.walletId, row.loaded));
@@ -228,14 +234,14 @@ function RemoveSheet({ row, onClose }: { row: WalletRow; onClose: (message?: str
   useEffect(() => {
     if (model.step === "done") {
       if (ui.get().walletId === row.walletId) ui.set({ walletId: null });
-      onClose(WalletsText.removed(row.name));
+      onClose(WalletsText.removed(displayName));
     }
-  }, [model.step, onClose, row]);
+  }, [model.step, onClose, row, displayName]);
   if (model.step === "awaiting")
     return (
       <Sheet title={WalletsText.removeAwaitingTitle} width="medium" testId="settings-remove-sheet" focusKey="awaiting" closable={!model.busy} onClose={() => onClose()}>
         <p className="sheet-warning" role="alert" data-testid="settings-remove-awaiting">
-          {WalletsText.removeAwaiting(row.name)}
+          {WalletsText.removeAwaiting(displayName)}
         </p>
         <div className="sheet-actions">
           <DashButton variant="tintedGray" size="large" data-testid="settings-remove-awaiting-cancel" disabled={model.busy} onClick={() => onClose()}>
@@ -261,7 +267,7 @@ function RemoveSheet({ row, onClose }: { row: WalletRow; onClose: (message?: str
   return (
     <Sheet title={t("settings.wallets.removeTitle")} width="medium" testId="settings-remove-sheet" focusKey={String(model.encrypted)} closable={!model.busy} onClose={() => onClose()}>
       <p className="sheet-warning" role="note">
-        {WalletsText.removeQuestion(row)}
+        {WalletsText.removeQuestion({ ...row, name: displayName })}
       </p>
       {model.encrypted ? (
         <PassphrasePrompt
@@ -285,7 +291,7 @@ function RemoveSheet({ row, onClose }: { row: WalletRow; onClose: (message?: str
   );
 }
 
-function XpubSheet({ row, onClose }: { row: WalletRow; onClose: () => void }) {
+function XpubSheet({ row, displayName, onClose }: { row: WalletRow; displayName: string; onClose: () => void }) {
   const t = useT();
   const backend = useBackend();
   const xpub = useQuery({ queryKey: ["accountXpub", row.walletId, 0], queryFn: () => backend.accountXpub(row.walletId, 0) });
@@ -298,7 +304,7 @@ function XpubSheet({ row, onClose }: { row: WalletRow; onClose: () => void }) {
           <p className="sheet-text">{WalletsText.xpubHint}</p>
           {qr.data && (
             <div className="request-qr">
-              <QrCode matrix={qr.data} size={220} label={t("settings.wallets.xpubQr", { name: row.name })} testId="settings-xpub-qr" />
+              <QrCode matrix={qr.data} size={220} label={t("settings.wallets.xpubQr", { name: displayName })} testId="settings-xpub-qr" />
             </div>
           )}
           <dl className="detail-list card-l1">

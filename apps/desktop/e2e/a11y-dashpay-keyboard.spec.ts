@@ -177,7 +177,7 @@ test("keyboard only: register a username", async ({ page }) => {
   await expect(title).toHaveText("Welcome to DashPay, @alice-77");
   await expect(title).toBeFocused();
   await expectSaid(announced, "polite", /Welcome to DashPay, @alice-77\./);
-  await expect(page.getByTestId("toolbar-chip")).toContainText("@alice-77");
+  await expect(page.getByTestId("toolbar-wallet-picker")).toBeVisible();
   await expectAxeClean(page);
   expect(errors).toEqual([]);
 });
@@ -432,7 +432,11 @@ test("keyboard only: pay a contact", async ({ page }) => {
 
 test("keyboard only: edit my profile", async ({ page }) => {
   const errors = await open(page, "dashpay-avatar");
-  await tabTo(page, page.getByTestId("toolbar-chip"));
+  await tabTo(page, page.getByTestId("toolbar-wallet-picker"));
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("toolbar-wallet-menu")).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("toolbar-menu-profile")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("profile-name")).toHaveText("Alice Liddell");
   await expectAxeClean(page);

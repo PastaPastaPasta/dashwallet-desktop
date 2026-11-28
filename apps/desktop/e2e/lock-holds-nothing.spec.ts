@@ -62,7 +62,7 @@ test("a launch while locked holds and reads nothing of the wallet until the unlo
 
   await unlock(page);
   await expect(page.getByTestId("hero")).toContainText(BALANCE);
-  await expect(page.locator(".toolbar-wallet")).toHaveText("Main");
+  await expect(page.getByTestId("toolbar-wallet-picker")).toContainText("Main");
   await expect(page.locator("[data-txid]").first()).toBeVisible();
   const rows = (await rowTexts(page)).filter(Boolean);
   expect(rows.length).toBeGreaterThan(0);

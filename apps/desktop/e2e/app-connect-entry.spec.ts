@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
+import { fixtureUrl, fontsReady, openProfileFromHeader, trackPageErrors } from "./helpers";
 import { openIdentities } from "./identities";
 import { PAYEE } from "./wallet";
 
@@ -24,7 +24,7 @@ async function mockClipboard(page: Page, text: string) {
 async function openProfile(page: Page) {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("dashpay-registered", "light"));
-  await page.getByTestId("toolbar-chip").click();
+  await openProfileFromHeader(page);
   await page.getByTestId("profile-header").waitFor();
   return errors;
 }
