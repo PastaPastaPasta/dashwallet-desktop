@@ -318,6 +318,9 @@ pub(crate) struct FakeWithdrawals {
     reads_fail: Mutex<bool>,
     /// The Platform addresses' credits.
     addresses: Mutex<BTreeMap<PlatformAddress, u64>>,
+    /// The balance and height a node behind answers the next balance
+    /// reads with, and how many.
+    balance_lag: Mutex<Option<((Option<u64>, u64), u32)>>,
 }
 
 fn withdrawal_of(transition: &StateTransition) -> &IdentityCreditWithdrawalTransition {
@@ -353,6 +356,7 @@ impl FakeWithdrawals {
             before_send: Mutex::default(),
             reads_fail: Mutex::new(false),
             addresses: Mutex::default(),
+            balance_lag: Mutex::default(),
         })
     }
 
@@ -417,6 +421,16 @@ impl FakeWithdrawals {
     pub(crate) fn other_write(&self, nonce: u64) {
         assert!(validate_identity_nonce_update(self.state(), nonce, id(ME)).is_valid());
         self.used.lock().unwrap().insert(nonce);
+    }
+
+    /// The identity's balance and the chain's height.
+    pub(crate) fn balance_snapshot(&self) -> (Option<u64>, u64) {
+        (*self.balance.lock().unwrap(), *self.height.lock().unwrap())
+    }
+
+    /// A node stopped at `snapshot` answers the next `reads` balance reads.
+    pub(crate) fn balance_lag_for(&self, snapshot: (Option<u64>, u64), reads: u32) {
+        *self.balance_lag.lock().unwrap() = Some((snapshot, reads));
     }
 
     /// `credits` reach Platform address `to` from elsewhere.
@@ -500,6 +514,20 @@ impl WithdrawNet for FakeWithdrawals {
     async fn balance(&self, _: Identifier) -> Result<Option<u64>, PlatformError> {
         self.ratchet();
         Ok(*self.balance.lock().unwrap())
+    }
+
+    async fn balance_at(&self, _: Identifier) -> Result<(Option<u64>, u64), PlatformError> {
+        self.ratchet();
+        let mut lag = self.balance_lag.lock().unwrap();
+        if let Some((read, left)) = lag.as_mut() {
+            let read = *read;
+            *left -= 1;
+            if *left == 0 {
+                *lag = None;
+            }
+            return Ok(read);
+        }
+        Ok(self.balance_snapshot())
     }
 
     async fn nonce_state(&self, _: Identifier) -> Result<(u64, u64), PlatformError> {

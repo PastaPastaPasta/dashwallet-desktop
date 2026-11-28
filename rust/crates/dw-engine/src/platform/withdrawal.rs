@@ -127,6 +127,11 @@ pub(crate) trait WithdrawNet: Send + Sync {
         &self,
         id: Identifier,
     ) -> impl Future<Output = Result<Option<u64>, PlatformError>> + Send;
+    /// The identity's credits, proved, and the block height of the proof.
+    fn balance_at(
+        &self,
+        id: Identifier,
+    ) -> impl Future<Output = Result<(Option<u64>, u64), PlatformError>> + Send;
     /// The identity's nonce as Drive stores it (the newest nonce and the
     /// missing-revision bits above it), proved, and the block height of
     /// the proof; 0 when Platform has none. Never the SDK's cache (D24).
@@ -170,6 +175,11 @@ impl WithdrawNet for SdkWithdrawals {
 
     async fn balance(&self, id: Identifier) -> Result<Option<u64>, PlatformError> {
         Ok(IdentityBalance::fetch(&self.0, id).await?)
+    }
+
+    async fn balance_at(&self, id: Identifier) -> Result<(Option<u64>, u64), PlatformError> {
+        let (balance, at) = IdentityBalance::fetch_with_metadata(&self.0, id, None).await?;
+        Ok((balance, at.height))
     }
 
     async fn nonce_state(&self, id: Identifier) -> Result<(u64, u64), PlatformError> {
@@ -509,8 +519,9 @@ pub(super) async fn executed(
 /// Whether a transfer's `effect` shows (#994): `to`'s proved credits, read
 /// at least as recent as `height`, at least its credits above what it held
 /// before the transfer was signed, and the identity's proved credits at
-/// least them below. A read of `to` from further back, [`READ_BACK_TRIES`]
-/// times, decides nothing (`platform.unavailable`). A later spend from `to`
+/// least them below, also read at least as recent as `height`. A read of
+/// either from further back, [`READ_BACK_TRIES`] times, decides nothing
+/// (`platform.unavailable`). A later spend from `to`
 /// or a later top-up of the identity can hide the effect: never shown, it
 /// is never claimed.
 async fn moved(
@@ -533,7 +544,17 @@ async fn moved(
     if to_now < effect.to_before.saturating_add(effect.credits) {
         return Ok(false);
     }
-    let identity_now = (net.balance(id).await?).ok_or(PlatformError::Unavailable)?;
+    let mut tries = 0;
+    let identity_now = loop {
+        let (balance, at) = net.balance_at(id).await?;
+        if at >= height {
+            break balance.ok_or(PlatformError::Unavailable)?;
+        }
+        tries += 1;
+        if tries == READ_BACK_TRIES {
+            return Err(PlatformError::Unavailable);
+        }
+    };
     Ok(identity_now.saturating_add(effect.credits) <= effect.identity_before)
 }
 

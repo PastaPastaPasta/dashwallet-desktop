@@ -662,6 +662,11 @@ impl crate::platform::withdrawal::WithdrawNet for FakeConnect {
             .map(IdentityGettersV0::balance))
     }
 
+    async fn balance_at(&self, id: Identifier) -> Result<(Option<u64>, u64), PlatformError> {
+        let balance = self.balance(id).await?;
+        Ok((balance, *self.nonce_height.lock().unwrap()))
+    }
+
     async fn nonce_state(&self, id: Identifier) -> Result<(u64, u64), PlatformError> {
         let state = (*self.stale_nonce.lock().unwrap())
             .unwrap_or_else(|| *self.nonces.lock().unwrap().get(&id).unwrap_or(&0));

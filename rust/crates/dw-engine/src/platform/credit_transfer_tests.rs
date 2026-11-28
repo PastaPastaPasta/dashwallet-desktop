@@ -289,6 +289,22 @@ fn only_the_transfer_at_a_used_nonce_executed() {
     assert_eq!(w.executed(), 1);
 }
 
+/// #994, a node behind: the transfer executes unanswered. Read back, its
+/// nonce is used and its recipient holds its credits, but the identity's
+/// balance first comes from a node a block behind, from before it
+/// executed. That read decides nothing: the next, current one shows the
+/// transfer done, so it is never reported unknown and never sent again.
+#[test]
+fn a_balance_read_from_before_the_transfer_never_reads_it_undone() {
+    let w = World::new(10 * DASH);
+    w.net.answer(Answer::LandedUnanswered);
+    w.net.balance_lag_for(w.net.balance_snapshot(), 1);
+    let out = w.send(DASH).unwrap();
+    assert_eq!(out.transition, hash(&w.net.sent()[0]));
+    assert_eq!(w.net.sent().len(), 1);
+    assert_eq!(w.executed(), 1);
+}
+
 /// C6-8: while a transfer may still execute, a second transfer is
 /// `credits.move_pending{id}` naming it, its grant kept and nothing sent;
 /// a withdrawal still signs at its nonce, and once that executes the
