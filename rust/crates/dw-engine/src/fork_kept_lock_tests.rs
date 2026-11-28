@@ -964,3 +964,124 @@ fn only_a_verified_lock_relevant_to_the_wallet_is_kept() {
     let kept = hub.history.read_wallet(&s.id, |h| h.session_locks.clone());
     assert_eq!(kept, [s.p.txid()].into_iter().collect());
 }
+
+/// A transaction that is not the wallet's, spending an outpoint of its own.
+fn foreign_spending(seed: u8) -> Transaction {
+    Transaction {
+        input: funding(seed, &[], 0).input,
+        ..foreign()
+    }
+}
+
+impl Scenario {
+    /// After a fork the hub did not hear, the new chain reaches `TIP + 1`
+    /// with a block that leaves P out, and the hub hears that block: the
+    /// wallet's processed height is back where the hub had it. The next
+    /// read of the wallet's state comes after.
+    fn regain_then_read(&self) {
+        let replacement = foreign_spending(0x61);
+        mined(
+            &self.engine,
+            &self.session,
+            self.id,
+            TIP + 1,
+            vec![replacement],
+        );
+        let manager = self.session.manager().unwrap();
+        self.engine
+            .block_on(self.session.refresh_wallet_state(&manager, self.id));
+        self.session.hub.settle_rereads();
+    }
+}
+
+/// #1200: the fork leaves key-wallet's processed height where the hub had
+/// it, and the payment the fork removed, which the history holds mined,
+/// shows the fork.
+#[test]
+fn a_fork_whose_new_chain_regains_the_height_before_a_read_keeps_the_locked_payment() {
+    let s = scenario();
+    s.hear_lock();
+    s.mined();
+    s.truncate_silently();
+    s.regain_then_read();
+    s.assert_kept(true, TxActionRefusal::InstantLocked);
+}
+
+/// #1200: the fork's own event, heard after the fork was found from what
+/// it removed, keeps the payment pending and its coin out.
+#[test]
+fn a_late_event_of_a_fork_found_after_its_new_chain_regained_the_height_keeps_the_payment() {
+    let s = scenario();
+    s.hear_lock();
+    s.mined();
+    let events = s.truncate_silently();
+    s.regain_then_read();
+    for event in &events {
+        s.session.hub.apply_wallet_event(event);
+    }
+    s.session.hub.settle_rereads();
+    s.assert_kept(true, TxActionRefusal::InstantLocked);
+}
+
+/// #1200: as above for a payment the history never recorded: the spend of
+/// `a` key-wallet observed in the removed block, and no longer observes,
+/// shows the fork.
+#[test]
+fn a_fork_whose_new_chain_regains_the_height_before_a_read_holds_the_unrecorded_spenders_input() {
+    let s = unrecorded_spender(true);
+    assert_eq!(s.max().0, 11 * COIN, "a coin read before the fork");
+    s.truncate_silently();
+    s.regain_then_read();
+    assert_restored_input(&s, true);
+}
+
+/// #1200: blocks and reads with no fork apply no truncation.
+#[test]
+fn reads_between_blocks_without_a_fork_apply_no_truncation() {
+    let s = unrecorded_spender(true);
+    assert_eq!(s.max().0, 11 * COIN);
+    let truncations = s.session.hub.truncations();
+    let manager = s.session.manager().unwrap();
+    for (height, seed) in [(TIP + 2, 0x62), (TIP + 3, 0x63)] {
+        mined(
+            &s.engine,
+            &s.session,
+            s.id,
+            height,
+            vec![foreign_spending(seed)],
+        );
+        s.engine
+            .block_on(s.session.refresh_wallet_state(&manager, s.id));
+        assert_eq!(s.max().0, 11 * COIN);
+    }
+    assert!(!s.a_listed());
+    assert_eq!(s.session.hub.truncations(), truncations);
+}
+
+/// #1180 item 1: after the lock buffer overflowed, a fork removes P, known
+/// to the history only by its change, so none of its inputs is known as
+/// the wallet's. `a`'s funding is scanned after the fork: `a` is held, and
+/// the hold ends when P is mined again.
+#[test]
+fn an_overflow_fork_holds_every_input_of_a_payment_known_only_by_its_change_until_mined_again() {
+    let (s, funding) = before_funding();
+    s.overflow_early_locks();
+    s.mined();
+    assert!(s.row().is_some(), "P is recorded through its change");
+    s.fork();
+    s.fund(funding);
+    assert_restored_input(&s, true);
+
+    mined(&s.engine, &s.session, s.id, TIP + 1, vec![s.p.clone()]);
+    assert!(!s.a_held(), "P spends a again");
+    let (available, inputs) = s.max();
+    assert_eq!(
+        (
+            balances(&s.session, s.id).confirmed,
+            available,
+            inputs.contains(&s.a)
+        ),
+        (11 * COIN + CHANGE, 11 * COIN + CHANGE, false),
+        "the hold ends with P's block, and its change counts"
+    );
+}

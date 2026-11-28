@@ -4449,9 +4449,11 @@ fn a_swept_payments_child_stays_when_a_fork_the_hub_has_not_heard_passes_its_hei
     // C again.
     swept_child_after_its_take_then(change, |engine, session, id, kept| {
         use dash_spv::EventHandler;
+        // The reconcile finds the fork from what key-wallet lost (#1200), or
+        // the late event applies it.
+        let heard = session.hub.truncations();
         reconciled(engine, session, id);
         kept(" by a drop before the hub heard the fork");
-        let heard = session.hub.truncations();
         for event in lagging.lock().unwrap().iter() {
             session.hub.on_wallet_event(event);
         }
@@ -7532,4 +7534,184 @@ fn a_later_sweep_fills_the_winners_block_and_a_load_prunes_unneeded_notes() {
     let session = reopen(&engine, session);
     assert_eq!(swept_by_note(&session, id, lone.txid()), None, "pruned");
     assert!(swept_by_note(&session, id, p.txid()).is_some(), "kept");
+}
+
+/// A transaction that is not the wallet's, spending an outpoint of its own.
+fn foreign_spending(seed: u8) -> Transaction {
+    Transaction {
+        input: funding(seed, &[], 0).input,
+        ..foreign()
+    }
+}
+
+/// Key-wallet follows a fork to `TIP + 1` that the hub has not heard: the
+/// blocks above go, and the new branch's `blocks` are processed after.
+fn fork_unheard(
+    engine: &Engine,
+    session: &NetworkSession,
+    id: WalletId,
+    blocks: Vec<(u32, Vec<Transaction>)>,
+) {
+    let manager = session.manager().unwrap();
+    engine.block_on(async move {
+        let wm = manager.wallet_manager_arc();
+        let mut wm = wm.write().await;
+        wm.truncate_above(TIP + 1).unwrap();
+        for (height, txs) in blocks {
+            let block = super::block_with(txs);
+            wm.process_block_for_wallets(
+                &block,
+                block.block_hash(),
+                height,
+                &BTreeSet::from([id.0]),
+            )
+            .await;
+            wm.update_wallet_synced_height(&id.0, height);
+        }
+    });
+}
+
+/// #907: D, held, is spent at `TIP + 2` in block B above the ChainLock. A
+/// held report reads key-wallet's spends and pauses before the header
+/// chain's: a fork the hub does not hear replaces B with B', which spends
+/// nothing of the wallet's, and B' is ChainLocked. The paused report goes
+/// on and reads B' at `TIP + 2`: it notes no spend of D in B', and neither
+/// does the next refresh, nor the one after a reopen: D stays held.
+#[test]
+fn a_fork_between_a_held_reports_observation_and_its_header_read_writes_no_note_on_the_replacement_block()
+ {
+    let (_dir, engine, session, id, d, paid, w_block) = settled_holding_d();
+    let x = paid.output[d.vout as usize].value;
+    let spend = foreign_winner(&engine, &session, id, &paid, &[d]);
+    let b = super::block_with(vec![spend.clone()]).block_hash();
+    header_chain(&session, &[(TIP + 1, w_block), (TIP + 2, b)]);
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *session.hub.pause_held_report.lock().unwrap() = Some(Arc::clone(&pause));
+    mined(&engine, &session, id, TIP + 2, vec![spend]);
+    assert!(
+        pause.wait_reached(std::time::Duration::from_secs(20)),
+        "the block's reconcile reports what is held"
+    );
+    assert_eq!(observed(&engine, &session, id).get(&d), Some(&(TIP + 2)));
+
+    let other = foreign_spending(0x72);
+    let replacement = super::block_with(vec![other.clone()]).block_hash();
+    let chain = [(TIP + 1, w_block), (TIP + 2, replacement)];
+    fork_unheard(&engine, &session, id, vec![(TIP + 2, vec![other])]);
+    header_chain(&session, &chain);
+    chain_lock(&engine, &session, id, TIP + 2, replacement);
+    pause.release.notify_one();
+    reconciles_done(&engine, &session);
+    reconciled(&engine, &session, id);
+
+    let no_note_on_the_replacement = |session: &NetworkSession, state: &str| {
+        let rows = spend_rows(session, id);
+        assert!(
+            (rows.values().flatten()).all(|row| {
+                (crate::history::SpendNote::decode(row)).is_none_or(|n| n.block != replacement)
+            }),
+            "{state}: a note binds B': {rows:?}"
+        );
+        assert!(session.hub.dropped_holds(id).contains(&d), "{state}");
+        assert_eq!(held_total(session, id), (x, 0), "{state}: D is held");
+    };
+    no_note_on_the_replacement(&session, "refreshed");
+    let session = reopen(&engine, session);
+    reload_with_headers(&engine, &session, id, &chain);
+    reconciled(&engine, &session, id);
+    no_note_on_the_replacement(&session, "reopened");
+}
+
+/// #907: P, swept for W, a spend of A the history doesn't hold, holds D.
+/// W is mined at `TIP + 1` in block B, above the ChainLock. SPV reports a
+/// ChainLock of `TIP + 2` on another branch, whose header at `TIP + 1` is
+/// B', before key-wallet follows the fork: its spend of A seen in B proves
+/// nothing, before and after a reopen. Once key-wallet follows the new
+/// branch, and W is mined there and ChainLocked, D awaits nothing.
+#[test]
+fn a_contested_coins_spend_in_a_block_a_fork_replaced_keeps_the_wallet_awaiting_beside_another_branchs_chainlock()
+ {
+    let (_dir, engine, session, id, d, paid, w) = child_dropped_holding_d_beside_its_winner();
+    let x = paid.output[d.vout as usize].value;
+    let b = super::block_with(vec![w.clone()]).block_hash();
+    header_chain(&session, &[(TIP + 1, b)]);
+    mined(&engine, &session, id, TIP + 1, vec![w.clone()]);
+    reconciled(&engine, &session, id);
+    assert_eq!(held_report(&session, id), (x, 0, true), "W mined in B");
+
+    let other = foreign_spending(0x71);
+    let replaced = super::block_with(vec![other.clone()]).block_hash();
+    let next = foreign_spending(0x73);
+    let next_block = super::block_with(vec![next.clone()]).block_hash();
+    let chain = [(TIP + 1, replaced), (TIP + 2, next_block)];
+    header_chain(&session, &chain);
+    session.hub.note_chainlock(TIP + 2, next_block);
+    session.hub.tracker().set_chainlock_height(TIP + 2);
+    reconciled(&engine, &session, id);
+    assert_eq!(
+        held_report(&session, id),
+        (x, 0, true),
+        "B replaced, another branch's ChainLock past it"
+    );
+
+    let session = reopen(&engine, session);
+    reload_with_headers(&engine, &session, id, &chain);
+    session.hub.note_chainlock(TIP + 2, next_block);
+    session.hub.tracker().set_chainlock_height(TIP + 2);
+    reconciled(&engine, &session, id);
+    assert_eq!(held_report(&session, id), (x, 0, true), "reopened");
+
+    super::deliver(&engine, &session, id, |wm| {
+        Box::pin(async move {
+            wm.truncate_above(TIP).unwrap();
+        })
+    });
+    mined(&engine, &session, id, TIP + 1, vec![other]);
+    mined(&engine, &session, id, TIP + 2, vec![next]);
+    let again = super::block_with(vec![w.clone()]).block_hash();
+    header_chain(
+        &session,
+        &[(TIP + 1, replaced), (TIP + 2, next_block), (TIP + 3, again)],
+    );
+    mined(&engine, &session, id, TIP + 3, vec![w]);
+    reconciled(&engine, &session, id);
+    assert_eq!(held_report(&session, id), (x, 0, true), "W mined again");
+    chain_lock(&engine, &session, id, TIP + 3, again);
+    reconciled(&engine, &session, id);
+    assert_eq!(
+        held_report(&session, id),
+        (x, 0, false),
+        "W ChainLocked on the new branch"
+    );
+}
+
+/// #907: D, held, is spent at `TIP + 2` in block B above the ChainLock,
+/// and the spend is noted. The app restarts before B's ChainLock: the
+/// note, not final, keeps the wallet awaiting B, until B is ChainLocked.
+#[test]
+fn a_held_coins_unfinal_spend_note_keeps_the_wallet_awaiting_after_a_reopen() {
+    let (_dir, engine, session, id, d, paid, w_block) = settled_holding_d();
+    let spend = foreign_winner(&engine, &session, id, &paid, &[d]);
+    let b = super::block_with(vec![spend.clone()]).block_hash();
+    let chain = [(TIP + 1, w_block), (TIP + 2, b)];
+    header_chain(&session, &chain);
+    mined(&engine, &session, id, TIP + 2, vec![spend]);
+    reconciled(&engine, &session, id);
+    let note = spend_note(&session, id, d).expect("the spend is noted");
+    assert_eq!((note.height, note.block), (TIP + 2, b));
+    assert_eq!(held_report(&session, id), (0, 0, true), "not final");
+
+    let session = reopen(&engine, session);
+    reload_with_headers(&engine, &session, id, &chain);
+    reconciled(&engine, &session, id);
+    assert_eq!(spend_note(&session, id, d), Some(note));
+    assert!(
+        held_report(&session, id).2,
+        "reopened, B not final: {:?}",
+        held_report(&session, id)
+    );
+
+    chain_lock(&engine, &session, id, TIP + 2, b);
+    reconciled(&engine, &session, id);
+    assert!(!held_report(&session, id).2, "B ChainLocked");
 }

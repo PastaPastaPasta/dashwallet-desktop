@@ -2105,6 +2105,8 @@ impl WalletHistory {
                 && !self.session_locks.contains(txid)
                 && let Some(entry) = self.txs.get(txid)
             {
+                (self.restored_fork_inputs)
+                    .extend(entry.tx.input.iter().map(|i| i.previous_output));
                 let own_inputs = self.owned_inputs_of(txid, entry);
                 if !own_inputs.is_empty() {
                     self.uncertain_fork_spends
