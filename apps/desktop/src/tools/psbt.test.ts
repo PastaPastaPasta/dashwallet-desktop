@@ -6,6 +6,7 @@ import type { PsbtAnalysis } from "../api/generated/PsbtAnalysis";
 import { bytesToBase64, textToBase64 } from "../app/files";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { appError, WALLET_A } from "../onboarding/testWorld";
+import { t } from "../i18n";
 import { GrantModel } from "./grant";
 import { BroadcastLog, PsbtModel, psbtErrorText, psbtOfFile, PsbtText } from "./psbt";
 import { fakeVault } from "./testApi";
@@ -248,6 +249,14 @@ describe("PSBT (QT-076…079)", () => {
     await rejected.m.broadcast();
     expect(rejected.m.error).toBe(PsbtText.broadcastFailed("The network rejected the transaction."));
     expect(rejected.m.canBroadcast).toBe(true);
+
+    // Rejected, with its sent mark kept (#1283): not sent, and not an unknown outcome.
+    const held = psbt();
+    held.api.broadcastPsbt.mockRejectedValueOnce(appError("send.held_until_restart"));
+    await held.m.loadText(SIGNED);
+    await held.m.broadcast();
+    expect(held.m.error).toBe(PsbtText.broadcastFailed(t("pay.error.heldUntilRestart")));
+    expect(held.m.earlier).not.toEqual({ kind: "unknown" });
 
     const unknown = psbt();
     unknown.api.broadcastPsbt.mockRejectedValueOnce(appError("psbt.broadcast_unknown"));

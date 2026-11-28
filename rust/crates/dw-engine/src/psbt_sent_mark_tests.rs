@@ -283,11 +283,18 @@ fn psbt_rejected_broadcast_whose_sent_mark_cannot_be_dropped_is_held_until_resta
         .block_on(session.broadcast_psbt(signed))
         .expect_err("a rejected broadcast fails");
     assert!(
-        matches!(err, EngineError::Send(crate::send::SendFailure::HeldUntilRestart)),
+        matches!(
+            err,
+            EngineError::Send(crate::send::SendFailure::HeldUntilRestart)
+        ),
         "expected send.held_until_restart, got {err:?}"
     );
     let marks = sent_marks(&session, id);
-    assert_eq!(marks.len(), 1, "the sent mark the drop could not remove stays");
+    assert_eq!(
+        marks.len(),
+        1,
+        "the sent mark the drop could not remove stays"
+    );
     let txid = *marks.first().unwrap();
 
     db.execute_batch("DROP TRIGGER fail_sent_drop;").unwrap();
