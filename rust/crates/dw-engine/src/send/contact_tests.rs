@@ -584,6 +584,34 @@ fn the_setter_validates_offline() {
     ));
 }
 
+/// A request that came privately cannot be accepted here (#1298), so
+/// "Accept and pay" refuses it at the setter, before any grant, and the
+/// payment's `prepare` refuses it the same way.
+#[test]
+fn accept_and_pay_refuses_a_private_request() {
+    let f = fixture(false);
+    f.with_me(|me| {
+        let request = ContactRequest::new(id(DAVE), id(ME), 0, 0, 0, vec![1; 96], 0, 3_500_000);
+        assert!(request.came_privately());
+        me.apply_incoming_contact_request(request);
+    });
+    let private = |e| {
+        matches!(
+            e,
+            ContactError::Ineligible {
+                reason: Eligibility::PrivateRequest
+            }
+        )
+    };
+    let d = f.session.new_tx_draft(f.wallet).unwrap();
+    assert!(private(contact_error(
+        d.set_contact_recipient(f.pay(DAVE, AMOUNT))
+    )));
+    assert_eq!(d.state().contact, None);
+    // A public pending request still passes.
+    d.set_contact_recipient(f.pay(CAROL, AMOUNT)).unwrap();
+}
+
 /// D3/D4: the estimate's fee is the payment's; the payment pays the
 /// contact's next address, counted as leaving the wallet; the note is the
 /// transaction's message and the address book stays empty (D10).

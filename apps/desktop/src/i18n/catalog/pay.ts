@@ -62,6 +62,7 @@ export const pay = {
       "The payment was not sent, but its coins stay reserved until you restart Dash Wallet. After the restart it's listed as pending in Activity; abandon it there to get the coins back.",
     contactLocked: "Another payment to this contact is still being sent or may have been sent. Pay again once it is settled.",
     pendingIncoming: "Accept the contact request first, or use Accept and pay.",
+    privateRequest: "They sent you a private contact request. Dash Wallet can't reply to private requests yet, so it can't pay them. You can ignore the request in Contacts.",
     ineligible: "This contact cannot be paid now.",
     self: "This is you.",
     noIdentity: "Your DashPay identity is not available. Try again once DashPay has synced.",

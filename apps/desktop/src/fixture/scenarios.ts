@@ -2205,6 +2205,12 @@ const SCENARIOS = {
     w.dashpay.identities = w.dashpay.identities.map((i) => ({ ...i, hasDashpayKeys: false }));
     return w;
   },
+  /** #1298: Grace's waiting request came privately, so it can be ignored but not accepted or paid. */
+  "dashpay-private-request": (t) => {
+    const w = base(t);
+    w.dashpay = { ...registered(), privateRequests: [IDENTITY.grace] };
+    return w;
+  },
   /** H-09: a payment to Erin, whose data is unverified, waits in `prepare` and is refused with
    * `platform.context_unavailable` (`hold=draft_prepare` shows the wait). */
   "dashpay-contact-unchecked": (t) => {

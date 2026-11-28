@@ -12,6 +12,7 @@ import type { ChangePolicy } from "../../api/generated/ChangePolicy";
 import type { ContactRecipient } from "../../api/generated/ContactRecipient";
 import type { CoinJoinStatus } from "../../api/generated/CoinJoinStatus";
 import type { CoinSource } from "../../api/generated/CoinSource";
+import type { EligibilityName } from "../../api/generated/EligibilityName";
 import type { FeeMode } from "../../api/generated/FeeMode";
 import type { LockStatus } from "../../api/generated/LockStatus";
 import type { PreparedTxSummary } from "../../api/generated/PreparedTxSummary";
@@ -235,6 +236,13 @@ function overNormalFunds(spendable: string, { mixed, mixing, stalled }: MixHints
 
 /** dash-qt's send-dialog text for a refusal (`SendCoinsDialog::processSendCoinsReturn`), and the
  * field it belongs to; `null` when the error is not a send refusal. */
+/** A contact payment's `contact.ineligible` (DP3-06 D13; #1298's private request). */
+function ineligibleText(reason: EligibilityName | null): string {
+  if (reason === "pendingIncoming") return t("pay.error.pendingIncoming");
+  if (reason === "privateRequest") return t("pay.error.privateRequest");
+  return t("pay.error.ineligible");
+}
+
 export function sendErrorText(e: unknown, chain: Chain, unit: Unit = "DASH", mix?: MixHints): { text: string; field: Field } | null {
   if (!isAppError(e)) return null;
   const amount = (duffs: number) => formatWithUnit(unit, duffs, false, "standard", chain);
@@ -312,10 +320,7 @@ export function sendErrorText(e: unknown, chain: Chain, unit: Unit = "DASH", mix
     case "contact.channel_broken":
       return { text: t("contacts.pane.broken"), field: null };
     case "contact.ineligible":
-      return {
-        text: e.data?.kind === "ineligible" && e.data.reason === "pendingIncoming" ? t("pay.error.pendingIncoming") : t("pay.error.ineligible"),
-        field: null,
-      };
+      return { text: ineligibleText(e.data?.kind === "ineligible" ? e.data.reason : null), field: null };
     case "contact.self":
       return { text: t("pay.error.self"), field: null };
     case "identity.not_found":

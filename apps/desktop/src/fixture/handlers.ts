@@ -487,7 +487,8 @@ function eligibility(dp: DashPayWorld, identity: string, id: string): Eligibilit
   if (id === identity) return "isSelf";
   const relation = dp.contacts.find((c) => c.summary.contact === id)?.summary.relation;
   if (relation === "contact") return "alreadyContact";
-  if (relation === "pendingOutgoing" || relation === "pendingIncoming") return relation;
+  if (relation === "pendingOutgoing") return relation;
+  if (relation === "pendingIncoming") return dp.privateRequests?.includes(id) ? "privateRequest" : relation;
   if (!dp.identities.find((i) => i.identity === identity)!.hasDashpayKeys) return "noDashPayKeys";
   if (dp.searchOffline) throw fail("platform.unavailable", "DAPI did not answer");
   if (!dp.directory.some((u) => u.identity === id)) throw fail("identity.not_found", `identity not found: ${id}`);
@@ -640,6 +641,9 @@ function importWallet(ctx: Ctx, phrase: string, name: string | null): string {
 
 // Contact payments (DP3-01, DP3-02): what send.ts asks of the DashPay state and the leases.
 
+/** A request that came privately cannot be answered from this app (#1298, requests.rs). */
+const privateRequest = () => fail("contact.ineligible", "contact ineligible: PrivateRequest", { kind: "ineligible", reason: "privateRequest" });
+
 /** `TxDraft::set_contact_recipient`'s checks (DP3-01 D2) and `prepare`'s (D4), in the engine's
  * order. `prepare` needs the contact established: a request still waiting is
  * `contact.ineligible{pendingIncoming}` (accept first). */
@@ -649,6 +653,7 @@ const checkContact: SendDeps["checkContact"] = (w, walletId, r, stage, amount) =
   amount?.();
   const c = dashpay(w, walletId, r.identity).contacts.find((x) => x.summary.contact === r.contact);
   const relation = c?.summary.relation;
+  if (relation === "pendingIncoming" && dashpay(w, walletId, r.identity).privateRequests?.includes(r.contact)) throw privateRequest();
   if (stage === "prepare" && relation === "pendingIncoming")
     throw fail("contact.ineligible", "contact ineligible: PendingIncoming", { kind: "ineligible", reason: "pendingIncoming" });
   if (!c || (relation !== "contact" && relation !== "pendingIncoming")) throw fail("invalid_argument", "not a contact of this identity");
@@ -1324,6 +1329,7 @@ export const HANDLERS: Handlers = {
     const c = dp.contacts.find((x) => x.summary.contact === from);
     if (c?.summary.relation === "contact") throw fail("contact.already_contact", "already a contact");
     if (c?.summary.relation !== "pendingIncoming") throw fail("invalid_argument", "no contact request from this identity");
+    if (dp.privateRequests?.includes(from)) throw privateRequest();
     if (!me.hasDashpayKeys) throw fail("contact.ineligible", "contact ineligible: NoDashPayKeys", { kind: "ineligible", reason: "noDashPayKeys" });
     // The engine reads the balance from Platform; the fixture's summary is its copy.
     const quote = CONTACT_REQUEST_CREDITS;

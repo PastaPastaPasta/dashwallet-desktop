@@ -213,6 +213,7 @@ export const contacts = {
     alreadyContact: "Already in your contacts.",
     pendingOutgoing: "Contact request sent.",
     pendingIncoming: "They sent you a contact request.",
+    privateRequest: "They sent you a private contact request. Dash Wallet can't reply to private requests yet, so it can't be accepted here. You can ignore it.",
     noDashPayKeys: "Enable DashPay to send contact requests.",
     contactCannotReceive: "This user cannot receive contact requests yet.",
     ignored: "You ignored their contact request.",
