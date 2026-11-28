@@ -43,6 +43,38 @@ const DISCARD_UNCERTAIN: &str = "discarding the operation: its payment may still
 /// released this collateral, so the follower doesn't lock it again (D9).
 pub(crate) const RELEASED: &str = "masternodes.collateral_released:";
 
+/// A release mark's value: the ProRegTxs naming the coin when the user
+/// released it, the released one included.
+pub(crate) fn release_value(covered: &BTreeSet<Txid>) -> String {
+    (covered.iter().map(Txid::to_string))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The release marks among `marks` (name, value) that still hold: a ProRegTx
+/// naming the coin that the release did not cover (a re-registration on it
+/// since) voids the release. A mark from before the value named them covers
+/// nothing.
+pub(crate) fn live_releases(
+    marks: impl IntoIterator<Item = (String, String)>,
+    registrations: &HashMap<OutPoint, BTreeSet<Txid>>,
+) -> HashSet<String> {
+    (marks.into_iter())
+        .filter(|(name, value)| {
+            let Some(outpoint) =
+                (name.strip_prefix(RELEASED)).and_then(|o| super::keys::parse_outpoint(o).ok())
+            else {
+                return false;
+            };
+            let covered: BTreeSet<Txid> = (value.split(','))
+                .filter_map(|t| Txid::from_str(t.trim()).ok())
+                .collect();
+            (registrations.get(&outpoint)).is_none_or(|r| r.is_subset(&covered))
+        })
+        .map(|(name, _)| name)
+        .collect()
+}
+
 pub(crate) fn new_id() -> String {
     hex::encode(rand::random::<[u8; 16]>())
 }
@@ -1223,6 +1255,7 @@ impl NetworkSession {
             return Ok(Vec::new());
         }
         let w = wallet.to_string();
+        let registrations = self.hub.history.registrations_by_collateral(&wallet);
         let (locked, release) = self
             .appdb_op(move |db| {
                 let active: HashSet<(String, u32)> = db
@@ -1231,11 +1264,8 @@ impl NetworkSession {
                     .filter(|r| r.is_locked())
                     .map(|r| (r.txid, r.vout))
                     .collect();
-                let released: HashSet<String> = db
-                    .settings_with_prefix(&w, RELEASED)?
-                    .into_iter()
-                    .map(|(k, _)| k)
-                    .collect();
+                let released =
+                    live_releases(db.settings_with_prefix(&w, RELEASED)?, &registrations);
                 let now = now_secs();
                 let mut changed = false;
                 for o in &held {

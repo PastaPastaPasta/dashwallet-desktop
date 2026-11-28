@@ -4137,6 +4137,35 @@ fn r71_b_a_released_collateral_the_library_locks_again_is_spendable() {
     assert!(!f.library_locked(collateral));
 }
 
+/// #1306 review: a release covers the registrations naming the coin when the
+/// user released it. A ProRegTx on the same coin since voids it: the coin is
+/// locked again, in the app and in the library, and the new masternode's
+/// collateral doesn't read released.
+#[test]
+fn r71_b_a_re_registration_on_a_released_collateral_locks_it_again() {
+    use crate::masternodes::aggregate::fixtures::{coins, registration};
+    let f = fx(Library::Accept);
+    let (a, collateral) = f.foreign_registration(false, 2);
+    f.record(a.clone(), TransactionContext::Mempool);
+    f.collateral_pass();
+    f.engine
+        .block_on(f.mn().release_collateral(f.wallet, a.txid().to_string()))
+        .unwrap();
+    f.library_lock(collateral);
+    assert_eq!(f.prepare_send().unwrap(), vec![collateral]);
+
+    let b = registration(collateral, false, 0, coins(&[2 * COIN]));
+    assert_ne!(b.txid(), a.txid());
+    f.record(b, TransactionContext::Mempool);
+    f.library_lock(collateral);
+    assert_eq!(
+        send_failure(f.prepare_send()),
+        SendFailure::AmountExceedsBalance { available: 0 }
+    );
+    assert_eq!(f.locked(), HashSet::from([collateral]));
+    assert!(f.library_locked(collateral));
+}
+
 /// Row 71 F1: the lock applies to every read of the coins after the
 /// ProRegTx entered the history, a read under a fence held across the
 /// insert included; a read from before it isn't undone, as a transaction
