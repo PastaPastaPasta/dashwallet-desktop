@@ -249,6 +249,18 @@ describe("PSBT (QT-076…079)", () => {
     expect(rejected.m.error).toBe(PsbtText.broadcastFailed("The network rejected the transaction."));
     expect(rejected.m.canBroadcast).toBe(true);
 
+    // Rejected, with its sent mark kept (#1283): not sent, and not an unknown outcome.
+    const held = psbt();
+    held.api.broadcastPsbt.mockRejectedValueOnce(appError("send.held_until_restart"));
+    await held.m.loadText(SIGNED);
+    await held.m.broadcast();
+    expect(held.m.error).toBe(
+      PsbtText.broadcastFailed(
+        "The network rejected the transaction, so it was not sent. Its saved copy couldn't be removed: after you restart DashPay Desktop it's listed as pending in Activity and holds its coins until you abandon it there.",
+      ),
+    );
+    expect(held.m.earlier).not.toEqual({ kind: "unknown" });
+
     const unknown = psbt();
     unknown.api.broadcastPsbt.mockRejectedValueOnce(appError("psbt.broadcast_unknown"));
     await unknown.m.loadText(SIGNED);
