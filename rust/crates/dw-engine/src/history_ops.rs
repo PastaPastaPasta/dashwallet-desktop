@@ -627,6 +627,24 @@ enum StoredLock {
     Saved,
 }
 
+#[cfg(test)]
+pub(crate) mod lock_index_fault {
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+
+    static ARMED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    pub(crate) fn arm(db_path: &Path) {
+        ARMED.lock().unwrap().push(db_path.to_path_buf());
+    }
+
+    pub(crate) fn take(db_path: &Path) -> bool {
+        let mut armed = ARMED.lock().unwrap();
+        let found = armed.iter().position(|p| p == db_path);
+        found.map(|i| armed.remove(i)).is_some()
+    }
+}
+
 async fn store_lock(
     live: &crate::session::Live,
     wallet: WalletId,
@@ -1251,6 +1269,13 @@ impl NetworkSession {
         &self,
         wallet: WalletId,
     ) -> Result<(), EngineError> {
+        self.hub.begin_closed_lock_index(wallet);
+        #[cfg(test)]
+        if lock_index_fault::take(&self.data_dir().join(WALLET_DB_FILE)) {
+            return Err(EngineError::Storage(
+                "listing closed-wallet InstantSend targets".into(),
+            ));
+        }
         let appdb = self.live()?.appdb;
         let path = self.data_dir().join(WALLET_DB_FILE);
         let (records, marks) = tokio::task::spawn_blocking(move || {
@@ -1278,7 +1303,9 @@ impl NetworkSession {
             .flatten()
             .copied()
             .collect();
-        self.hub.index_closed_lock_targets(wallet, targets);
+        let complete = records.is_ok() && marks.is_ok();
+        self.hub
+            .index_closed_lock_targets(wallet, targets, complete);
         records.map_err(|e| {
             EngineError::Storage(format!("listing closed-wallet InstantSend targets: {e}"))
         })?;
@@ -1300,16 +1327,88 @@ impl NetworkSession {
     }
 
     /// Persists locks accepted before shutdown while both stores are open.
+    /// One that can't be stored is saved in the app database for the next
+    /// start ([`Self::store_saved_locks`]).
     pub(crate) async fn drain_pending_locks(&self) {
         for (wallet, lock, mut recordless) in self.hub.seal_lock_delivery() {
             let txid = lock.txid;
-            if let Err(error) = self
+            let Err(error) = self
                 .rerun_locked_claim(wallet, txid, &lock, &mut recordless)
                 .await
-            {
-                tracing::warn!(%wallet, %txid, %error, "could not persist an accepted InstantSend lock during close");
+            else {
+                continue;
+            };
+            let saved = match self.live() {
+                Ok(live) => {
+                    let appdb = Arc::clone(&live.appdb);
+                    tokio::task::spawn_blocking(move || {
+                        crate::tx_actions::save_pending_lock(&appdb, wallet, &lock, recordless)
+                    })
+                    .await
+                    .map_err(EngineError::from)
+                    .and_then(|r| r.map_err(|e| EngineError::Storage(e.to_string())))
+                }
+                Err(e) => Err(e),
+            };
+            match saved {
+                Ok(()) => {
+                    tracing::warn!(%wallet, %txid, %error, "could not persist an accepted InstantSend lock during close; saved for the next start");
+                }
+                Err(saving) => {
+                    tracing::error!(%wallet, %txid, %error, %saving, "could not persist or save an accepted InstantSend lock during close");
+                }
             }
         }
+    }
+
+    /// Stores the locks a close saved instead ([`Self::drain_pending_locks`])
+    /// before any wallet's history loads; returns those still not stored,
+    /// whose saved copies stay for the next start.
+    pub(crate) async fn store_saved_locks(&self, wallets: Vec<WalletId>) -> Vec<InstantLock> {
+        let Ok(live) = self.live() else {
+            return Vec::new();
+        };
+        let appdb = Arc::clone(&live.appdb);
+        let saved = tokio::task::spawn_blocking(move || {
+            (wallets.into_iter())
+                .flat_map(|wallet| {
+                    (crate::tx_actions::saved_pending_locks(&appdb, wallet).into_iter())
+                        .map(move |(lock, recordless)| (wallet, lock, recordless))
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        let mut failed = Vec::new();
+        for (wallet, lock, recordless) in saved {
+            let txid = lock.txid;
+            // The drain's claim choice isn't rerun: a durable mark of the
+            // payment stores the lock without its record.
+            let appdb = Arc::clone(&live.appdb);
+            let marked = tokio::task::spawn_blocking(move || {
+                crate::tx_actions::has_recordless_lock_mark(&appdb, wallet, txid, true)
+            })
+            .await;
+            let Ok(Ok(marked)) = marked else {
+                tracing::warn!(%wallet, %txid, "could not read the marks of a saved InstantSend lock");
+                failed.push(lock);
+                continue;
+            };
+            if let Err(error) = store_lock(&live, wallet, txid, &lock, recordless || marked).await {
+                tracing::warn!(%wallet, %txid, %error, "could not store a saved InstantSend lock");
+                failed.push(lock);
+                continue;
+            }
+            let appdb = Arc::clone(&live.appdb);
+            let dropped = tokio::task::spawn_blocking(move || {
+                crate::tx_actions::drop_saved_pending_lock(&appdb, wallet, txid)
+            })
+            .await;
+            if !matches!(dropped, Ok(Ok(()))) {
+                tracing::warn!(%wallet, %txid, "could not drop a stored InstantSend lock's saved copy");
+            }
+        }
+        failed
     }
 
     /// Hands the hub what follows a lock that wallets learned of without an
@@ -1330,6 +1429,12 @@ impl NetworkSession {
                     if let Some(session) = task.upgrade() {
                         for wallet in wallets {
                             if let Ok(_op) = session.enter().await {
+                                if session.hub.closed_lock_index_incomplete(&wallet)
+                                    && let Err(error) =
+                                        session.index_closed_lock_targets(wallet).await
+                                {
+                                    tracing::warn!(%wallet, %error, "could not index all closed-wallet InstantSend targets");
+                                }
                                 session.run_lock(wallet, txid, &lock).await;
                             }
                         }

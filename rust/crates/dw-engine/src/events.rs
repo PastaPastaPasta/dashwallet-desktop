@@ -1437,6 +1437,7 @@ impl SessionHub {
             return HashMap::new();
         };
         events.closed_targets.remove(&wallet);
+        events.closed_incomplete.remove(&wallet);
         self.history.read(&wallet, |txs| {
             locks.retain(|txid, _| {
                 txs.get(txid)
@@ -1470,12 +1471,37 @@ impl SessionHub {
             .start(wallet, txid, lock, true)
     }
 
-    pub(crate) fn index_closed_lock_targets(&self, wallet: WalletId, targets: HashSet<Txid>) {
+    pub(crate) fn begin_closed_lock_index(&self, wallet: WalletId) {
         self.lock_events
             .lock()
             .unwrap_or_else(|p| p.into_inner())
+            .closed_incomplete
+            .insert(wallet);
+    }
+
+    pub(crate) fn closed_lock_index_incomplete(&self, wallet: &WalletId) -> bool {
+        self.lock_events
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .closed_incomplete
+            .contains(wallet)
+    }
+
+    pub(crate) fn index_closed_lock_targets(
+        &self,
+        wallet: WalletId,
+        targets: HashSet<Txid>,
+        complete: bool,
+    ) {
+        let mut events = self.lock_events.lock().unwrap_or_else(|p| p.into_inner());
+        events
             .closed_targets
-            .insert(wallet, targets);
+            .entry(wallet)
+            .or_default()
+            .extend(targets);
+        if complete {
+            events.closed_incomplete.remove(&wallet);
+        }
     }
 
     #[cfg(test)]
@@ -1571,10 +1597,11 @@ impl SessionHub {
     }
 
     fn closed_lock_target(&self, events: &LockEvents, wallet: WalletId, txid: &Txid) -> bool {
-        events
-            .closed_targets
-            .get(&wallet)
-            .is_some_and(|known| known.contains(txid))
+        events.closed_incomplete.contains(&wallet)
+            || events
+                .closed_targets
+                .get(&wallet)
+                .is_some_and(|known| known.contains(txid))
             || self.history.read(&wallet, |txs| {
                 txs.get(txid)
                     .is_some_and(|e| e.context.block_info().is_none())
@@ -2271,6 +2298,7 @@ impl SessionHub {
         lock_events.loading.remove(id);
         lock_events.pending.remove(id);
         lock_events.closed_targets.remove(id);
+        lock_events.closed_incomplete.remove(id);
         drop(lock_events);
         self.restore.forget_wallet_checks(*id, false);
         self.wallets
@@ -3370,6 +3398,9 @@ struct LockEvents {
     loading: HashMap<WalletId, HashMap<Txid, InstantLock>>,
     pending: HashMap<WalletId, HashMap<Txid, PendingLock>>,
     closed_targets: HashMap<WalletId, HashSet<Txid>>,
+    /// Closed wallets whose targets were not all indexed: every verified
+    /// lock is theirs until an index completes or the wallet opens.
+    closed_incomplete: HashSet<WalletId>,
     retry_running: bool,
     sealed: bool,
 }

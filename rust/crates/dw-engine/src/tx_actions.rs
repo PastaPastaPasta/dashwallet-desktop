@@ -687,6 +687,77 @@ pub(crate) mod finish_fault {
 /// the mark; one an earlier build wrote has none.
 pub(crate) const SENT_TX_PREFIX: &str = "senttx:";
 
+/// Settings key prefix (wallet scope) of a verified InstantSend lock a close
+/// could not store (#1270): `{"lock": <consensus hex>, "recordless": bool}`.
+/// The next start stores it before any history loads, then drops it.
+pub(crate) const PENDING_LOCK_PREFIX: &str = "pendinglock:";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedLock {
+    lock: String,
+    recordless: bool,
+}
+
+pub(crate) fn save_pending_lock(
+    appdb: &AppDb,
+    wallet: WalletId,
+    lock: &dashcore::InstantLock,
+    recordless: bool,
+) -> Result<(), dw_appdb::AppDbError> {
+    let saved = SavedLock {
+        lock: serialize_hex(lock),
+        recordless,
+    };
+    let value = serde_json::to_string(&saved).expect("a saved lock serializes");
+    appdb.set_setting_durable(
+        &wallet.to_string(),
+        &format!("{PENDING_LOCK_PREFIX}{}", lock.txid),
+        Some(&value),
+    )
+}
+
+/// `wallet`'s saved locks ([`PENDING_LOCK_PREFIX`]); one that does not read
+/// stays saved.
+pub(crate) fn saved_pending_locks(
+    appdb: &AppDb,
+    wallet: WalletId,
+) -> Vec<(dashcore::InstantLock, bool)> {
+    let rows = match appdb.settings_with_prefix_lossy(&wallet.to_string(), PENDING_LOCK_PREFIX) {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::warn!(%wallet, %error, "could not read saved InstantSend locks");
+            return Vec::new();
+        }
+    };
+    (rows.into_iter())
+        .filter_map(|(key, value)| {
+            let read = (|| {
+                let saved = serde_json::from_str::<SavedLock>(value.as_deref()?).ok()?;
+                let bytes = hex::decode(&saved.lock).ok()?;
+                let lock = deserialize::<dashcore::InstantLock>(&bytes).ok()?;
+                (key[PENDING_LOCK_PREFIX.len()..] == lock.txid.to_string())
+                    .then_some((lock, saved.recordless))
+            })();
+            if read.is_none() {
+                tracing::warn!(%wallet, %key, "a saved InstantSend lock does not read");
+            }
+            read
+        })
+        .collect()
+}
+
+pub(crate) fn drop_saved_pending_lock(
+    appdb: &AppDb,
+    wallet: WalletId,
+    txid: Txid,
+) -> Result<(), dw_appdb::AppDbError> {
+    appdb.set_setting_durable(
+        &wallet.to_string(),
+        &format!("{PENDING_LOCK_PREFIX}{txid}"),
+        None,
+    )
+}
+
 /// Settings key prefix of the wallet-scope reverse of an invoice binding
 /// (`invoice-tx:<txid>` = the invoice key), which wallet backups carry.
 pub(crate) const INVOICE_TX_PREFIX: &str = "invoice-tx:";
