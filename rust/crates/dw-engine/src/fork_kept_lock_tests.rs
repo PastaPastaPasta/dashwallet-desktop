@@ -367,10 +367,12 @@ impl Scenario {
 }
 
 impl Scenario {
-    /// A fork takes P's block away with no wallet event reaching the hub,
-    /// key-wallet scans back past P's height, and a payment of one more
-    /// coin in the next block sends the hub a balance snapshot. The history
-    /// still shows P in its block.
+    /// A fork takes P's block away with no wallet event reaching the hub
+    /// (the history still shows P in its block), key-wallet scans back past
+    /// P's height, and a payment of one more coin in the next block sends
+    /// the hub a balance snapshot. That block's events may have the hub
+    /// find the fork itself (a balance read again, a reconcile), or not yet
+    /// (#1355): the restored coin must stay out either way.
     fn silent_fork_caught_up(&self) {
         use platform_wallet::key_wallet_manager::WalletInterface;
         let manager = self.session.manager().unwrap();
@@ -381,11 +383,13 @@ impl Scenario {
             wm.update_wallet_last_processed_height(&self.id.0, TIP + 1);
         });
         assert!(self.a_held(), "key-wallet gave a back");
+        let entry = (self.session.hub.history.get(&self.id, &self.p.txid())).unwrap();
+        assert!(entry.context.block_info().is_some(), "P is in its block");
         let to = fresh_address(&self.engine, &self.session, self.id);
         let payment = funding(8, &[to], COIN);
         mined(&self.engine, &self.session, self.id, TIP + 2, vec![payment]);
-        let entry = (self.session.hub.history.get(&self.id, &self.p.txid())).unwrap();
-        assert!(entry.context.block_info().is_some(), "P is in its block");
+        super::own_spend_balance_tests::reconciles_done(&self.engine, &self.session);
+        self.session.hub.settle_rereads();
     }
 
     /// Key-wallet holds `a` unspent, and `coins` coins besides it count:
