@@ -3997,6 +3997,34 @@ impl Fx {
         Ok(inputs)
     }
 
+    /// Locks `outpoint` in the library, as its load does for a collateral.
+    fn library_lock(&self, outpoint: OutPoint) {
+        let (session, w) = (Arc::clone(&self.session), self.wallet);
+        let inner = Arc::clone(&session);
+        (self.engine)
+            .block_on(session.on_runtime(async move {
+                let wallet = inner.wallet(&w).await?;
+                assert!(wallet.state_mut().await.core_wallet.lock_outpoint(outpoint));
+                Ok(())
+            }))
+            .unwrap();
+    }
+
+    fn library_locked(&self, outpoint: OutPoint) -> bool {
+        let (session, w) = (Arc::clone(&self.session), self.wallet);
+        let inner = Arc::clone(&session);
+        (self.engine)
+            .block_on(session.on_runtime(async move {
+                let wallet = inner.wallet(&w).await?;
+                Ok(wallet
+                    .state()
+                    .await
+                    .core_wallet
+                    .is_outpoint_locked(&outpoint))
+            }))
+            .unwrap()
+    }
+
     /// The coins a build reads under `fence`, with whether each is locked.
     fn fenced(&self, fence: &crate::coins::CoinFence) -> Vec<(OutPoint, bool)> {
         let snapshot = self
@@ -4085,6 +4113,57 @@ fn r71_b_a_released_collateral_stays_selectable() {
         }
         assert!(f.locked().is_empty(), "internal: {internal}");
     }
+}
+
+/// #1086: platform-wallet locks every known collateral again at each load.
+/// Unreleased, the library's lock holds the coin; released, the next build's
+/// read unlocks it there and the send spends it.
+#[test]
+fn r71_b_a_released_collateral_the_library_locks_again_is_spendable() {
+    let f = fx(Library::Accept);
+    let (tx, collateral) = f.foreign_registration(false, 2);
+    f.record(tx.clone(), TransactionContext::Mempool);
+    f.collateral_pass();
+    f.library_lock(collateral);
+    assert_eq!(
+        send_failure(f.prepare_send()),
+        SendFailure::AmountExceedsBalance { available: 0 }
+    );
+    f.engine
+        .block_on(f.mn().release_collateral(f.wallet, tx.txid().to_string()))
+        .unwrap();
+    assert!(f.library_locked(collateral));
+    assert_eq!(f.prepare_send().unwrap(), vec![collateral]);
+    assert!(!f.library_locked(collateral));
+}
+
+/// #1306 review: a release covers the registrations naming the coin when the
+/// user released it. A ProRegTx on the same coin since voids it: the coin is
+/// locked again, in the app and in the library, and the new masternode's
+/// collateral doesn't read released.
+#[test]
+fn r71_b_a_re_registration_on_a_released_collateral_locks_it_again() {
+    use crate::masternodes::aggregate::fixtures::{coins, registration};
+    let f = fx(Library::Accept);
+    let (a, collateral) = f.foreign_registration(false, 2);
+    f.record(a.clone(), TransactionContext::Mempool);
+    f.collateral_pass();
+    f.engine
+        .block_on(f.mn().release_collateral(f.wallet, a.txid().to_string()))
+        .unwrap();
+    f.library_lock(collateral);
+    assert_eq!(f.prepare_send().unwrap(), vec![collateral]);
+
+    let b = registration(collateral, false, 0, coins(&[2 * COIN]));
+    assert_ne!(b.txid(), a.txid());
+    f.record(b, TransactionContext::Mempool);
+    f.library_lock(collateral);
+    assert_eq!(
+        send_failure(f.prepare_send()),
+        SendFailure::AmountExceedsBalance { available: 0 }
+    );
+    assert_eq!(f.locked(), HashSet::from([collateral]));
+    assert!(f.library_locked(collateral));
 }
 
 /// Row 71 F1: the lock applies to every read of the coins after the

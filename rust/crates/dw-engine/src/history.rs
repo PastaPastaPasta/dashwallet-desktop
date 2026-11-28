@@ -2571,6 +2571,24 @@ impl HistoryStore {
         )
     }
 
+    /// The ProRegTxs [`Self::registration_collaterals`] counts, by the
+    /// collateral each names.
+    pub fn registrations_by_collateral(
+        &self,
+        wallet: &WalletId,
+    ) -> HashMap<OutPoint, BTreeSet<Txid>> {
+        let map = self.wallets.read().unwrap_or_else(|p| p.into_inner());
+        let Some(h) = map.get(wallet) else {
+            return HashMap::new();
+        };
+        crate::masternodes::registrations_by_collateral(
+            (h.txs.values())
+                .filter(|e| !e.is_abandoned())
+                .map(|e| &e.tx)
+                .chain(h.hidden().map(|(_, tx)| tx)),
+        )
+    }
+
     /// The collaterals the ProRegTxs kept out of sight (a contact's record)
     /// with no own entry name.
     pub fn hidden_registration_collaterals(&self, wallet: &WalletId) -> Vec<(OutPoint, u64)> {

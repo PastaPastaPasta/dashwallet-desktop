@@ -133,11 +133,7 @@ impl WalletView {
                     .filter(|row| row.is_locked())
                     .map(|row| (row.txid, row.vout))
                     .collect();
-                let released = db
-                    .settings_with_prefix(&id, super::protx::ops::RELEASED)?
-                    .into_iter()
-                    .map(|(key, _)| key)
-                    .collect();
+                let released = db.settings_with_prefix(&id, super::protx::ops::RELEASED)?;
                 Ok((locked, released))
             })
             .await?;
@@ -173,7 +169,10 @@ impl WalletView {
             coins,
             unspent,
             locked,
-            released,
+            released: super::protx::ops::live_releases(
+                released,
+                &session.hub.history.registrations_by_collateral(&wallet),
+            ),
             vault_locked: matches!(
                 session.vault.lock_state(),
                 dw_vault::LockState::Locked | dw_vault::LockState::UnlockedMixingOnly
