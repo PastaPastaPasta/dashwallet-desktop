@@ -688,6 +688,45 @@ fn a_payment_beaten_in_its_own_session_goes_with_the_block_and_its_coin_stays_sp
     assert_eq!(fx.total(), (COINS as u64 - 1) * COIN);
 }
 
+/// #1307: the remove's rescan, resumed on the wallet's load, scans its
+/// blocks back past the height it had reached before the load shows it as
+/// a rescan. A counts and is offered then, with no later block.
+#[test]
+fn a_coin_only_the_removed_payment_spent_comes_back_at_the_end_of_its_rescan() {
+    for how in [Removal::Remove, Removal::Abandon] {
+        let fx = removed_alone(how);
+        start_spv(&fx);
+        eventually(&format!("{how:?}: the remove's batch is done"), || {
+            !fx.session.hub.abandon_batch_pending(&fx.id)
+        });
+        (fx.engine)
+            .block_on(fx.session.unload_wallet(fx.id))
+            .unwrap();
+        let pause = Arc::new(crate::coins::TestPause::default());
+        *fx.session.hub.pause_publish.lock().unwrap() = Some(Arc::clone(&pause));
+        let load = {
+            let (s, id) = (Arc::clone(&fx.session), fx.id);
+            fx.session.rt.spawn(async move { s.load_wallet(id).await })
+        };
+        eventually(&format!("{how:?}: the resume's pause"), || {
+            pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+        });
+        assert!(fx.synced() < FUNDED_AT, "{how:?}: the resume rewound");
+        assert_eq!(fx.replay(), [true, false, false], "{how:?}");
+        pause.release.notify_one();
+        fx.engine.block_on(load).unwrap().unwrap();
+        let all = COINS as u64 * COIN;
+        eventually(&format!("{how:?}: A counts with no later block"), || {
+            fx.total() == all
+        });
+        assert!(fx.listed(), "{how:?}: coin control lists A");
+        assert!(
+            spendable(&fx.engine, &fx.session, fx.id, fx.a),
+            "{how:?}: A is offered"
+        );
+    }
+}
+
 /// A coin whose only spender was the removed payment still comes back: no
 /// block spent A, so nothing keeps it spent. Once the remove's rescan has
 /// passed the blocks the scan had reached, A counts and a payment can use

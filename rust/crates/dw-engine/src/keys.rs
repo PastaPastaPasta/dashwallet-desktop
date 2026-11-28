@@ -1321,9 +1321,10 @@ impl NetworkSession {
                     }
                     let wm = manager.wallet_manager_arc();
                     let wm = wm.read().await;
-                    let info = wm.get_wallet_info(&wallet_id.0);
-                    if info.is_some_and(|i| i.core_wallet.synced_height() < r.target) {
-                        self.publish_replay(wallet_id, r.reached, r.target, false);
+                    let scanned =
+                        (wm.get_wallet_info(&wallet_id.0)).map(|i| i.core_wallet.synced_height());
+                    if scanned.is_some_and(|h| h < r.target) {
+                        self.publish_replay(wallet_id, r.reached, r.target, false, scanned);
                     }
                 }
                 self.refresh_wallet_state(&manager, wallet_id).await;
