@@ -10,6 +10,8 @@
 //! The native parts (plugins, menus, tray) are added in [`native`] by `run`
 //! only: tests build the app on the mock runtime without them.
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub mod appimage;
 pub mod files;
 pub mod links;
 pub mod menu;

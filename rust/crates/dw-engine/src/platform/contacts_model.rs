@@ -98,6 +98,8 @@ pub(super) struct Request {
     pub(super) recipient: Identifier,
     /// `$createdAt`, UNIX ms.
     pub(super) created_at: u64,
+    /// It came through DashPay's private store, not as a document.
+    pub(super) private: bool,
 }
 
 impl From<&ContactRequest> for Request {
@@ -106,6 +108,7 @@ impl From<&ContactRequest> for Request {
             sender: r.sender_id,
             recipient: r.recipient_id,
             created_at: r.created_at,
+            private: r.came_privately(),
         }
     }
 }
@@ -155,8 +158,10 @@ impl OwnerContacts {
 pub(super) type WalletContacts = BTreeMap<Identifier, OwnerContacts>;
 
 /// The wallet's contacts from the library's state.
-/// How a contact payment's payee relates to the payer (`payee_state`).
-pub(crate) type Payee = Option<(Relation, ChannelState)>;
+/// How a contact payment's payee relates to the payer (`payee_state`): the
+/// relation, the channel, and whether its request to us came privately
+/// (#1298), which this app does not accept.
+pub(crate) type Payee = Option<(Relation, ChannelState, bool)>;
 
 /// `pair.1`'s relation and channel in `contacts`; `updating`: the read was
 /// stale, so a missing identity is `platform.unavailable`.
@@ -173,7 +178,10 @@ fn payee_in(
         }
         .into());
     };
-    Ok(owned.get(&pair.1).map(|e| (e.relation, e.channel)))
+    Ok(
+        (owned.get(&pair.1))
+            .map(|e| (e.relation, e.channel, e.incoming.is_some_and(|r| r.private))),
+    )
 }
 
 pub(super) fn wallet_contacts(info: &PlatformWalletInfo, id: &WalletId) -> WalletContacts {
