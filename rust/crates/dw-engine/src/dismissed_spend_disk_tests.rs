@@ -810,6 +810,104 @@ fn a_chainlocked_spend_keeps_its_coin_when_the_payment_is_abandoned_unheard() {
     }
 }
 
+/// The #400 window for a coin the wallet loaded from its store: key-wallet
+/// holds no record of the transaction that funded A, so W's record never
+/// names A. A stays spent when P is abandoned.
+#[test]
+fn a_chainlocked_spend_keeps_a_loaded_coin_when_the_payment_is_abandoned_unheard() {
+    use dash_spv::EventHandler;
+    use platform_wallet::changeset::PlatformWalletPersistence;
+    for lock_first in [false, true] {
+        let (_dir, engine, session, id) = engine_wallet();
+        let to: Vec<Address> = (0..COINS)
+            .map(|_| fresh_address(&engine, &session, id))
+            .collect();
+        let funded = funding(7, &to, COIN);
+        mined(&engine, &session, id, FUNDED_AT, vec![funded.clone()]);
+        mined(&engine, &session, id, TIP, vec![foreign()]);
+        let session = reopen(&engine, session);
+        let a = OutPoint::new(funded.txid(), 0);
+        let payment = send(
+            &engine,
+            &session,
+            id,
+            CoinSource::Outpoints(vec![a]),
+            COIN / 2,
+            false,
+        );
+        mempool(&engine, &session, id, &payment);
+        assert!(!held(&engine, &session, id).contains(&a), "P spends A");
+        let winner = super::spend_of(
+            a,
+            vec![
+                (elsewhere(), COIN / 2),
+                (fresh_address(&engine, &session, id).script_pubkey(), 10_000),
+            ],
+        );
+        let w = winner.txid();
+        let height = TIP + 1;
+        let events = unheard(&engine, &session, move |wm| {
+            Box::pin(async move {
+                let block = block_with(vec![winner]);
+                let lock = ChainLock {
+                    block_height: height,
+                    block_hash: block.block_hash(),
+                    signature: BLSSignature::from([0; 96]),
+                };
+                if lock_first {
+                    wm.apply_chain_lock(lock.clone());
+                }
+                wm.process_block_for_wallets(
+                    &block,
+                    block.block_hash(),
+                    height,
+                    &BTreeSet::from([id.0]),
+                )
+                .await;
+                wm.update_wallet_synced_height(&id.0, height);
+                if !lock_first {
+                    wm.apply_chain_lock(lock);
+                }
+            })
+        });
+        let before = spend_story(&engine, &session, id, a, w);
+        let s = Arc::clone(&session);
+        let txid = payment.txid();
+        let abandoned = engine.block_on(session.on_runtime(async move {
+            let manager = s.manager()?;
+            s.abandon_inner(&manager, id, txid).await
+        }));
+        let released = session.hub.last_release.lock().unwrap().take();
+        for event in &events {
+            session.hub.on_wallet_event(event);
+        }
+        session.hub.settle_rereads();
+        session.live().unwrap().persister.flush(id.0).unwrap();
+        let in_session = held(&engine, &session, id).contains(&a);
+        let session = reopen(&engine, session);
+        let after_restart = held(&engine, &session, id).contains(&a);
+        let offered = spendable(&engine, &session, id, a);
+        let story = format!(
+            "lock first {lock_first}: abandon {abandoned:?}, released {released:?}\n\
+             before the abandon: {before}\n\
+             A held in session {in_session}, after a restart {after_restart}, spendable {offered}"
+        );
+        assert!(
+            !released.as_ref().is_some_and(|r| r.contains(&a)),
+            "W spends A: the abandon never stores it released\n{story}"
+        );
+        assert!(
+            !in_session,
+            "W spends A: not given back in this session\n{story}"
+        );
+        assert!(
+            !after_restart,
+            "W spends A: not given back after a restart\n{story}"
+        );
+        assert!(!offered, "W spends A: never offered\n{story}");
+    }
+}
+
 /// Runs `op` on the session's wallet manager, then hands the hub the
 /// events it emitted and waits for the store of every wallet in `wallets`.
 fn deliver_all<F>(engine: &Engine, session: &NetworkSession, wallets: &[WalletId], op: F)

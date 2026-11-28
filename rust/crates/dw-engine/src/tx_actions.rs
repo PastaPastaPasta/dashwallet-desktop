@@ -2885,11 +2885,11 @@ impl NetworkSession {
             // The hub may not have heard yet of a block key-wallet processed
             // (#400): what key-wallet holds under this lock decides. A coin
             // a ChainLocked record spent before the lock dropped it stays
-            // spent, and so does every input of a planned payment key-wallet
-            // already dropped as beaten, the history not told, unless
-            // key-wallet gave it back: the block that beat it may be
-            // ChainLocked, its record and its observed spends gone. The
-            // sweep's own event frees in the store what it gave back.
+            // spent. So does every input of a planned payment key-wallet held
+            // this session and has since dropped as beaten, the history not
+            // told, unless key-wallet gave it back: the block that beat it
+            // may be ChainLocked, its record and its observed spends gone.
+            // The sweep's own event frees in the store what it released.
             let unheard: Vec<OutPoint> = self.hub.history.read_wallet(&wallet, |h| {
                 let core = &info.core_wallet;
                 let accounts = core.accounts.all_accounts();
@@ -2904,20 +2904,18 @@ impl NetworkSession {
                     .filter(|o| info.finalized_spends.contains(o));
                 let swept = (planned.iter())
                     .filter(|t| {
-                        core.is_dismissed(t)
+                        h.session_held.contains(*t)
+                            && core.is_dismissed(t)
                             && !h.swept.contains(*t)
                             && !h.abandoned_here.contains(*t)
                             && !accounts.iter().any(|a| a.transactions().contains_key(*t))
                     })
                     .flat_map(inputs)
                     .filter(|o| {
-                        let funded = (accounts.iter()).any(|a| {
-                            a.has_transaction(&o.txid) || a.transaction_is_finalized(&o.txid)
-                        });
-                        let given_back = (accounts.iter())
+                        !(accounts.iter())
+                            .filter(|a| !a.managed_account_type().is_contact_owned())
                             .filter_map(|a| a.as_funds())
-                            .any(|f| f.utxos.contains_key(o));
-                        funded && !given_back
+                            .any(|f| f.utxos.contains_key(o))
                     });
                 finalized.chain(swept).collect()
             });
