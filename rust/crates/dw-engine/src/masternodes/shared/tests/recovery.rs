@@ -116,9 +116,8 @@ impl Fx {
         }
         // The wallet saw the coins spent: no claim holds them now.
         let unspent = self
-            .run(self.session.op_view(self.wallets[w]))
-            .unwrap()
-            .unspent;
+            .run(self.session.unspent_outpoints(self.wallets[w]))
+            .unwrap();
         self.session
             .spends
             .retain_unspent(&self.wallets[w], &unspent);
@@ -478,7 +477,8 @@ fn test_recovery_refuses_a_fork_kept_input_when_the_height_has_recovered() {
     let id = abandoned_participant(&f);
     let (_, txid) = fork_without_wallet_event(&f, &id, true, true);
     assert_abandon_cannot_spend(&f, &id);
-    f.history_edit(1, txid, |e| assert!(e.context.block_info().is_some()));
+    // The recovery read finds the fork from the spend key-wallet lost (#1200).
+    f.history_edit(1, txid, |e| assert!(e.context.block_info().is_none()));
 }
 
 #[test]

@@ -976,7 +976,7 @@ fn a_beaten_payment_without_change_keeps_its_other_coin_out_until_it_is_abandone
 }
 
 /// The coins the engine lists for coin control, locked ones too.
-fn listed_coins(
+pub(super) fn listed_coins(
     engine: &Engine,
     session: &Arc<NetworkSession>,
     id: WalletId,
@@ -1549,11 +1549,12 @@ fn a_stored_spends_read_missing_the_winner_keeps_the_coin_a_beaten_payment_spent
     a_load_missing_the_winner_keeps_the_coin_back(true);
 }
 
-/// A load that cannot read a stored record unrelated to the payment claims
-/// nothing (as before #88, the funding block credits the coins the payment
-/// spent again); the next clean load claims them back.
+/// A load that cannot read one stored record still claims the payment from
+/// its sent mark (#1221): the funding block does not credit the coins the
+/// payment spent, and a later clean load keeps them claimed.
 #[test]
-fn a_load_with_an_unreadable_record_claims_nothing_until_a_clean_load() {
+fn a_load_with_an_unreadable_record_keeps_the_payments_coins_out() {
+    let _gate = fault_gate();
     let (_dir, engine, session, id, paid) = wallet_funded_unmined();
     let other = funding(8, &[fresh_address(&engine, &session, id)], COIN);
     mempool(&engine, &session, id, &other);
@@ -1569,21 +1570,26 @@ fn a_load_with_an_unreadable_record_claims_nothing_until_a_clean_load() {
     mempool(&engine, &session, id, &payment);
     wait_stored(&session, id, &[other.txid(), payment.txid()]);
 
+    crate::history_ops::FAULT_HITS.store(0, std::sync::atomic::Ordering::Relaxed);
     engine.block_on(session.unload_wallet(id)).unwrap();
     *session.hub.unreadable_record.lock().unwrap() = (Some(other.txid()), Some(other.txid()));
     engine.block_on(session.load_wallet(id)).unwrap();
-    mined(&engine, &session, id, TIP, vec![paid]);
+    assert!(
+        crate::history_ops::FAULT_HITS.load(std::sync::atomic::Ordering::Relaxed) > 0,
+        "the unreadable record was read"
+    );
+    mined(&engine, &session, id, TIP, vec![paid.clone()]);
     let partial = held(&engine, &session, id);
     assert!(
-        partial.contains(&a) && partial.contains(&b),
-        "no claim: {partial:?}"
+        !partial.contains(&a) && !partial.contains(&b),
+        "claimed despite the unread record: {partial:?}"
     );
 
     let session = reopen(&engine, session);
     let clean = held(&engine, &session, id);
     assert!(
         !clean.contains(&a) && !clean.contains(&b),
-        "claimed again: {clean:?}"
+        "still claimed: {clean:?}"
     );
     assert_holds(&engine, &session, id, &clean, "a clean load");
 }
@@ -1612,6 +1618,164 @@ fn pending_payment_of_one_coin() -> (
     mempool(&engine, &session, id, &payment);
     wait_stored(&session, id, &[payment.txid()]);
     (dir, engine, session, id, payment, a, paid)
+}
+
+fn reset_faults() {
+    crate::history_ops::FAULT_HITS.store(0, std::sync::atomic::Ordering::Relaxed);
+    *crate::history_ops::FORCE_UNREADABLE.lock().unwrap() = None;
+    *crate::history_ops::FAIL_SENT_MARKS.lock().unwrap() = None;
+}
+
+/// Holds [`crate::history_ops::FAULT_GATE`] for the rest of the test.
+fn fault_gate() -> std::sync::MutexGuard<'static, ()> {
+    crate::history_ops::FAULT_GATE
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+}
+
+fn faults_hit() -> bool {
+    crate::history_ops::FAULT_HITS.load(std::sync::atomic::Ordering::Relaxed) > 0
+}
+
+/// Shortens `txid`'s stored key so the listing cannot name it (#1220).
+fn shorten_txid(session: &NetworkSession, txid: Txid) {
+    let path = session.data_dir().join(crate::session::WALLET_DB_FILE);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    conn.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+    let n = conn
+        .execute(
+            "UPDATE core_transactions SET txid = x'aa' WHERE txid = ?1",
+            [txid.as_byte_array().as_slice()],
+        )
+        .unwrap();
+    assert_eq!(n, 1, "the winner's row was shortened");
+}
+
+fn refused(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId, source: CoinSource) {
+    let err = engine
+        .block_on(session.max_spendable(id, source, crate::send::FeeMode::PerKb(1_000)))
+        .unwrap_err();
+    let text = err.to_string();
+    match err {
+        crate::EngineError::Send(crate::send::SendFailure::RecordUnreadable) => {}
+        other => panic!("expected a restart refusal, got {other}"),
+    }
+    assert!(text.contains("open it again"), "{text}");
+}
+
+/// #1221: the payment's own record cannot be read. Its coin stays out of the
+/// balance and of selection after the funding block is scanned, a send of
+/// it is refused, and a coin credited in the session is in the store after
+/// the next open. `later` opens the wallet again in the same session.
+fn unreadable_payment_keeps_its_coin(later: bool) {
+    let _gate = fault_gate();
+    let (_dir, engine, session, id, payment, a, paid) = pending_payment_of_one_coin();
+    reset_faults();
+    *crate::history_ops::FORCE_UNREADABLE.lock().unwrap() = Some((
+        session.data_dir().join(crate::session::WALLET_DB_FILE),
+        payment.txid(),
+    ));
+    let session = match later {
+        true => {
+            engine.block_on(session.unload_wallet(id)).unwrap();
+            engine.block_on(session.load_wallet(id)).unwrap();
+            session
+        }
+        false => reopen(&engine, session),
+    };
+    assert!(faults_hit(), "the unreadable record was read");
+    assert!(
+        !held(&engine, &session, id).contains(&a),
+        "the payment's coin is claimed from its mark"
+    );
+    mined(&engine, &session, id, TIP, vec![paid]);
+    assert!(
+        !held(&engine, &session, id).contains(&a),
+        "still claimed after the funding block"
+    );
+    refused(&engine, &session, id, CoinSource::Outpoints(vec![a]));
+    let gift = funding(9, &[fresh_address(&engine, &session, id)], COIN);
+    let gift_coin = OutPoint::new(gift.txid(), 0);
+    mempool(&engine, &session, id, &gift);
+    wait_stored(&session, id, &[gift.txid()]);
+    *crate::history_ops::FORCE_UNREADABLE.lock().unwrap() = None;
+    let session = reopen(&engine, session);
+    assert!(
+        stored_unspent(&session, id, gift_coin),
+        "the coin credited in that session is in the store"
+    );
+    assert!(!held(&engine, &session, id).contains(&a));
+}
+
+#[test]
+fn an_unreadable_payment_record_keeps_its_coin_when_the_wallet_is_opened_later() {
+    unreadable_payment_keeps_its_coin(true);
+}
+
+#[test]
+fn an_unreadable_payment_record_keeps_its_coin_at_session_open() {
+    unreadable_payment_keeps_its_coin(false);
+}
+
+/// #1221: the sent marks cannot be read. Nothing is sent until a restart,
+/// and the injected fault is the reason.
+#[test]
+fn a_database_error_while_reading_marks_refuses_sends() {
+    let _gate = fault_gate();
+    let (_dir, engine, session, id, _payment, a, _paid) = pending_payment_of_one_coin();
+    reset_faults();
+    *crate::history_ops::FAIL_SENT_MARKS.lock().unwrap() =
+        Some(session.data_dir().join(crate::session::WALLET_DB_FILE));
+    let session = reopen(&engine, session);
+    assert!(faults_hit(), "the mark read failed");
+    assert!(
+        (session.hub.history).read_wallet(&id, |h| h.marks_unread),
+        "the load recorded the failed mark read"
+    );
+    refused(&engine, &session, id, CoinSource::Outpoints(vec![a]));
+    refused(&engine, &session, id, CoinSource::Any);
+}
+
+/// #1220: the mined winner's stored key is one byte. The history load (what
+/// a session open and a wallet opened later both run) restores no claim, so
+/// the other coin the payment spent stays counted. The wallet stays loaded:
+/// re-reading that key through the persister is a separate failure.
+fn a_short_txid_restores_no_claim(session_open: bool) {
+    let _gate = fault_gate();
+    let (_dir, engine, session, id, b, _held_before, winner) =
+        beaten_payment_with_its_other_coin_back();
+    reset_faults();
+    shorten_txid(&session, winner);
+    if session_open {
+        engine.block_on(session.load_history()).unwrap();
+    } else {
+        engine.block_on(session.load_history_for(vec![id])).unwrap();
+    }
+    assert!(faults_hit(), "the short key was noticed");
+    assert!(
+        (session.hub.history).read_wallet(&id, |h| h.listing_gap),
+        "the listing is incomplete"
+    );
+    assert!(
+        held(&engine, &session, id).contains(&b),
+        "no claim: the other coin stays counted"
+    );
+    assert!(
+        stored_unspent(&session, id, b),
+        "the other coin is not stored spent"
+    );
+}
+
+#[test]
+fn a_short_txid_restores_no_claim_when_the_wallet_is_opened_later() {
+    a_short_txid_restores_no_claim(true);
+}
+
+#[test]
+fn a_short_txid_restores_no_claim_at_session_open() {
+    a_short_txid_restores_no_claim(false);
 }
 
 fn try_abandon(
@@ -1826,6 +1990,180 @@ fn an_interrupted_abandon_keeps_the_coin_if_another_wallet_stored_the_payment_mi
     assert!(record_stored(&session, id, txid));
     assert_eq!(stored_spent(&session, id, a), Some(true));
     assert!(!spendable(&engine, &session, id, a));
+}
+
+/// #1210: an interrupted Abandon of P, to a second wallet, marked P's
+/// pending child C too, which spends P's change and another coin X. Once
+/// the second wallet stores P mined, the load keeps P and C: C may still
+/// settle, so X stays spent and is never offered, and C loads pending, not
+/// abandoned, so it can be abandoned again.
+#[test]
+fn an_interrupted_abandon_keeps_the_pending_child_of_a_payment_mined_elsewhere() {
+    use super::own_spend_disk_tests::send_to;
+
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let (a, x) = (OutPoint::new(paid.txid(), 0), OutPoint::new(paid.txid(), 1));
+    let other = second_wallet(&engine, &session);
+    let to = fresh_address(&engine, &session, other).to_string();
+    let p = send_to(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![a]),
+        &to,
+        COIN / 2,
+        false,
+    );
+    mempool(&engine, &session, id, &p);
+    let change = change_of(&p, &own_scripts(&engine, &session, id));
+    let c = send(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![change, x]),
+        COIN,
+        false,
+    );
+    mempool(&engine, &session, id, &c);
+    wait_stored(&session, id, &[p.txid(), c.txid()]);
+    fail_the_next_sweep(&session);
+    assert!(try_abandon(&engine, &session, id, p.txid()).is_err());
+    assert!(abandon_marked(&session, id, p.txid()));
+    assert!(abandon_marked(&session, id, c.txid()), "C is marked with P");
+
+    mined(&engine, &session, other, TIP + 1, vec![p.clone()]);
+    eventually("the recipient stores the mined payment", || {
+        use platform_wallet::changeset::PlatformWalletPersistence;
+        (session.live().unwrap().persister)
+            .get_core_tx_record(other.0, &p.txid())
+            .unwrap()
+            .is_some_and(|r| r.context.block_info().is_some())
+    });
+    finish_now(&session, id).unwrap();
+    assert!(record_stored(&session, id, p.txid()), "P is swept");
+    assert!(record_stored(&session, id, c.txid()), "C is swept");
+    assert_eq!(stored_spent(&session, id, x), Some(true), "X is released");
+    assert!(!abandon_marked(&session, id, c.txid()), "C's mark stays");
+
+    let session = reopen(&engine, session);
+    assert!(
+        record_stored(&session, id, c.txid()),
+        "C is swept at the open"
+    );
+    assert_eq!(stored_spent(&session, id, x), Some(true), "X is released");
+    assert!(
+        (session.hub.history.get(&id, &c.txid())).is_some_and(|e| !e.is_abandoned()),
+        "C loads abandoned"
+    );
+    assert!(!held(&engine, &session, id).contains(&x), "X is counted");
+    assert!(!spendable(&engine, &session, id, x), "X is offered");
+    super::own_spend_disk_tests::start_spv(&engine, &session);
+    let extras = (engine.block_on(session.tx_detail_extras(id, c.txid()))).unwrap();
+    assert!(extras.can_abandon, "{extras:?}");
+}
+
+/// Stores a lock row for `tx` in the wallet store, `verified` or not.
+fn store_lock_row(session: &NetworkSession, id: WalletId, tx: &Transaction, verified: bool) {
+    use platform_wallet::changeset::PlatformWalletPersistence;
+    session.live().unwrap().persister.flush(id.0).unwrap();
+    let lock = dashcore::InstantLock {
+        txid: tx.txid(),
+        inputs: tx.input.iter().map(|i| i.previous_output).collect(),
+        ..Default::default()
+    };
+    let blob = bincode::serde::encode_to_vec(&lock, bincode::config::standard()).unwrap();
+    let conn = rusqlite::Connection::open(session.data_dir().join(crate::session::WALLET_DB_FILE))
+        .unwrap();
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    conn.execute(
+        "INSERT OR REPLACE INTO core_instant_locks (wallet_id, txid, islock_blob, verified) \
+         VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![&id.0[..], AsRef::<[u8]>::as_ref(&tx.txid()), blob, verified],
+    )
+    .unwrap();
+}
+
+/// A payment whose Abandon stopped after its mark, with a lock row of it
+/// stored `verified` or not, after a restart with the SPV running.
+fn interrupted_abandon_with_a_lock_row(
+    verified: bool,
+) -> (
+    tempfile::TempDir,
+    Engine,
+    Arc<NetworkSession>,
+    WalletId,
+    Transaction,
+    OutPoint,
+) {
+    let (dir, engine, session, id, payment, a, _paid) = pending_payment_of_one_coin();
+    fail_the_next_sweep(&session);
+    assert!(try_abandon(&engine, &session, id, payment.txid()).is_err());
+    assert!(abandon_marked(&session, id, payment.txid()));
+    store_lock_row(&session, id, &payment, verified);
+    let session = reopen(&engine, session);
+    super::own_spend_disk_tests::start_spv(&engine, &session);
+    (dir, engine, session, id, payment, a)
+}
+
+/// #859: an interrupted Abandon of a payment whose only lock row is stored
+/// unverified, as V023 leaves every lock stored before it: the lock may be
+/// valid, so the open's sweep keeps the payment and its coin stays spent.
+/// Its marks go, so it isn't listed abandoned while it holds its coin, and
+/// Abandon is offered again: the way out.
+#[test]
+fn an_interrupted_abandon_under_an_unverified_lock_loads_pending_with_abandon_offered() {
+    let (_dir, engine, session, id, payment, a) = interrupted_abandon_with_a_lock_row(false);
+    let txid = payment.txid();
+    assert!(record_stored(&session, id, txid), "the payment is swept");
+    assert!(!spendable(&engine, &session, id, a), "A is offered");
+    assert!(!held(&engine, &session, id).contains(&a), "A is counted");
+    assert!(!abandon_marked(&session, id, txid), "the mark stays");
+    assert!(
+        (session.hub.history.get(&id, &txid)).is_some_and(|e| !e.is_abandoned()),
+        "listed abandoned while its coin stays spent"
+    );
+    let extras = engine.block_on(session.tx_detail_extras(id, txid)).unwrap();
+    assert!(extras.can_abandon, "{extras:?}");
+    assert!(
+        sent_marks(&session, id).contains(&txid),
+        "its claim is gone"
+    );
+
+    let session = reopen(&engine, session);
+    assert!(record_stored(&session, id, txid), "swept at the next open");
+    assert!(!spendable(&engine, &session, id, a), "A is offered");
+    super::own_spend_disk_tests::start_spv(&engine, &session);
+    assert_eq!(
+        try_abandon(&engine, &session, id, txid).unwrap(),
+        BTreeSet::from([txid])
+    );
+    assert!(
+        (session.hub.history.get(&id, &txid)).is_some_and(|e| e.is_abandoned()),
+        "abandoned again"
+    );
+}
+
+/// #859: the same with the lock row stored verified: the payment stays
+/// locked, keeps its coin, and Abandon refuses it.
+#[test]
+fn an_interrupted_abandon_under_a_verified_lock_keeps_the_payment_locked() {
+    let (_dir, engine, session, id, payment, a) = interrupted_abandon_with_a_lock_row(true);
+    let txid = payment.txid();
+    assert!(record_stored(&session, id, txid), "the payment is swept");
+    assert!(!spendable(&engine, &session, id, a), "A is offered");
+    assert!(
+        (session.hub.history.get(&id, &txid))
+            .is_some_and(|e| e.instant_locked && !e.is_abandoned()),
+        "not listed locked"
+    );
+    assert!(matches!(
+        try_abandon(&engine, &session, id, txid),
+        Err(crate::EngineError::TxActionRefused(
+            crate::tx_actions::TxActionRefusal::InstantLocked
+        ))
+    ));
+    assert!(!spendable(&engine, &session, id, a), "A is offered");
 }
 
 /// An abandoned payment relayed again unlocked by a peer is ignored. Its
@@ -3566,6 +3904,21 @@ pub(super) fn reconciles_done(engine: &Engine, session: &NetworkSession) {
     }
 }
 
+/// Waits for every deferred-drop drain a close or removal started (#1216).
+/// The drain takes the waiting drops out, then puts back any another wallet
+/// still holds up; reading them in between sees an empty set.
+fn drains_done(engine: &Engine, session: &NetworkSession) {
+    loop {
+        let started = std::mem::take(&mut *session.hub.drains.lock().unwrap());
+        if started.is_empty() {
+            return;
+        }
+        for drain in started {
+            engine.block_on(drain).unwrap();
+        }
+    }
+}
+
 /// Whether the history shows `txid`, not abandoned.
 pub(super) fn live_in_history(session: &NetworkSession, id: WalletId, txid: Txid) -> bool {
     (session.hub.history.get(&id, &txid)).is_some_and(|e| !e.is_abandoned())
@@ -4389,9 +4742,11 @@ fn a_swept_payments_child_stays_when_a_fork_the_hub_has_not_heard_passes_its_hei
     // C again.
     swept_child_after_its_take_then(change, |engine, session, id, kept| {
         use dash_spv::EventHandler;
+        // The reconcile finds the fork from what key-wallet lost (#1200), or
+        // the late event applies it.
+        let heard = session.hub.truncations();
         reconciled(engine, session, id);
         kept(" by a drop before the hub heard the fork");
-        let heard = session.hub.truncations();
         for event in lagging.lock().unwrap().iter() {
             session.hub.on_wallet_event(event);
         }
@@ -5508,11 +5863,16 @@ fn a_drop_waiting_for_another_wallet_goes_when_that_wallet_is_closed_or_removed(
         } else {
             engine.block_on(session.unload_wallet(other)).unwrap();
         }
+        // The close's drain takes the waiting drop out and, while a third
+        // wallet is still unread, puts it back. The set is empty in between
+        // (#1216).
+        drains_done(&engine, &session);
         if let Some(third) = third {
             reconciled(&engine, &session, id);
             assert!(live_in_history(&session, id, p.txid()));
             assert!(session.hub.deferred_drop_wallets().contains(&id));
             engine.block_on(session.unload_wallet(third)).unwrap();
+            drains_done(&engine, &session);
         }
         eventually(&format!("{case}: the drop goes"), || {
             !live_in_history(&session, id, p.txid())
@@ -7502,4 +7862,184 @@ fn a_later_sweep_fills_the_winners_block_and_a_load_prunes_unneeded_notes() {
     let session = reopen(&engine, session);
     assert_eq!(swept_by_note(&session, id, lone.txid()), None, "pruned");
     assert!(swept_by_note(&session, id, p.txid()).is_some(), "kept");
+}
+
+/// A transaction that is not the wallet's, spending an outpoint of its own.
+fn foreign_spending(seed: u8) -> Transaction {
+    Transaction {
+        input: funding(seed, &[], 0).input,
+        ..foreign()
+    }
+}
+
+/// Key-wallet follows a fork to `TIP + 1` that the hub has not heard: the
+/// blocks above go, and the new branch's `blocks` are processed after.
+fn fork_unheard(
+    engine: &Engine,
+    session: &NetworkSession,
+    id: WalletId,
+    blocks: Vec<(u32, Vec<Transaction>)>,
+) {
+    let manager = session.manager().unwrap();
+    engine.block_on(async move {
+        let wm = manager.wallet_manager_arc();
+        let mut wm = wm.write().await;
+        wm.truncate_above(TIP + 1).unwrap();
+        for (height, txs) in blocks {
+            let block = super::block_with(txs);
+            wm.process_block_for_wallets(
+                &block,
+                block.block_hash(),
+                height,
+                &BTreeSet::from([id.0]),
+            )
+            .await;
+            wm.update_wallet_synced_height(&id.0, height);
+        }
+    });
+}
+
+/// #907: D, held, is spent at `TIP + 2` in block B above the ChainLock. A
+/// held report reads key-wallet's spends and pauses before the header
+/// chain's: a fork the hub does not hear replaces B with B', which spends
+/// nothing of the wallet's, and B' is ChainLocked. The paused report goes
+/// on and reads B' at `TIP + 2`: it notes no spend of D in B', and neither
+/// does the next refresh, nor the one after a reopen: D stays held.
+#[test]
+fn a_fork_between_a_held_reports_observation_and_its_header_read_writes_no_note_on_the_replacement_block()
+ {
+    let (_dir, engine, session, id, d, paid, w_block) = settled_holding_d();
+    let x = paid.output[d.vout as usize].value;
+    let spend = foreign_winner(&engine, &session, id, &paid, &[d]);
+    let b = super::block_with(vec![spend.clone()]).block_hash();
+    header_chain(&session, &[(TIP + 1, w_block), (TIP + 2, b)]);
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *session.hub.pause_held_report.lock().unwrap() = Some(Arc::clone(&pause));
+    mined(&engine, &session, id, TIP + 2, vec![spend]);
+    assert!(
+        pause.wait_reached(std::time::Duration::from_secs(20)),
+        "the block's reconcile reports what is held"
+    );
+    assert_eq!(observed(&engine, &session, id).get(&d), Some(&(TIP + 2)));
+
+    let other = foreign_spending(0x72);
+    let replacement = super::block_with(vec![other.clone()]).block_hash();
+    let chain = [(TIP + 1, w_block), (TIP + 2, replacement)];
+    fork_unheard(&engine, &session, id, vec![(TIP + 2, vec![other])]);
+    header_chain(&session, &chain);
+    chain_lock(&engine, &session, id, TIP + 2, replacement);
+    pause.release.notify_one();
+    reconciles_done(&engine, &session);
+    reconciled(&engine, &session, id);
+
+    let no_note_on_the_replacement = |session: &NetworkSession, state: &str| {
+        let rows = spend_rows(session, id);
+        assert!(
+            (rows.values().flatten()).all(|row| {
+                (crate::history::SpendNote::decode(row)).is_none_or(|n| n.block != replacement)
+            }),
+            "{state}: a note binds B': {rows:?}"
+        );
+        assert!(session.hub.dropped_holds(id).contains(&d), "{state}");
+        assert_eq!(held_total(session, id), (x, 0), "{state}: D is held");
+    };
+    no_note_on_the_replacement(&session, "refreshed");
+    let session = reopen(&engine, session);
+    reload_with_headers(&engine, &session, id, &chain);
+    reconciled(&engine, &session, id);
+    no_note_on_the_replacement(&session, "reopened");
+}
+
+/// #907: P, swept for W, a spend of A the history doesn't hold, holds D.
+/// W is mined at `TIP + 1` in block B, above the ChainLock. SPV reports a
+/// ChainLock of `TIP + 2` on another branch, whose header at `TIP + 1` is
+/// B', before key-wallet follows the fork: its spend of A seen in B proves
+/// nothing, before and after a reopen. Once key-wallet follows the new
+/// branch, and W is mined there and ChainLocked, D awaits nothing.
+#[test]
+fn a_contested_coins_spend_in_a_block_a_fork_replaced_keeps_the_wallet_awaiting_beside_another_branchs_chainlock()
+ {
+    let (_dir, engine, session, id, d, paid, w) = child_dropped_holding_d_beside_its_winner();
+    let x = paid.output[d.vout as usize].value;
+    let b = super::block_with(vec![w.clone()]).block_hash();
+    header_chain(&session, &[(TIP + 1, b)]);
+    mined(&engine, &session, id, TIP + 1, vec![w.clone()]);
+    reconciled(&engine, &session, id);
+    assert_eq!(held_report(&session, id), (x, 0, true), "W mined in B");
+
+    let other = foreign_spending(0x71);
+    let replaced = super::block_with(vec![other.clone()]).block_hash();
+    let next = foreign_spending(0x73);
+    let next_block = super::block_with(vec![next.clone()]).block_hash();
+    let chain = [(TIP + 1, replaced), (TIP + 2, next_block)];
+    header_chain(&session, &chain);
+    session.hub.note_chainlock(TIP + 2, next_block);
+    session.hub.tracker().set_chainlock_height(TIP + 2);
+    reconciled(&engine, &session, id);
+    assert_eq!(
+        held_report(&session, id),
+        (x, 0, true),
+        "B replaced, another branch's ChainLock past it"
+    );
+
+    let session = reopen(&engine, session);
+    reload_with_headers(&engine, &session, id, &chain);
+    session.hub.note_chainlock(TIP + 2, next_block);
+    session.hub.tracker().set_chainlock_height(TIP + 2);
+    reconciled(&engine, &session, id);
+    assert_eq!(held_report(&session, id), (x, 0, true), "reopened");
+
+    super::deliver(&engine, &session, id, |wm| {
+        Box::pin(async move {
+            wm.truncate_above(TIP).unwrap();
+        })
+    });
+    mined(&engine, &session, id, TIP + 1, vec![other]);
+    mined(&engine, &session, id, TIP + 2, vec![next]);
+    let again = super::block_with(vec![w.clone()]).block_hash();
+    header_chain(
+        &session,
+        &[(TIP + 1, replaced), (TIP + 2, next_block), (TIP + 3, again)],
+    );
+    mined(&engine, &session, id, TIP + 3, vec![w]);
+    reconciled(&engine, &session, id);
+    assert_eq!(held_report(&session, id), (x, 0, true), "W mined again");
+    chain_lock(&engine, &session, id, TIP + 3, again);
+    reconciled(&engine, &session, id);
+    assert_eq!(
+        held_report(&session, id),
+        (x, 0, false),
+        "W ChainLocked on the new branch"
+    );
+}
+
+/// #907: D, held, is spent at `TIP + 2` in block B above the ChainLock,
+/// and the spend is noted. The app restarts before B's ChainLock: the
+/// note, not final, keeps the wallet awaiting B, until B is ChainLocked.
+#[test]
+fn a_held_coins_unfinal_spend_note_keeps_the_wallet_awaiting_after_a_reopen() {
+    let (_dir, engine, session, id, d, paid, w_block) = settled_holding_d();
+    let spend = foreign_winner(&engine, &session, id, &paid, &[d]);
+    let b = super::block_with(vec![spend.clone()]).block_hash();
+    let chain = [(TIP + 1, w_block), (TIP + 2, b)];
+    header_chain(&session, &chain);
+    mined(&engine, &session, id, TIP + 2, vec![spend]);
+    reconciled(&engine, &session, id);
+    let note = spend_note(&session, id, d).expect("the spend is noted");
+    assert_eq!((note.height, note.block), (TIP + 2, b));
+    assert_eq!(held_report(&session, id), (0, 0, true), "not final");
+
+    let session = reopen(&engine, session);
+    reload_with_headers(&engine, &session, id, &chain);
+    reconciled(&engine, &session, id);
+    assert_eq!(spend_note(&session, id, d), Some(note));
+    assert!(
+        held_report(&session, id).2,
+        "reopened, B not final: {:?}",
+        held_report(&session, id)
+    );
+
+    chain_lock(&engine, &session, id, TIP + 2, b);
+    reconciled(&engine, &session, id);
+    assert!(!held_report(&session, id).2, "B ChainLocked");
 }

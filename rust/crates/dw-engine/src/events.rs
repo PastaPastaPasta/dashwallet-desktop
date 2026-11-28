@@ -128,6 +128,13 @@ pub enum EngineEvent {
         wallet_id: WalletId,
         change: PlatformChange,
     },
+    MoveProgress {
+        network: DashNetwork,
+        wallet_id: WalletId,
+        progress_id: u32,
+        stage: MoveStage,
+        status: MoveProgressStatus,
+    },
     /// DashPay news for the OS notifier (DP2-05): journal rows of the
     /// identity that this session added unread and that notify: never
     /// catch-up, our own accept or name, or a payment (the
@@ -190,6 +197,7 @@ impl EngineEvent {
     pub fn engine_side(&self) -> bool {
         match self {
             Self::Platform { .. }
+            | Self::MoveProgress { .. }
             | Self::Masternodes { .. }
             | Self::DashPayNews { .. }
             | Self::LeaseChanged { .. }
@@ -202,6 +210,23 @@ impl EngineEvent {
             _ => false,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MoveStage {
+    CheckTransfer,
+    CoreAssetLock,
+    ShieldedProof,
+    PlatformSubmission,
+    RefreshShielded,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MoveProgressStatus {
+    Running,
+    Done,
+    Pending,
+    Failed { code: String },
 }
 
 /// The domain of an [`EngineEvent::Platform`] signal (DASHPAY §3.5).
@@ -490,6 +515,9 @@ pub(crate) struct Truncated<'a> {
     /// height, out of a block now.
     pub unconfirmed: &'a [Txid],
     pub restored: ForkRestorations<'a>,
+    /// A check proved this fork though key-wallet's processed height did
+    /// not drop below the hub's: the replacement chain regained it first.
+    pub regained: bool,
 }
 
 /// Display name and creation time of a wallet (dw-appdb `wallets`).
@@ -587,6 +615,9 @@ pub(crate) struct SessionHub {
     /// coin: a lock key-wallet heard is noted before a restart forgets it
     /// (#749, Q81c C1).
     held_refresh: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    /// A held refresh was started and has not begun reading yet: another
+    /// request is covered by it.
+    pub(crate) held_refresh_queued: std::sync::atomic::AtomicBool,
     /// Tests: the balance rereads spawned and not yet done.
     #[cfg(test)]
     rereads_running: Arc<std::sync::atomic::AtomicUsize>,
@@ -673,6 +704,11 @@ pub(crate) struct SessionHub {
     /// Tests: the reconciles started, to wait for.
     #[cfg(test)]
     pub(crate) reconciles: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    /// Tests: the deferred-drop drains a wallet close or removal started,
+    /// to wait for. The drain takes the waiting drops out and may put them
+    /// back; a read in between sees none (#1216).
+    #[cfg(test)]
+    pub(crate) drains: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     /// Tests: the claim choices a lock started again, to wait for.
     #[cfg(test)]
     pub(crate) lock_reruns: Mutex<Vec<tokio::task::JoinHandle<()>>>,
@@ -712,6 +748,9 @@ pub(crate) struct SessionHub {
     /// Tests: the next history load's read of the dropped records fails.
     #[cfg(test)]
     pub(crate) fail_dropped_read: std::sync::atomic::AtomicBool,
+    /// Tests: the next history load's read of the fork marks fails.
+    #[cfg(test)]
+    pub(crate) fail_forks_read: std::sync::atomic::AtomicBool,
     /// Tests: the next history load's read of the store's put-back claims
     /// fails.
     #[cfg(test)]
@@ -849,6 +888,10 @@ pub(crate) struct SessionHub {
     /// Tests: as [`Self::pause_drop_proven`], at a payment's last recheck.
     #[cfg(test)]
     pub(crate) pause_drop_proven_last: Mutex<Option<Arc<crate::coins::TestPause>>>,
+    /// Tests: holds the next held report after its read of key-wallet's
+    /// spends, before the header chain's.
+    #[cfg(test)]
+    pub(crate) pause_held_report: Mutex<Option<Arc<crate::coins::TestPause>>>,
     /// Tests: holds the next truncation between its heights and the rest.
     #[cfg(test)]
     pub(crate) pause_truncation: Mutex<Option<(Arc<std::sync::Barrier>, Arc<std::sync::Barrier>)>>,
@@ -865,6 +908,10 @@ pub(crate) struct SessionHub {
     /// detection and again under the write lock
     /// (`NetworkSession::drop_dead_unmined`).
     truncations: std::sync::atomic::AtomicU64,
+    /// Each wallet's block-spend observations as the last fork check read
+    /// them from key-wallet ([`Self::detect_truncation`]). Only a fork
+    /// takes one away above key-wallet's finality boundary.
+    observed_spends: Mutex<HashMap<WalletId, BTreeMap<dashcore::OutPoint, u32>>>,
     /// The wallets unloaded or removed, and not added again: an event of
     /// one is stale, from before. Held through each event's application
     /// and through a wallet's unload, removal and admission, so an event
@@ -1052,6 +1099,7 @@ impl SessionHub {
             peers_up: OnceLock::new(),
             balance_reread: OnceLock::new(),
             held_refresh: OnceLock::new(),
+            held_refresh_queued: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             rereads_running: Arc::default(),
             lock_rerun: OnceLock::new(),
@@ -1085,6 +1133,8 @@ impl SessionHub {
             #[cfg(test)]
             reconciles: Mutex::new(Vec::new()),
             #[cfg(test)]
+            drains: Mutex::new(Vec::new()),
+            #[cfg(test)]
             lock_reruns: Mutex::new(Vec::new()),
             replay: OnceLock::new(),
             #[cfg(test)]
@@ -1117,6 +1167,8 @@ impl SessionHub {
             pin_progress: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             fail_dropped_read: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            fail_forks_read: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             fail_restored_read: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
@@ -1190,10 +1242,13 @@ impl SessionHub {
             #[cfg(test)]
             pause_drop_proven_last: Mutex::new(None),
             #[cfg(test)]
+            pause_held_report: Mutex::new(None),
+            #[cfg(test)]
             pause_truncation: Mutex::new(None),
             truncating: Mutex::new(()),
             rescan_cancels: std::sync::atomic::AtomicU64::new(0),
             truncations: std::sync::atomic::AtomicU64::new(0),
+            observed_spends: Mutex::new(HashMap::new()),
             unloaded: Mutex::new(HashSet::new()),
             abandon_batches: Mutex::new(HashMap::new()),
             #[cfg(test)]
@@ -1259,9 +1314,7 @@ impl SessionHub {
             return;
         }
         (self.held_locks.lock().unwrap_or_else(|p| p.into_inner())).insert(lock.txid, inputs);
-        if let Some(refresh) = self.held_refresh.get() {
-            refresh();
-        }
+        self.refresh_held_reports();
     }
 
     /// The verified locks heard on the network that spend a coin of
@@ -1288,7 +1341,15 @@ impl SessionHub {
         if self.wallets_with_holds().is_empty() {
             return;
         }
-        if let Some(refresh) = self.held_refresh.get() {
+        self.refresh_held_reports();
+    }
+
+    /// Starts a refresh of the held reports of the wallets with holds,
+    /// unless one started has yet to begin.
+    fn refresh_held_reports(&self) {
+        if let Some(refresh) = self.held_refresh.get()
+            && !(self.held_refresh_queued).swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
             refresh();
         }
     }
@@ -2084,6 +2145,7 @@ impl SessionHub {
             .write()
             .unwrap_or_else(|p| p.into_inner())
             .remove(id);
+        lock(&self.observed_spends).remove(id);
         let mut lock_events = self.lock_events.lock().unwrap_or_else(|p| p.into_inner());
         let targets = lock_events.closed_targets.entry(*id).or_default();
         self.history.read(id, |txs| {
@@ -2174,6 +2236,7 @@ impl SessionHub {
     pub(crate) fn admit(&self, id: WalletId) -> bool {
         let mut unloaded = self.unloaded.lock().unwrap_or_else(|p| p.into_inner());
         let was = unloaded.remove(&id);
+        lock(&self.observed_spends).remove(&id);
         self.history.with_wallet(id, |h| {
             h.session_held.clear();
             h.held_here.clear();
@@ -2189,6 +2252,7 @@ impl SessionHub {
         let mut unloaded = self.unloaded.lock().unwrap_or_else(|p| p.into_inner());
         for id in ids {
             if unloaded.remove(&id) {
+                lock(&self.observed_spends).remove(&id);
                 self.restore.forget_wallet_checks(id, true);
                 self.history.with_wallet(id, |h| {
                     h.session_held.clear();
@@ -2202,6 +2266,7 @@ impl SessionHub {
     pub(crate) fn forget_wallet(&self, id: &WalletId) {
         let mut unloaded = self.unloaded.lock().unwrap_or_else(|p| p.into_inner());
         unloaded.insert(*id);
+        lock(&self.observed_spends).remove(id);
         let mut lock_events = self.lock_events.lock().unwrap_or_else(|p| p.into_inner());
         lock_events.loading.remove(id);
         lock_events.pending.remove(id);
@@ -2593,13 +2658,19 @@ impl SessionHub {
         accounts: &BTreeMap<AccountType, WalletCoreBalance>,
     ) -> bool {
         let detected = matches!(found.restored, ForkRestorations::Detected(_));
+        // The spends observed above the height went with the fork.
+        if let Some(observed) = lock(&self.observed_spends).get_mut(&id) {
+            observed.retain(|_, h| *h <= height);
+        }
         let lowered = {
             let mut map = self.wallets.write().unwrap_or_else(|p| p.into_inner());
             let state = map.entry(id).or_default();
             // An event is matched to a found truncation by its height
-            // alone. That holds while a truncation's event reaches the hub
-            // before the new chain's progress past its height does, so a
-            // truncation is never found above its own event's height.
+            // alone. A truncation found from a dropped height is never
+            // found above its own event's height while that event reaches
+            // the hub before the new chain's progress past it does. One
+            // found from what key-wallet lost can be: its event, lower,
+            // then applies again, and only lowers what the first lowered.
             let heard = !detected
                 && state.detected.is_some_and(|d| {
                     height == d || (height > d && state.processed_height <= height)
@@ -2607,7 +2678,7 @@ impl SessionHub {
             if heard || (!detected && state.detected.is_some_and(|d| height <= d)) {
                 state.detected = None;
             }
-            let news = !heard && (!detected || state.processed_height > height);
+            let news = !heard && (!detected || state.processed_height > height || found.regained);
             news.then(|| {
                 let catching_up = state.catching_up();
                 let from = state.scan_target.max(state.processed_height);
@@ -2669,10 +2740,19 @@ impl SessionHub {
     }
 
     /// Applies a truncation of wallet `id` that no event announced
-    /// (dash-spv truncates with its event monitor stopped): key-wallet's
-    /// processed height, read with `core` under the manager's lock, is
-    /// below the hub's. Only a truncation lowers it. Returns the height
-    /// when applied.
+    /// (dash-spv truncates with its event monitor stopped), read with
+    /// `core` under the manager's lock. Returns the height when applied.
+    ///
+    /// A fork shows in one of three ways. Key-wallet's processed height is
+    /// below the hub's: only a truncation lowers it. Or the replacement
+    /// chain regained that height before this check, and the fork shows in
+    /// what key-wallet lost: a transaction the history holds in a block
+    /// that is not final, which key-wallet held this session and now holds
+    /// no record of, or holds out of a block; or a block spend key-wallet
+    /// observed above the ChainLocks at the last check that it no longer
+    /// observes, whose coin it holds unspent again (only `truncate_above`
+    /// gives one back). The fork is applied at the lowest of key-wallet's
+    /// height and the heights those prove changed, less one.
     ///
     /// The history drops the transactions mined above that height that
     /// key-wallet no longer holds, and keeps those it holds out of a block
@@ -2694,22 +2774,41 @@ impl SessionHub {
     ) -> Option<u32> {
         use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
         let truncating = self.truncating.lock().unwrap_or_else(|p| p.into_inner());
-        let height = core.last_processed_height();
-        if !self
-            .wallet_state(&id)
-            .is_some_and(|s| height < s.processed_height)
-        {
-            return None;
-        }
+        let processed = core.last_processed_height();
+        let hub_processed = self.wallet_state(&id).map(|s| s.processed_height)?;
+        let dropped = processed < hub_processed;
+        // No fork removes a spend at or below a ChainLock, and key-wallet
+        // forgets one there once final: only those above can show a fork.
+        let boundary = (core.metadata.last_applied_chain_lock.as_ref())
+            .map(|c| c.block_height)
+            .max(self.tracker().chainlock_height())
+            .unwrap_or(0);
+        let observed = core.observed_spent_outpoints();
+        let above = (observed.iter())
+            .filter(|(_, h)| **h > boundary)
+            .map(|(o, h)| (*o, *h))
+            .collect();
+        let last = lock(&self.observed_spends).insert(id, above);
+        let funding = core.accounts.all_funding_accounts();
+        let unspent = |o: &dashcore::OutPoint| funding.iter().any(|a| a.utxos.contains_key(o));
+        let vanished = (last.iter().flatten())
+            .filter(|(o, h)| **h > boundary && !observed.contains_key(*o) && unspent(o))
+            .map(|(_, h)| *h)
+            .min();
         let accounts = core.accounts.all_accounts();
-        let records: HashMap<Txid, bool> = (accounts.iter())
+        let mut records: HashMap<Txid, bool> = HashMap::new();
+        for (t, r) in (accounts.iter())
             .flat_map(|a| a.transactions().iter())
             .filter(|(_, r)| crate::history::is_wallets(r))
-            .map(|(t, r)| (*t, r.context.block_info().is_some()))
-            .collect();
+        {
+            *records.entry(*t).or_default() |= r.context.block_info().is_some();
+        }
         let finalized = |t: &Txid| accounts.iter().any(|a| a.transaction_is_finalized(t));
         let still_recorded = |t: &Txid| accounts.iter().any(|a| a.transactions().contains_key(t));
         let (mut removed, mut unconfirmed) = (Vec::new(), Vec::new());
+        // The lowest block of a transaction key-wallet held this session
+        // that it no longer holds there.
+        let mut lost_at: Option<u32> = None;
         self.history.read_wallet(&id, |h| {
             for (txid, entry) in &h.txs {
                 let Some(mined) = entry.context.block_info().map(|b| b.height()) else {
@@ -2717,14 +2816,23 @@ impl SessionHub {
                 };
                 let is_final = matches!(entry.context, TransactionContext::InChainLockedBlock(_))
                     || finalized(txid);
-                if mined <= height && (!h.session_held.contains(txid) || is_final) {
+                let held_here = h.session_held.contains(txid) && !is_final;
+                if mined <= processed && !held_here {
                     continue;
                 }
-                match records.get(txid) {
-                    None => removed.push(*txid),
-                    Some(false) => unconfirmed.push(*txid),
-                    Some(true) => {}
+                let lost = match records.get(txid) {
+                    None => &mut removed,
+                    Some(false) => &mut unconfirmed,
+                    Some(true) => continue,
+                };
+                if held_here {
+                    lost_at = Some(lost_at.map_or(mined, |l| l.min(mined)));
+                } else if !dropped {
+                    // Above key-wallet's height with no record this session:
+                    // a block it has yet to reach, unless its height fell.
+                    continue;
                 }
+                lost.push(*txid);
             }
             // A ProRegTx kept out of sight has no height: one key-wallet
             // held this session, and now neither holds in an account nor
@@ -2735,10 +2843,14 @@ impl SessionHub {
                     .filter(|t| h.session_held.contains(t) && !still_recorded(t) && !finalized(t)),
             );
         });
-        let unspent: Vec<_> = core
-            .accounts
-            .all_funding_accounts()
-            .into_iter()
+        let regained = !dropped && (lost_at.is_some() || vanished.is_some());
+        if !dropped && !regained {
+            return None;
+        }
+        let height = (lost_at.into_iter().chain(vanished))
+            .map(|h| h.saturating_sub(1))
+            .fold(processed, u32::min);
+        let unspent: Vec<_> = (funding.iter())
             .flat_map(|account| account.utxos.keys().copied())
             .collect();
         self.apply_truncation(
@@ -2749,12 +2861,13 @@ impl SessionHub {
                 removed: &removed,
                 unconfirmed: &unconfirmed,
                 restored: ForkRestorations::Detected(&unspent),
+                regained,
             },
             &core.balance(),
             &core.account_balances(),
         )
         .then(|| {
-            tracing::warn!(wallet = %id, height, removed = removed.len(), unconfirmed = unconfirmed.len(), "applied a fork truncation no event announced");
+            tracing::warn!(wallet = %id, height, regained, removed = removed.len(), unconfirmed = unconfirmed.len(), "applied a fork truncation no event announced");
             height
         })
     }
@@ -3111,6 +3224,7 @@ impl SessionHub {
                         removed: txids,
                         unconfirmed: unconfirmed_txids,
                         restored: ForkRestorations::Reported(restored_outpoints),
+                        regained: false,
                     },
                     balance,
                     account_balances,
@@ -3186,6 +3300,8 @@ impl SessionHub {
                 ..
             } => {
                 self.note_chainlock(chain_lock.block_height, chain_lock.block_hash);
+                // A ChainLock can settle what a held coin awaits (#906).
+                self.lock_heard();
                 if self.carried_due(id, chain_lock.block_height) {
                     self.schedule_reconcile(id);
                 }

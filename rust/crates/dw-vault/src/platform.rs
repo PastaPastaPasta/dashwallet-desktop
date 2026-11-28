@@ -2,8 +2,9 @@
 //! identity-key signatures and the DIP-15 contact crypto. The engine's
 //! adapters implement dpp's `Signer<IdentityPublicKey>` and platform-wallet's
 //! `ContactCryptoProvider` over these, so derived scalars stay in this crate;
-//! only signatures, public keys, ECDH and HMAC products and ciphertexts
-//! leave it, with two exceptions: the auto-accept key DIP-15 hands out on
+//! only signatures, public keys, ECDH and HMAC products, ciphertexts and the
+//! private contact request entries a scan opened leave it, with two
+//! exceptions: the auto-accept key DIP-15 hands out on
 //! purpose, and the master key of an identity scan ([`ScanKey`]), which
 //! platform-wallet's `ScanKeyResolver` requires and only a `PlatformOp`
 //! grant releases.
@@ -16,18 +17,29 @@
 //! `SeedCryptoProvider` (`contact_requests.rs:171-345`) is the reference
 //! for the outputs.
 
+use dash_sdk::platform::dashpay::{
+    PrivateContactRequest, PrivateContactRequestSender, seal_private_contact_request,
+};
+use dash_sdk::platform::private_document_entries::PrivateDocumentEntries;
+use dash_sdk::platform::private_document_scan::PrivateDocumentScan;
 use dashcore::hashes::hash160;
 use dashcore::signer::double_sha;
+use dpp::identity::{Identity, KeyID};
+use dpp::platform_value::BinaryData;
+use dpp::prelude::{DataContract, Identifier};
 use dpp::secp256k1::{PublicKey, SecretKey};
+use dpp::version::PlatformVersion;
 use key_wallet::bip32::{ChildNumber, DerivationPath, ExtendedPrivKey};
 use key_wallet::dip9::{
     DASHPAY_CONTACT_INFO_ENC_TO_USER_ID_CHILD, DASHPAY_CONTACT_INFO_PRIVATE_DATA_CHILD,
 };
+use platform_encryption::PrivateDocumentTarget;
+use platform_wallet::PrivateDocumentKeyPaths;
 use zeroize::Zeroizing;
 
 use crate::SignerError;
 use crate::crypto::Key32;
-use crate::signer::{KeyUse, SignerScope, VaultSigner, WalletSigner, sign_compact};
+use crate::signer::{KeyUse, Op, SignerScope, VaultSigner, WalletSigner, sign_compact};
 use crate::types::{GrantKind, GrantToken, KeyHold, WalletId};
 use crate::vault::Vault;
 use crate::{dip15, paths};
@@ -80,6 +92,18 @@ fn require(shape: bool, path: &DerivationPath) -> Result<(), SignerError> {
 
 fn secret_bytes(x: &ExtendedPrivKey) -> Zeroizing<[u8; 32]> {
     x.private_key.to_bytes()
+}
+
+impl Op<'_> {
+    /// The secp256k1 secret key of the identity key at `path`, for key
+    /// agreement. A copy: the caller erases it, or hands it to the SDK's
+    /// scan-key derivation, which does.
+    fn secret_key(&self, path: &DerivationPath) -> Result<SecretKey, SignerError> {
+        self.with_key(path, KeyUse::Agreement, |x| {
+            SecretKey::from_secret_bytes(*secret_bytes(x))
+                .map_err(|e| SignerError::Derivation(e.to_string()))
+        })?
+    }
 }
 
 impl VaultSigner {
@@ -283,6 +307,108 @@ impl VaultSigner {
                 private_data: dip15::decrypt_private_data(data_key, private_data)?,
             })
         })?
+    }
+
+    /// Sorts each of `pages`, each read from its start position of the
+    /// store of the private document type `document_type_name` of
+    /// `data_contract_id`, with the identity keys at `keys`: the entries the
+    /// wallet's identities received, sent, and refused
+    /// (`PrivateDocumentScanKeys::scan_page`). Every key and the outgoing
+    /// viewing keys built from them are derived and erased in this one
+    /// operation; only the sorted entries leave.
+    pub fn scan_private_document_pages(
+        &self,
+        keys: &PrivateDocumentKeyPaths,
+        data_contract_id: Identifier,
+        document_type_name: &str,
+        pages: &[(u64, &PrivateDocumentEntries)],
+    ) -> Result<Vec<PrivateDocumentScan>, SignerError> {
+        let paths: Vec<&DerivationPath> = keys
+            .recipients
+            .iter()
+            .flat_map(|(_, keys)| keys.iter().map(|(_, path)| path))
+            .chain(keys.senders.iter().map(|(_, _, path)| path))
+            .collect();
+        for path in &paths {
+            self.require_identity_key(path)?;
+        }
+        let uses: Vec<(KeyUse, &DerivationPath)> = paths
+            .iter()
+            .map(|path| (KeyUse::Agreement, *path))
+            .collect();
+        let target = PrivateDocumentTarget {
+            contract_id: data_contract_id.to_buffer(),
+            document_type_name,
+        };
+        self.run(&uses, |op| {
+            let scan_keys = keys.scan_keys(|path| op.secret_key(path))?;
+            Ok(pages
+                .iter()
+                .map(|(start_position, page)| scan_keys.scan_page(&target, *start_position, page))
+                .collect())
+        })
+    }
+
+    /// Seals `request` from `sender`, whose encryption key
+    /// `sender_encryption_key_id` is the identity key at
+    /// `sender_encryption_key_path`, to the key `recipient_key_id` of
+    /// `recipient`, with `signature`, the identity signer's signature of the
+    /// request by `signing_key_id` (dash-sdk `seal_private_contact_request`).
+    /// This signs nothing. The encryption key and the outgoing viewing key
+    /// the SDK derives from it are erased here; only the sealed entry leaves.
+    /// The outer error is the signer's; the inner one the SDK's refusal.
+    #[allow(clippy::too_many_arguments)]
+    pub fn seal_private_contact_request(
+        &self,
+        sender_encryption_key_path: &DerivationPath,
+        dashpay_contract: &DataContract,
+        sender: &Identity,
+        sender_encryption_key_id: KeyID,
+        signing_key_id: KeyID,
+        signature: &[u8; 65],
+        recipient: &Identity,
+        recipient_key_id: KeyID,
+        request: &PrivateContactRequest,
+        esk_seed: &[u8; 32],
+        platform_version: &PlatformVersion,
+    ) -> Result<Result<BinaryData, Box<dash_sdk::Error>>, SignerError> {
+        self.with_encryption_key(sender_encryption_key_path, |secret| {
+            seal_private_contact_request(
+                dashpay_contract,
+                &PrivateContactRequestSender {
+                    identity: sender,
+                    encryption_key_id: sender_encryption_key_id,
+                    encryption_secret_key: secret,
+                    signing_key_id,
+                    signature,
+                },
+                recipient,
+                recipient_key_id,
+                request,
+                esk_seed,
+                platform_version,
+            )
+            .map_err(Box::new)
+        })
+    }
+
+    fn with_encryption_key<T>(
+        &self,
+        path: &DerivationPath,
+        f: impl FnOnce(&SecretKey) -> T,
+    ) -> Result<T, SignerError> {
+        /// Erased on drop, so a panic in `f` erases it too.
+        struct Erased(SecretKey);
+        impl Drop for Erased {
+            fn drop(&mut self) {
+                self.0.non_secure_erase();
+            }
+        }
+        self.require_identity_key(path)?;
+        self.run(&[(KeyUse::Agreement, path)], |op| {
+            let secret = Erased(op.secret_key(path)?);
+            Ok(f(&secret.0))
+        })
     }
 
     /// The DIP-15 auto-accept private key at `m/9'/coin'/16'/expiry'`: the

@@ -833,6 +833,43 @@ fn record_history(f: &Fixture, tx: &Transaction, height: Option<u32>) {
     });
 }
 
+/// The new branch mines `tx` at `height`: key-wallet records it in that
+/// block and the history holds it there.
+fn mined_again(f: &Fixture, tx: &Transaction, height: u32) {
+    use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
+    use key_wallet::managed_account::transaction_record::{
+        TransactionDirection, TransactionRecord,
+    };
+    use key_wallet::transaction_checking::TransactionType;
+    record_history(f, tx, Some(height));
+    let context = TransactionContext::InBlock(BlockInfo::new(height, f.chain.hash(height), 0));
+    let (session, id, tx) = (Arc::clone(&f.session), f.wallet, tx.clone());
+    f.engine
+        .block_on(session.on_runtime({
+            let session = Arc::clone(&session);
+            async move {
+                let wallet = session.wallet(&id).await?;
+                let mut state = wallet.state_mut().await;
+                let account = (state.core_wallet.accounts.coinjoin_accounts)
+                    .get_mut(&0)
+                    .unwrap();
+                let record = TransactionRecord::new(
+                    tx,
+                    account.managed_account_type().to_account_type(),
+                    context,
+                    TransactionType::Standard,
+                    TransactionDirection::Outgoing,
+                    Vec::new(),
+                    Vec::new(),
+                    0,
+                );
+                account.transactions_mut().insert(record.txid, record);
+                Ok(())
+            }
+        }))
+        .unwrap();
+}
+
 fn history_entry(tx: Transaction, context: TransactionContext) -> TxEntry {
     TxEntry {
         tx,
@@ -1854,7 +1891,7 @@ fn a_conflict_mined_again_after_a_fork_resolves_the_chunk_again() {
     truncate(&f, 899, &[rival_id]);
     assert!(mix_reserved(&f, ins[1]), "pending again");
 
-    record_history(&f, &rival, Some(901));
+    mined_again(&f, &rival, 901);
     assert_eq!(
         resend(&f, None).unwrap(),
         resent(txid, SweepResendState::Resolved)

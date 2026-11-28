@@ -22,13 +22,15 @@ import { mnKeys, useMasternodesRefresh } from "../../masternodes/queries";
 import {
   DISSOLVE_FEE,
   STANDBY_FEE,
+  aloneActorShare,
   dissolveCap,
   labelOf,
   operatorKeyProblem,
   sharedErrorText,
   sharedSendsOn,
   standbyCreateCap,
-  standbyHolderPenalty,
+  standbyExportAlert,
+  standbyExportVariants,
   standbyLines,
   standbyMissing,
   standbySend,
@@ -246,20 +248,18 @@ function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
   const { dash, networkName } = useSharedText(c.network);
-  const mine = mineOf(c);
-  const [share, setShare] = useState(mine[0]?.index ?? 0);
+  const share = aloneActorShare(c.session);
   const [accepted, setAccepted] = useState(false);
   const [sent, setSent] = useState<{ refused: string | null } | null>(null);
-  const pickId = useId();
   const sends = sharedSendsOn(c.network);
   const g = useGranted(c, t(`${P}.dissolve.ask`));
   const preview = useQuery({
     queryKey: [...mnKeys.detail(c.wallet.walletId, c.hash), "previewDissolve", share, DISSOLVE_FEE],
-    queryFn: () => b.mnSharedPreviewDissolve(c.wallet.walletId, { proTxHash: c.hash, shareIndex: share, fee: DISSOLVE_FEE }),
-    enabled: c.session !== null && sends && sent === null,
+    queryFn: () => b.mnSharedPreviewDissolve(c.wallet.walletId, { proTxHash: c.hash, shareIndex: share!, fee: DISSOLVE_FEE }),
+    enabled: c.session !== null && share !== null && sends && sent === null,
     retry: false,
   });
-  if (!c.session) {
+  if (!c.session || share === null) {
     const text = c.shares.fullValidNow ? t(`${P}.dissolve.noSessionFull`) : t(`${P}.dissolve.noSession`, { penalty: dash(c.shares.earlyPenalty) });
     return (
       <p className="mg-muted" data-testid="sh-dissolve-no-session">
@@ -283,7 +283,9 @@ function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
     );
   const p = preview.data;
   const dust = p?.warnings.some((w) => w.kind === "actor_output_dust") ?? false;
-  const back = p?.returns.filter((r) => r.mine && r.shareIndex === share).reduce((a, r) => a + r.amount, 0) ?? 0;
+  const back = p?.returns.find((r) => r.shareIndex === share)?.amount ?? 0;
+  const held = new Set(mineOf(c).map((f) => f.index));
+  const otherHeld = p?.returns.some((r) => r.shareIndex !== share && held.has(r.shareIndex)) ?? false;
   const ready = p !== undefined && !dust && (!p.early || accepted) && g.credential.ready && !g.busy && !c.wallet.watchOnly;
   const dissolve = async () => {
     if (!p || !ready) return;
@@ -300,17 +302,6 @@ function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
       }}
     >
       <p className="mg-muted">{t(`${P}.dissolve.aloneIntro`)}</p>
-      {mine.length > 1 && (
-        <div className="mg-choices" role="radiogroup" aria-label={t(`${P}.dissolve.pickShare`)}>
-          <p className="mg-muted mg-small">{t(`${P}.dissolve.pickShare`)}</p>
-          {mine.map((f) => (
-            <label key={f.index} className="mg-choice">
-              <input type="radio" name={`${pickId}-share`} checked={share === f.index} onChange={() => (setShare(f.index), setAccepted(false))} />
-              <span className="mg-choice-text">{labelOf(c.legend, f.index)}</span>
-            </label>
-          ))}
-        </div>
-      )}
       {preview.isError ? (
         <p className="mg-field-error" role="alert" data-testid="sh-dissolve-failed">
           {t(`${P}.dissolve.failed`, { reason: sharedErrorText(preview.error, { network: networkName, session: c.session, dash }) })}
@@ -322,15 +313,17 @@ function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
       ) : (
         <>
           <dl className="mg-facts" data-testid="sh-dissolve-figures">
-            <dt>{t(`${P}.dissolve.youGetBack`)}</dt>
+            <dt>{otherHeld ? t(`${P}.dissolve.youGetBackShare`, { share: labelOf(c.legend, share) }) : t(`${P}.dissolve.youGetBack`)}</dt>
             <dd data-testid="sh-dissolve-back">{dash(back)}</dd>
-            <dt>{t(`${P}.dissolve.others`)}</dt>
+            <dt>{otherHeld ? t(`${P}.dissolve.remaining`) : t(`${P}.dissolve.others`)}</dt>
             <dd>
               <ul className="sh-lines mg-small" data-testid="sh-dissolve-others">
                 {p.returns
                   .filter((r) => r.shareIndex !== share)
                   .map((r) => (
-                    <li key={r.shareIndex}>{t(`${P}.detail.legend`, { label: labelOf(c.legend, r.shareIndex), amount: dash(r.amount) })}</li>
+                    <li key={r.shareIndex}>
+                      {t(held.has(r.shareIndex) ? `${P}.detail.legendMine` : `${P}.detail.legend`, { label: labelOf(c.legend, r.shareIndex), amount: dash(r.amount) })}
+                    </li>
                   ))}
               </ul>
             </dd>
@@ -448,7 +441,9 @@ function Together({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
 function CreateStandbySheet({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
+  const { dash } = useSharedText(c.network);
   const g = useGranted(c, t(`${D}.createAsk`));
+  const mine = mineOf(c);
   const create = async () => {
     const out = await g.run(standbyCreateCap(c.shares, STANDBY_FEE), (grant) => b.mnSharedCreateStandby(c.wallet.walletId, c.hash, STANDBY_FEE, grant));
     if (out) onClose();
@@ -462,7 +457,18 @@ function CreateStandbySheet({ c, onClose }: { c: MaintenanceCtx; onClose: () => 
           void create();
         }}
       >
-        <p>{t(`${D}.createText`)}</p>
+        <p data-testid="sh-standby-create-intro">{mine.length > 1 ? t(`${D}.createTextMany`, { count: mine.length }) : t(`${D}.createText`)}</p>
+        {mine.length > 0 && (
+          <ul className="sh-lines mg-small" data-testid="sh-standby-create-shares">
+            {mine.map((f) => (
+              <li key={f.index}>
+                {c.shares.earlyPenalty > 0
+                  ? t(`${D}.createShareLine`, { share: labelOf(c.legend, f.index), penalty: dash(c.shares.earlyPenalty), fee: dash(STANDBY_FEE) })
+                  : t(`${D}.createShareLineNoPenalty`, { share: labelOf(c.legend, f.index), fee: dash(STANDBY_FEE) })}
+              </li>
+            ))}
+          </ul>
+        )}
         <CredentialField c={g.credential} busy={g.busy} testId="sh-standby-create-credential" />
         <Problem text={g.error} testId="sh-standby-create-error" />
         <footer className="mg-sheet-footer">
@@ -483,14 +489,10 @@ function ExportStandbySheet({ c, standby, onClose }: { c: MaintenanceCtx; standb
   const { dash } = useSharedText(c.network);
   const g = useGranted(c, t(`${D}.exportAsk`));
   const [saved, setSaved] = useState<string | null>(null);
-  const penalty = standbyHolderPenalty(standby);
   const own = mineOf(c).some((f) => f.index === standby.shareIndex);
-  const alert =
-    penalty === 0
-      ? t(`${D}.exportAlert`)
-      : own
-        ? t(`${D}.exportAlertPenalty`, { penalty: dash(penalty) })
-        : t(`${D}.exportAlertPenaltyOther`, { share: labelOf(c.legend, standby.shareIndex), penalty: dash(penalty) });
+  const share = labelOf(c.legend, standby.shareIndex);
+  const variants = standbyExportVariants(standby, c.shares.fullValidNow, dash);
+  const alert = standbyExportAlert(standby, { fullValidNow: c.shares.fullValidNow, own, share, dash });
   const save = async () => {
     const name = await g.run(0, (grant) => b.mnSharedExportStandby(c.wallet.walletId, c.hash, standby.shareIndex, standby.fee, grant));
     if (name) {
@@ -507,6 +509,20 @@ function ExportStandbySheet({ c, standby, onClose }: { c: MaintenanceCtx; standb
           void save();
         }}
       >
+        <dl className="mg-facts" data-testid="sh-export-facts">
+          <dt>{t(`${D}.exportShare`)}</dt>
+          <dd data-testid="sh-export-share">{share}</dd>
+          <dt>{t(`${D}.exportFee`)}</dt>
+          <dd data-testid="sh-export-fee">{dash(standby.fee)}</dd>
+          <dt>{t(`${D}.exportVariants`)}</dt>
+          <dd data-testid="sh-export-variants">
+            <ul className="sh-lines mg-small">
+              {variants.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </dd>
+        </dl>
         <Notice tone="warning" testId="sh-export-alert">
           {alert}
         </Notice>

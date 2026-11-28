@@ -32,6 +32,16 @@ export function fixtureUrl(scenario: string, theme: Theme, extra = ""): string {
   return `/?scenario=${scenario}&theme=${theme}${extra}`;
 }
 
+/** Explore is the experimental gift cards: a mainnet window (`EXPLORE_NETWORK` in the fixture URL)
+ * shows it once Settings turns it on. Turns it on, opens it and waits for its first panel. */
+export const EXPLORE_NETWORK = "&network=mainnet";
+export async function openExplore(page: Page) {
+  await page.getByTestId("sidebar-settings").click();
+  await page.getByTestId("settings-gift-cards").getByRole("checkbox").check();
+  await page.getByTestId("sidebar-explore").click();
+  await expect(page.getByTestId("page-explore").locator(".gift-panel").first()).toBeVisible();
+}
+
 /** Collects the page's uncaught errors; the returned list fills as they happen. */
 export function trackPageErrors(page: Page): string[] {
   const errors: string[] = [];
