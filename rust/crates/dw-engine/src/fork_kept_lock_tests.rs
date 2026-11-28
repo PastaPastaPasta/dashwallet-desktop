@@ -1018,6 +1018,49 @@ fn a_truncation_without_a_wallet_event_keeps_the_locked_payment() {
     s.assert_kept(true, TxActionRefusal::InstantLocked);
 }
 
+/// P is mined at `TIP + 1` and the hub applies the block's events, which
+/// are returned so a test can deliver one again as a stale copy.
+fn mined_with_events(s: &Scenario) -> Vec<platform_wallet::key_wallet_manager::WalletEvent> {
+    use platform_wallet::key_wallet_manager::WalletInterface;
+    let manager = s.session.manager().unwrap();
+    let (id, p) = (s.id, s.p.clone());
+    let events: Vec<_> = s.engine.block_on(async move {
+        let wm = manager.wallet_manager_arc();
+        let mut wm = wm.write().await;
+        let mut rx = wm.subscribe_events();
+        let block = super::block_with(vec![p]);
+        wm.process_block_for_wallets(&block, block.block_hash(), TIP + 1, &BTreeSet::from([id.0]))
+            .await;
+        wm.update_wallet_synced_height(&id.0, TIP + 1);
+        std::iter::from_fn(|| rx.try_recv().ok()).collect()
+    });
+    for event in &events {
+        s.session.hub.apply_wallet_event(event);
+    }
+    s.session.hub.settle_rereads();
+    events
+}
+
+#[test]
+fn a_block_event_still_queued_at_a_silent_fork_keeps_the_locked_payment() {
+    use platform_wallet::key_wallet_manager::WalletEvent;
+    let s = scenario();
+    s.hear_lock();
+    let events = mined_with_events(&s);
+    s.detect_fork();
+    s.assert_kept(true, TxActionRefusal::InstantLocked);
+
+    let stale: Vec<_> = (events.iter())
+        .filter(|e| matches!(e, WalletEvent::BlockProcessed { .. }))
+        .collect();
+    assert!(!stale.is_empty());
+    for event in stale {
+        s.session.hub.apply_wallet_event(event);
+    }
+    s.session.hub.settle_rereads();
+    s.assert_kept(true, TxActionRefusal::InstantLocked);
+}
+
 /// A fork's removal of a payment no verified lock named this session is
 /// unchanged: the payment goes and its coin is offered again.
 #[test]
@@ -1476,7 +1519,7 @@ fn a_stored_row_read_before_the_fork_cannot_replace_the_kept_payment() {
 }
 
 #[test]
-fn an_evicted_lock_holds_a_second_input_funded_after_the_fork() {
+fn an_evicted_lock_holds_a_second_input_funded_after_the_fork_until_mined_again() {
     let (mut s, first) = before_funding();
     let second = funding(9, &[fresh_address(&s.engine, &s.session, s.id)], COIN);
     let b = OutPoint::new(second.txid(), 0);
@@ -1496,6 +1539,8 @@ fn an_evicted_lock_holds_a_second_input_funded_after_the_fork() {
             .any(|(o, _)| *o == b)
     );
     let (available, inputs) = s.max();
+    // Only the balance failed before the hold: Max and its inputs already
+    // left `b` out, and are kept here as guards.
     assert_eq!(
         (
             balances(&s.session, s.id).confirmed,
@@ -1503,6 +1548,22 @@ fn an_evicted_lock_holds_a_second_input_funded_after_the_fork() {
             inputs.contains(&b)
         ),
         (11 * COIN, 11 * COIN, false)
+    );
+
+    s.mined();
+    let (available, inputs) = s.max();
+    assert_eq!(
+        (
+            coins(&s.engine, &s.session, s.id)
+                .iter()
+                .any(|(o, _)| *o == b || *o == s.a),
+            balances(&s.session, s.id).confirmed,
+            balances(&s.session, s.id).withheld,
+            available,
+            inputs.contains(&b)
+        ),
+        (false, 11 * COIN + CHANGE, 0, 11 * COIN + CHANGE, false),
+        "the payment mined again spends both inputs and ends the hold"
     );
 }
 
