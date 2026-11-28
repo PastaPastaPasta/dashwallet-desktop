@@ -696,15 +696,29 @@ fn a_payment_beaten_in_its_own_session_goes_with_the_block_and_its_coin_stays_sp
 fn a_coin_only_the_removed_payment_spent_comes_back() {
     for how in [Removal::Remove, Removal::Abandon] {
         let fx = removed_alone(how);
+        start_spv(&fx);
         assert_eq!(fx.block_spender(), None, "{how:?}: no block spent A");
-        let [funding_block, other_block, _] = fx.chain();
-        fx.scan(funding_block.0, &funding_block.1);
-        fx.scan(other_block.0, &other_block.1);
+        eventually(&format!("{how:?}: the remove's batch is done"), || {
+            !fx.session.hub.abandon_batch_pending(&fx.id)
+        });
+        eventually(&format!("{how:?}: the remove's rescan is resumed"), || {
+            fx.synced() < FUNDED_AT
+        });
+        assert_eq!(fx.replay(), [true, false, false], "{how:?}");
         let all = COINS as u64 * COIN;
-        fx.scan(TIP + 1, &[foreign()]);
+        // Each block the scan reaches settles the hold again, as the
+        // network's next blocks do.
+        let mut next = TIP + 2;
         eventually(
             &format!("{how:?}: A counts once its rescan is back"),
-            || fx.total() == all,
+            || {
+                if fx.total() == all {
+                    return true;
+                }
+                fx.scan(next, &[foreign()]);
+                next += 1;
+                false
+            },
         );
         assert!(fx.held(), "{how:?}: key-wallet holds A");
         assert!(fx.listed(), "{how:?}: coin control lists A");
