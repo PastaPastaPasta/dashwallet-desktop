@@ -8056,8 +8056,9 @@ fn a_fork_between_a_held_reports_observation_and_its_header_read_writes_no_note_
 /// W is mined at `TIP + 1` in block B, above the ChainLock. SPV reports a
 /// ChainLock of `TIP + 2` on another branch, whose header at `TIP + 1` is
 /// B', before key-wallet follows the fork: its spend of A seen in B proves
-/// nothing, before and after a reopen. Once key-wallet follows the new
-/// branch, and W is mined there and ChainLocked, D awaits nothing.
+/// nothing, before and after a reopen. W mined again on the new branch and
+/// ChainLocked still is not a transaction the history holds, so the drop
+/// stays awaiting (#938).
 #[test]
 fn a_contested_coins_spend_in_a_block_a_fork_replaced_keeps_the_wallet_awaiting_beside_another_branchs_chainlock()
  {
@@ -8110,8 +8111,8 @@ fn a_contested_coins_spend_in_a_block_a_fork_replaced_keeps_the_wallet_awaiting_
     reconciled(&engine, &session, id);
     assert_eq!(
         held_report(&session, id),
-        (x, 0, false),
-        "W ChainLocked on the new branch"
+        (x, 0, true),
+        "W ChainLocked, and not in the history"
     );
 }
 
