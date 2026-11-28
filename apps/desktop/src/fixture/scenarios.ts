@@ -4,6 +4,7 @@
 // `installFixture({ scenario })` (vitest).
 
 import type { AuthGrant } from "../api/generated/AuthGrant";
+import type { ChosenNetwork } from "../api/generated/ChosenNetwork";
 import type { ContestStatus } from "../api/generated/ContestStatus";
 import type { DashPayStatus } from "../api/generated/DashPayStatus";
 import type { IdentitySummary } from "../api/generated/IdentitySummary";
@@ -90,6 +91,7 @@ export interface World {
     busy?: { flows: FlowKindName[]; mixing: boolean; broadcast: boolean; stalled?: boolean; draining?: boolean };
     closeRefused?: "wallet" | "shielded_spend_unresolved" | "transfer_preparing";
     fail?: { rolledBack: boolean };
+    damaged?: ChosenNetwork;
     reopenFails?: boolean;
     /** The switch goes through but its choice is not written. */
     saveFails?: boolean;
@@ -2203,6 +2205,12 @@ const SCENARIOS = {
     const w = base(t);
     w.dashpay = registered();
     w.dashpay.identities = w.dashpay.identities.map((i) => ({ ...i, hasDashpayKeys: false }));
+    return w;
+  },
+  /** #1298: Grace's waiting request came privately, so it can be ignored but not accepted or paid. */
+  "dashpay-private-request": (t) => {
+    const w = base(t);
+    w.dashpay = { ...registered(), privateRequests: [IDENTITY.grace] };
     return w;
   },
   /** H-09: a payment to Erin, whose data is unverified, waits in `prepare` and is refused with

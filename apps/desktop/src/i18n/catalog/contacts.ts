@@ -8,9 +8,9 @@ export const contacts = {
   unlock: "Unlock",
   unverified: "Unverified",
   /** Beside Accept when the requester's profile is not verified yet (H-09); Accept stays on. */
-  unverifiedAccept: "Dash Wallet can't check this profile yet. You can still accept. Payments to this contact wait until their details are checked.",
+  unverifiedAccept: "DashPay Desktop can't check this profile yet. You can still accept. Payments to this contact wait until their details are checked.",
   /** Beside Send Contact Request when the user's profile is not verified yet (H-09); Send stays on. */
-  unverifiedSend: "Dash Wallet can't check this profile yet. You can still send the request. Payments to this contact wait until their details are checked.",
+  unverifiedSend: "DashPay Desktop can't check this profile yet. You can still send the request. Payments to this contact wait until their details are checked.",
   joinDashPay: "Join DashPay",
   searching: "Searching…",
   searchFailed: "Could not search the Dash network.",
@@ -213,6 +213,7 @@ export const contacts = {
     alreadyContact: "Already in your contacts.",
     pendingOutgoing: "Contact request sent.",
     pendingIncoming: "They sent you a contact request.",
+    privateRequest: "They sent you a private contact request. Dash Wallet can't reply to private requests yet, so it can't be accepted here. You can ignore it.",
     noDashPayKeys: "Enable DashPay to send contact requests.",
     contactCannotReceive: "This user cannot receive contact requests yet.",
     ignored: "You ignored their contact request.",

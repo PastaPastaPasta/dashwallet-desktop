@@ -31,7 +31,7 @@ use std::sync::Arc;
 
 #[cfg(test)]
 pub(crate) use aggregate::fixtures as provider_fixtures;
-pub(crate) use aggregate::registration_collaterals;
+pub(crate) use aggregate::{registration_collaterals, registrations_by_collateral};
 pub use errors::MasternodesError;
 pub use protx_records::{
     CollateralChoice, CollateralKind, EvonodeTerms, KeepOr, KeyPick, OperatorChoice,

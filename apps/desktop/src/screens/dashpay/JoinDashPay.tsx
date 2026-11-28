@@ -16,7 +16,7 @@ import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
 import { useNamesRead, useRegistrations, useShieldedReadiness, useStatusInputs, useUsernameQuote } from "../../dashpay/queries";
 import { temporaryOutcome } from "../../dashpay/instantOffer";
 import { namedModel, pendingModel, screenModel, type ScreenActionKind } from "../../dashpay/registration";
-import { JOIN_COPY, joinModel, shieldedFunds, type CardActionKind } from "../../dashpay/status";
+import { COPY, isWaitingForSync, JOIN_COPY, joinModel, shieldedFunds, type CardActionKind } from "../../dashpay/status";
 import { findFriends, openEditProfile } from "../../dashpay/welcome";
 import { wizardFor } from "../../dashpay/wizard";
 import { known } from "../../format/homeBalance";
@@ -48,12 +48,13 @@ function Intro() {
 }
 
 export function JoinDashPayPage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
-  useT();
+  const tr = useT();
   const invitation = useUi((s) => s.invitation);
   const b = useBackend();
   const wiz = useModel(wizardFor(b, walletId));
   const { inputs, retry } = useStatusInputs(walletId, network);
   const { status } = inputs;
+  const waitingForSync = isWaitingForSync(status);
   const joining = status?.kind === "noIdentity" && status.reason !== "watchOnly";
   const quote = useUsernameQuote(walletId, joining);
   const readiness = useShieldedReadiness(walletId, joining);
@@ -211,13 +212,25 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
               </p>
             )}
             <div className="join-actions">
-              <DashButton variant="filledBlue" data-testid="join-create" disabled={model.waiting} onClick={() => wiz.begin({ kind: "core" }, "source")}>
+              <DashButton
+                variant="filledBlue"
+                data-testid="join-create"
+                disabled={model.waiting && !waitingForSync}
+                onClick={() => wiz.begin({ kind: "core" }, waitingForSync ? "name" : "source", waitingForSync)}
+              >
                 {JOIN_COPY.create}
               </DashButton>
               {model.waiting && inputs.status && (
-                <span className="dashpay-card-note" data-testid="join-waiting">
+                <button
+                  type="button"
+                  className="dashpay-card-note"
+                  data-testid="join-waiting"
+                  title={tr("shell.status.showSync")}
+                  aria-label={COPY.joinWaiting.openSync}
+                  onClick={() => ui.set({ dialog: "sync" })}
+                >
                   {JOIN_COPY.waiting}
-                </span>
+                </button>
               )}
               <DashButton variant="plainBlue" data-testid="join-invitation" onClick={() => setSheet("invitation")}>
                 {CLAIM_COPY.paste.open}

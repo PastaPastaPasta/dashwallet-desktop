@@ -116,8 +116,17 @@ describe("IOS-065 / AND-024 Home card: one per banner state", () => {
       action: { kind: "join", disabled: false },
     });
     const waiting = homeCard(inputs({ kind: "noIdentity", reason: "waitingForSync" }, { syncPercent: 42.25 }))!;
-    expect(waiting).toMatchObject({ state: "joinWaiting", note: "Available after sync finishes · 42.3%", action: { kind: "join", disabled: true } });
-    expect(homeCard(inputs({ kind: "noIdentity", reason: "waitingForSync" }))!.note).toBe(COPY.joinWaiting.note);
+    expect(waiting).toMatchObject({
+      state: "joinWaiting",
+      note: "Available after sync finishes · 42.3%",
+      noteLabel: "Available after sync finishes · 42.3% — Show sync progress",
+      action: { kind: "join", disabled: false },
+    });
+    expect(homeCard(inputs({ kind: "noIdentity", reason: "waitingForSync" }))).toMatchObject({
+      note: COPY.joinWaiting.note,
+      noteLabel: COPY.joinWaiting.openSync,
+      action: { kind: "join", disabled: false },
+    });
     expect(homeCard(inputs({ kind: "noIdentity", reason: "watchOnly" }))).toMatchObject({ state: "watchOnly", action: null });
   });
 

@@ -1058,6 +1058,11 @@ impl NetworkSession {
                 .ok_or(MasternodesError::NotFound)?,
         };
         let _fence = self.coin_fence(wallet).await?;
+        let mut covered = (self.hub.history.registrations_by_collateral(&wallet))
+            .remove(&collateral)
+            .unwrap_or_default();
+        covered.insert(Txid::from_byte_array(hash));
+        let value = ops::release_value(&covered);
         let (w, key) = (
             wallet.to_string(),
             format!("{}{}", ops::RELEASED, super::outpoint_string(&collateral)),
@@ -1069,7 +1074,7 @@ impl NetworkSession {
                 db.lock_manual(&w, &txid, vout, now)?;
                 db.set_setting_durable(&w, &key, None)
             } else {
-                db.set_setting_durable(&w, &key, Some(&now.to_string()))?;
+                db.set_setting_durable(&w, &key, Some(&value))?;
                 // A coin a row reserved since stays locked (MG-04b D69).
                 db.release_lock(&w, Holder::None, &txid, vout, now)
                     .map(|_| ())

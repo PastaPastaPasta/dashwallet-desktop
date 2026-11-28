@@ -173,6 +173,9 @@ pub(crate) struct Persisted {
     /// by the transactions their lock names inputs of: what links a locked
     /// child whose record is gone to its parents (#611).
     pub(crate) lock_parents: HashMap<Txid, Vec<Txid>>,
+    /// The same locks, by the coins each names: held spent while no record
+    /// spends them (#611).
+    pub(crate) lock_inputs: HashMap<Txid, Vec<OutPoint>>,
     /// A stored lock row didn't decode: which transactions it links is
     /// unknown.
     pub(crate) locks_unread: bool,
@@ -418,6 +421,7 @@ pub(crate) fn persisted_txids(db_path: &Path) -> Result<TxListing, rusqlite::Err
             Some(lock) if lock.txid == txid => {
                 let parents = lock.inputs.iter().map(|o| o.txid).collect();
                 persisted.lock_parents.insert(txid, parents);
+                persisted.lock_inputs.insert(txid, lock.inputs);
             }
             // The store ignores a lock row for another transaction too.
             Some(lock) => {
@@ -467,13 +471,21 @@ pub(crate) fn decode_lock(blob: &[u8]) -> Option<dashcore::InstantLock> {
     decode_stored(blob)
 }
 
+/// The lock rows stored for some transactions: those with one stored as
+/// verified, and those whose rows are all unverified (#859).
+#[derive(Debug, Default)]
+pub(crate) struct StoredLocks {
+    pub verified: HashSet<Txid>,
+    pub unverified: HashSet<Txid>,
+}
+
 /// Of `txids`, those with an output of theirs stored for `wallet`, and
 /// those with an InstantSend lock stored for them.
 pub(crate) fn txids_with_outputs_and_locks(
     db_path: &Path,
     wallet: WalletId,
     txids: impl IntoIterator<Item = Txid>,
-) -> Result<(HashSet<Txid>, HashSet<Txid>), rusqlite::Error> {
+) -> Result<(HashSet<Txid>, StoredLocks), rusqlite::Error> {
     let conn = rusqlite::Connection::open_with_flags(
         db_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -482,16 +494,23 @@ pub(crate) fn txids_with_outputs_and_locks(
     let mut outputs = conn.prepare(
         "SELECT 1 FROM core_utxos WHERE wallet_id = ?1 AND substr(outpoint, 2, 32) = ?2 LIMIT 1",
     )?;
-    let mut locks =
-        conn.prepare("SELECT 1 FROM core_instant_locks WHERE wallet_id = ?1 AND txid = ?2")?;
-    let (mut with_outputs, mut locked) = (HashSet::new(), HashSet::new());
+    let mut locks = conn.prepare(
+        "SELECT max(verified = 1) FROM core_instant_locks WHERE wallet_id = ?1 AND txid = ?2",
+    )?;
+    let (mut with_outputs, mut locked) = (HashSet::new(), StoredLocks::default());
     for txid in txids {
         let key = rusqlite::params![wallet.0.as_slice(), AsRef::<[u8]>::as_ref(&txid)];
         if outputs.exists(key)? {
             with_outputs.insert(txid);
         }
-        if locks.exists(key)? {
-            locked.insert(txid);
+        match locks.query_row(key, |r| r.get::<_, Option<bool>>(0))? {
+            Some(true) => {
+                locked.verified.insert(txid);
+            }
+            Some(false) => {
+                locked.unverified.insert(txid);
+            }
+            None => {}
         }
     }
     Ok((with_outputs, locked))
@@ -679,6 +698,8 @@ struct LoadedHistory {
     settled: HashSet<Txid>,
     /// [`Persisted::lock_parents`].
     lock_parents: HashMap<Txid, Vec<Txid>>,
+    /// [`Persisted::lock_inputs`].
+    lock_inputs: HashMap<Txid, Vec<OutPoint>>,
     /// The transactions the store dropped as unsigned claims
     /// ([`Persisted::dropped`]), those key-wallet swept as claims
     /// (`tx_actions::claims_swept`) and what the claim rule dropped
@@ -818,7 +839,7 @@ impl NetworkSession {
                     let fork_locked = match fork_marks.is_empty() {
                         true => HashSet::new(),
                         false => match txids_with_outputs_and_locks(&db_path, wallet, fork_marks.keys().copied()) {
-                            Ok((_, locked)) => locked,
+                            Ok((_, locked)) => locked.verified.into_iter().chain(locked.unverified).collect(),
                             Err(e) => {
                                 tracing::warn!(%wallet, error = %e, "could not read the locks of the records a fork replaced: each counts as locked");
                                 forks_read = false;
@@ -911,6 +932,7 @@ impl NetworkSession {
                         stored,
                         settled,
                         lock_parents: persisted.lock_parents,
+                        lock_inputs: persisted.lock_inputs,
                         orphan_exempt: (persisted.dropped.iter().copied())
                             .chain(swept_claims)
                             .chain(dropped_here.keys().copied())
@@ -966,6 +988,7 @@ impl NetworkSession {
             stored,
             settled,
             lock_parents,
+            lock_inputs,
             orphan_exempt,
             dropped,
             put_back,
@@ -1016,7 +1039,13 @@ impl NetworkSession {
                 h.put_back_unread = put_back.is_none();
                 h.put_back = put_back.unwrap_or_default();
                 h.lock_parents = lock_parents;
-                for r in records.iter().chain(&in_memory) {
+                h.lock_inputs = lock_inputs;
+                for r in &records {
+                    if !h.awaiting_after_fork(&r.txid) {
+                        h.upsert_with_locks(r, None, locks);
+                    }
+                }
+                for r in &in_memory {
                     h.upsert_with_locks(r, None, locks);
                 }
                 h.session_held.extend(in_memory.iter().map(|r| r.txid));
@@ -1177,6 +1206,7 @@ impl NetworkSession {
                     .map(|c| (c.block_height, c.block_hash));
                 candidates =
                     crate::history::settled_candidates(&h.txs, sent, stored, own.map(|c| c.0));
+                candidates.retain(|(t, _)| !h.awaiting_after_fork(t));
                 h.claim_marks = Some(sent.clone());
                 choice
             })

@@ -19,12 +19,12 @@ import { addressSendsOff } from "../platform/mainnetOff";
 import { cancelOf, isHeldCancel, isHeldSend, MOVE_COPY, moveErrorText } from "../platform/move";
 import { moveToDashWallet } from "./dashpay/DashPayCard";
 import { GrantSheet } from "./tools/common";
-import { findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, rowSource, settledUnknownText, SourceRowText, sourceRowTitle, type SourceRecord } from "../history/sourceRows";
+import { activityRowTitle, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, rowSource, settledUnknownText, SourceRowText, type SourceRecord } from "../history/sourceRows";
 import { useT } from "../i18n";
 
 function Address({ value }: { value: string }) {
   const t = useT();
-  return <CopyValue value={value} action={t("activity.sourceDetail.copyAddress")} mono />;
+  return <CopyValue value={value} action={t("activity.sourceDetail.copyAddress")} mono truncate />;
 }
 
 /** "Move to Dash wallet": the way out of a held send or cancel, or of a held move or contact payment
@@ -185,12 +185,20 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
       : refusal === "released"
         ? t("activity.sourceDetail.refusal.released")
         : null;
+  const pendingShieldedSpend =
+    found.source === "shielded" &&
+    !refusal &&
+    !isMayLandRow(row) &&
+    found.record.status === "pending" &&
+    found.record.direction !== "in" &&
+    found.record.kind !== "shield" &&
+    found.record.kind !== "shieldFromCore";
   return (
     <>
       <div className="tx-detail-summary" data-testid="source-detail-summary">
         <Icon id={problem ? "txDetailError" : row.amount < 0 || row.category === "sent" ? "txDetailSent" : "txDetailReceived"} size={50} />
         <h3 className="tx-detail-title" data-testid="source-detail-title">
-          {sourceRowTitle(row)}
+          {activityRowTitle(row)}
         </h3>
         {!replaced && !(unknown && row.amount === 0) && <AmountText className="tx-detail-amount" testId="source-detail-amount" text={display.full(shown.duffs, shown.signed)} unitName={unit} glyphFactor={0.8} />}
         <div className="tx-detail-status">
@@ -207,6 +215,11 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
       {refusalText && (
         <p className="tx-detail-note" data-testid="source-detail-refusal">
           {refusalText}
+        </p>
+      )}
+      {pendingShieldedSpend && (
+        <p className="tx-detail-note" data-testid="source-detail-pending-note">
+          {t("activity.sourceDetail.pendingShieldedSpend")}
         </p>
       )}
       <dl className="detail-list card-l1" data-testid="source-detail-facts">

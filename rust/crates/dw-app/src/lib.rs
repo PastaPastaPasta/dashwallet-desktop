@@ -56,14 +56,14 @@ pub fn is_app_url(url: &Url) -> bool {
     }
 }
 
-/// "Dash Wallet", with " — Testnet" (or another network name) off mainnet (DASHPAY R11).
+/// "DashPay Desktop", with " — Testnet" (or another network name) off mainnet (DASHPAY R11).
 pub fn window_title(network: &dw_engine::DashNetwork) -> String {
     use dw_engine::DashNetwork as N;
     match network {
-        N::Mainnet => "Dash Wallet".into(),
-        N::Testnet => "Dash Wallet — Testnet".into(),
-        N::Regtest => "Dash Wallet — Regtest".into(),
-        N::Devnet { name } => format!("Dash Wallet — Devnet {name}"),
+        N::Mainnet => "DashPay Desktop".into(),
+        N::Testnet => "DashPay Desktop — Testnet".into(),
+        N::Regtest => "DashPay Desktop — Regtest".into(),
+        N::Devnet { name } => format!("DashPay Desktop — Devnet {name}"),
     }
 }
 
@@ -215,6 +215,13 @@ pub fn run() {
             std::process::exit(2);
         }
     };
+    // A link the OS opens starts the app without options: the CI link leg
+    // names its trace in the environment (U-01 D25).
+    #[cfg(feature = "selftest")]
+    if launch.selftest_link_trace.is_none() {
+        launch.selftest_link_trace =
+            std::env::var_os(launch::LINK_TRACE_ENV).map(std::path::PathBuf::from);
+    }
     startup_phase(started, "args");
     let context = tauri::generate_context!();
     // The data root first, created and canonical: the instance name, its
@@ -302,6 +309,15 @@ pub fn run() {
     shell::sleep::install(app.handle());
     shell::protect_secrets(app.handle());
     shell::files::install(app.handle());
+    #[cfg(target_os = "linux")]
+    {
+        let env = app.env();
+        shell::appimage::install(shell::appimage::current(
+            env.appimage.map(Into::into),
+            env.appdir.map(Into::into),
+            std::env::current_exe().ok(),
+        ));
+    }
     if let Err(e) = shell::tray::install(app.handle()) {
         eprintln!("dw-app: tray icon: {e}");
     }
@@ -726,13 +742,75 @@ mod tests {
     #[test]
     fn window_title_names_the_network_off_mainnet() {
         use dw_engine::DashNetwork;
-        assert_eq!(window_title(&DashNetwork::Mainnet), "Dash Wallet");
-        assert_eq!(window_title(&DashNetwork::Testnet), "Dash Wallet — Testnet");
+        assert_eq!(window_title(&DashNetwork::Mainnet), "DashPay Desktop");
+        assert_eq!(
+            window_title(&DashNetwork::Testnet),
+            "DashPay Desktop — Testnet"
+        );
         assert_eq!(
             window_title(&DashNetwork::Devnet {
                 name: "paloma".into()
             }),
-            "Dash Wallet — Devnet paloma"
+            "DashPay Desktop — Devnet paloma"
         );
+    }
+
+    /// Installer identity keys must stay identical to the rc.1/rc.2 releases so
+    /// Windows NSIS (`UNINSTKEY`, `MANUPRODUCTKEY`, `$INSTDIR`), Linux `.deb`
+    /// (`Package: dash-wallet`, `.desktop` filename), Flatpak, and macOS bundle
+    /// upgrades replace the previous install in place, while user-visible
+    /// display surfaces show "DashPay Desktop".
+    #[test]
+    fn installer_identities_stay_pinned_for_in_place_upgrades() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+
+        // Installer identities (unchanged from rc.1/rc.2).
+        assert_eq!(conf["productName"], "Dash Wallet");
+        assert_eq!(conf["mainBinaryName"], "dash-wallet");
+        assert_eq!(conf["identifier"], "org.dash.wallet.desktop");
+        assert_eq!(
+            conf["bundle"]["publisher"],
+            "Dash Wallet Desktop contributors"
+        );
+        assert_eq!(
+            conf["bundle"]["windows"]["nsis"]["installMode"],
+            "currentUser"
+        );
+        assert_eq!(
+            conf["bundle"]["linux"]["deb"]["desktopTemplate"],
+            "linux/dash-wallet.desktop"
+        );
+        assert_eq!(
+            conf["bundle"]["linux"]["rpm"]["desktopTemplate"],
+            "linux/dash-wallet.desktop"
+        );
+
+        // User-visible display surfaces show "DashPay Desktop".
+        assert_eq!(conf["app"]["windows"][0]["title"], "DashPay Desktop");
+        assert_eq!(conf["bundle"]["macOS"]["bundleName"], "DashPay Desktop");
+        assert_eq!(conf["bundle"]["macOS"]["infoPlist"], "Info.plist");
+
+        let plist = include_str!("../Info.plist");
+        assert!(plist.contains("<key>CFBundleName</key>\n  <string>DashPay Desktop</string>"));
+        assert!(
+            plist.contains("<key>CFBundleDisplayName</key>\n  <string>DashPay Desktop</string>")
+        );
+
+        let desktop = include_str!("../linux/dash-wallet.desktop");
+        assert!(desktop.lines().any(|line| line == "Name=DashPay Desktop"));
+        assert!(!desktop.contains("Name={{name}}"));
+        assert!(desktop.lines().any(|line| line == "Exec={{exec}} %u"));
+        assert!(desktop.lines().any(|line| line == "Icon={{icon}}"));
+
+        let metainfo = include_str!("../linux/org.dash.wallet.desktop.metainfo.xml");
+        assert!(metainfo.contains("<id>org.dash.wallet.desktop</id>"));
+        assert!(metainfo.contains("<name>DashPay Desktop</name>"));
+
+        let flatpak_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../packaging/flatpak/org.dash.wallet.desktop.yml");
+        let flatpak = std::fs::read_to_string(&flatpak_path).unwrap();
+        assert!(flatpak.contains("id: org.dash.wallet.desktop"));
+        assert!(flatpak.contains("\"usr/share/applications/Dash Wallet.desktop\""));
     }
 }

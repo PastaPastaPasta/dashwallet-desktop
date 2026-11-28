@@ -61,7 +61,7 @@ impl Secrets {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 impl Secrets {
     pub async fn save_for_test<T: serde::Serialize>(&self, label: &'static str, value: &T) {
         self.os

@@ -1665,7 +1665,8 @@ pub(crate) struct WalletHistory {
     /// rebuilds no records at load).
     pub session_held: HashSet<Txid>,
     /// Verified locks whose transaction or one of its inputs belongs to
-    /// this wallet. In memory only.
+    /// this wallet, or whose input is an output of a transaction the
+    /// history holds. In memory only.
     pub(crate) session_locks: HashSet<Txid>,
     session_lock_parents: HashMap<Txid, Vec<Txid>>,
     /// Of [`Self::session_locks`], those a fork took out of their block
@@ -1722,6 +1723,8 @@ pub(crate) struct WalletHistory {
     /// Transactions with a verified InstantSend lock stored and no record
     /// at the last load, by the transactions their lock names inputs of.
     pub lock_parents: HashMap<Txid, Vec<Txid>>,
+    /// The same locks, by the coins each names (#611).
+    pub(crate) lock_inputs: HashMap<Txid, Vec<OutPoint>>,
     /// The spend claims restored this session, by coin, with the payment
     /// each names.
     pub claimed: HashMap<OutPoint, Txid>,
@@ -1795,24 +1798,23 @@ impl WalletHistory {
             .is_some_and(|out| out.contains_key(&o.vout))
     }
 
-    fn owned_inputs_of(&self, txid: &Txid, entry: &TxEntry) -> Vec<OutPoint> {
-        entry
-            .tx
-            .input
-            .iter()
-            .enumerate()
-            .filter_map(|(n, input)| {
-                let coin = input.previous_output;
-                (entry.own_inputs.contains_key(&(n as u32))
-                    || self.owns_output(&coin)
-                    || self.claimed.contains_key(&coin)
-                    || self
-                        .marked
-                        .get(txid)
-                        .is_some_and(|marked| marked.contains(&coin)))
-                .then_some(coin)
-            })
-            .collect()
+    fn spends_wallet_coin(&self, txid: &Txid, entry: &TxEntry) -> bool {
+        entry.tx.input.iter().enumerate().any(|(n, input)| {
+            let coin = input.previous_output;
+            entry.own_inputs.contains_key(&(n as u32))
+                || self.owns_output(&coin)
+                || self.claimed.contains_key(&coin)
+                || self
+                    .marked
+                    .get(txid)
+                    .is_some_and(|marked| marked.contains(&coin))
+        })
+    }
+
+    pub(crate) fn awaiting_after_fork(&self, txid: &Txid) -> bool {
+        self.fork_kept_locks.contains(txid)
+            || self.uncertain_fork_spends.contains_key(txid)
+            || self.fork_removed_spends.contains_key(txid)
     }
 
     pub(crate) fn remember_if_buffered(&mut self, txid: &Txid, locks: &EarlyInstantLocks) {
@@ -1821,6 +1823,21 @@ impl WalletHistory {
         {
             self.remember_session_lock(*txid, inputs);
         }
+        let outputs = self.txs.get(txid).map_or(0, |e| e.tx.output.len());
+        let spenders: Vec<Txid> = (0..outputs as u32)
+            .filter_map(|vout| locks.spends.get(&OutPoint::new(*txid, vout)))
+            .flatten()
+            .copied()
+            .collect();
+        for spender in spenders {
+            self.remember_session_lock(spender, &locks.inputs[&spender]);
+        }
+    }
+
+    fn holds_output(&self, o: &OutPoint) -> bool {
+        self.txs
+            .get(&o.txid)
+            .is_some_and(|e| (o.vout as usize) < e.tx.output.len())
     }
 
     fn remember_session_lock(&mut self, txid: Txid, inputs: &[OutPoint]) {
@@ -1853,16 +1870,6 @@ impl WalletHistory {
             return new;
         }
         self.remember_if_buffered(&record.txid, locks);
-        for output in record
-            .output_details
-            .iter()
-            .filter(|o| matches!(o.role, OutputRole::Received | OutputRole::Change))
-        {
-            let outpoint = OutPoint::new(record.txid, output.index);
-            for txid in locks.spends.get(&outpoint).into_iter().flatten() {
-                self.remember_session_lock(*txid, &locks.inputs[txid]);
-            }
-        }
         new
     }
 
@@ -1901,6 +1908,7 @@ impl WalletHistory {
         self.own_outputs.remove(txid);
         self.hidden_registrations.remove(txid);
         self.lock_parents.remove(txid);
+        self.lock_inputs.remove(txid);
         self.session_lock_parents.remove(txid);
         self.fork_kept_locks.remove(txid);
         self.fork_kept_ancestor_inputs.remove(txid);
@@ -2112,12 +2120,11 @@ impl WalletHistory {
             {
                 (self.restored_fork_inputs)
                     .extend(entry.tx.input.iter().map(|i| i.previous_output));
-                let own_inputs = self.owned_inputs_of(txid, entry);
-                if !own_inputs.is_empty() {
+                if self.spends_wallet_coin(txid, entry) {
                     self.uncertain_fork_spends
                         .entry(*txid)
                         .or_default()
-                        .extend(own_inputs);
+                        .extend(entry.tx.input.iter().map(|input| input.previous_output));
                 }
             }
             if self.session_locks.contains(txid)
@@ -2141,7 +2148,7 @@ impl WalletHistory {
             self.hidden_registrations.remove(txid);
             let own_outputs = self.own_outputs.remove(txid);
             if let Some(entry) = self.txs.remove(txid) {
-                if !self.owned_inputs_of(txid, &entry).is_empty() {
+                if self.spends_wallet_coin(txid, &entry) {
                     self.fork_removed_spends.insert(
                         *txid,
                         ForkRemovedSpend {
@@ -2269,7 +2276,7 @@ pub(crate) enum ForkRestorations<'a> {
 #[derive(Debug, Default)]
 pub(crate) struct EarlyInstantLocks {
     order: VecDeque<Txid>,
-    inputs: HashMap<Txid, Vec<OutPoint>>,
+    pub(crate) inputs: HashMap<Txid, Vec<OutPoint>>,
     pub(crate) spends: HashMap<OutPoint, HashSet<Txid>>,
     input_count: usize,
     pub(crate) overflow: bool,
@@ -2343,8 +2350,18 @@ fn forked_ancestor_inputs(
     let removed: HashSet<_> = removed.iter().copied().collect();
     let mut parents: Vec<_> = wallets
         .values()
-        .flat_map(WalletHistory::lock_parent_links)
-        .flat_map(|(_, parents)| parents.iter().copied())
+        .flat_map(|h| {
+            let links = h.lock_parent_links().flat_map(|(_, p)| p.iter().copied());
+            let locked = (h.txs.values())
+                .filter(|e| {
+                    instant_locked(e)
+                        && !e.is_abandoned()
+                        && e.context.block_info().is_none_or(|b| b.height() > height)
+                })
+                .flat_map(|e| e.tx.input.iter().map(|i| i.previous_output.txid));
+            let kept = (h.fork_kept_ancestor_inputs.values().flatten()).map(|o| o.txid);
+            links.chain(locked).chain(kept)
+        })
         .chain(
             wallets
                 .get(&wallet)
@@ -2359,30 +2376,17 @@ fn forked_ancestor_inputs(
             continue;
         }
         let forked = removed.contains(&parent);
-        // A different wallet may still show the old block, or may already
-        // have removed this record and kept its inputs.
-        for h in wallets.values() {
-            if let Some(inputs) = h.fork_kept_ancestor_inputs.get(&parent) {
-                parents.extend(inputs.iter().map(|o| o.txid));
-                if forked {
-                    held.push((parent, inputs.clone()));
-                }
-                break;
-            }
-            if let Some(entry) = h.txs.get(&parent)
-                && (forked
-                    || (!entry.is_abandoned()
-                        && entry
-                            .context
-                            .block_info()
-                            .is_none_or(|b| b.height() > height)))
-            {
-                let inputs = entry.tx.input.iter().map(|i| i.previous_output);
-                parents.extend(inputs.clone().map(|o| o.txid));
-                if forked {
-                    held.push((parent, inputs.collect()));
-                }
-                break;
+        // Any wallet's record links its inputs, whatever its status, as do
+        // the inputs a wallet kept for a record it already removed.
+        let inputs = wallets.values().find_map(|h| {
+            (h.fork_kept_ancestor_inputs.get(&parent).cloned()).or_else(|| {
+                (h.txs.get(&parent)).map(|e| e.tx.input.iter().map(|i| i.previous_output).collect())
+            })
+        });
+        if let Some(inputs) = inputs {
+            parents.extend(inputs.iter().map(|o| o.txid));
+            if forked {
+                held.push((parent, inputs));
             }
         }
     }
@@ -2563,6 +2567,24 @@ impl HistoryStore {
         )
     }
 
+    /// The ProRegTxs [`Self::registration_collaterals`] counts, by the
+    /// collateral each names.
+    pub fn registrations_by_collateral(
+        &self,
+        wallet: &WalletId,
+    ) -> HashMap<OutPoint, BTreeSet<Txid>> {
+        let map = self.wallets.read().unwrap_or_else(|p| p.into_inner());
+        let Some(h) = map.get(wallet) else {
+            return HashMap::new();
+        };
+        crate::masternodes::registrations_by_collateral(
+            (h.txs.values())
+                .filter(|e| !e.is_abandoned())
+                .map(|e| &e.tx)
+                .chain(h.hidden().map(|(_, tx)| tx)),
+        )
+    }
+
     /// The collaterals the ProRegTxs kept out of sight (a contact's record)
     /// with no own entry name.
     pub fn hidden_registration_collaterals(&self, wallet: &WalletId) -> Vec<(OutPoint, u64)> {
@@ -2661,9 +2683,11 @@ impl HistoryStore {
     /// `skip` that holds it out of a block without a known lock: key-wallet
     /// tells only the wallets holding its record or coins (#828).
     /// Returns the wallets whose history or balances changed.
-    /// `verified_inputs` is present only for a verified
-    /// lock. Each history that holds `txid` or owns one of those inputs
-    /// keeps it among its [`WalletHistory::session_locks`].
+    /// `verified_inputs` is present only for a verified lock. Each history
+    /// that holds `txid`, or owns one of those inputs or holds the
+    /// transaction of one, keeps it among its
+    /// [`WalletHistory::session_locks`]; those wallets, and any whose fork
+    /// holds changed, are returned second.
     pub(crate) fn note_instant_lock(
         &self,
         txid: &Txid,
@@ -2684,13 +2708,15 @@ impl HistoryStore {
         let mut withheld = Vec::new();
         for (id, h) in map.iter_mut().filter(|(id, _)| !skip.contains(*id)) {
             let restored = verified_inputs.is_some() && h.restore_fork_removed_spend(*txid);
+            let mut held = restored;
             if let Some(inputs) = verified_inputs
-                && (h.txs.contains_key(txid) || inputs.iter().any(|o| h.owns_output(o)))
+                && (h.txs.contains_key(txid)
+                    || inputs.iter().any(|o| h.owns_output(o) || h.holds_output(o)))
             {
                 h.remember_session_lock(*txid, inputs);
+                held = true;
             }
             let entry = h.txs.get(txid);
-            let mut held = restored;
             for (_, parent, spent) in ancestors.extract_if(.., |(owner, ..)| owner == id) {
                 if let std::collections::hash_map::Entry::Vacant(v) =
                     h.fork_kept_ancestor_inputs.entry(parent)
@@ -2734,11 +2760,18 @@ impl HistoryStore {
         }
     }
 
-    pub fn remove_wallet(&self, wallet: &WalletId) {
-        self.wallets
-            .write()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(wallet);
+    /// Removes `wallet`'s history, handing `retire` the history under the
+    /// same lock first.
+    pub(crate) fn remove_wallet_with(
+        &self,
+        wallet: &WalletId,
+        retire: impl FnOnce(&WalletHistory),
+    ) {
+        let mut wallets = self.wallets.write().unwrap_or_else(|p| p.into_inner());
+        if let Some(h) = wallets.get(wallet) {
+            retire(h);
+        }
+        wallets.remove(wallet);
     }
 
     /// Txids of the wallet's transactions whose status can still change with
@@ -3715,6 +3748,43 @@ mod tests {
 
     fn in_block(height: u32, time: u32) -> TransactionContext {
         TransactionContext::InBlock(BlockInfo::new(height, BlockHash::all_zeros(), time))
+    }
+
+    /// After a restart, a locked child another wallet still shows mined
+    /// above the fork seeds the walk of the wallet that hears the fork
+    /// first: the coin of the parent it spends stays held.
+    #[test]
+    fn a_locked_child_another_wallet_still_shows_mined_seeds_the_forks_walk() {
+        let store = HistoryStore::default();
+        let (sender, recipient) = (WalletId([1; 32]), WalletId([2; 32]));
+        let coin = OutPoint::new(Txid::from_byte_array([7; 32]), 0);
+        let out = |value| TxOut {
+            value,
+            script_pubkey: ScriptBuf::new(),
+        };
+        let input = |previous_output| TxIn {
+            previous_output,
+            ..TxIn::default()
+        };
+        let parent = tx(vec![input(coin)], vec![out(5)]);
+        let child = tx(vec![input(OutPoint::new(parent.txid(), 0))], vec![out(4)]);
+        store.with_wallet(sender, |h| {
+            (h.txs).insert(parent.txid(), entry(parent.clone(), in_block(11, 0)));
+        });
+        store.with_wallet(recipient, |h| {
+            let mut locked = entry(child.clone(), in_block(12, 0));
+            locked.instant_locked = true;
+            h.txs.insert(child.txid(), locked);
+        });
+        store.truncate(
+            sender,
+            10,
+            &[parent.txid()],
+            &[],
+            ForkRestorations::Reported(&[]),
+        );
+        let held = store.read_wallet(&sender, |h| h.fork_kept_ancestor_inputs.clone());
+        assert_eq!(held, HashMap::from([(parent.txid(), vec![coin])]));
     }
 
     struct Fixture {
