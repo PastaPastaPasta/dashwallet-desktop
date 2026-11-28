@@ -258,6 +258,49 @@ fn psbt_broadcast_drops_sent_mark_on_no_peers_and_rejected() {
     );
 }
 
+/// #1283: a rejected broadcast whose fresh sent mark cannot be dropped was
+/// never sent. It says so (`send.held_until_restart`), not that the outcome is
+/// unknown. The kept mark holds the input from the next start, where the
+/// payment is listed pending, to be abandoned in Activity.
+#[test]
+fn psbt_rejected_broadcast_whose_sent_mark_cannot_be_dropped_is_held_until_restart() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let (signed, a) = signed_psbt_spending(&engine, &session, id, &paid, 0);
+    let db = rusqlite::Connection::open(session.data_dir().join(dw_appdb::APP_DB_FILE)).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER fail_sent_drop BEFORE DELETE ON settings_kv \
+         WHEN OLD.key LIKE 'sent%' BEGIN SELECT RAISE(ABORT, 'sent mark drop failed'); END;",
+    )
+    .unwrap();
+    install_broadcaster(
+        &session,
+        id,
+        Err(BroadcastError::Rejected {
+            reason: "txn-mempool-conflict".into(),
+        }),
+    );
+    let err = engine
+        .block_on(session.broadcast_psbt(signed))
+        .expect_err("a rejected broadcast fails");
+    assert!(
+        matches!(err, EngineError::Send(crate::send::SendFailure::HeldUntilRestart)),
+        "expected send.held_until_restart, got {err:?}"
+    );
+    let marks = sent_marks(&session, id);
+    assert_eq!(marks.len(), 1, "the sent mark the drop could not remove stays");
+    let txid = *marks.first().unwrap();
+
+    db.execute_batch("DROP TRIGGER fail_sent_drop;").unwrap();
+    let session = reopen(&engine, session);
+    assert!(
+        rows(&engine, &session, id)
+            .iter()
+            .any(|r| r.0 == txid.to_string()),
+        "the kept mark lists the payment pending after a restart"
+    );
+    assert!(!spendable(&engine, &session, id, a));
+}
+
 #[test]
 fn psbt_broadcast_unknown_keeps_sent_mark_across_restart_and_retry_no_peers() {
     let (_dir, engine, session, id, paid) = wallet_funded_unmined();
