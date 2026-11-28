@@ -815,4 +815,5 @@ describe("the flow over the fixture", () => {
     } finally {
       stopBridge();
     }
+  });
 });
