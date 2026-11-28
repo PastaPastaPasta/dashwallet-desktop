@@ -27,7 +27,7 @@ const identity = (over: Partial<IdentitySummary>) =>
   ({ identity: "ID", index: 0, names: [], mainName: null, namesUpdating: false, namesCheck: null, isMain: true, balance: null, profile: null, ...over }) as IdentitySummary;
 
 const header = (main: IdentitySummary, contest: string | null = null) =>
-  renderToStaticMarkup(createElement(BackendContext.Provider, { value: {} as Backend }, createElement(ProfileHeader, { main, contest, walletId: "w", onEdit: () => undefined })));
+  renderToStaticMarkup(createElement(BackendContext.Provider, { value: {} as Backend }, createElement(ProfileHeader, { main, contest, walletId: "w", network: "testnet", onEdit: () => undefined })));
 
 describe("Share username on My Profile (PRODUCT #12)", () => {
   it("shows the button beside Edit Profile when the identity has a username", () => {

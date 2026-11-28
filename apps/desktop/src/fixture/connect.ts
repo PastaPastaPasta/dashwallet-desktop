@@ -173,9 +173,18 @@ export function takeConnect(w: World, route: LinkRoute): LinkRoute {
   return route;
 }
 
-/** A `dashpay://connect` request typed into Open URI: the `ok` request, which returns nowhere. */
+/** A `dashpay://connect` request typed into Open URI or Connect an app: v2 routes to the `ok`
+ * request with no return link; other versions are unsupported and missing/broken queries are invalid. */
 export function connectRoute(text: string): LinkRoute | null {
-  return /^dashpay:\/\/connect\?/i.test(text.trim()) ? { kind: "appConnect", linkId: CONNECT_LINKS.ok, returnsTo: null } : null;
+  const t = text.trim();
+  if (!/^dashpay:\/\/connect(?:[/?#]|$)/i.test(t)) return null;
+  const q = t.indexOf("?");
+  if (q < 0) return { kind: "rejected", reason: { kind: "connect", reason: "invalid" } };
+  const params = new URLSearchParams(t.slice(q + 1));
+  const v = params.get("v");
+  if (v === "2") return { kind: "appConnect", linkId: CONNECT_LINKS.ok, returnsTo: null };
+  if (v !== null && v !== "") return { kind: "rejected", reason: { kind: "connect", reason: "unsupported" } };
+  return { kind: "rejected", reason: { kind: "connect", reason: "invalid" } };
 }
 
 function link(w: World, linkId: string): FixtureConnect {

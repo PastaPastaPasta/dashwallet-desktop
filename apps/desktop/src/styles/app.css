@@ -7761,3 +7761,41 @@ button.bell-row-open:focus-visible {
 .connected-app-critical {
   margin: var(--dw-space-xxs) 0 0;
 }
+
+.connect-app-entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+.connect-app-field-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--dw-space-xs);
+}
+
+.connect-app-field-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.connect-app-scan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+  padding-top: var(--dw-space-s);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.connect-app-scan-heading {
+  margin: 0;
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: var(--dw-type-subhead-medium-line);
+}
+
+.connect-app-scan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space-xs);
+}

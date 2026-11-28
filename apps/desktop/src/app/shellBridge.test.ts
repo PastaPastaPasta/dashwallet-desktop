@@ -252,4 +252,20 @@ describe("App Connect links", () => {
     expect(traceName(rejected("needsNewerWallet"))).toBe("rejected connect needsNewerWallet");
     expect(ui.get().appConnect).toBeNull();
   });
+
+  it("openLinkText rejects non-matching routes when an accept filter refuses them", async () => {
+    const { openLinkText } = await import("./shellBridge");
+    const backend = {
+      routeLink: vi.fn(async () => ({
+        kind: "pay" as const,
+        uri: { address: "yN2e5A9c2B7f3D1e4H6j8K9m2P3q5R7s9T", amount: null, label: null, message: null },
+        username: null,
+      })),
+    };
+    ui.set({ route: "settings", appConnect: null });
+    const problem = await openLinkText(backend, "testnet", "dash:yN2e5A9c2B7f3D1e4H6j8K9m2P3q5R7s9T", (r) => (r.kind === "appConnect" ? null : "not a connect link"));
+    expect(problem).toBe("not a connect link");
+    expect(ui.get().route).toBe("settings");
+    expect(ui.get().appConnect).toBeNull();
+  });
 });

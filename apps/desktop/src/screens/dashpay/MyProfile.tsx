@@ -32,6 +32,7 @@ import { Page } from "../Routes";
 import { SettingsCard } from "../settings/parts";
 import { showToast } from "../../components/toast";
 import { EditProfileSheet } from "./EditProfileSheet";
+import { ConnectAppSheet } from "./ConnectAppSheet";
 import { VotingInfoSheet } from "./AboutDashPay";
 import { DashPayCard, defaultCardAction, moveToDashWallet } from "./DashPayCard";
 import { TopUpSheet } from "./TopUpSheet";
@@ -79,12 +80,14 @@ export function buyCredits(b: Backend, walletId: string, main: IdentitySummary) 
   }, open);
 }
 
-export function ProfileHeader({ main, contest, walletId, onEdit }: { main: IdentitySummary; contest: string | null; walletId: string; onEdit: () => void }) {
-  useT();
+export function ProfileHeader({ main, contest, walletId, network, onEdit }: { main: IdentitySummary; contest: string | null; walletId: string; network: string; onEdit: () => void }) {
+  const tr = useT();
   const b = useBackend();
   const h = headerModel(main, contest);
   const [sharing, setSharing] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const share = useRef<HTMLButtonElement>(null);
+  const connect = useRef<HTMLButtonElement>(null);
   const edit = useRef<HTMLButtonElement>(null);
   const link = useMyUserLink(walletId, main.identity, h.shareable);
   const canShare = h.shareable && myQr(link, main.mainName).kind === "link";
@@ -117,6 +120,9 @@ export function ProfileHeader({ main, contest, walletId, onEdit }: { main: Ident
             {PROFILE_COPY.share}
           </DashButton>
         )}
+        <DashButton variant="tintedBlue" size="small" data-testid="profile-connect-app" ref={connect} onClick={() => setConnecting(true)}>
+          {tr("dashpay.connect.entry.button")}
+        </DashButton>
       </div>
       {sharing && h.shareable && (
         <ShareSheet
@@ -126,6 +132,13 @@ export function ProfileHeader({ main, contest, walletId, onEdit }: { main: Ident
           testId="profile-share-sheet"
           returnFocus={() => share.current ?? edit.current}
           onClose={() => setSharing(false)}
+        />
+      )}
+      {connecting && (
+        <ConnectAppSheet
+          network={network}
+          returnFocus={() => connect.current ?? edit.current}
+          onClose={() => setConnecting(false)}
         />
       )}
     </section>
@@ -380,7 +393,7 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
   const editor = useEditor(walletId);
   return (
     <>
-      <ProfileHeader main={main} contest={contest?.label ?? null} walletId={walletId} onEdit={() => editor.begin(main.identity, main.profile)} />
+      <ProfileHeader main={main} contest={contest?.label ?? null} walletId={walletId} network={network.dirName} onEdit={() => editor.begin(main.identity, main.profile)} />
       <Details main={main} contest={contest?.label ?? null} />
       {contest && <RequestCard walletId={walletId} main={main} contest={contest} inputs={inputs} />}
       <Credits

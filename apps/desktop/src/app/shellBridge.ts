@@ -171,11 +171,18 @@ export function applyLink(route: LinkRoute) {
 }
 
 /** Routes a typed or dropped link (File ▸ Open URI…, a drop on the window, QT-019) as a clicked one
- * is, and opens it: why it did not open, or `null` when it did. A refusal of the call is said too. */
-export async function openLinkText(backend: Pick<Backend, "routeLink">, network: string, text: string): Promise<string | null> {
+ * is, and opens it: why it did not open, or `null` when it did. A refusal of the call is said too.
+ * An optional `accept` filter can reject valid routes that don't match the caller's flow before
+ * `applyLink` runs. */
+export async function openLinkText(
+  backend: Pick<Backend, "routeLink">,
+  network: string,
+  text: string,
+  accept?: (route: LinkRoute) => string | null,
+): Promise<string | null> {
   try {
     const route = await backend.routeLink(network, text);
-    const why = linkProblem(route);
+    const why = linkProblem(route) ?? accept?.(route) ?? null;
     if (!why) applyLink(route);
     return why;
   } catch (e) {

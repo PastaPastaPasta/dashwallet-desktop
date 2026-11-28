@@ -27,6 +27,7 @@ import { creditCount } from "../../dashpay/profile";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GroupDetails } from "../dashpay/AppConnectSheet";
+import { ConnectAppSheet } from "../dashpay/ConnectAppSheet";
 import { GrantSheet } from "../tools/common";
 import { SettingsCard } from "./parts";
 
@@ -296,6 +297,7 @@ export function ConnectedAppsCard({
       }),
   );
   useModel(model);
+  const [connecting, setConnecting] = useState(false);
   const username = identity.mainName ?? identity.names[0] ?? null;
   const done = model.lastDone;
   const partial = done !== null && (done.hasUnresolvedKeys || done.keysRemaining > 0);
@@ -309,6 +311,15 @@ export function ConnectedAppsCard({
           : t("dashpay.connect.connected.introSelf")}
       </p>
       <div className="identities-actions">
+        <DashButton
+          variant="tintedBlue"
+          size="small"
+          data-testid="connected-apps-connect"
+          disabled={model.disconnecting}
+          onClick={() => setConnecting(true)}
+        >
+          {t("dashpay.connect.entry.button")}
+        </DashButton>
         <DashButton
           variant="tintedGray"
           size="small"
@@ -373,6 +384,7 @@ export function ConnectedAppsCard({
           ))}
         </ul>
       )}
+      {connecting && <ConnectAppSheet network={network.dirName} onClose={() => setConnecting(false)} />}
       <DisconnectSheet model={model} username={username} />
       <GrantSheet grants={model.grants} />
     </SettingsCard>
