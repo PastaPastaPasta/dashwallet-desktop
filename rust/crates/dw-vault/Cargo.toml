@@ -24,6 +24,12 @@ platform-wallet-storage = { workspace = true }
 # The Orchard key set of the shielded scopes (`shielded.rs`, 0.1 E1):
 # platform-wallet's own ZIP-32 derivation, so the keys are the library's.
 platform-wallet = { workspace = true }
+# Private contact requests (protocol version 15): the scan and seal the
+# identity keys run inside the vault (`platform.rs`), the SDK's own, as the
+# resolver signer calls them. `dip15.rs` must stay byte-identical to the
+# platform-encryption crate platform-wallet calls.
+dash-sdk = { workspace = true }
+platform-encryption = { workspace = true }
 argon2 = { version = "=0.5.3", features = ["zeroize"] }
 chacha20poly1305 = "=0.10.1"
 getrandom = "=0.2.17"
@@ -65,7 +71,5 @@ dw-vault = { path = ".", features = ["insecure-test-kdf"] }
 dw-testutil = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true }
-# `dip15.rs` must stay byte-identical to the crate platform-wallet calls.
-platform-encryption = { workspace = true }
 # Platform's own vote construction, which `sign_name_vote` must match.
 dpp = { workspace = true, features = ["state-transition-signing"] }

@@ -1193,7 +1193,8 @@ fn marked_spend_after_a_relaunch(on: bool, want: impl Fn(bool) -> (&'static str,
     for confirmed in [false, true] {
         let sent =
             engine.block_on(dp.shielded_send(to.clone(), 1_000, None, "g".into(), confirmed));
-        let unshielded = engine.block_on(dp.unshield_to_core(1_000, None, "g".into(), confirmed));
+        let unshielded =
+            engine.block_on(dp.unshield_to_core(1_000, None, "g".into(), confirmed, None));
         assert_eq!((code(sent), code(unshielded)), want(confirmed));
     }
     let shield = engine
@@ -2194,6 +2195,19 @@ mod idle_tests {
             .expect("the count read returned")
             .unwrap();
         (pass, resume)
+    }
+
+    #[test]
+    fn an_older_probe_keeps_the_newer_pool_note_count() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, _) = first_launch(&engine);
+        let (pass, resume) = stalled(&engine, &session, Some(1), |_| false);
+        let newest = (300, crate::events::unix_now() + 1);
+        *session.platform.pool_notes.lock().unwrap() = Some(newest);
+        resume.send(()).unwrap();
+        assert!(!engine.block_on(pass).unwrap());
+        assert_eq!(*session.platform.pool_notes.lock().unwrap(), Some(newest));
     }
 
     /// The loops start as `start_loops` marks them, under a new supervisor:

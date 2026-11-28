@@ -192,8 +192,8 @@ Rollout steps before 1.0 (full commands in [`SIGNING.md`](SIGNING.md)):
       on the secret-less `release` environment.
 - [ ] **Keyless release candidates:** ordinary `-rc.N` tags continue to ship the 8 keyless assets with the keyless
       Install notes (ad-hoc macOS Gatekeeper right-click ▸ Open, unsigned Windows SmartScreen More info ▸ Run anyway).
-      With `DW_SIGN_RC=1` a candidate is signed like a final tag instead ([`RC-SIGNING.md`](RC-SIGNING.md)), and its
-      notes use the signed wording.
+      With `DW_SIGN_RC=1` a candidate is signed instead ([`RC-SIGNING.md`](RC-SIGNING.md)), and its notes get the
+      signed wording from the comments marked `SIGNED` in `1.0.0-notes.md`.
 
 ## 7. Verify what was published
 

@@ -706,6 +706,10 @@ pub struct Standby {
     /// stored once as the full one (m-20); an import may hold either.
     pub full: bool,
     pub immediate: bool,
+    /// The variant `send_standby` would accept at the current tip, after its
+    /// variant-validity, `standby::check`, relay-fee and dust-output checks;
+    /// `None` when none of the stored bytes are sendable now (#1001).
+    pub sendable: Option<StandbyVariant>,
     pub source: StandbySource,
     pub created_at: u64,
 }

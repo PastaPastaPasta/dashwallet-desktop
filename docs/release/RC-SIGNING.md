@@ -119,11 +119,11 @@ lands by pull request before the tag.
       `docs/release/signing-identities.json` and `docs/release/release-key.asc` hold placeholders today, and
       `release-attach.sh` refuses to publish until they hold the real public values. Optionally,
       `docs/release/windows-ca.pem` holds the Windows CA root and intermediates.
-- [ ] **Release notes.** `docs/release/1.0.0-notes.md` in the signed wording (`SHA256SUMS.asc` in Files, no
-      Gatekeeper or SmartScreen bypass steps, Verify against `release-publish-signed.yml`) and with nothing about
-      `latest.json` or in-app updates for a candidate. It lands with the version bump (#872). If a candidate is
-      published keyless instead, put back the "Keyless candidate" comments in that file first.
-      `release-publish.sh` uses it as the body of every `v1.0.0-rc.N`.
+- [ ] **Release notes.** `docs/release/1.0.0-notes.md` shows the keyless wording, and an HTML comment marked
+      `SIGNED` next to each keyless part (Known limitations, Files, Install, Verify) gives the signed wording:
+      `SHA256SUMS.asc` in Files, no Gatekeeper or SmartScreen bypass steps, Verify against
+      `release-publish-signed.yml`. For a signed candidate, apply those comments on `main` before the tag.
+      `release-publish.sh` uses the file as the body of every `v1.0.0-rc.N`.
 
 Once, in GitHub (the signer, with admin rights on the repository):
 
@@ -289,11 +289,11 @@ The candidate waits, unpublished, until step 6 succeeds. If signing can't finish
 - publish this tag keyless: `gh variable delete DW_SIGN_RC --repo "$REPO"`, then in the tag's Release run use
   **Re-run all jobs** (`gh run rerun "$RUN_ID" --repo "$REPO"`). `decide` reads the variable again, and the run
   rebuilds and publishes the 8 keyless assets. It costs a full rebuild, including one macOS job. The release body
-  comes from the tagged commit's `docs/release/1.0.0-notes.md`, which has the signed wording, so as soon as it is
-  published, replace the body with a copy that has the "Keyless candidate" comments put back:
+  comes from the tagged commit's `docs/release/1.0.0-notes.md`. If the `SIGNED` comments were applied there, as
+  soon as it is published replace the body with a copy in the keyless wording:
   `gh release edit "$TAG" --repo "$REPO" --notes-file <edited copy of the notes>`; or
 - cut the next candidate: leave this tag unpublished and push `-rc.N+1`, with or without the variable. Without it,
-  put the "Keyless candidate" comments back in the notes on `main` before tagging.
+  keep the notes on `main` in the keyless wording (the `SIGNED` comments not applied) before tagging.
 
 The pinned identities and scripts come from the tagged commit, so a fix merged after the tag never helps that
 tag: it needs a new candidate.

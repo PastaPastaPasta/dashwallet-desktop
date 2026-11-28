@@ -31,7 +31,7 @@
 //! Platform funds wait the same way, until a session with Platform has
 //! checked the wallet after its load and run its drop-dead pass.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1156,8 +1156,10 @@ impl NetworkSession {
         {
             let seeds = tokio::task::spawn_blocking(move || {
                 let persisted = crate::history_ops::persisted_txids(&db_path);
-                let listed = persisted.is_ok();
-                let mut persisted = persisted.unwrap_or_default();
+                let (listed, mut persisted) = match persisted {
+                    Ok(listing) => (!listing.wallets_unread, listing.wallets),
+                    Err(_) => (false, HashMap::new()),
+                };
                 (wallets.into_iter())
                     .map(|w| {
                         let (here, read) = crate::tx_actions::load_dropped(&appdb, w);
@@ -1170,7 +1172,7 @@ impl NetworkSession {
                         for (t, cause) in here {
                             dead.entry(t).or_insert(cause);
                         }
-                        let complete = read && listed && store_read;
+                        let complete = read && listed && store_read && !p.listing_incomplete;
                         (w, dead, complete)
                     })
                     .collect::<Vec<(WalletId, crate::tx_actions::Dead, bool)>>()
@@ -1190,7 +1192,7 @@ impl NetworkSession {
                         &dead,
                         crate::tx_actions::DeadSource::Restore,
                     )
-                    .await;
+                    .await?;
                     #[cfg(test)]
                     (self.hub.restore.pass_runs.lock().unwrap())
                         .push((wallet, dead.keys().copied().collect()));
