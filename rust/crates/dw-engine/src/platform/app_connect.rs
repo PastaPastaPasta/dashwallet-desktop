@@ -1155,11 +1155,19 @@ fn scope(bounds: &Bounds, facts: &RequestFacts) -> ConnectScope {
     }
 }
 
-/// The request's age against the proved block time.
-fn check_age(request: &AppConnectRequest, block_time_ms: u64) -> Result<(), ConnectError> {
-    match request.age(block_time_ms) {
-        dw_uri::connect::Age::Fresh => Ok(()),
-        _ => Err(ConnectError::Stale),
+/// The request's age against the proved block time and the wallet clock
+/// (#887): it must be fresh by both, so a block time that lags lets no
+/// stale request through.
+fn check_age(
+    request: &AppConnectRequest,
+    block_time_ms: u64,
+    wallet_now_ms: Option<u64>,
+) -> Result<(), ConnectError> {
+    let fresh = |at| request.age(at) == dw_uri::connect::Age::Fresh;
+    if fresh(block_time_ms) && wallet_now_ms.is_none_or(fresh) {
+        Ok(())
+    } else {
+        Err(ConnectError::Stale)
     }
 }
 
@@ -1190,7 +1198,7 @@ pub(crate) async fn sheet(
         detail: "app connect groups".into(),
     })?;
     let (_, block_time_ms, _) = net.identity(first.id).await?;
-    check_age(request, block_time_ms)?;
+    check_age(request, block_time_ms, net.wallet_now_ms())?;
     let bindings = (request.auth_bindings.iter().enumerate())
         .map(|(i, b)| ConnectBinding {
             index: i as u8,
@@ -1430,7 +1438,7 @@ async fn prepare(
     let facts = request_facts(net, request).await?;
     let (identity, block_time_ms, _) = net.identity(id).await?;
     let identity = identity.ok_or(ConnectError::NoIdentity)?;
-    check_age(request, block_time_ms)?;
+    check_age(request, block_time_ms, net.wallet_now_ms())?;
     if !plan::terms_allowed(&choice.terms, block_time_ms) {
         return Err(PlatformError::InvalidArgument {
             detail: "terms".into(),
@@ -1592,14 +1600,7 @@ fn key_plan(
         let data_hex = hex::encode(wanted.data().as_slice());
         match found {
             Some(k) => {
-                let same = !k.is_disabled()
-                    && k.purpose() == wanted.purpose()
-                    && k.security_level() == wanted.security_level()
-                    && k.key_type() == wanted.key_type()
-                    && k.contract_bounds() == wanted.contract_bounds()
-                    && k.total_budget() == wanted.total_budget()
-                    && k.expires_at() == wanted.expires_at();
-                if !same {
+                if !same_terms(k, &wanted) {
                     return Err(ConnectError::Failed {
                         failure: ConnectFailure::KeyConflict,
                     });
@@ -1942,14 +1943,27 @@ async fn put_record(
     Ok(())
 }
 
-/// Whether every key of `add` is on `identity` enabled, and every key of
-/// `disable` is present on `identity` with `disabled_at` set (never treating
-/// an absent key from a lagging read as disabled).
+/// Whether `on`, enabled, has the terms of `wanted`: purpose, level, type,
+/// bounds, budget and expiry.
+fn same_terms(on: &IdentityPublicKey, wanted: &IdentityPublicKey) -> bool {
+    !on.is_disabled()
+        && on.purpose() == wanted.purpose()
+        && on.security_level() == wanted.security_level()
+        && on.key_type() == wanted.key_type()
+        && on.contract_bounds() == wanted.contract_bounds()
+        && on.total_budget() == wanted.total_budget()
+        && on.expires_at() == wanted.expires_at()
+}
+
+/// Whether every key of `add` is on `identity` at its id, enabled, with its
+/// data and terms (#887), and every key of `disable` is present on
+/// `identity` with `disabled_at` set (never treating an absent key from a
+/// lagging read as disabled).
 fn landed(identity: &Identity, add: &[IdentityPublicKey], disable: &[KeyID]) -> bool {
     let keys = identity.public_keys();
     add.iter().all(|k| {
         keys.get(&k.id())
-            .is_some_and(|on| on.data() == k.data() && !on.is_disabled())
+            .is_some_and(|on| on.data() == k.data() && same_terms(on, k))
     }) && disable
         .iter()
         .all(|id| keys.get(id).is_some_and(|on| on.is_disabled()))

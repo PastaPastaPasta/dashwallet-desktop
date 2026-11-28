@@ -116,6 +116,8 @@ type AfterUpdate = Box<dyn FnOnce(&FakeConnect) + Send>;
 pub(crate) struct FakeConnect {
     protocol: AtomicU32,
     block_time: Mutex<u64>,
+    /// The wallet clock (#887); `None` reads as a clock before the epoch.
+    wallet_now: Mutex<Option<u64>>,
     identities: Mutex<HashMap<Identifier, Identity>>,
     contracts: Mutex<HashMap<Identifier, ContractFacts>>,
     groups: Mutex<HashMap<Identifier, GroupFacts>>,
@@ -207,6 +209,7 @@ impl FakeConnect {
         Self {
             protocol: AtomicU32::new(14),
             block_time: Mutex::new(NOW),
+            wallet_now: Mutex::new(Some(NOW)),
             identities: Mutex::new([(me.id(), me)].into()),
             contracts: Mutex::new(contracts),
             groups: Mutex::new([(group(), yappr_group())].into()),
@@ -280,6 +283,10 @@ fn merge_fake_nonce(cur: u64, nonce: u64) -> u64 {
 }
 
 impl ConnectNet for FakeConnect {
+    fn wallet_now_ms(&self) -> Option<u64> {
+        *self.wallet_now.lock().unwrap()
+    }
+
     async fn protocol_version(&self) -> Result<u32, PlatformError> {
         self.read("protocol");
         Ok(self.protocol.load(Ordering::SeqCst))
@@ -1431,6 +1438,81 @@ fn an_old_or_future_request_is_stale() {
     assert_eq!(f.sheet(&devnet(request())), Err(ConnectError::Stale));
     *f.net.block_time.lock().unwrap() = NOW - 4 * 60 * 1000;
     assert_eq!(f.sheet(&devnet(request())), Err(ConnectError::Stale));
+}
+
+/// #887: the request must also be fresh by the wallet clock, so a block
+/// time that lags lets no stale request through, at the sheet or at the
+/// approval, and the grant stays unused. A wallet clock that cannot be
+/// read leaves the block time alone to judge.
+#[test]
+fn a_request_stale_by_the_wallet_clock_is_refused_while_blocks_lag() {
+    let f = Fixture::new();
+    let l = devnet(request());
+    let grant = f.quoted_grant(&l, &Fixture::choice());
+    *f.net.wallet_now.lock().unwrap() = Some(NOW + 11 * 60 * 1000);
+    assert_eq!(f.sheet(&l), Err(ConnectError::Stale));
+    assert_eq!(
+        f.approve(&l, &Fixture::choice(), &grant),
+        Err(ConnectError::Stale)
+    );
+    assert!(f.unused(&grant));
+    assert!(f.net.updates.lock().unwrap().is_empty());
+    // A request made after the block, by the wallet clock, is refused too.
+    *f.net.wallet_now.lock().unwrap() = Some(NOW - 4 * 60 * 1000);
+    assert_eq!(f.sheet(&l), Err(ConnectError::Stale));
+    *f.net.wallet_now.lock().unwrap() = None;
+    assert!(f.sheet(&l).is_ok());
+}
+
+/// #887: a key that lands at the expected id with the expected data but
+/// other terms (here a budget the approval did not set) is not the key
+/// approved: the approval is not confirmed, and no response goes out.
+#[test]
+fn a_key_that_landed_with_another_budget_is_not_confirmed() {
+    use dpp::identity::identity_public_key::v0::IdentityPublicKeyV0;
+    use dpp::identity::identity_public_key::v1::IdentityPublicKeyV1;
+    let f = Fixture::new();
+    let l = devnet(request());
+    let grant = f.quoted_grant(&l, &Fixture::choice());
+    *f.net.after_update.lock().unwrap() = Some(Box::new(|net: &FakeConnect| {
+        let added = net.updates.lock().unwrap()[0].0.clone();
+        let session = (added.iter())
+            .find(|k| k.total_budget().is_some())
+            .expect("a session key with a budget");
+        let mut all = net.identities.lock().unwrap();
+        let me = all.get_mut(&id(ME)).unwrap();
+        let on = me.public_keys().get(&session.id()).unwrap().clone();
+        assert_eq!(on.data(), session.data());
+        let v0 = IdentityPublicKeyV0 {
+            id: on.id(),
+            purpose: on.purpose(),
+            security_level: on.security_level(),
+            contract_bounds: on.contract_bounds().cloned(),
+            key_type: on.key_type(),
+            read_only: on.read_only(),
+            data: on.data().clone(),
+            disabled_at: on.disabled_at(),
+        };
+        let budget = on.total_budget().map(|b| b + 1);
+        me.public_keys_mut().insert(
+            on.id(),
+            IdentityPublicKey::V1(IdentityPublicKeyV1::from_v0_with_limits(
+                v0,
+                budget,
+                on.expires_at(),
+            )),
+        );
+    }));
+    assert_eq!(
+        f.approve(&l, &Fixture::choice(), &grant),
+        Err(ConnectError::Failed {
+            failure: ConnectFailure::NotConfirmed
+        })
+    );
+    assert!(
+        f.net.published.lock().unwrap().is_empty(),
+        "no response is sent"
+    );
 }
 
 #[test]
