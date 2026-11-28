@@ -1725,6 +1725,12 @@ pub(crate) struct WalletHistory {
     pub put_back_unread: bool,
     /// A load filled the history: until then it may lack any record.
     pub loaded: bool,
+    /// Forks applied before the load filled the history (#1318): the
+    /// lowest height one truncated to, and the transactions key-wallet
+    /// said they removed. The load treats a stored record of one, or one
+    /// mined above that height that key-wallet no longer holds, as removed
+    /// by the fork, as the truncation would have had the history held it.
+    pre_load_fork: Option<(u32, HashSet<Txid>)>,
     /// Transactions with a verified InstantSend lock stored and no record
     /// at the last load, by the transactions their lock names inputs of.
     pub lock_parents: HashMap<Txid, Vec<Txid>>,
@@ -1814,6 +1820,30 @@ impl WalletHistory {
                     .get(txid)
                     .is_some_and(|marked| marked.contains(&coin))
         })
+    }
+
+    /// Applies the forks noted before this load filled the history
+    /// ([`Self::pre_load_fork`]) to the stored records it just merged:
+    /// each one they removed, or mined above their height, that key-wallet
+    /// does not hold (`held`) goes as [`Self::truncate`] takes it.
+    pub(crate) fn apply_pre_load_forks(
+        &mut self,
+        records: &[TransactionRecord],
+        held: &HashSet<Txid>,
+        lock_overflow: bool,
+    ) {
+        let Some((height, removed)) = self.pre_load_fork.take() else {
+            return;
+        };
+        let forked: Vec<Txid> = (records.iter())
+            .filter(|r| !held.contains(&r.txid))
+            .filter(|r| {
+                removed.contains(&r.txid)
+                    || r.context.block_info().is_some_and(|b| b.height() > height)
+            })
+            .map(|r| r.txid)
+            .collect();
+        self.truncate(&forked, &[], lock_overflow);
     }
 
     pub(crate) fn awaiting_after_fork(&self, txid: &Txid) -> bool {
@@ -2478,6 +2508,13 @@ impl HistoryStore {
         let held = forked_ancestor_inputs(&wallets, wallet, height, removed, unconfirmed);
         let history = wallets.entry(wallet).or_default();
         history.fork_kept_ancestor_inputs.extend(held);
+        if !history.loaded {
+            let (lowest, txids) = history
+                .pre_load_fork
+                .get_or_insert_with(|| (height, HashSet::new()));
+            *lowest = (*lowest).min(height);
+            txids.extend(removed.iter().copied());
+        }
         let changed = history.truncate(removed, unconfirmed, locks.overflow);
         match restored {
             ForkRestorations::Reported(coins) => {
