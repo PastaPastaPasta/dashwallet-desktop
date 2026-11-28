@@ -1448,6 +1448,19 @@ impl NetworkSession {
                 return Err(e);
             }
         };
+        if let Ok(live) = self.live() {
+            let (persister, db_path) = (
+                Arc::clone(&live.persister),
+                self.data_dir().join(crate::session::WALLET_DB_FILE),
+            );
+            let marked = tokio::task::spawn_blocking(move || {
+                crate::status_recheck::mark_registered(&persister, &db_path, wallet_id)
+            })
+            .await;
+            if let Err(e) = marked {
+                tracing::warn!(%wallet_id, error = %e, "stored status re-check: the mark panicked");
+            }
+        }
         let mut raised = true;
         if let Some(gap) = lookahead
             && let Err(e) = apply_lookahead(&wallet, gap, false).await

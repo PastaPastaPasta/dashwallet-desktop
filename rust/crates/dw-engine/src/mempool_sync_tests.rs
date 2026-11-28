@@ -47,6 +47,8 @@ mod removed_payment_way_out_tests;
 mod restore_holds_tests;
 #[path = "signed_coin_pin_tests.rs"]
 mod signed_coin_pin_tests;
+#[path = "status_recheck_tests.rs"]
+mod status_recheck_tests;
 #[path = "store_repair_legacy_tests.rs"]
 mod store_repair_legacy_tests;
 #[path = "store_repair_tests.rs"]

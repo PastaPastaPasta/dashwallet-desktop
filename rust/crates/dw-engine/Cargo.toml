@@ -30,7 +30,7 @@ fuzzing = []
 
 [dependencies]
 platform-wallet = { workspace = true }
-platform-wallet-storage = { workspace = true }
+platform-wallet-storage = { workspace = true, features = ["kv"] }
 # Decodes the InstantSend locks the wallet's store keeps, with the store's
 # own codec (the crate the graph already uses).
 bincode = { package = "grovedb-bincode", version = "=2.1.0", features = ["serde"] }
