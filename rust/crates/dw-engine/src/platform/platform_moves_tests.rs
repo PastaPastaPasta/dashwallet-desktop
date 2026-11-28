@@ -1842,17 +1842,11 @@ fn a_group_with_two_destinations_names_none() {
     let first = w.move_to(one, &w.to, &w.f.grant(2 * DASH)).unwrap();
     w.net.fund(b, 9 * DASH);
     w.activity();
-    // The current address is not recorded as issued, so the first issue
-    // may be `w.to` itself: issue until another own address comes.
-    let other = std::iter::repeat_with(|| {
-        (w.f.engine)
-            .block_on(w.f.s.next_receive_address(w.f.wallet, None))
-            .unwrap()
-            .address
-    })
-    .take(3)
-    .find(|a| *a != w.to)
-    .unwrap();
+    let other = (w.f.engine)
+        .block_on(w.f.s.next_receive_address(w.f.wallet, None))
+        .unwrap()
+        .address;
+    assert_ne!(other, w.to);
     w.net.then(Act::EarlierExecutes(0));
     let retry = w.move_to(one, &other, &w.f.grant(2 * DASH)).unwrap();
     assert_eq!(first.to.as_deref(), Some(w.to.as_str()));

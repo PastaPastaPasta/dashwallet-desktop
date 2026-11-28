@@ -340,12 +340,9 @@ impl NetworkSession {
         label: Option<String>,
     ) -> Result<AddressInfo, EngineError> {
         let view = self.pool_view(wallet).await?;
-        let current = current_receiving(&view, &BTreeSet::new())?
-            .address
-            .to_string();
         let appdb = self.live()?.appdb;
         let w = wallet.to_string();
-        let mut issued: HashSet<String> = {
+        let issued: HashSet<String> = {
             let appdb = Arc::clone(&appdb);
             let w = w.clone();
             tokio::task::spawn_blocking(move || -> Result<HashSet<String>, dw_appdb::AppDbError> {
@@ -360,19 +357,34 @@ impl NetworkSession {
             .await?
             .map_err(|e| EngineError::Storage(e.to_string()))?
         };
-        // `current_receive_address` is already the wallet's displayed address,
-        // so issuing a new address skips past it instead of returning the same
-        // unused index on the first click (#1279).
-        issued.insert(current);
-        let fresh = view
-            .addresses
-            .iter()
-            .filter(|a| {
-                a.chain == AddressChain::Receiving
-                    && matches!(a.state, AddressState::Available)
-                    && !issued.contains(&a.address.to_string())
-            })
-            .min_by_key(|a| a.index)
+        // Single pass over the pool: track the lowest Available receiving
+        // address (`current_receive_address`, already on display) and the two
+        // lowest unissued Available receiving addresses. Skipping `current`
+        // ensures the first New address never returns the displayed address
+        // (#1279).
+        let mut current_index: Option<u32> = None;
+        let mut candidates: [Option<&PoolAddress>; 2] = [None, None];
+        for a in view.addresses.iter().filter(|a| {
+            a.chain == AddressChain::Receiving && matches!(a.state, AddressState::Available)
+        }) {
+            if current_index.is_none_or(|min| a.index < min) {
+                current_index = Some(a.index);
+            }
+            if issued.contains(&a.address.to_string()) {
+                continue;
+            }
+            if candidates[0].is_none_or(|c| a.index < c.index) {
+                candidates[1] = candidates[0];
+                candidates[0] = Some(a);
+            } else if candidates[1].is_none_or(|c| a.index < c.index) {
+                candidates[1] = Some(a);
+            }
+        }
+        let current_index = current_index.ok_or(EngineError::GapLimit)?;
+        let fresh = candidates
+            .into_iter()
+            .flatten()
+            .find(|a| a.index != current_index)
             .ok_or(EngineError::GapLimit)?
             .clone();
         let text = fresh.address.to_string();
