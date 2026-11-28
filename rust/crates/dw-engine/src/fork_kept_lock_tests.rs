@@ -263,12 +263,34 @@ impl Scenario {
         self.assert_abandon_refused(refusal);
     }
 
-    fn assert_restarted_from_old_block(&self) {
-        assert!(matches!(
-            self.row(),
-            Some((TxStatusKind::Confirming | TxStatusKind::Confirmed, false, _))
-        ));
+    /// #1219: after a restart P, whose record the store kept in the block
+    /// the fork took away, lists pending and locked as it did before the
+    /// restart; Abandon refuses it, `a` is not offered, and P's change is
+    /// withheld until a block holds P again.
+    fn assert_restarted_out_of_the_replaced_block(&self) {
+        let change = (self.p.output.iter())
+            .rposition(|o| o.value != PAID_OUT)
+            .unwrap();
+        let change = OutPoint::new(self.p.txid(), change as u32);
+        let b = balances(&self.session, self.id);
+        assert!(
+            matches!(self.row(), Some((TxStatusKind::Unconfirmed, true, _))),
+            "{:?}",
+            self.row()
+        );
+        assert_eq!(
+            (b.total, b.confirmed, b.unconfirmed),
+            (11 * COIN, 11 * COIN, 0)
+        );
         assert!(!spendable(&self.engine, &self.session, self.id, self.a));
+        assert!(!spendable_for(
+            &self.engine,
+            &self.session,
+            self.id,
+            change,
+            1_000
+        ));
+        self.assert_abandon_refused(TxActionRefusal::InstantLocked);
     }
 
     fn assert_fork_holds_funding_coin(&self) {
@@ -872,18 +894,18 @@ fn a_lock_verified_after_the_fork_recovers_the_payment_and_holds_its_input() {
 }
 
 #[test]
-fn a_restart_loads_the_old_block_record_for_a_payment_sent_from_another_device() {
+fn a_restart_keeps_a_forked_out_locked_payment_from_another_device_pending_and_locked() {
     let s = scenario();
     s.hear_lock();
     s.mined();
     wait_stored(&s.session, s.id, &[s.p.txid()]);
     s.fork();
     wait_stored(&s.session, s.id, &[s.p.txid()]);
-    s.reopen().assert_restarted_from_old_block();
+    s.reopen().assert_restarted_out_of_the_replaced_block();
 }
 
 #[test]
-fn a_restart_loads_the_old_block_record_and_keeps_a_local_payments_sent_mark() {
+fn a_restart_keeps_a_forked_out_locked_local_payment_pending_and_its_sent_mark() {
     let mut s = scenario();
     s.p = send(
         &s.engine,
@@ -900,7 +922,7 @@ fn a_restart_loads_the_old_block_record_and_keeps_a_local_payments_sent_mark() {
     wait_stored(&s.session, s.id, &[s.p.txid()]);
 
     let s = s.reopen();
-    s.assert_restarted_from_old_block();
+    s.assert_restarted_out_of_the_replaced_block();
     assert!(sent_marks(&s.session, s.id).contains(&s.p.txid()));
 }
 
@@ -1026,4 +1048,123 @@ fn psbt_sign_and_broadcast_refuse_fork_held_input() {
         s.a,
     );
     assert_fork_refused(s.engine.block_on(s.session.broadcast_psbt(pre_signed)), s.a);
+/// A transaction that is not the wallet's, spending an outpoint of its own.
+fn foreign_spending(seed: u8) -> Transaction {
+    Transaction {
+        input: funding(seed, &[], 0).input,
+        ..foreign()
+    }
+}
+
+impl Scenario {
+    /// After a fork the hub did not hear, the new chain reaches `TIP + 1`
+    /// with a block that leaves P out, and the hub hears that block: the
+    /// wallet's processed height is back where the hub had it. The next
+    /// read of the wallet's state comes after.
+    fn regain_then_read(&self) {
+        let replacement = foreign_spending(0x61);
+        mined(
+            &self.engine,
+            &self.session,
+            self.id,
+            TIP + 1,
+            vec![replacement],
+        );
+        let manager = self.session.manager().unwrap();
+        self.engine
+            .block_on(self.session.refresh_wallet_state(&manager, self.id));
+        self.session.hub.settle_rereads();
+    }
+}
+
+/// #1200: the fork leaves key-wallet's processed height where the hub had
+/// it, and the payment the fork removed, which the history holds mined,
+/// shows the fork.
+#[test]
+fn a_fork_whose_new_chain_regains_the_height_before_a_read_keeps_the_locked_payment() {
+    let s = scenario();
+    s.hear_lock();
+    s.mined();
+    s.truncate_silently();
+    s.regain_then_read();
+    s.assert_kept(true, TxActionRefusal::InstantLocked);
+}
+
+/// #1200: the fork's own event, heard after the fork was found from what
+/// it removed, keeps the payment pending and its coin out.
+#[test]
+fn a_late_event_of_a_fork_found_after_its_new_chain_regained_the_height_keeps_the_payment() {
+    let s = scenario();
+    s.hear_lock();
+    s.mined();
+    let events = s.truncate_silently();
+    s.regain_then_read();
+    for event in &events {
+        s.session.hub.apply_wallet_event(event);
+    }
+    s.session.hub.settle_rereads();
+    s.assert_kept(true, TxActionRefusal::InstantLocked);
+}
+
+/// #1200: as above for a payment the history never recorded: the spend of
+/// `a` key-wallet observed in the removed block, and no longer observes,
+/// shows the fork.
+#[test]
+fn a_fork_whose_new_chain_regains_the_height_before_a_read_holds_the_unrecorded_spenders_input() {
+    let s = unrecorded_spender(true);
+    assert_eq!(s.max().0, 11 * COIN, "a coin read before the fork");
+    s.truncate_silently();
+    s.regain_then_read();
+    assert_restored_input(&s, true);
+}
+
+/// #1200: blocks and reads with no fork apply no truncation.
+#[test]
+fn reads_between_blocks_without_a_fork_apply_no_truncation() {
+    let s = unrecorded_spender(true);
+    assert_eq!(s.max().0, 11 * COIN);
+    let truncations = s.session.hub.truncations();
+    let manager = s.session.manager().unwrap();
+    for (height, seed) in [(TIP + 2, 0x62), (TIP + 3, 0x63)] {
+        mined(
+            &s.engine,
+            &s.session,
+            s.id,
+            height,
+            vec![foreign_spending(seed)],
+        );
+        s.engine
+            .block_on(s.session.refresh_wallet_state(&manager, s.id));
+        assert_eq!(s.max().0, 11 * COIN);
+    }
+    assert!(!s.a_listed());
+    assert_eq!(s.session.hub.truncations(), truncations);
+}
+
+/// #1180 item 1: after the lock buffer overflowed, a fork removes P, known
+/// to the history only by its change, so none of its inputs is known as
+/// the wallet's. `a`'s funding is scanned after the fork: `a` is held, and
+/// the hold ends when P is mined again.
+#[test]
+fn an_overflow_fork_holds_every_input_of_a_payment_known_only_by_its_change_until_mined_again() {
+    let (s, funding) = before_funding();
+    s.overflow_early_locks();
+    s.mined();
+    assert!(s.row().is_some(), "P is recorded through its change");
+    s.fork();
+    s.fund(funding);
+    assert_restored_input(&s, true);
+
+    mined(&s.engine, &s.session, s.id, TIP + 1, vec![s.p.clone()]);
+    assert!(!s.a_held(), "P spends a again");
+    let (available, inputs) = s.max();
+    assert_eq!(
+        (
+            balances(&s.session, s.id).confirmed,
+            available,
+            inputs.contains(&s.a)
+        ),
+        (11 * COIN + CHANGE, 11 * COIN + CHANGE, false),
+        "the hold ends with P's block, and its change counts"
+    );
 }

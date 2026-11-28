@@ -489,7 +489,7 @@ fn another_installations_unmined_payout_change_is_in_the_history() {
     let (wif, fee_source) = first_receive_key();
     assert_eq!(
         b.engine
-            .block_on(b.session.next_receive_address(b.wallet, None))
+            .block_on(b.session.current_receive_address(b.wallet))
             .unwrap()
             .address,
         fee_source

@@ -325,6 +325,9 @@ pub(crate) const DROPPED_HOLDS_FAULT: &str = "tx_actions.dropped_holds";
 /// A test's fault point on the held report's read of the drops' notes.
 #[cfg(all(test, debug_assertions))]
 pub(crate) const HELD_REPORT_FAULT: &str = "tx_actions.held_report";
+/// How often [`NetworkSession::refresh_held`] runs a report that a fork or
+/// a moved spend unsettled before it leaves the next one to a reconcile.
+const HELD_REPORT_TRIES: u32 = 3;
 
 /// The coins the drops of `wallet` hold for good ([`DROP_HOLDS_PREFIX`]); a
 /// note whose value does not parse holds nothing.
@@ -358,22 +361,115 @@ pub(crate) struct DropNotes {
     pub deaths: crate::history::Deaths,
 }
 
+/// Reads every `swept_by:` conflict-sweep note of `wallet` (#953).
+pub(crate) fn load_swept_by(
+    appdb: &AppDb,
+    wallet: WalletId,
+) -> Result<BTreeMap<Txid, crate::history::SweptBy>, dw_appdb::AppDbError> {
+    let scope = wallet.to_string();
+    let mut out = BTreeMap::new();
+    for (key, value) in appdb.settings_with_prefix_lossy(&scope, SWEPT_BY_PREFIX)? {
+        let Some(rest) = key.strip_prefix(SWEPT_BY_PREFIX) else {
+            continue;
+        };
+        let note = Txid::from_str(rest)
+            .ok()
+            .zip(value)
+            .and_then(|(t, v)| crate::history::SweptBy::decode(&t, &v));
+        if let Some(note) = note {
+            out.insert(note.tx.txid(), note);
+        }
+    }
+    Ok(out)
+}
+
+/// Every transaction id referenced by `wallet`'s stored `masternode_ops` or
+/// `shared_sessions` rows (their own txids and their inputs' txids), so
+/// `prune_sweep_notes` keeps the `swept_by:` ancestor chain those rows need
+/// to settle as `conflicted` after a restart (#953).
+fn masternode_sweep_roots(
+    appdb: &AppDb,
+    wallet: WalletId,
+) -> Result<BTreeSet<Txid>, dw_appdb::AppDbError> {
+    use crate::masternodes::protx::ops::{decode_inputs, signed_tx};
+    use crate::masternodes::shared::store::{conflict_coins, reserved_of, signed_inputs};
+    let w = wallet.to_string();
+    let mut roots = BTreeSet::new();
+    for row in appdb.masternode_ops(&w)? {
+        if let Some(t) = row.txid.as_deref().and_then(|s| Txid::from_str(s).ok()) {
+            roots.insert(t);
+        }
+        for o in decode_inputs(&row.fee_inputs) {
+            roots.insert(o.txid);
+        }
+        if let Some(tx) = signed_tx(&row) {
+            roots.insert(tx.txid());
+            for i in &tx.input {
+                roots.insert(i.previous_output.txid);
+            }
+        }
+    }
+    for row in appdb.shared_sessions(&w)? {
+        if let Some(t) = row.txid.as_deref().and_then(|s| Txid::from_str(s).ok()) {
+            roots.insert(t);
+        }
+        for o in reserved_of(&row)
+            .into_iter()
+            .chain(conflict_coins(&row))
+            .chain(signed_inputs(&row).into_iter().flatten())
+        {
+            roots.insert(o.txid);
+        }
+    }
+    Ok(roots)
+}
+
+/// Every `swept_by:` txid reachable from `roots` through `deaths.inputs_of`
+/// (including `roots` themselves).
+fn kept_swept_ancestors(roots: &BTreeSet<Txid>, deaths: &crate::history::Deaths) -> HashSet<Txid> {
+    let mut kept = HashSet::new();
+    let mut next: Vec<Txid> = roots.iter().copied().collect();
+    while let Some(u) = next.pop() {
+        if kept.insert(u) {
+            next.extend(
+                deaths
+                    .inputs_of(&u)
+                    .map(|o| o.txid)
+                    .filter(|p| deaths.swept_by.contains_key(p)),
+            );
+        }
+    }
+    kept
+}
+
 /// Whether a load deletes a sweep or claim-sweep note: a note of a transaction
 /// key-wallet stores (`stored`) or the history holds live again, and one
 /// nothing names. A note is named by an origin's gone parents, a
-/// transaction of the history spending its transaction, or a transaction
-/// of the drops' chains ([`crate::history::drop_chains`]) spending it, so
-/// a chain keeps each note its walk needs.
+/// transaction of the history spending its transaction, a transaction
+/// of the drops' chains ([`crate::history::drop_chains`]) spending it, or
+/// a masternode operation / shared session ancestor chain (`extra_kept`,
+/// #953), so a chain keeps each note its walk needs.
+#[cfg(test)]
 fn obsolete_sweep_note<'a>(
     notes: &'a DropNotes,
     txs: &'a HashMap<Txid, TxEntry>,
     stored: &'a HashSet<Txid>,
+) -> impl Fn(&Txid) -> bool + 'a {
+    obsolete_sweep_note_with(notes, txs, stored, BTreeSet::new())
+}
+
+fn obsolete_sweep_note_with<'a>(
+    notes: &'a DropNotes,
+    txs: &'a HashMap<Txid, TxEntry>,
+    stored: &'a HashSet<Txid>,
+    extra_roots: BTreeSet<Txid>,
 ) -> impl Fn(&Txid) -> bool + 'a {
     let named: HashSet<&Txid> = (notes.drops.values())
         .filter_map(|(_, origin)| origin.as_ref())
         .flat_map(|o| &o.gone)
         .collect();
     let chains = crate::history::drop_chains(&notes.drops, &notes.deaths);
+    let mn_kept = kept_swept_ancestors(&extra_roots, &notes.deaths);
     let parents: HashSet<Txid> = (txs.values().flat_map(|e| e.tx.input.iter()))
         .map(|i| i.previous_output)
         .chain(chains.iter().flat_map(|t| notes.deaths.inputs_of(t)))
@@ -382,7 +478,7 @@ fn obsolete_sweep_note<'a>(
     move |t| {
         stored.contains(t)
             || txs.get(t).is_some_and(|e| !e.is_abandoned())
-            || (!named.contains(t) && !parents.contains(t))
+            || (!named.contains(t) && !parents.contains(t) && !mn_kept.contains(t))
     }
 }
 
@@ -1167,6 +1263,7 @@ pub(crate) fn finish_marked_abandons(
         EngineError::Storage(format!("finishing an abandoned payment: {e}"))
     };
     let (mut listed, mut holds) = (None, DroppedHolds::new());
+    let mut wallets_unread = false;
     for &wallet in wallets {
         // Read once, here: one that cannot be read fails the load, as the
         // marks do, and the load claims what this read.
@@ -1194,10 +1291,18 @@ pub(crate) fn finish_marked_abandons(
         }
         let all = match &mut listed {
             Some(all) => all,
-            None => listed
-                .insert(crate::history_ops::persisted_txids(db_path).map_err(|e| storage(&e))?),
+            None => {
+                let listing =
+                    crate::history_ops::persisted_txids(db_path).map_err(|e| storage(&e))?;
+                wallets_unread = listing.wallets_unread;
+                listed.insert(listing.wallets)
+            }
         };
         let persisted = all.get(&wallet.0).cloned().unwrap_or_default();
+        // A key that did not decode may hide a mined payment: don't sweep.
+        if wallets_unread || persisted.listing_incomplete {
+            continue;
+        }
         let marked: HashSet<_> = marks.keys().copied().collect();
         let settled_elsewhere =
             settled_in_store(persister, all, wallet, &marked).map_err(|e| storage(&e))?;
@@ -2789,9 +2894,7 @@ impl NetworkSession {
                         && (d.holds)(&h.txs, &info.core_wallet, &settled)
                 })
             {
-                return Err(EngineError::Internal(
-                    "the drop's check no longer holds under the lock".into(),
-                ));
+                return Ok(BTreeSet::new());
             }
             let (descendants, mut links) = (self.hub.history).read(&wallet, |txs| {
                 unmined_descendants(txs, &info.core_wallet, root)
@@ -2882,6 +2985,44 @@ impl NetworkSession {
                 still_spent
                     .extend(left.flat_map(|(_, e)| e.tx.input.iter().map(|i| i.previous_output)));
             });
+            // The hub may not have heard yet of a block key-wallet processed
+            // (#400): what key-wallet holds under this lock decides. A coin
+            // a ChainLocked record spent before the lock dropped it stays
+            // spent. So does every input of a planned payment key-wallet held
+            // this session and has since dropped as beaten, the history not
+            // told, unless key-wallet gave it back: the block that beat it
+            // may be ChainLocked, its record and its observed spends gone.
+            // The sweep's own event frees in the store what it released.
+            let unheard: Vec<OutPoint> = self.hub.history.read_wallet(&wallet, |h| {
+                let core = &info.core_wallet;
+                let accounts = core.accounts.all_accounts();
+                let inputs = |t: &Txid| {
+                    (h.txs.get(t).map(|e| &e.tx).or_else(|| copies.get(t)))
+                        .into_iter()
+                        .flat_map(|tx| tx.input.iter().map(|i| i.previous_output))
+                };
+                let finalized = planned
+                    .iter()
+                    .flat_map(inputs)
+                    .filter(|o| info.finalized_spends.contains(o));
+                let swept = (planned.iter())
+                    .filter(|t| {
+                        h.session_held.contains(*t)
+                            && core.is_dismissed(t)
+                            && !h.swept.contains(*t)
+                            && !h.abandoned_here.contains(*t)
+                            && !accounts.iter().any(|a| a.transactions().contains_key(*t))
+                    })
+                    .flat_map(inputs)
+                    .filter(|o| {
+                        !(accounts.iter())
+                            .filter(|a| !a.managed_account_type().is_contact_owned())
+                            .filter_map(|a| a.as_funds())
+                            .any(|f| f.utxos.contains_key(o))
+                    });
+                finalized.chain(swept).collect()
+            });
+            still_spent.extend(unheard);
             // Read before key-wallet abandons anything (which leaves its
             // observed spends as they are), so the coins' holds go with the
             // marks.
@@ -3001,6 +3142,10 @@ impl NetworkSession {
                     abandon_with(&mut info.core_wallet, root, &descendants)
                 }
             };
+            // Dismissed by key-wallet now, whether the sweep is stored or not.
+            (self.hub.history).with_wallet(wallet, |h| {
+                h.abandoned_here.extend(abandoned.iter().copied())
+            });
             if abandoned.is_empty() {
                 #[cfg(test)]
                 (self.hub.refused_abandon_undos).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -3136,7 +3281,6 @@ impl NetworkSession {
                     }
                 }
             }
-            h.abandoned_here.extend(abandoned.iter().copied());
             if let Some(d) = dead_drop {
                 for t in &abandoned {
                     h.drops.insert(*t, DropInfo::new(d.cause_of(t)));
@@ -3446,15 +3590,21 @@ impl NetworkSession {
         let weak = Arc::downgrade(self);
         let rt = self.rt.clone();
         self.hub.attach_drain_drops(Box::new(move || {
-            let weak = weak.clone();
-            rt.spawn(async move {
-                let Some(session) = weak.upgrade() else {
+            let task = weak.clone();
+            let started = rt.spawn(async move {
+                let Some(session) = task.upgrade() else {
                     return;
                 };
                 if let (Ok(_op), Ok(manager)) = (session.try_enter(), session.manager()) {
                     session.drain_deferred_drops(&manager).await;
                 }
             });
+            #[cfg(test)]
+            if let Some(session) = weak.upgrade() {
+                (session.hub.drains.lock().unwrap()).push(started);
+            }
+            #[cfg(not(test))]
+            drop(started);
         }));
     }
 
@@ -3576,8 +3726,14 @@ impl NetworkSession {
     /// so no load can find a child of it orphaned and a chain's walk keeps
     /// what it reads ([`obsolete_sweep_note`]). A note a drop names stays.
     async fn prune_sweep_notes(&self, wallet: WalletId, stored: &HashSet<Txid>) {
-        let (notes, claims) = match self
-            .appdb_op(move |db| Ok((drop_notes(db, wallet)?, claims_swept(db, wallet)?)))
+        let (notes, claims, mn_roots) = match self
+            .appdb_op(move |db| {
+                Ok((
+                    drop_notes(db, wallet)?,
+                    claims_swept(db, wallet)?,
+                    masternode_sweep_roots(db, wallet)?,
+                ))
+            })
             .await
         {
             Ok(notes) => notes,
@@ -3587,7 +3743,7 @@ impl NetworkSession {
             }
         };
         let keys: Vec<String> = (self.hub.history).read(&wallet, |txs| {
-            let obsolete = obsolete_sweep_note(&notes, txs, stored);
+            let obsolete = obsolete_sweep_note_with(&notes, txs, stored, mn_roots);
             notes
                 .deaths
                 .swept_by
@@ -3623,13 +3779,24 @@ impl NetworkSession {
         if self.hub.wallet_state(&wallet).is_none() {
             return;
         }
-        let held = match self.hub.dropped_holds(wallet).is_empty() {
-            true => (0, 0, false),
-            false => match self.held_report(manager, wallet).await {
-                Some(held) => held,
-                None => return,
-            },
-        };
+        let mut held = (0, 0, false);
+        if !self.hub.dropped_holds(wallet).is_empty() {
+            let mut tries = 0;
+            loop {
+                let Some((report, settled)) = self.held_report(manager, wallet).await else {
+                    return;
+                };
+                held = report;
+                tries += 1;
+                if settled {
+                    break;
+                }
+                if tries == HELD_REPORT_TRIES {
+                    self.hub.schedule_reconcile(wallet);
+                    break;
+                }
+            }
+        }
         let changed = self.hub.update_wallet_state(wallet, |s| {
             let changed = s.held != held;
             s.held = held;
@@ -3642,12 +3809,20 @@ impl NetworkSession {
 
     /// [`Self::refresh_held`]'s report: the held total, the coins of unknown
     /// value, and whether one awaits: a held coin, or one a block not yet
-    /// final spent. When the notes don't read, the last total, awaiting.
-    /// `None` when the wallet is gone. On the way it keeps the sweep notes (Q81d S4-S6)
-    /// and the lock notes (Q81c C1).
-    async fn held_report(&self, manager: &Manager, wallet: WalletId) -> Option<(u64, u32, bool)> {
+    /// final spent, or noted spent in a block not yet final. When the notes
+    /// don't read, the last total, awaiting. `None` when the wallet is gone.
+    /// On the way it keeps the sweep notes (Q81d S4-S6) and the lock notes
+    /// (Q81c C1). With it, false when a spend it observed moved, or the
+    /// hub applied a fork, while it read the header chain: it noted no
+    /// spend then, and runs again (#907).
+    async fn held_report(
+        &self,
+        manager: &Manager,
+        wallet: WalletId,
+    ) -> Option<((u64, u32, bool), bool)> {
         use crate::history::{SpendNote, proven_final};
         type Block = (u32, BlockHash);
+        let truncations = self.hub.truncations();
         let notes = (self.appdb_op(move |db| {
             #[cfg(all(test, debug_assertions))]
             db.fault_point(HELD_REPORT_FAULT, dw_appdb::fault::Stage::Before)?;
@@ -3667,7 +3842,7 @@ impl NetworkSession {
                 tracing::warn!(%wallet, error = %e, "could not read the drops' notes");
                 let (sum, unvalued, _) =
                     (self.hub.wallet_state(&wallet)).map_or((0, 0, false), |s| s.held);
-                return Some((sum, unvalued, true));
+                return Some(((sum, unvalued, true), true));
             }
         };
         let origins = || drops.values().filter_map(|(_, origin)| origin.as_ref());
@@ -3708,6 +3883,13 @@ impl NetworkSession {
                     .collect();
             (seen, chainlock, heard, recorded)
         };
+        #[cfg(test)]
+        let pause = self.hub.pause_held_report.lock().unwrap().take();
+        #[cfg(test)]
+        if let Some(pause) = pause {
+            pause.mark_reached();
+            pause.release.notified().await;
+        }
         let forked = self.hub.take_held_fork(wallet);
         let locks: BTreeSet<Txid> = (locked.values().flatten())
             .chain(&heard)
@@ -3789,6 +3971,27 @@ impl NetworkSession {
         };
         let proven = |b: Block| (under.as_ref()).is_some_and(|h| proven_final(b, chainlock, h));
         let is_final = |n: &SpendNote| proven((n.height, n.block));
+        // The spends key-wallet observes after the header chain's read, and
+        // the header chain at their heights again: a fork between the reads
+        // can leave a spend of the old chain beside a header of the new one.
+        // A spend is noted only when neither moved and the hub applied no
+        // fork since this report began.
+        let still_seen: BTreeSet<OutPoint> = {
+            let wm = manager.wallet_manager_arc();
+            let wm = wm.read().await;
+            let core = &wm.get_wallet_info(&wallet.0)?.core_wallet;
+            self.hub.detect_truncation(wallet, core);
+            let observed = core.observed_spent_outpoints();
+            (seen.iter())
+                .filter(|(o, h)| observed.get(*o) == Some(*h))
+                .map(|(o, _)| *o)
+                .collect()
+        };
+        let headers_again = (self.hub)
+            .header_hashes(seen.values().copied().collect())
+            .await;
+        let unforked = self.hub.truncations() == truncations;
+        let mut settled = true;
         let mut writes: Vec<(String, Option<String>)> = Vec::new();
         spent.retain(|coin, note| {
             let contradicted = headers.get(&note.height).is_some_and(|h| *h != note.block);
@@ -3815,6 +4018,13 @@ impl NetworkSession {
             .filter_map(|(coin, height)| Some((*coin, *height, *headers.get(height)?)))
             .filter(|(coin, height, block)| {
                 !(spent.get(coin)).is_some_and(|n| n.height == *height && n.block == *block)
+            })
+            .filter(|(coin, height, block)| {
+                let unmoved = unforked
+                    && still_seen.contains(coin)
+                    && headers_again.get(height) == Some(block);
+                settled &= unmoved;
+                unmoved
             })
             .collect();
         if !fresh.is_empty() {
@@ -3850,7 +4060,9 @@ impl NetworkSession {
         let wm = wm.read().await;
         let info = wm.get_wallet_info(&wallet.0)?;
         let core = &info.core_wallet;
-        let chainlock_height = self.chainlock_height(core);
+        // An observed spend is final under key-wallet's own ChainLock, once
+        // this report's header chain proved that ChainLock's block.
+        let final_lock = (chainlock.filter(|_| under.is_some())).map(|(height, _)| height);
         let observed = core.observed_spent_outpoints();
         let owned = crate::history_ops::owned_scripts(info);
         let by_record: HashSet<OutPoint> = (core.accounts.all_accounts().into_iter())
@@ -3890,8 +4102,7 @@ impl NetworkSession {
                 });
             let final_spend = |o: &OutPoint| {
                 proven_spends.contains(o)
-                    || (observed.get(o))
-                        .is_some_and(|h| chainlock_height.is_some_and(|cl| *h <= cl))
+                    || (observed.get(o)).is_some_and(|h| final_lock.is_some_and(|cl| *h <= cl))
             };
             let spent_finally = |o: &OutPoint| {
                 final_spend(o)
@@ -3971,9 +4182,10 @@ impl NetworkSession {
                 },
             };
             // A coin out of `held` for a spend in a block not yet final
-            // awaits that block (#749).
+            // awaits that block (#749), and so does one noted spent there,
+            // as after a restart that forgot the spend (#907).
             let unsettled_spend = (holds.iter())
-                .filter(|o| !held.contains(o) && !gone.contains(&o.txid))
+                .filter(|o| (!held.contains(o) || spent.contains_key(o)) && !gone.contains(&o.txid))
                 .any(|o| !spent_finally(o));
             let awaiting =
                 unsettled_spend || crate::history::held_awaiting(&held, &drops, txs, &evidence);
@@ -3981,7 +4193,7 @@ impl NetworkSession {
         });
         drop(wm);
         self.keep_notes(wallet, lock_writes).await;
-        Some(report)
+        Some((report, settled))
     }
 
     /// Writes the held report's `writes` to wallet `wallet`'s scope in one
@@ -4374,6 +4586,8 @@ impl NetworkSession {
                 // no other drop names as gone (Q81d S6).
                 if !gone.is_empty() {
                     let notes = drop_notes(db, wallet)?;
+                    let mn_roots = masternode_sweep_roots(db, wallet)?;
+                    let mn_kept = kept_swept_ancestors(&mn_roots, &notes.deaths);
                     let named: BTreeSet<&Txid> = (notes.drops.iter())
                         .filter(|(t, _)| !dropped.contains(*t))
                         .filter_map(|(_, (_, origin))| origin.as_ref())
@@ -4381,7 +4595,7 @@ impl NetworkSession {
                         .collect();
                     rows.extend(
                         (gone.iter())
-                            .filter(|p| !named.contains(p))
+                            .filter(|p| !named.contains(p) && !mn_kept.contains(*p))
                             .map(|p| (format!("{SWEPT_BY_PREFIX}{p}"), None)),
                     );
                 }
@@ -5310,11 +5524,11 @@ impl NetworkSession {
         wallet: WalletId,
         dead: &Dead,
         source: DeadSource,
-    ) {
+    ) -> Result<(), EngineError> {
         let wm = manager.wallet_manager_arc();
         let wm = wm.read().await;
         let Some(info) = wm.get_wallet_info(&wallet.0) else {
-            return;
+            return Ok(());
         };
         let core = &info.core_wallet;
         let mut dead = dead.clone();
@@ -5398,7 +5612,7 @@ impl NetworkSession {
                 (child, drop)
             })
             .collect();
-        self.drop_trees(manager, wallet, drops).await;
+        self.drop_trees(manager, wallet, drops).await
     }
 
     async fn prune_dropped(
@@ -5557,17 +5771,23 @@ impl NetworkSession {
                 (claim, drop)
             })
             .collect();
-        self.drop_trees(manager, wallet, drops).await;
+        let _ = self.drop_trees(manager, wallet, drops).await;
     }
 
     /// Abandons each root of `drops` with what descends from it, in one
     /// batch; one refused, or whose check fails under the lock, is kept.
-    async fn drop_trees(&self, manager: &Manager, wallet: WalletId, drops: Vec<(Txid, DeadDrop)>) {
+    async fn drop_trees(
+        &self,
+        manager: &Manager,
+        wallet: WalletId,
+        drops: Vec<(Txid, DeadDrop)>,
+    ) -> Result<(), EngineError> {
         if drops.is_empty() {
-            return;
+            return Ok(());
         }
         let _batch = self.hub.abandon_batch(wallet);
         let (mut done, mut lowest) = (BTreeSet::new(), None::<u32>);
+        let mut failure = None;
         for (root, drop) in drops {
             if done.contains(&root) {
                 continue;
@@ -5584,16 +5804,24 @@ impl NetworkSession {
             {
                 Ok(set) => done.extend(set),
                 Err(e) => {
-                    tracing::warn!(%wallet, txid = %root, error = %e, "kept a transaction that can never confirm or is built on one")
+                    tracing::warn!(%wallet, txid = %root, error = %e, "kept a transaction that can never confirm or is built on one");
+                    match e {
+                        EngineError::TxActionRefused(refusal)
+                            if !matches!(refusal, TxActionRefusal::RecordUnreadable(_)) => {}
+                        e => {
+                            failure.get_or_insert(e);
+                        }
+                    }
                 }
             }
         }
-        if done.is_empty() && lowest.is_none() {
-            return;
-        }
-        if let Err(e) = self.finish_abandons(manager, wallet, &done, lowest).await {
+        if (!done.is_empty() || lowest.is_some())
+            && let Err(e) = self.finish_abandons(manager, wallet, &done, lowest).await
+        {
             tracing::warn!(%wallet, error = %e, "the abandon of transactions that can never confirm did not finish");
+            failure.get_or_insert(e);
         }
+        failure.map_or(Ok(()), Err)
     }
 
     /// Hooks the held reports of the wallets with holds to the locks the
@@ -5607,14 +5835,18 @@ impl NetworkSession {
                 let Some(session) = weak.upgrade() else {
                     return;
                 };
+                let queued = &session.hub.held_refresh_queued;
                 let Ok(_op) = session.enter().await else {
+                    queued.store(false, std::sync::atomic::Ordering::SeqCst);
                     return;
                 };
                 let Ok(manager) = session.manager() else {
+                    queued.store(false, std::sync::atomic::Ordering::SeqCst);
                     return;
                 };
                 let _lifecycle = session.wallet_lifecycle.hold().await;
                 let _gate = session.hub.drop_gate.lock().await;
+                queued.store(false, std::sync::atomic::Ordering::SeqCst);
                 for wallet in session.hub.wallets_with_holds() {
                     session.refresh_held(&manager, wallet).await;
                 }
@@ -5660,7 +5892,7 @@ impl NetworkSession {
                     }
                     let _lifecycle = session.wallet_lifecycle.hold().await;
                     if session.hub.drop_registration(id) == Some(registration) {
-                        session
+                        let _ = session
                             .abandon_on_dead(&manager, id, &dead, DeadSource::Event)
                             .await;
                     }
