@@ -3876,15 +3876,9 @@ impl NetworkSession {
         let wm = wm.read().await;
         let info = wm.get_wallet_info(&wallet.0)?;
         let core = &info.core_wallet;
-        // An observed spend is final under key-wallet's own ChainLock, read
-        // with the spends, at or above the one whose block this report's
-        // header chain proved.
-        let final_lock = (chainlock.filter(|_| under.is_some()))
-            .map(|(height, _)| height)
-            .filter(|h| {
-                (core.metadata.last_applied_chain_lock.as_ref())
-                    .is_some_and(|c| c.block_height >= *h)
-            });
+        // An observed spend is final under key-wallet's own ChainLock, once
+        // this report's header chain proved that ChainLock's block.
+        let final_lock = (chainlock.filter(|_| under.is_some())).map(|(height, _)| height);
         let observed = core.observed_spent_outpoints();
         let owned = crate::history_ops::owned_scripts(info);
         let by_record: HashSet<OutPoint> = (core.accounts.all_accounts().into_iter())
@@ -5597,14 +5591,18 @@ impl NetworkSession {
                 let Some(session) = weak.upgrade() else {
                     return;
                 };
+                let queued = &session.hub.held_refresh_queued;
                 let Ok(_op) = session.enter().await else {
+                    queued.store(false, std::sync::atomic::Ordering::SeqCst);
                     return;
                 };
                 let Ok(manager) = session.manager() else {
+                    queued.store(false, std::sync::atomic::Ordering::SeqCst);
                     return;
                 };
                 let _lifecycle = session.wallet_lifecycle.hold().await;
                 let _gate = session.hub.drop_gate.lock().await;
+                queued.store(false, std::sync::atomic::Ordering::SeqCst);
                 for wallet in session.hub.wallets_with_holds() {
                     session.refresh_held(&manager, wallet).await;
                 }

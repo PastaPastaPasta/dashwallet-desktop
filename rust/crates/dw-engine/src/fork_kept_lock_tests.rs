@@ -985,6 +985,22 @@ fn a_fork_whose_new_chain_regains_the_height_before_a_read_keeps_the_locked_paym
     s.assert_kept(true, TxActionRefusal::InstantLocked);
 }
 
+/// #1200: the fork's own event, heard after the fork was found from what
+/// it removed, keeps the payment pending and its coin out.
+#[test]
+fn a_late_event_of_a_fork_found_after_its_new_chain_regained_the_height_keeps_the_payment() {
+    let s = scenario();
+    s.hear_lock();
+    s.mined();
+    let events = s.truncate_silently();
+    s.regain_then_read();
+    for event in &events {
+        s.session.hub.apply_wallet_event(event);
+    }
+    s.session.hub.settle_rereads();
+    s.assert_kept(true, TxActionRefusal::InstantLocked);
+}
+
 /// #1200: as above for a payment the history never recorded: the spend of
 /// `a` key-wallet observed in the removed block, and no longer observes,
 /// shows the fork.
