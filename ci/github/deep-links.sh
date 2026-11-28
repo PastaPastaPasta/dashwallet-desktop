@@ -103,10 +103,18 @@ stop_app() {
       ((waited++ < 15)) || { taskkill //IM msedgewebview2.exe //F >/dev/null 2>&1 || true; break; }
       sleep 1
     done
-    # How long the profile stays locked after that (#1314); the app waits for it itself.
+    # How long the profile stays locked after that (#1314), recorded in the background: the cold
+    # start goes ahead at once, so the app's own wait for the profile is what gets tested. Chromium
+    # deletes the lock file on close; checking that it exists opens no handle that could clash.
     local profile_lock
-    profile_lock=$(cygpath -w "$(cygpath -u "$LOCALAPPDATA")/org.dash.wallet.desktop/EBWebView/lockfile")
-    powershell -NoProfile -Command "\$p='$profile_lock'; for (\$i = 0; \$i -lt 180; \$i++) { try { [IO.File]::Open(\$p, 'Open', 'Read', 'None').Close(); Write-Output \"WebView2 profile free after \$i s\"; exit 0 } catch [IO.FileNotFoundException] { Write-Output 'no WebView2 profile lock'; exit 0 } catch { Start-Sleep 1 } }; Write-Output 'WebView2 profile still locked after 180 s'" | tee -a "$out/webview2-lock.txt" || true
+    profile_lock="$(cygpath -u "$LOCALAPPDATA")/org.dash.wallet.desktop/EBWebView/lockfile"
+    (
+      for i in $(seq 0 180); do
+        [[ -e "$profile_lock" ]] || { echo "WebView2 profile lock gone ${i} s after the stop"; exit 0; }
+        sleep 1
+      done
+      echo "WebView2 profile lock still there 180 s after the stop"
+    ) > "$out/webview2-lock.txt" 2>&1 &
   fi
 }
 # The app the OS started (U-01 D25), by its executable's path: ours, never a wallet the user runs.

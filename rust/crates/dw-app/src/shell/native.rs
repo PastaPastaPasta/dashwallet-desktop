@@ -85,11 +85,22 @@ pub fn create_main_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> 
         .ok_or(tauri::Error::WindowNotFound)?;
     let deadline = Instant::now() + Duration::from_secs(60);
     let pause = || std::thread::sleep(Duration::from_millis(250));
+    let mut waited = false;
     while webview_profile_busy(app) && Instant::now() < deadline {
         #[cfg(feature = "selftest")]
-        crate::selftest_trace("startup webview-wait");
+        if !waited {
+            crate::selftest_trace("startup webview-wait");
+        }
+        waited = true;
         pause();
     }
+    #[cfg(feature = "selftest")]
+    if waited {
+        crate::selftest_trace("startup webview-free");
+    }
+    let _ = waited;
+    // WebView2's other processes can lag behind its lock file.
+    let deadline = deadline.max(Instant::now() + Duration::from_secs(5));
     let mut retried = false;
     loop {
         // Hidden until the setup hook shows it, so a failed try flashes no window.
