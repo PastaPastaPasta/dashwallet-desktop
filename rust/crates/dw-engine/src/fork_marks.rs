@@ -1,0 +1,330 @@
+//! Records a fork replaced the block of (#1219). key-wallet drops in memory
+//! the records a reorg's truncation takes above its height, but the wallet
+//! store (platform-wallet-storage, dashpay/platform#5380) keeps them with
+//! the replaced block: after a restart a payment the new chain does not
+//! hold loaded as mined, and its change counted and could be offered.
+//!
+//! The engine's store therefore marks, in app.sqlite and before it commits
+//! a batch carrying a truncation, every stored record mined above the fork
+//! with the block it names, and the records the batch itself carries above
+//! it (a fold may hold blocks from both sides of the fork). A batch without
+//! a truncation that stores a marked record in a block again clears its
+//! mark once committed. At a load, a record still in its marked block
+//! loads out of a block, InstantSend-locked if the session of the fork knew
+//! a lock of it, and its outputs, with those of what is built on them, are
+//! withheld (`crate::withhold`) until a block holds it again.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::sync::{Mutex, Weak};
+
+use dashcore::{BlockHash, Txid};
+use dw_appdb::AppDb;
+use platform_wallet::changeset::PlatformWalletChangeSet;
+
+use crate::WalletId;
+
+/// Settings key prefix (wallet scope) of a record a fork replaced the block
+/// of; the value is that block's hash, followed by [`LOCKED`] when the
+/// session knew an InstantSend lock of the record.
+pub(crate) const FORK_MARK_PREFIX: &str = "fork_replaced:";
+const LOCKED: &str = " locked";
+
+/// A record's mark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ForkMark {
+    /// The block the fork replaced; `None` when the value does not read,
+    /// which any block matches.
+    pub block: Option<BlockHash>,
+    /// The session of the fork knew an InstantSend lock of the record; an
+    /// unreadable value counts as locked.
+    pub locked: bool,
+}
+
+impl ForkMark {
+    fn read(value: Option<&str>) -> Self {
+        let (hash, locked) = match value {
+            Some(v) => match v.strip_suffix(LOCKED) {
+                Some(hash) => (hash, true),
+                None => (v, false),
+            },
+            None => ("", true),
+        };
+        match BlockHash::from_str(hash) {
+            Ok(hash) => Self {
+                block: Some(hash),
+                locked,
+            },
+            Err(_) => Self {
+                block: None,
+                locked: true,
+            },
+        }
+    }
+
+    fn value(block: &BlockHash, locked: bool) -> String {
+        match locked {
+            true => format!("{block}{LOCKED}"),
+            false => block.to_string(),
+        }
+    }
+}
+
+/// A wallet's marks, by record.
+pub(crate) type ForkMarks = BTreeMap<Txid, ForkMark>;
+
+/// Whether a record in `block` (`None`: out of a block) is still where the
+/// fork its mark `replaced` names left it.
+pub(crate) fn still_replaced(replaced: Option<BlockHash>, block: Option<BlockHash>) -> bool {
+    match (replaced, block) {
+        (_, None) | (None, Some(_)) => true,
+        (Some(r), Some(b)) => r == b,
+    }
+}
+
+/// The marks of `wallet`.
+pub(crate) fn load(appdb: &AppDb, wallet: WalletId) -> Result<ForkMarks, dw_appdb::AppDbError> {
+    let rows = appdb.settings_with_prefix_lossy(&wallet.to_string(), FORK_MARK_PREFIX)?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(key, value)| {
+            let txid = Txid::from_str(key.strip_prefix(FORK_MARK_PREFIX)?).ok()?;
+            Some((txid, ForkMark::read(value.as_deref())))
+        })
+        .collect())
+}
+
+fn key(txid: &Txid) -> String {
+    format!("{FORK_MARK_PREFIX}{txid}")
+}
+
+/// What the engine's store needs to keep the marks: wallet.sqlite, read
+/// for the records above a fork, and app.sqlite, which holds the marks.
+pub(crate) struct ForkMarker {
+    db_path: PathBuf,
+    appdb: Weak<AppDb>,
+    /// The session's hub, whose history knows the records' locks.
+    hub: Weak<crate::events::SessionHub>,
+    /// Each wallet's marked txids, read once per session.
+    marked: Mutex<HashMap<[u8; 32], HashSet<Txid>>>,
+    /// Tests: the next batch with marks to write stops once they are
+    /// written, before it is committed, as a crash there would.
+    #[cfg(test)]
+    pub(crate) stop_after_marks: std::sync::atomic::AtomicBool,
+}
+
+impl ForkMarker {
+    pub(crate) fn new(
+        db_path: PathBuf,
+        appdb: Weak<AppDb>,
+        hub: Weak<crate::events::SessionHub>,
+    ) -> Self {
+        Self {
+            db_path,
+            appdb,
+            hub,
+            marked: Mutex::default(),
+            #[cfg(test)]
+            stop_after_marks: Default::default(),
+        }
+    }
+
+    fn appdb(&self) -> Result<std::sync::Arc<AppDb>, String> {
+        self.appdb
+            .upgrade()
+            .ok_or_else(|| "the app database is closed".to_owned())
+    }
+
+    /// Before `changeset` is committed: when it carries a truncation, marks
+    /// the records above the fork the store holds, and those it carries.
+    /// An error refuses the batch, so no truncation is stored unmarked.
+    pub(crate) fn before_store(
+        &self,
+        wallet: [u8; 32],
+        changeset: &PlatformWalletChangeSet,
+    ) -> Result<(), String> {
+        let Some(fork) = (changeset.core.as_ref()).and_then(|c| c.block_spends_truncated_above)
+        else {
+            return Ok(());
+        };
+        let mut marks = mined_above(&self.db_path, &wallet, fork)
+            .map_err(|e| format!("reading the records above a fork: {e}"))?;
+        marks.extend(
+            carried(changeset)
+                .filter(|(_, (height, _))| *height > fork)
+                .map(|(txid, (_, hash))| (txid, hash)),
+        );
+        if marks.is_empty() {
+            return Ok(());
+        }
+        let txids: Vec<Txid> = marks.keys().copied().collect();
+        let locked = match self.hub.upgrade() {
+            Some(hub) => hub.history.locked_of(&WalletId(wallet), &txids),
+            None => txids.iter().copied().collect(),
+        };
+        let values: Vec<(String, String)> = (marks.iter())
+            .map(|(t, h)| (key(t), ForkMark::value(h, locked.contains(t))))
+            .collect();
+        let writes: Vec<(&str, Option<&str>)> = (values.iter())
+            .map(|(k, v)| (k.as_str(), Some(v.as_str())))
+            .collect();
+        (self.appdb()?)
+            .set_settings_durable(&WalletId(wallet).to_string(), &writes)
+            .map_err(|e| format!("storing the records a fork replaced: {e}"))?;
+        tracing::warn!(wallet = %WalletId(wallet), fork, records = marks.len(), "marked the stored records a fork replaced the block of");
+        let mut marked = self.marked.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(set) = marked.get_mut(&wallet) {
+            set.extend(marks.keys().copied());
+        }
+        #[cfg(test)]
+        if (self.stop_after_marks).swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return Err("test: stopped once the marks were written".into());
+        }
+        Ok(())
+    }
+
+    /// Once a batch is committed: the records it stored in a block again
+    /// ([`mined_again`]) lose their marks. A failed clear leaves a mark,
+    /// which a later load drops once the record's block differs from it.
+    pub(crate) fn after_store(&self, wallet: [u8; 32], mined: Vec<Txid>) {
+        if mined.is_empty() {
+            return;
+        }
+        let Ok(appdb) = self.appdb() else {
+            return;
+        };
+        let mut marked = self.marked.lock().unwrap_or_else(|p| p.into_inner());
+        let set = match marked.entry(wallet) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => match load(&appdb, WalletId(wallet)) {
+                Ok(marks) => e.insert(marks.into_keys().collect()),
+                Err(e) => {
+                    tracing::warn!(wallet = %WalletId(wallet), error = %e, "could not read the records a fork replaced");
+                    return;
+                }
+            },
+        };
+        let cleared: Vec<Txid> = mined.into_iter().filter(|t| set.contains(t)).collect();
+        if cleared.is_empty() {
+            return;
+        }
+        let keys: Vec<String> = cleared.iter().map(key).collect();
+        let writes: Vec<(&str, Option<&str>)> = keys.iter().map(|k| (k.as_str(), None)).collect();
+        match appdb.set_settings_durable(&WalletId(wallet).to_string(), &writes) {
+            Ok(()) => {
+                for t in &cleared {
+                    set.remove(t);
+                }
+            }
+            Err(e) => {
+                tracing::warn!(wallet = %WalletId(wallet), error = %e, "could not clear the marks of records mined again")
+            }
+        }
+    }
+}
+
+/// The records `changeset` stores in a block, which clear their marks once
+/// it is committed; none for a batch carrying a truncation, whose blocks
+/// may be the replaced branch's.
+pub(crate) fn mined_again(changeset: &PlatformWalletChangeSet) -> Vec<Txid> {
+    match (changeset.core.as_ref()).is_some_and(|c| c.block_spends_truncated_above.is_none()) {
+        true => carried(changeset).map(|(t, _)| t).collect(),
+        false => Vec::new(),
+    }
+}
+
+/// Clears the marks of `stale`, the records the load found out of their
+/// marked block. Best effort: a mark left is dropped at a later load.
+pub(crate) fn clear(appdb: &AppDb, wallet: WalletId, stale: &[Txid]) {
+    if stale.is_empty() {
+        return;
+    }
+    let keys: Vec<String> = stale.iter().map(key).collect();
+    let writes: Vec<(&str, Option<&str>)> = keys.iter().map(|k| (k.as_str(), None)).collect();
+    if let Err(e) = appdb.set_settings_durable(&wallet.to_string(), &writes) {
+        tracing::warn!(%wallet, error = %e, "could not clear the marks of records a fork no longer replaces");
+    }
+}
+
+/// The records `changeset` carries in a block, with its height and hash.
+fn carried(
+    changeset: &PlatformWalletChangeSet,
+) -> impl Iterator<Item = (Txid, (u32, BlockHash))> + '_ {
+    (changeset.core.iter())
+        .flat_map(|c| c.records.iter().chain(&c.account_records))
+        .filter_map(|r| {
+            let block = r.context.block_info()?;
+            Some((r.txid, (block.height(), block.block_hash())))
+        })
+}
+
+/// The records of `wallet` wallet.sqlite holds in a block above `height`,
+/// with that block's hash (read-only).
+fn mined_above(
+    db_path: &Path,
+    wallet: &[u8; 32],
+    height: u32,
+) -> Result<BTreeMap<Txid, BlockHash>, rusqlite::Error> {
+    let conn = rusqlite::Connection::open_with_flags(
+        db_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    let mut stmt = conn.prepare(
+        "SELECT txid, block_hash FROM core_transactions \
+         WHERE wallet_id = ?1 AND height > ?2 AND block_hash IS NOT NULL",
+    )?;
+    let rows = stmt.query_map(rusqlite::params![&wallet[..], i64::from(height)], |r| {
+        Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?))
+    })?;
+    let mut out = BTreeMap::new();
+    for row in rows {
+        let (txid, hash) = row?;
+        let (Ok(txid), Ok(hash)) = (Txid::from_slice(&txid), BlockHash::from_slice(&hash)) else {
+            continue;
+        };
+        out.insert(txid, hash);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mark_reads_back_its_block_and_lock_and_an_unreadable_one_holds_most() {
+        let block = BlockHash::from_byte_array([7; 32]);
+        for locked in [false, true] {
+            let value = ForkMark::value(&block, locked);
+            assert_eq!(
+                ForkMark::read(Some(&value)),
+                ForkMark {
+                    block: Some(block),
+                    locked
+                }
+            );
+        }
+        for value in [
+            None,
+            Some(""),
+            Some("not a hash"),
+            Some("not a hash locked"),
+        ] {
+            assert_eq!(
+                ForkMark::read(value),
+                ForkMark {
+                    block: None,
+                    locked: true
+                }
+            );
+        }
+        assert!(still_replaced(None, Some(block)));
+        assert!(still_replaced(Some(block), None));
+        assert!(!still_replaced(
+            Some(block),
+            Some(BlockHash::from_byte_array([8; 32]))
+        ));
+    }
+}

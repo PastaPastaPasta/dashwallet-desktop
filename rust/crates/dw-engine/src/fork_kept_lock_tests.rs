@@ -263,12 +263,34 @@ impl Scenario {
         self.assert_abandon_refused(refusal);
     }
 
-    fn assert_restarted_from_old_block(&self) {
-        assert!(matches!(
-            self.row(),
-            Some((TxStatusKind::Confirming | TxStatusKind::Confirmed, false, _))
-        ));
+    /// #1219: after a restart P, whose record the store kept in the block
+    /// the fork took away, lists pending and locked as it did before the
+    /// restart; Abandon refuses it, `a` is not offered, and P's change is
+    /// withheld until a block holds P again.
+    fn assert_restarted_out_of_the_replaced_block(&self) {
+        let change = (self.p.output.iter())
+            .rposition(|o| o.value != PAID_OUT)
+            .unwrap();
+        let change = OutPoint::new(self.p.txid(), change as u32);
+        let b = balances(&self.session, self.id);
+        assert!(
+            matches!(self.row(), Some((TxStatusKind::Unconfirmed, true, _))),
+            "{:?}",
+            self.row()
+        );
+        assert_eq!(
+            (b.total, b.confirmed, b.unconfirmed),
+            (11 * COIN, 11 * COIN, 0)
+        );
         assert!(!spendable(&self.engine, &self.session, self.id, self.a));
+        assert!(!spendable_for(
+            &self.engine,
+            &self.session,
+            self.id,
+            change,
+            1_000
+        ));
+        self.assert_abandon_refused(TxActionRefusal::InstantLocked);
     }
 
     fn assert_fork_holds_funding_coin(&self) {
@@ -872,18 +894,18 @@ fn a_lock_verified_after_the_fork_recovers_the_payment_and_holds_its_input() {
 }
 
 #[test]
-fn a_restart_loads_the_old_block_record_for_a_payment_sent_from_another_device() {
+fn a_restart_keeps_a_forked_out_locked_payment_from_another_device_pending_and_locked() {
     let s = scenario();
     s.hear_lock();
     s.mined();
     wait_stored(&s.session, s.id, &[s.p.txid()]);
     s.fork();
     wait_stored(&s.session, s.id, &[s.p.txid()]);
-    s.reopen().assert_restarted_from_old_block();
+    s.reopen().assert_restarted_out_of_the_replaced_block();
 }
 
 #[test]
-fn a_restart_loads_the_old_block_record_and_keeps_a_local_payments_sent_mark() {
+fn a_restart_keeps_a_forked_out_locked_local_payment_pending_and_its_sent_mark() {
     let mut s = scenario();
     s.p = send(
         &s.engine,
@@ -900,7 +922,7 @@ fn a_restart_loads_the_old_block_record_and_keeps_a_local_payments_sent_mark() {
     wait_stored(&s.session, s.id, &[s.p.txid()]);
 
     let s = s.reopen();
-    s.assert_restarted_from_old_block();
+    s.assert_restarted_out_of_the_replaced_block();
     assert!(sent_marks(&s.session, s.id).contains(&s.p.txid()));
 }
 

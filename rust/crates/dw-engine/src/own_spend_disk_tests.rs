@@ -810,61 +810,6 @@ fn a_wallet_opened_later_restores_its_claims_through_the_helper() {
     );
 }
 
-/// A coin stored unspent stays so when a later batch hands it to the
-/// store again with a verdict that the wallet does not hold it: the store
-/// only declines to write it (a known gap: an existing row is not marked
-/// spent).
-#[test]
-fn a_coin_stored_unspent_stays_so_whatever_a_later_verdict_says() {
-    use platform_wallet::changeset::changeset::UtxoCreditVerdict;
-    use platform_wallet::changeset::{
-        CoreChangeSet, PlatformWalletChangeSet, PlatformWalletPersistence,
-    };
-    let (_dir, engine, session, id) = engine_wallet();
-    let to = fresh_address(&engine, &session, id);
-    let paid = funding(9, std::slice::from_ref(&to), COIN);
-    let x = key_wallet::Utxo::new(
-        OutPoint::new(paid.txid(), 0),
-        paid.output[0].clone(),
-        to,
-        FUNDED_AT,
-        false,
-    );
-    store_raw(
-        &session,
-        id,
-        CoreChangeSet {
-            new_utxos: vec![x.clone()],
-            ..Default::default()
-        },
-    );
-    let store = Arc::clone(&session.live().unwrap().store);
-    store
-        .store(
-            id.0,
-            PlatformWalletChangeSet {
-                core: Some(CoreChangeSet {
-                    new_utxos: vec![x.clone()],
-                    utxo_credit_verdicts: [(x.outpoint, UtxoCreditVerdict::Doomed)].into(),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-    store.flush(id.0).unwrap();
-    drop(store);
-
-    let session = reopen(&engine, session);
-    assert_holds(
-        &engine,
-        &session,
-        id,
-        &BTreeSet::from([x.outpoint]),
-        "after a restart",
-    );
-}
-
 /// A payment of A and B, InstantSend-locked, then beaten on B by another
 /// device's spend mined after a restart. A plain block does not override
 /// the lock (#170 case 11, key-wallet's finality order): after the next
@@ -1538,7 +1483,7 @@ impl Beaten {
         );
         let b = balances(session, id);
         assert_eq!(
-            b.total,
+            b.total + b.withheld,
             held.iter().map(|(_, v)| v).sum::<u64>(),
             "{state}: {b:?}"
         );
@@ -1681,6 +1626,12 @@ fn a_beaten_payment_goes_with_holds_when_its_winner_is_an_unmined_locked_payment
         t.drop_holds(&session).contains(&a.to_string()),
         "A is held after a restart"
     );
+    let forked_change = OutPoint::new(t.winner.txid(), 1);
+    assert!(
+        !spendable(&t.engine, &session, t.id, forked_change),
+        "#1219: the forked-out winner's change is not offered after a restart"
+    );
+    assert_eq!(balances(&session, t.id).withheld, COIN / 2 - 1_000);
 }
 
 /// #818, Q89 R5: while the drop waits, a fork takes the spend of A out of

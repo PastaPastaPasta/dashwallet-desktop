@@ -534,6 +534,10 @@ struct LoadedHistory {
     drop_inputs: BTreeMap<Txid, crate::tx_actions::OwnInputs>,
     /// [`crate::rescan_hold::load_for_open`].
     rescan_holds: BTreeMap<OutPoint, crate::rescan_hold::RescanHold>,
+    /// [`crate::fork_marks::load`].
+    fork_marks: crate::fork_marks::ForkMarks,
+    /// The marked records with an InstantSend lock stored for them.
+    fork_locked: HashSet<Txid>,
     /// The payments this app sent (#88).
     sent: crate::tx_actions::Sent,
     /// Every stored record was listed and read, and so were the abandoned
@@ -657,6 +661,24 @@ impl NetworkSession {
                                 (spent.map(|o| (o, crate::rescan_hold::RescanHold::unread())).collect(), false)
                             }
                         };
+                    let (fork_marks, mut forks_read) = match crate::fork_marks::load(&appdb, wallet) {
+                        Ok(marks) => (marks, true),
+                        Err(e) => {
+                            tracing::warn!(%wallet, error = %e, "could not read the records a fork replaced");
+                            (crate::fork_marks::ForkMarks::new(), false)
+                        }
+                    };
+                    let fork_locked = match fork_marks.is_empty() {
+                        true => HashSet::new(),
+                        false => match txids_with_outputs_and_locks(&db_path, wallet, fork_marks.keys().copied()) {
+                            Ok((_, locked)) => locked,
+                            Err(e) => {
+                                tracing::warn!(%wallet, error = %e, "could not read the locks of the records a fork replaced: each counts as locked");
+                                forks_read = false;
+                                fork_marks.keys().copied().collect()
+                            }
+                        },
+                    };
                     let (mut sent, sent_read) = crate::tx_actions::read_sent(&appdb, wallet);
                     let (dropped_here, dropped_read) = match fail_dropped {
                         true => (crate::tx_actions::Dead::new(), false),
@@ -705,9 +727,12 @@ impl NetworkSession {
                         abandoned,
                         drop_inputs,
                         rescan_holds,
+                        fork_marks,
+                        fork_locked,
                         sent,
                         complete: clean
                             && holds_read
+                            && forks_read
                             && dropped_read
                             && store_read
                             && !persisted.locks_unread
@@ -762,6 +787,8 @@ impl NetworkSession {
             abandoned,
             drop_inputs,
             rescan_holds,
+            fork_marks,
+            fork_locked,
             sent,
             complete,
             claims,
@@ -802,7 +829,7 @@ impl NetworkSession {
                 None => HashSet::new(),
             };
             let seen: HashMap<String, u64> = seen.into_iter().collect();
-            self.hub.history.with_wallet_records(wallet, |h, locks| {
+            let stale_forks = self.hub.history.with_wallet_records(wallet, |h, locks| {
                 h.set_loaded_coins(loaded_coins);
                 h.load_incomplete = !complete;
                 h.loaded = true;
@@ -843,7 +870,14 @@ impl NetworkSession {
                         entry.first_seen = Some(*t);
                     }
                 }
+                h.replaced_by_forks(fork_marks, &fork_locked)
             });
+            if !stale_forks.is_empty() {
+                let appdb = Arc::clone(&live.appdb);
+                tokio::task::spawn_blocking(move || {
+                    crate::fork_marks::clear(&appdb, wallet, &stale_forks)
+                });
+            }
             sends.push((
                 wallet,
                 sent,
