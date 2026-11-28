@@ -1542,10 +1542,20 @@ export const masternodes = {
         createIt: "Create it",
         createTitle: "Create a standby dissolution",
         createText: "Signs a dissolution of your share now and keeps it in this wallet. Nothing is sent.",
+        createTextMany: "Signs a dissolution for each of your shares ({count}) now and keeps them in this wallet. Nothing is sent.",
+        createShareLine: "{share} — {penalty} early-exit penalty, {fee} network fee",
+        createShareLineNoPenalty: "{share} — no early-exit penalty, {fee} network fee",
         createAsk: "Enter your passphrase to sign the standby dissolution.",
         /** The export button: MG's mainnet line names it verbatim. */
         saveCopy: "Save a copy…",
         exportTitle: "Save a copy of the standby dissolution",
+        exportShare: "Share",
+        exportFee: "Network fee",
+        exportVariants: "In this file",
+        exportVariantFull: "Full refund (valid from block {height})",
+        exportVariantFullNow: "Full refund (valid now)",
+        exportVariantImmediate: "Immediate ({penalty} penalty)",
+        exportVariantImmediateUnknown: "Immediate (early-exit penalty)",
         /** MG-approved, verbatim, shown before saving. */
         exportAlert:
           "Anyone who has this file can dissolve this masternode at any time. Every owner's share still goes back to its refund address, but the masternode stops earning. Keep the file private, and give it only to co-owners you trust.",
@@ -1554,6 +1564,16 @@ export const masternodes = {
           "Anyone who has this file can dissolve this masternode at any time, and the masternode stops earning. The file also holds a line that pays the early-exit penalty: anyone who has it can send that line, even after the early period ends, and make your share pay {penalty} to the other owners. Keep the file private, and give it only to co-owners you trust.",
         exportAlertPenaltyOther:
           "Anyone who has this file can dissolve this masternode at any time, and the masternode stops earning. The file also holds a line that pays the early-exit penalty: anyone who has it can send that line, even after the early period ends, and make {share} pay {penalty} to the other owners. Keep the file private, and give it only to co-owners you trust.",
+        /** In place of exportAlert while the standby holds an immediate line whose penalty is unknown. */
+        exportAlertPenaltyUnknown:
+          "Anyone who has this file can dissolve this masternode at any time, and the masternode stops earning. The file also holds a line that pays the early-exit penalty: anyone who has it can send that line, even after the early period ends, and make your share pay the early-exit penalty to the other owners. Keep the file private, and give it only to co-owners you trust.",
+        exportAlertPenaltyUnknownOther:
+          "Anyone who has this file can dissolve this masternode at any time, and the masternode stops earning. The file also holds a line that pays the early-exit penalty: anyone who has it can send that line, even after the early period ends, and make {share} pay the early-exit penalty to the other owners. Keep the file private, and give it only to co-owners you trust.",
+        /** In place of exportAlert when only a full-refund line is stored during the early period. */
+        exportAlertFullEarly:
+          "Anyone who has this file can dissolve this masternode from block {height}, when the full refund becomes valid. Every owner's share still goes back to its refund address, but the masternode stops earning. To leave immediately before block {height}, use Create it to make a standby with an immediate line. Keep the file private, and give it only to co-owners you trust.",
+        exportAlertFullEarlyOther:
+          "Anyone who has this file can dissolve this masternode from block {height}, when the full refund becomes valid. Every owner's share still goes back to its refund address, but the masternode stops earning. Keep the file private, and give it only to co-owners you trust.",
         exportAsk: "Enter your passphrase to save the standby dissolution.",
         exportSaved: "Saved as {name}.",
         sendFull: "Send the full refund",
@@ -1586,7 +1606,9 @@ export const masternodes = {
       aloneIntro: "Dissolving ends the masternode and returns every share to its owner's refund address. You can do it alone at any time.",
       pickShare: "Which of your shares leaves?",
       youGetBack: "You get back",
+      youGetBackShare: "You get back ({share})",
       others: "The others",
+      remaining: "Remaining shares",
       fee: "Network fee",
       feeValue: "{fee}, taken from your share",
       early: "<strong>Early exit: you pay the {penalty} penalty.</strong> Leaving is free after block {height}, or at any time if everyone agrees: use Together.",
