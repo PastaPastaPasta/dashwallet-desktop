@@ -36,7 +36,7 @@ pub(crate) fn restore_spent_claims(
     #[cfg(test)]
     (claims_restored().lock().unwrap_or_else(|p| p.into_inner()))
         .extend(claims.iter().map(|(o, _)| *o));
-    info.core_wallet.restore_spent_outpoints(claims)
+    info.restore_spent_outpoints(claims)
 }
 
 /// Tests: every outpoint [`restore_spent_claims`] restored a claim on.
@@ -1677,8 +1677,7 @@ mod claim_restore_tests {
                     continue;
                 }
                 if *file == helper
-                    && line.trim()
-                        == concat!("info.core_wallet.restore_spent", "_outpoints(claims)")
+                    && line.trim() == concat!("info.restore_spent", "_outpoints(claims)")
                 {
                     exempt += 1;
                 } else {
