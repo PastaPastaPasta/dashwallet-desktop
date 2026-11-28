@@ -1852,6 +1852,14 @@ const SCENARIOS = {
     attributePayments(w);
     return w;
   },
+  /** An existing identity with a single username (@alice) and credits ready to add another username. */
+  "dashpay-one-username": (t) => {
+    const w = base(t);
+    const dp = registered();
+    dp.journal = [];
+    w.dashpay = dp;
+    return w;
+  },
   /** `dashpay-registered` where this build cannot spend from Shielded: Pay a contact's Shielded row says so. */
   "dashpay-registered-spends-off": (t) => {
     const w = base(t);
@@ -2244,6 +2252,12 @@ const SCENARIOS = {
     const w = base(t);
     w.dashpay = registered();
     w.dashpay.identities = w.dashpay.identities.map((i) => ({ ...i, hasDashpayKeys: false }));
+    return w;
+  },
+  /** #1298: Grace's waiting request came privately, so it can be ignored but not accepted or paid. */
+  "dashpay-private-request": (t) => {
+    const w = base(t);
+    w.dashpay = { ...registered(), privateRequests: [IDENTITY.grace] };
     return w;
   },
   /** H-09: a payment to Erin, whose data is unverified, waits in `prepare` and is refused with

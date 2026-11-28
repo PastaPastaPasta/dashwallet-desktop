@@ -43,7 +43,7 @@
 //! nonce while Platform would still take it, so at most one of them
 //! executes.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::str::FromStr;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
@@ -51,7 +51,8 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use dash_sdk::drive::query::{OrderClause, WhereClause, WhereOperator};
 use dash_sdk::platform::transition::broadcast::BroadcastStateTransition;
 use dash_sdk::platform::{DocumentQuery, Fetch, FetchMany};
-use dash_sdk::query_types::{IdentityBalance, IdentityNonceFetcher};
+use dash_sdk::query_types::{AddressInfo, IdentityBalance, IdentityNonceFetcher};
+use dpp::address_funds::PlatformAddress;
 use dpp::balances::credits::CREDITS_PER_DUFF;
 use dpp::dashcore::{Address, Network, ScriptBuf};
 use dpp::data_contract::DataContract;
@@ -126,6 +127,11 @@ pub(crate) trait WithdrawNet: Send + Sync {
         &self,
         id: Identifier,
     ) -> impl Future<Output = Result<Option<u64>, PlatformError>> + Send;
+    /// The identity's credits, proved, and the block height of the proof.
+    fn balance_at(
+        &self,
+        id: Identifier,
+    ) -> impl Future<Output = Result<(Option<u64>, u64), PlatformError>> + Send;
     /// The identity's nonce as Drive stores it (the newest nonce and the
     /// missing-revision bits above it), proved, and the block height of
     /// the proof; 0 when Platform has none. Never the SDK's cache (D24).
@@ -145,6 +151,12 @@ pub(crate) trait WithdrawNet: Send + Sync {
         &self,
         id: Identifier,
     ) -> impl Future<Output = Result<(Option<Document>, u64), PlatformError>> + Send;
+    /// The credits at Platform address `address`, proved (0 when Platform
+    /// does not know it), and the block height of the proof.
+    fn address_credits(
+        &self,
+        address: PlatformAddress,
+    ) -> impl Future<Output = Result<(u64, u64), PlatformError>> + Send;
     /// `owner`'s withdrawal documents, the most recently updated first, at
     /// most `limit`.
     fn withdrawals(
@@ -163,6 +175,11 @@ impl WithdrawNet for SdkWithdrawals {
 
     async fn balance(&self, id: Identifier) -> Result<Option<u64>, PlatformError> {
         Ok(IdentityBalance::fetch(&self.0, id).await?)
+    }
+
+    async fn balance_at(&self, id: Identifier) -> Result<(Option<u64>, u64), PlatformError> {
+        let (balance, at) = IdentityBalance::fetch_with_metadata(&self.0, id, None).await?;
+        Ok((balance, at.height))
     }
 
     async fn nonce_state(&self, id: Identifier) -> Result<(u64, u64), PlatformError> {
@@ -190,6 +207,13 @@ impl WithdrawNet for SdkWithdrawals {
         let query = withdrawal_query(&id)?;
         let (document, at) = Document::fetch_with_metadata(&self.0, query, None).await?;
         Ok((document, at.height))
+    }
+
+    async fn address_credits(&self, address: PlatformAddress) -> Result<(u64, u64), PlatformError> {
+        let (infos, at) =
+            AddressInfo::fetch_many_with_metadata(&self.0, BTreeSet::from([address]), None).await?;
+        let credits = (infos.get(&address).cloned().flatten()).map_or(0, |i| i.balance);
+        Ok((credits, at.height))
     }
 
     /// Reads every page oldest first and keeps the newest `limit`: at the
@@ -276,11 +300,38 @@ struct Nonces {
 
 /// A write signed at an identity nonce: a withdrawal, by its document and
 /// amount, or a transfer to an own Platform address, by its transition's
-/// hash.
+/// hash and the effect it would have (#994).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Signed {
     Withdrawal { document: Identifier, credits: u64 },
-    Transfer { st_hash: [u8; 32] },
+    Transfer { st_hash: [u8; 32], effect: Effect },
+}
+
+/// What a transfer to an own Platform address does once it executes: `to`
+/// gains `credits` and the identity loses at least them, from the proved
+/// balances read before it was signed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Effect {
+    pub(super) to: PlatformAddress,
+    pub(super) credits: u64,
+    /// `to`'s credits before the transfer was signed.
+    pub(super) to_before: u64,
+    /// The identity's credits before the transfer was signed.
+    pub(super) identity_before: u64,
+}
+
+/// What a nonce's read back decides of the writes signed at it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Decided {
+    /// None is known to have executed, and Drive may still take the nonce.
+    Open,
+    /// This one executed.
+    Landed(Signed),
+    /// Drive no longer takes the nonce and no write signed at it is shown
+    /// to have executed: none of them can from now on, and which write used
+    /// it is unknown (another device's, or one whose effect a later move
+    /// hid).
+    Spent,
 }
 
 /// Whether another identity write in this session owns an unresolved nonce on
@@ -448,30 +499,81 @@ async fn landed(
 }
 
 /// Which write signed at `k` executed (C6-7), given `id`'s proved nonce
-/// `state` at `height`; `None` while none is known to. A withdrawal's
-/// document read back with its amount decides first. Else a transfer
-/// signed at `k` executed once Drive no longer takes `k`: Drive's action
-/// for it is the transfer alone, so a used nonce is that write. A `state`
-/// behind `k` decides nothing (`platform.unavailable`).
+/// `state` at `height`. A withdrawal's document read back with its amount
+/// decides first. A used `k` is necessary for a transfer, never enough:
+/// any write of the identity uses it, another device's included (#994).
+/// A transfer executed only when its own effect shows ([`moved`]); with
+/// `k` used and no effect shown, the nonce is [`Decided::Spent`]. A
+/// `state` behind `k` decides nothing (`platform.unavailable`).
 pub(super) async fn executed(
     net: &impl WithdrawNet,
     signed: &[Signed],
     (id, k): (Identifier, u64),
     (state, height): (u64, u64),
-) -> Result<Option<Signed>, PlatformError> {
+) -> Result<Decided, PlatformError> {
     if let Some(w) = landed(net, signed, height).await? {
-        return Ok(Some(w));
+        return Ok(Decided::Landed(w));
     }
-    let Some(t) = signed.iter().find(|s| matches!(s, Signed::Transfer { .. })) else {
-        return Ok(None);
-    };
-    if takes(state, k, id) {
-        return Ok(None);
+    let transfers: Vec<_> = (signed.iter())
+        .filter_map(|s| match s {
+            Signed::Transfer { effect, .. } => Some((*s, *effect)),
+            Signed::Withdrawal { .. } => None,
+        })
+        .collect();
+    if transfers.is_empty() || takes(state, k, id) {
+        return Ok(Decided::Open);
     }
     if k > state & IDENTITY_NONCE_VALUE_FILTER {
         return Err(PlatformError::Unavailable);
     }
-    Ok(Some(*t))
+    for (t, effect) in transfers {
+        if moved(net, id, effect, height).await? {
+            return Ok(Decided::Landed(t));
+        }
+    }
+    Ok(Decided::Spent)
+}
+
+/// Whether a transfer's `effect` shows (#994): `to`'s proved credits, read
+/// at least as recent as `height`, at least its credits above what it held
+/// before the transfer was signed, and the identity's proved credits at
+/// least them below, also read at least as recent as `height`. A read of
+/// either from further back, [`READ_BACK_TRIES`] times, decides nothing
+/// (`platform.unavailable`). A later spend from `to`
+/// or a later top-up of the identity can hide the effect: never shown, it
+/// is never claimed.
+async fn moved(
+    net: &impl WithdrawNet,
+    id: Identifier,
+    effect: Effect,
+    height: u64,
+) -> Result<bool, PlatformError> {
+    let mut tries = 0;
+    let to_now = loop {
+        let (credits, at) = net.address_credits(effect.to).await?;
+        if at >= height {
+            break credits;
+        }
+        tries += 1;
+        if tries == READ_BACK_TRIES {
+            return Err(PlatformError::Unavailable);
+        }
+    };
+    if to_now < effect.to_before.saturating_add(effect.credits) {
+        return Ok(false);
+    }
+    let mut tries = 0;
+    let identity_now = loop {
+        let (balance, at) = net.balance_at(id).await?;
+        if at >= height {
+            break balance.ok_or(PlatformError::Unavailable)?;
+        }
+        tries += 1;
+        if tries == READ_BACK_TRIES {
+            return Err(PlatformError::Unavailable);
+        }
+    };
+    Ok(identity_now.saturating_add(effect.credits) <= effect.identity_before)
 }
 
 /// `credits.withdrawal_landed` naming `s`: a withdrawal's document, a
@@ -479,7 +581,7 @@ pub(super) async fn executed(
 pub(super) fn landed_error(s: Signed) -> CreditsError {
     let artifact = match s {
         Signed::Withdrawal { document, .. } => document.to_string(Encoding::Base58),
-        Signed::Transfer { st_hash } => hex::encode(st_hash),
+        Signed::Transfer { st_hash, .. } => hex::encode(st_hash),
     };
     CreditsError::WithdrawalLanded { artifact }
 }
@@ -536,17 +638,24 @@ pub(super) async fn nonce_for(
         super::app_connect::clear_spent_conflict_nonces(session, wallet_id, id, state).await;
     }
     if let Some((k, signed)) = nonces.unconfirmed(id) {
-        if let Some(s) = executed(net, &signed, (id, k), (state, height)).await? {
-            nonces.executed(id, k);
-            return Err(landed_error(s));
-        }
-        if transfer
-            && let Some(Signed::Transfer { st_hash }) =
-                signed.iter().find(|s| matches!(s, Signed::Transfer { .. }))
-        {
-            return Err(CreditsError::MovePending {
-                id: hex::encode(st_hash),
-            });
+        match executed(net, &signed, (id, k), (state, height)).await? {
+            Decided::Landed(s) => {
+                nonces.executed(id, k);
+                return Err(landed_error(s));
+            }
+            // Nothing signed at `k` can execute any more: the next write
+            // signs past it.
+            Decided::Spent => nonces.executed(id, k),
+            Decided::Open => {
+                if transfer
+                    && let Some(Signed::Transfer { st_hash, .. }) =
+                        signed.iter().find(|s| matches!(s, Signed::Transfer { .. }))
+                {
+                    return Err(CreditsError::MovePending {
+                        id: hex::encode(st_hash),
+                    });
+                }
+            }
         }
     }
     let next = nonces.next(id, state)?.max(reserved_floor);

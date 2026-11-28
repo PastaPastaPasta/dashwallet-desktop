@@ -67,13 +67,18 @@ fn gate_refusal(refusal: Refusal) -> EngineError {
 
 /// Refuses a payment to a payee its relation or channel does not allow
 /// (D2, D4). `pending`: a pending incoming request passes ("Accept and
-/// pay" before its accept); otherwise it is `PendingIncoming`.
+/// pay" before its accept); otherwise it is `PendingIncoming`. One that
+/// came privately is never accepted here, so it is `PrivateRequest`
+/// (#1298).
 pub(crate) fn check_payee(payee: Payee, pending: bool) -> Result<(), ContactError> {
     match payee {
-        Some((Relation::Contact, ChannelState::Broken)) => Err(ContactError::ChannelBroken),
-        Some((Relation::Contact, _)) => Ok(()),
-        Some((Relation::PendingIncoming, _)) if pending => Ok(()),
-        Some((Relation::PendingIncoming, _)) => Err(ContactError::Ineligible {
+        Some((Relation::Contact, ChannelState::Broken, _)) => Err(ContactError::ChannelBroken),
+        Some((Relation::Contact, ..)) => Ok(()),
+        Some((Relation::PendingIncoming, _, true)) => Err(ContactError::Ineligible {
+            reason: Eligibility::PrivateRequest,
+        }),
+        Some((Relation::PendingIncoming, ..)) if pending => Ok(()),
+        Some((Relation::PendingIncoming, ..)) => Err(ContactError::Ineligible {
             reason: Eligibility::PendingIncoming,
         }),
         _ => Err(PlatformError::InvalidArgument {

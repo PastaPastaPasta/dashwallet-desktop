@@ -828,6 +828,11 @@ impl NetworkSession {
         let hub = Arc::new(SessionHub::new(network.clone(), Arc::clone(&sink)));
         hub.restore.set_dir(&data_dir);
         hub.note_dropped_holds(dropped_holds);
+        {
+            let (hub, appdb) = (Arc::clone(&hub), Arc::clone(&appdb));
+            let closed: Vec<WalletId> = unloaded.iter().copied().map(WalletId).collect();
+            tokio::task::spawn_blocking(move || hub.retire_closed_invalid(&appdb, closed)).await?;
+        }
         let tap = Arc::new(crate::platform::journal::ChangesetTap::new(
             Arc::clone(&hub),
             Arc::clone(&appdb),
@@ -1127,6 +1132,7 @@ impl NetworkSession {
         session.attach_sweep_resend();
         session.attach_rebroadcast_rebuild(rebuild_requests);
         session.attach_balance_reread();
+        session.attach_defeat_resweep();
         session.attach_held_refresh();
         session.attach_lock_rerun();
         session.attach_sweep_news();
