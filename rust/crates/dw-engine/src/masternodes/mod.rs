@@ -15,11 +15,11 @@
 mod aggregate;
 mod errors;
 pub(crate) mod follow;
-mod protx;
+pub(crate) mod protx;
 mod protx_records;
 mod reads;
 mod records;
-mod shared;
+pub(crate) mod shared;
 pub use shared::standby_file_transactions;
 mod shared_records;
 mod tracking;
@@ -31,7 +31,7 @@ use std::sync::Arc;
 
 #[cfg(test)]
 pub(crate) use aggregate::fixtures as provider_fixtures;
-pub(crate) use aggregate::registration_collaterals;
+pub(crate) use aggregate::{registration_collaterals, registrations_by_collateral};
 pub use errors::MasternodesError;
 pub use protx_records::{
     CollateralChoice, CollateralKind, EvonodeTerms, KeepOr, KeyPick, OperatorChoice,

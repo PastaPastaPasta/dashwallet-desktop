@@ -633,6 +633,23 @@ pub(crate) fn conflicted(
     chainlock: Option<u32>,
     counts: impl Fn(&BlockInfo) -> bool,
 ) -> HashMap<Txid, (u32, dashcore::BlockHash)> {
+    conflicted_with_swept(txs, &BTreeMap::new(), chainlock, counts)
+}
+
+/// [`conflicted`] also reading `swept_by` (`swept_by:` conflict-sweep notes,
+/// #953): a non-claim swept parent that isn't live in `txs` participates as
+/// an unmined ancestor, beaten by its winning block `note.block` (when
+/// `counts` accepts it), by a mined copy of `note.winner` in `txs`, or by a
+/// mined spend of one of `note.tx`'s inputs in `txs`.
+///
+/// Seeds are propagated from the lowest `(height, hash)` first so every
+/// descendant is visited at most once (#982).
+pub(crate) fn conflicted_with_swept(
+    txs: &HashMap<Txid, TxEntry>,
+    swept_by: &BTreeMap<Txid, SweptBy>,
+    chainlock: Option<u32>,
+    counts: impl Fn(&BlockInfo) -> bool,
+) -> HashMap<Txid, (u32, dashcore::BlockHash)> {
     let block = |e: &TxEntry| e.context.block_info().map(|b| (b.height(), b.block_hash()));
     let mut in_block: HashMap<OutPoint, Vec<(Txid, &TxEntry)>> = HashMap::new();
     for (t, e) in txs.iter().filter(|(_, e)| block(e).is_some()) {
@@ -641,8 +658,9 @@ pub(crate) fn conflicted(
         }
     }
     let mut children: HashMap<Txid, Vec<Txid>> = HashMap::new();
-    let mut todo = Vec::new();
+    let mut seeds: Vec<(Txid, (u32, dashcore::BlockHash))> = Vec::new();
     for (t, e) in txs.iter().filter(|(_, e)| block(e).is_none()) {
+        let mut best: Option<(u32, dashcore::BlockHash)> = None;
         for i in &e.tx.input {
             if !instant_locked(e) {
                 children.entry(i.previous_output.txid).or_default().push(*t);
@@ -653,14 +671,57 @@ pub(crate) fn conflicted(
                 })
                 .filter_map(|(_, be)| block(be))
                 .min();
-            todo.extend(beaten.map(|b| (*t, b)));
+            if let Some(b) = beaten {
+                best = Some(best.map_or(b, |prev| prev.min(b)));
+            }
+        }
+        if let Some(b) = best {
+            seeds.push((*t, b));
         }
     }
+    for (t, note) in swept_by
+        .iter()
+        .filter(|(t, note)| !note.claim && !txs.get(*t).is_some_and(|e| !e.is_abandoned()))
+    {
+        let mut best: Option<(u32, dashcore::BlockHash)> = note
+            .block
+            .filter(|(h, hash)| counts(&BlockInfo::new(*h, *hash, 0)));
+        if let Some(winner) = txs.get(&note.winner)
+            && block_beats(&winner.context, false, chainlock, &counts)
+            && let Some(b) = block(winner)
+        {
+            best = Some(best.map_or(b, |prev| prev.min(b)));
+        }
+        for i in &note.tx.input {
+            children.entry(i.previous_output.txid).or_default().push(*t);
+            let beaten = (in_block.get(&i.previous_output).into_iter().flatten())
+                .filter(|(b, be)| b != t && block_beats(&be.context, false, chainlock, &counts))
+                .filter_map(|(_, be)| block(be))
+                .min();
+            if let Some(b) = beaten {
+                best = Some(best.map_or(b, |prev| prev.min(b)));
+            }
+        }
+        if let Some(b) = best {
+            seeds.push((*t, b));
+        }
+    }
+    seeds.sort_unstable_by_key(|(_, b)| *b);
     let mut conflicted: HashMap<Txid, (u32, dashcore::BlockHash)> = HashMap::new();
-    while let Some((t, b)) = todo.pop() {
-        if conflicted.get(&t).is_none_or(|known| b < *known) {
+    let mut stack = Vec::new();
+    for (root, b) in seeds {
+        if conflicted.contains_key(&root) {
+            continue;
+        }
+        stack.push(root);
+        while let Some(t) = stack.pop() {
+            if conflicted.contains_key(&t) {
+                continue;
+            }
             conflicted.insert(t, b);
-            todo.extend((children.get(&t).into_iter().flatten()).map(|c| (*c, b)));
+            if let Some(kids) = children.get(&t) {
+                stack.extend(kids.iter().copied().filter(|c| !conflicted.contains_key(c)));
+            }
         }
     }
     conflicted
@@ -691,26 +752,91 @@ impl Finality {
     }
 }
 
-/// Heights at or below `at_most` of the blocks holding a transaction that
-/// spends an output of another transaction of `txs`, or an outpoint
-/// another of `txs` spends too: every block that can beat one of them or
-/// a transaction that spends the wallet's coins, the headers a
-/// [`Finality`] reads.
+/// Heights at or below `at_most` of blocks holding a mined rival spend of
+/// an input of an unmined transaction in `txs` (#982).
+#[cfg(test)]
 pub(crate) fn spender_heights(txs: &[&HashMap<Txid, TxEntry>], at_most: u32) -> BTreeSet<u32> {
-    let mut spent: HashMap<OutPoint, usize> = HashMap::new();
-    for e in txs.iter().flat_map(|h| h.values()) {
+    rival_spender_heights(txs, &[], &[], at_most)
+}
+
+/// Heights at or below `at_most` of blocks that can actually beat an unmined
+/// transaction of `txs`, a non-claim swept parent of `swept_by` (#953), or a
+/// signed operation/session input in `extra` that may not be in `txs` yet
+/// (#982): only mined transactions spending an input with a competing spend
+/// (plus winning blocks recorded on `swept_by` notes) are collected, never
+/// unrelated normal spends in history.
+pub(crate) fn rival_spender_heights(
+    txs: &[&HashMap<Txid, TxEntry>],
+    swept_by: &[&BTreeMap<Txid, SweptBy>],
+    extra: &[(Option<Txid>, OutPoint)],
+    at_most: u32,
+) -> BTreeSet<u32> {
+    let mut heights = BTreeSet::new();
+    // Each contested outpoint maps to `Some(only_txid)` when only one target
+    // spends it, or `None` when more than one (or an anonymous target) does.
+    let mut targets: HashMap<OutPoint, Option<Txid>> = HashMap::new();
+    let mut add_target = |o: OutPoint, owner: Option<Txid>| {
+        targets
+            .entry(o)
+            .and_modify(|existing| {
+                if *existing != owner {
+                    *existing = None;
+                }
+            })
+            .or_insert(owner);
+    };
+    for (t, e) in txs
+        .iter()
+        .flat_map(|h| h.iter())
+        .filter(|(_, e)| e.context.block_info().is_none())
+    {
         for i in &e.tx.input {
-            *spent.entry(i.previous_output).or_default() += 1;
+            add_target(i.previous_output, Some(*t));
         }
     }
-    let known = |o: &OutPoint| {
-        spent.get(o).is_some_and(|n| *n > 1) || txs.iter().any(|h| h.contains_key(&o.txid))
-    };
-    (txs.iter().flat_map(|h| h.values()))
-        .filter_map(|e| Some((e, e.context.block_info()?.height())))
-        .filter(|(e, h)| *h <= at_most && (e.tx.input.iter()).any(|i| known(&i.previous_output)))
-        .map(|(_, h)| h)
-        .collect()
+    for (t, note) in swept_by.iter().flat_map(|m| m.iter()).filter(|(t, note)| {
+        !note.claim
+            && !txs
+                .iter()
+                .any(|h| h.get(*t).is_some_and(|e| !e.is_abandoned()))
+    }) {
+        if let Some((h, _)) = note.block
+            && h <= at_most
+        {
+            heights.insert(h);
+        }
+        for w in txs.iter().filter_map(|h| h.get(&note.winner)) {
+            if let Some(h) = w.context.block_info().map(|b| b.height())
+                && h <= at_most
+            {
+                heights.insert(h);
+            }
+        }
+        for i in &note.tx.input {
+            add_target(i.previous_output, Some(*t));
+        }
+    }
+    for (owner, o) in extra {
+        add_target(*o, *owner);
+    }
+    if targets.is_empty() {
+        return heights;
+    }
+    for (t, e) in txs.iter().flat_map(|h| h.iter()) {
+        let Some(h) = e.context.block_info().map(|b| b.height()) else {
+            continue;
+        };
+        if h <= at_most
+            && e.tx.input.iter().any(|i| {
+                targets
+                    .get(&i.previous_output)
+                    .is_some_and(|only| *only != Some(*t))
+            })
+        {
+            heights.insert(h);
+        }
+    }
+    heights
 }
 
 /// The wallet's coins that the payments this app sent
@@ -1564,6 +1690,14 @@ pub(crate) struct WalletHistory {
     pub(crate) uncertain_fork_spends: HashMap<Txid, BTreeSet<OutPoint>>,
     /// Inputs restored by a fork whose hold cannot rely on a spender row.
     pub(crate) restored_fork_inputs: BTreeSet<OutPoint>,
+    /// Stored records a fork replaced the block of, with that block
+    /// (`crate::fork_marks`), as the last load read them: one still there,
+    /// or out of a block, is withheld (`crate::withhold`).
+    pub(crate) fork_replaced: crate::fork_marks::ForkMarks,
+    /// Of [`Self::fork_replaced`], the records the load took out of their
+    /// block, with the context they were stored with and whether they were
+    /// InstantSend-locked before their mark.
+    pub(crate) fork_demoted: BTreeMap<Txid, (TransactionContext, bool)>,
     /// Coins forks this session restored or found unspent. A verified lock
     /// arriving after the fork can identify a restored coin in this set.
     detected_fork_coins: HashSet<OutPoint>,
@@ -1572,6 +1706,16 @@ pub(crate) struct WalletHistory {
     fork_removed_spends: HashMap<Txid, ForkRemovedSpend>,
     /// The last load of the history missed a stored record or mark.
     pub load_incomplete: bool,
+    /// Stored records a database error kept from the last load (#1221).
+    pub unreadable_records: HashSet<Txid>,
+    /// Coins of sent payments among [`Self::unreadable_records`]: a send
+    /// that would spend one is refused until a load reads the record.
+    pub unread_holds: BTreeSet<OutPoint>,
+    /// A stored transaction row's key did not decode at the last load.
+    pub listing_gap: bool,
+    /// The sent marks could not be read at the last load: every send waits
+    /// for a restart.
+    pub marks_unread: bool,
     /// The claims the store's repair put back pending, as the last load
     /// read them ([`crate::store_repair::store_restored`]).
     pub put_back: HashSet<Txid>,
@@ -1583,6 +1727,8 @@ pub(crate) struct WalletHistory {
     /// Transactions with a verified InstantSend lock stored and no record
     /// at the last load, by the transactions their lock names inputs of.
     pub lock_parents: HashMap<Txid, Vec<Txid>>,
+    /// The same locks, by the coins each names (#611).
+    pub(crate) lock_inputs: HashMap<Txid, Vec<OutPoint>>,
     /// The spend claims restored this session, by coin, with the payment
     /// each names.
     pub claimed: HashMap<OutPoint, Txid>,
@@ -1762,6 +1908,7 @@ impl WalletHistory {
         self.own_outputs.remove(txid);
         self.hidden_registrations.remove(txid);
         self.lock_parents.remove(txid);
+        self.lock_inputs.remove(txid);
         self.session_lock_parents.remove(txid);
         self.fork_kept_locks.remove(txid);
         self.fork_kept_ancestor_inputs.remove(txid);
@@ -1971,6 +2118,8 @@ impl WalletHistory {
                 && !self.session_locks.contains(txid)
                 && let Some(entry) = self.txs.get(txid)
             {
+                (self.restored_fork_inputs)
+                    .extend(entry.tx.input.iter().map(|i| i.previous_output));
                 let own_inputs = self.owned_inputs_of(txid, entry);
                 if !own_inputs.is_empty() {
                     self.uncertain_fork_spends
@@ -2020,6 +2169,74 @@ impl WalletHistory {
             }
         }
         changed
+    }
+
+    /// Applies the marks of records a fork replaced the block of, at a
+    /// load: a record still in its marked block loads out of a block, as
+    /// key-wallet left it, InstantSend-locked when its mark says so or
+    /// `locked` (the locks the store holds) has it, and
+    /// is kept in [`Self::fork_replaced`]. Returns the marks no record
+    /// needs any more: one in another block, or gone.
+    pub(crate) fn replaced_by_forks(
+        &mut self,
+        marks: crate::fork_marks::ForkMarks,
+        locked: &HashSet<Txid>,
+    ) -> Vec<Txid> {
+        let mut stale = Vec::new();
+        self.fork_replaced.clear();
+        self.fork_demoted.clear();
+        for (txid, replaced) in marks {
+            let Some(entry) = self.txs.get_mut(&txid) else {
+                stale.push(txid);
+                continue;
+            };
+            let block = entry.context.block_info().map(|b| b.block_hash());
+            if !crate::fork_marks::still_replaced(replaced.block, block) {
+                stale.push(txid);
+                continue;
+            }
+            if block.is_some() {
+                let stored = std::mem::replace(&mut entry.context, TransactionContext::Mempool);
+                self.fork_demoted
+                    .insert(txid, (stored, entry.instant_locked));
+            }
+            if replaced.locked || locked.contains(&txid) {
+                entry.instant_locked = true;
+            }
+            self.fork_replaced.insert(txid, replaced);
+        }
+        stale
+    }
+
+    /// The records a load took out of their block, with that block's
+    /// height and hash, while still out of a block.
+    pub(crate) fn fork_demoted_blocks(&self) -> Vec<(Txid, u32, dashcore::BlockHash)> {
+        (self.fork_demoted.iter())
+            .filter(|(t, _)| {
+                self.txs
+                    .get(*t)
+                    .is_some_and(|e| e.context.block_info().is_none())
+            })
+            .filter_map(|(t, (c, _))| c.block_info().map(|b| (*t, b.height(), b.block_hash())))
+            .collect()
+    }
+
+    /// The record `txid`, which a load took out of its block, is in that
+    /// block on the active chain after all: it goes back into it and is
+    /// no longer withheld. Returns whether it was still out of a block.
+    pub(crate) fn back_in_its_block(&mut self, txid: &Txid) -> bool {
+        self.fork_replaced.remove(txid);
+        let Some((stored, was_locked)) = self.fork_demoted.remove(txid) else {
+            return false;
+        };
+        match self.txs.get_mut(txid) {
+            Some(e) if e.context.block_info().is_none() => {
+                e.context = stored;
+                e.instant_locked = was_locked;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Upgrades a transaction in a block to ChainLocked.
@@ -2314,6 +2531,14 @@ impl HistoryStore {
         f(&map.values().map(|h| &h.txs).collect::<Vec<_>>())
     }
 
+    pub(crate) fn read_wallets<R>(
+        &self,
+        f: impl FnOnce(&HashMap<WalletId, WalletHistory>) -> R,
+    ) -> R {
+        let map = self.wallets.read().unwrap_or_else(|p| p.into_inner());
+        f(&map)
+    }
+
     /// A copy of one wallet's entries (empty when unknown).
     pub fn snapshot(&self, wallet: &WalletId) -> HashMap<Txid, TxEntry> {
         self.read(wallet, HashMap::clone)
@@ -2339,6 +2564,24 @@ impl HistoryStore {
             return Vec::new();
         };
         crate::masternodes::registration_collaterals(
+            (h.txs.values())
+                .filter(|e| !e.is_abandoned())
+                .map(|e| &e.tx)
+                .chain(h.hidden().map(|(_, tx)| tx)),
+        )
+    }
+
+    /// The ProRegTxs [`Self::registration_collaterals`] counts, by the
+    /// collateral each names.
+    pub fn registrations_by_collateral(
+        &self,
+        wallet: &WalletId,
+    ) -> HashMap<OutPoint, BTreeSet<Txid>> {
+        let map = self.wallets.read().unwrap_or_else(|p| p.into_inner());
+        let Some(h) = map.get(wallet) else {
+            return HashMap::new();
+        };
+        crate::masternodes::registrations_by_collateral(
             (h.txs.values())
                 .filter(|e| !e.is_abandoned())
                 .map(|e| &e.tx)
@@ -2401,6 +2644,26 @@ impl HistoryStore {
         let map = self.wallets.read().unwrap_or_else(|p| p.into_inner());
         let locks = self.early_locks.read().unwrap_or_else(|p| p.into_inner());
         f(&map, &locks)
+    }
+
+    /// Of `txids`, those this session knows or fears an InstantSend lock
+    /// of for `wallet`: on its record, among its session locks, buffered,
+    /// or held by a fork as possibly locked (an evicted lock).
+    pub(crate) fn locked_of(&self, wallet: &WalletId, txids: &[Txid]) -> HashSet<Txid> {
+        let map = self.wallets.read().unwrap_or_else(|p| p.into_inner());
+        let locks = self.early_locks.read().unwrap_or_else(|p| p.into_inner());
+        let h = map.get(wallet);
+        (txids.iter())
+            .filter(|t| {
+                locks.inputs.contains_key(*t)
+                    || h.is_some_and(|h| {
+                        h.fork_kept_locks.contains(*t)
+                            || h.uncertain_fork_spends.contains_key(*t)
+                            || h.txs.get(*t).is_some_and(|e| h.knows_instant_lock(t, e))
+                    })
+            })
+            .copied()
+            .collect()
     }
 
     /// Runs `f` over one wallet's history under the store's read lock
@@ -3984,6 +4247,7 @@ mod tests {
             retryable: false,
             name_error: None,
             profile_error: None,
+            temporary_name_outcome: None,
             owner: 0,
             created_at: 0,
             updated_at: 0,
@@ -5962,6 +6226,34 @@ mod tests {
         );
         assert!(!fin(Some((21, 2)), &[(21, 2)]).proves(&block), "no header");
         assert!(!Finality::default().proves(&block));
+    }
+
+    /// #982: `spender_heights` collects heights only from mined transactions
+    /// that actually have a competing spend, not every normal spend of a
+    /// previous wallet transaction in history.
+    #[test]
+    fn mg982_spender_heights_ignores_uncontested_mined_spends() {
+        let coin = |n: u8| OutPoint::new(Txid::from_byte_array([n; 32]), 0);
+        let hash = |n: u8| BlockHash::from_byte_array([n; 32]);
+        let at = |h: u32, n: u8| TransactionContext::InBlock(BlockInfo::new(h, hash(n), 0));
+        // Normal confirmed chain A -> B -> C with no rival spend at all.
+        let a = tx(vec![input(coin(1).txid, 0)], vec![out(10, &hash_addr(9))]);
+        let b = tx(vec![input(a.txid(), 0)], vec![out(9, &hash_addr(9))]);
+        let c = tx(vec![input(b.txid(), 0)], vec![out(8, &hash_addr(9))]);
+        // One contested spend: unmined P vs mined R at height 20.
+        let p = tx(vec![input(coin(2).txid, 0)], vec![out(5, &hash_addr(9))]);
+        let r = tx(vec![input(coin(2).txid, 0)], vec![out(4, &hash_addr(8))]);
+        let mut txs = HashMap::new();
+        for (t, ctx) in [
+            (&a, at(10, 1)),
+            (&b, at(11, 2)),
+            (&c, at(12, 3)),
+            (&p, TransactionContext::Mempool),
+            (&r, at(20, 4)),
+        ] {
+            txs.insert(t.txid(), entry(t.clone(), ctx));
+        }
+        assert_eq!(spender_heights(&[&txs], 30), BTreeSet::from([20]));
     }
 
     /// Two mined spends of one coin B (a fork's block the store kept) beside

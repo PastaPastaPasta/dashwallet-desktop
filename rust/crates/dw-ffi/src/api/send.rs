@@ -254,7 +254,7 @@ impl From<dw_engine::EngineError> for SendError {
                 F::NoPeers => Self::NoPeers,
                 F::BroadcastRejected { reason } => Self::BroadcastRejected { reason },
                 F::BroadcastUnknown { reason } => Self::BroadcastUnknown { reason },
-                F::HeldUntilRestart => Self::HeldUntilRestart,
+                F::HeldUntilRestart | F::RecordUnreadable => Self::HeldUntilRestart,
                 F::Restored => Self::Internal { detail },
             },
             E::SpvNotRunning => Self::NoPeers,

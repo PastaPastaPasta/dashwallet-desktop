@@ -810,61 +810,6 @@ fn a_wallet_opened_later_restores_its_claims_through_the_helper() {
     );
 }
 
-/// A coin stored unspent stays so when a later batch hands it to the
-/// store again with a verdict that the wallet does not hold it: the store
-/// only declines to write it (a known gap: an existing row is not marked
-/// spent).
-#[test]
-fn a_coin_stored_unspent_stays_so_whatever_a_later_verdict_says() {
-    use platform_wallet::changeset::changeset::UtxoCreditVerdict;
-    use platform_wallet::changeset::{
-        CoreChangeSet, PlatformWalletChangeSet, PlatformWalletPersistence,
-    };
-    let (_dir, engine, session, id) = engine_wallet();
-    let to = fresh_address(&engine, &session, id);
-    let paid = funding(9, std::slice::from_ref(&to), COIN);
-    let x = key_wallet::Utxo::new(
-        OutPoint::new(paid.txid(), 0),
-        paid.output[0].clone(),
-        to,
-        FUNDED_AT,
-        false,
-    );
-    store_raw(
-        &session,
-        id,
-        CoreChangeSet {
-            new_utxos: vec![x.clone()],
-            ..Default::default()
-        },
-    );
-    let store = Arc::clone(&session.live().unwrap().store);
-    store
-        .store(
-            id.0,
-            PlatformWalletChangeSet {
-                core: Some(CoreChangeSet {
-                    new_utxos: vec![x.clone()],
-                    utxo_credit_verdicts: [(x.outpoint, UtxoCreditVerdict::Doomed)].into(),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-    store.flush(id.0).unwrap();
-    drop(store);
-
-    let session = reopen(&engine, session);
-    assert_holds(
-        &engine,
-        &session,
-        id,
-        &BTreeSet::from([x.outpoint]),
-        "after a restart",
-    );
-}
-
 /// A payment of A and B, InstantSend-locked, then beaten on B by another
 /// device's spend mined after a restart. A plain block does not override
 /// the lock (#170 case 11, key-wallet's finality order): after the next
@@ -1538,7 +1483,7 @@ impl Beaten {
         );
         let b = balances(session, id);
         assert_eq!(
-            b.total,
+            b.total + b.withheld,
             held.iter().map(|(_, v)| v).sum::<u64>(),
             "{state}: {b:?}"
         );
@@ -1681,6 +1626,12 @@ fn a_beaten_payment_goes_with_holds_when_its_winner_is_an_unmined_locked_payment
         t.drop_holds(&session).contains(&a.to_string()),
         "A is held after a restart"
     );
+    let forked_change = OutPoint::new(t.winner.txid(), 1);
+    assert!(
+        !spendable(&t.engine, &session, t.id, forked_change),
+        "#1219: the forked-out winner's change is not offered after a restart"
+    );
+    assert_eq!(balances(&session, t.id).withheld, COIN / 2 - 1_000);
 }
 
 /// #818, Q89 R5: while the drop waits, a fork takes the spend of A out of
@@ -3426,16 +3377,21 @@ fn abandoning_a_payment_under_a_locked_grandchild_is_refused_and_its_coin_stays_
     kept_under_a_settled_child(&engine, session, id, &payment, &child);
 }
 
-/// A payment whose InstantSend-locked child, sent from another device of
-/// the wallet, has its record gone from the store while its verified lock
-/// stays: the lock names the child's inputs, so it still proves the
-/// payment. After a restart Abandon of the payment is not
-/// offered and refuses, Remove Unconfirmed keeps it, and its coin stays
-/// spent, also after another restart (#611).
-#[test]
-fn abandoning_a_payment_whose_locked_child_kept_only_its_lock_is_refused() {
+/// A payment spending A, and its InstantSend-locked child spending its
+/// change, sent from another device of the wallet, whose record is gone
+/// from the store while its verified lock stays.
+#[allow(clippy::type_complexity)]
+fn payment_whose_locked_child_kept_only_its_lock() -> (
+    tempfile::TempDir,
+    Engine,
+    Arc<NetworkSession>,
+    WalletId,
+    Transaction,
+    OutPoint,
+    Transaction,
+) {
     use platform_wallet::key_wallet_manager::WalletInterface;
-    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let (dir, engine, session, id, paid) = wallet_funded_unmined();
     let a = OutPoint::new(paid.txid(), 0);
     let payment = send(
         &engine,
@@ -3474,7 +3430,20 @@ fn abandoning_a_payment_whose_locked_child_kept_only_its_lock_is_refused() {
     wait_stored(&session, id, &[payment.txid(), child.txid()]);
     super::wait_stored_locked(&session, id, child.txid());
     delete_stored_record(&session, id, child.txid());
+    (dir, engine, session, id, payment, change, child)
+}
 
+/// A payment whose InstantSend-locked child, sent from another device of
+/// the wallet, has its record gone from the store while its verified lock
+/// stays: the lock names the child's inputs, so it still proves the
+/// payment. After a restart Abandon of the payment is not
+/// offered and refuses, Remove Unconfirmed keeps it, and its coin stays
+/// spent, also after another restart (#611).
+#[test]
+fn abandoning_a_payment_whose_locked_child_kept_only_its_lock_is_refused() {
+    let (_dir, engine, session, id, payment, _change, child) =
+        payment_whose_locked_child_kept_only_its_lock();
+    let a = payment.input[0].previous_output;
     let session = reopen(&engine, session);
     assert!(
         !stored_record(&session, id, child.txid()),
@@ -3511,6 +3480,62 @@ fn abandoning_a_payment_whose_locked_child_kept_only_its_lock_is_refused() {
             "{state}: the payment's coin is offered"
         );
     }
+}
+
+/// The coin a locked child spent whose record is gone, its lock kept, and
+/// the coin stored unspent again, as a sweep of the child apart from its
+/// lock leaves it (#611): the lock names the coin, so it is neither counted
+/// nor offered, in the session and after each restart, though no record
+/// spends it.
+#[test]
+fn a_coin_a_locked_child_kept_only_by_its_lock_spends_stays_out_after_a_restart() {
+    let (_dir, engine, session, id, _payment, change, child) =
+        payment_whose_locked_child_kept_only_its_lock();
+    store_unspent(&session, id, change);
+    let total = balances(&session, id).total;
+    let mut session = session;
+    for state in ["the session", "a restart", "another restart"] {
+        if state != "the session" {
+            session = reopen(&engine, session);
+            assert!(!stored_record(&session, id, child.txid()), "{state}");
+        }
+        assert!(
+            !super::own_spend_balance_tests::listed_coins(&engine, &session, id).contains(&change),
+            "{state}: the coin the lock spends is listed"
+        );
+        assert_eq!(
+            balances(&session, id).total,
+            total,
+            "{state}: the coin the lock spends is counted"
+        );
+        assert!(
+            !spendable_for(&engine, &session, id, change, COIN / 32),
+            "{state}: the coin the lock spends is offered"
+        );
+    }
+}
+
+/// Stores `coin` of `id` unspent, as a sweep's release leaves it.
+fn store_unspent(session: &NetworkSession, id: WalletId, coin: OutPoint) {
+    use platform_wallet::changeset::PlatformWalletPersistence;
+    session.live().unwrap().persister.flush(id.0).unwrap();
+    assert!(coin.vout < 251);
+    let key: Vec<u8> = (std::iter::once(32))
+        .chain(coin.txid.to_byte_array())
+        .chain([coin.vout as u8])
+        .collect();
+    let conn = rusqlite::Connection::open(session.data_dir().join(crate::session::WALLET_DB_FILE))
+        .unwrap();
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    let updated = conn
+        .execute(
+            "UPDATE core_utxos SET spent = 0, spent_in_txid = NULL \
+             WHERE wallet_id = ?1 AND outpoint = ?2",
+            rusqlite::params![&id.0[..], key],
+        )
+        .unwrap();
+    assert_eq!(updated, 1);
 }
 
 /// Whether the wallet's store holds `txid`'s record.
@@ -6208,7 +6233,7 @@ fn a_locked_payment_beaten_after_a_restart_is_abandoned_only_after_the_next() {
     );
     assert_eq!(
         refused.unwrap_err().to_string(),
-        "Restart Dash Wallet, run Rescan from the wallet's birth, then try Abandon again."
+        "Restart DashPay Desktop, run Rescan from the wallet's birth, then try Abandon again."
     );
 
     let session = reopen(&engine, session);

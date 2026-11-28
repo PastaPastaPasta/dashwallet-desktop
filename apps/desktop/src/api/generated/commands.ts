@@ -403,9 +403,9 @@ export function openNetwork(network: string | null, settings: SessionSettings | 
  * the session, its drafts, the window and the choice stay, and the
  * paused operations run. Once closed, its vault is locked and its
  * draft handles dropped, and the chosen one opens with SPV started as
- * at launch. A failed open reopens the network it left and is
- * `app.network_switch_failed`, the choice unsaved. The renderer boots
- * again on success: every read of the old network is gone.
+ * at launch. A failed open reopens the network it left and leaves the
+ * choice unsaved. A damaged target returns its `storage_refused` screen;
+ * other failures return `app.network_switch_failed`.
  *
  * [`Engine::close_network_unless_busy`]: dw_engine::Engine::close_network_unless_busy
  */
@@ -528,19 +528,19 @@ export function cancelRestore(network: string | null): Promise<null> {
 }
 
 /**
- * The refused open's way back to the funds (Q107 C1): the window's
- * network starts over in a new, empty folder beside its own, with the
+ * The refused open's way back to the funds (Q107 C1): `network` (null
+ * for the window's network) starts over in a new folder beside its own, with the
  * restore's RESTORED mark, so the wallet set up there from its recovery
  * phrase stays held until its first full sync. Nothing in the refused
- * folder changes. The next start opens the new folder; the renderer
- * restarts the app after this (`restart_app`). `invalid_argument`
+ * folder changes. For a switch target, save that network for the restart.
+ * The renderer restarts the app after this (`restart_app`). `invalid_argument`
  * unless the network's last open was refused by the store-upgrade
  * check as damaged, or Restore earlier data was refused for a shielded
  * hold since an open refused with it or at that open's swap, and while
  * it is open.
  */
-export function recoverInFreshFolder(): Promise<null> {
-  return invoke<null>("recover_in_fresh_folder");
+export function recoverInFreshFolder(network: ChosenNetwork | null): Promise<null> {
+  return invoke<null>("recover_in_fresh_folder", { network });
 }
 
 export function lockStatus(): Promise<LockStatus> {
@@ -2402,8 +2402,8 @@ export function shieldQuote(walletId: string, amount: FundAmount): Promise<Shiel
  * Core → Shielded: moves `amount` of the Core balance into the pool
  * under `grant`.
  */
-export function shieldFromCore(walletId: string, amount: FundAmount, grant: string): Promise<ShieldOutcome> {
-  return invoke<ShieldOutcome>("shield_from_core", { walletId, amount, grant });
+export function shieldFromCore(walletId: string, amount: FundAmount, grant: string, progressId: number | null): Promise<ShieldOutcome> {
+  return invoke<ShieldOutcome>("shield_from_core", { walletId, amount, grant, progressId });
 }
 
 /**
@@ -2464,8 +2464,8 @@ export function unshieldQuote(walletId: string, credits: string, to: string | nu
 /**
  * Shielded → Core: withdraws `credits` to `to` under `grant`.
  */
-export function unshieldToCore(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean): Promise<ShieldedSpendOutcome> {
-  return invoke<ShieldedSpendOutcome>("unshield_to_core", { walletId, credits, to, grant, confirmUnrecorded });
+export function unshieldToCore(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId: number | null): Promise<ShieldedSpendOutcome> {
+  return invoke<ShieldedSpendOutcome>("unshield_to_core", { walletId, credits, to, grant, confirmUnrecorded, progressId });
 }
 
 /**
@@ -2480,8 +2480,8 @@ export function unshieldToPlatformQuote(walletId: string, credits: string, to: s
  * Shielded → Platform: unshields `credits` to the wallet's own Platform
  * address `to` under `grant`.
  */
-export function unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean): Promise<UnshieldToPlatformOutcome> {
-  return invoke<UnshieldToPlatformOutcome>("unshield_to_platform", { walletId, credits, to, grant, confirmUnrecorded });
+export function unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId: number | null): Promise<UnshieldToPlatformOutcome> {
+  return invoke<UnshieldToPlatformOutcome>("unshield_to_platform", { walletId, credits, to, grant, confirmUnrecorded, progressId });
 }
 
 /**
@@ -3927,7 +3927,7 @@ export type CommandArgs = {
   request_restore: { network: string | null };
   keep_current_files: { network: string | null };
   cancel_restore: { network: string | null };
-  recover_in_fresh_folder: {  };
+  recover_in_fresh_folder: { network: ChosenNetwork | null };
   lock_status: {  };
   unlock: { passphrase: string };
   unlock_mixing_only: { passphrase: string };
@@ -4154,7 +4154,7 @@ export type CommandArgs = {
   shielded_sync: { walletId: string };
   shielded_receive_address: { walletId: string };
   shield_quote: { walletId: string; amount: FundAmount };
-  shield_from_core: { walletId: string; amount: FundAmount; grant: string };
+  shield_from_core: { walletId: string; amount: FundAmount; grant: string; progressId: number | null };
   shield_mixed_quote: { walletId: string };
   stuck_shield_fundings: { walletId: string };
   shield_mixed_coins: { walletId: string; grant: string };
@@ -4162,9 +4162,9 @@ export type CommandArgs = {
   shielded_send_quote: { walletId: string; to: string; credits: string };
   shielded_send: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean };
   unshield_quote: { walletId: string; credits: string; to: string | null };
-  unshield_to_core: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean };
+  unshield_to_core: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
   unshield_to_platform_quote: { walletId: string; credits: string; to: string | null };
-  unshield_to_platform: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean };
+  unshield_to_platform: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
   shielded_history: { walletId: string; offset: number; limit: number };
   unfinished_transfers: { walletId: string };
   finish_transfer: { walletId: string; kind: LockKind; txid: string; vout: number; grant: string };
@@ -5340,6 +5340,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "send.broadcast_unknown",
   "send.cancelled",
   "send.held_until_restart",
+  "send.record_unreadable",
   "labels.invalid_address",
   "labels.duplicate_address",
   "labels.own_address",
