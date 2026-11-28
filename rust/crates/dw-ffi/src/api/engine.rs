@@ -268,6 +268,7 @@ impl EngineEvent {
             // list itself.
             E::Platform { .. }
             | E::MoveProgress { .. }
+            | E::AppConnectProgress { .. }
             | E::Masternodes { .. }
             | E::DashPayNews { .. }
             | E::LeaseChanged { .. }

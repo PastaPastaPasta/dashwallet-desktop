@@ -61,6 +61,8 @@ export const CONNECT_LINKS = {
   tokenCost: "a99c000000000000000000000000000c",
   /** Its primary document type's token costs could not be fetched or parsed: fail safe. */
   tokenCostUnknown: "a99c000000000000000000000000000d",
+  /** Advances through keys, confirm and send with delays between each step. */
+  slowSteps: "a99c000000000000000000000000000e",
 } as const;
 
 export type ConnectOutcome = keyof typeof CONNECT_LINKS;
@@ -87,7 +89,12 @@ export interface FixtureConnect {
   quotesFailed: number;
   /** Times the group facts changed so far (`groupRefreshOffline`). */
   groupChanges: number;
+  /** Per-step delay in ms for `slowSteps` (defaults to CONNECT_STEP_DELAY_MS). */
+  stepDelayMs?: number;
 }
+
+/** Default per-step delay when `slowSteps` drives the three approval steps. */
+export const CONNECT_STEP_DELAY_MS = 500;
 
 /** The host a fixture request delivered by the OS returns to. */
 export const CONNECT_HOST = "yappr.example";
@@ -102,6 +109,7 @@ const GROUP = base58("9YpprGrpEq1mZxWb6nH9cF4j");
 const APP_ID = "a7c3e5f1".repeat(8);
 const FORUM_APP_ID = "b8d4f6e2".repeat(8);
 const REQUEST = "5e2d".repeat(10);
+export const CONNECT_REQUEST = REQUEST;
 const REQUEST_YAPPR = "1a2b".repeat(10);
 const REQUEST_FORUM = "3c4d".repeat(10);
 const DAY_MS = 86_400_000;
