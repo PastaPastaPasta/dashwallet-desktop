@@ -408,6 +408,26 @@ describe("names", () => {
     expect(await cmd.dashpayStatus(W)).toEqual({ kind: "ready", main: IDENTITY.alice });
     await expect(cmd.registerName(W, IDENTITY.alice, "bob", await grant(0))).rejects.toMatchObject({ code: "name.taken" });
   });
+
+  it("extra username on dashpay-one-username: plain and contested caps, credit deduction, primary preserved", async () => {
+    const f = install("dashpay-one-username");
+    const before = BigInt((await cmd.identities(W))[0].balance!);
+    const locksBefore = f.world.dashpay.assetLocks;
+    const plainCaps = await cmd.grantRequest(W, IDENTITY.alice, { kind: "registerName", label: "alice2" });
+    expect(plainCaps).toEqual({ maxDuffs: 0, maxCredits: "2000000000" });
+    const contestedCaps = await cmd.grantRequest(W, IDENTITY.alice, { kind: "registerName", label: "diana" });
+    expect(contestedCaps).toEqual({ maxDuffs: 0, maxCredits: "22000000000" });
+
+    expect(await cmd.registerName(W, IDENTITY.alice, "alice2", await grant(0, plainCaps.maxCredits))).toEqual({ kind: "registered" });
+    expect(f.world.dashpay.assetLocks).toBe(locksBefore);
+    const after = (await cmd.identities(W))[0];
+    expect(after.names).toEqual(["alice", "alice2"]);
+    expect(after.mainName).toBe("alice");
+    expect(BigInt(after.balance!)).toBe(before - 2_000_000_000n);
+
+    await cmd.setMainName(W, IDENTITY.alice, "alice2");
+    expect((await cmd.identities(W))[0].mainName).toBe("alice2");
+  });
 });
 
 describe("an invitation's claim (DP5-03 D17)", () => {

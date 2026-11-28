@@ -8,6 +8,8 @@ export const shell = {
   },
   toolbar: {
     wallet: "Wallet",
+    walletNamed: "Wallet, {name}",
+    manageWallets: "Manage wallets…",
     notifications: "Notifications",
     notificationsUnread: { one: "Notifications, {count} unread", other: "Notifications, {count} unread" },
     showBalance: "Show balance",
@@ -55,6 +57,10 @@ export const shell = {
     },
     /** The status bar's sync item is a button that opens Sync progress. */
     showSync: "Show sync progress",
+    /** Accessible name for the status bar's left sync indicator when no percentage is shown. */
+    showSyncState: "{state} — Show sync progress",
+    /** Accessible name for the status bar's left sync indicator while syncing with a percentage. */
+    showSyncPercent: "{state} {percent} — Show sync progress",
   },
   /** Sync progress (IOS-023): each SPV phase, the latest block, the peers. */
   sync: {

@@ -244,14 +244,16 @@ test.describe("usernames and amounts keep their order under ar-XB", () => {
     await inOrder(page.getByTestId("identity-found-how"), "found by");
   });
 
-  test("the toolbar chip while a requested name is voted on", async ({ page }) => {
+  test("the wallet menu item while a requested name is voted on", async ({ page }) => {
     await open(page, "dashpay-contest-pending");
-    await inOrder(page.getByTestId("toolbar-chip"), "the contest chip");
+    await page.getByTestId("toolbar-wallet-picker").click();
+    await inOrder(page.getByTestId("toolbar-menu-profile"), "the contest menu item");
   });
 
-  test("the toolbar chip while a name registers", async ({ page }) => {
+  test("the wallet menu item while a name registers", async ({ page }) => {
     await open(page, "dashpay-registering");
-    await inOrder(page.getByTestId("toolbar-chip"), "the registering chip");
+    await page.getByTestId("toolbar-wallet-picker").click();
+    await inOrder(page.getByTestId("toolbar-menu-registering"), "the registering menu item");
   });
 
   test("the build version reads left to right in About, Settings and Information", async ({ page }) => {
@@ -267,8 +269,13 @@ test.describe("usernames and amounts keep their order under ar-XB", () => {
     await inOrder(page.getByTestId("information-general"), "Tools ▸ Information", VERSION);
   });
 
-  test("the toolbar chip's accessible name isolates the whole username", async ({ page }) => {
+  test("the toolbar wallet button's accessible name isolates the whole username", async ({ page }) => {
     await open(page, "dashpay-registered");
-    await expect(page.getByTestId("toolbar-chip")).toHaveAttribute("aria-label", /⁨@alice⁩/);
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      f.world.wallets[0].summary = { ...f.world.wallets[0].summary, name: "Wallet 1" };
+      f.emit({ kind: "walletLoadChanged", network: "testnet", walletId: f.world.wallets[0].summary.walletId, loaded: true });
+    });
+    await expect(page.getByTestId("toolbar-wallet-picker")).toHaveAttribute("aria-label", /⁨@alice⁩/);
   });
 });

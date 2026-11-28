@@ -16,7 +16,7 @@ import { Sheet } from "../../components/sheet";
 import { CLAIM_COPY, claimModel, handleOf, recipientLines, type ClaimActionKind, type ClaimEntry, type InviterCard } from "../../dashpay/claim";
 import { dashpayKeys, useClaimQuote, useInvitationStatus, useUsernameCheck } from "../../dashpay/queries";
 import { REG_COPY } from "../../dashpay/registration";
-import type { StatusInputs } from "../../dashpay/status";
+import { isWaitingForSync, type StatusInputs } from "../../dashpay/status";
 import type { RegistrationWizard } from "../../dashpay/wizard";
 import { useModel } from "../../onboarding/model";
 import { SAVED_LINKS_KEY } from "../SavedLinks";
@@ -152,7 +152,8 @@ export function ClaimConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationW
   const contested = useUsernameCheck(wiz.label).data?.contested ?? false;
   const recipient = recipientLines(inviter);
   const handle = inviter ? handleOf(inviter) : "";
-  const disabled = !quote.data || wiz.running !== null || (contested && !accepted);
+  const waitingForSync = isWaitingForSync(inputs.status);
+  const disabled = waitingForSync || !quote.data || wiz.running !== null || (contested && !accepted);
   return (
     <section className="registration claim card-l1" data-testid="registration-confirm" data-claim="" aria-labelledby={`${id}-title`}>
       <StepHeader n={2} step={REG_COPY.confirm.step} title={REG_COPY.confirm.title} id={`${id}-title`} />
@@ -175,7 +176,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationW
               </p>
               <p className="registration-line claim-recipient-id">
                 <span className="claim-label">{CLAIM_COPY.confirm.recipientId}</span>{" "}
-                <CopyValue value={recipient.identity} action={tr("dashpay.claim.confirm.copyIdentityId")} mono />
+                <CopyValue value={recipient.identity} action={tr("dashpay.claim.confirm.copyIdentityId")} mono truncate />
               </p>
             </>
           )}
@@ -187,12 +188,23 @@ export function ClaimConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationW
           {REG_COPY.confirm.accept}
         </label>
       )}
+      {waitingForSync && (
+        <p className="registration-line registration-sync-wait" id={`${id}-sync-wait`} role="note" data-testid="registration-sync-wait">
+          {REG_COPY.confirm.syncWait}
+        </p>
+      )}
       <ErrorLine wiz={wiz} inputs={inputs} />
       <div className="registration-actions">
         <DashButton variant="tintedGray" data-testid="registration-back" disabled={wiz.running !== null} onClick={() => wiz.back()}>
           {REG_COPY.confirm.back}
         </DashButton>
-        <DashButton variant="filledBlue" data-testid="registration-pay" disabled={disabled} onClick={() => quote.data && void wiz.confirm(quote.data)}>
+        <DashButton
+          variant="filledBlue"
+          data-testid="registration-pay"
+          aria-describedby={waitingForSync ? `${id}-sync-wait` : undefined}
+          disabled={disabled}
+          onClick={() => !waitingForSync && quote.data && void wiz.confirm(quote.data)}
+        >
           {wiz.running !== null && <span className="spinner" aria-hidden="true" />}
           {CLAIM_COPY.confirm.claim}
         </DashButton>

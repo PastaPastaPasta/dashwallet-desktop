@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { IDENTITY } from "../src/fixture/dashpay";
-import { authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openProfileFromHeader, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP1-10: My Profile, the username request card, the credits block and the top-up sheet on the
 // fixture backend, by parity ID: IOS-068 (the username request status: tallies, deadline,
@@ -419,9 +419,9 @@ test("R6: a failed contest read keeps the card and Try again reads it", async ({
   await expect(page.getByTestId("profile-tally")).toContainText("Votes for you12");
 });
 
-test("D21: the contested chip opens My Profile", async ({ page }) => {
+test("D21: the contested menu item opens My Profile", async ({ page }) => {
   await page.goto(fixtureUrl("dashpay-contest-pending", "light"));
-  await page.getByTestId("toolbar-chip").click();
+  await openProfileFromHeader(page);
   await expect(page.getByTestId("page-profile")).toBeVisible();
 });
 
