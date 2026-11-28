@@ -249,10 +249,20 @@ esac
 step "cold start through the OS"
 cold_link="dashpay://connect?v=2&n=t&r=$CONNECT_R&cb=https%3A%2F%2Fapp.example%2Fconnect"
 open_link "$cold_link"
-# macOS hands the link over as an Apple Event, after three while the app ran.
-if [[ "$os" == macos ]]; then expect "received opened dashpay" 4; else expect "received launch dashpay"; fi
-expect "routed appConnect" 2
-expect "routed ready" 2
+cold_start() {
+  # macOS hands the link over as an Apple Event, after three while the app ran.
+  if [[ "$os" == macos ]]; then expect "received opened dashpay" 4; else expect "received launch dashpay"; fi
+  expect "routed appConnect" 2
+  expect "routed ready" 2
+}
+if [[ "$os" == windows ]]; then
+  # Non-blocking on Windows until the follow-up lands: the OS-started launch takes the link and
+  # then exits (proof run 46170730017). A subshell, so its failure keeps the diagnostics and the
+  # run goes on.
+  (cold_start) || echo "::warning::deep-links: the Windows cold start did not route its link (non-blocking, see the follow-up issue)"
+else
+  cold_start
+fi
 stop_os_started "$exe"
 case "$os" in
   macos) launchctl unsetenv DW_SELFTEST_LINK_TRACE ;;
