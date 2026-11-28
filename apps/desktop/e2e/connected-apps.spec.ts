@@ -107,7 +107,7 @@ test("Disconnect failure shows a plain error and keeps the row in the list", asy
   await authorize(page);
 
   await expect(page.getByTestId("disconnect-error")).toContainText(
-    "Dash Platform didn't confirm the change, so the keys may already be disabled. Try again: Dash Wallet checks first, so you don't pay twice.",
+    "Dash Platform didn't confirm the change, so the keys may already be disabled. Try again: DashPay Desktop checks first, so you don't pay twice.",
   );
   await page.getByTestId("disconnect-cancel").click();
   await expect(page.getByTestId("disconnect-sheet")).toHaveCount(0);
@@ -122,7 +122,7 @@ test("Disconnect refuses unverified key ownership with a plain error", async ({ 
   });
   await page.getByTestId("connected-app-row").nth(0).getByTestId("connected-app-disconnect").click();
   await expect(page.getByTestId("disconnect-error")).toContainText(
-    "Dash Wallet couldn't confirm which keys on Dash Platform belong to this app, so it didn't disable any.",
+    "DashPay Desktop couldn't confirm which keys on Dash Platform belong to this app, so it didn't disable any.",
   );
   await expect(page.getByTestId("disconnect-confirm")).toBeDisabled();
   expect(errors).toEqual([]);
@@ -152,7 +152,7 @@ test("Disconnect reports pending confirmation when a recorded key is unresolved"
   await page.getByTestId("disconnect-confirm").click();
   await authorize(page);
   await expect(page.getByTestId("connected-apps-done")).toHaveText(
-    "Disconnect pending for “Yappr”. Dash Wallet couldn’t confirm all keys are disabled.",
+    "Disconnect pending for “Yappr”. DashPay Desktop couldn’t confirm all keys are disabled.",
   );
 });
 

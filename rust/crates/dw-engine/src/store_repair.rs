@@ -815,6 +815,26 @@ fn plan(
         }
         claims.push((*wallet, record, cause));
     }
+    // The same txid in every other wallet that stores it (#1266). What a
+    // wallet built on those outputs is dropped with the claim by the history
+    // load, from that wallet's `store_dropped:` record. The settled-tree
+    // veto above already kept the whole chain when anything of it is mined
+    // or locked.
+    if !claims.is_empty() {
+        let dropping: HashSet<Txid> = claims.iter().map(|(_, r, _)| r.txid).collect();
+        let have: HashSet<([u8; 32], Txid)> = claims.iter().map(|(w, r, _)| (*w, r.txid)).collect();
+        let mut more = Vec::new();
+        for (wallet, record) in &graph.pending {
+            if dropping.contains(&record.txid) && !have.contains(&(*wallet, record.txid)) {
+                let cause = (claims.iter())
+                    .find(|(_, rooted, _)| rooted.txid == record.txid)
+                    .map(|(_, _, cause)| *cause)
+                    .unwrap_or(Cause::Unsigned);
+                more.push((*wallet, record, cause));
+            }
+        }
+        claims.extend(more);
+    }
     if claims.is_empty() {
         return Ok(Some(Vec::new()));
     }

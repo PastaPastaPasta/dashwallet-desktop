@@ -26,6 +26,8 @@ mod dismissed_spend_disk_tests;
 mod dropped_claim_tests;
 #[path = "fork_kept_lock_tests.rs"]
 mod fork_kept_lock_tests;
+#[path = "fork_restart_tests.rs"]
+mod fork_restart_tests;
 #[path = "g1_islock_tests.rs"]
 mod g1_islock_tests;
 #[path = "h03_kill9_core_tests.rs"]
@@ -49,6 +51,8 @@ mod signed_coin_pin_tests;
 mod store_repair_legacy_tests;
 #[path = "store_repair_tests.rs"]
 mod store_repair_tests;
+#[path = "stored_verdict_tests.rs"]
+mod stored_verdict_tests;
 #[path = "stuck_lock_repair_tests.rs"]
 mod stuck_lock_repair_tests;
 #[path = "withheld_coin_tests.rs"]

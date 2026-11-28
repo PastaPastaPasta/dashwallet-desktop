@@ -39,22 +39,28 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use dash_sdk::platform::dashpay::PrivateContactRequest;
+use dash_sdk::platform::private_document_entries::PrivateDocumentEntries;
+use dash_sdk::platform::private_document_scan::PrivateDocumentScan;
 use dashcore::ecdsa::{EcdsaPublicKey, EcdsaSignature};
 use dashcore::{OutPoint, ScriptBuf, Transaction};
 use dpp::ProtocolError;
 use dpp::address_funds::{AddressWitness, PlatformAddress};
 use dpp::identity::identity_public_key::accessors::v0::IdentityPublicKeyGettersV0;
 use dpp::identity::signer::Signer;
-use dpp::identity::{IdentityPublicKey, KeyID, KeyType};
+use dpp::identity::{Identity, IdentityPublicKey, KeyID, KeyType};
 use dpp::platform_value::BinaryData;
+use dpp::prelude::{DataContract, Identifier};
 use dpp::secp256k1::{PublicKey, SecretKey};
 use dpp::state_transition::errors::InvalidIdentityPublicKeyTypeError;
+use dpp::version::PlatformVersion;
 use dw_vault::{ScanKey, SignerError, SignerScope, VaultSigner};
 use key_wallet::bip32::{DerivationPath, ExtendedPrivKey, ExtendedPubKey};
 use key_wallet::{ExtendedPubKeySigner, Signer as _, SignerMethod, Utxo};
 use platform_wallet::manager::startup::ScanKeyError;
 use platform_wallet::{
     ContactCryptoProvider, ContactInfoOpened, ContactInfoSealed, PlatformWalletError,
+    PrivateDocumentKeyPaths,
 };
 use zeroize::Zeroizing;
 
@@ -811,9 +817,13 @@ fn provider_error(e: SignerError) -> PlatformWalletError {
 /// DIP-15 contact crypto (platform-wallet `ContactCryptoProvider`) over a
 /// `DashPayCrypto` signer: receiving, auto-accept and seed-binding xpubs;
 /// ECDH and the account-reference mask with identity keys; contactInfo seal
-/// and open; the auto-accept key export. It signs nothing. The invitation
-/// key export keeps the trait's "unsupported" default until invitation
-/// creation (roadmap X3) adds it behind its feature.
+/// and open; the auto-accept key export; the private contact request store
+/// scan and seal (protocol version 15) with the identity keys, the scan
+/// running before every send and accept. It signs nothing. The private
+/// document entry seal of other types keeps the trait's "unsupported"
+/// default (their reads derive identity xpubs this scope does not give),
+/// and so does the invitation key export, until invitation creation
+/// (roadmap X3) adds it behind its feature.
 #[derive(Debug, Clone)]
 pub struct VaultContactCrypto {
     signer: VaultSigner,
@@ -957,6 +967,69 @@ impl ContactCryptoProvider for VaultContactCrypto {
             private_data: std::mem::take(&mut *opened.private_data),
         })
     }
+
+    async fn scan_private_document_page(
+        &self,
+        keys: &PrivateDocumentKeyPaths,
+        data_contract_id: Identifier,
+        document_type_name: &str,
+        start_position: u64,
+        page: &PrivateDocumentEntries,
+    ) -> Result<PrivateDocumentScan, PlatformWalletError> {
+        self.scan_private_document_pages(
+            keys,
+            data_contract_id,
+            document_type_name,
+            &[(start_position, page)],
+        )
+        .await?
+        .pop()
+        .ok_or_else(|| PlatformWalletError::InvalidIdentityData("no scan of the page".into()))
+    }
+
+    async fn scan_private_document_pages(
+        &self,
+        keys: &PrivateDocumentKeyPaths,
+        data_contract_id: Identifier,
+        document_type_name: &str,
+        pages: &[(u64, &PrivateDocumentEntries)],
+    ) -> Result<Vec<PrivateDocumentScan>, PlatformWalletError> {
+        self.signer
+            .scan_private_document_pages(keys, data_contract_id, document_type_name, pages)
+            .map_err(provider_error)
+    }
+
+    async fn seal_private_contact_request(
+        &self,
+        sender_encryption_key_path: &DerivationPath,
+        dashpay_contract: &DataContract,
+        sender: &Identity,
+        sender_encryption_key_id: KeyID,
+        signing_key_id: KeyID,
+        signature: &[u8; 65],
+        recipient: &Identity,
+        recipient_key_id: KeyID,
+        request: &PrivateContactRequest,
+        esk_seed: &[u8; 32],
+        platform_version: &PlatformVersion,
+    ) -> Result<BinaryData, PlatformWalletError> {
+        self.signer
+            .seal_private_contact_request(
+                sender_encryption_key_path,
+                dashpay_contract,
+                sender,
+                sender_encryption_key_id,
+                signing_key_id,
+                signature,
+                recipient,
+                recipient_key_id,
+                request,
+                esk_seed,
+                platform_version,
+            )
+            .map_err(provider_error)?
+            .map_err(|e| PlatformWalletError::Sdk(*e))
+    }
 }
 
 /// Contact crypto with no key: every call is `WalletLocked`. A contact
@@ -1027,6 +1100,44 @@ impl ContactCryptoProvider for LockedContactCrypto {
         _: &[u8; 32],
         _: &[u8],
     ) -> Result<ContactInfoOpened, PlatformWalletError> {
+        Err(PlatformWalletError::WalletLocked)
+    }
+
+    async fn scan_private_document_page(
+        &self,
+        _: &PrivateDocumentKeyPaths,
+        _: Identifier,
+        _: &str,
+        _: u64,
+        _: &PrivateDocumentEntries,
+    ) -> Result<PrivateDocumentScan, PlatformWalletError> {
+        Err(PlatformWalletError::WalletLocked)
+    }
+
+    async fn scan_private_document_pages(
+        &self,
+        _: &PrivateDocumentKeyPaths,
+        _: Identifier,
+        _: &str,
+        _: &[(u64, &PrivateDocumentEntries)],
+    ) -> Result<Vec<PrivateDocumentScan>, PlatformWalletError> {
+        Err(PlatformWalletError::WalletLocked)
+    }
+
+    async fn seal_private_contact_request(
+        &self,
+        _: &DerivationPath,
+        _: &DataContract,
+        _: &Identity,
+        _: KeyID,
+        _: KeyID,
+        _: &[u8; 65],
+        _: &Identity,
+        _: KeyID,
+        _: &PrivateContactRequest,
+        _: &[u8; 32],
+        _: &PlatformVersion,
+    ) -> Result<BinaryData, PlatformWalletError> {
         Err(PlatformWalletError::WalletLocked)
     }
 }
