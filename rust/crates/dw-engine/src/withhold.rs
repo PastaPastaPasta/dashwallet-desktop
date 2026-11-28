@@ -17,7 +17,8 @@
 //!
 //! [`ExclusionReason::ForkKeptLock`]: inputs a fork gave back while a verified
 //! InstantSend lock still holds them, or while a lock may have been evicted
-//! from the session's buffer ([`fork_kept_inputs`]).
+//! from the session's buffer ([`fork_kept_inputs`]), and the coins a
+//! verified lock stored with no record spends ([`recordless_lock_inputs`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -222,10 +223,9 @@ impl SessionHub {
             if !skip {
                 withheld.extend(pending_unproven(core, h));
             }
-            (
-                withheld,
-                fork_kept_inputs(core, h, check_mined_locks.then_some(locks)),
-            )
+            let mut kept = fork_kept_inputs(core, h, check_mined_locks.then_some(locks));
+            kept.extend(recordless_lock_inputs(core, h));
+            (withheld, kept)
         });
         let mut out: Exclusions = (withheld.into_iter())
             .map(|o| (o, ExclusionReason::PendingUnproven))
@@ -263,6 +263,7 @@ impl SessionHub {
                             || !h.fork_kept_ancestor_inputs.is_empty()
                             || !h.uncertain_fork_spends.is_empty()
                             || !h.restored_fork_inputs.is_empty()
+                            || !h.lock_inputs.is_empty()
                             || (h.txs.iter()).any(|(t, e)| {
                                 withholding_candidate(e) && spends_known_coin(h, t, e)
                             })
@@ -449,6 +450,36 @@ fn fork_kept_inputs(
         .chain(h.fork_kept_ancestor_inputs.values().flatten().copied())
         .chain(h.uncertain_fork_spends.values().flatten().copied())
         .chain(h.restored_fork_inputs.iter().copied())
+        .filter(unspent)
+        .collect()
+}
+
+/// The coins of `core` that a verified InstantSend lock stored with no
+/// record names (#611): key-wallet holds them unspent, as no record of
+/// the locked transaction spends them, while the network holds them spent.
+/// Held while key-wallet holds them and no record of that transaction; its
+/// block, a winner's block spending them, its record seen again or an
+/// abandon of it the ChainLock exception lets through ends the hold, and so
+/// does the next load once the store no longer holds the lock without a
+/// record.
+fn recordless_lock_inputs(core: &ManagedWalletInfo, h: &WalletHistory) -> BTreeSet<OutPoint> {
+    if h.lock_inputs.is_empty() {
+        return BTreeSet::new();
+    }
+    let accounts = core.accounts.all_accounts();
+    let recorded = |t: &Txid| {
+        accounts.iter().any(|a| {
+            !a.managed_account_type()
+                .to_account_type()
+                .is_contact_owned()
+                && a.has_transaction(t)
+        })
+    };
+    let funding = core.accounts.all_funding_accounts();
+    let unspent = |o: &OutPoint| funding.iter().any(|a| a.utxos.contains_key(o));
+    (h.lock_inputs.iter())
+        .filter(|&(t, _)| !recorded(t) && h.txs.get(t).is_none_or(|e| !e.is_abandoned()))
+        .flat_map(|(_, inputs)| inputs.iter().copied())
         .filter(unspent)
         .collect()
 }
