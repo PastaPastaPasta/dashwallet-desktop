@@ -7865,14 +7865,22 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-secondary);
 }
 
-.connect-step[data-current] {
+.connect-step-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--dw-space-l);
+  flex-shrink: 0;
+  font-weight: var(--dw-type-headline-weight);
+}
+
+.connect-step[data-state="active"] {
   color: var(--dw-role-text-primary);
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
-.connect-step:not([data-current])::before {
-  content: "";
-  width: var(--dw-space-l);
+.connect-step[data-state="done"] .connect-step-mark {
+  color: var(--dw-role-success-text);
 }
 
 .connected-apps-list {

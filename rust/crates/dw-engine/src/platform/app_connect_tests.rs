@@ -780,6 +780,7 @@ struct Fixture {
     s: Arc<NetworkSession>,
     wallet: WalletId,
     net: Arc<FakeConnect>,
+    rec: Arc<super::super::journal_tests::Recorder>,
     _dir: tempfile::TempDir,
 }
 
@@ -791,10 +792,8 @@ impl Fixture {
     /// `mainnet`: a mainnet session (no Platform).
     fn on(mainnet: bool) -> Self {
         let dir = dw_testutil::private_tempdir();
-        let engine = engine(
-            dir.path(),
-            Arc::new(super::super::journal_tests::Recorder::default()) as Arc<dyn EventSink>,
-        );
+        let rec = Arc::new(super::super::journal_tests::Recorder::default());
+        let engine = engine(dir.path(), Arc::clone(&rec) as Arc<dyn EventSink>);
         let (s, wallet) = if mainnet {
             mainnet_session(&engine)
         } else {
@@ -825,8 +824,28 @@ impl Fixture {
             s,
             wallet,
             net,
+            rec,
             _dir: dir,
         }
+    }
+
+    fn connect_progress(&self) -> Vec<(String, ConnectStep, ConnectStepStatus)> {
+        self.rec
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| match e {
+                EngineEvent::AppConnectProgress {
+                    wallet_id,
+                    request,
+                    step,
+                    status,
+                    ..
+                } if *wallet_id == self.wallet => Some((request.clone(), *step, *status)),
+                _ => None,
+            })
+            .collect()
     }
 
     fn restart(&mut self) {
@@ -9162,4 +9181,129 @@ fn sheet_reports_binding_token_cost_from_fetched_contract() {
     }
     let s = f.sheet(&devnet(r)).unwrap();
     assert_eq!(s.bindings[0].token_cost, ConnectTokenCost::Unknown);
+#[test]
+fn approve_emits_progress_steps_in_order_live() {
+    let f = Fixture::new();
+    let link = devnet(request());
+    let req_hex = hex::encode(link.request.request_hash());
+    let choice = Fixture::choice();
+    let grant = f.quoted_grant(&link, &choice);
+
+    let rec = Arc::clone(&f.rec);
+    let during_update = Arc::new(Mutex::new(Vec::new()));
+    let during_update_hook = Arc::clone(&during_update);
+    *f.net.after_update.lock().unwrap() = Some(Box::new(move |_| {
+        let seen: Vec<_> = rec
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| match e {
+                EngineEvent::AppConnectProgress { step, status, .. } => Some((*step, *status)),
+                _ => None,
+            })
+            .collect();
+        *during_update_hook.lock().unwrap() = seen;
+    }));
+
+    f.approve(&link, &choice, &grant).unwrap();
+
+    assert_eq!(
+        *during_update.lock().unwrap(),
+        vec![(ConnectStep::Keys, ConnectStepStatus::Active)],
+        "step 1 must be active while update_identity runs, before confirm or send"
+    );
+    assert_eq!(
+        f.connect_progress(),
+        vec![
+            (
+                req_hex.clone(),
+                ConnectStep::Keys,
+                ConnectStepStatus::Active
+            ),
+            (req_hex.clone(), ConnectStep::Keys, ConnectStepStatus::Done),
+            (
+                req_hex.clone(),
+                ConnectStep::Confirm,
+                ConnectStepStatus::Active
+            ),
+            (
+                req_hex.clone(),
+                ConnectStep::Confirm,
+                ConnectStepStatus::Done
+            ),
+            (
+                req_hex.clone(),
+                ConnectStep::Send,
+                ConnectStepStatus::Active
+            ),
+            (req_hex, ConnectStep::Send, ConnectStepStatus::Done),
+        ]
+    );
+}
+
+#[test]
+fn approve_progress_stops_at_failing_step_and_retry_send_finishes_step_three() {
+    let f = Fixture::new();
+    let link = devnet(request());
+    let req_hex = hex::encode(link.request.request_hash());
+    let choice = Fixture::choice();
+    let grant = f.quoted_grant(&link, &choice);
+
+    f.net.fail_publish.store(true, Ordering::SeqCst);
+    assert_eq!(
+        f.approve(&link, &choice, &grant),
+        Err(ConnectError::SendFailed)
+    );
+    assert_eq!(
+        f.connect_progress(),
+        vec![
+            (
+                req_hex.clone(),
+                ConnectStep::Keys,
+                ConnectStepStatus::Active
+            ),
+            (req_hex.clone(), ConnectStep::Keys, ConnectStepStatus::Done),
+            (
+                req_hex.clone(),
+                ConnectStep::Confirm,
+                ConnectStepStatus::Active
+            ),
+            (
+                req_hex.clone(),
+                ConnectStep::Confirm,
+                ConnectStepStatus::Done
+            ),
+            (
+                req_hex.clone(),
+                ConnectStep::Send,
+                ConnectStepStatus::Active
+            ),
+        ]
+    );
+
+    f.rec.0.lock().unwrap().clear();
+    f.net.fail_publish.store(false, Ordering::SeqCst);
+    f.engine
+        .block_on(async {
+            let wallet =
+                f.s.manager()
+                    .unwrap()
+                    .get_wallet(&f.wallet.0)
+                    .await
+                    .unwrap();
+            retry_send(&*f.net, &f.s, &wallet, f.wallet, &link).await
+        })
+        .unwrap();
+    assert_eq!(
+        f.connect_progress(),
+        vec![
+            (
+                req_hex.clone(),
+                ConnectStep::Send,
+                ConnectStepStatus::Active
+            ),
+            (req_hex, ConnectStep::Send, ConnectStepStatus::Done),
+        ]
+    );
 }
