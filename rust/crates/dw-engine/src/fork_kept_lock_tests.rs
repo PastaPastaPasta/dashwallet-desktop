@@ -1048,6 +1048,8 @@ fn psbt_sign_and_broadcast_refuse_fork_held_input() {
         s.a,
     );
     assert_fork_refused(s.engine.block_on(s.session.broadcast_psbt(pre_signed)), s.a);
+}
+
 /// A transaction that is not the wallet's, spending an outpoint of its own.
 fn foreign_spending(seed: u8) -> Transaction {
     Transaction {
