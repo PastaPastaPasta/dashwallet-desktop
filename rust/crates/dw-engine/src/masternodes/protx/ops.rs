@@ -114,6 +114,7 @@ pub(crate) fn error_code(e: &EngineError) -> String {
         F::BroadcastUnknown { .. } => "broadcast_unknown",
         F::Cancelled => "cancelled",
         F::HeldUntilRestart => "held_until_restart",
+        F::RecordUnreadable => "record_unreadable",
     };
     format!("send.{name}")
 }

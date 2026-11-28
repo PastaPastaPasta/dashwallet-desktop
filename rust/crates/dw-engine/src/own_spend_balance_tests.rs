@@ -1594,11 +1594,12 @@ fn a_stored_spends_read_missing_the_winner_keeps_the_coin_a_beaten_payment_spent
     a_load_missing_the_winner_keeps_the_coin_back(true);
 }
 
-/// A load that cannot read a stored record unrelated to the payment claims
-/// nothing (as before #88, the funding block credits the coins the payment
-/// spent again); the next clean load claims them back.
+/// A load that cannot read one stored record still claims the payment from
+/// its sent mark (#1221): the funding block does not credit the coins the
+/// payment spent, and a later clean load keeps them claimed.
 #[test]
-fn a_load_with_an_unreadable_record_claims_nothing_until_a_clean_load() {
+fn a_load_with_an_unreadable_record_keeps_the_payments_coins_out() {
+    let _gate = fault_gate();
     let (_dir, engine, session, id, paid) = wallet_funded_unmined();
     let other = funding(8, &[fresh_address(&engine, &session, id)], COIN);
     mempool(&engine, &session, id, &other);
@@ -1614,21 +1615,26 @@ fn a_load_with_an_unreadable_record_claims_nothing_until_a_clean_load() {
     mempool(&engine, &session, id, &payment);
     wait_stored(&session, id, &[other.txid(), payment.txid()]);
 
+    crate::history_ops::FAULT_HITS.store(0, std::sync::atomic::Ordering::Relaxed);
     engine.block_on(session.unload_wallet(id)).unwrap();
     *session.hub.unreadable_record.lock().unwrap() = (Some(other.txid()), Some(other.txid()));
     engine.block_on(session.load_wallet(id)).unwrap();
-    mined(&engine, &session, id, TIP, vec![paid]);
+    assert!(
+        crate::history_ops::FAULT_HITS.load(std::sync::atomic::Ordering::Relaxed) > 0,
+        "the unreadable record was read"
+    );
+    mined(&engine, &session, id, TIP, vec![paid.clone()]);
     let partial = held(&engine, &session, id);
     assert!(
-        partial.contains(&a) && partial.contains(&b),
-        "no claim: {partial:?}"
+        !partial.contains(&a) && !partial.contains(&b),
+        "claimed despite the unread record: {partial:?}"
     );
 
     let session = reopen(&engine, session);
     let clean = held(&engine, &session, id);
     assert!(
         !clean.contains(&a) && !clean.contains(&b),
-        "claimed again: {clean:?}"
+        "still claimed: {clean:?}"
     );
     assert_holds(&engine, &session, id, &clean, "a clean load");
 }
@@ -1657,6 +1663,164 @@ fn pending_payment_of_one_coin() -> (
     mempool(&engine, &session, id, &payment);
     wait_stored(&session, id, &[payment.txid()]);
     (dir, engine, session, id, payment, a, paid)
+}
+
+fn reset_faults() {
+    crate::history_ops::FAULT_HITS.store(0, std::sync::atomic::Ordering::Relaxed);
+    *crate::history_ops::FORCE_UNREADABLE.lock().unwrap() = None;
+    *crate::history_ops::FAIL_SENT_MARKS.lock().unwrap() = None;
+}
+
+/// Holds [`crate::history_ops::FAULT_GATE`] for the rest of the test.
+fn fault_gate() -> std::sync::MutexGuard<'static, ()> {
+    crate::history_ops::FAULT_GATE
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+}
+
+fn faults_hit() -> bool {
+    crate::history_ops::FAULT_HITS.load(std::sync::atomic::Ordering::Relaxed) > 0
+}
+
+/// Shortens `txid`'s stored key so the listing cannot name it (#1220).
+fn shorten_txid(session: &NetworkSession, txid: Txid) {
+    let path = session.data_dir().join(crate::session::WALLET_DB_FILE);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    conn.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+    let n = conn
+        .execute(
+            "UPDATE core_transactions SET txid = x'aa' WHERE txid = ?1",
+            [txid.as_byte_array().as_slice()],
+        )
+        .unwrap();
+    assert_eq!(n, 1, "the winner's row was shortened");
+}
+
+fn refused(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId, source: CoinSource) {
+    let err = engine
+        .block_on(session.max_spendable(id, source, crate::send::FeeMode::PerKb(1_000)))
+        .unwrap_err();
+    let text = err.to_string();
+    match err {
+        crate::EngineError::Send(crate::send::SendFailure::RecordUnreadable) => {}
+        other => panic!("expected a restart refusal, got {other}"),
+    }
+    assert!(text.contains("open it again"), "{text}");
+}
+
+/// #1221: the payment's own record cannot be read. Its coin stays out of the
+/// balance and of selection after the funding block is scanned, a send of
+/// it is refused, and a coin credited in the session is in the store after
+/// the next open. `later` opens the wallet again in the same session.
+fn unreadable_payment_keeps_its_coin(later: bool) {
+    let _gate = fault_gate();
+    let (_dir, engine, session, id, payment, a, paid) = pending_payment_of_one_coin();
+    reset_faults();
+    *crate::history_ops::FORCE_UNREADABLE.lock().unwrap() = Some((
+        session.data_dir().join(crate::session::WALLET_DB_FILE),
+        payment.txid(),
+    ));
+    let session = match later {
+        true => {
+            engine.block_on(session.unload_wallet(id)).unwrap();
+            engine.block_on(session.load_wallet(id)).unwrap();
+            session
+        }
+        false => reopen(&engine, session),
+    };
+    assert!(faults_hit(), "the unreadable record was read");
+    assert!(
+        !held(&engine, &session, id).contains(&a),
+        "the payment's coin is claimed from its mark"
+    );
+    mined(&engine, &session, id, TIP, vec![paid]);
+    assert!(
+        !held(&engine, &session, id).contains(&a),
+        "still claimed after the funding block"
+    );
+    refused(&engine, &session, id, CoinSource::Outpoints(vec![a]));
+    let gift = funding(9, &[fresh_address(&engine, &session, id)], COIN);
+    let gift_coin = OutPoint::new(gift.txid(), 0);
+    mempool(&engine, &session, id, &gift);
+    wait_stored(&session, id, &[gift.txid()]);
+    *crate::history_ops::FORCE_UNREADABLE.lock().unwrap() = None;
+    let session = reopen(&engine, session);
+    assert!(
+        stored_unspent(&session, id, gift_coin),
+        "the coin credited in that session is in the store"
+    );
+    assert!(!held(&engine, &session, id).contains(&a));
+}
+
+#[test]
+fn an_unreadable_payment_record_keeps_its_coin_when_the_wallet_is_opened_later() {
+    unreadable_payment_keeps_its_coin(true);
+}
+
+#[test]
+fn an_unreadable_payment_record_keeps_its_coin_at_session_open() {
+    unreadable_payment_keeps_its_coin(false);
+}
+
+/// #1221: the sent marks cannot be read. Nothing is sent until a restart,
+/// and the injected fault is the reason.
+#[test]
+fn a_database_error_while_reading_marks_refuses_sends() {
+    let _gate = fault_gate();
+    let (_dir, engine, session, id, _payment, a, _paid) = pending_payment_of_one_coin();
+    reset_faults();
+    *crate::history_ops::FAIL_SENT_MARKS.lock().unwrap() =
+        Some(session.data_dir().join(crate::session::WALLET_DB_FILE));
+    let session = reopen(&engine, session);
+    assert!(faults_hit(), "the mark read failed");
+    assert!(
+        (session.hub.history).read_wallet(&id, |h| h.marks_unread),
+        "the load recorded the failed mark read"
+    );
+    refused(&engine, &session, id, CoinSource::Outpoints(vec![a]));
+    refused(&engine, &session, id, CoinSource::Any);
+}
+
+/// #1220: the mined winner's stored key is one byte. The history load (what
+/// a session open and a wallet opened later both run) restores no claim, so
+/// the other coin the payment spent stays counted. The wallet stays loaded:
+/// re-reading that key through the persister is a separate failure.
+fn a_short_txid_restores_no_claim(session_open: bool) {
+    let _gate = fault_gate();
+    let (_dir, engine, session, id, b, _held_before, winner) =
+        beaten_payment_with_its_other_coin_back();
+    reset_faults();
+    shorten_txid(&session, winner);
+    if session_open {
+        engine.block_on(session.load_history()).unwrap();
+    } else {
+        engine.block_on(session.load_history_for(vec![id])).unwrap();
+    }
+    assert!(faults_hit(), "the short key was noticed");
+    assert!(
+        (session.hub.history).read_wallet(&id, |h| h.listing_gap),
+        "the listing is incomplete"
+    );
+    assert!(
+        held(&engine, &session, id).contains(&b),
+        "no claim: the other coin stays counted"
+    );
+    assert!(
+        stored_unspent(&session, id, b),
+        "the other coin is not stored spent"
+    );
+}
+
+#[test]
+fn a_short_txid_restores_no_claim_when_the_wallet_is_opened_later() {
+    a_short_txid_restores_no_claim(true);
+}
+
+#[test]
+fn a_short_txid_restores_no_claim_at_session_open() {
+    a_short_txid_restores_no_claim(false);
 }
 
 fn try_abandon(

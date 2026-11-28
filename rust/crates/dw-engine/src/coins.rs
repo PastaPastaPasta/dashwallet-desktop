@@ -1272,6 +1272,19 @@ impl NetworkSession {
                 coin.mixing_held = false;
             }
         }
+        // Coins of a payment whose record did not read, and every coin when
+        // the sent marks did not: nothing offers them until a restart (#1221).
+        let (marks_unread, unread_holds) = self
+            .hub
+            .history
+            .read_wallet(&wallet_id, |h| (h.marks_unread, h.unread_holds.clone()));
+        if marks_unread || !unread_holds.is_empty() {
+            for coin in &mut snapshot.coins {
+                if marks_unread || unread_holds.contains(&coin.utxo.outpoint) {
+                    coin.reserved = true;
+                }
+            }
+        }
         // An excluded coin is listed with its reason, or not at all.
         (snapshot.coins).retain(|c| c.excluded.is_none_or(|r| r.listed()));
         fence.record_checked(snapshot.free_outpoints());

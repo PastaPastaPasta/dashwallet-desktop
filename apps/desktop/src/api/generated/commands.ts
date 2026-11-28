@@ -5340,6 +5340,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "send.broadcast_unknown",
   "send.cancelled",
   "send.held_until_restart",
+  "send.record_unreadable",
   "labels.invalid_address",
   "labels.duplicate_address",
   "labels.own_address",
