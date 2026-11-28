@@ -1916,10 +1916,18 @@ fn add_known(
 }
 
 /// Adds one loaded wallet's records and verified locks to `known`.
-/// A lock proves the parents it names even without a transaction record.
-/// Neither clears what another wallet's entry for the same transaction set.
+/// A lock proves the parents it names even without a transaction record,
+/// and the inputs a fork kept for a removed ancestor of a lock still link
+/// it to its parents, which it neither settles nor mines. Neither clears
+/// what another wallet's entry for the same transaction set.
 fn add_wallet(known: &mut HashMap<Txid, Known>, h: &WalletHistory, core: &ManagedWalletInfo) {
     add_known(known, &h.txs, core);
+    for (t, inputs) in &h.fork_kept_ancestor_inputs {
+        let k = known.entry(*t).or_default();
+        if k.parents.is_empty() {
+            k.parents.extend(inputs.iter().map(|o| o.txid));
+        }
+    }
     for t in &h.session_locks {
         if h.txs
             .get(t)
