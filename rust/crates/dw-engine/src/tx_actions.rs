@@ -325,6 +325,9 @@ pub(crate) const DROPPED_HOLDS_FAULT: &str = "tx_actions.dropped_holds";
 /// A test's fault point on the held report's read of the drops' notes.
 #[cfg(all(test, debug_assertions))]
 pub(crate) const HELD_REPORT_FAULT: &str = "tx_actions.held_report";
+/// How often [`NetworkSession::refresh_held`] runs a report that a fork or
+/// a moved spend unsettled before it leaves the next one to a reconcile.
+const HELD_REPORT_TRIES: u32 = 3;
 
 /// The coins the drops of `wallet` hold for good ([`DROP_HOLDS_PREFIX`]); a
 /// note whose value does not parse holds nothing.
@@ -3592,13 +3595,24 @@ impl NetworkSession {
         if self.hub.wallet_state(&wallet).is_none() {
             return;
         }
-        let held = match self.hub.dropped_holds(wallet).is_empty() {
-            true => (0, 0, false),
-            false => match self.held_report(manager, wallet).await {
-                Some(held) => held,
-                None => return,
-            },
-        };
+        let mut held = (0, 0, false);
+        if !self.hub.dropped_holds(wallet).is_empty() {
+            let mut tries = 0;
+            loop {
+                let Some((report, settled)) = self.held_report(manager, wallet).await else {
+                    return;
+                };
+                held = report;
+                tries += 1;
+                if settled {
+                    break;
+                }
+                if tries == HELD_REPORT_TRIES {
+                    self.hub.schedule_reconcile(wallet);
+                    break;
+                }
+            }
+        }
         let changed = self.hub.update_wallet_state(wallet, |s| {
             let changed = s.held != held;
             s.held = held;
@@ -3611,12 +3625,20 @@ impl NetworkSession {
 
     /// [`Self::refresh_held`]'s report: the held total, the coins of unknown
     /// value, and whether one awaits: a held coin, or one a block not yet
-    /// final spent. When the notes don't read, the last total, awaiting.
-    /// `None` when the wallet is gone. On the way it keeps the sweep notes (Q81d S4-S6)
-    /// and the lock notes (Q81c C1).
-    async fn held_report(&self, manager: &Manager, wallet: WalletId) -> Option<(u64, u32, bool)> {
+    /// final spent, or noted spent in a block not yet final. When the notes
+    /// don't read, the last total, awaiting. `None` when the wallet is gone.
+    /// On the way it keeps the sweep notes (Q81d S4-S6) and the lock notes
+    /// (Q81c C1). With it, false when a spend it observed moved, or the
+    /// hub applied a fork, while it read the header chain: it noted no
+    /// spend then, and runs again (#907).
+    async fn held_report(
+        &self,
+        manager: &Manager,
+        wallet: WalletId,
+    ) -> Option<((u64, u32, bool), bool)> {
         use crate::history::{SpendNote, proven_final};
         type Block = (u32, BlockHash);
+        let truncations = self.hub.truncations();
         let notes = (self.appdb_op(move |db| {
             #[cfg(all(test, debug_assertions))]
             db.fault_point(HELD_REPORT_FAULT, dw_appdb::fault::Stage::Before)?;
@@ -3636,7 +3658,7 @@ impl NetworkSession {
                 tracing::warn!(%wallet, error = %e, "could not read the drops' notes");
                 let (sum, unvalued, _) =
                     (self.hub.wallet_state(&wallet)).map_or((0, 0, false), |s| s.held);
-                return Some((sum, unvalued, true));
+                return Some(((sum, unvalued, true), true));
             }
         };
         let origins = || drops.values().filter_map(|(_, origin)| origin.as_ref());
@@ -3677,6 +3699,13 @@ impl NetworkSession {
                     .collect();
             (seen, chainlock, heard, recorded)
         };
+        #[cfg(test)]
+        let pause = self.hub.pause_held_report.lock().unwrap().take();
+        #[cfg(test)]
+        if let Some(pause) = pause {
+            pause.mark_reached();
+            pause.release.notified().await;
+        }
         let forked = self.hub.take_held_fork(wallet);
         let locks: BTreeSet<Txid> = (locked.values().flatten())
             .chain(&heard)
@@ -3758,6 +3787,27 @@ impl NetworkSession {
         };
         let proven = |b: Block| (under.as_ref()).is_some_and(|h| proven_final(b, chainlock, h));
         let is_final = |n: &SpendNote| proven((n.height, n.block));
+        // The spends key-wallet observes after the header chain's read, and
+        // the header chain at their heights again: a fork between the reads
+        // can leave a spend of the old chain beside a header of the new one.
+        // A spend is noted only when neither moved and the hub applied no
+        // fork since this report began.
+        let still_seen: BTreeSet<OutPoint> = {
+            let wm = manager.wallet_manager_arc();
+            let wm = wm.read().await;
+            let core = &wm.get_wallet_info(&wallet.0)?.core_wallet;
+            self.hub.detect_truncation(wallet, core);
+            let observed = core.observed_spent_outpoints();
+            (seen.iter())
+                .filter(|(o, h)| observed.get(*o) == Some(*h))
+                .map(|(o, _)| *o)
+                .collect()
+        };
+        let headers_again = (self.hub)
+            .header_hashes(seen.values().copied().collect())
+            .await;
+        let unforked = self.hub.truncations() == truncations;
+        let mut settled = true;
         let mut writes: Vec<(String, Option<String>)> = Vec::new();
         spent.retain(|coin, note| {
             let contradicted = headers.get(&note.height).is_some_and(|h| *h != note.block);
@@ -3784,6 +3834,13 @@ impl NetworkSession {
             .filter_map(|(coin, height)| Some((*coin, *height, *headers.get(height)?)))
             .filter(|(coin, height, block)| {
                 !(spent.get(coin)).is_some_and(|n| n.height == *height && n.block == *block)
+            })
+            .filter(|(coin, height, block)| {
+                let unmoved = unforked
+                    && still_seen.contains(coin)
+                    && headers_again.get(height) == Some(block);
+                settled &= unmoved;
+                unmoved
             })
             .collect();
         if !fresh.is_empty() {
@@ -3819,7 +3876,15 @@ impl NetworkSession {
         let wm = wm.read().await;
         let info = wm.get_wallet_info(&wallet.0)?;
         let core = &info.core_wallet;
-        let chainlock_height = self.chainlock_height(core);
+        // An observed spend is final under key-wallet's own ChainLock, read
+        // with the spends, at or above the one whose block this report's
+        // header chain proved.
+        let final_lock = (chainlock.filter(|_| under.is_some()))
+            .map(|(height, _)| height)
+            .filter(|h| {
+                (core.metadata.last_applied_chain_lock.as_ref())
+                    .is_some_and(|c| c.block_height >= *h)
+            });
         let observed = core.observed_spent_outpoints();
         let owned = crate::history_ops::owned_scripts(info);
         let by_record: HashSet<OutPoint> = (core.accounts.all_accounts().into_iter())
@@ -3859,8 +3924,7 @@ impl NetworkSession {
                 });
             let final_spend = |o: &OutPoint| {
                 proven_spends.contains(o)
-                    || (observed.get(o))
-                        .is_some_and(|h| chainlock_height.is_some_and(|cl| *h <= cl))
+                    || (observed.get(o)).is_some_and(|h| final_lock.is_some_and(|cl| *h <= cl))
             };
             let spent_finally = |o: &OutPoint| {
                 final_spend(o)
@@ -3940,9 +4004,10 @@ impl NetworkSession {
                 },
             };
             // A coin out of `held` for a spend in a block not yet final
-            // awaits that block (#749).
+            // awaits that block (#749), and so does one noted spent there,
+            // as after a restart that forgot the spend (#907).
             let unsettled_spend = (holds.iter())
-                .filter(|o| !held.contains(o) && !gone.contains(&o.txid))
+                .filter(|o| (!held.contains(o) || spent.contains_key(o)) && !gone.contains(&o.txid))
                 .any(|o| !spent_finally(o));
             let awaiting =
                 unsettled_spend || crate::history::held_awaiting(&held, &drops, txs, &evidence);
@@ -3950,7 +4015,7 @@ impl NetworkSession {
         });
         drop(wm);
         self.keep_notes(wallet, lock_writes).await;
-        Some(report)
+        Some((report, settled))
     }
 
     /// Writes the held report's `writes` to wallet `wallet`'s scope in one
