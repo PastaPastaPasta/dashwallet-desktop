@@ -53,8 +53,18 @@ fail() {
   echo "deep-links: FAIL: $*" >&2
   echo "--- trace" >&2
   cat "$trace" >&2 || true
-  echo "--- app log (tail)" >&2
-  tail -n 80 "$out/app.log" >&2 || true
+  echo "--- app logs (tail)" >&2
+  tail -n 80 "$out"/app*.log >&2 || true
+  if [[ "$os" == windows ]]; then
+    tasklist > "$out/tasks-at-fail.txt" 2>&1 || true
+    powershell -NoProfile -Command "Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-30)} -ErrorAction SilentlyContinue | Where-Object { \$_.ProviderName -in 'Application Error','Windows Error Reporting','.NET Runtime' } | Format-List TimeCreated,ProviderName,Id,Message" > "$out/app-events.txt" 2>&1 || true
+    # The OS-started launch has no console; the same launch run here shows what it printed.
+    if [[ -n "${cold_link:-}" ]]; then
+      RUST_BACKTRACE=1 DW_LOG=info timeout 90 "$exe" "$cold_link" > "$out/app-cold-direct.log" 2>&1 || echo "exit $?" >> "$out/app-cold-direct.log"
+      taskkill //IM dash-wallet.exe //F >/dev/null 2>&1 || true
+    fi
+    powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; [System.Drawing.Graphics]::FromImage(\$i).CopyFromScreen(\$b.Location,[System.Drawing.Point]::Empty,\$b.Size); \$i.Save('$(cygpath -w "$out/screen-at-fail.png")')" || true
+  fi
   exit 1
 }
 
@@ -77,8 +87,53 @@ stop_app() {
     *) kill "$app_pid" 2>/dev/null || true ;;
   esac
   wait "$app_pid" 2>/dev/null || true
+  # Git Bash's wait can return while dash-wallet.exe is still exiting; a launch then would hand
+  # its link to the dying instance's single-instance window and exit (proof run 46164331281).
+  if [[ "$os" == windows ]]; then
+    local waited=0
+    while tasklist //FI "IMAGENAME eq dash-wallet.exe" //NH | grep -qi dash-wallet.exe; do
+      ((waited++ < 30)) || { taskkill //IM dash-wallet.exe //F >/dev/null 2>&1 || true; break; }
+      sleep 1
+    done
+    # A hard-stopped host leaves its WebView2 processes holding the profile for a while; a
+    # quit would have closed them. Logged first, so the run shows whether any were left.
+    tasklist //FI "IMAGENAME eq msedgewebview2.exe" > "$out/webview2-after-stop.txt" 2>&1 || true
+    waited=0
+    while tasklist //FI "IMAGENAME eq msedgewebview2.exe" //NH | grep -qi msedgewebview2.exe; do
+      ((waited++ < 15)) || { taskkill //IM msedgewebview2.exe //F >/dev/null 2>&1 || true; break; }
+      sleep 1
+    done
+  fi
 }
-trap stop_app EXIT
+# The app the OS started (U-01 D25), by its executable's path: ours, never a wallet the user runs.
+# With `quiet` (the EXIT trap) it neither fails nor waits.
+stop_os_started() {
+  case "$os" in
+    windows) taskkill //IM dash-wallet.exe //F >/dev/null 2>&1 || true ;;
+    *)
+      local pids waited=0
+      pids=$(pgrep -f -- "$1" || true)
+      if [[ -n "${2:-}" ]]; then
+        # shellcheck disable=SC2086
+        [[ -z "$pids" ]] || kill $pids 2>/dev/null || true
+        return 0
+      fi
+      [[ -n "$pids" ]] || fail "no running $1"
+      # shellcheck disable=SC2086
+      kill $pids
+      while pgrep -f -- "$1" >/dev/null; do
+        ((waited++ < 30)) || fail "$1 did not exit"
+        sleep 1
+      done
+      ;;
+  esac
+}
+cleanup() {
+  stop_app
+  [[ -z "${exe:-}" ]] || stop_os_started "$exe" quiet
+  [[ "$os" != macos ]] || launchctl unsetenv DW_SELFTEST_LINK_TRACE
+}
+trap cleanup EXIT
 
 case "$os" in
   linux)
@@ -104,8 +159,10 @@ case "$os" in
       [[ $(xdg-mime query default "x-scheme-handler/$scheme") == "$name" ]] || fail "xdg-mime did not take $name for $scheme"
     done
     export PATH="$root/usr/bin:$PATH"
-    exe=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$desktop")
-    open_link() { step "opening a ${1%%:*}: link"; xdg-open "$1"; }
+    exe="$root/usr/bin/$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$desktop")"
+    # In the background: without a desktop environment xdg-open runs the app in the foreground,
+    # which for a cold start lasts until it is stopped. Its output joins the scanned logs.
+    open_link() { step "opening a ${1%%:*}: link"; xdg-open "$1" >> "$out/app-os.log" 2>&1 & }
     ;;
   macos)
     apps="$HOME/Applications"
@@ -178,8 +235,92 @@ open_link "dash:XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg"
 expect "routed rejected payment invalidAddress"
 
 kill -0 "$app_pid" 2>/dev/null || fail "the app is no longer running"
-# DP5-01 D14: no link text in the trace or the app's log.
+
+# The app not running: the OS starts it to open a sign-in request, as a click on a site's
+# "Open in DashPay" does. The launch has no options, so the trace comes from the environment
+# (macOS: launchd's, which LaunchServices launches take). Its network is the saved choice
+# (mainnet here); a request is routed on any network.
+stop_app
+app_pid=
+case "$os" in
+  macos) launchctl setenv DW_SELFTEST_LINK_TRACE "$trace" ;;
+  *) export DW_SELFTEST_LINK_TRACE="$trace" ;;
+esac
+step "cold start through the OS"
+cold_link="dashpay://connect?v=2&n=t&r=$CONNECT_R&cb=https%3A%2F%2Fapp.example%2Fconnect"
+open_link "$cold_link"
+cold_start() {
+  # macOS hands the link over as an Apple Event, after three while the app ran.
+  if [[ "$os" == macos ]]; then expect "received opened dashpay" 4; else expect "received launch dashpay"; fi
+  expect "routed appConnect" 2
+  expect "routed ready" 2
+}
+if [[ "$os" == windows ]]; then
+  # Non-blocking on Windows until the follow-up lands: the OS-started launch takes the link and
+  # then exits (proof run 46170730017). A subshell, so its failure keeps the diagnostics and the
+  # run goes on.
+  (cold_start) || echo "::warning::deep-links: the Windows cold start did not route its link (non-blocking, #1314)"
+else
+  cold_start
+fi
+stop_os_started "$exe"
+case "$os" in
+  macos) launchctl unsetenv DW_SELFTEST_LINK_TRACE ;;
+  *) unset DW_SELFTEST_LINK_TRACE ;;
+esac
+
+# An AppImage (U-01 D26): nothing is registered until the app runs, which then claims each
+# scheme that has no handler, for its own file. A stand-in runs the extracted binary with
+# $APPIMAGE and $APPDIR set, as the AppImage runtime does; its path has a space and a `$`, so the
+# entry runs it through a plain symlink. A handler the user chose (pay:) and one an installed
+# app's entry declares (dash:, a system mimeinfo.cache) are left alone.
+if [[ "$os" == linux ]]; then
+  system="$work/system-share"
+  export XDG_DATA_HOME="$work/appimage-share" XDG_CONFIG_HOME="$work/appimage-config" XDG_DATA_DIRS="$system:/usr/share"
+  mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME" "$system/applications"
+  printf '[Desktop Entry]\nType=Application\nName=Other\nExec=true %%u\nMimeType=x-scheme-handler/pay;\n' \
+    > "$XDG_DATA_HOME/applications/other-wallet.desktop"
+  xdg-mime default other-wallet.desktop x-scheme-handler/pay
+  printf '[Desktop Entry]\nType=Application\nName=Installed\nExec=true %%u\nMimeType=x-scheme-handler/dash;\n' \
+    > "$system/applications/installed-wallet.desktop"
+  printf '[MIME Cache]\nx-scheme-handler/dash=installed-wallet.desktop;\n' > "$system/applications/mimeinfo.cache"
+  [[ $(xdg-mime query default x-scheme-handler/dash) == installed-wallet.desktop ]] || fail "the installed entry does not handle dash:"
+  for scheme in dashwallet dashpay; do
+    [[ -z $(xdg-mime query default "x-scheme-handler/$scheme") ]] || fail "x-scheme-handler/$scheme has a handler before the AppImage runs"
+  done
+  appimage="$work/My Apps/Dash \$Wallet.AppImage"
+  mkdir -p "$work/My Apps"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$exe" > "$appimage"
+  chmod +x "$appimage"
+  step "AppImage launch"
+  # The bundle's GTK hook (linuxdeploy-plugin-gtk) puts its own share/ first, whose
+  # `Dash Wallet.desktop` declares every scheme: the app must look past it.
+  APPIMAGE="$appimage" APPDIR="$root" XDG_DATA_DIRS="$root/usr/share:$XDG_DATA_DIRS" "$appimage" "${CHAIN[@]}" --selftest-link-trace "$trace" > "$out/app-appimage.log" 2>&1 &
+  app_pid=$!
+  expect "routed ready" 3
+  waited=0
+  until [[ $(xdg-mime query default x-scheme-handler/dashpay) == dash-wallet-appimage.desktop ]]; do
+    ((waited++ < TIMEOUT)) || fail "the AppImage did not claim dashpay:"
+    sleep 1
+  done
+  entry="$XDG_DATA_HOME/applications/dash-wallet-appimage.desktop"
+  cp "$entry" "$out/"
+  grep -qxF "Exec=$XDG_DATA_HOME/applications/.dash-wallet.AppImage %u" "$entry" || fail "the entry does not run the AppImage's link: $(grep '^Exec=' "$entry")"
+  grep -qxF "MimeType=x-scheme-handler/dashwallet;x-scheme-handler/dashpay;" "$entry" || fail "the entry claims $(grep '^MimeType=' "$entry")"
+  [[ $(xdg-mime query default x-scheme-handler/dashwallet) == dash-wallet-appimage.desktop ]] || fail "the AppImage did not claim dashwallet:"
+  [[ $(xdg-mime query default x-scheme-handler/pay) == other-wallet.desktop ]] || fail "the AppImage took pay: from the user's handler"
+  [[ $(xdg-mime query default x-scheme-handler/dash) == installed-wallet.desktop ]] || fail "the AppImage took dash: from the installed app"
+  open_link "dashpay://connect?v=2&n=t&r=$CONNECT_R&cb=https%3A%2F%2Fapp.example%2Fconnect"
+  expect "received forwarded dashpay" 4
+  expect "routed appConnect" 3
+  open_link "dashwallet://scanqr"
+  expect "received forwarded dashwallet" 2
+  expect "routed scanQr" 2
+  stop_app
+fi
+
+# DP5-01 D14: no link text in the trace or the app's logs.
 for secret in "$ADDRESS" "$IDENTITY" cDeepLinksPlantedKey "$CONNECT_R" app.example; do
-  ! grep -qF -- "$secret" "$trace" "$out/app.log" || fail "a log carries $secret"
+  ! grep -qF -- "$secret" "$trace" "$out"/app*.log || fail "a log carries $secret"
 done
 echo "deep-links: PASS ($os)"
