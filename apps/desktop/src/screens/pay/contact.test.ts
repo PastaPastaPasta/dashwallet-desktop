@@ -280,6 +280,8 @@ describe("IOS-050 U-03's promise and refusals for a contact (D9, D13)", () => {
     expect(text(err("contact.payment_locked", { kind: "txid", txid: "d4".repeat(32) }))).toMatch(/Another payment to this contact/);
     expect(text(err("contact.channel_broken"))).toBe("Payments to this contact cannot be sent right now.");
     expect(text(err("contact.ineligible", { kind: "ineligible", reason: "pendingIncoming" }))).toBe("Accept the contact request first, or use Accept and pay.");
+    expect(text(err("contact.ineligible", { kind: "ineligible", reason: "privateRequest" }))).toBe("They sent you a private contact request. Dash Wallet can't reply to private requests yet, so it can't pay them. You can ignore the request in Contacts.");
+    expect(text(err("contact.ineligible", { kind: "ineligible", reason: "isSelf" }))).toBe("This contact cannot be paid now.");
     expect(text(err("contact.self"))).toBe("This is you.");
     expect(text(err("identity.not_found"))).toMatch(/DashPay identity is not available/);
     expect(text(err("platform.unavailable"))).toBe("Could not reach Dash Platform. Try again.");
