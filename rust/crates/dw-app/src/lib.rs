@@ -738,4 +738,63 @@ mod tests {
             "DashPay Desktop — Devnet paloma"
         );
     }
+
+    /// Installer identity keys must stay identical to the rc.1/rc.2 releases so
+    /// Windows NSIS (`UNINSTKEY`, `MANUPRODUCTKEY`, `$INSTDIR`), Linux `.deb`
+    /// (`Package: dash-wallet`, `.desktop` filename), Flatpak, and macOS bundle
+    /// upgrades replace the previous install in place, while user-visible
+    /// display surfaces show "DashPay Desktop".
+    #[test]
+    fn installer_identities_stay_pinned_for_in_place_upgrades() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+
+        // Installer identities (unchanged from rc.1/rc.2).
+        assert_eq!(conf["productName"], "Dash Wallet");
+        assert_eq!(conf["mainBinaryName"], "dash-wallet");
+        assert_eq!(conf["identifier"], "org.dash.wallet.desktop");
+        assert_eq!(
+            conf["bundle"]["publisher"],
+            "Dash Wallet Desktop contributors"
+        );
+        assert_eq!(
+            conf["bundle"]["windows"]["nsis"]["installMode"],
+            "currentUser"
+        );
+        assert_eq!(
+            conf["bundle"]["linux"]["deb"]["desktopTemplate"],
+            "linux/dash-wallet.desktop"
+        );
+        assert_eq!(
+            conf["bundle"]["linux"]["rpm"]["desktopTemplate"],
+            "linux/dash-wallet.desktop"
+        );
+
+        // User-visible display surfaces show "DashPay Desktop".
+        assert_eq!(conf["app"]["windows"][0]["title"], "DashPay Desktop");
+        assert_eq!(conf["bundle"]["macOS"]["bundleName"], "DashPay Desktop");
+        assert_eq!(conf["bundle"]["macOS"]["infoPlist"], "Info.plist");
+
+        let plist = include_str!("../Info.plist");
+        assert!(plist.contains("<key>CFBundleName</key>\n  <string>DashPay Desktop</string>"));
+        assert!(
+            plist.contains("<key>CFBundleDisplayName</key>\n  <string>DashPay Desktop</string>")
+        );
+
+        let desktop = include_str!("../linux/dash-wallet.desktop");
+        assert!(desktop.lines().any(|line| line == "Name=DashPay Desktop"));
+        assert!(!desktop.contains("Name={{name}}"));
+        assert!(desktop.lines().any(|line| line == "Exec={{exec}} %u"));
+        assert!(desktop.lines().any(|line| line == "Icon={{icon}}"));
+
+        let metainfo = include_str!("../linux/org.dash.wallet.desktop.metainfo.xml");
+        assert!(metainfo.contains("<id>org.dash.wallet.desktop</id>"));
+        assert!(metainfo.contains("<name>DashPay Desktop</name>"));
+
+        let flatpak_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../packaging/flatpak/org.dash.wallet.desktop.yml");
+        let flatpak = std::fs::read_to_string(&flatpak_path).unwrap();
+        assert!(flatpak.contains("id: org.dash.wallet.desktop"));
+        assert!(flatpak.contains("\"usr/share/applications/Dash Wallet.desktop\""));
+    }
 }
