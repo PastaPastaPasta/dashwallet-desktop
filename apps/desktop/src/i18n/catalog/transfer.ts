@@ -353,6 +353,27 @@ export const transfer = {
       prove: "Proving the transaction. This takes up to a minute; keep Dash Wallet open. You can close this: Activity shows it.",
       lock: "Locking the Dash and waiting for the network. You can close this: Activity shows it.",
     },
+    progress: {
+      label: "Transfer steps",
+      stage: {
+        checkTransfer: "Checking the transfer",
+        coreAssetLock: "Locking Dash and obtaining the Core proof",
+        shieldedProof: "Building the Shielded proof",
+        platformSubmission: "Submitting to Dash Platform for confirmation",
+        refreshShielded: "Refreshing the Shielded balance",
+      },
+      state: {
+        done: "Complete",
+        current: "In progress",
+        upcoming: "Upcoming",
+        waiting: "Waiting for confirmation",
+        failed: "Failed",
+      },
+      errorCode: "It stopped with {code}.",
+      finishLock: "Your Dash is still locked. Finish this move from Unfinished transfers on Home.",
+      balanceUnavailable: "The transfer was confirmed. Your updated Shielded balance is unavailable.",
+      checkActivity: "Check Activity for the result of your transfer.",
+    },
     done: {
       add: { title: "Added to Shielded", text: "Your Shielded balance is now {balance}." },
       waiting: { title: "Locked, not applied yet", text: "Your Dash is locked and waiting for the network's confirmation. Finish it from Unfinished transfers on Home: nothing is lost." },

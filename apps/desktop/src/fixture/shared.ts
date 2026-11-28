@@ -333,7 +333,12 @@ export function sharedShares(patch: Partial<SharedShares> = {}, aliceReward: Par
 
 /** The zero-penalty and immediate standbys of Alice's share, saved the day after the registration. */
 export function standbyPair(fullValidFrom = SH_REGISTERED + SH_PERIOD, patch: Partial<Standby> = {}): Standby {
-  return { proTxHash: SH_MN, shareIndex: 0, fee: 1_000, penalty: 20 * COIN, fullValidFrom, full: true, immediate: true, source: "created", createdAt: NOW - DAY, ...patch };
+  const full = patch.full ?? true;
+  const immediate = patch.immediate ?? true;
+  const fullValidNow = fullValidFrom <= SH_TIP + 1;
+  const sendable: Standby["sendable"] =
+    patch.sendable !== undefined ? patch.sendable : fullValidNow && full ? "full" : immediate ? "immediate" : null;
+  return { proTxHash: SH_MN, shareIndex: 0, fee: 1_000, penalty: 20 * COIN, fullValidFrom, full, immediate, sendable, source: "created", createdAt: NOW - DAY, ...patch };
 }
 
 /** Alice's registration session, confirmed at `SH_REGISTERED`. */
@@ -427,7 +432,7 @@ function standbyImport(world: World): SharedImport {
   const stored = !world.shared.standbys.includes(txid);
   if (stored) world.shared.standbys.push(txid);
   const description: StandbyDescription = {
-    standby: { proTxHash: h("ec"), shareIndex: 1, fee: 1_000, penalty: 20 * COIN, fullValidFrom: 1_319_400, full: false, immediate: true, source: "imported", createdAt: NOW },
+    standby: { proTxHash: h("ec"), shareIndex: 1, fee: 1_000, penalty: 20 * COIN, fullValidFrom: 1_319_400, full: false, immediate: true, sendable: "immediate", source: "imported", createdAt: NOW },
     variant: "immediate",
     txid,
     penalty: 20 * COIN,
@@ -577,7 +582,7 @@ function planDissolve(shares: SharedShares, actor: number, fee: number): Dissolv
     shareIndex: f.index,
     amount: f.index === actor ? Math.max(0, f.amount - penalty - fee) : f.amount + (otherTotal > 0 ? Math.floor((penalty * f.amount) / otherTotal) : 0),
     refundAddress: f.refundAddress,
-    mine: f.mine,
+    mine: f.index === actor,
   }));
   const actorBack = returns.find((r) => r.shareIndex === actor)?.amount ?? 0;
   return {
@@ -1002,8 +1007,10 @@ export function sharedHandlers({ wallet, grant, useGrant }: { wallet: (w: World,
       const hash = checkHash(request.proTxHash);
       checkFee(request.fee);
       const shares = eligible(world, hash);
-      if (!world.shared.sessions.some((x) => x.kind === "registration" && x.proTxHash === hash && x.stage.kind === "confirmed")) throw fail("masternodes.shared_session_not_found", "no confirmed session of this masternode");
-      ownShare(shares, request.shareIndex);
+      const session = world.shared.sessions.find((x) => x.kind === "registration" && x.proTxHash === hash && x.stage.kind === "confirmed");
+      if (!session) throw fail("masternodes.shared_session_not_found", "no confirmed session of this masternode");
+      const actor = session.rows.find((r) => r.mine)?.index;
+      if (actor === undefined || actor !== request.shareIndex) throw fail("masternodes.share_not_mine", "this share isn't held by this wallet");
       return planDissolve(shares, request.shareIndex, request.fee);
     },
     mn_shared_dissolve: ({ walletId, request, grant: grantId }, ctx) => {
@@ -1013,7 +1020,10 @@ export function sharedHandlers({ wallet, grant, useGrant }: { wallet: (w: World,
       const hash = checkHash(request.proTxHash);
       checkFee(request.fee);
       const shares = eligible(world, hash);
-      ownShare(shares, request.shareIndex);
+      const session = world.shared.sessions.find((x) => x.kind === "registration" && x.proTxHash === hash && x.stage.kind === "confirmed");
+      if (!session) throw fail("masternodes.shared_session_not_found", "no confirmed session of this masternode");
+      const actor = session.rows.find((r) => r.mine)?.index;
+      if (actor === undefined || actor !== request.shareIndex) throw fail("masternodes.share_not_mine", "this share isn't held by this wallet");
       const plan = planDissolve(shares, request.shareIndex, request.fee);
       if (plan.warnings.length > 0) throw fail("masternodes.protx_refused", "the actor's output is dust", { kind: "reason", reason: "dust" });
       capped(world, walletId, grantId, plan.totalDebit);
@@ -1030,7 +1040,11 @@ export function sharedHandlers({ wallet, grant, useGrant }: { wallet: (w: World,
       const mine = shares.shares.filter((f) => f.mine);
       capped(world, walletId, grantId, mine.length * (shares.earlyPenalty + fee));
       const kept = (world.shared.standby[hash] ?? []).filter((x) => !(x.fee === fee && mine.some((f) => f.index === x.shareIndex)));
-      const made = mine.map((f): Standby => ({ proTxHash: hash, shareIndex: f.index, fee, penalty: shares.earlyPenalty, fullValidFrom: shares.fullValidFrom, full: true, immediate: shares.earlyPenalty > 0, source: "created", createdAt: NOW }));
+      const made = mine.map((f): Standby => {
+        const immediate = shares.earlyPenalty > 0;
+        const sendable: Standby["sendable"] = shares.fullValidNow ? "full" : immediate ? "immediate" : null;
+        return { proTxHash: hash, shareIndex: f.index, fee, penalty: shares.earlyPenalty, fullValidFrom: shares.fullValidFrom, full: true, immediate, sendable, source: "created", createdAt: NOW };
+      });
       world.shared.standby[hash] = [...made, ...kept].sort((a, b) => a.shareIndex - b.shareIndex || a.fee - b.fee);
       changed(ctx);
       return copy(world.shared.standby[hash]);
@@ -1340,6 +1354,24 @@ export function sharedScenarios(base: Base) {
       shBase(base, t, (s, w) => {
         s.sessions = [confirmedCoordinator()];
         withSharedMasternode(w, sharedShares({}), [standbyPair(undefined, { immediate: false, source: "imported" }), standbyPair(undefined, { shareIndex: 1, source: "imported" })]);
+      }),
+    /** Imported immediate standby whose actor output is dust (`sendable: null`): Send is hidden and Create is offered (#1001). */
+    "sh-standby-dust": (t: ThemeName | null) =>
+      shBase(base, t, (s, w) => {
+        s.sessions = [confirmedCoordinator()];
+        withSharedMasternode(w, sharedShares({}), [standbyPair(undefined, { full: false, immediate: true, sendable: null, source: "imported" })]);
+      }),
+    /** Two shares held in this wallet (Alice + Bob), while the registration session recorded Bob (share 1) as `rows[].mine` (issues 1002 and 998). */
+    "sh-two-shares": (t: ThemeName | null) =>
+      shBase(base, t, (s, w) => {
+        const coord = confirmedCoordinator();
+        s.sessions = [{ ...coord, rows: coord.rows.map((r) => ({ ...r, mine: r.index === 1 })) }];
+        const baseShares = sharedShares({});
+        withSharedMasternode(
+          w,
+          { ...baseShares, shares: baseShares.shares.map((f) => ({ ...f, mine: f.index === 0 || f.index === 1 })) },
+          [],
+        );
       }),
     /** Save a copy… cancelled in the save dialog: nothing saved, the grant unused. */
     "sh-standby-export-cancel": (t: ThemeName | null) =>

@@ -981,8 +981,10 @@ impl NetworkSession {
     }
 
     /// Reads wallet `id`'s balances from the manager into the hub, under
-    /// the manager's lock.
+    /// the manager's lock, once the records a fork's mark took out of their
+    /// block that the header chain holds are back in it.
     pub(crate) async fn reread_balances(&self, id: WalletId) {
+        self.settle_fork_marks(id).await;
         let Ok(manager) = self.manager() else { return };
         let wm = manager.wallet_manager_arc();
         let wm = wm.read().await;
@@ -1270,6 +1272,19 @@ impl NetworkSession {
                 coin.mixing_held = false;
             }
         }
+        // Coins of a payment whose record did not read, and every coin when
+        // the sent marks did not: nothing offers them until a restart (#1221).
+        let (marks_unread, unread_holds) = self
+            .hub
+            .history
+            .read_wallet(&wallet_id, |h| (h.marks_unread, h.unread_holds.clone()));
+        if marks_unread || !unread_holds.is_empty() {
+            for coin in &mut snapshot.coins {
+                if marks_unread || unread_holds.contains(&coin.utxo.outpoint) {
+                    coin.reserved = true;
+                }
+            }
+        }
         // An excluded coin is listed with its reason, or not at all.
         (snapshot.coins).retain(|c| c.excluded.is_none_or(|r| r.listed()));
         fence.record_checked(snapshot.free_outpoints());
@@ -1289,8 +1304,9 @@ impl NetworkSession {
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
+            let can_spend =
+                this.refuse_while_restored().is_ok() && this.vault.has_wallet_secret(&wallet_id.0);
             let view = this.read_mix_view(wallet_id).await?;
-            let has_keys = this.vault.has_wallet_secret(&wallet_id.0);
             let id = wallet_id.to_string();
             let labels: HashMap<String, String> = this
                 .appdb_op(move |db| Ok(db.labels(&id, LabelKind::Address)?.into_iter().collect()))
@@ -1324,7 +1340,7 @@ impl NetworkSession {
                         coinjoin_denominated: m.denominated(),
                         coinjoin_rounds: (m.denominated() && m.rounds >= 0)
                             .then_some(m.rounds as u32),
-                        spendable: has_keys && c.chosen_selectable(height),
+                        spendable: can_spend && c.chosen_selectable(height),
                         excluded: c.excluded,
                         pending_unproven: restore_outputs.contains(&u.outpoint.txid)
                             || restore_inputs.contains(&u.outpoint),

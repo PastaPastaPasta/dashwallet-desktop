@@ -1287,10 +1287,15 @@ fn a_mined_payment_moves_last_activity_on_history_changed() {
     // Unmined: no block time, so Bob's activity is his request's.
     assert_eq!(activity(), (names(&[CAROL, BOB]), Some(2_000)));
 
-    let (manager, wallet_id) = (f.s.manager().unwrap(), f.wallet);
+    let (manager, wallet_id, record) = (f.s.manager().unwrap(), f.wallet, mined.clone());
     f.engine.block_on(async move {
+        use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
         let wallet = manager.get_wallet(&wallet_id.0).await.unwrap();
-        crate::events::process_to(&mut wallet.state_mut().await.core_wallet, 10);
+        let core = &mut wallet.state_mut().await.core_wallet;
+        crate::events::process_to(core, 10);
+        let account = core.accounts.standard_bip44_accounts.get_mut(&0);
+        let records = account.expect("BIP44 account 0").transactions_mut();
+        records.insert(record.txid, record);
     });
     (f.s.hub).apply_wallet_event(&WalletEvent::BlockProcessed {
         locked_outpoints: Vec::new(),
