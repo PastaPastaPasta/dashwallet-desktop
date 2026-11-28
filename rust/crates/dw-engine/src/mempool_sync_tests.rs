@@ -303,6 +303,17 @@ fn mempool(engine: &Engine, session: &NetworkSession, id: WalletId, tx: &Transac
     });
 }
 
+/// A peer relays `tx` again. It may be a payment the wallet already
+/// dismissed, which key-wallet then does not count.
+fn relay(engine: &Engine, session: &NetworkSession, id: WalletId, tx: &Transaction) {
+    let tx = tx.clone();
+    deliver(engine, session, id, move |wm| {
+        Box::pin(async move {
+            let _ = wm.process_mempool_transaction(&tx, None).await;
+        })
+    });
+}
+
 fn instant_lock(engine: &Engine, session: &NetworkSession, id: WalletId, tx: &Transaction) {
     let tx = tx.clone();
     deliver(engine, session, id, move |wm| {
