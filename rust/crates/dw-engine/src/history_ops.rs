@@ -839,7 +839,7 @@ impl NetworkSession {
                     let fork_locked = match fork_marks.is_empty() {
                         true => HashSet::new(),
                         false => match txids_with_outputs_and_locks(&db_path, wallet, fork_marks.keys().copied()) {
-                            Ok((_, locked)) => locked,
+                            Ok((_, locked)) => locked.verified.into_iter().chain(locked.unverified).collect(),
                             Err(e) => {
                                 tracing::warn!(%wallet, error = %e, "could not read the locks of the records a fork replaced: each counts as locked");
                                 forks_read = false;
