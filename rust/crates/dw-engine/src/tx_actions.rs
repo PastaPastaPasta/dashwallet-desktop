@@ -3539,15 +3539,21 @@ impl NetworkSession {
         let weak = Arc::downgrade(self);
         let rt = self.rt.clone();
         self.hub.attach_drain_drops(Box::new(move || {
-            let weak = weak.clone();
-            rt.spawn(async move {
-                let Some(session) = weak.upgrade() else {
+            let task = weak.clone();
+            let started = rt.spawn(async move {
+                let Some(session) = task.upgrade() else {
                     return;
                 };
                 if let (Ok(_op), Ok(manager)) = (session.try_enter(), session.manager()) {
                     session.drain_deferred_drops(&manager).await;
                 }
             });
+            #[cfg(test)]
+            if let Some(session) = weak.upgrade() {
+                (session.hub.drains.lock().unwrap()).push(started);
+            }
+            #[cfg(not(test))]
+            drop(started);
         }));
     }
 
