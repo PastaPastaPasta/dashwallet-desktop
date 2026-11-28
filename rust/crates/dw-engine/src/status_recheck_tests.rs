@@ -113,12 +113,22 @@ fn store_locks(session: &NetworkSession, id: WalletId, locks: &[AssetLockEntry])
 /// `tx`'s lock row; the persister stores every lock it is handed as
 /// verified, `verified = false` sets it as a pre-V023 row reads.
 fn store_lock_row(session: &NetworkSession, id: WalletId, tx: &Transaction, verified: bool) {
+    store_this_lock_row(session, id, tx, lock_of(tx), verified);
+}
+
+fn store_this_lock_row(
+    session: &NetworkSession,
+    id: WalletId,
+    tx: &Transaction,
+    lock: InstantLock,
+    verified: bool,
+) {
     store(
         session,
         id,
         PlatformWalletChangeSet {
             core: Some(CoreChangeSet {
-                instant_locks_for_non_final_records: [(tx.txid(), lock_of(tx))].into(),
+                instant_locks_for_non_final_records: [(tx.txid(), lock)].into(),
                 ..Default::default()
             }),
             ..Default::default()
@@ -271,10 +281,18 @@ fn payments(
     })
 }
 
+/// The wallet as an earlier version left it: this build marks a wallet it
+/// registers, and no earlier version wrote the mark.
+fn from_an_earlier_version(session: &NetworkSession, id: WalletId) {
+    let persister = Arc::clone(&session.live().unwrap().persister);
+    persister.delete(&ObjectId::Wallet(id.0), MARKER).unwrap();
+}
+
 #[test]
 fn an_is_locked_asset_lock_without_a_verified_lock_or_block_waits_after_the_upgrade() {
     let (_dir, engine, session, id) = engine_wallet();
-    let [unverified, bare, verified, mined, consumed] = [1, 2, 3, 4, 5].map(tx);
+    from_an_earlier_version(&session, id);
+    let [unverified, bare, verified, mined, consumed, other] = [1, 2, 3, 4, 5, 6].map(tx);
     store_locks(
         &session,
         id,
@@ -284,10 +302,17 @@ fn an_is_locked_asset_lock_without_a_verified_lock_or_block_waits_after_the_upgr
             asset_lock(&verified, AssetLockStatus::InstantSendLocked),
             asset_lock(&mined, AssetLockStatus::InstantSendLocked),
             asset_lock(&consumed, AssetLockStatus::Consumed),
+            asset_lock(&other, AssetLockStatus::InstantSendLocked),
         ],
     );
     store_lock_row(&session, id, &unverified, false);
     store_lock_row(&session, id, &verified, true);
+    // A later build stored a verified lock for it that its proof does not carry.
+    let relocked = InstantLock {
+        version: lock_of(&other).version.wrapping_add(1),
+        ..lock_of(&other)
+    };
+    store_this_lock_row(&session, id, &other, relocked, true);
     store_mined(&session, id, &mined);
 
     let session = reopen(&engine, session);
@@ -295,6 +320,7 @@ fn an_is_locked_asset_lock_without_a_verified_lock_or_block_waits_after_the_upgr
     assert_waits(&locks, &unverified, "a lock whose lock row is unverified");
     assert_waits(&locks, &bare, "a lock with no lock row");
     assert_ready(&locks, &verified, "a lock with a verified lock row");
+    assert_waits(&locks, &other, "a proof without the verified lock");
     assert_ready(&locks, &mined, "a lock whose funding is mined");
     assert_eq!(stored_status(&session, id, &unverified), "broadcast");
     assert_eq!(stored_status(&session, id, &consumed), "consumed");
@@ -308,6 +334,7 @@ fn an_is_locked_asset_lock_without_a_verified_lock_or_block_waits_after_the_upgr
 #[test]
 fn a_confirmed_sent_payment_without_a_verified_lock_or_block_is_pending_after_the_upgrade() {
     let (_dir, engine, session, id) = engine_wallet();
+    from_an_earlier_version(&session, id);
     give_me(&engine, &session, id);
     let [unverified, bare, verified, mined, received] = [11, 12, 13, 14, 15].map(tx);
     let sent = payment(PaymentDirection::Sent, PaymentStatus::Confirmed);
@@ -374,6 +401,7 @@ fn a_confirmed_sent_payment_without_a_verified_lock_or_block_is_pending_after_th
 #[test]
 fn the_recheck_runs_once_per_wallet() {
     let (_dir, engine, session, id) = engine_wallet();
+    from_an_earlier_version(&session, id);
     give_me(&engine, &session, id);
     let [first, later] = [21, 22].map(tx);
     store_locks(
@@ -416,4 +444,23 @@ fn the_recheck_runs_once_per_wallet() {
         PaymentStatus::Confirmed,
         "a payment stored after the pass"
     );
+}
+
+/// A wallet this build registered stores only what this build wrote: its
+/// lock is not re-checked at the next open.
+#[test]
+fn a_wallet_this_build_registers_is_not_rechecked() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let marked = (session.live().unwrap().persister)
+        .get(&ObjectId::Wallet(id.0), MARKER)
+        .unwrap();
+    assert!(marked.is_some(), "a wallet this build registers is marked");
+    let lock = tx(31);
+    store_locks(
+        &session,
+        id,
+        &[asset_lock(&lock, AssetLockStatus::InstantSendLocked)],
+    );
+    let session = reopen(&engine, session);
+    assert_ready(&tracked(&engine, &session, id), &lock, "this build's lock");
 }

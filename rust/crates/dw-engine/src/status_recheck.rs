@@ -11,8 +11,8 @@
 //! Once per wallet, after the persister has upgraded `wallet.sqlite` and
 //! before any wallet loads, each unconsumed asset lock in that status whose
 //! funding transaction the wallet's store holds neither mined nor with a
-//! lock row stored as verified (naming it) goes back to `Broadcast` with no
-//! proof: a resume then waits for a verified lock or a ChainLock, and its
+//! lock row stored as verified (naming it, and the lock its proof carries)
+//! goes back to `Broadcast` with no proof: a resume then waits for a verified lock or a ChainLock, and its
 //! inputs stay out of coin selection as a pending lock's do. Each sent
 //! payment stored `Confirmed` whose transaction is the same goes back to
 //! `Pending`, which reconciliation settles once the store holds it mined or
@@ -21,26 +21,31 @@
 //! only when a wallet to check has a lock stored in that status; both
 //! writes go through the persister. The wallet's marker is written once
 //! they are committed, in the wallet's metadata in `wallet.sqlite`, so a
-//! store put back from a backup is checked again. A wallet whose pass
+//! store put back from a backup is checked again; a wallet this build
+//! registers is marked then. A wallet whose pass
 //! fails is left as it was and checked at the next open.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use dashcore::{OutPoint, Txid};
-use dpp::prelude::Identifier;
-use platform_wallet::AssetLockStatus;
+use dashcore::{InstantLock, OutPoint, Txid};
+use dpp::prelude::{AssetLockProof, Identifier};
 use platform_wallet::changeset::{
     AssetLockChangeSet, AssetLockEntry, ClientStartState, PlatformWalletChangeSet,
     PlatformWalletPersistence,
 };
 use platform_wallet::wallet::identity::{PaymentDirection, PaymentEntry, PaymentStatus};
+use platform_wallet::{AssetLockStatus, TrackedAssetLock};
 use platform_wallet_storage::{KvStore, ObjectId, SqlitePersister};
+use rusqlite::OptionalExtension;
 
 use crate::WalletId;
 
 /// The wallet's metadata key, set once its pass has committed.
 pub(crate) const MARKER: &str = "dw_engine.stored_status_recheck";
+
+/// One identity's payments, by txid.
+type Payments = BTreeMap<String, PaymentEntry>;
 
 /// What one wallet's pass put back.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -89,6 +94,27 @@ pub(crate) fn recheck(
     done
 }
 
+/// Marks a wallet this build has just registered: what it stores is this
+/// build's. One that already stores a status the pass re-checks (rows kept
+/// from before the open whose pass did not finish) is left to the next
+/// open's pass.
+pub(crate) fn mark_registered(persister: &SqlitePersister, db_path: &Path, wallet: WalletId) {
+    let scope = ObjectId::Wallet(wallet.0);
+    let marked = (|| {
+        if (persister.get(&scope, MARKER).map_err(err)?).is_some() {
+            return Ok(());
+        }
+        let conn = open(db_path).map_err(err)?;
+        if has_locked(&conn, wallet).map_err(err)? || !confirmed_sent(&conn, wallet)?.is_empty() {
+            return Ok(());
+        }
+        persister.put(&scope, MARKER, &[1]).map_err(err)
+    })();
+    if let Err(e) = marked {
+        tracing::warn!(wallet_id = %wallet, error = %e, "stored status re-check: a new wallet was not marked; checked at the next open");
+    }
+}
+
 fn open(db_path: &Path) -> rusqlite::Result<rusqlite::Connection> {
     let conn = rusqlite::Connection::open_with_flags(
         db_path,
@@ -125,7 +151,7 @@ fn recheck_wallet(
         *loaded = Some(state);
         judged?;
     }
-    let mut payments: BTreeMap<Identifier, BTreeMap<String, PaymentEntry>> = BTreeMap::new();
+    let mut payments: BTreeMap<Identifier, Payments> = BTreeMap::new();
     for (identity, stored) in confirmed_sent(conn, wallet)? {
         for (txid, mut payment) in stored {
             let Ok(parsed) = txid.parse::<Txid>() else {
@@ -165,7 +191,7 @@ fn judge_locks(
     let stored = (state.wallets.get(&wallet.0)).ok_or("the wallet did not load")?;
     for (&outpoint, lock) in stored.unused_asset_locks.values().flatten() {
         if lock.status != AssetLockStatus::InstantSendLocked
-            || settled(conn, wallet, &outpoint.txid).map_err(err)?
+            || lock_settled(conn, wallet, lock).map_err(err)?
         {
             continue;
         }
@@ -191,7 +217,7 @@ fn has_locked(conn: &rusqlite::Connection, wallet: WalletId) -> rusqlite::Result
 fn confirmed_sent(
     conn: &rusqlite::Connection,
     wallet: WalletId,
-) -> Result<Vec<(Identifier, BTreeMap<String, PaymentEntry>)>, String> {
+) -> Result<Vec<(Identifier, Payments)>, String> {
     let mut stmt = (conn.prepare(
         "SELECT identity_id, entry_blob, entry_format FROM identities WHERE wallet_id = ?1",
     ))
@@ -210,7 +236,7 @@ fn confirmed_sent(
         let (id, blob, format) = row.map_err(err)?;
         let id = <[u8; 32]>::try_from(id).map_err(|_| "an identity key of the wrong size")?;
         let entry = platform_wallet_storage::sqlite::decode_identity(&blob, format).map_err(err)?;
-        let confirmed: BTreeMap<String, PaymentEntry> = (entry.dashpay_payments.into_iter())
+        let confirmed: Payments = (entry.dashpay_payments.into_iter())
             .filter(|(_, p)| {
                 p.direction == PaymentDirection::Sent && p.status == PaymentStatus::Confirmed
             })
@@ -225,24 +251,54 @@ fn confirmed_sent(
 /// The wallet's store holds `txid` mined, or with a lock row stored as
 /// verified that names it, as the store reads one.
 fn settled(conn: &rusqlite::Connection, wallet: WalletId, txid: &Txid) -> rusqlite::Result<bool> {
-    let key = rusqlite::params![wallet.0.as_slice(), AsRef::<[u8]>::as_ref(txid)];
-    let mined: bool = conn.query_row(
+    Ok(mined(conn, wallet, txid)? || verified_lock(conn, wallet, txid)?.is_some())
+}
+
+fn mined(conn: &rusqlite::Connection, wallet: WalletId, txid: &Txid) -> rusqlite::Result<bool> {
+    conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM core_transactions WHERE wallet_id = ?1 AND txid = ?2 \
          AND (height IS NOT NULL OR finalized <> 0))",
-        key,
+        rusqlite::params![wallet.0.as_slice(), AsRef::<[u8]>::as_ref(txid)],
         |r| r.get(0),
-    )?;
-    if mined {
+    )
+}
+
+/// `txid`'s lock row stored as verified, when it names `txid`.
+fn verified_lock(
+    conn: &rusqlite::Connection,
+    wallet: WalletId,
+    txid: &Txid,
+) -> rusqlite::Result<Option<InstantLock>> {
+    let blob: Option<Vec<u8>> = conn
+        .query_row(
+            "SELECT islock_blob FROM core_instant_locks \
+             WHERE wallet_id = ?1 AND txid = ?2 AND verified = 1",
+            rusqlite::params![wallet.0.as_slice(), AsRef::<[u8]>::as_ref(txid)],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok((blob.as_deref())
+        .and_then(crate::history_ops::decode_lock)
+        .filter(|lock| lock.txid == *txid))
+}
+
+/// An InstantSend-locked asset lock stays as it is when its funding is
+/// mined, or when the store's verified lock for it is the one its proof
+/// carries.
+fn lock_settled(
+    conn: &rusqlite::Connection,
+    wallet: WalletId,
+    lock: &TrackedAssetLock,
+) -> rusqlite::Result<bool> {
+    let txid = &lock.out_point.txid;
+    if mined(conn, wallet, txid)? {
         return Ok(true);
     }
-    let mut stmt = conn.prepare(
-        "SELECT islock_blob FROM core_instant_locks WHERE wallet_id = ?1 AND txid = ?2 AND verified = 1",
-    )?;
-    let blobs = stmt.query_map(key, |r| r.get::<_, Vec<u8>>(0))?;
-    for blob in blobs {
-        if crate::history_ops::decode_lock(&blob?).is_some_and(|lock| lock.txid == *txid) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let Some(verified) = verified_lock(conn, wallet, txid)? else {
+        return Ok(false);
+    };
+    Ok(match &lock.proof {
+        Some(AssetLockProof::Instant(proof)) => *proof.instant_lock() == verified,
+        _ => true,
+    })
 }
