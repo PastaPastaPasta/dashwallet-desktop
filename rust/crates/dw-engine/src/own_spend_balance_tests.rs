@@ -6775,7 +6775,7 @@ fn an_own_locked_payment_does_not_block_a_release_for_the_session() {
         spendable(&engine, &session, id, d),
     );
     assert!(
-        !in_session.0 && in_session.1,
+        !in_session.0 && in_session.2 == (0, 0, false) && !restarted.0 && restarted.1,
         "in_session(held, offered, report)={in_session:?} restarted(held, offered)={restarted:?}"
     );
 }
