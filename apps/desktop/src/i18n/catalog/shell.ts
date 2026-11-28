@@ -8,6 +8,8 @@ export const shell = {
   },
   toolbar: {
     wallet: "Wallet",
+    walletNamed: "Wallet, {name}",
+    manageWallets: "Manage wallets…",
     notifications: "Notifications",
     notificationsUnread: { one: "Notifications, {count} unread", other: "Notifications, {count} unread" },
     showBalance: "Show balance",

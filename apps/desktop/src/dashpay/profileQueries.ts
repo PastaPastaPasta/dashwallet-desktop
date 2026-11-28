@@ -105,13 +105,14 @@ export function useSetContactPictures() {
  * picture that does not match its profile, a failed fetch, or (for another user) the toggle off,
  * when nothing is read at all (D13). `own`: one of the wallet's identities, which the engine
  * serves from its cache whatever the toggle. */
-export function useAvatar(identity: string | null, size: AvatarSizeName, own = false): string | null {
+export function useAvatar(identity: string | null, size: AvatarSizeName, own = false, walletId?: string): string | null {
   const b = useBackend();
   const scope = useContext(PictureScope);
-  const enabled = scope !== null && identity !== null && (own || scope.others);
+  const targetWalletId = walletId ?? scope?.walletId ?? null;
+  const enabled = targetWalletId !== null && identity !== null && (own || (scope?.others ?? false));
   const q = useQuery({
-    queryKey: profileKeys.avatar(scope?.walletId ?? "", identity ?? "", size),
-    queryFn: () => b.dashpayAvatar(scope!.walletId, identity!, size),
+    queryKey: profileKeys.avatar(targetWalletId ?? "", identity ?? "", size),
+    queryFn: () => b.dashpayAvatar(targetWalletId!, identity!, size),
     enabled,
     retry: false,
     staleTime: 600_000,

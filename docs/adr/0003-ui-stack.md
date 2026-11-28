@@ -219,13 +219,17 @@ same file.
 3. **The WCAG AA palette (DEC-36)** is in UX-SPEC §2.1a, in `Roles.swift` (`RoleAA`, `DashOpacityAA`),
    in the generated CSS, and pinned by a Swift test. Both stacks use it. The ratios are in UX-SPEC
    §2.1a.
-4. **The renderer choice on Linux without a GPU** (`dw_app::webkit_renderer_without_gpu`).
+4. **The DMA-BUF renderer choice on Linux** (`dw_app::webkit_renderer_defaults`).
    - With no `/dev/dri/renderD*` device, the app sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` itself
      before GTK starts. The harnesses never set it.
    - WebKitGTK's DMA-BUF renderer falls back to slow software rendering there. The fallback costs
      about 1 s of first paint and about 170 MB of PSS (interleaved runs in
      `linux/renderer-variants.txt`).
-   - Machines with a GPU are unaffected.
+   - It also sets it when the NVIDIA proprietary driver is present (`/proc/driver/nvidia/version`,
+     `/sys/module/nvidia`, `/sys/bus/pci/drivers/nvidia` or a `/dev/nvidia<N>` device): the DMA-BUF
+     renderer crashes there with "Could not create GBM EGL display" (#1341).
+   - A value the user set, `0` included, is kept.
+   - Other machines with a GPU keep the default.
 5. **U3c at 1000×620**, not the configured 1280×820, for the reason given under U3c.
 6. **The U5 split (DEC-36).** E-HIST has not landed. `history_page` and wallet open are therefore
    engine-bound and are reported apart from the UI's cost (see below).

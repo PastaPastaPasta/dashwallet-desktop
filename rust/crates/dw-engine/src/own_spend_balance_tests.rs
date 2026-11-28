@@ -19,7 +19,9 @@ use super::own_spend_disk_tests::{
     sent_marks, spendable, start_offline_spv, store_raw, synced, utxo, wait_stored,
     wallet_funded_unmined,
 };
-use super::{balances, engine_wallet, instant_lock, mempool, mined, reopen, wait_stored_locked};
+use super::{
+    balances, engine_wallet, instant_lock, mempool, mined, relay, reopen, wait_stored_locked,
+};
 use crate::send::CoinSource;
 use crate::session::NetworkSession;
 use crate::{Engine, WalletBalances, WalletId};
@@ -2680,7 +2682,9 @@ fn a_payment_abandoned_and_then_locked_is_left_by_the_load() {
     wait_stored(&session, id, &[p.txid()]);
     abandon(&engine, &session, id, p.txid());
     let session = reopen(&engine, session);
-    mempool(&engine, &session, id, &p);
+    // The abandon survived the restart, so a plain relay is not counted.
+    // The InstantSend lock settles it and the payment counts again.
+    relay(&engine, &session, id, &p);
     instant_lock(&engine, &session, id, &p);
     wait_stored_locked(&session, id, p.txid());
     let change = change_of(&p, &own_scripts(&engine, &session, id));
@@ -2719,7 +2723,7 @@ fn a_locked_payment_whose_abandon_mark_is_damaged_keeps_its_coin_out() {
     wait_stored(&session, id, &[p.txid()]);
     abandon(&engine, &session, id, p.txid());
     let session = reopen(&engine, session);
-    mempool(&engine, &session, id, &p);
+    relay(&engine, &session, id, &p);
     instant_lock(&engine, &session, id, &p);
     wait_stored_locked(&session, id, p.txid());
     (session.live().unwrap().appdb)

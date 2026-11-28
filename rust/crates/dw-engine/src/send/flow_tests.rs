@@ -7094,6 +7094,36 @@ fn a_fork_before_a_resumed_replay_is_published_ends_it_at_the_new_tip() {
     assert!(again.is_ok(), "{again:?}");
 }
 
+/// #1307: a rescan whose scan is back at its old height before the rescan
+/// is published ends then, with no later height.
+#[test]
+fn a_rescan_back_before_it_is_published_ends_with_no_later_height() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.store_heights(1_000, 1_000);
+    f.advance(1_000);
+    f.commit(1_000).unwrap();
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *f.session.hub.pause_publish.lock().unwrap() = Some(Arc::clone(&pause));
+    let rescan = {
+        let (s, id) = (Arc::clone(&f.session), f.wallet);
+        f.session
+            .rt
+            .spawn(async move { s.start_rescan(vec![id], 400, |_| 400).await })
+    };
+    eventually("the rescan's pause", || {
+        pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+    });
+    assert!(f.synced() < 1_000, "the rescan rewound");
+    f.advance(1_000);
+    pause.release.notify_one();
+    f.engine.block_on(rescan).unwrap().unwrap();
+    assert!(
+        f.session.rescan_progress().unwrap().is_none(),
+        "the rescan is back"
+    );
+}
+
 /// A fork to 900 between a rescan's rewind and its publication: the
 /// rescan ends at 900, and a new one is not refused.
 #[test]

@@ -4,7 +4,9 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { WalletSummary } from "../../api/generated/WalletSummary";
+import { useWalletDashPayInfoMap } from "../../api/queries";
 import { DashButton } from "../../components/basics";
+import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { FONT_SIZES, type ConsoleModel } from "../../tools/console";
@@ -14,6 +16,7 @@ import { FONT_SIZES, type ConsoleModel } from "../../tools/console";
 export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: WalletSummary[] }) {
   const t = useT();
   useModel(model);
+  const dashpayMap = useWalletDashPayInfoMap(model.wallets.map((w) => w.walletId));
   const [line, setLine] = useState("");
   const log = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -63,7 +66,7 @@ export function ConsoleTab({ model, wallets }: { model: ConsoleModel; wallets: W
               <option value="">{t("tools.console.noWallet")}</option>
               {model.wallets.map((w) => (
                 <option key={w.walletId} value={w.walletId}>
-                  {w.name}
+                  {walletDisplayName(w.name, dashpayMap.get(w.walletId)?.mainName)}
                 </option>
               ))}
             </select>

@@ -258,8 +258,8 @@ impl NetworkSession {
                 .appdb_op(move |db| crate::tx_actions::load_swept_by(db, wallet))
                 .await?;
             let finality = self
-                .finality(|at_most| {
-                    crate::history::rival_spender_heights(&[&history], &[&swept_by], extra, at_most)
+                .finality(|_| {
+                    super::super::protx::ops::finality_heights(&history, &swept_by, extra)
                 })
                 .await;
             let chainlock = (applied.max(self.hub.tracker().chainlock_height()))

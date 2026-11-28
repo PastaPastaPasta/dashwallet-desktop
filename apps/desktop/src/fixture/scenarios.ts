@@ -1813,6 +1813,14 @@ const SCENARIOS = {
     attributePayments(w);
     return w;
   },
+  /** An existing identity with a single username (@alice) and credits ready to add another username. */
+  "dashpay-one-username": (t) => {
+    const w = base(t);
+    const dp = registered();
+    dp.journal = [];
+    w.dashpay = dp;
+    return w;
+  },
   /** `dashpay-registered` where this build cannot spend from Shielded: Pay a contact's Shielded row says so. */
   "dashpay-registered-spends-off": (t) => {
     const w = base(t);

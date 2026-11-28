@@ -135,7 +135,6 @@ test("IOS-067 / IOS-068: Confirm & pay, the progress through its steps on the pa
   await complete(page, draft);
   await expect(screen(page)).toHaveAttribute("data-kind", "done");
   await expect(screen(page).locator("h2")).toHaveText(`Welcome to DashPay, @${LABEL}`);
-  await expect(page.getByTestId("toolbar-chip")).toContainText(`@${LABEL}`);
   await page.getByTestId("registration-wallet").click();
   await expect(page.getByTestId("hero")).toBeVisible();
   await toJoin(page);
@@ -328,7 +327,8 @@ test("IOS-068 contested: I accept before paying, then voting has begun", async (
   await complete(page, await draftOf(page));
   await expect(screen(page)).toHaveAttribute("data-kind", "voting");
   await expect(screen(page).locator("h2")).toHaveText("Voting for your username has begun");
-  await expect(page.getByTestId("toolbar-chip")).toContainText("Pending");
+  await page.getByTestId("toolbar-wallet-picker").click();
+  await expect(page.getByTestId("toolbar-menu-profile")).toContainText("Pending");
 });
 
 test("IOS-068 failures: a retryable stop continues the same registration; a refused name keeps the identity and pays the next one from credits", async ({ page }) => {

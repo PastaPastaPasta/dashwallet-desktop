@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, authorize, fixtureUrl, fontsReady, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 async function openPay(page: Page, scenario: string, theme: Theme = "light") {
   const errors = trackPageErrors(page);
@@ -197,7 +197,7 @@ test("Switching wallets clears an ordinary recipient draft", async ({ page }) =>
   await openPay(page, "dashpay-two-wallets");
   await searchFor(page, "bob");
   await expect(page.getByTestId("pay-picker-row").first()).toBeVisible();
-  await page.getByTestId("toolbar-wallet-picker").selectOption({ index: 1 });
+  await selectWallet(page, { index: 1 });
   await expect(searchField(page)).toHaveValue("");
   await expect(page.getByTestId("pay-recipient-popover")).toHaveCount(0);
 });
@@ -207,7 +207,7 @@ test("PAY-6 a wallet switch after a payment link keeps the linked address", asyn
   const address = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
   await page.evaluate((a) => window.__dwFixture!.deliverLinks([{ kind: "pay", uri: { address: a, amount: null, label: null, message: null }, username: null }]), address);
   await expect(page.getByTestId("pay-address")).toHaveValue(address);
-  await page.getByTestId("toolbar-wallet-picker").selectOption({ index: 1 });
+  await selectWallet(page, { index: 1 });
   await expect(page.getByTestId("pay-address")).toHaveValue(address);
 });
 
@@ -217,7 +217,7 @@ test("PAY-6 a link's form is gone once Pay is left; wallet switches keep the for
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
   await goToPay(page);
   await expect(page.getByTestId("pay-address")).toHaveValue("");
-  await page.getByTestId("toolbar-wallet-picker").selectOption({ index: 1 });
+  await selectWallet(page, { index: 1 });
 });
 
 test("PAY-6 a contact picked on Pay is gone once Pay is left; the next visit has an empty field", async ({ page }) => {
