@@ -17,7 +17,7 @@ import { percentText } from "../format/sync";
 import { useT } from "../i18n";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
 import { useModel } from "../onboarding/model";
-import { isCode, SHIELDED_COPY as C, shieldedCanChange, shieldedErrorText, shieldedFor, type ShieldedFlow } from "../shielded/flow";
+import { isCode, pendingSpendOutcome, SHIELDED_COPY as C, shieldedCanChange, shieldedErrorText, shieldedFor, type ShieldedFlow } from "../shielded/flow";
 import { sendMax, sendMaxLine } from "../shielded/sendMax";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff, spendsOffText } from "../shielded/spends";
 import { SHIELDED_SYNC_COPY, scanShare, shieldedReceiveGate, shieldedSyncing, shieldedSyncText, shieldedWait, shieldedWaitText } from "../shielded/syncing";
@@ -351,19 +351,16 @@ function Outcome({ flow, fmt, steps }: { flow: ShieldedFlow; fmt: ReturnType<typ
   if (r.kind === "shield") {
     const s = r.outcome.state;
     if (s.kind === "applied") ({ title, text } = { title: C.done.add.title, text: C.done.add.text(fmt.credits(s.balance)) });
-    else if (s.kind === "proofWaiting") ({ title, text } = C.done.waiting);
+    else if (s.kind === "proofWaiting") return null;
     else if (s.kind === "consumptionUnknown") ({ title, text } = C.done.checking);
     else {
       title = C.done.notApplied.title;
       text = steps.some((step) => step.state === "failed") ? tr("transfer.shielded.progress.finishLock") : C.done.notApplied.text(s.error);
     }
   } else if (r.outcome.state === "pending") {
-    if (r.outcome.pendingReason?.kind === "poolTooSmall") {
-      ({ title, text } = C.done.poolTooSmall);
-    } else {
-      title = C.done.unconfirmed.title;
-      text = flow.kind === "send" ? C.done.unconfirmed.text : tr("transfer.shielded.done.moveUnconfirmed");
-    }
+    const copy = pendingSpendOutcome(r.outcome.pendingReason);
+    if (!copy) return null;
+    ({ title, text } = copy);
   } else if (flow.kind === "toPlatform") {
     ({ title } = C.done.toPlatform);
     text = C.done.toPlatform.text(r.outcome.to);
