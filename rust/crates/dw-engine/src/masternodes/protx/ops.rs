@@ -1451,14 +1451,15 @@ impl NetworkSession {
                 Ok((changed, release))
             })
             .await?;
-        let unlocked = self.unlock_in_library(wallet, &release).await?;
-        if locked || !unlocked.is_empty() {
+        let unlocked = self.unlock_in_library(wallet, &release).await;
+        if locked || unlocked.as_ref().is_ok_and(|u| !u.is_empty()) {
             self.hub.pump.mark_balances(wallet);
         }
-        Ok(unlocked)
+        unlocked
     }
 
-    /// Takes `outpoints` out of the library's lock set for this session;
+    /// Takes `outpoints` out of the library's lock set for this session and,
+    /// under the same manager guard, hands the hub the recomputed balances;
     /// returns those that were in it.
     async fn unlock_in_library(
         &self,
@@ -1473,10 +1474,14 @@ impl NetworkSession {
         let info = guard
             .get_wallet_info_mut(&wallet.0)
             .ok_or_else(|| EngineError::WalletNotFound(wallet.to_string()))?;
-        Ok((outpoints.iter())
+        let unlocked: Vec<OutPoint> = (outpoints.iter())
             .filter(|o| info.core_wallet.unlock_outpoint(o))
             .copied()
-            .collect())
+            .collect();
+        if !unlocked.is_empty() {
+            self.hub.apply_balance_read(wallet, &info.core_wallet);
+        }
+        Ok(unlocked)
     }
 }
 
@@ -1810,5 +1815,56 @@ mod tests {
         assert_eq!(read(&history, None), sent, "P locked, no ChainLock");
         assert_eq!(read(&history, Some(6)), sent, "below the ChainLock");
         assert_eq!(read(&history, Some(7)), beaten(7), "P locked, ChainLocked");
+    }
+
+    /// A release mark holds while it covers every ProRegTx naming its coin; a
+    /// mark from before the value named them (a timestamp) covers nothing,
+    /// and a name that isn't an outpoint never holds.
+    #[test]
+    fn live_releases_hold_only_over_the_registrations_they_cover() {
+        let coin = OutPoint::new(Txid::from_byte_array([1; 32]), 0);
+        let (a, b) = (
+            Txid::from_byte_array([0xa; 32]),
+            Txid::from_byte_array([0xb; 32]),
+        );
+        let name = format!("{RELEASED}{}-{}", coin.txid, coin.vout);
+        let marks = |value: &str| {
+            vec![
+                (name.clone(), value.to_string()),
+                (
+                    format!("{RELEASED}not-an-outpoint"),
+                    release_value(&[a].into()),
+                ),
+            ]
+        };
+        let regs = |txids: &[Txid]| HashMap::from([(coin, txids.iter().copied().collect())]);
+        let only_a = release_value(&[a].into());
+        assert_eq!(
+            live_releases(marks(&only_a), &regs(&[a])),
+            HashSet::from([name.clone()])
+        );
+        assert!(
+            live_releases(marks(&only_a), &regs(&[a, b])).is_empty(),
+            "re-registered"
+        );
+        let both = release_value(&[a, b].into());
+        assert_eq!(
+            live_releases(marks(&both), &regs(&[a, b])),
+            HashSet::from([name.clone()])
+        );
+        assert_eq!(
+            live_releases(marks(&only_a), &regs(&[a])),
+            HashSet::from([name.clone()]),
+            "the re-registration abandoned"
+        );
+        assert!(
+            live_releases(marks("1795868381"), &regs(&[a])).is_empty(),
+            "legacy"
+        );
+        assert_eq!(
+            live_releases(marks("1795868381"), &HashMap::new()),
+            HashSet::from([name]),
+            "legacy, no ProRegTx names the coin"
+        );
     }
 }
