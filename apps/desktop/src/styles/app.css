@@ -7773,3 +7773,32 @@ button.bell-row-open:focus-visible {
 .connected-app-critical {
   margin: var(--dw-space-xxs) 0 0;
 }
+
+.connect-entry-form .sheet-text,
+.connect-entry-form .field-hint,
+.connect-entry-form .form-problem {
+  margin: 0;
+}
+
+.connect-entry-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--dw-space-s);
+}
+
+.connect-entry-row input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.connect-entry-scan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+}
+
+.connect-entry-scan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space-s);
+}

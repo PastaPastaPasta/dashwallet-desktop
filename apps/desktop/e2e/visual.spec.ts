@@ -1573,6 +1573,35 @@ for (const theme of THEMES) {
   }
 }
 
+// "Connect an app" entry sheet: empty, pasted valid link, and invalid-link error.
+const CONNECT_ENTRY: Record<string, (page: Page) => Promise<unknown>> = {
+  empty: async (page) => {
+    await page.getByTestId("connect-app-no-return").waitFor();
+  },
+  pasted: async (page) => {
+    await page.getByTestId("connect-app-input").fill("dashpay://connect?v=2&fixture=1");
+    await expect(page.getByTestId("connect-app-submit")).toBeEnabled();
+  },
+  error: async (page) => {
+    await page.getByTestId("connect-app-input").fill("https://example.com/not-a-connect-link");
+    await page.getByTestId("connect-app-submit").click();
+    await page.getByTestId("connect-app-error").waitFor();
+  },
+};
+
+for (const theme of THEMES) {
+  for (const [name, reach] of Object.entries(CONNECT_ENTRY)) {
+    test(`visual connect-entry-${name} ${theme}`, async ({ page }) => {
+      await openIdentities(page, "dashpay-connected-apps", theme);
+      await page.getByTestId("connected-apps-connect").click();
+      await page.getByTestId("connect-app-sheet").waitFor();
+      await reach(page);
+      await page.mouse.move(0, 0);
+      await shoot(page, `connect-entry-${name}`, theme);
+    });
+  }
+}
+
 // The way out of a held Platform item: Move to Dash wallet on a held payment's details and its
 // Confirm line, and the cancel of a held move or contact payment, from Confirm to its outcome.
 const openDetails = async (page: Page, txid: string) => {

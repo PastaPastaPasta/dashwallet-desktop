@@ -171,10 +171,30 @@ export function applyLink(route: LinkRoute) {
 }
 
 /** Routes a typed or dropped link (File ▸ Open URI…, a drop on the window, QT-019) as a clicked one
- * is, and opens it: why it did not open, or `null` when it did. A refusal of the call is said too. */
-export async function openLinkText(backend: Pick<Backend, "routeLink">, network: string, text: string): Promise<string | null> {
+ * is, and opens it: why it did not open, or `null` when it did. A refusal of the call is said too.
+ * When `only` is `"appConnect"`, only an App Connect sign-in request opens; any other link returns
+ * an inline error without opening or stashing it. */
+export async function openLinkText(
+  backend: Pick<Backend, "routeLink">,
+  network: string,
+  text: string,
+  options?: { only?: "appConnect" },
+): Promise<string | null> {
+  if (options?.only === "appConnect" && /^dashpay:\/\/invite(?:[/?#]|$)/i.test(text.trim())) {
+    return t("dashpay.connect.entry.notConnectLink");
+  }
   try {
     const route = await backend.routeLink(network, text);
+    if (options?.only === "appConnect") {
+      if (route.kind === "appConnect") {
+        applyLink(route);
+        return null;
+      }
+      if (route.kind === "rejected" && (route.reason.kind === "connect" || route.reason.kind === "tooLong")) {
+        return linkProblem(route);
+      }
+      return t("dashpay.connect.entry.notConnectLink");
+    }
     const why = linkProblem(route);
     if (!why) applyLink(route);
     return why;
