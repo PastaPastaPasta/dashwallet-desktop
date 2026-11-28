@@ -11,22 +11,32 @@ const SIZES = [
   { name: "default", width: 1280, height: 820 },
 ] as const;
 
-/** The user can reach `target`: scrolled to (Playwright's actionability scroll), nothing covers it,
- * no box the user cannot scroll was scrolled to show it, and it lies whole in the viewport. */
+/** The user can reach `target`: scrolled to (Playwright's actionability scroll), nothing covers its
+ * centre, no box the user cannot scroll was scrolled to show it, and its whole box lies inside the
+ * viewport and inside every ancestor that clips it. */
 async function reachable(target: Locator) {
   await expect(target).toBeVisible();
-  await target.click({ trial: true });
+  await target.click({ trial: true, timeout: 5_000 });
   const problem = await target.evaluate((el) => {
     const doc = document.scrollingElement;
     if (doc && (doc.scrollTop !== 0 || doc.scrollLeft !== 0)) return "the document was scrolled";
+    const r = el.getBoundingClientRect();
+    const inside = (b: { top: number; left: number; bottom: number; right: number }) =>
+      r.top >= b.top - 1 && r.left >= b.left - 1 && r.bottom <= b.bottom + 1 && r.right <= b.right + 1;
+    if (!inside({ top: 0, left: 0, bottom: innerHeight, right: innerWidth })) return `outside the viewport: ${JSON.stringify(r)}`;
     for (let a = el.parentElement; a; a = a.parentElement) {
       const style = getComputedStyle(a);
-      const scrolls = /auto|scroll/.test(`${style.overflowX} ${style.overflowY}`);
-      if (!scrolls && (a.scrollTop !== 0 || a.scrollLeft !== 0)) return `a box the user cannot scroll (.${a.className}) was scrolled`;
+      const name = a.getAttribute("class") ?? a.tagName;
+      const scrollsX = /auto|scroll/.test(style.overflowX);
+      const scrollsY = /auto|scroll/.test(style.overflowY);
+      if ((!scrollsY && a.scrollTop !== 0) || (!scrollsX && a.scrollLeft !== 0)) return `a box the user cannot scroll (${name}) was scrolled`;
+      if (style.overflowX !== "visible" || style.overflowY !== "visible") {
+        const b = a.getBoundingClientRect();
+        const box = { top: b.top + a.clientTop, left: b.left + a.clientLeft, bottom: b.top + a.clientTop + a.clientHeight, right: b.left + a.clientLeft + a.clientWidth };
+        if (!inside(box)) return `clipped by ${name}`;
+      }
     }
-    const r = el.getBoundingClientRect();
-    const whole = r.top >= -1 && r.left >= -1 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1;
-    return whole ? null : `outside the viewport: ${JSON.stringify(r)}`;
+    return null;
   });
   expect(problem).toBeNull();
 }
