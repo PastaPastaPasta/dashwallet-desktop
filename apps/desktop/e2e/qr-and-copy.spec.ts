@@ -1,22 +1,34 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
 import { fixtureUrl, openToolsTab, trackPageErrors } from "./helpers";
 
-// Always QR, always button (owner 11-28): every place that hands an address, a payment link or a
-// DashPay link to someone else shows a QR code and a copy button together, on every window size
-// down to the window's minimum (tauri.conf.json minWidth × minHeight), never one without the other.
+// Always QR, always button (owner 11-28): every place that hands an address, a payment link, a
+// DashPay link or an xpub to someone else shows a QR code and a copy button, each one reachable by
+// the user, at every window size down to the window's minimum (tauri.conf.json minWidth × minHeight).
 
 const SIZES = [
   { name: "minimum", width: 920, height: 600 },
   { name: "default", width: 1280, height: 820 },
 ] as const;
 
-/** On screen once scrolled to. Not ratio 1: WebKit reports 0.975 for a whole button at a fractional x. */
-async function reachable(...targets: Locator[]) {
-  for (const target of targets) {
-    await expect(target).toBeVisible();
-    await target.scrollIntoViewIfNeeded();
-    await expect(target).toBeInViewport({ ratio: 0.9 });
-  }
+/** The user can reach `target`: scrolled to (Playwright's actionability scroll), nothing covers it,
+ * no box the user cannot scroll was scrolled to show it, and it lies whole in the viewport. */
+async function reachable(target: Locator) {
+  await expect(target).toBeVisible();
+  await target.click({ trial: true });
+  const problem = await target.evaluate((el) => {
+    const doc = document.scrollingElement;
+    if (doc && (doc.scrollTop !== 0 || doc.scrollLeft !== 0)) return "the document was scrolled";
+    for (let a = el.parentElement; a; a = a.parentElement) {
+      const style = getComputedStyle(a);
+      const scrolls = /auto|scroll/.test(`${style.overflowX} ${style.overflowY}`);
+      if (!scrolls && (a.scrollTop !== 0 || a.scrollLeft !== 0)) return `a box the user cannot scroll (.${a.className}) was scrolled`;
+    }
+    const r = el.getBoundingClientRect();
+    const whole = r.top >= -1 && r.left >= -1 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1;
+    return whole ? null : `outside the viewport: ${JSON.stringify(r)}`;
+  });
+  expect(problem).toBeNull();
 }
 
 async function open(page: Page, scenario: string) {
@@ -75,6 +87,16 @@ const SURFACES: Record<string, { scenario: string; show: (page: Page) => Promise
       return [sheet.getByTestId("address-book-qr-code"), sheet.getByRole("button", { name: "Copy payment link" })];
     },
   },
+  "wallet xpub": {
+    scenario: "funded",
+    show: async (page) => {
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
+      await page.getByTestId("settings-tabs-wallets").click();
+      await page.getByTestId(`settings-wallet-${FIXTURE_WALLET_ID.slice(0, 8)}-xpub`).click();
+      const sheet = page.getByTestId("settings-xpub-sheet");
+      return [sheet.getByTestId("settings-xpub-qr"), sheet.getByTestId("settings-xpub-key").getByRole("button")];
+    },
+  },
   "Share username": {
     scenario: "dashpay-registered",
     show: async (page) => {
@@ -101,7 +123,7 @@ for (const size of SIZES) {
       await page.setViewportSize({ width: size.width, height: size.height });
       const errors = await open(page, surface.scenario);
       const [qr, ...buttons] = await surface.show(page);
-      await reachable(qr, ...buttons);
+      for (const target of [qr, ...buttons]) await reachable(target);
       for (const button of buttons) await expect(button).toBeEnabled();
       expect(errors).toEqual([]);
     });
