@@ -310,7 +310,14 @@ pub fn run() {
     shell::protect_secrets(app.handle());
     shell::files::install(app.handle());
     #[cfg(target_os = "linux")]
-    shell::appimage::install(app.env().appimage.map(std::path::PathBuf::from));
+    {
+        let env = app.env();
+        shell::appimage::install(shell::appimage::current(
+            env.appimage.map(Into::into),
+            env.appdir.map(Into::into),
+            std::env::current_exe().ok(),
+        ));
+    }
     if let Err(e) = shell::tray::install(app.handle()) {
         eprintln!("dw-app: tray icon: {e}");
     }
