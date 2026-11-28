@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Route } from "../src/api/generated/Route";
-import { fixtureUrl, fontsReady, THEMES, type Theme } from "./helpers";
+import { EXPLORE_NETWORK, fixtureUrl, fontsReady, openExplore, THEMES, type Theme } from "./helpers";
 
 // Every page, and the panes and sheets that open inside one, fits the window from 1024 px up in
 // both appearances: nothing scrolls sideways, and nothing pokes out of the main pane. Checkboxes
@@ -68,9 +68,10 @@ function overflow(page: Page) {
 }
 
 async function open(page: Page, route: Route, theme: Theme) {
-  await page.goto(fixtureUrl(route === "masternodes" ? "governance" : "dashpay-registered", theme));
+  await page.goto(fixtureUrl(route === "masternodes" ? "governance" : "dashpay-registered", theme, route === "explore" ? EXPLORE_NETWORK : ""));
   await page.getByTestId("toolbar").waitFor();
-  await page.evaluate((route) => window.__dwFixture!.shellCommand({ kind: "navigate", route }), route);
+  if (route === "explore") await openExplore(page);
+  else await page.evaluate((route) => window.__dwFixture!.shellCommand({ kind: "navigate", route }), route);
   await expect(page.getByTestId(`page-${route}`)).toBeVisible();
   await fontsReady(page);
 }

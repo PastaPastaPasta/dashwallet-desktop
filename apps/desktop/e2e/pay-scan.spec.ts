@@ -38,6 +38,8 @@ test("IOS-043 Scan QR on Pay: an image's payment link prefills Pay; a bare addre
   await expect(page.getByTestId("pay-address")).toHaveValue(ADDRESS);
   await expect(page.getByTestId("pay-label")).toHaveValue("Rent");
   expect(await page.evaluate(() => window.__dwFixture!.world.tools.files.dialogs.map((d) => d.purpose))).toEqual(["qrImage"]);
+  // A scan gives Pay to the focus a frame later: typing before that would land in Pay to.
+  await expect(page.getByTestId("pay-address")).toBeFocused();
   // A typed message stays when the link carries none; the link's label and amount fill theirs.
   await page.getByTestId("pay-message").fill("my note");
   await page.getByTestId("pay-scan-image").click();
@@ -45,6 +47,7 @@ test("IOS-043 Scan QR on Pay: an image's payment link prefills Pay; a bare addre
   // Scanning only fills the form: the amount stays editable, and nothing goes without Confirm.
   const amount = page.getByTestId("pay-amount");
   await expect(amount).toHaveValue("0.25000000");
+  await expect(page.getByTestId("pay-address")).toBeFocused();
   await amount.fill("0.3");
   const sent = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "draft_prepare" || c === "draft_broadcast").length);
   const before = await sent();

@@ -55,7 +55,7 @@ function ctx(network: NetworkInfo, shares: SharedShares, standbys: Standby[]): M
 /** The standbys in each state with a send: immediate only (early), full (valid), and "Send it". */
 const STANDBYS: [string, SharedShares, Standby[], string][] = [
   ["early", sharedShares({}), [standbyPair()], `${D}.sendImmediate`],
-  ["full valid", sharedShares({ fullValidNow: true }), [standbyPair()], `${D}.sendFull`],
+  ["full valid", sharedShares({ fullValidNow: true }), [standbyPair(undefined, { sendable: "full" })], `${D}.sendFull`],
   ["only immediate held", sharedShares({ fullValidNow: true }), [standbyPair(undefined, { full: false })], `${D}.sendIt`],
 ];
 

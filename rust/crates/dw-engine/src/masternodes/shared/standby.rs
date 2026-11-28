@@ -189,10 +189,50 @@ fn variant_of(v: Variant) -> StandbyVariant {
     }
 }
 
+/// The variant `send_standby` would accept for `row` at `spend_height`
+/// against `mn`, running the exact same validity, `standby::check`,
+/// relay-fee and dust-output checks as `send_standby` (#1001).
+fn sendable_variant(
+    row: &StandbyRow,
+    mn: &SharedMn<'_>,
+    spend_height: u32,
+) -> Option<StandbyVariant> {
+    let full_valid = standby::full_valid(mn, spend_height);
+    let (variant, bytes) = match (
+        full_valid,
+        row.full_tx.as_deref(),
+        row.immediate_tx.as_deref(),
+    ) {
+        (true, Some(bytes), _) => (StandbyVariant::Full, bytes),
+        (_, _, Some(bytes)) => (StandbyVariant::Immediate, bytes),
+        _ => return None,
+    };
+    let tx = SpecialTx::from_bytes(bytes).ok()?;
+    let checked = standby::check(&tx, mn, spend_height).ok()?;
+    if variant_of(checked.variant) != variant {
+        return None;
+    }
+    if check_relay_fee_of_size(tx.to_bytes().len(), checked.fee).is_err() {
+        return None;
+    }
+    let actor = mn.shares.get(usize::from(checked.actor))?;
+    if actor_warnings(checked.actor_output, &actor.refund_script)
+        .contains(&SharedWarning::ActorOutputDust)
+    {
+        return None;
+    }
+    Some(variant)
+}
+
 /// A stored row's description: no bytes (m-22). `full_valid_from` is the
 /// registration's current block plus the period when the history holds
 /// it, not the height stored, which a reorg may have moved (review r1 n-1).
-fn standby_of(row: &StandbyRow, full_valid_from: Option<u32>, penalty: Option<u64>) -> Standby {
+fn standby_of(
+    row: &StandbyRow,
+    full_valid_from: Option<u32>,
+    penalty: Option<u64>,
+    sendable: Option<StandbyVariant>,
+) -> Standby {
     Standby {
         pro_tx_hash: row.pro_tx_hash.clone(),
         share_index: row.share_index,
@@ -201,6 +241,7 @@ fn standby_of(row: &StandbyRow, full_valid_from: Option<u32>, penalty: Option<u6
         full_valid_from: full_valid_from.unwrap_or(row.full_valid_from),
         full: row.full_tx.is_some(),
         immediate: row.immediate_tx.is_some(),
+        sendable,
         source: match row.source.as_str() {
             "imported" => StandbySource::Imported,
             _ => StandbySource::Created,
@@ -337,7 +378,7 @@ pub(super) fn in_history(
     hash: [u8; 32],
 ) -> Result<(u32, ProRegTxV3), MasternodesError> {
     let entry = chain
-        .history
+        .history()
         .get(&Txid::from_byte_array(hash))
         .ok_or(MasternodesError::SharedRegistrationUnknown)?;
     let height = entry
@@ -497,14 +538,30 @@ impl NetworkSession {
         let valid_from = history.as_ref().map(|reg| penalty_free_from(&reg.mn()));
         let penalty = chain
             .as_ref()
-            .and_then(|chain| chain.history.get(&Txid::from_byte_array(hash)))
+            .and_then(|chain| chain.history().get(&Txid::from_byte_array(hash)))
             .and_then(|entry| {
                 decode_shared_protx(&hex::encode(dashcore::consensus::serialize(&entry.tx)))
             })
             .map(|(_, registration)| registration.early_penalty.max(0) as u64);
+        let spend_height = {
+            let list_height = self
+                .protx_context(wallet)
+                .await
+                .ok()
+                .and_then(|ctx| ctx.list_height)
+                .unwrap_or(0);
+            let tip = self.hub.tracker().tip_height().unwrap_or(0);
+            list_height.max(tip).saturating_add(1)
+        };
+        let mn = history.as_ref().map(HistoryReg::mn);
         Ok(rows
             .iter()
-            .map(|r| standby_of(r, valid_from, penalty))
+            .map(|r| {
+                let sendable = mn
+                    .as_ref()
+                    .and_then(|mn| sendable_variant(r, mn, spend_height));
+                standby_of(r, valid_from, penalty, sendable)
+            })
             .collect())
     }
 
@@ -708,6 +765,7 @@ impl NetworkSession {
                     &kept,
                     Some(penalty_free_from(&mn)),
                     Some(standby::early_penalty(&mn)),
+                    sendable_variant(&kept, &mn, reg.spend_height),
                 ),
                 variant: variant_of(checked.variant),
                 txid: tx.txid().to_string(),
