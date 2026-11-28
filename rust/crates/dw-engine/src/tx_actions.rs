@@ -2882,6 +2882,46 @@ impl NetworkSession {
                 still_spent
                     .extend(left.flat_map(|(_, e)| e.tx.input.iter().map(|i| i.previous_output)));
             });
+            // The hub may not have heard yet of a block key-wallet processed
+            // (#400): what key-wallet holds under this lock decides. A coin
+            // a ChainLocked record spent before the lock dropped it stays
+            // spent, and so does every input of a planned payment key-wallet
+            // already dropped as beaten, the history not told, unless
+            // key-wallet gave it back: the block that beat it may be
+            // ChainLocked, its record and its observed spends gone. The
+            // sweep's own event frees in the store what it gave back.
+            let unheard: Vec<OutPoint> = self.hub.history.read_wallet(&wallet, |h| {
+                let core = &info.core_wallet;
+                let accounts = core.accounts.all_accounts();
+                let inputs = |t: &Txid| {
+                    (h.txs.get(t).map(|e| &e.tx).or_else(|| copies.get(t)))
+                        .into_iter()
+                        .flat_map(|tx| tx.input.iter().map(|i| i.previous_output))
+                };
+                let finalized = planned
+                    .iter()
+                    .flat_map(inputs)
+                    .filter(|o| info.finalized_spends.contains(o));
+                let swept = (planned.iter())
+                    .filter(|t| {
+                        core.is_dismissed(t)
+                            && !h.swept.contains(*t)
+                            && !h.abandoned_here.contains(*t)
+                            && !accounts.iter().any(|a| a.transactions().contains_key(*t))
+                    })
+                    .flat_map(inputs)
+                    .filter(|o| {
+                        let funded = (accounts.iter()).any(|a| {
+                            a.has_transaction(&o.txid) || a.transaction_is_finalized(&o.txid)
+                        });
+                        let given_back = (accounts.iter())
+                            .filter_map(|a| a.as_funds())
+                            .any(|f| f.utxos.contains_key(o));
+                        funded && !given_back
+                    });
+                finalized.chain(swept).collect()
+            });
+            still_spent.extend(unheard);
             // Read before key-wallet abandons anything (which leaves its
             // observed spends as they are), so the coins' holds go with the
             // marks.
@@ -3001,6 +3041,10 @@ impl NetworkSession {
                     abandon_with(&mut info.core_wallet, root, &descendants)
                 }
             };
+            // Dismissed by key-wallet now, whether the sweep is stored or not.
+            (self.hub.history).with_wallet(wallet, |h| {
+                h.abandoned_here.extend(abandoned.iter().copied())
+            });
             if abandoned.is_empty() {
                 #[cfg(test)]
                 (self.hub.refused_abandon_undos).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -3136,7 +3180,6 @@ impl NetworkSession {
                     }
                 }
             }
-            h.abandoned_here.extend(abandoned.iter().copied());
             if let Some(d) = dead_drop {
                 for t in &abandoned {
                     h.drops.insert(*t, DropInfo::new(d.cause_of(t)));
