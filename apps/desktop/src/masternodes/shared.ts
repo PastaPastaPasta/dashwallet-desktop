@@ -806,12 +806,12 @@ export interface StandbySend {
   stillPenalty: boolean;
 }
 
-/** §2.8 Validity: the one send a stored standby offers now, from EP 5's `full_valid_now`. Absent where
- * the engine would refuse it or an amount is unknown (D14): an immediate variant whose penalty is null
- * gets none. */
+/** §2.8 Validity: the one send a stored standby offers now, from the engine's `sendable` verdict (#1001).
+ * Absent where the engine would refuse it (`sendable === null`, e.g. immature full-only or dust actor
+ * output) or an amount is unknown (D14): an immediate variant whose penalty is null gets none. */
 export function standbySend(s: Standby, fullValidNow: boolean, mine: boolean): StandbySend | null {
-  if (s.full && fullValidNow) return { variant: "full", label: "sendFull", cap: mine ? s.fee : 0, penalty: 0, stillPenalty: false };
-  if (!s.immediate || s.penalty === null) return null;
+  if (s.sendable === "full") return { variant: "full", label: "sendFull", cap: mine ? s.fee : 0, penalty: 0, stillPenalty: false };
+  if (s.sendable !== "immediate" || s.penalty === null) return null;
   const cap = mine ? s.fee + s.penalty : 0;
   if (fullValidNow) return { variant: "immediate", label: "sendIt", cap, penalty: s.penalty, stillPenalty: true };
   return { variant: "immediate", label: "sendImmediate", cap, penalty: s.penalty, stillPenalty: false };
@@ -824,6 +824,50 @@ export const standbyMissing = (mine: readonly { index: number }[], standbys: rea
 /** The penalty anyone holding a saved standby can make its share pay: its immediate line stays valid after
  * the early period. 0 without a known one. */
 export const standbyHolderPenalty = (s: Standby) => (s.immediate && s.penalty !== null && s.penalty > 0 ? s.penalty : 0);
+
+/** The share index Dissolve Alone acts as: the one recorded in the matched confirmed registration
+ * session (`rows[].mine`), not keychain-wide ownership. `plan_dissolve` accepts only that share. */
+export const aloneActorShare = (session: SharedSession | null): number | null => session?.rows.find((r) => r.mine)?.index ?? null;
+
+/** Every variant stored in a standby file, for the export sheet (both variants stay in the file even
+ * after `fullValidNow`). */
+export function standbyExportVariants(s: Standby, fullValidNow: boolean, dash: (duffs: number) => string): string[] {
+  const out: string[] = [];
+  if (s.full) out.push(fullValidNow ? t("masternodes.shared.detail.standby.exportVariantFullNow") : t("masternodes.shared.detail.standby.exportVariantFull", { height: s.fullValidFrom }));
+  if (s.immediate)
+    out.push(
+      s.penalty === null
+        ? t("masternodes.shared.detail.standby.exportVariantImmediateUnknown")
+        : t("masternodes.shared.detail.standby.exportVariantImmediate", { penalty: dash(s.penalty) }),
+    );
+  return out;
+}
+
+/** The export sheet's warning alert for a stored standby (issue 998):
+ * - immediate line with unknown penalty (`penalty === null`): unknown-penalty alert (own vs other);
+ * - immediate line with positive known penalty: penalty alert (own vs other);
+ * - immature full-only file (`!immediate && full && !fullValidNow`): names `fullValidFrom` and points
+ *   to Create for an own share, rather than saying "at any time";
+ * - otherwise: the standard standby alert. */
+export function standbyExportAlert(
+  s: Standby,
+  opts: { fullValidNow: boolean; own: boolean; share: string; dash: (duffs: number) => string },
+): string {
+  const D = "masternodes.shared.detail.standby";
+  if (s.immediate && s.penalty === null) {
+    return opts.own ? t(`${D}.exportAlertPenaltyUnknown`) : t(`${D}.exportAlertPenaltyUnknownOther`, { share: opts.share });
+  }
+  const penalty = standbyHolderPenalty(s);
+  if (penalty > 0) {
+    return opts.own
+      ? t(`${D}.exportAlertPenalty`, { penalty: opts.dash(penalty) })
+      : t(`${D}.exportAlertPenaltyOther`, { share: opts.share, penalty: opts.dash(penalty) });
+  }
+  if (!s.immediate && s.full && !opts.fullValidNow) {
+    return opts.own ? t(`${D}.exportAlertFullEarly`, { height: s.fullValidFrom }) : t(`${D}.exportAlertFullEarlyOther`, { height: s.fullValidFrom });
+  }
+  return t(`${D}.exportAlert`);
+}
 
 export interface KeyLine {
   field: "operator" | "voting";
