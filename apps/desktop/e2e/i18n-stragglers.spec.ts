@@ -1,11 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
-import { fixtureUrl, openTransfer, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { EXPLORE_NETWORK, fixtureUrl, openExplore, openTransfer, THEMES, trackPageErrors, type Theme } from "./helpers";
 import { checkArea, PSEUDO } from "./pseudo";
 
 // Localization (MP-14): the copy that lives outside the screen files, under the two pseudo-locales
 // (./pseudo.ts): Shielded's syncing text and sync line where Receive, Transfer, Send from Shielded and
-// Home show them, Explore's placeholder, and the shell's toasts for a lock the engine refused and a
+// Home show them, Explore's gift card signup, and the shell's toasts for a lock the engine refused and a
 // link that was not opened.
 
 /** Amounts and counts. */
@@ -14,9 +14,9 @@ const DATA = [/^[+−-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u, /^t
 
 const command = (page: Page, c: object) => page.evaluate((c) => window.__dwFixture!.shellCommand(c as never), c);
 
-const open = async (page: Page, scenario: string, theme: Theme, lang: string) => {
+const open = async (page: Page, scenario: string, theme: Theme, lang: string, extra = "") => {
   await page.clock.setFixedTime(FIXTURE_NOW);
-  await page.goto(fixtureUrl(scenario, theme, `&lang=${lang}`));
+  await page.goto(fixtureUrl(scenario, theme, `&lang=${lang}${extra}`));
   await page.getByTestId("toolbar").waitFor();
 };
 
@@ -28,6 +28,8 @@ const send = async (page: Page) => {
 
 interface State {
   scenario: string;
+  /** More of the fixture URL, after the scenario, theme and language. */
+  extra?: string;
   roots: string[];
   go: (page: Page) => Promise<void>;
 }
@@ -35,11 +37,9 @@ interface State {
 export const STATES: Record<string, State> = {
   explore: {
     scenario: "funded",
+    extra: EXPLORE_NETWORK,
     roots: ["page-explore"],
-    go: async (p) => {
-      await command(p, { kind: "navigate", route: "explore" });
-      await expect(p.getByTestId("placeholder-explore")).toBeVisible();
-    },
+    go: openExplore,
   },
   "home-syncing": { scenario: "shielded-syncing-pending", roots: ["unfinished-card"], go: (p) => expect(p.getByTestId("shielded-finish")).toBeDisabled() },
   "receive-syncing": {
@@ -82,7 +82,7 @@ for (const theme of THEMES)
           roots: s.roots,
           data: DATA,
           open: async (lang) => {
-            await open(page, s.scenario, theme, lang);
+            await open(page, s.scenario, theme, lang, s.extra);
             await s.go(page);
           },
         });

@@ -84,6 +84,13 @@ import type { FinishReport } from "./FinishReport";
 import type { FlowKindName } from "./FlowKindName";
 import type { FoundIdentity } from "./FoundIdentity";
 import type { FundAmount } from "./FundAmount";
+import type { GiftAccount } from "./GiftAccount";
+import type { GiftBrand } from "./GiftBrand";
+import type { GiftCardProduct } from "./GiftCardProduct";
+import type { GiftOrder } from "./GiftOrder";
+import type { GiftOrderDetails } from "./GiftOrderDetails";
+import type { GiftSignup } from "./GiftSignup";
+import type { GiftStoredAccount } from "./GiftStoredAccount";
 import type { GovernanceClock } from "./GovernanceClock";
 import type { GovernanceInfo } from "./GovernanceInfo";
 import type { GovernanceSyncState } from "./GovernanceSyncState";
@@ -1764,6 +1771,21 @@ export function moveMixedCoins(walletId: string, destination: MixedCoinsDestinat
 }
 
 /**
+ * Quotes the explicit self-payment that returns coordinator-held inputs
+ * to fresh Core addresses of this wallet.
+ */
+export function returnFromMixingPlan(walletId: string): Promise<MixedCoinsSweepPlan> {
+  return invoke<MixedCoinsSweepPlan>("return_from_mixing_plan", { walletId });
+}
+
+/**
+ * Runs the user-approved Return to Core self-payment for held inputs.
+ */
+export function returnFromMixing(walletId: string, quoteId: string, grantId: string): Promise<MixedCoinsSweepResult> {
+  return invoke<MixedCoinsSweepResult>("return_from_mixing", { walletId, quoteId, grantId });
+}
+
+/**
  * The consolidation round before a move to Shielded. Reads coins only.
  */
 export function mixedCoinsConsolidationPlan(walletId: string): Promise<MixedCoinsConsolidationPlan> {
@@ -2380,8 +2402,8 @@ export function shieldQuote(walletId: string, amount: FundAmount): Promise<Shiel
  * Core → Shielded: moves `amount` of the Core balance into the pool
  * under `grant`.
  */
-export function shieldFromCore(walletId: string, amount: FundAmount, grant: string): Promise<ShieldOutcome> {
-  return invoke<ShieldOutcome>("shield_from_core", { walletId, amount, grant });
+export function shieldFromCore(walletId: string, amount: FundAmount, grant: string, progressId: number | null): Promise<ShieldOutcome> {
+  return invoke<ShieldOutcome>("shield_from_core", { walletId, amount, grant, progressId });
 }
 
 /**
@@ -2442,8 +2464,8 @@ export function unshieldQuote(walletId: string, credits: string, to: string | nu
 /**
  * Shielded → Core: withdraws `credits` to `to` under `grant`.
  */
-export function unshieldToCore(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean): Promise<ShieldedSpendOutcome> {
-  return invoke<ShieldedSpendOutcome>("unshield_to_core", { walletId, credits, to, grant, confirmUnrecorded });
+export function unshieldToCore(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId: number | null): Promise<ShieldedSpendOutcome> {
+  return invoke<ShieldedSpendOutcome>("unshield_to_core", { walletId, credits, to, grant, confirmUnrecorded, progressId });
 }
 
 /**
@@ -2458,8 +2480,8 @@ export function unshieldToPlatformQuote(walletId: string, credits: string, to: s
  * Shielded → Platform: unshields `credits` to the wallet's own Platform
  * address `to` under `grant`.
  */
-export function unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean): Promise<UnshieldToPlatformOutcome> {
-  return invoke<UnshieldToPlatformOutcome>("unshield_to_platform", { walletId, credits, to, grant, confirmUnrecorded });
+export function unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId: number | null): Promise<UnshieldToPlatformOutcome> {
+  return invoke<UnshieldToPlatformOutcome>("unshield_to_platform", { walletId, credits, to, grant, confirmUnrecorded, progressId });
 }
 
 /**
@@ -3283,7 +3305,9 @@ export function mnOperations(walletId: string): Promise<Array<ProTxOperation>> {
 
 /**
  * Hands a signed operation that didn't go out to the network again,
- * under a `masternodeOp` grant covering its `debit`.
+ * under a `masternodeOp` grant covering its `debit`. Refuses `dissolve`
+ * and `update_share` rows on mainnet before the grant is redeemed
+ * (`app.shared_send_off`).
  */
 export function mnResendOperation(walletId: string, operation: string, grant: string): Promise<ProTxOperation> {
   return invoke<ProTxOperation>("mn_resend_operation", { walletId, operation, grant });
@@ -3649,6 +3673,121 @@ export function refreshRates(): Promise<RatesView> {
 }
 
 /**
+ * The wallet's PiggyCards sign-in state. Its accounts are sealed rows
+ * of the wallet: its backup carries them and removing it deletes them.
+ */
+export function giftCardAccount(walletId: string): Promise<GiftAccount> {
+  return invoke<GiftAccount>("gift_card_account", { walletId });
+}
+
+/**
+ * The PiggyCards accounts stored for the wallet.
+ */
+export function giftCardAccounts(walletId: string): Promise<Array<GiftStoredAccount>> {
+  return invoke<Array<GiftStoredAccount>>("gift_card_accounts", { walletId });
+}
+
+/**
+ * Creates a PiggyCards account and starts email verification if
+ * required, once the buyer accepted PiggyCards' terms and conditions.
+ */
+export function giftCardSignup(walletId: string, info: GiftSignup, termsAccepted: boolean): Promise<GiftAccount> {
+  return invoke<GiftAccount>("gift_card_signup", { walletId, info, termsAccepted });
+}
+
+/**
+ * Opens PiggyCards' terms and conditions in the browser.
+ */
+export function giftCardOpenTerms(): Promise<null> {
+  return invoke<null>("gift_card_open_terms");
+}
+
+/**
+ * Verifies the email code, saves the generated password, and signs in.
+ */
+export function giftCardVerifyEmail(walletId: string, code: string): Promise<GiftAccount> {
+  return invoke<GiftAccount>("gift_card_verify_email", { walletId, code });
+}
+
+/**
+ * Signs in with a stored account's password: `account` (an id from
+ * `giftCardAccounts`) becomes the active one, or the active one.
+ */
+export function giftCardSignIn(walletId: string, account: string | null): Promise<GiftAccount> {
+  return invoke<GiftAccount>("gift_card_sign_in", { walletId, account });
+}
+
+/**
+ * Ends the wallet's PiggyCards session; its accounts stay stored.
+ */
+export function giftCardSignOut(walletId: string): Promise<GiftAccount> {
+  return invoke<GiftAccount>("gift_card_sign_out", { walletId });
+}
+
+/**
+ * PiggyCards merchants for the US catalog.
+ */
+export function giftCardBrands(walletId: string): Promise<Array<GiftBrand>> {
+  return invoke<Array<GiftBrand>>("gift_card_brands", { walletId });
+}
+
+/**
+ * In-stock USD products and denominations for a PiggyCards merchant.
+ */
+export function giftCardProducts(walletId: string, brand: string): Promise<Array<GiftCardProduct>> {
+  return invoke<Array<GiftCardProduct>>("gift_card_products", { walletId, brand });
+}
+
+/**
+ * The wallet's gift card orders, of every account it stores, newest first.
+ */
+export function giftCardOrders(walletId: string): Promise<Array<GiftOrder>> {
+  return invoke<Array<GiftOrder>>("gift_card_orders", { walletId });
+}
+
+/**
+ * Creates a single-card order, recording it in the wallet before any payment.
+ */
+export function giftCardCreateOrder(walletId: string, brand: string, productId: number, cents: number): Promise<GiftOrder> {
+  return invoke<GiftOrder>("gift_card_create_order", { walletId, brand, productId, cents });
+}
+
+/**
+ * Reads fulfillment for a known order. Codes and PINs are fetched on demand.
+ */
+export function giftCardDetails(walletId: string, orderId: string): Promise<GiftOrderDetails> {
+  return invoke<GiftOrderDetails>("gift_card_details", { walletId, orderId });
+}
+
+/**
+ * Revalidates an order before manually relaying its previously signed payment.
+ */
+export function giftCardResend(walletId: string, orderId: string): Promise<null> {
+  return invoke<null>("gift_card_resend", { walletId, orderId });
+}
+
+/**
+ * Opens a completed card's provider-issued HTTPS redemption link.
+ */
+export function giftCardOpenClaim(walletId: string, orderId: string, card: number, host: string): Promise<null> {
+  return invoke<null>("gift_card_open_claim", { walletId, orderId, card, host });
+}
+
+/**
+ * Opens a normal Pay draft bound to a known PiggyCards order.
+ */
+export function giftCardDraft(walletId: string, orderId: string): Promise<number> {
+  return invoke<number>("gift_card_draft", { walletId, orderId });
+}
+
+/**
+ * Broadcasts an ordinary Pay draft bound to a PiggyCards invoice.
+ */
+export function giftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome> {
+  return invoke<BroadcastOutcome>("gift_card_broadcast", { orderId, draft, prepared });
+}
+
+/**
  * Whether this copy can update itself, and where this run is in
  * finding and installing an update. Fetches nothing.
  */
@@ -3934,6 +4073,8 @@ export type CommandArgs = {
   coinjoin_recovery_scan: { walletId: string };
   mixed_coins_sweep_plan: { walletId: string; destination: MixedCoinsDestination };
   move_mixed_coins: { walletId: string; destination: MixedCoinsDestination; quoteId: string; grantId: string };
+  return_from_mixing_plan: { walletId: string };
+  return_from_mixing: { walletId: string; quoteId: string; grantId: string };
   mixed_coins_consolidation_plan: { walletId: string };
   consolidate_mixed_coins: { walletId: string; quoteId: string; grantId: string };
   resend_mixed_coins: { walletId: string; txid: string | null };
@@ -4013,7 +4154,7 @@ export type CommandArgs = {
   shielded_sync: { walletId: string };
   shielded_receive_address: { walletId: string };
   shield_quote: { walletId: string; amount: FundAmount };
-  shield_from_core: { walletId: string; amount: FundAmount; grant: string };
+  shield_from_core: { walletId: string; amount: FundAmount; grant: string; progressId: number | null };
   shield_mixed_quote: { walletId: string };
   stuck_shield_fundings: { walletId: string };
   shield_mixed_coins: { walletId: string; grant: string };
@@ -4021,9 +4162,9 @@ export type CommandArgs = {
   shielded_send_quote: { walletId: string; to: string; credits: string };
   shielded_send: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean };
   unshield_quote: { walletId: string; credits: string; to: string | null };
-  unshield_to_core: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean };
+  unshield_to_core: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
   unshield_to_platform_quote: { walletId: string; credits: string; to: string | null };
-  unshield_to_platform: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean };
+  unshield_to_platform: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
   shielded_history: { walletId: string; offset: number; limit: number };
   unfinished_transfers: { walletId: string };
   finish_transfer: { walletId: string; kind: LockKind; txid: string; vout: number; grant: string };
@@ -4167,6 +4308,22 @@ export type CommandArgs = {
   rates_currencies: {  };
   set_rates_settings: { settings: RatesSettings };
   refresh_rates: {  };
+  gift_card_account: { walletId: string };
+  gift_card_accounts: { walletId: string };
+  gift_card_signup: { walletId: string; info: GiftSignup; termsAccepted: boolean };
+  gift_card_open_terms: {  };
+  gift_card_verify_email: { walletId: string; code: string };
+  gift_card_sign_in: { walletId: string; account: string | null };
+  gift_card_sign_out: { walletId: string };
+  gift_card_brands: { walletId: string };
+  gift_card_products: { walletId: string; brand: string };
+  gift_card_orders: { walletId: string };
+  gift_card_create_order: { walletId: string; brand: string; productId: number; cents: number };
+  gift_card_details: { walletId: string; orderId: string };
+  gift_card_resend: { walletId: string; orderId: string };
+  gift_card_open_claim: { walletId: string; orderId: string; card: number; host: string };
+  gift_card_draft: { walletId: string; orderId: string };
+  gift_card_broadcast: { orderId: string; draft: number; prepared: number };
   update_status: {  };
   check_for_update: {  };
   install_update: { version: string };
@@ -4351,6 +4508,8 @@ export type CommandResults = {
   coinjoin_recovery_scan: CoinJoinRecoveryReport;
   mixed_coins_sweep_plan: MixedCoinsSweepPlan;
   move_mixed_coins: MixedCoinsSweepResult;
+  return_from_mixing_plan: MixedCoinsSweepPlan;
+  return_from_mixing: MixedCoinsSweepResult;
   mixed_coins_consolidation_plan: MixedCoinsConsolidationPlan;
   consolidate_mixed_coins: MixedCoinsSweepResult;
   resend_mixed_coins: Array<MixedCoinsResend>;
@@ -4584,6 +4743,22 @@ export type CommandResults = {
   rates_currencies: Array<CurrencyRate>;
   set_rates_settings: RatesView;
   refresh_rates: RatesView;
+  gift_card_account: GiftAccount;
+  gift_card_accounts: Array<GiftStoredAccount>;
+  gift_card_signup: GiftAccount;
+  gift_card_open_terms: null;
+  gift_card_verify_email: GiftAccount;
+  gift_card_sign_in: GiftAccount;
+  gift_card_sign_out: GiftAccount;
+  gift_card_brands: Array<GiftBrand>;
+  gift_card_products: Array<GiftCardProduct>;
+  gift_card_orders: Array<GiftOrder>;
+  gift_card_create_order: GiftOrder;
+  gift_card_details: GiftOrderDetails;
+  gift_card_resend: null;
+  gift_card_open_claim: null;
+  gift_card_draft: number;
+  gift_card_broadcast: BroadcastOutcome;
   update_status: UpdateStatus;
   check_for_update: UpdateStatus;
   install_update: UpdateStatus;
@@ -4770,6 +4945,8 @@ export const COMMANDS: Record<CommandName, string> = {
   coinjoin_recovery_scan: "coinjoin",
   mixed_coins_sweep_plan: "coinjoin",
   move_mixed_coins: "coinjoin",
+  return_from_mixing_plan: "coinjoin",
+  return_from_mixing: "coinjoin",
   mixed_coins_consolidation_plan: "coinjoin",
   consolidate_mixed_coins: "coinjoin",
   resend_mixed_coins: "coinjoin",
@@ -5003,6 +5180,22 @@ export const COMMANDS: Record<CommandName, string> = {
   rates_currencies: "rates",
   set_rates_settings: "rates",
   refresh_rates: "rates",
+  gift_card_account: "gift_cards",
+  gift_card_accounts: "gift_cards",
+  gift_card_signup: "gift_cards",
+  gift_card_open_terms: "gift_cards",
+  gift_card_verify_email: "gift_cards",
+  gift_card_sign_in: "gift_cards",
+  gift_card_sign_out: "gift_cards",
+  gift_card_brands: "gift_cards",
+  gift_card_products: "gift_cards",
+  gift_card_orders: "gift_cards",
+  gift_card_create_order: "gift_cards",
+  gift_card_details: "gift_cards",
+  gift_card_resend: "gift_cards",
+  gift_card_open_claim: "gift_cards",
+  gift_card_draft: "gift_cards",
+  gift_card_broadcast: "gift_cards",
   update_status: "updates",
   check_for_update: "updates",
   install_update: "updates",
@@ -5147,6 +5340,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "send.broadcast_unknown",
   "send.cancelled",
   "send.held_until_restart",
+  "send.record_unreadable",
   "labels.invalid_address",
   "labels.duplicate_address",
   "labels.own_address",

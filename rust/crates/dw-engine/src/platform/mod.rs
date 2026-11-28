@@ -92,6 +92,7 @@ pub(crate) mod registration_ledger;
 mod registration_platform;
 mod registration_rows;
 mod registration_shielded;
+pub(crate) use registration_shielded::preserve_consumed_proofs;
 #[cfg(test)]
 mod registration_tests;
 #[cfg(test)]
@@ -204,9 +205,10 @@ pub use shielded::{
     HeldSpend, MixedShieldQuote, PendingShield, SHIELDED_ACTIVATION_VERSION, ShieldOutcome,
     ShieldQuote, ShieldRepairCost, ShieldState, ShieldedAccount, ShieldedActivity,
     ShieldedActivityKind, ShieldedActivityStatus, ShieldedAddress, ShieldedDirection,
-    ShieldedRefusal, ShieldedScanProgress, ShieldedSpendOutcome, ShieldedSpendQuote,
-    ShieldedSpendState, ShieldedStatus, ShieldedStoreClosed, ShieldedSyncInfo, ShieldedSyncWait,
-    StuckShieldFunding, UnrecordedSpend, UnresolvedSpend, UnshieldToPlatformOutcome,
+    ShieldedPendingReason, ShieldedRefusal, ShieldedScanProgress, ShieldedSpendOutcome,
+    ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, ShieldedStoreClosed, ShieldedSyncInfo,
+    ShieldedSyncWait, StuckShieldFunding, UnrecordedSpend, UnresolvedSpend,
+    UnshieldToPlatformOutcome,
 };
 pub use signers::{
     CountingFundingSigner, VaultContactCrypto, VaultIdentitySigner, VaultPlatformAddressSigner,

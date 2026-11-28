@@ -70,6 +70,9 @@ codes! {
         /// Not sent, but its saved copy could not be removed: its coins stay
         /// reserved until a restart.
         HeldUntilRestart = "send.held_until_restart",
+        /// A stored payment's record or the sent marks could not be read.
+        /// Its coins stay set aside until Dash Wallet is opened again.
+        RecordUnreadable = "send.record_unreadable",
     }
 }
 
@@ -232,7 +235,7 @@ impl From<ConsoleFailure> for AppError {
             F::AuthorizationRequired { purpose, wallet } => (
                 ConsoleCode::AuthorizationRequired.into(),
                 Some(ErrorData::Authorize {
-                    purpose: purpose.into(),
+                    purpose: Box::new(purpose.into()),
                     wallet_id: wallet.map(|w| w.to_string()),
                 }),
             ),
@@ -315,6 +318,7 @@ impl From<SendFailure> for AppError {
             ),
             F::Cancelled => (SendCode::Cancelled.into(), None),
             F::HeldUntilRestart => (SendCode::HeldUntilRestart.into(), None),
+            F::RecordUnreadable => (SendCode::RecordUnreadable.into(), None),
         };
         build(message, mapped)
     }
@@ -562,6 +566,7 @@ mod tests {
             ),
             (SendFailure::Cancelled, "send.cancelled"),
             (SendFailure::HeldUntilRestart, "send.held_until_restart"),
+            (SendFailure::RecordUnreadable, "send.record_unreadable"),
         ];
         assert_eq!(send.len(), SendCode::ALL.len());
         for (f, expected) in send {

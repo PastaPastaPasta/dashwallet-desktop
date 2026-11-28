@@ -12,9 +12,13 @@
 //! at the next read; a reorg that takes it out of its block withholds them
 //! again. Nothing is dropped, freed or abandoned here.
 //!
+//! The same holds a stored record a fork replaced the block of, after a
+//! restart (`crate::fork_marks`, #1219), until a block holds it again.
+//!
 //! [`ExclusionReason::ForkKeptLock`]: inputs a fork gave back while a verified
 //! InstantSend lock still holds them, or while a lock may have been evicted
-//! from the session's buffer ([`fork_kept_inputs`]).
+//! from the session's buffer ([`fork_kept_inputs`]), and the coins a
+//! verified lock stored with no record spends ([`recordless_lock_inputs`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -27,7 +31,7 @@ use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoIn
 
 use crate::WalletId;
 use crate::events::SessionHub;
-use crate::history::{TxEntry, WalletHistory, instant_locked};
+use crate::history::{EarlyInstantLocks, TxEntry, WalletHistory, instant_locked};
 
 /// Why a coin is kept out of spending and every balance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -211,7 +215,7 @@ impl SessionHub {
         let skip = (self.skip_withhold).load(std::sync::atomic::Ordering::SeqCst);
         #[cfg(not(test))]
         let skip = false;
-        let (withheld, kept) = self.history.read_wallets(|histories| {
+        let (withheld, kept) = self.history.read_wallets_with_locks(|histories, locks| {
             let mut withheld = pending_invalid_outputs(core, histories);
             let Some(h) = histories.get(&wallet) else {
                 return (withheld, BTreeSet::new());
@@ -219,7 +223,9 @@ impl SessionHub {
             if !skip {
                 withheld.extend(pending_unproven(core, h));
             }
-            (withheld, fork_kept_inputs(core, h, check_mined_locks))
+            let mut kept = fork_kept_inputs(core, h, check_mined_locks.then_some(locks));
+            kept.extend(recordless_lock_inputs(core, h));
+            (withheld, kept)
         });
         let mut out: Exclusions = (withheld.into_iter())
             .map(|o| (o, ExclusionReason::PendingUnproven))
@@ -257,6 +263,7 @@ impl SessionHub {
                             || !h.fork_kept_ancestor_inputs.is_empty()
                             || !h.uncertain_fork_spends.is_empty()
                             || !h.restored_fork_inputs.is_empty()
+                            || !h.lock_inputs.is_empty()
                             || (h.txs.iter()).any(|(t, e)| {
                                 withholding_candidate(e) && spends_known_coin(h, t, e)
                             })
@@ -375,17 +382,23 @@ fn spends_known_coin(h: &WalletHistory, t: &Txid, e: &TxEntry) -> bool {
 /// winner's block that spends them (key-wallet no longer holds them), an
 /// abandon the ChainLock exception lets through, and the end of the session.
 /// Also includes restored inputs from removed ancestors and from spends
-/// whose lock may have been evicted.
+/// whose lock may have been evicted. With `recovery`'s lock buffer, it also
+/// holds what a truncation the history has not applied yet would: coins a
+/// buffered verified lock spends whose spender key-wallet does not record
+/// (even one the history abandoned: the lock outranks it),
+/// inputs of a session lock still mined in the history and, once the buffer
+/// has evicted evidence, inputs of any mined spender key-wallet does not
+/// record.
 fn fork_kept_inputs(
     core: &ManagedWalletInfo,
     h: &WalletHistory,
-    check_mined_locks: bool,
+    recovery: Option<&EarlyInstantLocks>,
 ) -> BTreeSet<OutPoint> {
     if h.fork_kept_locks.is_empty()
         && h.fork_kept_ancestor_inputs.is_empty()
         && h.uncertain_fork_spends.is_empty()
         && h.restored_fork_inputs.is_empty()
-        && (!check_mined_locks || h.session_locks.is_empty())
+        && recovery.is_none_or(|l| h.session_locks.is_empty() && l.spends.is_empty() && !l.overflow)
     {
         return BTreeSet::new();
     }
@@ -400,25 +413,73 @@ fn fork_kept_inputs(
     };
     let funding = core.accounts.all_funding_accounts();
     let unspent = |o: &OutPoint| funding.iter().any(|a| a.utxos.contains_key(o));
+    let live = |e: &TxEntry, t: &Txid, mined: bool| {
+        !e.is_abandoned() && e.context.block_info().is_some() == mined && !recorded(t)
+    };
+    let inputs = |e: &TxEntry| e.tx.input.iter().map(|i| i.previous_output).collect();
+    let kept = (h.fork_kept_locks.iter())
+        .filter_map(|t| h.txs.get(t).filter(|e| live(e, t, false)).map(inputs));
     // A wallet that has advanced past the fork can have a lower history
-    // checkpoint while the history still holds a verified lock as mined.
-    let unreconciled = check_mined_locks
-        .then_some(&h.session_locks)
-        .into_iter()
-        .flatten()
-        .map(|t| (t, true));
-    (h.fork_kept_locks.iter())
-        .map(|t| (t, false))
-        .chain(unreconciled)
-        .filter_map(|(t, mined)| {
-            let e = h.txs.get(t)?;
-            (!e.is_abandoned() && e.context.block_info().is_some() == mined && !recorded(t))
-                .then_some(e)
-        })
-        .flat_map(|e| e.tx.input.iter().map(|i| i.previous_output))
+    // checkpoint while the history still holds a verified lock as mined,
+    // or holds no record of its spender yet.
+    let unreconciled = recovery.into_iter().flat_map(|locks| {
+        let session = (h.session_locks.iter())
+            .filter_map(|t| h.txs.get(t).filter(|e| live(e, t, true)).map(inputs));
+        let evicted = (h.txs.iter())
+            .filter(|_| locks.overflow)
+            .filter(|(t, e)| live(e, t, true))
+            .map(|(_, e)| inputs(e));
+        session.chain(evicted)
+    });
+    let buffered = recovery.into_iter().flat_map(|locks| {
+        let spent = move |o: &&OutPoint| {
+            locks
+                .spends
+                .get(*o)
+                .is_some_and(|by| by.iter().any(|t| !recorded(t)))
+        };
+        (funding.iter())
+            .flat_map(|a| a.utxos.keys())
+            .filter(spent)
+            .copied()
+            .collect::<Vec<_>>()
+    });
+    kept.chain(unreconciled)
+        .flat_map(|i: Vec<OutPoint>| i)
+        .chain(buffered)
         .chain(h.fork_kept_ancestor_inputs.values().flatten().copied())
         .chain(h.uncertain_fork_spends.values().flatten().copied())
         .chain(h.restored_fork_inputs.iter().copied())
+        .filter(unspent)
+        .collect()
+}
+
+/// The coins of `core` that a verified InstantSend lock stored with no
+/// record names (#611): key-wallet holds them unspent, as no record of
+/// the locked transaction spends them, while the network holds them spent.
+/// Held while key-wallet holds them and no record of that transaction; its
+/// block, a winner's block spending them, its record seen again or an
+/// abandon of it the ChainLock exception lets through ends the hold, and so
+/// does the next load once the store no longer holds the lock without a
+/// record.
+fn recordless_lock_inputs(core: &ManagedWalletInfo, h: &WalletHistory) -> BTreeSet<OutPoint> {
+    if h.lock_inputs.is_empty() {
+        return BTreeSet::new();
+    }
+    let accounts = core.accounts.all_accounts();
+    let recorded = |t: &Txid| {
+        accounts.iter().any(|a| {
+            !a.managed_account_type()
+                .to_account_type()
+                .is_contact_owned()
+                && a.has_transaction(t)
+        })
+    };
+    let funding = core.accounts.all_funding_accounts();
+    let unspent = |o: &OutPoint| funding.iter().any(|a| a.utxos.contains_key(o));
+    (h.lock_inputs.iter())
+        .filter(|&(t, _)| !recorded(t) && h.txs.get(t).is_none_or(|e| !e.is_abandoned()))
+        .flat_map(|(_, inputs)| inputs.iter().copied())
         .filter(unspent)
         .collect()
 }
@@ -436,10 +497,13 @@ fn fork_kept_inputs(
 /// those claims, no other spender counts. The root's outputs that
 /// key-wallet holds unspent are withheld, and so is every output of an
 /// unmined transaction built on a withheld one that is neither abandoned
-/// nor InstantSend-locked (a lock on it proves its inputs).
+/// nor InstantSend-locked (a lock on it proves its inputs). A stored record
+/// a fork replaced the block of (`crate::fork_marks`, #1219) is a root too
+/// while it is still in that block or out of one, whatever it spends and
+/// locked or not, as its change is withheld in the session of the fork.
 pub(crate) fn pending_unproven(core: &ManagedWalletInfo, h: &WalletHistory) -> BTreeSet<OutPoint> {
     let txs = &h.txs;
-    if !txs.values().any(withholding_candidate) {
+    if !txs.values().any(withholding_candidate) && h.fork_replaced.is_empty() {
         return BTreeSet::new();
     }
     let funding = core.accounts.all_funding_accounts();
@@ -476,6 +540,14 @@ pub(crate) fn pending_unproven(core: &ManagedWalletInfo, h: &WalletHistory) -> B
         })
         .map(|(t, _)| *t)
         .collect();
+    withheld.extend((h.fork_replaced.iter()).filter_map(|(t, replaced)| {
+        let e = txs.get(t)?;
+        let block = e.context.block_info().map(|b| b.block_hash());
+        (crate::fork_marks::still_replaced(replaced.block, block)
+            && !e.is_abandoned()
+            && !recorded(t))
+        .then_some(*t)
+    }));
     if withheld.is_empty() {
         return BTreeSet::new();
     }

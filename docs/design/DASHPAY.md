@@ -625,8 +625,10 @@ mod.rs           PlatformRuntime per NetworkSession: subsystem state, loop handl
 signers.rs       VaultIdentitySigner  : dpp Signer<IdentityPublicKey>   (DIP-13 identity keys, m/9'/c'/5'/0'/0'/i'/k')
                  VaultContactCrypto   : platform_wallet::ContactCryptoProvider (receiving xpub, ECDH, account
                                         reference and unmask, contactInfo seal/open, auto-accept and invitation key
-                                        export; each method path-gated; the invitation export is compiled only with
-                                        the `invitation-create` feature)
+                                        export; the private contact request store scan and seal of protocol
+                                        version 15, whose scan every send and accept runs first; each method
+                                        path-gated; the invitation export is compiled only with the
+                                        `invitation-create` feature)
                  VaultScanKey         : ScanKeyResolver (master xprv, only on the branch that scans; zeroized guard)
 startup.rs       ordered bring-up, loop start/stop/quiesce, cadence, unlock drain, status snapshot
 keys_policy.rs   port of iOS DWDashPayIdentityKeys: keys 0–3 AUTH MASTER, AUTH CRITICAL, AUTH HIGH, TRANSFER

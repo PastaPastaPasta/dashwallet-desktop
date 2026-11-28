@@ -25,6 +25,8 @@ use super::shielded_pool::{
 };
 use crate::EngineError;
 
+pub(super) mod move_progress;
+
 /// The protocol version from which Platform takes shielded-pool
 /// transitions (`SHIELDED_POOL_INITIAL_PROTOCOL_VERSION`).
 pub const SHIELDED_ACTIVATION_VERSION: u32 =
@@ -465,6 +467,17 @@ pub struct UnrecordedSpend {
     pub since: u64,
 }
 
+/// Why a pending shielded spend was refused at broadcast while its signed
+/// transition or notes stay held until verified reads settle it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ShieldedPendingReason {
+    /// Platform refused the outgoing spend because the shielded pool holds
+    /// fewer than `required` notes (`InsufficientPoolNotesError`). The signed
+    /// spend and note hold stay in place until proof settles them.
+    PoolTooSmall { notes: u64, required: u64 },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShieldedSpendOutcome {
     pub credits: u64,
@@ -477,6 +490,9 @@ pub struct ShieldedSpendOutcome {
     pub state: ShieldedSpendState,
     /// For a `pending` spend, the library's record of it, when it kept one.
     pub unresolved: Option<UnresolvedSpend>,
+    /// For a `pending` spend, why Platform refused it at broadcast while the
+    /// hold stays in place, when known.
+    pub pending_reason: Option<ShieldedPendingReason>,
 }
 
 /// What `unshield_to_platform` did: the spend's outcome, and the Platform
@@ -492,6 +508,9 @@ pub struct UnshieldToPlatformOutcome {
     pub to: String,
     pub state: ShieldedSpendState,
     pub unresolved: Option<UnresolvedSpend>,
+    /// For a `pending` spend, why Platform refused it at broadcast while the
+    /// hold stays in place, when known.
+    pub pending_reason: Option<ShieldedPendingReason>,
     /// The `id` of the record's `PlatformActivity` row (`platform_activity`).
     pub record: Option<String>,
 }
@@ -678,11 +697,19 @@ impl DashPay {
         &self,
         amount: FundAmount,
         grant: String,
+        progress_id: Option<u32>,
     ) -> Result<ShieldOutcome, ShieldedError> {
         let wallet = self.wallet_id;
-        on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
+        let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             pool::shield(&session, wallet, &lib, amount, &grant).await
-        })
+        });
+        move_progress::report(
+            &self.session,
+            wallet,
+            progress_id,
+            call,
+            move_progress::shield_outcome,
+        )
         .await
     }
 
@@ -817,11 +844,15 @@ impl DashPay {
         to: Option<String>,
         grant: String,
         confirm_unrecorded: bool,
+        progress_id: Option<u32>,
     ) -> Result<ShieldedSpendOutcome, ShieldedError> {
         let wallet = self.wallet_id;
-        on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
+        let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             let (to, confirmed) = (to.as_deref(), confirm_unrecorded);
             pool::unshield(&session, wallet, &lib, credits, to, &grant, confirmed).await
+        });
+        move_progress::report(&self.session, wallet, progress_id, call, |outcome| {
+            move_progress::spend_outcome(outcome.state)
         })
         .await
     }
@@ -852,12 +883,20 @@ impl DashPay {
         to: Option<String>,
         grant: String,
         confirm_unrecorded: bool,
+        progress_id: Option<u32>,
     ) -> Result<UnshieldToPlatformOutcome, ShieldedError> {
-        pool::refuse_on_mainnet(self.session.network().core_network())?;
         let wallet = self.wallet_id;
-        on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
-            let (to, confirmed) = (to.as_deref(), confirm_unrecorded);
-            pool::unshield_to_platform(&session, wallet, &lib, credits, to, &grant, confirmed).await
+        let call = async {
+            pool::refuse_on_mainnet(self.session.network().core_network())?;
+            on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
+                let (to, confirmed) = (to.as_deref(), confirm_unrecorded);
+                pool::unshield_to_platform(&session, wallet, &lib, credits, to, &grant, confirmed)
+                    .await
+            })
+            .await
+        };
+        move_progress::report(&self.session, wallet, progress_id, call, |outcome| {
+            move_progress::spend_outcome(outcome.state)
         })
         .await
     }
@@ -874,6 +913,8 @@ impl DashPay {
             lib.keep_history().await;
             let mut rows = pool::history(&lib, offset, limit).await?;
             lib.show_refusals(&mut rows).await?;
+            super::registration_shielded::show_released_creates(&session, wallet, &lib, &mut rows)
+                .await;
             session.name_shielded_payouts(wallet, &mut rows).await;
             Ok(rows)
         })

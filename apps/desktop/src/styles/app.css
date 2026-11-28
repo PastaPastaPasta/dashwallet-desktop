@@ -560,6 +560,43 @@ input[type="radio"]:disabled {
   overflow-wrap: anywhere;
 }
 
+.shielded-move-steps {
+  display: grid;
+  gap: var(--dw-space-xs);
+  margin: var(--dw-space-m) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shielded-move-steps li {
+  display: grid;
+  grid-template-columns: var(--dw-space-l) minmax(0, 1fr);
+  gap: var(--dw-space-xs);
+  color: var(--dw-role-text-secondary);
+}
+
+.shielded-move-mark {
+  text-align: center;
+  font-weight: var(--dw-type-headline-weight);
+}
+
+.shielded-move-steps [data-state="current"] {
+  color: var(--dw-role-text-primary);
+  font-weight: var(--dw-type-headline-weight);
+}
+
+.shielded-move-steps [data-state="current"] .shielded-move-mark {
+  color: var(--dw-role-accent);
+}
+
+.shielded-move-steps [data-state="done"] .shielded-move-mark {
+  color: var(--dw-role-success-text);
+}
+
+.shielded-move-steps [data-state="failed"] {
+  color: var(--dw-role-danger);
+}
+
 /* Max from the Dash wallet on Confirm: what it moves, then what stays behind, each its own line. */
 .core-max-confirm {
   display: flex;
@@ -2850,6 +2887,20 @@ input[type="radio"]:disabled {
   background: var(--dw-role-field-fill);
 }
 
+.qr-placeholder-labeled {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-s);
+  padding: var(--dw-space-m);
+  box-sizing: border-box;
+  text-align: center;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
 .qr-problem {
   max-width: 280px;
   margin: 0;
@@ -3303,6 +3354,15 @@ input[type="radio"]:disabled {
   margin: 0;
 }
 
+.outcome.outcome-reserved {
+  margin: 0;
+  min-block-size: var(--dw-type-footnote-line);
+}
+
+.outcome.outcome-reserved:empty {
+  position: static;
+}
+
 .onboarding-warning,
 .sheet-warning,
 .settings-backup-failed {
@@ -3649,6 +3709,20 @@ input[type="radio"]:disabled {
 }
 
 .settings-hint {
+  margin: 0;
+}
+
+.updates-feedback {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-xs);
+  width: 100%;
+  min-block-size: var(--dw-type-footnote-line);
+}
+
+.updates-feedback .field-hint,
+.updates-feedback .form-problem {
   margin: 0;
 }
 

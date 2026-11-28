@@ -1,3 +1,10 @@
+import type { GiftAccount } from "./generated/GiftAccount";
+import type { GiftBrand } from "./generated/GiftBrand";
+import type { GiftCardProduct } from "./generated/GiftCardProduct";
+import type { GiftOrder } from "./generated/GiftOrder";
+import type { GiftOrderDetails } from "./generated/GiftOrderDetails";
+import type { GiftSignup } from "./generated/GiftSignup";
+import type { GiftStoredAccount } from "./generated/GiftStoredAccount";
 // The renderer's view of the engine: dw-app's commands through the generated
 // `generated/commands.ts` (`IpcBackend`, api/tauri.ts). Every call maps 1:1 to a dw-app
 // command; the screens use this subset, the rest of the facade is in `generated/commands.ts`.
@@ -304,7 +311,7 @@ export interface Backend {
   shieldedReceiveAddress(walletId: string): Promise<ShieldedAddress>;
   /** Core → Shielded: what `duffs` cost and buy. */
   shieldQuote(walletId: string, amount: FundAmount): Promise<ShieldQuote>;
-  shieldFromCore(walletId: string, amount: FundAmount, grant: string): Promise<ShieldOutcome>;
+  shieldFromCore(walletId: string, amount: FundAmount, grant: string, progressId?: number): Promise<ShieldOutcome>;
   /** Applies a pending lock. */
   resumeShield(walletId: string, txid: string, grant: string): Promise<ShieldOutcome>;
   /** The Core → Shielded locks Platform is not known to have applied; `null` while dw-app has no such command. */
@@ -322,11 +329,11 @@ export interface Backend {
   shieldedSend(walletId: string, to: string, credits: string, memo: string | null, grant: string, confirmUnrecorded: boolean): Promise<ShieldedSpendOutcome>;
   /** Shielded → Core; `to` null: the wallet's next receive address. */
   unshieldQuote(walletId: string, credits: string, to: string | null): Promise<ShieldedSpendQuote>;
-  unshieldToCore(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean): Promise<ShieldedSpendOutcome>;
+  unshieldToCore(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId?: number): Promise<ShieldedSpendOutcome>;
   /** Shielded → one of the wallet's own Platform addresses; `to` null: its receive address. Off on
    * mainnet (`platform.feature_off`). */
   unshieldToPlatformQuote(walletId: string, credits: string, to: string | null): Promise<ShieldedSpendQuote>;
-  unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean): Promise<ShieldedSpendOutcome>;
+  unshieldToPlatform(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId?: number): Promise<ShieldedSpendOutcome>;
   /** The account's activity, pending first (`offset`, `limit` ≤ 500). */
   shieldedHistory(walletId: string, offset: number, limit: number): Promise<ShieldedActivity[] | null>;
   /** The wallet's Platform addresses (`platform_addresses`, contract §2.12). */
@@ -418,6 +425,22 @@ export interface Backend {
   draftSetChange(draft: number, change: ChangePolicy): Promise<null>;
   draftEstimate(draft: number): Promise<TxEstimate>;
   draftPrepare(draft: number, grantId: string): Promise<PreparedTxHandle>;
+  giftCardAccount(walletId: string): Promise<GiftAccount>;
+  giftCardAccounts(walletId: string): Promise<GiftStoredAccount[]>;
+  giftCardSignup(walletId: string, info: GiftSignup, termsAccepted: boolean): Promise<GiftAccount>;
+  giftCardOpenTerms(): Promise<null>;
+  giftCardVerifyEmail(walletId: string, code: string): Promise<GiftAccount>;
+  giftCardSignIn(walletId: string, account: string | null): Promise<GiftAccount>;
+  giftCardSignOut(walletId: string): Promise<GiftAccount>;
+  giftCardBrands(walletId: string): Promise<GiftBrand[]>;
+  giftCardProducts(walletId: string, brand: string): Promise<GiftCardProduct[]>;
+  giftCardOrders(walletId: string): Promise<GiftOrder[]>;
+  giftCardCreateOrder(walletId: string, brand: string, productId: number, cents: number): Promise<GiftOrder>;
+  giftCardDetails(walletId: string, orderId: string): Promise<GiftOrderDetails>;
+  giftCardResend(walletId: string, orderId: string): Promise<null>;
+  giftCardOpenClaim(walletId: string, orderId: string, card: number, host: string): Promise<null>;
+  giftCardDraft(walletId: string, orderId: string): Promise<number>;
+  giftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome>;
   draftBroadcast(draft: number, prepared: number): Promise<BroadcastOutcome>;
   draftAbandon(draft: number, prepared: number): Promise<null>;
   maxSpendable(walletId: string, source: CoinSource, fee: FeeMode): Promise<number>;
@@ -529,6 +552,10 @@ export interface Backend {
   mixedCoinsSweepPlan(walletId: string, destination: MixedCoinsDestination): Promise<MixedCoinsSweepPlan>;
   /** Runs the confirmed plan (`quoteId`); `coinjoin.plan_changed` when its coins changed. */
   moveMixedCoins(walletId: string, destination: MixedCoinsDestination, quoteId: string, grantId: string): Promise<MixedCoinsSweepResult>;
+  /** Quotes a fee-bearing self-payment for inputs held from a coordinator. */
+  returnFromMixingPlan(walletId: string): Promise<MixedCoinsSweepPlan>;
+  /** Runs the user-approved Return to Core self-payment. */
+  returnFromMixing(walletId: string, quoteId: string, grantId: string): Promise<MixedCoinsSweepResult>;
   /** "Try again" on a chunk of unknown outcome: its recorded bytes again, never a new signature. */
   resendMixedCoins(walletId: string, txid: string | null): Promise<MixedCoinsResend[]>;
   /** The consolidation round before a move to Shielded of more coins than one lock takes (50). */

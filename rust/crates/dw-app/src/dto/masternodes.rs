@@ -1055,6 +1055,7 @@ mod tests {
             full_valid_from: 1_319_400,
             full: true,
             immediate: true,
+            sendable: Some(engine::StandbyVariant::Immediate),
             source: engine::StandbySource::Imported,
             created_at: 1_790_000_000,
         });

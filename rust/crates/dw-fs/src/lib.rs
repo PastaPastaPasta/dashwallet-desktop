@@ -146,7 +146,7 @@ pub fn open_sole_file(path: &Path) -> io::Result<std::fs::File> {
 }
 
 /// Opens a regular file read-only without following its last component.
-fn open_regular_read(path: &Path) -> io::Result<std::fs::File> {
+pub fn open_regular_read(path: &Path) -> io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -161,7 +161,13 @@ fn open_regular_read(path: &Path) -> io::Result<std::fs::File> {
         use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
     }
-    let file = options.open(path)?;
+    let file = options.open(path).map_err(|e| {
+        if std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+            io::Error::new(io::ErrorKind::PermissionDenied, "is a symbolic link")
+        } else {
+            e
+        }
+    })?;
     let meta = file.metadata()?;
     let regular = meta.is_file();
     #[cfg(windows)]
@@ -184,17 +190,11 @@ fn open_regular_read(path: &Path) -> io::Result<std::fs::File> {
 ///
 /// Windows checks the file type. The caller restricts its ACL.
 pub fn open_owner_only(path: &Path) -> io::Result<std::fs::File> {
-    let refused = |what: String| io::Error::new(io::ErrorKind::PermissionDenied, what);
-    let file = open_regular_read(path).map_err(|e| {
-        if std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
-            refused("is a symbolic link".into())
-        } else {
-            e
-        }
-    })?;
+    let file = open_regular_read(path)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
+        let refused = |what: String| io::Error::new(io::ErrorKind::PermissionDenied, what);
         let euid = rustix::process::geteuid().as_raw();
         let meta = file.metadata()?;
         if meta.uid() != euid {
@@ -278,6 +278,45 @@ pub fn insecure_ancestor(dir: &Path) -> io::Result<Option<InsecureAncestor>> {
         let _ = dir;
         Ok(None)
     }
+}
+
+/// Moves an entry on Windows with write-through semantics. `replace` allows
+/// an existing file to be replaced. Directory moves require a free target.
+#[cfg(windows)]
+pub fn rename_write_through(from: &Path, to: &Path, replace: bool) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+    };
+
+    fn wide(path: &Path) -> io::Result<Vec<u16>> {
+        let name = path
+            .file_name()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
+        let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
+        let path = std::fs::canonicalize(parent.unwrap_or(Path::new(".")))?.join(name);
+        let mut wide: Vec<_> = path.as_os_str().encode_wide().collect();
+        if wide.contains(&0) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "NUL in file name",
+            ));
+        }
+        wide.push(0);
+        Ok(wide)
+    }
+
+    let (from, to) = (wide(from)?, wide(to)?);
+    let flags = if replace {
+        MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING
+    } else {
+        MOVEFILE_WRITE_THROUGH
+    };
+    // SAFETY: both paths are NUL-terminated UTF-16 buffers live for the call.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), flags) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// Renames `from` to `to` unless something is at `to`, atomically: an

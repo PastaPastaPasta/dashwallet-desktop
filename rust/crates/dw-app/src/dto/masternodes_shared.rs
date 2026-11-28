@@ -708,13 +708,14 @@ pub struct Standby {
     pub full_valid_from: u32,
     pub full: bool,
     pub immediate: bool,
+    pub sendable: Option<StandbyVariantName>,
     pub source: StandbySourceName,
     pub created_at: u64,
 }
 
 mirror_struct!(engine::Standby => Standby {
-    pro_tx_hash, share_index, fee, penalty, full_valid_from, full, immediate, source: into,
-    created_at,
+    pro_tx_hash, share_index, fee, penalty, full_valid_from, full, immediate, sendable: opt,
+    source: into, created_at,
 });
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

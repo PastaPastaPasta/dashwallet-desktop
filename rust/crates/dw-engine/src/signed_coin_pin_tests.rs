@@ -671,3 +671,444 @@ fn mixing_session_held_coins_keep_coinjoin_total_steady() {
     assert_eq!(after.amount_and_rounds.amount, 4 * DENOM);
     assert_eq!(after.progress, before.progress);
 }
+
+#[test]
+fn held_from_mixing_counts_legacy_and_handoff_coins_and_clears_after_return() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let free_coin = denomination(&engine, &session, id);
+    let held_denom = denomination(&engine, &session, id);
+    assert_ne!(free_coin, held_denom);
+
+    let read_status = || {
+        let s = Arc::clone(&session);
+        engine
+            .block_on(session.on_runtime(async move {
+                s.refresh_coinjoin_status(id).await;
+                Ok(())
+            }))
+            .unwrap();
+        session.coinjoin_status(id).unwrap()
+    };
+
+    // A free CoinJoin coin alongside a FinalInputs-held coin: only the
+    // held coin counts in `held_from_mixing`, never the free coin.
+    sign_into_round(
+        &engine,
+        &session,
+        id,
+        held_denom,
+        crate::coins::now_secs(),
+        |_| {},
+    );
+    let mixed_state = read_status();
+    assert_eq!(mixed_state.balances.coinjoin_account, DENOM);
+    assert_eq!(mixed_state.balances.held_from_mixing, DENOM);
+
+    let (returned_handoff, sent_handoff) = return_held(&engine, &session, id, |tx| Ok(tx.txid()));
+    assert_eq!(returned_handoff.failure_code, None);
+    assert_eq!(sent_handoff.len(), 1);
+    assert_eq!(sent_handoff[0].input.len(), 1);
+    assert_eq!(sent_handoff[0].input[0].previous_output, held_denom);
+    mined(&engine, &session, id, TIP + 1, sent_handoff);
+
+    let after_handoff = read_status();
+    assert_eq!(after_handoff.balances.held_from_mixing, 0);
+    assert_eq!(after_handoff.balances.coinjoin_account, DENOM);
+
+    // Untracked/legacy wallet: both the remaining denomination and a
+    // collateral coin are held as legacy coins, and locking one removes it
+    // from `held_from_mixing` until unlocked and returned.
+    let s = Arc::clone(&session);
+    let col_addr = engine
+        .block_on(
+            session.on_runtime(async move { s.reserve_coinjoin_addresses(id, 1, false).await }),
+        )
+        .unwrap();
+    let col_tx = funding(52, &col_addr, dw_coinjoin::denoms::MAX_COLLATERAL_AMOUNT);
+    mined(&engine, &session, id, TIP + 2, vec![col_tx.clone()]);
+    mined(&engine, &session, id, TIP + 3, vec![foreign()]);
+    let col = OutPoint::new(col_tx.txid(), 0);
+
+    let scope = dw_appdb::local_scope(&id.to_string());
+    engine
+        .block_on(session.appdb_op(move |db| {
+            db.set_setting_durable(&scope, crate::coinjoin::TRACKED_WALLET_KEY, None)
+        }))
+        .unwrap();
+
+    let held = read_status();
+    assert_eq!(held.balances.coinjoin_account, 0);
+    assert_eq!(
+        held.balances.held_from_mixing,
+        DENOM + dw_coinjoin::denoms::MAX_COLLATERAL_AMOUNT
+    );
+
+    engine
+        .block_on(session.lock_outpoints(id, vec![col]))
+        .unwrap();
+    assert_eq!(read_status().balances.held_from_mixing, DENOM);
+    engine
+        .block_on(session.unlock_outpoints(id, vec![col]))
+        .unwrap();
+
+    let (returned, sent) = return_held(&engine, &session, id, |tx| Ok(tx.txid()));
+    assert_eq!(returned.failure_code, None);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].input.len(), 2);
+    assert!(sent[0].input.iter().any(|i| i.previous_output == free_coin));
+    assert!(sent[0].input.iter().any(|i| i.previous_output == col));
+    mined(&engine, &session, id, TIP + 4, sent);
+
+    let cleared = read_status();
+    assert_eq!(cleared.balances.held_from_mixing, 0);
+    assert_eq!(cleared.balances.coinjoin_account, 0);
+}
+
+#[test]
+fn return_from_mixing_pays_distinct_unissued_bip44_addresses_per_chunk() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let shared = engine
+        .block_on(session.next_receive_address(id, None))
+        .unwrap();
+    let shared_script = shared
+        .address
+        .parse::<dashcore::Address<dashcore::address::NetworkUnchecked>>()
+        .unwrap()
+        .assume_checked()
+        .script_pubkey();
+
+    let a = denomination(&engine, &session, id);
+    let b = denomination(&engine, &session, id);
+    assert_ne!(a, b);
+    let scope = dw_appdb::local_scope(&id.to_string());
+    engine
+        .block_on(session.appdb_op(move |db| {
+            db.set_setting_durable(&scope, crate::coinjoin::TRACKED_WALLET_KEY, None)
+        }))
+        .unwrap();
+
+    let wire = Arc::new(Mutex::new(Vec::new()));
+    let w = Arc::clone(&wire);
+    let broadcast: Broadcast = Arc::new(move |tx| {
+        w.lock().unwrap().push(tx.clone());
+        Ok(tx.txid())
+    });
+    *session.coinjoin.sweep_hooks.lock().unwrap() = Hooks {
+        max_inputs: Some(1),
+        broadcast: Some(broadcast),
+        ..Hooks::default()
+    };
+    let plan = engine
+        .block_on(session.return_from_mixing_plan(id))
+        .unwrap();
+    assert_eq!(plan.chunks.len(), 2);
+    let grant = session
+        .vault()
+        .authorize(
+            GrantPurpose::Spend {
+                max_duffs: 10 * DENOM,
+            },
+            Some(&id.0),
+            Credential::None,
+        )
+        .unwrap()
+        .id;
+    let result = engine
+        .block_on(session.return_from_mixing(id, plan.quote_id, grant))
+        .unwrap();
+    assert_eq!(result.failure_code, None);
+    let sent = wire.lock().unwrap().clone();
+    assert_eq!(sent.len(), 2);
+    let out0 = &sent[0].output[0].script_pubkey;
+    let out1 = &sent[1].output[0].script_pubkey;
+    assert_ne!(
+        out0, &shared_script,
+        "chunk 0 reused an issued receive address"
+    );
+    assert_ne!(
+        out1, &shared_script,
+        "chunk 1 reused an issued receive address"
+    );
+    assert_ne!(
+        out0, out1,
+        "multi-chunk return reused the same receive address"
+    );
+}
+
+#[test]
+fn return_from_mixing_falls_back_to_distinct_available_addresses_at_gap_limit() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let mut pool_scripts = std::collections::HashSet::new();
+    let current = engine
+        .block_on(session.current_receive_address(id))
+        .unwrap();
+    pool_scripts.insert(
+        current
+            .address
+            .parse::<dashcore::Address<dashcore::address::NetworkUnchecked>>()
+            .unwrap()
+            .assume_checked()
+            .script_pubkey(),
+    );
+    loop {
+        match engine.block_on(session.next_receive_address(id, None)) {
+            Ok(info) => {
+                let script = info
+                    .address
+                    .parse::<dashcore::Address<dashcore::address::NetworkUnchecked>>()
+                    .unwrap()
+                    .assume_checked()
+                    .script_pubkey();
+                pool_scripts.insert(script);
+            }
+            Err(crate::EngineError::GapLimit) => break,
+            Err(e) => panic!(
+                "unexpected error issuing address #{}: {e:?}",
+                pool_scripts.len()
+            ),
+        }
+    }
+    assert!(
+        pool_scripts.len() >= 20,
+        "expected full receive gap limit, got {}",
+        pool_scripts.len()
+    );
+
+    let a = denomination(&engine, &session, id);
+    let b = denomination(&engine, &session, id);
+    assert_ne!(a, b);
+    let scope = dw_appdb::local_scope(&id.to_string());
+    engine
+        .block_on(session.appdb_op(move |db| {
+            db.set_setting_durable(&scope, crate::coinjoin::TRACKED_WALLET_KEY, None)
+        }))
+        .unwrap();
+
+    let wire = Arc::new(Mutex::new(Vec::new()));
+    let w = Arc::clone(&wire);
+    let broadcast: Broadcast = Arc::new(move |tx| {
+        w.lock().unwrap().push(tx.clone());
+        Ok(tx.txid())
+    });
+    *session.coinjoin.sweep_hooks.lock().unwrap() = Hooks {
+        max_inputs: Some(1),
+        broadcast: Some(broadcast),
+        ..Hooks::default()
+    };
+    let plan = engine
+        .block_on(session.return_from_mixing_plan(id))
+        .unwrap();
+    assert_eq!(plan.chunks.len(), 2);
+    let grant = session
+        .vault()
+        .authorize(
+            GrantPurpose::Spend {
+                max_duffs: 10 * DENOM,
+            },
+            Some(&id.0),
+            Credential::None,
+        )
+        .unwrap()
+        .id;
+    let result = engine
+        .block_on(session.return_from_mixing(id, plan.quote_id, grant))
+        .expect("return at gap limit should fall back to available receive addresses");
+    assert_eq!(result.failure_code, None);
+    let sent = wire.lock().unwrap().clone();
+    assert_eq!(sent.len(), 2);
+    let out0 = &sent[0].output[0].script_pubkey;
+    let out1 = &sent[1].output[0].script_pubkey;
+    assert_ne!(
+        out0, out1,
+        "fallback multi-chunk return reused the same receive address"
+    );
+    assert!(
+        pool_scripts.contains(out0) && pool_scripts.contains(out1),
+        "fallback return paid an address outside the wallet's receiving pool"
+    );
+}
+
+#[test]
+fn return_from_mixing_plan_refuses_while_restored() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let coin = denomination(&engine, &session, id);
+    sign_into_round(
+        &engine,
+        &session,
+        id,
+        coin,
+        crate::coins::now_secs(),
+        |_| {},
+    );
+
+    let dir = session
+        .data_dir()
+        .join(dw_store_upgrade::UPGRADE_BACKUPS_DIR);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("RESTORED"), "restored\nformat 1\n").unwrap();
+    let session = reopen(&engine, session);
+    assert!(session.restored(), "restored mark must be active");
+
+    let err = engine
+        .block_on(session.return_from_mixing_plan(id))
+        .expect_err("plan must refuse while restored");
+    assert!(
+        matches!(err, crate::EngineError::Restored),
+        "expected Restored, got {err:?}"
+    );
+}
+
+#[test]
+fn psbt_sign_and_broadcast_refuse_coinjoin_handoff_input() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let make_coin = |seed: u8| {
+        let s = Arc::clone(&session);
+        let to = engine
+            .block_on(
+                session.on_runtime(async move { s.reserve_coinjoin_addresses(id, 1, false).await }),
+            )
+            .unwrap();
+        let paid = funding(seed, &to, DENOM);
+        mined(&engine, &session, id, FUNDED_AT, vec![paid.clone()]);
+        mined(&engine, &session, id, TIP, vec![foreign()]);
+        let outpoint = OutPoint::new(paid.txid(), 0);
+        (paid, outpoint)
+    };
+    let psbt_of = |prev: &Transaction, outpoint: OutPoint| {
+        let unsigned = Transaction {
+            version: 2,
+            lock_time: 0,
+            input: vec![TxIn {
+                previous_output: outpoint,
+                ..Default::default()
+            }],
+            output: vec![TxOut {
+                value: DENOM - 1_000,
+                script_pubkey: super::elsewhere(),
+            }],
+            special_transaction_payload: None,
+        };
+        let mut psbt = dw_psbt::PartiallySignedTransaction::from_unsigned_tx(unsigned).unwrap();
+        psbt.inputs[0].non_witness_utxo = Some(prev.clone());
+        psbt
+    };
+    let grant = || {
+        session
+            .vault()
+            .authorize(
+                GrantPurpose::Spend {
+                    max_duffs: 2 * DENOM,
+                },
+                Some(&id.0),
+                Credential::None,
+            )
+            .unwrap()
+            .id
+    };
+    fn assert_handoff_refused<T: std::fmt::Debug>(
+        r: Result<T, crate::EngineError>,
+        outpoint: OutPoint,
+    ) {
+        match r {
+            Err(crate::EngineError::Psbt(crate::PsbtFailure::Invalid(d))) => {
+                assert!(
+                    d.contains(&outpoint.to_string())
+                        && d.contains("held")
+                        && d.contains("Return to Core"),
+                    "expected held CoinJoin hand-off refusal naming coin and way out, got: {d}"
+                );
+            }
+            other => {
+                panic!("expected PsbtFailure::Invalid for held hand-off coin, got: {other:?}")
+            }
+        }
+    }
+
+    // Case 1: durable FinalInputs hand-off after signing into a mixing round.
+    let (prev_round, coin_round) = make_coin(61);
+    let psbt_round = psbt_of(&prev_round, coin_round);
+    let pre_signed_round = engine
+        .block_on(session.sign_psbt(id, psbt_round.clone(), grant()))
+        .expect("free CoinJoin coin signs before hand-off");
+    sign_into_round(
+        &engine,
+        &session,
+        id,
+        coin_round,
+        crate::coins::now_secs(),
+        |_| {},
+    );
+    let session = reopen(&engine, session);
+    assert_handoff_refused(
+        engine.block_on(session.sign_psbt(id, psbt_round, {
+            session
+                .vault()
+                .authorize(
+                    GrantPurpose::Spend {
+                        max_duffs: 2 * DENOM,
+                    },
+                    Some(&id.0),
+                    Credential::None,
+                )
+                .unwrap()
+                .id
+        })),
+        coin_round,
+    );
+    assert_handoff_refused(
+        engine.block_on(session.broadcast_psbt(pre_signed_round)),
+        coin_round,
+    );
+
+    // Case 2: legacy CoinJoin hand-off on an untracked wallet.
+    let s = Arc::clone(&session);
+    let to_legacy = engine
+        .block_on(
+            session.on_runtime(async move { s.reserve_coinjoin_addresses(id, 1, false).await }),
+        )
+        .unwrap();
+    let prev_legacy = funding(62, &to_legacy, DENOM);
+    mined(&engine, &session, id, TIP + 1, vec![prev_legacy.clone()]);
+    mined(&engine, &session, id, TIP + 2, vec![foreign()]);
+    let coin_legacy = OutPoint::new(prev_legacy.txid(), 0);
+    let psbt_legacy = psbt_of(&prev_legacy, coin_legacy);
+    let legacy_grant = session
+        .vault()
+        .authorize(
+            GrantPurpose::Spend {
+                max_duffs: 2 * DENOM,
+            },
+            Some(&id.0),
+            Credential::None,
+        )
+        .unwrap()
+        .id;
+    let pre_signed_legacy = engine
+        .block_on(session.sign_psbt(id, psbt_legacy.clone(), legacy_grant))
+        .expect("free CoinJoin coin signs before legacy classification");
+    let scope = dw_appdb::local_scope(&id.to_string());
+    engine
+        .block_on(session.appdb_op(move |db| {
+            db.set_setting_durable(&scope, crate::coinjoin::TRACKED_WALLET_KEY, None)
+        }))
+        .unwrap();
+    let legacy_grant2 = session
+        .vault()
+        .authorize(
+            GrantPurpose::Spend {
+                max_duffs: 2 * DENOM,
+            },
+            Some(&id.0),
+            Credential::None,
+        )
+        .unwrap()
+        .id;
+    assert_handoff_refused(
+        engine.block_on(session.sign_psbt(id, psbt_legacy, legacy_grant2)),
+        coin_legacy,
+    );
+    assert_handoff_refused(
+        engine.block_on(session.broadcast_psbt(pre_signed_legacy)),
+        coin_legacy,
+    );
+}

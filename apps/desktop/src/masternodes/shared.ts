@@ -53,8 +53,9 @@ export const S5_SLICE: SharedSlice = { sign: true, send: true };
 export const NO_SENDS: SharedSlice = { sign: false, send: false };
 
 /** MG's ruling: this version sends shared-masternode transactions everywhere but mainnet. Reads,
- * approvals, standby create and export, and the maintenance starts stay on. */
-export const sharedSendsOn = (network: Pick<NetworkInfo, "kind">) => network.kind !== "mainnet";
+ * approvals, standby create and export, and the maintenance starts stay on. Unknown network stays off. */
+export const sharedSendsOn = (network: { kind: string } | null | undefined): boolean =>
+  network != null && network.kind !== "mainnet";
 
 /** Why `network` turns off setting up and joining (Start, Join, Lock, Approve, Change fee, Unlock),
  * or null where they're on. Reads, Discard and Abandon stay either way. */
@@ -333,7 +334,7 @@ export function grantCap(action: Exclude<SharedAction, "copy" | "join" | "approv
 
 /** The stored hand-off codes the engine reads as refused (its `outcome_of_code`, MG-10 §4.4 rule
  * 3): nothing left. Any other code, the resend marker included, may have left. */
-export const REFUSED_HANDOFF: readonly string[] = ["send.no_peers", "send.broadcast_rejected", "send.prepared_tx_spent", "send.cancelled", "network_not_open", "wallet_not_found", "send.held_until_restart", "send.outpoint_unavailable"];
+export const REFUSED_HANDOFF: readonly string[] = ["send.no_peers", "send.broadcast_rejected", "send.prepared_tx_spent", "send.cancelled", "network_not_open", "wallet_not_found", "send.held_until_restart", "send.outpoint_unavailable", "send.record_unreadable"];
 
 /** §2.3.3's hand-off line under a sent registration, `null` when the hand-off left no error or
  * once it is abandoned (`lastError` is then the spend back's, which `spendBackLine` reads). A
@@ -349,6 +350,17 @@ export function handoffLine(s: SharedSession, refused: (code: string) => string 
   const sentence =
     code === "send.resend_in_progress" ? t("masternodes.shared.row.handoffResending") : code === "send.broadcast_unknown" ? t("masternodes.shared.row.handoffTimeout") : bare();
   return t("masternodes.shared.row.handoffUnknown", { sentence });
+}
+
+/** Whether the last hand-off of a sent registration was refused (`REFUSED_HANDOFF`): that attempt
+ * reached no network. The stored code is the last attempt's, so an earlier one may still be out. */
+export function handoffRefused(s: SharedSession): boolean {
+  return s.stage.kind === "sent" && !!s.lastError && !s.abandonSpend && REFUSED_HANDOFF.includes(s.lastError);
+}
+
+/** Step 6's line while sent: waiting for its confirmation, unless the last hand-off was refused. */
+export function sentRowLine(s: SharedSession): string {
+  return t(handoffRefused(s) ? "masternodes.shared.row.sentRefused" : "masternodes.shared.row.sent");
 }
 
 /** D50's line for the spend back while it is pending, by its state, or while it or another spend of the
@@ -794,12 +806,12 @@ export interface StandbySend {
   stillPenalty: boolean;
 }
 
-/** §2.8 Validity: the one send a stored standby offers now, from EP 5's `full_valid_now`. Absent where
- * the engine would refuse it or an amount is unknown (D14): an immediate variant whose penalty is null
- * gets none. */
+/** §2.8 Validity: the one send a stored standby offers now, from the engine's `sendable` verdict (#1001).
+ * Absent where the engine would refuse it (`sendable === null`, e.g. immature full-only or dust actor
+ * output) or an amount is unknown (D14): an immediate variant whose penalty is null gets none. */
 export function standbySend(s: Standby, fullValidNow: boolean, mine: boolean): StandbySend | null {
-  if (s.full && fullValidNow) return { variant: "full", label: "sendFull", cap: mine ? s.fee : 0, penalty: 0, stillPenalty: false };
-  if (!s.immediate || s.penalty === null) return null;
+  if (s.sendable === "full") return { variant: "full", label: "sendFull", cap: mine ? s.fee : 0, penalty: 0, stillPenalty: false };
+  if (s.sendable !== "immediate" || s.penalty === null) return null;
   const cap = mine ? s.fee + s.penalty : 0;
   if (fullValidNow) return { variant: "immediate", label: "sendIt", cap, penalty: s.penalty, stillPenalty: true };
   return { variant: "immediate", label: "sendImmediate", cap, penalty: s.penalty, stillPenalty: false };
@@ -812,6 +824,50 @@ export const standbyMissing = (mine: readonly { index: number }[], standbys: rea
 /** The penalty anyone holding a saved standby can make its share pay: its immediate line stays valid after
  * the early period. 0 without a known one. */
 export const standbyHolderPenalty = (s: Standby) => (s.immediate && s.penalty !== null && s.penalty > 0 ? s.penalty : 0);
+
+/** The share index Dissolve Alone acts as: the one recorded in the matched confirmed registration
+ * session (`rows[].mine`), not keychain-wide ownership. `plan_dissolve` accepts only that share. */
+export const aloneActorShare = (session: SharedSession | null): number | null => session?.rows.find((r) => r.mine)?.index ?? null;
+
+/** Every variant stored in a standby file, for the export sheet (both variants stay in the file even
+ * after `fullValidNow`). */
+export function standbyExportVariants(s: Standby, fullValidNow: boolean, dash: (duffs: number) => string): string[] {
+  const out: string[] = [];
+  if (s.full) out.push(fullValidNow ? t("masternodes.shared.detail.standby.exportVariantFullNow") : t("masternodes.shared.detail.standby.exportVariantFull", { height: s.fullValidFrom }));
+  if (s.immediate)
+    out.push(
+      s.penalty === null
+        ? t("masternodes.shared.detail.standby.exportVariantImmediateUnknown")
+        : t("masternodes.shared.detail.standby.exportVariantImmediate", { penalty: dash(s.penalty) }),
+    );
+  return out;
+}
+
+/** The export sheet's warning alert for a stored standby (issue 998):
+ * - immediate line with unknown penalty (`penalty === null`): unknown-penalty alert (own vs other);
+ * - immediate line with positive known penalty: penalty alert (own vs other);
+ * - immature full-only file (`!immediate && full && !fullValidNow`): names `fullValidFrom` and points
+ *   to Create for an own share, rather than saying "at any time";
+ * - otherwise: the standard standby alert. */
+export function standbyExportAlert(
+  s: Standby,
+  opts: { fullValidNow: boolean; own: boolean; share: string; dash: (duffs: number) => string },
+): string {
+  const D = "masternodes.shared.detail.standby";
+  if (s.immediate && s.penalty === null) {
+    return opts.own ? t(`${D}.exportAlertPenaltyUnknown`) : t(`${D}.exportAlertPenaltyUnknownOther`, { share: opts.share });
+  }
+  const penalty = standbyHolderPenalty(s);
+  if (penalty > 0) {
+    return opts.own
+      ? t(`${D}.exportAlertPenalty`, { penalty: opts.dash(penalty) })
+      : t(`${D}.exportAlertPenaltyOther`, { share: opts.share, penalty: opts.dash(penalty) });
+  }
+  if (!s.immediate && s.full && !opts.fullValidNow) {
+    return opts.own ? t(`${D}.exportAlertFullEarly`, { height: s.fullValidFrom }) : t(`${D}.exportAlertFullEarlyOther`, { height: s.fullValidFrom });
+  }
+  return t(`${D}.exportAlert`);
+}
 
 export interface KeyLine {
   field: "operator" | "voting";

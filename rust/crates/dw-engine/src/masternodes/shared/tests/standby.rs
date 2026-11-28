@@ -169,6 +169,7 @@ fn test_QT_127_create_standby_signs_cores_pair_and_stores_it() {
         full_valid_from: 1_050,
         full: true,
         immediate: true,
+        sendable: Some(StandbyVariant::Immediate),
         source: StandbySource::Created,
         created_at: made[0].created_at,
     };
@@ -826,6 +827,70 @@ fn test_QT_127_send_standby_refuses_a_dust_actor_output() {
     assert_eq!(code(e), "invalid_argument");
     assert!(f.net.sent().is_empty());
     assert!(f.run(f.mn().operations(f.wallets[1])).unwrap().is_empty());
+}
+
+/// #1001: `Standby.sendable` reflects `send_standby`'s exact usability checks,
+/// returning `None` for an imported immediate line whose actor output is dust
+/// so the renderer offers Create instead of a dead-end Send.
+#[test]
+fn test_QT_127_standby_sendable_marks_dust_actor_output_none() {
+    let f = fx(3, true);
+    let (_, txid) = listed_with(&f, 300 * COIN - 1_100);
+    let made = create(&f, 1, txid, 300 * COIN).unwrap();
+    assert_eq!(made.len(), 1);
+    assert_eq!(
+        made[0].sendable, None,
+        "early period with dust immediate actor output is not sendable"
+    );
+    let (full, immediate) = hex_lines(&export(&f, 1, txid, 1).unwrap());
+
+    // Restored wallet importing only the dust immediate line: sendable is None.
+    let restored = fx(3, true);
+    *restored.seam.list.lock().unwrap() = f.seam.list.lock().unwrap().clone();
+    *restored.seam.shared_mined.lock().unwrap() = f.seam.shared_mined.lock().unwrap().clone();
+    let (desc, stored) = imported_standby(&restored, 1, immediate.as_ref().unwrap());
+    assert!(stored);
+    assert_eq!(desc.standby.sendable, None);
+    let listed_rows = f
+        .run(restored.mn().standby(restored.wallets[1], txid.to_string()))
+        .unwrap();
+    assert_eq!(listed_rows[0].sendable, None);
+
+    // Once the early period ends, the pair's full variant (non-dust) becomes
+    // sendable, while the immediate-only dust line stays None.
+    list_at(&f, 1_050);
+    let mature = f
+        .run(f.mn().standby(f.wallets[1], txid.to_string()))
+        .unwrap();
+    assert_eq!(mature[0].sendable, Some(StandbyVariant::Full));
+    list_at(&restored, 1_050);
+    let still_dust = restored
+        .run(restored.mn().standby(restored.wallets[1], txid.to_string()))
+        .unwrap();
+    assert_eq!(still_dust[0].sendable, None);
+
+    // A normal non-dust pair is immediately sendable during the early period,
+    // while an imported full-only line is None until mature.
+    let g = fx(3, true);
+    let (_, g_txid) = listed(&g);
+    let g_made = create(&g, 0, g_txid, COIN + 1_000).unwrap();
+    assert_eq!(g_made[0].sendable, Some(StandbyVariant::Immediate));
+    let (g_full, _) = hex_lines(&export(&g, 0, g_txid, 0).unwrap());
+    let g_restored = fx(3, true);
+    *g_restored.seam.list.lock().unwrap() = g.seam.list.lock().unwrap().clone();
+    *g_restored.seam.shared_mined.lock().unwrap() = g.seam.shared_mined.lock().unwrap().clone();
+    let (g_desc, _) = imported_standby(&g_restored, 0, g_full.as_ref().unwrap());
+    assert_eq!(g_desc.standby.sendable, None);
+    list_at(&g_restored, 1_050);
+    let g_mature = g_restored
+        .run(
+            g_restored
+                .mn()
+                .standby(g_restored.wallets[0], g_txid.to_string()),
+        )
+        .unwrap();
+    assert_eq!(g_mature[0].sendable, Some(StandbyVariant::Full));
+    let _ = full;
 }
 
 /// D21: a confirmed registration prompts `create_standby` until each of
