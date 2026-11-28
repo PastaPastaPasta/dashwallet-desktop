@@ -1116,8 +1116,12 @@ impl NetworkSession {
         // reads is still seen, where the other order could read its coin
         // without it.
         let collaterals = self.hub.history.registration_collaterals(&wallet_id);
-        self.lock_collaterals(fence, collaterals, &snapshot.coins)
-            .await?;
+        let unlocked = (self.lock_collaterals(fence, collaterals, &snapshot.coins)).await?;
+        for coin in &mut snapshot.coins {
+            if unlocked.contains(&coin.utxo.outpoint) {
+                coin.utxo.is_locked = false;
+            }
+        }
         let id = wallet_id.to_string();
         let dust_candidates: Vec<(u64, String, u32)> = snapshot
             .coins
