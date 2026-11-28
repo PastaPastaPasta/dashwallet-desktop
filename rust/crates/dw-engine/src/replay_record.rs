@@ -19,6 +19,7 @@ use tokio::sync::{Mutex, mpsc};
 
 use crate::coins::appdb_job;
 use crate::events::SessionHub;
+use crate::keys::{WIDE_SCAN_SETTING, WideScan};
 use crate::session::Manager;
 use crate::{EngineError, WalletId};
 
@@ -896,6 +897,34 @@ impl ReplayRecords {
         }
     }
 
+    /// Lowers `wallet`'s pending wide-scan marker to a fork's `height` when
+    /// it starts above it ([`WideScan::truncated_to`]): the new chain's
+    /// blocks above it may be matched with narrow pools. The write is kept
+    /// only over the marker read, so a lower start noted meanwhile stays.
+    async fn lower_wide_scan(&self, wallet: WalletId, height: u32) -> Result<(), EngineError> {
+        let (db, scope) = (
+            Arc::clone(&self.appdb),
+            dw_appdb::local_scope(&wallet.to_string()),
+        );
+        appdb_job(db, move |db| {
+            loop {
+                let marker = db.setting(&scope, WIDE_SCAN_SETTING)?;
+                let lower = (marker.as_deref())
+                    .and_then(WideScan::parse)
+                    .and_then(|m| m.truncated_to(height));
+                let Some(lower) = lower.map(WideScan::encode) else {
+                    return Ok(());
+                };
+                let guard = (scope.as_str(), WIDE_SCAN_SETTING, marker.as_deref());
+                let write = (scope.as_str(), WIDE_SCAN_SETTING, Some(lower.as_str()));
+                if db.set_scoped_settings_if_durable(Some(guard), &[write])? {
+                    return Ok(());
+                }
+            }
+        })
+        .await
+    }
+
     /// A fork truncated the wallet to `height`, whose highest checkpoint
     /// the hub had seen was `from`: the replay is done at the new chain's
     /// height, not above it. The old target stays the bound of the
@@ -914,6 +943,7 @@ impl ReplayRecords {
         height: u32,
         from: u32,
     ) -> Result<Option<ReplayRecord>, EngineError> {
+        self.lower_wide_scan(wallet, height).await?;
         let committed = (self.commits.lock().unwrap_or_else(|p| p.into_inner()))
             .get(&wallet)
             .map_or(0, |c| c.0);
