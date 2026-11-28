@@ -1155,6 +1155,52 @@ fn stale_history_after_a_fork_preserves_the_removed_spend_for_a_late_lock() {
     s.assert_kept(true, TxActionRefusal::InstantLocked);
 }
 
+/// #1318: the wallet is loaded again, so its history starts empty, and a
+/// fork takes P's block away before the stored records are merged. P's
+/// stored row doesn't bring it back, and a lock heard later lists it
+/// pending and locked, with A not offered, as when the history held P at
+/// the fork.
+#[test]
+fn a_fork_during_an_empty_history_load_keeps_the_removed_payment_out() {
+    use std::sync::atomic::Ordering;
+    let s = scenario();
+    s.mined();
+    wait_stored(&s.session, s.id, &[s.p.txid()]);
+    s.engine.block_on(s.session.unload_wallet(s.id)).unwrap();
+    let copied = Arc::new(crate::coins::TestPause::default());
+    let _release = crate::held_writes::ReleaseOnDrop(Arc::clone(&copied));
+    *s.session.hub.pause_history.lock().unwrap() = Some(Arc::clone(&copied));
+    let (session, id) = (Arc::clone(&s.session), s.id);
+    let load = s
+        .session
+        .rt
+        .spawn(async move { session.load_wallet(id).await });
+    super::own_spend_disk_tests::eventually("the history copy", || {
+        copied.reached.load(Ordering::SeqCst)
+    });
+    s.fork();
+    copied.release.notify_one();
+    s.engine.block_on(load).unwrap().unwrap();
+    s.session.hub.settle_rereads();
+    let (row, offered) = (s.row(), spendable(&s.engine, &s.session, s.id, s.a));
+    eprintln!("#1318 fork during an empty history load: row {row:?}, A offered {offered}");
+    assert_eq!(row, None, "the copied row belongs to the removed block");
+
+    s.hear_lock();
+    s.session.hub.settle_rereads();
+    let (row, offered) = (s.row(), spendable(&s.engine, &s.session, s.id, s.a));
+    eprintln!("#1318 then P's lock: row {row:?}, A offered {offered}");
+    assert_eq!(
+        (row, offered),
+        (
+            Some((TxStatusKind::Unconfirmed, true, CHANGE as i64 - COIN as i64)),
+            false
+        ),
+        "P is pending and locked again, and A is not offered"
+    );
+    s.assert_abandon_refused(TxActionRefusal::InstantLocked);
+}
+
 #[test]
 fn stale_history_after_a_fork_keeps_a_local_payments_sent_mark() {
     let mut s = scenario();

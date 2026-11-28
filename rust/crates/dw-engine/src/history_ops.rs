@@ -1062,6 +1062,8 @@ impl NetworkSession {
                         h.upsert_with_locks(r, None, locks);
                     }
                 }
+                let held: HashSet<Txid> = in_memory.iter().map(|r| r.txid).collect();
+                h.apply_pre_load_forks(&records, &held, locks.overflow);
                 for r in &in_memory {
                     h.upsert_with_locks(r, None, locks);
                 }
