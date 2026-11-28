@@ -3997,17 +3997,30 @@ impl Fx {
         Ok(inputs)
     }
 
-    /// Locks `outpoint` in the library, as its load does for a collateral.
+    /// Locks `outpoint` in the library, as its load does for a collateral,
+    /// and hands the hub that balance, as the load's event does.
     fn library_lock(&self, outpoint: OutPoint) {
         let (session, w) = (Arc::clone(&self.session), self.wallet);
         let inner = Arc::clone(&session);
         (self.engine)
             .block_on(session.on_runtime(async move {
                 let wallet = inner.wallet(&w).await?;
-                assert!(wallet.state_mut().await.core_wallet.lock_outpoint(outpoint));
+                let mut state = wallet.state_mut().await;
+                assert!(state.core_wallet.lock_outpoint(outpoint));
+                inner.hub.apply_balance_read(w, &state.core_wallet);
                 Ok(())
             }))
             .unwrap();
+    }
+
+    /// The locked balance the hub hands the app.
+    fn shown_locked(&self) -> u64 {
+        self.session
+            .hub
+            .wallet_state(&self.wallet)
+            .unwrap()
+            .balance
+            .locked()
     }
 
     fn library_locked(&self, outpoint: OutPoint) -> bool {
@@ -4133,8 +4146,10 @@ fn r71_b_a_released_collateral_the_library_locks_again_is_spendable() {
         .block_on(f.mn().release_collateral(f.wallet, tx.txid().to_string()))
         .unwrap();
     assert!(f.library_locked(collateral));
+    assert_eq!(f.shown_locked(), MASTERNODE_COLLATERAL);
     assert_eq!(f.prepare_send().unwrap(), vec![collateral]);
     assert!(!f.library_locked(collateral));
+    assert_eq!(f.shown_locked(), 0, "the shown balance follows the unlock");
 }
 
 /// #1306 review: a release covers the registrations naming the coin when the
