@@ -65,6 +65,9 @@ export const transfer = {
   },
   /** An Activity row whose group settled with no evidence of which payment or move went through. */
   status: {
+    sent: "Sent",
+    sending: "Sending…",
+    failed: "Transfer failed",
     settledUnknown: {
       title: "Settled with another payment or move",
       text: "This move and another payment or move from the same Platform addresses couldn't both go through, and only one did. DashPay Desktop can't tell which. Check your Platform balance and Dash wallet before moving again.",
@@ -122,11 +125,7 @@ export const transfer = {
       /** `debitOnly` when nothing says which member of its group went through. */
       debitUnknown: "{taken} left your Platform addresses, for this move or another payment or move from the same addresses. DashPay Desktop can't tell which. If it was this move, it arrives in your Dash wallet and shows in Activity.",
     },
-    pending: {
-      title: "Not confirmed yet",
-      text: "Dash Platform has not said whether the move of about {amount} went through. Activity shows it when it does. Do not move again until it does.",
-      debitOnly: "Dash Platform has not said whether the move of {taken} went through. Activity shows it when it does. Do not move again until it does.",
-    },
+    checkingOutcome: { title: "Checking…", text: "Checking Activity for the result." },
     replaced: { title: "Replaced by a retry", text: "This move was replaced by a retry. Activity shows the retry." },
     /** The move is the way out of a payment from Platform that may still go through: only one of the two goes through. */
     exitSend: {
@@ -161,7 +160,7 @@ export const transfer = {
     failed: { title: "The move did not go through", text: "Another payment or move from your Platform balance went first, possibly from another device using the same recovery phrase. Check your Platform balance: anything still there can be moved again." },
     unseen: "Your move has an update.",
     waiting: {
-      text: "A move to your Dash wallet is not confirmed yet. Do not move again until Activity shows that it went through.",
+      text: "This transfer is already in progress.",
       held: "An earlier payment or move from Platform may still go through. Wait for it to finish, then move again.",
       sendHeld: "A payment from Platform may still go through. Moving waits until it settles.",
       heldSend: "An earlier payment from your Platform balance may still go through. Wait for it to finish, or open it in Activity and move the same funds to your Dash wallet instead. If the move goes through, that payment isn't made.",
@@ -234,7 +233,6 @@ export const transfer = {
     },
     done: {
       applied: { title: "Added to Platform", text: "About {amount} was added to your Platform balance." },
-      waiting: { title: "Locked, not applied yet", text: "Your Dash is locked and waiting for the network's confirmation. Finish it from Unfinished transfers on Home: nothing is lost." },
       /** `text`: the Add to Platform address result, which has no Check again button: it names Home's Unfinished transfers
        * card and its button. `row`: Home's row, beside its `card.checkAgain` button. Keep "Check again" and the card's
        * title the same as theirs. */
@@ -390,8 +388,11 @@ export const transfer = {
       /** `why` is the engine's error code. */
       notApplied: { title: "Locked, not applied", text: "Your Dash is locked but Dash Platform did not add it yet ({why}). Finish it from Unfinished transfers on Home: nothing is lost." },
       send: { title: "Sent", text: "{amount} was sent privately." },
-      unconfirmed: { title: "Not confirmed yet", text: "Your payment went out and Dash Platform has not confirmed it yet. Activity shows it as pending until it does. Do not send it again: the wallet checks it itself." },
-      moveUnconfirmed: "Dash Platform hasn’t confirmed this move. Check Activity for updates. Do not try this move again while it is pending.",
+      /** Generic pending Shielded spend toast: neither renderer nor engine blocks a repeat spend while a recorded one is unresolved. */
+      pendingToast: {
+        sent: "Sent. Don't send it again: Activity shows it until it's confirmed.",
+        sending: "Sending… Don't send it again: Activity shows it until it's confirmed.",
+      },
       poolTooSmall: {
         title: "Shielded pool too small",
         text: "Shielded withdrawals open once the network's shielded pool has enough activity. This amount stays held until DashPay Desktop proves the move can no longer go through, then returns to your Shielded balance. Don't send it again until it's back in your Shielded balance.",
@@ -437,6 +438,7 @@ export const transfer = {
     },
     error: {
       poolTooSmall: "Shielded withdrawals open once the network's shielded pool has enough activity. Try again later.",
+      spendRefused: "The Shielded payment was refused.",
       invalidAddress: "Enter a Shielded address of this network.",
       insufficient: "Not enough in Shielded: {needed} needed with the fee, {available} available.",
       insufficientShort: "Not enough in Shielded.",

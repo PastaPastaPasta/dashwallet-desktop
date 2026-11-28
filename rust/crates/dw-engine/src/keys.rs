@@ -154,7 +154,7 @@ pub(crate) enum WideScan {
 const MARKER_VERSION: &str = "2:";
 
 impl WideScan {
-    fn parse(value: &str) -> Option<Self> {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
         let (body, legacy) = match value.strip_prefix(MARKER_VERSION) {
             Some(body) => (body, false),
             None => (value, true),
@@ -179,7 +179,18 @@ impl WideScan {
         }
     }
 
-    fn encode(self) -> String {
+    /// This marker once a fork truncated the chain to `height`, when it
+    /// changes: a start above it is lowered to it, as the new chain's blocks
+    /// above it are matched with the pools the session has.
+    pub(crate) fn truncated_to(self, height: u32) -> Option<Self> {
+        match self {
+            Self::From(h) if h > height => Some(Self::From(height)),
+            Self::Legacy(h) if h > height => Some(Self::Legacy(height)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn encode(self) -> String {
         let body = match self {
             Self::Legacy(height) => return height.to_string(),
             Self::Done => "done".into(),
@@ -1940,6 +1951,34 @@ impl NetworkSession {
                 Ok((from, Some(marked)))
             }
         }
+    }
+
+    /// Applies wallet `id`'s stored ranges and widens its CoinJoin pools
+    /// before a rescan from `start` (its birth's checkpoint when `None`).
+    /// When either fails, its next load replays what the rescan matches
+    /// narrow: `Err` when that cannot be stored, and no rescan without it.
+    pub(crate) async fn prepare_rescan(
+        &self,
+        manager: &crate::session::Manager,
+        id: WalletId,
+        start: Option<u32>,
+    ) -> Result<(), EngineError> {
+        let (_, ranges) = self.apply_stored_ranges(manager, id, true).await;
+        let widened = ensure_coinjoin_scan_gap(manager, id).await;
+        if let Err(e) = &widened {
+            tracing::warn!(wallet_id = %id, error = %e, "could not widen the CoinJoin scan gap before the rescan");
+        }
+        if ranges.is_ok() && widened.is_ok() {
+            return Ok(());
+        }
+        let birth = birth_checkpoint(manager, id).await;
+        // A wallet without a marker is owed from the start or its birth, the
+        // earlier: nothing else records it.
+        if self.wide_scan(id).await?.is_none() {
+            let owed = start.map_or(birth, |s| s.min(birth));
+            return self.mark_pending(id, WideScan::From(owed)).await;
+        }
+        self.note_narrow_from(id, start, Some(birth)).await
     }
 
     /// Notes that wallet `id`'s blocks above `checkpoint` (its birth's when

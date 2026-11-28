@@ -1616,6 +1616,16 @@ pub(crate) fn proven_settled(
         .collect()
 }
 
+/// A ChainLock that beat an abandoned payment (#1225): the winner and the
+/// block that holds it. Intake sweeps the payment again while no header
+/// shows that block replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Defeat {
+    pub winner: Txid,
+    pub height: u32,
+    pub hash: dashcore::BlockHash,
+}
+
 /// Whether the SPV header chain `headers` proves the block `(height, hash)`
 /// final: it holds that block, at or below the block of the wallet's own
 /// `chainlock`, which it holds too. A stored context, a height or a
@@ -1649,6 +1659,9 @@ pub(crate) struct WalletHistory {
     /// them, which it keeps in memory only, so a mempool event of one is
     /// one queued before the Abandon.
     pub abandoned_here: HashSet<Txid>,
+    /// ChainLock defeats kept with the abandoned marks (#1225), from those
+    /// marks at load and as an override abandon records one.
+    pub defeats: HashMap<Txid, Defeat>,
     /// Payments whose first hand-off this session was definitely not sent
     /// but whose sent marks could not be dropped (`Held`): in memory only,
     /// like the hold itself.
@@ -1909,6 +1922,7 @@ impl WalletHistory {
     pub fn forget(&mut self, txid: &Txid) {
         self.txs.remove(txid);
         self.drops.remove(txid);
+        self.defeats.remove(txid);
         self.drop_inputs.remove(txid);
         self.own_outputs.remove(txid);
         self.hidden_registrations.remove(txid);
@@ -2281,7 +2295,7 @@ pub(crate) enum ForkRestorations<'a> {
 #[derive(Debug, Default)]
 pub(crate) struct EarlyInstantLocks {
     order: VecDeque<Txid>,
-    inputs: HashMap<Txid, Vec<OutPoint>>,
+    pub(crate) inputs: HashMap<Txid, Vec<OutPoint>>,
     pub(crate) spends: HashMap<OutPoint, HashSet<Txid>>,
     input_count: usize,
     pub(crate) overflow: bool,
@@ -2684,7 +2698,8 @@ impl HistoryStore {
     /// `verified_inputs` is present only for a verified lock. Each history
     /// that holds `txid`, or owns one of those inputs or holds the
     /// transaction of one, keeps it among its
-    /// [`WalletHistory::session_locks`].
+    /// [`WalletHistory::session_locks`]; those wallets, and any whose fork
+    /// holds changed, are returned second.
     pub(crate) fn note_instant_lock(
         &self,
         txid: &Txid,
@@ -2705,14 +2720,15 @@ impl HistoryStore {
         let mut withheld = Vec::new();
         for (id, h) in map.iter_mut().filter(|(id, _)| !skip.contains(*id)) {
             let restored = verified_inputs.is_some() && h.restore_fork_removed_spend(*txid);
+            let mut held = restored;
             if let Some(inputs) = verified_inputs
                 && (h.txs.contains_key(txid)
                     || inputs.iter().any(|o| h.owns_output(o) || h.holds_output(o)))
             {
                 h.remember_session_lock(*txid, inputs);
+                held = true;
             }
             let entry = h.txs.get(txid);
-            let mut held = restored;
             for (_, parent, spent) in ancestors.extract_if(.., |(owner, ..)| owner == id) {
                 if let std::collections::hash_map::Entry::Vacant(v) =
                     h.fork_kept_ancestor_inputs.entry(parent)

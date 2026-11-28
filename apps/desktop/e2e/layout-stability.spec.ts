@@ -39,7 +39,11 @@ test.describe("Layout stability across results and loading states", () => {
     const signButtons = [page.getByTestId("sign-sign"), page.getByTestId("sign-clear")];
     const beforeValidSign = await boxesOf(signButtons);
     await page.getByTestId("sign-choose").click();
-    await page.locator("[data-testid^=address-book-choose-]").first().click();
+    const choose = page.locator("[data-testid^=address-book-choose-]").first();
+    const address = (await choose.getAttribute("data-testid"))!.replace("address-book-choose-", "");
+    await choose.click();
+    await expect(page.getByTestId("address-book-picker")).toHaveCount(0);
+    await expect(page.getByTestId("sign-address")).toHaveValue(address);
     await page.getByTestId("sign-message").fill("hello dash");
     await page.getByTestId("sign-sign").click();
     await expect(page.getByTestId("sign-result")).toHaveText("Message signed.");

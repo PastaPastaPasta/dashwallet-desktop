@@ -16,7 +16,7 @@ use super::own_spend_disk_tests::{
     COIN, TIP, abandon, assert_holds, assert_holds_waiting, coins, send, spendable, synced,
     wallet_funded_unmined,
 };
-use super::{instant_lock, mempool, mined, reopen, rows, wait_stored_locked};
+use super::{instant_lock, mempool, mined, relay, reopen, rows, wait_stored_locked};
 use crate::send::CoinSource;
 use crate::session::NetworkSession;
 use crate::{Engine, WalletId};
@@ -1193,13 +1193,12 @@ fn a_queued_event_of_an_abandoned_child_does_not_bring_it_back() {
     assert_holds(&engine, &session, id, &want, "reopened");
 }
 
-/// After a restart key-wallet no longer holds the Abandon's dismissal (it
-/// keeps it in memory only), so a peer's mempool can bring the payment back
-/// and key-wallet counts it again: that event's balance is applied, as on
-/// main.
+/// An abandoned payment stays dismissed after a restart. A peer that relays
+/// it again does not get it credited, it stays Abandoned, and its coin keeps
+/// the state the abandon left. The same after another restart.
 #[test]
 #[ignore]
-fn an_abandoned_payment_seen_again_after_a_restart_applies_its_balance() {
+fn an_abandoned_payment_seen_again_after_a_restart_stays_dismissed() {
     let (_dir, engine, session, id, paid) = wallet_funded_unmined();
     let a = OutPoint::new(paid.txid(), 0);
     let payment = send(
@@ -1218,10 +1217,81 @@ fn an_abandoned_payment_seen_again_after_a_restart_applies_its_balance() {
     // A waits for the abandon's rescan (#818).
     let waiting = BTreeSet::from([a]);
     assert_holds_waiting(&engine, &session, id, &before, &waiting, "reopened");
-    mempool(&engine, &session, id, &payment);
+    relay(&engine, &session, id, &payment);
     let after = held(&engine, &session, id);
-    assert_ne!(before, after, "key-wallet didn't count it again");
+    assert_eq!(before, after, "the relay counted it again");
+    assert!(
+        abandoned_row(&engine, &session, id, payment.txid()),
+        "the relay cleared Abandoned"
+    );
     assert_holds_waiting(&engine, &session, id, &after, &waiting, "seen again");
+    assert!(!spendable(&engine, &session, id, a), "A is offered");
+
+    let session = reopen(&engine, session);
+    relay(&engine, &session, id, &payment);
+    assert_eq!(
+        held(&engine, &session, id),
+        before,
+        "a second start counted it again"
+    );
+    assert!(
+        abandoned_row(&engine, &session, id, payment.txid()),
+        "a second start cleared Abandoned"
+    );
+    assert!(
+        !spendable(&engine, &session, id, a),
+        "A is offered after the second start"
+    );
+}
+
+fn abandoned_row(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId, txid: Txid) -> bool {
+    engine
+        .block_on(session.tx_detail_extras(id, txid))
+        .unwrap()
+        .abandoned
+}
+
+/// A payment a mined ChainLocked spend swept stays dismissed after a
+/// restart: relaying it again does not credit it.
+#[test]
+#[ignore]
+fn a_swept_payment_seen_again_after_a_restart_stays_dismissed() {
+    use super::own_spend_disk_tests::{chain_lock, rival, wait_stored};
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let a = OutPoint::new(paid.txid(), 0);
+    let payment = send(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![a]),
+        COIN / 2,
+        false,
+    );
+    mempool(&engine, &session, id, &payment);
+    wait_stored(&session, id, &[payment.txid()]);
+    let session = reopen(&engine, session);
+    let winner = rival(&engine, &session, id, &paid, 0);
+    mined(&engine, &session, id, TIP + 1, vec![winner.clone()]);
+    let won = super::block_with(vec![winner]).block_hash();
+    chain_lock(&engine, &session, id, TIP + 1, won);
+
+    let session = reopen(&engine, session);
+    let before = held(&engine, &session, id);
+    relay(&engine, &session, id, &payment);
+    assert_eq!(
+        before,
+        held(&engine, &session, id),
+        "the relay counted the swept payment"
+    );
+    assert!(!spendable(&engine, &session, id, a), "A is offered");
+
+    let session = reopen(&engine, session);
+    relay(&engine, &session, id, &payment);
+    assert_eq!(
+        before,
+        held(&engine, &session, id),
+        "a second start counted the swept payment"
+    );
 }
 
 /// A height-only row without a height (an unconfirmed coin's) beside a

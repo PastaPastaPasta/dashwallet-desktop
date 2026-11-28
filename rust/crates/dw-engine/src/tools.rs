@@ -493,6 +493,9 @@ impl NetworkSession {
             .record_locked(&replay, wallet, info, checkpoint, how)
             .await?;
         if matches!(how, Rewind::Ahead) {
+            if lower {
+                replay.note_pending(wallet, checkpoint);
+            }
             return Ok(Some(target));
         }
         #[cfg(test)]
@@ -524,6 +527,7 @@ impl NetworkSession {
         // has reprocessed the funding block of each coin given back that
         // waits from there (`crate::rescan_hold`).
         let from = checkpoint.min(current);
+        replay.note_rewound(wallet, from);
         self.hub.history.with_wallet(wallet, |h| {
             for hold in h.rescan_holds.values_mut() {
                 hold.armed |= hold.checkpoint >= from;
@@ -1166,6 +1170,7 @@ impl NetworkSession {
                 if this.rescan_running() {
                     return Err(EngineError::RescanInProgress);
                 }
+                (this.prepare_rescan(&live.manager, wallet_id, Some(checkpoint))).await?;
                 this.record_rewind(&live.manager, wallet_id, checkpoint)
                     .await?;
             }

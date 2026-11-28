@@ -370,18 +370,52 @@ export function StatusBar({
   const t = useT();
   const { locale } = useBackend();
   const bar = barSync(sync, items);
+  const percentText =
+    bar.percent !== null
+      ? new Intl.NumberFormat(locale, { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(bar.percent / 100)
+      : null;
+  const syncLabel =
+    percentText !== null
+      ? t("shell.status.showSyncPercent", { state: bar.text, percent: percentText })
+      : t("shell.status.showSyncState", { state: bar.text });
   const buttonText = bar.button && t(`shell.status.${bar.button}`);
   const lockText = lock && t(`shell.status.lock.${lock.state}`);
   return (
     <footer className="status-bar" data-testid="status-bar">
       <span className="status-left">
-        <span role="status" data-testid="status-state">
-          {bar.text}
-        </span>
-        {bar.percent !== null && (
+        {onSync ? (
           <>
-            <span aria-hidden="true">{new Intl.NumberFormat(locale, { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(bar.percent / 100)}</span>
-            <progress className="status-progress" max={100} value={bar.percent} aria-label={t("shell.status.syncProgress")} />
+            <button
+              type="button"
+              className="status-sync-trigger"
+              data-testid="status-sync-trigger"
+              title={t("shell.status.showSync")}
+              aria-label={syncLabel}
+              onClick={onSync}
+            >
+              <span data-testid="status-state">{bar.text}</span>
+              {bar.percent !== null && (
+                <>
+                  <span aria-hidden="true">{percentText}</span>
+                  <progress className="status-progress" max={100} value={bar.percent} aria-hidden="true" />
+                </>
+              )}
+            </button>
+            <span role="status" className="sr-only">
+              {bar.text}
+            </span>
+          </>
+        ) : (
+          <>
+            <span role="status" data-testid="status-state">
+              {bar.text}
+            </span>
+            {bar.percent !== null && (
+              <>
+                <span aria-hidden="true">{percentText}</span>
+                <progress className="status-progress" max={100} value={bar.percent} aria-label={t("shell.status.syncProgress")} />
+              </>
+            )}
           </>
         )}
       </span>
