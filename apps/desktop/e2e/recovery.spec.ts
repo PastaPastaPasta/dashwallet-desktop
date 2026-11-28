@@ -7,6 +7,15 @@ import { hold, release } from "./transfer";
 // (src/fixture/recovery.ts): the card for a restored Core → Shielded or "Add from Dash wallet" lock,
 // and its Details sheet.
 
+/** A Finish Platform proved leaves its line on the card until Dismiss. */
+async function addedThenDismiss(page: Page, text: string) {
+  const card = page.getByTestId("unfinished-card");
+  await expect(card).toHaveAttribute("data-kind", "done");
+  await expect(page.getByTestId("unfinished-text")).toHaveText(text);
+  await page.getByTestId("unfinished-dismiss").click();
+  await expect(card).toHaveCount(0);
+}
+
 async function open(page: Page, scenario: string) {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl(scenario, "light"));
@@ -15,14 +24,14 @@ async function open(page: Page, scenario: string) {
 }
 
 test.describe("Unfinished transfers", () => {
-  test("recovery-one: the card offers Finish, and the card goes once it is applied", async ({ page }) => {
+  test("recovery-one: the card offers Finish, says it was added once it is applied, and goes on Dismiss", async ({ page }) => {
     const errors = await open(page, "recovery-one");
     const card = page.getByTestId("unfinished-card");
     await expect(card).toContainText("0.50 tDASH was funded on Core for Shielded, and this wallet hasn't seen it added on Platform.");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("unfinished-finish").click();
     await authorize(page);
-    await expect(card).toHaveCount(0);
+    await addedThenDismiss(page, "Your 0.50 tDASH transfer was added to Shielded, less Platform's fee.");
     expect(errors).toEqual([]);
   });
 
@@ -125,7 +134,7 @@ test.describe("Unfinished transfers", () => {
     await expect(card.getByTestId("transfer-preparing")).toHaveText("Preparing the transfer…");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await release(page);
-    await expect(card).toHaveCount(0);
+    await addedThenDismiss(page, "Your 0.50 tDASH transfer was added to Shielded, less Platform's fee.");
     expect(errors).toEqual([]);
   });
 
@@ -148,33 +157,81 @@ test.describe("Unfinished transfers", () => {
     await expect(page.getByTestId("unfinished-text")).toContainText("Dash Platform did not answer");
     await page.getByTestId("unfinished-retry").click();
     await authorize(page);
-    await expect(page.getByTestId("unfinished-card")).toHaveCount(0);
+    await addedThenDismiss(page, "Your 0.50 tDASH transfer was added to Shielded, less Platform's fee.");
   });
 
-  test("recovery-checking-two: the card says the plural Checking line", async ({ page }) => {
+  test("recovery-checking-two: the card says the plural line for transfers the network gave no answer for", async ({ page }) => {
     await open(page, "recovery-checking-two");
-    await expect(page.getByTestId("unfinished-text")).toHaveText(
-      "2 transfers may already be finished. Choose Check again to confirm them. If an amount wasn't added yet, Check again tries to add it. If any still show Checking, try again later.",
-    );
+    await expect(page.getByTestId("unfinished-text")).toHaveText("2 transfers still need to be checked with the network. Choose Check again to check them now. If an amount wasn't added yet, Check again tries to add it.");
+  });
+
+  test("recovery-restored-many: 49 restored transfers Platform already used: a quiet checking line, then no card", async ({ page }) => {
+    const errors = await open(page, "recovery-restored-many");
+    const card = page.getByTestId("unfinished-card");
+    await expect(card).toHaveAttribute("data-kind", "verifying");
+    await expect(page.getByTestId("unfinished-text")).toHaveText("Checking transfers from before the restore with the network…");
+    await expect(card.getByRole("button")).toHaveCount(0);
+    await expect(card).not.toContainText("may already be finished");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await expect(card).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("recovery-auto-unresolved: only the transfers the network gave no answer for stay, with Check again", async ({ page }) => {
+    const errors = await open(page, "recovery-auto-unresolved");
+    const card = page.getByTestId("unfinished-card");
+    await expect(card).toHaveAttribute("data-kind", "checking");
+    await expect(page.getByTestId("unfinished-text")).toHaveText("2 transfers still need to be checked with the network. Choose Check again to check them now. If an amount wasn't added yet, Check again tries to add it.");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await page.getByTestId("unfinished-details").click();
+    await expect(page.getByTestId("unfinished-row")).toHaveCount(2);
+    await page.getByTestId("unfinished-close").click();
+    await page.getByTestId("unfinished-checkAgain").click();
+    // One grant per transfer, asked one after the other.
+    const grant = page.getByTestId("grant-sheet").locator("input[type=password]");
+    for (const left of [1, 0]) {
+      await grant.fill("demo");
+      await grant.press("Enter");
+      await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(left);
+    }
+    await expect(card).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("recovery-auto-ready: the one transfer Platform hasn't added is offered, and finishing it says it was added", async ({ page }) => {
+    const errors = await open(page, "recovery-auto-ready");
+    const card = page.getByTestId("unfinished-card");
+    await expect(card).toHaveAttribute("data-kind", "ready");
+    await expect(page.getByTestId("unfinished-text")).toHaveText("0.50 tDASH was funded on Core for Shielded, and this wallet hasn't seen it added on Platform. Finishing adds it at most once.");
+    await page.getByTestId("unfinished-finish").click();
+    await authorize(page);
+    await expect(card).toHaveAttribute("data-kind", "done");
+    await expect(page.getByTestId("unfinished-text")).toHaveText("Your 0.50 tDASH transfer was added to Shielded, less Platform's fee.");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await page.getByTestId("unfinished-dismiss").click();
+    await expect(card).toHaveCount(0);
+    expect(errors).toEqual([]);
   });
 
   test("recovery-checking: Check again reaches the backend, and the second try applies the lock", async ({ page }) => {
     await open(page, "recovery-checking");
-    await expect(page.getByTestId("unfinished-text")).toContainText("1 transfer may already be finished");
+    await expect(page.getByTestId("unfinished-text")).toContainText("1 transfer still needs to be checked with the network");
     await page.getByTestId("unfinished-checkAgain").click();
     await authorize(page);
-    await expect(page.getByTestId("unfinished-text")).toContainText("1 transfer may already be finished");
+    await expect(page.getByTestId("unfinished-text")).toContainText("1 transfer still needs to be checked with the network");
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.recovery.checks)).toBe(1);
     await page.getByTestId("unfinished-checkAgain").click();
     await authorize(page);
-    await expect(page.getByTestId("unfinished-card")).toHaveCount(0);
+    await addedThenDismiss(page, "Your 0.50 tDASH transfer was added to Shielded, less Platform's fee.");
   });
 
   for (const scenario of ["recovery-restored-finished", "paddr-recovery-restored-finished"]) {
     test(`${scenario}: a restored lock Platform already took reads checking, and Check again says it was already added`, async ({ page }) => {
       const errors = await open(page, scenario);
       const text = page.getByTestId("unfinished-text");
-      await expect(text).toHaveText("1 transfer may already be finished. Choose Check again to confirm it. If its amount wasn't added yet, Check again tries to add it. If it still shows Checking, try again later.");
+      await expect(text).toHaveText("1 transfer still needs to be checked with the network. Choose Check again to check it now. If its amount wasn't added yet, Check again tries to add it.");
       await expect(page.getByTestId("unfinished-card")).not.toContainText("hasn't seen");
       await page.getByTestId("unfinished-checkAgain").click();
       await authorize(page);
@@ -204,10 +261,10 @@ test.describe("Unfinished transfers", () => {
 
   test("recovery-restored-unapplied: a restored checking lock Platform never took is added by Check again", async ({ page }) => {
     const errors = await open(page, "recovery-restored-unapplied");
-    await expect(page.getByTestId("unfinished-text")).toHaveText("1 transfer may already be finished. Choose Check again to confirm it. If its amount wasn't added yet, Check again tries to add it. If it still shows Checking, try again later.");
+    await expect(page.getByTestId("unfinished-text")).toHaveText("1 transfer still needs to be checked with the network. Choose Check again to check it now. If its amount wasn't added yet, Check again tries to add it.");
     await page.getByTestId("unfinished-checkAgain").click();
     await authorize(page);
-    await expect(page.getByTestId("unfinished-card")).toHaveCount(0);
+    await addedThenDismiss(page, "Your 0.50 tDASH transfer was added to Shielded, less Platform's fee.");
     expect(await page.evaluate(() => window.__dwFixture!.world.pending.recovery.locks.length)).toBe(0);
     expect(errors).toEqual([]);
   });
@@ -240,7 +297,7 @@ test.describe("Unfinished transfers", () => {
     const platformBefore = await page.getByTestId("breakdown-platform").textContent();
     await page.getByTestId("unfinished-finish").click();
     await authorize(page);
-    await expect(card).toHaveCount(0);
+    await addedThenDismiss(page, "Your 0.50 tDASH transfer was added to your Platform address, less Platform's fee.");
     await expect(page.getByTestId("breakdown-platform")).not.toHaveText(platformBefore!);
     await expect(page.getByTestId("breakdown-platform")).toContainText("0.89944");
     await page.getByTestId("sidebar-activity").click();

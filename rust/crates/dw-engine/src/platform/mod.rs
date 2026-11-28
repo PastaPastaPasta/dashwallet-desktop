@@ -127,6 +127,7 @@ pub(crate) mod trust;
 #[cfg(test)]
 mod trust_tests;
 mod unfinished;
+pub(crate) mod unfinished_auto;
 #[cfg(test)]
 mod unfinished_conformance;
 mod unfinished_funds;

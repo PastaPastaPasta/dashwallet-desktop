@@ -1,0 +1,239 @@
+//! The background check of restored transfers. A restore reads every past
+//! Core → Shielded and Core → Platform address lock back from the chain as
+//! `RecoveredFromChain`, and each lists Checking: Platform may already have
+//! used it. Once the kind's side has caught up, this check reads Platform's
+//! proved state of each such lock, one at a time ([`check_next`]), the read
+//! a restored lock's Check again makes first ([`LockKind::check`]). It
+//! takes no lease and signs nothing, so it finishes no lock and pays
+//! nothing:
+//!
+//! - proved used up: kept as [`Mark::Used`], durably, so the lock leaves the
+//!   lists for good and no restart reads it again;
+//! - proved partly used: its remainder kept ([`Mark::Remaining`]);
+//! - proved unused: noted for this session ([`KindChecks::unspent`]), so it
+//!   lists Ready and Finish adds it; read again after [`RECHECK_AFTER`]. A
+//!   shield's finish reads Platform again before it applies; a type-4 one
+//!   applies, and Platform refuses a lock it already used (only a proved
+//!   read then takes it as used);
+//! - no proved answer (an error, a timeout, no proof), or an answer the
+//!   kind does not keep: it stays Checking, held as before, with Check
+//!   again; not read again before [`RECHECK_AFTER`], so every pass ends.
+//!
+//! After [`UNREAD_IN_A_ROW`] reads in a row with no proved answer (Platform
+//! unreachable), the pass notes every lock still due as unanswered and
+//! ends, so their Check again shows at once. Each read runs under the
+//! kind's wallet lock, after the lock's standing is read again there: one a
+//! finish settled meanwhile, or one already kept, is not read.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use dashcore::OutPoint;
+
+use super::unfinished_locks::{
+    self as locks, LockKind, LockKindId, LockOrigin, SpentRead, UnfinishedState,
+};
+use crate::WalletId;
+
+/// How long a proved "unused", or a check with no proved answer, holds
+/// before the lock is read again.
+pub(crate) const RECHECK_AFTER: Duration = Duration::from_secs(10 * 60);
+
+/// How many reads in a row with no proved answer end a pass.
+pub(crate) const UNREAD_IN_A_ROW: u32 = 3;
+
+/// The pause between two reads of one pass, so a restore's dozens of locks
+/// are read one after the other, not at once.
+pub(crate) const PACE: Duration = if cfg!(test) {
+    Duration::ZERO
+} else {
+    Duration::from_millis(250)
+};
+
+/// Every wallet's checks in this session, by kind.
+#[derive(Default)]
+pub(crate) struct AutoChecks {
+    kinds: Mutex<HashMap<(WalletId, LockKindId), Arc<KindChecks>>>,
+}
+
+impl AutoChecks {
+    pub(crate) fn of(&self, wallet: WalletId, kind: LockKindId) -> Arc<KindChecks> {
+        let mut kinds = self.kinds.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(kinds.entry((wallet, kind)).or_default())
+    }
+}
+
+/// One kind's checks of one wallet: what this session's reads showed, and
+/// whether a pass runs.
+#[derive(Default)]
+pub(crate) struct KindChecks {
+    inner: Mutex<Checked>,
+}
+
+#[derive(Default)]
+struct Checked {
+    running: bool,
+    /// Proved unused, when read.
+    unspent: HashMap<OutPoint, Instant>,
+    /// Any other answer, when read: kept by the kind (the lock left the
+    /// list), or left Checking (no proved answer, an answer the kind does
+    /// not keep, a keep that failed).
+    held: HashMap<OutPoint, Instant>,
+    /// The pass's reads in a row with no proved answer.
+    unread_run: u32,
+}
+
+impl Checked {
+    fn fresh(&self, at: &OutPoint, now: Instant) -> bool {
+        let recent = |when: Option<&Instant>| when.is_some_and(|w| now - *w < RECHECK_AFTER);
+        recent(self.unspent.get(at)) || recent(self.held.get(at))
+    }
+}
+
+/// Clears [`KindChecks::running`] when the pass ends, however it ends.
+pub(crate) struct Running(Arc<KindChecks>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.lock().running = false;
+    }
+}
+
+impl KindChecks {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Checked> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The pass's mark, unless one runs.
+    pub(crate) fn begin(self: &Arc<Self>) -> Option<Running> {
+        let mut checked = self.lock();
+        if std::mem::replace(&mut checked.running, true) {
+            return None;
+        }
+        checked.unread_run = 0;
+        Some(Running(Arc::clone(self)))
+    }
+
+    pub(crate) fn running(&self) -> bool {
+        self.lock().running
+    }
+
+    /// The locks proved unused less than [`RECHECK_AFTER`] ago.
+    pub(crate) fn unspent(&self) -> HashSet<OutPoint> {
+        let now = Instant::now();
+        let checked = self.lock();
+        (checked.unspent.iter())
+            .filter(|(_, when)| now - **when < RECHECK_AFTER)
+            .map(|(at, _)| *at)
+            .collect()
+    }
+
+    /// Keeps what a read of `at` showed, so the lock is not read again
+    /// before [`RECHECK_AFTER`] whatever the kind kept of it; whether the
+    /// pass has had [`UNREAD_IN_A_ROW`] reads with no proved answer.
+    pub(crate) fn note(&self, at: OutPoint, read: SpentRead) -> bool {
+        let now = Instant::now();
+        let mut checked = self.lock();
+        checked.unspent.remove(&at);
+        checked.held.remove(&at);
+        match read {
+            SpentRead::Unspent => checked.unspent.insert(at, now),
+            _ => checked.held.insert(at, now),
+        };
+        checked.unread_run = match read {
+            SpentRead::Unread => checked.unread_run + 1,
+            _ => 0,
+        };
+        checked.unread_run >= UNREAD_IN_A_ROW
+    }
+
+    /// Notes `locks` as read with no proved answer, unread.
+    fn hold(&self, locks: &[OutPoint]) {
+        let now = Instant::now();
+        let mut checked = self.lock();
+        for at in locks {
+            checked.held.insert(*at, now);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn age(&self, by: Duration) {
+        let mut guard = self.lock();
+        let checked = &mut *guard;
+        for when in (checked.unspent.values_mut()).chain(checked.held.values_mut()) {
+            *when = when.checked_sub(by).unwrap_or(*when);
+        }
+    }
+}
+
+/// The restored locks of `kind` that read Checking only because a restore
+/// read them back from the chain (no apply of this install's may have
+/// executed) and that no recent read of this session answered. None until
+/// the kind's side has caught up, or while the kind is not active.
+pub(crate) async fn due(kind: &impl LockKind, checks: &KindChecks) -> Vec<OutPoint> {
+    if !kind.caught_up() || kind.not_active().is_some() {
+        return Vec::new();
+    }
+    let Ok(listed) = locks::detect(kind).await else {
+        return Vec::new();
+    };
+    let restored: Vec<OutPoint> = (listed.iter())
+        .filter(|l| l.origin == LockOrigin::Restored && l.state == UnfinishedState::Checking)
+        .filter_map(|l| Some(OutPoint::new(l.txid.parse().ok()?, l.vout)))
+        .collect();
+    if restored.is_empty() {
+        return restored;
+    }
+    let unknown = kind.unknown_locks().await;
+    let rows = kind.locks().await;
+    let tried: HashSet<OutPoint> = (rows.iter())
+        .filter(|l| unknown.holds(l))
+        .map(|l| l.info.outpoint)
+        .collect();
+    let now = Instant::now();
+    let checked = checks.lock();
+    (restored.into_iter())
+        .filter(|at| !tried.contains(at) && !checked.fresh(at, now))
+        .collect()
+}
+
+/// Reads the first lock [`due`] names under the kind's wallet lock, as it
+/// stands there; what the read showed, `None` when none is due. The read
+/// that makes [`UNREAD_IN_A_ROW`] with no proved answer holds every lock
+/// still due unread, so the pass ends with them Checking.
+pub(crate) async fn check_next(
+    kind: &impl LockKind,
+    checks: &KindChecks,
+) -> Option<(OutPoint, SpentRead)> {
+    if due(kind, checks).await.is_empty() {
+        return None;
+    }
+    let wallet_lock = kind.wallet_lock();
+    let _held = wallet_lock.lock().await;
+    let at = *due(kind, checks).await.first()?;
+    let read = kind.check(at).await;
+    tracing::info!(%at, kind = ?kind.id(), ?read, "a restored transfer was checked");
+    if checks.note(at, read) {
+        let rest = due(kind, checks).await;
+        tracing::warn!(kind = ?kind.id(), left = rest.len(), "Platform gave no proved answer: the rest wait for Check again");
+        checks.hold(&rest);
+    }
+    Some((at, read))
+}
+
+/// Every lock [`due`] names, one at a time, [`PACE`] apart; what each read
+/// showed. The session's own check runs [`check_next`] one step at a time
+/// (`unfinished::start_checks`).
+#[cfg(test)]
+pub(crate) async fn check_all(
+    kind: &impl LockKind,
+    checks: &KindChecks,
+) -> Vec<(OutPoint, SpentRead)> {
+    let mut read = Vec::new();
+    while let Some(one) = check_next(kind, checks).await {
+        read.push(one);
+        tokio::time::sleep(PACE).await;
+    }
+    read
+}

@@ -12,4 +12,11 @@ complete: boolean,
  * The kinds that couldn't be checked: none of their locks is listed,
  * the other kinds' are.
  */
-unread: Array<LockKind>, };
+unread: Array<LockKind>,
+/**
+ * The wallet is checking restored transfers with Platform in the
+ * background: a restored lock listed Checking may not have been read
+ * yet. Once false, a restored lock still Checking is one whose check
+ * got no proved answer, and Check again is its way out.
+ */
+checking: boolean, };

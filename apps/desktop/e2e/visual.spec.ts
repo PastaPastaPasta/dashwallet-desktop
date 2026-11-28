@@ -1421,6 +1421,32 @@ for (const theme of THEMES) {
       await expect(card).toHaveScreenshot(`${theme}-unfinished-card-${scenario}.png`, SHOT);
     });
   }
+  // The background check of restored transfers: still running (no count, no action), and after it
+  // the transfers the network gave no answer for.
+  for (const [scenario, kind] of [
+    ["recovery-auto-checking", "verifying"],
+    ["recovery-auto-unresolved", "checking"],
+  ] as const) {
+    test(`visual unfinished-card ${scenario} ${theme}`, async ({ page }) => {
+      await page.clock.setFixedTime(FIXTURE_NOW);
+      await page.goto(fixtureUrl(scenario, theme));
+      const card = page.getByTestId("unfinished-card");
+      await expect(card).toHaveAttribute("data-kind", kind);
+      await fontsReady(page);
+      await expect(card).toHaveScreenshot(`${theme}-unfinished-card-${scenario}.png`, SHOT);
+    });
+  }
+  test(`visual unfinished-card recovery-auto-finished ${theme}`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.goto(fixtureUrl("recovery-auto-ready", theme));
+    const card = page.getByTestId("unfinished-card");
+    await expect(card).toHaveAttribute("data-kind", "ready");
+    await card.getByTestId("unfinished-finish").click();
+    await authorize(page);
+    await expect(card).toHaveAttribute("data-kind", "done");
+    await fontsReady(page);
+    await expect(card).toHaveScreenshot(`${theme}-unfinished-card-recovery-auto-finished.png`, SHOT);
+  });
   test(`visual unfinished-sheet recovery-unsupported ${theme}`, async ({ page }) => {
     await page.clock.setFixedTime(FIXTURE_NOW);
     await page.goto(fixtureUrl("recovery-unsupported", theme));

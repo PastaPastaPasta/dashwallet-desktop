@@ -18,11 +18,12 @@ use super::flows::FlowKind;
 use super::lease::Lease;
 use super::platform_fund::{self, FundLib, PwFund};
 use super::shielded_pool::{PwShielded, on_pool, on_pool_signing};
+use super::unfinished_auto as auto;
 use super::unfinished_funds::FundLocks;
 use super::unfinished_locks::{self as locks, LockKind};
 use super::unfinished_remainder as remainder;
 use super::unfinished_shields::ShieldLocks;
-use crate::{NetworkSession, WalletId};
+use crate::{NetworkSession, PlatformChange, WalletId};
 
 /// A kind of funding lock whose apply moves the lock's value to the
 /// wallet's own Platform-side balance.
@@ -167,6 +168,12 @@ pub struct UnfinishedTransfers {
     /// dispatch journal unread): none of theirs is listed, and the host says
     /// they couldn't be checked. The other kinds' are listed all the same.
     pub unread: Vec<LockKindId>,
+    /// The background check of restored transfers runs, or starts with
+    /// this read: a restored lock listed Checking may not have been read
+    /// yet. Once it is false, a restored lock still Checking is one whose
+    /// check got no proved answer (or whose apply may have executed), and
+    /// Check again is its way out.
+    pub checking: bool,
 }
 
 impl DashPay {
@@ -178,7 +185,9 @@ impl DashPay {
     pub async fn unfinished_transfers(&self) -> Result<UnfinishedTransfers, PlatformError> {
         let wallet = self.wallet_id;
         let shields = on_pool(&self.session, wallet, move |session, lib| async move {
-            Ok(kind_transfers(&ShieldLocks::new(&session, wallet, &lib)).await?)
+            let kind = ShieldLocks::new(&session, wallet, &lib);
+            let listed = kind_transfers(&kind).await?;
+            Ok((listed, checking(&session, wallet, &kind).await))
         })
         .await
         .map_err(platform);
@@ -187,15 +196,22 @@ impl DashPay {
             wallet,
             false,
             move |session, lib| async move {
-                Ok(kind_transfers(&FundLocks::new(&session, wallet, &lib)).await?)
+                let kind = FundLocks::new(&session, wallet, &lib);
+                let listed = kind_transfers(&kind).await?;
+                Ok((listed, checking(&session, wallet, &kind).await))
             },
         )
         .await
         .map_err(credits);
-        transfers([
-            (LockKindId::Shielded, shields),
-            (LockKindId::PlatformAddress, funds),
-        ])
+        let running = [&shields, &funds]
+            .into_iter()
+            .any(|kind| matches!(kind, Ok((_, true))));
+        let mut out = transfers([
+            (LockKindId::Shielded, shields.map(|(listed, _)| listed)),
+            (LockKindId::PlatformAddress, funds.map(|(listed, _)| listed)),
+        ])?;
+        out.checking = running;
+        Ok(out)
     }
 
     /// Finishes the unfinished transfer of `kind` at `txid`:`vout`: the
@@ -295,6 +311,73 @@ fn lock_outpoint(txid: &str, vout: u32) -> Result<OutPoint, PlatformError> {
     Ok(OutPoint { txid, vout })
 }
 
+/// Whether `kind`'s background check runs; one starts when a restored lock
+/// is due ([`auto::due`]).
+async fn checking(session: &Arc<NetworkSession>, wallet: WalletId, kind: &impl LockKind) -> bool {
+    let checks = session.platform.auto_checks.of(wallet, kind.id());
+    if checks.running() {
+        return true;
+    }
+    if auto::due(kind, &checks).await.is_empty() {
+        return false;
+    }
+    start_checks(session, wallet, kind.id());
+    true
+}
+
+/// Starts `kind`'s background check of the wallet's restored locks, unless
+/// one runs: one lock per step, each step on the kind's side as a list read
+/// is (so a close waits for one read at most), [`auto::PACE`] apart. When it
+/// ends, the kind's Platform change makes the hosts read the list again.
+pub(crate) fn start_checks(session: &Arc<NetworkSession>, wallet: WalletId, kind: LockKindId) {
+    let checks = session.platform.auto_checks.of(wallet, kind);
+    let Some(running) = checks.begin() else {
+        return;
+    };
+    let weak = Arc::downgrade(session);
+    session.rt.spawn(async move {
+        loop {
+            let Some(session) = weak.upgrade() else {
+                return;
+            };
+            let step = Arc::clone(&checks);
+            let read = match kind {
+                LockKindId::Shielded => on_pool(&session, wallet, move |s, lib| async move {
+                    Ok(auto::check_next(&ShieldLocks::new(&s, wallet, &lib), &step).await)
+                })
+                .await
+                .map_err(|e| e.code().to_owned()),
+                LockKindId::PlatformAddress => {
+                    platform_fund::on_lib(&session, wallet, false, move |s, lib| async move {
+                        Ok(auto::check_next(&FundLocks::new(&s, wallet, &lib), &step).await)
+                    })
+                    .await
+                    .map_err(|e| e.code().to_owned())
+                }
+            };
+            let ended = match read {
+                Ok(Some(_)) => false,
+                Ok(None) => true,
+                Err(code) => {
+                    tracing::warn!(%wallet, ?kind, %code, "the check of restored transfers stopped");
+                    true
+                }
+            };
+            if ended {
+                drop(running);
+                let change = match kind {
+                    LockKindId::Shielded => PlatformChange::Shielded,
+                    LockKindId::PlatformAddress => PlatformChange::PlatformAddresses,
+                };
+                session.hub.pump.mark_platform(wallet, [change]);
+                return;
+            }
+            drop(session);
+            tokio::time::sleep(auto::PACE).await;
+        }
+    });
+}
+
 /// One kind's unfinished locks, and whether its side has caught up.
 pub(crate) async fn kind_transfers(
     kind: &impl LockKind,
@@ -337,6 +420,7 @@ pub(crate) fn transfers(
         locks: listed,
         complete,
         unread,
+        checking: false,
     })
 }
 

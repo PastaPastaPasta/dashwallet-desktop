@@ -50,6 +50,9 @@ export function UnfinishedTransfersCard({ walletId, network }: { walletId: strin
   useModel(model);
   const query = useUnfinishedTransfers(walletId);
   const fmt = useFormats(network, "compact");
+  useEffect(() => {
+    model.duffs = fmt.duffs;
+  }, [model, fmt.duffs]);
   const [details, setDetails] = useState(false);
   const status = useShieldedStatus(walletId);
   const errorText = (e: unknown) => shieldedErrorText(e, fmt.credits, fmt.duffs, undefined, shieldedWait(status.data));
