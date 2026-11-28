@@ -173,6 +173,42 @@ pub(crate) fn startup_phase(started: Instant, phase: &str) {
     let ms = started.elapsed().as_millis();
     tracing::info!(phase, elapsed_ms = ms as u64, "startup");
     eprintln!("dw-app: startup {phase} {ms}");
+    #[cfg(feature = "selftest")]
+    selftest_trace(&format!("startup {phase}"));
+}
+
+/// The link trace of this launch, for [`selftest_trace`].
+#[cfg(feature = "selftest")]
+static SELFTEST_TRACE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Appends `line` to the link trace, when there is one: a launch the OS
+/// starts has no console, so the trace is where it says how far it got
+/// (U-01 D25, #1314).
+#[cfg(feature = "selftest")]
+fn selftest_trace(line: &str) {
+    use std::io::Write;
+    if let Some(trace) = SELFTEST_TRACE.get()
+        && let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(trace)
+    {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
+/// Traces a panic's location (never its message, which may hold a link)
+/// before the default hook runs.
+#[cfg(feature = "selftest")]
+fn trace_panics() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let at = info
+            .location()
+            .map_or_else(String::new, |l| format!("{}:{}", l.file(), l.line()));
+        selftest_trace(&format!("panic {at}"));
+        default(info);
+    }));
 }
 
 /// The line an argument error prints: redacted, though no launch error
@@ -218,12 +254,17 @@ pub fn run() {
     // A link the OS opens starts the app without options: the CI link leg
     // names its trace in the environment (U-01 D25).
     #[cfg(feature = "selftest")]
-    if launch.selftest_link_trace.is_none() {
-        launch.selftest_link_trace =
-            std::env::var_os(launch::LINK_TRACE_ENV).map(std::path::PathBuf::from);
+    {
+        if launch.selftest_link_trace.is_none() {
+            launch.selftest_link_trace =
+                std::env::var_os(launch::LINK_TRACE_ENV).map(std::path::PathBuf::from);
+        }
+        if let Some(trace) = &launch.selftest_link_trace {
+            let _ = SELFTEST_TRACE.set(trace.clone());
+            trace_panics();
+        }
     }
     startup_phase(started, "args");
-    let trace = launch.selftest_link_trace.clone();
     let context = tauri::generate_context!();
     // The data root first, created and canonical: the instance name, its
     // lock, the window-state file and the engine all take this one path.
@@ -239,7 +280,7 @@ pub fn run() {
         // The path came from an argument: redacted like one (D30).
         let line = format!("data directory {}: {e}", dir.display());
         eprintln!("{}", launch_error(&line));
-        exit_launch(trace.as_deref(), "data-root", 1);
+        exit_launch("data-root", 1);
     });
     launch.data_dir = Some(root.clone());
     startup_phase(started, "data-root");
@@ -258,7 +299,7 @@ pub fn run() {
             |e| {
                 eprintln!("dash-wallet: {e}");
                 instance::refuse(&e, release, shell::native::show_refusal);
-                exit_launch(trace.as_deref(), e.code_str(), 1);
+                exit_launch(e.code_str(), 1);
             },
         )
     };
@@ -293,7 +334,7 @@ pub fn run() {
         .build(context)
         .unwrap_or_else(|e| {
             eprintln!("dash-wallet: could not start: {e}");
-            exit_launch(trace.as_deref(), "build", 1);
+            exit_launch("build", 1);
         });
     startup_phase(started, "built");
     let lock = match early_lock {
@@ -347,19 +388,11 @@ pub fn run() {
 /// Ends a launch that cannot run. A `selftest` build first appends `exit
 /// <reason>` to the link trace: a launch the OS starts has no console
 /// (U-01 D25).
-fn exit_launch(trace: Option<&Path>, reason: &str, code: i32) -> ! {
+fn exit_launch(reason: &str, code: i32) -> ! {
     #[cfg(feature = "selftest")]
-    if let Some(trace) = trace
-        && let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(trace)
-    {
-        use std::io::Write;
-        let _ = writeln!(file, "exit {reason}");
-    }
+    selftest_trace(&format!("exit {reason}"));
     #[cfg(not(feature = "selftest"))]
-    let _ = (trace, reason);
+    let _ = reason;
     std::process::exit(code)
 }
 

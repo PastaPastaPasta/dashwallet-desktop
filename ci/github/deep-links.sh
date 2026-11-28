@@ -103,11 +103,6 @@ stop_app() {
       ((waited++ < 15)) || { taskkill //IM msedgewebview2.exe //F >/dev/null 2>&1 || true; break; }
       sleep 1
     done
-    # Windows lifts a terminated process's file locks lazily, so the next launch can find the
-    # instance lock still held and be refused (#1314). Wait until it can be taken.
-    local lockfile
-    lockfile=$(cygpath -w "$(cygpath -u "$APPDATA")/org.dash.wallet.desktop/instance.lock")
-    powershell -NoProfile -Command "\$p='$lockfile'; for (\$i = 0; \$i -lt 60; \$i++) { try { \$f = [IO.File]::Open(\$p, 'Open', 'ReadWrite', 'ReadWrite'); try { \$f.Lock(0, 1); \$f.Unlock(0, 1); \$f.Close(); Write-Output \"instance lock free after \$i s\"; exit 0 } catch { \$f.Close() } } catch { Write-Output \"instance lock: \$(\$_.Exception.Message)\"; exit 0 }; Start-Sleep 1 }; Write-Output 'instance lock still held after 60 s'" | tee -a "$out/instance-lock.txt" || true
   fi
 }
 # The app the OS started (U-01 D25), by its executable's path: ours, never a wallet the user runs.
