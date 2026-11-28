@@ -358,8 +358,12 @@ function Outcome({ flow, fmt, steps }: { flow: ShieldedFlow; fmt: ReturnType<typ
       text = steps.some((step) => step.state === "failed") ? tr("transfer.shielded.progress.finishLock") : C.done.notApplied.text(s.error);
     }
   } else if (r.outcome.state === "pending") {
-    title = C.done.unconfirmed.title;
-    text = flow.kind === "send" ? C.done.unconfirmed.text : tr("transfer.shielded.done.moveUnconfirmed");
+    if (r.outcome.pendingReason?.kind === "poolTooSmall") {
+      ({ title, text } = C.done.poolTooSmall);
+    } else {
+      title = C.done.unconfirmed.title;
+      text = flow.kind === "send" ? C.done.unconfirmed.text : tr("transfer.shielded.done.moveUnconfirmed");
+    }
   } else if (flow.kind === "toPlatform") {
     ({ title } = C.done.toPlatform);
     text = C.done.toPlatform.text(r.outcome.to);
