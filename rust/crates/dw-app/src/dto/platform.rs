@@ -192,13 +192,15 @@ pub enum EligibilityName {
     AlreadyContact,
     PendingOutgoing,
     PendingIncoming,
+    /// Their request came privately; this app cannot reply privately yet.
+    PrivateRequest,
     /// The contact has no key a request can be encrypted to.
     ContactCannotReceive,
 }
 
 mirror_enum!(Eligibility => EligibilityName {
     Ok, NoDashPayKeys, IsSelf, AlreadyContact, PendingOutgoing, PendingIncoming,
-    ContactCannotReceive
+    PrivateRequest, ContactCannotReceive
 });
 
 /// One budget of a lease's current generation, in its purpose's unit.

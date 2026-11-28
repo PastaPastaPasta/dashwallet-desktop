@@ -122,7 +122,13 @@ const SELFTEST_USAGE: &str = "
   --selftest-passphrase-file <file>
                          the self-test unlocks the vault with this file's first line
   --selftest-link-trace <file>
-                         append each deep link's scheme and route to <file>";
+                         append each deep link's scheme and route to <file>
+                         (else to $DW_SELFTEST_LINK_TRACE)";
+
+/// The link trace's file when no `--selftest-link-trace` names one, for a
+/// launch the OS starts to open a link.
+#[cfg(feature = "selftest")]
+pub const LINK_TRACE_ENV: &str = "DW_SELFTEST_LINK_TRACE";
 
 /// The environment, after every option.
 const ENV_USAGE: &str = "
