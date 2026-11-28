@@ -1058,7 +1058,7 @@ fn change_is_gone(
             Err(crate::EngineError::Send(
                 SendFailure::AmountExceedsBalance { .. }
                     | SendFailure::AmountWithFeeExceedsBalance { .. }
-            ))
+            )) | Err(crate::EngineError::RescanInProgress)
         ),
         "{state}: automatic selection could fund a payment only the change covers: {:?}",
         prepared.map(|p| p.summary().inputs.clone())
@@ -1231,11 +1231,8 @@ fn abandoning_a_locked_payment_a_chainlocked_spend_beat_frees_a_and_drops_its_ch
 
 /// #170 case 14, variant 1: the winner pays only someone else and was seen
 /// in an earlier process, so no history holds it. After a restart the scan
-/// passes its block again, ChainLocked; the abandon should then go through.
-/// It cannot yet: key-wallet does not record a spend of a claimed coin that
-/// pays no wallet address, and it prunes the observed spend once its block
-/// is ChainLocked and committed, so no evidence is left by the time the
-/// scan ends.
+/// passes its block again, ChainLocked. Abandon goes through on the stored
+/// block spend of B: A comes back, and B stays spent.
 #[test]
 fn abandoning_a_locked_payment_a_chainlocked_foreign_spend_beat_after_a_rescan() {
     let (_dir, engine, session, id, paid) = wallet_funded_unmined();
@@ -6465,8 +6462,7 @@ fn abandoning_an_unlocked_payment_a_chainlock_beat_frees_its_other_coin_after_a_
 
 /// #170 case 14: the beaten payment, abandoned, comes back from a peer
 /// after a restart, first without its InstantSend lock, then with it. It
-/// should stay abandoned and its change uncounted; intake takes it as live
-/// again, as without the abandon.
+/// stays abandoned and its change stays uncounted.
 #[test]
 fn an_abandoned_payment_a_chainlock_beat_stays_abandoned_when_redelivered() {
     let (_dir, engine, session, id, paid) = wallet_funded_unmined();
@@ -6503,6 +6499,76 @@ fn an_abandoned_payment_a_chainlock_beat_stays_abandoned_when_redelivered() {
         (&payment, change),
         "redelivered locked",
     );
+}
+
+/// An Abandon that stopped after its mark, finished by the next start,
+/// stays dismissed: a peer's relay does not count the payment again.
+#[test]
+fn a_load_finished_abandon_stays_dismissed_when_relayed() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let a = OutPoint::new(paid.txid(), 0);
+    let payment = send(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![a]),
+        COIN / 2,
+        false,
+    );
+    mempool(&engine, &session, id, &payment);
+    wait_stored(&session, id, &[payment.txid()]);
+    let key = format!("abandoned:{}", payment.txid());
+    let hex = dashcore::consensus::encode::serialize_hex(&payment);
+    (session.live().unwrap().appdb)
+        .set_settings_durable(&id.to_string(), &[(key.as_str(), Some(hex.as_str()))])
+        .unwrap();
+    let session = reopen(&engine, session);
+    assert!(abandoned(&engine, &session, id, payment.txid()));
+    let before = held(&engine, &session, id);
+    relay(&engine, &session, id, &payment);
+    assert_eq!(
+        before,
+        held(&engine, &session, id),
+        "the relay counted it again"
+    );
+    assert!(abandoned(&engine, &session, id, payment.txid()));
+}
+
+/// A redelivery of a defeated payment during a replay does not lower the
+/// replay's scan target.
+#[test]
+fn a_redelivered_defeat_during_a_replay_keeps_the_scan_target() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let (a, b) = (OutPoint::new(paid.txid(), 0), OutPoint::new(paid.txid(), 1));
+    let payment = send(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![a, b]),
+        COIN * 3 / 2,
+        false,
+    );
+    mempool(&engine, &session, id, &payment);
+    instant_lock(&engine, &session, id, &payment);
+    wait_stored(&session, id, &[payment.txid()]);
+    let session = reopen(&engine, session);
+    let (session, _) = beaten_on_b(&engine, session, id, &paid);
+    engine
+        .block_on(session.abandon_transaction(id, payment.txid()))
+        .unwrap();
+    let session = reopen(&engine, session);
+    let high = session.hub.update_wallet_state(id, |s| {
+        let high = s.synced_height.saturating_add(40);
+        s.scan_target = high;
+        high
+    });
+    relay(&engine, &session, id, &payment);
+    assert_eq!(
+        session.hub.wallet_state(&id).unwrap().scan_target,
+        high,
+        "the resweep cut the replay short"
+    );
+    assert!(abandoned(&engine, &session, id, payment.txid()));
 }
 
 /// The same payment and winner in a wallet opened later in the session:

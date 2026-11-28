@@ -1350,6 +1350,12 @@ pub(crate) fn finish_marked_abandons(
             })
             .collect();
         tracing::info!(%wallet, payments = pending.len(), "finishing abandoned payments the wallet store still holds");
+        // Only the payments this start actually sweeps. One a later load
+        // spares is taken out of `pending` first, and must not be dismissed.
+        let dismissals: Vec<platform_wallet::changeset::DismissalChange> = (pending.keys())
+            .copied()
+            .map(platform_wallet::changeset::DismissalChange::Abandoned)
+            .collect();
         let changeset = PlatformWalletChangeSet {
             core: Some(CoreChangeSet {
                 sweeps: vec![SweepBatch {
@@ -1358,6 +1364,7 @@ pub(crate) fn finish_marked_abandons(
                     winner_mined_height: None,
                     released_outpoints: released.into_iter().collect(),
                 }],
+                dismissal_changes: dismissals,
                 ..Default::default()
             }),
             ..Default::default()
@@ -1557,6 +1564,31 @@ pub(crate) fn load_defeats(
         );
     }
     out
+}
+
+/// Puts `utxo` in the funds account that derives its address. A coin any
+/// account already holds is left where it is, and one no account derives
+/// waits for the rescan: inserting it into the first BIP44 account would
+/// count it twice when the owner is another account.
+pub(crate) fn credit_override_coin(core: &mut ManagedWalletInfo, utxo: key_wallet::Utxo) {
+    use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
+    let outpoint = utxo.outpoint;
+    if (core.accounts.all_funding_accounts().into_iter()).any(|a| a.utxos.contains_key(&outpoint)) {
+        return;
+    }
+    let address = utxo.address.clone();
+    let owner = (core.accounts.all_funding_accounts().into_iter()).find_map(|a| {
+        a.managed_account_type()
+            .contains_address(&address)
+            .then(|| a.managed_account_type().to_account_type())
+    });
+    let Some(owner) = owner else {
+        return;
+    };
+    let _ = core.unlock_outpoint(&outpoint);
+    if let Some(account) = core.accounts.funds_account_mut(&owner) {
+        account.utxos.entry(outpoint).or_insert(utxo);
+    }
 }
 
 fn taken_dismissals(
@@ -3167,16 +3199,7 @@ impl NetworkSession {
                             let mut utxo =
                                 key_wallet::Utxo::new(*o, output.clone(), address, height, false);
                             utxo.is_confirmed = true;
-                            let _ = info.core_wallet.unlock_outpoint(o);
-                            if let Some(account) = info
-                                .core_wallet
-                                .accounts
-                                .all_funding_accounts_mut()
-                                .into_iter()
-                                .next()
-                            {
-                                account.utxos.entry(*o).or_insert(utxo);
-                            }
+                            credit_override_coin(&mut info.core_wallet, utxo);
                         }
                     });
                 }
@@ -5035,13 +5058,40 @@ impl NetworkSession {
         {
             self.hub.history.with_wallet(wallet, |h| {
                 h.defeats.remove(&txid);
+                h.abandoned_here.remove(&txid);
                 if let Some(e) = h.txs.get_mut(&txid) {
                     e.abandoned = false;
                 }
             });
+            // The defeat, the abandon marks, and the stored dismissal all
+            // go. A restart otherwise loads the payment Abandoned while the
+            // coins the defeat had freed are still counted.
             let _ = self
-                .write_marks(wallet, vec![(format!("{DEFEAT_PREFIX}{txid}"), None)])
+                .write_marks(
+                    wallet,
+                    [DEFEAT_PREFIX, ABANDONED_PREFIX, ABANDON_RELEASE_PREFIX]
+                        .into_iter()
+                        .map(|prefix| (format!("{prefix}{txid}"), None))
+                        .collect(),
+                )
                 .await;
+            if let Ok(live) = self.live() {
+                let persister = Arc::clone(&live.persister);
+                let forgotten = vec![platform_wallet::changeset::DismissalChange::Forgotten(txid)];
+                let id = wallet.0;
+                let _ = tokio::task::spawn_blocking(move || {
+                    let changeset = PlatformWalletChangeSet {
+                        core: Some(CoreChangeSet {
+                            dismissal_changes: forgotten,
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    };
+                    persister.store(id, changeset)?;
+                    persister.flush(id)
+                })
+                .await;
+            }
             self.reread_balances(wallet).await;
             self.hub.pump.mark_history(wallet, Some(&[txid]));
             return;
@@ -5120,8 +5170,21 @@ impl NetworkSession {
             if let Some(info) = wm.get_wallet_info(&wallet.0) {
                 let live = info.core_wallet.synced_height();
                 self.hub.update_wallet_state(wallet, |s| {
-                    s.synced_height = live;
-                    s.scan_target = live;
+                    // A redelivery during a replay must not cut that replay
+                    // short: the target only rises, as every writer outside
+                    // an explicit Rescan does. With no replay running, a hub
+                    // target left above key-wallet's height would refuse
+                    // every send, so both heights come back to the live one.
+                    let replaying = s.replay_cancelled.is_some()
+                        || s.loading
+                        || s.synced_height < s.scan_target;
+                    if replaying {
+                        s.synced_height = s.synced_height.max(live);
+                        s.scan_target = s.scan_target.max(live);
+                    } else {
+                        s.synced_height = live;
+                        s.scan_target = live;
+                    }
                 });
             }
         }
