@@ -331,7 +331,8 @@ function Outcome({ flow, fmt }: { flow: ShieldedFlow; fmt: ReturnType<typeof use
     else if (s.kind === "consumptionUnknown") ({ title, text } = C.done.checking);
     else ({ title, text } = { title: C.done.notApplied.title, text: C.done.notApplied.text(s.error) });
   } else if (r.outcome.state === "pending") {
-    return null;
+    if (r.outcome.pendingReason?.kind === "poolTooSmall") ({ title, text } = C.done.poolTooSmall);
+    else return null;
   } else if (flow.kind === "toPlatform") {
     ({ title } = C.done.toPlatform);
     text = C.done.toPlatform.text(r.outcome.to);

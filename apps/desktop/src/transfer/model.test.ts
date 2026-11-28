@@ -110,7 +110,7 @@ describe("pending transfers", () => {
     ["preparing", "Sending…"],
   ])("closes a %s Shielded withdrawal and shows %s", async (pendingDispatch, label) => {
     const { t, shielded, api } = model();
-    api.unshieldToCore.mockResolvedValue({ state: "pending", pendingDispatch, credits: "1000", balance: "2000", to: "fixture", unresolved: null });
+    api.unshieldToCore.mockResolvedValue({ state: "pending", pendingDispatch, credits: "1000", balance: "2000", to: "fixture", unresolved: null, pendingReason: null });
     t.start("shieldedToCore");
     shielded.next({ kind: "out", credits: "1000" });
 
@@ -119,6 +119,27 @@ describe("pending transfers", () => {
     expect(api.unshieldToCore).toHaveBeenCalledOnce();
     expect(t.shown).toBe(false);
     expect(showToast).toHaveBeenCalledExactlyOnceWith(label);
+  });
+
+  it("keeps a held pool-floor Shielded withdrawal open without toasting Sent or Sending", async () => {
+    const { t, shielded, api } = model();
+    api.unshieldToCore.mockResolvedValue({
+      state: "pending",
+      pendingDispatch: "queued",
+      credits: "1000",
+      balance: "2000",
+      to: "fixture",
+      unresolved: null,
+      pendingReason: { kind: "poolTooSmall", notes: 120, required: 250 },
+    });
+    t.start("shieldedToCore");
+    shielded.next({ kind: "out", credits: "1000" });
+
+    await shielded.run({ maxDuffs: 0, maxCredits: "1000" });
+
+    expect(t.shown).toBe(true);
+    expect(shielded.step).toBe("done");
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it("closes a broadcast Platform move while keeping its restart hold", async () => {

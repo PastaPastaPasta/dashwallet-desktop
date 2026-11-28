@@ -367,6 +367,10 @@ export const transfer = {
       /** `why` is the engine's error code. */
       notApplied: { title: "Locked, not applied", text: "Your Dash is locked but Dash Platform did not add it yet ({why}). Finish it from Unfinished transfers on Home: nothing is lost." },
       send: { title: "Sent", text: "{amount} was sent privately." },
+      poolTooSmall: {
+        title: "Shielded pool too small",
+        text: "Shielded withdrawals open once the network's shielded pool has enough activity. This amount stays held until Dash Wallet proves the move can no longer go through, then returns to your Shielded balance. Don't send it again until it's back in your Shielded balance.",
+      },
       out: { title: "Moved", text: "About {amount} is on its way to your Dash wallet. It arrives when Dash Platform's withdrawal is mined." },
       toPlatform: { text: "Moved to your Platform address {addr}." },
     },

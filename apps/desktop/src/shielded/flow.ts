@@ -226,6 +226,15 @@ export const SHIELDED_COPY = {
       },
       text: (amount: string) => t("transfer.shielded.done.send.text", { amount }),
     },
+    /** A hooked unshield refused for the pool's outgoing note floor while its notes stay held until proof settles it. */
+    poolTooSmall: {
+      get title() {
+        return t("transfer.shielded.done.poolTooSmall.title");
+      },
+      get text() {
+        return t("transfer.shielded.done.poolTooSmall.text");
+      },
+    },
     out: {
       get title() {
         return t("transfer.shielded.done.out.title");
@@ -558,7 +567,7 @@ export class ShieldedFlow extends Model {
       // A cancelled passphrase ran nothing: nothing to read again.
       if (ran) shieldedSettled();
       const result = this.step === "done" ? this.result : null;
-      if (result?.kind === "spend" && result.outcome.state === "pending") {
+      if (result?.kind === "spend" && result.outcome.state === "pending" && result.outcome.pendingReason?.kind !== "poolTooSmall") {
         toastPendingTransfer(result.outcome.pendingDispatch, () => this.close());
       } else if (result?.kind === "shield" && result.outcome.state.kind === "proofWaiting") {
         toastPendingTransfer(result.outcome.pendingDispatch, () => this.close());
