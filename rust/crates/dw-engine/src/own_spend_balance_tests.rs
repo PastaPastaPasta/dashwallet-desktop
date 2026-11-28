@@ -6641,6 +6641,145 @@ fn a_network_lock_spending_a_held_coin_blocks_its_release() {
     );
 }
 
+/// A verified lock of an unknown payment spends D while our child C still
+/// spends it. C is then dropped. The lock was heard before D was held, and
+/// D stays out of the balance, in the session and after a restart.
+#[test]
+fn a_lock_heard_before_the_hold_blocks_its_release() {
+    use dash_spv::EventHandler;
+    let (_dir, engine, session, id, (a, d), paid, (p, _c, _c_change)) =
+        payment_and_child_after_a_restart();
+    let x = foreign_winner(&engine, &session, id, &paid, &[d]);
+    (session.hub).on_sync_event(&dash_spv::SyncEvent::InstantLockReceived {
+        instant_lock: dashcore::InstantLock {
+            txid: x.txid(),
+            inputs: vec![d],
+            ..Default::default()
+        },
+        validated: true,
+    });
+    reconciled(&engine, &session, id);
+    let w = swept_by_an_unknown_winner(&engine, &session, id, &paid, a, &p);
+    let held_then = session.hub.dropped_holds(id).contains(&d);
+    let fund = (session.hub.history.get(&id, &paid.txid()))
+        .and_then(|e| e.context.block_info().map(|b| (b.height(), b.block_hash())))
+        .expect("D's funding is mined");
+    let block = super::block_with(vec![w.clone()]).block_hash();
+    let chain = [fund, (TIP + 1, block)];
+    header_chain(&session, &chain);
+    mined(&engine, &session, id, TIP + 1, vec![w]);
+    chain_lock(&engine, &session, id, TIP + 1, block);
+    reconciled(&engine, &session, id);
+    let in_session = (
+        session.hub.dropped_holds(id).contains(&d),
+        spendable(&engine, &session, id, d),
+        held(&engine, &session, id).contains(&d),
+    );
+    let session = reopen(&engine, session);
+    reload_with_headers(&engine, &session, id, &chain);
+    reconciled(&engine, &session, id);
+    let restarted = (
+        session.hub.dropped_holds(id).contains(&d),
+        spendable(&engine, &session, id, d),
+        held(&engine, &session, id).contains(&d),
+    );
+    assert!(
+        !in_session.1 && !in_session.2 && !restarted.1 && !restarted.2,
+        "held_then={held_then} in_session(held_by_drop, offered, credited)={in_session:?} restarted={restarted:?}"
+    );
+}
+
+/// A dropped child that spends two outputs of its own funding comes back
+/// once its parent's winner is ChainLocked. The sibling output is not a
+/// swept parent.
+#[test]
+fn a_held_coin_beside_a_second_own_input_comes_back_once_its_winner_is_final() {
+    let (_dir, engine, session, id, paid) = funded_wallet_and_funding();
+    let (a, d, e) = (
+        OutPoint::new(paid.txid(), 0),
+        OutPoint::new(paid.txid(), 1),
+        OutPoint::new(paid.txid(), 2),
+    );
+    let p = send(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![a]),
+        COIN / 2,
+        false,
+    );
+    mempool(&engine, &session, id, &p);
+    let p_change = change_of(&p, &own_scripts(&engine, &session, id));
+    let c = send(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![p_change, d, e]),
+        2 * COIN,
+        false,
+    );
+    mempool(&engine, &session, id, &c);
+    wait_stored(&session, id, &[p.txid(), c.txid()]);
+    let session = reopen(&engine, session);
+    let w = swept_by_an_unknown_winner(&engine, &session, id, &paid, a, &p);
+    let held_before = session.hub.dropped_holds(id);
+    let funding = (session.hub.history.get(&id, &paid.txid()))
+        .and_then(|e| e.context.block_info().map(|b| (b.height(), b.block_hash())))
+        .expect("D's funding is mined");
+    let block = super::block_with(vec![w.clone()]).block_hash();
+    let chain = [funding, (TIP + 1, block)];
+    header_chain(&session, &chain);
+    mined(&engine, &session, id, TIP + 1, vec![w]);
+    chain_lock(&engine, &session, id, TIP + 1, block);
+    reconciled(&engine, &session, id);
+    let session = reopen(&engine, session);
+    reload_with_headers(&engine, &session, id, &chain);
+    reconciled(&engine, &session, id);
+    let after = session.hub.dropped_holds(id);
+    assert!(
+        held_before.contains(&d) && !after.contains(&d) && spendable(&engine, &session, id, d),
+        "held_before={held_before:?} after={after:?} d_offered={}",
+        spendable(&engine, &session, id, d)
+    );
+}
+
+/// An InstantSend payment to this wallet, mined below the ChainLock, does
+/// not keep a different held coin from coming back.
+#[test]
+fn an_own_locked_payment_does_not_block_a_release_for_the_session() {
+    let (_dir, engine, session, id, d, paid, w) = child_dropped_holding_d_beside_its_winner();
+    let fund = (session.hub.history.get(&id, &paid.txid()))
+        .and_then(|e| e.context.block_info().map(|b| (b.height(), b.block_hash())))
+        .expect("D's funding is mined");
+    let t = funding(77, &[fresh_address(&engine, &session, id)], COIN);
+    mempool(&engine, &session, id, &t);
+    instant_lock(&engine, &session, id, &t);
+    let t_block = super::block_with(vec![t.clone()]).block_hash();
+    let w_block = super::block_with(vec![w.clone()]).block_hash();
+    let chain = [fund, (TIP + 1, t_block), (TIP + 2, w_block)];
+    header_chain(&session, &chain);
+    mined(&engine, &session, id, TIP + 1, vec![t]);
+    mined(&engine, &session, id, TIP + 2, vec![w]);
+    chain_lock(&engine, &session, id, TIP + 2, w_block);
+    reconciled(&engine, &session, id);
+    let in_session = (
+        session.hub.dropped_holds(id).contains(&d),
+        spendable(&engine, &session, id, d),
+        held_report(&session, id),
+    );
+    let session = reopen(&engine, session);
+    reload_with_headers(&engine, &session, id, &chain);
+    reconciled(&engine, &session, id);
+    let restarted = (
+        session.hub.dropped_holds(id).contains(&d),
+        spendable(&engine, &session, id, d),
+    );
+    assert!(
+        !in_session.0 && in_session.1,
+        "in_session(held, offered, report)={in_session:?} restarted(held, offered)={restarted:?}"
+    );
+}
+
 /// #749 (Q81b S3, bot 4688236349): a block spends D, held, paying only
 /// someone else; its reconcile notes the spend. The ChainLock of that
 /// block prunes key-wallet's observation in the same session, with no

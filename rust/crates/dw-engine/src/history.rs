@@ -2605,6 +2605,13 @@ impl HistoryStore {
             .and_then(|h| h.txs.get(txid).cloned())
     }
 
+    /// Whether any loaded wallet owns one of `coins` (a received or change
+    /// output it still records).
+    pub(crate) fn any_wallet_owns(&self, coins: &BTreeSet<OutPoint>) -> bool {
+        let map = self.wallets.read().unwrap_or_else(|p| p.into_inner());
+        (map.values()).any(|h| coins.iter().any(|o| h.owns_output(o)))
+    }
+
     /// Runs `f` over every wallet's history with the verified-lock buffer,
     /// both read in [`Self::with_wallet_records`]' order.
     pub(crate) fn read_wallets_with_locks<R>(

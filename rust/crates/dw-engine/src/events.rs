@@ -1297,16 +1297,18 @@ impl SessionHub {
             .collect()
     }
 
-    /// A verified lock was heard on the network: when it spends a coin a
-    /// drop holds, its inputs are kept for the held report, which notes
-    /// it on those coins, though key-wallet may never hear it (#749).
+    /// A verified lock was heard on the network. When it spends a coin a
+    /// drop holds, or a coin a loaded wallet owns, its inputs are kept for
+    /// the held report, which notes it once that coin is held, though
+    /// key-wallet may never hear it (#749). A lock that arrives before the
+    /// hold is still here when the coin becomes held.
     fn held_lock_heard(&self, lock: &InstantLock) {
         let inputs: BTreeSet<dashcore::OutPoint> = lock.inputs.iter().copied().collect();
-        let hit = {
+        let held = {
             let holds = self.dropped_holds.lock().unwrap_or_else(|p| p.into_inner());
             (holds.values()).any(|held| held.iter().any(|o| inputs.contains(o)))
         };
-        if !hit {
+        if !held && !self.history.any_wallet_owns(&inputs) {
             return;
         }
         (self.held_locks.lock().unwrap_or_else(|p| p.into_inner())).insert(lock.txid, inputs);

@@ -608,9 +608,9 @@ pub(crate) fn drop_notes(
 }
 
 /// Whether a dropped or swept transaction spends `coin` and another of its
-/// inputs comes from a transaction the history holds live. That spend can
-/// still confirm: its swept parent was mined. An unknown winner, with no
-/// such parent, is not this.
+/// inputs comes from a different transaction the history holds live. That
+/// spend can still confirm: its swept parent was mined. Another output of
+/// the coin's own funding transaction is not that parent.
 fn dropped_spend_can_confirm(
     coin: &OutPoint,
     deaths: &crate::history::Deaths,
@@ -620,6 +620,7 @@ fn dropped_spend_can_confirm(
     let parent_live = |tx: &Transaction| {
         (tx.input.iter()).any(|i| {
             i.previous_output != *coin
+                && i.previous_output.txid != coin.txid
                 && (txs.get(&i.previous_output.txid)).is_some_and(|e| !e.is_abandoned())
         })
     };
@@ -3934,13 +3935,16 @@ impl NetworkSession {
     }
 
     /// Releases coins a dropped payment holds once a ChainLocked scan past
-    /// the coin's funding block has no spend of it (#749), and the held
-    /// report is not waiting on a spend of that coin. A dropped payment
-    /// that can still confirm, or an outstanding InstantSend lock, keeps
-    /// the hold. The note is deleted only after the store has marked the
-    /// coin unspent. A refused release, or a read that fails, leaves the
-    /// note: the next report tries again, and removing the wallet remains
-    /// the way out. Nothing records a "keep" at a height already reached.
+    /// the coin's funding block has no spend of it (#749), and nothing the
+    /// held report is waiting on can still spend the coin. A dropped
+    /// payment that can still confirm keeps the hold, and so does a
+    /// verified lock that spends the coin, including one heard before the
+    /// coin was held. A `drop_locked:` note on a payment that is never
+    /// mined keeps the coin until the wallet is removed. The note is
+    /// deleted only after the store has marked the coin unspent. A refused
+    /// release, or a read that fails, leaves the hold note: the next report
+    /// tries again, and removing the wallet remains the way out. Nothing
+    /// records a "keep" at a height already reached.
     async fn release_proved_holds(&self, manager: &Manager, wallet: WalletId) {
         let holds = self.hub.dropped_holds(wallet);
         if holds.is_empty() {
@@ -3954,7 +3958,11 @@ impl NetworkSession {
             }
         };
         let network_locks = self.hub.held_locks(&holds);
-        let (chainlock, processed, synced, observed, by_record, heard) = {
+        let early_spends = self
+            .hub
+            .history
+            .read_wallets_with_locks(|_, locks| locks.spends.clone());
+        let (chainlock, processed, synced, observed, by_record) = {
             let wm = manager.wallet_manager_arc();
             let wm = wm.read().await;
             let Some(info) = wm.get_wallet_info(&wallet.0) else {
@@ -3975,7 +3983,6 @@ impl NetworkSession {
                 core.synced_height(),
                 core.observed_spent_outpoints().clone(),
                 by_record,
-                core.instant_send_locks().clone(),
             )
         };
         let Some(chainlock) = chainlock else {
@@ -4015,9 +4022,9 @@ impl NetworkSession {
                     }) {
                         return false;
                     }
-                    // A lock the report has not written down yet, or one it
-                    // already has: a network lock names the coin, and a
-                    // key-wallet lock may spend any held coin.
+                    // A verified lock that spends this coin, heard on the
+                    // network or still in the verified-lock buffer, and not
+                    // yet proved. A lock of some other payment does not.
                     let proved = |t: &Txid| {
                         (txs.get(t)).is_some_and(|e| {
                             (e.context.block_info())
@@ -4026,8 +4033,9 @@ impl NetworkSession {
                     };
                     let network_lock = (network_locks.iter())
                         .any(|(t, inputs)| inputs.contains(coin) && !proved(t));
-                    let heard_lock = heard.iter().any(|t| !proved(t));
-                    if network_lock || heard_lock {
+                    let buffered =
+                        (early_spends.get(coin)).is_some_and(|ids| ids.iter().any(|t| !proved(t)));
+                    if network_lock || buffered {
                         return false;
                     }
                     // The dropped payment that spends the coin can still
