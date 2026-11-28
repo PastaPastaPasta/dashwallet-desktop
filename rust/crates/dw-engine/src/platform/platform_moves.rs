@@ -5580,7 +5580,7 @@ impl NetworkSession {
                     let account = (info.core_wallet)
                         .platform_payment_managed_account_at_index(ACCOUNT)
                         .ok_or(PlatformError::Unavailable)?;
-                    let first = (account.addresses.addresses.values().next())
+                    let first = (account.addresses.addresses().values().next())
                         .ok_or(PlatformError::Unavailable)?;
                     let p2pkh =
                         PlatformP2PKHAddress::from_address(&first.address).map_err(|e| {
