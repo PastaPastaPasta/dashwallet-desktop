@@ -5,6 +5,7 @@ use std::thread;
 use std::sync::Arc;
 
 use dw_engine::{NetworkSession, WalletId};
+#[cfg(unix)]
 use dw_vault::{MemoryOsStore, OsSecretStore};
 
 use super::*;
