@@ -1715,6 +1715,10 @@ pub(crate) struct WalletHistory {
     pub put_back_unread: bool,
     /// A load filled the history: until then it may lack any record.
     pub loaded: bool,
+    /// The coins an unmined transaction spent at this session's first
+    /// load: the session may have missed a lock on them, so no drop's hold
+    /// on them is released ([`crate::tx_actions`] `release_proved_holds`).
+    pub(crate) carried_spends: HashSet<OutPoint>,
     /// Transactions with a verified InstantSend lock stored and no record
     /// at the last load, by the transactions their lock names inputs of.
     pub lock_parents: HashMap<Txid, Vec<Txid>>,

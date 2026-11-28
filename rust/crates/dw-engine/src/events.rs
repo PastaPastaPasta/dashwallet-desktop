@@ -682,6 +682,10 @@ pub(crate) struct SessionHub {
     /// The coins each wallet's drops hold for good, as its open read them
     /// (`tx_actions::finish_marked_abandons`): claimed at its load.
     dropped_holds: Mutex<crate::tx_actions::DroppedHolds>,
+    /// Of `dropped_holds`, those an open read: held across a restart, so
+    /// a lock on the coin may have been heard before it and lost. Never
+    /// released this session.
+    carried_holds: Mutex<crate::tx_actions::DroppedHolds>,
     /// The inputs of each verified InstantSend lock heard on the network
     /// that spends a coin the drops hold, whether or not key-wallet hears
     /// it: the held report notes the lock on those coins (#749).
@@ -1119,6 +1123,7 @@ impl SessionHub {
             deferred_drops: Mutex::new(Vec::new()),
             carried_drops: Mutex::new(BTreeMap::new()),
             dropped_holds: Mutex::new(HashMap::new()),
+            carried_holds: Mutex::new(HashMap::new()),
             held_locks: Mutex::new(HashMap::new()),
             held_forks: Mutex::new(HashMap::new()),
             rebroadcast_holds: Mutex::new(None),
@@ -1737,7 +1742,21 @@ impl SessionHub {
 
     /// Keeps the drops' holds an open read, by wallet.
     pub(crate) fn note_dropped_holds(&self, holds: crate::tx_actions::DroppedHolds) {
+        let mut carried = self.carried_holds.lock().unwrap_or_else(|p| p.into_inner());
+        for (id, coins) in &holds {
+            carried
+                .entry(*id)
+                .or_default()
+                .extend(coins.iter().copied());
+        }
         (self.dropped_holds.lock().unwrap_or_else(|p| p.into_inner())).extend(holds);
+    }
+
+    /// The coins of wallet `id`'s drops held across a restart
+    /// ([`Self::note_dropped_holds`]).
+    pub(crate) fn carried_holds(&self, id: WalletId) -> BTreeSet<dashcore::OutPoint> {
+        let carried = self.carried_holds.lock().unwrap_or_else(|p| p.into_inner());
+        carried.get(&id).cloned().unwrap_or_default()
     }
 
     /// Adds the coins a drop of wallet `id` noted it holds.
@@ -2093,6 +2112,7 @@ impl SessionHub {
         // Its notes go with its rows: a wallet restored under the same id
         // holds nothing of them.
         (self.dropped_holds.lock().unwrap_or_else(|p| p.into_inner())).remove(id);
+        (self.carried_holds.lock().unwrap_or_else(|p| p.into_inner())).remove(id);
         (self.held_forks.lock().unwrap_or_else(|p| p.into_inner())).remove(id);
         self.forget_shielded_passes(id);
         drop(unloaded);

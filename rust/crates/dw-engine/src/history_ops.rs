@@ -1007,6 +1007,7 @@ impl NetworkSession {
             let stale_forks = self.hub.history.with_wallet_records(wallet, |h, locks| {
                 h.set_loaded_coins(loaded_coins);
                 h.load_incomplete = !complete;
+                let first_load = !h.loaded;
                 h.loaded = true;
                 h.unreadable_records = unreadable;
                 h.unread_holds = unread_holds;
@@ -1036,6 +1037,16 @@ impl NetworkSession {
                     for txid in sent.keys() {
                         h.remember_if_buffered(txid, locks);
                     }
+                }
+                // What this session's first load finds spent by an unmined
+                // transaction: a lock on it may have been heard before the
+                // open, and is gone with that session.
+                if first_load {
+                    let carried: Vec<OutPoint> = (h.txs.values())
+                        .filter(|e| e.context.block_info().is_none())
+                        .flat_map(|e| e.tx.input.iter().map(|i| i.previous_output))
+                        .collect();
+                    h.carried_spends.extend(carried);
                 }
                 // Stored apart from the records, which can still say mempool.
                 for t in info

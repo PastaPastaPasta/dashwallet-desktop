@@ -8146,3 +8146,53 @@ fn a_held_coins_unfinal_spend_note_keeps_the_wallet_awaiting_after_a_reopen() {
     reconciled(&engine, &session, id);
     assert!(!held_report(&session, id).2, "B ChainLocked");
 }
+
+/// A verified lock spending D is heard, the app restarts, and only then
+/// does a drop hold D: the lock is gone with the first session, so D stays
+/// held after its winner's ChainLock, in the session and after a restart.
+#[test]
+fn a_lock_heard_before_a_restart_keeps_a_later_hold() {
+    use dash_spv::EventHandler;
+    let (_dir, engine, session, id, (a, d), paid, (p, _c, _c_change)) =
+        payment_and_child_after_a_restart();
+    let x = foreign_winner(&engine, &session, id, &paid, &[d]);
+    (session.hub).on_sync_event(&dash_spv::SyncEvent::InstantLockReceived {
+        instant_lock: dashcore::InstantLock {
+            txid: x.txid(),
+            inputs: vec![d],
+            ..Default::default()
+        },
+        validated: true,
+    });
+    reconciled(&engine, &session, id);
+    let session = reopen(&engine, session);
+    let w = swept_by_an_unknown_winner(&engine, &session, id, &paid, a, &p);
+    let held_then = session.hub.dropped_holds(id).contains(&d);
+    let fund = (session.hub.history.get(&id, &paid.txid()))
+        .and_then(|e| e.context.block_info().map(|b| (b.height(), b.block_hash())))
+        .expect("D's funding is mined");
+    let block = super::block_with(vec![w.clone()]).block_hash();
+    let chain = [fund, (TIP + 1, block)];
+    header_chain(&session, &chain);
+    mined(&engine, &session, id, TIP + 1, vec![w]);
+    chain_lock(&engine, &session, id, TIP + 1, block);
+    reconciled(&engine, &session, id);
+    let in_session = (
+        session.hub.dropped_holds(id).contains(&d),
+        spendable(&engine, &session, id, d),
+        held(&engine, &session, id).contains(&d),
+    );
+    let session = reopen(&engine, session);
+    reload_with_headers(&engine, &session, id, &chain);
+    reconciled(&engine, &session, id);
+    let restarted = (
+        session.hub.dropped_holds(id).contains(&d),
+        spendable(&engine, &session, id, d),
+        held(&engine, &session, id).contains(&d),
+    );
+    assert!(held_then, "the drop holds D");
+    assert!(
+        !in_session.1 && !in_session.2 && !restarted.1 && !restarted.2,
+        "in_session(held_by_drop, offered, credited)={in_session:?} restarted={restarted:?}"
+    );
+}

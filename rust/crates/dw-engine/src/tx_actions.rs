@@ -3936,10 +3936,14 @@ impl NetworkSession {
 
     /// Releases coins a dropped payment holds once a ChainLocked scan past
     /// the coin's funding block has no spend of it (#749), and nothing the
-    /// held report is waiting on can still spend the coin. A dropped
-    /// payment that can still confirm keeps the hold, and so does a
-    /// verified lock that spends the coin, including one heard before the
-    /// coin was held. A `drop_locked:` note on a payment that is never
+    /// held report is waiting on can still spend the coin. Only a hold
+    /// whose lock evidence this session has in full is released: not one an
+    /// open read, nor one on a coin an unmined transaction spent at the
+    /// session's first load, as a lock heard before the restart is gone with
+    /// it. Those stay held, as before the release; a hold a later session
+    /// makes and proves is released there. A dropped payment that can still
+    /// confirm keeps the hold, and so does a verified lock that spends the
+    /// coin, including one heard before the coin was held. A `drop_locked:` note on a payment that is never
     /// mined keeps the coin until the wallet is removed. The note is
     /// deleted only after the store has marked the coin unspent. A refused
     /// release, or a read that fails, leaves the hold note: the next report
@@ -3957,6 +3961,7 @@ impl NetworkSession {
                 return;
             }
         };
+        let carried_holds = self.hub.carried_holds(wallet);
         let network_locks = self.hub.held_locks(&holds);
         let early_spends = self
             .hub
@@ -4002,9 +4007,16 @@ impl NetworkSession {
         };
         let proven =
             |b: (u32, BlockHash)| crate::history::proven_final(b, Some(chainlock), &headers);
+        // Only a coin whose lock evidence is this session's: one held, or
+        // spent by an unmined transaction, across a restart may have had a
+        // lock heard before it, which no note kept.
+        let carried_spends = (self.hub.history).read_wallet(&wallet, |h| h.carried_spends.clone());
         let candidates: Vec<OutPoint> = self.hub.history.read(&wallet, |txs| {
             (holds.iter().copied())
                 .filter(|coin| {
+                    if carried_holds.contains(coin) || carried_spends.contains(coin) {
+                        return false;
+                    }
                     if notes.spent.contains_key(coin) || observed.contains_key(coin) {
                         return false;
                     }
