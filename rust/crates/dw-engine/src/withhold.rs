@@ -17,7 +17,8 @@
 //!
 //! [`ExclusionReason::ForkKeptLock`]: inputs a fork gave back while a verified
 //! InstantSend lock still holds them, or while a lock may have been evicted
-//! from the session's buffer ([`fork_kept_inputs`]).
+//! from the session's buffer ([`fork_kept_inputs`]), and the coins a
+//! verified lock stored with no record spends ([`recordless_lock_inputs`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -215,17 +216,17 @@ impl SessionHub {
         #[cfg(not(test))]
         let skip = false;
         let (withheld, kept) = self.history.read_wallets_with_locks(|histories, locks| {
-            let mut withheld = pending_invalid_outputs(core, histories);
+            let retired = self.retired_invalid(histories);
+            let mut withheld = pending_invalid_outputs(core, histories, retired);
             let Some(h) = histories.get(&wallet) else {
                 return (withheld, BTreeSet::new());
             };
             if !skip {
                 withheld.extend(pending_unproven(core, h));
             }
-            (
-                withheld,
-                fork_kept_inputs(core, h, check_mined_locks.then_some(locks)),
-            )
+            let mut kept = fork_kept_inputs(core, h, check_mined_locks.then_some(locks));
+            kept.extend(recordless_lock_inputs(core, h));
+            (withheld, kept)
         });
         let mut out: Exclusions = (withheld.into_iter())
             .map(|o| (o, ExclusionReason::PendingUnproven))
@@ -257,17 +258,88 @@ impl SessionHub {
                 histories
                     .values()
                     .any(|h| invalid_txids(h).next().is_some())
+                    || !self.retired_invalid(histories).is_empty()
                     || histories.get(id).is_some_and(|h| {
                         !h.rescan_holds.is_empty()
                             || !h.fork_kept_locks.is_empty()
                             || !h.fork_kept_ancestor_inputs.is_empty()
                             || !h.uncertain_fork_spends.is_empty()
                             || !h.restored_fork_inputs.is_empty()
+                            || !h.lock_inputs.is_empty()
                             || (h.txs.iter()).any(|(t, e)| {
                                 withholding_candidate(e) && spends_known_coin(h, t, e)
                             })
                     })
             })
+    }
+}
+
+impl SessionHub {
+    /// Keeps `id`'s invalid verdicts as it unloads, for the wallets still
+    /// loaded. Only a history its load filled in full replaces those kept
+    /// before; any other (a failed open's) adds to them.
+    pub(crate) fn retire_invalid(&self, id: &WalletId, h: &WalletHistory) {
+        let verdicts = invalid_txids(h);
+        let mut retired = self
+            .retired_invalid
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if h.loaded && !h.load_incomplete {
+            retired.insert(*id, verdicts.collect());
+        } else {
+            retired.entry(*id).or_default().extend(verdicts);
+        }
+    }
+
+    /// Keeps the invalid verdicts of the wallets `closed`, which this start
+    /// leaves closed, as their durable drop marks name them (#1209): a
+    /// verdict kept at an unload lives only as long as the session, and
+    /// these wallets have no history to read until they are opened. A
+    /// wallet whose marks do not read keeps none.
+    pub(crate) fn retire_closed_invalid(
+        &self,
+        appdb: &dw_appdb::AppDb,
+        closed: impl IntoIterator<Item = WalletId>,
+    ) {
+        for id in closed {
+            let (dropped, read) = crate::tx_actions::load_dropped(appdb, id);
+            if !read {
+                tracing::warn!(wallet = %id, "a closed wallet's invalid verdicts do not read");
+            }
+            let invalid = (dropped.into_iter())
+                .filter(|(_, cause)| {
+                    matches!(
+                        cause,
+                        crate::history::DropCause::InvalidClaim
+                            | crate::history::DropCause::InvalidSource
+                    )
+                })
+                .map(|(t, _)| t);
+            (self
+                .retired_invalid
+                .lock()
+                .unwrap_or_else(|p| p.into_inner()))
+            .entry(id)
+            .or_default()
+            .extend(invalid);
+        }
+    }
+
+    /// The retired verdicts of the wallets whose history is not loaded in
+    /// full.
+    fn retired_invalid(&self, histories: &HashMap<WalletId, WalletHistory>) -> Vec<Txid> {
+        let retired = self
+            .retired_invalid
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        (retired.iter())
+            .filter(|(w, _)| {
+                !histories
+                    .get(*w)
+                    .is_some_and(|h| h.loaded && !h.load_incomplete)
+            })
+            .flat_map(|(_, t)| t.iter().copied())
+            .collect()
     }
 }
 
@@ -282,8 +354,11 @@ fn invalid_txids(h: &WalletHistory) -> impl Iterator<Item = Txid> + '_ {
 fn pending_invalid_outputs(
     core: &ManagedWalletInfo,
     histories: &HashMap<WalletId, WalletHistory>,
+    retired: Vec<Txid>,
 ) -> BTreeSet<OutPoint> {
-    let mut invalid: HashSet<Txid> = histories.values().flat_map(invalid_txids).collect();
+    let mut invalid: HashSet<Txid> = (histories.values().flat_map(invalid_txids))
+        .chain(retired)
+        .collect();
     if invalid.is_empty() {
         return BTreeSet::new();
     }
@@ -449,6 +524,36 @@ fn fork_kept_inputs(
         .chain(h.fork_kept_ancestor_inputs.values().flatten().copied())
         .chain(h.uncertain_fork_spends.values().flatten().copied())
         .chain(h.restored_fork_inputs.iter().copied())
+        .filter(unspent)
+        .collect()
+}
+
+/// The coins of `core` that a verified InstantSend lock stored with no
+/// record names (#611): key-wallet holds them unspent, as no record of
+/// the locked transaction spends them, while the network holds them spent.
+/// Held while key-wallet holds them and no record of that transaction; its
+/// block, a winner's block spending them, its record seen again or an
+/// abandon of it the ChainLock exception lets through ends the hold, and so
+/// does the next load once the store no longer holds the lock without a
+/// record.
+fn recordless_lock_inputs(core: &ManagedWalletInfo, h: &WalletHistory) -> BTreeSet<OutPoint> {
+    if h.lock_inputs.is_empty() {
+        return BTreeSet::new();
+    }
+    let accounts = core.accounts.all_accounts();
+    let recorded = |t: &Txid| {
+        accounts.iter().any(|a| {
+            !a.managed_account_type()
+                .to_account_type()
+                .is_contact_owned()
+                && a.has_transaction(t)
+        })
+    };
+    let funding = core.accounts.all_funding_accounts();
+    let unspent = |o: &OutPoint| funding.iter().any(|a| a.utxos.contains_key(o));
+    (h.lock_inputs.iter())
+        .filter(|&(t, _)| !recorded(t) && h.txs.get(t).is_none_or(|e| !e.is_abandoned()))
+        .flat_map(|(_, inputs)| inputs.iter().copied())
         .filter(unspent)
         .collect()
 }

@@ -259,7 +259,9 @@ test("a Try again running as the vault locks keeps the result busy across the un
   await unlock(page);
   await expect(page.getByTestId("pay-result-unknown")).toBeVisible();
   await expect(page.getByTestId("pay-result-close")).toBeDisabled();
-  await expect(page.getByTestId("pay-result-retry")).toHaveCount(0);
+  // The Try again still running shows as Sending, and nothing can start another.
+  await expect(page.getByTestId("pay-result-retry")).toBeDisabled();
+  await expect(page.getByTestId("pay-result-retry")).toHaveText("Sending…");
   await release.evaluate((r) => r());
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
   await expectNotResubmittable(page);

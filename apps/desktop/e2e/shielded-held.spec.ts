@@ -41,7 +41,7 @@ test.describe("Shielded funds held for a payment that may still go through", () 
       const sheet = page.getByTestId("shielded-sheet");
       await expect(sheet).toBeVisible();
       await expect(page.getByTestId("shielded-held")).toContainText(
-        "is held for a payment that may still go through. If the network shows it can no longer go through, the amount comes back to your Shielded balance. Dash Wallet keeps checking while it's open.",
+        "is held for a payment that may still go through. If the network shows it can no longer go through, the amount comes back to your Shielded balance. DashPay Desktop keeps checking while it's open.",
       );
       await expect(sheet).not.toContainText(/try again/i);
       expect(await seriousAxeViolations(page)).toEqual([]);
@@ -119,7 +119,7 @@ test.describe("Shielded funds held for a payment that may still go through", () 
       await authorize(page);
       await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Shielded pool too small");
       await expect(page.getByTestId("shielded-outcome-text")).toContainText("Shielded withdrawals open once the network's shielded pool has enough activity.");
-      await expect(page.getByTestId("shielded-outcome-text")).toContainText("stays held until Dash Wallet proves the move can no longer go through");
+      await expect(page.getByTestId("shielded-outcome-text")).toContainText("stays held until DashPay Desktop proves the move can no longer go through");
       await expect(page.getByTestId("shielded-outcome-text")).toContainText("Don't send it again until it's back in your Shielded balance.");
       await expect(page.getByTestId("shielded-outcome-text")).not.toContainText("try again later");
       await expect(page.getByTestId("shielded-outcome-title")).not.toHaveText("Not confirmed yet");

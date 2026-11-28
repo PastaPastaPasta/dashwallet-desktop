@@ -77,7 +77,7 @@ impl TxActionRefusal {
     pub fn message(&self) -> String {
         match self {
             Self::RescanFirst => {
-                "Restart Dash Wallet, run Rescan from the wallet's birth, then try Abandon again."
+                "Restart DashPay Desktop, run Rescan from the wallet's birth, then try Abandon again."
                     .into()
             }
             Self::RecordUnreadable(wallet) => format!(
@@ -1212,32 +1212,64 @@ fn release_mark(
     (format!("{ABANDON_RELEASE_PREFIX}{txid}"), Some(coins))
 }
 
+/// Of `candidates` (each with its transaction when known), those another of
+/// `wallets` stores settled (mined, as a record or a height-only row, or
+/// InstantSend-locked), or that one it stores settled descends from,
+/// through the inputs of what it stores and of `candidates`.
 fn settled_in_store(
     persister: &platform_wallet_storage::SqlitePersister,
     wallets: &HashMap<[u8; 32], crate::history_ops::Persisted>,
     wallet: WalletId,
-    candidates: &HashSet<Txid>,
+    candidates: &BTreeMap<Txid, Option<Transaction>>,
 ) -> Result<HashSet<Txid>, platform_wallet::changeset::PersistenceError> {
-    let mut settled = HashSet::new();
+    let mut parents: HashMap<Txid, HashSet<Txid>> = HashMap::new();
+    let link = |parents: &mut HashMap<Txid, HashSet<Txid>>, t: Txid, tx: &Transaction| {
+        (parents.entry(t).or_default()).extend(tx.input.iter().map(|i| i.previous_output.txid));
+    };
+    for (t, tx) in candidates {
+        if let Some(tx) = tx {
+            link(&mut parents, *t, tx);
+        }
+    }
+    let mut todo = Vec::new();
     for (id, other) in wallets.iter().filter(|(id, _)| **id != wallet.0) {
-        settled.extend(
-            other
-                .recordless
-                .difference(&other.unconfirmed)
-                .chain(other.lock_parents.keys())
-                .filter(|t| candidates.contains(*t))
-                .copied(),
-        );
-        for t in other.records.iter().filter(|t| candidates.contains(*t)) {
-            if persister.get_core_tx_record(*id, t)?.is_some_and(|record| {
-                record.context.block_info().is_some()
-                    || matches!(record.context, TransactionContext::InstantSend(_))
-            }) {
-                settled.insert(*t);
+        todo.extend(other.recordless.difference(&other.unconfirmed).copied());
+        for (t, of) in &other.lock_parents {
+            todo.push(*t);
+            parents.entry(*t).or_default().extend(of.iter().copied());
+        }
+        for t in &other.records {
+            // Another's record that doesn't read links nothing, as before
+            // this walk; a marked payment's own still fails the load.
+            let record = match persister.get_core_tx_record(*id, t) {
+                Ok(Some(record)) => record,
+                Ok(None) => continue,
+                Err(e) if !candidates.contains_key(t) => {
+                    tracing::warn!(error = %e, "a stored record of another wallet does not read");
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            link(&mut parents, *t, &record.transaction);
+            if record.context.block_info().is_some()
+                || matches!(record.context, TransactionContext::InstantSend(_))
+            {
+                todo.push(*t);
             }
         }
     }
-    Ok(settled)
+    let mut settled: HashSet<Txid> = todo.iter().copied().collect();
+    while let Some(t) = todo.pop() {
+        for p in parents.get(&t).into_iter().flatten() {
+            if settled.insert(*p) {
+                todo.push(*p);
+            }
+        }
+    }
+    Ok((candidates.keys())
+        .filter(|t| settled.contains(*t))
+        .copied()
+        .collect())
 }
 
 /// Finishes in the wallet store the abandons whose marks are stored but
@@ -1247,11 +1279,17 @@ fn settled_in_store(
 /// Replays the original release set subject to newer spend evidence.
 /// Only marked payments are swept; one mined or InstantSend-locked since
 /// (a height-only row, a record in a block or locked, a stored lock) counts
-/// again and is left. Run before the wallets load, so a swept payment's
-/// change is never credited. A mark is known by its key, so one whose copy
-/// does not read back still counts, its coins then taken from its sent
-/// mark. A read that fails (the marks, the drops' holds, a stored record,
-/// the sent marks) or a sweep that cannot be stored fails the load.
+/// again and is left. So is one only an unverified lock settles (#859),
+/// and one built on a payment left that way (#1210): its marks go, so it
+/// loads pending with Abandon offered again, unless a drop's verdict or a
+/// stored block's spend says it can never confirm. So is one another
+/// wallet's store holds settled or holds a settled transaction descending
+/// from: its marks go, so it loads pending with its claims. Run before the
+/// wallets load, so a swept payment's change is never credited. A mark is
+/// known by its key, so one whose copy does not read back still counts,
+/// its coins then taken from its sent mark. A read that fails (the marks,
+/// the drops' holds, a stored record, the sent marks) or a sweep that
+/// cannot be stored fails the load.
 /// Returns each wallet's drops' holds, which its load claims.
 pub(crate) fn finish_marked_abandons(
     persister: &platform_wallet_storage::SqlitePersister,
@@ -1303,9 +1341,7 @@ pub(crate) fn finish_marked_abandons(
         if wallets_unread || persisted.listing_incomplete {
             continue;
         }
-        let marked: HashSet<_> = marks.keys().copied().collect();
-        let settled_elsewhere =
-            settled_in_store(persister, all, wallet, &marked).map_err(|e| storage(&e))?;
+        let mut marked: HashSet<_> = marks.keys().copied().collect();
         let (outputs, locked) = crate::history_ops::txids_with_outputs_and_locks(
             db_path,
             wallet,
@@ -1313,9 +1349,29 @@ pub(crate) fn finish_marked_abandons(
         )
         .map_err(|e| storage(&e))?;
         let mut pending: BTreeMap<Txid, Option<Transaction>> = BTreeMap::new();
+        // The marked payments left as settled, each with its copy and
+        // whether only a lock settles it (#1210).
+        let mut settled: Vec<(Txid, Option<Transaction>, bool)> = Vec::new();
+        // Of those, the ones only an unverified lock settles (#859).
+        let mut unverified = BTreeSet::new();
         for (t, copy) in marks {
-            let mined = persisted.recordless.contains(&t) && !persisted.unconfirmed.contains(&t);
-            if mined || locked.contains(&t) || settled_elsewhere.contains(&t) {
+            if persisted.recordless.contains(&t) && !persisted.unconfirmed.contains(&t) {
+                settled.push((t, copy, false));
+                continue;
+            }
+            if locked.verified.contains(&t) || locked.unverified.contains(&t) {
+                if !locked.verified.contains(&t) {
+                    unverified.insert(t);
+                }
+                let copy = match copy {
+                    Some(tx) => Some(tx),
+                    None if persisted.records.contains(&t) => (persister
+                        .get_core_tx_record(wallet.0, &t)
+                        .map_err(|e| storage(&e))?)
+                    .map(|r| r.transaction),
+                    None => None,
+                };
+                settled.push((t, copy, true));
                 continue;
             }
             if !persisted.records.contains(&t) {
@@ -1328,24 +1384,53 @@ pub(crate) fn finish_marked_abandons(
                 .get_core_tx_record(wallet.0, &t)
                 .map_err(|e| storage(&e))?
             {
-                Some(r) => {
-                    if matches!(
-                        r.context,
-                        key_wallet::transaction_checking::TransactionContext::Mempool
-                    ) {
+                Some(r) => match r.context {
+                    TransactionContext::Mempool => {
                         pending.insert(t, Some(r.transaction));
                     }
-                }
+                    TransactionContext::InstantSend(_) => {
+                        settled.push((t, Some(r.transaction), true));
+                    }
+                    _ => settled.push((t, Some(r.transaction), false)),
+                },
                 None if outputs.contains(&t) => {
                     pending.insert(t, copy);
                 }
                 None => {}
             }
         }
-        let Some(&root) = pending.keys().next() else {
-            continue;
+        // Settled in another wallet's store: no longer abandoned, so the
+        // load restores its claims.
+        let spared = if pending.is_empty() {
+            HashSet::new()
+        } else {
+            settled_in_store(persister, all, wallet, &pending).map_err(|e| storage(&e))?
         };
-        let mut spent_by_others = HashSet::new();
+        if !spared.is_empty() {
+            let keys: Vec<String> = (spared.iter())
+                .flat_map(|t| {
+                    [
+                        ABANDONED_PREFIX,
+                        ABANDON_RELEASE_PREFIX,
+                        DROPPED_PREFIX,
+                        DROP_HOLDS_PREFIX,
+                        DROP_WINNER_PREFIX,
+                    ]
+                    .map(|prefix| format!("{prefix}{t}"))
+                })
+                .collect();
+            let writes: Vec<(&str, Option<&str>)> =
+                keys.iter().map(|k| (k.as_str(), None)).collect();
+            (appdb.set_settings_durable(&wallet.to_string(), &writes)).map_err(|e| storage(&e))?;
+            for t in &spared {
+                settled.push((*t, pending.remove(t).flatten(), false));
+            }
+            marked.retain(|t| !spared.contains(t));
+        }
+        if pending.is_empty() && unverified.is_empty() {
+            continue;
+        }
+        let (mut spent_by_others, mut mined_spends) = (HashSet::new(), HashMap::new());
         let mut mined_funding: HashSet<_> = persisted
             .recordless
             .difference(&persisted.unconfirmed)
@@ -1369,8 +1454,128 @@ pub(crate) fn finish_marked_abandons(
                     pending_funding.insert(*t);
                 }
                 spent_by_others.extend(r.transaction.input.iter().map(|i| i.previous_output));
+                if r.context.block_info().is_some() {
+                    mined_spends
+                        .extend(r.transaction.input.iter().map(|i| (i.previous_output, *t)));
+                }
             }
         }
+        let sent_read = std::cell::OnceCell::new();
+        let sent_marks = || {
+            (sent_read.get_or_init(|| {
+                let (sent, complete) = load_sent(appdb, wallet);
+                complete.then_some(sent)
+            }))
+            .as_ref()
+        };
+        let mut inputs_of: BTreeMap<Txid, BTreeSet<OutPoint>> = BTreeMap::new();
+        for (t, copy) in &pending {
+            let inputs: BTreeSet<_> = match copy {
+                Some(tx) => tx.input.iter().map(|i| i.previous_output).collect(),
+                None => {
+                    let Some(sent) = sent_marks() else {
+                        return Err(storage(&"the sent marks do not read"));
+                    };
+                    let coins = sent.get(t).into_iter();
+                    coins.flat_map(|m| m.coins.iter().copied()).collect()
+                }
+            };
+            inputs_of.insert(*t, inputs);
+        }
+        let drop_held: HashSet<Txid> = (appdb
+            .settings_with_prefix_lossy(&wallet.to_string(), DROP_HOLDS_PREFIX))
+        .map_err(|e| storage(&e))?
+        .into_iter()
+        .filter_map(|(key, _)| Txid::from_str(&key[DROP_HOLDS_PREFIX.len()..]).ok())
+        .collect();
+        // What a drop judged can never confirm, whose verdict stays.
+        let mut dead = drop_held.clone();
+        dead.extend(
+            (appdb.settings_with_prefix_lossy(&wallet.to_string(), DROPPED_PREFIX))
+                .map_err(|e| storage(&e))?
+                .into_iter()
+                .filter_map(|(key, _)| Txid::from_str(&key[DROPPED_PREFIX.len()..]).ok()),
+        );
+        // A stored block's spend of an input of `t` other than its own.
+        let beaten = |t: &Txid, tx: &Option<Transaction>| {
+            (tx.iter().flat_map(|tx| &tx.input)).any(|i| {
+                mined_spends
+                    .get(&i.previous_output)
+                    .is_some_and(|by| by != t)
+            })
+        };
+        // A payment loads pending with its claims from its record or its
+        // sent mark; without either, its mark is its only copy.
+        let claims = |t: &Txid| {
+            persisted.records.contains(t) || sent_marks().is_some_and(|s| s.contains_key(t))
+        };
+        // An unverified lock may be a valid one stored before V023: its
+        // payment is never swept, and loads pending with Abandon offered
+        // again, unless a drop's verdict or a block's spend says it can
+        // never confirm (#859). What descends from a settled payment may
+        // settle too: it stays, and loads pending the same way (#1210); one
+        // whose mark is its only copy is swept, as its outputs would count,
+        // but its coins stay spent. A locked payment a block's spend beats
+        // is the ChainLock exception's root: what descends from it can
+        // never confirm, and is swept.
+        let (mut unmark, mut keep) = (BTreeSet::new(), BTreeSet::new());
+        for (t, tx, _) in settled.iter().filter(|(t, ..)| unverified.contains(t)) {
+            if !dead.contains(t) && !beaten(t, tx) && claims(t) {
+                unmark.insert(*t);
+            }
+            let coins = match tx {
+                Some(tx) => tx.input.iter().map(|i| i.previous_output).collect(),
+                None => (sent_marks().and_then(|s| s.get(t)))
+                    .map(|m| m.coins.clone())
+                    .unwrap_or_default(),
+            };
+            spent_by_others.extend(coins);
+        }
+        let mut kept: HashSet<Txid> = (settled.iter())
+            .filter(|(t, tx, by_lock)| !dead.contains(t) && !(*by_lock && beaten(t, tx)))
+            .map(|(t, _, _)| *t)
+            .collect();
+        loop {
+            let built_on: Vec<Txid> = (inputs_of.iter())
+                .filter(|(t, inputs)| {
+                    !kept.contains(*t)
+                        && !dead.contains(*t)
+                        && !beaten(t, &pending[*t])
+                        && inputs.iter().any(|o| kept.contains(&o.txid))
+                })
+                .map(|(t, _)| *t)
+                .collect();
+            if built_on.is_empty() {
+                break;
+            }
+            for t in built_on {
+                kept.insert(t);
+                if !claims(&t) {
+                    keep.insert(t);
+                    continue;
+                }
+                unmark.insert(t);
+                pending.remove(&t);
+                pending_funding.insert(t);
+                spent_by_others.extend(inputs_of.remove(&t).into_iter().flatten());
+            }
+        }
+        if !unmark.is_empty() {
+            let keys: Vec<String> = (unmark.iter())
+                .flat_map(|t| {
+                    [ABANDONED_PREFIX, ABANDON_RELEASE_PREFIX].map(|prefix| format!("{prefix}{t}"))
+                })
+                .collect();
+            let writes: Vec<(&str, Option<&str>)> =
+                keys.iter().map(|k| (k.as_str(), None)).collect();
+            (appdb.set_settings_durable(&wallet.to_string(), &writes)).map_err(|e| storage(&e))?;
+        }
+        if !unmark.is_empty() || !keep.is_empty() {
+            tracing::info!(%wallet, unmarked = unmark.len(), held = keep.len(), "kept abandoned payments that may still settle");
+        }
+        let Some(&root) = pending.keys().next() else {
+            continue;
+        };
         let scope = wallet.to_string();
         let planned: HashMap<_, _> = (appdb
             .settings_with_prefix_lossy(&scope, ABANDON_RELEASE_PREFIX))
@@ -1387,34 +1592,14 @@ pub(crate) fn finish_marked_abandons(
             Some((txid, coins))
         })
         .collect();
-        let drop_held: HashSet<Txid> = (appdb
-            .settings_with_prefix_lossy(&wallet.to_string(), DROP_HOLDS_PREFIX))
-        .map_err(|e| storage(&e))?
-        .into_iter()
-        .filter_map(|(key, _)| Txid::from_str(&key[DROP_HOLDS_PREFIX.len()..]).ok())
-        .collect();
-        let mut sent = None;
         let (mut spent, mut held) = (BTreeSet::new(), BTreeSet::new());
-        for (t, copy) in &pending {
-            let inputs: BTreeSet<_> = match copy {
-                Some(tx) => tx.input.iter().map(|i| i.previous_output).collect(),
-                None => {
-                    if sent.is_none() {
-                        let (read, complete) = load_sent(appdb, wallet);
-                        if !complete {
-                            return Err(storage(&"the sent marks do not read"));
-                        }
-                        sent = Some(read);
-                    }
-                    let coins = (sent.iter()).filter_map(|s| s.get(t));
-                    coins.flat_map(|m| m.coins.iter().copied()).collect()
-                }
-            };
+        for (t, inputs) in inputs_of {
             for input in inputs {
-                let approved = match planned.get(t) {
-                    Some(coins) => coins.contains(&input),
-                    None => !drop_held.contains(t) && mined_funding.contains(&input.txid),
-                };
+                let approved = !keep.contains(&t)
+                    && match planned.get(&t) {
+                        Some(coins) => coins.contains(&input),
+                        None => !drop_held.contains(&t) && mined_funding.contains(&input.txid),
+                    };
                 if approved {
                     spent.insert(input);
                 } else {
@@ -1423,15 +1608,8 @@ pub(crate) fn finish_marked_abandons(
             }
         }
         if !spent.is_empty() {
-            let sent = match sent {
-                Some(sent) => sent,
-                None => {
-                    let (sent, complete) = load_sent(appdb, wallet);
-                    if !complete {
-                        return Err(storage(&"the sent marks do not read"));
-                    }
-                    sent
-                }
+            let Some(sent) = sent_marks() else {
+                return Err(storage(&"the sent marks do not read"));
             };
             spent_by_others.extend(
                 sent.iter()
@@ -1738,10 +1916,18 @@ fn add_known(
 }
 
 /// Adds one loaded wallet's records and verified locks to `known`.
-/// A lock proves the parents it names even without a transaction record.
-/// Neither clears what another wallet's entry for the same transaction set.
+/// A lock proves the parents it names even without a transaction record,
+/// and the inputs a fork kept for a removed ancestor of a lock still link
+/// it to its parents, which it neither settles nor mines. Neither clears
+/// what another wallet's entry for the same transaction set.
 fn add_wallet(known: &mut HashMap<Txid, Known>, h: &WalletHistory, core: &ManagedWalletInfo) {
     add_known(known, &h.txs, core);
+    for (t, inputs) in &h.fork_kept_ancestor_inputs {
+        let k = known.entry(*t).or_default();
+        if k.parents.is_empty() {
+            k.parents.extend(inputs.iter().map(|o| o.txid));
+        }
+    }
     for t in &h.session_locks {
         if h.txs
             .get(t)

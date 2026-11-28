@@ -5,6 +5,7 @@
 //! live in the domain files and are re-exported here one by one, so a `pub`
 //! helper never becomes API by accident.
 
+mod address_transitions;
 pub(crate) mod app_connect;
 mod app_connect_net;
 mod app_connect_plan;

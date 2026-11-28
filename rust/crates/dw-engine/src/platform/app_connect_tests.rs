@@ -172,6 +172,8 @@ pub(crate) struct FakeConnect {
     transfer_timeout: AtomicBool,
     /// Every credit transfer transition broadcast via `WithdrawNet`.
     transfers_sent: Mutex<Vec<dpp::state_transition::StateTransition>>,
+    /// The Platform addresses' credits executed transfers paid.
+    address_credits: Mutex<HashMap<dpp::address_funds::PlatformAddress, u64>>,
     /// Simulate an SDK cache refresh failure while direct identity fetches
     /// (`refresh` / `identity`) still succeed (`r4712172979`).
     fail_cache_refresh: AtomicBool,
@@ -238,6 +240,7 @@ impl FakeConnect {
             fail_group_info: Mutex::default(),
             transfer_timeout: AtomicBool::new(false),
             transfers_sent: Mutex::default(),
+            address_credits: Mutex::default(),
             fail_cache_refresh: AtomicBool::new(false),
         }
     }
@@ -623,6 +626,34 @@ impl ConnectNet for FakeConnect {
     }
 }
 
+impl FakeConnect {
+    /// The first credit transfer sent, landed on Platform after its
+    /// broadcast timed out: its nonce used, its recipients paid and its
+    /// owner debited, as the broadcast does.
+    fn land_first_transfer(&self) {
+        use dpp::state_transition::identity_credit_transfer_to_addresses_transition::accessors::IdentityCreditTransferToAddressesTransitionAccessorsV0;
+        let first = self.transfers_sent.lock().unwrap()[0].clone();
+        let dpp::state_transition::StateTransition::IdentityCreditTransferToAddresses(t) = first
+        else {
+            panic!("the first transition sent is not a credit transfer");
+        };
+        let owner = t.identity_id();
+        let mut nonces = self.nonces.lock().unwrap();
+        let cur = *nonces.get(&owner).unwrap_or(&0);
+        nonces.insert(owner, merge_fake_nonce(cur, t.nonce()));
+        drop(nonces);
+        let spent: u64 = t.recipient_addresses().values().copied().sum();
+        let mut paid = self.address_credits.lock().unwrap();
+        for (to, credits) in t.recipient_addresses() {
+            *paid.entry(*to).or_default() += credits;
+        }
+        drop(paid);
+        let mut all = self.identities.lock().unwrap();
+        let me = all.get_mut(&owner).unwrap();
+        me.set_balance(me.balance().saturating_sub(spent + 10_000_000));
+    }
+}
+
 impl crate::platform::withdrawal::WithdrawNet for FakeConnect {
     fn version(&self) -> &'static dpp::version::PlatformVersion {
         dpp::version::PlatformVersion::get(self.protocol.load(Ordering::SeqCst))
@@ -636,6 +667,11 @@ impl crate::platform::withdrawal::WithdrawNet for FakeConnect {
             .unwrap()
             .get(&id)
             .map(IdentityGettersV0::balance))
+    }
+
+    async fn balance_at(&self, id: Identifier) -> Result<(Option<u64>, u64), PlatformError> {
+        let balance = self.balance(id).await?;
+        Ok((balance, *self.nonce_height.lock().unwrap()))
     }
 
     async fn nonce_state(&self, id: Identifier) -> Result<(u64, u64), PlatformError> {
@@ -676,6 +712,11 @@ impl crate::platform::withdrawal::WithdrawNet for FakeConnect {
         nonces.insert(owner, merge_fake_nonce(cur, nonce));
         drop(nonces);
         let spent: u64 = t.recipient_addresses().values().copied().sum();
+        let mut paid = self.address_credits.lock().unwrap();
+        for (to, credits) in t.recipient_addresses() {
+            *paid.entry(*to).or_default() += credits;
+        }
+        drop(paid);
         let mut all = self.identities.lock().unwrap();
         let me = all.get_mut(&owner).unwrap();
         let remaining = me.balance().saturating_sub(spent + 10_000_000);
@@ -696,6 +737,14 @@ impl crate::platform::withdrawal::WithdrawNet for FakeConnect {
         _limit: u32,
     ) -> Result<Vec<dpp::document::Document>, PlatformError> {
         Ok(Vec::new())
+    }
+
+    async fn address_credits(
+        &self,
+        address: dpp::address_funds::PlatformAddress,
+    ) -> Result<(u64, u64), PlatformError> {
+        let credits = self.address_credits.lock().unwrap().get(&address).copied();
+        Ok((credits.unwrap_or(0), *self.nonce_height.lock().unwrap()))
     }
 }
 
@@ -5269,7 +5318,7 @@ fn e1_transfer_timeout_blocks_disconnect_from_stealing_nonce_and_never_falsely_r
     // 4. Once the timed-out transfer genuinely lands on Platform (nonce 1 used),
     //    Disconnect proceeds cleanly at nonce 2 without clobbering withdrawal_nonces,
     //    and the next transfer accurately reports WithdrawalLanded ONCE.
-    f.net.nonces.lock().unwrap().insert(id(ME), 1);
+    f.net.land_first_transfer();
     f.net.refreshed.store(false, Ordering::SeqCst);
     let done = f.disconnect(&me_b58, &req_hex, &g_disc).unwrap();
     assert_eq!(done.keys_disabled, dq.keys);
@@ -5326,7 +5375,7 @@ fn approve_refuses_while_a_transfer_holds_the_next_nonce() {
         })
     );
 
-    f.net.nonces.lock().unwrap().insert(id(ME), 1);
+    f.net.land_first_transfer();
     assert_eq!(
         f.transfer_to_platform(&me_b58, &tq.to, amount, &w_grant2),
         Err(CreditsError::WithdrawalLanded { artifact: t1_hash })

@@ -38,11 +38,43 @@ const DISCARD_LISTED: &str = "discarding the operation: its payment is still lis
 
 /// Discard's refusal when a sent mark may be all that claims the payment's
 /// coins (not this session's held hand-off, not listed).
-const DISCARD_UNCERTAIN: &str = "discarding the operation: its payment may still be on its way; restart Dash Wallet, abandon the payment in History, then discard again; if History doesn't list it, run Tools ▸ Repair ▸ Remove unconfirmed transactions, then discard again";
+const DISCARD_UNCERTAIN: &str = "discarding the operation: its payment may still be on its way; restart DashPay Desktop, abandon the payment in History, then discard again; if History doesn't list it, run Tools ▸ Repair ▸ Remove unconfirmed transactions, then discard again";
 
 /// `masternodes.collateral_released:<outpoint>`, wallet-scoped: the user
 /// released this collateral, so the follower doesn't lock it again (D9).
 pub(crate) const RELEASED: &str = "masternodes.collateral_released:";
+
+/// A release mark's value: the ProRegTxs naming the coin when the user
+/// released it, the released one included.
+pub(crate) fn release_value(covered: &BTreeSet<Txid>) -> String {
+    (covered.iter().map(Txid::to_string))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The release marks among `marks` (name, value) that still hold: a ProRegTx
+/// naming the coin that the release did not cover (a re-registration on it
+/// since) voids the release. A mark from before the value named them covers
+/// nothing.
+pub(crate) fn live_releases(
+    marks: impl IntoIterator<Item = (String, String)>,
+    registrations: &HashMap<OutPoint, BTreeSet<Txid>>,
+) -> HashSet<String> {
+    (marks.into_iter())
+        .filter(|(name, value)| {
+            let Some(outpoint) =
+                (name.strip_prefix(RELEASED)).and_then(|o| super::keys::parse_outpoint(o).ok())
+            else {
+                return false;
+            };
+            let covered: BTreeSet<Txid> = (value.split(','))
+                .filter_map(|t| Txid::from_str(t.trim()).ok())
+                .collect();
+            (registrations.get(&outpoint)).is_none_or(|r| r.is_subset(&covered))
+        })
+        .map(|(name, _)| name)
+        .collect()
+}
 
 pub(crate) fn new_id() -> String {
     hex::encode(rand::random::<[u8; 16]>())
@@ -1245,7 +1277,7 @@ impl NetworkSession {
                 Some(e) => {
                     tracing::warn!(%wallet, error = %e, "could not drop a discarded operation's sent marks");
                     EngineError::Storage(
-                        "discarding the operation: its payment's saved copy could not be removed; restart Dash Wallet, then discard it again".into(),
+                        "discarding the operation: its payment's saved copy could not be removed; restart DashPay Desktop, then discard it again".into(),
                     )
                 }
             })?;
@@ -1366,12 +1398,17 @@ impl NetworkSession {
     /// ProRegTx naming another coin locks nothing. The follower's step and
     /// every build's coin read ([`Self::coin_snapshot`]) run it under the
     /// fence they hold.
+    ///
+    /// A released collateral among `coins` that the library holds locked is
+    /// unlocked there too: platform-wallet locks every known collateral
+    /// again at each load. Returns those outpoints, so the caller's coin
+    /// read can clear their lock flags.
     pub(crate) async fn lock_collaterals(
         &self,
         fence: &CoinFence,
         collaterals: Vec<(OutPoint, u64)>,
         coins: &[WalletCoin],
-    ) -> Result<(), EngineError> {
+    ) -> Result<Vec<OutPoint>, EngineError> {
         let wallet = fence.wallet_id();
         let held: Vec<OutPoint> = (collaterals.into_iter())
             .filter(|(o, amount)| {
@@ -1379,11 +1416,16 @@ impl NetworkSession {
             })
             .map(|(o, _)| o)
             .collect();
-        if held.is_empty() {
-            return Ok(());
+        let library_locked: Vec<OutPoint> = (coins.iter())
+            .filter(|c| c.utxo.is_locked)
+            .map(|c| c.utxo.outpoint)
+            .collect();
+        if held.is_empty() && library_locked.is_empty() {
+            return Ok(Vec::new());
         }
         let w = wallet.to_string();
-        let locked = self
+        let registrations = self.hub.history.registrations_by_collateral(&wallet);
+        let (locked, release) = self
             .appdb_op(move |db| {
                 let active: HashSet<(String, u32)> = db
                     .locks(&w)?
@@ -1391,11 +1433,8 @@ impl NetworkSession {
                     .filter(|r| r.is_locked())
                     .map(|r| (r.txid, r.vout))
                     .collect();
-                let released: HashSet<String> = db
-                    .settings_with_prefix(&w, RELEASED)?
-                    .into_iter()
-                    .map(|(k, _)| k)
-                    .collect();
+                let released =
+                    live_releases(db.settings_with_prefix(&w, RELEASED)?, &registrations);
                 let now = now_secs();
                 let mut changed = false;
                 for o in &held {
@@ -1406,13 +1445,43 @@ impl NetworkSession {
                         changed = true;
                     }
                 }
-                Ok(changed)
+                let release: Vec<OutPoint> = (library_locked.into_iter())
+                    .filter(|o| released.contains(&format!("{RELEASED}{}-{}", o.txid, o.vout)))
+                    .collect();
+                Ok((changed, release))
             })
             .await?;
-        if locked {
+        let unlocked = self.unlock_in_library(wallet, &release).await;
+        if locked || unlocked.as_ref().is_ok_and(|u| !u.is_empty()) {
             self.hub.pump.mark_balances(wallet);
         }
-        Ok(())
+        unlocked
+    }
+
+    /// Takes `outpoints` out of the library's lock set for this session and,
+    /// under the same manager guard, hands the hub the recomputed balances;
+    /// returns those that were in it.
+    async fn unlock_in_library(
+        &self,
+        wallet: WalletId,
+        outpoints: &[OutPoint],
+    ) -> Result<Vec<OutPoint>, EngineError> {
+        if outpoints.is_empty() {
+            return Ok(Vec::new());
+        }
+        let wm = self.manager()?.wallet_manager_arc();
+        let mut guard = wm.write().await;
+        let info = guard
+            .get_wallet_info_mut(&wallet.0)
+            .ok_or_else(|| EngineError::WalletNotFound(wallet.to_string()))?;
+        let unlocked: Vec<OutPoint> = (outpoints.iter())
+            .filter(|o| info.core_wallet.unlock_outpoint(o))
+            .copied()
+            .collect();
+        if !unlocked.is_empty() {
+            self.hub.apply_balance_read(wallet, &info.core_wallet);
+        }
+        Ok(unlocked)
     }
 }
 
@@ -1746,5 +1815,56 @@ mod tests {
         assert_eq!(read(&history, None), sent, "P locked, no ChainLock");
         assert_eq!(read(&history, Some(6)), sent, "below the ChainLock");
         assert_eq!(read(&history, Some(7)), beaten(7), "P locked, ChainLocked");
+    }
+
+    /// A release mark holds while it covers every ProRegTx naming its coin; a
+    /// mark from before the value named them (a timestamp) covers nothing,
+    /// and a name that isn't an outpoint never holds.
+    #[test]
+    fn live_releases_hold_only_over_the_registrations_they_cover() {
+        let coin = OutPoint::new(Txid::from_byte_array([1; 32]), 0);
+        let (a, b) = (
+            Txid::from_byte_array([0xa; 32]),
+            Txid::from_byte_array([0xb; 32]),
+        );
+        let name = format!("{RELEASED}{}-{}", coin.txid, coin.vout);
+        let marks = |value: &str| {
+            vec![
+                (name.clone(), value.to_string()),
+                (
+                    format!("{RELEASED}not-an-outpoint"),
+                    release_value(&[a].into()),
+                ),
+            ]
+        };
+        let regs = |txids: &[Txid]| HashMap::from([(coin, txids.iter().copied().collect())]);
+        let only_a = release_value(&[a].into());
+        assert_eq!(
+            live_releases(marks(&only_a), &regs(&[a])),
+            HashSet::from([name.clone()])
+        );
+        assert!(
+            live_releases(marks(&only_a), &regs(&[a, b])).is_empty(),
+            "re-registered"
+        );
+        let both = release_value(&[a, b].into());
+        assert_eq!(
+            live_releases(marks(&both), &regs(&[a, b])),
+            HashSet::from([name.clone()])
+        );
+        assert_eq!(
+            live_releases(marks(&only_a), &regs(&[a])),
+            HashSet::from([name.clone()]),
+            "the re-registration abandoned"
+        );
+        assert!(
+            live_releases(marks("1795868381"), &regs(&[a])).is_empty(),
+            "legacy"
+        );
+        assert_eq!(
+            live_releases(marks("1795868381"), &HashMap::new()),
+            HashSet::from([name]),
+            "legacy, no ProRegTx names the coin"
+        );
     }
 }

@@ -256,6 +256,9 @@ impl WalletCoin {
 pub(crate) struct CoinSnapshot {
     pub height: u32,
     pub coins: Vec<WalletCoin>,
+    /// Full exclusion map before unlisted reasons (`ForkKeptLock`,
+    /// `RescanHold`) are pruned from `coins`.
+    pub excluded: crate::withhold::Exclusions,
 }
 
 /// Why a funding-account coin holds a library funding build back (E0-04
@@ -847,6 +850,7 @@ pub(crate) fn read_coins(info: &ManagedWalletInfo) -> CoinSnapshot {
     CoinSnapshot {
         height: info.last_processed_height(),
         coins,
+        excluded: Default::default(),
     }
 }
 
@@ -1118,8 +1122,12 @@ impl NetworkSession {
         // reads is still seen, where the other order could read its coin
         // without it.
         let collaterals = self.hub.history.registration_collaterals(&wallet_id);
-        self.lock_collaterals(fence, collaterals, &snapshot.coins)
-            .await?;
+        let unlocked = (self.lock_collaterals(fence, collaterals, &snapshot.coins)).await?;
+        for coin in &mut snapshot.coins {
+            if unlocked.contains(&coin.utxo.outpoint) {
+                coin.utxo.is_locked = false;
+            }
+        }
         let id = wallet_id.to_string();
         let dust_candidates: Vec<(u64, String, u32)> = snapshot
             .coins
@@ -1272,6 +1280,7 @@ impl NetworkSession {
                 coin.mixing_held = false;
             }
         }
+        snapshot.excluded = excluded;
         // Coins of a payment whose record did not read, and every coin when
         // the sent marks did not: nothing offers them until a restart (#1221).
         let (marks_unread, unread_holds) = self
@@ -2122,6 +2131,7 @@ mod tests {
                 coinjoin,
                 unresolved.clone(),
             ],
+            excluded: Default::default(),
         };
         let held: Vec<HeldCoin> = snapshot.held_funding_coins().collect();
         let expect = |c: &WalletCoin, hold| HeldCoin {
