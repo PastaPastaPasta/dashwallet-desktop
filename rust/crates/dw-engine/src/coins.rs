@@ -1016,6 +1016,27 @@ impl NetworkSession {
         }));
     }
 
+    /// Hands the hub what sweeps a redelivered ChainLock defeat again
+    /// ([`NetworkSession::resweep_chainlock_defeat`]), on the runtime, and
+    /// counted as a balance reread so a test that delivers the record waits
+    /// for the sweep.
+    pub(crate) fn attach_defeat_resweep(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        let rt = self.rt.clone();
+        self.hub.attach_defeat_resweep(Box::new(move |id, txid| {
+            let weak = weak.clone();
+            #[cfg(test)]
+            let running = weak.upgrade().map(|s| s.hub.reread_started());
+            rt.spawn(async move {
+                if let Some(session) = weak.upgrade() {
+                    session.resweep_chainlock_defeat(id, txid).await;
+                }
+                #[cfg(test)]
+                drop(running);
+            });
+        }));
+    }
+
     /// Keeps the funding coins the library's builder must not select though
     /// no hold refuses the funding (denominations Dash Core counts, excluded
     /// coins ([`crate::withhold`]) and coins waiting for their rescan) out of

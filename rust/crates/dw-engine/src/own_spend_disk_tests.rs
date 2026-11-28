@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex};
 use dashcore::{Address, InstantLock, OutPoint, Transaction, TxIn, TxOut, Txid};
 use dw_vault::{Credential, GrantPurpose};
 
-use super::{BIRTH, balances, elsewhere, engine_wallet, instant_lock, mempool, mined, reopen};
+use super::{
+    BIRTH, balances, elsewhere, engine_wallet, instant_lock, mempool, mined, relay, reopen,
+};
 use crate::send::{CoinSource, Recipient};
 use crate::session::NetworkSession;
 use crate::{Engine, WalletBalances, WalletId};
@@ -1235,7 +1237,6 @@ fn abandoning_a_locked_payment_a_chainlocked_spend_beat_frees_a_and_drops_its_ch
 /// is ChainLocked and committed, so no evidence is left by the time the
 /// scan ends.
 #[test]
-#[ignore = "#170 case 14 variant 1: needs key-wallet to keep a ChainLocked spend of a claimed coin"]
 fn abandoning_a_locked_payment_a_chainlocked_foreign_spend_beat_after_a_rescan() {
     let (_dir, engine, session, id, paid) = wallet_funded_unmined();
     let (a, b) = (OutPoint::new(paid.txid(), 0), OutPoint::new(paid.txid(), 1));
@@ -1273,6 +1274,10 @@ fn abandoning_a_locked_payment_a_chainlocked_foreign_spend_beat_after_a_rescan()
     mined(&engine, &session, id, TIP, vec![paid.clone()]);
     mined(&engine, &session, id, TIP + 1, vec![winner.clone()]);
     start_spv(&engine, &session);
+    header_chain(
+        &session,
+        &[(TIP + 1, block_hash(std::slice::from_ref(&winner)))],
+    );
     engine
         .block_on(session.abandon_transaction(id, payment.txid()))
         .unwrap();
@@ -2479,7 +2484,9 @@ fn a_locked_payment_a_chainlock_beat_is_not_abandoned_under_a_child_abandoned_th
     abandon(&engine, &session, id, child.txid());
     let session = reopen(&engine, session);
     let (session, _) = beaten_on_b(&engine, session, id, &paid);
-    mempool(&engine, &session, id, &child);
+    // The child's abandon survived the restart, so a plain relay is not
+    // counted. Its InstantSend lock settles that and brings it back.
+    relay(&engine, &session, id, &child);
     instant_lock(&engine, &session, id, &child);
     refused(
         &engine,
@@ -4053,11 +4060,10 @@ fn abandoning_a_payment_under_a_child_mined_before_the_history_heard_is_refused(
 }
 
 /// A payment of A and B, InstantSend-locked, and its child spending its
-/// change, abandoned; after a restart a grandchild spending the child's
-/// change pays the wallet. Another device's spend of B is mined and
-/// ChainLocked: abandoning the payment takes the grandchild too, through
-/// the abandoned child, and the grandchild's output leaves, after a
-/// restart too.
+/// change, abandoned. After a restart a grandchild spending the child's
+/// change is not counted: the child's abandon is still in force. Another
+/// device's spend of B is mined and ChainLocked, and abandoning the payment
+/// still leaves the grandchild's output uncounted, after a restart too.
 #[test]
 fn abandoning_a_locked_payment_a_chainlock_beat_takes_a_grandchild_behind_an_abandoned_child() {
     let (_dir, engine, session, id, paid, payment, child) = payment_and_child(false);
@@ -4078,12 +4084,15 @@ fn abandoning_a_locked_payment_a_chainlock_beat_takes_a_grandchild_behind_an_aba
         &owner,
         super::spend_of(left, vec![(to.script_pubkey(), value)]),
     );
-    mempool(&engine, &session, id, &grandchild);
-    wait_stored(&session, id, &[grandchild.txid()]);
+    relay(&engine, &session, id, &grandchild);
     let paid_back = OutPoint::new(grandchild.txid(), 0);
+    assert!(
+        !held(&engine, &session, id).contains(&paid_back),
+        "a spend of the abandoned child is counted"
+    );
+    assert!((session.hub.history).get(&id, &grandchild.txid()).is_none());
 
     let (session, _) = beaten_on_b(&engine, session, id, &paid);
-    assert!(held(&engine, &session, id).contains(&paid_back));
     engine
         .block_on(session.abandon_transaction(id, payment.txid()))
         .unwrap();
@@ -4093,10 +4102,6 @@ fn abandoning_a_locked_payment_a_chainlock_beat_takes_a_grandchild_behind_an_aba
             session = reopen(&engine, session);
         }
         assert!(abandoned(&engine, &session, id, payment.txid()), "{state}");
-        assert!(
-            abandoned(&engine, &session, id, grandchild.txid()),
-            "{state}: the grandchild"
-        );
         assert!(
             !held(&engine, &session, id).contains(&paid_back),
             "{state}: the grandchild's output is counted"
@@ -4132,7 +4137,10 @@ fn abandoning_a_locked_payment_a_chainlock_beat_takes_a_grandchild_the_history_h
         beaten_with_an_undelivered_grandchild();
     let paid_back = OutPoint::new(grandchild.txid(), 0);
     credited_unheard(&engine, &session, id, &grandchild);
-    assert!(held(&engine, &session, id).contains(&paid_back));
+    assert!(
+        !held(&engine, &session, id).contains(&paid_back),
+        "a spend of the abandoned child is counted"
+    );
     assert!((session.hub.history).get(&id, &grandchild.txid()).is_none());
     let result = engine.block_on(session.abandon_transaction(id, payment.txid()));
     match result {
@@ -4181,9 +4189,8 @@ fn beaten_with_an_undelivered_grandchild() -> (
 }
 
 /// The abandon holds the wallet manager from its plan until its sweep is
-/// stored, so key-wallet cannot credit a grandchild in between: one that
-/// arrives meanwhile is credited after, shows in Activity, and Abandon
-/// takes it.
+/// stored, so key-wallet cannot credit a grandchild in between. One that
+/// arrives after, spending the abandoned child, is not counted.
 #[test]
 fn a_grandchild_credited_between_the_plan_and_the_sweep_is_never_left_credited() {
     let (_dir, engine, session, id, _paid, payment, grandchild) =
@@ -4216,14 +4223,14 @@ fn a_grandchild_credited_between_the_plan_and_the_sweep_is_never_left_credited()
         Ok(()) | Err(crate::EngineError::TxActionRefused(_)) => {}
         Err(e) => panic!("{e:?}"),
     }
-    mempool(&engine, &session, id, &grandchild);
-    eventually("the grandchild's event lands", || {
-        (session.hub.history).get(&id, &grandchild.txid()).is_some()
-    });
-    if held(&engine, &session, id).contains(&paid_back) {
-        abandon(&engine, &session, id, grandchild.txid());
-        assert!(!held(&engine, &session, id).contains(&paid_back));
-    }
+    // The child was abandoned, and that survived the helper's restart, so
+    // this spend of its output is not counted.
+    relay(&engine, &session, id, &grandchild);
+    assert!(
+        !held(&engine, &session, id).contains(&paid_back),
+        "a spend of the abandoned child is counted"
+    );
+    assert!((session.hub.history).get(&id, &grandchild.txid()).is_none());
 }
 
 /// A transaction key-wallet holds that spends a coin outside the beaten
@@ -4353,12 +4360,13 @@ fn abandoning_through_an_abandoned_child_leaves_its_change_unclaimed() {
         &owner,
         super::spend_of(left, vec![(to.script_pubkey(), value)]),
     );
-    mempool(&engine, &session, id, &grandchild);
-    wait_stored(&session, id, &[grandchild.txid()]);
+    // The child's abandon survived the restart, so this spend of its output
+    // is not counted and leaves no claim on the change.
+    relay(&engine, &session, id, &grandchild);
+    assert!((session.hub.history).get(&id, &grandchild.txid()).is_none());
     let session = reopen(&engine, session);
 
     abandon(&engine, &session, id, payment.txid());
-    assert!(abandoned(&engine, &session, id, grandchild.txid()));
     let row = stored_row(&session, id, left);
 
     mined(&engine, &session, id, TIP, vec![paid]);
@@ -4562,12 +4570,10 @@ fn credited_with_late_events(
 }
 
 /// An unlocked payment, its child abandoned, and after a restart a
-/// grandchild spending the child's change and another coin U of the
-/// wallet, which key-wallet has credited and stored and the history has
-/// not heard of when the payment is abandoned. The abandon goes through
-/// and takes the grandchild: Abandoned, its output not counted, U
-/// released in the store. Its late event changes none of that, nor does a
-/// restart, after which U is offered once its funding is mined.
+/// grandchild spending the child's change and another coin U. The child's
+/// abandon is still in force, so the grandchild is not counted and U stays
+/// unspent. Abandoning the payment leaves it that way, after a restart too,
+/// and U is offered once its funding is mined.
 #[test]
 fn abandoning_an_unlocked_payment_takes_a_grandchild_the_history_has_not_heard() {
     let (_dir, engine, session, id, paid) = wallet_funded_unmined();
@@ -4621,41 +4627,34 @@ fn abandoning_an_unlocked_payment_takes_a_grandchild_the_history_has_not_heard()
     );
     let paid_back = OutPoint::new(grandchild.txid(), 0);
     start_spv(&engine, &session);
-    let late = credited_with_late_events(&engine, &session, id, &grandchild);
-    wait_stored(&session, id, &[grandchild.txid()]);
+    relay(&engine, &session, id, &grandchild);
+    assert!(
+        !held(&engine, &session, id).contains(&paid_back),
+        "a spend of the abandoned child is counted"
+    );
     assert!((session.hub.history).get(&id, &grandchild.txid()).is_none());
-    assert!(held(&engine, &session, id).contains(&paid_back));
 
     engine
         .block_on(session.abandon_transaction(id, payment.txid()))
         .unwrap();
-    for event in &late {
-        session.hub.apply_wallet_event(event);
-    }
-    // The late event's balance is from before the sweep: the shown balance
-    // is the manager's, without the grandchild's output.
     eventually("the shown balance is the manager's", || {
         let held_sum: u64 = coins(&engine, &session, id).iter().map(|(_, v)| v).sum();
         balances(&session, id).total == held_sum
     });
     let mut session = session;
-    for state in ["the abandon and the late event", "a restart after"] {
-        if state != "the abandon and the late event" {
+    for state in ["the abandon", "a restart after"] {
+        if state != "the abandon" {
             session = reopen(&engine, session);
         }
         assert!(abandoned(&engine, &session, id, payment.txid()), "{state}");
-        assert!(
-            abandoned(&engine, &session, id, grandchild.txid()),
-            "{state}: the grandchild"
-        );
         assert!(
             !held(&engine, &session, id).contains(&paid_back),
             "{state}: the grandchild's output is counted"
         );
         let row = stored_row(&session, id, u);
         assert!(
-            row.is_some_and(|(spent, _)| !spent),
-            "{state}: U is not released in the store: {row:?}"
+            row.is_none_or(|(spent, _)| !spent),
+            "{state}: U is spent in the store: {row:?}"
         );
     }
     mined(&engine, &session, id, TIP, vec![paid]);
@@ -6469,7 +6468,6 @@ fn abandoning_an_unlocked_payment_a_chainlock_beat_frees_its_other_coin_after_a_
 /// should stay abandoned and its change uncounted; intake takes it as live
 /// again, as without the abandon.
 #[test]
-#[ignore = "#170 case 14: intake does not honour a ChainLock defeat"]
 fn an_abandoned_payment_a_chainlock_beat_stays_abandoned_when_redelivered() {
     let (_dir, engine, session, id, paid) = wallet_funded_unmined();
     let (a, b) = (OutPoint::new(paid.txid(), 0), OutPoint::new(paid.txid(), 1));

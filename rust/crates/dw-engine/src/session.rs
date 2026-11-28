@@ -1109,6 +1109,7 @@ impl NetworkSession {
         session.attach_sweep_resend();
         session.attach_rebroadcast_rebuild(rebuild_requests);
         session.attach_balance_reread();
+        session.attach_defeat_resweep();
         session.attach_held_refresh();
         session.attach_lock_rerun();
         session.attach_sweep_news();
