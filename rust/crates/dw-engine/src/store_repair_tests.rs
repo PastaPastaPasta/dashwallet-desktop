@@ -2,7 +2,7 @@
 //! drops (S3, S4), what it keeps (S1, S2, S6), its schema guard, its
 //! records and a stop inside it.
 
-use super::own_spend_disk_tests::{eventually, fresh_address, send, spendable};
+use super::own_spend_disk_tests::{eventually, fresh_address, second_wallet, send, spendable};
 use super::*;
 use crate::send::{CoinSource, FeeMode};
 use crate::session::WALLET_DB_FILE;
@@ -271,6 +271,85 @@ fn a_claim_recorded_on_a_held_coin_and_left_at_an_exit_is_dropped_at_the_next_op
         records(&session, id).0.contains(&claim.txid()),
         "the record stays"
     );
+}
+
+/// #1266: an unsigned claim on A's coin pays B. The open drops it from both
+/// wallets, B's pending balance loses the output, and A's coin is back. A
+/// second open changes nothing. The same with B's spend of that output
+/// InstantSend-locked drops nothing.
+#[test]
+fn an_unsigned_claim_that_pays_another_wallet_is_dropped_from_both() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let other = second_wallet(&engine, &session);
+    let payee = fresh_address(&engine, &session, other);
+    let (session, funding, claim) = edited_claim_on_a_held_coin(&engine, session, id, |claim| {
+        claim.output[0].script_pubkey = payee.script_pubkey();
+    });
+    assert!(
+        stored(session.data_dir(), other, claim.txid()),
+        "B stored the payment"
+    );
+    let paid = claim.output[0].value;
+    let before_b = balances(&session, other).total;
+    assert!(before_b >= paid, "B counts the payment: {before_b}");
+    let session = reopen(&engine, session);
+    assert!(!stored(session.data_dir(), id, claim.txid()), "gone from A");
+    assert!(
+        !stored(session.data_dir(), other, claim.txid()),
+        "gone from B"
+    );
+    let a = OutPoint::new(funding.txid(), 0);
+    assert!(spendable(&engine, &session, id, a), "A's coin is back");
+    assert!(
+        balances(&session, other).total + paid <= before_b,
+        "B's pending balance dropped"
+    );
+    assert!(
+        records(&session, id).0.contains(&claim.txid()),
+        "A records the drop"
+    );
+    assert!(
+        records(&session, other).0.contains(&claim.txid()),
+        "B records the drop"
+    );
+    let (a_total, b_total) = (
+        balances(&session, id).total,
+        balances(&session, other).total,
+    );
+    let session = reopen(&engine, session);
+    assert_eq!(balances(&session, id).total, a_total, "a second open");
+    assert_eq!(balances(&session, other).total, b_total, "a second open");
+    assert!(!stored(session.data_dir(), id, claim.txid()));
+    assert!(!stored(session.data_dir(), other, claim.txid()));
+}
+
+#[test]
+fn an_unsigned_claim_that_pays_another_wallet_is_kept_when_that_spend_is_locked() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let other = second_wallet(&engine, &session);
+    let payee = fresh_address(&engine, &session, other);
+    let (session, funding, claim) = edited_claim_on_a_held_coin(&engine, session, id, |claim| {
+        claim.output[0].script_pubkey = payee.script_pubkey();
+    });
+    let incoming = OutPoint::new(claim.txid(), 0);
+    let spend = send(
+        &engine,
+        &session,
+        other,
+        CoinSource::Outpoints(vec![incoming]),
+        claim.output[0].value / 2,
+        false,
+    );
+    mempool(&engine, &session, other, &spend);
+    instant_lock(&engine, &session, other, &spend);
+    let session = reopen(&engine, session);
+    assert!(stored(session.data_dir(), id, claim.txid()), "kept in A");
+    assert!(stored(session.data_dir(), other, claim.txid()), "kept in B");
+    assert!(
+        !spendable(&engine, &session, id, OutPoint::new(funding.txid(), 0)),
+        "A's coin stays spent"
+    );
+    assert!(records(&session, id).0.is_empty() && records(&session, other).0.is_empty());
 }
 
 /// S1: the claim has a parseable input script the verifier cannot decide.
@@ -1070,6 +1149,7 @@ fn a_repair_record_reaches_the_listing_of_stored_transactions() {
     let mut persisted =
         crate::history_ops::persisted_txids(&session.data_dir().join(WALLET_DB_FILE))
             .unwrap()
+            .wallets
             .remove(&id.0)
             .unwrap_or_default();
     assert!(persisted.add_store_dropped(&session.live().unwrap().appdb, id));

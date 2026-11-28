@@ -29,8 +29,7 @@ use self::build::{
     sign_message, summarize, to_sign, unsigned_registration,
 };
 use self::ops::{
-    Delivery, abandon_settled, encode_inputs, kind_name, kind_of, operation_of, state_name,
-    state_of,
+    Delivery, encode_inputs, extra_op_inputs, kind_name, kind_of, operation_of, state_name,
 };
 use super::protx_records::{
     CollateralChoice, ProTxKeys, ProTxOperation, ProTxOperationKind, ProTxOperationState,
@@ -688,15 +687,19 @@ impl Masternodes {
             }
             let w = wallet.to_string();
             let rows = s.appdb_op(move |db| db.masternode_ops(&w)).await?;
-            let (history, unspent, beats) = s.op_view(wallet).await?.with_beats();
+            if rows.is_empty() {
+                return Ok(Vec::new());
+            }
+            let extra = extra_op_inputs(&rows);
+            let op_view = s.op_view_for(wallet, &extra).await?;
             let abandoned = s.abandoned_txids(wallet).await?;
             let view = s.dissolution_view(wallet, &rows).await;
             rows.iter()
                 .map(|r| {
-                    let state = list_settled(r, state_of(r, &history, &unspent, &beats), &view);
+                    let state = list_settled(r, op_view.state_of(r), &view);
                     operation_of(
                         r,
-                        abandon_settled(r, state, &history, &abandoned),
+                        op_view.beats.abandon_settled(r, state, &abandoned),
                         &s.hub.tracker(),
                     )
                 })
@@ -1055,6 +1058,11 @@ impl NetworkSession {
                 .ok_or(MasternodesError::NotFound)?,
         };
         let _fence = self.coin_fence(wallet).await?;
+        let mut covered = (self.hub.history.registrations_by_collateral(&wallet))
+            .remove(&collateral)
+            .unwrap_or_default();
+        covered.insert(Txid::from_byte_array(hash));
+        let value = ops::release_value(&covered);
         let (w, key) = (
             wallet.to_string(),
             format!("{}{}", ops::RELEASED, super::outpoint_string(&collateral)),
@@ -1066,7 +1074,7 @@ impl NetworkSession {
                 db.lock_manual(&w, &txid, vout, now)?;
                 db.set_setting_durable(&w, &key, None)
             } else {
-                db.set_setting_durable(&w, &key, Some(&now.to_string()))?;
+                db.set_setting_durable(&w, &key, Some(&value))?;
                 // A coin a row reserved since stays locked (MG-04b D69).
                 db.release_lock(&w, Holder::None, &txid, vout, now)
                     .map(|_| ())

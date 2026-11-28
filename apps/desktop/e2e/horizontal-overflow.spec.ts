@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import type { Route } from "../src/api/generated/Route";
-import { fixtureUrl, fontsReady } from "./helpers";
+import { EXPLORE_NETWORK, fixtureUrl, fontsReady, openExplore } from "./helpers";
 
 const config = JSON.parse(readFileSync(new URL("../../../rust/crates/dw-app/tauri.conf.json", import.meta.url), "utf8")) as {
   app: { windows: { label: string; minWidth: number; minHeight: number }[] };
@@ -19,9 +19,10 @@ const routes = routeUnion.split("|").map((literal) => JSON.parse(literal) as Rou
 
 async function open(page: Page, route: Route) {
   const scenario = route === "masternodes" ? "governance" : route === "receive" ? "fiat-contacts" : "dashpay-registered";
-  await page.goto(fixtureUrl(scenario, "light"));
+  await page.goto(fixtureUrl(scenario, "light", route === "explore" ? EXPLORE_NETWORK : ""));
   await page.getByTestId("sidebar").waitFor();
-  await page.evaluate((route) => window.__dwFixture!.shellCommand({ kind: "navigate", route }), route);
+  if (route === "explore") await openExplore(page);
+  else await page.evaluate((route) => window.__dwFixture!.shellCommand({ kind: "navigate", route }), route);
   await page.getByTestId(`page-${route}`).waitFor();
   if (route === "receive") {
     await page.getByTestId("receive-qr").waitFor();

@@ -2177,7 +2177,7 @@ fn files_go_through_the_dialog_the_user_answers() {
     choose(Some(&doubled));
     let saved = demo.ok(
         "save_file_as",
-        json!({ "purpose": "historyCsv", "suggestedName": "Dash Wallet history 2026-11-03.csv", "data": "YSxi" }),
+        json!({ "purpose": "historyCsv", "suggestedName": "DashPay Desktop history 2026-11-03.csv", "data": "YSxi" }),
     );
     let collapsed = dir.path().join("history.csv");
     assert_eq!(saved, json!(collapsed.to_str().unwrap()));
@@ -2188,7 +2188,7 @@ fn files_go_through_the_dialog_the_user_answers() {
     choose(Some(&doubled));
     let saved = demo.ok(
         "save_file_as",
-        json!({ "purpose": "historyCsv", "suggestedName": "Dash Wallet history 2026-11-03.csv", "data": "eCx5" }),
+        json!({ "purpose": "historyCsv", "suggestedName": "DashPay Desktop history 2026-11-03.csv", "data": "eCx5" }),
     );
     assert_eq!(saved, json!(doubled.to_str().unwrap()));
     assert_eq!(std::fs::read(&collapsed).unwrap(), b"a,b");
@@ -2221,12 +2221,12 @@ fn files_go_through_the_dialog_the_user_answers() {
             (
                 FilePurpose::HistoryCsv,
                 true,
-                Some("Dash Wallet history 2026-11-03.csv")
+                Some("DashPay Desktop history 2026-11-03.csv")
             ),
             (
                 FilePurpose::HistoryCsv,
                 true,
-                Some("Dash Wallet history 2026-11-03.csv")
+                Some("DashPay Desktop history 2026-11-03.csv")
             ),
             (FilePurpose::WalletBackup, true, Some("a.dwbackup")),
         ],
@@ -2464,6 +2464,79 @@ fn a_failed_switch_rolls_back_and_saves_nothing() {
     let choice = demo.ok("get_network_choice", json!({}));
     assert_eq!(choice["chosen"], "mainnet", "{choice}");
     assert_eq!(choice["saved"], false);
+}
+
+#[test]
+fn a_damaged_switch_target_offers_recovery_for_that_network() {
+    let demo = launched_on_mainnet();
+    demo.ok("open_network", json!({}));
+    let root = demo.data_root();
+    let target = root.join("testnet");
+    dw_fs::create_owned_dir(&root, std::path::Path::new("testnet")).unwrap();
+    let wallet = target.join("wallet.sqlite");
+    let junk = [0x5a; 512];
+    std::fs::write(&wallet, junk).unwrap();
+
+    let refused = demo.err(
+        "switch_network",
+        json!({ "network": "testnet" }),
+        "storage_refused",
+    );
+    assert_eq!(
+        refused["data"]["screen"]["textKey"],
+        "storeUpgrade.refused.wayOut.damaged"
+    );
+    assert_eq!(refused["data"]["folder"], target.to_str().unwrap());
+    assert_eq!(demo.active(), "mainnet");
+    assert_eq!(demo.ok("get_network_choice", json!({}))["saved"], false);
+    demo.err("recover_in_fresh_folder", json!({}), "invalid_argument");
+
+    demo.ok("recover_in_fresh_folder", json!({ "network": "testnet" }));
+    assert_eq!(
+        demo.ok("get_network_choice", json!({}))["chosen"],
+        "testnet"
+    );
+    assert!(root.join("testnet-recovered-1").is_dir());
+    assert_eq!(std::fs::read(wallet).unwrap(), junk);
+    assert_eq!(demo.active(), "mainnet");
+}
+
+#[test]
+fn recovery_for_a_damaged_switch_can_retry_saving_the_network() {
+    let demo = launched_on_mainnet();
+    demo.ok("open_network", json!({}));
+    let root = demo.data_root();
+    dw_fs::create_owned_dir(&root, std::path::Path::new("testnet")).unwrap();
+    let wallet = root.join("testnet/wallet.sqlite");
+    let junk = [0x5a; 512];
+    std::fs::write(&wallet, junk).unwrap();
+    demo.err(
+        "switch_network",
+        json!({ "network": "testnet" }),
+        "storage_refused",
+    );
+    let choice = root.join("network.json");
+    std::fs::create_dir(&choice).unwrap();
+    let recover = || json!({ "network": "testnet" });
+    demo.err("recover_in_fresh_folder", recover(), "io");
+    let redirect = root.join("network-folders.json");
+    let before = std::fs::read(&redirect).unwrap();
+    std::fs::remove_dir(choice).unwrap();
+
+    demo.err(
+        "recover_in_fresh_folder",
+        json!({ "network": "mainnet" }),
+        "invalid_argument",
+    );
+    demo.ok("recover_in_fresh_folder", recover());
+    assert_eq!(
+        demo.ok("get_network_choice", json!({}))["chosen"],
+        "testnet"
+    );
+    assert_eq!(std::fs::read(redirect).unwrap(), before);
+    assert!(root.join("testnet-recovered-1").is_dir());
+    assert!(!root.join("testnet-recovered-2").exists());
+    assert_eq!(std::fs::read(wallet).unwrap(), junk);
 }
 
 /// Row 74: when the network left does not reopen either, the window has

@@ -225,7 +225,7 @@ static KEPT_AFTER_FAILED_OPEN: Mutex<Vec<(PathBuf, Weak<SqlitePersister>)>> =
     Mutex::new(Vec::new());
 
 /// Why an open of a [`KEPT_AFTER_FAILED_OPEN`] directory is refused.
-pub(crate) const KEPT_AFTER_FAILED_OPEN_REFUSAL: &str = "Dash Wallet needs to restart first. Quit Dash Wallet and open it again. Your wallets and their payments are kept, and Try again won't work until you've restarted.";
+pub(crate) const KEPT_AFTER_FAILED_OPEN_REFUSAL: &str = "DashPay Desktop needs to restart first. Quit DashPay Desktop and open it again. Your wallets and their payments are kept, and Try again won't work until you've restarted.";
 
 /// The key of `data_dir` in [`KEPT_AFTER_FAILED_OPEN`], canonical as the
 /// store upgrade's holder keys are.
@@ -660,16 +660,22 @@ impl NetworkSession {
         // Before the persister holds wallet.sqlite and once app.sqlite,
         // where its records go, is open: no other writer can touch the
         // store, and the load reads what was dropped (#739, Q112).
-        {
+        let spends = {
             let (dir, db) = (data_dir.clone(), Arc::clone(&appdb));
             let repaired =
                 tokio::task::spawn_blocking(move || crate::store_repair::repair(&dir, &db)).await;
             match repaired {
-                Ok(Ok(_)) => {}
-                Ok(Err(e)) => tracing::warn!(error = %e, "store repair: stopped"),
-                Err(e) => tracing::warn!(error = %e, "store repair: panicked"),
+                Ok(Ok(_)) => Default::default(),
+                failed => {
+                    tracing::warn!(?failed, "store repair: holding legacy inputs after failure");
+                    let dir = data_dir.clone();
+                    tokio::task::spawn_blocking(move || {
+                        crate::store_repair::hold_legacy_inputs(&dir)
+                    })
+                    .await??
+                }
             }
-        }
+        };
         {
             let (vault, db) = (vault.clone(), Arc::clone(&appdb));
             tokio::task::spawn_blocking(move || {
@@ -852,6 +858,11 @@ impl NetworkSession {
             Arc::clone(&persister),
             unloaded,
             Arc::clone(&tap),
+            crate::fork_marks::ForkMarker::new(
+                data_dir.join(WALLET_DB_FILE),
+                Arc::downgrade(&appdb),
+                Arc::downgrade(&hub),
+            ),
         ));
         let replay = crate::replay_record::ReplayRecords::new(Arc::clone(&appdb));
         store.install_replay(&replay);
@@ -1040,7 +1051,7 @@ impl NetworkSession {
                 replay,
             })),
             pump: Mutex::new(None),
-            spends: Default::default(),
+            spends,
             coin_fences: Default::default(),
             #[cfg(test)]
             psbt_broadcaster: Mutex::new(None),
@@ -1882,12 +1893,11 @@ fn open_app_db(data_dir: &Path) -> Result<(AppDb, NamedWallets), EngineError> {
     record(data_dir, Step::AppDb);
     create_owned_file(data_dir, Path::new(APP_DB_FILE))?;
     create_owned_file(data_dir, Path::new(APP_DB_LOCK_FILE))?;
-    let open = || {
-        let db = AppDb::open(&data_dir.join(APP_DB_FILE))?;
-        let names = db.wallets()?;
-        Ok::<_, dw_appdb::AppDbError>((db, names))
-    };
-    open().map_err(|e| EngineError::Storage(format!("app database: {e}")))
+    let app_error = |e| EngineError::Storage(format!("app database: {e}"));
+    let db = AppDb::open(&data_dir.join(APP_DB_FILE)).map_err(app_error)?;
+    crate::platform::shielded_pool::check_store_presence(data_dir, &db)?;
+    let names = db.wallets().map_err(app_error)?;
+    Ok((db, names))
 }
 
 /// Reads and checks a PEM CA file the way the SDK will use it. The SDK parses

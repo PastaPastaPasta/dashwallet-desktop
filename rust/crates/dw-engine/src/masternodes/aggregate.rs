@@ -4,7 +4,7 @@
 //! resolved per Core with the internal output checked (MG-00 D43, MG-01
 //! §7), and the operator's share. Pure; not facade.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use dashcore::blockdata::transaction::special_transaction::provider_registration::ProviderMasternodeType;
 use dashcore::transaction::TransactionPayload;
@@ -106,6 +106,24 @@ pub(crate) fn registration_collaterals<'a>(
             _ => None,
         })
         .collect()
+}
+
+/// The ProRegTxs among `txs` by the collateral each names.
+pub(crate) fn registrations_by_collateral<'a>(
+    txs: impl IntoIterator<Item = &'a Transaction>,
+) -> HashMap<OutPoint, BTreeSet<Txid>> {
+    let mut out: HashMap<OutPoint, BTreeSet<Txid>> = HashMap::new();
+    for tx in txs {
+        if let Some(TransactionPayload::ProviderRegistrationPayloadType(p)) =
+            &tx.special_transaction_payload
+        {
+            let evonode = p.masternode_type == ProviderMasternodeType::HighPerformance;
+            if let Some(collateral) = checked_collateral(tx, p, evonode) {
+                out.entry(collateral).or_default().insert(tx.txid());
+            }
+        }
+    }
+    out
 }
 
 /// The library numbers each type in block order, where a ProRegTx not yet in
