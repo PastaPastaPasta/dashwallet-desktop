@@ -3146,7 +3146,6 @@ impl NetworkSession {
         // record stored before it covers what is abandoned; held until the
         // sweep is stored, so no descendant is credited between the plan and
         // the sweep.
-        let block_spent = self.stored_block_spends(wallet).await;
         let wm = manager.wallet_manager_arc();
         let mut wm = wm.write().await;
         let held_since = std::time::Instant::now();
@@ -3310,11 +3309,17 @@ impl NetworkSession {
                 no_outputs.extend(h.drops.keys().filter(|t| h.dead_claim(t).is_some()));
             });
             let mut released = overridden.clone().unwrap_or_else(|| {
-                let mut spent = info.core_wallet.observed_spent_outpoints().clone();
-                for (outpoint, (height, _)) in &block_spent {
-                    spent.entry(*outpoint).or_insert(*height);
-                }
-                self.released(wallet, &planned, &no_outputs, &copies, &spent)
+                // A stored block spend the history has dropped is not
+                // evidence the coin stays spent: the abandon's rescan is
+                // what hears that block again (#818). Counting it here
+                // would leave the coin out of the rescan hold.
+                self.released(
+                    wallet,
+                    &planned,
+                    &no_outputs,
+                    &copies,
+                    info.core_wallet.observed_spent_outpoints(),
+                )
             });
             (self.hub.history).read(&wallet, |txs| {
                 released.retain(|o| {
@@ -5238,6 +5243,11 @@ impl NetworkSession {
             }
             for (o, &(height, hash)) in &proof.spends {
                 if height <= chainlock && proof.active.get(&height) == Some(&hash) {
+                    // A block spend of a coin this payment still claims is
+                    // not proof the coin is free. The rescan has to say so.
+                    if h.claimed.get(o) == Some(root) {
+                        continue;
+                    }
                     mined.entry(*o).or_insert(true);
                 }
             }
@@ -5250,18 +5260,31 @@ impl NetworkSession {
                 .flat_map(|p| p.tx.input.iter().map(|i| i.previous_output))
                 .filter(|o| !planned.contains(&o.txid) && !links.contains(&o.txid))
                 .collect();
-            let proven_spend = input_spent_final(&e.tx, proof);
+            // A stored block spend key-wallet is observing now was processed
+            // again after the ChainLock. One the lock forgot, still only in
+            // the store, is not that: the rescan has not re-heard it (#170).
+            let observed = core.observed_spent_outpoints();
+            let reheard = (inputs.iter()).any(|o| {
+                (observed.get(o)).is_some_and(|height| *height <= chainlock)
+                    && proof.spends.contains_key(o)
+            });
             let (mut free, mut claim_held) = (Vec::new(), false);
             for o in inputs {
                 match mined.get(&o) {
                     Some(true) => {}
                     Some(false) => return refused,
-                    // A coin only this payment's restored claim holds, when a
-                    // block spend of another input is proven, is one the
-                    // winner did not take (#1231).
-                    None if h.claimed.get(&o) == Some(root) && proven_spend => free.push(o),
-                    None if held.contains(&o) => free.push(o),
+                    // A restored claim waits for the rescan (#170), unless
+                    // this session already re-heard a chainlocked spend of
+                    // another input and this coin was not in that block: the
+                    // winner did not take it (#1231).
+                    None if h.claimed.get(&o) == Some(root)
+                        && reheard
+                        && !proof.spends.contains_key(&o) =>
+                    {
+                        free.push(o)
+                    }
                     None if h.claimed.get(&o) == Some(root) => claim_held = true,
+                    None if held.contains(&o) => free.push(o),
                     None => return refused,
                 }
             }
