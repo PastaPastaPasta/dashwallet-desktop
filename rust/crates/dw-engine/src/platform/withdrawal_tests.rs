@@ -320,8 +320,11 @@ pub(crate) struct FakeWithdrawals {
     addresses: Mutex<BTreeMap<PlatformAddress, u64>>,
     /// The balance and height a node behind answers the next balance
     /// reads with, and how many.
-    balance_lag: Mutex<Option<((Option<u64>, u64), u32)>>,
+    balance_lag: Mutex<Option<(BalanceRead, u32)>>,
 }
+
+/// A proved balance and the height of its proof.
+type BalanceRead = (Option<u64>, u64);
 
 fn withdrawal_of(transition: &StateTransition) -> &IdentityCreditWithdrawalTransition {
     let StateTransition::IdentityCreditWithdrawal(w) = transition else {
@@ -424,12 +427,12 @@ impl FakeWithdrawals {
     }
 
     /// The identity's balance and the chain's height.
-    pub(crate) fn balance_snapshot(&self) -> (Option<u64>, u64) {
+    pub(crate) fn balance_snapshot(&self) -> BalanceRead {
         (*self.balance.lock().unwrap(), *self.height.lock().unwrap())
     }
 
     /// A node stopped at `snapshot` answers the next `reads` balance reads.
-    pub(crate) fn balance_lag_for(&self, snapshot: (Option<u64>, u64), reads: u32) {
+    pub(crate) fn balance_lag_for(&self, snapshot: BalanceRead, reads: u32) {
         *self.balance_lag.lock().unwrap() = Some((snapshot, reads));
     }
 
@@ -516,7 +519,7 @@ impl WithdrawNet for FakeWithdrawals {
         Ok(*self.balance.lock().unwrap())
     }
 
-    async fn balance_at(&self, _: Identifier) -> Result<(Option<u64>, u64), PlatformError> {
+    async fn balance_at(&self, _: Identifier) -> Result<BalanceRead, PlatformError> {
         self.ratchet();
         let mut lag = self.balance_lag.lock().unwrap();
         if let Some((read, left)) = lag.as_mut() {
