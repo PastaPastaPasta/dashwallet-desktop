@@ -59,6 +59,8 @@ export function defaultCardAction(kind: CardActionKind, retry: () => void, moveT
       return navigate("joinDashPay");
     case "retry":
       return retry();
+    case "sync":
+      return ui.set({ dialog: "sync" });
     case "unlock":
       return ui.set({ dialog: "unlock" });
     case "repair":
@@ -111,9 +113,16 @@ export function DashPayCard({ card, onAction }: { card: CardModel; onAction: (ki
           </div>
         </div>
         {card.note && (
-          <p className="dashpay-card-note" data-testid="dashpay-card-note">
+          <button
+            type="button"
+            className="dashpay-card-note"
+            data-testid="dashpay-card-note"
+            title={tr("shell.status.showSync")}
+            aria-label={card.noteLabel}
+            onClick={() => press("sync")}
+          >
             {card.note}
-          </p>
+          </button>
         )}
       </div>
       {action && (

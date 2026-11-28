@@ -8,6 +8,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// The modules load with the file, before any test's timer starts: imported inside a test, their
+// transform waits behind the whole run's in the shared server, seconds on a loaded runner. driver.ts
+// reads DW_APP and DWCLI as it loads. flow-secrets.ts counts registrations for the file, so the
+// capture refused before any comes first.
+vi.hoisted(() => {
+  process.env.DW_APP ??= "/bin/true";
+  process.env.DWCLI ??= "/bin/true";
+});
+import { WebDriver } from "./driver.ts";
+import { newPassphrase } from "./flow-secrets.ts";
+
 const FLOWS = ["dashpay-status", "contacts", "registration", "add-contact", "bell-accept", "pay-contact", "profile-write"];
 
 describe.skipIf(process.platform === "win32")("a flow's own secrets (H-04 O4a)", () => {
@@ -53,7 +64,6 @@ esac
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-    vi.resetModules();
   });
   afterEach(async () => {
     await new Promise((r) => server.close(r));
@@ -62,8 +72,6 @@ esac
   });
 
   it("puts the flow's passphrase in the store and its name in the manifest before the first capture", async () => {
-    const { WebDriver } = await import("./driver.ts");
-    const { newPassphrase } = await import("./flow-secrets.ts");
     const wd = new WebDriver(base, t);
     wd.session = "s1";
     await expect(wd.screenshot("too-early")).rejects.toThrow(/before the flow registered its secrets/);
@@ -79,8 +87,7 @@ esac
     expect(readFileSync(manifest, "utf8")).not.toContain(passphrase);
   });
 
-  it("stops the flow when the store refuses its passphrase", async () => {
-    const { newPassphrase } = await import("./flow-secrets.ts");
+  it("stops the flow when the store refuses its passphrase", () => {
     process.env.FAKE_SECRET_FAIL = "1";
     expect(() => newPassphrase()).toThrow(/could not put passphrase in the secret store/);
     expect(existsSync(manifest)).toBe(false);

@@ -52,6 +52,8 @@ const ERIN: u8 = 5;
 const FRANK: u8 = 6;
 /// We asked them.
 const GRACE: u8 = 7;
+/// Asked us privately.
+const HEIDI: u8 = 8;
 
 fn key(id: KeyID, purpose: Purpose, security_level: SecurityLevel) -> IdentityPublicKey {
     IdentityPublicKey::V0(IdentityPublicKeyV0 {
@@ -577,6 +579,19 @@ impl Fixture {
         self.call(move |net, s, w| async move { accept(&*net, &s, &w, pair, grant).await })
     }
 
+    /// `n`'s request to us as a private sync records it: no core height.
+    fn receive_privately(&self, n: u8) {
+        self.call(move |_, _, w| async move {
+            let mut state = w.state_mut().await;
+            let me = (state.identity_manager.managed_identity_mut(&id(ME))).unwrap();
+            let request = ContactRequest::new(id(n), id(ME), 0, 0, 0, vec![1; 96], 0, 5_000);
+            assert!(request.came_privately());
+            me.apply_incoming_contact_request(request);
+            Ok(())
+        })
+        .unwrap();
+    }
+
     fn enable_keys(&self, grant: &str) -> Result<(), ContactError> {
         let (wallet_id, grant) = (self.wallet, grant.to_owned());
         self.call(move |net, s, w| async move {
@@ -681,6 +696,33 @@ fn eligibility_asks_the_wallet_then_platform() {
     g.net.down.store(true, Ordering::SeqCst);
     assert_eq!(g.eligibility(BOB).unwrap(), Eligibility::NoDashPayKeys);
     assert_eq!(g.eligibility(ERIN).unwrap(), Eligibility::AlreadyContact);
+}
+
+/// A request that came privately cannot be answered with a public one,
+/// which would publish what its sender kept private (#1298): eligibility
+/// says so, without Platform, and an accept or a send refuses with it
+/// before the grant is redeemed or anything is written. Ignoring it still
+/// works.
+#[test]
+fn a_private_request_is_refused_before_the_grant() {
+    let f = Fixture::new(u64::MAX / 2);
+    f.receive_privately(HEIDI);
+    let private = ContactError::Ineligible {
+        reason: Eligibility::PrivateRequest,
+    };
+    f.net.down.store(true, Ordering::SeqCst);
+    assert_eq!(f.eligibility(HEIDI).unwrap(), Eligibility::PrivateRequest);
+    f.net.down.store(false, Ordering::SeqCst);
+    let grant = f.grant(CONTACT_REQUEST_CREDITS);
+    assert_eq!(f.accept(HEIDI, &grant).unwrap_err(), private);
+    assert_eq!(f.send(HEIDI, &grant).unwrap_err(), private);
+    assert!(f.unused(&grant));
+    assert_eq!(f.net.writes(), 0);
+
+    let pair = f.pair(HEIDI);
+    f.call(move |_, _, w| async move { set_ignored(&w, pair, true).await })
+        .unwrap();
+    assert_eq!(f.net.writes(), 0);
 }
 
 /// Ignore and unignore are local, need no grant, and are idempotent.

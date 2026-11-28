@@ -116,6 +116,8 @@ type AfterUpdate = Box<dyn FnOnce(&FakeConnect) + Send>;
 pub(crate) struct FakeConnect {
     protocol: AtomicU32,
     block_time: Mutex<u64>,
+    /// The wallet clock (#887); `None` reads as a clock before the epoch.
+    wallet_now: Mutex<Option<u64>>,
     identities: Mutex<HashMap<Identifier, Identity>>,
     contracts: Mutex<HashMap<Identifier, ContractFacts>>,
     groups: Mutex<HashMap<Identifier, GroupFacts>>,
@@ -172,6 +174,8 @@ pub(crate) struct FakeConnect {
     transfer_timeout: AtomicBool,
     /// Every credit transfer transition broadcast via `WithdrawNet`.
     transfers_sent: Mutex<Vec<dpp::state_transition::StateTransition>>,
+    /// The Platform addresses' credits executed transfers paid.
+    address_credits: Mutex<HashMap<dpp::address_funds::PlatformAddress, u64>>,
     /// Simulate an SDK cache refresh failure while direct identity fetches
     /// (`refresh` / `identity`) still succeed (`r4712172979`).
     fail_cache_refresh: AtomicBool,
@@ -207,6 +211,7 @@ impl FakeConnect {
         Self {
             protocol: AtomicU32::new(14),
             block_time: Mutex::new(NOW),
+            wallet_now: Mutex::new(Some(NOW)),
             identities: Mutex::new([(me.id(), me)].into()),
             contracts: Mutex::new(contracts),
             groups: Mutex::new([(group(), yappr_group())].into()),
@@ -238,6 +243,7 @@ impl FakeConnect {
             fail_group_info: Mutex::default(),
             transfer_timeout: AtomicBool::new(false),
             transfers_sent: Mutex::default(),
+            address_credits: Mutex::default(),
             fail_cache_refresh: AtomicBool::new(false),
         }
     }
@@ -280,6 +286,10 @@ fn merge_fake_nonce(cur: u64, nonce: u64) -> u64 {
 }
 
 impl ConnectNet for FakeConnect {
+    fn wallet_now_ms(&self) -> Option<u64> {
+        *self.wallet_now.lock().unwrap()
+    }
+
     async fn protocol_version(&self) -> Result<u32, PlatformError> {
         self.read("protocol");
         Ok(self.protocol.load(Ordering::SeqCst))
@@ -623,6 +633,34 @@ impl ConnectNet for FakeConnect {
     }
 }
 
+impl FakeConnect {
+    /// The first credit transfer sent, landed on Platform after its
+    /// broadcast timed out: its nonce used, its recipients paid and its
+    /// owner debited, as the broadcast does.
+    fn land_first_transfer(&self) {
+        use dpp::state_transition::identity_credit_transfer_to_addresses_transition::accessors::IdentityCreditTransferToAddressesTransitionAccessorsV0;
+        let first = self.transfers_sent.lock().unwrap()[0].clone();
+        let dpp::state_transition::StateTransition::IdentityCreditTransferToAddresses(t) = first
+        else {
+            panic!("the first transition sent is not a credit transfer");
+        };
+        let owner = t.identity_id();
+        let mut nonces = self.nonces.lock().unwrap();
+        let cur = *nonces.get(&owner).unwrap_or(&0);
+        nonces.insert(owner, merge_fake_nonce(cur, t.nonce()));
+        drop(nonces);
+        let spent: u64 = t.recipient_addresses().values().copied().sum();
+        let mut paid = self.address_credits.lock().unwrap();
+        for (to, credits) in t.recipient_addresses() {
+            *paid.entry(*to).or_default() += credits;
+        }
+        drop(paid);
+        let mut all = self.identities.lock().unwrap();
+        let me = all.get_mut(&owner).unwrap();
+        me.set_balance(me.balance().saturating_sub(spent + 10_000_000));
+    }
+}
+
 impl crate::platform::withdrawal::WithdrawNet for FakeConnect {
     fn version(&self) -> &'static dpp::version::PlatformVersion {
         dpp::version::PlatformVersion::get(self.protocol.load(Ordering::SeqCst))
@@ -636,6 +674,11 @@ impl crate::platform::withdrawal::WithdrawNet for FakeConnect {
             .unwrap()
             .get(&id)
             .map(IdentityGettersV0::balance))
+    }
+
+    async fn balance_at(&self, id: Identifier) -> Result<(Option<u64>, u64), PlatformError> {
+        let balance = self.balance(id).await?;
+        Ok((balance, *self.nonce_height.lock().unwrap()))
     }
 
     async fn nonce_state(&self, id: Identifier) -> Result<(u64, u64), PlatformError> {
@@ -676,6 +719,11 @@ impl crate::platform::withdrawal::WithdrawNet for FakeConnect {
         nonces.insert(owner, merge_fake_nonce(cur, nonce));
         drop(nonces);
         let spent: u64 = t.recipient_addresses().values().copied().sum();
+        let mut paid = self.address_credits.lock().unwrap();
+        for (to, credits) in t.recipient_addresses() {
+            *paid.entry(*to).or_default() += credits;
+        }
+        drop(paid);
         let mut all = self.identities.lock().unwrap();
         let me = all.get_mut(&owner).unwrap();
         let remaining = me.balance().saturating_sub(spent + 10_000_000);
@@ -696,6 +744,14 @@ impl crate::platform::withdrawal::WithdrawNet for FakeConnect {
         _limit: u32,
     ) -> Result<Vec<dpp::document::Document>, PlatformError> {
         Ok(Vec::new())
+    }
+
+    async fn address_credits(
+        &self,
+        address: dpp::address_funds::PlatformAddress,
+    ) -> Result<(u64, u64), PlatformError> {
+        let credits = self.address_credits.lock().unwrap().get(&address).copied();
+        Ok((credits.unwrap_or(0), *self.nonce_height.lock().unwrap()))
     }
 }
 
@@ -1431,6 +1487,81 @@ fn an_old_or_future_request_is_stale() {
     assert_eq!(f.sheet(&devnet(request())), Err(ConnectError::Stale));
     *f.net.block_time.lock().unwrap() = NOW - 4 * 60 * 1000;
     assert_eq!(f.sheet(&devnet(request())), Err(ConnectError::Stale));
+}
+
+/// #887: the request must also be fresh by the wallet clock, so a block
+/// time that lags lets no stale request through, at the sheet or at the
+/// approval, and the grant stays unused. A wallet clock that cannot be
+/// read leaves the block time alone to judge.
+#[test]
+fn a_request_stale_by_the_wallet_clock_is_refused_while_blocks_lag() {
+    let f = Fixture::new();
+    let l = devnet(request());
+    let grant = f.quoted_grant(&l, &Fixture::choice());
+    *f.net.wallet_now.lock().unwrap() = Some(NOW + 11 * 60 * 1000);
+    assert_eq!(f.sheet(&l), Err(ConnectError::Stale));
+    assert_eq!(
+        f.approve(&l, &Fixture::choice(), &grant),
+        Err(ConnectError::Stale)
+    );
+    assert!(f.unused(&grant));
+    assert!(f.net.updates.lock().unwrap().is_empty());
+    // A request made after the block, by the wallet clock, is refused too.
+    *f.net.wallet_now.lock().unwrap() = Some(NOW - 4 * 60 * 1000);
+    assert_eq!(f.sheet(&l), Err(ConnectError::Stale));
+    *f.net.wallet_now.lock().unwrap() = None;
+    assert!(f.sheet(&l).is_ok());
+}
+
+/// #887: a key that lands at the expected id with the expected data but
+/// other terms (here a budget the approval did not set) is not the key
+/// approved: the approval is not confirmed, and no response goes out.
+#[test]
+fn a_key_that_landed_with_another_budget_is_not_confirmed() {
+    use dpp::identity::identity_public_key::v0::IdentityPublicKeyV0;
+    use dpp::identity::identity_public_key::v1::IdentityPublicKeyV1;
+    let f = Fixture::new();
+    let l = devnet(request());
+    let grant = f.quoted_grant(&l, &Fixture::choice());
+    *f.net.after_update.lock().unwrap() = Some(Box::new(|net: &FakeConnect| {
+        let added = net.updates.lock().unwrap()[0].0.clone();
+        let session = (added.iter())
+            .find(|k| k.total_budget().is_some())
+            .expect("a session key with a budget");
+        let mut all = net.identities.lock().unwrap();
+        let me = all.get_mut(&id(ME)).unwrap();
+        let on = me.public_keys().get(&session.id()).unwrap().clone();
+        assert_eq!(on.data(), session.data());
+        let v0 = IdentityPublicKeyV0 {
+            id: on.id(),
+            purpose: on.purpose(),
+            security_level: on.security_level(),
+            contract_bounds: on.contract_bounds().cloned(),
+            key_type: on.key_type(),
+            read_only: on.read_only(),
+            data: on.data().clone(),
+            disabled_at: on.disabled_at(),
+        };
+        let budget = on.total_budget().map(|b| b + 1);
+        me.public_keys_mut().insert(
+            on.id(),
+            IdentityPublicKey::V1(IdentityPublicKeyV1::from_v0_with_limits(
+                v0,
+                budget,
+                on.expires_at(),
+            )),
+        );
+    }));
+    assert_eq!(
+        f.approve(&l, &Fixture::choice(), &grant),
+        Err(ConnectError::Failed {
+            failure: ConnectFailure::NotConfirmed
+        })
+    );
+    assert!(
+        f.net.published.lock().unwrap().is_empty(),
+        "no response is sent"
+    );
 }
 
 #[test]
@@ -5269,7 +5400,7 @@ fn e1_transfer_timeout_blocks_disconnect_from_stealing_nonce_and_never_falsely_r
     // 4. Once the timed-out transfer genuinely lands on Platform (nonce 1 used),
     //    Disconnect proceeds cleanly at nonce 2 without clobbering withdrawal_nonces,
     //    and the next transfer accurately reports WithdrawalLanded ONCE.
-    f.net.nonces.lock().unwrap().insert(id(ME), 1);
+    f.net.land_first_transfer();
     f.net.refreshed.store(false, Ordering::SeqCst);
     let done = f.disconnect(&me_b58, &req_hex, &g_disc).unwrap();
     assert_eq!(done.keys_disabled, dq.keys);
@@ -5326,7 +5457,7 @@ fn approve_refuses_while_a_transfer_holds_the_next_nonce() {
         })
     );
 
-    f.net.nonces.lock().unwrap().insert(id(ME), 1);
+    f.net.land_first_transfer();
     assert_eq!(
         f.transfer_to_platform(&me_b58, &tq.to, amount, &w_grant2),
         Err(CreditsError::WithdrawalLanded { artifact: t1_hash })

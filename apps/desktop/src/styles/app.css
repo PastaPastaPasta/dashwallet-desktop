@@ -391,6 +391,25 @@ input[type="radio"]:disabled {
   accent-color: var(--dw-role-accent);
 }
 
+.status-sync-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-l);
+  margin-inline-start: calc(-1 * var(--dw-space-xs));
+  padding: var(--dw-space-xxxs) var(--dw-space-xs);
+  border: 0;
+  border-radius: var(--dw-radius-small);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.status-sync-trigger:hover {
+  background: var(--dw-role-accent-tint);
+  color: var(--dw-role-text-link);
+}
+
 /* ------------------------------------------------------------------ pages */
 
 /* Routes a later task builds, their tabs and the prefilled forms links open (screens/Routes.tsx). */
@@ -1641,6 +1660,12 @@ input[type="radio"]:disabled {
   background: var(--dw-role-accent-tint);
 }
 
+/* Keep info chips on the card's opaque backing so row hover or fade transitions never double the tint. */
+.tx-row .chip-info {
+  background-color: var(--dw-role-accent-tint);
+  background-image: linear-gradient(var(--dw-role-accent-tint), var(--dw-role-accent-tint)), linear-gradient(var(--dw-role-card), var(--dw-role-card));
+}
+
 .tx-row-icon {
   width: var(--dw-layout-row-icon-size);
   height: var(--dw-layout-row-icon-size);
@@ -2125,6 +2150,11 @@ input[type="radio"]:disabled {
   color: var(--dw-role-text-secondary);
 }
 
+.identifier {
+  white-space: nowrap;
+  word-break: normal;
+}
+
 .copy-value {
   display: inline-flex;
   align-items: flex-start;
@@ -2188,7 +2218,8 @@ input[type="radio"]:disabled {
 
 .io-row {
   display: grid;
-  grid-template-columns: 140px minmax(0, 1fr) auto; /* the "#n" / short outpoint column */
+  grid-template-columns: minmax(140px, auto) minmax(0, 1fr) auto; /* the "#n" / short outpoint column */
+  align-items: center;
   gap: var(--dw-space-m);
   padding: var(--dw-space-xs) 0;
   font-size: var(--dw-type-footnote-size);
@@ -4639,11 +4670,17 @@ button.bell-row-open:focus-visible {
   align-self: flex-start;
   margin: var(--dw-space-xs) 0 0;
   padding: var(--dw-space-xxs) var(--dw-space-m);
+  border: 0;
   border-radius: var(--dw-radius-capsule);
   background: var(--dw-role-accent-tint);
   color: var(--dw-role-text-link);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
+  cursor: pointer;
+}
+
+.dashpay-card-note:hover {
+  background: var(--dw-role-accent-tint-strong);
 }
 
 .dashpay-card-action {
@@ -4775,6 +4812,13 @@ button.bell-row-open:focus-visible {
 
 .registration-form {
   gap: var(--dw-space-m);
+}
+
+.registration-sync-wait {
+  padding: var(--dw-space-sm) var(--dw-space-m);
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-role-accent-tint);
+  color: var(--dw-role-text-primary);
 }
 
 .registration-step {
@@ -7802,4 +7846,33 @@ button.bell-row-open:focus-visible {
 
 .connected-app-critical {
   margin: var(--dw-space-xxs) 0 0;
+}
+
+.connect-entry-form .sheet-text,
+.connect-entry-form .field-hint,
+.connect-entry-form .form-problem {
+  margin: 0;
+}
+
+.connect-entry-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--dw-space-s);
+}
+
+.connect-entry-row input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.connect-entry-scan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+}
+
+.connect-entry-scan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space-s);
 }

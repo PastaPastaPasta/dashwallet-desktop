@@ -1418,6 +1418,8 @@ impl SessionHub {
         let txid = lock.txid;
         let inputs = verified.then_some(lock.inputs.as_slice());
         let (wallets, withheld) = self.history.note_instant_lock(&txid, inputs, unloaded);
+        // A lock can hold a coin before key-wallet records its spender
+        // (`crate::withhold`), and no wallet event follows it then.
         if let Some(reread) = self.balance_reread.get() {
             for id in withheld {
                 reread(id);

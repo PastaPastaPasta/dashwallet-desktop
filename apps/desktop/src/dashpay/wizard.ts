@@ -121,6 +121,9 @@ export class RegistrationWizard extends Model {
   source: PaySource | null = null;
   /** The wizard was opened on the source step: Back from the name returns there. */
   picked = false;
+  /** The source step was skipped because the user started mid-sync: Continue from the name step
+   * opens the source step with the typed name kept, and nothing is preselected until chosen. */
+  sourceDeferred = false;
   label = "";
   /** The instant offer shows over the name step (D4 reversed): the label is contested. */
   offer = false;
@@ -155,11 +158,13 @@ export class RegistrationWizard extends Model {
   }
 
   /** Opens step 1, or the source step first with nothing chosen (C-funding F18, F19). A new
-   * identity's name step without the source step pays from the Dash wallet. */
-  begin(mode: WizardMode, step: "name" | "source" = "name") {
+   * identity's name step without the source step pays from the Dash wallet, unless `deferSource`
+   * skips the source step only while syncing (leaving no source preselected). */
+  begin(mode: WizardMode, step: "name" | "source" = "name", deferSource = false) {
     this.mode = mode;
     this.step = step;
-    this.source = step === "source" ? null : "core";
+    this.sourceDeferred = mode.kind === "core" && step === "name" && deferSource;
+    this.source = step === "source" || this.sourceDeferred ? null : "core";
     this.picked = step === "source";
     this.label = "";
     this.offer = false;
@@ -181,6 +186,8 @@ export class RegistrationWizard extends Model {
   /** The source step → the name, for a chosen source this build can start. */
   pickSource() {
     if (this.source === null || !LIVE_SOURCES.has(this.source)) return;
+    this.sourceDeferred = false;
+    this.picked = true;
     this.step = "name";
     this.error = null;
     this.changed();
@@ -236,11 +243,19 @@ export class RegistrationWizard extends Model {
   }
 
   /** Step 1 → 2, for the label the screen has checked (`canChoose`, on the trimmed label). A
-   * contested label the wizard offers an instant username beside asks first (`offer`). */
+   * registration started mid-sync without the source step opens the source step first, keeping the
+   * typed label and preselecting nothing; a contested label the wizard offers an instant username
+   * beside asks first (`offer`). */
   next(contested = false) {
     this.label = this.label.trim();
     this.temporaryLabel = null;
     this.error = null;
+    if (this.sourceDeferred || (this.mode.kind === "core" && this.source === null)) {
+      this.source = null;
+      this.step = "source";
+      this.changed();
+      return;
+    }
     if (contested && this.offersInstant) this.offer = true;
     else this.step = "confirm";
     this.changed();
@@ -283,7 +298,10 @@ export class RegistrationWizard extends Model {
       this.step = "name";
       this.temporaryLabel = null;
     } else if (this.step === "name" && this.picked) this.step = "source";
-    else this.step = null;
+    else if (this.step === "source" && this.sourceDeferred) {
+      this.step = "name";
+      this.source = null;
+    } else this.step = null;
     this.error = null;
     this.wedge = null;
     this.grants.cancel();
@@ -301,6 +319,7 @@ export class RegistrationWizard extends Model {
   /** Back to the Join page's own state: the result was seen, or the wizard was left. */
   close() {
     this.step = null;
+    this.sourceDeferred = false;
     this.draft = null;
     this.named = null;
     this.error = null;
@@ -313,6 +332,7 @@ export class RegistrationWizard extends Model {
   /** Confirm & pay (D8: one start per Confirm). The quote's grant, then `start_registration`. A
    * refusal naming another registration shows that one; one past a wedged funding asks first. */
   async confirm(quote: ConfirmQuote, past: string[] = []): Promise<void> {
+    if (this.mode.kind === "core" && this.source === null) return;
     // A Platform start takes its numbers from a Platform quote; a quote without them authorizes
     // nothing (F4).
     if ((this.fromPlatform && quote.platform === null) || (this.fromShielded && (quote.readiness?.denomination ?? null) === null)) {

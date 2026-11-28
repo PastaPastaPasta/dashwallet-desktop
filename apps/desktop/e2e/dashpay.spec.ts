@@ -156,7 +156,7 @@ test("IOS-065 the card's lines: a running step, a paused registration's reason, 
 
   await open(page, "dashpay-waiting-for-sync");
   await expect(card(page).getByTestId("dashpay-card-note")).toHaveText(/^Available after sync finishes · \d+\.\d%$/);
-  await expect(card(page).getByTestId("dashpay-card-action")).toBeDisabled();
+  await expect(card(page).getByTestId("dashpay-card-action")).toBeEnabled();
 });
 
 test("the card's buttons: Join, Continue and Choose a username open Join DashPay; Repair opens Tools ▸ Repair", async ({ page }) => {
@@ -245,7 +245,7 @@ test("IOS-065 J1 a shortfall, J3 watch-only, J2 held until synced, J7 a failed q
   await expect(page.getByTestId("join-create")).toHaveCount(0);
 
   await openJoin(page, "dashpay-waiting-for-sync");
-  await expect(page.getByTestId("join-create")).toBeDisabled();
+  await expect(page.getByTestId("join-create")).toBeEnabled();
   await expect(page.getByTestId("join-waiting")).toHaveText("Available after sync finishes");
 
   await openJoin(page, "dashpay-no-identity", "light", "&fail=registration_quote:none");

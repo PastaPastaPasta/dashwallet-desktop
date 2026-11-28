@@ -1026,3 +1026,24 @@ fn the_contact_limits_keep_three_estimates() {
     assert!(platform_moves::plan(&balances, amount, &to_core).is_ok());
     assert!(platform_moves::plan(&balances, amount, &to_contact).is_err());
 }
+
+/// #467 (the #537 review's surplus case): the fee source holds far more
+/// than the payout keeps, a deposit reaches it after the signature, and
+/// Platform meters as much as the grant's fee band allows. The balance is
+/// unchanged since the quote, so the payout signs under the quote's grant
+/// of exactly the debit, and what it takes stays within that grant.
+#[test]
+fn a_payout_with_a_surplus_fee_source_stays_within_its_grant() {
+    let f = fixture(false);
+    let (net, pool) = f.funded(10 * DASH);
+    let quote = f.platform_quote(&net, PAY).unwrap();
+    assert_eq!(quote.grant.max_credits, debit());
+    let band = Limits::to_contact_at(PlatformVersion::latest()).unwrap();
+    net.set_fee(band.keep(1));
+    net.then(Act::FeeSourceFundedThenExecutes(DASH));
+    let out = f.paid(&net, BOB, PAY, &f.op_grant(debit())).unwrap();
+    assert_eq!(out.state, PayoutState::Sent);
+    let taken = 10 * DASH + DASH - net.credits(pool[0]);
+    assert_eq!(taken, PAY + band.keep(1));
+    assert!(taken <= quote.grant.max_credits);
+}
