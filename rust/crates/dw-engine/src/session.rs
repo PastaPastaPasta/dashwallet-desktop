@@ -759,6 +759,28 @@ impl NetworkSession {
         })
         .await??;
         let persister_opened = Arc::new(persister_opened);
+        // Every wallet of the file, before any loads, so a closed one is
+        // checked too.
+        {
+            let persister = Arc::clone(&persister);
+            let db_path = data_dir.join(WALLET_DB_FILE);
+            let checked = tokio::task::spawn_blocking(move || {
+                let wallets: Vec<WalletId> = crate::store::registered_wallet_ids(&db_path)
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .map(WalletId)
+                    .collect();
+                Ok::<_, String>(crate::status_recheck::recheck(
+                    &persister, &db_path, &wallets,
+                ))
+            })
+            .await;
+            match checked {
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => tracing::warn!(error = %e, "stored status re-check: no wallet list"),
+                Err(e) => tracing::warn!(error = %e, "stored status re-check: panicked"),
+            }
+        }
         // dash-qt loads only the wallets of its settings list; a missing
         // list loads every wallet, and so does one that would load none of
         // them: with no wallet open, closed ones cannot be reached. Such a

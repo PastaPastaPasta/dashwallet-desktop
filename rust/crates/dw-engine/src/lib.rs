@@ -64,6 +64,7 @@ pub(crate) mod send;
 mod session;
 #[cfg(test)]
 mod startup_list_tests;
+mod status_recheck;
 mod store;
 mod store_repair;
 pub mod store_upgrade;
