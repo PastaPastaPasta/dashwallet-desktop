@@ -55,6 +55,10 @@ fail() {
   cat "$trace" >&2 || true
   echo "--- app logs (tail)" >&2
   tail -n 80 "$out"/app*.log >&2 || true
+  if [[ "$os" == windows ]]; then
+    tasklist > "$out/tasks-at-fail.txt" 2>&1 || true
+    powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; [System.Drawing.Graphics]::FromImage(\$i).CopyFromScreen(\$b.Location,[System.Drawing.Point]::Empty,\$b.Size); \$i.Save('$(cygpath -w "$out/screen-at-fail.png")')" || true
+  fi
   exit 1
 }
 
@@ -83,6 +87,14 @@ stop_app() {
     local waited=0
     while tasklist //FI "IMAGENAME eq dash-wallet.exe" //NH | grep -qi dash-wallet.exe; do
       ((waited++ < 30)) || { taskkill //IM dash-wallet.exe //F >/dev/null 2>&1 || true; break; }
+      sleep 1
+    done
+    # A hard-stopped host leaves its WebView2 processes holding the profile for a while; a
+    # quit would have closed them. Logged first, so the run shows whether any were left.
+    tasklist //FI "IMAGENAME eq msedgewebview2.exe" > "$out/webview2-after-stop.txt" 2>&1 || true
+    waited=0
+    while tasklist //FI "IMAGENAME eq msedgewebview2.exe" //NH | grep -qi msedgewebview2.exe; do
+      ((waited++ < 15)) || { taskkill //IM msedgewebview2.exe //F >/dev/null 2>&1 || true; break; }
       sleep 1
     done
   fi
