@@ -66,43 +66,76 @@ pub fn entry(program: &Path, schemes: &[&str]) -> Option<String> {
     ))
 }
 
-/// The default handler of `scheme`'s links, `""` for none.
-fn default_handler(scheme: &str) -> io::Result<String> {
-    let out = Command::new("xdg-mime")
-        .args(["query", "default", &format!("x-scheme-handler/{scheme}")])
-        .stderr(Stdio::null())
-        .output()?;
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+/// `XDG_DATA_DIRS` without the AppImage's own directories: its GTK hook
+/// puts `$APPDIR/usr/share` first, whose bundled `Dash Wallet.desktop`
+/// declares every scheme, so each would look handled already. Empty, it is
+/// the specification's default.
+pub fn data_dirs(dirs: Option<&std::ffi::OsStr>, appdir: &Path) -> std::ffi::OsString {
+    let kept: Vec<PathBuf> = dirs
+        .map(|d| std::env::split_paths(d).collect::<Vec<_>>())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|d| !d.as_os_str().is_empty() && !d.starts_with(appdir))
+        .collect();
+    if kept.is_empty() {
+        return "/usr/local/share:/usr/share".into();
+    }
+    std::env::join_paths(kept).unwrap_or_else(|_| "/usr/local/share:/usr/share".into())
+}
+
+/// The handlers that are this app's own: its entry, and the bundle's
+/// `Dash Wallet.desktop` (an installed .deb), which xdg-utils' generic
+/// lookup names by its first word.
+fn ours(handler: &str) -> bool {
+    matches!(handler, "" | ENTRY | "Dash Wallet.desktop" | "Dash")
 }
 
 /// Registers `appimage` in `applications` (the user's
-/// `$XDG_DATA_HOME/applications`) for the schemes whose handler is none or
-/// this entry, asked before the entry changes. With none, the entry goes.
-pub fn register(appimage: &Path, applications: &Path) -> io::Result<()> {
+/// `$XDG_DATA_HOME/applications`) for the schemes with no handler but this
+/// app's, asked before the entry changes. With none, the entry goes. The
+/// desktop tools run with `dirs` as `XDG_DATA_DIRS` ([`data_dirs`]).
+pub fn register(appimage: &Path, applications: &Path, dirs: &std::ffi::OsStr) -> io::Result<()> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "AppImage path");
     entry(appimage, &[]).ok_or_else(invalid)?;
+    let tool = |name: &str| {
+        let mut cmd = Command::new(name);
+        cmd.env("XDG_DATA_DIRS", dirs)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null());
+        cmd
+    };
     let mut claimed = Vec::new();
     for scheme in SCHEMES {
-        let current = default_handler(scheme)?;
-        if current.is_empty() || current == ENTRY {
+        let out = tool("xdg-mime")
+            .args(["query", "default", &format!("x-scheme-handler/{scheme}")])
+            .output()?;
+        if ours(String::from_utf8_lossy(&out.stdout).trim()) {
             claimed.push(scheme);
         }
     }
     let file = applications.join(ENTRY);
+    let link = applications.join(LINK);
     if claimed.is_empty() {
+        let _ = std::fs::remove_file(&link);
         if file.exists() {
             std::fs::remove_file(&file)?;
-            let _ = quiet(Command::new("update-desktop-database").arg(applications));
+            let _ = quiet(tool("update-desktop-database").arg(applications));
         }
         return Ok(());
     }
     std::fs::create_dir_all(applications)?;
     let program = match appimage.to_str() {
-        Some(path) if plain(path) => appimage.to_owned(),
-        _ => {
-            let link = applications.join(LINK);
+        Some(path) if plain(path) => {
             let _ = std::fs::remove_file(&link);
-            symlink(appimage, &link)?;
+            appimage.to_owned()
+        }
+        _ => {
+            if std::fs::read_link(&link).ok().as_deref() != Some(appimage) {
+                let tmp = applications.join(format!("{LINK}.{}.tmp", std::process::id()));
+                let _ = std::fs::remove_file(&tmp);
+                symlink(appimage, &tmp)?;
+                std::fs::rename(&tmp, &link)?;
+            }
             link
         }
     };
@@ -113,11 +146,11 @@ pub fn register(appimage: &Path, applications: &Path) -> io::Result<()> {
             let _ = std::fs::remove_file(&tmp);
             return Err(e);
         }
-        let _ = quiet(Command::new("update-desktop-database").arg(applications));
+        let _ = quiet(tool("update-desktop-database").arg(applications));
     }
     for scheme in claimed {
         let mime = format!("x-scheme-handler/{scheme}");
-        quiet(Command::new("xdg-mime").args(["default", ENTRY, &mime]))?;
+        quiet(tool("xdg-mime").args(["default", ENTRY, &mime]))?;
     }
     Ok(())
 }
@@ -137,32 +170,37 @@ fn quiet(cmd: &mut Command) -> io::Result<()> {
     Ok(())
 }
 
-/// The AppImage this process runs from: `$APPIMAGE`, an absolute path to a
-/// file, when the executable lies inside `$APPDIR`, where the AppImage
-/// runtime mounted it. Both variables pass to child processes, so a program
-/// another AppImage started has them too and is not registered.
+/// The AppImage this process runs from and its mount: `$APPIMAGE`, an
+/// absolute path to a file, when the executable lies inside `$APPDIR`,
+/// where the AppImage runtime mounted it. Both variables pass to child
+/// processes, so a program another AppImage started has them too and is
+/// not registered.
 pub fn current(
     appimage: Option<PathBuf>,
     appdir: Option<PathBuf>,
     exe: Option<PathBuf>,
-) -> Option<PathBuf> {
+) -> Option<(PathBuf, PathBuf)> {
     let (appimage, appdir, exe) = (appimage?, appdir?, exe?);
-    (appimage.is_absolute()
-        && appimage.is_file()
-        && appdir.is_absolute()
-        && exe.starts_with(&appdir))
-    .then_some(appimage)
+    if !appdir.is_absolute() {
+        return None;
+    }
+    let appdir = std::fs::canonicalize(&appdir).unwrap_or(appdir);
+    (appimage.is_absolute() && appimage.is_file() && exe.starts_with(&appdir))
+        .then_some((appimage, appdir))
 }
 
 /// [`register`] for this launch, off the main thread, when it runs as an
 /// AppImage ([`current`]).
-pub fn install(appimage: Option<PathBuf>) {
-    let Some(appimage) = appimage else { return };
+pub fn install(appimage: Option<(PathBuf, PathBuf)>) {
+    let Some((appimage, appdir)) = appimage else {
+        return;
+    };
     let Some(applications) = dirs::data_dir().map(|d| d.join("applications")) else {
         return;
     };
+    let dirs = data_dirs(std::env::var_os("XDG_DATA_DIRS").as_deref(), &appdir);
     std::thread::spawn(move || {
-        if let Err(e) = register(&appimage, &applications) {
+        if let Err(e) = register(&appimage, &applications, &dirs) {
             eprintln!("dw-app: AppImage link handler: {e}");
         }
     });
@@ -200,7 +238,7 @@ mod tests {
     fn a_path_with_a_control_character_is_not_registered() {
         assert_eq!(entry(Path::new("/h/a\nExec=evil"), &["dash"]), None);
         let dir = tempfile::tempdir().unwrap();
-        assert!(register(Path::new("/h/a\nb"), dir.path()).is_err());
+        assert!(register(Path::new("/h/a\nb"), dir.path(), "/usr/share".as_ref()).is_err());
         assert!(!dir.path().join(ENTRY).exists());
     }
 
@@ -216,7 +254,7 @@ mod tests {
         };
         assert_eq!(
             c(Some(&file), Some(&mount), inside.clone()),
-            Some(file.clone())
+            Some((file.clone(), mount.clone()))
         );
         // Inherited from another AppImage: this executable is elsewhere.
         assert_eq!(
@@ -238,5 +276,34 @@ mod tests {
         );
         assert_eq!(c(Some(dir.path()), Some(&mount), inside.clone()), None);
         assert_eq!(c(None, Some(&mount), inside), None);
+    }
+
+    /// The bundle's GTK hook puts `$APPDIR/usr/share` first; the desktop
+    /// tools must not see it.
+    #[test]
+    fn the_appimages_own_data_dirs_are_dropped() {
+        let appdir = Path::new("/tmp/.mount_DashAB12");
+        let d = |v: &str| data_dirs(Some(v.as_ref()), appdir);
+        assert_eq!(
+            d("/tmp/.mount_DashAB12/usr/share:/usr/share:"),
+            "/usr/share"
+        );
+        assert_eq!(
+            d("/tmp/.mount_DashAB12/usr/share:/opt/x:/usr/share"),
+            "/opt/x:/usr/share"
+        );
+        assert_eq!(
+            d("/tmp/.mount_DashAB12/usr/share"),
+            "/usr/local/share:/usr/share"
+        );
+        assert_eq!(data_dirs(None, appdir), "/usr/local/share:/usr/share");
+    }
+
+    #[test]
+    fn this_apps_own_handlers_are_claimable() {
+        for h in ["", ENTRY, "Dash Wallet.desktop", "Dash"] {
+            assert!(ours(h), "{h}");
+        }
+        assert!(!ours("dash-qt.desktop"));
     }
 }

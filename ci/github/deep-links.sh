@@ -53,8 +53,8 @@ fail() {
   echo "deep-links: FAIL: $*" >&2
   echo "--- trace" >&2
   cat "$trace" >&2 || true
-  echo "--- app log (tail)" >&2
-  tail -n 80 "$out/app.log" >&2 || true
+  echo "--- app logs (tail)" >&2
+  tail -n 80 "$out"/app*.log >&2 || true
   exit 1
 }
 
@@ -79,12 +79,18 @@ stop_app() {
   wait "$app_pid" 2>/dev/null || true
 }
 # The app the OS started (U-01 D25), by its executable's path: ours, never a wallet the user runs.
+# With `quiet` (the EXIT trap) it neither fails nor waits.
 stop_os_started() {
   case "$os" in
     windows) taskkill //IM dash-wallet.exe //F >/dev/null 2>&1 || true ;;
     *)
       local pids waited=0
       pids=$(pgrep -f -- "$1" || true)
+      if [[ -n "${2:-}" ]]; then
+        # shellcheck disable=SC2086
+        [[ -z "$pids" ]] || kill $pids 2>/dev/null || true
+        return 0
+      fi
       [[ -n "$pids" ]] || fail "no running $1"
       # shellcheck disable=SC2086
       kill $pids
@@ -97,6 +103,7 @@ stop_os_started() {
 }
 cleanup() {
   stop_app
+  [[ -z "${exe:-}" ]] || stop_os_started "$exe" quiet
   [[ "$os" != macos ]] || launchctl unsetenv DW_SELFTEST_LINK_TRACE
 }
 trap cleanup EXIT
@@ -248,7 +255,9 @@ if [[ "$os" == linux ]]; then
   printf '#!/bin/sh\nexec "%s" "$@"\n' "$exe" > "$appimage"
   chmod +x "$appimage"
   step "AppImage launch"
-  APPIMAGE="$appimage" APPDIR="$root" "$appimage" "${CHAIN[@]}" --selftest-link-trace "$trace" > "$out/app-appimage.log" 2>&1 &
+  # The bundle's GTK hook (linuxdeploy-plugin-gtk) puts its own share/ first, whose
+  # `Dash Wallet.desktop` declares every scheme: the app must look past it.
+  APPIMAGE="$appimage" APPDIR="$root" XDG_DATA_DIRS="$root/usr/share:$XDG_DATA_DIRS" "$appimage" "${CHAIN[@]}" --selftest-link-trace "$trace" > "$out/app-appimage.log" 2>&1 &
   app_pid=$!
   expect "routed ready" 3
   waited=0
