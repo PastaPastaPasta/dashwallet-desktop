@@ -223,6 +223,7 @@ pub fn run() {
             std::env::var_os(launch::LINK_TRACE_ENV).map(std::path::PathBuf::from);
     }
     startup_phase(started, "args");
+    let trace = launch.selftest_link_trace.clone();
     let context = tauri::generate_context!();
     // The data root first, created and canonical: the instance name, its
     // lock, the window-state file and the engine all take this one path.
@@ -238,7 +239,7 @@ pub fn run() {
         // The path came from an argument: redacted like one (D30).
         let line = format!("data directory {}: {e}", dir.display());
         eprintln!("{}", launch_error(&line));
-        std::process::exit(1);
+        exit_launch(trace.as_deref(), "data-root", 1);
     });
     launch.data_dir = Some(root.clone());
     startup_phase(started, "data-root");
@@ -257,7 +258,7 @@ pub fn run() {
             |e| {
                 eprintln!("dash-wallet: {e}");
                 instance::refuse(&e, release, shell::native::show_refusal);
-                std::process::exit(1);
+                exit_launch(trace.as_deref(), e.code_str(), 1);
             },
         )
     };
@@ -292,7 +293,7 @@ pub fn run() {
         .build(context)
         .unwrap_or_else(|e| {
             eprintln!("dash-wallet: could not start: {e}");
-            std::process::exit(1);
+            exit_launch(trace.as_deref(), "build", 1);
         });
     startup_phase(started, "built");
     let lock = match early_lock {
@@ -341,6 +342,25 @@ pub fn run() {
             }
         }
     });
+}
+
+/// Ends a launch that cannot run. A `selftest` build first appends `exit
+/// <reason>` to the link trace: a launch the OS starts has no console
+/// (U-01 D25).
+fn exit_launch(trace: Option<&Path>, reason: &str, code: i32) -> ! {
+    #[cfg(feature = "selftest")]
+    if let Some(trace) = trace
+        && let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(trace)
+    {
+        use std::io::Write;
+        let _ = writeln!(file, "exit {reason}");
+    }
+    #[cfg(not(feature = "selftest"))]
+    let _ = (trace, reason);
+    std::process::exit(code)
 }
 
 /// The app minus its context, so tests can build it on the mock runtime.
