@@ -243,7 +243,9 @@ export const dashpay = {
     announced: "{title}. {lines}",
     name: {
       step: "Choose a username",
+      addStep: "Add a username",
       title: "Choose your Dash username",
+      addTitle: "Add a Dash username",
       field: "Username",
       contested:
         "The Dash network must vote to approve this username before it is created. Usernames with a number 2–9, or 20 characters or more, are approved at once.",
@@ -318,6 +320,7 @@ export const dashpay = {
       available: "Username available",
       contestOpen: "This username has already been requested, but you can request it too and let the network vote to decide if you can have it.",
       taken: "Username taken",
+      alreadyOwned: "This identity already owns this username",
       locked: "This username is blocked",
       invalid: "This username is not valid",
       unknown: "Could not check availability. You can still continue.",
@@ -325,11 +328,14 @@ export const dashpay = {
     confirm: {
       step: "Confirm",
       title: "Confirm your username",
+      addTitle: "Confirm your new username",
       message: "You have chosen {username} as your username. Please note that the username can NOT be changed once it is registered.",
       fee: "Upgrade fee",
       credits: "Part of it becomes credits that pay for contacts and profile changes.",
       contested:
         "The network votes on this username for about two weeks. If it is not approved, the payment is not returned; your identity keeps its credits and you can choose another username.",
+      contestedCredits:
+        "The network votes on this username for about two weeks. If it is not approved, the credits used to join the vote are not returned.",
       quoting: "Working out the cost…",
       quoteFailed: "Could not work out the cost.",
       shortfall: "You need at least {amount} to create this username.",
@@ -376,6 +382,13 @@ export const dashpay = {
       action: "Go to wallet",
       requestSent: "A contact request was sent to your inviter.",
       requestRefused: "The contact request to your inviter could not be sent. You can add them from Contacts.",
+    },
+    /** Completion of an extra username added to an existing identity. */
+    extraDone: {
+      title: "Added {username}",
+      message: "{username} is now registered to your identity. You can choose your primary username in My Profile.",
+      backToProfile: "Back to My Profile",
+      backToIdentities: "Back to Identities",
     },
     /** The welcome's next steps. */
     welcome: {
@@ -478,6 +491,12 @@ export const dashpay = {
     updating: "Updating…",
     notLoaded: "Username not loaded",
     chooseName: "Choose a username",
+    addUsername: "Add username",
+    primaryName: "Primary",
+    setPrimary: "Set as primary",
+    setPrimaryFor: "Set {username} as primary",
+    primaryNotOwned: "This identity no longer owns this username.",
+    primaryFailed: "Could not change your primary username. Try again.",
     /** A top-up waiting to be added. `amount` is an amount with its unit. */
     pending: {
       title: "Top-up of {amount} pending",
@@ -982,6 +1001,28 @@ export const dashpay = {
         generic: "DashPay Desktop couldn't disconnect this app. Try again.",
         genericUnsent: "DashPay Desktop couldn't disconnect this app. Try again. Nothing was changed.",
       },
+    },
+    /** "Connect an app" entry sheet: paste a `dashpay://connect` link or scan its QR code. */
+    entry: {
+      open: "Connect an app",
+      title: "Connect an app",
+      intro: "Paste the sign-in link from the app, or scan its QR code.",
+      noReturnNote: "When you paste or scan a link, DashPay Desktop can't send you back to the app automatically: the return link is dropped on purpose, so switch back to the app yourself after approving.",
+      field: "Sign-in link",
+      placeholder: "dashpay://connect?…",
+      paste: "Paste",
+      scanLabel: "Or scan a QR code",
+      openImage: "Open Image…",
+      scanScreen: "Scan a Screen Region",
+      cancelScan: "Cancel",
+      reading: "Reading image…",
+      capturing: "Choose the area on screen…",
+      submit: "Continue",
+      cancel: "Cancel",
+      notConnectLink: "This isn't an app sign-in link. Paste a dashpay://connect link from the app.",
+      noConnectQr: "No app sign-in link found in that QR code.",
+      clipboardEmpty: "Your clipboard is empty. Copy the sign-in link from the app first.",
+      clipboardFailed: "DashPay Desktop couldn't read the clipboard. Paste the link into the field instead.",
     },
   },
 } as const satisfies Tree;

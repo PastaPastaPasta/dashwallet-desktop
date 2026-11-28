@@ -1057,6 +1057,44 @@ for (const theme of THEMES) {
     await shoot(page, "profile-share", theme);
   });
 
+  // Add extra username flow and primary-name chooser on My Profile.
+  test(`visual profile-extra-username ${theme}`, async ({ page }) => {
+    await openProfile(page, "dashpay-one-username", theme);
+    await page.getByTestId("profile-add-username").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-extra-name-entry", theme);
+
+    await page.getByTestId("profile-add-username").click();
+    await page.getByTestId("registration-name-field").fill("alice2");
+    await expect(page.getByTestId("registration-availability")).toHaveText("Username available");
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-extra-name-step", theme);
+
+    await page.getByTestId("registration-next").click();
+    await expect(page.getByTestId("registration-cost")).toContainText("2,000,000,000 credits");
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-extra-name-confirm", theme);
+
+    await page.getByTestId("registration-pay").click();
+    await authorize(page);
+    await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "extraDone");
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-extra-name-done", theme);
+
+    await page.getByTestId("registration-profile").click();
+    await page.getByTestId("profile-set-primary").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-primary-chooser", theme);
+
+    await page.getByTestId("profile-add-username").click();
+    await page.getByTestId("registration-name-field").fill("diana");
+    await expect(page.getByTestId("registration-contested")).toBeVisible();
+    await page.getByTestId("registration-next").click();
+    await page.getByTestId("registration-confirm-contested").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-extra-name-confirm-contested", theme);
+  });
+
   test(`visual profile-top-up ${theme}`, async ({ page }) => {
     await openProfile(page, "dashpay-registered", theme);
     await page.getByTestId("profile-top-up").click();
@@ -1569,6 +1607,35 @@ for (const theme of THEMES) {
       await reach(page);
       await page.mouse.move(0, 0);
       await shoot(page, `connected-apps-${name}`, theme);
+    });
+  }
+}
+
+// "Connect an app" entry sheet: empty, pasted valid link, and invalid-link error.
+const CONNECT_ENTRY: Record<string, (page: Page) => Promise<unknown>> = {
+  empty: async (page) => {
+    await page.getByTestId("connect-app-no-return").waitFor();
+  },
+  pasted: async (page) => {
+    await page.getByTestId("connect-app-input").fill("dashpay://connect?v=2&fixture=1");
+    await expect(page.getByTestId("connect-app-submit")).toBeEnabled();
+  },
+  error: async (page) => {
+    await page.getByTestId("connect-app-input").fill("https://example.com/not-a-connect-link");
+    await page.getByTestId("connect-app-submit").click();
+    await page.getByTestId("connect-app-error").waitFor();
+  },
+};
+
+for (const theme of THEMES) {
+  for (const [name, reach] of Object.entries(CONNECT_ENTRY)) {
+    test(`visual connect-entry-${name} ${theme}`, async ({ page }) => {
+      await openIdentities(page, "dashpay-connected-apps", theme);
+      await page.getByTestId("connected-apps-connect").click();
+      await page.getByTestId("connect-app-sheet").waitFor();
+      await reach(page);
+      await page.mouse.move(0, 0);
+      await shoot(page, `connect-entry-${name}`, theme);
     });
   }
 }

@@ -48,7 +48,7 @@ import { governanceHandlers } from "./governance";
 import { giftCardsHandlers } from "./giftCards";
 import { addedVoters, masternodesHandlers, staleAddedVoter } from "./masternodes";
 import { sharedHandlers } from "./shared";
-import { advance, checkTemporary, checkUsername, claimPlan, costs, failRun, fundable, invitationOf, NAME_CREDITS, platformQuote, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
+import { advance, checkTemporary, checkUsername, claimPlan, costs, failRun, fundable, invitationOf, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
 import { connectHandlers, connectRoute, takeConnect } from "./connect";
 import { intake, routeLink, stashRoute } from "./links";
 import { normalizePhrase } from "../onboarding/words";
@@ -1428,10 +1428,10 @@ export const HANDLERS: Handlers = {
     return null;
   },
   // DashPay::grant_request (flows.rs): only an empty identity is refused; `registerName` is the
-  // name's credits (registration.ts).
+  // name's credits (registration.ts), including the contest fund for contested labels.
   grant_request: ({ identity, action }) => {
     if (!identity.trim()) throw fail("invalid_argument", "identity is empty");
-    return { maxDuffs: 0, maxCredits: String(action.kind === "registerName" ? NAME_CREDITS : GRANT_CREDITS[action.kind]) };
+    return { maxDuffs: 0, maxCredits: String(action.kind === "registerName" ? registerNameCredits(action.label) : GRANT_CREDITS[action.kind]) };
   },
   credits_cost_table: ({ walletId }, { world }) => {
     wallet(world, walletId);

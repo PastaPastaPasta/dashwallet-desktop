@@ -473,6 +473,8 @@ export const tools = {
       grantExceeded: "The amount is more than was authorized. Please try again.",
       noPeers: "No peers are connected. Try again when the wallet is connected to the network.",
       broadcastRejected: "The network rejected the transaction.",
+      heldUntilRestart:
+        "The network rejected the transaction, so it was not sent. Its saved copy couldn't be removed: after you restart DashPay Desktop it's listed as pending in Activity and holds its coins until you abandon it there.",
       walletLocked: "Cannot sign inputs while wallet is locked.",
       fileRead: "The file could not be read.",
     },

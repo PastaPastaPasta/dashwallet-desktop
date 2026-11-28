@@ -5,7 +5,7 @@
 // dashpay/profile.ts, dashpay/topup.ts and dashpay/withdraw.ts;
 // the Settings card (D20) is here too. Edit Profile (DP4-03) is a sheet over the page.
 
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Backend } from "../../api/backend";
 import type { IdentitySummary } from "../../api/generated/IdentitySummary";
 import type { PendingTopUp } from "../../api/generated/PendingTopUp";
@@ -14,7 +14,7 @@ import { mainIdentityOf, useBackend, useDashPayShell, useWallets } from "../../a
 import { navigate, setLeaveGuard, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
-import { creditsModel, headerModel, holdsTopUp, outcomeRows, pageModel, PROFILE_COPY, requestModel, type ContestRef, type CreditsModel } from "../../dashpay/profile";
+import { canAddUsername, creditsModel, headerModel, holdsTopUp, outcomeRows, pageModel, primaryErrorText, PROFILE_COPY, requestModel, type ContestRef, type CreditsModel } from "../../dashpay/profile";
 import { editProfileFor, type EditProfileModel } from "../../dashpay/editProfile";
 import { useAvatarUploadAvailable, useContactPictures, useContest, useCostTable, useOutcomeEvents, usePendingTopUps, useProfileLimits, useRefreshBalanceOnVisit, useStuckTopUps } from "../../dashpay/profileQueries";
 import { useStatusInputs } from "../../dashpay/queries";
@@ -25,7 +25,7 @@ import { outcomeText, topUpErrorText, topUpFor, type TopUpFlow } from "../../das
 import { withdrawFor } from "../../dashpay/withdraw";
 import { wizardFor } from "../../dashpay/wizard";
 import { useDisplay } from "../../format/display";
-import { t, useT } from "../../i18n";
+import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { Avatar } from "../contacts/Avatar";
 import { Page } from "../Routes";
@@ -38,6 +38,7 @@ import { TopUpSheet } from "./TopUpSheet";
 import { FROM_PLATFORM_COPY } from "../../dashpay/topupSource";
 import { INSTANT_COPY, VOTE_COPY } from "../../dashpay/instantOffer";
 import { ShareSheet } from "./ShareSheet";
+import { ConnectAppSheet } from "./ConnectAppSheet";
 import { RecentWithdrawals, WithdrawButton, WithdrawSheet } from "./WithdrawSheet";
 
 /** Opens DP1-09's credits path for `identity` on the Join page; `instant` refuses a contested
@@ -46,6 +47,13 @@ export function chooseName(b: Backend, walletId: string, identity: string, insta
   const wiz = wizardFor(b, walletId);
   wiz.begin({ kind: "credits", identity, instant });
   if (label !== "") wiz.setLabel(label);
+  navigate("joinDashPay");
+}
+
+/** Opens the credits path to register an additional username for an identity that already owns one. */
+export function addUsername(b: Backend, walletId: string, identity: string, returnTo: "profile" | "settings" = "profile") {
+  const wiz = wizardFor(b, walletId);
+  wiz.begin({ kind: "credits", identity, extra: true, returnTo });
   navigate("joinDashPay");
 }
 
@@ -79,13 +87,27 @@ export function buyCredits(b: Backend, walletId: string, main: IdentitySummary) 
   }, open);
 }
 
-export function ProfileHeader({ main, contest, walletId, onEdit }: { main: IdentitySummary; contest: string | null; walletId: string; onEdit: () => void }) {
-  useT();
+export function ProfileHeader({
+  main,
+  contest,
+  walletId,
+  network = "",
+  onEdit,
+}: {
+  main: IdentitySummary;
+  contest: string | null;
+  walletId: string;
+  network?: string;
+  onEdit: () => void;
+}) {
+  const tr = useT();
   const b = useBackend();
   const h = headerModel(main, contest);
   const [sharing, setSharing] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const share = useRef<HTMLButtonElement>(null);
   const edit = useRef<HTMLButtonElement>(null);
+  const connect = useRef<HTMLButtonElement>(null);
   const link = useMyUserLink(walletId, main.identity, h.shareable);
   const canShare = h.shareable && myQr(link, main.mainName).kind === "link";
   useEffect(() => {
@@ -117,6 +139,9 @@ export function ProfileHeader({ main, contest, walletId, onEdit }: { main: Ident
             {PROFILE_COPY.share}
           </DashButton>
         )}
+        <DashButton variant="tintedBlue" size="small" data-testid="profile-connect-app" ref={connect} onClick={() => setConnecting(true)}>
+          {tr("dashpay.connect.entry.open")}
+        </DashButton>
       </div>
       {sharing && h.shareable && (
         <ShareSheet
@@ -128,24 +153,86 @@ export function ProfileHeader({ main, contest, walletId, onEdit }: { main: Ident
           onClose={() => setSharing(false)}
         />
       )}
+      {connecting && (
+        <ConnectAppSheet
+          network={network}
+          returnFocus={() => connect.current ?? edit.current}
+          onClose={() => setConnecting(false)}
+        />
+      )}
     </section>
   );
 }
 
-function Details({ main, contest }: { main: IdentitySummary; contest: string | null }) {
+export function ProfileDetails({ walletId, main, contest }: { walletId: string; main: IdentitySummary; contest: string | null }) {
   useT();
+  const b = useBackend();
+  const [picking, setPicking] = useState<string | null>(null);
+  const [pickError, setPickError] = useState<string | null>(null);
+  useEffect(() => {
+    setPickError(null);
+  }, [main.identity, main.mainName]);
+  const setPrimary = async (label: string) => {
+    if (picking !== null) return;
+    setPicking(label);
+    setPickError(null);
+    try {
+      await b.setMainName(walletId, main.identity, label);
+    } catch (e) {
+      setPickError(primaryErrorText(e));
+    } finally {
+      setPicking(null);
+    }
+  };
+  const showAdd = canAddUsername(main);
   return (
     <section className="card-l1 profile-details" data-testid="profile-details" aria-label={PROFILE_COPY.identity}>
       <dl className="detail-list">
         <DetailRow label={PROFILE_COPY.usernames} testId="profile-usernames">
-          {main.names.length > 0
-            ? main.names.map((n, i) => (
-                <Fragment key={n}>
-                  {i > 0 && t("common.listSeparator")}
-                  <bdi dir="ltr">{`@${n}`}</bdi>
-                </Fragment>
-              ))
-            : headerModel(main, contest).username}
+          {!showAdd ? (
+            headerModel(main, contest).username
+          ) : main.names.length === 1 ? (
+            <div className="profile-usernames-single">
+              <bdi dir="ltr">{`@${main.names[0]}`}</bdi>
+              <DashButton variant="tintedBlue" size="small" data-testid="profile-add-username" onClick={() => addUsername(b, walletId, main.identity, "profile")}>
+                {PROFILE_COPY.addUsername}
+              </DashButton>
+            </div>
+          ) : (
+            <div className="profile-usernames-cell">
+              <ul className="profile-names" data-testid="profile-names">
+                {main.names.map((n) => (
+                  <li key={n} data-testid="profile-name-row" data-name={n} data-primary={n === main.mainName || undefined}>
+                    <bdi dir="ltr">{`@${n}`}</bdi>
+                    {n === main.mainName ? (
+                      <span className="identity-badge" data-testid="profile-name-primary">
+                        {PROFILE_COPY.primaryName}
+                      </span>
+                    ) : (
+                      <DashButton
+                        variant="tintedGray"
+                        size="small"
+                        data-testid="profile-set-primary"
+                        aria-label={PROFILE_COPY.setPrimaryFor(n)}
+                        disabled={picking !== null}
+                        onClick={() => void setPrimary(n)}
+                      >
+                        {PROFILE_COPY.setPrimary}
+                      </DashButton>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {pickError && (
+                <p className="form-problem" role="alert" data-testid="profile-primary-error">
+                  {pickError}
+                </p>
+              )}
+              <DashButton variant="tintedBlue" size="small" data-testid="profile-add-username" onClick={() => addUsername(b, walletId, main.identity, "profile")}>
+                {PROFILE_COPY.addUsername}
+              </DashButton>
+            </div>
+          )}
         </DetailRow>
         <DetailRow label={PROFILE_COPY.identity} testId="profile-identity">
           <CopyValue value={main.identity} action={PROFILE_COPY.copyIdentityId} mono truncate />
@@ -380,8 +467,8 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
   const editor = useEditor(walletId);
   return (
     <>
-      <ProfileHeader main={main} contest={contest?.label ?? null} walletId={walletId} onEdit={() => editor.begin(main.identity, main.profile)} />
-      <Details main={main} contest={contest?.label ?? null} />
+      <ProfileHeader main={main} contest={contest?.label ?? null} walletId={walletId} network={network.dirName} onEdit={() => editor.begin(main.identity, main.profile)} />
+      <ProfileDetails walletId={walletId} main={main} contest={contest?.label ?? null} />
       {contest && <RequestCard walletId={walletId} main={main} contest={contest} inputs={inputs} />}
       <Credits
         model={model}

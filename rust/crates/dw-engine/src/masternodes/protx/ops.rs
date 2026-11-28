@@ -252,6 +252,20 @@ impl FinalBeats {
         &self.history
     }
 
+    /// Whether the header chain holds another block at `block`'s height: a
+    /// block a fork replaced confirms nothing (#967), while one whose header
+    /// wasn't read still does.
+    pub(crate) fn replaced(&self, block: &key_wallet::transaction_checking::BlockInfo) -> bool {
+        self.finality.replaced(block)
+    }
+
+    /// Whether a ChainLock the header chain holds covers `height`, whose
+    /// block that chain read: a confirmation there not [`Self::replaced`]
+    /// is final (#967).
+    pub(crate) fn proves_height(&self, height: u32) -> bool {
+        self.finality.proves_height(height)
+    }
+
     #[cfg(test)]
     pub(crate) fn finality(&self) -> &Finality {
         &self.finality
@@ -390,7 +404,10 @@ impl FinalBeats {
             return unsettled;
         };
         let txid = tx.txid();
-        if let Some(block) = self.history.get(&txid).and_then(|e| e.context.block_info()) {
+        if let Some(block) = (self.history.get(&txid))
+            .and_then(|e| e.context.block_info())
+            .filter(|b| !self.finality.replaced(b))
+        {
             return ProTxOperationState::Confirmed {
                 height: block.height(),
             };
@@ -515,6 +532,30 @@ impl ProvisionalBeats<'_> {
 
 pub(crate) fn signed_tx(row: &MasternodeOpRow) -> Option<Transaction> {
     dashcore::consensus::deserialize(row.signed_tx.as_deref()?).ok()
+}
+
+/// The heights whose header [`FinalBeats`] reads: those of rival spends
+/// ([`rival_spender_heights`], above the ChainLock too, so a progress
+/// display tells a replaced block from an unread one), and those of the
+/// blocks that hold the operations' own transactions, `extra`'s owners and
+/// key changes' copies, so a confirmation is checked against the chain
+/// (#967).
+pub(crate) fn finality_heights(
+    history: &HashMap<Txid, TxEntry>,
+    swept_by: &BTreeMap<Txid, SweptBy>,
+    extra: &[(Option<Txid>, OutPoint)],
+) -> BTreeSet<u32> {
+    let owners: HashSet<Txid> = extra.iter().filter_map(|(t, _)| *t).collect();
+    let own = (history.iter())
+        .filter(|(t, e)| {
+            owners.contains(*t)
+                || e.tx.tx_type().to_u16()
+                    == dw_protx::shared::TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR
+        })
+        .filter_map(|(_, e)| e.context.block_info().map(|b| b.height()));
+    let mut heights = rival_spender_heights(&[history], &[swept_by], extra, u32::MAX);
+    heights.extend(own);
+    heights
 }
 
 /// The `(Some(txid), outpoint)` pairs of signed `rows` that may not yet be in
@@ -845,7 +886,7 @@ impl NetworkSession {
             .appdb_op(move |db| crate::tx_actions::load_swept_by(db, wallet))
             .await?;
         let finality = self
-            .finality(|at_most| rival_spender_heights(&[&history], &[&swept_by], extra, at_most))
+            .finality(|_| finality_heights(&history, &swept_by, extra))
             .await;
         let chainlock = (applied.max(self.hub.tracker().chainlock_height()))
             .max(self.hub.best_chainlock().map(|(h, _)| h))
@@ -856,25 +897,30 @@ impl NetworkSession {
         })
     }
 
-    /// The [`Finality`] of the blocks at the heights `heights` names at or
-    /// below the best ChainLock: the SPV header chain's hashes there, read
-    /// while it holds the ChainLock's block. Nothing is proven without a
-    /// ChainLock or that block, and when no candidate height exists no SPV
-    /// header is read (#982).
+    /// The [`Finality`] of the blocks at the heights `heights` names (given
+    /// the best ChainLock's height, or `u32::MAX` without one): the SPV
+    /// header chain's hashes there, read while it holds the ChainLock's
+    /// block. Nothing is proven without a ChainLock or that block; the
+    /// hashes are still read then, so a block the header chain replaced is
+    /// told apart (#967). When no candidate height exists no SPV header is
+    /// read (#982).
     pub(crate) async fn finality(&self, heights: impl FnOnce(u32) -> BTreeSet<u32>) -> Finality {
-        let Some(chainlock) = self.hub.best_chainlock() else {
-            return Finality::default();
-        };
-        let wanted = heights(chainlock.0);
+        let chainlock = self.hub.best_chainlock();
+        let wanted = heights(chainlock.map_or(u32::MAX, |(h, _)| h));
         if wanted.is_empty() {
             return Finality::default();
         }
-        match self.headers_under(chainlock, wanted).await {
-            Some(active) => Finality {
+        if let Some(chainlock) = chainlock
+            && let Some(active) = self.headers_under(chainlock, wanted.clone()).await
+        {
+            return Finality {
                 chainlock: Some(chainlock),
                 active,
-            },
-            None => Finality::default(),
+            };
+        }
+        Finality {
+            chainlock: None,
+            active: self.hub.header_hashes(wanted).await,
         }
     }
 
@@ -905,11 +951,24 @@ impl NetworkSession {
         let extra = extra_op_inputs(std::slice::from_ref(row));
         let op_view = self.op_view_for(wallet, &extra).await?;
         let abandoned = self.abandoned_txids(wallet).await?;
+        Ok(self.op_state_in(wallet, row, &op_view, &abandoned).await)
+    }
+
+    /// [`Self::op_state`] of a signed `row` read against `op_view`, which
+    /// holds the extra inputs of `row` (#967: a caller judging the state's
+    /// confirmation against the same view).
+    pub(crate) async fn op_state_in(
+        &self,
+        wallet: WalletId,
+        row: &MasternodeOpRow,
+        op_view: &OpView,
+        abandoned: &HashSet<Txid>,
+    ) -> ProTxOperationState {
         let view = self
             .dissolution_view(wallet, std::slice::from_ref(row))
             .await;
         let state = list_settled(row, op_view.state_of(row), &view);
-        Ok(op_view.beats.abandon_settled(row, state, &abandoned))
+        op_view.beats.abandon_settled(row, state, abandoned)
     }
 
     /// `Ok` when a resend of `row` may hand its bytes off: it reads
@@ -1062,6 +1121,24 @@ impl NetworkSession {
             .await?;
         self.masternodes.local_change();
         Ok(())
+    }
+
+    /// [`Self::buried`] for an operation's own confirmation at a height
+    /// `beats` holds it (#967): `RECOMMENDED_CONFIRMATIONS` deep at the tip,
+    /// or under a ChainLock `beats`' header chain proves together with the
+    /// block, never by a ChainLock's height alone, as a restart can reload a
+    /// record of a block a fork replaced.
+    pub(crate) fn buried_confirmation<'a>(
+        &self,
+        beats: &'a FinalBeats,
+    ) -> impl Fn(u32) -> bool + use<'a> {
+        let tip = self.hub.tracker().tip_height();
+        move |height| {
+            beats.proves_height(height)
+                || tip.is_some_and(|t| {
+                    t.saturating_sub(height) + 1 >= crate::history::RECOMMENDED_CONFIRMATIONS
+                })
+        }
     }
 
     /// Whether a block at `height` is one a reorg won't undo (MG-04b D70,
@@ -1687,6 +1764,92 @@ mod tests {
                 ProTxOperationState::Confirmed { height: 9 }
             );
         }
+    }
+
+    /// #967: a row's own block confirms it unless the header chain holds
+    /// another block at its height, under the ChainLock or above it; one
+    /// whose header wasn't read still confirms it, so nothing waits for good
+    /// on a header the SPV store doesn't hold. Only a block whose header
+    /// was read under a ChainLock the chain holds is proven.
+    #[test]
+    fn mg967_a_row_confirms_unless_the_header_chain_replaced_its_block() {
+        use key_wallet::transaction_checking::{BlockInfo, TransactionContext};
+        let own = Transaction {
+            version: 3,
+            lock_time: 0,
+            input: vec![dashcore::TxIn {
+                previous_output: OutPoint::new(Txid::from_byte_array([6; 32]), 0),
+                ..Default::default()
+            }],
+            output: Vec::new(),
+            special_transaction_payload: None,
+        };
+        let r = MasternodeOpRow {
+            signed_tx: Some(dashcore::consensus::serialize(&own)),
+            sent_at: Some(1),
+            ..row()
+        };
+        let (mine, other, lock) = (
+            dashcore::BlockHash::from_byte_array([1; 32]),
+            dashcore::BlockHash::from_byte_array([2; 32]),
+            dashcore::BlockHash::from_byte_array([3; 32]),
+        );
+        let at = |height| {
+            let entry = TxEntry {
+                tx: own.clone(),
+                context: TransactionContext::InBlock(BlockInfo::new(height, mine, 0)),
+                instant_locked: false,
+                first_seen: None,
+                own_inputs: Default::default(),
+                abandoned: false,
+            };
+            HashMap::from([(own.txid(), entry)])
+        };
+        let read = |height, chainlock: Option<u32>, headers: &[(u32, dashcore::BlockHash)]| {
+            let mut active: HashMap<u32, dashcore::BlockHash> = headers.iter().copied().collect();
+            let lock = chainlock.map(|h| {
+                active.insert(h, lock);
+                (h, lock)
+            });
+            let finality = Finality {
+                chainlock: lock,
+                active,
+            };
+            let beats = FinalBeats::new(at(height), BTreeMap::new(), chainlock, finality);
+            (
+                beats.state_of(&r, &HashSet::new()),
+                beats.proves_height(height),
+            )
+        };
+        let confirmed = ProTxOperationState::Confirmed { height: 10 };
+        let sent = ProTxOperationState::Sent;
+        assert_eq!(
+            read(10, Some(11), &[(10, mine)]),
+            (confirmed, true),
+            "proven"
+        );
+        assert_eq!(
+            read(10, Some(11), &[]),
+            (confirmed, false),
+            "an unread header"
+        );
+        assert_eq!(read(10, Some(11), &[(10, other)]), (sent, true), "replaced");
+        assert_eq!(
+            read(10, Some(9), &[(10, other)]),
+            (sent, false),
+            "replaced above"
+        );
+        assert_eq!(
+            read(10, Some(9), &[(10, mine)]),
+            (confirmed, false),
+            "above"
+        );
+        assert_eq!(
+            read(10, None, &[(10, other)]),
+            (sent, false),
+            "no ChainLock"
+        );
+        assert_eq!(read(10, None, &[]), (confirmed, false), "nothing read");
     }
 
     /// #740: a row is beaten through a parent the history's descendant

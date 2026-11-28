@@ -47,6 +47,8 @@ mod removed_payment_way_out_tests;
 mod restore_holds_tests;
 #[path = "signed_coin_pin_tests.rs"]
 mod signed_coin_pin_tests;
+#[path = "status_recheck_tests.rs"]
+mod status_recheck_tests;
 #[path = "store_repair_legacy_tests.rs"]
 mod store_repair_legacy_tests;
 #[path = "store_repair_tests.rs"]
@@ -299,6 +301,17 @@ fn mempool(engine: &Engine, session: &NetworkSession, id: WalletId, tx: &Transac
         Box::pin(async move {
             let result = wm.process_mempool_transaction(&tx, None).await;
             assert!(result.is_relevant, "the payment is the wallet's");
+        })
+    });
+}
+
+/// A peer relays `tx` again. It may be a payment the wallet already
+/// dismissed, which key-wallet then does not count.
+fn relay(engine: &Engine, session: &NetworkSession, id: WalletId, tx: &Transaction) {
+    let tx = tx.clone();
+    deliver(engine, session, id, move |wm| {
+        Box::pin(async move {
+            let _ = wm.process_mempool_transaction(&tx, None).await;
         })
     });
 }
