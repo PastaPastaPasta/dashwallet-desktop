@@ -1170,6 +1170,7 @@ impl NetworkSession {
                 if this.rescan_running() {
                     return Err(EngineError::RescanInProgress);
                 }
+                (this.prepare_rescan(&live.manager, wallet_id, Some(checkpoint))).await?;
                 this.record_rewind(&live.manager, wallet_id, checkpoint)
                     .await?;
             }
