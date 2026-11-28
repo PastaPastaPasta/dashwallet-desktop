@@ -3529,6 +3529,38 @@ fn the_background_check_ends_on_a_partly_used_fund_lock() {
     assert!(lib.applied().is_empty());
 }
 
+/// A restored fund lock with an activity record (an earlier finish here
+/// armed it, and may have signed) is never listed Ready, whatever Platform
+/// proves of it: proved unused, it stays Checking with Check again.
+#[test]
+fn the_background_check_keeps_an_unused_fund_lock_with_a_record_checking() {
+    use super::unfinished_auto as auto;
+    let fx = Fixture::new(0);
+    let lib = Arc::new(FakeFund::new(&fx));
+    lib.track(lib.lock(1, 1_000_000, AssetLockStatus::RecoveredFromChain, true));
+    let at = lib.outpoint(0);
+    lib.proves(at, SpentRead::Unspent);
+    let wallet = fx.wallet;
+    let s = Arc::clone(&fx.s);
+    (fx.engine)
+        .block_on(async move {
+            platform_moves::arm_fund(&s, wallet, (at, 1_000_000), "a".into(), 1, None).await
+        })
+        .unwrap();
+    let read = run(&fx, &lib, move |s, lib| async move {
+        let checks = s
+            .platform
+            .auto_checks
+            .of(wallet, LockKindId::PlatformAddress);
+        auto::check_all(&FundLocks::new(&s, wallet, &*lib), &checks).await
+    });
+    assert_eq!(read, [(at, SpentRead::Unread)]);
+    assert_eq!(lib.platform_reads.load(Ordering::SeqCst), 1);
+    assert_eq!(state_of(&fx, &lib), [(at, UnfinishedState::Checking)]);
+    assert!(reported(&fx, &lib).is_empty());
+    assert!(lib.applied().is_empty());
+}
+
 #[test]
 fn fund_and_resume_report_queued_and_activity_upgrades_with_sent_evidence() {
     use super::flows::PendingDispatch;
