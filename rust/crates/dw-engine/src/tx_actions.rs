@@ -511,6 +511,27 @@ pub(crate) fn drop_notes(
     Ok(notes)
 }
 
+/// Whether a dropped or swept transaction spends `coin` and another of its
+/// inputs comes from a transaction the history holds live. That spend can
+/// still confirm: its swept parent was mined. An unknown winner, with no
+/// such parent, is not this.
+fn dropped_spend_can_confirm(
+    coin: &OutPoint,
+    deaths: &crate::history::Deaths,
+    txs: &HashMap<Txid, crate::history::TxEntry>,
+) -> bool {
+    let spends = |tx: &Transaction| (tx.input.iter()).any(|i| i.previous_output == *coin);
+    let parent_live = |tx: &Transaction| {
+        (tx.input.iter()).any(|i| {
+            i.previous_output != *coin
+                && (txs.get(&i.previous_output.txid)).is_some_and(|e| !e.is_abandoned())
+        })
+    };
+    (deaths.copies.values())
+        .chain(deaths.swept_by.values().map(|n| &n.tx))
+        .any(|tx| spends(tx) && parent_live(tx))
+}
+
 /// Deletes `freed` from wallet `wallet`'s `drop_holds:` notes. A note that
 /// then lists nothing is deleted.
 fn drop_hold_notes_without(
@@ -3746,11 +3767,13 @@ impl NetworkSession {
     }
 
     /// Releases coins a dropped payment holds once a ChainLocked scan past
-    /// the coin's funding block has no spend of it (#749). The note is
-    /// deleted only after the store has marked the coin unspent. A refused
-    /// release, or a read that fails, leaves the note: the next report
-    /// tries again, and removing the wallet remains the way out. Nothing
-    /// records a "keep" at a height already reached.
+    /// the coin's funding block has no spend of it (#749), and the held
+    /// report is not waiting on a spend of that coin. A dropped payment
+    /// that can still confirm, or an outstanding InstantSend lock, keeps
+    /// the hold. The note is deleted only after the store has marked the
+    /// coin unspent. A refused release, or a read that fails, leaves the
+    /// note: the next report tries again, and removing the wallet remains
+    /// the way out. Nothing records a "keep" at a height already reached.
     async fn release_proved_holds(&self, manager: &Manager, wallet: WalletId) {
         let holds = self.hub.dropped_holds(wallet);
         if holds.is_empty() {
@@ -3763,7 +3786,8 @@ impl NetworkSession {
                 return;
             }
         };
-        let (chainlock, processed, synced, observed, by_record) = {
+        let network_locks = self.hub.held_locks(&holds);
+        let (chainlock, processed, synced, observed, by_record, heard) = {
             let wm = manager.wallet_manager_arc();
             let wm = wm.read().await;
             let Some(info) = wm.get_wallet_info(&wallet.0) else {
@@ -3784,6 +3808,7 @@ impl NetworkSession {
                 core.synced_height(),
                 core.observed_spent_outpoints().clone(),
                 by_record,
+                core.instant_send_locks().clone(),
             )
         };
         let Some(chainlock) = chainlock else {
@@ -3821,6 +3846,29 @@ impl NetworkSession {
                     if (txs.values()).any(|e| {
                         !e.is_abandoned() && (e.tx.input.iter()).any(|i| i.previous_output == *coin)
                     }) {
+                        return false;
+                    }
+                    // A lock the report has not written down yet, or one it
+                    // already has: a network lock names the coin, and a
+                    // key-wallet lock may spend any held coin.
+                    let proved = |t: &Txid| {
+                        (txs.get(t)).is_some_and(|e| {
+                            (e.context.block_info())
+                                .is_some_and(|b| proven((b.height(), b.block_hash())))
+                        })
+                    };
+                    let network_lock = (network_locks.iter())
+                        .any(|(t, inputs)| inputs.contains(coin) && !proved(t));
+                    let heard_lock = heard.iter().any(|t| !proved(t));
+                    if network_lock || heard_lock {
+                        return false;
+                    }
+                    // The dropped payment that spends the coin can still
+                    // confirm when another of its inputs comes from a
+                    // transaction the history holds live (its swept parent
+                    // mined). An unknown winner, with no such parent, is
+                    // not that: the scan is how the coin comes back.
+                    if dropped_spend_can_confirm(coin, &notes.deaths, txs) {
                         return false;
                     }
                     !notes.locked_astray

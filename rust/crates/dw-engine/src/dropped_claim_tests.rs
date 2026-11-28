@@ -154,16 +154,27 @@ fn a_claim_sweep_saved_before_its_note_keeps_the_payment() {
     let session = reopen(&engine, session);
     mempool(&engine, &session, id, &claim);
     let path = session.data_dir().join(dw_appdb::APP_DB_FILE);
+    // The sweep's own note write retries once when it has claims, so one
+    // fault is absorbed and the note lands without the pre-store write.
+    dw_appdb::fault::arm(
+        &path,
+        crate::tx_actions::FORGET_SENT_FAULT,
+        dw_appdb::fault::Stage::Before,
+    );
     dw_appdb::fault::arm(
         &path,
         crate::tx_actions::FORGET_SENT_FAULT,
         dw_appdb::fault::Stage::Before,
     );
     mined(&engine, &session, id, BIRTH - 20, vec![funding]);
-    super::own_spend_disk_tests::eventually("the claim is swept", || {
-        rows(&engine, &session, id)
+    super::own_spend_disk_tests::eventually("the claim sweep is noted", || {
+        let noted = crate::tx_actions::claims_swept(&session.live().unwrap().appdb, id)
+            .unwrap()
+            .contains(&claim.txid());
+        let gone = rows(&engine, &session, id)
             .iter()
-            .all(|r| r.0 != claim.txid().to_string())
+            .all(|r| r.0 != claim.txid().to_string());
+        noted && gone
     });
     dw_appdb::fault::disarm(&path);
     let session = reopen(&engine, session);
