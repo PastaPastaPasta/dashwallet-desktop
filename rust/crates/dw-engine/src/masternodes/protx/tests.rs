@@ -4361,8 +4361,8 @@ impl Fx {
 
     /// `inserted` in a block, through the engine's handling of a
     /// `BlockProcessed` event built here (key-wallet's own block processing
-    /// doesn't run; its processed height is moved to the block's first, as
-    /// that processing does before its event).
+    /// doesn't run; its processed height is moved to the block's first and
+    /// it records `inserted`, as that processing does before its event).
     fn block_event(
         &self,
         inserted: Vec<key_wallet::managed_account::transaction_record::TransactionRecord>,
@@ -4372,8 +4372,16 @@ impl Fx {
             .engine
             .block_on(self.session.wallet(&self.wallet))
             .unwrap();
-        (self.engine)
-            .block_on(async { crate::events::process_to(&mut w.state_mut().await.core_wallet, 8) });
+        (self.engine).block_on(async {
+            use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
+            let core = &mut w.state_mut().await.core_wallet;
+            crate::events::process_to(core, 8);
+            let account = core.accounts.standard_bip44_accounts.get_mut(&0);
+            let records = account.expect("BIP44 account 0").transactions_mut();
+            for record in &inserted {
+                records.insert(record.txid, record.clone());
+            }
+        });
         (self.session.hub).apply_wallet_event(&WalletEvent::BlockProcessed {
             locked_outpoints: Vec::new(),
             wallet_id: self.wallet.0,

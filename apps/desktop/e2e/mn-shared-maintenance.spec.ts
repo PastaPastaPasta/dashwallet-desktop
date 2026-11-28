@@ -12,10 +12,12 @@ const SHOTS = process.env.DW_SHOTS;
 const SH_ROW = `mn-row-${"ec".repeat(32)}`;
 const MN_NAME = "Masternode 4";
 const BOB_SHARE = "Bob";
-const EXPORT_ALERT =
-  "Anyone who has this file can dissolve this masternode at any time. Every owner's share still goes back to its refund address, but the masternode stops earning. Keep the file private, and give it only to co-owners you trust.";
 const PENALTY_ALERT = (who: string, penalty: string) =>
   `Anyone who has this file can dissolve this masternode at any time, and the masternode stops earning. The file also holds a line that pays the early-exit penalty: anyone who has it can send that line, even after the early period ends, and make ${who} pay ${penalty} to the other owners. Keep the file private, and give it only to co-owners you trust.`;
+const FULL_EARLY_ALERT = (height: string) =>
+  `Anyone who has this file can dissolve this masternode from block ${height}, when the full refund becomes valid. Every owner's share still goes back to its refund address, but the masternode stops earning. To leave immediately before block ${height}, use Create it to make a standby with an immediate line. Keep the file private, and give it only to co-owners you trust.`;
+const UNKNOWN_PENALTY_ALERT =
+  "Anyone who has this file can dissolve this masternode at any time, and the masternode stops earning. The file also holds a line that pays the early-exit penalty: anyone who has it can send that line, even after the early period ends, and make your share pay the early-exit penalty to the other owners. Keep the file private, and give it only to co-owners you trust.";
 const REFUSED = "DashPay Desktop isn't connected to the Dash network, so this wasn't sent. Send it again from In progress.";
 const DISSOLVE_LINE =
   "This version can't send shared-masternode transactions on mainnet yet. To leave now, create a standby dissolution and save it with Save a copy… Then run sendrawtransaction in Dash Core's console with the hex line under FULL PRINCIPAL. Before the early period ends, use the line under IMMEDIATE instead, which pays the early-exit penalty. You can still follow this masternode and approve steps here.";
@@ -119,6 +121,8 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("sh-standby-prompt")).toHaveCount(0);
     await page.getByTestId("sh-standby-save-0-1000").click();
     await expect(page.getByTestId("sh-standby-export")).toBeVisible();
+    await expect(page.getByTestId("sh-export-facts")).toContainText("Alice");
+    await expect(page.getByTestId("sh-export-facts")).toContainText("0.00001000 tDASH");
     await expect(page.getByTestId("sh-export-alert")).toHaveText(PENALTY_ALERT("your share", "20.00000000 tDASH"));
     await expect(page.getByTestId("sh-export-save")).toHaveText("Save a copy…");
     await shot(page, "sh-standby-export", theme, chromium);
@@ -174,11 +178,55 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("sh-standby-prompt")).toBeVisible();
     await shot(page, "sh-standby-full-early", theme, chromium);
     await page.getByTestId("sh-standby-save-0-1000").click();
-    await expect(page.getByTestId("sh-export-alert")).toHaveText(EXPORT_ALERT);
+    await expect(page.getByTestId("sh-export-alert")).toHaveText(FULL_EARLY_ALERT("1,319,400"));
+    await shot(page, "sh-standby-export-full-early", theme, chromium);
     await page.getByTestId("sh-standby-export").getByRole("button", { name: /close/i }).first().click();
     await page.getByTestId("sh-standby-save-1-1000").click();
     await expect(page.getByTestId("sh-export-alert")).toHaveText(PENALTY_ALERT(BOB_SHARE, "20.00000000 tDASH"));
     await shot(page, "sh-standby-export-other", theme, chromium);
+    expect(errors).toEqual([]);
+  });
+
+  test(`shared maintenance ${theme}: dust immediate standby hides Send and shows Create (#1001)`, async ({ page }, info) => {
+    const errors = trackPageErrors(page);
+    await openPane(page, "sh-standby-dust", theme);
+    await page.getByTestId("sh-standby-prompt").scrollIntoViewIfNeeded();
+    await expect(page.getByTestId("sh-standby-prompt")).toBeVisible();
+    await expect(page.getByTestId("sh-standby-create")).toBeVisible();
+    await expect(page.getByTestId("sh-standby-send-0-1000")).toHaveCount(0);
+    await shot(page, "sh-standby-dust", theme, info.project.name === "chromium");
+    expect(errors).toEqual([]);
+  });
+
+  test(`shared maintenance ${theme}: two held shares use session actor in Dissolve alone and list both in Create standby (#1002, #998)`, async ({ page }, info) => {
+    const errors = trackPageErrors(page);
+    const chromium = info.project.name === "chromium";
+    await openPane(page, "sh-two-shares", theme);
+    await page.getByTestId("sh-dissolve-open").click();
+    await expect(page.getByTestId("sh-dissolve-figures")).toBeVisible();
+    await expect(page.getByTestId("sh-dissolve").locator('input[type="radio"]')).toHaveCount(0);
+    await expect(page.getByTestId("sh-dissolve-figures")).toContainText("You get back (Bob)");
+    await expect(page.getByTestId("sh-dissolve-figures")).toContainText("Remaining shares");
+    await expect(page.getByTestId("sh-dissolve-figures")).toContainText("Alice");
+    await expect(page.getByTestId("sh-dissolve-figures")).toContainText("yours");
+    await shot(page, "sh-dissolve-two-shares", theme, chromium);
+    await page.getByTestId("sh-dissolve").getByRole("button", { name: /close/i }).first().click();
+
+    await page.getByTestId("sh-standby-create").click();
+    await expect(page.getByTestId("sh-standby-create-sheet")).toContainText("each of your shares (2)");
+    await expect(page.getByTestId("sh-standby-create-shares")).toContainText("Alice");
+    await expect(page.getByTestId("sh-standby-create-shares")).toContainText("Bob");
+    await shot(page, "sh-standby-create-two", theme, chromium);
+    expect(errors).toEqual([]);
+  });
+
+  test(`shared maintenance ${theme}: export alert warns when immediate penalty is unknown (#998)`, async ({ page }, info) => {
+    const errors = trackPageErrors(page);
+    await openPane(page, "sh-detail-penalty-unknown", theme);
+    await page.getByTestId("sh-standby-save-0-1000").scrollIntoViewIfNeeded();
+    await page.getByTestId("sh-standby-save-0-1000").click();
+    await expect(page.getByTestId("sh-export-alert")).toHaveText(UNKNOWN_PENALTY_ALERT);
+    await shot(page, "sh-standby-export-unknown", theme, info.project.name === "chromium");
     expect(errors).toEqual([]);
   });
 
