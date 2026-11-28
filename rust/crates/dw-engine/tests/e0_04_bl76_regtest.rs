@@ -281,22 +281,17 @@ impl Fixture {
             .id
     }
 
-    /// An AcceptAndPay lease with a Spend budget, as DP1-02's payment
-    /// flows hold.
+    /// A contact payment's lease with a Spend budget (DP3-01): the
+    /// regtest session runs without Platform, which refuses "Accept and
+    /// pay" up front (C7).
     fn lease(&self) -> String {
-        let grants = vec![
-            self.grant(GrantPurpose::PlatformOp {
-                max_duffs: 0,
-                max_credits: 1_000,
-            }),
-            self.grant(GrantPurpose::Spend {
-                max_duffs: COIN / 2,
-            }),
-        ];
+        let grants = vec![self.grant(GrantPurpose::Spend {
+            max_duffs: COIN / 2,
+        })];
         self.engine
             .block_on(
                 self.session
-                    .begin_flow(self.wallet, FlowKind::AcceptAndPay, grants, None),
+                    .begin_flow(self.wallet, FlowKind::ContactPayment, grants, None),
             )
             .unwrap()
     }
