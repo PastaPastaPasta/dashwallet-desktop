@@ -1057,6 +1057,44 @@ for (const theme of THEMES) {
     await shoot(page, "profile-share", theme);
   });
 
+  // Add extra username flow and primary-name chooser on My Profile.
+  test(`visual profile-extra-username ${theme}`, async ({ page }) => {
+    await openProfile(page, "dashpay-one-username", theme);
+    await page.getByTestId("profile-add-username").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-extra-name-entry", theme);
+
+    await page.getByTestId("profile-add-username").click();
+    await page.getByTestId("registration-name-field").fill("alice2");
+    await expect(page.getByTestId("registration-availability")).toHaveText("Username available");
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-extra-name-step", theme);
+
+    await page.getByTestId("registration-next").click();
+    await expect(page.getByTestId("registration-cost")).toContainText("2,000,000,000 credits");
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-extra-name-confirm", theme);
+
+    await page.getByTestId("registration-pay").click();
+    await authorize(page);
+    await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "extraDone");
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-extra-name-done", theme);
+
+    await page.getByTestId("registration-profile").click();
+    await page.getByTestId("profile-set-primary").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-primary-chooser", theme);
+
+    await page.getByTestId("profile-add-username").click();
+    await page.getByTestId("registration-name-field").fill("diana");
+    await expect(page.getByTestId("registration-contested")).toBeVisible();
+    await page.getByTestId("registration-next").click();
+    await page.getByTestId("registration-confirm-contested").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-extra-name-confirm-contested", theme);
+  });
+
   test(`visual profile-top-up ${theme}`, async ({ page }) => {
     await openProfile(page, "dashpay-registered", theme);
     await page.getByTestId("profile-top-up").click();
