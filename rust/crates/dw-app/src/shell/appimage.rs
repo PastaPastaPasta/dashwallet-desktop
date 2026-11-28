@@ -68,26 +68,31 @@ pub fn entry(program: &Path, schemes: &[&str]) -> Option<String> {
 
 /// `XDG_DATA_DIRS` without the AppImage's own directories: its GTK hook
 /// puts `$APPDIR/usr/share` first, whose bundled `Dash Wallet.desktop`
-/// declares every scheme, so each would look handled already. Empty, it is
-/// the specification's default.
+/// declares every scheme, so each would look handled already. `appdir` is
+/// dropped as given and canonical. The specification's default directories
+/// are kept: the hook drops `/usr/local/share` when the variable was unset.
 pub fn data_dirs(dirs: Option<&std::ffi::OsStr>, appdir: &Path) -> std::ffi::OsString {
-    let kept: Vec<PathBuf> = dirs
+    let canonical = std::fs::canonicalize(appdir).unwrap_or_else(|_| appdir.to_owned());
+    let mut kept: Vec<PathBuf> = dirs
         .map(|d| std::env::split_paths(d).collect::<Vec<_>>())
         .unwrap_or_default()
         .into_iter()
-        .filter(|d| !d.as_os_str().is_empty() && !d.starts_with(appdir))
+        .filter(|d| {
+            !d.as_os_str().is_empty() && !d.starts_with(appdir) && !d.starts_with(&canonical)
+        })
         .collect();
-    if kept.is_empty() {
-        return "/usr/local/share:/usr/share".into();
+    for default in ["/usr/local/share", "/usr/share"] {
+        if !kept.iter().any(|d| d == Path::new(default)) {
+            kept.push(default.into());
+        }
     }
     std::env::join_paths(kept).unwrap_or_else(|_| "/usr/local/share:/usr/share".into())
 }
 
-/// The handlers that are this app's own: its entry, and the bundle's
-/// `Dash Wallet.desktop` (an installed .deb), which xdg-utils' generic
-/// lookup names by its first word.
+/// No handler, or this entry. An installed .deb's `Dash Wallet.desktop` is
+/// left alone: it outlives an AppImage the user deletes.
 fn ours(handler: &str) -> bool {
-    matches!(handler, "" | ENTRY | "Dash Wallet.desktop" | "Dash")
+    matches!(handler, "" | ENTRY)
 }
 
 /// Registers `appimage` in `applications` (the user's
@@ -184,8 +189,8 @@ pub fn current(
     if !appdir.is_absolute() {
         return None;
     }
-    let appdir = std::fs::canonicalize(&appdir).unwrap_or(appdir);
-    (appimage.is_absolute() && appimage.is_file() && exe.starts_with(&appdir))
+    let canonical = std::fs::canonicalize(&appdir).unwrap_or_else(|_| appdir.clone());
+    (appimage.is_absolute() && appimage.is_file() && exe.starts_with(&canonical))
         .then_some((appimage, appdir))
 }
 
@@ -279,18 +284,18 @@ mod tests {
     }
 
     /// The bundle's GTK hook puts `$APPDIR/usr/share` first; the desktop
-    /// tools must not see it.
+    /// tools must not see it, and keep the specification's defaults.
     #[test]
     fn the_appimages_own_data_dirs_are_dropped() {
         let appdir = Path::new("/tmp/.mount_DashAB12");
         let d = |v: &str| data_dirs(Some(v.as_ref()), appdir);
         assert_eq!(
             d("/tmp/.mount_DashAB12/usr/share:/usr/share:"),
-            "/usr/share"
+            "/usr/share:/usr/local/share"
         );
         assert_eq!(
-            d("/tmp/.mount_DashAB12/usr/share:/opt/x:/usr/share"),
-            "/opt/x:/usr/share"
+            d("/tmp/.mount_DashAB12/usr/share:/opt/x:/usr/local/share:/usr/share"),
+            "/opt/x:/usr/local/share:/usr/share"
         );
         assert_eq!(
             d("/tmp/.mount_DashAB12/usr/share"),
@@ -299,11 +304,13 @@ mod tests {
         assert_eq!(data_dirs(None, appdir), "/usr/local/share:/usr/share");
     }
 
+    /// Only no handler or this entry: an installed .deb, dash-qt or any
+    /// other handler stays.
     #[test]
-    fn this_apps_own_handlers_are_claimable() {
-        for h in ["", ENTRY, "Dash Wallet.desktop", "Dash"] {
-            assert!(ours(h), "{h}");
+    fn only_no_handler_or_this_entry_is_claimed() {
+        assert!(ours("") && ours(ENTRY));
+        for h in ["dash-qt.desktop", "Dash Wallet.desktop", "Dash"] {
+            assert!(!ours(h), "{h}");
         }
-        assert!(!ours("dash-qt.desktop"));
     }
 }
