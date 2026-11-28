@@ -197,8 +197,8 @@ fn selftest_trace(line: &str) {
     }
 }
 
-/// Traces a panic's location (never its message, which may hold a link)
-/// before the default hook runs.
+/// Traces a panic's location and message, cut at its first link
+/// (`redact_links`, DP5-01 D14), before the default hook runs.
 #[cfg(feature = "selftest")]
 fn trace_panics() {
     let default = std::panic::take_hook();
@@ -206,7 +206,16 @@ fn trace_panics() {
         let at = info
             .location()
             .map_or_else(String::new, |l| format!("{}:{}", l.file(), l.line()));
-        selftest_trace(&format!("panic {at}"));
+        let message = info
+            .payload()
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| info.payload().downcast_ref::<&str>().copied())
+            .unwrap_or("");
+        selftest_trace(&format!(
+            "panic {at}: {}",
+            dw_uri::redact::redact_links(message).replace('\n', " ")
+        ));
         default(info);
     }));
 }
