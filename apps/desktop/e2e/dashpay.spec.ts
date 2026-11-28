@@ -26,14 +26,13 @@ const card = (page: Page) => page.getByTestId("dashpay-card");
 const chip = (page: Page) => page.getByTestId("toolbar-chip");
 
 for (const theme of THEMES) {
-  for (const [state, { scenario, extra, title, chip: chipText }] of Object.entries(CARDS)) {
-    test(`IOS-065 / AND-024 Home card ${state} ${theme}: title, chip, 0 serious axe issues`, async ({ page }) => {
+  for (const [state, { scenario, extra, title }] of Object.entries(CARDS)) {
+    test(`IOS-065 / AND-024 Home card ${state} ${theme}: title, single header control, 0 serious axe issues`, async ({ page }) => {
       const errors = await open(page, scenario, theme, extra);
       await expect(card(page)).toHaveAttribute("data-state", state === "votingNoEnd" ? "voting" : state);
       await expect(card(page).locator("h2")).toHaveText(title);
-      // An identity chip leads with its avatar letter.
-      if (chipText) await expect(chip(page)).toContainText(chipText);
-      else await expect(chip(page)).toHaveCount(0);
+      await expect(chip(page)).toHaveCount(0);
+      await expect(page.getByTestId("toolbar-wallet-picker")).toBeVisible();
       await fontsReady(page);
       expect(await seriousAxeViolations(page)).toEqual([]);
       expect(errors).toEqual([]);
@@ -44,16 +43,11 @@ for (const theme of THEMES) {
 test("D2: Home has no card for an identity with a username, or one whose names are not known (S16, S18, D23)", async ({ page }) => {
   await open(page, "dashpay-registered");
   await expect(page.getByTestId("history-header")).toBeVisible();
-  await expect(chip(page)).toContainText("@alice");
+  await expect(page.getByTestId("toolbar-wallet-picker")).toBeVisible();
   await expect(card(page)).toHaveCount(0);
-  for (const [scenario, text] of [
-    ["dashpay-names-updating", "Updating…"],
-    ["dashpay-names-pending", "Updating…"],
-    ["dashpay-names-unknown", "Username not loaded"],
-  ]) {
+  for (const scenario of ["dashpay-names-updating", "dashpay-names-pending", "dashpay-names-unknown"]) {
     await open(page, scenario);
     await expect(page.getByTestId("history-header")).toBeVisible();
-    await expect(chip(page), scenario).toContainText(text);
     await expect(card(page), scenario).toHaveCount(0);
   }
 });
@@ -61,13 +55,13 @@ test("D2: Home has no card for an identity with a username, or one whose names a
 /** A page `recordDashPay` records. */
 type Recorded = typeof window & { __seen: string[] };
 
-/** Records every card state and chip text the page shows, in order, as `window.__seen`. */
+/** Records every card state the page shows, in order, as `window.__seen`. */
 function recordDashPay() {
   const seen: string[] = [];
   (window as Recorded).__seen = seen;
   const note = () => {
     const state = document.querySelector('[data-testid="dashpay-card"]')?.getAttribute("data-state") ?? "none";
-    const entry = `${state}|${document.querySelector('[data-testid="toolbar-chip"]')?.textContent ?? ""}`;
+    const entry = `${state}|${document.querySelector('[data-testid="toolbar-wallet-picker"]')?.textContent ?? ""}`;
     if (seen.at(-1) !== entry) seen.push(entry);
   };
   new MutationObserver(note).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
@@ -89,13 +83,17 @@ test("D23 (Sol r1 #1): names that take more than 10 s to load never read as miss
   test.setTimeout(60_000);
   await page.addInitScript(recordDashPay);
   await open(page, "dashpay-names-pending");
-  await expect(chip(page)).toContainText("Updating…");
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.wallets[0].summary = { ...f.world.wallets[0].summary, name: "Wallet 1" };
+    f.emit({ kind: "walletLoadChanged", network: "testnet", walletId: f.world.wallets[0].summary.walletId, loaded: true });
+  });
+  await expect(page.getByTestId("toolbar-wallet-picker")).toContainText("Wallet 1");
   // Past the 10 s the UI once waited before asking for a username (D21).
   await page.waitForTimeout(11_000);
-  await expect(chip(page)).toContainText("Updating…");
   await expect(card(page)).toHaveCount(0);
   await namesPassEnds(page, ["alice"]);
-  await expect(chip(page)).toContainText("@alice");
+  await expect(page.getByTestId("toolbar-wallet-picker")).toContainText("@alice");
   const seen = await page.evaluate(() => (window as Recorded).__seen);
   expect(seen.length).toBeGreaterThan(1);
   expect(seen.filter((s) => s.startsWith("noUsername|") || s.includes("No username"))).toEqual([]);
@@ -103,10 +101,9 @@ test("D23 (Sol r1 #1): names that take more than 10 s to load never read as miss
 
 test("D23: a names pass that ends with no name asks for one at once", async ({ page }) => {
   await open(page, "dashpay-names-pending");
-  await expect(chip(page)).toContainText("Updating…");
+  await expect(card(page)).toHaveCount(0);
   await namesPassEnds(page, []);
   await expect(card(page)).toHaveAttribute("data-state", "noUsername");
-  await expect(chip(page)).toContainText("No username");
 });
 
 test("D24 (Sol r1 #2): a refetch that fails after a read shows the error, hides the chip and offers no Join", async ({ page }) => {

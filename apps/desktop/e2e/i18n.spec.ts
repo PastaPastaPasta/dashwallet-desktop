@@ -163,8 +163,13 @@ for (const mode of ["list", "table"] as const) {
 
 test("a username keeps its direction in a right-to-left window", async ({ page }) => {
   await openSettings(page, "light", "ar-XB");
-  const chip = page.getByTestId("toolbar-chip").locator("bdi");
-  await expect(chip).toHaveText("@alice");
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.wallets[0].summary = { ...f.world.wallets[0].summary, name: "Wallet 1" };
+    f.emit({ kind: "walletLoadChanged", network: "testnet", walletId: f.world.wallets[0].summary.walletId, loaded: true });
+  });
+  const name = page.getByTestId("toolbar-wallet-picker").locator("bdi");
+  await expect(name).toHaveText("@alice");
 });
 
 test("an unknown ?lang= fails loudly", async ({ page }) => {

@@ -3,7 +3,7 @@ import type { ShellCommand } from "../src/api/generated/ShellCommand";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID, SECOND_WALLET_ID, type World } from "../src/fixture/scenarios";
 import { CORE_ONLY_PHRASE, CREATED_12, CREATED_24, MAIN_PHRASE, SECOND_PHRASE } from "../src/fixture/vault";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // U-02 on the fixture backend: create with verify, restore with live checks, the vault
 // passphrase, the lock screen's lockout, For mixing only and the unlock sheet, Forgot passphrase,
@@ -203,7 +203,7 @@ test("Add Wallet: the menu and Settings open it over the shell, Cancel closes it
   await expect(page.getByTestId("toolbar-wallet-picker")).toBeVisible();
   // The window shows the wallet it added.
   const added = await world(page, (w) => w.wallets.at(-1)!.summary.walletId);
-  await expect(page.getByTestId("toolbar-wallet-picker")).toHaveValue(added);
+  await expect(page.getByTestId("toolbar-wallet-picker")).toHaveAttribute("data-wallet-id", added);
 
   // Asked for while locked, it is dropped.
   await command(page, { kind: "lock" });
@@ -446,7 +446,7 @@ test("Show Recovery Phrase: the passphrase, then the words; closing drops them (
   await expect.poll(() => secretShown(page)).toBe(false);
 
   // The other wallet's, from Settings.
-  await page.getByTestId("toolbar-wallet-picker").selectOption(SECOND_WALLET_ID);
+  await selectWallet(page, { id: SECOND_WALLET_ID });
   await command(page, { kind: "navigate", route: "settings" });
   await page.getByTestId("settings-tabs-wallets").click();
   await page.getByTestId("settings-recovery-phrase").click();

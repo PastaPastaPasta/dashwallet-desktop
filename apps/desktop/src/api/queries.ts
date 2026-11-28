@@ -1,8 +1,8 @@
 // Server state lives in TanStack Query. Keys mirror the dw-app commands, so an engine
 // signal names exactly the queries to refetch (events.ts).
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { queryOptions, useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { FundAmount } from "./generated/FundAmount";
 import type { Backend } from "./backend";
 import type { RestoreStatus } from "./generated/RestoreStatus";
@@ -779,6 +779,49 @@ export function useDashPayShell(walletId: string | undefined) {
     unread: unread.data ?? null,
     requests: requests.data ?? 0,
   };
+}
+
+/** A wallet's main DashPay identity id and DPNS main username, for display names and avatars. */
+export interface WalletDashPayInfo {
+  identity: string | null;
+  mainName: string | null;
+}
+
+/** Reads each loaded wallet's main identity and DPNS main username using the existing DashPay queries. */
+export function useWalletDashPayInfoMap(walletIds: readonly string[]): ReadonlyMap<string, WalletDashPayInfo> {
+  const b = useBackend();
+  const statuses = useQueries({
+    queries: walletIds.map((walletId) => ({
+      queryKey: keys.dashpayStatus(walletId),
+      queryFn: () => b.dashpayStatus(walletId),
+      enabled: walletId !== "",
+    })),
+  });
+  const mains = walletIds.map((_, i) => (statuses[i]?.isError ? null : mainIdentityOf(statuses[i]?.data)));
+  const identities = useQueries({
+    queries: walletIds.map((walletId, i) => ({
+      queryKey: keys.identities(walletId),
+      queryFn: () => b.identities(walletId),
+      enabled: walletId !== "" && mains[i] !== null,
+    })),
+  });
+  const key = walletIds
+    .map((id, i) => {
+      const main = mains[i];
+      const summary = mainSummaryOf(identities[i] ?? { isError: false }, main);
+      return `${id}:${main ?? ""}:${summary?.mainName ?? ""}`;
+    })
+    .join("|");
+  return useMemo(() => {
+    const map = new Map<string, WalletDashPayInfo>();
+    for (let i = 0; i < walletIds.length; i++) {
+      const main = mains[i];
+      const summary = mainSummaryOf(identities[i] ?? { isError: false }, main);
+      map.set(walletIds[i], { identity: main, mainName: summary?.mainName ?? null });
+    }
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
 }
 
 // Settings (U-04): read when the tab shows, kept until the change that moves them.

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { STATES as COINJOIN, pressStart } from "./coinjoin";
-import { CARDS, CHIPS, CHIP_TEXT, payFrom, payFromDashWallet, platformRunFails, privacyTip, setShielded, shieldedRunFails } from "./dashpay";
+import { CARDS, payFrom, payFromDashWallet, platformRunFails, privacyTip, setShielded, shieldedRunFails } from "./dashpay";
 import { openConnect, quoted } from "./connect";
 import { contrast } from "./contrast";
 import type { ConnectOutcome } from "../src/fixture/connect";
@@ -740,17 +740,56 @@ for (const theme of THEMES) {
       await expect(card).toHaveScreenshot(`${theme}-dashpay-card-${state}.png`, SHOT);
     });
   }
-  for (const [kind, scenario] of Object.entries(CHIPS)) {
-    test(`visual dashpay-chip-${kind} ${theme}`, async ({ page }) => {
-      await page.goto(fixtureUrl(scenario, theme));
-      const chip = page.getByTestId("toolbar-chip");
-      await chip.waitFor();
-      // The registration's username, the main name or the lack of one, once read.
-      if (CHIP_TEXT[kind]) await expect(chip).toContainText(CHIP_TEXT[kind]);
-      await fontsReady(page);
-      await expect(chip).toHaveScreenshot(`${theme}-dashpay-chip-${kind}.png`, SHOT);
+  test(`visual wallet-switcher-closed ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-two-wallets", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      const w = f.world;
+      const thirdId = "c3".repeat(32);
+      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1" };
+      w.wallets[1].summary = { ...w.wallets[1].summary, name: "Savings" };
+      w.wallets.push({
+        ...w.wallets[1],
+        summary: { ...w.wallets[1].summary, walletId: thirdId, name: "Wallet 3" },
+      });
+      w.dashpayOf = {
+        ...(w.dashpayOf ?? {}),
+        [thirdId]: { ...w.dashpay, status: { kind: "noIdentity", reason: null }, identities: [], contacts: [], journal: [] },
+      };
+      f.emit({ kind: "walletCreated", network: "testnet", walletId: thirdId });
     });
-  }
+    const picker = page.getByTestId("toolbar-wallet-picker");
+    await expect(picker).toContainText("@alice");
+    await fontsReady(page);
+    await expect(page.getByTestId("toolbar")).toHaveScreenshot(`${theme}-wallet-switcher-closed.png`, SHOT);
+  });
+  test(`visual wallet-switcher-open ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-two-wallets", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      const w = f.world;
+      const thirdId = "c3".repeat(32);
+      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1" };
+      w.wallets[1].summary = { ...w.wallets[1].summary, name: "Savings" };
+      w.wallets.push({
+        ...w.wallets[1],
+        summary: { ...w.wallets[1].summary, walletId: thirdId, name: "Wallet 3" },
+      });
+      w.dashpayOf = {
+        ...(w.dashpayOf ?? {}),
+        [thirdId]: { ...w.dashpay, status: { kind: "noIdentity", reason: null }, identities: [], contacts: [], journal: [] },
+      };
+      f.emit({ kind: "walletCreated", network: "testnet", walletId: thirdId });
+    });
+    const picker = page.getByTestId("toolbar-wallet-picker");
+    await expect(picker).toContainText("@alice");
+    await picker.click();
+    await page.getByTestId("toolbar-wallet-menu").waitFor();
+    await fontsReady(page);
+    await expect(page).toHaveScreenshot(`${theme}-wallet-switcher-open.png`, { ...SHOT, clip: { x: 0, y: 0, width: 1000, height: 340 } });
+  });
   for (const [name, { scenario, ready, shielded }] of Object.entries(JOIN)) {
     test(`visual dashpay-${name} ${theme}`, async ({ page }) => {
       await openJoin(page, scenario, theme);
