@@ -14,6 +14,9 @@ export const dashpay = {
       note: "Available after sync finishes",
       /** `percent` is the sync's progress, with one decimal. */
       notePercent: "Available after sync finishes · {percent}%",
+      openSync: "Available after sync finishes — Show sync progress",
+      /** `percent` is the sync's progress, with one decimal. */
+      openSyncPercent: "Available after sync finishes · {percent}% — Show sync progress",
     },
     watchOnly: { title: "DashPay needs this wallet's keys", message: "A watch-only wallet cannot join DashPay." },
     registering: { title: "Creating your username", message: "Your username is being created on the Dash network. It may take some time." },
@@ -247,6 +250,8 @@ export const dashpay = {
       votingLink: "What is username voting?",
       instantTitle: "Create instant username",
       instantOnly: "An instant username needs a number 2–9 or 20 characters or more.",
+      /** Shown while the wallet is still syncing: availability checks run, registration waits. */
+      syncWait: "You can check username availability now. Creating and paying for a username is available after sync finishes.",
       next: "Continue",
       cancel: "Cancel",
     },
@@ -345,6 +350,7 @@ export const dashpay = {
         whole: "This uses your whole Shielded balance.",
       },
       accept: "I accept",
+      syncWait: "Creating and paying for a username is available after sync finishes.",
       pay: "Confirm & pay",
       register: "Confirm",
       back: "Back",
