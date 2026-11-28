@@ -57,6 +57,10 @@ export const CONNECT_LINKS = {
   /** Its group facts change before each of the first two quotes, and the read of the request
    * after the second fails once with `platform.unavailable`. */
   groupRefreshOffline: "a99c000000000000000000000000000b",
+  /** Its primary document type charges a known token cost (up to 50 Yappr Points per action). */
+  tokenCost: "a99c000000000000000000000000000c",
+  /** Its primary document type's token costs could not be fetched or parsed: fail safe. */
+  tokenCostUnknown: "a99c000000000000000000000000000d",
 } as const;
 
 export type ConnectOutcome = keyof typeof CONNECT_LINKS;
@@ -107,9 +111,9 @@ const KEY_CREDITS = 6_500_000n;
 const BASE_CREDITS = 20_000_000n;
 
 const BINDINGS: ConnectBinding[] = [
-  { index: 0, primary: true, level: "high", scope: { kind: "documentType", contract: POSTS, documentType: "post" } },
-  { index: 1, primary: false, level: "critical", scope: { kind: "profile" } },
-  { index: 2, primary: false, level: "critical", scope: { kind: "group", group: { group: GROUP, owner: OWNER, admins: [ADMIN], contracts: [POSTS, LIKES], documentTypes: [], tokens: [] } } },
+  { index: 0, primary: true, level: "high", scope: { kind: "documentType", contract: POSTS, documentType: "post" }, tokenCost: { kind: "none" } },
+  { index: 1, primary: false, level: "critical", scope: { kind: "profile" }, tokenCost: { kind: "none" } },
+  { index: 2, primary: false, level: "critical", scope: { kind: "group", group: { group: GROUP, owner: OWNER, admins: [ADMIN], contracts: [POSTS, LIKES], documentTypes: [], tokens: [] } }, tokenCost: { kind: "unknown" } },
 ];
 
 /** Sample connected apps for fixture scenarios (fixture data only). */
@@ -196,6 +200,16 @@ const groupGrew = (l: FixtureConnect) => (l.outcome === "groupChanged" && l.rere
 
 function bindingsOf(l: FixtureConnect): ConnectBinding[] {
   if (l.outcome === "planChanged" && l.reread) return BINDINGS.slice(0, 2);
+  if (l.outcome === "tokenCost") {
+    return BINDINGS.map((b, i): ConnectBinding =>
+      i === 0
+        ? { ...b, tokenCost: { kind: "known", charges: [{ tokenName: "Yappr Points", maxAmount: "5000", decimals: 2 }], mutable: false } }
+        : b,
+    );
+  }
+  if (l.outcome === "tokenCostUnknown") {
+    return BINDINGS.map((b, i): ConnectBinding => (i === 0 ? { ...b, tokenCost: { kind: "unknown" } } : b));
+  }
   if (!groupGrew(l)) return BINDINGS;
   return BINDINGS.map((b): ConnectBinding => (b.scope.kind === "group" ? { ...b, scope: { kind: "group", group: { ...b.scope.group, admins: [ADMIN, NEW_ADMIN] } } } : b));
 }

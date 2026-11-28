@@ -142,7 +142,7 @@ const temporary = (e: unknown) => hasCode(e, "platform.timeout") || hasCode(e, "
 const ends = (e: unknown) => isAppError(e) && e.code.startsWith("connect.") && e.code !== "connect.credits" && !(e.code === "connect.failed" && failureName(e.data) === "notConfirmed");
 
 /** What a binding's row says. */
-export function bindingText(b: ConnectBinding): string {
+export function bindingText(b: Pick<ConnectBinding, "scope">): string {
   switch (b.scope.kind) {
     case "contract":
       return t("dashpay.connect.grant.contract");
@@ -190,18 +190,43 @@ export const quotedLimit = (quote: ConnectQuote) => creditsDash(quote.budgets.re
 
 /** Only a CRITICAL key can sign a token transition, and only one bound to a whole contract or a
  * group can reach tokens; a group always counts, since its owner can add contracts with tokens. */
-const signsTokens = (b: ConnectBinding) => b.level === "critical" && (b.scope.kind === "group" || (b.scope.kind === "contract" && b.scope.tokens));
+const signsTokens = (b: Pick<ConnectBinding, "level" | "scope">) =>
+  b.level === "critical" && (b.scope.kind === "group" || (b.scope.kind === "contract" && b.scope.tokens));
 
-export function criticalText(b: ConnectBinding): string | null {
+export function criticalText(b: Pick<ConnectBinding, "level" | "scope">): string | null {
   if (b.level !== "critical") return null;
   return signsTokens(b) ? t("dashpay.connect.critical") : t("dashpay.connect.criticalNoTokens");
 }
 
+/** Formats a token's base-unit amount with `decimals` fractional places, trimming trailing zeros. */
+export function tokenAmountText(amount: string, decimals: number): string {
+  const digits = BigInt(amount).toString();
+  if (decimals <= 0) return digits;
+  const padded = digits.padStart(decimals + 1, "0");
+  const whole = padded.slice(0, padded.length - decimals);
+  const frac = padded.slice(padded.length - decimals).replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : whole;
+}
+
 /** A document type can charge a token cost, even in another contract's token, which any key's
- * document writes pay; the DashPay profile charges none, and the critical warning already names
- * tokens where the key can sign token transitions. */
+ * document writes pay. Shows only when the contract's document types in scope can charge tokens
+ * (or couldn't be verified), and the critical warning already names tokens where the key can sign
+ * token transitions. */
 export function tokenCostText(b: ConnectBinding): string | null {
-  return b.scope.kind !== "profile" && !signsTokens(b) ? t("dashpay.connect.tokenCost") : null;
+  if (b.scope.kind === "profile" || signsTokens(b)) return null;
+  switch (b.tokenCost.kind) {
+    case "none":
+      return null;
+    case "known": {
+      if (b.tokenCost.charges.length === 0) return t("dashpay.connect.tokenCost");
+      const charges = b.tokenCost.charges.map((c) => `${tokenAmountText(c.maxAmount, c.decimals)} ${c.tokenName}`).join(", ");
+      return b.tokenCost.mutable
+        ? t("dashpay.connect.tokenCostKnownMutable", { charges })
+        : t("dashpay.connect.tokenCostKnown", { charges });
+    }
+    case "unknown":
+      return t("dashpay.connect.tokenCost");
+  }
 }
 
 export type ConnectPhase = "loading" | "sheet" | "approving" | "sendFailed" | "sending" | "done" | "denied" | "refused";

@@ -143,7 +143,8 @@ pub(crate) mod withdrawal;
 pub use app_connect::{
     ConnectBinding, ConnectChoice, ConnectDocumentType, ConnectDone, ConnectFailure, ConnectGroup,
     ConnectIdentity, ConnectLevel, ConnectQuote, ConnectScope, ConnectSheet, ConnectTerms,
-    ConnectToken, ConnectedApp, ConnectedAppKey, ConnectedApps, DisconnectDone, DisconnectQuote,
+    ConnectToken, ConnectTokenCharge, ConnectTokenCost, ConnectedApp, ConnectedAppKey,
+    ConnectedApps, DisconnectDone, DisconnectQuote,
 };
 pub(crate) use avatar::{Locks, keyed_lock};
 pub use bringup::CREATED_HERE_BUDGET;
