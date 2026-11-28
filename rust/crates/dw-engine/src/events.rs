@@ -711,6 +711,9 @@ pub(crate) struct SessionHub {
     /// Tests: the next history load's read of the dropped records fails.
     #[cfg(test)]
     pub(crate) fail_dropped_read: std::sync::atomic::AtomicBool,
+    /// Tests: the next history load's read of the fork marks fails.
+    #[cfg(test)]
+    pub(crate) fail_forks_read: std::sync::atomic::AtomicBool,
     /// Tests: the next history load's read of the store's put-back claims
     /// fails.
     #[cfg(test)]
@@ -1113,6 +1116,8 @@ impl SessionHub {
             pin_progress: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             fail_dropped_read: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            fail_forks_read: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             fail_restored_read: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]

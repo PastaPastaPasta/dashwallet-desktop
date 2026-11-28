@@ -64,6 +64,35 @@ impl Fx {
             .contains_key(&self.p.txid())
     }
 
+    /// The block the history names for the payment.
+    fn block(&self) -> Option<dashcore::BlockHash> {
+        (self.session.hub.history).read_wallet(&self.id, |h| {
+            (h.txs.get(&self.p.txid()))
+                .and_then(|e| e.context.block_info())
+                .map(|b| b.block_hash())
+        })
+    }
+
+    /// The SPV header chain holds `block` at `TIP + 1`, and the balances
+    /// are read again.
+    fn header_at_payment(&self, block: dashcore::BlockHash) {
+        super::own_spend_disk_tests::header_chain(&self.session, &[(TIP + 1, block)]);
+        self.engine.block_on(self.session.reread_balances(self.id));
+    }
+
+    fn assert_change_counted(&self, state: &str) {
+        assert_eq!(self.total(), self.change_value(), "{state}: counted");
+        assert!(self.offered(), "{state}: offered");
+        assert!(
+            matches!(
+                self.status(),
+                Some(TxStatusKind::Confirming | TxStatusKind::Confirmed)
+            ),
+            "{state}: the payment lists in its block: {:?}",
+            self.status()
+        );
+    }
+
     /// A fork truncated the chain to `height`, and the hub heard it.
     fn truncate(&self, height: u32) {
         super::deliver(&self.engine, &self.session, self.id, move |wm| {
@@ -125,8 +154,52 @@ fn a_payments_change_a_fork_took_out_of_its_block_is_not_offered_after_a_restart
     assert!(!fx.offered(), "in the session: the change is offered");
     let fx = fx.reopen();
     fx.assert_change_withheld("a restart");
+    fx.header_at_payment(dashcore::BlockHash::from_byte_array([0xee; 32]));
+    fx.assert_change_withheld("the header chain holds another block there");
     let fx = fx.reopen();
     fx.assert_change_withheld("another restart");
+}
+
+/// A mark naming the block the active chain holds, as a batch folding the
+/// fork with a block of the new chain that holds the payment writes: once
+/// the header chain holds that block, the payment is back in it, its change
+/// counts and is offered, and the mark goes.
+#[test]
+fn a_mark_whose_block_the_header_chain_holds_goes_and_the_change_counts() {
+    let fx = forked_out();
+    let block = fx.block().expect("the payment is mined");
+    let key = format!("{}{}", crate::fork_marks::FORK_MARK_PREFIX, fx.p.txid());
+    let value = block.to_string();
+    (fx.session.live().unwrap().appdb)
+        .set_settings_durable(&fx.id.to_string(), &[(key.as_str(), Some(value.as_str()))])
+        .unwrap();
+    let fx = fx.reopen();
+    fx.assert_change_withheld("a restart, no header yet");
+    fx.header_at_payment(block);
+    fx.assert_change_counted("the header chain holds its block");
+    eventually("the mark goes", || !fx.marked());
+    let fx = fx.reopen();
+    fx.assert_change_counted("a restart");
+}
+
+/// The marks do not read at a load: every record in a block above the
+/// ChainLock is withheld until the header chain holds its block.
+#[test]
+fn marks_that_do_not_read_withhold_the_records_above_the_chainlock_until_their_headers() {
+    let fx = forked_out().reopen();
+    let block = fx.block().expect("the payment is mined");
+    fx.assert_change_counted("a restart that reads the marks");
+    (fx.session.hub.fail_forks_read).store(true, std::sync::atomic::Ordering::SeqCst);
+    let (session, id) = (Arc::clone(&fx.session), fx.id);
+    fx.engine
+        .block_on(
+            fx.session
+                .on_runtime(async move { session.load_history_for(vec![id]).await }),
+        )
+        .unwrap();
+    fx.assert_change_withheld("the marks do not read");
+    fx.header_at_payment(block);
+    fx.assert_change_counted("the header chain holds its block");
 }
 
 /// The payment mined again on the new chain, after a restart: its change

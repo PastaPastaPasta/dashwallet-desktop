@@ -83,6 +83,31 @@ pub(crate) fn still_replaced(replaced: Option<BlockHash>, block: Option<BlockHas
     }
 }
 
+/// What stands for the marks when they do not read: every record in a
+/// block above the wallet's ChainLock, as possibly replaced and locked,
+/// until the header chain holds its block
+/// (`NetworkSession::settle_fork_marks`).
+pub(crate) fn unread_marks<'a>(
+    txs: &'a HashMap<Txid, crate::history::TxEntry>,
+    chainlock: Option<u32>,
+) -> impl Iterator<Item = (Txid, ForkMark)> + 'a {
+    txs.iter().filter_map(move |(t, e)| {
+        let block = e.context.block_info()?;
+        let above = chainlock.is_none_or(|cl| block.height() > cl);
+        let chain_locked = matches!(
+            e.context,
+            key_wallet::transaction_checking::TransactionContext::InChainLockedBlock(_)
+        );
+        (above && !chain_locked).then_some((
+            *t,
+            ForkMark {
+                block: Some(block.block_hash()),
+                locked: true,
+            },
+        ))
+    })
+}
+
 /// The marks of `wallet`.
 pub(crate) fn load(appdb: &AppDb, wallet: WalletId) -> Result<ForkMarks, dw_appdb::AppDbError> {
     let rows = appdb.settings_with_prefix_lossy(&wallet.to_string(), FORK_MARK_PREFIX)?;
