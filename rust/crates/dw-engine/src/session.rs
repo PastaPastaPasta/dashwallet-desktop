@@ -857,6 +857,11 @@ impl NetworkSession {
             Arc::clone(&persister),
             unloaded,
             Arc::clone(&tap),
+            crate::fork_marks::ForkMarker::new(
+                data_dir.join(WALLET_DB_FILE),
+                Arc::downgrade(&appdb),
+                Arc::downgrade(&hub),
+            ),
         ));
         let replay = crate::replay_record::ReplayRecords::new(Arc::clone(&appdb));
         store.install_replay(&replay);

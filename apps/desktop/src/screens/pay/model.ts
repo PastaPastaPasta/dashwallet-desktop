@@ -306,6 +306,8 @@ export function sendErrorText(e: unknown, chain: Chain, unit: Unit = "DASH", mix
       return { text: t("pay.error.cancelled"), field: null };
     case "send.held_until_restart":
       return { text: t("pay.error.heldUntilRestart"), field: null };
+    case "send.record_unreadable":
+      return { text: t("pay.error.recordUnreadable"), field: null };
     // A payment to a contact (DP3-06 D13).
     case "contact.payment_locked":
       return { text: t("pay.error.contactLocked"), field: null };

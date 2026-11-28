@@ -6,6 +6,7 @@ import type { SharedSession } from "../api/generated/SharedSession";
 import { keyChangeSession, participantSession, sharedShares, standbyPair, togetherSession } from "../fixture/shared";
 import { t } from "../i18n";
 import {
+  aloneActorShare,
   approveMaintenanceCap,
   canDiscard,
   COIN,
@@ -17,6 +18,8 @@ import {
   sharedSendsOn,
   sliceFor,
   standbyCreateCap,
+  standbyExportAlert,
+  standbyExportVariants,
   standbyHolderPenalty,
   standbyMissing,
   standbySend,
@@ -140,12 +143,13 @@ describe("standby caps (§3.4, D14)", () => {
 
   it("offers one send: full once valid, else immediate with a known penalty, else none", () => {
     const pair = standbyPair();
+    const maturePair = standbyPair(1, { sendable: "full" });
     expect(standbySend(pair, false, true)).toMatchObject({ variant: "immediate", label: "sendImmediate", cap: 1_000 + 20 * COIN });
-    expect(standbySend(pair, true, true)).toMatchObject({ variant: "full", label: "sendFull", cap: 1_000 });
-    expect(standbySend(pair, true, false)).toMatchObject({ variant: "full", cap: 0 });
-    expect(standbySend({ ...pair, full: false }, true, true)).toMatchObject({ variant: "immediate", label: "sendIt", stillPenalty: true });
+    expect(standbySend(maturePair, true, true)).toMatchObject({ variant: "full", label: "sendFull", cap: 1_000 });
+    expect(standbySend(maturePair, true, false)).toMatchObject({ variant: "full", cap: 0 });
+    expect(standbySend({ ...pair, full: false, sendable: "immediate" }, true, true)).toMatchObject({ variant: "immediate", label: "sendIt", stillPenalty: true });
     expect(standbySend({ ...pair, penalty: null }, false, true)).toBeNull();
-    expect(standbySend({ ...pair, immediate: false }, false, true)).toBeNull();
+    expect(standbySend({ ...pair, immediate: false, sendable: null }, false, true)).toBeNull();
   });
 
   it("offers Create for an owned share with no variant the engine would take now", () => {
@@ -153,10 +157,16 @@ describe("standby caps (§3.4, D14)", () => {
     const mine = [{ index: pair.shareIndex }];
     expect(standbyMissing(mine, [], false)).toBe(true);
     expect(standbyMissing(mine, [pair], false)).toBe(false);
-    expect(standbyMissing(mine, [{ ...pair, immediate: false }], false)).toBe(true);
-    expect(standbyMissing(mine, [{ ...pair, immediate: false }], true)).toBe(false);
-    expect(standbyMissing(mine, [{ ...pair, shareIndex: pair.shareIndex + 1 }], true)).toBe(true);
+    expect(standbyMissing(mine, [{ ...pair, immediate: false, sendable: null }], false)).toBe(true);
+    expect(standbyMissing(mine, [{ ...pair, immediate: false, sendable: "full" }], true)).toBe(false);
+    expect(standbyMissing(mine, [{ ...pair, shareIndex: pair.shareIndex + 1, sendable: "full" }], true)).toBe(true);
     expect(standbyMissing([], [], false)).toBe(false);
+  });
+
+  it("shows Create and hides Send when the engine marks a stored immediate line not sendable (#1001)", () => {
+    const dust = standbyPair(undefined, { full: false, immediate: true, sendable: null, source: "imported" });
+    expect(standbySend(dust, false, true)).toBeNull();
+    expect(standbyMissing([{ index: dust.shareIndex }], [dust], false)).toBe(true);
   });
 
   it("names the penalty a holder of the saved file can charge, after the early period too", () => {
@@ -165,6 +175,50 @@ describe("standby caps (§3.4, D14)", () => {
     expect(standbyHolderPenalty({ ...pair, immediate: false })).toBe(0);
     expect(standbyHolderPenalty({ ...pair, penalty: null })).toBe(0);
     expect(standbyHolderPenalty({ ...pair, penalty: 0 })).toBe(0);
+  });
+
+  it("picks the right export alert for known penalty, unknown penalty, immature full-only, and mature full-only (#998)", () => {
+    const pair = standbyPair(1_319_400);
+    const dash = (duffs: number) => `${(duffs / COIN).toFixed(2)} tDASH`;
+    const alert = (s: typeof pair, fullValidNow: boolean, own: boolean) => standbyExportAlert(s, { fullValidNow, own, share: "Bob", dash });
+
+    expect(alert(pair, false, true)).toContain("make your share pay 20.00 tDASH");
+    expect(alert(pair, true, true)).toContain("make your share pay 20.00 tDASH");
+    expect(alert(pair, false, false)).toContain("make Bob pay 20.00 tDASH");
+
+    const unknown = { ...pair, penalty: null, immediate: true };
+    expect(alert(unknown, false, true)).toContain("make your share pay the early-exit penalty");
+    expect(alert(unknown, false, false)).toContain("make Bob pay the early-exit penalty");
+
+    const fullOnly = { ...pair, immediate: false, full: true };
+    const fullEarlyOwn = alert(fullOnly, false, true);
+    expect(fullEarlyOwn).not.toContain("at any time");
+    expect(fullEarlyOwn).toContain("1,319,400");
+    expect(fullEarlyOwn).toContain("Create it");
+    const fullEarlyOther = alert(fullOnly, false, false);
+    expect(fullEarlyOther).not.toContain("at any time");
+    expect(fullEarlyOther).toContain("1,319,400");
+    expect(fullEarlyOther).not.toContain("Create it");
+
+    expect(alert(fullOnly, true, true)).toContain("at any time");
+    expect(alert({ ...pair, penalty: 0 }, false, true)).toContain("at any time");
+  });
+
+  it("lists every variant stored in the standby file on export, even once full is valid (#998)", () => {
+    const pair = standbyPair(1_319_400);
+    const dash = (duffs: number) => `${(duffs / COIN).toFixed(2)} tDASH`;
+    expect(standbyExportVariants(pair, false, dash)).toEqual(["Full refund (valid from block 1,319,400)", "Immediate (20.00 tDASH penalty)"]);
+    expect(standbyExportVariants(pair, true, dash)).toEqual(["Full refund (valid now)", "Immediate (20.00 tDASH penalty)"]);
+    expect(standbyExportVariants({ ...pair, full: false, penalty: null }, false, dash)).toEqual(["Immediate (early-exit penalty)"]);
+    expect(standbyExportVariants({ ...pair, immediate: false }, false, dash)).toEqual(["Full refund (valid from block 1,319,400)"]);
+  });
+
+  it("takes Dissolve Alone's actor share from the session's rows[].mine (#1002)", () => {
+    const base = participantSession("confirmed");
+    const second = { ...base, rows: base.rows.map((r) => ({ ...r, mine: r.index === 1 })) };
+    expect(aloneActorShare(second)).toBe(1);
+    expect(aloneActorShare({ ...base, rows: base.rows.map((r) => ({ ...r, mine: false })) })).toBeNull();
+    expect(aloneActorShare(null)).toBeNull();
   });
 });
 

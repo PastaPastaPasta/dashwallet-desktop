@@ -1200,6 +1200,7 @@ pub struct Standby {
     pub full_valid_from: u32,
     pub full: bool,
     pub immediate: bool,
+    pub sendable: Option<StandbyVariant>,
     pub source: StandbySource,
     pub created_at: u64,
 }
