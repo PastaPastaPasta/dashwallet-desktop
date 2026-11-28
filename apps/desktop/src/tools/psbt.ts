@@ -113,7 +113,7 @@ export function psbtErrorText(e: unknown): string {
     case "psbt.broadcast_unknown":
       return PsbtText.broadcastUnknown;
     case "send.held_until_restart":
-      return t("pay.error.heldUntilRestart");
+      return t("tools.psbt.errors.heldUntilRestart");
     case "vault.locked":
     case "vault.mixing_only":
       return t("tools.psbt.errors.walletLocked");
