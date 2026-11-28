@@ -746,9 +746,29 @@ impl Finality {
     }
 
     /// Whether the header chain may still make `block` final: it proves
-    /// it, or no ChainLock reaches its height yet.
+    /// it, or no ChainLock reaches its height yet and the block is not
+    /// [`Self::replaced`] (#967).
     pub(crate) fn may_hold(&self, block: &BlockInfo) -> bool {
-        self.chainlock.is_none_or(|(h, _)| block.height() > h) || self.proves(block)
+        match self.chainlock {
+            Some((h, _)) if block.height() <= h => self.proves(block),
+            _ => !self.replaced(block),
+        }
+    }
+
+    /// Whether the header chain was read at `block`'s height and holds
+    /// another block there: a fork replaced it (#967). An unread header
+    /// proves nothing either way.
+    pub(crate) fn replaced(&self, block: &BlockInfo) -> bool {
+        (self.active.get(&block.height())).is_some_and(|b| *b != block.block_hash())
+    }
+
+    /// Whether the ChainLock covers `height` on the header chain and that
+    /// chain's block there was read: a block the history holds at `height`
+    /// that [`Self::may_hold`] is then proven final.
+    pub(crate) fn proves_height(&self, height: u32) -> bool {
+        self.active
+            .get(&height)
+            .is_some_and(|hash| self.proves(&BlockInfo::new(height, *hash, 0)))
     }
 }
 
@@ -3711,6 +3731,76 @@ mod tests {
     use key_wallet::transaction_checking::{BlockInfo, TransactionType};
 
     use super::*;
+
+    /// #967: above the ChainLock, or without one, a block may hold unless the
+    /// header chain was read at its height and holds another block there;
+    /// at or under the ChainLock only a proven block holds.
+    #[test]
+    fn finality_tells_a_replaced_block_from_an_unread_one() {
+        let (mine, other, lock) = (
+            BlockHash::from_byte_array([1; 32]),
+            BlockHash::from_byte_array([2; 32]),
+            BlockHash::from_byte_array([3; 32]),
+        );
+        let block = |height| BlockInfo::new(height, mine, 0);
+        let fin = |chainlock: Option<u32>, active: &[(u32, BlockHash)]| {
+            let mut active: HashMap<u32, BlockHash> = active.iter().copied().collect();
+            Finality {
+                chainlock: chainlock.map(|h| {
+                    active.insert(h, lock);
+                    (h, lock)
+                }),
+                active,
+            }
+        };
+        let read = |f: &Finality, height| {
+            (
+                f.may_hold(&block(height)),
+                f.replaced(&block(height)),
+                f.proves_height(height),
+            )
+        };
+        assert_eq!(
+            read(&fin(Some(9), &[]), 10),
+            (true, false, false),
+            "above, unread"
+        );
+        assert_eq!(
+            read(&fin(Some(9), &[(10, mine)]), 10),
+            (true, false, false),
+            "above, held"
+        );
+        assert_eq!(
+            read(&fin(Some(9), &[(10, other)]), 10),
+            (false, true, false),
+            "above, replaced"
+        );
+        assert_eq!(
+            read(&fin(Some(11), &[]), 10),
+            (false, false, false),
+            "under, unread"
+        );
+        assert_eq!(
+            read(&fin(Some(11), &[(10, mine)]), 10),
+            (true, false, true),
+            "under, proven"
+        );
+        assert_eq!(
+            read(&fin(Some(11), &[(10, other)]), 10),
+            (false, true, true),
+            "under, replaced"
+        );
+        assert_eq!(
+            read(&fin(None, &[(10, other)]), 10),
+            (false, true, false),
+            "no ChainLock"
+        );
+        assert_eq!(
+            read(&Finality::default(), 10),
+            (true, false, false),
+            "nothing read"
+        );
+    }
 
     const NET: Network = Network::Regtest;
 

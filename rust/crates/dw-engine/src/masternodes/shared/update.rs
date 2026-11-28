@@ -338,7 +338,11 @@ impl NetworkSession {
                 .ok_or_else(|| EngineError::Internal("the resent operation isn't saved".into()))?,
             None => 0,
         };
-        let buried = self.buried();
+        let view = self
+            .op_view_for(wallet, &super::super::protx::ops::extra_op_inputs(&rows))
+            .await?;
+        let abandoned = self.abandoned_txids(wallet).await?;
+        let buried = self.buried_confirmation(&view.beats);
         for (i, row) in rows.iter().enumerate().filter(|(i, r)| {
             (resent.is_none() || *i != at)
                 && matches!(
@@ -347,7 +351,7 @@ impl NetworkSession {
                 )
                 && r.pro_tx_hash.as_deref() == Some(target.as_str())
         }) {
-            let state = self.op_state(wallet, row).await?;
+            let state = self.op_state_in(wallet, row, &view, &abandoned).await;
             let operation = row.id.clone();
             if resent.is_some() && i < at {
                 if matches!(
