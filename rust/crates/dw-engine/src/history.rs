@@ -1572,6 +1572,16 @@ pub(crate) struct WalletHistory {
     fork_removed_spends: HashMap<Txid, ForkRemovedSpend>,
     /// The last load of the history missed a stored record or mark.
     pub load_incomplete: bool,
+    /// Stored records a database error kept from the last load (#1221).
+    pub unreadable_records: HashSet<Txid>,
+    /// Coins of sent payments among [`Self::unreadable_records`]: a send
+    /// that would spend one is refused until a load reads the record.
+    pub unread_holds: BTreeSet<OutPoint>,
+    /// A stored transaction row's key did not decode at the last load.
+    pub listing_gap: bool,
+    /// The sent marks could not be read at the last load: every send waits
+    /// for a restart.
+    pub marks_unread: bool,
     /// The claims the store's repair put back pending, as the last load
     /// read them ([`crate::store_repair::store_restored`]).
     pub put_back: HashSet<Txid>,

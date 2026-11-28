@@ -1143,6 +1143,7 @@ pub(crate) fn finish_marked_abandons(
         EngineError::Storage(format!("finishing an abandoned payment: {e}"))
     };
     let (mut listed, mut holds) = (None, DroppedHolds::new());
+    let mut wallets_unread = false;
     for &wallet in wallets {
         // Read once, here: one that cannot be read fails the load, as the
         // marks do, and the load claims what this read.
@@ -1170,10 +1171,18 @@ pub(crate) fn finish_marked_abandons(
         }
         let all = match &mut listed {
             Some(all) => all,
-            None => listed
-                .insert(crate::history_ops::persisted_txids(db_path).map_err(|e| storage(&e))?),
+            None => {
+                let listing =
+                    crate::history_ops::persisted_txids(db_path).map_err(|e| storage(&e))?;
+                wallets_unread = listing.wallets_unread;
+                listed.insert(listing.wallets)
+            }
         };
         let persisted = all.get(&wallet.0).cloned().unwrap_or_default();
+        // A key that did not decode may hide a mined payment: don't sweep.
+        if wallets_unread || persisted.listing_incomplete {
+            continue;
+        }
         let marked: HashSet<_> = marks.keys().copied().collect();
         let settled_elsewhere =
             settled_in_store(persister, all, wallet, &marked).map_err(|e| storage(&e))?;

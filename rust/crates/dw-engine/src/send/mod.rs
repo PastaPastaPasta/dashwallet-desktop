@@ -202,6 +202,12 @@ pub enum SendFailure {
     /// reserved until a restart lists it pending, to be abandoned.
     #[error("not sent; its coins stay reserved until a restart")]
     HeldUntilRestart,
+    /// A stored payment's record could not be read, or the sent marks could
+    /// not. Its coins stay set aside until Dash Wallet is opened again (#1221).
+    #[error(
+        "Quit Dash Wallet and open it again. A payment's record could not be read, so its coins stay set aside."
+    )]
+    RecordUnreadable,
 }
 
 impl From<SendFailure> for EngineError {
@@ -925,9 +931,23 @@ impl NetworkSession {
             let view = self.mix_view(fence).await?;
             return Ok((crate::coinjoin::fully_mixed_candidates(&view), view.height));
         }
-        let wallet = self.wallet(&fence.wallet_id()).await?;
+        let wallet_id = fence.wallet_id();
+        let (marks_unread, held) = self
+            .hub
+            .history
+            .read_wallet(&wallet_id, |h| (h.marks_unread, h.unread_holds.clone()));
+        if marks_unread {
+            return Err(SendFailure::RecordUnreadable.into());
+        }
+        if let CoinSource::Outpoints(outpoints) = source
+            && outpoints.iter().any(|o| held.contains(o))
+        {
+            return Err(SendFailure::RecordUnreadable.into());
+        }
+        let wallet = self.wallet(&wallet_id).await?;
         let snapshot = self.coin_snapshot(fence, &wallet).await?;
-        let coins = candidates(&snapshot, source, exempt, coinjoin_exempt)?;
+        let mut coins = candidates(&snapshot, source, exempt, coinjoin_exempt)?;
+        coins.retain(|c| !held.contains(&c.outpoint));
         Ok((coins, snapshot.height))
     }
 
@@ -2060,7 +2080,8 @@ pub(crate) fn attempt_outcome(result: &Result<BroadcastOutcome, EngineError>) ->
             | SendFailure::OutpointUnavailable(_)
             | SendFailure::PreparedTxSpent
             | SendFailure::Cancelled
-            | SendFailure::HeldUntilRestart,
+            | SendFailure::HeldUntilRestart
+            | SendFailure::RecordUnreadable,
         ))
         | Err(EngineError::NetworkNotOpen(_) | EngineError::WalletNotFound(_)) => Outcome::NotSent,
         Err(_) => Outcome::MaybeSent,
@@ -2078,8 +2099,11 @@ pub(crate) enum HandoffOutcome {
 }
 
 /// Refusal codes newer than the migration that rewrote the inherited ones.
-pub(crate) const REFUSED_SINCE_INHERITED: &[&str] =
-    &["send.held_until_restart", "send.outpoint_unavailable"];
+pub(crate) const REFUSED_SINCE_INHERITED: &[&str] = &[
+    "send.held_until_restart",
+    "send.outpoint_unavailable",
+    "send.record_unreadable",
+];
 
 pub(crate) fn outcome_of_code(code: &str) -> HandoffOutcome {
     if dw_appdb::INHERITED_REFUSED_CODES.contains(&code) || REFUSED_SINCE_INHERITED.contains(&code)

@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::str::FromStr;
 use std::sync::Arc;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dashcore::ephemerealdata::instant_lock::InstantLock;
 use dashcore::{OutPoint, ScriptBuf, Txid};
@@ -174,6 +176,65 @@ pub(crate) struct Persisted {
     /// A stored lock row didn't decode: which transactions it links is
     /// unknown.
     pub(crate) locks_unread: bool,
+    /// A `core_transactions` row's txid did not decode. The listing is
+    /// incomplete: the load restores no claim and drops nothing (#1220).
+    pub(crate) listing_incomplete: bool,
+    /// Rows with a height. An unreadable one may be a mined winner, so the
+    /// load restores no claim.
+    pub(crate) confirmed: HashSet<Txid>,
+}
+
+/// What [`persisted_txids`] listed. `wallets_unread` is a row whose
+/// `wallet_id` did not decode: every wallet's listing is incomplete.
+#[derive(Default, Clone)]
+pub(crate) struct TxListing {
+    pub wallets: HashMap<[u8; 32], Persisted>,
+    pub wallets_unread: bool,
+}
+
+/// Tests: how many malformed transaction keys or unreadable records the
+/// last loads noticed. A test resets it, injects the fault, and checks it
+/// moved. [`FAULT_GATE`] serializes the tests that share these flags.
+#[cfg(test)]
+pub(crate) static FAULT_HITS: AtomicUsize = AtomicUsize::new(0);
+
+/// Held for a whole test that uses [`FAULT_HITS`], [`FAIL_SENT_MARKS`] or
+/// [`FORCE_UNREADABLE`].
+#[cfg(test)]
+pub(crate) static FAULT_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+fn note_fault() {
+    FAULT_HITS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Tests: the next history load of this wallet file's sent marks fails.
+/// Keyed by the file so another test's load does not consume it.
+#[cfg(test)]
+pub(crate) static FAIL_SENT_MARKS: std::sync::Mutex<Option<std::path::PathBuf>> =
+    std::sync::Mutex::new(None);
+
+/// Tests: reads of this txid in this wallet file fail until cleared.
+/// Survives a new session, unlike [`SessionHub::unreadable_record`].
+#[cfg(test)]
+pub(crate) static FORCE_UNREADABLE: std::sync::Mutex<Option<(std::path::PathBuf, Txid)>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(test)]
+fn force_unreadable(db: &Path, txid: &Txid) -> bool {
+    FORCE_UNREADABLE.lock().unwrap().as_ref() == Some(&(db.to_path_buf(), *txid))
+}
+
+#[cfg(test)]
+fn take_mark_fault(db: &Path) -> bool {
+    let mut slot = FAIL_SENT_MARKS.lock().unwrap();
+    if slot.as_deref() == Some(db) {
+        *slot = None;
+        note_fault();
+        true
+    } else {
+        false
+    }
 }
 
 impl Persisted {
@@ -209,35 +270,42 @@ impl Persisted {
 /// over a read-only connection (SqlitePersister has no enumeration API;
 /// `get_core_tx_record` then reads each record).
 /// The stored records of `wallet` named by `txids` that `read` returns:
-/// each the listed key's record, of the transaction it names. False when
-/// one was missing, another's or unreadable (logged).
+/// each the listed key's record, of the transaction it names. The bool is
+/// false when one was missing or another's (`missing`) or unreadable
+/// (`unreadable`). A database error is unreadable evidence of that txid; a
+/// record that is absent or names another transaction is missing evidence
+/// (#1221).
 fn read_records<'a, E: std::fmt::Display>(
     wallet: WalletId,
     txids: impl IntoIterator<Item = &'a Txid>,
     mut read: impl FnMut(&Txid) -> Result<Option<TransactionRecord>, E>,
-) -> (Vec<TransactionRecord>, bool) {
+) -> (Vec<TransactionRecord>, bool, HashSet<Txid>, bool) {
     let mut clean = true;
+    let mut missing = false;
+    let mut unreadable = HashSet::new();
     let records = (txids.into_iter())
         .filter_map(|t| match read(t) {
             Ok(Some(r)) if r.txid == *t && r.transaction.txid() == *t => Some(r),
             Ok(found) => {
                 tracing::warn!(%wallet, txid = %t, found = ?found.map(|r| r.txid), "a listed transaction record is missing or another's");
                 clean = false;
+                missing = true;
                 None
             }
             Err(e) => {
                 tracing::warn!(%wallet, txid = %t, error = %e, "unreadable transaction record");
                 clean = false;
+                unreadable.insert(*t);
+                #[cfg(test)]
+                note_fault();
                 None
             }
         })
         .collect();
-    (records, clean)
+    (records, clean, unreadable, missing)
 }
 
-pub(crate) fn persisted_txids(
-    db_path: &Path,
-) -> Result<HashMap<[u8; 32], Persisted>, rusqlite::Error> {
+pub(crate) fn persisted_txids(db_path: &Path) -> Result<TxListing, rusqlite::Error> {
     let conn = rusqlite::Connection::open_with_flags(
         db_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -255,12 +323,25 @@ pub(crate) fn persisted_txids(
         ))
     })?;
     let mut out: HashMap<[u8; 32], Persisted> = HashMap::new();
+    let mut wallets_unread = false;
     for row in rows {
         let (wallet, txid, recordless, unconfirmed) = row?;
-        let (Ok(wallet), Ok(txid)) = (<[u8; 32]>::try_from(wallet), Txid::from_slice(&txid)) else {
+        let Ok(wallet) = <[u8; 32]>::try_from(wallet) else {
+            wallets_unread = true;
+            #[cfg(test)]
+            note_fault();
+            continue;
+        };
+        let Ok(txid) = Txid::from_slice(&txid) else {
+            out.entry(wallet).or_default().listing_incomplete = true;
+            #[cfg(test)]
+            note_fault();
             continue;
         };
         let persisted = out.entry(wallet).or_default();
+        if !unconfirmed {
+            persisted.confirmed.insert(txid);
+        }
         if recordless && unconfirmed {
             persisted.unconfirmed.insert(txid);
         }
@@ -349,7 +430,10 @@ pub(crate) fn persisted_txids(
             }
         }
     }
-    Ok(out)
+    Ok(TxListing {
+        wallets: out,
+        wallets_unread,
+    })
 }
 
 /// Verified lock rows with no record, their blob NULL when over `?1` bytes.
@@ -450,9 +534,46 @@ fn claim_choice(
     chainlock: Option<u32>,
 ) -> (Vec<(OutPoint, Txid)>, HashSet<Txid>) {
     let mut claims = crate::history::unmined_own_spends(&h.txs, sent, chainlock);
+    // An incomplete load still claims an unlocked payment (#1221). A locked
+    // one keeps the hold the history already applies without a claim.
+    if h.load_incomplete {
+        // A payment known only from its mark stays claimed. One the history
+        // holds locked keeps the lock's hold instead of a claim.
+        claims.retain(|(_, spender)| match h.txs.get(spender) {
+            Some(e) => !e.instant_locked || h.unreadable_records.contains(spender),
+            None => true,
+        });
+    }
+    claims.extend(unreadable_payment_claims(h, sent));
     claims.retain(|(_, spender)| !h.session_held.contains(spender) && !h.swept.contains(spender));
     let locked = crate::history::locked_claimants(&h.txs, &claims);
     (claims, locked)
+}
+
+/// Coins of a sent payment whose stored record did not read, from its mark,
+/// until a read succeeds (#1221). A payment a mined or locked transaction
+/// already beats on one of those coins claims nothing: that coin is the
+/// winner's.
+fn unreadable_payment_claims(
+    h: &crate::history::WalletHistory,
+    sent: &crate::tx_actions::Sent,
+) -> Vec<(OutPoint, Txid)> {
+    if h.unreadable_records.is_empty() {
+        return Vec::new();
+    }
+    let taken: HashSet<OutPoint> = (h.txs.values())
+        .filter(|e| e.context.block_info().is_some() || e.instant_locked)
+        .flat_map(|e| e.tx.input.iter().map(|i| i.previous_output))
+        .collect();
+    (sent.iter())
+        .filter(|(t, m)| {
+            h.unreadable_records.contains(*t)
+                && m.kept
+                && !h.txs.contains_key(*t)
+                && !m.coins.iter().any(|o| taken.contains(o))
+        })
+        .flat_map(|(t, m)| m.coins.iter().map(move |o| (*o, *t)))
+        .collect()
 }
 
 /// The last load's sent marks of `h` that the app database still holds
@@ -540,7 +661,9 @@ struct LoadedHistory {
     /// and sent marks: the pruning of marks needs all three.
     complete: bool,
     /// As `complete`, but the sent marks' saved copies may not have read
-    /// (`SentRead::CoinsOnly`): enough to restore the spend claims.
+    /// (`SentRead::CoinsOnly`): enough to restore the spend claims. An
+    /// unreadable unconfirmed record does not clear it (#1221); a malformed
+    /// key, a missing record, or an unreadable mined record does.
     claims: bool,
     /// Every stored transaction of the wallet, with a record or not, when
     /// every stored record was listed and read; else none.
@@ -565,6 +688,15 @@ struct LoadedHistory {
     /// The restore holds (`restore_gate`), and whether a build waits for
     /// this load; `None` when they didn't read.
     restore_holds: Option<(std::collections::BTreeMap<Txid, BTreeSet<OutPoint>>, bool)>,
+    /// Records a database error kept from the load (#1221).
+    unreadable: HashSet<Txid>,
+    /// Coins of sent payments among `unreadable`.
+    unread_holds: BTreeSet<OutPoint>,
+    /// [`Persisted::listing_incomplete`] or a row whose wallet id did not
+    /// decode.
+    listing_gap: bool,
+    /// The sent marks could not be read.
+    marks_unread: bool,
 }
 
 impl NetworkSession {
@@ -614,19 +746,23 @@ impl NetworkSession {
             } else {
                 persisted_txids(&db_path)
             };
-            let (txids, listed) = match listing {
-                Ok(txids) => (txids, true),
+            let (txids, listed, wallets_unread) = match listing {
+                Ok(listing) => (listing.wallets, true, listing.wallets_unread),
                 Err(e) => {
                     tracing::warn!(error = %e, "could not list persisted transactions; history starts empty");
-                    (HashMap::new(), false)
+                    (HashMap::new(), false, false)
                 }
             };
             wallet_ids
                 .into_iter()
                 .map(|wallet| {
                     let mut persisted = txids.get(&wallet.0).cloned().unwrap_or_default();
+                    if wallets_unread {
+                        persisted.listing_incomplete = true;
+                    }
                     let store_read = persisted.add_store_dropped(&appdb, wallet);
-                    let (records, read) = read_records(wallet, &persisted.records, |t| {
+                    let (records, read, unreadable, missing) =
+                        read_records(wallet, &persisted.records, |t| {
                         let read = persister.get_core_tx_record(wallet.0, t);
                         #[cfg(test)]
                         let read = match fault.take() {
@@ -634,13 +770,16 @@ impl NetworkSession {
                             None => read,
                         };
                         #[cfg(test)]
-                        let read = match unreadable == Some(*t) {
+                        let read = match unreadable == Some(*t) || force_unreadable(&db_path, t) {
                             true => RecordFault::Error.apply(read),
                             false => read,
                         };
                         read
                     });
-                    let clean = listed && read;
+                    let winner_unread =
+                        (unreadable.iter()).any(|t| persisted.confirmed.contains(t));
+                    let listing_ok = listed && !persisted.listing_incomplete;
+                    let clean = listing_ok && read && !missing && !winner_unread;
                     let seen = appdb.tx_seen_times(&wallet.to_string()).unwrap_or_else(|e| {
                         tracing::warn!(%wallet, error = %e, "could not read first-seen times");
                         Vec::new()
@@ -658,6 +797,12 @@ impl NetworkSession {
                             }
                         };
                     let (mut sent, sent_read) = crate::tx_actions::read_sent(&appdb, wallet);
+                    #[cfg(test)]
+                    let sent_read = if take_mark_fault(&db_path) {
+                        crate::tx_actions::SentRead::Failed
+                    } else {
+                        sent_read
+                    };
                     let (dropped_here, dropped_read) = match fail_dropped {
                         true => (crate::tx_actions::Dead::new(), false),
                         false => crate::tx_actions::load_dropped(&appdb, wallet),
@@ -698,6 +843,12 @@ impl NetworkSession {
                         .filter(|t| !persisted.unconfirmed.contains(*t))
                         .copied()
                         .collect();
+                    let unread_holds: BTreeSet<OutPoint> = (sent.iter())
+                        .filter(|(t, m)| unreadable.contains(*t) && m.kept)
+                        .flat_map(|(_, m)| m.coins.iter().copied())
+                        .collect();
+                    let listing_gap = persisted.listing_incomplete;
+                    let marks_unread = sent_read == crate::tx_actions::SentRead::Failed;
                     LoadedHistory {
                         wallet,
                         records,
@@ -714,7 +865,13 @@ impl NetworkSession {
                             && claims_read
                             && marks_read
                             && sent_read == crate::tx_actions::SentRead::Complete,
-                        claims: clean
+                        // A malformed key, a missing record, or an unreadable
+                        // mined record restores nothing. An unreadable
+                        // unconfirmed record does not: its payment's mark
+                        // still claims the coins (#1221).
+                        claims: listing_ok
+                            && !missing
+                            && !winner_unread
                             && marks_read
                             && sent_read != crate::tx_actions::SentRead::Failed,
                         stored,
@@ -736,6 +893,10 @@ impl NetworkSession {
                         },
                         put_back,
                         restore_holds,
+                        unreadable,
+                        unread_holds,
+                        listing_gap,
+                        marks_unread,
                     }
                 })
                 .collect::<Vec<_>>()
@@ -772,6 +933,10 @@ impl NetworkSession {
             dropped,
             put_back,
             restore_holds,
+            unreadable,
+            unread_holds,
+            listing_gap,
+            marks_unread,
         } in loaded
         {
             let info = wm.get_wallet_info(&wallet.0);
@@ -806,6 +971,10 @@ impl NetworkSession {
                 h.set_loaded_coins(loaded_coins);
                 h.load_incomplete = !complete;
                 h.loaded = true;
+                h.unreadable_records = unreadable;
+                h.unread_holds = unread_holds;
+                h.listing_gap = listing_gap;
+                h.marks_unread = marks_unread;
                 h.put_back_unread = put_back.is_none();
                 h.put_back = put_back.unwrap_or_default();
                 h.lock_parents = lock_parents;
@@ -1240,18 +1409,27 @@ impl NetworkSession {
         let network = self.network.core_network();
         let stored = tokio::task::spawn_blocking(move || {
             let mut history = crate::history::WalletHistory::default();
-            let mut persisted = match persisted_txids(&db_path) {
-                Ok(mut all) => all.remove(&wallet.0).unwrap_or_default(),
+            let mut listing = match persisted_txids(&db_path) {
+                Ok(listing) => listing,
                 Err(e) => {
                     tracing::warn!(%wallet, error = %e, "could not list stored transactions for spend claims");
                     return (history, crate::tx_actions::Sent::new());
                 }
             };
+            if listing.wallets_unread {
+                tracing::warn!(%wallet, "stored spends incomplete: a transaction key did not read");
+                return (history, crate::tx_actions::Sent::new());
+            }
+            let mut persisted = listing.wallets.remove(&wallet.0).unwrap_or_default();
+            if persisted.listing_incomplete {
+                tracing::warn!(%wallet, "stored spends incomplete: a transaction key did not read");
+                return (history, crate::tx_actions::Sent::new());
+            }
             // Read and marked abandoned as the history load does.
-            let (records, read) = read_records(wallet, &persisted.records, |t| {
+            let (records, _read, unreadable, missing) = read_records(wallet, &persisted.records, |t| {
                 let read = persister.get_core_tx_record(wallet.0, t);
                 #[cfg(test)]
-                let read = match unreadable == Some(*t) {
+                let read = match unreadable == Some(*t) || force_unreadable(&db_path, t) {
                     true => RecordFault::Error.apply(read),
                     false => read,
                 };
@@ -1268,10 +1446,22 @@ impl NetworkSession {
             sent.retain(|t, _| {
                 persisted.keeps_mark(t, &abandoned.unread) && !dropped_here.contains_key(t)
             });
-            if !(read && marks_read && dropped_read && store_read && sent_read != crate::tx_actions::SentRead::Failed) {
+            let winner_unread = (unreadable.iter()).any(|t| persisted.confirmed.contains(t));
+            // Any record that did not read: claim nothing here. The history
+            // load claims an unlocked payment afterwards (#1221) and leaves
+            // a locked one to the hold it already has.
+            if !unreadable.is_empty()
+                || missing
+                || winner_unread
+                || !(marks_read
+                    && dropped_read
+                    && store_read
+                    && sent_read != crate::tx_actions::SentRead::Failed)
+            {
                 tracing::warn!(%wallet, "stored spends incomplete: none claimed before the history load");
                 return (history, crate::tx_actions::Sent::new());
             }
+            history.unreadable_records = unreadable;
             let stored: HashSet<Txid> = (persisted.records.iter())
                 .chain(&persisted.recordless)
                 .filter(|t| !persisted.unconfirmed.contains(*t))
@@ -1296,7 +1486,8 @@ impl NetworkSession {
             for t in core.instant_send_locks() {
                 history.set_instant_locked(t);
             }
-            let claims = crate::history::unmined_own_spends(&history.txs, &sent, chainlock);
+            let mut claims = crate::history::unmined_own_spends(&history.txs, &sent, chainlock);
+            claims.extend(unreadable_payment_claims(&history, &sent));
             let locked = crate::history::locked_claimants(&history.txs, &claims);
             (claims, locked)
         })
@@ -1627,7 +1818,7 @@ mod lock_row_tests {
         assert!(blob_of(2).is_some());
         drop(conn);
 
-        let out = persisted_txids(&path).unwrap();
+        let out = persisted_txids(&path).unwrap().wallets;
         let one = &out[&[1u8; 32]];
         assert_eq!(
             one.lock_parents,
