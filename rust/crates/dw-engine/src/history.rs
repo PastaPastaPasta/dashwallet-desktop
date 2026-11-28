@@ -1583,6 +1583,8 @@ pub(crate) struct WalletHistory {
     /// Transactions with a verified InstantSend lock stored and no record
     /// at the last load, by the transactions their lock names inputs of.
     pub lock_parents: HashMap<Txid, Vec<Txid>>,
+    /// The same locks, by the coins each names (#611).
+    pub(crate) lock_inputs: HashMap<Txid, Vec<OutPoint>>,
     /// The spend claims restored this session, by coin, with the payment
     /// each names.
     pub claimed: HashMap<OutPoint, Txid>,
@@ -1762,6 +1764,7 @@ impl WalletHistory {
         self.own_outputs.remove(txid);
         self.hidden_registrations.remove(txid);
         self.lock_parents.remove(txid);
+        self.lock_inputs.remove(txid);
         self.session_lock_parents.remove(txid);
         self.fork_kept_locks.remove(txid);
         self.fork_kept_ancestor_inputs.remove(txid);
