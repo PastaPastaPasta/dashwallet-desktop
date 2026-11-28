@@ -30,6 +30,7 @@ mod fees;
 mod fork_marks;
 mod fsutil;
 mod gate;
+mod gift_card_rows;
 pub mod governance;
 #[cfg(test)]
 mod held_writes;
