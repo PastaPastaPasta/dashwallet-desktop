@@ -77,6 +77,15 @@ stop_app() {
     *) kill "$app_pid" 2>/dev/null || true ;;
   esac
   wait "$app_pid" 2>/dev/null || true
+  # Git Bash's wait can return while dash-wallet.exe is still exiting; a launch then would hand
+  # its link to the dying instance's single-instance window and exit (proof run 46164331281).
+  if [[ "$os" == windows ]]; then
+    local waited=0
+    while tasklist //FI "IMAGENAME eq dash-wallet.exe" //NH | grep -qi dash-wallet.exe; do
+      ((waited++ < 30)) || { taskkill //IM dash-wallet.exe //F >/dev/null 2>&1 || true; break; }
+      sleep 1
+    done
+  fi
 }
 # The app the OS started (U-01 D25), by its executable's path: ours, never a wallet the user runs.
 # With `quiet` (the EXIT trap) it neither fails nor waits.
