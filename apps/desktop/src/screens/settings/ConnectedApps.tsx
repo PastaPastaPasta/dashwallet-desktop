@@ -3,7 +3,7 @@
 // disconnect an app after reviewing its Platform credit fee and entering their passphrase.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ConnectedApp } from "../../api/generated/ConnectedApp";
 import type { ConnectedAppKey } from "../../api/generated/ConnectedAppKey";
 import type { IdentitySummary } from "../../api/generated/IdentitySummary";
@@ -27,6 +27,7 @@ import { creditCount } from "../../dashpay/profile";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GroupDetails } from "../dashpay/AppConnectSheet";
+import { ConnectAppSheet } from "../dashpay/ConnectAppSheet";
 import { GrantSheet } from "../tools/common";
 import { SettingsCard } from "./parts";
 
@@ -296,6 +297,8 @@ export function ConnectedAppsCard({
       }),
   );
   useModel(model);
+  const [connectOpen, setConnectOpen] = useState(false);
+  const connectRef = useRef<HTMLButtonElement>(null);
   const username = identity.mainName ?? identity.names[0] ?? null;
   const done = model.lastDone;
   const partial = done !== null && (done.hasUnresolvedKeys || done.keysRemaining > 0);
@@ -309,6 +312,16 @@ export function ConnectedAppsCard({
           : t("dashpay.connect.connected.introSelf")}
       </p>
       <div className="identities-actions">
+        <DashButton
+          variant="tintedBlue"
+          size="small"
+          ref={connectRef}
+          data-testid="connected-apps-connect"
+          disabled={model.disconnecting}
+          onClick={() => setConnectOpen(true)}
+        >
+          {t("dashpay.connect.entry.open")}
+        </DashButton>
         <DashButton
           variant="tintedGray"
           size="small"
@@ -374,6 +387,13 @@ export function ConnectedAppsCard({
         </ul>
       )}
       <DisconnectSheet model={model} username={username} />
+      {connectOpen && (
+        <ConnectAppSheet
+          network={network.dirName}
+          returnFocus={() => connectRef.current}
+          onClose={() => setConnectOpen(false)}
+        />
+      )}
       <GrantSheet grants={model.grants} />
     </SettingsCard>
   );
