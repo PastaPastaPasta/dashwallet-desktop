@@ -193,7 +193,8 @@ pub(crate) fn selftest_trace(line: &str) {
             .append(true)
             .open(trace)
     {
-        let _ = writeln!(file, "{line}");
+        // One write per line: other threads append to the same file.
+        let _ = file.write_all(format!("{line}\n").as_bytes());
     }
 }
 

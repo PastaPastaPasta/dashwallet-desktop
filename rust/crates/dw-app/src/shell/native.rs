@@ -63,36 +63,72 @@ pub fn single_instance<R: Runtime>(root: &Path) -> Option<TauriPlugin<R>> {
 }
 
 /// Windows: creates the main window, which `tauri.windows.conf.json` leaves
-/// to the setup hook, and waits out a busy WebView2 profile (#1314). The last
+/// to the setup hook, once the WebView2 profile is free (#1314). The last
 /// instance's WebView2 processes can hold the profile for a while after it
 /// ends; a launch then got "The requested resource is in use" (0x800700AA),
 /// Tauri's own window creation panicked, and a link the OS opened was lost.
+/// It waits up to 20 s for the profile's lock file, then retries a busy
+/// creation in what is left of that time. A failed window takes the app
+/// menu with it when Windows destroys it, so the menu is set again after a
+/// retry.
 #[cfg(windows)]
 pub fn create_main_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
     use std::time::{Duration, Instant};
-    let Some(config) = app
+    let config = app
         .config()
         .app
         .windows
         .iter()
         .find(|w| w.label == "main")
         .cloned()
-    else {
-        return Ok(());
-    };
+        .ok_or(tauri::Error::WindowNotFound)?;
     let deadline = Instant::now() + Duration::from_secs(20);
+    let pause = || std::thread::sleep(Duration::from_millis(250));
+    while webview_profile_busy(app) && Instant::now() < deadline {
+        #[cfg(feature = "selftest")]
+        crate::selftest_trace("startup webview-wait");
+        pause();
+    }
+    let mut retried = false;
     loop {
-        match tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.build() {
-            Ok(_) => return Ok(()),
-            Err(e) if Instant::now() < deadline => {
-                eprintln!("dw-app: the window's webview could not start yet ({e}); retrying");
+        // Hidden until the setup hook shows it, so a failed try flashes no window.
+        match tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+            .visible(false)
+            .build()
+        {
+            Ok(_) => break,
+            Err(e) if e.to_string().contains("0x800700AA") && Instant::now() < deadline => {
+                eprintln!("dw-app: the window's webview profile is in use; retrying");
                 #[cfg(feature = "selftest")]
                 crate::selftest_trace("startup webview-retry");
-                std::thread::sleep(Duration::from_millis(250));
+                retried = true;
+                pause();
             }
             Err(e) => return Err(e),
         }
     }
+    if retried {
+        app.set_menu(super::menu::build(app.handle())?)?;
+    }
+    Ok(())
+}
+
+/// The WebView2 profile Tauri gives the window (`app_local_data_dir`, which
+/// WebView2 extends with `EBWebView`) is held by a browser process: its
+/// `lockfile` cannot be opened exclusively.
+#[cfg(windows)]
+fn webview_profile_busy<R: Runtime>(app: &tauri::App<R>) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    use tauri::Manager;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    let Ok(dir) = app.path().app_local_data_dir() else {
+        return false;
+    };
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(dir.join("EBWebView").join("lockfile"))
+        .is_err_and(|e| e.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
 }
 
 /// Debug builds only: set, a refused launch prints its refusal and shows no
@@ -210,6 +246,20 @@ pub fn window_state<R: Runtime>(launch: &LaunchOptions) -> Option<TauriPlugin<R>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Windows overlay repeats the main window's configuration (a JSON
+    /// merge replaces the array whole), only leaving its creation to the
+    /// setup hook.
+    #[test]
+    fn the_windows_window_config_matches_the_base_one() {
+        let windows = |text: &str| -> serde_json::Value {
+            serde_json::from_str::<serde_json::Value>(text).unwrap()["app"]["windows"].clone()
+        };
+        let mut base = windows(include_str!("../../tauri.conf.json"));
+        let overlay = windows(include_str!("../../tauri.windows.conf.json"));
+        base[0]["create"] = false.into();
+        assert_eq!(overlay, base);
+    }
 
     /// The queued links as `take_links` routes them without a session.
     fn routed(shell: &super::super::Shell) -> Vec<super::super::links::LinkRoute> {
