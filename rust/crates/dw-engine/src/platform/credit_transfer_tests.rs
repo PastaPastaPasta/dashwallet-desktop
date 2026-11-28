@@ -488,7 +488,10 @@ fn the_transfer_is_recorded_before_it_is_sent() {
         let (k, signed) = s.withdrawal_nonces.unconfirmed(id(ME)).expect("recorded");
         assert_eq!(k, nonce_of(t));
         let st_hash = t.transaction_id().unwrap();
-        assert_eq!(signed, vec![Signed::Transfer { st_hash }]);
+        assert!(
+            matches!(signed.as_slice(), [Signed::Transfer { st_hash: h, .. }] if *h == st_hash),
+            "{signed:?}"
+        );
     }));
     w.net.answer(Answer::Applied { fee: TRANSFER_FEE });
     w.send(DASH).unwrap();
@@ -520,6 +523,80 @@ fn a_restart_keeps_the_decision() {
     w.send(DASH).unwrap();
     assert_eq!(nonce_of(&w.net.sent()[2]), k + 1);
     assert_eq!(w.executed(), 2);
+}
+
+/// #994, another device: a write of the same identity from another wallet
+/// takes N just before this transfer reaches Drive, which refuses it. N
+/// used is no evidence this transfer moved anything: it is never reported
+/// as done, no credits moved, and the next transfer signs past N and
+/// executes once.
+#[test]
+fn a_nonce_another_device_used_is_not_this_transfer() {
+    let w = World::new(10 * DASH);
+    let net = Arc::downgrade(&w.net);
+    *w.net.before_send.lock().unwrap() = Some(Box::new(move |t: &StateTransition| {
+        net.upgrade().unwrap().other_write(nonce_of(t));
+    }));
+    w.net.answer(Answer::Applied { fee: TRANSFER_FEE });
+    let to = w.own();
+    let first = w.send(DASH).unwrap_err();
+    let t = w.net.sent()[0].clone();
+    assert_eq!(first, unknown(&t), "never done");
+    assert_eq!(w.executed(), 0);
+    assert_eq!(w.net.address_credits_now(parse(&to).unwrap()), 0);
+
+    *w.net.before_send.lock().unwrap() = None;
+    let out = w.send(DASH).unwrap();
+    assert_eq!(nonce_of(&w.net.sent()[1]), nonce_of(&t) + 1);
+    assert_eq!(out.transition, hash(&w.net.sent()[1]));
+    assert_eq!(w.executed(), 1);
+    assert_eq!(w.net.address_credits_now(parse(&to).unwrap()), DASH);
+}
+
+/// #994, a restart: the session's nonce record is gone, and the first
+/// nonce read comes from a node behind the transfer that executed at N
+/// before the restart. The next transfer signs at N, which Drive refuses;
+/// read back current, N is used, by the earlier transfer. That is not
+/// this one executing: it is never reported as done, and only the first
+/// transfer's credits moved.
+#[test]
+fn a_restart_and_a_lagging_read_never_report_a_refused_transfer_done() {
+    let w = World::new(10 * DASH);
+    let before = w.net.snapshot();
+    w.net.answer(Answer::Applied { fee: TRANSFER_FEE });
+    let to = parse(&w.own()).unwrap();
+    w.send(DASH).unwrap();
+    let k = nonce_of(&w.net.sent()[0]);
+    restart(&w);
+    w.net.lag_for(before, 1);
+    let second = w.send(2 * DASH).unwrap_err();
+    let t = w.net.sent()[1].clone();
+    assert_eq!(nonce_of(&t), k, "signed at the used nonce");
+    assert_eq!(second, unknown(&t), "never done");
+    assert_eq!(w.executed(), 1);
+    assert_eq!(w.net.address_credits_now(to), DASH);
+
+    w.send(2 * DASH).unwrap();
+    assert_eq!(nonce_of(&w.net.sent()[2]), k + 1);
+    assert_eq!(w.net.address_credits_now(to), 3 * DASH);
+}
+
+/// #994: a used nonce and an unrelated deposit to the recipient are not
+/// the transfer either, while the identity's credits show nothing of it.
+#[test]
+fn a_deposit_beside_another_write_is_not_this_transfer() {
+    let w = World::new(10 * DASH);
+    let to = parse(&w.own()).unwrap();
+    let net = Arc::downgrade(&w.net);
+    *w.net.before_send.lock().unwrap() = Some(Box::new(move |t: &StateTransition| {
+        let net = net.upgrade().unwrap();
+        net.other_write(nonce_of(t));
+        net.deposit(to, DASH);
+    }));
+    w.net.answer(Answer::Applied { fee: TRANSFER_FEE });
+    let first = w.send(DASH).unwrap_err();
+    assert_eq!(first, unknown(&w.net.sent()[0]));
+    assert_eq!(w.executed(), 0);
 }
 
 /// The mainnet flag (`platform_address_sends`): on mainnet, at a protocol

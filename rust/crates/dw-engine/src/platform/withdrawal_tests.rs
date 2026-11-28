@@ -316,6 +316,8 @@ pub(crate) struct FakeWithdrawals {
     pub(crate) before_send: Mutex<Option<Box<dyn Fn(&StateTransition) + Send>>>,
     /// The document reads fail.
     reads_fail: Mutex<bool>,
+    /// The Platform addresses' credits.
+    addresses: Mutex<BTreeMap<PlatformAddress, u64>>,
 }
 
 fn withdrawal_of(transition: &StateTransition) -> &IdentityCreditWithdrawalTransition {
@@ -350,6 +352,7 @@ impl FakeWithdrawals {
             transfers: Mutex::default(),
             before_send: Mutex::default(),
             reads_fail: Mutex::new(false),
+            addresses: Mutex::default(),
         })
     }
 
@@ -416,6 +419,22 @@ impl FakeWithdrawals {
         self.used.lock().unwrap().insert(nonce);
     }
 
+    /// `credits` reach Platform address `to` from elsewhere.
+    pub(crate) fn deposit(&self, to: PlatformAddress, credits: u64) {
+        *self.addresses.lock().unwrap().entry(to).or_default() += credits;
+        *self.height.lock().unwrap() += 1;
+    }
+
+    /// Platform address `to`'s credits.
+    pub(crate) fn address_credits_now(&self, to: PlatformAddress) -> u64 {
+        self.addresses
+            .lock()
+            .unwrap()
+            .get(&to)
+            .copied()
+            .unwrap_or(0)
+    }
+
     /// Drive executes `transition` by its nonce rule: the nonce taken, the
     /// credits and `fee` charged, the document written. False when Drive
     /// refuses it.
@@ -433,6 +452,10 @@ impl FakeWithdrawals {
             *balance = Some(after);
             self.used.lock().unwrap().insert(t.nonce());
             *self.height.lock().unwrap() += 1;
+            let mut addresses = self.addresses.lock().unwrap();
+            for (to, paid) in t.recipient_addresses() {
+                *addresses.entry(*to).or_default() += paid;
+            }
             self.transfers.lock().unwrap().push(transition.clone());
             return true;
         }
@@ -561,6 +584,10 @@ impl WithdrawNet for FakeWithdrawals {
         let documents = self.documents.lock().unwrap();
         let document = documents.iter().find(|d| d.id() == id).cloned();
         Ok((document, *self.height.lock().unwrap()))
+    }
+
+    async fn address_credits(&self, to: PlatformAddress) -> Result<(u64, u64), PlatformError> {
+        Ok((self.address_credits_now(to), *self.height.lock().unwrap()))
     }
 
     async fn withdrawals(
