@@ -84,9 +84,13 @@ describe("openLinkText with only: appConnect", () => {
     }
   });
 
-  it("refuses invitation links without calling routeLink so they are never stashed", async () => {
+  it.each([
+    "dashpay://invite?c=secret",
+    "https://invitations.dashpay.io/applink?c=secret",
+    "https://dashpay.onelink.me/abc?af_dp=dashpay%3A%2F%2Finvite%3Fc%3Dsecret",
+  ])("refuses invitation links without calling routeLink so they are never stashed", async (text) => {
     const api = makeApi();
-    const why = await openLinkText(api, "testnet", "dashpay://invite?c=secret", { only: "appConnect" });
+    const why = await openLinkText(api, "testnet", text, { only: "appConnect" });
     expect(why).toContain("dashpay://connect");
     expect(api.routeLink).not.toHaveBeenCalled();
     expect(ui.get().appConnect).toBeNull();
