@@ -6887,11 +6887,12 @@ fn an_unused_coin_held_beside_a_locked_winner_awaits_it_until_chainlocked() {
     );
 }
 
-/// #749: D, held beside a ChainLocked winner that does not spend it, comes
-/// back once the scan has passed D's block and the store has no spend of
-/// it. The hold note is gone after a restart, and D is offered.
+/// #749: D, held beside a ChainLocked winner that does not spend it, after
+/// the scan has passed D's block with no spend of it. C spent D across the
+/// restart before its drop, so a lock on D may have been heard then and
+/// lost: D stays held, as before the release, also after a restart.
 #[test]
-fn a_held_coin_a_chainlocked_scan_proves_unspent_comes_back() {
+fn a_held_coin_spent_across_a_restart_stays_held_after_a_chainlocked_scan() {
     let (_dir, engine, session, id, d, paid, w) = child_dropped_holding_d_beside_its_winner();
     let funding = (session.hub.history.get(&id, &paid.txid()))
         .and_then(|e| e.context.block_info().map(|b| (b.height(), b.block_hash())))
@@ -6906,14 +6907,17 @@ fn a_held_coin_a_chainlocked_scan_proves_unspent_comes_back() {
     reload_with_headers(&engine, &session, id, &chain);
     reconciled(&engine, &session, id);
     assert!(
-        !crate::tx_actions::dropped_holds(&session.live().unwrap().appdb, id)
+        crate::tx_actions::dropped_holds(&session.live().unwrap().appdb, id)
             .unwrap()
             .contains(&d)
-            && !session.hub.dropped_holds(id).contains(&d),
-        "the hold is gone"
+            && session.hub.dropped_holds(id).contains(&d),
+        "the hold stays"
     );
-    assert!(held(&engine, &session, id).contains(&d), "D is credited");
-    assert!(spendable(&engine, &session, id, d), "D is offered");
+    assert!(
+        !held(&engine, &session, id).contains(&d),
+        "D isn't credited"
+    );
+    assert!(!spendable(&engine, &session, id, d), "D isn't offered");
 }
 
 /// #938: C spends P's change and D. P is swept, then P itself is mined and
@@ -7036,11 +7040,12 @@ fn a_lock_heard_before_the_hold_blocks_its_release() {
     );
 }
 
-/// A dropped child that spends two outputs of its own funding comes back
-/// once its parent's winner is ChainLocked. The sibling output is not a
-/// swept parent.
+/// A dropped child that spends two outputs of its own funding, stored
+/// across a restart, after its parent's winner is ChainLocked: the sibling
+/// output is not a swept parent, but the child spent D before the restart,
+/// so D stays held, as before the release.
 #[test]
-fn a_held_coin_beside_a_second_own_input_comes_back_once_its_winner_is_final() {
+fn a_held_coin_beside_a_second_own_input_spent_across_a_restart_stays_held() {
     let (_dir, engine, session, id, paid) = funded_wallet_and_funding();
     let (a, d, e) = (
         OutPoint::new(paid.txid(), 0),
@@ -7084,16 +7089,17 @@ fn a_held_coin_beside_a_second_own_input_comes_back_once_its_winner_is_final() {
     reconciled(&engine, &session, id);
     let after = session.hub.dropped_holds(id);
     assert!(
-        held_before.contains(&d) && !after.contains(&d) && spendable(&engine, &session, id, d),
+        held_before.contains(&d) && after.contains(&d) && !spendable(&engine, &session, id, d),
         "held_before={held_before:?} after={after:?} d_offered={}",
         spendable(&engine, &session, id, d)
     );
 }
 
-/// An InstantSend payment to this wallet, mined below the ChainLock, does
-/// not keep a different held coin from coming back.
+/// An InstantSend payment to this wallet, mined below the ChainLock, beside
+/// a coin a child spent across a restart: D stays held and reported held,
+/// in the session and after a restart, as before the release.
 #[test]
-fn an_own_locked_payment_does_not_block_a_release_for_the_session() {
+fn an_own_locked_payment_beside_a_coin_spent_across_a_restart_keeps_it_held() {
     let (_dir, engine, session, id, d, paid, w) = child_dropped_holding_d_beside_its_winner();
     let fund = (session.hub.history.get(&id, &paid.txid()))
         .and_then(|e| e.context.block_info().map(|b| (b.height(), b.block_hash())))
@@ -7122,7 +7128,7 @@ fn an_own_locked_payment_does_not_block_a_release_for_the_session() {
         spendable(&engine, &session, id, d),
     );
     assert!(
-        !in_session.0 && in_session.2 == (0, 0, false) && !restarted.0 && restarted.1,
+        in_session.0 && !in_session.1 && in_session.2.2 && restarted.0 && !restarted.1,
         "in_session(held, offered, report)={in_session:?} restarted(held, offered)={restarted:?}"
     );
 }
