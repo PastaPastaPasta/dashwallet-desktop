@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Dash Wallet",
+        "title": "DashPay Desktop",
         "width": 1280,
         "height": 820,
         "minWidth": 920,
@@ -95,7 +95,7 @@
     "category": "Finance",
     "publisher": "Dash Wallet Desktop contributors",
     "homepage": "https://github.com/PastaPastaPasta/dashwallet-desktop",
-    "shortDescription": "Dash Wallet",
+    "shortDescription": "DashPay Desktop",
     "longDescription": "The Dash wallet with DashPay, on the desktop.",
     "copyright": "Copyright (c) Dash Wallet Desktop contributors. MIT license.",
     "license": "MIT",
@@ -107,6 +107,8 @@
       "icons/icon.ico"
     ],
     "macOS": {
+      "bundleName": "DashPay Desktop",
+      "infoPlist": "Info.plist",
       "signingIdentity": "-"
     },
     "windows": {
