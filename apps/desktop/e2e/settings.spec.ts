@@ -48,7 +48,6 @@ test.describe("General", () => {
     // The exact amount: every decimal of mDASH (five), trailing zeros trimmed to two.
     await expect(page.getByTestId("hero-amount")).toContainText(/^\d[\d ]*\.\d{2,5}\s?mtDASH$/);
     await page.getByTestId("sidebar-pay").click();
-    await page.getByTestId("pay-tabs-address").click();
     await expect(page.getByText("Amount (mtDASH)")).toBeVisible();
     await page.getByTestId("pay-amount").fill("0.123456");
     await expect(page.getByText("Enter an amount in mDASH, for example 0.25.")).toBeVisible();
@@ -59,7 +58,6 @@ test.describe("General", () => {
     await settings(page, "general");
     await page.getByTestId("settings-subtract-fee").check();
     await page.getByTestId("sidebar-pay").click();
-    await page.getByTestId("pay-tabs-address").click();
     await expect(page.getByTestId("pay-subtract-fee")).toBeChecked();
     await page.getByTestId("pay-address").fill(PAYEE);
     await page.getByTestId("pay-amount").fill("0.1");
@@ -374,6 +372,36 @@ test.describe("Wallets", () => {
       expect(await world(page, (w) => w.wallets.length)).toBe(2);
     });
   }
+
+  test("settings_removal_of_a_wallet_whose_held_coin_now_awaits_shows_the_waiting_text_before_confirming", async ({ page }) => {
+    await settings(page, "wallets", "two-wallets");
+    await page.getByTestId(`${B}-remove`).click();
+    await expect(page.getByTestId("settings-remove-sheet")).toBeVisible();
+    // heldAwaiting becomes true while the user is already in Settings.
+    await page.evaluate(() => {
+      const w = window.__dwFixture!.world.wallets[1].summary;
+      w.balances = { ...w.balances!, heldUnfinished: 50_000_000, heldAwaiting: true };
+    });
+    await page.getByTestId("settings-remove-passphrase-field").fill(PASS);
+    await page.getByTestId("settings-remove-passphrase-submit").click();
+    await expect(page.getByTestId("settings-remove-sheet")).toContainText("Wait before removing this wallet");
+    await expect(page.getByTestId("settings-remove-awaiting")).toContainText("isn't final on the network yet");
+    await expect(page.getByTestId("settings-remove-anyway")).toHaveText("Remove anyway");
+    // Cancel leaves the wallet in place.
+    await page.getByTestId("settings-remove-awaiting-cancel").click();
+    await expect(page.getByTestId("settings-remove-sheet")).toHaveCount(0);
+    await expect(page.getByTestId(B)).toBeVisible();
+    expect(await world(page, (w) => w.wallets.length)).toBe(2);
+
+    // Confirming "Remove anyway" removes the wallet.
+    await page.getByTestId(`${B}-remove`).click();
+    await page.getByTestId("settings-remove-passphrase-field").fill(PASS);
+    await page.getByTestId("settings-remove-passphrase-submit").click();
+    await expect(page.getByTestId("settings-remove-awaiting")).toBeVisible();
+    await page.getByTestId("settings-remove-anyway").click();
+    await expect(page.getByTestId("settings-wallets-notice")).toContainText("Savings");
+    await expect(page.getByTestId(B)).toHaveCount(0);
+  });
 
   test("IOS111_xpubWithQRCode_and_QT114_watchOnlyFromIt", async ({ page }) => {
     await settings(page, "wallets");

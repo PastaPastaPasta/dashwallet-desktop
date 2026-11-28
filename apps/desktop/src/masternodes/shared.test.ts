@@ -13,6 +13,7 @@ import {
   debitParts,
   grantCap,
   handoffLine,
+  sentRowLine,
   isIpv4Service,
   mainnetHoldsBack,
   NO_SENDS,
@@ -235,6 +236,13 @@ describe("sign and send copy", () => {
     expect(handoffLine({ ...coordinator({ kind: "combined" }, "send"), lastError: "send.no_peers" }, refused)).toBeNull();
   });
 
+  it("never reads a refused hand-off as waiting for its confirmation", () => {
+    const sent = coordinator({ kind: "sent" }, "wait");
+    expect(sentRowLine(sent)).toBe("Sent · waiting for 1 confirmation");
+    for (const code of REFUSED_HANDOFF) expect(sentRowLine({ ...sent, lastError: code }), code).toBe("The last send didn't reach the network");
+    for (const code of ["send.broadcast_unknown", "send.resend_in_progress", "send.some_new_code"]) expect(sentRowLine({ ...sent, lastError: code }), code).toBe("Sent · waiting for 1 confirmation");
+  });
+
   it("words an unknown hand-off in its own lower-case sentence, never Pay's", () => {
     const sent = coordinator({ kind: "sent" }, "wait");
     const line = (lastError: string) => handoffLine({ ...sent, lastError }, () => "Pay's payment sentence: never used.");
@@ -282,7 +290,7 @@ describe("sign and send copy", () => {
 
   it("reads as refused exactly the codes the engine does", () => {
     const rust = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-    const list = (src: string, name: string) => [...(new RegExp(`${name}: &\\[&str\\] = &\\[([^\\]]*)\\]`).exec(src)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    const list = (src: string, name: string) => [...(new RegExp(`${name}: &\\[&str\\] =\\s*&\\[([^\\]]*)\\]`).exec(src)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
     const inherited = list(rust("../../../../rust/crates/dw-appdb/src/shared_sessions.rs"), "INHERITED_REFUSED_CODES");
     const since = list(rust("../../../../rust/crates/dw-engine/src/send/mod.rs"), "REFUSED_SINCE_INHERITED");
     expect(inherited.length).toBeGreaterThan(0);
