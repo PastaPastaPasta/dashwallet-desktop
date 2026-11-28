@@ -159,6 +159,15 @@ const RESEND_HANDOFF: std::time::Duration = std::time::Duration::from_secs(2);
 /// Settings key prefix (wallet scope) of an abandoned transaction; the
 /// value is its consensus hex.
 const ABANDONED_PREFIX: &str = "abandoned:";
+
+/// Why a resend of a payment that spends a held output of a returning
+/// abandoned transaction (`crate::returned_hold`) is refused.
+const RESEND_HELD: &str = "This payment uses a coin that DashPay Desktop holds back until the payment that sent it has more confirmations. Try again later.";
+
+/// The key of `txid`'s abandon mark.
+pub(crate) fn abandoned_key(txid: &Txid) -> String {
+    format!("{ABANDONED_PREFIX}{txid}")
+}
 const ABANDON_RELEASE_PREFIX: &str = "abandon_release:";
 /// A transaction this app dropped as one that can never confirm, or built
 /// on one (#739): a load seeds the walk of what to drop with it, and never
@@ -2884,18 +2893,21 @@ impl NetworkSession {
                 .filter(|row| (row.vout as usize) < entry.tx.output.len())
                 .map(|row| OutPoint::new(txid, row.vout))
                 .collect();
-            let withheld_outputs = {
+            let (withheld_outputs, spends_held) = {
                 let wm = live.manager.wallet_manager_arc();
                 let wm = wm.read().await;
-                (wm.get_wallet_info(&wallet.0))
-                    .map(|i| this.hub.excluded_coins(wallet, &i.core_wallet))
+                let core = wm.get_wallet_info(&wallet.0).map(|i| &i.core_wallet);
+                let withheld = (core.map(|c| this.hub.excluded_coins(wallet, c)))
                     .unwrap_or_default()
                     .into_iter()
                     .filter(|(o, r)| {
                         o.txid == txid && *r == crate::ExclusionReason::PendingUnproven
                     })
                     .map(|(o, _)| o)
-                    .collect()
+                    .collect();
+                let held = (core.map(|c| this.hub.returned_held(wallet, c))).unwrap_or_default();
+                let spends = (entry.tx.input.iter()).any(|i| held.contains(&i.previous_output));
+                (withheld, spends)
             };
             Ok(TxDetailExtras {
                 txid: txid.to_string(),
@@ -2911,6 +2923,7 @@ impl NetworkSession {
                 can_abandon: f.abandon_refusal().is_none(),
                 can_resend: (f.resend_refusal().is_none()
                     || this.can_restart_abandoned_sweep(wallet, txid, &f).await)
+                    && !spends_held
                     && !this.is_invoice_payment(wallet, txid).await?,
                 dust_locked_outputs,
                 withheld_outputs,
@@ -5390,6 +5403,24 @@ impl NetworkSession {
         reads
     }
 
+    /// Whether `tx` spends an output of wallet `wallet` held because the
+    /// abandoned transaction that sent it came back (`crate::returned_hold`):
+    /// a resend or replay never hands such an output out again.
+    async fn spends_returned_hold(
+        &self,
+        manager: &Manager,
+        wallet: WalletId,
+        tx: &Transaction,
+    ) -> bool {
+        let wm = manager.wallet_manager_arc();
+        let wm = wm.read().await;
+        let Some(info) = wm.get_wallet_info(&wallet.0) else {
+            return false;
+        };
+        let held = self.hub.returned_held(wallet, &info.core_wallet);
+        (tx.input.iter()).any(|i| held.contains(&i.previous_output))
+    }
+
     /// dash-qt "Resend transaction" (QT-091): hands the stored transaction
     /// to the SPV client again. Returns once handed over (or `NoPeers` when
     /// dash-spv refused to send it); the network's verdict is only logged.
@@ -5459,6 +5490,9 @@ impl NetworkSession {
         }
         if let Some(r) = activity_resend_refusal(&f, manager.spv().is_started(), peers) {
             return Err(r.into());
+        }
+        if self.spends_returned_hold(&manager, wallet, &entry.tx).await {
+            return Err(EngineError::InvalidArgument(RESEND_HELD.into()));
         }
         #[cfg(test)]
         let pause = self.hub.pause_resend.lock().unwrap().take();

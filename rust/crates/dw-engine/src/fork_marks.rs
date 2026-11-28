@@ -155,7 +155,7 @@ impl ForkMarker {
         }
     }
 
-    fn appdb(&self) -> Result<std::sync::Arc<AppDb>, String> {
+    pub(crate) fn appdb(&self) -> Result<std::sync::Arc<AppDb>, String> {
         self.appdb
             .upgrade()
             .ok_or_else(|| "the app database is closed".to_owned())

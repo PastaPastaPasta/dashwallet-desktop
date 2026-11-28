@@ -1280,6 +1280,7 @@ impl NetworkSession {
         self.hub.release_settled(id, waiting);
         let released = self.hub.settle_rescan_holds(id, Some(synced));
         self.forget_released_holds(id, released).await;
+        self.store_returned_releases(id, core).await;
         drop(wm);
     }
 
@@ -1301,6 +1302,25 @@ impl NetworkSession {
         let rows = keys.into_iter().map(|k| (k, None)).collect();
         if let Err(e) = self.write_marks(id, rows).await {
             tracing::warn!(wallet = %id, error = %e, "could not drop the marks of coins whose rescan is back");
+        }
+    }
+
+    /// Stores that the holds of wallet `id`'s returning abandoned outputs
+    /// `core` now releases are released (`crate::returned_hold`). One whose
+    /// mark is not stored is released again at the next read.
+    pub(crate) async fn store_returned_releases(
+        &self,
+        id: WalletId,
+        core: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
+    ) {
+        let released = self.hub.settle_returned_holds(id, core);
+        if released.is_empty() {
+            return;
+        }
+        tracing::info!(wallet = %id, coins = released.len(), "released the holds of a returning abandoned transaction's outputs");
+        let rows = crate::returned_hold::released_marks(&released);
+        if let Err(e) = self.write_marks(id, rows).await {
+            tracing::warn!(wallet = %id, error = %e, "could not store that returning abandoned outputs are released");
         }
     }
 

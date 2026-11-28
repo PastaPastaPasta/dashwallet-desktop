@@ -60,6 +60,7 @@ mod restore;
 mod restore_order_tests;
 #[cfg(test)]
 mod restore_tests;
+mod returned_hold;
 pub(crate) mod send;
 mod session;
 #[cfg(test)]

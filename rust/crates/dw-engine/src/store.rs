@@ -274,6 +274,18 @@ impl PlatformWalletPersistence for WalletStore {
             }
             return Err(PersistenceError::backend(e));
         }
+        let returned = crate::returned_hold::before_store(
+            || self.forks.appdb(),
+            WalletId(wallet_id),
+            &changeset,
+        );
+        if let Err(e) = returned {
+            tracing::error!(wallet = %WalletId(wallet_id), error = %e, "a batch bringing back an abandoned transaction is not stored: its outputs' holds could not be stored");
+            if core && let Some(replay) = replay() {
+                replay.note_store_failed(WalletId(wallet_id));
+            }
+            return Err(PersistenceError::backend(e));
+        }
         let mined = crate::fork_marks::mined_again(&changeset);
         if let Err(e) = self.inner.store(wallet_id, changeset) {
             if core && let Some(replay) = replay() {

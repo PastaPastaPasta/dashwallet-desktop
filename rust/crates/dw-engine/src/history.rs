@@ -1668,6 +1668,9 @@ pub(crate) struct WalletHistory {
     /// (`crate::rescan_hold`), from their marks at the open and as each
     /// gives one back; one released goes.
     pub rescan_holds: BTreeMap<OutPoint, crate::rescan_hold::RescanHold>,
+    /// The stored holds of the outputs of abandoned transactions that came
+    /// back (`crate::returned_hold`), held or released.
+    pub returned_holds: BTreeMap<OutPoint, crate::returned_hold::ReturnedHold>,
     /// Transactions key-wallet held this session: its records when the
     /// history was filled at open and each one its events named since.
     /// Records only read from storage are not among them (platform-wallet

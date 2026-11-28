@@ -1664,3 +1664,151 @@ fn reset_chain_data_forgets_a_conflict_kept_for_its_chain_lock_until_its_block_i
     assert!(held(&engine, &session, id).contains(&change), "D beat C");
     assert!(spendable(&engine, &session, id, change));
 }
+
+/// When C's InstantSend lock reached the wallet: with C, before the
+/// restart, or after P came back, when nothing the session knows names C
+/// (dash-spv keeps a lock for an unknown transaction, and asks for C only
+/// while it remembers it).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum SpendLock {
+    BeforePayment,
+    AfterPayment,
+}
+
+/// Whether wallet `id`'s hold of `coin` is stored as released.
+fn hold_released(session: &NetworkSession, id: WalletId, coin: OutPoint) -> bool {
+    let appdb = Arc::clone(&session.live().unwrap().appdb);
+    let holds = crate::returned_hold::load(&appdb, id).unwrap();
+    holds.get(&coin) == Some(&crate::returned_hold::ReturnedHold::Released)
+}
+
+/// P's change is neither counted nor offered, and shown as pending.
+fn assert_change_held(
+    engine: &Engine,
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+    change: OutPoint,
+    value: u64,
+    state: &str,
+) {
+    assert!(
+        held(engine, session, id).contains(&change),
+        "{state}: key-wallet holds P's change unspent"
+    );
+    assert!(
+        !spendable(engine, session, id, change),
+        "{state}: P's change is offered"
+    );
+    let b = super::balances(session, id);
+    assert!(b.withheld >= value, "{state}: P's change is counted: {b:?}");
+}
+
+/// #1267: the user abandoned P, which was live, and another device spent
+/// P's change in C, which the wallet held back. After a restart nothing
+/// passes C to the wallet again when P comes back by its lock: P's change
+/// is held, across another restart, until C's block shows it spent.
+fn returning_change_is_held_after_a_restart(order: SpendLock) {
+    let Abandoned {
+        _dir,
+        engine,
+        session,
+        id,
+        payment,
+        child,
+        ..
+    } = abandoned_change_and_its_spend(vec![]);
+    let change = change_of(&payment, &own_scripts(&engine, &session, id));
+    let value = payment.output[change.vout as usize].value;
+    let c = child.clone();
+    deliver(&engine, &session, id, move |wm| {
+        Box::pin(async move {
+            let lock = (order == SpendLock::BeforePayment).then(|| lock_for(&c));
+            let held_back = wm.process_mempool_transaction(&c, lock).await;
+            assert!(!held_back.is_relevant, "P's change is unknown");
+        })
+    });
+
+    let session = reopen(&engine, session);
+    let p = payment.clone();
+    deliver(&engine, &session, id, move |wm| {
+        Box::pin(async move {
+            let back = wm.process_mempool_transaction(&p, Some(lock_for(&p))).await;
+            assert!(back.is_relevant, "P comes back by its lock");
+        })
+    });
+    assert_change_held(&engine, &session, id, change, value, "P is back");
+    wait_stored(&session, id, &[payment.txid()]);
+
+    let session = reopen(&engine, session);
+    assert_change_held(&engine, &session, id, change, value, "after a restart");
+    assert!(!hold_released(&session, id, change));
+
+    super::mined(&engine, &session, id, TIP + 1, vec![child.clone()]);
+    engine.block_on(session.reread_balances(id));
+    assert!(
+        !held(&engine, &session, id).contains(&change),
+        "C's block spends P's change"
+    );
+    assert!(hold_released(&session, id, change), "the hold is released");
+    assert_eq!(super::balances(&session, id).withheld, 0);
+}
+
+#[test]
+fn a_returning_abandoned_payments_change_is_held_after_a_restart_spend_locked_first() {
+    returning_change_is_held_after_a_restart(SpendLock::BeforePayment);
+}
+
+#[test]
+fn a_returning_abandoned_payments_change_is_held_after_a_restart_spend_locked_after() {
+    returning_change_is_held_after_a_restart(SpendLock::AfterPayment);
+}
+
+/// #1267: with no spend of P's change ever seen, its hold is released only
+/// once P's block is under a ChainLock `returned_hold::RELEASE_DEPTH`
+/// blocks deep; no ChainLock, or one less deep, keeps it.
+#[test]
+fn a_returning_abandoned_payments_change_is_released_only_by_a_deep_enough_chain_lock() {
+    use crate::returned_hold::RELEASE_DEPTH;
+    let Abandoned {
+        _dir,
+        engine,
+        session,
+        id,
+        payment,
+        ..
+    } = abandoned_change_and_its_spend(vec![]);
+    let change = change_of(&payment, &own_scripts(&engine, &session, id));
+    let value = payment.output[change.vout as usize].value;
+    let session = reopen(&engine, session);
+    let mined_at = TIP + 1;
+    super::mined(&engine, &session, id, mined_at, vec![payment.clone()]);
+    engine.block_on(session.reread_balances(id));
+    assert_change_held(&engine, &session, id, change, value, "P is mined");
+
+    let chain_lock = |height: u32| {
+        let lock = ChainLock {
+            block_height: height,
+            block_hash: dashcore::BlockHash::from_byte_array([height as u8; 32]),
+            signature: BLSSignature::from([0; 96]),
+        };
+        deliver(&engine, &session, id, move |wm| {
+            Box::pin(async move {
+                wm.update_wallet_synced_height(&id.0, height);
+                wm.apply_chain_lock(lock);
+            })
+        });
+        engine.block_on(session.reread_balances(id));
+    };
+    chain_lock(mined_at + RELEASE_DEPTH - 2);
+    assert_change_held(&engine, &session, id, change, value, "one block short");
+    assert!(!hold_released(&session, id, change));
+
+    chain_lock(mined_at + RELEASE_DEPTH - 1);
+    assert!(spendable(&engine, &session, id, change), "released");
+    assert!(hold_released(&session, id, change));
+    let session = reopen(&engine, session);
+    assert!(
+        spendable(&engine, &session, id, change),
+        "released across a restart"
+    );
+}

@@ -4335,8 +4335,10 @@ fn stored_row(session: &NetworkSession, id: WalletId, outpoint: OutPoint) -> Opt
 /// child's change on to the wallet. Abandoning the payment takes the
 /// grandchild through the abandoned child and leaves no claim on the
 /// child's change in the store: once the payment and the child are mined
-/// without the grandchild, the change is held exactly once, counted and
-/// offered, after a restart too.
+/// without the grandchild, the change is held exactly once, after a restart
+/// too. The abandoned child came back by its block, so its change stays
+/// out of the balance and of spending (#1267) until that block is
+/// ChainLocked `RELEASE_DEPTH` deep; then it is counted and offered.
 #[test]
 fn abandoning_through_an_abandoned_child_leaves_its_change_unclaimed() {
     let (_dir, engine, session, id, paid) = wallet_funded_unmined();
@@ -4391,6 +4393,45 @@ fn abandoning_through_an_abandoned_child_leaves_its_change_unclaimed() {
     let mut session = session;
     for state in ["mined", "a restart after"] {
         if state != "mined" {
+            session = reopen(&engine, session);
+        }
+        let held = coins(&engine, &session, id);
+        assert_eq!(
+            held.iter().filter(|(o, _)| *o == left).count(),
+            1,
+            "{state}: the child's change is not held exactly once: {held:?}"
+        );
+        let b = balances(&session, id);
+        assert_eq!(
+            b.total + b.withheld,
+            held.iter().map(|(_, v)| v).sum::<u64>(),
+            "{state}: the balance and the withheld amount do not add up to the coins held"
+        );
+        assert!(
+            b.withheld >= value + 1_000,
+            "{state}: the returning child's change is counted: {b:?}"
+        );
+        assert!(
+            !spendable(&engine, &session, id, left),
+            "{state}: the returning child's change is offered"
+        );
+    }
+    let locked_at = TIP + 1 + crate::returned_hold::RELEASE_DEPTH - 1;
+    let chain_lock = dashcore::ChainLock {
+        block_height: locked_at,
+        block_hash: dashcore::BlockHash::from_byte_array([7; 32]),
+        signature: dashcore::bls_sig_utils::BLSSignature::from([0; 96]),
+    };
+    super::deliver(&engine, &session, id, move |wm| {
+        Box::pin(async move {
+            use platform_wallet::key_wallet_manager::WalletInterface;
+            wm.update_wallet_synced_height(&id.0, locked_at);
+            wm.apply_chain_lock(chain_lock);
+        })
+    });
+    engine.block_on(session.reread_balances(id));
+    for state in ["chain-locked deep enough", "a restart after"] {
+        if state != "chain-locked deep enough" {
             session = reopen(&engine, session);
         }
         let held = coins(&engine, &session, id);

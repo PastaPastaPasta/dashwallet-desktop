@@ -674,6 +674,8 @@ struct LoadedHistory {
     drop_inputs: BTreeMap<Txid, crate::tx_actions::OwnInputs>,
     /// [`crate::rescan_hold::load_for_open`].
     rescan_holds: BTreeMap<OutPoint, crate::rescan_hold::RescanHold>,
+    /// [`crate::returned_hold::load`].
+    returned_holds: BTreeMap<OutPoint, crate::returned_hold::ReturnedHold>,
     /// [`crate::fork_marks::load`].
     fork_marks: crate::fork_marks::ForkMarks,
     /// The marked records with an InstantSend lock stored for them.
@@ -828,6 +830,14 @@ impl NetworkSession {
                                 (spent.map(|o| (o, crate::rescan_hold::RescanHold::unread())).collect(), false)
                             }
                         };
+                    let (returned_holds, returned_read) =
+                        match crate::returned_hold::load(&appdb, wallet) {
+                            Ok(holds) => (holds, true),
+                            Err(e) => {
+                                tracing::warn!(%wallet, error = %e, "could not read the holds of returning abandoned transactions: only those the history shows are held");
+                                (BTreeMap::new(), false)
+                            }
+                        };
                     let (fork_marks, mut forks_read) = match (!fail_forks).then(|| crate::fork_marks::load(&appdb, wallet)) {
                         Some(Ok(marks)) => (marks, true),
                         Some(Err(e)) => {
@@ -907,12 +917,14 @@ impl NetworkSession {
                         abandoned,
                         drop_inputs,
                         rescan_holds,
+                        returned_holds,
                         fork_marks,
                         fork_locked,
                         forks_read,
                         sent,
                         complete: clean
                             && holds_read
+                            && returned_read
                             && forks_read
                             && dropped_read
                             && store_read
@@ -979,6 +991,7 @@ impl NetworkSession {
             abandoned,
             drop_inputs,
             rescan_holds,
+            returned_holds,
             mut fork_marks,
             fork_locked,
             forks_read,
@@ -1052,6 +1065,9 @@ impl NetworkSession {
                 h.fill_dropped_inputs(&drop_inputs);
                 for (coin, hold) in rescan_holds {
                     h.rescan_holds.entry(coin).or_insert(hold);
+                }
+                for (coin, hold) in returned_holds {
+                    h.returned_holds.entry(coin).or_insert(hold);
                 }
                 for (t, cause) in &dropped {
                     (h.drops).insert(*t, crate::history::DropInfo::new(*cause));

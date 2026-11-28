@@ -215,6 +215,7 @@ impl SessionHub {
         let skip = (self.skip_withhold).load(std::sync::atomic::Ordering::SeqCst);
         #[cfg(not(test))]
         let skip = false;
+        let chainlock = self.chainlock_height(core);
         let (withheld, kept) = self.history.read_wallets_with_locks(|histories, locks| {
             let retired = self.retired_invalid(histories);
             let mut withheld = pending_invalid_outputs(core, histories, retired);
@@ -224,6 +225,7 @@ impl SessionHub {
             if !skip {
                 withheld.extend(pending_unproven(core, h));
             }
+            withheld.extend(crate::returned_hold::split(h, core, chainlock).0);
             let mut kept = fork_kept_inputs(core, h, check_mined_locks.then_some(locks));
             kept.extend(recordless_lock_inputs(core, h));
             (withheld, kept)
@@ -236,6 +238,47 @@ impl SessionHub {
         );
         out.extend(kept.into_iter().map(|o| (o, ExclusionReason::ForkKeptLock)));
         out
+    }
+
+    /// The height of the highest ChainLock `core` applied or the session
+    /// heard of, if any.
+    pub(crate) fn chainlock_height(&self, core: &ManagedWalletInfo) -> Option<u32> {
+        (core.metadata.last_applied_chain_lock.as_ref())
+            .map(|c| c.block_height)
+            .max(self.tracker().chainlock_height())
+    }
+
+    /// Wallet `wallet`'s outputs of returning abandoned transactions held
+    /// now (`crate::returned_hold`), as `core` shows them.
+    pub(crate) fn returned_held(
+        &self,
+        wallet: WalletId,
+        core: &ManagedWalletInfo,
+    ) -> BTreeSet<OutPoint> {
+        let chainlock = self.chainlock_height(core);
+        (self.history).read_wallet(&wallet, |h| {
+            crate::returned_hold::split(h, core, chainlock).0
+        })
+    }
+
+    /// Marks released the holds of wallet `wallet`'s returning abandoned
+    /// outputs that [`crate::returned_hold::released`] lets go, as `core`
+    /// (read under the manager's lock) shows them. Returns those newly
+    /// released, whose marks the caller stores.
+    pub(crate) fn settle_returned_holds(
+        &self,
+        wallet: WalletId,
+        core: &ManagedWalletInfo,
+    ) -> BTreeSet<OutPoint> {
+        let chainlock = self.chainlock_height(core);
+        self.history.with_wallet(wallet, |h| {
+            let (_, gone) = crate::returned_hold::split(h, core, chainlock);
+            for o in &gone {
+                h.returned_holds
+                    .insert(*o, crate::returned_hold::ReturnedHold::Released);
+            }
+            gone
+        })
     }
 
     /// The share of wallet `wallet`'s excluded coins in `core`'s balances.
@@ -261,6 +304,8 @@ impl SessionHub {
                     || !self.retired_invalid(histories).is_empty()
                     || histories.get(id).is_some_and(|h| {
                         !h.rescan_holds.is_empty()
+                            || !h.returned_holds.is_empty()
+                            || h.txs.values().any(|e| e.abandoned && !e.is_abandoned())
                             || !h.fork_kept_locks.is_empty()
                             || !h.fork_kept_ancestor_inputs.is_empty()
                             || !h.uncertain_fork_spends.is_empty()

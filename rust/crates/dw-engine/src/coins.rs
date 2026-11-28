@@ -999,6 +999,7 @@ impl NetworkSession {
         (self.hub).apply_balance_read(id, core);
         let released = self.hub.settle_rescan_holds(id, Some(core.synced_height()));
         self.forget_released_holds(id, released).await;
+        self.store_returned_releases(id, core).await;
         drop(wm);
     }
 
