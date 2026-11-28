@@ -1839,3 +1839,283 @@ fn a_names_edit_of_a_wallet_gone_from_the_manager_does_not_panic() {
     let r = (d.engine).block_on(DashPay::edit_names(&d.wallet, &ask, |_, _| {}));
     assert_gone(r.map_err(|e| e.code()));
 }
+
+/// Adding a second username to an identity that already owns one charges
+/// the fee budget once, keeps the original username as primary until the
+/// user switches it, and treats a repeat call as idempotent without spending
+/// another grant.
+#[test]
+fn second_name_charges_fees_once_and_preserves_primary_until_chosen() {
+    let dir = dw_testutil::private_tempdir();
+    let mut f = Fixture::signing(dir.path(), &["alice"]);
+    f.with_identity(|m, p| {
+        m.set_dpns_names(
+            vec![DpnsNameInfo {
+                label: "alice".into(),
+                acquired_at: Some(1_000),
+            }],
+            p,
+        );
+    });
+    let net = Arc::new(FakeNet::available(false).balance(10 * NAME_FEE_BOUND));
+
+    let lease = f.lease(2 * NAME_FEE_BOUND);
+    assert_eq!(
+        f.register(&net, "alice2", &lease),
+        Ok(NameOutcome::Registered)
+    );
+    assert_eq!(net.submits(), 1);
+    assert_eq!(f.lease_view(&lease).budgets[0].spent, NAME_FEE_BOUND);
+    assert_eq!(f.labels().0, ["alice", "alice2"]);
+    assert_eq!(f.main_name().as_deref(), Some("alice"));
+    assert_eq!(
+        f.summary(),
+        (
+            vec!["alice".to_string(), "alice2".to_string()],
+            Some("alice".to_string()),
+            false,
+        )
+    );
+
+    // Repeating the second name (or the first) spends no grant and sends no write.
+    let fresh = f.grant(NAME_FEE_BOUND);
+    assert_eq!(
+        f.register(&net, "alice2", &fresh),
+        Ok(NameOutcome::Registered)
+    );
+    assert_eq!(
+        f.register(&net, "alice", &fresh),
+        Ok(NameOutcome::Registered)
+    );
+    assert_eq!(net.submits(), 1);
+    assert!(f.grant_unused(&fresh));
+    assert_eq!(f.lease_view(&lease).budgets[0].spent, NAME_FEE_BOUND);
+
+    // Switching primary to the second name persists across a session reopen.
+    f.pick("alice2").unwrap();
+    assert_eq!(f.main_name().as_deref(), Some("alice2"));
+    assert_eq!(f.summary().1.as_deref(), Some("alice2"));
+    f.reopen();
+    assert_eq!(f.main_name().as_deref(), Some("alice2"));
+    assert_eq!(f.summary().1.as_deref(), Some("alice2"));
+}
+
+/// Every refusal code on a second-name registration rejects before
+/// redeeming the grant or touching the existing username.
+#[test]
+fn second_name_refusal_codes_leave_existing_name_and_grant_intact() {
+    let dir = dw_testutil::private_tempdir();
+    let f = Fixture::signing(dir.path(), &["alice"]);
+    let grant = f.grant(NAME_FEE_BOUND);
+
+    // Invalid label (offline, through the public API).
+    let net = Arc::new(FakeNet::available(false));
+    assert_eq!(
+        f.code(
+            f.dp()
+                .register_name(identity_id(), "-bad".into(), grant.clone())
+        ),
+        "name.invalid"
+    );
+    assert!(f.grant_unused(&grant));
+
+    // Taken by another identity.
+    let taken = Arc::new(FakeNet::new(vec![taken_by(b58(9))]));
+    assert_eq!(
+        f.register(&taken, "bob2", &grant).unwrap_err().code(),
+        "name.taken"
+    );
+    assert!(f.grant_unused(&grant));
+
+    // Locked by a prior vote.
+    let locked = Arc::new(FakeNet::new(vec![Lookup::verdict(
+        NameAvailability::Locked,
+    )]));
+    assert_eq!(
+        f.register(&locked, "satoshi", &grant).unwrap_err().code(),
+        "name.locked"
+    );
+    assert!(f.grant_unused(&grant));
+
+    // Running contest past its join deadline.
+    let closed = Arc::new(FakeNet::new(vec![contest_with(
+        vec![id(9)],
+        Some(crate::events::unix_now().saturating_sub(60)),
+    )]));
+    assert_eq!(
+        f.register(&closed, "charlie", &grant).unwrap_err().code(),
+        "name.contest_open"
+    );
+    assert!(f.grant_unused(&grant));
+
+    // Insufficient credits on the identity.
+    let poor = Arc::new(FakeNet::available(false).balance(NAME_FEE_BOUND - 1));
+    assert_eq!(
+        f.register(&poor, "alice2", &grant).unwrap_err().code(),
+        "platform.insufficient_credits"
+    );
+    assert!(f.grant_unused(&grant));
+
+    // Grant cap below required credits.
+    let small = f.grant(NAME_FEE_BOUND - 1);
+    assert_eq!(
+        f.register(&net, "alice2", &small).unwrap_err().code(),
+        "platform.grant_exceeded"
+    );
+    assert!(f.grant_unused(&small));
+
+    // Invalid grant id.
+    assert_eq!(
+        f.register(&net, "alice2", "not-a-grant")
+            .unwrap_err()
+            .code(),
+        "platform.grant_invalid"
+    );
+
+    assert_eq!(
+        net.submits() + taken.submits() + locked.submits() + closed.submits() + poor.submits(),
+        0
+    );
+    assert_eq!(f.labels().0, ["alice"]);
+    assert_eq!(f.main_name().as_deref(), Some("alice"));
+
+    // A keyless identity that already owns a name is refused with identity.keys_missing.
+    let dir2 = dw_testutil::private_tempdir();
+    let keyless = Fixture::new(dir2.path(), &["alice"]);
+    assert_eq!(
+        keyless
+            .register(&net, "alice2", "no grant")
+            .unwrap_err()
+            .code(),
+        "identity.keys_missing"
+    );
+    assert_eq!(net.submits(), 0);
+}
+
+/// Concurrent second-name registrations for one identity serialize on its
+/// write lock so identity-contract nonces advance cleanly (preorder then
+/// domain per name) with zero overlapping submits.
+#[test]
+fn second_name_concurrent_writes_serialize_identity_nonces() {
+    use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+
+    struct NonceTrackingNet {
+        in_flight: AtomicU32,
+        max_in_flight: AtomicU32,
+        nonce: AtomicU64,
+        recorded: Mutex<Vec<(String, u64, u64)>>,
+    }
+
+    impl NameNet for NonceTrackingNet {
+        fn version(&self) -> &PlatformVersion {
+            PlatformVersion::latest()
+        }
+
+        async fn lookup(&self, check: &UsernameCheck) -> Result<Lookup, PlatformError> {
+            Ok(Lookup::verdict(NameAvailability::Available {
+                contested: check.contested,
+            }))
+        }
+
+        async fn contest_end(&self, _: &str) -> Option<u64> {
+            None
+        }
+
+        async fn balance(&self, _: Identifier) -> Result<Option<u64>, PlatformError> {
+            Ok(Some(10 * NAME_FEE_BOUND))
+        }
+
+        async fn submit(
+            &self,
+            _: &PlatformWallet,
+            _: Identifier,
+            label: &str,
+            _: Option<u64>,
+            _: &VaultIdentitySigner,
+        ) -> Result<(), PlatformError> {
+            let now = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max_in_flight.fetch_max(now, Ordering::SeqCst);
+            let preorder_nonce = self.nonce.fetch_add(1, Ordering::SeqCst) + 1;
+            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+            let domain_nonce = self.nonce.fetch_add(1, Ordering::SeqCst) + 1;
+            self.recorded
+                .lock()
+                .unwrap()
+                .push((label.to_owned(), preorder_nonce, domain_nonce));
+            self.in_flight.fetch_sub(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    let dir = dw_testutil::private_tempdir();
+    let f = Fixture::signing(dir.path(), &["alice"]);
+    let net = Arc::new(NonceTrackingNet {
+        in_flight: AtomicU32::new(0),
+        max_in_flight: AtomicU32::new(0),
+        nonce: AtomicU64::new(0),
+        recorded: Mutex::new(Vec::new()),
+    });
+    let g1 = f.grant(NAME_FEE_BOUND);
+    let g2 = f.grant(NAME_FEE_BOUND);
+
+    let spawn = |label: &'static str, grant: String| {
+        let (session, dp, net) = (Arc::clone(&f.session), f.dp(), Arc::clone(&net));
+        let wallet_id = f.wallet;
+        f.session.rt.spawn(async move {
+            dp.on_wallet(move |_, _, wallet| async move {
+                let ask = Registration {
+                    wallet_id,
+                    identity: IDENTITY.into(),
+                    label: label.into(),
+                    check: valid_label(label)?,
+                    ours: false,
+                };
+                let auth = NameAuthority::of(&session, wallet_id, grant)?;
+                DashPay::register(&*net, &session, &wallet, ask, auth).await
+            })
+            .await
+        })
+    };
+
+    let h1 = spawn("alice2", g1);
+    let h2 = spawn("alice3", g2);
+    assert_eq!(f.engine.block_on(h1).unwrap(), Ok(NameOutcome::Registered));
+    assert_eq!(f.engine.block_on(h2).unwrap(), Ok(NameOutcome::Registered));
+
+    assert_eq!(net.max_in_flight.load(Ordering::SeqCst), 1);
+    let recorded = net.recorded.lock().unwrap().clone();
+    assert_eq!(recorded.len(), 2);
+    // Strict sequential nonces: (1, 2) for the first serialized call, (3, 4) for the second.
+    assert_eq!((recorded[0].1, recorded[0].2), (1, 2));
+    assert_eq!((recorded[1].1, recorded[1].2), (3, 4));
+    let owned = f.labels().0;
+    assert_eq!(owned.len(), 3);
+    assert!(owned.contains(&"alice".to_string()));
+    assert!(owned.contains(&"alice2".to_string()));
+    assert!(owned.contains(&"alice3".to_string()));
+    assert_eq!(f.main_name().as_deref(), Some("alice"));
+}
+
+/// Adding a contested second username budgets the contest fund plus fees
+/// once, starts watching the contest, and keeps the existing owned name as
+/// primary while voting runs.
+#[test]
+fn second_name_contested_charges_fund_plus_fees_and_preserves_primary() {
+    let dir = dw_testutil::private_tempdir();
+    let f = Fixture::signing(dir.path(), &["alice2"]);
+    let cost = name_cost(&valid_label("diana").unwrap(), 0, PlatformVersion::latest());
+    assert!(cost.fund.is_some());
+    let net = Arc::new(FakeNet::available(true).balance(cost.total).ending(12_000));
+    let lease = f.lease(cost.total);
+
+    assert_eq!(
+        f.register(&net, "diana", &lease),
+        Ok(NameOutcome::ContestStarted {
+            ends_at: Some(12_000),
+        })
+    );
+    assert_eq!(net.submits(), 1);
+    assert_eq!(f.lease_view(&lease).budgets[0].spent, cost.total);
+    assert_eq!(f.labels(), (vec!["alice2".into()], vec!["d1ana".into()]));
+    assert_eq!(f.main_name().as_deref(), Some("alice2"));
+}

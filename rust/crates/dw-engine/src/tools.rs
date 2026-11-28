@@ -495,6 +495,9 @@ impl NetworkSession {
             .record_locked(&replay, wallet, info, checkpoint, how)
             .await?;
         if matches!(how, Rewind::Ahead) {
+            if lower {
+                replay.note_pending(wallet, checkpoint);
+            }
             return Ok(Some(target));
         }
         #[cfg(test)]
@@ -526,6 +529,7 @@ impl NetworkSession {
         // has reprocessed the funding block of each coin given back that
         // waits from there (`crate::rescan_hold`).
         let from = checkpoint.min(current);
+        replay.note_rewound(wallet, from);
         self.hub.history.with_wallet(wallet, |h| {
             for hold in h.rescan_holds.values_mut() {
                 hold.armed |= hold.checkpoint >= from;
@@ -706,7 +710,18 @@ impl NetworkSession {
                 self.pause_publish().await;
                 let upgrade =
                     self.upgrade_replay(wallet).await == Some(crate::keys::upgrade_mark(&record));
-                self.publish_replay(wallet, record.reached, target, upgrade);
+                // The scan may have passed heights, or reached the target,
+                // since the rewind: their events found no rescan to note.
+                let wm = manager.wallet_manager_arc();
+                let wm = wm.read().await;
+                let scanned = wm
+                    .get_wallet_info(&wallet.0)
+                    .map(|i| i.core_wallet.synced_height());
+                if scanned.is_none_or(|h| h < target) {
+                    self.publish_replay(wallet, record.reached, target, upgrade, scanned);
+                }
+                drop(wm);
+                let _ = self.hub.settle_rescan_holds(wallet, None);
             }
             Ok(None) => {
                 tracing::warn!(wallet = %wallet, "replay not resumed: the wallet is not loaded");
@@ -721,13 +736,15 @@ impl NetworkSession {
 
     /// Shows `wallet`'s replay from above `reached` to `target` as a
     /// rescan: spends wait for it, so it reports progress and can be
-    /// cancelled.
+    /// cancelled. `scanned` is key-wallet's synced height, read under the
+    /// manager's lock: the scan's progress since the rewind.
     pub(crate) fn publish_replay(
         &self,
         wallet: WalletId,
         reached: u32,
         target: u32,
         upgrade: bool,
+        scanned: Option<u32>,
     ) {
         self.hub.publish_rescan(|rescan| {
             if rescan.as_ref().is_some_and(RescanState::finished) {
@@ -743,7 +760,7 @@ impl NetworkSession {
                 wallet,
                 WalletRescan {
                     resume_height: target,
-                    reached: None,
+                    reached: scanned.filter(|h| *h > reached),
                     upgrade,
                 },
             );
@@ -1055,6 +1072,17 @@ impl NetworkSession {
         }
         if !state.wallets.is_empty() || !fork_rescans.is_empty() {
             self.pause_publish().await;
+            // The scan may have passed heights since the rewind: their
+            // events found no rescan to note.
+            let wm = manager.wallet_manager_arc();
+            let wm = wm.read().await;
+            for (id, w) in &mut state.wallets {
+                let checkpoint = start(id).saturating_sub(1);
+                w.reached = (wm.get_wallet_info(&id.0))
+                    .map(|i| i.core_wallet.synced_height())
+                    .filter(|h| *h > checkpoint);
+            }
+            let ids: Vec<WalletId> = state.wallets.keys().copied().collect();
             self.hub.publish_rescan(|rescan| {
                 for (id, revision, target) in fork_rescans {
                     self.hub
@@ -1065,6 +1093,10 @@ impl NetworkSession {
                     *rescan = Some(state);
                 }
             });
+            drop(wm);
+            for id in ids {
+                let _ = self.hub.settle_rescan_holds(id, None);
+            }
         }
         self.hub.pump.mark_sync();
         Ok(())
@@ -1188,6 +1220,7 @@ impl NetworkSession {
                 if this.rescan_running() {
                     return Err(EngineError::RescanInProgress);
                 }
+                (this.prepare_rescan(&live.manager, wallet_id, Some(checkpoint))).await?;
                 this.record_rewind(&live.manager, wallet_id, checkpoint)
                     .await?;
             }

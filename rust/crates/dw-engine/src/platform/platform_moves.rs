@@ -106,18 +106,19 @@ use dpp::identity::accessors::IdentityGettersV0;
 use dpp::identity::core_script::CoreScript;
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
-use dpp::state_transition::address_credit_withdrawal_transition::MIN_CORE_FEE_PER_BYTE;
 use dpp::version::PlatformVersion;
 use key_wallet::PlatformP2PKHAddress;
 use key_wallet::bip32::DerivationPath;
-use platform_wallet::wallet::platform_addresses::InputSelection;
+use platform_wallet::error::promote_address_nonce_error_or_sdk;
 use platform_wallet::{PlatformWallet, PlatformWalletError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use super::address_transitions::{self, Placeholder, Spend};
+use super::credit_costs::address_withdrawal_metered_bound;
 use super::credits::{TopUpFromPlatformOutcome, TopUpFromPlatformQuote, WithdrawAmount};
 use super::errors::{CreditsError, PlatformError};
-use super::flows::{FlowKind, GrantRequest};
+use super::flows::{FlowKind, GrantRequest, PendingDispatch};
 use super::identity_writes::identity_locks;
 use super::input0::{self, Input0Refused, Input0Rules};
 use super::money_gate::{Refusal, Subject};
@@ -140,8 +141,6 @@ use crate::{NetworkSession, PlatformChange, WalletId};
 
 /// The Platform payment account the wallet's addresses live in.
 const ACCOUNT: u32 = 0;
-/// The Core fee rate of the asset unlock, Platform's minimum (as DP6-02).
-const CORE_FEE_PER_BYTE: u32 = MIN_CORE_FEE_PER_BYTE;
 /// The change rows kept, the newest.
 const ROWS_KEPT: usize = 200;
 /// How long `sync_platform_addresses` waits for a pass already running.
@@ -454,6 +453,8 @@ pub(crate) struct FundRecord {
     /// recorded (a restored one): only a proved apply completes it.
     #[serde(default)]
     pub(crate) restored: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    lock_sent: bool,
     /// A recover of a partly used shield lock's remaining value
     /// (`unfinished_remainder`), not an "Add from Dash wallet".
     #[serde(default)]
@@ -476,6 +477,8 @@ impl FundRecord {
                 false => PlatformActivityKind::FromCore,
             },
             state: self.state,
+            pending_dispatch: (self.state == PlatformActivityState::Pending && !self.recovered)
+                .then(|| PendingDispatch::from_broadcast_evidence(self.lock_sent)),
             credits: self.credits,
             address: Some(self.address.clone()),
             to: None,
@@ -528,6 +531,7 @@ impl FundRecord {
             vout: outpoint.vout,
             armed: false,
             restored: false,
+            lock_sent: false,
             recovered: false,
             remainder_credits: None,
             claims: Vec::new(),
@@ -748,6 +752,9 @@ impl FromShieldedRecord {
                 FromShieldedSource::Registration { .. } => PlatformActivityKind::RegistrationRefund,
             },
             state: self.state,
+            pending_dispatch: (self.state == PlatformActivityState::Pending
+                && matches!(self.source, FromShieldedSource::Unshield))
+            .then_some(PendingDispatch::Queued),
             credits: self.shown(),
             address: Some(self.to.clone()),
             to: None,
@@ -839,6 +846,7 @@ fn released(address: &str, credits: u64, tag: &str) -> Result<Vec<Write>, Platfo
         id: format!("released-{at}-{tag}"),
         kind: PlatformActivityKind::Incoming,
         state: PlatformActivityState::Done,
+        pending_dispatch: None,
         credits,
         address: Some(address.to_owned()),
         to: None,
@@ -1076,6 +1084,8 @@ pub(crate) struct FundEvidence {
     /// Every fund lock the library tracks, any status.
     pub(crate) tracked: HashSet<OutPoint>,
     pub(crate) tracked_shields: HashSet<OutPoint>,
+    /// Locks whose exact outpoint has been seen locked on Core.
+    pub(crate) sent: HashSet<OutPoint>,
     /// SPV and the wallet's scan caught up: a lock not tracked now is gone.
     pub(crate) caught_up: bool,
 }
@@ -1151,6 +1161,7 @@ pub(crate) async fn record_fund(
     (outpoint, duffs): (OutPoint, u64),
     address: String,
     credits: u64,
+    lock_sent: bool,
 ) -> Result<(), PlatformError> {
     let lock = wallet_lock(wallet);
     let _one = lock.lock().await;
@@ -1159,7 +1170,10 @@ pub(crate) async fn record_fund(
     if store.fund(&txid).await?.is_some() {
         return Ok(());
     }
-    let record = FundRecord::pending((outpoint, duffs), address, credits);
+    let record = FundRecord {
+        lock_sent,
+        ..FundRecord::pending((outpoint, duffs), address, credits)
+    };
     store.commit(vec![fund_write(&record)?]).await
 }
 
@@ -1397,6 +1411,15 @@ impl MoveRecord {
                 MoveKind::ToIdentity | MoveKind::Register => PlatformActivityKind::ToIdentity,
             },
             state: self.state,
+            pending_dispatch: (self.state == PlatformActivityState::Pending
+                && self.kind == MoveKind::ToCore)
+                .then(|| {
+                    if self.answered || self.signed {
+                        PendingDispatch::from_broadcast_evidence(self.answered)
+                    } else {
+                        PendingDispatch::Preparing
+                    }
+                }),
             credits,
             address: None,
             to,
@@ -2037,6 +2060,7 @@ pub(crate) fn changes(
             id: format!("seen-{height}-{address}"),
             kind,
             state: PlatformActivityState::Done,
+            pending_dispatch: None,
             credits,
             address: Some(address.clone()),
             to: None,
@@ -2098,6 +2122,10 @@ pub(crate) struct Limits {
     /// What the fee source keeps, as a multiple of the estimate: 1 for a
     /// withdrawal, [`TRANSFER_FEE_BAND`] for a transfer.
     pub(crate) band: u64,
+    /// A bound on the fee Platform meters, `(base, per input)`: a
+    /// withdrawal's fee source keeps at least it (#467); 0 for a transfer
+    /// and a top-up, whose reserve is all their fee source keeps.
+    pub(crate) metered: (u64, u64),
 }
 
 impl Limits {
@@ -2114,6 +2142,7 @@ impl Limits {
             fee_base: fees.address_credit_withdrawal,
             fee_per_input: fees.address_funds_transfer_input_cost,
             band: 1,
+            metered: address_withdrawal_metered_bound(version)?,
         })
     }
 
@@ -2138,6 +2167,7 @@ impl Limits {
             fee_base: fees.address_funds_transfer_output_cost,
             fee_per_input: fees.address_funds_transfer_input_cost,
             band: TRANSFER_FEE_BAND,
+            metered: (0, 0),
         }
     }
 
@@ -2157,6 +2187,7 @@ impl Limits {
             fee_base: fees.identity_topup_base_cost,
             fee_per_input: fees.address_funds_transfer_input_cost,
             band: TRANSFER_FEE_BAND,
+            metered: (0, 0),
         }
     }
 
@@ -2165,9 +2196,12 @@ impl Limits {
         (self.fee_per_input.saturating_mul(inputs as u64)).saturating_add(self.fee_base)
     }
 
-    /// What the fee source keeps for the fee of `inputs`.
+    /// What the fee source keeps for the fee of `inputs`: the band, and at
+    /// least the metered bound (#467).
     pub(crate) fn keep(&self, inputs: usize) -> u64 {
-        self.fee(inputs).saturating_mul(self.band)
+        let (base, per_input) = self.metered;
+        let metered = (per_input.saturating_mul(inputs as u64)).saturating_add(base);
+        self.fee(inputs).saturating_mul(self.band).max(metered)
     }
 }
 
@@ -2558,44 +2592,14 @@ pub(crate) fn movable(balances: &BTreeMap<PlatformAddress, u64>, limits: &Limits
     plan(balances, WithdrawAmount::All, limits).map_or(0, |p| p.credits())
 }
 
-/// The witnesses of a move's pre-check: one per input, never a signature.
-/// Platform's structure check counts them and never reads them.
-#[derive(Debug)]
-struct Placeholder;
-
-#[async_trait::async_trait]
-impl dpp::identity::signer::Signer<PlatformAddress> for Placeholder {
-    async fn sign(
-        &self,
-        _: &PlatformAddress,
-        _: &[u8],
-    ) -> Result<dpp::platform_value::BinaryData, dpp::ProtocolError> {
-        Ok(dpp::platform_value::BinaryData::new(vec![0; 65]))
-    }
-
-    async fn sign_create_witness(
-        &self,
-        _: &PlatformAddress,
-        _: &[u8],
-    ) -> Result<dpp::address_funds::AddressWitness, dpp::ProtocolError> {
-        Ok(dpp::address_funds::AddressWitness::P2pkh {
-            signature: dpp::platform_value::BinaryData::new(vec![0; 65]),
-        })
-    }
-
-    fn can_sign_with(&self, _: &PlatformAddress) -> bool {
-        true
-    }
-}
-
-/// The SDK's own structure check of the transition a move will sign, built
-/// by the SDK's builder at the version it signs at, with placeholder
-/// witnesses, before anything is signed. The SDK runs the same check after
-/// signing, before the broadcast, and its error reads exactly as a node's
-/// would; refused here, nothing is signed, and a structure error after the
-/// signature is a node's answer, which settles nothing (#471). A consensus
-/// refusal is [`refused`]; `network` is the proved network protocol
-/// version, if one was read.
+/// Platform's structure check of the transition a move will sign, built
+/// by dpp's builder at the version the move signs at, with placeholder
+/// witnesses, before anything is signed or redeemed. The signed call builds
+/// and checks at that same version ([`address_transitions`], #793), so a
+/// version the SDK learns in between refuses nothing after the signature,
+/// where a refusal reads exactly as a node's and settles nothing (#471). A
+/// consensus refusal is [`refused`]; `network` is the proved network
+/// protocol version, if one was read.
 async fn pre_check(
     target: Target<'_>,
     inputs: &BTreeMap<PlatformAddress, (u32, u64)>,
@@ -2604,56 +2608,17 @@ async fn pre_check(
     version: &PlatformVersion,
     network: Option<u32>,
 ) -> Result<(), CreditsError> {
-    use dash_sdk::dash_platform_queries::transition::validation::ensure_valid_state_transition_structure;
-    use dpp::state_transition::address_credit_withdrawal_transition::AddressCreditWithdrawalTransition;
-    use dpp::state_transition::address_credit_withdrawal_transition::methods::AddressCreditWithdrawalTransitionMethodsV0;
-    use dpp::state_transition::address_funds_transfer_transition::AddressFundsTransferTransition;
-    use dpp::state_transition::address_funds_transfer_transition::methods::AddressFundsTransferTransitionMethodsV0;
-    use dpp::state_transition::identity_topup_from_addresses_transition::IdentityTopUpFromAddressesTransition;
-    use dpp::state_transition::identity_topup_from_addresses_transition::methods::IdentityTopUpFromAddressesTransitionMethodsV0;
     let refusal = |e: dpp::ProtocolError| refused(e, target.kind(), version, network);
-    let inputs = inputs.clone();
-    let built = match target {
-        Target::Platform(to) | Target::Cancel(to) => {
-            AddressFundsTransferTransition::try_from_inputs_with_signer(
-                inputs,
-                [(to, credits)].into(),
-                fee_strategy,
-                &Placeholder,
-                0,
-                version,
-            )
-            .await
-        }
-        Target::Core(_) | Target::Contact => {
-            let script = script.cloned().unwrap_or_else(withdrawal::p2pkh_probe);
-            AddressCreditWithdrawalTransition::try_from_inputs_with_signer(
-                inputs,
-                None,
-                fee_strategy,
-                CORE_FEE_PER_BYTE,
-                dpp::withdrawal::Pooling::Never,
-                script,
-                &Placeholder,
-                0,
-                version,
-            )
-            .await
-        }
-        Target::Identity(identity) => {
-            IdentityTopUpFromAddressesTransition::try_from_inputs_with_signer(
-                identity,
-                inputs,
-                &Placeholder,
-                0,
-                version,
-                None,
-            )
-            .await
-        }
+    let probe = withdrawal::p2pkh_probe();
+    let spend = match target {
+        Target::Platform(to) | Target::Cancel(to) => Spend::Transfer(to, credits),
+        Target::Core(_) | Target::Contact => Spend::Withdrawal(script.unwrap_or(&probe)),
+        Target::Identity(identity) => Spend::TopUp(identity),
     };
-    let transition = built.map_err(refusal)?;
-    ensure_valid_state_transition_structure(&transition, version).map_err(|e| match e {
+    let built =
+        address_transitions::build(spend, inputs.clone(), fee_strategy, &Placeholder, version);
+    let transition = built.await.map_err(refusal)?;
+    address_transitions::check(&transition, version).map_err(|e| match e {
         dash_sdk::dash_platform_queries::Error::Protocol(e) => refusal(e),
         e => PlatformError::from(PlatformWalletError::Sdk(e.into())).into(),
     })
@@ -2706,14 +2671,15 @@ pub(crate) trait MoveNet: Send + Sync {
         &self,
         addresses: BTreeSet<PlatformAddress>,
     ) -> impl Future<Output = Result<Proved, PlatformError>> + Send;
-    /// Signs the withdrawal with `signer` and broadcasts it; `Ok` once
-    /// Platform answered with the addresses' state.
+    /// Builds the withdrawal at `version` (the one the move was planned and
+    /// pre-checked at, #793), checks it there, signs it with `signer` and
+    /// broadcasts it; `Ok` once Platform answered with the addresses' state.
     fn withdraw(
         &self,
         inputs: BTreeMap<PlatformAddress, (u32, u64)>,
         script: CoreScript,
         fee_strategy: AddressFundsFeeStrategy,
-        signer: &VaultPlatformAddressSigner,
+        signing: (&VaultPlatformAddressSigner, &'static PlatformVersion),
     ) -> impl Future<Output = Result<(), PlatformWalletError>> + Send;
     /// The withdrawal document `id`: whether Platform holds it, and the
     /// proof's height (C-funding P8).
@@ -2721,25 +2687,24 @@ pub(crate) trait MoveNet: Send + Sync {
         &self,
         id: dpp::prelude::Identifier,
     ) -> impl Future<Output = Result<(bool, u64), PlatformError>> + Send;
-    /// Signs the transfer of `inputs` to the one output `to` with `signer`
-    /// and broadcasts it; `Ok` once Platform answered with the addresses'
-    /// state.
+    /// [`Self::withdraw`] of the transfer of `inputs` to the one output
+    /// `to`.
     fn transfer(
         &self,
         inputs: BTreeMap<PlatformAddress, (u32, u64)>,
         to: (PlatformAddress, u64),
         fee_strategy: AddressFundsFeeStrategy,
-        signer: &VaultPlatformAddressSigner,
+        signing: (&VaultPlatformAddressSigner, &'static PlatformVersion),
     ) -> impl Future<Output = Result<(), PlatformWalletError>> + Send;
-    /// Signs the top-up of `identity` from `inputs` with `signer` (dpp's
-    /// construction at those nonces, the fee from input 0) and broadcasts
-    /// it; `Ok` with the identity's balance Platform answered (shown, never
-    /// evidence: the proof does not bind execution).
+    /// [`Self::withdraw`] of the top-up of `identity` from `inputs` (dpp's
+    /// construction at those nonces, the fee from input 0); `Ok` with the
+    /// identity's balance Platform answered (shown, never evidence: the
+    /// proof does not bind execution).
     fn top_up(
         &self,
         identity: &Identity,
         inputs: BTreeMap<PlatformAddress, (u32, u64)>,
-        signer: &VaultPlatformAddressSigner,
+        signing: (&VaultPlatformAddressSigner, &'static PlatformVersion),
     ) -> impl Future<Output = Result<u64, PlatformWalletError>> + Send;
     /// Whether the withdrawal document `id` exists, proved, with the
     /// proof's block height.
@@ -2799,20 +2764,21 @@ impl MoveNet for SdkMoves {
         inputs: BTreeMap<PlatformAddress, (u32, u64)>,
         script: CoreScript,
         fee_strategy: AddressFundsFeeStrategy,
-        signer: &VaultPlatformAddressSigner,
+        (signer, version): (&VaultPlatformAddressSigner, &'static PlatformVersion),
     ) -> Result<(), PlatformWalletError> {
+        let sent = address_transitions::withdraw(
+            &self.sdk,
+            inputs,
+            &script,
+            fee_strategy,
+            signer,
+            version,
+        );
+        let (infos, height) = sent.await.map_err(promote_address_nonce_error_or_sdk)?;
         (self.wallet.platform())
-            .withdraw(
-                ACCOUNT,
-                InputSelection::ExplicitWithNonces(inputs),
-                script,
-                CORE_FEE_PER_BYTE,
-                fee_strategy,
-                Some(self.sdk.version()),
-                signer,
-            )
-            .await
-            .map(drop)
+            .reconcile_address_infos(&infos, height, "address withdrawal")
+            .await;
+        Ok(())
     }
 
     async fn withdrawal(&self, id: dpp::prelude::Identifier) -> Result<(bool, u64), PlatformError> {
@@ -2826,35 +2792,29 @@ impl MoveNet for SdkMoves {
     async fn transfer(
         &self,
         inputs: BTreeMap<PlatformAddress, (u32, u64)>,
-        (to, credits): (PlatformAddress, u64),
+        to: (PlatformAddress, u64),
         fee_strategy: AddressFundsFeeStrategy,
-        signer: &VaultPlatformAddressSigner,
+        (signer, version): (&VaultPlatformAddressSigner, &'static PlatformVersion),
     ) -> Result<(), PlatformWalletError> {
+        let sent =
+            address_transitions::transfer(&self.sdk, inputs, to, fee_strategy, signer, version);
+        let (infos, height) = sent.await.map_err(promote_address_nonce_error_or_sdk)?;
+        // The transfer's infos include recipients the wallet does not own:
+        // the library's seam filters them out.
         (self.wallet.platform())
-            .transfer(
-                ACCOUNT,
-                InputSelection::ExplicitWithNonces(inputs),
-                [(to, credits)].into(),
-                fee_strategy,
-                Some(self.sdk.version()),
-                signer,
-            )
-            .await
-            .map(drop)
+            .reconcile_address_infos(&infos, height, "address transfer")
+            .await;
+        Ok(())
     }
 
     async fn top_up(
         &self,
         identity: &Identity,
         inputs: BTreeMap<PlatformAddress, (u32, u64)>,
-        signer: &VaultPlatformAddressSigner,
+        (signer, version): (&VaultPlatformAddressSigner, &'static PlatformVersion),
     ) -> Result<u64, PlatformWalletError> {
-        use dash_sdk::platform::transition::top_up_identity_from_addresses::TopUpIdentityFromAddresses;
-        let (_, balance, _) = identity
-            .top_up_from_addresses_with_nonce(&self.sdk, inputs, signer, None)
-            .await
-            .map_err(PlatformWalletError::Sdk)?;
-        Ok(balance)
+        let sent = address_transitions::top_up(&self.sdk, identity, inputs, signer, version);
+        sent.await.map_err(PlatformWalletError::Sdk)
     }
 
     async fn withdrawal_document(&self, id: Identifier) -> Result<(bool, u64), PlatformError> {
@@ -3625,7 +3585,15 @@ pub(crate) async fn activity(
     }
     let mut out: Vec<PlatformActivity> = (stored.into_iter().map(|(_, r)| r))
         .chain(moves.iter().map(MoveRecord::activity))
-        .chain(funds.iter().map(FundRecord::activity))
+        .chain(funds.iter().map(|f| {
+            let mut row = f.activity();
+            if row.pending_dispatch == Some(PendingDispatch::Queued)
+                && f.outpoint().is_some_and(|at| ev.sent.contains(&at))
+            {
+                row.pending_dispatch = Some(PendingDispatch::Broadcast);
+            }
+            row
+        }))
         .chain(
             shielded
                 .iter()
@@ -4527,6 +4495,7 @@ pub(crate) async fn move_to_core(
         expected_duffs: row.expected_duffs,
         to: row.to,
         state: record.state,
+        pending_dispatch: row.pending_dispatch,
         fee_credits: row.fee_credits,
         unattributed: record.winner_unknown(),
     })
@@ -5081,17 +5050,25 @@ pub(crate) async fn run(
     let call = match (target, script) {
         (Target::Platform(address) | Target::Cancel(address), _) => {
             let output = (address, planned.credits());
-            leased(&lease, net.transfer(inputs, output, strategy, &signer)).await
+            leased(
+                &lease,
+                net.transfer(inputs, output, strategy, (&signer, version)),
+            )
+            .await
         }
         (Target::Core(_) | Target::Contact, Some(script)) => {
-            leased(&lease, net.withdraw(inputs, script, strategy, &signer)).await
+            leased(
+                &lease,
+                net.withdraw(inputs, script, strategy, (&signer, version)),
+            )
+            .await
         }
         (Target::Core(_) | Target::Contact, None) => {
             unreachable!("a withdrawal has its destination")
         }
         (Target::Identity(identity), _) => {
             // dpp fixes the fee on input 0, the plan's fee source.
-            let answered = leased(&lease, net.top_up(identity, inputs, &signer)).await;
+            let answered = leased(&lease, net.top_up(identity, inputs, (&signer, version))).await;
             answered.map(|b| balance = Some(b))
         }
     };

@@ -131,6 +131,8 @@ impl Own {
             Eligibility::AlreadyContact
         } else if self.sent {
             Eligibility::PendingOutgoing
+        } else if (self.incoming.as_ref()).is_some_and(ContactRequest::came_privately) {
+            Eligibility::PrivateRequest
         } else if self.incoming.is_some() {
             Eligibility::PendingIncoming
         } else if !self.has_dashpay_keys() {
@@ -718,6 +720,13 @@ pub(super) async fn accept(
     let request = (own.incoming.take()).ok_or_else(|| PlatformError::InvalidArgument {
         detail: "no contact request from this identity".into(),
     })?;
+    // A public reply would publish the relationship its sender kept private
+    // (#1298); this app sends no private one yet.
+    if request.came_privately() {
+        return Err(ContactError::Ineligible {
+            reason: Eligibility::PrivateRequest,
+        });
+    }
     if !own.has_dashpay_keys() {
         return Err(ContactError::Ineligible {
             reason: Eligibility::NoDashPayKeys,

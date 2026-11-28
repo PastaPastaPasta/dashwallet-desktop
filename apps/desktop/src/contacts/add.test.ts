@@ -63,6 +63,8 @@ describe("eligibility (D4, D13)", () => {
     expect(eligibilityLine("pendingIncoming")).toEqual({ text: "They sent you a contact request.", next: "showRequest" });
     expect(eligibilityLine("noDashPayKeys")).toEqual({ text: "Enable DashPay to send contact requests.", next: "enable" });
     expect(eligibilityLine("contactCannotReceive")).toEqual({ text: "This user cannot receive contact requests yet.", next: null });
+    // #1298: shown with the request, where Ignore dismisses it.
+    expect(eligibilityLine("privateRequest")).toEqual({ text: "They sent you a private contact request. Dash Wallet can't reply to private requests yet, so it can't be accepted here. You can ignore it.", next: "showRequest" });
   });
 
   it("IOS-073 answers no identity, self and ignored before any read", () => {
