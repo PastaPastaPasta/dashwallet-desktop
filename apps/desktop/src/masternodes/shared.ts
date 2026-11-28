@@ -53,8 +53,9 @@ export const S5_SLICE: SharedSlice = { sign: true, send: true };
 export const NO_SENDS: SharedSlice = { sign: false, send: false };
 
 /** MG's ruling: this version sends shared-masternode transactions everywhere but mainnet. Reads,
- * approvals, standby create and export, and the maintenance starts stay on. */
-export const sharedSendsOn = (network: Pick<NetworkInfo, "kind">) => network.kind !== "mainnet";
+ * approvals, standby create and export, and the maintenance starts stay on. Unknown network stays off. */
+export const sharedSendsOn = (network: { kind: string } | null | undefined): boolean =>
+  network != null && network.kind !== "mainnet";
 
 /** Why `network` turns off setting up and joining (Start, Join, Lock, Approve, Change fee, Unlock),
  * or null where they're on. Reads, Discard and Abandon stay either way. */
@@ -349,6 +350,17 @@ export function handoffLine(s: SharedSession, refused: (code: string) => string 
   const sentence =
     code === "send.resend_in_progress" ? t("masternodes.shared.row.handoffResending") : code === "send.broadcast_unknown" ? t("masternodes.shared.row.handoffTimeout") : bare();
   return t("masternodes.shared.row.handoffUnknown", { sentence });
+}
+
+/** Whether the last hand-off of a sent registration was refused (`REFUSED_HANDOFF`): that attempt
+ * reached no network. The stored code is the last attempt's, so an earlier one may still be out. */
+export function handoffRefused(s: SharedSession): boolean {
+  return s.stage.kind === "sent" && !!s.lastError && !s.abandonSpend && REFUSED_HANDOFF.includes(s.lastError);
+}
+
+/** Step 6's line while sent: waiting for its confirmation, unless the last hand-off was refused. */
+export function sentRowLine(s: SharedSession): string {
+  return t(handoffRefused(s) ? "masternodes.shared.row.sentRefused" : "masternodes.shared.row.sent");
 }
 
 /** D50's line for the spend back while it is pending, by its state, or while it or another spend of the

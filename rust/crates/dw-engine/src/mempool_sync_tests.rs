@@ -37,6 +37,8 @@ mod kill9_abandon_tests;
 mod own_spend_balance_tests;
 #[path = "own_spend_disk_tests.rs"]
 mod own_spend_disk_tests;
+#[path = "psbt_sent_mark_tests.rs"]
+mod psbt_sent_mark_tests;
 #[path = "removed_payment_way_out_tests.rs"]
 mod removed_payment_way_out_tests;
 #[path = "restore_holds_tests.rs"]
@@ -114,6 +116,18 @@ fn engine_wallet_recorded() -> (
     WalletId,
     Arc<Recorder>,
 ) {
+    engine_wallet_recorded_with_options(offline())
+}
+
+fn engine_wallet_recorded_with_options(
+    options: crate::SessionOptions,
+) -> (
+    tempfile::TempDir,
+    Engine,
+    Arc<NetworkSession>,
+    WalletId,
+    Arc<Recorder>,
+) {
     use crate::EngineConfig;
     use dw_vault::{KdfParams, KdfPolicy, MemoryOsStore, VaultConfig};
     let dir = tempfile::tempdir().unwrap();
@@ -131,7 +145,9 @@ fn engine_wallet_recorded() -> (
         Arc::clone(&recorder) as Arc<dyn crate::EventSink>,
     )
     .unwrap();
-    let session = open(&engine);
+    let session = engine
+        .block_on(engine.open_network(DashNetwork::Regtest, options))
+        .unwrap();
     engine
         .block_on(session.vault_op(|v| v.create(None)))
         .unwrap();
@@ -144,6 +160,9 @@ fn engine_wallet_recorded() -> (
                 ..Default::default()
             },
         ))
+        .unwrap();
+    engine
+        .block_on(session.mark_coinjoin_handoffs_tracked(id))
         .unwrap();
     (dir, engine, session, id, recorder)
 }
