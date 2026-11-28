@@ -670,6 +670,10 @@ struct LoadedHistory {
     records: Vec<TransactionRecord>,
     seen: Vec<(String, u64)>,
     abandoned: Vec<(Txid, dashcore::Transaction)>,
+    /// [`crate::tx_actions::load_defeats`].
+    defeats: std::collections::HashMap<Txid, crate::history::Defeat>,
+    /// [`crate::tx_actions::load_beaten_locks`].
+    beaten_locks: std::collections::HashSet<Txid>,
     /// [`crate::tx_actions::load_drop_inputs`].
     drop_inputs: BTreeMap<Txid, crate::tx_actions::OwnInputs>,
     /// [`crate::rescan_hold::load_for_open`].
@@ -819,6 +823,8 @@ impl NetworkSession {
                         Vec::new()
                     });
                     let (abandoned, marks_read) = crate::tx_actions::load_abandoned(&appdb, wallet);
+                    let defeats = crate::tx_actions::load_defeats(&appdb, wallet);
+                    let beaten_locks = crate::tx_actions::load_beaten_locks(&appdb, wallet);
                     let drop_inputs = crate::tx_actions::load_drop_inputs(&appdb, wallet, network);
                     let (rescan_holds, holds_read) =
                         match crate::rescan_hold::load_for_open(&appdb, wallet) {
@@ -848,14 +854,22 @@ impl NetworkSession {
                     };
                     let fork_locked = match fork_marks.is_empty() {
                         true => HashSet::new(),
-                        false => match txids_with_outputs_and_locks(&db_path, wallet, fork_marks.keys().copied()) {
-                            Ok((_, locked)) => locked.verified.into_iter().chain(locked.unverified).collect(),
-                            Err(e) => {
-                                tracing::warn!(%wallet, error = %e, "could not read the locks of the records a fork replaced: each counts as locked");
-                                forks_read = false;
-                                fork_marks.keys().copied().collect()
+                        false => {
+                            match txids_with_outputs_and_locks(
+                                &db_path,
+                                wallet,
+                                fork_marks.keys().copied(),
+                            ) {
+                                Ok((_, locks)) => {
+                                    locks.verified.union(&locks.unverified).copied().collect()
+                                }
+                                Err(e) => {
+                                    tracing::warn!(%wallet, error = %e, "could not read the locks of the records a fork replaced: each counts as locked");
+                                    forks_read = false;
+                                    fork_marks.keys().copied().collect()
+                                }
                             }
-                        },
+                        }
                     };
                     let (mut sent, sent_read) = crate::tx_actions::read_sent(&appdb, wallet);
                     #[cfg(test)]
@@ -915,6 +929,8 @@ impl NetworkSession {
                         records,
                         seen,
                         abandoned,
+                        defeats,
+                        beaten_locks,
                         drop_inputs,
                         rescan_holds,
                         returned_holds,
@@ -989,6 +1005,8 @@ impl NetworkSession {
             records,
             seen,
             abandoned,
+            defeats,
+            beaten_locks,
             drop_inputs,
             rescan_holds,
             returned_holds,
@@ -1057,11 +1075,14 @@ impl NetworkSession {
                         h.upsert_with_locks(r, None, locks);
                     }
                 }
+                let held: HashSet<Txid> = in_memory.iter().map(|r| r.txid).collect();
+                h.apply_pre_load_forks(&records, &held, locks.overflow);
                 for r in &in_memory {
                     h.upsert_with_locks(r, None, locks);
                 }
                 h.session_held.extend(in_memory.iter().map(|r| r.txid));
                 h.mark_abandoned(&abandoned);
+                h.defeats = defeats;
                 h.fill_dropped_inputs(&drop_inputs);
                 for (coin, hold) in rescan_holds {
                     h.rescan_holds.entry(coin).or_insert(hold);
@@ -1080,6 +1101,11 @@ impl NetworkSession {
                     h.add_unrecorded_sends(&sent, &settled, self.network.core_network());
                     for txid in sent.keys() {
                         h.remember_if_buffered(txid, locks);
+                    }
+                }
+                for t in &beaten_locks {
+                    if let Some(e) = h.txs.get_mut(t) {
+                        e.instant_locked = true;
                     }
                 }
                 // Stored apart from the records, which can still say mempool.

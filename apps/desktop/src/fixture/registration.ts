@@ -50,6 +50,9 @@ const MIN_LENGTH = 3;
 const MAX_LENGTH = 23;
 /** The credits a name costs (the fixture quote's `credits`, contested or not). */
 export const NAME_CREDITS = 2_000_000_000n;
+/** What `grant_request(registerName)` and `register_name` budget for `label`: the base name fee,
+ * plus the contest fund when the label is contested. */
+export const registerNameCredits = (label: string): bigint => (checkUsername(label).contested ? NAME_CREDITS + CONTEST_FUND : NAME_CREDITS);
 /** How long the fixture's contests run: DPNS's two weeks on mainnet. */
 const CONTEST_SECS = 14 * 24 * 3600;
 
@@ -839,17 +842,23 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       if (known.kind === "contestOpen") throw fail("name.contest_open", "a contest for the name is open");
       if (known.kind === "locked") throw fail("name.locked", "name locked");
       const me = dp.identities.find((i) => i.identity === identity)!;
-      if (BigInt(me.balance ?? "0") < NAME_CREDITS)
-        throw fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(NAME_CREDITS), available: me.balance ?? "0" });
-      d.writeLease(ctx, walletId, grant, ["nameRegistration"], NAME_CREDITS)();
+      const cost = registerNameCredits(label);
+      if (BigInt(me.balance ?? "0") < cost)
+        throw fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(cost), available: me.balance ?? "0" });
+      d.writeLease(ctx, walletId, grant, ["nameRegistration"], cost)();
       const network = ctx.world.launch.network.dirName;
+      const nextBalance = me.balance !== null ? String(BigInt(me.balance) - cost) : null;
       if (check.contested) {
         const endsAt = secs(FIXTURE_NOW) + CONTEST_SECS;
-        dp.status = { kind: "contestPending", identity, label, endsAt };
+        dp.identities = dp.identities.map((i) => (i.identity === identity ? { ...i, balance: nextBalance } : i));
+        if (me.isMain) dp.status = { kind: "contestPending", identity, label, endsAt };
         ctx.emit({ kind: "platform", network, walletId, change: { domain: "names" } });
+        ctx.emit({ kind: "platform", network, walletId, change: { domain: "identities" } });
         return { kind: "contestStarted", endsAt };
       }
-      dp.identities = dp.identities.map((i) => (i.identity === identity ? { ...i, names: [...i.names, label], mainName: i.mainName ?? label, namesCheck: null } : i));
+      dp.identities = dp.identities.map((i) =>
+        i.identity === identity ? { ...i, names: [...i.names, label], mainName: i.mainName ?? label, namesCheck: null, balance: nextBalance } : i,
+      );
       rememberRegisteredName(dp, identity, label);
       for (const row of dp.registrations) {
         if (row.identity === identity && row.temporaryLabel !== null
@@ -859,7 +868,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
           changed(ctx, walletId, row.draft);
         }
       }
-      if (dp.status.kind !== "contestPending") dp.status = { kind: "ready", main: identity };
+      if (dp.status.kind !== "contestPending" && dp.status.kind !== "ready") dp.status = { kind: "ready", main: identity };
       ctx.emit({ kind: "platform", network, walletId, change: { domain: "names" } });
       ctx.emit({ kind: "platform", network, walletId, change: { domain: "identities" } });
       return { kind: "registered" };

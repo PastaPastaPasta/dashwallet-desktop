@@ -591,6 +591,45 @@ mod tests {
         }
     }
 
+    /// A ChainLock-override credit of a CoinJoin coin goes into that account,
+    /// not the first BIP44 account, and a second credit does not copy it.
+    #[test]
+    fn an_override_credit_of_a_coinjoin_coin_stays_in_that_account() {
+        let (wallet, mut info) = wallet();
+        let address = coinjoin_address(&wallet, &info, 0);
+        let tx = pays(4, &address);
+        let outpoint = OutPoint::new(tx.txid(), 0);
+        let mut utxo = Utxo::new(outpoint, tx.output[0].clone(), address, HEIGHT, false);
+        utxo.is_confirmed = true;
+        crate::tx_actions::credit_override_coin(&mut info, utxo.clone());
+        assert!(
+            info.accounts
+                .funds_account(&cj())
+                .unwrap()
+                .utxos
+                .contains_key(&outpoint),
+            "the CoinJoin account does not hold it"
+        );
+        assert!(
+            !info
+                .accounts
+                .funds_account(&bip44())
+                .unwrap()
+                .utxos
+                .contains_key(&outpoint),
+            "the first account holds a copy"
+        );
+        crate::tx_actions::credit_override_coin(&mut info, utxo);
+        assert_eq!(
+            info.accounts
+                .all_funding_accounts()
+                .into_iter()
+                .filter(|a| a.utxos.contains_key(&outpoint))
+                .count(),
+            1
+        );
+    }
+
     /// What the load does with a coin no account derives within its gap: it
     /// goes into the first funds account, BIP44.
     fn park(info: &mut ManagedWalletInfo, tx: &Transaction, to: &Address) -> OutPoint {

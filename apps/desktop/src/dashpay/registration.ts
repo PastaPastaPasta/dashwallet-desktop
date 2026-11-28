@@ -60,8 +60,8 @@ const username = (label: string) => ({ username: `@${label}` });
 
 export const REG_COPY = {
   header: (n: 1 | 2, title: string) => t("dashpay.registration.header", { n, title }),
-  name: reg("name", ["step", "title", "field", "contested", "votingLink", "instantTitle", "instantOnly", "next", "cancel"]),
-  confirm: withTable(reg("confirm", ["step", "title", "fee", "credits", "contested", "quoting", "quoteFailed", "accept", "pay", "register", "back"]), {
+  name: reg("name", ["step", "addStep", "title", "addTitle", "field", "contested", "votingLink", "instantTitle", "instantOnly", "syncWait", "next", "cancel"]),
+  confirm: withTable(reg("confirm", ["step", "title", "addTitle", "fee", "credits", "contested", "contestedCredits", "quoting", "quoteFailed", "accept", "syncWait", "pay", "register", "back"]), {
     message: (label: string) => t("dashpay.registration.confirm.message", username(label)),
     shortfall: (amount: string) => t("dashpay.registration.confirm.shortfall", { amount }),
     fromCredits: (credits: string) => t("dashpay.registration.confirm.fromCredits", { credits: new Intl.NumberFormat(formatLocale(undefined)).format(BigInt(credits)) }),
@@ -102,6 +102,10 @@ export const REG_COPY = {
   done: withTable(reg("done", ["message", "next", "action", "requestSent", "requestRefused"]), {
     title: (label: string) => t("dashpay.registration.done.title", username(label)),
   }),
+  extraDone: withTable(reg("extraDone", ["backToProfile", "backToIdentities"]), {
+    title: (label: string) => t("dashpay.registration.extraDone.title", username(label)),
+    message: (label: string) => t("dashpay.registration.extraDone.message", username(label)),
+  }),
   nameFailed: withTable(reg("nameFailed", ["title", "another"]), {
     message: (label: string, why: string) => t("dashpay.registration.nameFailed.message", { ...username(label), why }),
   }),
@@ -128,7 +132,12 @@ export interface AvailabilityLine {
 
 /** The line under the checklist: `null` until the label is valid. `pending` while the typing has
  * not settled or the answer is not in. */
-export function availabilityLine(check: UsernameCheck | undefined, availability: NameAvailability | undefined, pending: boolean): AvailabilityLine | null {
+export function availabilityLine(
+  check: UsernameCheck | undefined,
+  availability: NameAvailability | undefined,
+  pending: boolean,
+  ownIdentity?: string,
+): AvailabilityLine | null {
   if (!check?.valid) return null;
   if (pending || !availability) return { text: t("dashpay.registration.availability.checking"), tone: "pending" };
   switch (availability.kind) {
@@ -140,6 +149,8 @@ export function availabilityLine(check: UsernameCheck | undefined, availability:
         tone: "neutral",
       };
     case "taken":
+      if (ownIdentity !== undefined && availability.owner === ownIdentity)
+        return { text: t("dashpay.registration.availability.alreadyOwned"), tone: "problem" };
       return { text: t("dashpay.registration.availability.taken"), tone: "problem" };
     case "locked":
       return { text: t("dashpay.registration.availability.locked"), tone: "problem" };
@@ -228,6 +239,8 @@ export type ScreenKind =
   | "stopped"
   /** R9 */
   | "done"
+  /** Extra username added to an existing identity. */
+  | "extraDone"
   /** R10: the identity exists, its name was refused. */
   | "nameFailed"
   /** R11 */
@@ -247,6 +260,8 @@ export type ScreenActionKind =
   | "reconfirm"
   | "done"
   | "wallet"
+  | "profile"
+  | "settings"
   | "votingInfo"
   | "instantRetry"
   | Exclude<WelcomeStepKind, "share">;
@@ -396,10 +411,21 @@ export function pendingModel(readFailed = false): ScreenModel {
   };
 }
 
-/** The result of a name registered from credits (D6): R9, or R11 once its contest started. An
- * instant username (D13) registered while `contested` is voted on says so (iOS's success line). */
-export function namedModel(label: string, outcome: NameOutcome, date: (secs: number) => string, contested: string | null = null): ScreenModel {
+/** The result of a name registered from credits (D6): R9, an extra-username confirmation, or R11
+ * once its contest started. An instant username (D13) registered while `contested` is voted on
+ * says so (iOS's success line). */
+export function namedModel(
+  label: string,
+  outcome: NameOutcome,
+  date: (secs: number) => string,
+  contested: string | null = null,
+  extra?: { returnTo?: "profile" | "settings" },
+): ScreenModel {
   if (outcome.kind === "contestStarted") return votingScreen(label, outcome.endsAt, date);
+  if (extra) {
+    const action = extra.returnTo === "settings" ? act("settings", REG_COPY.extraDone.backToIdentities) : act("profile", REG_COPY.extraDone.backToProfile);
+    return { kind: "extraDone", label, title: REG_COPY.extraDone.title(label), lines: [REG_COPY.extraDone.message(label)], step: null, busy: false, actions: [action] };
+  }
   const done = doneScreen(label);
   return contested === null ? done : { ...done, lines: [...done.lines, INSTANT_COPY.success(label, contested)] };
 }

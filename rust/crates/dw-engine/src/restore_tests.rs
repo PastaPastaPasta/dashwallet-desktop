@@ -2956,6 +2956,143 @@ fn fail_replay_writes(session: &NetworkSession, fail: bool) {
     (session.live().unwrap().replay.fail_writes).store(fail, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// SPV scanned wallet `id` past `HEIGHT` again: the rescan, or the new
+/// chain's scan above a fork, is done, and its replay record with it.
+fn scanned_past_the_tip(engine: &Engine, session: &NetworkSession, id: WalletId) {
+    store_checkpoint(engine, session, id, HEIGHT + 1);
+    assert_eq!(replay_record(engine, session, id), None);
+}
+
+/// After a healthy open, wallet `id` is replayed from `from`, and a CoinJoin
+/// payment past index 99 in block `paid_at` above it is found.
+fn assert_replays_a_deep_coinjoin_payment(
+    engine: &Engine,
+    session: &NetworkSession,
+    id: WalletId,
+    from: u32,
+    paid_at: u32,
+) {
+    assert_eq!(synced_height(engine, session, id), from);
+    assert!(from < paid_at);
+    let to = coinjoin_addresses(engine, session, id, &[150]).remove(0);
+    let paid = pays(1, &to);
+    replay_at(engine, session, id, std::slice::from_ref(&paid), paid_at);
+    assert_coins(
+        engine,
+        session,
+        id,
+        &[(OutPoint::new(paid.txid(), 0), to)],
+        cj(),
+        VALUE,
+    );
+}
+
+/// #1235: a lower birth height whose rescan cannot widen the CoinJoin
+/// pools owes the wide scan from the new birth's checkpoint. The rescan
+/// matches blocks 100 to 1,000 with narrow pools; a payment past index 99
+/// in block 500 stays hidden unless the next open replays from there, not
+/// from the start the marker owed before (1,000).
+#[test]
+fn a_lower_birth_height_that_cannot_widen_owes_the_wide_scan_from_its_checkpoint() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, session) = open_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = born_at_700(&engine, &session);
+    set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::Done));
+    let session = failing(&crate::keys::FAIL_WIDEN, id, || reopen(&engine, session));
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::From(HEIGHT))
+    );
+
+    let set = failing(&crate::keys::FAIL_WIDEN, id, || {
+        engine.block_on(session.set_birth_height(id, 100))
+    });
+
+    set.unwrap();
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::From(99))
+    );
+    scanned_past_the_tip(&engine, &session, id);
+    let session = reopen(&engine, session);
+    assert_replays_a_deep_coinjoin_payment(&engine, &session, id, 99, 500);
+}
+
+/// #1236: a fork below a pending marker's start lowers the marker to the
+/// fork. The new chain's blocks 991 to 1,000 are matched with the narrow
+/// pools; a payment past index 99 in replacement block 995 stays hidden
+/// unless the next open replays from 990, not from 1,000.
+#[test]
+fn a_fork_below_a_pending_marker_lowers_it_to_the_fork() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, session) = open_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = created(&engine, &session);
+    store_checkpoint(&engine, &session, id, HEIGHT);
+    set_wide_scan(&engine, &session, id, Some(crate::keys::WideScan::Done));
+    let session = failing(&crate::keys::FAIL_WIDEN, id, || reopen(&engine, session));
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::From(HEIGHT))
+    );
+
+    fork_to(&engine, &session, id, 990);
+
+    assert_eq!(
+        wide_scan(&engine, &session, id),
+        Some(crate::keys::WideScan::From(990))
+    );
+    scanned_past_the_tip(&engine, &session, id);
+    let session = reopen(&engine, session);
+    assert_replays_a_deep_coinjoin_payment(&engine, &session, id, 990, 995);
+}
+
+/// A fork done and a marker owed in full stay as they are: a `Done` marker
+/// is not lowered, and neither is a start at or below the fork.
+#[test]
+fn a_fork_lowers_no_done_marker_and_no_start_at_or_below_it() {
+    for marker in [
+        crate::keys::WideScan::Done,
+        crate::keys::WideScan::From(990),
+        crate::keys::WideScan::From(500),
+        crate::keys::WideScan::Birth,
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, session) = open_engine(dir.path().join("data"));
+        create_vault(&engine, &session);
+        let id = created(&engine, &session);
+        store_checkpoint(&engine, &session, id, HEIGHT);
+        set_wide_scan(&engine, &session, id, Some(marker));
+
+        fork_to(&engine, &session, id, 990);
+
+        assert_eq!(wide_scan(&engine, &session, id), Some(marker), "{marker:?}");
+    }
+}
+
+/// A fork truncates wallet `id`'s chain to `height`, as dash-spv does: the
+/// hub hears it and the replay records apply it.
+fn fork_to(engine: &Engine, session: &NetworkSession, id: WalletId, height: u32) {
+    use dash_spv::EventHandler;
+    use platform_wallet::key_wallet_manager::WalletInterface;
+    let manager = session.manager().unwrap();
+    let events: Vec<platform_wallet::events::WalletEvent> = engine.block_on(async move {
+        let wm = manager.wallet_manager_arc();
+        let mut wm = wm.write().await;
+        let mut rx = wm.subscribe_events();
+        wm.truncate_above(height).unwrap();
+        std::iter::from_fn(|| rx.try_recv().ok()).collect()
+    });
+    assert!(!events.is_empty());
+    for event in &events {
+        session.hub.on_wallet_event(event);
+    }
+    session.hub.settle_rereads();
+    engine.block_on(session.live().unwrap().replay.settled());
+    assert_eq!(synced_height(engine, session, id), height);
+}
+
 /// Review r7 finding 4: a birth height lowered below the checkpoint stores
 /// its rescan before the birth. When the rescan cannot be stored, the birth
 /// stays, so no open trusts the old checkpoint under the lower birth.

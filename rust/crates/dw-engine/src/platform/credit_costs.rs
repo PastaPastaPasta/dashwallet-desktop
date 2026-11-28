@@ -31,7 +31,12 @@
 //!   version's `identity_update` minimum and [`WITHDRAWAL_IDENTITY_OPS`],
 //!   plus [`ADDRESS_ENTRY_STORED_BYTES`] at the version's per-byte rates,
 //!   the processing doubled (Drive's address-balance estimator is
-//!   server-only, so the byte bound is the engine's).
+//!   server-only, so the byte bound is the engine's);
+//! - an address credit withdrawal's metered fee (#467) at a withdrawal's
+//!   document, threshold signing and [`WITHDRAWAL_IDENTITY_OPS`], plus for
+//!   each input [`ADDRESS_ENTRY_STORED_BYTES`] stored, loaded and
+//!   processed (doubled) at the version's per-byte rates and the dearest
+//!   witness check.
 //!
 //! The write paths' grants (`flows.rs`) stay bounds above these figures;
 //! a test holds them above the table at every known protocol version.
@@ -175,6 +180,33 @@ pub(crate) fn withdrawal_metered_bound(network: &PlatformVersion) -> Result<u64,
                 .perform_network_threshold_signing,
         )
         .saturating_add(WITHDRAWAL_IDENTITY_OPS))
+}
+
+/// A bound on the fee Platform meters for an address credit withdrawal at
+/// `network` (module doc): `(base, per input)`, computed once per version.
+/// `DeductFromInput` takes the metered fee from the fee source, as much as
+/// it holds (dpp `deduct_fee_from_inputs_and_outputs`), so a fee source
+/// that keeps this bound keeps the debit within the claims and it.
+pub(crate) fn address_withdrawal_metered_bound(
+    network: &PlatformVersion,
+) -> Result<(u64, u64), PlatformError> {
+    static BOUNDS: LazyLock<Mutex<HashMap<u32, (u64, u64)>>> = LazyLock::new(Mutex::default);
+    let key = network.protocol_version;
+    if let Some(b) = (BOUNDS.lock().unwrap_or_else(PoisonError::into_inner)).get(&key) {
+        return Ok(*b);
+    }
+    let fees = &network.fee_version;
+    let per_byte = fees.storage.storage_disk_usage_credit_per_byte
+        + ESTIMATED_PROCESSING_FACTOR * fees.storage.storage_processing_credit_per_byte
+        + fees.storage.storage_load_credit_per_byte;
+    let signature = &fees.signature;
+    let witness = (signature.verify_signature_ecdsa_hash160)
+        .max(signature.verify_signature_ecdsa_secp256k1)
+        .max(signature.verify_signature_bip13_script_hash);
+    let per_input = (ADDRESS_ENTRY_STORED_BYTES * per_byte).saturating_add(witness);
+    let bound = (withdrawal_metered_bound(network)?, per_input);
+    (BOUNDS.lock().unwrap_or_else(PoisonError::into_inner)).insert(key, bound);
+    Ok(bound)
 }
 
 /// A bound on the fee Platform meters for a transfer of an identity's

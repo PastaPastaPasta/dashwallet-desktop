@@ -90,6 +90,12 @@ pub(crate) trait ConnectNet: Send + Sync {
         &self,
         id: Identifier,
     ) -> impl Future<Output = Result<Option<GroupFacts>, PlatformError>> + Send;
+    /// The wallet's clock (ms), for a request's freshness (#887); `None`
+    /// when it reads before the epoch.
+    fn wallet_now_ms(&self) -> Option<u64> {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        now.ok().map(|d| d.as_millis() as u64)
+    }
     /// The identity's current key for `contract` and `purpose`.
     fn current_contract_key(
         &self,

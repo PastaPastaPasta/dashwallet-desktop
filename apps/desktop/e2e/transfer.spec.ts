@@ -24,6 +24,31 @@ test.describe("Transfer states", () => {
   }
 });
 
+for (const theme of ["light", "dark"] as const) {
+  test(`a broadcast move shows Sent and still blocks a repeat in ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme));
+    await page.getByTestId("hero").waitFor();
+    await page.evaluate(() => { window.__dwFixture!.world.pending.platform!.nextMove = "broadcast"; });
+    await openTransfer(page, "platformToCore");
+    await page.getByTestId("transfer-continue").click();
+    await page.getByTestId("platform-move-go").click();
+    await authorize(page);
+
+    await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+    await expect(page.locator(".toast")).toHaveText("Sent");
+    await page.getByTestId("sidebar-activity").click();
+    const row = page.locator('[data-txid^="platform:moveToCore:"]').first();
+    await expect(row.locator(".tx-row-title")).toHaveText("Sent");
+    await expect(row).toContainText("Pending");
+
+    await page.getByTestId("sidebar-home").click();
+    await openTransfer(page, "platformToCore");
+    await expect(page.getByTestId("transfer-unavailable")).toHaveText("This transfer is already in progress.");
+    await expect(page.getByTestId("transfer-continue")).toBeDisabled();
+    expect(await callsOf(page, "platform_move_to_core")).toBe(1);
+  });
+}
+
 test.describe("Live transfer steps", () => {
   for (const route of ["coreToShielded", "shieldedToCore", "shieldedToPlatform"] as const) {
     test(`${route} keeps its checklist through confirmation`, async ({ page }) => {
@@ -38,19 +63,23 @@ test.describe("Live transfer steps", () => {
     });
   }
 
-  test("a network refusal attaches its error to the step that failed", async ({ page }) => {
+  test("a refusal attaches its error to the step that failed", async ({ page }) => {
     const state = TRANSFER_STATES.find((state) => state.id === "shieldedToCore-failed")!;
     await open(page, state.scenario);
     await state.go(page);
     const failed = page.getByTestId("shielded-progress").locator('[data-state="failed"]');
     await expect(failed).toHaveAttribute("data-stage", "platformSubmission");
-    await expect(failed.getByRole("alert")).toHaveText("Dash Platform did not answer. Try again.");
+    await expect(failed.getByRole("alert")).toHaveText("The Shielded payment was refused.");
   });
 
-  test("a Core lock without a proof keeps that step waiting", async ({ page }) => {
-    const state = TRANSFER_STATES.find((state) => state.id === "coreToShielded-pending")!;
-    await open(page, state.scenario);
-    await state.go(page);
+  test("a Core lock with unknown broadcast keeps that step waiting", async ({ page }) => {
+    await open(page, "funded");
+    await page.evaluate(() => window.__dwFixture!.fail("shield_from_core", "artifact"));
+    await openTransfer(page, "coreToShielded");
+    await page.getByTestId("transfer-amount").fill("0.001");
+    await page.getByTestId("transfer-continue").click();
+    await page.getByTestId("shielded-go").click();
+    await authorize(page);
     const list = page.getByTestId("shielded-progress");
     await expect(list.locator('[data-stage="coreAssetLock"]')).toHaveAttribute("data-state", "waiting");
     await expect(list.locator('[data-stage="shieldedProof"]')).toHaveAttribute("data-state", "upcoming");
