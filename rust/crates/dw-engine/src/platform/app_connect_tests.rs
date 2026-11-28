@@ -4437,6 +4437,95 @@ fn disconnect_paid_revision_conflict_retires_pending_without_auto_resigning_or_d
     assert_eq!(q_done.prior_attempt_debit, None);
 }
 
+/// #965: the bound against the charge Drive itself meters. These are
+/// `Drive::disable_identity_keys` fees (processing, storage) from running Drive
+/// at the pinned platform revision (7f0a1b0, protocol 16) with
+/// `tools/drive-disconnect-fee-probe`: HIGH/CRITICAL `ECDSA_HASH160` session
+/// keys with limits, bound to the DashPay `profile` type (the contract cold,
+/// 6110 bytes, mutable) or to a contract group with full metadata (16 admins,
+/// 64-character name, 256-character description, 4-byte characters), on fresh
+/// trees and with 3000 and 30000 other identities. The part of the bound
+/// above its transition base must cover each charge.
+#[test]
+fn disconnect_fee_bound_covers_drives_metered_disable_charge() {
+    use dpp::version::PlatformVersion;
+
+    let pv = PlatformVersion::get(16).unwrap();
+    assert_eq!(
+        PlatformVersion::latest().protocol_version,
+        16,
+        "re-run tools/drive-disconnect-fee-probe at the new pin and update the charges"
+    );
+    let contract = DisconnectKeyFeeSpec::Contract {
+        serialized_bytes: 6_110,
+        readonly: false,
+    };
+    let group = DisconnectKeyFeeSpec::Group {
+        serialized_bytes: 96,
+    };
+    let ten: Vec<_> = (0..10)
+        .map(|i| if i % 2 == 0 { contract } else { group })
+        .collect();
+    let cases = [
+        (
+            "one contract key",
+            vec![contract],
+            [
+                (1_451_860, 81_000),
+                (2_044_260, 81_000),
+                (2_304_020, 81_000),
+            ],
+        ),
+        (
+            "one group key",
+            vec![group],
+            [
+                (1_084_820, 81_000),
+                (1_563_540, 81_000),
+                (1_775_700, 81_000),
+            ],
+        ),
+        (
+            "contract and group keys",
+            vec![contract, group],
+            [
+                (1_994_820, 162_000),
+                (2_525_220, 162_000),
+                (2_737_380, 162_000),
+            ],
+        ),
+        (
+            "ten keys",
+            ten,
+            [
+                (5_772_120, 810_000),
+                (6_203_240, 810_000),
+                (6_461_640, 810_000),
+            ],
+        ),
+    ];
+    let (base, _) = disconnect_metered_operations(pv, &[]).unwrap();
+    for (name, specs, measured) in cases {
+        let (processing, disk) = disconnect_metered_operations(pv, &specs).unwrap();
+        let per_key = processing - base;
+        for (populated, (charged_processing, charged_storage)) in
+            [0, 3_000, 30_000].into_iter().zip(measured)
+        {
+            assert!(
+                per_key >= charged_processing && disk >= charged_storage,
+                "{name} with {populated} identities: bound {per_key}+{disk} below Drive's {charged_processing}+{charged_storage}"
+            );
+        }
+        let fee = disconnect_fee_at(16, &specs).unwrap();
+        let (worst_processing, worst_storage) = measured[2];
+        assert!(fee >= worst_processing + worst_storage);
+        assert!(
+            fee <= DISCONNECT_FEE_BOUND,
+            "{name}: {fee} over the per-transition bound"
+        );
+    }
+}
+
 #[test]
 fn disconnect_fee_matches_drive_ephemeral_cost_and_splits_oversized_batches() {
     use dpp::contract_group::{ContractGroupInfo, ContractGroupInfoV0, ContractGroupOwner};
@@ -7187,8 +7276,10 @@ fn disconnect_nothing_to_disable_reservation_never_blocks_transfer_or_other_app_
 /// - Arm 1: if A's retry is refused before signing (`GrantExceeded`), the
 ///   persisted record MUST keep `last_conflict.nonce == Some(30)`; after a
 ///   restart (fresh session floor = 0, record reloaded from disk) and a lagging
-///   read at tip 29, the reservation blocks a transfer at nonce 30. After the
-///   dead bytes consume 30, a stale read can still offer the already-used 31.
+///   read at tip 29, the reservation keeps a transfer off nonce 30. The
+///   transfer skips to 31, which the transfer before the restart already used,
+///   and is sent there once: Platform refuses a used nonce before any fee
+///   (the fake answers `Unavailable`), and it is not reported landed.
 /// - Arm 2: after the transfer lands at 31 (`floor == 32`), A's own re-quoted
 ///   retry MUST sign at exact nonce `30`, not `32`.
 #[test]
@@ -7318,10 +7409,10 @@ fn disconnect_reservation_survives_higher_floor_write_and_blocks_post_restart_la
             "reloaded record after restart must still hold reservation 30"
         );
 
-        // 5. Even if A's dead bytes land at 30 on live Platform while a lagging
-        //    node still reads tip 29, the transfer skips reserved 30 -> attempts
-        //    31 (already spent) -> Unavailable, NEVER signs at 30, and NEVER
-        //    reports WithdrawalLanded.
+        // 5. A's dead bytes land at 30 on live Platform while a lagging node
+        //    still reads tip 29: the transfer skips reserved 30 and is sent at
+        //    31, the nonce the transfer before the restart used. The fake
+        //    refuses the used nonce, so the call ends Unavailable, not landed.
         *f.net.paid_conflict_fee.lock().unwrap() = 500_000;
         let pw = f.wallet();
         assert!(
@@ -7343,16 +7434,19 @@ fn disconnect_reservation_survives_higher_floor_write_and_blocks_post_restart_la
             !matches!(res2, Err(CreditsError::WithdrawalLanded { .. })),
             "lagging read at tip 29 must never report WithdrawalLanded"
         );
-        for st in f.net.transfers_sent.lock().unwrap().iter() {
-            if let dpp::state_transition::StateTransition::IdentityCreditTransferToAddresses(t) = st
-            {
-                assert_ne!(
-                    t.nonce(),
-                    30,
-                    "transfer must NEVER sign at reserved nonce 30"
-                );
-            }
-        }
+        let nonces: Vec<u64> = (f.net.transfers_sent.lock().unwrap().iter())
+            .map(|st| match st {
+                dpp::state_transition::StateTransition::IdentityCreditTransferToAddresses(t) => {
+                    t.nonce()
+                }
+                other => panic!("expected credit transfer transition, got {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            nonces,
+            vec![31, 31],
+            "after the restart the lagging transfer is sent once, at 31 (not reserved 30)"
+        );
     }
 
     // --- Arm 2: after step 2 (floor == 32), A's own retry signs at exact 30, not 32 ---
@@ -7776,6 +7870,8 @@ fn disconnect_pending_rebroadcast_enforces_funds_gate_while_allowing_confirmatio
 
         // Arm 2: once Platform shows the pending keys disabled, confirmation-only
         // recovery still succeeds under the restored mark with ZERO broadcasts.
+        // The first read still shows the keys enabled, so the gate refuses the
+        // rebroadcast and the confirmation read after that refusal completes it.
         *f.net.stale_refresh_once.lock().unwrap() = Some(f.net.me());
         *f.net.identity_height.lock().unwrap() = 101;
         {
