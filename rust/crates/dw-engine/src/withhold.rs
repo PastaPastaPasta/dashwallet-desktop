@@ -287,6 +287,40 @@ impl SessionHub {
         }
     }
 
+    /// Keeps the invalid verdicts of the wallets `closed`, which this start
+    /// leaves closed, as their durable drop marks name them (#1209): a
+    /// verdict kept at an unload lives only as long as the session, and
+    /// these wallets have no history to read until they are opened. A
+    /// wallet whose marks do not read keeps none.
+    pub(crate) fn retire_closed_invalid(
+        &self,
+        appdb: &dw_appdb::AppDb,
+        closed: impl IntoIterator<Item = WalletId>,
+    ) {
+        for id in closed {
+            let (dropped, read) = crate::tx_actions::load_dropped(appdb, id);
+            if !read {
+                tracing::warn!(wallet = %id, "a closed wallet's invalid verdicts do not read");
+            }
+            let invalid = (dropped.into_iter())
+                .filter(|(_, cause)| {
+                    matches!(
+                        cause,
+                        crate::history::DropCause::InvalidClaim
+                            | crate::history::DropCause::InvalidSource
+                    )
+                })
+                .map(|(t, _)| t);
+            (self
+                .retired_invalid
+                .lock()
+                .unwrap_or_else(|p| p.into_inner()))
+            .entry(id)
+            .or_default()
+            .extend(invalid);
+        }
+    }
+
     /// The retired verdicts of the wallets whose history is not loaded in
     /// full.
     fn retired_invalid(&self, histories: &HashMap<WalletId, WalletHistory>) -> Vec<Txid> {
