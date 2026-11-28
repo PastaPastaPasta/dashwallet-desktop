@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NameAvailability } from "../api/generated/NameAvailability";
 import type { RegistrationQuote } from "../api/generated/RegistrationQuote";
+import type { ShieldedReadiness } from "../api/generated/ShieldedReadiness";
 import type { SyncStatus } from "../api/generated/SyncStatus";
 import type { UsernameCheck } from "../api/generated/UsernameCheck";
 import { ui } from "../app/ui";
@@ -38,6 +39,15 @@ const mockState = vi.hoisted(() => ({
     readiness: null,
     platform: null,
   } as RegistrationQuote,
+  readiness: {
+    denomination: "3000000000",
+    checks: [{ check: "balance", ready: false }],
+    readyAt: null,
+    poolNotes: 300,
+    poolRequired: 250,
+    change: "0",
+  } as ShieldedReadiness | null,
+  platform: undefined as { quote: RegistrationQuote } | { error: unknown } | undefined,
 }));
 
 vi.mock("../api/queries", async (original) => ({
@@ -57,8 +67,8 @@ vi.mock("../dashpay/queries", async (original) => ({
   useUsernameCheck: () => ({ data: mockState.check }),
   useLabelQuote: () => ({ data: mockState.quote, dataUpdatedAt: Date.now(), isError: false, error: null, refetch: vi.fn() }),
   useNameCredits: () => ({ data: undefined, isError: false, error: null }),
-  useShieldedReadiness: () => null,
-  usePlatformSource: () => undefined,
+  useShieldedReadiness: () => mockState.readiness,
+  usePlatformSource: () => mockState.platform,
   useUsernameQuote: () => mockState.quote,
 }));
 
@@ -156,6 +166,15 @@ function makeWizard() {
 
 afterEach(() => {
   ui.set({ dialog: null, route: "home" });
+  mockState.readiness = {
+    denomination: "3000000000",
+    checks: [{ check: "balance", ready: false }],
+    readyAt: null,
+    poolNotes: 300,
+    poolRequired: 250,
+    change: "0",
+  };
+  mockState.platform = undefined;
 });
 
 describe("clickable sync status controls", () => {
@@ -208,11 +227,18 @@ describe("clickable sync status controls", () => {
   });
 });
 
+function renderActiveStep(wiz: RegistrationWizard, inputs: StatusInputs) {
+  const { tree: wizardTree } = captureTree(WizardSteps, { wiz, walletId: "w1", inputs, network: "testnet" });
+  const stepChild = (wizardTree as ReactElement<{ children: ReactNode[] }>).props.children.find((c) => isValidElement(c)) as ReactElement<Record<string, unknown>>;
+  return captureTree(stepChild.type as (p: Record<string, unknown>) => ReactNode, stepChild.props);
+}
+
 describe("username flow mid-sync", () => {
   it("shows read-only DPNS availability while keeping registration disabled with a reason and way back", () => {
     const { wiz, api } = makeWizard();
-    wiz.begin({ kind: "core" }, "name");
+    wiz.begin({ kind: "core" }, "name", true);
     wiz.setLabel("alice-77");
+    expect(wiz.source).toBeNull();
     const nextSpy = vi.spyOn(wiz, "next");
 
     const { html: syncingHtml } = captureTree(WizardSteps, { wiz, walletId: "w1", inputs: waitingInputs("waitingForSync"), network: "testnet" });
@@ -225,9 +251,7 @@ describe("username flow mid-sync", () => {
     expect(api.startRegistration).not.toHaveBeenCalled();
 
     // Render NameStep's element directly from WizardSteps' child to verify form submit stays blocked and Cancel returns.
-    const { tree: wizardTree } = captureTree(WizardSteps, { wiz, walletId: "w1", inputs: waitingInputs("waitingForSync"), network: "testnet" });
-    const nameChild = (wizardTree as ReactElement<{ children: ReactNode[] }>).props.children.find((c) => isValidElement(c)) as ReactElement<Record<string, unknown>>;
-    const { tree: nameTree } = captureTree(nameChild.type as (p: Record<string, unknown>) => ReactNode, nameChild.props);
+    const { tree: nameTree } = renderActiveStep(wiz, waitingInputs("waitingForSync"));
     const form = findByType(nameTree, "form");
     expect(form).not.toBeNull();
     (form!.props.onSubmit as (e: { preventDefault: () => void }) => void)({ preventDefault: () => {} });
@@ -240,11 +264,87 @@ describe("username flow mid-sync", () => {
     expect(wiz.step).toBeNull();
 
     // Once sync finishes, the sync-wait notice clears and Continue becomes enabled.
-    wiz.begin({ kind: "core" }, "name");
+    wiz.begin({ kind: "core" }, "name", true);
     wiz.setLabel("alice-77");
     const { html: syncedHtml } = captureTree(WizardSteps, { wiz, walletId: "w1", inputs: waitingInputs(null), network: "testnet" });
     expect(syncedHtml).not.toContain('data-testid="registration-sync-wait"');
     expect(syncedHtml).not.toMatch(/data-testid="registration-next"[^>]*disabled=""/);
+  });
+
+  it("routes Continue from a mid-sync name step to the source step once sync finishes, keeping the typed name and preselecting nothing", () => {
+    const { wiz, api } = makeWizard();
+    wiz.begin({ kind: "core" }, "name", true);
+    wiz.setLabel("alice-77");
+    expect(wiz).toMatchObject({ step: "name", source: null, sourceDeferred: true, picked: false });
+
+    // While syncing, Continue stays disabled and submitting does not leave the name step.
+    const { tree: syncingTree, html: syncingHtml } = renderActiveStep(wiz, waitingInputs("waitingForSync"));
+    expect(syncingHtml).toMatch(/data-testid="registration-next"[^>]*disabled=""/);
+    (findByType(syncingTree, "form")!.props.onSubmit as (e: { preventDefault: () => void }) => void)({ preventDefault: () => {} });
+    expect(wiz.step).toBe("name");
+
+    // Sync finishes: Continue lands on the source step with the typed name kept and no source preselected.
+    const { tree: syncedNameTree, html: syncedNameHtml } = renderActiveStep(wiz, waitingInputs(null));
+    expect(syncedNameHtml).not.toMatch(/data-testid="registration-next"[^>]*disabled=""/);
+    (findByType(syncedNameTree, "form")!.props.onSubmit as (e: { preventDefault: () => void }) => void)({ preventDefault: () => {} });
+    expect(wiz).toMatchObject({ step: "source", label: "alice-77", source: null, sourceDeferred: true });
+
+    // Source step offers the privacy tip and Back (returning to the name step with the label kept).
+    const { tree: sourceTree, html: sourceHtml } = renderActiveStep(wiz, waitingInputs(null));
+    expect(sourceHtml).toContain('data-testid="registration-pay-with"');
+    expect(sourceHtml).toContain('data-testid="privacy-tip"');
+    expect(sourceHtml).toContain('data-testid="privacy-without"');
+    expect(sourceHtml).toContain('data-testid="privacy-shield-first"');
+    expect(sourceHtml).toContain('data-testid="registration-back"');
+    expect(sourceHtml).not.toContain('data-testid="registration-cancel"');
+
+    const backFromSource = findByTestId(sourceTree, "registration-back");
+    expect(backFromSource).not.toBeNull();
+    (backFromSource!.props.onClick as () => void)();
+    expect(wiz).toMatchObject({ step: "name", label: "alice-77", source: null, sourceDeferred: true });
+
+    // Continue again -> source step -> Continue without privacy -> returns to name step with Back enabled and label kept.
+    (findByType(renderActiveStep(wiz, waitingInputs(null)).tree, "form")!.props.onSubmit as (e: { preventDefault: () => void }) => void)({ preventDefault: () => {} });
+    expect(wiz.step).toBe("source");
+    const withoutPrivacy = findByTestId(renderActiveStep(wiz, waitingInputs(null)).tree, "privacy-without");
+    expect(withoutPrivacy).not.toBeNull();
+    (withoutPrivacy!.props.onClick as () => void)();
+    expect(wiz).toMatchObject({ step: "name", label: "alice-77", source: "core", picked: true, sourceDeferred: false });
+
+    // Name step now shows Back (not Cancel) to revisit the source step, and Continue now reaches Confirm.
+    const { tree: pickedNameTree, html: pickedNameHtml } = renderActiveStep(wiz, waitingInputs(null));
+    expect(pickedNameHtml).toContain('data-testid="registration-back"');
+    expect(pickedNameHtml).not.toContain('data-testid="registration-cancel"');
+    (findByTestId(pickedNameTree, "registration-back")!.props.onClick as () => void)();
+    expect(wiz.step).toBe("source");
+    wiz.pickSource();
+    (findByType(renderActiveStep(wiz, waitingInputs(null)).tree, "form")!.props.onSubmit as (e: { preventDefault: () => void }) => void)({ preventDefault: () => {} });
+    expect(wiz).toMatchObject({ step: "confirm", label: "alice-77", source: "core" });
+    expect(api.startRegistration).not.toHaveBeenCalled();
+  });
+
+  it("blocks PrivacyStep form submission while waitingForSync is active", () => {
+    mockState.readiness = {
+      denomination: "3000000000",
+      checks: [{ check: "balance", ready: true }],
+      readyAt: null,
+      poolNotes: 300,
+      poolRequired: 250,
+      change: "0",
+    };
+    const { wiz } = makeWizard();
+    wiz.begin({ kind: "core" }, "source");
+    wiz.setSource("core");
+    const pickSpy = vi.spyOn(wiz, "pickSource");
+
+    const { tree: sourceTree, html: sourceHtml } = renderActiveStep(wiz, waitingInputs("waitingForSync"));
+    expect(sourceHtml).toContain('data-testid="registration-pay-with"');
+    expect(sourceHtml).toMatch(/data-testid="registration-next"[^>]*disabled=""/);
+    const form = findByType(sourceTree, "form");
+    expect(form).not.toBeNull();
+    (form!.props.onSubmit as (e: { preventDefault: () => void }) => void)({ preventDefault: () => {} });
+    expect(pickSpy).not.toHaveBeenCalled();
+    expect(wiz.step).toBe("source");
   });
 
   it("defensively disables Confirm & pay if waitingForSync is active on step 2", () => {

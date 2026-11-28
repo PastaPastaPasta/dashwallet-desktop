@@ -565,7 +565,7 @@ function PrivacyStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
         className="registration-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (chosen?.reason === null) wiz.pickSource();
+          if (!waitingForSync && chosen?.reason === null) wiz.pickSource();
         }}
       >
         {step.kind === "loading" && <p className="registration-line">{t("transfer.loading")}</p>}
@@ -588,9 +588,15 @@ function PrivacyStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
           </DashButton>
         )}
         <div className="registration-actions">
-          <DashButton variant="tintedGray" data-testid="registration-cancel" onClick={() => wiz.close()}>
-            {REG_COPY.name.cancel}
-          </DashButton>
+          {wiz.sourceDeferred ? (
+            <DashButton variant="tintedGray" data-testid="registration-back" onClick={() => wiz.back()}>
+              {REG_COPY.confirm.back}
+            </DashButton>
+          ) : (
+            <DashButton variant="tintedGray" data-testid="registration-cancel" onClick={() => wiz.close()}>
+              {REG_COPY.name.cancel}
+            </DashButton>
+          )}
           {step.kind === "tip" ? (
             <>
               <DashButton variant="tintedGray" data-testid="privacy-without" disabled={waitingForSync} onClick={() => wiz.withoutPrivacy()}>

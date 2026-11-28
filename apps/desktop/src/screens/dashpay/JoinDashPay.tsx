@@ -216,7 +216,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
                 variant="filledBlue"
                 data-testid="join-create"
                 disabled={model.waiting && !waitingForSync}
-                onClick={() => wiz.begin({ kind: "core" }, waitingForSync ? "name" : "source")}
+                onClick={() => wiz.begin({ kind: "core" }, waitingForSync ? "name" : "source", waitingForSync)}
               >
                 {JOIN_COPY.create}
               </DashButton>
