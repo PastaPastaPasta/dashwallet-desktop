@@ -67,8 +67,9 @@ pub fn single_instance<R: Runtime>(root: &Path) -> Option<TauriPlugin<R>> {
 /// instance's WebView2 processes can hold the profile for a while after it
 /// ends; a launch then got "The requested resource is in use" (0x800700AA),
 /// Tauri's own window creation panicked, and a link the OS opened was lost.
-/// It waits up to 20 s for the profile's lock file, then retries a busy
-/// creation in what is left of that time. A failed window takes the app
+/// It waits up to 60 s for the profile's lock file (after a forced end
+/// Windows took over 20 s to free it), then retries a busy creation in what
+/// is left of that time. A failed window takes the app
 /// menu with it when Windows destroys it, so the menu is set again after a
 /// retry.
 #[cfg(windows)]
@@ -82,7 +83,7 @@ pub fn create_main_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> 
         .find(|w| w.label == "main")
         .cloned()
         .ok_or(tauri::Error::WindowNotFound)?;
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(60);
     let pause = || std::thread::sleep(Duration::from_millis(250));
     while webview_profile_busy(app) && Instant::now() < deadline {
         #[cfg(feature = "selftest")]
