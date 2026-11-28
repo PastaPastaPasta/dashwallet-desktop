@@ -363,11 +363,11 @@ function endSpend(
   total: bigint,
   row: Omit<ShieldedActivity, "id" | "createdAt" | "blockHeight" | "status">,
   pendingReason: ShieldedPendingReason | null = null,
-): { state: ShieldedSpendState; unresolved: UnresolvedSpend | null; pendingReason: ShieldedPendingReason | null } {
-  if (s.next === "refused") raise("platform.unavailable", "the fixture refuses the spend");
+): { state: ShieldedSpendState; unresolved: UnresolvedSpend | null; pendingDispatch?: ShieldedSpendOutcome["pendingDispatch"]; pendingReason: ShieldedPendingReason | null } {
+  if (s.next === "refused") raise(SHIELDED_CODES.spendRefused, "the fixture refuses the spend");
   if (s.next === "unknown" || pendingReason !== null) {
     reserve(s, total);
-    addRow(s, { ...row, status: "pending" });
+    addRow(s, { ...row, status: "pending", pendingDispatch: "queued" });
     const unresolved = { activityId: s.activity[0].id, transition: `ab${String(s.activity.length).padStart(62, "0")}`, attempts: 1 };
     s.unresolved = [...s.unresolved, unresolved];
     if (pendingReason !== null) {
@@ -375,7 +375,7 @@ function endSpend(
       s.held = [...(s.held ?? []), heldEntry];
       s.heldCredits = String(BigInt(s.heldCredits ?? "0") + total);
     }
-    return { state: "pending", unresolved, pendingReason };
+    return { state: "pending", pendingDispatch: "queued", unresolved, pendingReason };
   }
   s.balance = String(BigInt(s.balance) - total);
   if (s.notes) s.notes = s.balance === "0" ? [] : [s.balance];
