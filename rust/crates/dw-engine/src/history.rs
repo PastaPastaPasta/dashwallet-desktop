@@ -5357,14 +5357,11 @@ mod tests {
             ),
             vec![true],
         ));
-        for (name, mined, want) in [(
+        rows.push((
             "a swept parent mined and proven final",
-            vec![p.clone()],
+            awaits(&[(c.txid(), d)], origin.clone(), &swept, vec![p.clone()]),
             vec![true],
-        )] {
-            let got = awaits(&[(c.txid(), d)], origin.clone(), &swept, mined);
-            rows.push((name, got, want));
-        }
+        ));
 
         let (a1, e1) = (OutPoint::new(t(5), 0), OutPoint::new(t(5), 1));
         let (a2, e2) = (OutPoint::new(t(6), 0), OutPoint::new(t(6), 1));

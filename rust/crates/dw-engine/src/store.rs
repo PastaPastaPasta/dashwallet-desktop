@@ -295,9 +295,7 @@ impl PlatformWalletPersistence for WalletStore {
         // A claim sweep's note lands before the sweep itself (#797): a stop
         // after the sweep is saved still has the note, and a note written
         // for a sweep that then fails names a parent the store still holds.
-        if let Err(e) = self.note_claim_sweeps(wallet_id, &changeset) {
-            return Err(e);
-        }
+        self.note_claim_sweeps(wallet_id, &changeset)?;
         if let Err(e) = self.inner.store(wallet_id, changeset) {
             if core && let Some(replay) = replay() {
                 replay.note_store_failed(WalletId(wallet_id));
