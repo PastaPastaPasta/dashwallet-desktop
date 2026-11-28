@@ -249,6 +249,8 @@ const FACADE: &[&str] = &[
 /// rows' test folders (H-03), and App Connect's network seam, rules and
 /// tests (1.0 F24).
 const NOT_FACADE: &[&str] = &[
+    "address_transitions.rs",
+    "address_transitions_tests.rs",
     "app_connect_net.rs",
     "app_connect_plan.rs",
     "app_connect_tests.rs",

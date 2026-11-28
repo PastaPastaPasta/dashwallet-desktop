@@ -66,23 +66,44 @@ async fn calls(sdk: &Sdk, version: &PlatformVersion) -> Vec<(dash_sdk::Error, us
     errors
 }
 
-/// #793: the SDK runs at a version risen past the move's plan, where
-/// Platform's structure check refuses that plan (here no fee strategy
-/// step). Built and checked at the planned version, each kind is signed
-/// and handed to the broadcast, never refused after its signature by a
-/// check at the SDK's version, which reads as a node's refusal and held
-/// the move with no way out. Fail-first: building and checking at
-/// `sdk.version()`, as the SDK's own calls do, is refused after signing.
+/// #793 on Platform's own rise from protocol version 13 to 14, whose
+/// address withdrawal structure rule adds the Core fee to the minimum: a
+/// withdrawal of exactly the v13 minimum passes at 13 and is refused at 14.
+/// Planned and pre-checked at 13 while the SDK has risen to 14, it is built
+/// and checked at 13, signed and handed to the broadcast, never refused
+/// after its signature by a check at the SDK's version, which reads as a
+/// node's refusal and held the move with no way out. Fail-first: building
+/// and checking at `sdk.version()`, as the SDK's own call does, refuses it
+/// after signing.
 #[tokio::test]
 async fn a_version_rise_in_the_sdk_refuses_nothing_it_signed() {
-    let sdk = SdkBuilder::new_mock()
-        .with_version(no_fee_steps())
-        .build()
-        .unwrap();
-    for (e, signed) in calls(&sdk, PlatformVersion::latest()).await {
-        assert!(!structure_refused(&e), "{e:?}");
-        assert_eq!(signed, 1, "signed and handed to the broadcast: {e:?}");
-    }
+    let planned = PlatformVersion::get(13).unwrap();
+    let risen = PlatformVersion::get(14).unwrap();
+    let amount = planned.system_limits.min_withdrawal_amount;
+    let inputs = BTreeMap::from([(PlatformAddress::P2pkh([1; 20]), (1, amount))]);
+    let strategy = vec![AddressFundsFeeStrategyStep::DeductFromInput(0)];
+    let script = CoreScript::new_p2pkh([2; 20]);
+    let spend = Spend::Withdrawal(&script);
+    let unsigned = build(
+        spend,
+        inputs.clone(),
+        strategy.clone(),
+        &Placeholder,
+        planned,
+    )
+    .await
+    .unwrap();
+    assert!(check(&unsigned, planned).is_ok());
+    assert!(
+        check(&unsigned, risen).is_err(),
+        "the rise refuses this plan"
+    );
+    let sdk = SdkBuilder::new_mock().with_version(risen).build().unwrap();
+    let s = Counting::default();
+    let e = (withdraw(&sdk, inputs, &script, strategy, &s, planned).await).unwrap_err();
+    assert!(!structure_refused(&e), "{e:?}");
+    let signed = s.0.load(Ordering::SeqCst);
+    assert_eq!(signed, 1, "signed and handed to the broadcast: {e:?}");
 }
 
 /// #793: refused by the check at the version it was handed, a call signs
