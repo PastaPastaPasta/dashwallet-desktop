@@ -959,8 +959,10 @@ pub(crate) async fn arm_registration_refund(
     {
         return Ok(());
     }
-    let read = store.baseline().await?.map_or(0, |b| b.height);
-    let unread = read <= named_at;
+    let unread = store
+        .baseline()
+        .await?
+        .is_none_or(|baseline| baseline.height <= named_at || !baseline.balances.contains_key(&to));
     let mut record = FromShieldedRecord::staged(
         FromShieldedSource::Registration { draft },
         (activity, st_hash),
@@ -3374,6 +3376,13 @@ async fn observe(
             .filter(|m| m.state == PlatformActivityState::Pending || deciding(m))
             .flat_map(|m| m.inputs.iter().map(|i| i.address.clone()))
             .chain(held_funds)
+            .chain(
+                baseline
+                    .iter()
+                    .flat_map(|before| before.balances.keys())
+                    .filter(|address| !seen.at.contains_key(*address))
+                    .cloned(),
+            )
             .collect();
         let mut unseen: BTreeMap<String, u64> = BTreeMap::new();
         for input in moves.iter().flat_map(|m| &m.inputs) {
@@ -3457,7 +3466,10 @@ async fn observe(
                 record.unseen -= n;
                 row.credits -= n;
             }
-            if seen.height > record.done_height && !held.contains(&record.to) {
+            if seen.height > record.done_height
+                && seen.at.contains_key(&record.to)
+                && !held.contains(&record.to)
+            {
                 record.unclaimed += std::mem::take(&mut record.unseen);
             }
         }
@@ -3576,7 +3588,6 @@ pub(crate) async fn activity(
     let store = Store::of(session, wallet_id)?;
     let mut moves = store.moves().await?;
     let mut funds = store.funds().await?;
-    let addresses = covered(&pool(wallet).await?, &moves);
     let held = fund_holds(session, wallet_id);
     let pending = (funds.iter())
         .filter(|f| f.state == PlatformActivityState::Pending)
@@ -3584,7 +3595,8 @@ pub(crate) async fn activity(
     let ev = super::unfinished_funds::fund_evidence(session, wallet_id, wallet, pending).await;
     let completed = reconcile(&store, &mut funds, &ev, &held).await?;
     let (mut shielded, settled) = from_shielded(session, wallet_id, &store).await?;
-    let observed = match read(session, net, addresses, false).await {
+    let pool = pool(wallet).await?;
+    let observed = match read(session, net, covered(&pool, &moves), false).await {
         Ok(seen) => {
             let exits = exits(session, net, &moves, &seen).await;
             let docs = documents(session, net, &moves, &seen).await;
@@ -4315,7 +4327,15 @@ fn top_up_open(network: Network) -> Result<(), PlatformError> {
 pub(crate) const PLATFORM_ADDRESS_SENDS: &str = "platform_address_sends";
 
 /// Whether [`PLATFORM_ADDRESS_SENDS`] is on for mainnet in this build.
-const ADDRESS_SENDS_ON_MAINNET: bool = false;
+///
+/// Keep it off until #1068 is fixed. An App Connect approval that ends
+/// `NotConfirmed` keeps no reservation of the nonce it signed at, so a credit
+/// transfer from the same identity can sign at that nonce and be reported
+/// landed when the approval took it (`withdrawal::executed`). This flag is
+/// what keeps that transfer off on mainnet; the App Connect test
+/// `mainnet_transfer_after_an_unconfirmed_approval_stays_off_until_1068`
+/// fails if it is turned on.
+pub(crate) const ADDRESS_SENDS_ON_MAINNET: bool = false;
 
 /// Refused on mainnet while [`PLATFORM_ADDRESS_SENDS`] is off, before
 /// anything is read, written or redeemed. What settles, finishes or exits
@@ -5376,10 +5396,10 @@ pub(crate) async fn fallback_address(
     wallet: &PlatformWallet,
     network: Network,
 ) -> Result<String, PlatformError> {
+    retire_handed_out(session, wallet).await?;
     if let Some(address) = unpublished_fallback(session, wallet).await? {
         return Ok(address);
     }
-    retire_handed_out(session, wallet).await?;
     let (fallback, index) = with_payment_pool(wallet, |pool, source| {
         let mut take = || -> Result<_, PlatformError> {
             let internal = |detail: String| PlatformError::Internal { detail };
