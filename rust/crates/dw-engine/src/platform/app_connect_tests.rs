@@ -9181,6 +9181,8 @@ fn sheet_reports_binding_token_cost_from_fetched_contract() {
     }
     let s = f.sheet(&devnet(r)).unwrap();
     assert_eq!(s.bindings[0].token_cost, ConnectTokenCost::Unknown);
+}
+
 #[test]
 fn approve_emits_progress_steps_in_order_live() {
     let f = Fixture::new();
