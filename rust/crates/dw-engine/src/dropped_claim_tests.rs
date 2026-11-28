@@ -143,6 +143,43 @@ fn a_payment_on_a_claim_the_store_dropped_goes_with_it() {
     assert_payment_dropped(&engine, &session, id, &payment);
 }
 
+/// #797: the sweep of the claim is stored, and the engine's later note
+/// write fails. The note was written with the sweep, so a restart does
+/// not hold the coin the payment spends.
+#[test]
+fn a_claim_sweep_saved_before_its_note_keeps_the_payment() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let (funding, claim, payment) = payment_on_a_claims_change(&engine, &session, id);
+    let coin = OutPoint::new(claim.txid(), 1);
+    let session = reopen(&engine, session);
+    mempool(&engine, &session, id, &claim);
+    let path = session.data_dir().join(dw_appdb::APP_DB_FILE);
+    dw_appdb::fault::arm(
+        &path,
+        crate::tx_actions::FORGET_SENT_FAULT,
+        dw_appdb::fault::Stage::Before,
+    );
+    mined(&engine, &session, id, BIRTH - 20, vec![funding]);
+    super::own_spend_disk_tests::eventually("the claim is swept", || {
+        rows(&engine, &session, id)
+            .iter()
+            .all(|r| r.0 != claim.txid().to_string())
+    });
+    dw_appdb::fault::disarm(&path);
+    let session = reopen(&engine, session);
+    assert!(
+        crate::tx_actions::claims_swept(&session.live().unwrap().appdb, id)
+            .unwrap()
+            .contains(&claim.txid()),
+        "the claim sweep was noted before it was saved"
+    );
+    assert!(
+        !session.hub.dropped_holds(id).contains(&coin),
+        "the coin the payment spends is not held"
+    );
+    let _ = payment;
+}
+
 /// After a restart a peer relays the claim again, so key-wallet holds it
 /// but not the payment (it rebuilds none at load). When the scan finds the
 /// coin key-wallet sweeps the claim, and the payment goes with it.

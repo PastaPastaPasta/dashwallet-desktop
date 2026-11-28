@@ -1347,9 +1347,6 @@ pub(crate) struct HeldEvidence<'a> {
     /// since a record of a block a fork replaced comes back after a
     /// restart.
     pub chain_final: &'a dyn Fn(&TxEntry) -> bool,
-    /// A coin has a final spend: a processed block's at or below the
-    /// ChainLock, or a proven note.
-    pub final_spend: &'a dyn Fn(&OutPoint) -> bool,
     /// A key-wallet record spends the coin.
     pub spent_by_record: &'a dyn Fn(&OutPoint) -> bool,
     /// An InstantSend lock of a transaction the wallet holds no copy of may
@@ -1373,9 +1370,10 @@ pub(crate) struct HeldEvidence<'a> {
 /// whose winner the history holds is settled when the winner's block is
 /// proven final (`chain_final`) or the drop's own transaction can never
 /// confirm (`drop_dead`); one whose winner the history doesn't hold, or
-/// is unknown, when one of the coins it contested has a final spend: the
-/// evidence's, or a spend by a transaction of the history in a block proven
-/// final. An orphan's drop, which nothing beat, is settled once each parent
+/// is unknown, only when that drop's own chain can never confirm
+/// (`drop_dead`). A spend by the transaction itself, or by another root
+/// that shares its origin, does not settle it (#938). An orphan's drop,
+/// which nothing beat, is settled once each parent
 /// a load found gone is dead for good (Q81c §2). A drop with no origin note
 /// awaits.
 pub(crate) fn held_awaiting(
@@ -1384,18 +1382,11 @@ pub(crate) fn held_awaiting(
     txs: &HashMap<Txid, TxEntry>,
     evidence: &HeldEvidence<'_>,
 ) -> bool {
-    let contested: HashSet<OutPoint> = (drops.values())
-        .filter_map(|(_, o)| o.as_ref())
-        .flat_map(|o| o.contested.iter().copied())
-        .collect();
-    let (mut live, mut locked) = (HashSet::new(), HashSet::new());
+    let mut live = HashSet::new();
     for e in txs.values().filter(|e| !e.is_abandoned()) {
         for o in e.tx.input.iter().map(|i| i.previous_output) {
             if held.contains(&o) {
                 live.insert(o);
-            }
-            if contested.contains(&o) && (evidence.chain_final)(e) {
-                locked.insert(o);
             }
         }
     }
@@ -1405,9 +1396,9 @@ pub(crate) fn held_awaiting(
         } if !gone.is_empty() => gone.iter().all(evidence.dead_for_good),
         _ => match (origin.winner.and_then(|w| txs.get(&w))).filter(|e| !e.is_abandoned()) {
             Some(winner) => (evidence.chain_final)(winner) || (evidence.drop_dead)(t),
-            None => {
-                (origin.contested.iter()).any(|o| locked.contains(o) || (evidence.final_spend)(o))
-            }
+            // No winner in the history: this drop's own chain. Its own
+            // spend, and a spend of another root's coin, settle nothing.
+            None => (evidence.drop_dead)(t),
         },
     };
     held.iter().any(|coin| {
@@ -4953,7 +4944,7 @@ mod tests {
     /// spends b, InstantSend-locked and out of a block. b awaits W2 though
     /// W is ChainLocked, awaits W above the ChainLock, and is settled once W
     /// is ChainLocked and nothing live spends it. A winner the history
-    /// doesn't hold settles on a contested coin's final spend only. A
+    /// doesn't hold is not settled by another coin's spend. A
     /// record spending the coin, or a second drop holding it unsettled,
     /// keeps it awaiting; nothing held awaits nothing.
     #[test]
@@ -5012,24 +5003,12 @@ mod tests {
         );
         let unheld = t(9);
         assert!(
-            !held_awaiting(
-                &held,
-                &dropped(origin(unheld)),
-                &txs,
-                &HeldEvidence {
-                    final_spend: &|o| *o == a,
-                    ..no_evidence(Some(9))
-                },
-            ),
-            "a contested coin's final spend settles a winner the history doesn't hold"
-        );
-        assert!(
             awaits(&dropped(origin(unheld)), &txs, Some(9)),
-            "a winner the history doesn't hold, and no final spend"
+            "a winner the history doesn't hold, and no chain of its own"
         );
         assert!(
-            !awaits(&dropped(origin(unheld)), &txs, Some(10)),
-            "a ChainLocked transaction of the history spends a contested coin"
+            awaits(&dropped(origin(unheld)), &txs, Some(10)),
+            "another transaction's spend of a contested coin is not this drop's chain"
         );
         assert!(
             held_awaiting(
@@ -5113,10 +5092,7 @@ mod tests {
             )
         };
         let held = BTreeSet::from([b]);
-        for (name, winner_in_history) in [
-            ("the winner", true),
-            ("a spender of a contested coin", false),
-        ] {
+        for (name, winner_in_history) in [("the winner", true)] {
             for (hash, awaits) in [(replaced, true), (kept, false)] {
                 let w = spend_of_a_in(hash);
                 let w_id = w.tx.txid();
@@ -5283,6 +5259,146 @@ mod tests {
         assert!(wrong.is_empty(), "(row, awaits, expected): {wrong:?}");
     }
 
+    /// #938: a drop whose winner the history does not hold is judged by its
+    /// own chain ([`chain_dead_for_good`]), never by any coin in the shared
+    /// origin. A dropped root or a swept parent mined and proven final
+    /// spends its own inputs, and that does not settle the drop. Two roots
+    /// under one origin: a rival's final spend of one root's input settles
+    /// only that root, and the root itself mined and final settles neither.
+    #[test]
+    fn a_drop_with_no_winner_in_the_history_settles_only_on_its_own_chain() {
+        let t = |n: u8| Txid::from_byte_array([n; 32]);
+        let (kept, lock) = (
+            BlockHash::from_byte_array([2; 32]),
+            BlockHash::from_byte_array([3; 32]),
+        );
+        let headers = HashMap::from([(10, kept), (11, lock)]);
+        let proven = |b: (u32, BlockHash)| proven_final(b, Some((11, lock)), &headers);
+        let chain_final = |e: &TxEntry| {
+            (e.context.block_info()).is_some_and(|b| proven((b.height(), b.block_hash())))
+        };
+        let mined_in =
+            |tx: Transaction| entry(tx, TransactionContext::InBlock(BlockInfo::new(10, kept, 0)));
+        let spends = |coins: &[OutPoint], n: u8| {
+            let inputs = coins.iter().map(|o| input(o.txid, o.vout)).collect();
+            tx(inputs, vec![out(10, &hash_addr(n))])
+        };
+        let unknown = t(9);
+        let awaits = |keys: &[(Txid, OutPoint)],
+                      origin: DropOrigin,
+                      deaths: &Deaths,
+                      mined: Vec<Transaction>|
+         -> Vec<bool> {
+            let drops: HeldDrops = (keys.iter())
+                .map(|(k, h)| (*k, (BTreeSet::from([*h]), Some(origin.clone()))))
+                .collect();
+            let txs: HashMap<Txid, TxEntry> = mined
+                .into_iter()
+                .map(mined_in)
+                .map(|e| (e.tx.txid(), e))
+                .collect();
+            let dead = |u: &Txid| dead_for_good(u, deaths, &txs, &BTreeMap::new(), proven);
+            let ancestor = |u: &Txid| chain_parent(u, &drops, deaths);
+            let drop_dead = |u: &Txid| chain_dead_for_good(u, deaths, ancestor, dead);
+            let evidence = HeldEvidence {
+                chain_final: &chain_final,
+                dead_for_good: &dead,
+                drop_dead: &drop_dead,
+                ..no_evidence(None)
+            };
+            (keys.iter())
+                .map(|(_, h)| held_awaiting(&BTreeSet::from([*h]), &drops, &txs, &evidence))
+                .collect()
+        };
+
+        let (a, d) = (OutPoint::new(t(1), 0), OutPoint::new(t(2), 0));
+        let p = spends(&[a], 1);
+        let c = tx(
+            vec![input(p.txid(), 0), input(d.txid, d.vout)],
+            vec![out(40, &hash_addr(2))],
+        );
+        let swept = Deaths {
+            swept_by: BTreeMap::from([(
+                p.txid(),
+                SweptBy {
+                    claim: false,
+                    winner: unknown,
+                    block: None,
+                    tx: p.clone(),
+                },
+            )]),
+            copies: BTreeMap::from([(c.txid(), c.clone())]),
+            ..Deaths::default()
+        };
+        let origin = DropOrigin {
+            winner: Some(unknown),
+            contested: BTreeSet::from([a, OutPoint::new(p.txid(), 0), d]),
+            gone: BTreeSet::new(),
+        };
+        let h = OutPoint::new(t(3), 0);
+        let root = spends(&[a], 7);
+        let root_drop = Deaths {
+            copies: BTreeMap::from([(root.txid(), root.clone())]),
+            ..Deaths::default()
+        };
+        let root_origin = DropOrigin {
+            winner: Some(unknown),
+            contested: BTreeSet::from([a, h]),
+            gone: BTreeSet::new(),
+        };
+        let mut rows = Vec::new();
+        rows.push((
+            "a dropped root mined and proven final",
+            awaits(
+                &[(root.txid(), h)],
+                root_origin,
+                &root_drop,
+                vec![root.clone()],
+            ),
+            vec![true],
+        ));
+        for (name, mined, want) in [(
+            "a swept parent mined and proven final",
+            vec![p.clone()],
+            vec![true],
+        )] {
+            let got = awaits(&[(c.txid(), d)], origin.clone(), &swept, mined);
+            rows.push((name, got, want));
+        }
+
+        let (a1, e1) = (OutPoint::new(t(5), 0), OutPoint::new(t(5), 1));
+        let (a2, e2) = (OutPoint::new(t(6), 0), OutPoint::new(t(6), 1));
+        let (h1, h2) = (OutPoint::new(t(7), 0), OutPoint::new(t(7), 1));
+        let (r1, r2) = (spends(&[a1, e1], 5), spends(&[a2, e2], 6));
+        let copies = Deaths {
+            copies: BTreeMap::from([(r1.txid(), r1.clone()), (r2.txid(), r2.clone())]),
+            ..Deaths::default()
+        };
+        let origin = DropOrigin {
+            winner: None,
+            contested: BTreeSet::from([a1, e1, a2, e2]),
+            gone: BTreeSet::new(),
+        };
+        let roots = [(r1.txid(), h1), (r2.txid(), h2)];
+        for (name, mined, want) in [
+            (
+                "a rival spends one root's input",
+                vec![spends(&[e1], 4)],
+                vec![false, true],
+            ),
+            (
+                "the first root itself is mined and final",
+                vec![r1.clone()],
+                vec![true, true],
+            ),
+        ] {
+            let got = awaits(&roots, origin.clone(), &copies, mined);
+            rows.push((name, got, want));
+        }
+        let wrong: Vec<_> = rows.iter().filter(|(_, got, want)| got != want).collect();
+        assert!(wrong.is_empty(), "(row, awaits, expected): {wrong:?}");
+    }
+
     /// [`HeldEvidence`] of nothing, under `chainlock`, whose header chain
     /// proves every block at or below it.
     fn no_evidence(chainlock: Option<u32>) -> HeldEvidence<'static> {
@@ -5291,7 +5407,6 @@ mod tests {
         };
         HeldEvidence {
             chain_final: Box::leak(Box::new(final_under)),
-            final_spend: &|_| false,
             spent_by_record: &|_| false,
             unknown_lock: &|_| false,
             dead_for_good: &|_| false,
@@ -5645,12 +5760,10 @@ mod tests {
         let drops = HeldDrops::from([(c_id, (BTreeSet::from([d]), Some(origin)))]);
         let held = BTreeSet::from([d]);
         let none = HashMap::new();
-        assert!(held_awaiting(&held, &drops, &none, &no_evidence(Some(9))));
-        let evidence = HeldEvidence {
-            final_spend: &|o| *o == a,
-            ..no_evidence(Some(9))
-        };
-        assert!(!held_awaiting(&held, &drops, &none, &evidence));
+        assert!(
+            held_awaiting(&held, &drops, &none, &no_evidence(Some(9))),
+            "with no chain of its own, it awaits"
+        );
     }
 
     /// #88: the claims restored at load are the inputs of each payment this

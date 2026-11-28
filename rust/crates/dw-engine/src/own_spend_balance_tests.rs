@@ -6,6 +6,7 @@
 //! SPV's event monitor delivers them.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::str::FromStr;
 use std::sync::Arc;
 
 use dashcore::{Address, OutPoint, Transaction, Txid};
@@ -6334,18 +6335,47 @@ fn an_unused_coin_held_beside_a_locked_winner_awaits_it_until_chainlocked() {
     reconciled(&engine, &session, id);
     assert_eq!(
         held_report(&session, id),
-        (x, 0, false),
-        "W ChainLocked: {:?}",
+        (x, 0, true),
+        "W ChainLocked, and not in the history: {:?}",
         crate::tx_actions::drop_notes(&session.live().unwrap().appdb, id).unwrap()
     );
 
     let session = reopen(&engine, session);
     reload_with_headers(&engine, &session, id, &chain);
-    assert_eq!(held_report(&session, id), (x, 0, false), "restarted again");
+    assert_eq!(held_report(&session, id), (x, 0, true), "restarted again");
     assert!(
         session.hub.dropped_holds(id).contains(&d),
         "D is still held"
     );
+}
+
+/// #749: D, held beside a ChainLocked winner that does not spend it, comes
+/// back once the scan has passed D's block and the store has no spend of
+/// it. The hold note is gone after a restart, and D is offered.
+#[test]
+fn a_held_coin_a_chainlocked_scan_proves_unspent_comes_back() {
+    let (_dir, engine, session, id, d, paid, w) = child_dropped_holding_d_beside_its_winner();
+    let funding = (session.hub.history.get(&id, &paid.txid()))
+        .and_then(|e| e.context.block_info().map(|b| (b.height(), b.block_hash())))
+        .expect("D's funding is mined");
+    let block = super::block_with(vec![w.clone()]).block_hash();
+    let chain = [funding, (TIP + 1, block)];
+    header_chain(&session, &chain);
+    mined(&engine, &session, id, TIP + 1, vec![w]);
+    chain_lock(&engine, &session, id, TIP + 1, block);
+    reconciled(&engine, &session, id);
+    let session = reopen(&engine, session);
+    reload_with_headers(&engine, &session, id, &chain);
+    reconciled(&engine, &session, id);
+    assert!(
+        !crate::tx_actions::dropped_holds(&session.live().unwrap().appdb, id)
+            .unwrap()
+            .contains(&d)
+            && !session.hub.dropped_holds(id).contains(&d),
+        "the hold is gone"
+    );
+    assert!(held(&engine, &session, id).contains(&d), "D is credited");
+    assert!(spendable(&engine, &session, id, d), "D is offered");
 }
 
 /// #749 (Q81b S3, bot 4688236349): a block spends D, held, paying only
@@ -6877,10 +6907,14 @@ fn an_older_drop_settles_on_its_root_inputs_final_spend() {
     assert_eq!(held_report(&session, id), (x, 0, true), "W mined");
     chain_lock(&engine, &session, id, TIP + 1, w_block);
     reconciled(&engine, &session, id);
-    assert_eq!(held_report(&session, id), (x, 0, false), "W final");
+    assert_eq!(
+        held_report(&session, id),
+        (x, 0, true),
+        "W final, and not in the history"
+    );
     let session = reopen(&engine, session);
     reload_with_headers(&engine, &session, id, &chain);
-    assert_eq!(held_report(&session, id), (x, 0, false), "restarted");
+    assert_eq!(held_report(&session, id), (x, 0, true), "restarted");
 }
 
 /// #907: C, dropped holding D when key-wallet swept its parent P for W,
@@ -7163,6 +7197,27 @@ fn settled_holding_d() -> (
     mined(&engine, &session, id, TIP + 1, vec![w]);
     reconciled(&engine, &session, id);
     chain_lock(&engine, &session, id, TIP + 1, w_block);
+    reconciled(&engine, &session, id);
+    // W pays no one here, so the history cannot prove its block. Stamp the
+    // sweep note with that block: the same fact a winner the history holds
+    // would write, so the drop is settled for the tests that follow.
+    let rows = (session.live().unwrap().appdb)
+        .settings_with_prefix_lossy(&id.to_string(), "swept_by:")
+        .unwrap();
+    for (key, value) in rows {
+        let Some(value) = value else { continue };
+        let Some(txid) = key
+            .strip_prefix("swept_by:")
+            .and_then(|t| Txid::from_str(t).ok())
+        else {
+            continue;
+        };
+        let Some(mut note) = crate::history::SweptBy::decode(&txid, &value) else {
+            continue;
+        };
+        note.block = Some((TIP + 1, w_block));
+        set_mark(&session, id, &key, &note.encode());
+    }
     reconciled(&engine, &session, id);
     assert_eq!(held_report(&session, id), (x, 0, false), "W final");
     (dir, engine, session, id, d, paid, w_block)

@@ -1540,13 +1540,13 @@ impl SessionHub {
     }
 
     /// The children of swept payments queued for wallet `id`'s drop: each
-    /// set with the truncations applied when it was queued, its winner, the
-    /// swept payments, and their inputs.
+    /// set with the take it was queued at, its winner, the swept payments,
+    /// and their inputs.
     pub(crate) fn take_dead_children(
         &self,
         id: WalletId,
         registration: u64,
-    ) -> Vec<(u64, DeadSet)> {
+    ) -> Vec<(DropTake, DeadSet)> {
         let unloaded = lock(&self.unloaded);
         if self.drop_registration_locked(id, &unloaded) != Some(registration) {
             return Vec::new();
@@ -1699,6 +1699,18 @@ impl SessionHub {
     /// taken.
     pub(crate) fn take_held_fork(&self, id: WalletId) -> Option<u32> {
         (self.held_forks.lock().unwrap_or_else(|p| p.into_inner())).remove(&id)
+    }
+
+    /// Drops `gone` from the coins wallet `id`'s drops hold, after the
+    /// notes that named them were deleted.
+    pub(crate) fn forget_dropped_holds(&self, id: WalletId, gone: &BTreeSet<dashcore::OutPoint>) {
+        if gone.is_empty() {
+            return;
+        }
+        let mut holds = self.dropped_holds.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(held) = holds.get_mut(&id) {
+            held.retain(|o| !gone.contains(o));
+        }
     }
 
     /// The coins wallet `id`'s drops hold for good, as its open read them.
@@ -2821,9 +2833,14 @@ impl SessionHub {
                         .flat_map(|tx| tx.input.iter().map(|i| i.previous_output))
                         .collect();
                     let truncations = self.truncations();
+                    let take = (
+                        truncations,
+                        winner_block.as_ref().map(|b| b.height()),
+                        winner_block.as_ref().map(|b| b.block_hash()),
+                    );
                     (self.dead_children.lock().unwrap_or_else(|p| p.into_inner())).push((
                         id,
-                        truncations,
+                        take,
                         (
                             children.into_iter().collect(),
                             winner,
@@ -3045,8 +3062,9 @@ pub(crate) type LockRerun = dyn Fn(Txid, InstantLock, Vec<WalletId>) + Send + Sy
 pub(crate) type DropTake = (u64, Option<u32>, Option<dashcore::BlockHash>);
 
 /// Children of swept payments queued for a drop, with their wallet and
-/// the truncations applied when they were queued.
-type DeadChildren = (WalletId, u64, DeadSet);
+/// the take they were queued at (truncations, the winner's height, its
+/// block).
+type DeadChildren = (WalletId, DropTake, DeadSet);
 
 /// Children of swept payments to drop: their txids, the winner, the swept
 /// payments, and the coins those spent, read before the history forgot
