@@ -534,6 +534,12 @@ struct LoadedHistory {
     drop_inputs: BTreeMap<Txid, crate::tx_actions::OwnInputs>,
     /// [`crate::rescan_hold::load_for_open`].
     rescan_holds: BTreeMap<OutPoint, crate::rescan_hold::RescanHold>,
+    /// [`crate::fork_marks::load`].
+    fork_marks: crate::fork_marks::ForkMarks,
+    /// The marked records with an InstantSend lock stored for them.
+    fork_locked: HashSet<Txid>,
+    /// The marks and their locks read.
+    forks_read: bool,
     /// The payments this app sent (#88).
     sent: crate::tx_actions::Sent,
     /// Every stored record was listed and read, and so were the abandoned
@@ -592,6 +598,11 @@ impl NetworkSession {
             (self.hub.fail_dropped_read).swap(false, std::sync::atomic::Ordering::SeqCst);
         #[cfg(not(test))]
         let fail_dropped = false;
+        #[cfg(test)]
+        let fail_forks =
+            (self.hub.fail_forks_read).swap(false, std::sync::atomic::Ordering::SeqCst);
+        #[cfg(not(test))]
+        let fail_forks = false;
         #[cfg(test)]
         let fail_restored =
             (self.hub.fail_restored_read).swap(false, std::sync::atomic::Ordering::SeqCst);
@@ -657,6 +668,25 @@ impl NetworkSession {
                                 (spent.map(|o| (o, crate::rescan_hold::RescanHold::unread())).collect(), false)
                             }
                         };
+                    let (fork_marks, mut forks_read) = match (!fail_forks).then(|| crate::fork_marks::load(&appdb, wallet)) {
+                        Some(Ok(marks)) => (marks, true),
+                        Some(Err(e)) => {
+                            tracing::warn!(%wallet, error = %e, "could not read the records a fork replaced: every record above the ChainLock waits for its header");
+                            (crate::fork_marks::ForkMarks::new(), false)
+                        }
+                        None => (crate::fork_marks::ForkMarks::new(), false),
+                    };
+                    let fork_locked = match fork_marks.is_empty() {
+                        true => HashSet::new(),
+                        false => match txids_with_outputs_and_locks(&db_path, wallet, fork_marks.keys().copied()) {
+                            Ok((_, locked)) => locked,
+                            Err(e) => {
+                                tracing::warn!(%wallet, error = %e, "could not read the locks of the records a fork replaced: each counts as locked");
+                                forks_read = false;
+                                fork_marks.keys().copied().collect()
+                            }
+                        },
+                    };
                     let (mut sent, sent_read) = crate::tx_actions::read_sent(&appdb, wallet);
                     let (dropped_here, dropped_read) = match fail_dropped {
                         true => (crate::tx_actions::Dead::new(), false),
@@ -705,9 +735,13 @@ impl NetworkSession {
                         abandoned,
                         drop_inputs,
                         rescan_holds,
+                        fork_marks,
+                        fork_locked,
+                        forks_read,
                         sent,
                         complete: clean
                             && holds_read
+                            && forks_read
                             && dropped_read
                             && store_read
                             && !persisted.locks_unread
@@ -762,6 +796,9 @@ impl NetworkSession {
             abandoned,
             drop_inputs,
             rescan_holds,
+            mut fork_marks,
+            fork_locked,
+            forks_read,
             sent,
             complete,
             claims,
@@ -802,7 +839,7 @@ impl NetworkSession {
                 None => HashSet::new(),
             };
             let seen: HashMap<String, u64> = seen.into_iter().collect();
-            self.hub.history.with_wallet_records(wallet, |h, locks| {
+            let stale_forks = self.hub.history.with_wallet_records(wallet, |h, locks| {
                 h.set_loaded_coins(loaded_coins);
                 h.load_incomplete = !complete;
                 h.loaded = true;
@@ -843,7 +880,20 @@ impl NetworkSession {
                         entry.first_seen = Some(*t);
                     }
                 }
+                if !forks_read {
+                    let chainlock = (info
+                        .and_then(|i| i.core_wallet.metadata.last_applied_chain_lock.as_ref()))
+                    .map(|c| c.block_height);
+                    fork_marks.extend(crate::fork_marks::unread_marks(&h.txs, chainlock));
+                }
+                h.replaced_by_forks(fork_marks, &fork_locked)
             });
+            if !stale_forks.is_empty() {
+                let appdb = Arc::clone(&live.appdb);
+                tokio::task::spawn_blocking(move || {
+                    crate::fork_marks::clear(&appdb, wallet, &stale_forks)
+                });
+            }
             sends.push((
                 wallet,
                 sent,
@@ -1082,6 +1132,34 @@ impl NetworkSession {
             _ => None,
         };
         crate::history::proven_settled(candidates, chainlock, &headers.unwrap_or_default())
+    }
+
+    /// The records of `wallet` a load took out of their block for a fork's
+    /// mark (`crate::fork_marks`) whose block the SPV header chain holds
+    /// at its height are on the active chain: each goes back into its
+    /// block, is no longer withheld, and its mark goes. Returns whether
+    /// any did.
+    pub(crate) async fn settle_fork_marks(&self, wallet: WalletId) -> bool {
+        let demoted = (self.hub.history).read_wallet(&wallet, |h| h.fork_demoted_blocks());
+        let mut held = Vec::new();
+        for (txid, height, hash) in demoted {
+            if self.hub.header_hash(height).await == Some(hash) {
+                held.push(txid);
+            }
+        }
+        if held.is_empty() {
+            return false;
+        }
+        (self.hub.history).with_wallet(wallet, |h| {
+            for txid in &held {
+                h.back_in_its_block(txid);
+            }
+        });
+        if let Ok(live) = self.live() {
+            let appdb = Arc::clone(&live.appdb);
+            tokio::task::spawn_blocking(move || crate::fork_marks::clear(&appdb, wallet, &held));
+        }
+        true
     }
 
     /// The SPV header chain's hashes at `heights` and at the ChainLock's,

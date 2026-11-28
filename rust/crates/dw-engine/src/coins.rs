@@ -981,8 +981,10 @@ impl NetworkSession {
     }
 
     /// Reads wallet `id`'s balances from the manager into the hub, under
-    /// the manager's lock.
+    /// the manager's lock, once the records a fork's mark took out of their
+    /// block that the header chain holds are back in it.
     pub(crate) async fn reread_balances(&self, id: WalletId) {
+        self.settle_fork_marks(id).await;
         let Ok(manager) = self.manager() else { return };
         let wm = manager.wallet_manager_arc();
         let wm = wm.read().await;

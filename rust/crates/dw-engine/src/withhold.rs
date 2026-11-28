@@ -12,6 +12,9 @@
 //! at the next read; a reorg that takes it out of its block withholds them
 //! again. Nothing is dropped, freed or abandoned here.
 //!
+//! The same holds a stored record a fork replaced the block of, after a
+//! restart (`crate::fork_marks`, #1219), until a block holds it again.
+//!
 //! [`ExclusionReason::ForkKeptLock`]: inputs a fork gave back while a verified
 //! InstantSend lock still holds them, or while a lock may have been evicted
 //! from the session's buffer ([`fork_kept_inputs`]).
@@ -463,10 +466,13 @@ fn fork_kept_inputs(
 /// those claims, no other spender counts. The root's outputs that
 /// key-wallet holds unspent are withheld, and so is every output of an
 /// unmined transaction built on a withheld one that is neither abandoned
-/// nor InstantSend-locked (a lock on it proves its inputs).
+/// nor InstantSend-locked (a lock on it proves its inputs). A stored record
+/// a fork replaced the block of (`crate::fork_marks`, #1219) is a root too
+/// while it is still in that block or out of one, whatever it spends and
+/// locked or not, as its change is withheld in the session of the fork.
 pub(crate) fn pending_unproven(core: &ManagedWalletInfo, h: &WalletHistory) -> BTreeSet<OutPoint> {
     let txs = &h.txs;
-    if !txs.values().any(withholding_candidate) {
+    if !txs.values().any(withholding_candidate) && h.fork_replaced.is_empty() {
         return BTreeSet::new();
     }
     let funding = core.accounts.all_funding_accounts();
@@ -503,6 +509,14 @@ pub(crate) fn pending_unproven(core: &ManagedWalletInfo, h: &WalletHistory) -> B
         })
         .map(|(t, _)| *t)
         .collect();
+    withheld.extend((h.fork_replaced.iter()).filter_map(|(t, replaced)| {
+        let e = txs.get(t)?;
+        let block = e.context.block_info().map(|b| b.block_hash());
+        (crate::fork_marks::still_replaced(replaced.block, block)
+            && !e.is_abandoned()
+            && !recorded(t))
+        .then_some(*t)
+    }));
     if withheld.is_empty() {
         return BTreeSet::new();
     }

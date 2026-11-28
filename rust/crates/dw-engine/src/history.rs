@@ -1690,6 +1690,14 @@ pub(crate) struct WalletHistory {
     pub(crate) uncertain_fork_spends: HashMap<Txid, BTreeSet<OutPoint>>,
     /// Inputs restored by a fork whose hold cannot rely on a spender row.
     pub(crate) restored_fork_inputs: BTreeSet<OutPoint>,
+    /// Stored records a fork replaced the block of, with that block
+    /// (`crate::fork_marks`), as the last load read them: one still there,
+    /// or out of a block, is withheld (`crate::withhold`).
+    pub(crate) fork_replaced: crate::fork_marks::ForkMarks,
+    /// Of [`Self::fork_replaced`], the records the load took out of their
+    /// block, with the context they were stored with and whether they were
+    /// InstantSend-locked before their mark.
+    pub(crate) fork_demoted: BTreeMap<Txid, (TransactionContext, bool)>,
     /// Coins forks this session restored or found unspent. A verified lock
     /// arriving after the fork can identify a restored coin in this set.
     detected_fork_coins: HashSet<OutPoint>,
@@ -2148,6 +2156,74 @@ impl WalletHistory {
         changed
     }
 
+    /// Applies the marks of records a fork replaced the block of, at a
+    /// load: a record still in its marked block loads out of a block, as
+    /// key-wallet left it, InstantSend-locked when its mark says so or
+    /// `locked` (the locks the store holds) has it, and
+    /// is kept in [`Self::fork_replaced`]. Returns the marks no record
+    /// needs any more: one in another block, or gone.
+    pub(crate) fn replaced_by_forks(
+        &mut self,
+        marks: crate::fork_marks::ForkMarks,
+        locked: &HashSet<Txid>,
+    ) -> Vec<Txid> {
+        let mut stale = Vec::new();
+        self.fork_replaced.clear();
+        self.fork_demoted.clear();
+        for (txid, replaced) in marks {
+            let Some(entry) = self.txs.get_mut(&txid) else {
+                stale.push(txid);
+                continue;
+            };
+            let block = entry.context.block_info().map(|b| b.block_hash());
+            if !crate::fork_marks::still_replaced(replaced.block, block) {
+                stale.push(txid);
+                continue;
+            }
+            if block.is_some() {
+                let stored = std::mem::replace(&mut entry.context, TransactionContext::Mempool);
+                self.fork_demoted
+                    .insert(txid, (stored, entry.instant_locked));
+            }
+            if replaced.locked || locked.contains(&txid) {
+                entry.instant_locked = true;
+            }
+            self.fork_replaced.insert(txid, replaced);
+        }
+        stale
+    }
+
+    /// The records a load took out of their block, with that block's
+    /// height and hash, while still out of a block.
+    pub(crate) fn fork_demoted_blocks(&self) -> Vec<(Txid, u32, dashcore::BlockHash)> {
+        (self.fork_demoted.iter())
+            .filter(|(t, _)| {
+                self.txs
+                    .get(*t)
+                    .is_some_and(|e| e.context.block_info().is_none())
+            })
+            .filter_map(|(t, (c, _))| c.block_info().map(|b| (*t, b.height(), b.block_hash())))
+            .collect()
+    }
+
+    /// The record `txid`, which a load took out of its block, is in that
+    /// block on the active chain after all: it goes back into it and is
+    /// no longer withheld. Returns whether it was still out of a block.
+    pub(crate) fn back_in_its_block(&mut self, txid: &Txid) -> bool {
+        self.fork_replaced.remove(txid);
+        let Some((stored, was_locked)) = self.fork_demoted.remove(txid) else {
+            return false;
+        };
+        match self.txs.get_mut(txid) {
+            Some(e) if e.context.block_info().is_none() => {
+                e.context = stored;
+                e.instant_locked = was_locked;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Upgrades a transaction in a block to ChainLocked.
     pub fn set_chain_locked(&mut self, txid: &Txid) -> bool {
         match self.txs.get_mut(txid) {
@@ -2535,6 +2611,26 @@ impl HistoryStore {
         let map = self.wallets.read().unwrap_or_else(|p| p.into_inner());
         let locks = self.early_locks.read().unwrap_or_else(|p| p.into_inner());
         f(&map, &locks)
+    }
+
+    /// Of `txids`, those this session knows or fears an InstantSend lock
+    /// of for `wallet`: on its record, among its session locks, buffered,
+    /// or held by a fork as possibly locked (an evicted lock).
+    pub(crate) fn locked_of(&self, wallet: &WalletId, txids: &[Txid]) -> HashSet<Txid> {
+        let map = self.wallets.read().unwrap_or_else(|p| p.into_inner());
+        let locks = self.early_locks.read().unwrap_or_else(|p| p.into_inner());
+        let h = map.get(wallet);
+        (txids.iter())
+            .filter(|t| {
+                locks.inputs.contains_key(*t)
+                    || h.is_some_and(|h| {
+                        h.fork_kept_locks.contains(*t)
+                            || h.uncertain_fork_spends.contains_key(*t)
+                            || h.txs.get(*t).is_some_and(|e| h.knows_instant_lock(t, e))
+                    })
+            })
+            .copied()
+            .collect()
     }
 
     /// Runs `f` over one wallet's history under the store's read lock
