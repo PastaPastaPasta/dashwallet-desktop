@@ -476,7 +476,8 @@ fn test_recovery_refuses_a_fork_kept_input_when_the_height_has_recovered() {
     let id = abandoned_participant(&f);
     let (_, txid) = fork_without_wallet_event(&f, &id, true);
     assert_abandon_cannot_spend(&f, &id);
-    f.history_edit(1, txid, |e| assert!(e.context.block_info().is_some()));
+    // The recovery read finds the fork from the spend key-wallet lost (#1200).
+    f.history_edit(1, txid, |e| assert!(e.context.block_info().is_none()));
 }
 
 #[test]
