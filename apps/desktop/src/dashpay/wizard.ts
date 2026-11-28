@@ -44,10 +44,11 @@ export type WizardApi = Pick<
 
 /** `core`: a new identity funded from the wallet; `credits`: a name for an identity the wallet
  * has, paid from its credits (D6); `instant` refuses a contested label (DP1-10 D13);
+ * `extra` adds another username to an identity that already owns one;
  * `invitation`: the claim of a stashed invitation (DP5-03 D1), which pays for both. */
 export type WizardMode =
   | { kind: "core" }
-  | { kind: "credits"; identity: string; instant?: boolean }
+  | { kind: "credits"; identity: string; instant?: boolean; extra?: boolean; returnTo?: "profile" | "settings" }
   | { kind: "invitation"; linkId: string; contestedAllowed: boolean; inviter: InvitationInviter | null };
 
 /** `source`: "Make your username private", the step before the name (C-funding F19); `instant`:

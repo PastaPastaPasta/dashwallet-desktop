@@ -158,18 +158,27 @@ function NameStep({ wiz, walletId, network }: { wiz: RegistrationWizard; walletI
   const [votingInfo, setVotingInfo] = useState(false);
   // The engine checks the label as given; the host trims it.
   const label = wiz.label.trim();
+  const ownIdentity = wiz.mode.kind === "credits" ? wiz.mode.identity : undefined;
   const { check, availability, pending } = useNameChecks(walletId, label);
-  const line = availabilityLine(check, availability, pending);
+  const line = availabilityLine(check, availability, pending, ownIdentity);
   // An instant username (DP1-10 D13) is never one the network votes on, nor is a name an
   // invitation cannot pay a vote for (DP5-03 D15).
   const instant = wiz.mode.kind === "credits" && wiz.mode.instant === true;
+  const extra = wiz.mode.kind === "credits" && wiz.mode.extra === true;
+  const returnTo = wiz.mode.kind === "credits" ? wiz.mode.returnTo : undefined;
   const limited = wiz.mode.kind === "invitation" && !wiz.mode.contestedAllowed;
   const refused = (instant || limited) && check?.contested === true;
   const ok = canChoose(check, availability, pending) && !refused;
   const passed = (rule: keyof typeof RULE_TEXT) => check?.rules.find((r) => r.rule === rule)?.passed;
+  const stepTitle = instant ? REG_COPY.name.instantTitle : extra ? REG_COPY.name.addTitle : REG_COPY.name.title;
+  const cancel = () => {
+    wiz.close();
+    if (returnTo === "profile") navigate("profile");
+    else if (returnTo === "settings") navigate("settings", { settingsTab: "advanced" });
+  };
   return (
     <section className="registration card-l1" data-testid="registration-name" aria-labelledby={`${id}-title`}>
-      <StepHeader n={1} step={REG_COPY.name.step} title={instant ? REG_COPY.name.instantTitle : REG_COPY.name.title} id={`${id}-title`} />
+      <StepHeader n={1} step={extra ? REG_COPY.name.addStep : REG_COPY.name.step} title={stepTitle} id={`${id}-title`} />
       <form
         className="registration-form"
         onSubmit={(e) => {
@@ -221,7 +230,7 @@ function NameStep({ wiz, walletId, network }: { wiz: RegistrationWizard; walletI
               {REG_COPY.confirm.back}
             </DashButton>
           ) : (
-            <DashButton variant="tintedGray" data-testid="registration-cancel" onClick={() => wiz.close()}>
+            <DashButton variant="tintedGray" data-testid="registration-cancel" onClick={cancel}>
               {REG_COPY.name.cancel}
             </DashButton>
           )}
@@ -345,7 +354,19 @@ function useShieldedBlock(wiz: RegistrationWizard, quote: RegistrationQuote | un
 
 /** Step 2's cost: the quote in Dash (D2) from the Dash wallet or the Platform balance (C-funding
  * F9), or what the identity's credits may pay (D6). */
-function CostLines({ wiz, walletId, identity, inputs }: { wiz: RegistrationWizard; walletId: string; identity: string | null; inputs: StatusInputs }) {
+function CostLines({
+  wiz,
+  walletId,
+  identity,
+  contested,
+  inputs,
+}: {
+  wiz: RegistrationWizard;
+  walletId: string;
+  identity: string | null;
+  contested: boolean;
+  inputs: StatusInputs;
+}) {
   useT();
   const quote = useLabelQuote(walletId, wiz.label, identity === null, wiz.source ?? "core", wiz.temporaryLabel);
   const credits = useNameCredits(walletId, identity, wiz.label);
@@ -362,7 +383,16 @@ function CostLines({ wiz, walletId, identity, inputs }: { wiz: RegistrationWizar
     );
   }
   if (identity !== null)
-    return <p className="registration-line">{credits.data ? REG_COPY.confirm.fromCredits(credits.data.maxCredits) : REG_COPY.confirm.quoting}</p>;
+    return (
+      <>
+        <p className="registration-line">{credits.data ? REG_COPY.confirm.fromCredits(credits.data.maxCredits) : REG_COPY.confirm.quoting}</p>
+        {credits.data && contested && (
+          <p className="registration-line" data-testid="registration-confirm-contested">
+            {REG_COPY.confirm.contestedCredits}
+          </p>
+        )}
+      </>
+    );
   if (!quote.data || !wiz.quoteStands(quote.dataUpdatedAt)) return <p className="registration-line">{REG_COPY.confirm.quoting}</p>;
   const model = confirmModel(quote.data, inputs.amount, wiz.fromShielded && known(pools.shielded) ? pools.shielded : null, inputs.discreet);
   return (
@@ -398,6 +428,7 @@ function ConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
   const id = useId();
   const [accepted, setAccepted] = useState(false);
   const identity = wiz.mode.kind === "credits" ? wiz.mode.identity : null;
+  const extra = wiz.mode.kind === "credits" && wiz.mode.extra === true;
   // The same reads as CostLines (shared through the query cache).
   const quote = useLabelQuote(walletId, wiz.label, identity === null, wiz.source ?? "core", wiz.temporaryLabel);
   // F4: a start refused for a changed cost shows the new one; F22: so does a run's.
@@ -423,7 +454,7 @@ function ConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
   };
   return (
     <section className="registration card-l1" data-testid="registration-confirm" aria-labelledby={`${id}-title`}>
-      <StepHeader n={2} step={REG_COPY.confirm.step} title={REG_COPY.confirm.title} id={`${id}-title`} />
+      <StepHeader n={2} step={REG_COPY.confirm.step} title={extra ? REG_COPY.confirm.addTitle : REG_COPY.confirm.title} id={`${id}-title`} />
       <p className="registration-line">{REG_COPY.confirm.message(wiz.label)}</p>
       {wiz.temporaryLabel !== null && (
         <p className="registration-line" data-testid="registration-confirm-instant">
@@ -431,7 +462,7 @@ function ConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
         </p>
       )}
       <div className="registration-cost" data-testid="registration-cost">
-        <CostLines wiz={wiz} walletId={walletId} identity={identity} inputs={inputs} />
+        <CostLines wiz={wiz} walletId={walletId} identity={identity} contested={contested} inputs={inputs} />
       </div>
       {contested && (
         <label className="registration-accept">

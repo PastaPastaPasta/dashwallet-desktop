@@ -240,7 +240,9 @@ export const dashpay = {
     announced: "{title}. {lines}",
     name: {
       step: "Choose a username",
+      addStep: "Add a username",
       title: "Choose your Dash username",
+      addTitle: "Add a Dash username",
       field: "Username",
       contested:
         "The Dash network must vote to approve this username before it is created. Usernames with a number 2–9, or 20 characters or more, are approved at once.",
@@ -313,6 +315,7 @@ export const dashpay = {
       available: "Username available",
       contestOpen: "This username has already been requested, but you can request it too and let the network vote to decide if you can have it.",
       taken: "Username taken",
+      alreadyOwned: "This identity already owns this username",
       locked: "This username is blocked",
       invalid: "This username is not valid",
       unknown: "Could not check availability. You can still continue.",
@@ -320,11 +323,14 @@ export const dashpay = {
     confirm: {
       step: "Confirm",
       title: "Confirm your username",
+      addTitle: "Confirm your new username",
       message: "You have chosen {username} as your username. Please note that the username can NOT be changed once it is registered.",
       fee: "Upgrade fee",
       credits: "Part of it becomes credits that pay for contacts and profile changes.",
       contested:
         "The network votes on this username for about two weeks. If it is not approved, the payment is not returned; your identity keeps its credits and you can choose another username.",
+      contestedCredits:
+        "The network votes on this username for about two weeks. If it is not approved, the credits used to join the vote are not returned.",
       quoting: "Working out the cost…",
       quoteFailed: "Could not work out the cost.",
       shortfall: "You need at least {amount} to create this username.",
@@ -370,6 +376,13 @@ export const dashpay = {
       action: "Go to wallet",
       requestSent: "A contact request was sent to your inviter.",
       requestRefused: "The contact request to your inviter could not be sent. You can add them from Contacts.",
+    },
+    /** Completion of an extra username added to an existing identity. */
+    extraDone: {
+      title: "Added {username}",
+      message: "{username} is now registered to your identity. You can choose your primary username in My Profile.",
+      backToProfile: "Back to My Profile",
+      backToIdentities: "Back to Identities",
     },
     /** The welcome's next steps. */
     welcome: {
@@ -472,6 +485,12 @@ export const dashpay = {
     updating: "Updating…",
     notLoaded: "Username not loaded",
     chooseName: "Choose a username",
+    addUsername: "Add username",
+    primaryName: "Primary",
+    setPrimary: "Set as primary",
+    setPrimaryFor: "Set {username} as primary",
+    primaryNotOwned: "This identity no longer owns this username.",
+    primaryFailed: "Could not change your primary username. Try again.",
     /** A top-up waiting to be added. `amount` is an amount with its unit. */
     pending: {
       title: "Top-up of {amount} pending",

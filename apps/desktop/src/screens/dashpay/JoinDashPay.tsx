@@ -125,8 +125,19 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         return chooseName(b, walletId, row.identity, true, row.temporaryLabel);
       case "reconfirm":
         return void (row && wiz.reconfirm(row));
-      case "done":
-        return leave();
+      case "done": {
+        const returnTo = wiz.mode.kind === "credits" ? wiz.mode.returnTo : undefined;
+        leave();
+        if (returnTo === "profile") return navigate("profile");
+        if (returnTo === "settings") return navigate("settings", { settingsTab: "advanced" });
+        return;
+      }
+      case "profile":
+        leave();
+        return navigate("profile");
+      case "settings":
+        leave();
+        return navigate("settings", { settingsTab: "advanced" });
       case "wallet":
         leave();
         return navigate("home");
@@ -155,12 +166,14 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         )}
       </Page>
     );
-  if (wiz.named)
+  if (wiz.named) {
+    const extra = wiz.mode.kind === "credits" && wiz.mode.extra === true ? { returnTo: wiz.mode.returnTo } : undefined;
     return (
       <Page route="joinDashPay">
-        <RegistrationScreen wiz={wiz} model={namedModel(wiz.named.label, wiz.named.result, inputs.date, instantFor)} onAction={onScreenAction} inputs={inputs} share={share} />
+        <RegistrationScreen wiz={wiz} model={namedModel(wiz.named.label, wiz.named.result, inputs.date, instantFor, extra)} onAction={onScreenAction} inputs={inputs} share={share} />
       </Page>
     );
+  }
   // Started this session, its row not read yet (D23): never the Join page, which offers Create.
   if (wiz.draft !== null && !row)
     return (

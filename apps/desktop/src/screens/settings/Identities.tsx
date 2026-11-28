@@ -27,7 +27,7 @@ import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { Avatar } from "../contacts/Avatar";
-import { chooseName } from "../dashpay/MyProfile";
+import { addUsername, chooseName } from "../dashpay/MyProfile";
 import { GrantSheet } from "../tools/common";
 import { ConnectedAppsCard } from "./ConnectedApps";
 import { SettingsCard } from "./parts";
@@ -227,6 +227,7 @@ function KeysTable({ keys, testId }: { keys: KeyRow[]; testId: string }) {
 
 function DetailSheet({ walletId, identity, model, onClose }: { walletId: string; identity: string; model: IdentitiesModel; onClose: () => void }) {
   useT();
+  const b = useBackend();
   const q = useIdentityDetail(walletId, identity);
   const D = C.detail;
   const d = q.data;
@@ -264,26 +265,39 @@ function DetailSheet({ walletId, identity, model, onClose }: { walletId: string;
               {d.summary.names.length === 0 ? (
                 PROFILE_COPY.noUsername
               ) : (
-                <ul className="identity-names">
-                  {d.summary.names.map((n) => (
-                    <li key={n} data-testid="identity-name" data-main={n === d.summary.mainName || undefined}>
-                      <bdi dir="ltr">{`@${n}`}</bdi>
-                      {n === d.summary.mainName ? (
-                        <span className="identity-badge">{D.mainName}</span>
-                      ) : (
-                        <DashButton
-                          variant="tintedGray"
-                          size="small"
-                          data-testid="identity-set-main-name"
-                          disabled={model.running !== null}
-                          onClick={() => void model.setMainName(identity, n)}
-                        >
-                          {D.setMainName}
-                        </DashButton>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                <div className="identity-names-wrap">
+                  <ul className="identity-names">
+                    {d.summary.names.map((n) => (
+                      <li key={n} data-testid="identity-name" data-main={n === d.summary.mainName || undefined}>
+                        <bdi dir="ltr">{`@${n}`}</bdi>
+                        {n === d.summary.mainName ? (
+                          <span className="identity-badge">{D.mainName}</span>
+                        ) : (
+                          <DashButton
+                            variant="tintedGray"
+                            size="small"
+                            data-testid="identity-set-main-name"
+                            disabled={model.running !== null}
+                            onClick={() => void model.setMainName(identity, n)}
+                          >
+                            {D.setMainName}
+                          </DashButton>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  <DashButton
+                    variant="tintedBlue"
+                    size="small"
+                    data-testid="identity-add-username"
+                    onClick={() => {
+                      onClose();
+                      addUsername(b, walletId, identity, "settings");
+                    }}
+                  >
+                    {PROFILE_COPY.addUsername}
+                  </DashButton>
+                </div>
               )}
             </DetailRow>
           </dl>
