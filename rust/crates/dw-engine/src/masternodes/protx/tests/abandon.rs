@@ -1346,3 +1346,121 @@ fn mg953_a_swept_payments_rival_only_in_the_mempool_keeps_every_hold() {
         ProTxOperationState::Sent,
     );
 }
+
+impl Fx {
+    /// #1297's operations still hold, without spending anything to check it:
+    /// both read `sent`, a quote keeps the key change's barrier and the
+    /// follower keeps the collateral locked.
+    fn assert_still_held(
+        &self,
+        what: &str,
+        pro_tx_hash: &[u8; 32],
+        (key_change_op, registration): (&ProTxOperation, &ProTxOperation),
+        collateral: OutPoint,
+    ) {
+        assert_eq!(
+            self.state(key_change_op),
+            ProTxOperationState::Sent,
+            "{what}"
+        );
+        assert_eq!(
+            self.state(registration),
+            ProTxOperationState::Sent,
+            "{what}"
+        );
+        self.quote_barriers(pro_tx_hash);
+        assert!(
+            self.barrier_ops().contains(&key_change_op.id),
+            "{what}: the barrier"
+        );
+        self.follow();
+        assert!(
+            self.locked().contains(&collateral),
+            "{what}: the collateral"
+        );
+    }
+}
+
+/// #1297: P's input pays `COIN / 4` elsewhere, another spend than
+/// [`Fx::rival_of`]'s.
+fn spend_again(input: OutPoint) -> Transaction {
+    Transaction {
+        version: 2,
+        lock_time: 0,
+        input: vec![dashcore::TxIn {
+            previous_output: input,
+            ..Default::default()
+        }],
+        output: vec![TxOut {
+            value: COIN / 4,
+            script_pubkey: dashcore::ScriptBuf::new(),
+        }],
+        special_transaction_payload: None,
+    }
+}
+
+/// #1297: a rival of P's input is mined, so key-wallet sweeps P and the
+/// operations built on its change; a fork then replaces the rival's block,
+/// and the user drops the rival in Activity. Its coin, P's input, is free
+/// again, and the operations on P's change keep every hold: P may still be
+/// mined. The way out is a spend of that coin. While the spend is only in
+/// the mempool, or in a block no ChainLock covers, everything stays held;
+/// once its block is final, P can never confirm, so the operations read
+/// `conflicted` and nothing holds.
+#[test]
+fn mg1297_operations_on_a_swept_payments_change_settle_once_the_dropped_rivals_coin_is_spent_in_a_final_block()
+ {
+    let f = fx(Library::Accept);
+    let (reg_tx, reg) = f.registered();
+    let hash = reg.pro_tx_hash.clone().unwrap();
+    let pro_tx_hash = reg_tx.txid().to_byte_array();
+    let (p, input, change) = f.pending_payment();
+    let (key_change_op, registration, collateral) = f.operations_on_change(&hash, change);
+    let ops = (&key_change_op, &registration);
+
+    let rival = Fx::rival_of(input);
+    f.mined(60, vec![rival.clone()]);
+    assert!(
+        f.session.hub.history.get(&f.wallet, &p.txid()).is_none(),
+        "key-wallet swept P out of history"
+    );
+    f.deliver(|wm| {
+        use platform_wallet::key_wallet_manager::WalletInterface;
+        Box::pin(async move { wm.truncate_above(59).unwrap() })
+    });
+    let elsewhere = OutPoint::new(Txid::from_byte_array([0x60; 32]), 0);
+    let replaced = f.mined(60, vec![spend_again(elsewhere)]);
+    f.forks.lock().unwrap().insert(60, replaced);
+    f.abandon(rival.txid());
+    f.tip(66);
+    f.assert_still_held("the rival dropped", &pro_tx_hash, ops, collateral);
+
+    let again = spend_again(input);
+    f.record(again.clone(), TransactionContext::Mempool);
+    f.tip(67);
+    f.assert_still_held(
+        "the coin spent in the mempool",
+        &pro_tx_hash,
+        ops,
+        collateral,
+    );
+
+    let block_hash = f.mined(70, vec![again.clone()]);
+    f.forks.lock().unwrap().insert(70, block_hash);
+    let in_block = key_wallet::transaction_checking::BlockInfo::new(70, block_hash, 0);
+    f.record(again, TransactionContext::InBlock(in_block));
+    f.tip(72);
+    f.assert_still_held(
+        "the spend in a block no ChainLock covers",
+        &pro_tx_hash,
+        ops,
+        collateral,
+    );
+
+    f.chain_lock_applied(70, block_hash);
+    f.session.hub.note_chainlock(70, block_hash);
+    f.tip(76);
+    f.quote_barriers(&pro_tx_hash);
+    assert!(!f.barrier_ops().contains(&key_change_op.id), "cleared");
+    f.assert_released(&hash, &key_change_op, &registration, collateral);
+}
