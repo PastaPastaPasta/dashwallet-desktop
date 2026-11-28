@@ -11,6 +11,11 @@
 //! planned one builds or checks, and the broadcast checks only the size.
 //! A refusal by this check comes before any signature is released.
 
+#![allow(
+    clippy::result_large_err,
+    reason = "the SDK's and dpp's own errors, mapped by every caller"
+)]
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use dash_sdk::Sdk;
