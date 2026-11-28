@@ -1,7 +1,11 @@
 # Nightly (roadmap T-03; DASHPAY §6 tiers T1 and GUI):
-# - regtest: the dashd v24 regtest suites of regtest/README.md against a host-built dwcli, and
-#   dwcli's tests with each of its debug features (`invitation-create-test`, `platform-addr-fund`,
-#   `mix-shield-test`);
+# - regtest: the dashd v24 regtest suites of regtest/README.md against a host-built dwcli,
+#   dw-engine's live-dashd regtest integration tests (e0_04_bl76_regtest, restore_utxos_regtest,
+#   payout_change_mempool_regtest), and dwcli's tests with each of its debug features
+#   (`invitation-create-test`, `platform-addr-fund`, `mix-shield-test`);
+# - slow-integration: the slow offline/CLI integration suites deferred from PR CI (profile
+#   `nightly-slow` in rust/.config/nextest.toml: e0_05_bringup, store_upgrade_*, c3_legacy_recheck,
+#   r1_tools_offline, r2_compat_offline, and dwcli's slow subprocess CLI suites);
 # - crossui-linux: scripts/crossui-linux-demo.sh (the SwiftCrossUI app driven through AT-SPI under
 #   Xvfb in Docker, M1 and M2 flows);
 # - shielded: the Orchard prover warm-up in a cold process (E0-12); the pool itself is built and
@@ -129,6 +133,10 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: rust
         run: DASHD_PATH="$DASHCORE_DIR/bin/dashd" cargo test -p dw-engine --test restore_utxos_regtest -- --nocapture
+      - name: payout-change-mempool (ProUpRegTx fee sighting across installations against dashd)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        working-directory: rust
+        run: DASHD_PATH="$DASHCORE_DIR/bin/dashd" cargo test -p dw-engine --test payout_change_mempool_regtest -- --nocapture
       - name: restore
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: regtest/harness
@@ -207,6 +215,47 @@ jobs:
           name: regtest-logs
           path: regtest-logs/
           if-no-files-found: warn
+
+  # Blocking: slow offline and subprocess-CLI integration suites deferred from PR CI
+  # (profile `nightly-slow` in rust/.config/nextest.toml; also run on every push to main in ci.yml).
+  slow-integration:
+    name: Slow integration suites (offline & CLI)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        working-directory: .
+        run: ci/github/linux-free-disk.sh
+      - name: Linux packages for the workspace (WebKitGTK for dw-app)
+        env:
+          DW_APT_DOWNLOAD_DEADLINE: "60"
+        uses: ./.github/actions/linux-host-deps
+      # Only rust-toolchain.toml's toolchain, as CI installs it: rust-cache hashes every installed
+      # toolchain into its key, so the runner image's stable would miss CI's cache.
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: ../ci/github/rust-toolchain-only.sh
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: rust -> target
+          shared-key: ci-${{ runner.os }}
+          save-if: false
+      - uses: ./.github/actions/pinned-sources
+      - name: Install cargo-nextest (pinned)
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@0.9.152
+          fallback: none
+      - name: Build and run nightly-slow integration suites
+        run: |
+          CARGO_BUILD_JOBS=2 cargo nextest run --workspace --no-run --locked --lib
+          CARGO_BUILD_JOBS=4 cargo nextest run --workspace --locked --profile nightly-slow
 
   # Blocking, unlike the demo below: a red warm-up means the pinned platform revision's prover
   # broke. PR CI builds and tests the shielded code (docs/research/shielded-cost.md has the cost).
@@ -351,7 +400,7 @@ jobs:
   report:
     name: Report the nightly's result
     if: ${{ always() && github.event_name == 'schedule' }}
-    needs: [regtest, shielded, release-check, fuzz, kill9]
+    needs: [regtest, slow-integration, shielded, release-check, fuzz, kill9]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -1,0 +1,104 @@
+# cargo-nextest configuration for dashwallet-desktop (docs/ci.md).
+#
+# Nextest runs every test in its own process, so in-process static Mutexes used
+# for process-global state (dwcli::teardown::exclusive, dw-appdb fault hooks,
+# dw-engine FAULT_GATE) are isolated automatically. The test-groups below
+# serialize suites whose tests assert wall-clock bounds and must not compete
+# for CPU on a runner.
+
+[test-groups]
+# dw-engine/tests/e0_05_bringup.rs asserts wall-clock SPV bring-up budgets
+# (RESTORE_BUDGET + 1 s, CREATED_HERE_BUDGET + 1 s); libtest serialized it
+# with `static SERIAL: Mutex<()>`.
+bringup-serial = { max-threads = 1 }
+# dw-engine/src/platform/runtime_tests.rs serializes SPV start/drain timing
+# tests with `static SERIAL: Mutex<()>`.
+runtime-serial = { max-threads = 1 }
+
+[profile.default]
+fail-fast = false
+slow-timeout = { period = "60s", terminate-after = 5 }
+
+[[profile.default.overrides]]
+filter = 'package(dw-engine) & binary(=e0_05_bringup)'
+test-group = 'bringup-serial'
+
+[[profile.default.overrides]]
+filter = 'package(dw-engine) & test(/^platform::runtime_tests::/)'
+test-group = 'runtime-serial'
+
+# Runs every #[ignore] crash-send row sequentially in one subprocess
+# (`--ignored --test-threads=1`); give it a generous timeout on slow runners.
+[[profile.default.overrides]]
+filter = 'package(dw-engine) & test(=mempool_sync_tests::crash_send_tests::all_cases_in_a_subprocess)'
+slow-timeout = { period = "120s", terminate-after = 5 }
+
+# Full workspace CI profile (push to main, ci.yml nightly schedule, dispatch).
+[profile.ci]
+inherits = "default"
+# Many dw-engine unit tests spend wall time in tokio::time::sleep (e.g.
+# app_connect confirmation polling) and SQLite fsyncs; 8 threads on a 4-vCPU
+# runner keeps CPUs utilized while timing-sensitive suites stay serialized
+# via test-groups above.
+test-threads = 8
+status-level = "pass"
+final-status-level = "flaky"
+retries = 0
+
+# Fast PR smoke profile: runs every unit test in the workspace (including the
+# crash-send subprocess row) and fast offline/CLI smoke integration tests,
+# deferring live-dashd regtest suites (already no-ops without DASHD_PATH) and
+# slow offline/subprocess integration suites to main + nightly.yml.
+[profile.ci-pr]
+inherits = "ci"
+default-filter = '''
+not (
+  (package(dw-engine) & (
+    binary(=e0_04_bl76_regtest) |
+    binary(=restore_utxos_regtest) |
+    binary(=payout_change_mempool_regtest) |
+    binary(=e0_05_bringup) |
+    binary(=store_upgrade_restore) |
+    binary(=store_upgrade_open) |
+    binary(=c3_legacy_recheck) |
+    binary(=r2_compat_offline) |
+    binary(=r1_tools_offline)
+  )) |
+  (package(dwcli) & (
+    binary(=mn_shared_cli) |
+    binary(=mn_cli) |
+    binary(=gov_cli) |
+    binary(=dashpay_r3) |
+    binary(=dashpay_cli) |
+    binary(=dashpay_r5) |
+    binary(=dashpay_r6) |
+    binary(=dashpay_final)
+  ))
+)
+'''
+
+# Exact offline/CLI complement of ci-pr, run by nightly.yml (slow-integration).
+# The three *_regtest binaries run separately with live DASHD_PATH in
+# nightly.yml's regtest job.
+[profile.nightly-slow]
+inherits = "ci"
+default-filter = '''
+(package(dw-engine) & (
+  binary(=e0_05_bringup) |
+  binary(=store_upgrade_restore) |
+  binary(=store_upgrade_open) |
+  binary(=c3_legacy_recheck) |
+  binary(=r2_compat_offline) |
+  binary(=r1_tools_offline)
+)) |
+(package(dwcli) & (
+  binary(=mn_shared_cli) |
+  binary(=mn_cli) |
+  binary(=gov_cli) |
+  binary(=dashpay_r3) |
+  binary(=dashpay_cli) |
+  binary(=dashpay_r5) |
+  binary(=dashpay_r6) |
+  binary(=dashpay_final)
+))
+'''
