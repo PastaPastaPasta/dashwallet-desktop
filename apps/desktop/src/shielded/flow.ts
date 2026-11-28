@@ -9,6 +9,7 @@
 import { isAppError, type Backend } from "../api/backend";
 import type { AuthGrant } from "../api/generated/AuthGrant";
 import type { GrantRequest } from "../api/generated/GrantRequest";
+import type { ShieldedPendingReason } from "../api/generated/ShieldedPendingReason";
 import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome";
 import type { ShieldOutcome } from "../api/generated/ShieldOutcome";
 import type { AppEvent } from "../api/generated/AppEvent";
@@ -22,7 +23,7 @@ import { moveErrorText } from "../platform/move";
 import { SHIELDED_SYNC_COPY, syncingRefusal, type ShieldedWait } from "./syncing";
 import { spendsOffRefusal, spendsOffText } from "./spends";
 import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
-import { toastPendingTransfer, toastTransferFailure } from "../transfer/dispatch";
+import { toastPendingShieldedSpend, toastPendingTransfer, toastTransferFailure } from "../transfer/dispatch";
 import { platformHoldText } from "../api/platformHold";
 
 export type ShieldedApi = Pick<
@@ -330,6 +331,21 @@ export const SHIELDED_COPY = {
   },
 };
 
+/** Pending Shielded spend outcome copy for a known `ShieldedPendingReason`, or `null` for a
+ * generic pending spend (which closes with a toast instead of keeping the sheet open).
+ * Exhaustive over `ShieldedPendingReason["kind"]` so a new kind fails to compile until wired. */
+export function pendingSpendOutcome(reason: ShieldedPendingReason | null | undefined): { title: string; text: string } | null {
+  if (reason == null) return null;
+  switch (reason.kind) {
+    case "poolTooSmall":
+      return SHIELDED_COPY.done.poolTooSmall;
+    default: {
+      const _exhaustive: never = reason.kind;
+      return _exhaustive;
+    }
+  }
+}
+
 /** An error as dw-app sends it: its code (the generated `ErrorCode` lists the shielded ones) and data. */
 function errorLike(e: unknown): { code: string; data: Record<string, unknown> | null } | null {
   if (!isAppError(e)) return null;
@@ -568,6 +584,16 @@ export class ShieldedFlow extends Model {
     this.changed();
   }
 
+  /** Drops a toasted pending outcome and closes the sheet, even if hidden while running, so
+   * reopening never lands on an empty `done` view. */
+  private dismissPending() {
+    this.open = false;
+    this.step = "form";
+    this.result = null;
+    this.grants.cancel();
+    this.changed();
+  }
+
   /** Finishes the lock `txid` that was not applied: a grant of one duff (its one-time key), no confirm. */
   async resume(txid: string): Promise<void> {
     this.open = true;
@@ -619,10 +645,10 @@ export class ShieldedFlow extends Model {
       // A cancelled passphrase ran nothing: nothing to read again.
       if (ran) shieldedSettled();
       const result = this.step === "done" ? this.result : null;
-      if (result?.kind === "spend" && result.outcome.state === "pending" && result.outcome.pendingReason?.kind !== "poolTooSmall") {
-        toastPendingTransfer(result.outcome.pendingDispatch, () => this.close());
+      if (result?.kind === "spend" && result.outcome.state === "pending" && pendingSpendOutcome(result.outcome.pendingReason) === null) {
+        toastPendingShieldedSpend(result.outcome.pendingDispatch, () => this.dismissPending());
       } else if (result?.kind === "shield" && result.outcome.state.kind === "proofWaiting") {
-        toastPendingTransfer(result.outcome.pendingDispatch, () => this.close());
+        toastPendingTransfer(result.outcome.pendingDispatch, () => this.dismissPending());
       } else this.changed();
     }
   }

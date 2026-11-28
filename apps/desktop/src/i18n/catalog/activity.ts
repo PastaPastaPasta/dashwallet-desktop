@@ -109,6 +109,8 @@ export const activity = {
     copyAddress: "Copy address",
     /** A Platform payment that may still go through: its way out moves the same funds to the Dash wallet. */
     moveToCore: "Move to Dash wallet",
+    /** A generic pending Shielded payment or move awaiting confirmation (not a held refusal). */
+    pendingShieldedSpend: "Don't send it again: Activity shows it until it's confirmed.",
     /** A Shielded payment Platform refused when it was sent. */
     refusal: {
       /** Its funds ({amount}) stay held until Dash Wallet proves it can no longer go through. */

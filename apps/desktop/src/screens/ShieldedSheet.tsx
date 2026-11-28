@@ -17,7 +17,7 @@ import { percentText } from "../format/sync";
 import { useT } from "../i18n";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
 import { useModel } from "../onboarding/model";
-import { isCode, SHIELDED_COPY as C, shieldedCanChange, shieldedErrorText, shieldedFor, type ShieldedFlow } from "../shielded/flow";
+import { isCode, pendingSpendOutcome, SHIELDED_COPY as C, shieldedCanChange, shieldedErrorText, shieldedFor, type ShieldedFlow } from "../shielded/flow";
 import { sendMax, sendMaxLine } from "../shielded/sendMax";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff, spendsOffText } from "../shielded/spends";
 import { SHIELDED_SYNC_COPY, scanShare, shieldedReceiveGate, shieldedSyncing, shieldedSyncText, shieldedWait, shieldedWaitText } from "../shielded/syncing";
@@ -358,8 +358,9 @@ function Outcome({ flow, fmt, steps }: { flow: ShieldedFlow; fmt: ReturnType<typ
       text = steps.some((step) => step.state === "failed") ? tr("transfer.shielded.progress.finishLock") : C.done.notApplied.text(s.error);
     }
   } else if (r.outcome.state === "pending") {
-    if (r.outcome.pendingReason?.kind === "poolTooSmall") ({ title, text } = C.done.poolTooSmall);
-    else return null;
+    const copy = pendingSpendOutcome(r.outcome.pendingReason);
+    if (!copy) return null;
+    ({ title, text } = copy);
   } else if (flow.kind === "toPlatform") {
     ({ title } = C.done.toPlatform);
     text = C.done.toPlatform.text(r.outcome.to);

@@ -1202,7 +1202,7 @@ test.describe("Shielded", () => {
     await page.getByTestId("transfer-continue").click();
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.locator(".toast")).toHaveText("Sending…");
+    await expect(page.locator(".toast")).toHaveText("Sending… Don't send it again: Activity shows it until it's confirmed.");
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     // Home has no card for it while the engine lists the spend: Activity shows it pending.
     await expect(page.getByTestId("hero")).toBeVisible();
@@ -1215,6 +1215,7 @@ test.describe("Shielded", () => {
     await expect(row).not.toContainText("Not accepted");
     await row.click();
     await expect(page.getByTestId("source-detail-status")).toHaveText("Pending");
+    await expect(page.getByTestId("source-detail-pending-note")).toHaveText("Don't send it again: Activity shows it until it's confirmed.");
   });
 
   test("leaves an unavailable Shielded balance off Home, with no Home card", async ({ page }) => {

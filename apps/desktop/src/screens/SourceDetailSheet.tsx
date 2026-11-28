@@ -185,6 +185,14 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
       : refusal === "released"
         ? t("activity.sourceDetail.refusal.released")
         : null;
+  const pendingShieldedSpend =
+    found.source === "shielded" &&
+    !refusal &&
+    !isMayLandRow(row) &&
+    found.record.status === "pending" &&
+    found.record.direction !== "in" &&
+    found.record.kind !== "shield" &&
+    found.record.kind !== "shieldFromCore";
   return (
     <>
       <div className="tx-detail-summary" data-testid="source-detail-summary">
@@ -207,6 +215,11 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
       {refusalText && (
         <p className="tx-detail-note" data-testid="source-detail-refusal">
           {refusalText}
+        </p>
+      )}
+      {pendingShieldedSpend && (
+        <p className="tx-detail-note" data-testid="source-detail-pending-note">
+          {t("activity.sourceDetail.pendingShieldedSpend")}
         </p>
       )}
       <dl className="detail-list card-l1" data-testid="source-detail-facts">

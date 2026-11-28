@@ -137,6 +137,37 @@ describe("pending transfer labels", () => {
     const doneHtml = renderDetail(act("m3", { kind: "moveToCore", state: "done" }));
     expect(doneHtml).toContain(`data-testid="source-detail-title">${SourceRowText.moveToCore}</h3>`);
   });
+
+  it("shows the do-not-resend note in SourceDetailSheet for generic pending Shielded spends only", () => {
+    const network: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
+    const renderShielded = (record: ShieldedActivity) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+      client.setQueryData(keys.shieldedHistory("w1"), [record]);
+      return renderToStaticMarkup(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(BackendContext.Provider, { value: { locale: "en-US" } as Backend }, createElement(SourceDetailSheet, { walletId: "w1", txid: shieldedRow(record).txid, network })),
+        ),
+      );
+    };
+
+    const pendingSent = renderShielded({ ...shield("s1", { kind: "sent", direction: "out", status: "pending" }), pendingDispatch: "queued" });
+    expect(pendingSent).toContain('data-testid="source-detail-pending-note">Don&#x27;t send it again: Activity shows it until it&#x27;s confirmed.</p>');
+
+    const pendingWithdrawal = renderShielded({ ...shield("s2", { kind: "withdrawal", direction: "out", status: "pending" }), pendingDispatch: "queued" });
+    expect(pendingWithdrawal).toContain('data-testid="source-detail-pending-note"');
+
+    const heldRefusal = renderShielded(shield("s3", { kind: "sent", direction: "out", status: "pending", refusal: "held" }));
+    expect(heldRefusal).not.toContain('data-testid="source-detail-pending-note"');
+    expect(heldRefusal).toContain('data-testid="source-detail-refusal"');
+
+    const confirmed = renderShielded(shield("s4", { kind: "sent", direction: "out", status: "confirmed" }));
+    expect(confirmed).not.toContain('data-testid="source-detail-pending-note"');
+
+    const pendingAdd = renderShielded({ ...shield("s5", { kind: "shieldFromCore", direction: "selfTransfer", status: "pending" }), pendingDispatch: "queued" });
+    expect(pendingAdd).not.toContain('data-testid="source-detail-pending-note"');
+  });
 });
 
 describe("platform activity rows", () => {

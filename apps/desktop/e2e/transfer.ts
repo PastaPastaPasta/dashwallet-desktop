@@ -518,7 +518,7 @@ export const TRANSFER_STATES: TransferState[] = [
     go: async (page) => {
       await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.next = "unknown"));
       await run(page, "shieldedToCore");
-      await expect(page.locator(".toast")).toHaveText("Sending…");
+      await expect(page.locator(".toast")).toHaveText("Sending… Don't send it again: Activity shows it until it's confirmed.");
       await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     },
   },
@@ -612,7 +612,7 @@ export const TRANSFER_STATES: TransferState[] = [
     go: async (page) => {
       await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.next = "unknown"));
       await run(page, "shieldedToPlatform");
-      await expect(page.locator(".toast")).toHaveText("Sending…");
+      await expect(page.locator(".toast")).toHaveText("Sending… Don't send it again: Activity shows it until it's confirmed.");
       await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     },
   },

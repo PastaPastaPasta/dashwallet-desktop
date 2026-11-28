@@ -13,7 +13,7 @@ import type { FundAmount } from "../api/generated/FundAmount";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { PlatformFundFlow, resetPlatformFunds } from "../platform/fund";
 import { MOVE_COPY, PlatformMoveFlow, resetPlatformMoves } from "../platform/move";
-import { resetShielded, SHIELDED_COPY, ShieldedFlow } from "../shielded/flow";
+import { pendingSpendOutcome, resetShielded, SHIELDED_COPY, ShieldedFlow } from "../shielded/flow";
 import { SHIELDED_SYNC_COPY } from "../shielded/syncing";
 import { engineSpendQuote, NOTE_SETS, NOTES_BALANCE } from "../shielded/testNotes";
 import { fakeVault } from "../tools/testApi";
@@ -105,9 +105,9 @@ afterEach(() => {
 
 describe("pending transfers", () => {
   it.each([
-    ["broadcast", "Sent"],
-    ["queued", "Sending…"],
-    ["preparing", "Sending…"],
+    ["broadcast", "Sent. Don't send it again: Activity shows it until it's confirmed."],
+    ["queued", "Sending… Don't send it again: Activity shows it until it's confirmed."],
+    ["preparing", "Sending… Don't send it again: Activity shows it until it's confirmed."],
   ])("closes a %s Shielded withdrawal and shows %s", async (pendingDispatch, label) => {
     const { t, shielded, api } = model();
     api.unshieldToCore.mockResolvedValue({ state: "pending", pendingDispatch, credits: "1000", balance: "2000", to: "fixture", unresolved: null, pendingReason: null });
@@ -121,8 +121,29 @@ describe("pending transfers", () => {
     expect(showToast).toHaveBeenCalledExactlyOnceWith(label);
   });
 
+  it("closes a generic pending Shielded send with the do-not-resend toast, including when hidden while running", async () => {
+    const { shielded, api } = model();
+    const pending = deferred<{ state: "pending"; pendingDispatch: "queued"; credits: string; balance: string; to: string; unresolved: null; pendingReason: null }>();
+    api.shieldedSend.mockReturnValue(pending.promise);
+    shielded.begin("send");
+    shielded.next({ kind: "send", credits: "1000", to: "tdash1zpayee", memo: null });
+
+    const running = shielded.run({ maxDuffs: 0, maxCredits: "1000" });
+    await flush();
+    shielded.close();
+    pending.resolve({ state: "pending", pendingDispatch: "queued", credits: "1000", balance: "2000", to: "tdash1zpayee", unresolved: null, pendingReason: null });
+    await running;
+
+    expect(shielded.open).toBe(false);
+    expect(shielded.unseen).toBe(false);
+    expect(shielded.step).toBe("form");
+    expect(shielded.result).toBeNull();
+    expect(showToast).toHaveBeenCalledExactlyOnceWith("Sending… Don't send it again: Activity shows it until it's confirmed.");
+  });
+
   it("keeps a held pool-floor Shielded withdrawal open without toasting Sent or Sending", async () => {
     const { t, shielded, api } = model();
+    const pendingReason = { kind: "poolTooSmall", notes: 120, required: 250 } as const;
     api.unshieldToCore.mockResolvedValue({
       state: "pending",
       pendingDispatch: "queued",
@@ -130,7 +151,7 @@ describe("pending transfers", () => {
       balance: "2000",
       to: "fixture",
       unresolved: null,
-      pendingReason: { kind: "poolTooSmall", notes: 120, required: 250 },
+      pendingReason,
     });
     t.start("shieldedToCore");
     shielded.next({ kind: "out", credits: "1000" });
@@ -139,6 +160,8 @@ describe("pending transfers", () => {
 
     expect(t.shown).toBe(true);
     expect(shielded.step).toBe("done");
+    expect(pendingSpendOutcome(pendingReason)).toEqual(SHIELDED_COPY.done.poolTooSmall);
+    expect(pendingSpendOutcome(null)).toBeNull();
     expect(showToast).not.toHaveBeenCalled();
   });
 
