@@ -249,10 +249,12 @@ impl SessionHub {
                         .values()
                         .any(|h| invalid_txids(h).next().is_some())
                     || histories.get(id).is_some_and(|h| {
-                        !h.session_locks.is_empty()
+                        !h.rescan_holds.is_empty()
+                            || !h.session_locks.is_empty()
                             || !h.fork_kept_locks.is_empty()
                             || !h.fork_kept_ancestor_inputs.is_empty()
                             || !h.uncertain_fork_spends.is_empty()
+                            || !h.restored_fork_inputs.is_empty()
                             || (h.txs.iter()).any(|(t, e)| {
                                 withholding_candidate(e) && spends_known_coin(h, t, e)
                             })
@@ -373,12 +375,15 @@ fn spends_known_coin(h: &WalletHistory, t: &Txid, e: &TxEntry) -> bool {
 /// Also includes restored inputs from removed ancestors and from spends
 /// whose lock may have been evicted.
 ///
-/// A truncation the history has not applied yet holds the same coins: the
-/// inputs of a verified lock whose spender key-wallet holds no record of
-/// (not yet processed, or still in a block in the history that key-wallet
-/// no longer holds), and, once the lock buffer has evicted evidence, those
-/// of any spend the history holds in a block that key-wallet does not
-/// record. Key-wallet recording the spender ends the hold.
+/// With the session's lock buffer, it also holds what a truncation the
+/// history has not applied yet (or an unrecorded lock) would: coins a
+/// buffered verified lock spends whose spender key-wallet does not record
+/// (even one the history abandoned: the lock outranks it), inputs of a
+/// verified session lock whose spender key-wallet holds no record of (not
+/// yet processed, or still in a block in the history that key-wallet no
+/// longer holds), and, once the lock buffer has evicted evidence, inputs of
+/// any spend the history holds in a block that key-wallet does not record.
+/// Key-wallet recording the spender ends the hold.
 fn fork_kept_inputs(
     core: &ManagedWalletInfo,
     h: &WalletHistory,
@@ -387,7 +392,9 @@ fn fork_kept_inputs(
     if h.fork_kept_locks.is_empty()
         && h.fork_kept_ancestor_inputs.is_empty()
         && h.uncertain_fork_spends.is_empty()
+        && h.restored_fork_inputs.is_empty()
         && h.session_locks.is_empty()
+        && locks.spends.is_empty()
         && !locks.overflow
     {
         return BTreeSet::new();
@@ -421,11 +428,26 @@ fn fork_kept_inputs(
         .filter(|(_, e)| e.tx.input.iter().any(|i| unspent(&i.previous_output)))
         .filter(|(t, _)| !recorded(t))
         .map(|(_, e)| inputs(e));
+    let buffered = {
+        let spent = move |o: &&OutPoint| {
+            locks
+                .spends
+                .get(*o)
+                .is_some_and(|by| by.iter().any(|t| !recorded(t)))
+        };
+        (funding.iter())
+            .flat_map(|a| a.utxos.keys())
+            .filter(spent)
+            .copied()
+            .collect::<Vec<_>>()
+    };
     kept.chain(locked)
         .chain(evicted)
         .flat_map(|i: Vec<OutPoint>| i)
+        .chain(buffered)
         .chain(h.fork_kept_ancestor_inputs.values().flatten().copied())
         .chain(h.uncertain_fork_spends.values().flatten().copied())
+        .chain(h.restored_fork_inputs.iter().copied())
         .filter(unspent)
         .collect()
 }

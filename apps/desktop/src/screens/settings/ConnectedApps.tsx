@@ -102,7 +102,7 @@ function AppRow({
         </div>
         <div className="connected-app-actions">
           <DashButton variant="tintedGray" size="small" data-testid="connected-app-disconnect" disabled={busy} onClick={onDisconnect}>
-            {t("dashpay.connect.connected.disconnect")}
+            {t(app.keys.length === 0 ? "dashpay.connect.connected.checkAttempt" : "dashpay.connect.connected.disconnect")}
           </DashButton>
         </div>
       </div>
@@ -124,14 +124,16 @@ function AppRow({
           {t("dashpay.connect.connected.expiryPast", { date: expiryDate })}
         </p>
       )}
-      <div className="connected-app-keys-block">
-        <p className="connect-asks-title">{t("dashpay.connect.connected.keys")}</p>
-        <ul className="connected-app-keys" data-testid="connected-app-keys">
-          {app.keys.map((k) => (
-            <KeyItem key={k.keyId} item={k} detailed />
-          ))}
-        </ul>
-      </div>
+      {app.keys.length > 0 && (
+        <div className="connected-app-keys-block">
+          <p className="connect-asks-title">{t("dashpay.connect.connected.keys")}</p>
+          <ul className="connected-app-keys" data-testid="connected-app-keys">
+            {app.keys.map((k) => (
+              <KeyItem key={k.keyId} item={k} detailed />
+            ))}
+          </ul>
+        </div>
+      )}
     </li>
   );
 }
@@ -141,6 +143,7 @@ function DisconnectSheet({ model, username }: { model: ConnectedAppsModel; usern
   const app = model.target;
   if (!app) return null;
   const error = model.quoteError ?? model.disconnectError;
+  const confirmationOnly = model.quote?.fee === "0" && model.quote.keys.length > 0;
   // Once the live quote resolves, render only the key IDs the quote will
   // actually disable (falling back to cached metadata for descriptions).
   const shownKeys =
@@ -199,6 +202,22 @@ function DisconnectSheet({ model, username }: { model: ConnectedAppsModel; usern
             </ul>
           </div>
         )}
+        {model.quote?.needsLegacyKeyConfirmation && (
+          <div className="connected-app-keys-block" role="group" aria-label={t("dashpay.connect.connected.legacyKeysLabel")}>
+            <p className="sheet-text">{t("dashpay.connect.connected.legacyKeysBody")}</p>
+            {model.quote.keys.map((keyId) => (
+              <label key={keyId} className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={model.confirmedLegacyKeys.has(keyId)}
+                  onChange={(event) => model.confirmLegacyKey(keyId, event.currentTarget.checked)}
+                  disabled={model.disconnecting}
+                />
+                {t("dashpay.connect.connected.legacyKeyConfirm", { id: keyId })}
+              </label>
+            ))}
+          </div>
+        )}
         {model.disconnecting ? (
           <div className="connect-loading" role="status" data-testid="disconnect-busy">
             <span className="spinner" aria-hidden="true" />
@@ -211,7 +230,7 @@ function DisconnectSheet({ model, username }: { model: ConnectedAppsModel; usern
                 {disconnectErrorText(error)}
               </p>
             )}
-            {model.quote?.priorAttemptConflict && (
+            {!confirmationOnly && model.quote?.priorAttemptConflict && (
               <p className="form-problem" role="alert" data-testid="disconnect-prior-charge">
                 {model.quote.priorAttemptDebit !== null
                   ? t("dashpay.connect.connected.priorChargeKnown", { amount: creditCount(model.quote.priorAttemptDebit) })
@@ -220,7 +239,9 @@ function DisconnectSheet({ model, username }: { model: ConnectedAppsModel; usern
             )}
             {(error === null || model.requoted || model.quoting) && (
               <p className="sheet-text" role="status" data-testid="disconnect-fee">
-                {model.quote !== null ? (
+                {confirmationOnly ? (
+                  t("dashpay.connect.connected.checkAttemptBody")
+                ) : model.quote !== null ? (
                   t("dashpay.connect.connected.fee", { amount: creditCount(model.quote.fee) })
                 ) : (
                   model.quoting && <span className="spinner" aria-hidden="true" />
@@ -243,10 +264,10 @@ function DisconnectSheet({ model, username }: { model: ConnectedAppsModel; usern
             variant="filledBlue"
             size="large"
             data-testid="disconnect-confirm"
-            disabled={model.disconnecting || model.quoting || model.quote === null}
+            disabled={model.disconnecting || model.quoting || model.quote === null || !model.legacyKeysConfirmed}
             onClick={() => void model.confirmDisconnect()}
           >
-            {t("dashpay.connect.connected.disconnect")}
+            {t(confirmationOnly ? "dashpay.connect.connected.checkAttempt" : "dashpay.connect.connected.disconnect")}
           </DashButton>
         </div>
       </div>
@@ -267,8 +288,7 @@ export function ConnectedAppsCard({
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
-  const mainnet = network.kind === "mainnet";
-  const query = useConnectedApps(walletId, identity.identity, !mainnet);
+  const query = useConnectedApps(walletId, identity.identity);
   const [model] = useState(
     () =>
       new ConnectedAppsModel(b, walletId, () => {
@@ -277,82 +297,84 @@ export function ConnectedAppsCard({
   );
   useModel(model);
   const username = identity.mainName ?? identity.names[0] ?? null;
+  const done = model.lastDone;
+  const partial = done !== null && (done.hasUnresolvedKeys || done.keysRemaining > 0);
+  const needsAttention = done?.hasUnresolvedKeys || done?.responseMayHaveLanded;
 
   return (
     <SettingsCard title={t("dashpay.connect.connected.title")} testId="connected-apps-card">
-      {mainnet ? (
-        <p className="field-hint settings-hint" data-testid="connected-apps-mainnet-off">
-          {t("dashpay.connect.err.mainnetOff")}
+      <p className="field-hint settings-hint" data-testid="connected-apps-intro">
+        {username !== null
+          ? t("dashpay.connect.connected.intro", { who: `@${username}` })
+          : t("dashpay.connect.connected.introSelf")}
+      </p>
+      <div className="identities-actions">
+        <DashButton
+          variant="tintedGray"
+          size="small"
+          data-testid="connected-apps-refresh"
+          disabled={query.isFetching || model.disconnecting}
+          onClick={() => void query.refetch()}
+        >
+          {query.isFetching ? t("dashpay.connect.connected.checking") : t("dashpay.connect.connected.refresh")}
+        </DashButton>
+      </div>
+      {model.disconnectedLabel !== null && done !== null && (
+        <p
+          className={needsAttention ? "form-problem" : "form-ok"}
+          role={needsAttention ? "alert" : "status"}
+          data-testid="connected-apps-done"
+        >
+          {done.hasUnresolvedKeys && t("dashpay.connect.connected.disconnectKeysUnresolved", { label: model.disconnectedLabel })}
+          {!done.hasUnresolvedKeys && done.keysRemaining > 0 && (
+            t("dashpay.connect.connected.disconnectedPartial", {
+              disabled: done.keysDisabled.length,
+              total: done.keysDisabled.length + done.keysRemaining,
+            })
+          )}
+          {!partial && t(done.responseMayHaveLanded
+                ? "dashpay.connect.connected.disconnectedResponsePending"
+                : "dashpay.connect.connected.disconnected", { label: model.disconnectedLabel })}
+          {partial && done.responseMayHaveLanded && (
+            <> {t("dashpay.connect.connected.responsePending")}</>
+          )}
         </p>
-      ) : (
-        <>
-          <p className="field-hint settings-hint" data-testid="connected-apps-intro">
-            {username !== null
-              ? t("dashpay.connect.connected.intro", { who: `@${username}` })
-              : t("dashpay.connect.connected.introSelf")}
-          </p>
-          <div className="identities-actions">
-            <DashButton
-              variant="tintedGray"
-              size="small"
-              data-testid="connected-apps-refresh"
-              disabled={query.isFetching || model.disconnecting}
-              onClick={() => void query.refetch()}
-            >
-              {query.isFetching ? t("dashpay.connect.connected.checking") : t("dashpay.connect.connected.refresh")}
-            </DashButton>
-          </div>
-          {model.disconnectedLabel !== null && (
-            <p
-              className={model.lastDone?.responseMayHaveLanded ? "form-problem" : "form-ok"}
-              role={model.lastDone?.responseMayHaveLanded ? "alert" : "status"}
-              data-testid="connected-apps-done"
-            >
-              {t(
-                model.lastDone?.responseMayHaveLanded
-                  ? "dashpay.connect.connected.disconnectedResponsePending"
-                  : "dashpay.connect.connected.disconnected",
-                { label: model.disconnectedLabel },
-              )}
-            </p>
-          )}
-          {query.isPending ? (
-            <p className="placeholder-note" role="status" data-testid="connected-apps-loading">
-              {t("dashpay.connect.connected.loading")}
-            </p>
-          ) : query.isError ? (
-            <div className="identities-empty" data-testid="connected-apps-error">
-              <p className="form-problem" role="alert">
-                {t("dashpay.connect.connected.loadError")}
-              </p>
-              <DashButton variant="tintedGray" size="small" data-testid="connected-apps-retry" onClick={() => void query.refetch()}>
-                {t("dashpay.connect.connected.tryAgain")}
-              </DashButton>
-            </div>
-          ) : query.data.apps.length === 0 ? (
-            <div className="identities-empty" data-testid="connected-apps-empty">
-              <p>{t("dashpay.connect.connected.empty")}</p>
-              <p className="field-hint">{t("dashpay.connect.connected.emptySub")}</p>
-            </div>
-          ) : (
-            <ul className="connected-apps-list" data-testid="connected-apps-list">
-              {query.data.apps.map((app) => (
-                <AppRow
-                  key={app.request}
-                  app={app}
-                  blockTimeMs={query.data.blockTimeMs}
-                  unitName={network.unitName}
-                  locale={b.locale}
-                  busy={model.disconnecting}
-                  onDisconnect={() => void model.openDisconnect(app)}
-                />
-              ))}
-            </ul>
-          )}
-          <DisconnectSheet model={model} username={username} />
-          <GrantSheet grants={model.grants} />
-        </>
       )}
+      {query.isPending ? (
+        <p className="placeholder-note" role="status" data-testid="connected-apps-loading">
+          {t("dashpay.connect.connected.loading")}
+        </p>
+      ) : query.isError ? (
+        <div className="identities-empty" data-testid="connected-apps-error">
+          <p className="form-problem" role="alert">
+            {t("dashpay.connect.connected.loadError")}
+          </p>
+          <DashButton variant="tintedGray" size="small" data-testid="connected-apps-retry" onClick={() => void query.refetch()}>
+            {t("dashpay.connect.connected.tryAgain")}
+          </DashButton>
+        </div>
+      ) : query.data.apps.length === 0 ? (
+        <div className="identities-empty" data-testid="connected-apps-empty">
+          <p>{t("dashpay.connect.connected.empty")}</p>
+          <p className="field-hint">{t("dashpay.connect.connected.emptySub")}</p>
+        </div>
+      ) : (
+        <ul className="connected-apps-list" data-testid="connected-apps-list">
+          {query.data.apps.map((app) => (
+            <AppRow
+              key={app.request}
+              app={app}
+              blockTimeMs={query.data.blockTimeMs}
+              unitName={network.unitName}
+              locale={b.locale}
+              busy={model.disconnecting}
+              onDisconnect={() => void model.openDisconnect(app)}
+            />
+          ))}
+        </ul>
+      )}
+      <DisconnectSheet model={model} username={username} />
+      <GrantSheet grants={model.grants} />
     </SettingsCard>
   );
 }

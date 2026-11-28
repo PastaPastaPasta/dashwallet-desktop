@@ -27,7 +27,7 @@ use platform_wallet::PlatformEventHandler;
 use platform_wallet::events::WalletEvent;
 use platform_wallet::manager::shielded_sync::{ShieldedSyncPassSummary, WalletShieldedOutcome};
 
-use crate::history::HistoryStore;
+use crate::history::{ForkRestorations, HistoryStore};
 use crate::pump::{EventPump, NewTxs, PumpTarget, TxidSet};
 use crate::sync::{SyncSnapshot, SyncTracker};
 use crate::tools::{RescanState, better_chainlock, count_masternodes};
@@ -489,9 +489,7 @@ pub(crate) struct Truncated<'a> {
     /// InstantSend-locked transactions recorded in blocks above the
     /// height, out of a block now.
     pub unconfirmed: &'a [Txid],
-    /// Found in key-wallet ([`SessionHub::detect_truncation`]), not
-    /// announced by its event.
-    pub detected: bool,
+    pub restored: ForkRestorations<'a>,
 }
 
 /// Display name and creation time of a wallet (dw-appdb `wallets`).
@@ -1353,11 +1351,11 @@ impl SessionHub {
     fn fan_out_lock(&self, lock: &InstantLock, unloaded: &HashSet<WalletId>, verified: bool) {
         let txid = lock.txid;
         let inputs = verified.then_some(lock.inputs.as_slice());
-        let (wallets, named) = self.history.note_instant_lock(&txid, inputs, unloaded);
+        let (wallets, withheld) = self.history.note_instant_lock(&txid, inputs, unloaded);
         // A lock can hold a coin before key-wallet records its spender
         // (`crate::withhold`), and no wallet event follows it then.
         if let Some(reread) = self.balance_reread.get() {
-            for id in named {
+            for id in withheld {
                 reread(id);
             }
         }
@@ -2389,6 +2387,7 @@ impl SessionHub {
         balance: &WalletCoreBalance,
         accounts: &BTreeMap<AccountType, WalletCoreBalance>,
     ) -> bool {
+        let detected = matches!(found.restored, ForkRestorations::Detected(_));
         let lowered = {
             let mut map = self.wallets.write().unwrap_or_else(|p| p.into_inner());
             let state = map.entry(id).or_default();
@@ -2396,14 +2395,14 @@ impl SessionHub {
             // alone. That holds while a truncation's event reaches the hub
             // before the new chain's progress past its height does, so a
             // truncation is never found above its own event's height.
-            let heard = !found.detected
+            let heard = !detected
                 && state.detected.is_some_and(|d| {
                     height == d || (height > d && state.processed_height <= height)
                 });
-            if heard || (!found.detected && state.detected.is_some_and(|d| height <= d)) {
+            if heard || (!detected && state.detected.is_some_and(|d| height <= d)) {
                 state.detected = None;
             }
-            let news = !heard && (!found.detected || state.processed_height > height);
+            let news = !heard && (!detected || state.processed_height > height);
             news.then(|| {
                 let catching_up = state.catching_up();
                 let from = state.scan_target.max(state.processed_height);
@@ -2411,13 +2410,19 @@ impl SessionHub {
                 state.synced_height = state.synced_height.min(height);
                 state.scan_target = state.scan_target.min(height);
                 state.processed_height = state.processed_height.min(height);
-                if found.detected {
+                if detected {
                     state.detected = Some(height);
                 }
                 (from, catching_up != state.catching_up(), checkpoint_lowered)
             })
         };
         let Some((from, flipped, checkpoint_lowered)) = lowered else {
+            if let ForkRestorations::Reported(coins) = found.restored
+                && self.history.hold_fork_restorations(id, coins)
+                && self.update_balance(id, balance, accounts)
+            {
+                self.pump.mark_balances(id);
+            }
             return false;
         };
         (self.truncations).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -2428,9 +2433,9 @@ impl SessionHub {
         }
         self.note_sweep_news(id, crate::coinjoin::SweepNews::Truncated { height });
         self.note_held_fork(id, height);
-        let changed = self
-            .history
-            .truncate(id, height, found.removed, found.unconfirmed);
+        let changed =
+            self.history
+                .truncate(id, height, found.removed, found.unconfirmed, found.restored);
         self.rebuild_restore_holds_after_truncation(id);
         // A reader of the wallet's checkpoint hears it go down, as it hears
         // every advance.
@@ -2525,6 +2530,12 @@ impl SessionHub {
                     .filter(|t| h.session_held.contains(t) && !still_recorded(t) && !finalized(t)),
             );
         });
+        let unspent: Vec<_> = core
+            .accounts
+            .all_funding_accounts()
+            .into_iter()
+            .flat_map(|account| account.utxos.keys().copied())
+            .collect();
         self.apply_truncation(
             &truncating,
             id,
@@ -2532,7 +2543,7 @@ impl SessionHub {
             Truncated {
                 removed: &removed,
                 unconfirmed: &unconfirmed,
-                detected: true,
+                restored: ForkRestorations::Detected(&unspent),
             },
             &core.balance(),
             &core.account_balances(),
@@ -2881,6 +2892,7 @@ impl SessionHub {
                 height,
                 txids,
                 unconfirmed_txids,
+                restored_outpoints,
                 balance,
                 account_balances,
                 ..
@@ -2893,7 +2905,7 @@ impl SessionHub {
                     Truncated {
                         removed: txids,
                         unconfirmed: unconfirmed_txids,
-                        detected: false,
+                        restored: ForkRestorations::Reported(restored_outpoints),
                     },
                     balance,
                     account_balances,
