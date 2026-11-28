@@ -472,6 +472,39 @@ pub struct ConnectToken {
     pub position: u16,
 }
 
+/// One token a document write in a binding's scope can charge, with its
+/// highest per-action amount across all checked document types and actions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectTokenCharge {
+    pub token_name: String,
+    /// Maximum per-action amount in the token's base units.
+    pub max_amount: u64,
+    pub decimals: u8,
+}
+
+/// Whether saving documents with a binding's key can spend tokens the
+/// identity holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ConnectTokenCost {
+    /// Proved from the fetched contract(s): no document action in scope can
+    /// charge tokens, and no contract update can add one to this scope.
+    None,
+    /// At least one document action in scope charges tokens, and every charge
+    /// resolved to a named token from the fetched contract(s). `mutable` is
+    /// `true` when a non-read-only whole-contract binding can gain additional
+    /// document types with token costs via a future contract update.
+    Known {
+        charges: Vec<ConnectTokenCharge>,
+        mutable: bool,
+    },
+    /// Document writes may charge tokens, but the exact token name(s) or cap
+    /// could not be established from the fetched contract(s) (fetch or parse
+    /// failure, unfetched external token, mutable whole-contract binding with
+    /// no current costs, or a contract group).
+    Unknown,
+}
+
 /// One auth binding of the request, as the sheet lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectBinding {
@@ -480,6 +513,7 @@ pub struct ConnectBinding {
     pub primary: bool,
     pub level: ConnectLevel,
     pub scope: ConnectScope,
+    pub token_cost: ConnectTokenCost,
 }
 
 /// One of the wallet's identities on the sheet.
@@ -1208,6 +1242,7 @@ pub(crate) async fn sheet(
                 Level::High => ConnectLevel::High,
             },
             scope: scope(&b.bounds, &facts),
+            token_cost: plan::binding_token_cost(&b.bounds, &facts.contracts),
         })
         .collect();
     Ok(ConnectSheet {
