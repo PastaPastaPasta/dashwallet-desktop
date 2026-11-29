@@ -1,0 +1,28 @@
+import { useT } from "../i18n";
+import type { MoveStep } from "../transfer/progress";
+import { VisuallyHidden } from "./basics";
+
+const marks = { done: "✓", current: "●", upcoming: "○", waiting: "…", failed: "×" };
+
+export function MoveSteps({ steps, testId, refusal }: { steps: readonly MoveStep[]; testId: string; refusal?: { text: string; testId: string } }) {
+  const tr = useT();
+  if (!steps.length) return null;
+  return (
+    <ol role="list" aria-label={tr("transfer.shielded.progress.label")} aria-live="polite" className="move-steps" data-testid={testId}>
+      {steps.map((step) => (
+        <li key={step.stage} data-stage={step.stage} data-state={step.state} aria-current={step.state === "current" ? "step" : undefined}>
+          <span className="move-step-mark" aria-hidden="true">{marks[step.state]}</span>
+          <div>
+            <span>{tr(`transfer.shielded.progress.stage.${step.stage}`)}</span>
+            <VisuallyHidden>{tr(`transfer.shielded.progress.state.${step.state}`)}</VisuallyHidden>
+            {step.state === "failed" && (refusal || step.code) && (
+              <p className="form-problem" role="alert" data-testid={refusal?.testId}>
+                {refusal?.text ?? tr("transfer.shielded.progress.errorCode", { code: step.code ?? "" })}
+              </p>
+            )}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}

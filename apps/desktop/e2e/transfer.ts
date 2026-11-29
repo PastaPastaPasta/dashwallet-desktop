@@ -419,7 +419,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await expect(page.getByTestId("platform-fund-confirm")).toContainText("You receive about");
     },
   },
-  { id: "coreToPlatform-progress", scenario: "funded", go: (page) => inProgress(page, "coreToPlatform", "platform_fund", (p) => expect(p.getByTestId("platform-fund-progress")).toBeVisible().then(() => expect(p.getByTestId("transfer-preparing")).toBeVisible())) },
+  { id: "coreToPlatform-progress", scenario: "funded", go: (page) => inProgress(page, "coreToPlatform", "platform_fund", (p) => expect(p.getByTestId("platform-fund-progress").locator('[aria-current="step"]')).toHaveAttribute("data-stage", "coreAssetLock")) },
   {
     id: "coreToPlatform-done",
     scenario: "funded",
@@ -709,7 +709,7 @@ export const TRANSFER_STATES: TransferState[] = [
   {
     id: "platformToCore-progress",
     scenario: "funded",
-    go: (page) => inProgress(page, "platformToCore", "platform_move_to_core", (p) => expect(p.getByTestId("platform-move-body")).toContainText("Moving…")),
+    go: (page) => inProgress(page, "platformToCore", "platform_move_to_core", (p) => expect(p.getByTestId("platform-move-progress").locator('[aria-current="step"]')).toHaveAttribute("data-stage", "buildPlatformWithdrawal")),
   },
   {
     id: "platformToCore-done",

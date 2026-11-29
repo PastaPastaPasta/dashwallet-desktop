@@ -37,6 +37,7 @@ import { AddContact } from "./AddContact";
 import { ContactPane } from "./ContactPane";
 import { dropDetailFocusUnless, useActionToast, useRefocus } from "./afterAction";
 import { RequestButtons } from "./RequestButtons";
+import { ContactActionTopUp } from "./RequestButton";
 import { useDisplay } from "../../format/display";
 
 /** Opens Add contact's slot (D12), in place of a selection or a link's card. */
@@ -376,6 +377,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
         </span>
       </VisuallyHidden>
       <GrantSheet grants={actions.grants} />
+      <ContactActionTopUp actions={actions} network={network} />
     </>
   );
 }

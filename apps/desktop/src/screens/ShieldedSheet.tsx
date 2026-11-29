@@ -9,7 +9,8 @@ import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending
 import { keys, shieldedDuffs, shieldedHold, useBackend, useShieldedBind, useRereadWhenBound, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo } from "../api/queries";
 import { useDebounced } from "../app/useDebounced";
 import { ui, useUi } from "../app/ui";
-import { DashButton, VisuallyHidden } from "../components/basics";
+import { DashButton } from "../components/basics";
+import { MoveSteps } from "../components/MoveSteps";
 import { CopyValue } from "../components/detail";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
@@ -318,30 +319,6 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
   );
 }
 
-function MoveSteps({ steps, refusal }: { steps: ShieldedFlow["moveSteps"]; refusal?: string }) {
-  const tr = useT();
-  const marks = { done: "✓", current: "●", upcoming: "○", waiting: "…", failed: "×" };
-  if (!steps.length) return null;
-  return (
-    <ol role="list" aria-label={tr("transfer.shielded.progress.label")} aria-live="polite" className="shielded-move-steps" data-testid="shielded-progress">
-      {steps.map((step) => (
-        <li key={step.stage} data-stage={step.stage} data-state={step.state} aria-current={step.state === "current" ? "step" : undefined}>
-          <span className="shielded-move-mark" aria-hidden="true">{marks[step.state]}</span>
-          <div>
-            <span>{tr(`transfer.shielded.progress.stage.${step.stage}`)}</span>
-            <VisuallyHidden>{tr(`transfer.shielded.progress.state.${step.state}`)}</VisuallyHidden>
-            {step.state === "failed" && (
-              <p className="form-problem" role="alert" data-testid={refusal ? "shielded-refusal" : undefined}>
-                {refusal ?? tr("transfer.shielded.progress.errorCode", { code: step.code })}
-              </p>
-            )}
-          </div>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 function Outcome({ flow, fmt, steps }: { flow: ShieldedFlow; fmt: ReturnType<typeof useFormats>; steps: ShieldedFlow["moveSteps"] }) {
   const tr = useT();
   const r = flow.result;
@@ -381,7 +358,7 @@ function Outcome({ flow, fmt, steps }: { flow: ShieldedFlow; fmt: ReturnType<typ
           {text}
         </p>
       </div>
-      <MoveSteps steps={steps} />
+      <MoveSteps steps={steps} testId="shielded-progress" />
       <div className="sheet-actions">
         <DashButton variant="filledBlue" size="large" data-testid="shielded-done" onClick={() => flow.close()}>
           {C.close}
@@ -405,7 +382,7 @@ export function ShieldedBody({ flow, walletId, network, status }: { flow: Shield
     <div data-testid="shielded-body" data-step={step} data-kind={flow.kind}>
       {step === "form" && <FormStep flow={flow} network={network} status={status} />}
       {step === "confirm" && <ConfirmStep flow={flow} walletId={walletId} status={status} fmt={fmt} />}
-      {step === "running" && (steps.length > 0 ? <MoveSteps steps={steps} /> : (
+      {step === "running" && (steps.length > 0 ? <MoveSteps steps={steps} testId="shielded-progress" /> : (
         <div className="topup-running">
           <p className="topup-title" role="status">
             {C.running.title}
@@ -422,7 +399,7 @@ export function ShieldedBody({ flow, walletId, network, status }: { flow: Shield
       {(step === "checkActivity" || step === "balanceUnavailable") && (
         <>
           <p role="status" className="sheet-text">{tr(step === "balanceUnavailable" ? "transfer.shielded.progress.balanceUnavailable" : "transfer.shielded.progress.checkActivity")}</p>
-          {step === "balanceUnavailable" && <MoveSteps steps={steps} />}
+          {step === "balanceUnavailable" && <MoveSteps steps={steps} testId="shielded-progress" />}
           <div className="sheet-actions">
             <DashButton variant="filledBlue" size="large" onClick={() => flow.close()}>{C.close}</DashButton>
           </div>
@@ -430,7 +407,7 @@ export function ShieldedBody({ flow, walletId, network, status }: { flow: Shield
       )}
       {step === "refused" && (
         <>
-          <MoveSteps steps={steps} refusal={refusal} />
+          <MoveSteps steps={steps} testId="shielded-progress" refusal={refusal === undefined ? undefined : { text: refusal, testId: "shielded-refusal" }} />
           {!steps.some((step) => step.state === "failed") && (
             <p className="form-problem" role="alert" data-testid="shielded-refusal">{refusal}</p>
           )}
