@@ -215,6 +215,10 @@ pub fn launch_error(e: &str) -> String {
     format!("dashpay-desktop: {}", dw_uri::redact::redact_links(e))
 }
 
+fn app_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
 /// Entry point of the `dashpay-desktop` binary.
 pub fn run() {
     let started = Instant::now();
@@ -256,7 +260,7 @@ pub fn run() {
             std::env::var_os(launch::LINK_TRACE_ENV).map(std::path::PathBuf::from);
     }
     startup_phase(started, "args");
-    let context = tauri::generate_context!();
+    let context = app_context();
     // The data root first, created and canonical: the instance name, its
     // lock, the window-state file and the engine all take this one path.
     let root = instance::app_data_root(
@@ -820,7 +824,7 @@ mod tests {
         }"#;
         std::fs::write(rc4_root.join(settings::FILE), rc4_settings).unwrap();
 
-        let conf: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        let conf = app_context();
         let root = instance::app_data_root(
             None,
             || Some(profile.path().to_path_buf()),
