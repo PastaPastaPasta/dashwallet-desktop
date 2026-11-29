@@ -171,6 +171,12 @@ public final class SendViewModel {
     public private(set) var coinControl: CoinControlViewModel?
     public private(set) var fee: FeeChoice = .recommended(targetBlocks: ConfirmationTarget.defaultBlocks)
     public private(set) var customFeeWarning = false
+    /// An OS biometric prompt failed while authorizing the current payment.
+    /// The passphrase field remains available as a fallback.
+    public private(set) var authorizationMessage: String?
+    /// The quick-unlock spend limit loaded when authorization starts; `nil`
+    /// until the policy is fetched or when quick unlock is not enrolled.
+    private var quickUnlockSpendLimit: Amount?
     public private(set) var estimate: TxEstimate?
     /// Seconds before Send is enabled in the confirm step.
     public private(set) var confirmCountdown = 0
@@ -232,6 +238,7 @@ public final class SendViewModel {
     private let walletState: any WalletStateProviding
     private let sender: any TransactionSending
     private let auth: any AuthenticationGating
+    private let quickUnlock: (any QuickUnlockManaging)?
     private let vault: any VaultProviding
     private let uri: any URIHandling
     private let amounts: any AmountFormatting
@@ -260,11 +267,12 @@ public final class SendViewModel {
         walletState: any WalletStateProviding, sender: any TransactionSending, auth: any AuthenticationGating,
         vault: any VaultProviding, uri: any URIHandling, amounts: any AmountFormatting,
         settings: any SettingsProviding, sync: (any SyncStatusProviding)?, network: DashNetwork, timing: Timing,
-        page: SendPage = .regular
+        page: SendPage = .regular, quickUnlock: (any QuickUnlockManaging)? = nil
     ) {
         self.walletState = walletState
         self.sender = sender
         self.auth = auth
+        self.quickUnlock = quickUnlock
         self.vault = vault
         self.uri = uri
         self.amounts = amounts
@@ -276,10 +284,30 @@ public final class SendViewModel {
         self.chosenSource = page == .coinJoin ? .fullyMixed : .any
     }
 
-    public convenience init(env: AppEnvironment, network: DashNetwork, page: SendPage = .regular) {
+    public convenience init(
+        env: AppEnvironment, network: DashNetwork, page: SendPage = .regular,
+        quickUnlock: (any QuickUnlockManaging)? = nil
+    ) {
         self.init(
             walletState: env.walletState, sender: env.sender, auth: env.auth, vault: env.vault, uri: env.uri,
-            amounts: env.amounts, settings: env.settings, sync: env.sync, network: network, timing: env.timing, page: page)
+            amounts: env.amounts, settings: env.settings, sync: env.sync, network: network, timing: env.timing,
+            page: page, quickUnlock: quickUnlock)
+    }
+
+    /// The payment confirm flow offers the enrolled OS credential when the
+    /// spend is within the quick-unlock limit. Hidden when the provider is
+    /// unavailable, quick unlock is not enrolled, or the spend exceeds the
+    /// vault's spend limit.
+    public var quickUnlockName: String? {
+        guard let quickUnlock, let spendLimit, let quickUnlockSpendLimit,
+            quickUnlockSpendLimit >= spendLimit,
+            auth.requirement(for: .spend(max: spendLimit)) == .quickUnlockOrPassphrase
+        else { return nil }
+        switch quickUnlock.provider {
+        case .touchID: return L10n.Security.touchID
+        case .windowsHello: return L10n.Security.windowsHello
+        case .unavailable: return nil
+        }
     }
 
     // MARK: Editing
@@ -476,6 +504,7 @@ public final class SendViewModel {
     public func authorize(passphrase: String) async {
         guard phase == .authorizing, let spendLimit, let draftWallet else { return }
         phase = .preparing
+        authorizationMessage = nil
         let secret = vault.makeSecret(utf8: passphrase)
         let started = generation
         do {
@@ -489,6 +518,32 @@ public final class SendViewModel {
         } catch {
             guard started == generation else { return }
             phase = .failed(failure(for: error))
+        }
+    }
+
+    /// Requests the enrolled OS credential for the current payment. A refusal
+    /// returns to the authorization step so the passphrase can be entered.
+    public func authorizeQuickUnlock() async {
+        guard phase == .authorizing, let spendLimit, let draftWallet, let quickUnlock,
+            quickUnlockName != nil
+        else { return }
+        phase = .preparing
+        authorizationMessage = nil
+        let started = generation
+        do {
+            let credential = try await quickUnlock.credential(reason: L10n.Send.quickUnlockPaymentReason)
+            guard started == generation else { return }
+            let grant = try await auth.authorize(
+                .spend(max: spendLimit), wallet: draftWallet, credential: credential)
+            guard started == generation else {
+                auth.revoke(grant)
+                return
+            }
+            await prepare(grant: grant)
+        } catch {
+            guard started == generation else { return }
+            authorizationMessage = ErrorText.m2(error.code)
+            phase = .authorizing
         }
     }
 
@@ -516,6 +571,7 @@ public final class SendViewModel {
         case .broadcasting, .broadcastUnknown, .done:
             return
         case .editing, .confirmDuplicates, .authorizing, .preparing, .confirm, .failed:
+            authorizationMessage = nil
             await releaseReview()
             phase = .editing
         }
@@ -710,6 +766,11 @@ public final class SendViewModel {
                 }
                 await prepare(grant: grant)
             case .passphrase, .quickUnlockOrPassphrase:
+                quickUnlockSpendLimit = nil
+                if let quickUnlock {
+                    quickUnlockSpendLimit = try? await quickUnlock.policy().spendLimit
+                }
+                guard started == generation else { return }
                 phase = .authorizing
             }
         } catch {
@@ -726,7 +787,6 @@ public final class SendViewModel {
         do {
             let prepared = try await draft.prepare(grant: grant)
             guard started == generation else {
-                // Edited or cancelled while signing: release at once.
                 try? await draft.abandon(prepared)
                 return
             }
@@ -783,6 +843,7 @@ public final class SendViewModel {
     /// A user change of entries, fee or source.
     private func userEdited() {
         estimate = nil
+        authorizationMessage = nil
         switch phase {
         case .confirmDuplicates, .authorizing, .preparing, .confirm, .failed:
             let draft = draft
