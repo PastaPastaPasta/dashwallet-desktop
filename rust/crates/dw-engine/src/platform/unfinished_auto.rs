@@ -128,9 +128,11 @@ impl KindChecks {
             .unspent
             .values()
             .chain(checked.held.values())
-            .map(|when| RECHECK_AFTER.saturating_sub(now.saturating_duration_since(*when)))
+            .filter_map(|when| RECHECK_AFTER.checked_sub(now.saturating_duration_since(*when)))
+            .filter(|delay| !delay.is_zero())
             .min()
             .unwrap_or(RECHECK_AFTER)
+            .max(PACE)
     }
 
     /// The locks proved unused less than [`RECHECK_AFTER`] ago.

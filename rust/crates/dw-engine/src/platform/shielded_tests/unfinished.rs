@@ -1614,6 +1614,16 @@ fn the_background_check_drops_every_restored_lock_platform_proves_used() {
         locks.iter().map(|l| l.outpoint).collect::<HashSet<_>>()
     );
     assert_eq!(lib.spent_asked.lock().unwrap().len(), 6, "one read each");
+
+    let checks =
+        fx.s.platform
+            .auto_checks
+            .of(fx.wallet, LockKindId::Shielded);
+    checks.age(auto::RECHECK_AFTER);
+    assert!(
+        checks.next_wakeup() >= auto::PACE,
+        "expired remembered answers must not schedule a zero-delay pass"
+    );
 }
 
 /// Used, unused and unchecked restored locks together: only the unresolved
