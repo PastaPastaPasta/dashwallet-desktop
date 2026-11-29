@@ -382,6 +382,29 @@ test("IOS-068 failures: a retryable stop continues the same registration; a refu
   expect(await assetLocks(page)).toBe(1);
 });
 
+test("a name the new identity could not afford can be reviewed and registered without a new identity", async ({ page }) => {
+  await open(page, "dashpay-no-identity");
+  const draft = await register(page);
+  await advance(page, draft);
+  await advance(page, draft);
+  await page.evaluate((draft) => {
+    const fixture = window.__dwFixture!;
+    fixture.world.dashpay.identities[0].balance = "4000000";
+    fixture.failRegistration(draft, "platform.insufficient_credits", false);
+  }, draft);
+  await page.getByTestId("registration-reviewName").click();
+  await expect(page.getByTestId("registration-confirm")).toContainText(LABEL);
+  await page.getByTestId("registration-pay").click();
+  await authorize(page);
+  await page.getByTestId("topup-pay").click();
+  await authorize(page);
+  await page.getByTestId("topup-done").click();
+  await page.getByTestId("registration-pay").click();
+  await authorize(page);
+  await expect(screen(page)).toHaveAttribute("data-kind", "done");
+  expect(await assetLocks(page)).toBe(1);
+});
+
 test("D5: a shortfall against what the wallet can spend holds Confirm & pay", async ({ page }) => {
   await open(page, "empty");
   await page.evaluate(() => {

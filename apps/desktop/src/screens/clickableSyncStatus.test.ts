@@ -228,7 +228,7 @@ describe("clickable sync status controls", () => {
 });
 
 function renderActiveStep(wiz: RegistrationWizard, inputs: StatusInputs) {
-  const { tree: wizardTree } = captureTree(WizardSteps, { wiz, walletId: "w1", inputs, network: "testnet", onCore: () => wiz.withoutPrivacy() });
+  const { tree: wizardTree } = captureTree(WizardSteps, { wiz, walletId: "w1", inputs, network: { kind: "testnet", dirName: "testnet", unitName: "tDASH" }, onCore: () => wiz.withoutPrivacy() });
   const stepChild = (wizardTree as ReactElement<{ children: ReactNode[] }>).props.children.find((c) => isValidElement(c)) as ReactElement<Record<string, unknown>>;
   return captureTree(stepChild.type as (p: Record<string, unknown>) => ReactNode, stepChild.props);
 }
@@ -241,7 +241,7 @@ describe("username flow mid-sync", () => {
     expect(wiz.source).toBeNull();
     const nextSpy = vi.spyOn(wiz, "next");
 
-    const { html: syncingHtml } = captureTree(WizardSteps, { wiz, walletId: "w1", inputs: waitingInputs("waitingForSync"), network: "testnet", onCore: () => wiz.withoutPrivacy() });
+    const { html: syncingHtml } = captureTree(WizardSteps, { wiz, walletId: "w1", inputs: waitingInputs("waitingForSync"), network: { kind: "testnet", dirName: "testnet", unitName: "tDASH" }, onCore: () => wiz.withoutPrivacy() });
     expect(syncingHtml).toContain('data-testid="registration-name"');
     expect(syncingHtml).toContain("Username available");
     expect(syncingHtml).toContain('data-testid="registration-sync-wait"');
@@ -266,7 +266,7 @@ describe("username flow mid-sync", () => {
     // Once sync finishes, the sync-wait notice clears and Continue becomes enabled.
     wiz.begin({ kind: "core" }, "name", true);
     wiz.setLabel("alice-77");
-    const { html: syncedHtml } = captureTree(WizardSteps, { wiz, walletId: "w1", inputs: waitingInputs(null), network: "testnet", onCore: () => wiz.withoutPrivacy() });
+    const { html: syncedHtml } = captureTree(WizardSteps, { wiz, walletId: "w1", inputs: waitingInputs(null), network: { kind: "testnet", dirName: "testnet", unitName: "tDASH" }, onCore: () => wiz.withoutPrivacy() });
     expect(syncedHtml).not.toContain('data-testid="registration-sync-wait"');
     expect(syncedHtml).not.toMatch(/data-testid="registration-next"[^>]*disabled=""/);
   });
@@ -355,7 +355,7 @@ describe("username flow mid-sync", () => {
     expect(wiz.step).toBe("confirm");
 
     const html = renderToStaticMarkup(
-      createElement(WizardSteps, { wiz, walletId: "w1", inputs: waitingInputs("waitingForSync"), network: "testnet", onCore: () => undefined }),
+      createElement(WizardSteps, { wiz, walletId: "w1", inputs: waitingInputs("waitingForSync"), network: { kind: "testnet", dirName: "testnet", unitName: "tDASH" }, onCore: () => undefined }),
     );
     expect(html).toContain('data-testid="registration-sync-wait"');
     expect(html).toMatch(/data-testid="registration-pay"[^>]*disabled=""/);

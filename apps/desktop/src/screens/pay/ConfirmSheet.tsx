@@ -31,6 +31,8 @@ import { Avatar } from "../contacts/Avatar";
 import { useActionToast } from "../contacts/afterAction";
 import { targetTitle } from "./CoinControl";
 import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText, type Payee } from "./contact";
+import { identityShortfall } from "../../dashpay/topup";
+import { IdentityTopUp } from "../dashpay/TopUpSheet";
 import {
   acceptAndPayValue,
   authRefusal,
@@ -104,6 +106,7 @@ export function ConfirmSheet({
 }) {
   const t = useT();
   const b = useBackend();
+  const [shortfall, setShortfall] = useState<bigint | null>(null);
   const shown = useDisplay(network);
   const { chain, amountUnit } = shown;
   const lock = useLockStatus();
@@ -236,7 +239,7 @@ export function ConfirmSheet({
     }
   };
   const sendOnce = async () => {
-    if (!actions.send || busy || !policyKnown || !waitKnown || retryAt !== null || countdown > 0) return;
+    if (!actions.send || busy || shortfall !== null || !policyKnown || !waitKnown || retryAt !== null || countdown > 0) return;
     if (prompt === "passphrase" && passphrase === "") {
       setError(t("pay.confirm.needPassphrase"));
       return;
@@ -281,6 +284,13 @@ export function ConfirmSheet({
         });
       } catch (e) {
         if (e instanceof AcceptFailed && e.stage === "authorize") return refused(e.cause);
+        const missing = e instanceof AcceptFailed && e.stage === "accept" ? identityShortfall(e.cause) : null;
+        if (missing !== null && mounted.current) {
+          attempt.release();
+          setBusy(false);
+          setShortfall(missing);
+          return;
+        }
         const text = acceptFailedText(e instanceof AcceptFailed ? e.cause : e);
         toast({ kind: "accept", contact: contact.payee.contact, ok: false, text }, true);
         attempt.outcome({ kind: "failed", text });
@@ -602,6 +612,18 @@ export function ConfirmSheet({
           )}
         </div>
       </form>
+      {contact?.acceptsToo && shortfall !== null && (
+        <IdentityTopUp
+          walletId={walletId}
+          identity={contact.identity}
+          network={network}
+          shortfall={shortfall}
+          onClose={(applied) => {
+            setShortfall(null);
+            if (applied) onCancel();
+          }}
+        />
+      )}
     </Sheet>
   );
 }
