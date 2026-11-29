@@ -3,6 +3,7 @@
 import DashUICross
 import DesignTokens
 import Foundation
+import PlatformServices
 import SwiftCrossUI
 import WalletFeatures
 import WalletRuntime
@@ -16,6 +17,8 @@ struct SettingsScreen: View {
     @State var oldPassphrase = ""
     @State var revealPassphrase = ""
     @State var revealedWords: [String] = []
+    @State var phraseProtected = false
+    @State var revealing = false
 
     var body: some View {
         let model = model
@@ -99,17 +102,39 @@ struct SettingsScreen: View {
                 if model.needsPassphrase {
                     DashSecureField(CrossStrings.passphrase, placeholder: CrossStrings.walletPassphrase, text: $revealPassphrase)
                 }
-                DashButton(CrossStrings.showRecoveryPhrase, style: .strokeGray, size: .small) {
+                DashButton(CrossStrings.showRecoveryPhrase, style: .strokeGray, size: .small, isEnabled: !revealing) {
+                    guard !revealing else { return }
+                    revealing = true
                     let passphrase = revealPassphrase
                     revealPassphrase = ""
                     Task {
+                        let capture = state.env.screenCapture
+                        let protected = capture?.setSecretContentVisible(true) ?? false
+                        phraseProtected = protected
                         let revealed = await model.revealPhrase(passphrase: model.needsPassphrase ? passphrase : nil)
-                        if let revealed { revealedWords = Self.words(of: revealed.phrase) }
+                        guard let revealed else {
+                            revealing = false
+                            if revealedWords.isEmpty {
+                                capture?.setSecretContentVisible(false)
+                                phraseProtected = false
+                            }
+                            return
+                        }
+                        revealing = false
+                        revealedWords = Self.words(of: revealed.phrase)
                     }
                 }
             } else {
+                Toast(L10n.Onboarding.showPhraseWarning, kind: .warning)
+                if phraseProtected {
+                    Toast(L10n.Onboarding.captureProtectedNotice, kind: .info)
+                }
                 PhraseGrid(words: revealedWords)
-                DashButton(CrossStrings.hideRecoveryPhrase, style: .strokeGray, size: .small) { revealedWords = [] }
+                DashButton(CrossStrings.hideRecoveryPhrase, style: .strokeGray, size: .small) {
+                    revealedWords = []
+                    state.env.screenCapture?.setSecretContentVisible(false)
+                    phraseProtected = false
+                }
             }
         }
     }
