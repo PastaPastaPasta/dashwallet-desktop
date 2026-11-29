@@ -114,6 +114,7 @@ export const keys = {
   backupPolicy: ["backups", "policy"] as const,
   backupDirectory: ["backups", "directory"] as const,
   dust: ["dust"] as const,
+  spendUnconfirmedChange: ["spendUnconfirmedChange"] as const,
   nodeInfo: ["nodeInfo"] as const,
   paymentAuth: ["paymentAuth"] as const,
   /** Every CoinJoin read (U-06): a settings write re-reads them all. */
@@ -850,6 +851,11 @@ export function useBackupDirectory() {
 export function useDustProtection() {
   const b = useBackend();
   return useQuery({ queryKey: keys.dust, queryFn: () => b.dustProtection() });
+}
+
+export function useSpendUnconfirmedChange() {
+  const b = useBackend();
+  return useQuery({ queryKey: keys.spendUnconfirmedChange, queryFn: () => b.spendUnconfirmedChange() });
 }
 
 /** Node facts (the data directory); read again each time a tab that shows them opens. */

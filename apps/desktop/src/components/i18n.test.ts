@@ -83,7 +83,7 @@ describe("a refused network switch", () => {
   it("says each variant as one sentence with English unchanged", () => {
     expect(NetworkText.busy(["payment"], false)).toBe("Wait for the payment to finish before switching networks.");
     expect(NetworkText.busy(["payment", "topUp", "withdraw"], true)).toBe(
-      "Wait for the payment, platform top-up and platform withdrawal to finish, or stop mixing, before switching networks.",
+      "Wait for the payment, Platform top-up and Platform withdrawal to finish, or stop mixing, before switching networks.",
     );
     expect(NetworkText.busy(["contactRequest"], true, ["contactRequest"])).toBe(
       "Wait for contact request to finish, or stop mixing, before switching networks. Locking the wallet stops contact request.",
@@ -94,7 +94,8 @@ describe("a refused network switch", () => {
   it("names every flow the lock report names, as it reads inside the sentence", () => {
     const flows = Object.entries(en.lock.flow);
     expect(Object.keys(en.network.busyItem).sort()).toEqual(["payment", ...flows.map(([k]) => k)].sort());
-    for (const [k, name] of flows) expect(en.network.busyItem[k as keyof typeof en.lock.flow]).toBe(name[0].toLowerCase() + name.slice(1));
+    const inSentence = (name: string) => (name.startsWith("Platform ") ? name : name[0].toLowerCase() + name.slice(1));
+    for (const [k, name] of flows) expect(en.network.busyItem[k as keyof typeof en.lock.flow]).toBe(inSentence(name));
   });
 
   it("says a refusal it has no words for with the engine's message, and its code when there is one", () => {
@@ -111,10 +112,10 @@ describe("a refused network switch", () => {
 
   it("joins a translation's list with the language's own pattern", () => {
     const german = flatten({ network: { busyItem: { payment: "die Zahlung", topUp: "die Aufladung", withdraw: "die Auszahlung" } } });
-    const de: Language = { tag: "de", name: "Deutsch", dir: "ltr", messages: german };
+    const de: Language = { tag: "de-x-dwtest", name: "Deutsch", dir: "ltr", messages: german };
     LANGUAGES.push(de);
     try {
-      choose("de");
+      choose("de-x-dwtest");
       expect(NetworkText.busy(["payment", "topUp", "withdraw"], false)).toBe("Wait for die Zahlung, die Aufladung und die Auszahlung to finish before switching networks.");
     } finally {
       LANGUAGES.splice(LANGUAGES.indexOf(de), 1);

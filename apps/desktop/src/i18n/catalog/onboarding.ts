@@ -130,15 +130,13 @@ export const onboarding = {
   phrase: {
     wordCount: "Recovery phrases have 12, 15, 18, 21 or 24 words.",
     coreOnly: "This recovery phrase only passes Dash Core's legacy checksum. It will be restored with Dash Core compatibility.",
-    unknownWord: "Word {words} is not in the word list.",
-    unknownWords: "Words {words} are not in the word list.",
+    unknownWords: { one: "Word {words} is not in the word list.", other: "Words {words} are not in the word list." },
   },
   forgot: {
     title: "Reset passphrase",
     prompt: "Enter the recovery phrase of one of your wallets.",
     reset: "Your passphrase was reset.",
-    consequencesOne: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import its recovery phrase again.",
-    consequencesSeveral: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import their recovery phrases again.",
+    consequences: { one: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import its recovery phrase again.", other: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import their recovery phrases again." },
     walletsWithoutSecrets: "These wallets are watch-only until you import their recovery phrases again: {names}.",
     /** A wallet the locked window has no name for, by its id's first digits. */
     unnamedWallet: "Wallet {id}",

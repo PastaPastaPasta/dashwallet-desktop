@@ -551,6 +551,9 @@ export interface Backend {
   coreMnemonicCompatibility(walletId: string): Promise<CoreMnemonicCheck>;
   /** Writes the wallet's keys for Dash Core with a `revealSecret` grant (QT-109). */
   exportForCore(walletId: string, format: CoreExportFormatName, destPath: string, grantId: string): Promise<CoreExportReport>;
+  /** Whether the wallet's own unconfirmed change is spendable (QT-065). */
+  spendUnconfirmedChange(): Promise<boolean>;
+  setSpendUnconfirmedChange(on: boolean): Promise<null>;
   /** Hides received coins at or under this many duffs; `null`: off (QT-138). */
   dustProtection(): Promise<number | null>;
   setDustProtection(threshold: number | null): Promise<null>;

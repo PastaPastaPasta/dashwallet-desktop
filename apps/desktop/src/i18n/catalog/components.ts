@@ -30,6 +30,7 @@ export const components = {
     valid: "The recovery phrase is valid.",
     bip39: "BIP39 passphrase (optional)",
     wallets: "Wallets",
+    index: "{count}",
   },
   coins: {
     caption: "Coins of this wallet",
