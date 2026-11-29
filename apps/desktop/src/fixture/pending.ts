@@ -31,7 +31,7 @@ import type { PayoutStateName } from "../api/generated/PayoutStateName";
 import type { TxCounterparty } from "../api/generated/TxCounterparty";
 import { PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
 import { heldExitOp, isHeldCancel, isHeldOp, isHeldSend } from "../platform/move";
-import { classifyAddress } from "./send";
+import { classifyAddress, isAssetLockSpendable } from "./send";
 import { authorizeSet, checkGrant, HANDLERS, landHeldTopUp, openedNetwork, payeeOfPayout, payoutOnContact, restoredNetwork, useGrant, wallet, type Ctx } from "./handlers";
 import { applyFund, CREDITS_PER_DUFF, FUND_FEE_CREDITS, FUND_MIN_DUFFS, fundCredits, newRecoveryWorld, RECOVERY_HANDLERS, REMAINDER_HANDLERS, type RecoveryWorld } from "./recovery";
 import { SHIELD_LOCK_INPUTS } from "./coinjoin";
@@ -642,7 +642,7 @@ function fundQuote(ctx: Ctx, walletId: string, duffs: number, call: string): Pla
   const blocking = p.funds.find((f) => !NOT_BLOCKING.includes(f.state));
   if (blocking) throw fail("credits.fund_pending", "an earlier add is pending", { kind: "txid", txid: blocking.txid });
   const totalDuffs = duffs + FUND_LOCK_FEE_DUFFS;
-  const available = w.coins.filter((c) => c.spendable && !c.reserved && !c.userLocked && !c.coinjoinDenominated && c.coinjoinRounds === null).reduce((n, c) => n + c.amount, 0);
+  const available = w.coins.filter(isAssetLockSpendable).reduce((n, c) => n + c.amount, 0);
   if (totalDuffs > available) throw fail("credits.funding_insufficient", "insufficient funds", { kind: "duffs", needed: totalDuffs, available });
   const inputs = lockInputs(w, totalDuffs);
   if (inputs > SHIELD_LOCK_INPUTS) throw fail("credits.too_many_inputs", "too many inputs", { kind: "number", value: inputs });

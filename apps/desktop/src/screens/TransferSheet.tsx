@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
-import { keys, shieldedDuffs, useBackend, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
+import { assetLockBalance, shieldedDuffs, useBackend, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
 import { navigate, useUi } from "../app/ui";
 import { Chip, DashButton, Icon, VisuallyHidden } from "../components/basics";
 import { Sheet } from "../components/sheet";
@@ -26,6 +26,7 @@ import { shieldedSpendsOff } from "../shielded/spends";
 import { shieldedSyncing, shieldedWait } from "../shielded/syncing";
 import {
   canSwap,
+  coreUnavailable,
   defaultRoute,
   feeText,
   heldExitRest,
@@ -57,8 +58,6 @@ import { platformHoldText } from "../api/platformHold";
 
 /** The balances the sheet shows and checks, from the reads Home's cards use. */
 export function useTransferPools(walletId: string, network: NetworkInfo, hold: ReturnType<typeof usePlatformHold>): Pools {
-  const b = useBackend();
-  const spendable = useQuery({ queryKey: [...keys.coinsAll(walletId), "transferSpendable"], queryFn: () => b.maxSpendable(walletId, { kind: "any" }, { kind: "perKb", duffsPerKb: 1000 }) });
   const coins = useUtxos(walletId, true);
   const { status: mixing } = useCoinJoinView(walletId, network);
   const statusRead = useShieldedStatus(walletId);
@@ -67,12 +66,12 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
   const addresses = usePlatformAddresses(walletId).data;
   const fmt = useAmount(network);
   const sync = useSyncStatus().data;
-  const core = spendable.data ?? null;
+  const coinRows = coins.isError ? undefined : coins.data;
   const reserved = coins.data?.filter((c) => c.reserved && c.coinjoinDenominated).reduce((n, c) => n + c.amount, 0) ?? 0;
   return {
-    core,
+    core: assetLockBalance(coinRows) ?? null,
     coreCoins: coins.isError ? undefined : (coins.data?.filter((c) => !c.reserved && (!c.userLocked || (c.confirmations === 0 && !c.instantLocked && c.excluded === null))).reduce((n, c) => n + c.amount, 0) ?? null),
-    coreCoinRows: coins.data,
+    coreCoinRows: coinRows,
     mixing: (mixing?.balances.coinjoinAccount ?? 0) + (mixing && mixing.state !== "idle" ? reserved : 0),
     shielded: status ? { active: status.active, syncing: shieldedSyncing(status), wait: shieldedWait(status), duffs: shieldedDuffs(status), spendsOff: shieldedSpendsOff(status) } : status,
     platform:
@@ -262,8 +261,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const coins = isCoreRoute(route) && pools.coreCoins !== undefined ? pools.coreCoins : probe;
   const coreCoinRows = isCoreRoute(route) ? pools.coreCoinRows : undefined;
   const canMax = !!coins && probe !== null;
-  // With nothing a Core Max could take, the line under the amount says so (beside Max it squeezed the field).
-  const noCoins = why === null && isCoreRoute(route) && coins === 0;
+  const unavailable = why === null && isCoreRoute(route) ? coreUnavailable(pools) : null;
   // The fee line follows the amount once it is read, and the source balance; nothing is quoted while
   // the route can't run.
   useEffect(() => {
@@ -347,7 +345,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
         </DashButton>
       </div>
       <p className={problem ? "form-problem" : "field-hint"} id={`${id}-fee`} role="status" data-testid="transfer-fee">
-        {problem ?? (noCoins ? T.noCoreBalance : fee) ?? ""}
+        {problem ?? unavailable ?? fee ?? ""}
       </p>
       {route === "coreToPlatform" && mixing && mixing.state !== "idle" && <div className="card-actions"><DashButton variant="plainBlue" data-testid="transfer-pause-mixing" disabled={pause.busy} onClick={() => void pause.run("stop")}>{tr("transfer.pauseMixing")}</DashButton></div>}
       {pause.problem && <p className="form-problem" role="alert">{pause.problem}</p>}

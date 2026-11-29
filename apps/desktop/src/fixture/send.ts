@@ -198,6 +198,7 @@ export function buildCoins(variant: HistoryVariant, pendingTxid?: string): Utxo[
     coinjoinDenominated: false,
     coinjoinRounds: null,
     spendable: confirmations > 0,
+    assetLockSpendable: confirmations > 0,
     excluded: null,
     pendingUnproven: false,
     ...extra,
@@ -337,6 +338,10 @@ function sourceCoins(world: World, wallet: FixtureWallet, source: CoinSource): U
 
 /** A coin of a funding account (BIP44, BIP32, DashPay), as against the CoinJoin account's. */
 const isSendAccount = (u: Utxo) => !u.coinjoinDenominated && u.coinjoinRounds === null;
+
+export function isAssetLockSpendable(coin: Utxo): boolean {
+  return isSendAccount(coin) && coin.spendable && !coin.userLocked && !coin.reserved && !coin.pendingUnproven && coin.excluded === null && (coin.confirmations > 0 || coin.instantLocked);
+}
 
 const isRestoredDenom = (world: World, u: Utxo) => !!world.coinjoin.restoredOutpoints?.includes(`${u.outpoint.txid}:${u.outpoint.vout}`);
 
@@ -644,6 +649,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
         label: null,
         isChange: true,
         spendable: true,
+        assetLockSpendable: true,
         pendingUnproven: false,
       });
     const row: TxRow = {
@@ -683,12 +689,14 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
     payment_authentication: (_, { world }) => world.paymentAuth,
 
     utxos: ({ walletId, filter }, { world }) =>
-      wallet(world, walletId).coins.filter(
-        (u) =>
-          (filter.includeLocked || !u.userLocked) &&
-          (!filter.fullyMixedOnly || isFullyMixed(u)) &&
-          (filter.minConfirmations === null || u.confirmations >= filter.minConfirmations),
-      ),
+      wallet(world, walletId).coins
+        .filter(
+          (u) =>
+            (filter.includeLocked || !u.userLocked) &&
+            (!filter.fullyMixedOnly || isFullyMixed(u)) &&
+            (filter.minConfirmations === null || u.confirmations >= filter.minConfirmations),
+        )
+        .map((coin) => ({ ...coin, assetLockSpendable: isAssetLockSpendable(coin) })),
     coin_selection_summary: ({ walletId, outpoints, payAmounts, fee, allChangeToFee }, { world }) => {
       checkRate(fee);
       const coins = wallet(world, walletId).coins;

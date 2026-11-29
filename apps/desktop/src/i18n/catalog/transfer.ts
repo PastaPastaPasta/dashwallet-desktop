@@ -94,6 +94,10 @@ export const transfer = {
   platformEmpty: "Nothing on your Platform addresses to move yet.",
   platformInactive: "Platform addresses are not active on this network yet.",
   noCoreBalance: "Nothing in your Dash wallet to move yet.",
+  noCoreAvailable: "No Dash is available to move yet.",
+  mixedCore: "Your CoinJoin funds are kept apart from this transfer.",
+  heldCore: "Your Dash is locked or held for another payment.",
+  confirmingCore: "Dash is still confirming. You can move it after an InstantSend lock or a block confirmation.",
   loading: "Reading your balances…",
   /** `what` is a route's name (`routeNames`). */
   running: "Running: {what}.",

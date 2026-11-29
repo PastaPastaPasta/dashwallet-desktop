@@ -13,6 +13,28 @@ test.describe.configure({ timeout: 60_000 });
 const sheet = (page: Page) => page.getByTestId("topup-body");
 const shots = process.env.DW_SHOTS_DIR;
 
+test("a Core top-up shows the InstantSend funds that can fund it", async ({ page }) => {
+  await openTopUp(page, "light");
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const wallet = f.world.wallets[0];
+    wallet.coins = wallet.coins.slice(0, 2).map((coin, i) => ({
+      ...coin,
+      amount: i === 0 ? 45_678_912 : 12_345_678,
+      blockHeight: null,
+      chainLocked: false,
+      confirmations: 0,
+      instantLocked: i === 0,
+      isChange: i === 1,
+      spendable: true,
+    }));
+    const balances = { ...wallet.summary.balances!, confirmed: 58_024_590 };
+    wallet.summary = { ...wallet.summary, balances };
+    f.emit({ kind: "balances", network: "testnet", walletId: wallet.summary.walletId, balances });
+  });
+  await expect(page.getByTestId("topup-source-core")).toContainText("0.45678912");
+});
+
 async function openTopUp(page: Page, theme: Theme, nextTopUp?: "held" | "pending" | "failed", sendsActive = true) {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("dashpay-registered", theme));
