@@ -187,15 +187,17 @@ impl DashPay {
         let wallet_id = self.wallet_id;
         self.on_wallet(move |session, _, wallet| async move {
             let lease = session
-                .begin_lease(wallet_id, super::flows::FlowKind::MarketplaceTrade, &[grant])
+                .begin_lease(
+                    wallet_id,
+                    super::flows::FlowKind::MarketplaceTrade,
+                    &[grant],
+                )
                 .await
                 .map_err(PlatformError::from)?;
             let permit = lease
                 .call_permit("set_name_price", None)
                 .map_err(PlatformError::from)?;
-            let signer = permit
-                .identity_signer(&[])
-                .map_err(PlatformError::from)?;
+            let signer = permit.identity_signer(&[]).map_err(PlatformError::from)?;
             let result = wallet
                 .identity()
                 .set_dpns_name_price(&identity_id, &name, price, &signer)
@@ -220,15 +222,17 @@ impl DashPay {
         let wallet_id = self.wallet_id;
         self.on_wallet(move |session, _, wallet| async move {
             let lease = session
-                .begin_lease(wallet_id, super::flows::FlowKind::MarketplaceTrade, &[grant])
+                .begin_lease(
+                    wallet_id,
+                    super::flows::FlowKind::MarketplaceTrade,
+                    &[grant],
+                )
                 .await
                 .map_err(PlatformError::from)?;
             let permit = lease
                 .call_permit("delist_name", None)
                 .map_err(PlatformError::from)?;
-            let signer = permit
-                .identity_signer(&[])
-                .map_err(PlatformError::from)?;
+            let signer = permit.identity_signer(&[]).map_err(PlatformError::from)?;
             let result = wallet
                 .identity()
                 .delist_dpns_name(&identity_id, &name, &signer)
@@ -254,15 +258,17 @@ impl DashPay {
         let wallet_id = self.wallet_id;
         self.on_wallet(move |session, _, wallet| async move {
             let lease = session
-                .begin_lease(wallet_id, super::flows::FlowKind::MarketplaceTrade, &[grant])
+                .begin_lease(
+                    wallet_id,
+                    super::flows::FlowKind::MarketplaceTrade,
+                    &[grant],
+                )
                 .await
                 .map_err(PlatformError::from)?;
             let permit = lease
                 .call_permit("purchase_name", None)
                 .map_err(PlatformError::from)?;
-            let signer = permit
-                .identity_signer(&[])
-                .map_err(PlatformError::from)?;
+            let signer = permit.identity_signer(&[]).map_err(PlatformError::from)?;
             let result = wallet
                 .identity()
                 .purchase_dpns_name(&identity_id, &name, expected_price, &signer)
@@ -289,15 +295,17 @@ impl DashPay {
         let wallet_id = self.wallet_id;
         self.on_wallet(move |session, _, wallet| async move {
             let lease = session
-                .begin_lease(wallet_id, super::flows::FlowKind::MarketplaceTrade, &[grant])
+                .begin_lease(
+                    wallet_id,
+                    super::flows::FlowKind::MarketplaceTrade,
+                    &[grant],
+                )
                 .await
                 .map_err(PlatformError::from)?;
             let permit = lease
                 .call_permit("transfer_name", None)
                 .map_err(PlatformError::from)?;
-            let signer = permit
-                .identity_signer(&[])
-                .map_err(PlatformError::from)?;
+            let signer = permit.identity_signer(&[]).map_err(PlatformError::from)?;
             let result = wallet
                 .identity()
                 .transfer_dpns_name(&identity_id, &name, &recipient_id, &signer)
