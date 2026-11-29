@@ -604,11 +604,14 @@ describe("a payment to several recipients (QT-052)", () => {
     expect(keepsPromise(many, prepared({ totalDebit: 75_000_001 }))).toBe(false);
   });
 
-  it("fails closed when two recipients subtract the fee, or one address is paid twice", () => {
+  it("fails closed when two recipients subtract the fee", () => {
     const two = confirmedOf(recipient, est, { kind: "auto" }, [{ ...bob, subtractFeeFromAmount: true }, carol]);
     expect(keepsPromise(two, prepared())).toBe(false);
+  });
+
+  it("holds when the same address is paid twice with matching outputs", () => {
     const dup = confirmedOf(recipient, est, { kind: "auto" }, [{ ...bob, address: PAYEE }, carol]);
-    expect(keepsPromise(dup, prepared({ outputs: [outputs[0], { ...outputs[1], address: PAYEE }, outputs[2], outputs[3]] }))).toBe(false);
+    expect(keepsPromise(dup, prepared({ outputs: [outputs[0], { ...outputs[1], address: PAYEE }, outputs[2], outputs[3]] }))).toBe(true);
   });
 
   it("checks Create Unsigned's PSBT the same way", () => {

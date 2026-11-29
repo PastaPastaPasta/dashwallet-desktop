@@ -542,7 +542,7 @@ function keepsManyPromise(c: Confirmed, s: PreparedTxSummary): boolean {
   if (isContact(first)) return false;
   const rs = [first, ...c.more];
   const received = receivedAmounts(rs, estimate.totalSent);
-  if (!received || new Set(rs.map((r) => r.address)).size !== rs.length) return false;
+  if (!received) return false;
   const paidOutputs = s.outputs.filter((o) => !o.isChange);
   if (paidOutputs.length !== rs.length || takePayments(paidOutputs, rs, received)?.length !== 0) return false;
   const changeOk = s.outputs.filter((o) => o.isChange).every((o) => (c.changeAddress === null ? o.isMine : o.address === c.changeAddress));
@@ -573,7 +573,7 @@ export function unsignedKeepsPromise(c: Confirmed, a: PsbtAnalysis): boolean {
   // leaves the change to check.
   const rs = [recipient, ...c.more];
   const received = receivedAmounts(rs, estimate.totalSent);
-  if (!received || new Set(rs.map((r) => r.address)).size !== rs.length) return false;
+  if (!received) return false;
   // The payments add up to what the sheet showed as sent (a planner's estimate that disagrees is no promise kept).
   if (received.reduce((n, a) => n + a, 0) !== estimate.totalSent) return false;
   const rest = takePayments(a.outputs, rs, received);

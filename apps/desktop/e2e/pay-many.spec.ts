@@ -71,17 +71,20 @@ for (const theme of THEMES)
     expect(errors).toEqual([]);
   });
 
-test("a removed row leaves the payment, a refused row says so, and mainnet has no Add recipient", async ({ page }) => {
+test("a duplicate address asks for confirmation, a removed row leaves the payment, and Clear All resets", async ({ page }) => {
   await open(page);
   await page.getByTestId("pay-address").fill(PAYEE);
   await page.getByTestId("pay-amount").fill("0.1");
   await page.getByTestId("pay-add-recipient").click();
   await page.getByTestId("pay-more-2-address").fill(PAYEE);
   await page.getByTestId("pay-more-2-amount").fill("0.1");
-  // The same address twice: the engine refuses it, on the repeated row.
-  await expect(page.getByTestId("pay-continue")).toBeDisabled();
-  await expect(page.getByTestId("pay-problem")).toBeVisible();
-  await expect(page.getByTestId("pay-more-2")).toContainText(await page.getByTestId("pay-problem").innerText());
+  // The same address twice: Review asks for confirmation instead of refusing.
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  await page.getByTestId("pay-continue").click();
+  await expect(page.getByTestId("pay-duplicate-confirm")).toBeVisible();
+  // Cancel goes back to the form.
+  await page.getByTestId("pay-duplicate-confirm").getByRole("button", { name: /cancel/i }).click();
+  await expect(page.getByTestId("pay-duplicate-confirm")).toHaveCount(0);
   // Max waits for every row's amount, and pays around it.
   await page.getByTestId("pay-more-2-address").fill("");
   await page.getByTestId("pay-max").click();
@@ -95,13 +98,9 @@ test("a removed row leaves the payment, a refused row says so, and mainnet has n
   await page.getByTestId("pay-add-recipient").click();
   await page.getByTestId("pay-more-2-address").fill(PAYEE);
   await page.getByTestId("pay-more-2-amount").fill("0.1");
-  await page.getByTestId("pay-more-2-remove").click();
+  // Clear All resets everything.
+  await page.getByTestId("pay-clear-all").click();
   await expect(page.getByTestId("pay-more-2")).toHaveCount(0);
-  await expect(page.getByTestId("pay-continue")).toBeEnabled();
-
-  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
-  await page.getByTestId("toolbar").waitFor();
-  await page.getByTestId("sidebar-pay").click();
-  await expect(page.getByTestId("pay-address")).toBeVisible();
-  await expect(page.getByTestId("pay-add-recipient")).toHaveCount(0);
+  await expect(page.getByTestId("pay-address")).toHaveValue("");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("");
 });

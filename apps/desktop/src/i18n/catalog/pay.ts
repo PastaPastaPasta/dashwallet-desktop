@@ -116,10 +116,14 @@ export const pay = {
     /** `number`: its place in the payment, 2 for the first added one. */
     recipient: "Recipient {number}",
     remove: "Remove",
+    clearAll: "Clear All",
     platform: "A Dash Platform address can't be added to a payment. Pay it on its own.",
     shielded: "A shielded address can't be one of several recipients. Pay it on its own with Send from Shielded.",
-    /** Shown under Add recipient while the feature is testnet-only. */
-    testnetOnly: "Paying several recipients at once is available on test networks only in this version.",
+  },
+  duplicate: {
+    title: "Duplicate address",
+    text: "The recipient address is the same as one of the other recipient addresses. Are you sure you want to pay the same address twice?",
+    yes: "Yes",
   },
   recipient: {
     form: "Payment",
