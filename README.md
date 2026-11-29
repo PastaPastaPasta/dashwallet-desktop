@@ -4,8 +4,8 @@ Captured with Playwright Chromium at 1280 × 820 using the fixture backend in li
 
 | Directory | Product revision |
 |---|---|
-| Before | `e9013a83e23449213c9dae3f189402764a35ca85` |
-| After | `1823bf69910f46ecc90fa6a7dc55be2fe20fd8d2` |
+| Before | `ae12d7a093a9004635b92624d54bcc5527bc6573` |
+| After | `5bc507438cf3ed8e05926918163558208a074842` |
 
 - `coinjoin-first-start` shows the first Start Mixing press in the funded fixture.
 - `funding-testnet` shows ready Shielded funds in the DashPay funding picker. `funding-core-short` shows the same picker when Dash wallet funds are insufficient.
