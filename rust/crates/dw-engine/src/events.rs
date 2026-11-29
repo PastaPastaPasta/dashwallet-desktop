@@ -717,6 +717,10 @@ pub(crate) struct SessionHub {
     /// The coins each wallet's drops hold for good, as its open read them
     /// (`tx_actions::finish_marked_abandons`): claimed at its load.
     dropped_holds: Mutex<crate::tx_actions::DroppedHolds>,
+    /// Of `dropped_holds`, those an open read: held across a restart, so
+    /// a lock on the coin may have been heard before it and lost. Never
+    /// released this session.
+    carried_holds: Mutex<crate::tx_actions::DroppedHolds>,
     /// The inputs of each verified InstantSend lock heard on the network
     /// that spends a coin the drops hold, whether or not key-wallet hears
     /// it: the held report notes the lock on those coins (#749).
@@ -1156,6 +1160,7 @@ impl SessionHub {
             deferred_drops: Mutex::new(Vec::new()),
             carried_drops: Mutex::new(BTreeMap::new()),
             dropped_holds: Mutex::new(HashMap::new()),
+            carried_holds: Mutex::new(HashMap::new()),
             held_locks: Mutex::new(HashMap::new()),
             held_forks: Mutex::new(HashMap::new()),
             rebroadcast_holds: Mutex::new(None),
@@ -1339,16 +1344,18 @@ impl SessionHub {
             .collect()
     }
 
-    /// A verified lock was heard on the network: when it spends a coin a
-    /// drop holds, its inputs are kept for the held report, which notes
-    /// it on those coins, though key-wallet may never hear it (#749).
+    /// A verified lock was heard on the network. When it spends a coin a
+    /// drop holds, or a coin a loaded wallet owns, its inputs are kept for
+    /// the held report, which notes it once that coin is held, though
+    /// key-wallet may never hear it (#749). A lock that arrives before the
+    /// hold is still here when the coin becomes held.
     fn held_lock_heard(&self, lock: &InstantLock) {
         let inputs: BTreeSet<dashcore::OutPoint> = lock.inputs.iter().copied().collect();
-        let hit = {
+        let held = {
             let holds = self.dropped_holds.lock().unwrap_or_else(|p| p.into_inner());
             (holds.values()).any(|held| held.iter().any(|o| inputs.contains(o)))
         };
-        if !hit {
+        if !held && !self.history.any_wallet_owns(&inputs) {
             return;
         }
         (self.held_locks.lock().unwrap_or_else(|p| p.into_inner())).insert(lock.txid, inputs);
@@ -1645,13 +1652,13 @@ impl SessionHub {
     }
 
     /// The children of swept payments queued for wallet `id`'s drop: each
-    /// set with the truncations applied when it was queued, its winner, the
-    /// swept payments, and their inputs.
+    /// set with the take it was queued at, its winner, the swept payments,
+    /// and their inputs.
     pub(crate) fn take_dead_children(
         &self,
         id: WalletId,
         registration: u64,
-    ) -> Vec<(u64, DeadSet)> {
+    ) -> Vec<(DropTake, DeadSet)> {
         let unloaded = lock(&self.unloaded);
         if self.drop_registration_locked(id, &unloaded) != Some(registration) {
             return Vec::new();
@@ -1779,7 +1786,21 @@ impl SessionHub {
 
     /// Keeps the drops' holds an open read, by wallet.
     pub(crate) fn note_dropped_holds(&self, holds: crate::tx_actions::DroppedHolds) {
+        let mut carried = self.carried_holds.lock().unwrap_or_else(|p| p.into_inner());
+        for (id, coins) in &holds {
+            carried
+                .entry(*id)
+                .or_default()
+                .extend(coins.iter().copied());
+        }
         (self.dropped_holds.lock().unwrap_or_else(|p| p.into_inner())).extend(holds);
+    }
+
+    /// The coins of wallet `id`'s drops held across a restart
+    /// ([`Self::note_dropped_holds`]).
+    pub(crate) fn carried_holds(&self, id: WalletId) -> BTreeSet<dashcore::OutPoint> {
+        let carried = self.carried_holds.lock().unwrap_or_else(|p| p.into_inner());
+        carried.get(&id).cloned().unwrap_or_default()
     }
 
     /// Adds the coins a drop of wallet `id` noted it holds.
@@ -1804,6 +1825,18 @@ impl SessionHub {
     /// taken.
     pub(crate) fn take_held_fork(&self, id: WalletId) -> Option<u32> {
         (self.held_forks.lock().unwrap_or_else(|p| p.into_inner())).remove(&id)
+    }
+
+    /// Drops `gone` from the coins wallet `id`'s drops hold, after the
+    /// notes that named them were deleted.
+    pub(crate) fn forget_dropped_holds(&self, id: WalletId, gone: &BTreeSet<dashcore::OutPoint>) {
+        if gone.is_empty() {
+            return;
+        }
+        let mut holds = self.dropped_holds.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(held) = holds.get_mut(&id) {
+            held.retain(|o| !gone.contains(o));
+        }
     }
 
     /// The coins wallet `id`'s drops hold for good, as its open read them.
@@ -2123,6 +2156,7 @@ impl SessionHub {
         // Its notes go with its rows: a wallet restored under the same id
         // holds nothing of them.
         (self.dropped_holds.lock().unwrap_or_else(|p| p.into_inner())).remove(id);
+        (self.carried_holds.lock().unwrap_or_else(|p| p.into_inner())).remove(id);
         (self.held_forks.lock().unwrap_or_else(|p| p.into_inner())).remove(id);
         self.forget_shielded_passes(id);
         drop(unloaded);
@@ -3036,9 +3070,14 @@ impl SessionHub {
                         .flat_map(|tx| tx.input.iter().map(|i| i.previous_output))
                         .collect();
                     let truncations = self.truncations();
+                    let take = (
+                        truncations,
+                        winner_block.as_ref().map(|b| b.height()),
+                        winner_block.as_ref().map(|b| b.block_hash()),
+                    );
                     (self.dead_children.lock().unwrap_or_else(|p| p.into_inner())).push((
                         id,
-                        truncations,
+                        take,
                         (
                             children.into_iter().collect(),
                             winner,
@@ -3290,8 +3329,9 @@ pub(crate) type LockRerun = dyn Fn(Txid, InstantLock, Vec<WalletId>) + Send + Sy
 pub(crate) type DropTake = (u64, Option<u32>, Option<dashcore::BlockHash>);
 
 /// Children of swept payments queued for a drop, with their wallet and
-/// the truncations applied when they were queued.
-type DeadChildren = (WalletId, u64, DeadSet);
+/// the take they were queued at (truncations, the winner's height, its
+/// block).
+type DeadChildren = (WalletId, DropTake, DeadSet);
 
 /// Children of swept payments to drop: their txids, the winner, the swept
 /// payments, and the coins those spent, read before the history forgot

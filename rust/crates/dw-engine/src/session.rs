@@ -883,6 +883,7 @@ impl NetworkSession {
         };
         let store = Arc::new(crate::store::WalletStore::new(
             Arc::clone(&persister),
+            Arc::clone(&appdb),
             unloaded,
             Arc::clone(&tap),
             crate::fork_marks::ForkMarker::new(
