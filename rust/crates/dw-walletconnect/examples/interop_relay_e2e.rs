@@ -10,8 +10,7 @@ use std::time::Duration;
 
 use dw_walletconnect::crypto::verify_relay_jwt;
 use dw_walletconnect::protocol::{
-    AppConnectParams, AppConnectResult, GetIdentitiesResult, IdentityInfo, JsonRpcMessage,
-    JsonRpcResult, Metadata,
+    AppConnectParams, AppConnectResult, GetIdentitiesResult, IdentityInfo, Metadata,
 };
 use dw_walletconnect::{
     ClientConfig, METHOD_APP_CONNECT, METHOD_GET_IDENTITIES, WalletConnectClient, WalletEvent,
@@ -193,20 +192,38 @@ async fn start_mock_relay() -> (String, tokio::task::AbortHandle) {
                 let mut conn_subs: Vec<(String, String)> = Vec::new();
                 while let Some(Ok(msg)) = rx.next().await {
                     let Message::Text(text) = msg else { continue };
-                    let Ok(parsed) = JsonRpcMessage::parse(text.as_bytes()) else {
+                    let Ok(val) = serde_json::from_str::<Value>(&text) else {
                         continue;
                     };
-                    let JsonRpcMessage::Request { id, method, params } = parsed else {
+                    let Some(method) = val.get("method").and_then(Value::as_str) else {
                         continue;
                     };
-                    match method.as_str() {
+                    let id = val.get("id").cloned().unwrap_or(Value::Null);
+                    let params = val.get("params").cloned().unwrap_or(Value::Null);
+                    let make_reply = |result: Value| -> String {
+                        json!({ "id": id, "jsonrpc": "2.0", "result": result }).to_string()
+                    };
+                    match method {
+                        "wc_proposeSession" => {
+                            let pairing_topic =
+                                params["pairingTopic"].as_str().unwrap_or("").to_owned();
+                            let (sub_id, queued) =
+                                subscribe_topic(&state, &tx, &mut conn_subs, pairing_topic.clone())
+                                    .await;
+                            let synth = json!({
+                                "topic": pairing_topic,
+                                "message": params["sessionProposal"],
+                                "tag": 1100,
+                            });
+                            publish_one(&state, &tx, &synth).await;
+                            let _ = tx.send(make_reply(json!(true)));
+                            flush_queued(&state, &tx, &sub_id, queued).await;
+                        }
                         "irn_subscribe" => {
                             let topic = params["topic"].as_str().unwrap_or("").to_owned();
                             let (sub_id, queued) =
                                 subscribe_topic(&state, &tx, &mut conn_subs, topic).await;
-                            let reply =
-                                serde_json::to_string(&JsonRpcResult::new(id, &sub_id)).unwrap();
-                            let _ = tx.send(reply);
+                            let _ = tx.send(make_reply(json!(sub_id)));
                             flush_queued(&state, &tx, &sub_id, queued).await;
                         }
                         "irn_batchSubscribe" => {
@@ -226,9 +243,7 @@ async fn start_mock_relay() -> (String, tokio::task::AbortHandle) {
                                     pending.push((sub_id, queued));
                                 }
                             }
-                            let reply =
-                                serde_json::to_string(&JsonRpcResult::new(id, &sub_ids)).unwrap();
-                            let _ = tx.send(reply);
+                            let _ = tx.send(make_reply(json!(sub_ids)));
                             for (sub_id, queued) in pending {
                                 flush_queued(&state, &tx, &sub_id, queued).await;
                             }
@@ -240,9 +255,7 @@ async fn start_mock_relay() -> (String, tokio::task::AbortHandle) {
                             if let Some(list) = st.subscribers.get_mut(topic) {
                                 list.retain(|(s, _)| s != sub_id);
                             }
-                            let reply =
-                                serde_json::to_string(&JsonRpcResult::new(id, true)).unwrap();
-                            let _ = tx.send(reply);
+                            let _ = tx.send(make_reply(json!(true)));
                         }
                         "irn_batchUnsubscribe" => {
                             if let Some(subs) = params["subscriptions"].as_array() {
@@ -255,15 +268,11 @@ async fn start_mock_relay() -> (String, tokio::task::AbortHandle) {
                                     }
                                 }
                             }
-                            let reply =
-                                serde_json::to_string(&JsonRpcResult::new(id, true)).unwrap();
-                            let _ = tx.send(reply);
+                            let _ = tx.send(make_reply(json!(true)));
                         }
                         "irn_publish" => {
                             publish_one(&state, &tx, &params).await;
-                            let reply =
-                                serde_json::to_string(&JsonRpcResult::new(id, true)).unwrap();
-                            let _ = tx.send(reply);
+                            let _ = tx.send(make_reply(json!(true)));
                         }
                         "irn_batchPublish" => {
                             if let Some(msgs) = params["messages"].as_array() {
@@ -271,22 +280,16 @@ async fn start_mock_relay() -> (String, tokio::task::AbortHandle) {
                                     publish_one(&state, &tx, m).await;
                                 }
                             }
-                            let reply =
-                                serde_json::to_string(&JsonRpcResult::new(id, true)).unwrap();
-                            let _ = tx.send(reply);
+                            let _ = tx.send(make_reply(json!(true)));
                         }
                         "irn_batchFetchMessages" => {
-                            let reply = serde_json::to_string(&JsonRpcResult::new(
-                                id,
-                                json!({ "messages": [], "hasMore": false }),
-                            ))
-                            .unwrap();
-                            let _ = tx.send(reply);
+                            let _ = tx.send(make_reply(json!({
+                                "messages": [],
+                                "hasMore": false
+                            })));
                         }
                         _ => {
-                            let reply =
-                                serde_json::to_string(&JsonRpcResult::new(id, true)).unwrap();
-                            let _ = tx.send(reply);
+                            let _ = tx.send(make_reply(json!(true)));
                         }
                     }
                 }

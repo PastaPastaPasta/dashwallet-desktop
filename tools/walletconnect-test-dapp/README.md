@@ -15,11 +15,12 @@ pnpm dev
 
 ## Offline Reown SDK ↔ Rust Interop Check
 
-Verifies Type-0/Type-1 envelopes, `deriveSymKey` → topic, Ed25519 `did:key`
-relay JWTs, `wc:` URI parsing, and `irn_publish` tag/TTL constants between
-`@walletconnect/sign-client@2.26.1` / `@walletconnect/utils` /
-`@walletconnect/relay-auth` and `rust/crates/dw-walletconnect` (no relay or
-project ID required):
+Verifies both primitives (Type-0/Type-1 envelopes, `deriveSymKey` → topic,
+Ed25519 `did:key` relay JWTs, `wc:` URI parsing, and `irn_publish` tag/TTL
+constants) and a live end-to-end session driving the real
+`@walletconnect/sign-client@2.26.1` against `dw_walletconnect::WalletConnectClient`
+over a local in-process mock relay (`pair`, `settle`, `dashevo_getIdentities`,
+`dashevo_appConnect`, `disconnect`) with no network or project ID required:
 
 ```bash
 pnpm run interop

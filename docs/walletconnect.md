@@ -54,7 +54,10 @@ unsupported method returns WalletConnect error `5101`.
   in-memory WalletConnect session keys and pending proposals.
 - To verify wire-level compatibility offline against Reown's pinned JS SDK
   (`@walletconnect/sign-client@2.26.1`, `@walletconnect/utils`,
-  `@walletconnect/relay-auth`, `@walletconnect/core`), run:
+  `@walletconnect/relay-auth`, `@walletconnect/core`) — both primitive
+  cross-checks and a live end-to-end session driving the real `SignClient`
+  against `dw_walletconnect::WalletConnectClient` over a local mock relay —
+  run:
 
   ```bash
   cd tools/walletconnect-test-dapp && pnpm run interop

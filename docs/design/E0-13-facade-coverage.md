@@ -37,7 +37,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `DashPay::finish_transfer` | dw-engine/src/platform/unfinished.rs | `finish_transfer` |
 | `DashPay::frequent_contacts` | dw-engine/src/platform/payments.rs | `frequent_contacts` |
 | `DashPay::grant_request` | dw-engine/src/platform/flows.rs | `grant_request` |
-| `DashPay::identities` | dw-engine/src/platform/identity.rs | `identities` |
+| `DashPay::identities` | dw-engine/src/platform/identity.rs | `identities`, `walletconnect_approve_proposal` |
 | `DashPay::identity_detail` | dw-engine/src/platform/identity.rs | `identity_detail` |
 | `DashPay::ignore` | dw-engine/src/platform/contacts.rs | `dashpay_ignore_contact` |
 | `DashPay::main_name` | dw-engine/src/platform/names.rs | `main_name` |
