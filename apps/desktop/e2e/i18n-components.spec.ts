@@ -91,7 +91,7 @@ test("the transaction table's caption, headers and status come from the catalog"
 });
 
 async function emptyHistory(page: Page, theme: Theme, lang: string) {
-  await page.goto(fixtureUrl("empty", theme, `&lang=${lang}`));
+  await page.goto(fixtureUrl("empty-activity", theme, `&lang=${lang}`));
   await expect(page.getByTestId("history-empty-receive")).toBeVisible();
   await fontsReady(page);
 }

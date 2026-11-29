@@ -51,7 +51,7 @@ async function expectUnsettled(page: Page, historyTitle: string, coinsTitle: str
 
 for (const theme of THEMES) {
   test(`home history empty offers Receive (${theme})`, async ({ page }) => {
-    const errors = await open(page, "empty", theme);
+    const errors = await open(page, "empty-activity", theme);
     const empty = page.getByTestId("history-empty");
     await expect(empty).toContainText("There are no transactions to display");
     await expect(empty.locator("[data-art=activity]")).toBeVisible();
@@ -440,7 +440,7 @@ for (const theme of THEMES) {
   });
 
   test(`an empty list follows the engine, not a display that still says caught up (${theme})`, async ({ page }) => {
-    const errors = await open(page, "empty", theme);
+    const errors = await open(page, "empty-activity", theme);
     await expect(page.getByTestId("history-empty-receive")).toBeVisible();
     await page.evaluate(() => {
       const f = window.__dwFixture!;
@@ -510,7 +510,7 @@ for (const theme of THEMES) {
   });
 
   test(`a wallet whose scan is behind the tip is not an empty wallet (${theme})`, async ({ page }) => {
-    const errors = await open(page, "empty", theme);
+    const errors = await open(page, "empty-activity", theme);
     await expect(page.getByTestId("history-empty-receive")).toBeVisible();
     await page.evaluate(() => {
       const f = window.__dwFixture!;
@@ -523,7 +523,7 @@ for (const theme of THEMES) {
   });
 
   test(`a sync event during the first scan-height read is read again (${theme})`, async ({ page }) => {
-    const errors = await open(page, "empty", theme);
+    const errors = await open(page, "empty-activity", theme);
     await expect(page.getByTestId("history-empty-receive")).toBeVisible();
     await page.evaluate((walletId) => {
       const f = window.__dwFixture!;
