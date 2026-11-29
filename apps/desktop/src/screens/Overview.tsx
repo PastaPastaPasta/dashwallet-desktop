@@ -18,7 +18,7 @@ import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components
 import { Sheet } from "../components/sheet";
 import type { UsedIcon } from "../components/icons";
 import { useContactsOwner } from "../contacts/queries";
-import { useStatusInputs } from "../dashpay/queries";
+import { dashpayKeys, useInvitationStatus, useStatusInputs } from "../dashpay/queries";
 import { homeCard, type CardActionKind } from "../dashpay/status";
 import { useDisplay } from "../format/display";
 import { RatesConsentCard } from "../fiat/consent";
@@ -264,22 +264,43 @@ function HomeInvitationCard() {
   const client = useQueryClient();
   const links = useQuery({ queryKey: SAVED_LINKS_KEY, queryFn: () => b.stashedLinks(), staleTime: 0 });
   const invitation = links.data?.filter((link) => link.kind === "invitation").toSorted((a, z) => z.stashedAt - a.stashedAt)[0];
-  const status = useQuery({ queryKey: ["homeInvitation", invitation?.id], queryFn: () => b.invitationStatus(invitation!.id), enabled: invitation !== undefined, retry: false });
-  if (!invitation || !status.data) return null;
-  const state = status.data.kind;
-  const inviter = state === "valid" && status.data.inviter ? status.data.inviter.username ?? status.data.inviter.displayName ?? "a DashPay user" : null;
+  const status = useInvitationStatus(invitation?.id ?? "", invitation !== undefined);
+  const [dismissBusy, setDismissBusy] = useState(false);
+  const [dismissProblem, setDismissProblem] = useState<string | null>(null);
+  if (!invitation) return null;
+  const state = status.data?.kind ?? (status.isError ? "error" : "loading");
+  const inviter = state === "valid" && status.data?.kind === "valid" && status.data.inviter ? status.data.inviter.username ?? status.data.inviter.displayName ?? "a DashPay user" : null;
   const dismiss = async () => {
-    await b.dismissStashedLink(invitation.id);
-    void client.invalidateQueries({ queryKey: SAVED_LINKS_KEY });
+    if (dismissBusy) return;
+    setDismissBusy(true);
+    setDismissProblem(null);
+    try {
+      await b.dismissStashedLink(invitation.id);
+      void client.invalidateQueries({ queryKey: SAVED_LINKS_KEY });
+      void client.invalidateQueries({ queryKey: dashpayKeys.invitation(invitation.id) });
+    } catch (e) {
+      setDismissProblem(errorMessage(e));
+    } finally {
+      setDismissBusy(false);
+    }
   };
   return (
     <section className="home-invitation-card card-l1" data-testid="home-invitation-card" data-state={state}>
       <h2 className="home-invitation-title">{tr("home.invitation.title")}</h2>
       {inviter && <p className="home-invitation-inviter">{tr("home.invitation.inviter", { name: inviter })}</p>}
-      <p className="home-invitation-text">{state === "valid" ? tr("home.invitation.ready") : state === "claimed" ? tr("home.invitation.claimed") : tr("home.invitation.expired")}</p>
+      <p className="home-invitation-text">
+        {state === "valid" && tr("home.invitation.ready")}
+        {state === "claimed" && tr("home.invitation.claimed")}
+        {state === "expired" && tr("home.invitation.expired")}
+        {state === "loading" && tr("home.invitation.loading")}
+        {state === "error" && tr("home.invitation.failed")}
+        {state === "invalid" && status.data?.kind === "invalid" && tr(`home.invitation.invalid.${status.data.reason}`)}
+      </p>
+      {dismissProblem && <p className="form-problem" role="alert" data-testid="home-invitation-error">{dismissProblem}</p>}
       <div className="card-actions">
         {state === "valid" && <DashButton variant="filledBlue" data-testid="home-invitation-claim" onClick={() => ui.set({ route: "joinDashPay", invitation: { linkId: invitation.id, entry: "welcome" } })}>{tr("home.invitation.claim")}</DashButton>}
-        <DashButton variant="plainBlue" data-testid="home-invitation-dismiss" onClick={() => void dismiss()}>{tr("home.invitation.dismiss")}</DashButton>
+        {state === "error" && <DashButton variant="plainBlue" data-testid="home-invitation-retry" onClick={() => void status.refetch()}>{tr("home.history.tryAgain")}</DashButton>}
+        <DashButton variant="plainBlue" data-testid="home-invitation-dismiss" disabled={dismissBusy} onClick={() => void dismiss()}>{tr("home.invitation.dismiss")}</DashButton>
       </div>
     </section>
   );

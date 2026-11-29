@@ -23,6 +23,7 @@ import { SAVED_LINKS_KEY } from "../SavedLinks";
 import { GrantSheet } from "../tools/common";
 import { Avatar } from "../contacts/Avatar";
 import { useT } from "../../i18n";
+import { useScreenScanMode } from "../../contacts/queries";
 import { ErrorLine, StepHeader } from "./Registration";
 
 /** Leaves the claim screen (D3): welcome goes Home, Join stays on the Join page. */
@@ -217,7 +218,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationW
 /** D14: Join's "Have an invitation?": the pasted link goes into the stash at once, and the claim
  * screen opens on its id; the field is cleared. */
 export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
-  useT();
+  const tr = useT();
   const b = useBackend();
   const client = useQueryClient();
   const [text, setText] = useState("");
@@ -271,7 +272,7 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
             {CLAIM_COPY.paste.cancel}
           </DashButton>
           <DashButton variant="tintedGray" size="large" type="button" data-testid="claim-paste-scan" onClick={() => setScanning(true)}>
-            Scan QR
+            {tr("dashpay.claim.paste.qr.scan")}
           </DashButton>
           <DashButton variant="filledBlue" size="large" type="submit" data-testid="claim-paste-ok" disabled={busy || text.trim() === ""}>
             {CLAIM_COPY.paste.ok}
@@ -284,7 +285,9 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
 }
 
 function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onInvitation: (linkId: string) => void }) {
+  const tr = useT();
   const b = useBackend();
+  const scanMode = useScreenScanMode();
   const [busy, setBusy] = useState<"file" | "screen" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const read = async (source: "file" | "screen", get: () => Promise<string[] | null>) => {
@@ -292,7 +295,8 @@ function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onIn
     setProblem(null);
     try {
       const texts = await get();
-      for (const text of texts ?? []) {
+      if (texts === null) return;
+      for (const text of texts) {
         if (!text.trim()) continue;
         try {
           const linkId = await b.stashInvitation(text.trim());
@@ -302,9 +306,9 @@ function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onIn
           // Try the next decoded QR value. The sheet reports one refusal only after all values fail.
         }
       }
-      setProblem("The QR code does not contain a valid DashPay invitation.");
+      setProblem(tr("dashpay.claim.paste.qr.invalid"));
     } catch {
-      setProblem("The QR code could not be read. Try another image.");
+      setProblem(tr("dashpay.claim.paste.qr.unreadable"));
     } finally {
       setBusy(null);
     }
@@ -312,13 +316,14 @@ function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onIn
   useEffect(() => () => { if (busy === "screen") void b.cancelScreenScan().catch(() => undefined); }, [b, busy]);
   return (
     <div className="registration-form" data-testid="claim-qr-scan">
-      <p className="sheet-text">Scan an invitation QR code from an image or your screen.</p>
+      <p className="sheet-text">{tr("dashpay.claim.paste.qr.description")}</p>
       {problem && <p className="form-problem" role="alert" data-testid="claim-qr-error">{problem}</p>}
       <div className="sheet-actions">
-        <DashButton variant="tintedGray" size="large" onClick={onClose}>Back</DashButton>
-        <DashButton variant="tintedGray" size="large" data-testid="claim-qr-file" disabled={busy !== null} onClick={() => void read("file", () => b.scanQrFile())}>Open image…</DashButton>
-        <DashButton variant="filledBlue" size="large" data-testid="claim-qr-screen" disabled={busy !== null} onClick={() => void read("screen", () => b.scanQrScreen())}>{busy === "screen" ? "Reading…" : "Scan screen"}</DashButton>
+        <DashButton variant="tintedGray" size="large" onClick={onClose}>{tr("dashpay.claim.paste.qr.back")}</DashButton>
+        <DashButton variant="tintedGray" size="large" data-testid="claim-qr-file" disabled={busy !== null} onClick={() => void read("file", () => b.scanQrFile())}>{tr("dashpay.claim.paste.qr.openImage")}</DashButton>
+        {scanMode.data === "picker" && <DashButton variant="filledBlue" size="large" data-testid="claim-qr-screen" disabled={busy !== null} onClick={() => void read("screen", () => b.scanQrScreen())}>{busy === "screen" ? tr("dashpay.claim.paste.qr.reading") : tr("dashpay.claim.paste.qr.screen")}</DashButton>}
       </div>
+      {scanMode.data === "copyShortcut" && <p className="placeholder-note" data-testid="claim-qr-screen-shortcut">{tr("dashpay.claim.paste.qr.screenShortcut")}</p>}
     </div>
   );
 }
