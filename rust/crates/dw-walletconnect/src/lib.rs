@@ -23,7 +23,9 @@ pub mod uri;
 
 use thiserror::Error;
 
-pub use client::{ClientConfig, WalletConnectClient, WalletEvent, unix_seconds};
+pub use client::{
+    ClientConfig, WalletConnectClient, WalletEvent, WalletEventReceiver, unix_seconds,
+};
 pub use crypto::{
     RelayAuthKey, decrypt_envelope, decrypt_type0, decrypt_type1, derive_sym_key, encrypt_type0,
     encrypt_type1, generate_x25519_keypair, topic_from_sym_key, verify_relay_jwt,
@@ -39,7 +41,7 @@ pub use protocol::{
     WC_ERR_USER_DISCONNECTED, WC_ERR_USER_REJECTED, build_approved_namespaces, validate_proposal,
     validate_session_request,
 };
-pub use relay::{RelayClient, RelaySubscriptionData};
+pub use relay::{RelayClient, RelayEventReceiver, RelaySubscriptionData};
 pub use uri::PairingUri;
 
 pub const DEFAULT_RELAY_URL: &str = "wss://relay.walletconnect.org";

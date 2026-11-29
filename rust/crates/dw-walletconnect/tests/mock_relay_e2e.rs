@@ -15,16 +15,16 @@ use dw_walletconnect::protocol::{
     AppConnectParams, AppConnectResult, GetIdentitiesResult, IdentityInfo, JsonRpcMessage,
     JsonRpcRequest, JsonRpcResult, Metadata, NamespaceProposal, Proposer, RelayProtocol,
     SessionDeleteParams, SessionProposeParams, SessionProposeResult, SessionRequestParams,
-    SessionRequestPayload, SessionSettleParams, TAG_SESSION_PING, TAG_SESSION_PROPOSE,
-    TAG_SESSION_REQUEST, TAG_SESSION_SETTLE_RESP, TTL_PING, TTL_PROPOSE, TTL_REQUEST, TTL_SETTLE,
-    WC_ERR_EXPIRED, WC_ERR_UNSUPPORTED_CHAINS, WC_ERR_UNSUPPORTED_METHODS,
-    WC_ERR_USER_DISCONNECTED, WC_ERR_USER_REJECTED,
+    SessionRequestPayload, SessionSettleParams, TAG_SESSION_DELETE, TAG_SESSION_PING,
+    TAG_SESSION_PROPOSE, TAG_SESSION_REQUEST, TAG_SESSION_SETTLE_RESP, TTL_PING, TTL_PROPOSE,
+    TTL_REQUEST, TTL_SESSION_DELETE, TTL_SETTLE, WC_ERR_EXPIRED, WC_ERR_UNSUPPORTED_CHAINS,
+    WC_ERR_UNSUPPORTED_METHODS, WC_ERR_USER_DISCONNECTED, WC_ERR_USER_REJECTED,
 };
 use dw_walletconnect::{
     BIP122_MAINNET_CHAIN, BIP122_NAMESPACE, BIP122_TESTNET_CHAIN, ClientConfig,
     DASHEVO_MAINNET_CHAIN, DASHEVO_NAMESPACE, DASHEVO_TESTNET_CHAIN, Error, METHOD_APP_CONNECT,
-    METHOD_GET_IDENTITIES, PairingUri, PersistedState, RelayClient, WalletConnectClient,
-    WalletEvent, unix_seconds,
+    METHOD_GET_IDENTITIES, PairingUri, PersistedState, RelayClient, RelayEventReceiver,
+    WalletConnectClient, WalletEvent, WalletEventReceiver, unix_seconds,
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -250,7 +250,7 @@ impl MockRelay {
 
 struct ScriptedDapp {
     relay: RelayClient,
-    rx: mpsc::Receiver<dw_walletconnect::RelaySubscriptionData>,
+    rx: RelayEventReceiver,
     next_id: AtomicU64,
 }
 
@@ -332,7 +332,7 @@ fn valid_app_connect_uri() -> String {
     format!("dashpay://connect?v=2&n=t&r={}", base64url_encode(&body))
 }
 
-async fn next_wallet_event(rx: &mut mpsc::Receiver<WalletEvent>) -> WalletEvent {
+async fn next_wallet_event(rx: &mut WalletEventReceiver) -> WalletEvent {
     tokio::time::timeout(Duration::from_secs(5), rx.recv())
         .await
         .expect("timed out waiting for wallet event")
@@ -1333,4 +1333,141 @@ async fn prune_expired_drops_short_lived_proposal_and_replies_expired() {
         }
         other => panic!("expected WC_ERR_EXPIRED reply, got {other:?}"),
     }
+}
+
+#[tokio::test]
+async fn session_delete_delivered_under_event_flood() {
+    let relay = MockRelay::start().await;
+    let (wallet, mut wallet_events) = WalletConnectClient::new(
+        ClientConfig {
+            enabled: true,
+            project_id: Some("wallet-project".into()),
+            relay_url: relay.url.clone(),
+            metadata: dw_walletconnect::wallet_metadata(),
+        },
+        None,
+    )
+    .unwrap();
+    let mut dapp = ScriptedDapp::connect(&relay.url).await;
+
+    let pairing = dapp.create_pairing().await;
+    wallet.pair(&pairing.to_uri_string()).await.unwrap();
+
+    let (dapp_sk, dapp_pk) = generate_x25519_keypair().unwrap();
+    let propose_id = dapp.next_rpc_id();
+    let mut required = BTreeMap::new();
+    required.insert(
+        DASHEVO_NAMESPACE.into(),
+        NamespaceProposal {
+            chains: vec![DASHEVO_TESTNET_CHAIN.into()],
+            methods: vec![METHOD_GET_IDENTITIES.into()],
+            events: vec![],
+        },
+    );
+    let propose = JsonRpcRequest::new(
+        propose_id,
+        "wc_sessionPropose",
+        SessionProposeParams {
+            required_namespaces: required,
+            optional_namespaces: BTreeMap::new(),
+            relays: vec![RelayProtocol::irn()],
+            proposer: Proposer {
+                public_key: hex::encode(dapp_pk),
+                metadata: dapp_metadata(),
+            },
+            expiry_timestamp: Some(unix_seconds() + 300),
+        },
+    );
+    dapp.relay
+        .publish(
+            &pairing.topic,
+            &encrypt_type0(&pairing.sym_key, &serde_json::to_vec(&propose).unwrap()).unwrap(),
+            TTL_PROPOSE,
+            TAG_SESSION_PROPOSE,
+            true,
+        )
+        .await
+        .unwrap();
+
+    loop {
+        if let WalletEvent::ProposalReceived(p) = next_wallet_event(&mut wallet_events).await {
+            assert_eq!(p.id, propose_id);
+            break;
+        }
+    }
+
+    let settled = wallet
+        .approve_proposal(&pairing.topic, propose_id, None, &["id-1".into()], &[])
+        .await
+        .unwrap();
+    let resp = dapp.recv_decrypted(&pairing.topic, &pairing.sym_key).await;
+    let responder_pk_hex = match resp {
+        JsonRpcMessage::Result { id, result } => {
+            assert_eq!(id, propose_id);
+            serde_json::from_value::<SessionProposeResult>(result)
+                .unwrap()
+                .responder_public_key
+        }
+        other => panic!("unexpected propose response: {other:?}"),
+    };
+    let responder_pk = decode_hex_32(&responder_pk_hex).unwrap();
+    let session_sym = derive_sym_key(&dapp_sk, &responder_pk).unwrap();
+    let session_topic = topic_from_sym_key(&session_sym);
+    assert_eq!(session_topic, settled.topic);
+
+    // Drain any settlement events, then STOP reading wallet_events while flooding
+    // well past the 256-slot wallet event queue with tampered envelopes.
+    while let Ok(Some(_)) =
+        tokio::time::timeout(Duration::from_millis(100), wallet_events.recv()).await
+    {}
+
+    for _ in 0..320 {
+        dapp.relay
+            .publish(
+                &session_topic,
+                "not-valid-base64!!!",
+                TTL_PING,
+                TAG_SESSION_PING,
+                false,
+            )
+            .await
+            .unwrap();
+    }
+
+    // Now send a valid wc_sessionDelete on the flooded session topic.
+    let delete_id = dapp.next_rpc_id();
+    let del = JsonRpcRequest::new(
+        delete_id,
+        "wc_sessionDelete",
+        SessionDeleteParams {
+            code: WC_ERR_USER_DISCONNECTED,
+            message: "Dapp disconnected under flood".into(),
+        },
+    );
+    dapp.relay
+        .publish(
+            &session_topic,
+            &encrypt_type0(&session_sym, &serde_json::to_vec(&del).unwrap()).unwrap(),
+            TTL_SESSION_DELETE,
+            TAG_SESSION_DELETE,
+            false,
+        )
+        .await
+        .unwrap();
+
+    // Wait for the wallet to process the delete and remove the session.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !wallet.sessions().await.unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("session was not removed under flood");
+
+    // First event returned when draining wallet_events MUST be SessionDeleted (never lost).
+    let first = next_wallet_event(&mut wallet_events).await;
+    assert!(
+        matches!(first, WalletEvent::SessionDeleted { ref topic } if topic == &session_topic),
+        "expected SessionDeleted first after flood, got {first:?}"
+    );
 }
