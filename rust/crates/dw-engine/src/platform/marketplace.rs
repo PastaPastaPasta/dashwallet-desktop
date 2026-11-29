@@ -4,8 +4,6 @@
 //! document-history assembly. This module wraps those into the `DashPay`
 //! facade, converting SDK types to the engine's public records.
 
-use std::sync::Arc;
-
 use dpp::fee::Credits;
 use dpp::prelude::Identifier;
 use platform_wallet::PlatformWalletError;
