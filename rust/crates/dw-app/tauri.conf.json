@@ -89,7 +89,7 @@
     "active": true,
     "targets": [
       "deb",
-    "rpm",
+      "rpm",
       "appimage",
       "nsis",
       "dmg"
