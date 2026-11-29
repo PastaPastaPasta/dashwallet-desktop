@@ -402,17 +402,35 @@ test("D11: the engine's refusal shows its message", async ({ page }) => {
   await expect(page.getByTestId("settings-coinjoin-multisession")).not.toBeChecked();
 });
 
-test("first-use explainer opens on the first CoinJoin visit and remembers dismissal", async ({ page }) => {
+test("the first Start Mixing press explains CoinJoin and remembers dismissal after reload", async ({ page }) => {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("funded", "light"));
   await page.getByTestId("toolbar").waitFor();
   await navigate(page, "coinJoin");
-  await expect(page.getByTestId("coinjoin-explainer")).toBeVisible();
+  const start = page.getByTestId("coinjoin-action");
+  const explainer = page.getByTestId("coinjoin-explainer");
+  await expect(start).toBeEnabled();
+  await expect(explainer).toHaveCount(0);
+  await start.click();
+  await expect(explainer).toBeVisible();
+  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "start_mixing"))).toEqual([]);
   await page.getByTestId("coinjoin-explainer-close").click();
-  await expect(page.getByTestId("coinjoin-explainer")).toHaveCount(0);
-  await navigate(page, "home");
+  await expect(start).toBeFocused();
+  await page.reload();
+  await page.getByTestId("toolbar").waitFor();
   await navigate(page, "coinJoin");
-  await expect(page.getByTestId("coinjoin-status")).toBeVisible();
-  await expect(page.getByTestId("coinjoin-explainer")).toHaveCount(0);
+  await start.click();
+  await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
+  await expect(explainer).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test("starting from the first-use explainer starts mixing once", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await navigate(page, "coinJoin");
+  await page.getByTestId("coinjoin-action").click();
+  await page.getByTestId("coinjoin-explainer-start").click();
+  await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
+  expect(await calls(page)).toEqual(["start_mixing"]);
 });
