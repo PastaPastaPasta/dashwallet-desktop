@@ -35,6 +35,10 @@ export const FilesText = {
     n === 1
       ? "1 key outside the HD wallet was not imported. Move its coins to this wallet from Dash Core."
       : `${n} keys outside the HD wallet were not imported. Move their coins to this wallet from Dash Core.`,
+  labelsNotImported: (n: number) =>
+    n === 1
+      ? "1 address-book label was not imported."
+      : `${n} address-book labels were not imported.`,
   scriptsNotImported: (n: number) => (n === 1 ? "1 script was not imported." : `${n} scripts were not imported.`),
   /** QT-108. */
   invalidSeedHex: "An HD seed is 32 to 128 hexadecimal digits.",
@@ -204,6 +208,7 @@ export interface ImportDone {
 
 export function importLines(report: CoreImportReport): string[] {
   const lines = [FilesText.imported(report.labelsImported)];
+  if (report.labelsNotImported > 0) lines.push(FilesText.labelsNotImported(report.labelsNotImported));
   if (report.keysNotImported > 0) lines.push(FilesText.keysNotImported(report.keysNotImported));
   if (report.scriptsNotImported > 0) lines.push(FilesText.scriptsNotImported(report.scriptsNotImported));
   return lines;

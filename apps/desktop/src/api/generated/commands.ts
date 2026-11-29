@@ -5377,6 +5377,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "compat.invalid_key_material",
   "compat.watch_only",
   "compat.destination_unwritable",
+  "compat.too_many_plain_keys",
   "compat.wallet_too_large",
   "compat.extra_hd_account",
   "backup.vault_locked",

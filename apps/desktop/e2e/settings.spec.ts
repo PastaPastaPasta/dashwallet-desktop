@@ -623,7 +623,7 @@ test.describe("Backups", () => {
     await page.getByTestId("settings-import-file").click();
     await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.walletDatTooLarge);
     await page.getByTestId("settings-import-inspect").click();
-    await expect(page.getByTestId("settings-import-error")).toHaveText(/more than 10,000 addresses in a row.*send its funds to an address from Receive in DashPay Desktop/);
+    await expect(page.getByTestId("settings-import-error")).toHaveText(/more than 100,000 addresses in a row.*send its funds to an address from Receive in DashPay Desktop/);
     await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.walletDatTwoAccounts);
     await page.getByTestId("settings-import-inspect").click();
     // A file whose only account is not the first: the advice names no destination inside the file.
