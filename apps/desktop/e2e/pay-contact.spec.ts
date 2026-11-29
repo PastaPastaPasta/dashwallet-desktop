@@ -505,8 +505,10 @@ for (const theme of THEMES) {
     await openPay(page, "dashpay-private-request", theme);
     await pickerRow(page, GRACE).click();
     await page.getByTestId("pay-amount").fill("0.02");
-    await expect(page.getByText("They sent you a private contact request. DashPay Desktop can't reply to private requests yet, so it can't pay them. You can ignore the request in Contacts.")).toBeVisible();
+    const refusal = page.getByText("They sent you a private contact request. DashPay Desktop can't reply to private requests yet, so it can't pay them. You can ignore the request in Contacts.");
+    await expect(refusal).toBeVisible();
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    await refusal.scrollIntoViewIfNeeded();
     await fontsReady(page);
     await page.screenshot({ path: artifactPath(info, `private-request-pay-${theme}.png`) });
   });
