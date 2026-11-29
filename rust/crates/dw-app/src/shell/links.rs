@@ -49,7 +49,7 @@ use crate::error::AppError;
 
 /// The schemes the app registers with the OS (`tauri.conf.json`
 /// `plugins.deep-link.desktop.schemes`).
-pub const SCHEMES: [&str; 4] = ["dash", "pay", "dashwallet", "dashpay"];
+pub const SCHEMES: [&str; 5] = ["dash", "pay", "dashwallet", "dashpay", "dash-key"];
 
 /// Links waiting for the renderer at most.
 pub const MAX_QUEUED: usize = 16;
@@ -727,14 +727,8 @@ mod tests {
         assert_eq!(link_scheme("  PAY:X"), Some("pay"));
         assert_eq!(link_scheme("DashPay://user"), Some("dashpay"));
         assert_eq!(link_scheme("dashwallet://scanqr"), Some("dashwallet"));
-        for other in [
-            "https://x",
-            "file.txt",
-            "-psn_0_1",
-            "--datadir",
-            "dash-key:x",
-            "",
-        ] {
+        assert_eq!(link_scheme("dash-key:request?n=t&v=2"), Some("dash-key"));
+        for other in ["https://x", "file.txt", "-psn_0_1", "--datadir", ""] {
             assert_eq!(link_scheme(other), None, "{other}");
         }
     }
