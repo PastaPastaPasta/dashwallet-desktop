@@ -409,6 +409,7 @@ for (const theme of THEMES) {
         await page.getByTestId("pay-continue").and(page.locator(":enabled")).waitFor();
         await page.getByTestId("pay-continue").click();
         await page.getByTestId("pay-confirm-passphrase").waitFor();
+        await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
       } else if (where === "pay") {
         await page.getByTestId("pay-fee-line").waitFor();
       } else {
