@@ -45,22 +45,23 @@ const row = (a: Partial<PlatformActivity>): PlatformActivity => ({
 const reasons = (i: SourceInputs) => Object.fromEntries(topUpSources(i).map((r) => [r.source, r.reason]));
 
 describe("Pay with (C3-8)", () => {
-  it("lists Dash wallet, Platform and Shielded with their balances; Shielded is not offered yet", () => {
+  it("lists Dash wallet, Platform and Shielded with their balances; Shielded is enabled on testnet", () => {
     const rows = topUpSources(inputs());
     expect(rows.map((r) => [r.source, r.label, r.balance])).toEqual([
       ["core", SOURCE_COPY.core, "1.5 tDASH"],
       ["platform", SOURCE_COPY.platform, "0.4 tDASH"],
       ["shielded", SOURCE_COPY.shielded, "0.02 tDASH"],
     ]);
-    expect(reasons(inputs())).toEqual({ core: null, platform: null, shielded: SOURCE_COPY.shieldedNotOffered });
+    expect(reasons(inputs())).toEqual({ core: null, platform: null, shielded: null });
     expect(canPay(rows, "platform")).toBe(true);
-    expect(canPay(rows, "shielded")).toBe(false);
+    expect(canPay(rows, "shielded")).toBe(true);
   });
 
-  it("Shielded says paying from it isn't available here yet, on every network, while the other rows keep their reasons", () => {
-    for (const i of [inputs(), inputs({ mainnet: true }), inputs({ platform: null })]) {
-      expect(reasons(i).shielded).toBe("Paying from Shielded isn't available here yet.");
-    }
+  it("Shielded is not offered on mainnet; on testnet with no balance it says so", () => {
+    expect(reasons(inputs({ mainnet: true })).shielded).toBe(SOURCE_COPY.shieldedNotOffered);
+    expect(reasons(inputs({ shieldedDuffs: 0 })).shielded).toBe(SOURCE_COPY.shieldedEmpty);
+    expect(reasons(inputs({ shieldedDuffs: null })).shielded).toBe(SOURCE_COPY.shieldedAbsent);
+    expect(reasons(inputs({ shieldedDuffs: undefined })).shielded).toBe(SOURCE_COPY.loading);
     expect(reasons(inputs({ platform: null })).platform).toBe("Not available on this network yet.");
     expect(SOURCE_COPY.notOffered).toBe("Not available on this network yet.");
   });

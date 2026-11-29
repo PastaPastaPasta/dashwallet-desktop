@@ -32,7 +32,14 @@ export function useModel<M extends Model>(model: M): M {
 }
 
 /** "a, b, c": a list of names or numbers inside a sentence. */
-export const listed = (items: readonly (string | number)[]) => items.join(t("common.listSeparator"));
+export const listed = (items: readonly (string | number)[]) => {
+  if (items.length < 2) return String(items[0] ?? "");
+  try {
+    return new Intl.ListFormat(t.language.tag, { type: "conjunction", style: "short" }).format(items.map(String));
+  } catch {
+    return items.join(", ");
+  }
+};
 
 /** A wallet the user picks in a flow, by name. */
 export interface WalletChoice {

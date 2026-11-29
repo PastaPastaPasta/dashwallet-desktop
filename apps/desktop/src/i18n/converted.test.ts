@@ -74,7 +74,7 @@ const ALLOWED_FRAGMENTS: Record<string, string[]> = {
 const TEXT_ATTRIBUTES = new Set(["title", "aria-label", "aria-description", "aria-placeholder", "aria-roledescription", "placeholder", "alt", "label", "text", "why", "confirm", "message", "submitLabel"]);
 
 /** Functions whose arguments a user reads: a toast's text. */
-const TEXT_CALLS = new Set(["showToast"]);
+const TEXT_CALLS = new Set(["showToast", "showShellToast"]);
 
 const src = resolve(import.meta.dirname, "..");
 const LETTER = /\p{L}/u;
@@ -216,10 +216,10 @@ describe("converted screens", () => {
         '    <i title={`${label ?? "Unnamed wallet"}`} />',
         "  </div>",
         ");",
-        'showToast("Copied"); other("not-copy");',
+      'showToast("Copied"); showShellToast("Saved"); other("not-copy");',
       ].join("\n"),
     );
-    expect(found).toEqual(["2: Hello", "2: Shown", "2: Hidden", "3: Some text", "3: Yes", "3: Count", "4: Type here", "5: Because", "6: Copy", "6: Nobody", "6: Left", "7: Unnamed wallet", "10: Copied"]);
+    expect(found).toEqual(["2: Hello", "2: Shown", "2: Hidden", "3: Some text", "3: Yes", "3: Count", "4: Type here", "5: Because", "6: Copy", "6: Nobody", "6: Left", "7: Unnamed wallet", "10: Copied", "10: Saved"]);
   });
 
   it("catches a copy button named from a noun and a message given another message", () => {
