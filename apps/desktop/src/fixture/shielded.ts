@@ -29,6 +29,7 @@ import { coinJoinAccount, DRAIN_STEP, mixerBusy, SHIELD_LOCK_INPUTS } from "./co
 import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
 import type { PlatformWorld } from "./pending";
 import type { FixtureWallet } from "./scenarios";
+import { isAssetLockSpendable } from "./send";
 import { FIXTURE_NOW } from "./wallet";
 
 const CREDITS_PER_DUFF = 1000n;
@@ -181,7 +182,7 @@ const grantFor = (credits: bigint) => ({ maxDuffs: 0, maxCredits: String(credits
 /** How many of the main balance's coins a lock of `duffs` takes, largest first (the engine's
  * `fewest_inputs`): a lock takes at most `SHIELD_LOCK_INPUTS`. */
 export function lockInputs(w: FixtureWallet, duffs: number): number {
-  const values = w.coins.filter((u) => u.coinjoinRounds === null && u.spendable && !u.reserved).map((u) => u.amount).sort((a, b) => b - a);
+  const values = w.coins.filter(isAssetLockSpendable).map((u) => u.amount).sort((a, b) => b - a);
   let sum = 0;
   for (let n = 0; n < values.length; n++) {
     if (sum >= duffs) return n;
@@ -201,7 +202,7 @@ function shieldQuote(ctx: Ctx, walletId: string, duffs: number): ShieldQuote {
   const total = duffs + LOCK_FEE_DUFFS;
   // As the engine: the main balance must cover the lock and its fee bound, in at most 50 coins.
   const w = wallet(ctx.world, walletId);
-  const available = w.summary.balances?.confirmed ?? 0;
+  const available = w.coins.filter(isAssetLockSpendable).reduce((n, c) => n + c.amount, 0);
   if (total > available) raise(SHIELDED_CODES.fundingInsufficient, "insufficient funds", { kind: "duffs", needed: total, available });
   const inputs = lockInputs(w, total);
   if (inputs > SHIELD_LOCK_INPUTS) raise(SHIELDED_CODES.tooManyInputs, "too many inputs", { kind: "number", value: inputs });

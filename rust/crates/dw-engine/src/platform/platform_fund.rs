@@ -83,6 +83,7 @@ use super::platform_moves;
 use super::registration::{RegistrationWait, funding_cap};
 use super::registration_flow::{FundError, PwLib, RegistrationLib as Reg, Spendable};
 use super::shield_drain::DrainCoin;
+use super::shielded::move_progress;
 use super::shielded_pool::{MAX_LOCK_INPUTS, shield_funding};
 use super::unfinished_funds::FundLocks;
 use super::unfinished_locks::{
@@ -90,7 +91,7 @@ use super::unfinished_locks::{
     UnfinishedLock, UnfinishedState,
 };
 use crate::coins::CoinFence;
-use crate::{NetworkSession, WalletId};
+use crate::{MoveProgressStatus, MoveStage, NetworkSession, WalletId};
 
 /// How long "Check again" waits for a lock's proof before it answers
 /// `ProofWaiting`.
@@ -569,6 +570,7 @@ pub(crate) async fn fund(
                     let permit =
                         (lib.funding_permit(lease, step.clone(), funding_key(), plan.duffs))
                             .await?;
+                    move_progress::advance(MoveStage::CoreAssetLock);
                     let funded = lib.fund(plan.duffs, &permit).await;
                     (permit, funded)
                 }
@@ -585,6 +587,7 @@ pub(crate) async fn fund(
                     .await
                     .map_err(FundError::Refused)?;
                     let floor = plan.fee_credits / CREDITS_PER_DUFF + 1;
+                    move_progress::advance(MoveStage::CoreAssetLock);
                     let funded = lib.fund_core_max(&max.coins, total, floor, &permit).await;
                     (permit, funded)
                 }
@@ -676,6 +679,7 @@ pub(crate) async fn resume(
             detail: "no pending fund has that txid".into(),
         })?;
     let outpoint = OutPoint::new(txid, pending.vout);
+    move_progress::advance(MoveStage::ConfirmCoreLock);
     if pending.state == UnfinishedState::Confirming
         && !session
             .proved_unless_closed(lib.wait_proof(outpoint, RESUME_PROOF_WAIT))
@@ -695,6 +699,18 @@ pub(crate) async fn resume(
             .then_some(super::flows::PendingDispatch::Broadcast),
         state,
     })
+}
+
+pub(super) fn progress_outcome(outcome: &PlatformFundOutcome) -> MoveProgressStatus {
+    match &outcome.state {
+        PlatformFundState::Applied { .. } => MoveProgressStatus::Done,
+        PlatformFundState::ProofWaiting | PlatformFundState::ConsumptionUnknown => {
+            MoveProgressStatus::Pending
+        }
+        PlatformFundState::NotApplied { error } => MoveProgressStatus::Failed {
+            code: error.clone(),
+        },
+    }
 }
 
 /// The wallet's fund lock at `outpoint` of `duffs` finished through the
@@ -744,7 +760,7 @@ where
 {
     let session = Arc::clone(session);
     let rt = session.rt.clone();
-    rt.spawn(async move {
+    rt.spawn(move_progress::inherit(async move {
         if signing {
             session.refuse_platform_funds(wallet)?;
         }
@@ -764,7 +780,7 @@ where
         }
         let lib = PwFund::open(&session, wallet).await?;
         body(Arc::clone(&session), lib).await
-    })
+    }))
     .await
     .map_err(|e| PlatformError::from(crate::EngineError::from(e)))?
 }
@@ -857,7 +873,7 @@ impl FundLib for PwFund {
         let fence = session.coin_fence(self.pw.wallet_id).await?;
         let snapshot = session.fenced_coins(&fence).await?;
         Ok((snapshot.coins.iter())
-            .filter(|c| c.send_account && c.auto_selectable(snapshot.height))
+            .filter(|c| c.asset_lock_selectable(snapshot.height))
             .map(|c| c.utxo.value())
             .collect())
     }

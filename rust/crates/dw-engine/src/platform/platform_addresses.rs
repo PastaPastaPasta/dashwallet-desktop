@@ -15,8 +15,10 @@ use super::errors::{CreditsError, PlatformError};
 use super::flows::{GrantRequest, PendingDispatch};
 use super::platform_fund;
 use super::platform_moves;
+use super::shielded::move_progress;
 use super::shielded_pool;
 use super::unfinished::UnfinishedState;
+use crate::MoveProgressStatus;
 
 /// The wallet's Platform addresses (payment account 0), as the last sync
 /// pass left them; no network read.
@@ -526,16 +528,27 @@ impl DashPay {
         to: String,
         exit_of: Option<String>,
         grant: String,
+        progress_id: Option<u32>,
     ) -> Result<MoveToCoreOutcome, CreditsError> {
-        self.session.refuse_platform_funds(self.wallet_id)?;
         let wallet_id = self.wallet_id;
-        self.on_wallet(move |session, manager, wallet| async move {
-            let net = platform_moves::SdkMoves {
-                sdk: manager.sdk_arc(),
-                wallet: Arc::clone(&wallet),
-            };
-            let ask = (amount, to.as_str(), exit_of.as_deref());
-            platform_moves::move_to_core(&net, &session, &wallet, wallet_id, ask, &grant).await
+        let call = async {
+            self.session.refuse_platform_funds(wallet_id)?;
+            self.on_wallet(move |session, manager, wallet| async move {
+                let net = platform_moves::SdkMoves {
+                    sdk: manager.sdk_arc(),
+                    wallet: Arc::clone(&wallet),
+                };
+                let ask = (amount, to.as_str(), exit_of.as_deref());
+                platform_moves::move_to_core(&net, &session, &wallet, wallet_id, ask, &grant).await
+            })
+            .await
+        };
+        move_progress::report_credits(&self.session, wallet_id, progress_id, call, |outcome| {
+            if outcome.state == PlatformActivityState::Done && !outcome.unattributed {
+                MoveProgressStatus::Done
+            } else {
+                MoveProgressStatus::Pending
+            }
         })
         .await
     }
@@ -729,15 +742,23 @@ impl DashPay {
         &self,
         amount: FundAmount,
         grant: String,
+        progress_id: Option<u32>,
     ) -> Result<PlatformFundOutcome, CreditsError> {
         let wallet = self.wallet_id;
-        platform_fund::on_lib(
+        let call = platform_fund::on_lib(
             &self.session,
             wallet,
             true,
             move |session, lib| async move {
                 platform_fund::fund(&session, wallet, &lib, amount, &grant).await
             },
+        );
+        move_progress::report_credits(
+            &self.session,
+            wallet,
+            progress_id,
+            call,
+            platform_fund::progress_outcome,
         )
         .await
     }
@@ -760,15 +781,23 @@ impl DashPay {
         &self,
         txid: String,
         grant: String,
+        progress_id: Option<u32>,
     ) -> Result<PlatformFundOutcome, CreditsError> {
         let wallet = self.wallet_id;
-        platform_fund::on_lib(
+        let call = platform_fund::on_lib(
             &self.session,
             wallet,
             true,
             move |session, lib| async move {
                 platform_fund::resume(&session, wallet, &lib, &txid, &grant).await
             },
+        );
+        move_progress::report_credits(
+            &self.session,
+            wallet,
+            progress_id,
+            call,
+            platform_fund::progress_outcome,
         )
         .await
     }
