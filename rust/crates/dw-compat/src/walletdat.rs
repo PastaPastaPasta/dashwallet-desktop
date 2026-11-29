@@ -1474,9 +1474,9 @@ pub fn write_descriptor_wallet(
     records.push((db_key("flags"), flags));
     let mut ids = Vec::new();
     for (i, (body, checksum)) in descriptors.iter().enumerate() {
-        let id: [u8; 32] = Sha256::digest(body.as_bytes()).into();
-        ids.push(id);
         let desc_with_checksum = format!("{body}{checksum}");
+        let id: [u8; 32] = Sha256::digest(desc_with_checksum.as_bytes()).into();
+        ids.push(id);
         let mut value = Vec::new();
         put_bytes(&mut value, desc_with_checksum.as_bytes());
         let range_end = std::cmp::max(next[i] + 1000, 1000);
@@ -3330,6 +3330,22 @@ mod tests {
             stored_hash, &expected_hash,
             "descriptor key checksum must be sha256d(pubkey || der)"
         );
+
+        let descriptor_rows: Vec<_> = all_rows
+            .iter()
+            .filter(|(k, _)| k.starts_with(b"\x10walletdescriptor") && k.len() == 17 + 32)
+            .collect();
+        assert_eq!(descriptor_rows.len(), 3);
+        for (key, value) in descriptor_rows {
+            let text = &value[1..1 + value[0] as usize];
+            assert!(text.contains(&b'#'));
+            let id: [u8; 32] = Sha256::digest(text).into();
+            assert_eq!(
+                &key[17..],
+                &id[..],
+                "descriptor id must be SHA256 of the checksummed descriptor string, as Core recomputes it"
+            );
+        }
     }
 }
 
