@@ -144,12 +144,12 @@ export function newSettingsWorld(): SettingsWorld {
     dust: 100,
     coreIncompatible: [],
     files: {
-      [FIXTURE_FILES.dumpwallet]: { info: dumpInfo(false), report: { labelsImported: 3, keysNotImported: 2, scriptsNotImported: 0 } },
+      [FIXTURE_FILES.dumpwallet]: { info: dumpInfo(false), report: { labelsImported: 3, labelsNotImported: 0, keysNotImported: 2, scriptsNotImported: 0 } },
       [FIXTURE_FILES.mainnetDump]: { info: dumpInfo(true) },
       [FIXTURE_FILES.walletDat]: {
         info: { kind: "walletDatSqlite", encrypted: true, hasMnemonic: true },
         passphrase: CORE_WALLET_PASSPHRASE,
-        report: { labelsImported: 1, keysNotImported: 0, scriptsNotImported: 1 },
+        report: { labelsImported: 1, labelsNotImported: 0, keysNotImported: 0, scriptsNotImported: 1 },
       },
       [FIXTURE_FILES.walletDatBdb]: { info: { kind: "walletDatBdb", encrypted: false } },
       [FIXTURE_FILES.walletDatBdbLocked]: {
