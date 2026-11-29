@@ -65,4 +65,6 @@ checkUpdatesAutomatically: boolean,
 /**
  * Networks on which the user enabled experimental gift cards.
  */
-giftCardsNetworks: Array<string>, };
+giftCardsNetworks: Array<string>,
+/** Networks on which experimental CTX gift cards are enabled. */
+ctxGiftCardsNetworks: Array<string>, };

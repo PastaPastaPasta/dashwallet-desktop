@@ -2,6 +2,8 @@ export const giftCards = {
   title: "Gift cards",
   enable: "Enable experimental gift cards",
   settingHint: "This setting applies to the current network. PiggyCards purchases are available on mainnet.",
+  ctxEnable: "Enable experimental CTX gift cards",
+  ctxSettingHint: "CTX gift cards spend DASH through a payment request and are available only when enabled.",
   unavailable: "PiggyCards gift card purchases are available on mainnet.",
   provider: "US gift cards from PiggyCards",
   disclosure: "Your name, email and state are shared with PiggyCards to set up your account and deliver your orders.",

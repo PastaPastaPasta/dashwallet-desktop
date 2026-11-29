@@ -67,6 +67,10 @@ pub struct UiSettings {
     pub check_updates_automatically: bool,
     /// Networks on which the user enabled experimental gift cards.
     pub gift_cards_networks: Vec<String>,
+    /// Networks on which the user enabled experimental CTX gift cards.
+    /// CTX spends wallet funds and therefore remains opt-in independently of
+    /// the PiggyCards switch.
+    pub ctx_gift_cards_networks: Vec<String>,
 }
 
 impl Default for UiSettings {
@@ -84,6 +88,7 @@ impl Default for UiSettings {
             language: None,
             check_updates_automatically: false,
             gift_cards_networks: Vec::new(),
+            ctx_gift_cards_networks: Vec::new(),
         }
     }
 }
@@ -284,6 +289,7 @@ mod tests {
             language: Some("pt-BR".into()),
             check_updates_automatically: true,
             gift_cards_networks: vec!["mainnet".into()],
+            ctx_gift_cards_networks: vec!["mainnet".into()],
         };
         write(dir.path(), &s).unwrap();
         assert_eq!(read(dir.path()), s);

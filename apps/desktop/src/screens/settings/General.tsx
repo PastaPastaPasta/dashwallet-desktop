@@ -170,6 +170,19 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
           {t("giftCards.enable")}
         </label>
         <Hint id={`${id}-gift-cards-hint`}>{t("giftCards.settingHint")}</Hint>
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={prefs.ctxGiftCardsNetworks.includes(network.dirName)}
+            onChange={(e) => void save({
+              ctxGiftCardsNetworks: e.target.checked
+                ? [...prefs.ctxGiftCardsNetworks, network.dirName]
+                : prefs.ctxGiftCardsNetworks.filter((name) => name !== network.dirName),
+            })}
+          />
+          {t("giftCards.ctxEnable")}
+        </label>
+        <Hint>{t("giftCards.ctxSettingHint")}</Hint>
       </SettingsCard>
       <DustCard />
       <PrivacyCard />
