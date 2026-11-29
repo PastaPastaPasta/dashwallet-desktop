@@ -28,6 +28,20 @@ export const home = {
     shielded: { title: "Shielded", subtitle: "Private balance" },
     platform: { title: "Platform", subtitle: "Platform addresses" },
   },
+  poolInfo: {
+    core: {
+      title: "Dash wallet",
+      text: "Transparent Dash funds live on the Core chain. They can be sent to any Dash address and moved into Shielded or Platform when those pools are available.",
+    },
+    shielded: {
+      title: "Shielded balance",
+      text: "Shielded funds are private Platform funds. Payments from this pool hide the amount and the sender from the public Platform records.",
+    },
+    platform: {
+      title: "Platform balance",
+      text: "Platform funds pay for DashPay identities, contacts and profile changes. They can be moved back to the Dash wallet or into Shielded when the network allows it.",
+    },
+  },
   /** The Core row's subtitle: what is still arriving, and what is held. Parts joined by `separator`. */
   core: {
     pending: "{amount} pending",
@@ -93,6 +107,22 @@ export const home = {
     send: "Send",
     backup: "Back up",
     backupWhy: "Backing up the recovery phrase is not available yet",
+  },
+  invitation: {
+    title: "You have a DashPay invitation",
+    inviter: "Invited by {name}",
+    ready: "Claim it to create your DashPay identity.",
+    claimed: "This invitation has already been claimed.",
+    expired: "This invitation has expired.",
+    invalid: {
+      malformed: "This saved invitation link is malformed.",
+      wrongNetwork: "This invitation is for another Dash network.",
+      assetLockNotFound: "The network does not know this invitation's funding yet. Try again later.",
+    },
+    loading: "Checking this invitation…",
+    failed: "Could not check this invitation. Try again.",
+    claim: "Claim invitation",
+    dismiss: "Dismiss",
   },
   history: {
     title: "History",

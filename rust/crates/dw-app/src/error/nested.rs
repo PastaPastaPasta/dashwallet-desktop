@@ -100,6 +100,7 @@ codes! {
         InvalidKeyMaterial = "compat.invalid_key_material",
         WatchOnly = "compat.watch_only",
         DestinationUnwritable = "compat.destination_unwritable",
+        TooManyPlainKeys = "compat.too_many_plain_keys",
         WalletTooLarge = "compat.wallet_too_large",
         ExtraHdAccount = "compat.extra_hd_account",
     }
@@ -357,6 +358,7 @@ impl From<CompatFailure> for AppError {
             F::InvalidKeyMaterial(_) => (CompatCode::InvalidKeyMaterial.into(), None),
             F::WatchOnly => (CompatCode::WatchOnly.into(), None),
             F::DestinationUnwritable(_) => (CompatCode::DestinationUnwritable.into(), None),
+            F::TooManyPlainKeys => (CompatCode::TooManyPlainKeys.into(), None),
             F::WalletTooLarge => (CompatCode::WalletTooLarge.into(), None),
             F::ExtraHdAccount { .. } => (CompatCode::ExtraHdAccount.into(), None),
         };
@@ -632,6 +634,10 @@ mod tests {
             (
                 CompatFailure::DestinationUnwritable(s()),
                 "compat.destination_unwritable",
+            ),
+            (
+                CompatFailure::TooManyPlainKeys,
+                "compat.too_many_plain_keys",
             ),
             (CompatFailure::WalletTooLarge, "compat.wallet_too_large"),
             (

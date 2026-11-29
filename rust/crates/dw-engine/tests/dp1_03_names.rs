@@ -323,7 +323,7 @@ impl Explorer {
         match (self, a) {
             (Self::Taken(owner), NameAvailability::Taken { owner: Some(o) }) => o == owner,
             (Self::Locked, NameAvailability::Locked) => true,
-            (Self::Free { contested }, NameAvailability::Available { contested: c }) => {
+            (Self::Free { contested }, NameAvailability::Available { contested: c, .. }) => {
                 contested == c
             }
             _ => false,

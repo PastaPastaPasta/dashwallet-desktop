@@ -239,8 +239,8 @@ test("keeps the funding-limit value and unit label consistent under non-DASH dis
   await page.getByTestId("settings-tabs-advanced").click();
   await page.getByTestId("connected-apps-card").waitFor();
   const limit = page.getByTestId("connected-app-row").nth(0).getByTestId("connected-app-limit");
-  await expect(limit).toContainText("0.05 tDASH");
-  await expect(limit).not.toContainText("mtDASH");
+  await expect(limit).toContainText("50.00 mtDASH");
+  await expect(limit).not.toContainText("0.05 tDASH");
   expect(errors).toEqual([]);
 });
 
@@ -316,7 +316,7 @@ test("Re-quoted Disconnect discloses any known or possible earlier conflict char
   await page.getByTestId("connected-app-row").nth(0).getByTestId("connected-app-disconnect").click();
   const prior = page.getByTestId("disconnect-prior-charge");
   await expect(prior).toHaveAttribute("role", "alert");
-  await expect(prior).toContainText("up to 500,000 DASH were debited");
+  await expect(prior).toContainText("up to 0.000005 tDASH were debited");
   await expect(page.getByTestId("disconnect-fee")).toContainText("DASH.");
   await fontsReady(page);
   expect(await seriousAxeViolations(page)).toEqual([]);

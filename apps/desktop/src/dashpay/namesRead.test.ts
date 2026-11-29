@@ -37,7 +37,7 @@ const row: RegistrationStatus = {
 };
 
 const nameless = { identity: "A", names: [], mainName: null, namesUpdating: false, namesCheck: null } as unknown as IdentitySummary;
-const FREE: NameAvailability = { kind: "available", contested: false };
+const FREE: NameAvailability = { kind: "available", contested: false, votePollMs: null };
 
 /** The hook as it runs: the query's observer, the reread effect on each new `startedAt`, and the
  * outcome every render would show. */

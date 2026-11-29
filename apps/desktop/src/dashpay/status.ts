@@ -501,7 +501,6 @@ export const roundedCost = (totalDuffs: number) => Math.ceil(totalDuffs / 100_00
 const JOIN_FEATURES = ["usernames", "friends", "profile"] as const;
 
 export const JOIN_COPY = withTable(messageTable("dashpay.join", ["headline", "pitch", "costUnknown", "create", "watchOnly", "votingLink", "faqLink"]), {
-  mixFirst: messageTable("dashpay.join.mixFirst", ["title", "message", "continue", "start", "error"]),
   get features() {
     return JOIN_FEATURES.map((k) => ({ title: t(`dashpay.join.features.${k}.title`), text: t(`dashpay.join.features.${k}.text`) }));
   },

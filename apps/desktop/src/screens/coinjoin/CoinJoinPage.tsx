@@ -3,7 +3,7 @@
 // panel and advanced view in a collapsed "Session details" (QT-042, D10). The numbers behind the
 // level are on Settings ▸ CoinJoin. "How CoinJoin works" is dash-qt's CoinJoin information.
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { CoinJoinStatus } from "../../api/generated/CoinJoinStatus";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { useBackend, useLockStatus, useShieldedStatus } from "../../api/queries";
@@ -23,8 +23,6 @@ import { useViewAction, ViewFacts } from "./CoinJoinCard";
 import { MoveMixedSheet } from "./MoveMixedSheet";
 import { ReturnToCoreSheet } from "./ReturnToCoreSheet";
 
-const COINJOIN_EXPLAINER_SEEN = "dashpay.coinjoin.explainer.seen";
-
 const autoLockText = (secs: number) => AUTO_LOCK_CHOICES.find((c) => c.secs === secs)?.label ?? SecurityText.autoLockSeconds(secs);
 
 export function CoinJoinPage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
@@ -37,22 +35,6 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
   const { action } = view;
   const lockText = lockLine(lock.data?.state);
   const [explainer, setExplainer] = useState(false);
-  useEffect(() => {
-    if (view.state !== "off") return;
-    try {
-      if (localStorage.getItem(`${COINJOIN_EXPLAINER_SEEN}:${walletId}`) === null) setExplainer(true);
-    } catch {
-      setExplainer(true);
-    }
-  }, [view.state, walletId]);
-  const closeExplainer = () => {
-    try {
-      localStorage.setItem(`${COINJOIN_EXPLAINER_SEEN}:${walletId}`, "1");
-    } catch {
-      // A private browsing context can reject local storage. The sheet still closes for this run.
-    }
-    setExplainer(false);
-  };
   // WebKit can press a button without focusing it: focus goes back to the opener by ref.
   const explainerOpener = useRef<HTMLButtonElement>(null);
   return (
@@ -61,7 +43,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
       <DashButton ref={explainerOpener} variant="plainBlue" className="coinjoin-explainer-link" data-testid="coinjoin-explainer-open" onClick={() => setExplainer(true)}>
         {t("coinjoin.explainer.link")}
       </DashButton>
-      {explainer && <CoinJoinExplainer returnFocus={() => explainerOpener.current} onClose={closeExplainer} />}
+      {explainer && <CoinJoinExplainer returnFocus={() => explainerOpener.current} onClose={() => setExplainer(false)} />}
       <section className="coinjoin-status card-l1" data-testid="coinjoin-status" data-state={view.state} aria-labelledby={`${id}-title`}>
         <Icon id="coinjoin" size={56} className="coinjoin-status-icon" />
         <div className="coinjoin-card-body">

@@ -15,7 +15,7 @@ import { useSecretScreen } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { PassphrasePrompt } from "../../components/passphrase";
-import { noCopy, ProtectionPending } from "../../components/phrase";
+import { CaptureUnavailableNotice, noCopy, ProtectionPending } from "../../components/phrase";
 import { Sheet } from "../../components/sheet";
 import { shortAddress } from "../../format/tx";
 import { useT } from "../../i18n";
@@ -268,10 +268,13 @@ function KeyPanel({ walletId, k, noSeed }: { walletId: string; k: MasternodeKeyI
           <span className="mg-small mg-muted" data-testid={`mn-key-${k.index}-no-seed`}>
             {t(`${P}.noSeed`)}
           </span>
-        ) : protection !== "on" ? (
+        ) : protection !== "on" && protection !== "unavailable" ? (
           <ProtectionPending protection={protection} />
         ) : (
-          <Reveal walletId={walletId} k={k} />
+          <>
+            {protection === "unavailable" && <CaptureUnavailableNotice />}
+            <Reveal walletId={walletId} k={k} />
+          </>
         )}
       </DetailRow>
     </dl>

@@ -76,7 +76,7 @@ describe("the card's state (D2)", () => {
     // The toggle unread reads as the degraded mode, the default (DEC-168).
     expect(dashpayInfo(inputs({ sync: sync({ quorumSource: "trusted" }), trustedOnly: undefined })).headline).toBe(INFO_COPY.degraded.trusted);
     // Every kind of registered identity.
-    for (const status of [READY, { kind: "registering", draft: "d1" }, { kind: "contestPending", identity: "A", label: "alice", endsAt: null }] as DashPayStatus[])
+    for (const status of [READY, { kind: "registering", draft: "d1" }, { kind: "contestPending", identity: "A", label: "alice", endsAt: null, votePollMs: null }] as DashPayStatus[])
       expect(stateOf({ status, sync: sync({ quorumSource: "trusted" }) })).toBe("degraded");
   });
 
