@@ -370,8 +370,10 @@ impl Scenario {
     /// A fork takes P's block away with no wallet event reaching the hub,
     /// key-wallet scans back past P's height, and a payment of one more
     /// coin in the next block sends the hub a balance snapshot. The history
-    /// still shows P in its block.
-    fn silent_fork_caught_up(&self) {
+    /// still shows P in its block or, when the engine has noticed the fork,
+    /// back in the mempool: `a` is held either way. Returns, for P back in
+    /// the mempool, whether it is locked.
+    fn silent_fork_caught_up(&self) -> Option<bool> {
         use platform_wallet::key_wallet_manager::WalletInterface;
         let manager = self.session.manager().unwrap();
         self.engine.block_on(async {
@@ -385,7 +387,10 @@ impl Scenario {
         let payment = funding(8, &[to], COIN);
         mined(&self.engine, &self.session, self.id, TIP + 2, vec![payment]);
         let entry = (self.session.hub.history.get(&self.id, &self.p.txid())).unwrap();
-        assert!(entry.context.block_info().is_some(), "P is in its block");
+        let back =
+            (entry.context.block_info().is_none()).then(|| crate::history::instant_locked(&entry));
+        eprintln!("silent fork caught up: P back in the mempool, locked: {back:?}");
+        back
     }
 
     /// Key-wallet holds `a` unspent, and `coins` coins besides it count:
@@ -448,7 +453,12 @@ fn a_locked_payment_still_mined_in_the_history_holds_its_restored_coin() {
     let s = scenario();
     s.hear_lock();
     s.mined();
-    s.silent_fork_caught_up();
+    let back = s.silent_fork_caught_up();
+    assert_ne!(
+        back,
+        Some(false),
+        "P back in the mempool keeps the lock heard"
+    );
     s.assert_a_held_out(12);
 }
 
