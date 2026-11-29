@@ -10,20 +10,22 @@ import type { TxRow } from "../api/generated/TxRow";
 import { mark } from "../app/startup";
 import { navigate, openPayForm, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
+import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
 import { useBackend, useBalance, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, Icon, NetworkCapsule, VisuallyHidden } from "../components/basics";
-import { historyEmptyCopy, listDisplay, optionalHistorySource, type ListArrival } from "../components/emptyStates";
+import { historyEmptyCopy, listDisplay, type ListArrival } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
 import { Sheet } from "../components/sheet";
 import type { UsedIcon } from "../components/icons";
 import { useContactsOwner } from "../contacts/queries";
-import { useStatusInputs } from "../dashpay/queries";
+import { dashpayKeys, useStatusInputs } from "../dashpay/queries";
 import { homeCard, type CardActionKind } from "../dashpay/status";
 import { useDisplay } from "../format/display";
 import { RatesConsentCard } from "../fiat/consent";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
-import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow } from "../history/sourceRows";
+import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, shieldedRow } from "../history/sourceRows";
 import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { CoinJoinCard } from "./coinjoin/CoinJoinCard";
@@ -45,14 +47,20 @@ import { TransferSheet, useTransferPools } from "./TransferSheet";
 import { UnfinishedTransfersCard } from "./UnfinishedTransfersCard";
 import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
+import { SAVED_LINKS_KEY } from "./SavedLinks";
 
 /** dash-qt's overview shows this many recent transactions. */
 const RECENT_COUNT = 5;
 const RECENT_FILTER: HistoryFilter = { categories: [], text: null, sort: "newestFirst" };
+const POOL_INFO = {
+  core: { get title() { return t("home.poolInfo.core.title"); }, get text() { return t("home.poolInfo.core.text"); } },
+  shielded: { get title() { return t("home.poolInfo.shielded.title"); }, get text() { return t("home.poolInfo.shielded.text"); } },
+  platform: { get title() { return t("home.poolInfo.platform.title"); }, get text() { return t("home.poolInfo.platform.text"); } },
+} as const;
 
 
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
-function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode }) {
+function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void }) {
   const tr = useT();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
@@ -60,15 +68,22 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
     <div
       className="breakdown-cell"
       data-testid={testId}
-      role="group"
+      role="button"
       aria-label={title}
       aria-description={description}
       aria-describedby={detail ? detailId : undefined}
-      tabIndex={detail ? 0 : undefined}
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen();
+        }
+        if (e.key === "Escape") setDismissed(true);
+      }}
       data-dismissed={dismissed || undefined}
       onFocus={() => setDismissed(false)}
       onPointerEnter={() => setDismissed(false)}
-      onKeyDown={(e) => { if (e.key === "Escape") setDismissed(true); }}
     >
       <span className="breakdown-title">{title}</span>
       {amount === null || amount === undefined ? (
@@ -132,6 +147,8 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const held = balances ? heldLine(balances, fmt) : "";
   const digits = home ? heroDigits(fmt(home.total)) : null;
   const fiat = useFiat();
+  const [infoPool, setInfoPool] = useState<"core" | "shielded" | "platform" | null>(null);
+  const info = infoPool ? POOL_INFO[infoPool] : null;
   return (
     <section className="hero" data-testid="hero" aria-label={tr("home.hero.label")}>
       {network.kind === "mainnet" ? <span className="network-capsule-slot" /> : <NetworkCapsule network={network} testId="hero-capsule" />}
@@ -182,6 +199,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
                   unitName={unit}
                   testId={`breakdown-${row.pool}`}
                   fiat={known(reading) && <FiatLine fiat={fiat} duffs={reading} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
+                  onOpen={() => setInfoPool(row.pool)}
                 />
               </Fragment>
             );
@@ -189,8 +207,24 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
         </div>
       )}
       {held && balances && <HeldLine text={held} walletId={walletId} awaiting={balances.heldAwaiting} />}
+      {infoPool && info && (
+        <Sheet title={info.title} width="small" testId="balance-info-sheet" onClose={() => setInfoPool(null)}>
+          <p className="sheet-text" data-testid="balance-info-text">{info.text}</p>
+          {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit) && (
+            <p className="field-hint" data-testid="balance-info-status">
+              {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit)}
+            </p>
+          )}
+        </Sheet>
+      )}
     </section>
   );
+}
+
+function detailForPool(pool: "core" | "shielded" | "platform", balances: Balances | null, shieldedHold: ShieldedHold | null, shieldedPendingCredits: string, platformHold: ReturnType<typeof usePlatformHold>, fmt: (duffs: number) => string, unit: string): string {
+  if (pool === "core") return balances ? coreDetails(balances, fmt) : "";
+  if (pool === "shielded") return shieldedDetails(shieldedHold, (duffs) => `${fmt(duffs)} ${unit}`, shieldedPendingCredits);
+  return platformSubtitle(platformHold.activity.data, platformHold.block);
 }
 
 /** The hero's fiat line and what is said about prices (MP-01): nothing on test networks or with
@@ -218,7 +252,7 @@ const SHORTCUTS: { id: string; icon: UsedIcon; title: () => string; run: ((trans
   { id: "receive", icon: "shortcutReceive", title: () => t("home.shortcuts.receive"), run: () => navigate("receive") },
   { id: "send", icon: "shortcutSend", title: () => t("home.shortcuts.send"), run: () => openPayForm() },
   { id: "transfer", icon: "transfer", title: () => t("transfer.shortcut"), run: (transfer) => transfer() },
-  { id: "backup", icon: "shortcutBackup", title: () => t("home.shortcuts.backup"), run: null, why: () => t("home.shortcuts.backupWhy") },
+  { id: "backup", icon: "shortcutBackup", title: () => t("home.shortcuts.backup"), run: () => navigate("settings", { settingsTab: "backups" }) },
 ];
 
 function ShortcutCard({ onTransfer }: { onTransfer: () => void }) {
@@ -254,6 +288,75 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
     return defaultCardAction(kind, retry, () => moveToDashWallet(b, walletId));
   };
   return card && <DashPayCard card={card} onAction={onAction} />;
+}
+
+function BackupReminder({ walletId }: { walletId: string }) {
+  const tr = useT();
+  const b = useBackend();
+  const balance = useBalance(walletId);
+  const wallets = useWallets();
+  const [revision, setRevision] = useState(0);
+  const now = Math.floor(b.now().getTime() / 1000);
+  const funded = (balance.data?.total ?? 0) > 0;
+  useEffect(() => {
+    if (funded) backupReminder(walletId, now, true);
+  }, [funded, now, walletId]);
+  void revision;
+  const wallet = wallets.data?.find((item) => item.walletId === walletId);
+  const due = !wallet?.watchOnly && wallet?.hasMnemonic !== false && backupReminder(walletId, now, funded);
+  if (!due) return null;
+  return (
+    <section className="home-backup-reminder card-l1" data-testid="home-backup-reminder">
+      <h2 className="home-backup-reminder-title">{tr("home.backupReminder.title")}</h2>
+      <p className="home-backup-reminder-text">{tr("home.backupReminder.text")}</p>
+      <div className="card-actions">
+        <DashButton variant="filledBlue" data-testid="home-backup-reminder-open" onClick={() => navigate("settings", { settingsTab: "backups" })}>{tr("home.backupReminder.backup")}</DashButton>
+        <DashButton variant="plainBlue" data-testid="home-backup-reminder-later" onClick={() => { snoozeBackupReminder(walletId, now); setRevision((n) => n + 1); }}>{tr("home.backupReminder.later")}</DashButton>
+        <DashButton variant="plainBlue" data-testid="home-backup-reminder-dismiss" onClick={() => { dismissBackupReminder(walletId, now); setRevision((n) => n + 1); }}>{tr("home.backupReminder.dismiss")}</DashButton>
+      </div>
+    </section>
+  );
+}
+
+function HomeInvitationCard() {
+  const tr = useT();
+  const b = useBackend();
+  const client = useQueryClient();
+  const links = useQuery({ queryKey: SAVED_LINKS_KEY, queryFn: () => b.stashedLinks(), staleTime: 0 });
+  const invitation = links.data?.filter((link) => link.kind === "invitation").toSorted((a, z) => z.stashedAt - a.stashedAt)[0];
+  const [dismissBusy, setDismissBusy] = useState(false);
+  const [dismissProblem, setDismissProblem] = useState<string | null>(null);
+  if (!invitation) return null;
+  const state = "saved";
+  const inviter: string | null = null;
+  const dismiss = async () => {
+    if (dismissBusy) return;
+    setDismissBusy(true);
+    setDismissProblem(null);
+    try {
+      await b.dismissStashedLink(invitation.id);
+      void client.invalidateQueries({ queryKey: SAVED_LINKS_KEY });
+      void client.invalidateQueries({ queryKey: dashpayKeys.invitation(invitation.id) });
+    } catch (e) {
+      setDismissProblem(errorMessage(e));
+    } finally {
+      setDismissBusy(false);
+    }
+  };
+  return (
+    <section className="home-invitation-card card-l1" data-testid="home-invitation-card" data-state={state}>
+      <h2 className="home-invitation-title">{tr("home.invitation.title")}</h2>
+      {inviter && <p className="home-invitation-inviter">{tr("home.invitation.inviter", { name: inviter })}</p>}
+      <p className="home-invitation-text">
+        {tr("home.invitation.ready")}
+      </p>
+      {dismissProblem && <p className="form-problem" role="alert" data-testid="home-invitation-error">{dismissProblem}</p>}
+      <div className="card-actions">
+        <DashButton variant="filledBlue" data-testid="home-invitation-claim" onClick={() => ui.set({ route: "joinDashPay", invitation: { linkId: invitation.id, entry: "welcome" } })}>{tr("home.invitation.claim")}</DashButton>
+        <DashButton variant="plainBlue" data-testid="home-invitation-dismiss" disabled={dismissBusy} onClick={() => void dismiss()}>{tr("home.invitation.dismiss")}</DashButton>
+      </div>
+    </section>
+  );
 }
 
 /** DP3-07 D7: the main identity's frequent contacts (DP3-06's strip); a pick opens Pay with
@@ -319,20 +422,13 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const rows = useMemo(() => mergeActivity(coreRows, false, extra).slice(0, RECENT_COUNT), [coreRows, extra]);
   const decorate = (row: TxRow) => decorateActivityRow(row, pendingShields);
   const ctx = useRowContext(network);
-  const platformCount = extra.filter((r) => rowSource(r) === "platform").length;
-  const shieldedCount = extra.filter((r) => rowSource(r) === "shielded").length;
-  const optional = [
-    optionalHistorySource(platform, platformCount),
-    optionalHistorySource(shielded, shieldedCount),
-  ].filter((s): s is NonNullable<typeof s> => s !== null);
   const historyList = listDisplay({
-    rowCount: coreRows.length,
+    rowCount: rows.length,
     pending: recent.isPending,
     failed: recent.isError,
     hasSnapshot: recent.data !== undefined,
     refreshing: recent.isFetching,
     arrival,
-    extras: optional,
   });
   const syncing = !!sync.data && isSyncing(sync.data);
   const percent = sync.data ? syncPercent(sync.data) : null;
@@ -371,9 +467,11 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <ShieldedClosedNotice walletId={walletId} />
         <UpgradeReplayNotice walletId={walletId} />
         <ProtocolAdvisoryBanner network={network} />
+        <HomeInvitationCard />
         <DroppedNoticeBanner walletId={walletId} network={network} />
         <ExportStagingBanner />
         <RatesConsentCard network={network} />
+        <BackupReminder walletId={walletId} />
         <HomeDashPayCard walletId={walletId} network={network} />
         <UnfinishedTransfersCard walletId={walletId} network={network} />
         <TransferSheet walletId={walletId} network={network} />

@@ -138,7 +138,7 @@ const STATES: Record<string, State> = {
     },
   },
   unsupported: {
-    scenario: "funded",
+    scenario: "transfer-mainnet",
     go: async (page) => {
       await openTransfer(page, "platformToCore");
       await page.getByTestId("transfer-to").click();
@@ -215,7 +215,6 @@ const STATES: Record<string, State> = {
       await page.getByTestId("platform-fund-go").click();
       await authorize(page);
       await expect(page.getByTestId("platform-fund-progress")).toBeVisible();
-      await expect(page.getByTestId("transfer-preparing")).toBeVisible();
     },
   },
   "fund-max-below": { scenario: "transfer-max-dust", routeHeader: true, go: (page) => maxBelow(page, "coreToPlatform") },

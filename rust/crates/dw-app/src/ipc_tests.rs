@@ -2098,6 +2098,19 @@ fn shell_sync_answers_once_the_protection_is_in_effect() {
         rx
     }));
     demo.err("shell_sync", sync(true), "app.screen_protection");
+
+    // Linux: the platform has no capture exclusion.
+    shell.on_protect(Box::new(|on| {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let _ = tx.send(if on {
+            Err("unsupported: not available".to_owned())
+        } else {
+            Ok(())
+        });
+        rx
+    }));
+    demo.err("shell_sync", sync(true), "app.screen_capture_unavailable");
+    demo.ok("shell_sync", sync(false));
 }
 
 /// U-05 D2: files come from the user's choice in the OS dialog, which the

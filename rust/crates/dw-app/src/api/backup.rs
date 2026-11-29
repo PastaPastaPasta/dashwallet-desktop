@@ -264,6 +264,7 @@ impl KeyMaterialInput {
 pub struct CoreImportReport {
     pub wallet_id: String,
     pub labels_imported: u32,
+    pub labels_not_imported: u32,
     pub keys_not_imported: u32,
     pub scripts_not_imported: u32,
     /// The seed was derived with Dash Core's BIP39 rules.
@@ -275,6 +276,7 @@ impl From<ImportReport> for CoreImportReport {
         let ImportReport {
             wallet_id,
             labels_imported,
+            labels_not_imported,
             keys_not_imported,
             scripts_not_imported,
             core_compat_seed,
@@ -282,6 +284,7 @@ impl From<ImportReport> for CoreImportReport {
         CoreImportReport {
             wallet_id: wallet_id.to_string(),
             labels_imported,
+            labels_not_imported,
             keys_not_imported,
             scripts_not_imported,
             core_compat_seed,
@@ -296,11 +299,13 @@ pub enum CoreExportFormatName {
     DumpWallet,
     /// `importdescriptors` JSON.
     ImportDescriptorsJson,
+    /// SQLite descriptor `wallet.dat`.
+    WalletDat,
 }
 
-mirror_enum!(CoreExportFormatName => CoreExportFormat { DumpWallet, ImportDescriptorsJson });
+mirror_enum!(CoreExportFormatName => CoreExportFormat { DumpWallet, ImportDescriptorsJson, WalletDat });
 
-mirror_enum!(CoreExportFormat => CoreExportFormatName { DumpWallet, ImportDescriptorsJson });
+mirror_enum!(CoreExportFormat => CoreExportFormatName { DumpWallet, ImportDescriptorsJson, WalletDat });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

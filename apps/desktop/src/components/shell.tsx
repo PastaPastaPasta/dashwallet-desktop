@@ -68,6 +68,11 @@ const SETTINGS: SidebarItem = {
 
 const EXPLORE: SidebarItem = { route: "explore", icon: <path d="M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm3 4-2 4-4 2 2-4 4-2Z" /> };
 
+const MARKETPLACE: SidebarItem = {
+  route: "marketplace",
+  icon: <path d="M4 4h12l1 4H3l1-4Zm0 4v8h12V8M7 8v3m6-3v3" />,
+};
+
 /** The sidebar's Contacts entry is Join DashPay until the wallet has an identity; a contested
  * username still has its identity, so it has Contacts (D11). */
 export function sidebarJoins(status: DashPayStatus | undefined): boolean {
@@ -82,7 +87,7 @@ export function Sidebar({ joined, requests, masternodes, explore }: { joined: bo
   const t = useT();
   const route = useUi((s) => s.route);
   const contacts: SidebarItem = joined ? { route: "contacts", icon: CONTACTS_ICON } : { route: "joinDashPay", icon: CONTACTS_ICON };
-  const items = [HOME, PAY, RECEIVE, contacts, ACTIVITY, COINJOIN, ...(explore ? [EXPLORE] : []), ...(masternodes.shown ? [MASTERNODES] : [])];
+  const items = [HOME, PAY, RECEIVE, contacts, ACTIVITY, COINJOIN, ...(joined ? [MARKETPLACE] : []), ...(explore ? [EXPLORE] : []), ...(masternodes.shown ? [MASTERNODES] : [])];
   const badges: Partial<Record<Route, number>> = { contacts: requests, masternodes: masternodes.badge };
   const item = (item: SidebarItem) => {
     const current = item.route === route;

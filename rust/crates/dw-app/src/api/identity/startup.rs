@@ -37,6 +37,7 @@ pub enum DashPayStatus {
         identity: String,
         label: String,
         ends_at: Option<u64>,
+        vote_poll_ms: Option<u64>,
     },
     /// `main` is the main identity.
     Ready { main: String },
@@ -56,10 +57,12 @@ impl From<engine::DashPayStatus> for DashPayStatus {
                 identity,
                 label,
                 ends_at,
+                vote_poll_ms,
             } => DashPayStatus::ContestPending {
                 identity,
                 label,
                 ends_at,
+                vote_poll_ms,
             },
             E::Ready { main } => DashPayStatus::Ready { main },
             E::StartupIncomplete { startup } => DashPayStatus::StartupIncomplete {
@@ -203,11 +206,12 @@ mod tests {
             identity: "id".into(),
             label: "alice".into(),
             ends_at: Some(9),
+            vote_poll_ms: Some(5_400_000),
         });
         assert_eq!(
             serde_json::to_value(s).unwrap(),
             serde_json::json!({
-                "kind": "contestPending", "identity": "id", "label": "alice", "endsAt": 9
+                "kind": "contestPending", "identity": "id", "label": "alice", "endsAt": 9, "votePollMs": 5_400_000
             })
         );
         let s = DashPayStatus::from(engine::DashPayStatus::StartupIncomplete {

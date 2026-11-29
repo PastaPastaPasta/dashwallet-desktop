@@ -6,4 +6,4 @@ import type { StartupStatus } from "./StartupStatus";
  * The banner state shared by the Home card, the identity chip and the
  * Contacts empty state.
  */
-export type DashPayStatus = { "kind": "noIdentity", reason: NoIdentityReason | null, } | { "kind": "registering", draft: string, } | { "kind": "contestPending", identity: string, label: string, endsAt: number | null, } | { "kind": "ready", main: string, } | { "kind": "startupIncomplete", startup: StartupStatus, };
+export type DashPayStatus = { "kind": "noIdentity", reason: NoIdentityReason | null, } | { "kind": "registering", draft: string, } | { "kind": "contestPending", identity: string, label: string, endsAt: number | null, votePollMs: number | null, } | { "kind": "ready", main: string, } | { "kind": "startupIncomplete", startup: StartupStatus, };

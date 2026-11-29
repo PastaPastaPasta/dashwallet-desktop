@@ -1034,6 +1034,25 @@ fn test_qt_109_exports_for_dash_qt_read_back() {
             .contains("/9h/1h/4h/0h/0/*")
     );
 
+    let dat_path = dir.path().join("wallet.dat");
+    let grant = reveal_grant(&e, &s, id, Credential::None);
+    let dat_report = e
+        .block_on(s.export_for_core(id, CoreExportFormat::WalletDat, dat_path.clone(), grant))
+        .unwrap();
+    assert!(dat_report.key_count > 0);
+    let dat = dw_compat::walletdat::read_sqlite(&dat_path).unwrap();
+    assert!(dat.is_descriptor_wallet());
+    assert_eq!(
+        dat.hd_root(None).unwrap().master_pubkey,
+        hd.xprv
+            .as_str()
+            .parse::<ExtendedPrivKey>()
+            .unwrap()
+            .private_key
+            .public_key()
+            .to_compressed()
+    );
+
     // The exported dump imports into another engine as the same wallet.
     let e2 = engine(&dir.path().join("b"));
     let s2 = open(&e2, None);

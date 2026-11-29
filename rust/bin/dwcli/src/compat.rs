@@ -45,10 +45,10 @@ pub enum CompatCommand {
         #[command(flatten)]
         opts: ImportArgs,
     },
-    /// Write the wallet for dash-qt: `dumpwallet` or `importdescriptors` JSON.
+    /// Write the wallet for dash-qt: `wallet.dat`, `dumpwallet` or `importdescriptors` JSON.
     ExportCore {
         wallet: String,
-        #[arg(long, value_parser = ["dumpwallet", "descriptors"])]
+        #[arg(long, value_parser = ["wallet.dat", "dumpwallet", "descriptors"])]
         format: String,
         dest: PathBuf,
     },
@@ -237,7 +237,9 @@ pub fn run(
             dest,
         } => {
             let id = wallet_id(&wallet)?;
-            let format = if format == "dumpwallet" {
+            let format = if format == "wallet.dat" {
+                CoreExportFormat::WalletDat
+            } else if format == "dumpwallet" {
                 CoreExportFormat::DumpWallet
             } else {
                 CoreExportFormat::ImportDescriptorsJson

@@ -97,7 +97,7 @@ describe("the Add from Dash wallet flow", () => {
     await vi.waitFor(() => expect(api.platformFund).toHaveBeenCalled());
     answer(APPLIED);
     await going;
-    expect(api.platformFund.mock.calls).toEqual([[WALLET_A, { kind: "quotedAll", coinSet: "confirmed-set" }, "grant-1"]]);
+    expect(api.platformFund.mock.calls).toEqual([[WALLET_A, { kind: "quotedAll", coinSet: "confirmed-set" }, "grant-1", expect.any(Number)]]);
     flow.begin();
     flow.close();
     flow.begin();

@@ -16,6 +16,7 @@ import { shieldedSpendsOff } from "../../shielded/spends";
 import { ShieldedPayButton } from "../ShieldedSheet";
 import { AddressBookPicker } from "../tools/AddressBook";
 import { Outcome as ActionLine } from "../tools/common";
+import { QuestionSheet } from "../../components/sheet";
 import { CoinControl } from "./CoinControl";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { FoundUser } from "./FoundUser";
@@ -30,7 +31,7 @@ import { acceptsToo, blocks, payBanner, payeeOf, resolveText, type Banner, type 
 import { useResolveLock } from "./contactQueries";
 import { AmountFields, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
 import { chosenReason, fromRows, liveSources, type PaySource } from "./fromBalance";
-import { addressProblem, confirmedOf, DEFAULT_ADVANCED, multiRecipientPay, recipientOf, reviewBlockedReason, type Advanced } from "./model";
+import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, recipientOf, reviewBlockedReason, type Advanced } from "./model";
 import { editRecipient, type RecipientEntry, type FoundHit } from "./recipient";
 import { PayScanModel, type Scanned } from "./scan";
 import { useDraft } from "./useDraft";
@@ -182,6 +183,13 @@ export function Pay({
     setMessageFrom("none", "");
     setMore([]);
     ui.set({ payPrefill: null });
+  };
+  const clearAll = () => {
+    clearAddressForm();
+    setAmountFrom("none", "");
+    setSubtractFee(subtractFeeByDefault());
+    setAdvanced(DEFAULT_ADVANCED);
+    focusRecipient();
   };
   const focusRecipient = () => requestAnimationFrame(() => recipientField.current?.focus());
   const pickContact = (picked: PickedPayee) => {
@@ -340,11 +348,24 @@ export function Pay({
     revision,
     () => entryNow.current.address?.route !== "platform" && sourceNow.current === "core",
   );
-  const review = (from: "review" | "psbt") => {
+  const [duplicateAsk, setDuplicateAsk] = useState<"review" | "psbt" | null>(null);
+  const hasDuplicateAddress = (): boolean => {
+    if (!spec || !multi || more.length === 0) return false;
+    const addrs = [!isContact(spec.recipient) ? spec.recipient.address : null, ...spec.more.map((r) => r.address)].filter(Boolean);
+    return new Set(addrs).size !== addrs.length;
+  };
+  const doReview = (from: "review" | "psbt") => {
     if (!ready || !estimate.data || !spec) return;
     openedBy.current = from;
     sheets.dismissNotice();
     sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change, spec.more), spec, contact === null && (from === "psbt" || watchOnly === true));
+  };
+  const review = (from: "review" | "psbt") => {
+    if (hasDuplicateAddress()) {
+      setDuplicateAsk(from);
+      return;
+    }
+    doReview(from);
   };
   useEffect(() => {
     if (!reopen) return;
@@ -404,7 +425,7 @@ export function Pay({
         {contact && notice && !held && !balance.active && <PayBanner banner={notice} contact={contact} checking={estimate.isFetching || reopen !== null} onCheck={check} retry={tryAgain} actionRef={retryButton} />}
         {contact && <ActionLine ok={shownFound?.resolved ?? true} text={shownFound?.text ?? null} testId="pay-lock-resolve" />}
         {found && owner.kind === "identity" && (
-          <FoundUser walletId={walletId} identity={owner.identity} hit={found} onPay={(payee) => pickContact({ payee, unverified: found.unverified })} onBack={() => { changeRecipient(lastSearch.current); focusRecipient(); }} />
+          <FoundUser walletId={walletId} identity={owner.identity} network={network} hit={found} onPay={(payee) => pickContact({ payee, unverified: found.unverified })} onBack={() => { changeRecipient(lastSearch.current); focusRecipient(); }} />
         )}
         {!held && !found && (
           <>
@@ -457,7 +478,11 @@ export function Pay({
                 <DashButton variant="tintedBlue" size="small" data-testid="pay-add-recipient" onClick={() => setMore((rows) => [...rows, { id: nextRow.current++, recipient: null, amount: null, settled: true, subtractFee: false }])}>
                   {t("pay.more.add")}
                 </DashButton>
-                <span className="field-hint" data-testid="pay-add-recipient-note">{t("pay.more.testnetOnly")}</span>
+                {more.length > 0 && (
+                  <DashButton variant="plainBlue" size="small" data-testid="pay-clear-all" onClick={clearAll}>
+                    {t("pay.more.clearAll")}
+                  </DashButton>
+                )}
               </div>
             )}
             {!platform && !balance.active && (
@@ -546,6 +571,17 @@ export function Pay({
       {phase.kind === "sending" && <SendingSheet sending={phase.sending} network={network} />}
       {phase.kind === "result" && (
         <ResultSheet outcome={phase.outcome} network={network} draft={draft} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={sheets.done} />
+      )}
+      {duplicateAsk !== null && (
+        <QuestionSheet
+          title={t("pay.duplicate.title")}
+          text={t("pay.duplicate.text")}
+          confirm={t("pay.duplicate.yes")}
+          testId="pay-duplicate-confirm"
+          confirmTestId="pay-duplicate-yes"
+          onConfirm={() => doReview(duplicateAsk)}
+          onClose={() => setDuplicateAsk(null)}
+        />
       )}
     </>
   );

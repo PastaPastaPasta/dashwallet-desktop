@@ -57,6 +57,7 @@ fn kinds_for(flow: FlowKind) -> &'static [GrantKind] {
         | FlowKind::PlatformAddressMove
         | FlowKind::PlatformAddressSend
         | FlowKind::ContactPayFromBalance
+        | FlowKind::MarketplaceTrade
         | FlowKind::Shield
         | FlowKind::PlatformAddressFund
         | FlowKind::ShieldedSpend => &[GrantKind::PlatformOp],

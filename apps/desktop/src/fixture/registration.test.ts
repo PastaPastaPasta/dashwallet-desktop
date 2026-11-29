@@ -386,7 +386,7 @@ describe("names", () => {
     const f = install("dashpay-registered");
     expect(await cmd.nameAvailability(W, "B0B")).toEqual({ kind: "taken", owner: IDENTITY.bob });
     expect(await cmd.nameAvailability(W, "carol")).toMatchObject({ kind: "contestOpen" });
-    expect(await cmd.nameAvailability(W, "zed-77")).toEqual({ kind: "available", contested: false });
+    expect(await cmd.nameAvailability(W, "zed-77")).toEqual({ kind: "available", contested: false, votePollMs: null });
     f.world.dashpay.searchOffline = true;
     expect(await cmd.nameAvailability(W, "zed-77")).toEqual({ kind: "unknown" });
   });

@@ -16,6 +16,7 @@ import { LockModel } from "../onboarding/lock";
 import { failureText, Model } from "../onboarding/model";
 import { passphraseProblem } from "../onboarding/passphrase";
 import { t } from "../i18n";
+import { completeBackupReminder } from "../app/backupReminder";
 import { vaultCredential } from "./security";
 import { optionalName, WalletsText } from "./wallets";
 
@@ -35,6 +36,10 @@ export const FilesText = {
     n === 1
       ? "1 key outside the HD wallet was not imported. Move its coins to this wallet from Dash Core."
       : `${n} keys outside the HD wallet were not imported. Move their coins to this wallet from Dash Core.`,
+  labelsNotImported: (n: number) =>
+    n === 1
+      ? "1 address-book label was not imported."
+      : `${n} address-book labels were not imported.`,
   scriptsNotImported: (n: number) => (n === 1 ? "1 script was not imported." : `${n} scripts were not imported.`),
   /** QT-108. */
   invalidSeedHex: "An HD seed is 32 to 128 hexadecimal digits.",
@@ -77,7 +82,7 @@ export function fileStem(name: string): string {
   return stem || "wallet";
 }
 
-export const SUFFIX = { backup: ".dwbackup", dumpWallet: "-dumpwallet.txt", importDescriptorsJson: "-descriptors.json" } as const;
+export const SUFFIX = { backup: ".dwbackup", dumpWallet: "-dumpwallet.txt", importDescriptorsJson: "-descriptors.json", walletDat: "-wallet.dat" } as const;
 
 /** `<name>-YYYY-MM-DD-HH-MM-SS<suffix>` in local time. */
 export function fileName(walletName: string, at: Date, kind: keyof typeof SUFFIX): string {
@@ -128,6 +133,7 @@ export class BackupModel extends Model {
     try {
       const dest = inDirectory(await this.api.backupDirectory(), fileName(name, this.now(), "backup"));
       this.done = await this.api.backupWallet(walletId, dest, passphrase);
+      completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
     } catch (e) {
       this.error = failureText(e);
     }
@@ -204,6 +210,7 @@ export interface ImportDone {
 
 export function importLines(report: CoreImportReport): string[] {
   const lines = [FilesText.imported(report.labelsImported)];
+  if (report.labelsNotImported > 0) lines.push(FilesText.labelsNotImported(report.labelsNotImported));
   if (report.keysNotImported > 0) lines.push(FilesText.keysNotImported(report.keysNotImported));
   if (report.scriptsNotImported > 0) lines.push(FilesText.scriptsNotImported(report.scriptsNotImported));
   return lines;

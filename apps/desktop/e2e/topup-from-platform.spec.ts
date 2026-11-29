@@ -13,6 +13,28 @@ test.describe.configure({ timeout: 60_000 });
 const sheet = (page: Page) => page.getByTestId("topup-body");
 const shots = process.env.DW_SHOTS_DIR;
 
+test("a Core top-up shows the InstantSend funds that can fund it", async ({ page }) => {
+  await openTopUp(page, "light");
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const wallet = f.world.wallets[0];
+    wallet.coins = wallet.coins.slice(0, 2).map((coin, i) => ({
+      ...coin,
+      amount: i === 0 ? 45_678_912 : 12_345_678,
+      blockHeight: null,
+      chainLocked: false,
+      confirmations: 0,
+      instantLocked: i === 0,
+      isChange: i === 1,
+      spendable: true,
+    }));
+    const balances = { ...wallet.summary.balances!, confirmed: 58_024_590 };
+    wallet.summary = { ...wallet.summary, balances };
+    f.emit({ kind: "balances", network: "testnet", walletId: wallet.summary.walletId, balances });
+  });
+  await expect(page.getByTestId("topup-source-core")).toContainText("0.45678912");
+});
+
 async function openTopUp(page: Page, theme: Theme, nextTopUp?: "held" | "pending" | "failed", sendsActive = true) {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("dashpay-registered", theme));
@@ -82,11 +104,11 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 
-  test(`Pay with: Dash wallet by default, Platform with Max, Shielded not offered (${theme})`, async ({ page }) => {
+  test(`Pay with: Dash wallet by default, Platform with Max, Shielded offered on testnet (${theme})`, async ({ page }) => {
     const errors = await openTopUp(page, theme);
     await expect(page.getByTestId("topup-source-core").locator("input")).toBeChecked();
-    await expect(page.getByTestId("topup-source-shielded")).toContainText("Paying from Shielded isn't available here yet.");
-    await expect(page.getByTestId("topup-source-shielded").locator("input")).toBeDisabled();
+    await expect(page.getByTestId("topup-source-shielded").locator("input")).not.toBeDisabled();
+    await expect(page.getByTestId("topup-source-shielded")).toContainText("Shielded");
     await expect(page.getByTestId("topup-max")).toHaveCount(0);
     await shot(page, theme, "pay-with-dash-wallet");
     expect(await seriousAxeViolations(page)).toEqual([]);
@@ -334,6 +356,9 @@ for (const theme of THEMES) {
     await authorize(page);
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("The move did not go through");
     await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("Another payment or move from your Platform balance went first, possibly from another device using the same recovery phrase. Check your Platform balance: anything still there can be moved again.");
+    const failed = page.getByTestId("platform-move-progress").locator('[data-state="failed"]');
+    await expect(failed).toHaveAttribute("data-stage", "confirmPlatformWithdrawal");
+    await expect(failed.getByRole("alert")).toBeVisible();
     await moveShot(page, theme, "exit-lost");
     expect(await seriousAxeViolations(page)).toEqual([]);
     expect(errors).toEqual([]);

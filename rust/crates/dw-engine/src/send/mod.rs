@@ -658,7 +658,6 @@ fn validate_recipients(
     if recipients.is_empty() {
         return Err(SendFailure::NoRecipients);
     }
-    let mut seen: HashSet<ScriptBuf> = HashSet::new();
     let mut out = Vec::with_capacity(recipients.len());
     for (i, r) in recipients.into_iter().enumerate() {
         let index = i as u32;
@@ -673,9 +672,6 @@ fn validate_recipients(
         let script = address.script_pubkey();
         if r.amount < dust_threshold(script.len()) {
             return Err(SendFailure::DustAmount { index });
-        }
-        if !seen.insert(script) {
-            return Err(SendFailure::DuplicateAddress { index });
         }
         out.push(ValidRecipient {
             address,
@@ -2930,8 +2926,7 @@ mod tests {
         let e = validate_recipients(vec![rc(ADDR, 545)], net).unwrap_err();
         assert_eq!(e, SendFailure::DustAmount { index: 0 });
         validate_recipients(vec![rc(ADDR, 546)], net).unwrap();
-        let e = validate_recipients(vec![rc(ADDR, 1000), rc(ADDR, 2000)], net).unwrap_err();
-        assert_eq!(e, SendFailure::DuplicateAddress { index: 1 });
+        validate_recipients(vec![rc(ADDR, 1000), rc(ADDR, 2000)], net).unwrap();
         // A mainnet address on regtest.
         let e = validate_recipients(vec![rc("XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg", 1000)], net)
             .unwrap_err();

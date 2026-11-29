@@ -46,12 +46,13 @@ export const VOTE_POLL_MS: Readonly<Partial<Record<NetworkKind, number>>> = {
 
 const WEEK_SECS = 7 * 86_400;
 
-/** The vote's length on `network`, in words: whole weeks as weeks, else days, hours, minutes;
- * "about two weeks" for a network the table does not know. */
-export function voteDuration(network: NetworkKind, polls: Readonly<Partial<Record<NetworkKind, number>>> = VOTE_POLL_MS): string {
-  const ms = polls[network];
-  if (ms === undefined) return t("dashpay.instant.aboutTwoWeeks");
-  const secs = ms / 1000;
+/** The vote's length in words from the engine's `ms` (the network's vote poll duration), falling
+ * back to the renderer's table when `ms` is absent, then to "about two weeks": whole weeks as
+ * weeks, else days, hours, minutes. */
+export function voteDuration(network: NetworkKind, ms?: number | null): string {
+  const resolved = ms ?? VOTE_POLL_MS[network];
+  if (resolved === undefined) return t("dashpay.instant.aboutTwoWeeks");
+  const secs = resolved / 1000;
   if (secs % WEEK_SECS === 0) return t("dashpay.instant.weeks", { count: secs / WEEK_SECS });
   return spanLong(secs);
 }

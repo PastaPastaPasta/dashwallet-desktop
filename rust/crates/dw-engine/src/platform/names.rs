@@ -138,6 +138,7 @@ pub enum NameAvailability {
     },
     Available {
         contested: bool,
+        vote_poll_ms: Option<u64>,
     },
     Taken {
         owner: Option<String>,
@@ -506,7 +507,10 @@ pub(crate) fn vote_verdict(
         Some(ContestedDocumentVotePollWinnerInfo::NoWinner) | None => {}
     }
     if contenders.is_empty() {
-        return Lookup::verdict(NameAvailability::Available { contested: true });
+        return Lookup::verdict(NameAvailability::Available {
+            contested: true,
+            vote_poll_ms: None,
+        });
     }
     Lookup {
         availability: NameAvailability::ContestOpen {
@@ -532,6 +536,7 @@ async fn lookup(sdk: &dash_sdk::Sdk, check: &UsernameCheck) -> Result<Lookup, Pl
     if !check.contested {
         return Ok(Lookup::verdict(NameAvailability::Available {
             contested: false,
+            vote_poll_ms: None,
         }));
     }
     // The vote poll is keyed by the normalized label.
@@ -567,6 +572,15 @@ async fn contest_end(sdk: &dash_sdk::Sdk, normalized: &str) -> Option<u64> {
     }
 }
 
+/// The contested-name vote poll duration on `network` at `version`, in ms.
+pub(crate) fn vote_poll_ms(network: &DashNetwork, version: &PlatformVersion) -> u64 {
+    let poll = &version.dpp.voting_versions;
+    match network {
+        DashNetwork::Mainnet => poll.default_vote_poll_time_duration_mainnet_ms,
+        _ => poll.default_vote_poll_time_duration_test_network_ms,
+    }
+}
+
 /// Until when a contest ending at `ends_at` takes new contenders, UNIX
 /// seconds: `allow_other_contenders_time` after the poll starts, which is
 /// the poll duration before its end (rs-platform-version
@@ -574,15 +588,14 @@ async fn contest_end(sdk: &dash_sdk::Sdk, normalized: &str) -> Option<u64> {
 /// `contenderJoinDeadline`). Mainnet uses the mainnet values, every other
 /// network the test-network ones.
 fn join_deadline(ends_at: u64, network: &DashNetwork, version: &PlatformVersion) -> u64 {
-    let poll = &version.dpp.voting_versions;
     let join = &version.dpp.validation.voting;
     let (poll_ms, join_ms) = match network {
         DashNetwork::Mainnet => (
-            poll.default_vote_poll_time_duration_mainnet_ms,
+            vote_poll_ms(network, version),
             join.allow_other_contenders_time_mainnet_ms,
         ),
         _ => (
-            poll.default_vote_poll_time_duration_test_network_ms,
+            vote_poll_ms(network, version),
             join.allow_other_contenders_time_testing_ms,
         ),
     };
@@ -902,12 +915,12 @@ impl DashPay {
         let engine = |e: EngineError| E::from(PlatformError::from(e));
         self.session
             .rt
-            .spawn(async move {
+            .spawn(super::shielded::move_progress::inherit(async move {
                 let _op = session.enter().await.map_err(engine)?;
                 let manager = session.manager().map_err(engine)?;
                 let wallet = platform_wallet(&manager, wallet_id).await?;
                 body(Arc::clone(&session), manager, wallet).await
-            })
+            }))
             .await
             .map_err(|e| engine(e.into()))?
     }
@@ -951,8 +964,20 @@ impl DashPay {
                 rules: broken_rules(&check),
             });
         }
+        let network = self.session.network().clone();
         self.on_wallet(move |_, manager, _| async move {
-            Ok(lookup(&manager.sdk_arc(), &check).await?.availability)
+            let mut a = lookup(&manager.sdk_arc(), &check).await?.availability;
+            if let NameAvailability::Available {
+                contested: true,
+                vote_poll_ms: ref mut ms,
+            } = a
+            {
+                let sdk = manager.sdk_arc();
+                *ms = super::protocol::platform_version(sdk.protocol_version_number())
+                    .ok()
+                    .map(|v| vote_poll_ms(&network, v));
+            }
+            Ok(a)
         })
         .await
     }

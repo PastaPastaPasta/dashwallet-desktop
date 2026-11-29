@@ -135,9 +135,8 @@ export type PayRecipient = Recipient | ContactRecipient;
 
 export const isContact = (r: PayRecipient): r is ContactRecipient => "contact" in r;
 
-/** Pay ▸ To an address takes more than one recipient (dash-qt's Add Recipient, QT-052). A funds
- * flow still waiting on its funds ruling: on for testnet, regtest and devnet, off on mainnet. */
-export const multiRecipientPay = (network: { kind: string }) => network.kind !== "mainnet";
+/** Pay ▸ To an address takes more than one recipient (dash-qt's Add Recipient, QT-052). */
+export const multiRecipientPay = (_network: { kind: string }) => true;
 
 /** Every recipient of a payment: the form's first, then the added ones (address recipients only). */
 export const recipientsOf = (first: PayRecipient, more: readonly Recipient[]): PayRecipient[] => [first, ...more];
@@ -542,7 +541,7 @@ function keepsManyPromise(c: Confirmed, s: PreparedTxSummary): boolean {
   if (isContact(first)) return false;
   const rs = [first, ...c.more];
   const received = receivedAmounts(rs, estimate.totalSent);
-  if (!received || new Set(rs.map((r) => r.address)).size !== rs.length) return false;
+  if (!received) return false;
   const paidOutputs = s.outputs.filter((o) => !o.isChange);
   if (paidOutputs.length !== rs.length || takePayments(paidOutputs, rs, received)?.length !== 0) return false;
   const changeOk = s.outputs.filter((o) => o.isChange).every((o) => (c.changeAddress === null ? o.isMine : o.address === c.changeAddress));
@@ -573,7 +572,7 @@ export function unsignedKeepsPromise(c: Confirmed, a: PsbtAnalysis): boolean {
   // leaves the change to check.
   const rs = [recipient, ...c.more];
   const received = receivedAmounts(rs, estimate.totalSent);
-  if (!received || new Set(rs.map((r) => r.address)).size !== rs.length) return false;
+  if (!received) return false;
   // The payments add up to what the sheet showed as sent (a planner's estimate that disagrees is no promise kept).
   if (received.reduce((n, a) => n + a, 0) !== estimate.totalSent) return false;
   const rest = takePayments(a.outputs, rs, received);
