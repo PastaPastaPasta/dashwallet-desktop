@@ -121,7 +121,7 @@ export function ConfirmSheet({
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [countdown, setCountdown] = useState(actions.send ? 3 : 0);
+  const [countdown, setCountdown] = useState(3);
   useEffect(() => {
     if (countdown <= 0) return;
     const id = window.setTimeout(() => setCountdown((n) => n - 1), 1000);
