@@ -38,11 +38,10 @@ export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; netw
   const ctxEnabled = useUi((s) => s.prefs.ctxGiftCardsNetworks.includes(network.dirName));
   return (
     <Page route="explore">
-      {piggyEnabled && network.kind === "mainnet" && <PiggyCards wallet={wallet} network={network} />}
-      {ctxEnabled && <CtxCards wallet={wallet} network={network} />}
-      {!piggyEnabled && !ctxEnabled && (
+      {piggyEnabled && network.kind === "mainnet" ? <PiggyCards wallet={wallet} network={network} /> : !ctxEnabled || piggyEnabled ? (
         <p className="placeholder card-l1">{t("giftCards.unavailable")}</p>
-      )}
+      ) : null}
+      {ctxEnabled && <CtxCards wallet={wallet} network={network} />}
     </Page>
   );
 }
