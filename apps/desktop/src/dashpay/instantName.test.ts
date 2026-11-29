@@ -32,7 +32,7 @@ describe("suggest (iOS 1915-1933)", () => {
 });
 
 describe("instantCheck: iOS's order, then availability", () => {
-  const available: NameAvailability = { kind: "available", contested: false };
+  const available: NameAvailability = { kind: "available", contested: false, votePollMs: null };
   const check = (patch: Partial<UsernameCheck>): UsernameCheck => ({ ...checkUsername("alice2"), ...patch });
 
   it("an empty field and an unread checklist say nothing and cannot go on", () => {
@@ -71,7 +71,7 @@ describe("AvailabilityChecker: debounced 400 ms, stale answers dropped", () => {
   afterEach(() => vi.useRealTimers());
 
   it("asks once the label has stayed the same for 400 ms", async () => {
-    const lookup = vi.fn(async (_: string): Promise<NameAvailability> => ({ kind: "available", contested: false }));
+    const lookup = vi.fn(async (_: string): Promise<NameAvailability> => ({ kind: "available", contested: false, votePollMs: null }));
     const c = new AvailabilityChecker(lookup);
     c.set("al");
     c.set("ali");
@@ -81,7 +81,7 @@ describe("AvailabilityChecker: debounced 400 ms, stale answers dropped", () => {
     expect(lookup).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(lookup.mock.calls.map(([l]) => l)).toEqual(["alice2"]);
-    expect(c.availability).toEqual({ kind: "available", contested: false });
+    expect(c.availability).toEqual({ kind: "available", contested: false, votePollMs: null });
     expect(c.pending).toBe(false);
   });
 
@@ -93,7 +93,7 @@ describe("AvailabilityChecker: debounced 400 ms, stale answers dropped", () => {
     c.set("alice3");
     await vi.advanceTimersByTimeAsync(400);
     answers.get("alice3")!({ kind: "taken", owner: null });
-    answers.get("alice2")!({ kind: "available", contested: false });
+    answers.get("alice2")!({ kind: "available", contested: false, votePollMs: null });
     await vi.advanceTimersByTimeAsync(0);
     expect(c.label).toBe("alice3");
     expect(c.availability).toEqual({ kind: "taken", owner: null });
@@ -105,7 +105,7 @@ describe("AvailabilityChecker: debounced 400 ms, stale answers dropped", () => {
     const c = new AvailabilityChecker(lookup);
     c.set("alice2");
     await vi.advanceTimersByTimeAsync(400);
-    answers[0]({ kind: "available", contested: false });
+    answers[0]({ kind: "available", contested: false, votePollMs: null });
     await vi.advanceTimersByTimeAsync(0);
     expect(c.pending).toBe(false);
     c.set("alice3");
@@ -121,7 +121,7 @@ describe("AvailabilityChecker: debounced 400 ms, stale answers dropped", () => {
   });
 
   it("set again after dispose (StrictMode's effect replay) asks again instead of staying pending", async () => {
-    const lookup = vi.fn(async (_: string): Promise<NameAvailability> => ({ kind: "available", contested: false }));
+    const lookup = vi.fn(async (_: string): Promise<NameAvailability> => ({ kind: "available", contested: false, votePollMs: null }));
     const c = new AvailabilityChecker(lookup);
     c.set("alice2");
     c.dispose();

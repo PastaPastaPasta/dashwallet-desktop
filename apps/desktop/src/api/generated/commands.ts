@@ -2958,7 +2958,8 @@ export function dismissStashedLink(linkId: string): Promise<null> {
  * and whether Lock Wallet is enabled; and whether a secret is on
  * screen (the window's content protection). Answers once the
  * protection change has run on the window (U-02 D27);
- * `app.screen_protection` when it could not run.
+ * `app.screen_capture_unavailable` when the platform has no capture
+ * exclusion (Linux); `app.screen_protection` on other failures.
  */
 export function shellSync(sync: ShellSync): Promise<null> {
   return invoke<null>("shell_sync", { sync });
@@ -5490,6 +5491,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "compat.invalid_key_material",
   "compat.watch_only",
   "compat.destination_unwritable",
+  "compat.too_many_plain_keys",
   "compat.wallet_too_large",
   "compat.extra_hd_account",
   "backup.vault_locked",

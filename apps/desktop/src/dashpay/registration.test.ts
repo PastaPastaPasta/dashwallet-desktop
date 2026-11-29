@@ -87,11 +87,11 @@ describe("IOS-066 step 1: the checklist and availability (F4, D3, D16)", () => {
     expect(availabilityLine(check(false), undefined, false)).toBeNull();
     expect(availabilityLine(undefined, undefined, true)).toBeNull();
     expect(availabilityLine(check(true), undefined, true)).toEqual({ text: "Checking…", tone: "pending" });
-    expect(availabilityLine(check(true), { kind: "available", contested: false }, true)).toMatchObject({ tone: "pending" });
+    expect(availabilityLine(check(true), { kind: "available", contested: false, votePollMs: null }, true)).toMatchObject({ tone: "pending" });
   });
 
   it("each answer has its line; taken, locked and invalid are problems", () => {
-    expect(availabilityLine(check(true), { kind: "available", contested: false }, false)).toEqual({ text: "Username available", tone: "ok" });
+    expect(availabilityLine(check(true), { kind: "available", contested: false, votePollMs: null }, false)).toEqual({ text: "Username available", tone: "ok" });
     expect(availabilityLine(check(true), { kind: "taken", owner: null }, false)).toMatchObject({ text: "Username taken", tone: "problem" });
     expect(availabilityLine(check(true), { kind: "locked" }, false)).toMatchObject({ tone: "problem" });
     expect(availabilityLine(check(true), { kind: "invalid", rules: ["minLength"] }, false)).toMatchObject({ tone: "problem" });
@@ -100,12 +100,12 @@ describe("IOS-066 step 1: the checklist and availability (F4, D3, D16)", () => {
   });
 
   it("D3: Continue on available, an open contest or an unknown answer; never while pending or refused", () => {
-    expect(canChoose(check(true), { kind: "available", contested: true }, false)).toBe(true);
+    expect(canChoose(check(true), { kind: "available", contested: true, votePollMs: null }, false)).toBe(true);
     expect(canChoose(check(true), { kind: "contestOpen", endsAt: 1, contenders: 2 }, false)).toBe(true);
     expect(canChoose(check(true), { kind: "unknown" }, false)).toBe(true);
-    expect(canChoose(check(true), { kind: "available", contested: false }, true)).toBe(false);
+    expect(canChoose(check(true), { kind: "available", contested: false, votePollMs: null }, true)).toBe(false);
     expect(canChoose(check(true), undefined, false)).toBe(false);
-    expect(canChoose(check(false), { kind: "available", contested: false }, false)).toBe(false);
+    expect(canChoose(check(false), { kind: "available", contested: false, votePollMs: null }, false)).toBe(false);
     const refusals: NameAvailability[] = [{ kind: "taken", owner: null }, { kind: "locked" }, { kind: "invalid", rules: [] }];
     for (const refused of refusals)
       expect(canChoose(check(true), refused, false), refused.kind).toBe(false);

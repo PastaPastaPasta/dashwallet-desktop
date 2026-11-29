@@ -48,7 +48,7 @@ export interface AddContactIntent {
 
 /** The window's content protection while a secret surface is open (U-02 D27): `pending` until
  * the shell answered that it is in effect, `failed` when the platform could not apply it. */
-export type Protection = "off" | "pending" | "on" | "failed";
+export type Protection = "off" | "pending" | "on" | "failed" | "unavailable";
 
 /** `recoveryPhrase`: Show Recovery Phrase (U-02 D13); `unlock`: the full unlock from mixing only (D12). */
 export type Dialog = "openUri" | "about" | "recoveryPhrase" | "unlock" | "savedLinks" | "sync" | "mnKeys";
