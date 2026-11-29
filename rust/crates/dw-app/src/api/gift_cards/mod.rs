@@ -5,7 +5,7 @@ mod legacy;
 mod piggy;
 mod store;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -49,6 +49,8 @@ pub(crate) struct GiftCards {
     pub(super) ctx: OnceLock<Result<ctx::Ctx, AppError>>,
     pub(super) ctx_serial: tokio::sync::Mutex<()>,
     ctx_tokens: Mutex<HashMap<String, CtxToken>>,
+    /// Invoice keys of CTX drafts, so a prepare is checked against CTX.
+    ctx_keys: Mutex<HashSet<[u8; 32]>>,
 }
 
 struct Token {
@@ -89,6 +91,7 @@ impl Default for GiftCards {
             ctx: OnceLock::new(),
             ctx_serial: tokio::sync::Mutex::new(()),
             ctx_tokens: Mutex::new(HashMap::new()),
+            ctx_keys: Mutex::new(HashSet::new()),
         }
     }
 }
@@ -142,6 +145,14 @@ impl GiftCards {
     fn open_quote(&self, key: &[u8; 32]) -> Result<tokio::time::Instant, AppError> {
         self.quote_deadline(key)
             .ok_or_else(|| fail("The gift card quote expired. Get a new quote before paying."))
+    }
+
+    pub(super) fn mark_ctx_key(&self, key: [u8; 32]) {
+        self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner()).insert(key);
+    }
+
+    fn is_ctx_key(&self, key: &[u8; 32]) -> bool {
+        self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner()).contains(key)
     }
 
     fn ctx_tokens(&self) -> std::sync::MutexGuard<'_, HashMap<String, CtxToken>> {
@@ -264,6 +275,14 @@ pub struct GiftInvoice {
 }
 
 impl GiftInvoice {
+    pub(super) fn address(&self) -> &str {
+        &self.address
+    }
+
+    pub(super) fn duffs(&self) -> u64 {
+        self.duffs
+    }
+
     fn parse(uri: &str, network: Network) -> Result<Self, AppError> {
         let invalid = || fail("PiggyCards did not return a valid DASH payment invoice.");
         let (_, query) = uri
@@ -597,6 +616,11 @@ pub(super) async fn check_before_prepare(
         return Ok(None);
     };
     let wallet = state.sends.for_payment(draft, Some(key))?.wallet_id();
+    if state.gift_cards.is_ctx_key(&key) {
+        return ctx_commands::ctx_check_before_prepare(state, key, wallet)
+            .await
+            .map(Some);
+    }
     let ctx = Context::open_wallet(state, wallet).await?;
     let book = ctx.store.read().await?;
     let id = book

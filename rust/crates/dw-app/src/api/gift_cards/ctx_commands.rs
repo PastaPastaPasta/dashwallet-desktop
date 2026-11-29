@@ -8,7 +8,7 @@ use dashcore::hashes::sha256;
 use dw_engine::{NetworkSession, WalletId};
 use dw_vault::LockState;
 
-use super::ctx::{Ctx, TokenPair};
+use super::ctx::{Ctx, GiftCardResponse, TokenPair};
 use super::store::WalletStore;
 use super::{
     CtxAccount, CtxMerchant, CtxOrder, CtxOrderDetails, CtxOrderStatus, GiftInvoice,
@@ -201,6 +201,60 @@ impl CtxStoredOrder {
     pub fn invoice_key(&self) -> [u8; 32] {
         ctx_invoice_key(&self.view.id)
     }
+}
+
+impl GiftCardResponse {
+    fn verify_ctx_quote(
+        &self,
+        invoice: &GiftInvoice,
+        network: dashcore::Network,
+    ) -> Result<(), AppError> {
+        if self.status != "unpaid" {
+            return Err(fail(
+                "This CTX order is no longer awaiting payment. Refresh its status.",
+            ));
+        }
+        let uri = self.dash_payment_uri().ok_or_else(|| {
+            fail("CTX has not returned a payable invoice. Refresh the order before paying.")
+        })?;
+        let current = GiftInvoice::parse(uri, network)?;
+        if current.address() != invoice.address() || current.duffs() != invoice.duffs() {
+            return Err(fail(
+                "The CTX invoice changed. Get a new quote before paying.",
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub(super) async fn ctx_check_before_prepare(
+    state: &AppState,
+    key: [u8; 32],
+    wallet: WalletId,
+) -> Result<(String, u64, tokio::time::Instant), AppError> {
+    let context = CtxContext::open_wallet(state, wallet).await?;
+    let orders = context.read_ctx_orders().await?;
+    let stored = orders
+        .iter()
+        .find(|o| o.invoice_key() == key)
+        .ok_or_else(|| fail("Refresh the CTX order before paying."))?;
+    let invoice = stored
+        .view
+        .invoice
+        .as_ref()
+        .ok_or_else(|| fail("The CTX invoice is unavailable."))?;
+    if context.session.invoice_payment(key).await?.is_some() {
+        return Err(fail(
+            "A payment was already started for this CTX order.",
+        ));
+    }
+    let access = context.live_access().await?;
+    let ctx = ctx_client(state)?;
+    let data = ctx.order_status(&stored.view.id, &access).await?;
+    data.verify_ctx_quote(invoice, context.session.network().core_network())?;
+    let deadline = state.gift_cards.open_quote(&key)?;
+    check_ctx_enabled(state, &context.session)?;
+    Ok((invoice.address().to_owned(), invoice.duffs(), deadline))
 }
 
 fn email_key(email: &str) -> String {
@@ -477,6 +531,7 @@ pub(super) async fn ctx_draft(
     let draft = context
         .session
         .new_tx_draft(context.store.wallet())?;
+    state.gift_cards.mark_ctx_key(key);
     state
         .sends
         .insert_send_draft(context.epoch, draft, Some(key))
@@ -517,6 +572,11 @@ pub(super) async fn ctx_broadcast(
             "A payment was already started for this CTX order.",
         ));
     }
+    let access = context.live_access().await?;
+    let ctx = ctx_client(state)?;
+    let data = ctx.order_status(&order_id, &access).await?;
+    data.verify_ctx_quote(invoice, context.session.network().core_network())?;
+    state.gift_cards.open_quote(&key)?;
     check_ctx_enabled(state, &context.session)?;
     let d = state.sends.for_payment(draft, Some(key))?;
     let tx = super::send::prepared_of(state, draft, prepared)?;
@@ -526,4 +586,122 @@ pub(super) async fn ctx_broadcast(
             .await?
             .into(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    const ADDR: &str = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
+    const URI: &str = "dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.12345678";
+
+    fn make_response(status: &str, uri: Option<&str>) -> GiftCardResponse {
+        let mut payment_urls = HashMap::new();
+        if let Some(u) = uri {
+            payment_urls.insert("DASH.DASH".to_owned(), u.to_owned());
+        }
+        GiftCardResponse {
+            id: "order-1".into(),
+            status: status.into(),
+            payment_urls,
+            merchant_name: Some("Test".into()),
+            card_number: None,
+            card_pin: None,
+            redeem_url: None,
+            payment_fiat_amount: Some(25.0),
+        }
+    }
+
+    fn make_invoice() -> GiftInvoice {
+        GiftInvoice::parse(URI, dashcore::Network::Mainnet).unwrap()
+    }
+
+    #[test]
+    fn verify_ctx_quote_accepts_matching_unpaid_order() {
+        let resp = make_response("unpaid", Some(URI));
+        let invoice = make_invoice();
+        assert!(resp.verify_ctx_quote(&invoice, dashcore::Network::Mainnet).is_ok());
+    }
+
+    #[test]
+    fn verify_ctx_quote_rejects_paid_order() {
+        let resp = make_response("paid", Some(URI));
+        let invoice = make_invoice();
+        let err = resp.verify_ctx_quote(&invoice, dashcore::Network::Mainnet).unwrap_err();
+        assert!(
+            err.message.contains("no longer awaiting"),
+            "expected status rejection, got: {}", err.message
+        );
+    }
+
+    #[test]
+    fn verify_ctx_quote_rejects_fulfilled_order() {
+        let resp = make_response("fulfilled", Some(URI));
+        let invoice = make_invoice();
+        assert!(resp.verify_ctx_quote(&invoice, dashcore::Network::Mainnet).is_err());
+    }
+
+    #[test]
+    fn verify_ctx_quote_rejects_missing_payment_uri() {
+        let resp = make_response("unpaid", None);
+        let invoice = make_invoice();
+        let err = resp.verify_ctx_quote(&invoice, dashcore::Network::Mainnet).unwrap_err();
+        assert!(
+            err.message.contains("not returned a payable"),
+            "expected missing URI error, got: {}", err.message
+        );
+    }
+
+    #[test]
+    fn verify_ctx_quote_rejects_changed_address() {
+        let different_uri = "dash:XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg?amount=0.12345678";
+        let resp = make_response("unpaid", Some(different_uri));
+        let invoice = make_invoice();
+        let err = resp.verify_ctx_quote(&invoice, dashcore::Network::Mainnet).unwrap_err();
+        assert!(
+            err.message.contains("invoice changed"),
+            "expected address mismatch, got: {}", err.message
+        );
+    }
+
+    #[test]
+    fn verify_ctx_quote_rejects_changed_amount() {
+        let different_amount =
+            format!("dash:{ADDR}?amount=0.99999999");
+        let resp = make_response("unpaid", Some(&different_amount));
+        let invoice = make_invoice();
+        let err = resp.verify_ctx_quote(&invoice, dashcore::Network::Mainnet).unwrap_err();
+        assert!(
+            err.message.contains("invoice changed"),
+            "expected amount mismatch, got: {}", err.message
+        );
+    }
+
+    #[test]
+    fn verify_ctx_quote_checks_the_session_network() {
+        let resp = make_response("unpaid", Some(URI));
+        let invoice = make_invoice();
+        assert!(resp.verify_ctx_quote(&invoice, dashcore::Network::Testnet).is_err());
+    }
+
+    #[test]
+    fn a_ctx_draft_key_routes_prepare_to_ctx() {
+        let cards = super::super::GiftCards::default();
+        let key = ctx_invoice_key("order-1");
+        assert!(!cards.is_ctx_key(&key));
+        cards.mark_ctx_key(key);
+        assert!(cards.is_ctx_key(&key));
+        assert!(!cards.is_ctx_key(&ctx_invoice_key("order-2")));
+    }
+
+    #[test]
+    fn ctx_invoice_key_is_deterministic() {
+        let k1 = ctx_invoice_key("order-abc");
+        let k2 = ctx_invoice_key("order-abc");
+        assert_eq!(k1, k2);
+        let k3 = ctx_invoice_key("order-xyz");
+        assert_ne!(k1, k3);
+    }
 }
