@@ -459,7 +459,7 @@ export function Pay({
                 <PayFromPlatform key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} recipientBusy={scanner.busy} recipientRevision={revision} inputRef={bindAmountField} />
               ) : (
                 <>
-                  {balance.active ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
+                  {balance.active || shieldedTo ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
                     <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={available} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} />
                   )}
                   {contact ? (
