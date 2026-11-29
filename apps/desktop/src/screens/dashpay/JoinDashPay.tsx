@@ -10,7 +10,7 @@
 import { useEffect, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { useBackend, usePoolBalances } from "../../api/queries";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { navigate, ui, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
@@ -25,6 +25,7 @@ import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { Page } from "../Routes";
 import { DashPayFaqSheet, VotingInfoSheet } from "./AboutDashPay";
+import { useMixingAction } from "../../coinjoin/queries";
 import { ClaimConfirmStep, ClaimScreen, InvitationPasteSheet } from "./Claim";
 import { DashPayCard, defaultCardAction, moveToDashWallet } from "./DashPayCard";
 import { chooseName, identityCardAction } from "./MyProfile";
@@ -49,17 +50,17 @@ function Intro() {
   );
 }
 
-function MixDashFirstSheet({ onClose, onStart }: { onClose: () => void; onStart: () => void }) {
+function MixDashFirstSheet({ onClose, onContinue, onStart, problem, busy }: { onClose: () => void; onContinue: () => void; onStart: () => void; problem: string | null; busy: boolean }) {
   return (
-    <Sheet title="Mix Dash First" width="small" testId="mix-dash-first" onClose={onClose}>
-      <p className="sheet-text">Mixing makes it harder to connect your DashPay identity to your wallet activity.</p>
-      <p className="sheet-text">You can start mixing now, or continue without mixing.</p>
+    <Sheet title={JOIN_COPY.mixFirst.title} width="small" testId="mix-dash-first" onClose={onClose}>
+      <p className="sheet-text">{JOIN_COPY.mixFirst.message}</p>
+      {problem && <p className="sheet-text" role="alert">{problem}</p>}
       <div className="sheet-actions">
-        <DashButton variant="tintedGray" data-testid="mix-dash-first-continue" onClick={onClose}>
-          Continue without mixing
+        <DashButton variant="tintedGray" data-testid="mix-dash-first-continue" onClick={onContinue} disabled={busy}>
+          {JOIN_COPY.mixFirst.continue}
         </DashButton>
-        <DashButton variant="filledBlue" data-testid="mix-dash-first-start" onClick={onStart}>
-          Start mixing
+        <DashButton variant="filledBlue" data-testid="mix-dash-first-start" onClick={onStart} disabled={busy}>
+          {JOIN_COPY.mixFirst.start}
         </DashButton>
       </div>
     </Sheet>
@@ -70,7 +71,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const tr = useT();
   const invitation = useUi((s) => s.invitation);
   const b = useBackend();
-  const client = useQueryClient();
+  const mixing = useMixingAction(walletId, network);
   const coinJoin = useQuery({ queryKey: ["coinjoin", "status", walletId], queryFn: () => b.coinjoinStatus(walletId) });
   const wiz = useModel(wizardFor(b, walletId));
   const { inputs, retry } = useStatusInputs(walletId, network);
@@ -124,7 +125,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   };
   const beginWithPrivacyPrompt = (waiting: boolean) => {
     const status = coinJoin.data;
-    if (!status || status.state === "mixing" || status.balances.anonymizable <= 0) return beginIdentity(waiting);
+    if (!status || status.state === "mixing" || status.state === "stopping" || status.unavailable !== null || status.balances.anonymizable <= 0) return beginIdentity(waiting);
     setMixPrompt(true);
   };
   const onAction = (kind: CardActionKind) => {
@@ -296,17 +297,20 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
       </div>
       {mixPrompt && (
         <MixDashFirstSheet
-          onClose={() => {
+          onClose={() => setMixPrompt(false)}
+          onContinue={() => {
             setMixPrompt(false);
             beginIdentity(waitingForSync);
           }}
           onStart={() => {
-            setMixPrompt(false);
-            void b.startMixing(walletId).finally(() => {
-              void client.invalidateQueries({ queryKey: ["coinjoin", "status", walletId] });
+            void mixing.run("start").then((started) => {
+              if (!started) return;
+              setMixPrompt(false);
               beginIdentity(waitingForSync);
             });
           }}
+          problem={mixing.problem}
+          busy={mixing.busy}
         />
       )}
       <div className="join-links">

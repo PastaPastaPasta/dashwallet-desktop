@@ -165,6 +165,13 @@ export const dashpay = {
     /** As `shortfallBoth` in discreet mode, which shows the price but no balance. */
     shortfallBothDiscreet: "You need at least {amount} to create a username. Neither your Dash wallet nor your Shielded balance has enough.",
     create: "Create username",
+    mixFirst: {
+      title: "Mix Dash First",
+      message: "Mixing makes it harder to connect your DashPay identity to your wallet activity. You can start mixing now, or continue without mixing.",
+      continue: "Continue without mixing",
+      start: "Start mixing",
+      error: "Could not start mixing. Try again or continue without mixing.",
+    },
     watchOnly: "A watch-only wallet cannot join DashPay. Restore the wallet from its recovery phrase to join.",
     joinedAs: "You have joined DashPay as {username}.",
     joined: "You have joined DashPay.",
