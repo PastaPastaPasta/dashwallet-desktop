@@ -18,6 +18,7 @@ struct SettingsScreen: View {
     @State var revealPassphrase = ""
     @State var revealedWords: [String] = []
     @State var phraseProtected = false
+    @State var revealing = false
 
     var body: some View {
         let model = model
@@ -101,7 +102,9 @@ struct SettingsScreen: View {
                 if model.needsPassphrase {
                     DashSecureField(CrossStrings.passphrase, placeholder: CrossStrings.walletPassphrase, text: $revealPassphrase)
                 }
-                DashButton(CrossStrings.showRecoveryPhrase, style: .strokeGray, size: .small) {
+                DashButton(CrossStrings.showRecoveryPhrase, style: .strokeGray, size: .small, isEnabled: !revealing) {
+                    guard !revealing else { return }
+                    revealing = true
                     let passphrase = revealPassphrase
                     revealPassphrase = ""
                     Task {
@@ -110,10 +113,14 @@ struct SettingsScreen: View {
                         phraseProtected = protected
                         let revealed = await model.revealPhrase(passphrase: model.needsPassphrase ? passphrase : nil)
                         guard let revealed else {
-                            if protected { capture?.setSecretContentVisible(false) }
-                            phraseProtected = false
+                            revealing = false
+                            if revealedWords.isEmpty && protected {
+                                capture?.setSecretContentVisible(false)
+                                phraseProtected = false
+                            }
                             return
                         }
+                        revealing = false
                         revealedWords = Self.words(of: revealed.phrase)
                     }
                 }

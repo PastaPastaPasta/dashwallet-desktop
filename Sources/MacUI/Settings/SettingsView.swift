@@ -151,6 +151,7 @@ private struct RevealPhraseView: View {
     @State private var words: [String] = []
     @State private var bip39 = ""
     @State private var captureProtected = false
+    @State private var revealing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: DashSpacing.m) {
@@ -186,7 +187,7 @@ private struct RevealPhraseView: View {
                 if words.isEmpty && settings.needsPassphrase {
                     Button(MacStrings.Common.ok, action: reveal)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(passphrase.isEmpty)
+                        .disabled(passphrase.isEmpty || revealing)
                 }
             }
         }
@@ -195,17 +196,25 @@ private struct RevealPhraseView: View {
     }
 
     private func reveal() {
+        guard !revealing else { return }
         let text = passphrase
         passphrase = ""
         Task { await load(passphrase: text) }
     }
 
     private func load(passphrase: String?) async {
+        guard !revealing else { return }
+        revealing = true
         captureProtected = screenCapture?.setSecretContentVisible(true) ?? false
         guard let revealed = await settings.revealPhrase(passphrase: passphrase) else {
-            if captureProtected { screenCapture?.setSecretContentVisible(false); captureProtected = false }
+            revealing = false
+            if words.isEmpty && captureProtected {
+                screenCapture?.setSecretContentVisible(false)
+                captureProtected = false
+            }
             return
         }
+        revealing = false
         words = revealed.phrase.withUnsafeBytes { String(decoding: $0, as: UTF8.self) }
             .split(separator: " ").map(String.init)
         bip39 = revealed.bip39Passphrase.withUnsafeBytes { String(decoding: $0, as: UTF8.self) }
@@ -214,7 +223,9 @@ private struct RevealPhraseView: View {
     private func hide() {
         words = []
         bip39 = ""
-        screenCapture?.setSecretContentVisible(false)
+        if screenCapture != nil {
+            screenCapture?.setSecretContentVisible(false)
+        }
         captureProtected = false
     }
 
