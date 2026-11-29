@@ -26,6 +26,7 @@ import type { InvitationInviter } from "../api/generated/InvitationInviter";
 import type { InvitationStatus } from "../api/generated/InvitationStatus";
 import type { Lease } from "../api/generated/Lease";
 import type { NameAvailability } from "../api/generated/NameAvailability";
+import type { NetworkKind } from "../api/generated/NetworkKind";
 import type { RegistrationFailure } from "../api/generated/RegistrationFailure";
 import type { RegistrationPhaseName } from "../api/generated/RegistrationPhaseName";
 import type { RegistrationRequest } from "../api/generated/RegistrationRequest";
@@ -152,14 +153,14 @@ function validLabel(label: string): UsernameCheck {
   return check;
 }
 
-function availability(dp: DashPayWorld, label: string): NameAvailability {
+function availability(dp: DashPayWorld, label: string, network: NetworkKind = "testnet"): NameAvailability {
   const check = checkUsername(label);
   if (!check.valid) return { kind: "invalid", rules: check.rules.filter((r) => !r.passed).map((r) => r.rule) };
   const known = NETWORK_NAMES[check.normalized];
   if (known) return known;
   const owner = dp.directory.find((u) => homographSafe(u.username) === check.normalized);
   if (owner) return { kind: "taken", owner: owner.identity };
-  return { kind: "available", contested: check.contested };
+  return { kind: "available", contested: check.contested, votePollMs: check.contested ? (network === "mainnet" ? 1_209_600_000 : 5_400_000) : null };
 }
 
 function rememberRegisteredName(dp: DashPayWorld, identity: string, username: string) {
@@ -746,7 +747,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     name_availability: ({ walletId, label }, { world }) => {
       const dp = d.dashpay(world, walletId);
       if (dp.searchOffline) return { kind: "unknown" };
-      return availability(dp, label);
+      return availability(dp, label, world.launch.network.kind);
     },
     registrations: ({ walletId }, { world }) => {
       const dp = d.dashpay(world, walletId);
@@ -836,7 +837,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     register_name: ({ walletId, identity, label, grant }, ctx) => {
       const dp = d.dashpay(ctx.world, walletId, identity);
       const check = validLabel(label);
-      const known = availability(dp, label);
+      const known = availability(dp, label, ctx.world.launch.network.kind);
       if (known.kind === "taken" && known.owner === identity) return { kind: "registered" };
       if (known.kind === "taken") throw fail("name.taken", "another identity holds the label");
       if (known.kind === "contestOpen") throw fail("name.contest_open", "a contest for the name is open");
@@ -851,7 +852,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       if (check.contested) {
         const endsAt = secs(FIXTURE_NOW) + CONTEST_SECS;
         dp.identities = dp.identities.map((i) => (i.identity === identity ? { ...i, balance: nextBalance } : i));
-        if (me.isMain) dp.status = { kind: "contestPending", identity, label, endsAt };
+        if (me.isMain) dp.status = { kind: "contestPending", identity, label, endsAt, votePollMs: ctx.world.launch.network.kind === "mainnet" ? 1_209_600_000 : 5_400_000 };
         ctx.emit({ kind: "platform", network, walletId, change: { domain: "names" } });
         ctx.emit({ kind: "platform", network, walletId, change: { domain: "identities" } });
         return { kind: "contestStarted", endsAt };
@@ -1008,7 +1009,7 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
       if (row.invitation?.inviter) row.invitation = { ...row.invitation, requestFailure: dp.requestRefusal ?? null };
       end(ctx, walletId, dp, row, d);
       dp.status = row.contestEndsAt !== null
-        ? { kind: "contestPending", identity: row.identity!, label: row.label, endsAt: row.contestEndsAt }
+        ? { kind: "contestPending", identity: row.identity!, label: row.label, endsAt: row.contestEndsAt, votePollMs: ctx.world.launch.network.kind === "mainnet" ? 1_209_600_000 : 5_400_000 }
         : { kind: "ready", main: row.identity! };
       break;
     default:

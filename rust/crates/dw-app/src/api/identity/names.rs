@@ -60,7 +60,7 @@ impl From<engine::UsernameCheck> for UsernameCheck {
 pub enum NameAvailability {
     /// `rules` are the rules the label breaks.
     Invalid { rules: Vec<UsernameRuleName> },
-    Available { contested: bool },
+    Available { contested: bool, vote_poll_ms: Option<u64> },
     Taken { owner: Option<String> },
     ContestOpen { ends_at: Option<u64>, contenders: u32 },
     Locked,
@@ -74,7 +74,7 @@ impl From<engine::NameAvailability> for NameAvailability {
             E::Invalid { rules } => NameAvailability::Invalid {
                 rules: rules.into_iter().map(Into::into).collect(),
             },
-            E::Available { contested } => NameAvailability::Available { contested },
+            E::Available { contested, vote_poll_ms } => NameAvailability::Available { contested, vote_poll_ms },
             E::Taken { owner } => NameAvailability::Taken { owner },
             E::ContestOpen {
                 ends_at,

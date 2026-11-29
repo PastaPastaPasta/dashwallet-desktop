@@ -28,7 +28,7 @@ if [[ -n "${DW_ROUTE_SHOTS:-}" ]]; then
   shots=(-e "DW_ROUTE_SHOTS=$DW_ROUTE_SHOTS" -v "$DW_ROUTE_SHOTS:$DW_ROUTE_SHOTS")
 fi
 
-docker run --rm --init --ipc=host --user "$(id -u):$(id -g)" \
+docker run --rm --init --ipc=host --ulimit core=0 --user "$(id -u):$(id -g)" \
   -e CI=1 -e HOME=/cache/home -e npm_config_cache=/cache/npm -e DW_VISUAL="${DW_VISUAL:-}" "${shots[@]}" \
   -v "$repo:$repo" -v "$cache/node_modules:$app/node_modules" -v "$cache:/cache" -w "$app" "$image" \
   bash -euo pipefail -c '

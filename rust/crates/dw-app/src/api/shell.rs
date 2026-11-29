@@ -79,7 +79,8 @@ commands! {
     /// and whether Lock Wallet is enabled; and whether a secret is on
     /// screen (the window's content protection). Answers once the
     /// protection change has run on the window (U-02 D27);
-    /// `app.screen_protection` when it could not run.
+    /// `app.screen_capture_unavailable` when the platform has no capture
+    /// exclusion (Linux); `app.screen_protection` on other failures.
     #[facade()]
     fn shell_sync(state, sync: ShellSync) -> () {
         state.shell.sync(sync);
@@ -87,6 +88,13 @@ commands! {
             .shell
             .protect(sync.secret_shown)
             .await
-            .map_err(|e| AppError::new(AppCode::ScreenProtection, e))
+            .map_err(|e| {
+                let code = if e.starts_with("unsupported") {
+                    AppCode::ScreenCaptureUnavailable
+                } else {
+                    AppCode::ScreenProtection
+                };
+                AppError::new(code, e)
+            })
     }
 }
