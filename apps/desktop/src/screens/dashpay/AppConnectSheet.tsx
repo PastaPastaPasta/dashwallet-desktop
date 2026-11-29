@@ -4,6 +4,7 @@
 // never styled as trusted.
 
 import { useEffect, useId, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { ConnectBinding } from "../../api/generated/ConnectBinding";
 import type { ConnectGroup } from "../../api/generated/ConnectGroup";
 import { hasCode } from "../../api/backend";
@@ -13,6 +14,7 @@ import { CopyIconButton } from "../../components/copy";
 import { Sheet } from "../../components/sheet";
 import { bindingText, CONNECT_STEPS, ConnectFlow, connectErrorText, criticalText, expiryDays, limitText, quotedLimit, tokenCostText, type ConnectStepsState } from "../../dashpay/connect";
 import { creditCount } from "../../dashpay/profile";
+import { shortId } from "../../contacts/model";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
@@ -20,6 +22,14 @@ import { GrantSheet } from "../tools/common";
 function AppHeader({ flow }: { flow: ConnectFlow }) {
   const t = useT();
   const { sheet, returnsTo } = flow;
+  const backend = useBackend();
+  const owner = useQuery({
+    queryKey: ["app-connect-owner", flow.walletId, sheet?.appOwner] as const,
+    queryFn: () => backend.identityFind(flow.walletId, sheet!.appOwner),
+    enabled: sheet !== null,
+    retry: false,
+    staleTime: 300_000,
+  });
   return (
     <div className="connect-app" data-testid="connect-app">
       {sheet && (
@@ -32,6 +42,10 @@ function AppHeader({ flow }: { flow: ConnectFlow }) {
               {t("dashpay.connect.app.unverified")}
             </p>
           )}
+          <p className="connect-owner" data-testid="connect-owner">
+            <span className="detail-label">{t("dashpay.connect.app.owner")}</span>
+            <span className="connect-owner-value">{owner.isPending ? t("dashpay.connect.app.ownerLoading") : owner.data?.names[0] ?? shortId(sheet.appOwner)}</span>
+          </p>
           <div className="connect-app-id">
             <span className="detail-label">{t("dashpay.connect.app.id")}</span>
             <span className="connect-app-id-value">
