@@ -15624,6 +15624,9 @@ public enum CoreExportFormat: Equatable, Hashable {
      * `importdescriptors` JSON for a dashd descriptor wallet.
      */
     case importDescriptorsJson
+    /**
+     * SQLite descriptor `wallet.dat`.
+     */
     case walletDat
 
 
@@ -15649,7 +15652,7 @@ public struct FfiConverterTypeCoreExportFormat: FfiConverterRustBuffer {
         case 1: return .dumpWallet
         
         case 2: return .importDescriptorsJson
-
+        
         case 3: return .walletDat
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -15666,7 +15669,8 @@ public struct FfiConverterTypeCoreExportFormat: FfiConverterRustBuffer {
         
         case .importDescriptorsJson:
             writeInt(&buf, Int32(2))
-
+        
+        
         case .walletDat:
             writeInt(&buf, Int32(3))
         
