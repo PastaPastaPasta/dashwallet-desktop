@@ -38,13 +38,13 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
   const lockText = lockLine(lock.data?.state);
   const [explainer, setExplainer] = useState(false);
   useEffect(() => {
-    if (status?.state !== "idle") return;
+    if (view.state !== "off") return;
     try {
       if (localStorage.getItem(`${COINJOIN_EXPLAINER_SEEN}:${walletId}`) === null) setExplainer(true);
     } catch {
       setExplainer(true);
     }
-  }, [status?.state, walletId]);
+  }, [view.state, walletId]);
   const closeExplainer = () => {
     try {
       localStorage.setItem(`${COINJOIN_EXPLAINER_SEEN}:${walletId}`, "1");
