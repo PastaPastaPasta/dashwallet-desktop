@@ -28,7 +28,8 @@ const COIN_CHOICES: { id: CoinChoice; readonly title: string }[] = (["any", "mix
 
 export function targetTitle(blocks: number): string {
   const minutes = blocks * BLOCK_MINUTES;
-  const time = minutes < 60 ? tr("pay.coins.minutes", { minutes: String(minutes) }) : tr("pay.coins.hours", { hours: String(+(minutes / 60).toFixed(1)) });
+  const hours = +(minutes / 60).toFixed(1);
+  const time = minutes < 60 ? tr("pay.coins.minutes", { minutes, count: minutes }) : tr("pay.coins.hours", { hours, count: hours });
   return tr("pay.coins.target", { time, blocks: String(blocks), count: blocks });
 }
 

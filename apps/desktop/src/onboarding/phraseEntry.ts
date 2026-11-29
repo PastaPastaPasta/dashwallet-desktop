@@ -19,7 +19,7 @@ export const PhraseText = {
   },
   unknownWords(positions: number[]): string {
     const words = listed(positions.map((p) => p + 1));
-    return positions.length === 1 ? t("onboarding.phrase.unknownWord", { words }) : t("onboarding.phrase.unknownWords", { words });
+    return t("onboarding.phrase.unknownWords", { words, count: positions.length });
   },
 };
 
