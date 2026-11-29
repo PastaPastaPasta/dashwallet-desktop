@@ -10,6 +10,7 @@
 import { useEffect, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { useBackend, usePoolBalances } from "../../api/queries";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { navigate, ui, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
@@ -28,6 +29,7 @@ import { ClaimConfirmStep, ClaimScreen, InvitationPasteSheet } from "./Claim";
 import { DashPayCard, defaultCardAction, moveToDashWallet } from "./DashPayCard";
 import { chooseName, identityCardAction } from "./MyProfile";
 import { RegistrationScreen, WizardSteps } from "./Registration";
+import { Sheet } from "../../components/sheet";
 
 function Intro() {
   useT();
@@ -47,10 +49,29 @@ function Intro() {
   );
 }
 
+function MixDashFirstSheet({ onClose, onStart }: { onClose: () => void; onStart: () => void }) {
+  return (
+    <Sheet title="Mix Dash First" width="small" testId="mix-dash-first" onClose={onClose}>
+      <p className="sheet-text">Mixing makes it harder to connect your DashPay identity to your wallet activity.</p>
+      <p className="sheet-text">You can start mixing now, or continue without mixing.</p>
+      <div className="sheet-actions">
+        <DashButton variant="tintedGray" data-testid="mix-dash-first-continue" onClick={onClose}>
+          Continue without mixing
+        </DashButton>
+        <DashButton variant="filledBlue" data-testid="mix-dash-first-start" onClick={onStart}>
+          Start mixing
+        </DashButton>
+      </div>
+    </Sheet>
+  );
+}
+
 export function JoinDashPayPage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const tr = useT();
   const invitation = useUi((s) => s.invitation);
   const b = useBackend();
+  const client = useQueryClient();
+  const coinJoin = useQuery({ queryKey: ["coinjoin", "status", walletId], queryFn: () => b.coinjoinStatus(walletId) });
   const wiz = useModel(wizardFor(b, walletId));
   const { inputs, retry } = useStatusInputs(walletId, network);
   const { status } = inputs;
@@ -61,6 +82,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const pools = usePoolBalances(walletId);
   const model = joinModel(inputs, quote?.totalDuffs ?? null, quote?.availableDuffs ?? null, shieldedFunds(readiness, known(pools.shielded) ? pools.shielded : null));
   const [sheet, setSheet] = useState<"voting" | "faq" | "invitation" | null>(null);
+  const [mixPrompt, setMixPrompt] = useState(false);
   // The row shown: this session's (until Done), else the one the status says goes on (D12), else
   // one that stopped for good with its funds committed, which the status no longer names but
   // which still blocks a start (D22).
@@ -96,6 +118,15 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   }, [wiz, missing, refetch]);
 
   const moveToCore = () => moveToDashWallet(b, walletId);
+  const beginIdentity = (waiting: boolean) => {
+    if (waiting) return wiz.begin({ kind: "core" }, "name", true);
+    wiz.begin({ kind: "core" }, "source", false);
+  };
+  const beginWithPrivacyPrompt = (waiting: boolean) => {
+    const status = coinJoin.data;
+    if (!status || status.state === "mixing" || status.balances.anonymizable <= 0) return beginIdentity(waiting);
+    setMixPrompt(true);
+  };
   const onAction = (kind: CardActionKind) => {
     if (kind === "chooseName" && inputs.main) return wiz.begin({ kind: "credits", identity: inputs.main.identity });
     if (identityCardAction(b, walletId, inputs.main, kind, model.kind === "card" ? model.card : null)) return;
@@ -229,7 +260,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
                 variant="filledBlue"
                 data-testid="join-create"
                 disabled={model.waiting && !waitingForSync}
-                onClick={() => wiz.begin({ kind: "core" }, waitingForSync ? "name" : "source", waitingForSync)}
+                onClick={() => beginWithPrivacyPrompt(waitingForSync)}
               >
                 {JOIN_COPY.create}
               </DashButton>
@@ -263,6 +294,21 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
           </p>
         )}
       </div>
+      {mixPrompt && (
+        <MixDashFirstSheet
+          onClose={() => {
+            setMixPrompt(false);
+            beginIdentity(waitingForSync);
+          }}
+          onStart={() => {
+            setMixPrompt(false);
+            void b.startMixing(walletId).finally(() => {
+              void client.invalidateQueries({ queryKey: ["coinjoin", "status", walletId] });
+              beginIdentity(waitingForSync);
+            });
+          }}
+        />
+      )}
       <div className="join-links">
         <DashButton variant="plainBlue" size="small" data-testid="join-voting-info" onClick={() => setSheet("voting")}>
           {JOIN_COPY.votingLink}
