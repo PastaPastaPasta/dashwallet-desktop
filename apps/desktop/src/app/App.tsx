@@ -366,7 +366,7 @@ function Shell() {
     const sync = { discreet, canLock, secretShown };
     const call = ++syncs.current;
     if (!secretShown) ui.set({ protection: "off" });
-    else if (ui.get().protection !== "on") ui.set({ protection: "pending" });
+    else if (ui.get().protection !== "on" && ui.get().protection !== "unavailable") ui.set({ protection: "pending" });
     const settle = (protection: "on" | "failed" | "unavailable") => {
       if (secretShown && call === syncs.current) ui.set({ protection });
     };
