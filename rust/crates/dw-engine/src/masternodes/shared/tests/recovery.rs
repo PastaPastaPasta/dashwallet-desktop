@@ -559,7 +559,7 @@ fn test_recovery_excludes_a_reservation_held_by_a_fork_kept_lock() {
             },
         );
         h.session_locks.insert(txid);
-        assert_eq!(h.truncate(&[txid], &[], &[], false), [txid]);
+        assert_eq!(h.truncate(&[txid], &[], false), [txid]);
     });
     assert_reserved_coin_excluded(&f, coin, ExclusionReason::ForkKeptLock);
     assert_abandon_cannot_spend(&f, &id);
