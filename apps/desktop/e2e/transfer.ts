@@ -534,8 +534,8 @@ export const TRANSFER_STATES: TransferState[] = [
       await expect(page.getByTestId("transfer-to")).toHaveAttribute("data-pool", "platform");
       await expect(page.getByTestId("transfer-body")).toContainText("Move Shielded funds to your Platform address.");
       await expect(page.getByTestId("transfer-unavailable")).toHaveCount(0);
-      // Platform → Shielded has no command: no swap.
-      await expect(page.getByTestId("transfer-swap")).toBeDisabled();
+      // Platform → Shielded is a compound route (testnet): swap works.
+      await expect(page.getByTestId("transfer-swap")).toBeEnabled();
     },
   },
   {
@@ -756,19 +756,15 @@ export const TRANSFER_STATES: TransferState[] = [
 
   // The sheet's own rows.
   {
-    id: "platformShielded-unsupported",
+    id: "platformShielded-compound",
     scenario: "funded",
     go: async (page) => {
       await openTransfer(page, "platformToCore");
       await page.getByTestId("transfer-to").click();
       await page.getByTestId("transfer-picker-shielded").click();
-      await expect(page.getByTestId("transfer-unavailable")).toHaveText("Moving from Platform to Shielded isn't available on desktop yet. Move the funds to your Dash wallet first, then to Shielded.");
-      // Information, not a failure: the hint style the other unavailable lines use.
-      await expect(page.getByTestId("transfer-unavailable")).toHaveClass("field-hint");
-      await expect(page.getByTestId("transfer-continue")).toHaveCount(0);
-      // Not a dead end: the picker still picks.
-      await page.getByTestId("transfer-from").click();
-      await expect(page.getByTestId("transfer-picker")).toBeVisible();
+      await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "platformToShielded");
+      await expect(page.getByTestId("transfer-body")).toContainText("two steps");
+      await expect(page.getByTestId("transfer-continue")).toBeVisible();
     },
   },
   {
