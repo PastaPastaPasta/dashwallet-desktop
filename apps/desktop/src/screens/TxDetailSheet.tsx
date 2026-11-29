@@ -25,6 +25,7 @@ import { findContact, subtitle } from "../contacts/model";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { contactListQuery, useContactsOwner } from "../contacts/queries";
+import { readTxNote, writeTxNote } from "../history/notes";
 import { FiatLine, timeText, useFiat } from "../fiat/rates";
 import { useDisplay } from "../format/display";
 import { t, useT } from "../i18n";
@@ -160,6 +161,33 @@ function LabelEditor({ walletId, txid, label }: { walletId: string; txid: string
           {problem}
         </span>
       )}
+    </form>
+  );
+}
+
+function NoteEditor({ walletId, txid }: { walletId: string; txid: string }) {
+  const id = useId();
+  const [text, setText] = useState(() => readTxNote(walletId, txid));
+  const [saved, setSaved] = useState(false);
+  return (
+    <form
+      className="label-editor card-l1"
+      data-testid="tx-detail-note"
+      onSubmit={(e) => {
+        e.preventDefault();
+        writeTxNote(walletId, txid, text);
+        setText(readTxNote(walletId, txid));
+        setSaved(true);
+      }}
+    >
+      <label htmlFor={id}>Private note</label>
+      <textarea id={id} data-testid="tx-note-input" value={text} placeholder="Add a private note" rows={3} onChange={(e) => { setText(e.target.value); setSaved(false); }} />
+      <span className="label-editor-row">
+        <DashButton type="submit" variant="tintedBlue" size="small" data-testid="tx-note-save">
+          Save note
+        </DashButton>
+        {saved && <span className="placeholder-note" role="status">Saved on this device.</span>}
+      </span>
     </form>
   );
 }
@@ -512,6 +540,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         {d.message && <DetailRow label="Message">{d.message}</DetailRow>}
       </dl>
       <LabelEditor key={`label-${d.txid}`} walletId={walletId} txid={d.txid} label={d.label} />
+      <NoteEditor key={`note-${d.txid}`} walletId={walletId} txid={d.txid} />
       <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} />
       <details className="disclosure card-l1" data-testid="tx-detail-technical">
         <summary>Details</summary>
