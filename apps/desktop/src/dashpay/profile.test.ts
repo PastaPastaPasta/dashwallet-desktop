@@ -106,7 +106,7 @@ describe("credits (IOS-069, AND-078)", () => {
   });
 
   it("a known balance before the cost table is read shows its credits (review m3)", () => {
-    expect(creditsModel(alice({ balance: "1845000000" }), credits({ costs: undefined }))).toMatchObject({ figure: "1,845,000,000 credits", estimate: null });
+    expect(creditsModel(alice({ balance: "1845000000" }), credits({ costs: undefined }))).toMatchObject({ figure: "0.01845 tDASH", estimate: null });
     expect(creditsModel(alice(), credits({ costs: undefined, discreet: true })).figure).toBe("***");
   });
 
@@ -114,10 +114,10 @@ describe("credits (IOS-069, AND-078)", () => {
     const amount = (duffs: number) => `${duffs} duffs`;
     const applied = { txid: "aa", state: { kind: "applied", creditsAdded: "4950000000", balance: "189450000000" } } as const;
     const balance = (costs: CostTable | undefined, discreet: boolean) => (c: string) => creditBalance(c, costs, discreet, amount, "***");
-    expect(outcomeText(applied, balance(undefined, false)).text).toBe("+4,950,000,000 credits. Your balance is 189,450,000,000 credits.");
-    expect(outcomeText(applied, balance(undefined, true)).text).toBe("+4,950,000,000 credits. Your balance is ***.");
-    expect(outcomeText(applied, balance(COSTS, false)).text).toBe("+4,950,000,000 credits. Your balance is 189450000 duffs.");
-    expect(outcomeText(applied, balance(COSTS, true)).text).toBe("+4,950,000,000 credits. Your balance is ***.");
+    expect(outcomeText(applied, balance(undefined, false)).text).toBe("+4950000. Your balance is 189450000 duffs.");
+    expect(outcomeText(applied, balance(undefined, true)).text).toBe("+4950000. Your balance is ***.");
+    expect(outcomeText(applied, balance(COSTS, false)).text).toBe("+4950000. Your balance is 189450000 duffs.");
+    expect(outcomeText(applied, balance(COSTS, true)).text).toBe("+4950000. Your balance is ***.");
   });
 
   it("C8 (D7): discreet mode masks the figure and the estimate", () => {
@@ -154,7 +154,7 @@ describe("credits (IOS-069, AND-078)", () => {
     expect(creditsModel(alice(), credits({ stuck: [{ step: "topup/1-1/funding", identityIndex: 1, identity: "Other", state: "maybeSent" }] })).stuck).toEqual([]);
   });
 
-  it("D8: a pending or stuck top-up of the identity, not another's, holds Top up (Home's Buy credits too)", () => {
+  it("D8: a pending or stuck top-up of the identity, not another's, holds Top up (Home's Top up too)", () => {
     const stuck = { step: "topup/0-1/funding", identityIndex: 0, identity: null, state: "maybeSent" as const };
     expect(holdsTopUp(alice(), [], [])).toBe(false);
     expect(holdsTopUp(alice(), [lock()], [])).toBe(true);
@@ -169,10 +169,10 @@ describe("credits (IOS-069, AND-078)", () => {
 });
 
 describe("the Home card's credits states (S19, S20, D8)", () => {
-  it("a named identity with low or empty credits has a Buy credits card; Join keeps saying joined", () => {
+  it("a named identity with low or empty credits has a Top up card; Join keeps saying joined", () => {
     const low = homeCard(statusInputs({ main: alice({ creditLevel: "low" }) }));
-    expect(low).toMatchObject({ state: "lowCredits", title: "Your credit balance is low", action: { kind: "buyCredits", label: "Buy credits" } });
-    expect(homeCard(statusInputs({ main: alice({ creditLevel: "empty" }) }))).toMatchObject({ state: "emptyCredits", title: "Your credit balance is fully depleted" });
+    expect(low).toMatchObject({ state: "lowCredits", title: "Your Platform balance is low", action: { kind: "buyCredits", label: "Top up" } });
+    expect(homeCard(statusInputs({ main: alice({ creditLevel: "empty" }) }))).toMatchObject({ state: "emptyCredits", title: "Your Platform balance is fully depleted" });
     expect(homeCard(statusInputs({}))).toBeNull();
     // Names not known yet: no card (DP1-08 D23).
     expect(homeCard(statusInputs({ main: alice({ creditLevel: "low", mainName: null, namesUpdating: true }) }))).toBeNull();
@@ -238,13 +238,13 @@ describe("the request card (IOS-068, AND-071)", () => {
     expect(requestModel("al", 5, undefined, false, none, date)).toMatchObject({ instant: false });
     const short = requestModel("al", 5, undefined, false, alice({ mainName: null, names: [], balance: "5" }), date, ON);
     expect(short).toMatchObject({ instant: false, short: true });
-    expect(short.lines.at(-1)).toBe("Not enough credits for an instant username.");
+    expect(short.lines.at(-1)).toBe("Your Platform balance cannot cover an instant username.");
     const failed = requestModel("al", 5, undefined, false, none, date, { ...ON, asked: { label: "al2", outcome: "failed" } });
     expect(failed).toMatchObject({ instant: false, failed: "al2" });
     expect(failed.lines.at(-1)).toBe(INSTANT_COPY.failure("al2"));
     const failedShort = requestModel("al", 5, undefined, false, alice({ mainName: null, names: [], balance: "5" }), date, { ...ON, asked: { label: "al2", outcome: "failed" } });
     expect(failedShort).toMatchObject({ instant: false, short: true, failed: null });
-    expect(failedShort.lines.slice(-2)).toEqual([INSTANT_COPY.failure("al2"), "Not enough credits for an instant username."]);
+    expect(failedShort.lines.slice(-2)).toEqual([INSTANT_COPY.failure("al2"), "Your Platform balance cannot cover an instant username."]);
     // Registrations not read yet: nothing offered.
     expect(requestModel("al", 5, undefined, false, none, date, { ...ON, asked: undefined })).toMatchObject({ instant: false, short: false, failed: null });
     const owned = requestModel("al", 5, contest({ temporaryName: "al2" }), false, alice({ mainName: "al2", names: ["al2"] }), date, { ...ON, asked: { label: "al2", outcome: "owned" } });

@@ -397,7 +397,7 @@ function CostLines({
   if (identity !== null)
     return (
       <>
-        <p className="registration-line">{credits.data ? REG_COPY.confirm.fromCredits(credits.data.maxCredits) : REG_COPY.confirm.quoting}</p>
+        <p className="registration-line">{credits.data ? REG_COPY.confirm.fromCredits(credits.data.maxCredits, inputs.amount) : REG_COPY.confirm.quoting}</p>
         {credits.data && contested && (
           <p className="registration-line" data-testid="registration-confirm-contested">
             {REG_COPY.confirm.contestedCredits}

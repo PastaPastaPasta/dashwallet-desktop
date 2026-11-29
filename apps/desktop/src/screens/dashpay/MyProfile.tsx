@@ -295,7 +295,7 @@ function Credits({
             <p className="profile-credits-line">{p.line}</p>
             {result?.txid === p.txid && (
               <p className={result.error ? "form-problem" : "form-ok"} role={result.error ? "alert" : "status"} data-testid="profile-pending-result">
-                {result.error ? topUpErrorText(result.error, inputs.amount, inputs.discreet) : result.outcome && outcomeText(result.outcome, () => "").title}
+                {result.error ? topUpErrorText(result.error, inputs.amount, inputs.discreet) : result.outcome && outcomeText(result.outcome, () => "", inputs.amount).title}
               </p>
             )}
           </div>

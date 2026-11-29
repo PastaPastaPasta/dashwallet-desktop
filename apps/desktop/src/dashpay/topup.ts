@@ -18,7 +18,7 @@ import { CREDITS_PER_DUFF } from "../api/pending";
 import { failureText, Model } from "../onboarding/model";
 import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
 import { messageTable, t } from "../i18n";
-import { creditCount } from "./profile";
+import { platformAmount as formatPlatformAmount } from "./profile";
 import { COPY, withTable } from "./status";
 import { platformHoldText } from "../api/platformHold";
 
@@ -56,7 +56,7 @@ export const TOPUP_COPY = withTable(messageTable("dashpay.topUp", ["title", "don
     below: (min: string) => t("dashpay.topUp.amount.below", { min }),
   }),
   confirm: withTable(top("confirm", ["message", "amount", "fee", "total", "quoting", "back", "pay"]), {
-    adds: (credits: string, estimate: string) => t("dashpay.topUp.confirm.adds", { credits, estimate }),
+    adds: (amount: string, estimate: string) => t("dashpay.topUp.confirm.adds", { amount, estimate }),
   }),
   running: top("running", ["title", "text"]),
   get repair() {
@@ -76,11 +76,11 @@ export type TopUpSource = "core" | "platform" | "shielded";
 export const platformAmount = (duffs: number | null): WithdrawAmount => (duffs === null ? { kind: "all" } : { kind: "credits", credits: String(BigInt(duffs) * CREDITS_PER_DUFF) });
 
 /** The outcome screens (T4–T7), and the result line of a pending row's Finish. */
-export function outcomeText(o: TopUpOutcome, balance: (credits: string) => string): { title: string; text: string } {
+export function outcomeText(o: TopUpOutcome, balance: (credits: string) => string, amount: (duffs: number) => string = (duffs) => String(duffs)): { title: string; text: string } {
   switch (o.state.kind) {
     case "applied":
     case "alreadyApplied": {
-      const added = o.state.kind === "applied" && o.state.creditsAdded !== null ? creditCount(o.state.creditsAdded) : null;
+      const added = o.state.kind === "applied" && o.state.creditsAdded !== null ? formatPlatformAmount(o.state.creditsAdded, amount) : null;
       const now = o.state.balance === null ? null : balance(o.state.balance);
       const text =
         added === null
@@ -88,8 +88,8 @@ export function outcomeText(o: TopUpOutcome, balance: (credits: string) => strin
             ? ""
             : t("dashpay.topUp.outcome.balance", { balance: now })
           : now === null
-            ? t("dashpay.topUp.outcome.plus", { credits: added })
-            : t("dashpay.topUp.outcome.plusBalance", { credits: added, balance: now });
+            ? t("dashpay.topUp.outcome.plus", { amount: added })
+            : t("dashpay.topUp.outcome.plusBalance", { amount: added, balance: now });
       return { title: t("dashpay.topUp.outcome.added"), text };
     }
     case "proofWaiting":

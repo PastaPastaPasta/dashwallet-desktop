@@ -91,7 +91,7 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
       for (const [id, shown] of [["pm-exit2", 1], ["pm-exit1", 0], ["pm-move", 1], ["pm-old", 0]] as const)
         await expect(page.locator(`button[data-txid="platform:moveToCore:${id}:unknown"] .tx-row-amount`)).toHaveCount(shown);
       // The top-up that did not land is not part of the doubt.
-      await expect(page.locator('button[data-txid="platform:toIdentity:pt-topup"]')).toContainText("Credit top-up from Platform");
+      await expect(page.locator('button[data-txid="platform:toIdentity:pt-topup"]')).toContainText("Platform top-up");
       await page.screenshot({ path: test.info().outputPath(`${theme}-activity-settled-unknown.png`), animations: "disabled", caret: "hide" });
 
       await page.locator('button[data-txid="platform:moveToCore:pm-old:unknown"]').click();

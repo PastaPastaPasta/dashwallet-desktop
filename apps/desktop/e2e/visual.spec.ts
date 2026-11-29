@@ -1110,7 +1110,7 @@ for (const theme of THEMES) {
     await shoot(page, "profile-extra-name-step", theme);
 
     await page.getByTestId("registration-next").click();
-    await expect(page.getByTestId("registration-cost")).toContainText("2,000,000,000 credits");
+    await expect(page.getByTestId("registration-cost")).toContainText("0.02 tDASH");
     await page.mouse.move(0, 0);
     await shoot(page, "profile-extra-name-confirm", theme);
 
@@ -1598,14 +1598,14 @@ const CONNECTED_APPS: Record<string, { scenario: string; extra?: string; reach: 
     scenario: "dashpay-connected-apps",
     reach: async (page) => {
       await page.getByTestId("connected-app-row").first().getByTestId("connected-app-disconnect").click();
-      await page.getByTestId("disconnect-fee").filter({ hasText: "in credits." }).waitFor();
+      await page.getByTestId("disconnect-fee").filter({ hasText: "DASH." }).waitFor();
     },
   },
   passphrase: {
     scenario: "dashpay-connected-apps",
     reach: async (page) => {
       await page.getByTestId("connected-app-row").first().getByTestId("connected-app-disconnect").click();
-      await page.getByTestId("disconnect-fee").filter({ hasText: "in credits." }).waitFor();
+      await page.getByTestId("disconnect-fee").filter({ hasText: "DASH." }).waitFor();
       await page.getByTestId("disconnect-confirm").click();
       await page.getByTestId("grant-sheet-field").waitFor();
     },
@@ -1614,7 +1614,7 @@ const CONNECTED_APPS: Record<string, { scenario: string; extra?: string; reach: 
     scenario: "dashpay-connected-apps",
     reach: async (page) => {
       await page.getByTestId("connected-app-row").first().getByTestId("connected-app-disconnect").click();
-      await page.getByTestId("disconnect-fee").filter({ hasText: "in credits." }).waitFor();
+      await page.getByTestId("disconnect-fee").filter({ hasText: "DASH." }).waitFor();
       await page.evaluate(() => {
         window.__dwFixture!.world.disconnectOutcome = "notConfirmed";
       });
@@ -1627,7 +1627,7 @@ const CONNECTED_APPS: Record<string, { scenario: string; extra?: string; reach: 
     scenario: "dashpay-connected-apps",
     reach: async (page) => {
       await page.getByTestId("connected-app-row").first().getByTestId("connected-app-disconnect").click();
-      await page.getByTestId("disconnect-fee").filter({ hasText: "in credits." }).waitFor();
+      await page.getByTestId("disconnect-fee").filter({ hasText: "DASH." }).waitFor();
       await page.getByTestId("disconnect-confirm").click();
       await authorize(page);
       await page.getByTestId("connected-apps-done").waitFor();

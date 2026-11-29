@@ -88,7 +88,7 @@ test("IOS-070 D1: Max withdraws everything but the fee to the receive address; t
   await authorize(page);
   await expect(page.getByTestId("withdraw-outcome-title")).toHaveText("Withdrawal queued");
   await expect(page.getByTestId("withdraw-outcome-text")).toContainText("1.8409981 tDASH is on its way to y");
-  await expect(page.getByTestId("withdraw-outcome-text")).toContainText("Your credit balance is 0.00 tDASH.");
+  await expect(page.getByTestId("withdraw-outcome-text")).toContainText("Your Platform balance is 0.00 tDASH.");
   await page.getByTestId("withdraw-done").click();
   await expect(page.getByTestId("withdraw-sheet")).toHaveCount(0);
   await expect(page.getByTestId("profile-credits-figure")).not.toHaveText(before!);
@@ -112,7 +112,7 @@ test("IOS-070: a partial withdrawal to a pasted address quotes the amount as ent
   await authorize(page);
   await expect(page.getByTestId("withdraw-outcome-text")).toContainText("0.4999981 tDASH is on its way to yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
   // The balance less the amount and the fee.
-  await expect(page.getByTestId("withdraw-outcome-text")).toContainText("Your credit balance is 1.341 tDASH.");
+  await expect(page.getByTestId("withdraw-outcome-text")).toContainText("Your Platform balance is 1.341 tDASH.");
 });
 
 test("IOS-070: the form checks the amount and the address before Continue", async ({ page }) => {
@@ -145,7 +145,7 @@ test("IOS-070: the quote refuses an amount outside Platform's range or past the 
   await page.getByTestId("withdraw-back").click();
   await page.getByTestId("withdraw-amount").fill("1.845");
   await page.getByTestId("withdraw-next").click();
-  await expect(page.getByTestId("withdraw-quote-error")).toContainText("Not enough credits: 1.849 tDASH needed with the fee");
+  await expect(page.getByTestId("withdraw-quote-error")).toContainText("Not enough Dash: 1.849 tDASH needed with the fee");
 });
 
 test("IOS-070 D7, D23: an unanswered withdrawal is not retried from the sheet and stays unconfirmed on My Profile", async ({ page }) => {
@@ -204,7 +204,7 @@ test("IOS-070: a withdrawal read back after an unanswered broadcast says the bal
   await toQuote(page);
   await page.getByTestId("withdraw-go").click();
   await authorize(page);
-  await expect(page.getByTestId("withdraw-outcome-text")).toContainText("Your credit balance updates shortly.");
+  await expect(page.getByTestId("withdraw-outcome-text")).toContainText("Your Platform balance updates shortly.");
 });
 
 test("IOS-070: no transfer key refuses with its reason", async ({ page }) => {
@@ -223,7 +223,7 @@ test("IOS-070 D11: recent withdrawals show their state; Withdraw needs a known b
   await expect(rows.nth(0)).toContainText("Pending");
   await expect(rows.nth(1)).toContainText("Pending");
   await expect(rows.nth(2)).toContainText("Sent");
-  await expect(rows.nth(3)).toContainText("Failed: the credits were not returned");
+  await expect(rows.nth(3)).toContainText("Failed: the Dash was not returned");
   await openProfile(page, "dashpay-credits-unknown");
   await expect(page.getByTestId("profile-withdraw")).toBeDisabled();
 });

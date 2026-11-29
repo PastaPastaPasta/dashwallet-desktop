@@ -14,7 +14,7 @@ import { useDebounced } from "../../app/useDebounced";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
-import { creditBalance, creditCount, estimateText } from "../../dashpay/profile";
+import { creditBalance, estimateText } from "../../dashpay/profile";
 import { useTopUpQuote } from "../../dashpay/profileQueries";
 import { amountCanChange, minTopUp, outcomeText, platformAmount, PRESETS, routesToRepair, TOPUP_COPY, topUpCredits, topUpErrorText, type TopUpFlow } from "../../dashpay/topup";
 import {
@@ -234,7 +234,7 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet }: { flow: TopUpF
               </dd>
             </div>
           </dl>
-          {costs && <p className="sheet-text">{TOPUP_COPY.confirm.adds(creditCount(q.credits), estimateText(q.credits, costs))}</p>}
+          {costs && <p className="sheet-text">{TOPUP_COPY.confirm.adds(amount(Number(BigInt(q.credits) / BigInt(costs.creditsPerDuff))), estimateText(q.credits, costs))}</p>}
         </>
       )}
       <div className="sheet-actions">
@@ -328,8 +328,8 @@ export function TopUpSheet({ flow, walletId, network, costs, name }: { flow: Top
   const { step } = flow;
   const balance = (credits: string) => creditBalance(credits, costs, discreet, amount, shown.masked());
   // A top-up from Platform answered `pending` may since have failed by height: Activity says.
-  const fromPlatform = step === "done" && flow.platformOutcome ? platformOutcomeText(liveOutcome(flow.platformOutcome, activity.data), balance, maxMasked(discreet, flow.duffs === null, shown.masked())) : null;
-  const done = fromPlatform ?? (step === "done" && flow.outcome ? outcomeText(flow.outcome, balance) : null);
+  const fromPlatform = step === "done" && flow.platformOutcome ? platformOutcomeText(liveOutcome(flow.platformOutcome, activity.data), balance, (d) => amount(d), maxMasked(discreet, flow.duffs === null, shown.masked())) : null;
+  const done = fromPlatform ?? (step === "done" && flow.outcome ? outcomeText(flow.outcome, balance, amount) : null);
   const errorText = flow.source === "platform" ? fromPlatformErrorText : topUpErrorText;
   return (
     <>

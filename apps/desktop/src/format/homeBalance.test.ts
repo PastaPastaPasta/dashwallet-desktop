@@ -77,9 +77,9 @@ describe("Home's balance", () => {
   it("names Shielded's pending credits on the Shielded row without changing its spendable amount", () => {
     const b = homeBalance(core, 0, COIN / 2);
     expect(shieldedDetails(null, fmt, "50000000000")).toBe("Pending history (in + out): 0.50");
-    expect(shieldedDetails({ count: 1, credits: "30000000999", duffs: 3 * COIN / 10 }, fmt, "50000000000")).toBe("Pending history (in + out): 0.50 · 30,000,000,999 credits held for a payment");
-    expect(shieldedDetails(null, fmt, "1")).toBe("Pending history (in + out): 1 credit");
-    expect(shieldedDetails(null, fmt, "1001")).toBe("Pending history (in + out): 1,001 credits");
+    expect(shieldedDetails({ count: 1, credits: "30000000999", duffs: 3 * COIN / 10 }, fmt, "50000000000")).toBe("Pending history (in + out): 0.50 · 0.30 held for a payment");
+    expect(shieldedDetails(null, fmt, "1")).toBe("Pending history (in + out): 0.00");
+    expect(shieldedDetails(null, fmt, "1001")).toBe("Pending history (in + out): 0.00");
     expect(b.pools.shielded).toBe(0);
     expect(POOL_ROWS.find((row) => row.pool === "platform")?.subtitle).toBe("Platform addresses");
   });

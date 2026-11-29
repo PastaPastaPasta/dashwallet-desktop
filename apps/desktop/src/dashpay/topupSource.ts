@@ -11,7 +11,7 @@ import type { TopUpFromPlatformOutcome } from "../api/generated/TopUpFromPlatfor
 import { creditsToDuffs } from "../api/pending";
 import { messageTable, t } from "../i18n";
 import { isHeldOp, preflightText } from "../platform/move";
-import { creditCount } from "./profile";
+import { platformAmount } from "./profile";
 import { PAY_WITH_COPY, type PaySource } from "./payWith";
 import { withTable } from "./status";
 import { topUpErrorText } from "./topup";
@@ -142,10 +142,12 @@ export const canPay = (rows: readonly SourceRow[], source: PaySource) => rows.fi
 /** What a top-up from Platform came to. "Nothing left" only when the engine says it can never
  * execute (`failed`, not `mayLand`): nothing was spent. Anything else not done or pending may
  * still go through, and offers "Move to Dash wallet". */
-export function platformOutcomeText(o: TopUpFromPlatformOutcome, balance: (credits: string) => string, masked: string | null = null): { title: string; text: string; move: boolean } {
+export function platformOutcomeText(o: TopUpFromPlatformOutcome, balance: (credits: string) => string, amountOrMasked: ((duffs: number) => string) | string | null = (duffs) => String(duffs), masked: string | null = null): { title: string; text: string; move: boolean } {
+  const amount = typeof amountOrMasked === "function" ? amountOrMasked : (duffs: number) => String(duffs);
+  if (typeof amountOrMasked !== "function" && amountOrMasked !== undefined) masked = amountOrMasked;
   if (o.state === "done") {
-    const added = masked ?? creditCount(o.credits);
-    const text = o.balance === null ? t("dashpay.topUp.outcome.plus", { credits: added }) : t("dashpay.topUp.outcome.plusBalance", { credits: added, balance: balance(o.balance) });
+    const added = masked ?? platformAmount(o.credits, amount);
+    const text = o.balance === null ? t("dashpay.topUp.outcome.plus", { amount: added }) : t("dashpay.topUp.outcome.plusBalance", { amount: added, balance: balance(o.balance) });
     return { title: t("dashpay.topUp.outcome.added"), text, move: false };
   }
   if (o.state === "pending") return { title: FROM_PLATFORM_COPY.pending.title, text: FROM_PLATFORM_COPY.pending.text, move: false };

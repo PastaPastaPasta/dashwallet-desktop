@@ -147,7 +147,7 @@ describe("C-funding F20: Confirm from the Shielded balance", () => {
       lines: [
         "0.03 tDASH leaves your Shielded balance.",
         "Network fee: about 0.003 tDASH.",
-        "Your identity starts with 0.027 tDASH in credits. The username and profile are paid from it, and about 0.02 tDASH stays as credits for contacts and profile changes.",
+        "Your identity starts with 0.027 tDASH. The username and profile are paid from it, and about 0.02 tDASH stays in the Platform balance for contacts and profile changes.",
         "0.07 tDASH returns to your Shielded balance after the next sync.",
       ],
       shortfall: null,
@@ -165,7 +165,7 @@ describe("C-funding F20: Confirm from the Shielded balance", () => {
   });
 
   it("drops the credits-left clause at or below zero", () => {
-    expect(confirmModel(shielded("0", "0"), amount).lines[2]).toBe("Your identity starts with 0.007 tDASH in credits. The username and profile are paid from it.");
+    expect(confirmModel(shielded("0", "0"), amount).lines[2]).toBe("Your identity starts with 0.007 tDASH. The username and profile are paid from it.");
   });
 
   it("a contested name adds the voting line", () => {
@@ -283,7 +283,7 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
   it("F22: a Platform run stopped by a changed plan says so in its own words and goes back to Confirm", () => {
     const changed = screenModel(row({ phase: "failed", waiting: null, fundsCommitted: false, fromPlatform: true, failure: failure("registration.quote_changed", { retryable: false }) }), I);
     expect([changed.kind, changed.title, ...changed.actions.map((a) => `${a.kind}:${a.label}`)]).toEqual(["failed", "Registration failed", "reconfirm:Review the cost"]);
-    expect(changed.lines).toEqual(["No identity was paid for. If you chose Move to Dash wallet for this registration, those credits are in your Dash wallet now, less that move's fee. Review the cost and confirm to try again."]);
+    expect(changed.lines).toEqual(["No identity was paid for. If you chose Move to Dash wallet for this registration, that Dash is in your Dash wallet now, less that move's fee. Review the cost and confirm to try again."]);
     expect(changed.lines).not.toContain(t("dashpay.registration.startError.quoteChanged"));
     expect(changed.lines.join(" ")).not.toContain("registration.quote_changed");
   });
@@ -358,7 +358,7 @@ describe("refusals of a start", () => {
   it("from the Platform balance, its own refusals say what the balance lacks or what holds it", () => {
     const short = appError("platform.insufficient_credits", { kind: "credits", needed: "2124500000", available: "1" });
     expect(startErrorText(short, amount, false, true)).toBe("You need at least 0.021245 tDASH to create this username.");
-    expect(startErrorText(short, amount)).toBe("The identity's credits do not cover this username.");
+    expect(startErrorText(short, amount)).toBe("The identity's Platform balance does not cover this username.");
     expect(startErrorText(appError("credits.move_pending", { kind: "artifact", artifact: "m" }), amount, false, true)).toBe(PAY_WITH_COPY.movePending);
     expect(startErrorText(appError("platform.feature_off", { kind: "feature", feature: "platform_registration" }), amount, false, true)).toBe(PAY_WITH_COPY.notOffered);
     expect(startErrorText(appError("registration.quote_changed"), amount, false, true)).toBe("The cost changed. Review it and confirm again. Nothing was paid.");
