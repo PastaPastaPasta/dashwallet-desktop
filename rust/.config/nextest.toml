@@ -1,0 +1,16 @@
+[test-groups]
+bringup-serial = { max-threads = 1 }
+runtime-serial = { max-threads = 1 }
+
+[profile.default]
+fail-fast = false
+test-threads = 8
+
+# These suites already serialize timing-sensitive tests within a libtest process.
+[[profile.default.overrides]]
+filter = 'package(=dw-engine) & binary(=e0_05_bringup)'
+test-group = 'bringup-serial'
+
+[[profile.default.overrides]]
+filter = 'package(=dw-engine) & test(/^platform::runtime_tests::/)'
+test-group = 'runtime-serial'
