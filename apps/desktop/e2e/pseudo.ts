@@ -61,17 +61,19 @@ export async function untranslated(page: Page, areas: string[], kind: PseudoKind
           if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: false })) continue;
           const catalog = kind === "long" ? /[⟦⟧]/.test(text) : text.includes("‮");
           if (catalog) continue;
-          // An identifier shows a shortened id and keeps the full id for copying and for
-          // the screen reader. Either form is data when the other is.
+          // An identifier shows `middleTruncate(id) + suffix` and keeps `id + suffix` for the
+          // screen reader. Either text is data when one of the id's two forms is, but only for a
+          // single-token id and a suffix with no letters, so no copy rides along with it.
           const ident = el.closest(".identifier");
           const also: string[] = [];
           if (ident) {
             const shown = ident.querySelector("[aria-hidden]")?.textContent?.trim() ?? "";
-            const full = (ident.querySelector(".sr-only")?.textContent ?? ident.getAttribute("title") ?? "").trim();
-            if (shown && full && (text === shown || text === full)) {
-              if (shown !== text) also.push(shown);
-              if (full !== text) also.push(full);
-            }
+            const full = ident.querySelector(".sr-only")?.textContent?.trim() ?? "";
+            const cut = shown.indexOf("…");
+            const suffix = cut === 8 ? shown.slice(cut + 8) : null;
+            const id = suffix !== null && full.endsWith(suffix) ? full.slice(0, full.length - suffix.length) : "";
+            const short = id.length > 16 ? `${id.slice(0, 8)}…${id.slice(-7)}` : "";
+            if (/^\S+$/.test(id) && short + suffix === shown && !/[A-Za-z]/.test(suffix ?? "") && (text === shown || text === full)) also.push(id, short);
           }
           out.push({ text, also });
         }
