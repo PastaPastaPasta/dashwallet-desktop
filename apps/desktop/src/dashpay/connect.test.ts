@@ -164,7 +164,7 @@ describe("helpers", () => {
       { kind: "documentType", contract: "c", documentType: "post" },
       { kind: "profile" },
     ];
-    const line = (level: ConnectBinding["level"]) => scopes.map((scope) => criticalText({ index: 0, primary: true, level, scope }));
+    const line = (level: ConnectBinding["level"]) => scopes.map((scope) => criticalText({ level, scope }));
     const tokens =
       "This key has critical access: it can do anything these contracts let your identity do, including sending the app's tokens your identity holds. The funding limit doesn't cap tokens.";
     const noTokens = "This key has critical access: within what it covers, it can do anything your identity can.";
@@ -181,7 +181,7 @@ describe("helpers", () => {
       { kind: "documentType", contract: "c", documentType: "post" },
       { kind: "profile" },
     ];
-    const line = (level: ConnectBinding["level"]) => scopes.map((scope) => tokenCostText({ index: 0, primary: true, level, scope }));
+    const line = (level: ConnectBinding["level"]) => scopes.map((scope) => tokenCostText({ index: 0, primary: true, level, scope, tokenCost: { kind: "unknown" } }));
     const spends = "Saving documents with this key can also spend tokens your identity holds, if the contract charges tokens for them. The funding limit doesn't apply to tokens.";
     expect(line("high")).toEqual([spends, spends, spends, spends, null]);
     expect(line("critical")).toEqual([null, null, spends, spends, null]);
@@ -189,7 +189,7 @@ describe("helpers", () => {
 
   it("pins the ruled group sentence, {admins, select}, as its two keys", () => {
     const group = { group: "g", owner: "o", admins: [] as string[], contracts: ["a", "b"], documentTypes: [], tokens: [] };
-    const row = (admins: string[]) => bindingText({ index: 2, primary: false, level: "high", scope: { kind: "group", group: { ...group, admins } } });
+    const row = (admins: string[]) => bindingText({ scope: { kind: "group", group: { ...group, admins } } });
     expect(row([])).toBe("A key for the app's contracts (2). The app's owner can add contracts to this group later, and this key will work for those too.");
     expect(row(["x"])).toBe("A key for the app's contracts (2). The app's owner and admins can add contracts to this group later, and this key will work for those too.");
   });
