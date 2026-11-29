@@ -1,4 +1,5 @@
 // Pay's coin control (U-05): a fee target's title, its time and its block count in one sentence.
+// The confirm sheet's fee mode label (QT-057).
 
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_PREFS, ui } from "../../app/ui";
@@ -17,6 +18,13 @@ describe("a fee target's title", () => {
       const title = targetTitle(n);
       expect(title).toMatch(/^⟦.+⟧$/);
       expect(title.match(/⟦/g)).toHaveLength(2);
+    }
+  });
+
+  it("shows all nine dash-qt targets", () => {
+    const targets = [2, 4, 6, 12, 24, 48, 144, 504, 1008];
+    for (const t of targets) {
+      expect(targetTitle(t)).toContain(`(${t} block`);
     }
   });
 });

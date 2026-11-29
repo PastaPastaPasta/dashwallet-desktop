@@ -237,6 +237,8 @@ export class IpcBackend implements Backend {
   importKeyMaterial = cmd.importKeyMaterial;
   coreMnemonicCompatibility = cmd.coreMnemonicCompatibility;
   exportForCore = cmd.exportForCore;
+  spendUnconfirmedChange = () => cmd.spendUnconfirmedChange();
+  setSpendUnconfirmedChange = cmd.setSpendUnconfirmedChange;
   dustProtection = () => cmd.dustProtection();
   setDustProtection = cmd.setDustProtection;
   nodeInfo = () => cmd.nodeInfo();

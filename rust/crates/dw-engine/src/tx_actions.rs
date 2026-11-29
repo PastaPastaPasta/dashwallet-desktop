@@ -799,6 +799,77 @@ pub(crate) mod finish_fault {
 /// the mark; one an earlier build wrote has none.
 pub(crate) const SENT_TX_PREFIX: &str = "senttx:";
 
+/// Settings key prefix (wallet scope) of a verified InstantSend lock a close
+/// could not store (#1270): `{"lock": <consensus hex>, "recordless": bool}`.
+/// The next start stores it before any history loads, then drops it.
+pub(crate) const PENDING_LOCK_PREFIX: &str = "pendinglock:";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedLock {
+    lock: String,
+    recordless: bool,
+}
+
+pub(crate) fn save_pending_lock(
+    appdb: &AppDb,
+    wallet: WalletId,
+    lock: &dashcore::InstantLock,
+    recordless: bool,
+) -> Result<(), dw_appdb::AppDbError> {
+    let saved = SavedLock {
+        lock: serialize_hex(lock),
+        recordless,
+    };
+    let value = serde_json::to_string(&saved).expect("a saved lock serializes");
+    appdb.set_setting_durable(
+        &wallet.to_string(),
+        &format!("{PENDING_LOCK_PREFIX}{}", lock.txid),
+        Some(&value),
+    )
+}
+
+/// `wallet`'s saved locks ([`PENDING_LOCK_PREFIX`]); one that does not read
+/// stays saved.
+pub(crate) fn saved_pending_locks(
+    appdb: &AppDb,
+    wallet: WalletId,
+) -> Vec<(dashcore::InstantLock, bool)> {
+    let rows = match appdb.settings_with_prefix_lossy(&wallet.to_string(), PENDING_LOCK_PREFIX) {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::warn!(%wallet, %error, "could not read saved InstantSend locks");
+            return Vec::new();
+        }
+    };
+    (rows.into_iter())
+        .filter_map(|(key, value)| {
+            let read = (|| {
+                let saved = serde_json::from_str::<SavedLock>(value.as_deref()?).ok()?;
+                let bytes = hex::decode(&saved.lock).ok()?;
+                let lock = deserialize::<dashcore::InstantLock>(&bytes).ok()?;
+                (key[PENDING_LOCK_PREFIX.len()..] == lock.txid.to_string())
+                    .then_some((lock, saved.recordless))
+            })();
+            if read.is_none() {
+                tracing::warn!(%wallet, %key, "a saved InstantSend lock does not read");
+            }
+            read
+        })
+        .collect()
+}
+
+pub(crate) fn drop_saved_pending_lock(
+    appdb: &AppDb,
+    wallet: WalletId,
+    txid: Txid,
+) -> Result<(), dw_appdb::AppDbError> {
+    appdb.set_setting_durable(
+        &wallet.to_string(),
+        &format!("{PENDING_LOCK_PREFIX}{txid}"),
+        None,
+    )
+}
+
 /// Settings key prefix of the wallet-scope reverse of an invoice binding
 /// (`invoice-tx:<txid>` = the invoice key), which wallet backups carry.
 pub(crate) const INVOICE_TX_PREFIX: &str = "invoice-tx:";
@@ -1305,6 +1376,42 @@ pub(crate) fn abandoned_txids(
             .into_iter()
             .filter_map(|(key, _)| Txid::from_str(&key[ABANDONED_PREFIX.len()..]).ok())
             .collect(),
+    )
+}
+
+/// The transaction ids of durable marks that can identify a recordless lock.
+pub(crate) fn lock_mark_ids(
+    appdb: &AppDb,
+    wallet: WalletId,
+) -> Result<HashSet<Txid>, dw_appdb::AppDbError> {
+    let scope = wallet.to_string();
+    let mut ids = HashSet::new();
+    for prefix in [ABANDONED_PREFIX, SENT_PREFIX, SENT_TX_PREFIX] {
+        ids.extend(
+            appdb
+                .settings_with_prefix_lossy(&scope, prefix)?
+                .into_iter()
+                .filter_map(|(key, _)| Txid::from_str(&key[prefix.len()..]).ok()),
+        );
+    }
+    Ok(ids)
+}
+
+pub(crate) fn has_recordless_lock_mark(
+    appdb: &AppDb,
+    wallet: WalletId,
+    txid: Txid,
+    unloaded: bool,
+) -> Result<bool, dw_appdb::AppDbError> {
+    let scope = wallet.to_string();
+    let abandoned = appdb
+        .setting_lossy(&scope, &format!("{ABANDONED_PREFIX}{txid}"))?
+        .is_some();
+    Ok(
+        (abandoned || (unloaded && has_sent_mark(appdb, wallet, txid)?))
+            && appdb
+                .setting_lossy(&scope, &format!("{DROPPED_PREFIX}{txid}"))?
+                .is_none(),
     )
 }
 
@@ -2610,9 +2717,9 @@ fn unknown_block(winner: Winner) -> Option<u32> {
 /// The coins of `root` that the detection saw key-wallet hold as spent by
 /// `winner`'s block, if key-wallet holds none of them so any more and
 /// `root` is still out of a block, not abandoned and not
-/// InstantSend-locked, key-wallet processed that block and none since the
-/// detection, and the detection saw no coin of `root` spent by another
-/// block (#818, Q89a).
+/// InstantSend-locked, key-wallet's processed height stayed the same
+/// since the detection, and the detection saw no coin of `root` spent by
+/// another block (#818, Q89a).
 /// The caller proves the block final under the wallet's own ChainLock with
 /// no truncation since the detection, and that key-wallet holds no record
 /// of `root`.
@@ -3896,8 +4003,7 @@ impl NetworkSession {
 
     /// [`beaten_unrecorded`] of `wallet` under the manager's read lock,
     /// each with its coins key-wallet holds as spent, at their blocks'
-    /// heights, when its winner is a block's spend the wallet does not know
-    /// ([`unknown_block`]); the truncations the hub had applied and
+    /// heights, when its winner is mined; the truncations the hub had applied and
     /// key-wallet's last processed height; and, with `stored`, the
     /// [`orphaned_unmined`] ones. `None` while the history is not whole.
     async fn find_dead(
@@ -3909,6 +4015,9 @@ impl NetworkSession {
         let wm = manager.wallet_manager_arc();
         let wm = wm.read().await;
         let info = wm.get_wallet_info(&wallet.0)?;
+        if self.hub.wallet_replaying_locks(&wallet) {
+            return None;
+        }
         let core = &info.core_wallet;
         let chainlock = self.chainlock_height(core);
         let truncations = self.hub.truncations();
@@ -3927,7 +4036,7 @@ impl NetworkSession {
             let beaten = beaten_unrecorded(&h.txs, recorded, observed, chainlock, pays_wallet);
             let beaten = (beaten.into_iter())
                 .map(|(t, w)| {
-                    let spent = match (unknown_block(w), h.txs.get(&t)) {
+                    let spent = match (w.mined, h.txs.get(&t)) {
                         (Some(_), Some(e)) => (e.tx.input.iter())
                             .map(|i| i.previous_output)
                             .filter_map(|o| observed.get(&o).map(|h| (o, *h)))
@@ -3991,7 +4100,9 @@ impl NetworkSession {
             return;
         };
         let _gate = self.hub.drop_gate.lock().await;
-        if self.hub.drop_registration(wallet) != Some(registration) {
+        if self.hub.drop_registration(wallet) != Some(registration)
+            || self.hub.wallet_replaying_locks(&wallet)
+        {
             return;
         }
         let truncations = self.hub.truncations();
@@ -5107,6 +5218,10 @@ impl NetworkSession {
             pause.release.notified().await;
         }
         let _gate = self.abandon_gate(wallet).write_owned().await;
+        if self.hub.wallet_replaying_locks(&wallet) {
+            out.deferred = true;
+            return Ok(BTreeSet::new());
+        }
         let wm = manager.wallet_manager_arc();
         let mut wm = wm.write().await;
         if self.hub.drop_registration(wallet) != Some(registration) {
@@ -5294,6 +5409,20 @@ impl NetworkSession {
                 links,
                 facts,
             );
+            // A finalized block may have pruned another input's observed
+            // spend without changing the processed height or emitting a
+            // wallet event. The remaining observations and a recheck's
+            // `forgotten` prove individual spends. Keep the payment if the
+            // drop would free another input on that evidence.
+            let plan = plan.filter(|p| {
+                p.freed.is_empty()
+                    || ((unrechecked || forgotten.is_empty())
+                        && (winner.mined.is_none() || chainlock.is_none())
+                        && !recheck.is_some_and(|r| {
+                            r.truncations == truncations
+                                && p.freed.iter().any(|o| r.spent.contains_key(o))
+                        }))
+            });
             (plan.map(|plan| (plan, origin)), winner, forgotten)
         });
         let Some((plan, origin)) = plan else {

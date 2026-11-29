@@ -10,6 +10,7 @@ import type { AuthGrant } from "../api/generated/AuthGrant";
 import type { CostTable } from "../api/generated/CostTable";
 import type { GrantRequest } from "../api/generated/GrantRequest";
 import type { PendingTopUp } from "../api/generated/PendingTopUp";
+import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome";
 import type { TopUpFromPlatformOutcome } from "../api/generated/TopUpFromPlatformOutcome";
 import type { TopUpFromPlatformQuote } from "../api/generated/TopUpFromPlatformQuote";
 import type { TopUpOutcome } from "../api/generated/TopUpOutcome";
@@ -21,10 +22,23 @@ import { messageTable, t } from "../i18n";
 import { platformAmount as formatPlatformAmount } from "./profile";
 import { COPY, withTable } from "./status";
 import { platformHoldText } from "../api/platformHold";
+import { shieldedSettled } from "../shielded/flow";
 
 export type TopUpApi = Pick<
   Backend,
-  "creditsTopUp" | "creditsTopUpFromPlatform" | "creditsResumeTopUp" | "creditsResolveTopUp" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly"
+  | "creditsTopUp"
+  | "creditsTopUpFromPlatform"
+  | "creditsResumeTopUp"
+  | "creditsResolveTopUp"
+  | "unshieldToPlatformQuote"
+  | "unshieldToPlatform"
+  | "platformAddressesSync"
+  | "authorize"
+  | "revokeGrant"
+  | "lockStatus"
+  | "paymentAuthentication"
+  | "unlock"
+  | "unlockMixingOnly"
 >;
 
 /** D5: the presets (duffs) and the custom amount's floor. */
@@ -33,6 +47,10 @@ const MIN_TOP_UP = 1_000_000;
 
 /** The custom amount's floor: 0.01 Dash, or the engine's if higher (D5). */
 export const minTopUp = (costs: Pick<CostTable, "topUpMinDuffs"> | undefined) => Math.max(MIN_TOP_UP, costs?.topUpMinDuffs ?? 0);
+
+/** Credits to unshield to Platform for a Shielded top-up of `duffs`: the top-up amount in credits
+ * plus overhead for the Platform top-up's fee band. */
+export const unshieldCreditsFor = (duffs: number): string => String(BigInt(duffs) * CREDITS_PER_DUFF + PLATFORM_TOPUP_OVERHEAD);
 
 /** What a top-up of `duffs` adds, as the quote estimates it: the lock in credits less the table's
  * fee, never below 0 (m4 §2.8). */
@@ -71,6 +89,14 @@ export type AmountChoice = { kind: "preset"; duffs: number } | { kind: "other"; 
 
 /** Where the top-up is paid from (C-routes D-C3): the Dash wallet, or the Platform addresses. */
 export type TopUpSource = "core" | "platform" | "shielded";
+
+/** Phase of a two-step Shielded top-up: `unshield` sends credits to Platform, then
+ * `platformTopUp` runs the existing top-up from Platform. `null` for a non-shielded source. */
+export type ShieldedPhase = "unshield" | "platformTopUp";
+
+/** Credits the Platform top-up's input 0 keeps (the fee band): enough overhead on top of the
+ * top-up credits so Platform can pay both the amount and its fee. */
+export const PLATFORM_TOPUP_OVERHEAD = 4_000_000n;
 
 /** What a top-up from Platform asks for: `duffs` in credits, or everything (`null`). */
 export const platformAmount = (duffs: number | null): WithdrawAmount => (duffs === null ? { kind: "all" } : { kind: "credits", credits: String(BigInt(duffs) * CREDITS_PER_DUFF) });
@@ -193,6 +219,11 @@ export class TopUpFlow extends Model {
   readonly answeredUnknown = new Set<string>();
   readonly grants: GrantModel;
 
+  /** Two-step Shielded top-up: which phase the flow is in. */
+  shieldedPhase: ShieldedPhase | null = null;
+  /** The unshield-to-platform outcome between phases, for resumability. */
+  unshieldOutcome: ShieldedSpendOutcome | null = null;
+
   constructor(
     private readonly api: TopUpApi,
     readonly walletId: string,
@@ -206,13 +237,17 @@ export class TopUpFlow extends Model {
   /** A result for `identity` that came while the sheet was hidden, not yet seen (D14): its page offers it.
    *  The flow is per wallet, so another main identity's page does not (D31): its Show would discard it. */
   unseenFor(identity: string): boolean {
-    return !this.open && !this.running && this.identity === identity && (this.step === "done" || this.step === "refused");
+    if (!this.open && !this.running && this.identity === identity) {
+      if (this.step === "done" || this.step === "refused") return true;
+      if (this.shieldedPhase === "platformTopUp") return true;
+    }
+    return false;
   }
 
-  /** Opens the sheet for `identity`: at T1, or where a running or unseen call is (D14). */
+  /** Opens the sheet for `identity`: at T1, or where a running, unseen, or between-phases call is (D14). */
   begin(identity: string) {
     this.open = true;
-    if (this.running || (this.identity === identity && (this.step === "done" || this.step === "refused"))) {
+    if (this.running || (this.identity === identity && (this.step === "done" || this.step === "refused" || this.shieldedPhase === "platformTopUp"))) {
       this.changed();
       return;
     }
@@ -224,6 +259,8 @@ export class TopUpFlow extends Model {
     this.outcome = null;
     this.platformOutcome = null;
     this.error = null;
+    this.shieldedPhase = null;
+    this.unshieldOutcome = null;
     this.changed();
   }
 
@@ -232,11 +269,13 @@ export class TopUpFlow extends Model {
     this.changed();
   }
 
-  /** "Pay with". Max is Platform's alone: leaving Platform goes back to the first preset. */
+  /** "Pay with". Max is Platform's alone: leaving Platform or Shielded goes back to the first preset. */
   chooseSource(source: TopUpSource) {
     if (this.running) return;
     this.source = source;
     if (source !== "platform" && this.choice.kind === "max") this.choice = { kind: "preset", duffs: PRESETS[0] };
+    this.shieldedPhase = null;
+    this.unshieldOutcome = null;
     this.changed();
   }
 
@@ -252,16 +291,18 @@ export class TopUpFlow extends Model {
     if (this.running) return;
     this.step = "amount";
     this.error = null;
+    this.shieldedPhase = null;
+    this.unshieldOutcome = null;
     this.grants.cancel();
     this.changed();
   }
 
-  /** Hides the sheet; a running call goes on and its result waits (D14). A result seen is
-   * dropped. */
+  /** Hides the sheet; a running call goes on and its result waits (D14). A shielded top-up
+   * between phases keeps its state so reopening picks up at step 2. */
   close() {
     this.open = false;
     if (!this.running) {
-      this.#dropResult();
+      if (this.shieldedPhase !== "platformTopUp") this.#dropResult();
       this.grants.cancel();
     }
     this.changed();
@@ -275,7 +316,11 @@ export class TopUpFlow extends Model {
   }
 
   #dropResult() {
-    if (this.step === "done" || this.step === "refused") this.step = "amount";
+    if (this.step === "done" || this.step === "refused") {
+      this.step = "amount";
+      this.shieldedPhase = null;
+      this.unshieldOutcome = null;
+    }
   }
 
   #settled(outcome: TopUpOutcome | null) {
@@ -314,12 +359,49 @@ export class TopUpFlow extends Model {
     }
   }
 
+  /** Confirm & pay from Shielded: step 1 unshields to Platform, step 2 tops up from
+   * Platform. The two steps each need a grant. The sheet can close between them. */
+  async payFromShielded(grant: GrantRequest): Promise<void> {
+    const { identity, duffs } = this;
+    if (this.running || this.rowRunning !== null || identity === null || duffs === null || this.source !== "shielded") return;
+    let ran = false;
+    this.running = true;
+    this.error = null;
+    this.shieldedPhase = "unshield";
+    this.changed();
+    try {
+      const credits = String(BigInt(duffs) * CREDITS_PER_DUFF + PLATFORM_TOPUP_OVERHEAD);
+      const got = await this.grants.withGrant(platformOp(grant), this.walletId, (g: AuthGrant) => {
+        ran = true;
+        this.step = "running";
+        this.changed();
+        return this.api.unshieldToPlatform(this.walletId, credits, null, g.id, false);
+      });
+      if (got) {
+        this.unshieldOutcome = got.value;
+        await this.api.platformAddressesSync(this.walletId).catch(() => {});
+        this.shieldedPhase = "platformTopUp";
+        this.step = "confirm";
+      } else {
+        this.step = "confirm";
+        this.shieldedPhase = "unshield";
+      }
+    } catch (e) {
+      this.error = e;
+      this.step = "refused";
+    } finally {
+      this.running = false;
+      if (ran) shieldedSettled();
+      this.changed();
+    }
+  }
+
   /** Confirm & pay from Platform: the quote's grant, then `top_up_from_platform` of the quoted
    * credits, Max included, with the quote's input 0 (the fee source and its claim), so the engine
    * credits what Confirm showed and takes the fee as it showed, or refuses. */
   async payFromPlatform({ credits, grant, inputs }: Pick<TopUpFromPlatformQuote, "credits" | "grant" | "inputs">): Promise<void> {
     const { identity } = this;
-    if (this.running || this.rowRunning !== null || identity === null || this.source !== "platform") return;
+    if (this.running || this.rowRunning !== null || identity === null || (this.source !== "platform" && this.shieldedPhase !== "platformTopUp")) return;
     let ran = false;
     this.running = true;
     this.error = null;
@@ -335,6 +417,7 @@ export class TopUpFlow extends Model {
       if (got) {
         this.platformOutcome = got.value;
         this.step = "done";
+        this.shieldedPhase = null;
       } else this.step = "confirm";
     } catch (e) {
       this.error = e;

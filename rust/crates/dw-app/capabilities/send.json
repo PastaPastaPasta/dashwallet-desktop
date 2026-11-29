@@ -29,6 +29,8 @@
     "allow-lock-outpoints",
     "allow-unlock-outpoints",
     "allow-locked-outpoints",
+    "allow-spend-unconfirmed-change",
+    "allow-set-spend-unconfirmed-change",
     "allow-dust-protection",
     "allow-set-dust-protection",
     "allow-fee-policy",

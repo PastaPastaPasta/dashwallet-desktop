@@ -382,13 +382,15 @@ impl Scenario {
 }
 
 impl Scenario {
-    /// A fork takes P's block away with no wallet event reaching the hub
-    /// (the history still shows P in its block), key-wallet scans back past
-    /// P's height, and a payment of one more coin in the next block sends
-    /// the hub a balance snapshot. That block's events may have the hub
-    /// find the fork itself (a balance read again, a reconcile), or not yet
-    /// (#1355): the restored coin must stay out either way.
-    fn silent_fork_caught_up(&self) {
+    /// A fork takes P's block away with no wallet event reaching the hub,
+    /// key-wallet scans back past P's height, and a payment of one more
+    /// coin in the next block sends the hub a balance snapshot. That block's
+    /// events may have the hub find the fork itself (a balance read again, a
+    /// reconcile), or not yet (#1355): the history still shows P in its
+    /// block or, when the engine has noticed the fork, back in the mempool,
+    /// and `a` is held either way. Returns, for P back in the mempool,
+    /// whether it is locked.
+    fn silent_fork_caught_up(&self) -> Option<bool> {
         use platform_wallet::key_wallet_manager::WalletInterface;
         let manager = self.session.manager().unwrap();
         self.engine.block_on(async {
@@ -405,6 +407,11 @@ impl Scenario {
         mined(&self.engine, &self.session, self.id, TIP + 2, vec![payment]);
         super::own_spend_balance_tests::reconciles_done(&self.engine, &self.session);
         self.session.hub.settle_rereads();
+        let entry = (self.session.hub.history.get(&self.id, &self.p.txid())).unwrap();
+        let back =
+            (entry.context.block_info().is_none()).then(|| crate::history::instant_locked(&entry));
+        eprintln!("silent fork caught up: P back in the mempool, locked: {back:?}");
+        back
     }
 
     /// Key-wallet holds `a` unspent, and `coins` coins besides it count:
@@ -467,7 +474,12 @@ fn a_locked_payment_still_mined_in_the_history_holds_its_restored_coin() {
     let s = scenario();
     s.hear_lock();
     s.mined();
-    s.silent_fork_caught_up();
+    let back = s.silent_fork_caught_up();
+    assert_ne!(
+        back,
+        Some(false),
+        "P back in the mempool keeps the lock heard"
+    );
     s.assert_a_held_out(12);
 }
 
@@ -784,6 +796,55 @@ fn a_lock_heard_before_scanning_its_funding_parent_keeps_the_payment_across_a_fo
     s.fund(funding);
     s.mined();
     s.fork();
+    s.assert_kept(true, TxActionRefusal::InstantLocked);
+}
+
+#[test]
+fn a_wallet_that_learns_an_input_after_the_lock_match_still_keeps_the_lock() {
+    let (s, funding) = before_funding();
+    let history = &s.session.hub.history;
+    let lock = s.lock();
+    let (reached, matched) = std::sync::mpsc::channel();
+    let (resume, release) = std::sync::mpsc::channel();
+    *history.pause_after_lock_match.lock().unwrap() = Some((reached, release));
+    std::thread::scope(|scope| {
+        let hearing = scope.spawn(|| {
+            history.note_instant_lock(&lock.txid, Some(&lock.inputs), |_| false, |_| false)
+        });
+        let signal = resume;
+        matched
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        s.fund(funding);
+        assert!(history.read_wallet(&s.id, |h| h.session_locks.contains(&lock.txid)));
+        signal.send(()).unwrap();
+        assert!(hearing.join().unwrap().0.is_empty());
+    });
+    s.mined();
+    s.fork();
+    s.assert_kept(true, TxActionRefusal::InstantLocked);
+}
+
+#[test]
+fn a_lock_match_racing_with_a_fork_keeps_the_payment_across_the_fork() {
+    let s = scenario();
+    s.mined();
+    let history = &s.session.hub.history;
+    let lock = s.lock();
+    let (reached, matched) = std::sync::mpsc::channel();
+    let (resume, release) = std::sync::mpsc::channel();
+    *history.pause_after_lock_match.lock().unwrap() = Some((reached, release));
+    std::thread::scope(|scope| {
+        let hearing = scope.spawn(|| {
+            history.note_instant_lock(&lock.txid, Some(&lock.inputs), |_| false, |_| false)
+        });
+        matched
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        s.fork();
+        resume.send(()).unwrap();
+        hearing.join().unwrap();
+    });
     s.assert_kept(true, TxActionRefusal::InstantLocked);
 }
 
