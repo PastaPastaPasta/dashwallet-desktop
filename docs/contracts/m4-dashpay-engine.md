@@ -3076,7 +3076,7 @@ impl DashPay {
 pub enum DashPayStatus {
     NoIdentity { reason: Option<NoIdentityReason> },
     Registering { draft: String },
-    ContestPending { identity: String, label: String, ends_at: Option<u64> },
+    ContestPending { identity: String, label: String, ends_at: Option<u64>, vote_poll_ms: Option<u64> },
     Ready { main: String },
     StartupIncomplete { startup: StartupStatus },
 }
