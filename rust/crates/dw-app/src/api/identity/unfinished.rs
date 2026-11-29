@@ -184,6 +184,11 @@ pub struct UnfinishedTransfers {
     /// The kinds that couldn't be checked: none of their locks is listed,
     /// the other kinds' are.
     pub unread: Vec<LockKind>,
+    /// The wallet is checking restored transfers with Platform in the
+    /// background: a restored lock listed Checking may not have been read
+    /// yet. Once false, a restored lock still Checking is one whose check
+    /// got no proved answer, and Check again is its way out.
+    pub checking: bool,
 }
 
 impl From<engine::UnfinishedTransfers> for UnfinishedTransfers {
@@ -192,6 +197,7 @@ impl From<engine::UnfinishedTransfers> for UnfinishedTransfers {
             locks: t.locks.into_iter().map(Into::into).collect(),
             complete: t.complete,
             unread: t.unread.into_iter().map(Into::into).collect(),
+            checking: t.checking,
         }
     }
 }

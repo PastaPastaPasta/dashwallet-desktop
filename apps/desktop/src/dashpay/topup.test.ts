@@ -115,10 +115,10 @@ describe("the top-up sheet (IOS-069, AND-078)", () => {
 
   it("T4–T7: the outcome screens", () => {
     const balance = (c: string) => `${c} cr`;
-    expect(outcomeText(applied, balance)).toEqual({ title: "Credits added", text: "+4,950,000,000 credits. Your balance is 189450000000 cr." });
+    expect(outcomeText(applied, balance)).toEqual({ title: "Funds added", text: "+4950000. Your balance is 189450000000 cr." });
     expect(outcomeText({ txid: "a", state: { kind: "proofWaiting" } }, balance).title).toBe("Payment sent");
-    expect(outcomeText({ txid: "a", state: { kind: "notApplied", error: "x" } }, balance).title).toBe("The credits were not added yet");
-    expect(outcomeText({ txid: "a", state: { kind: "consumptionUnknown", balance: null } }, balance).title).toBe("Check your credit balance");
+    expect(outcomeText({ txid: "a", state: { kind: "notApplied", error: "x" } }, balance).title).toBe("The funds were not added yet");
+    expect(outcomeText({ txid: "a", state: { kind: "consumptionUnknown", balance: null } }, balance).title).toBe("Check your Platform balance");
   });
 
   it("D17: refusal copy by code, DP3-04's gate codes included; discreet hides what is available", () => {

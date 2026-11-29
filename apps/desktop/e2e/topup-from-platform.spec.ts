@@ -104,7 +104,7 @@ for (const theme of THEMES) {
     await page.getByTestId("topup-pay").click();
     await authorize(page);
     await expect(sheet(page)).toHaveAttribute("data-outcome", "done");
-    await expect(page.getByTestId("topup-outcome-title")).toHaveText("Credits added");
+    await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
     await shot(page, theme, "platform-done");
     await page.getByTestId("topup-done").click();
 
@@ -121,8 +121,8 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("topup-quote")).toBeVisible();
     await page.getByTestId("topup-pay").click();
     await authorize(page);
-    await expect(page.getByTestId("topup-outcome-title")).toHaveText("The credits were not added yet");
-    await expect(page.getByTestId("topup-outcome-text")).toContainText("move these credits to your Dash wallet");
+    await expect(page.getByTestId("topup-outcome-title")).toHaveText("The funds were not added yet");
+    await expect(page.getByTestId("topup-outcome-text")).toContainText("move this Dash to your Dash wallet");
     await expect(page.getByTestId("topup-move-to-core")).toBeVisible();
     await shot(page, theme, "platform-held");
     expect(await seriousAxeViolations(page)).toEqual([]);
@@ -167,7 +167,7 @@ for (const theme of THEMES) {
     await page.getByTestId("topup-next").click();
     await page.getByTestId("topup-pay").click();
     await authorize(page);
-    await expect(page.getByTestId("topup-outcome-title")).toHaveText("Credits added");
+    await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
     expect(errors).toEqual([]);
   });
 
@@ -180,7 +180,7 @@ for (const theme of THEMES) {
     await page.getByTestId("topup-pay").click();
     await authorize(page);
     await expect(sheet(page)).toHaveAttribute("data-outcome", "done");
-    await expect(page.getByTestId("topup-outcome-title")).toHaveText("Credits added");
+    await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
     expect(errors).toEqual([]);
   });
 
@@ -217,7 +217,7 @@ for (const theme of THEMES) {
     await expect(sheet(page)).toHaveAttribute("data-outcome", "done");
     await page.getByTestId("topup-done").click();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "activity" }));
-    const row = page.locator('[data-txid^="platform:toIdentity:"]', { hasText: "Credit top-up from Platform" }).first();
+    const row = page.locator('[data-txid^="platform:toIdentity:"]', { hasText: "Platform top-up" }).first();
     await expect(row).toBeVisible();
     if (shots) {
       await fontsReady(page);

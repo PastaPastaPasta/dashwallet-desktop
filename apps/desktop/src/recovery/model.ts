@@ -62,7 +62,15 @@ export const RECOVERY_COPY = {
   get running() {
     return t("onboarding.unfinished.running");
   },
-  checking: (n: number) => t("onboarding.unfinished.checking", { count: n }),
+  /** Restored transfers whose check with the network got no answer: Check again is their way out. */
+  unchecked: (n: number) => t("onboarding.unfinished.unchecked", { count: n }),
+  /** While the wallet checks restored transfers with the network in the background. */
+  get verifying() {
+    return t("onboarding.unfinished.verifying");
+  },
+  /** A finish from the card that Platform proved: the lock's own amount, less the fee. */
+  added: (amount: string, kind: LockKind = "shielded") =>
+    kind === "platformAddress" ? t("onboarding.unfinished.addedPlatformAddress", { amount }) : t("onboarding.unfinished.addedShielded", { amount }),
   get finish() {
     return t("onboarding.unfinished.finish");
   },
@@ -155,7 +163,7 @@ export const RECOVERY_COPY = {
 export type CardAction = "finish" | "finishAll" | "checkAgain" | "recover" | "details" | "retry" | "dismiss";
 
 export interface CardView {
-  kind: "running" | "failed" | "ready" | "checking" | "recoverable" | "done";
+  kind: "running" | "failed" | "ready" | "verifying" | "checking" | "recoverable" | "done";
   text: string;
   /** The result line of the last Finish all, shown above the rest. */
   note: string | null;
@@ -236,7 +244,11 @@ export function failureStale(state: RecoveryState, data: UnfinishedTransfers | n
 
 /** The Home card, `null` for none. It shows when the list is read and complete and holds a restored
  * lock that is ready or checking, and while a finish from the card runs, failed or reported. Its
- * Finish all (`finish_asset_locks`) tries the ready locks only; checking ones keep Check again. */
+ * Finish all (`finish_asset_locks`) tries the ready locks and the restored checking ones (Platform
+ * refuses one it already used); the card's count and total name the ready ones. While
+ * the engine checks restored transfers in the background (`checking`), a checking lock may not have
+ * been read yet: the card says only that it is checking, with no count and no action. Once the check
+ * ended, a checking lock is one the network gave no answer for. */
 export function cardView(
   data: UnfinishedTransfers | null | undefined,
   state: RecoveryState,
@@ -256,7 +268,8 @@ export function cardView(
     const total = ready.reduce((n, l) => n + l.duffs, 0);
     return { kind: "ready", text: RECOVERY_COPY.several(ready.length, duffs(total), lockKinds(ready)), note, actions: ["finishAll", "details"], lock: null };
   }
-  if (checking.length > 0) return { kind: "checking", text: RECOVERY_COPY.checking(checking.length), note, actions: ["checkAgain", "details"], lock: null };
+  if (checking.length > 0 && data?.checking) return { kind: "verifying", text: RECOVERY_COPY.verifying, note, actions: [], lock: null };
+  if (checking.length > 0) return { kind: "checking", text: RECOVERY_COPY.unchecked(checking.length), note, actions: ["checkAgain", "details"], lock: null };
   const recoverable = restored.filter(partlyUsed).filter((l) => l.state === "recoverable");
   if (recoverable.length === 1) {
     const [lock] = recoverable;
@@ -347,6 +360,8 @@ export class RecoveryModel extends Model {
   /** The recover waiting for the user's confirmation. */
   asking: RecoverAsk | null = null;
   readonly grants: GrantModel;
+  /** How the card formats an amount, for a finish's done line; set by the card. */
+  duffs: ((d: number) => string) | null = null;
   /** A Finish's call has been pending for a second. */
   readonly preparing = new Preparing(() => this.changed());
 
@@ -479,7 +494,8 @@ export class RecoveryModel extends Model {
       if (got.value.kind === "notApplied") return { kind: "failed", error: engineError(got.value.error), retry: action };
     }
     const only = locks.length === 1 ? this.results.get(lockKey(locks[0]))?.result : undefined;
-    return only?.kind === "reportedUsed" ? { kind: "done", text: RECOVERY_COPY.sheet.done.reportedUsed } : { kind: "idle" };
+    if (only?.kind === "reportedUsed") return { kind: "done", text: RECOVERY_COPY.sheet.done.reportedUsed };
+    return only?.kind === "applied" && this.duffs ? { kind: "done", text: RECOVERY_COPY.added(this.duffs(locks[0].duffs), locks[0].kind) } : { kind: "idle" };
   }
 
   async #recover({ lock, credits }: RecoverAsk, since: number, started: () => void, touchedPlatform: () => void): Promise<RecoveryState> {

@@ -281,7 +281,7 @@ test("Shielded pending history and held notes keep their exact amounts through s
     f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
   });
   await expect(subtitle).toBeEmpty();
-  await expect(tooltip).toHaveText("Pending history (in + out): 150 credits · 30,000,000,999 credits held for a payment");
+  await expect(tooltip).toHaveText("Pending history (in + out): 0.00 tDASH · 0.30 tDASH held for a payment");
   await expect(row.locator(".amount-number")).toHaveText("1.25");
   await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("31.84698287 tDASH");
   expect(await strip.boundingBox()).toEqual(box);
@@ -335,7 +335,7 @@ test.describe("the voting card's instant username", () => {
 
   test("credits short: the short line, and Top up opens the top-up sheet", async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-contest-instant-short", "light"));
-    await expect(card(page)).toContainText("Not enough credits for an instant username.");
+    await expect(card(page)).toContainText("Your Platform balance cannot cover an instant username.");
     await expect(action(page)).toHaveText("Top up");
     await action(page).click();
     await expect(page.getByTestId("page-profile")).toBeVisible();

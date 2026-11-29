@@ -171,17 +171,30 @@ impl<L: ShieldedLib> LockKind for ShieldLocks<'_, L> {
         if lock.origin != LockOrigin::Restored {
             return None;
         }
-        match read_spent(self.session, self.wallet, self.lib, outpoint).await {
-            SpentRead::Consumed => {
-                locks::record(self.session, self.wallet, self.id(), Mark::Used, outpoint).await;
-                Some(LockFinish::ReportedUsed)
-            }
+        match self.check(outpoint).await {
+            SpentRead::Consumed => Some(LockFinish::ReportedUsed),
             SpentRead::Remaining { .. } => Some(LockFinish::NotApplied {
                 error: locks::PARTLY_USED.into(),
             }),
             SpentRead::Unspent => None,
             SpentRead::Unread => Some(LockFinish::Checking),
         }
+    }
+
+    /// A restored lock's read before its apply: proved used up is kept
+    /// [`Mark::Used`], a remainder [`Mark::Remaining`].
+    async fn check(&self, outpoint: OutPoint) -> SpentRead {
+        let spent = read_spent(self.session, self.wallet, self.lib, outpoint).await;
+        if spent == SpentRead::Consumed {
+            locks::record(self.session, self.wallet, self.id(), Mark::Used, outpoint).await;
+        }
+        spent
+    }
+
+    fn checked_unspent(&self) -> HashSet<OutPoint> {
+        (self.session.platform.auto_checks)
+            .of(self.wallet, self.id())
+            .unspent()
     }
 
     async fn credit_script(&self, outpoint: OutPoint) -> Option<ScriptBuf> {

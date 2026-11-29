@@ -17,7 +17,7 @@ import type { WithdrawOutcome } from "../api/generated/WithdrawOutcome";
 import { failureText, Model } from "../onboarding/model";
 import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
 import { messageTable, t } from "../i18n";
-import { creditCount, creditsToDuffs, PROFILE_COPY } from "./profile";
+import { creditsToDuffs, platformAmount } from "./profile";
 import { withTable } from "./status";
 import { platformOp } from "./topup";
 import { platformHoldText } from "../api/platformHold";
@@ -103,7 +103,7 @@ const listed = (list: Withdrawal[] | undefined) => (list ?? []).slice(0, RECENT_
 function rowAmount(w: Withdrawal, shown: number | null, amount: (duffs: number) => string): string | null {
   if (shown !== null) return amount(shown);
   if (w.credits === null) return null;
-  return PROFILE_COPY.credits.creditsOnly(creditCount(w.credits));
+  return platformAmount(w.credits, amount);
 }
 
 const rowTitle = (amount: string | null) => (amount === null ? t("dashpay.withdraw.recent.rowUnknown") : WITHDRAW_COPY.recent.row(amount));

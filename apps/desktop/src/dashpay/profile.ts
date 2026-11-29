@@ -6,6 +6,7 @@
 // (Android `strings-dashpay.xml`, the low-credit copy m4 item 44's), adapted (DP1-10 D-rows).
 
 import { hasCode } from "../api/backend";
+import { creditsToDuffsUp } from "../api/pending";
 import type { ContestStatus } from "../api/generated/ContestStatus";
 import type { CostTable } from "../api/generated/CostTable";
 import type { CreditLevelName } from "../api/generated/CreditLevelName";
@@ -50,7 +51,7 @@ export const PROFILE_COPY = withTable(
     contested: (label: string) => t("dashpay.profile.contested", { username: at(label) }),
     credits: withTable(cr("", ["title", "unknown", "unknownLine", "updating", "topUp", "toppingUp", "pendingFirst", "unseen", "showResult"]), {
       /** m3: the balance while the cost table, which turns it into Dash, is not read. */
-      creditsOnly: (credits: string) => t("dashpay.credits.only", { credits }),
+      creditsOnly: (amount: string) => t("dashpay.credits.only", { amount }),
       estimate: (requests: string, updates: string) => t("dashpay.credits.estimate", { requests, updates }),
       low: cr("low", ["title", "text"]),
       empty: cr("empty", ["title", "text"]),
@@ -178,6 +179,10 @@ export const creditsToDuffs = (credits: string | bigint, costs: Pick<CostTable, 
 /** A count of credits, grouped as the formatting locale groups it. */
 export const creditCount = (credits: string | bigint) => new Intl.NumberFormat(formatLocale(undefined)).format(BigInt(credits));
 
+/** A Platform amount in the wallet's configured display unit. */
+export const platformAmount = (credits: string | bigint, amount: (duffs: number) => string) =>
+  amount(creditsToDuffsUp(credits));
+
 /** Android's `buy_credits_estimated_items` (D6): how many contact requests and profile updates
  * `credits` pay for. */
 export function estimateText(credits: string | bigint, costs: CostTable): string {
@@ -245,7 +250,7 @@ export const holdsTopUp = (main: IdentitySummary, pending: PendingTopUp[], stuck
 /** A credit balance as shown (D29, D30): the amount once the cost table is read, raw credits until then; masked only in Discreet Mode. */
 export function creditBalance(credits: string, costs: CostTable | undefined, discreet: boolean, amount: (duffs: number) => string, masked: string): string {
   if (discreet) return masked;
-  return costs ? amount(creditsToDuffs(credits, costs)) : PROFILE_COPY.credits.creditsOnly(creditCount(credits));
+  return costs ? amount(creditsToDuffs(credits, costs)) : platformAmount(credits, amount);
 }
 
 /** The credits block (C1–C8). */

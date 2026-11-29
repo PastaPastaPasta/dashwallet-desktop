@@ -98,7 +98,7 @@ describe("refusals", () => {
     );
     expect(connectErrorText(err("connect.network"), "testnet")).toBe("Couldn't check this request with Platform. Try again.");
     expect(connectErrorText(err("connect.credits", { kind: "credits", needed: "120000000", available: "4000000" }), "testnet")).toBe(
-      "Your identity needs 116,000,000 more in credits to add these keys. Top it up, then try again.",
+      "Your identity needs 116000 more to add these keys. Top up its Platform balance, then try again.",
     );
     expect(connectErrorText(err("platform.unavailable"), "testnet")).toContain("Make sure Dash Platform is on and connected");
     expect(connectErrorText(err("platform.restored"), "testnet")).toContain("Finish checking the restored wallet data");
@@ -724,10 +724,10 @@ describe("the flow over the fixture", () => {
   it("a credit shortfall keeps the sheet open, Approve off", async () => {
     const { flow } = await open("credits");
     expect([flow.phase, flow.quote]).toEqual(["sheet", null]);
-    expect(connectErrorText(flow.quoteError, "testnet")).toMatch(/^Your identity needs [\d,]+ more in credits/);
+    expect(connectErrorText(flow.quoteError, "testnet")).toMatch(/^Your identity needs \d+ more to add these keys/);
     await flow.requote();
     expect([flow.phase, flow.quote, flow.quoting]).toEqual(["sheet", null, false]);
-    expect(connectErrorText(flow.quoteError, "testnet")).toMatch(/^Your identity needs [\d,]+ more in credits/);
+    expect(connectErrorText(flow.quoteError, "testnet")).toMatch(/^Your identity needs \d+ more to add these keys/);
   });
 
   it("carries token-cost state on the sheet: none for ok, named for tokenCost, unknown for tokenCostUnknown", async () => {

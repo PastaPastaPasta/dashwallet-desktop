@@ -927,7 +927,7 @@ test.describe("Activity", () => {
     await page.getByTestId("tx-abandon").click();
     await page.getByTestId("tx-abandon-confirm").click();
     await expect(page.getByTestId("tx-action-note")).toHaveText(
-      "This payment can't be abandoned, because it pays for a Platform transfer, credit top-up or username registration that hasn't finished. DashPay Desktop sends it again until that finishes.",
+      "This payment can't be abandoned, because it pays for a Platform transfer, Platform top-up or username registration that hasn't finished. DashPay Desktop sends it again until that finishes.",
     );
     await expect(page.getByTestId("tx-detail")).not.toContainText("Abandoned");
     expect(errors).toEqual([]);

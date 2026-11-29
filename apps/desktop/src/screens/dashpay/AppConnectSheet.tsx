@@ -7,13 +7,15 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ConnectBinding } from "../../api/generated/ConnectBinding";
 import type { ConnectGroup } from "../../api/generated/ConnectGroup";
+import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { hasCode } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { Sheet } from "../../components/sheet";
-import { bindingText, CONNECT_STEPS, ConnectFlow, connectErrorText, criticalText, expiryDays, limitText, quotedLimit, tokenCostText, type ConnectStepsState } from "../../dashpay/connect";
-import { creditCount } from "../../dashpay/profile";
+import { bindingText, CONNECT_STEPS, ConnectFlow, connectErrorText, criticalText, expiryDays, limitText, tokenCostText, type ConnectStepsState } from "../../dashpay/connect";
+import { platformAmount } from "../../dashpay/profile";
+import { useDisplay } from "../../format/display";
 import { shortId } from "../../contacts/model";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -140,8 +142,10 @@ function BindingRow({ flow, binding }: { flow: ConnectFlow; binding: ConnectBind
   );
 }
 
-function SheetStep({ flow, network }: { flow: ConnectFlow; network: string }) {
+function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo }) {
   const t = useT();
+  const shown = useDisplay(network);
+  const amount = (duffs: number) => `${shown.compact(duffs)} ${shown.name}`;
   const id = useId();
   const sheet = flow.sheet!;
   const limitProblem = flow.limitValid() ? null : t("dashpay.connect.limitInvalid", { max: limitText(sheet.maxFundingLimit) });
@@ -214,7 +218,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: string }) {
           <div className="detail-row">
             <dt className="detail-label">{t("dashpay.connect.limit")}</dt>
             <dd className="detail-value mono" data-testid="connect-limit-confirm">
-              {quotedLimit(flow.quote)}
+              {platformAmount(flow.quote.budgets.reduce((sum, b) => sum + BigInt(b), 0n), amount)}
             </dd>
           </div>
         )}
@@ -228,7 +232,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: string }) {
       {flow.quoteError !== null ? (
         <div className="connect-quote-problem">
           <p className="form-problem" role="alert" data-testid="connect-quote-error">
-            {connectErrorText(flow.quoteError, network)}
+            {connectErrorText(flow.quoteError, network.dirName, amount)}
           </p>
           {flow.quote === null && (
             <DashButton variant="tintedBlue" size="small" type="button" data-testid="connect-quote-retry" disabled={flow.busy} onClick={() => flow.retryQuote()}>
@@ -238,7 +242,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: string }) {
         </div>
       ) : (
         <p className="sheet-text" role="status" data-testid="connect-fee">
-          {flow.quote ? t("dashpay.connect.fee", { amount: creditCount(flow.quote.fee) }) : flow.quoting && <span className="spinner" aria-hidden="true" />}
+          {flow.quote ? t("dashpay.connect.fee", { amount: platformAmount(flow.quote.fee, amount) }) : flow.quoting && <span className="spinner" aria-hidden="true" />}
         </p>
       )}
       <div className="sheet-actions">
@@ -300,8 +304,10 @@ function EndActions({ flow, primary, noReturn }: { flow: ConnectFlow; primary?: 
   );
 }
 
-function Body({ flow, network }: { flow: ConnectFlow; network: string }) {
+function Body({ flow, network }: { flow: ConnectFlow; network: NetworkInfo }) {
   const t = useT();
+  const shown = useDisplay(network);
+  const amount = (duffs: number) => `${shown.compact(duffs)} ${shown.name}`;
   const returnFailed = flow.returnFailed && flow.returnsTo !== null && (
     <p className="form-problem" role="alert" data-testid="connect-return-failed">
       {t("dashpay.connect.err.returnFailed", { host: flow.returnsTo })}
@@ -319,7 +325,7 @@ function Body({ flow, network }: { flow: ConnectFlow; network: string }) {
       return (
         <>
           <p className="form-problem" role="alert" data-testid="connect-refusal">
-            {connectErrorText(flow.error, network)}
+            {connectErrorText(flow.error, network.dirName, amount)}
           </p>
           {returnFailed}
           <EndActions flow={flow} noReturn={hasCode(flow.error, "connect.answered")} />
@@ -371,7 +377,7 @@ function Body({ flow, network }: { flow: ConnectFlow; network: string }) {
 }
 
 /** The sheet of the request `linkId`, for the wallet `walletId`; `onClose` once it closed. */
-export function AppConnectSheet({ walletId, linkId, returnsTo, network, onClose }: { walletId: string; linkId: string; returnsTo: string | null; network: string; onClose: () => void }) {
+export function AppConnectSheet({ walletId, linkId, returnsTo, network, onClose }: { walletId: string; linkId: string; returnsTo: string | null; network: NetworkInfo; onClose: () => void }) {
   const t = useT();
   const backend = useBackend();
   const [flow] = useState(() => new ConnectFlow(backend, walletId, linkId, returnsTo, onClose));

@@ -231,11 +231,17 @@ export const onboarding = {
     severalToPlatformAddress: "{count} transfers to your Platform address ({total}) were funded on Core, and this wallet hasn't seen them added on Platform. Finishing adds each at most once.",
     severalToShielded: "{count} transfers to Shielded ({total}) were funded on Core, and this wallet hasn't seen them added on Platform. Finishing adds each at most once.",
     running: "Finishing…",
-    /** "Check again" in these lines names the `checkAgain` button: keep the two the same. */
-    checking: {
-      one: "{count} transfer may already be finished. Choose Check again to confirm it. If its amount wasn't added yet, Check again tries to add it. If it still shows Checking, try again later.",
-      other: "{count} transfers may already be finished. Choose Check again to confirm them. If an amount wasn't added yet, Check again tries to add it. If any still show Checking, try again later.",
+    /** "Check again" in these lines names the `checkAgain` button: keep the two the same. Transfers the
+     * wallet's own check with the network didn't settle. */
+    unchecked: {
+      one: "{count} transfer still needs to be checked with the network. Choose Check again to check it now. If its amount wasn't added yet, Check again tries to add it.",
+      other: "{count} transfers still need to be checked with the network. Choose Check again to check them now. If an amount wasn't added yet, Check again tries to add it.",
     },
+    /** While the wallet checks transfers a restore found with the network, on its own. */
+    verifying: "Checking transfers from before the restore with the network…",
+    /** A finish Platform confirmed: the transfer's own amount, which Platform's fee comes out of. */
+    addedShielded: "Your {amount} transfer was added to Shielded, less Platform's fee.",
+    addedPlatformAddress: "Your {amount} transfer was added to your Platform address, less Platform's fee.",
     finish: "Finish",
     finishAll: "Finish all",
     checkAgain: "Check again",

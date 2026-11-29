@@ -28,5 +28,5 @@ export async function openConnect(page: Page, outcome: ConnectOutcome, theme: Th
 
 /** The sheet with its quote read: Approve is on. */
 export async function quoted(page: Page) {
-  await page.getByTestId("connect-fee").filter({ hasText: "in credits" }).waitFor();
+  await page.getByTestId("connect-fee").filter({ hasText: "DASH" }).waitFor();
 }
