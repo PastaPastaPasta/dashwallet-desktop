@@ -158,7 +158,7 @@ test("contested extra username: shows voting notice, contest-fund credit preview
   // No instant-name offer sheet for an identity that already owns a username.
   await expect(page.getByTestId("instant-offer")).toHaveCount(0);
   await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2 · Confirm");
-  await expect(page.getByTestId("registration-cost")).toContainText("20.02 tDASH");
+  await expect(page.getByTestId("registration-cost")).toContainText("up to 0.22 tDASH");
   await expect(page.getByTestId("registration-confirm-contested")).toBeVisible();
   await expect(page.getByTestId("registration-pay")).toBeDisabled();
 

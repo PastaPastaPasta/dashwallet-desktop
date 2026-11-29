@@ -165,6 +165,13 @@ export const dashpay = {
     /** As `shortfallBoth` in discreet mode, which shows the price but no balance. */
     shortfallBothDiscreet: "You need at least {amount} to create a username. Neither your Dash wallet nor your Shielded balance has enough.",
     create: "Create username",
+    mixFirst: {
+      title: "Mix Dash First",
+      message: "Mixing makes it harder to connect your DashPay identity to your wallet activity. You can start mixing now, or continue without mixing.",
+      continue: "Continue without mixing",
+      start: "Start mixing",
+      error: "Could not start mixing. Try again or continue without mixing.",
+    },
     watchOnly: "A watch-only wallet cannot join DashPay. Restore the wallet from its recovery phrase to join.",
     joinedAs: "You have joined DashPay as {username}.",
     joined: "You have joined DashPay.",
@@ -679,7 +686,25 @@ export const dashpay = {
     },
     /** Why a "Pay with" source cannot pay, where it differs from the other sheets' reasons. */
     source: {
-      shieldedNotOffered: "Paying from Shielded isn't available here yet.",
+      shieldedNotOffered: "Paying from Shielded isn't available on this network yet.",
+      shieldedEmpty: "Your Shielded balance is empty.",
+      shieldedAbsent: "Shielded is not available.",
+    },
+    /** A two-step top-up from Shielded: unshield to Platform, then top up from Platform.
+     * `amount` and `fee` are amounts with units; `identity` is the username or "your identity". */
+    fromShielded: {
+      confirm: "Move {amount} from Shielded to your Platform address, then top up {identity}. The Shielded pool fee is about {fee}.",
+      amount: "To Platform",
+      fee: "Shielded pool fee",
+      total: "Total from Shielded",
+      running: {
+        title: "Moving to Platform",
+        text: "Moving funds from Shielded to your Platform address. This may take a moment while the proof is generated.",
+      },
+      done: {
+        title: "Funds on Platform",
+        text: "Your Shielded funds arrived at your Platform address. Topping up your identity now.",
+      },
     },
     /** As `transfer.status`, for a top-up from the Platform addresses. */
     status: {

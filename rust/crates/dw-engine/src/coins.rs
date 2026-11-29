@@ -1311,7 +1311,11 @@ impl NetworkSession {
         // is confirmed or InstantSend-locked.
         if !spend_unconfirmed_change {
             for coin in &mut snapshot.coins {
-                if coin.is_change && coin.utxo.is_trusted && !coin.utxo.is_confirmed && !coin.utxo.is_instantlocked {
+                if coin.is_change
+                    && coin.utxo.is_trusted
+                    && !coin.utxo.is_confirmed
+                    && !coin.utxo.is_instantlocked
+                {
                     coin.utxo.is_trusted = false;
                 }
             }
