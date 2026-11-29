@@ -474,14 +474,18 @@ impl WalletState {
         let b = Excluded::subtract(&self.balance, Some(&self.excluded.balance));
         // Before the CoinJoin view is computed: the CoinJoin accounts'
         // spendable balance (an upper bound of the fully mixed one).
-        let coinjoin = self.fully_mixed.unwrap_or_else(|| {
-            self.accounts
-                .iter()
-                .filter(|(t, _)| matches!(t, AccountType::CoinJoin { .. }))
-                .map(|(t, b)| Excluded::subtract(b, self.excluded.accounts.get(t)))
-                .map(|b| b.confirmed().saturating_add(b.unconfirmed()))
-                .sum()
-        });
+        let coinjoin = if self.excluded.fork_restores_unknown {
+            0
+        } else {
+            self.fully_mixed.unwrap_or_else(|| {
+                self.accounts
+                    .iter()
+                    .filter(|(t, _)| matches!(t, AccountType::CoinJoin { .. }))
+                    .map(|(t, b)| Excluded::subtract(b, self.excluded.accounts.get(t)))
+                    .map(|b| b.confirmed().saturating_add(b.unconfirmed()))
+                    .sum()
+            })
+        };
         let held = self.restore_held.min(b.confirmed());
         WalletBalances {
             confirmed: b.confirmed() - held,
@@ -531,7 +535,7 @@ pub(crate) fn process_to(
 }
 
 /// What a fork truncation dropped ([`SessionHub::apply_truncation`]).
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub(crate) struct Truncated<'a> {
     /// Transactions recorded in blocks above the height, gone.
     pub removed: &'a [Txid],
@@ -2227,6 +2231,22 @@ impl SessionHub {
         }
     }
 
+    /// Reconcile a fork before overwriting the wallet's pre-fork coin read.
+    /// The caller holds the manager lock across both.
+    pub(crate) fn observe_coins(&self, id: WalletId, core: &ManagedWalletInfo) {
+        self.detect_truncation(id, core);
+        let processed = core.last_processed_height();
+        self.update_wallet_state(id, |s| {
+            s.processed_height = s.processed_height.max(processed)
+        });
+        let released = self
+            .history
+            .with_wallet(id, |h| h.fork_restores.record_read(core));
+        if released && let Some(reread) = self.balance_reread.get() {
+            reread(id);
+        }
+    }
+
     /// Applies the balances of `core`, read from the manager under its
     /// lock, with the excluded coins' share and what of it the restore
     /// holds keep back, unless the wallet is unloaded; announces them when
@@ -2490,7 +2510,7 @@ impl SessionHub {
         balance: &WalletCoreBalance,
         accounts: &BTreeMap<AccountType, WalletCoreBalance>,
     ) -> bool {
-        let detected = matches!(found.restored, ForkRestorations::Detected(_));
+        let detected = matches!(found.restored, ForkRestorations::Detected { .. });
         // The spends observed above the height went with the fork.
         if let Some(observed) = lock(&self.observed_spends).get_mut(&id) {
             observed.retain(|_, h| *h <= height);
@@ -2683,9 +2703,6 @@ impl SessionHub {
         let height = (lost_at.into_iter().chain(vanished))
             .map(|h| h.saturating_sub(1))
             .fold(processed, u32::min);
-        let unspent: Vec<_> = (funding.iter())
-            .flat_map(|account| account.utxos.keys().copied())
-            .collect();
         self.apply_truncation(
             &truncating,
             id,
@@ -2693,7 +2710,10 @@ impl SessionHub {
             Truncated {
                 removed: &removed,
                 unconfirmed: &unconfirmed,
-                restored: ForkRestorations::Detected(&unspent),
+                restored: ForkRestorations::Detected {
+                    core,
+                    prior: hub_processed,
+                },
                 regained,
             },
             &core.balance(),
@@ -3819,6 +3839,7 @@ mod tests {
                 balance: WalletCoreBalance::new(3 * COIN, 0, 0, 0),
                 accounts: BTreeMap::from([(account, WalletCoreBalance::new(3 * COIN, 0, 0, 0))]),
                 pending: 0,
+                fork_restores_unknown: false,
                 coins: BTreeMap::from([
                     (held, (account, share, crate::ExclusionReason::RescanHold)),
                     (free, (account, share, crate::ExclusionReason::RescanHold)),
