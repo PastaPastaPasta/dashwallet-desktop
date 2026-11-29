@@ -121,8 +121,12 @@ export function ConfirmSheet({
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  /** A contact payment's prepare is out: it waits, up to a minute, for the contact's data to be
-   * checked (H-09). */
+  const [countdown, setCountdown] = useState(actions.send ? 3 : 0);
+  useEffect(() => {
+    if (countdown <= 0) return;
+    const id = window.setTimeout(() => setCountdown((n) => n - 1), 1000);
+    return () => window.clearTimeout(id);
+  }, [countdown]);
   const [checkingContact, setCheckingContact] = useState(false);
   /** When the vault takes the next attempt (ms since epoch), as on the lock screen; null: now. */
   const [retryAt, setRetryAt] = useState<number | null>(null);
@@ -232,7 +236,7 @@ export function ConfirmSheet({
     }
   };
   const sendOnce = async () => {
-    if (!actions.send || busy || !policyKnown || !waitKnown || retryAt !== null) return;
+    if (!actions.send || busy || !policyKnown || !waitKnown || retryAt !== null || countdown > 0) return;
     if (prompt === "passphrase" && passphrase === "") {
       setError(t("pay.confirm.needPassphrase"));
       return;
@@ -588,8 +592,12 @@ export function ConfirmSheet({
             </DashButton>
           )}
           {actions.send && (
-            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" disabled={busy || !policyKnown || !waitKnown || retryAt !== null} why={busy ? null : retryAt !== null ? t("pay.confirm.waitMoment") : t("pay.confirm.checkingNetwork")}>
-              {busy ? (checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending")) : contact?.acceptsToo ? t("pay.confirm.acceptAndPay") : t("pay.confirm.send")}
+            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" disabled={busy || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
+              {busy
+                ? (checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending"))
+                : contact?.acceptsToo
+                  ? countdown > 0 ? t("pay.confirm.acceptAndPayCountdown", { secs: String(countdown) }) : t("pay.confirm.acceptAndPay")
+                  : countdown > 0 ? t("pay.confirm.sendCountdown", { secs: String(countdown) }) : t("pay.confirm.send")}
             </DashButton>
           )}
         </div>
