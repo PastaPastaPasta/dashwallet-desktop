@@ -49,13 +49,14 @@ targets:
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         NSHumanReadableCopyright: Copyright © 2026 Dash Core Group. MIT licence.
         # dash: payment URIs open the Send page (QT-150). The other Dash
-        # schemes (pay, dashwallet, dashpay, dashid, dash-key, dash-st) are
-        # registered when their handlers exist.
+        # schemes (pay, dashwallet, dashpay, dashid, dash-st) are registered
+        # when their handlers exist.
         CFBundleURLTypes:
           - CFBundleURLName: org.dashfoundation.DashWallet.payment
             CFBundleTypeRole: Viewer
             CFBundleURLSchemes:
               - dash
+              - dash-key
     entitlements:
       path: DashWallet/DashWallet.entitlements
       properties:
