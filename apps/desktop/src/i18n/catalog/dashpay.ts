@@ -179,6 +179,7 @@ export const dashpay = {
       title: "Private funding readiness",
       ready: "Shielded funds are ready to pay for this identity.",
       waiting: "Shielded funds need a little more preparation before they can pay for this identity.",
+      poolNotes: "{notes} / {required} Shielded notes",
       checks: {
         poolActive: { title: "Shielded pool", ready: "Available", notReady: "Unavailable on this network" },
         featureOn: { title: "Private registration", ready: "Supported", notReady: "Not supported on this network" },

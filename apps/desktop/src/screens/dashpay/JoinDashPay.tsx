@@ -69,7 +69,6 @@ function MixDashFirstSheet({ onClose, onContinue, onStart, problem, busy }: { on
   );
 }
 
-const READINESS_CHECKS: ShieldedCheckName[] = ["poolActive", "featureOn", "denomination", "balance", "noUnsettledSpend", "synced", "rested", "poolSize"];
 const READINESS_COPY = {
   poolActive: { get title() { return t("dashpay.join.shieldedReadiness.checks.poolActive.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.poolActive.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.poolActive.notReady"); } },
   featureOn: { get title() { return t("dashpay.join.shieldedReadiness.checks.featureOn.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.featureOn.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.featureOn.notReady"); } },
@@ -92,7 +91,7 @@ function ShieldedReadinessCard({ readiness }: { readiness: ShieldedReadiness }) 
         {ready ? tr("dashpay.join.shieldedReadiness.ready") : tr("dashpay.join.shieldedReadiness.waiting")}
       </p>
       <ul className="join-shielded-checks" role="list">
-        {READINESS_CHECKS.map((name) => {
+        {readiness.checks.map(({ check: name }) => {
           const ok = checkState(name);
           const copy = READINESS_COPY[name];
           return (
@@ -103,7 +102,7 @@ function ShieldedReadinessCard({ readiness }: { readiness: ShieldedReadiness }) 
           );
         })}
       </ul>
-      {readiness.poolNotes !== null && <p className="field-hint" data-testid="join-shielded-pool-notes">{readiness.poolNotes} / {readiness.poolRequired} Shielded notes</p>}
+      {readiness.poolNotes !== null && <p className="field-hint" data-testid="join-shielded-pool-notes">{tr("dashpay.join.shieldedReadiness.poolNotes", { notes: readiness.poolNotes, required: readiness.poolRequired })}</p>}
     </section>
   );
 }
