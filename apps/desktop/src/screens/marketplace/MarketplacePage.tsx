@@ -70,7 +70,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
                     disabled={search.isFetchingNextPage}
                     data-testid="marketplace-load-more"
                   >
-                    {search.isFetchingNextPage ? t("common.loading") : t("marketplace.loadMore")}
+                    {search.isFetchingNextPage ? t("marketplace.loading") : t("marketplace.loadMore")}
                   </DashButton>
                 </li>
               )}

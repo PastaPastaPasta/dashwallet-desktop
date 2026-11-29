@@ -2,7 +2,6 @@
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { MarketplaceName } from "../api/generated/MarketplaceName";
-import type { MarketplaceHistoryEvent } from "../api/generated/MarketplaceHistoryEvent";
 import { useBackend } from "../api/queries";
 import { useDebounced } from "../app/useDebounced";
 
