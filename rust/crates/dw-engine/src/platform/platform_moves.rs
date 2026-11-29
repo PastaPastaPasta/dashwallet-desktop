@@ -4956,6 +4956,9 @@ pub(crate) async fn run(
     let proved_version = (session.platform.enabled())
         .then(|| session.platform.protocol.observed())
         .flatten();
+    if matches!(target, Target::Core(_)) {
+        super::shielded::move_progress::advance(crate::MoveStage::BuildPlatformWithdrawal);
+    }
     pre_check(
         target,
         &inputs,
@@ -5098,6 +5101,9 @@ pub(crate) async fn run(
         moves[at].state = PlatformActivityState::Failed;
         moves[at].can_land = false;
     } else {
+        if matches!(target, Target::Core(_)) {
+            super::shielded::move_progress::advance(crate::MoveStage::ConfirmPlatformWithdrawal);
+        }
         // Done only on its proved nonces, whatever the call answered.
         let signed = moves[at].inputs.iter().filter_map(|i| parse(&i.address));
         match read(session, net, signed.collect(), false).await {

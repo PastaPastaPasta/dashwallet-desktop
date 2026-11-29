@@ -14,6 +14,7 @@ import { base64ToBytes, bytesToBase64 } from "../app/files";
 import { messageTable, t } from "../i18n";
 import { Model } from "../onboarding/model";
 import { GrantModel } from "../tools/grant";
+import { identityShortfall } from "./topup";
 import { cropRect, initialView, type CropView } from "./crop";
 import { withTable } from "./status";
 
@@ -195,6 +196,7 @@ export class EditProfileModel extends Model {
   saving: "upload" | "publish" | null = null;
   /** The last save's refusal (E7); a new save or edit of the form keeps it until the next save. */
   error: string | null = null;
+  shortfall: bigint | null = null;
   asking: Asking | null = null;
   readonly grants: GrantModel;
   /** Moves on every reset and step change: a prepare that answers after it is dropped. */
@@ -253,7 +255,7 @@ export class EditProfileModel extends Model {
 
   /** D8 */
   get canSave(): boolean {
-    return this.open && this.saving === null && !this.preparing && this.step === "form" && this.dirty && !this.nameOver && !this.messageOver && !this.empty;
+    return this.open && this.saving === null && this.shortfall === null && !this.preparing && this.step === "form" && this.dirty && !this.nameOver && !this.messageOver && !this.empty;
   }
 
   /** The picture sources may be offered (D5, D13): files only with an upload host. */
@@ -406,6 +408,7 @@ export class EditProfileModel extends Model {
     const since = this.grants.epoch;
     this.saving = this.#uploadNeeded() ? "upload" : "publish";
     this.error = null;
+    this.shortfall = null;
     this.changed();
     try {
       if (!(await this.#upload())) return;
@@ -434,11 +437,17 @@ export class EditProfileModel extends Model {
         // Nothing is left to save when the other device's profile is already the user's.
         if (!this.dirty) this.error = EDIT_COPY.errors.conflictMatches;
       }
-      if (!this.error && !this.#candidateGone(e)) this.error = saveErrorText(e);
+      this.shortfall = identityShortfall(e);
+      if (this.shortfall === null && !this.error && !this.#candidateGone(e)) this.error = saveErrorText(e);
     } finally {
       this.saving = null;
       this.changed();
     }
+  }
+
+  dismissTopUp() {
+    this.shortfall = null;
+    this.changed();
   }
 
   /** ×, Esc, the scrim, Cancel (D11): a question when there are changes; nothing while saving. */
@@ -503,6 +512,7 @@ export class EditProfileModel extends Model {
     this.preparing = false;
     this.pictureError = null;
     this.error = null;
+    this.shortfall = null;
     this.asking = null;
     this.grants.cancel();
   }

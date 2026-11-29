@@ -7,7 +7,7 @@ use crate::{
 };
 
 use super::{ShieldOutcome, ShieldState, ShieldedError, ShieldedSpendState};
-use crate::platform::PlatformError;
+use crate::platform::{CreditsError, PlatformError};
 
 tokio::task_local! {
     static MOVE_PROGRESS: Option<Arc<MoveProgress>>;
@@ -70,6 +70,53 @@ pub(in crate::platform) async fn report<T>(
     call: impl Future<Output = Result<T, ShieldedError>>,
     outcome: impl FnOnce(&T) -> MoveProgressStatus,
 ) -> Result<T, ShieldedError> {
+    report_scoped(
+        session,
+        wallet,
+        id,
+        call,
+        |result, stage, refreshed| match result {
+            Ok(_) if stage == MoveStage::RefreshShielded && !refreshed => {
+                MoveProgressStatus::Pending
+            }
+            Ok(value) => outcome(value),
+            Err(ShieldedError::Platform(PlatformError::BroadcastUnknown { .. })) => {
+                MoveProgressStatus::Pending
+            }
+            Err(error) => MoveProgressStatus::Failed {
+                code: error.code().into(),
+            },
+        },
+    )
+    .await
+}
+
+pub(in crate::platform) async fn report_credits<T>(
+    session: &NetworkSession,
+    wallet: WalletId,
+    id: Option<u32>,
+    call: impl Future<Output = Result<T, CreditsError>>,
+    outcome: impl FnOnce(&T) -> MoveProgressStatus,
+) -> Result<T, CreditsError> {
+    report_scoped(session, wallet, id, call, |result, _, _| match result {
+        Ok(value) => outcome(value),
+        Err(CreditsError::Platform(
+            PlatformError::BroadcastUnknown { .. } | PlatformError::WillBeSent { .. },
+        )) => MoveProgressStatus::Pending,
+        Err(error) => MoveProgressStatus::Failed {
+            code: error.code().into(),
+        },
+    })
+    .await
+}
+
+async fn report_scoped<T, E>(
+    session: &NetworkSession,
+    wallet: WalletId,
+    id: Option<u32>,
+    call: impl Future<Output = Result<T, E>>,
+    status: impl FnOnce(&Result<T, E>, MoveStage, bool) -> MoveProgressStatus,
+) -> Result<T, E> {
     let Some(id) = id else { return call.await };
     let progress = Arc::new(MoveProgress {
         sink: Arc::clone(&session.sink),
@@ -85,22 +132,10 @@ pub(in crate::platform) async fn report<T>(
         .stage
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    let status = match &result {
-        Ok(_)
-            if stage == MoveStage::RefreshShielded
-                && !progress.refreshed.load(Ordering::Relaxed) =>
-        {
-            MoveProgressStatus::Pending
-        }
-        Ok(value) => outcome(value),
-        Err(ShieldedError::Platform(PlatformError::BroadcastUnknown { .. })) => {
-            MoveProgressStatus::Pending
-        }
-        Err(error) => MoveProgressStatus::Failed {
-            code: error.code().into(),
-        },
-    };
-    progress.emit(stage, status);
+    progress.emit(
+        stage,
+        status(&result, stage, progress.refreshed.load(Ordering::Relaxed)),
+    );
     result
 }
 

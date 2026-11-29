@@ -223,7 +223,7 @@ pub(crate) fn known_index(status: LockStatus, identity_index: u32) -> Option<u32
 /// DashPay receiving).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Spendable {
-    /// What the engine lets a funding spend: the coins it auto-selects.
+    /// Confirmed and InstantSend-locked coins eligible for asset-lock funding.
     pub(crate) duffs: u64,
     /// Every coin of the sources, user-locked ones too: the library does
     /// not know the engine's locks, so the fee bound counts them all.
@@ -3691,7 +3691,7 @@ fn spendable_of(snapshot: &crate::coins::CoinSnapshot) -> Spendable {
     };
     for c in snapshot.coins.iter().filter(|c| c.send_account) {
         out.inputs += 1;
-        if c.auto_selectable(snapshot.height) {
+        if c.asset_lock_selectable(snapshot.height) {
             out.duffs = out.duffs.saturating_add(c.utxo.value());
         }
     }

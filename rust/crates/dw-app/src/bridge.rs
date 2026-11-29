@@ -350,13 +350,18 @@ mirror_enum!(NoticeCode => NoticeCodeName {
 pub enum MoveStage {
     CheckTransfer,
     CoreAssetLock,
+    ConfirmCoreLock,
     ShieldedProof,
+    BuildPlatformWithdrawal,
     PlatformSubmission,
+    ConfirmPlatformWithdrawal,
+    CreditPlatform,
     RefreshShielded,
 }
 
 mirror_enum!(dw_engine::MoveStage => MoveStage {
-    CheckTransfer, CoreAssetLock, ShieldedProof, PlatformSubmission, RefreshShielded
+    CheckTransfer, CoreAssetLock, ConfirmCoreLock, ShieldedProof, BuildPlatformWithdrawal,
+    PlatformSubmission, ConfirmPlatformWithdrawal, CreditPlatform, RefreshShielded
 });
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]

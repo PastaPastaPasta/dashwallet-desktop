@@ -151,6 +151,9 @@ async fn send<S: Signer<PlatformAddress>>(
     .await?;
     check(&unsigned, version)?;
     let signed = build(spend, inputs, fee_strategy, signer, version).await?;
+    if matches!(spend, Spend::Withdrawal(_)) {
+        super::shielded::move_progress::advance(crate::MoveStage::PlatformSubmission);
+    }
     let (result, metadata) = signed
         .broadcast_and_wait_for_affected_state_with_metadata::<StateTransitionProofResult>(
             sdk, None,

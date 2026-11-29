@@ -227,8 +227,12 @@ impl EngineEvent {
 pub enum MoveStage {
     CheckTransfer,
     CoreAssetLock,
+    ConfirmCoreLock,
     ShieldedProof,
+    BuildPlatformWithdrawal,
     PlatformSubmission,
+    ConfirmPlatformWithdrawal,
+    CreditPlatform,
     RefreshShielded,
 }
 
