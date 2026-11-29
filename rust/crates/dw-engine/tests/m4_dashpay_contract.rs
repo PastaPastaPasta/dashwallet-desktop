@@ -208,6 +208,7 @@ const FACADE: &[&str] = &[
     "flows.rs",
     "identity.rs",
     "invitations.rs",
+    "marketplace.rs",
     "names.rs",
     "notifications.rs",
     "payments.rs",
