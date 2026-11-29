@@ -138,7 +138,7 @@ const STATES: Record<string, State> = {
     },
   },
   unsupported: {
-    scenario: "funded",
+    scenario: "transfer-mainnet",
     go: async (page) => {
       await openTransfer(page, "platformToCore");
       await page.getByTestId("transfer-to").click();
