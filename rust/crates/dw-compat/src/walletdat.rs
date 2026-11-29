@@ -78,6 +78,8 @@ pub enum WalletDatError {
     WrongPassphrase,
     /// Legacy wallet with no HD chain to restore from.
     NoHdChain,
+    /// A file has more standalone plaintext keys than the importer can check.
+    TooManyPlainKeys,
     /// Legacy HD seed whose length the importer cannot store.
     SeedLength(usize),
     /// A legacy wallet with more than [`MAX_LEGACY_CHAIN_KEYS`] keys on one
@@ -96,6 +98,10 @@ impl std::fmt::Display for WalletDatError {
             Self::PassphraseRequired => f.write_str("passphrase required"),
             Self::WrongPassphrase => f.write_str("wrong passphrase"),
             Self::NoHdChain => f.write_str("no HD chain"),
+            Self::TooManyPlainKeys => write!(
+                f,
+                "more than {MAX_PLAIN_KEYS} standalone keys cannot be checked"
+            ),
             Self::SeedLength(n) => write!(f, "HD seed is {n} bytes"),
             Self::RangeTooLarge => write!(
                 f,
@@ -285,6 +291,8 @@ struct Gather {
     key_pubs: Vec<Vec<u8>>,
     /// A `key` or `wkey` record was read.
     plain_key: bool,
+    plain_keys: usize,
+    skipped_labels: u32,
 }
 
 /// The records of a wallet.dat an import uses, not yet decrypted.
@@ -292,6 +300,8 @@ pub struct SqliteWallet {
     pub flags: u64,
     pub descriptors: Vec<DescriptorRecord>,
     pub address_book: Vec<AddressBookEntry>,
+    /// Address-book records beyond the import cap. They do not carry funds.
+    pub address_book_skipped: u32,
     /// `activeexternalspk` / `activeinternalspk` descriptor ids.
     pub active_external: Option<[u8; 32]>,
     pub active_internal: Option<[u8; 32]>,
@@ -821,7 +831,7 @@ fn bip32_master(seed: &[u8]) -> Result<(Zeroizing<[u8; 32]>, [u8; 33]), WalletDa
 }
 
 fn pubkey_matches(secret: &[u8; 32], pubkey: &[u8]) -> bool {
-    let Some(sk) = EcdsaSecretKey::from_bytes(secret).ok() else {
+    let Some(sk) = EcdsaSecretKey::from_bytes(secret).ok().map(Zeroizing::new) else {
         return false;
     };
     let pk = sk.public_key();
@@ -996,6 +1006,7 @@ fn empty_wallet() -> SqliteWallet {
         flags: 0,
         descriptors: Vec::new(),
         address_book: Vec::new(),
+        address_book_skipped: 0,
         active_external: None,
         active_internal: None,
         coinjoin_salt: None,
@@ -1019,6 +1030,8 @@ fn finish(w: &mut SqliteWallet, gather: Gather) -> Result<(), WalletDatError> {
         hd_pubs,
         key_pubs,
         plain_key,
+        skipped_labels,
+        ..
     } = gather;
     for (address, label) in names {
         note_network(w, &address)?;
@@ -1029,6 +1042,7 @@ fn finish(w: &mut SqliteWallet, gather: Gather) -> Result<(), WalletDatError> {
             purpose,
         });
     }
+    w.address_book_skipped = skipped_labels;
     let encrypted = !w.master_keys.is_empty()
         || !w.crypted_keys.is_empty()
         || w.legacy.as_ref().is_some_and(|c| c.crypted);
@@ -1208,12 +1222,13 @@ fn parse_record(
             } else {
                 &mut g.purposes
             };
-            book.insert(address, text);
-            if book.len() > MAX_ADDRESS_BOOK_ENTRIES {
-                return Err(WalletDatError::Unsupported(
-                    "the wallet has more address-book entries than can be restored".into(),
-                ));
+            if book.len() >= MAX_ADDRESS_BOOK_ENTRIES {
+                if kind == b"name" {
+                    g.skipped_labels = g.skipped_labels.saturating_add(1);
+                }
+                return Ok(());
             }
+            book.insert(address, text);
         }
         b"hdchain" | b"chdchain" => {
             if w.legacy.is_some() {
@@ -1266,6 +1281,10 @@ fn parse_record(
             } else if !plain_key_matches(&pubkey, &secret) {
                 return Err(corrupt("private key does not match its public key"));
             } else {
+                g.plain_keys = g.plain_keys.saturating_add(1);
+                if g.plain_keys > MAX_PLAIN_KEYS {
+                    return Err(WalletDatError::TooManyPlainKeys);
+                }
                 g.plain_key = true;
             }
         }
@@ -1280,6 +1299,10 @@ fn parse_record(
                 return Err(corrupt("private key does not match its public key"));
             }
             g.key_pubs.push(pubkey);
+            g.plain_keys = g.plain_keys.saturating_add(1);
+            if g.plain_keys > MAX_PLAIN_KEYS {
+                return Err(WalletDatError::TooManyPlainKeys);
+            }
             g.plain_key = true;
         }
         b"keymeta" => {
@@ -1354,8 +1377,13 @@ fn valid_pubkey(pubkey: &[u8]) -> bool {
     ) && EcdsaPublicKey::from_bytes(pubkey).is_ok()
 }
 /// Most keys a legacy wallet may have derived on one HD chain, keypool
-/// included. Larger wallets are refused.
-pub const MAX_LEGACY_CHAIN_KEYS: u32 = 10_000;
+/// included. The importer keeps the bound high enough for long-running
+/// CoinJoin wallets while avoiding an unbounded address-pool allocation.
+pub const MAX_LEGACY_CHAIN_KEYS: u32 = 100_000;
+
+/// Most standalone plaintext keys the importer will validate. These keys are
+/// not imported, so a larger count cannot be made useful by widening a pool.
+pub const MAX_PLAIN_KEYS: usize = 100_000;
 
 /// The most persistent coin locks (`lockedutxo`) a wallet may have.
 pub const MAX_LOCKED_OUTPOINTS: usize = 10_000;
@@ -1638,11 +1666,19 @@ mod tests {
                 &format!("{kind}.dat"),
                 MAX_ADDRESS_BOOK_ENTRIES + 1,
                 &entry,
-            ));
-            assert!(
-                matches!(&over, Err(WalletDatError::Unsupported(d)) if d.contains("address-book")),
-                "{kind}: {over:?}"
-            );
+            ))
+            .unwrap();
+            if kind == "name" {
+                assert!(
+                    over.address_book_skipped > 0,
+                    "name: expected skipped labels, got 0"
+                );
+            } else {
+                assert_eq!(
+                    over.address_book_skipped, 0,
+                    "purpose: skipped labels should be 0"
+                );
+            }
         }
     }
 

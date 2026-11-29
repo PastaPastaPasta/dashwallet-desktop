@@ -26,7 +26,7 @@ const mockState = vi.hoisted(() => ({
       { rule: "noDoubleHyphen", passed: true },
     ],
   } as UsernameCheck | undefined,
-  availability: { kind: "available", contested: false } as NameAvailability | undefined,
+  availability: { kind: "available", contested: false, votePollMs: null } as NameAvailability | undefined,
   pending: false,
   quote: {
     contested: false,

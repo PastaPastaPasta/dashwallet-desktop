@@ -314,7 +314,11 @@ pub fn protect_secrets<R: Runtime>(app: &AppHandle<R>) {
     shell.on_protect(Box::new(move |on| {
         let (tx, rx) = tokio::sync::oneshot::channel();
         if cfg!(target_os = "linux") {
-            let _ = tx.send(Ok(()));
+            let _ = tx.send(if on {
+                Err("unsupported: screen-capture protection is not available on Linux".to_owned())
+            } else {
+                Ok(())
+            });
             return rx;
         }
         let handle = app.clone();

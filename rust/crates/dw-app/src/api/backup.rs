@@ -264,6 +264,7 @@ impl KeyMaterialInput {
 pub struct CoreImportReport {
     pub wallet_id: String,
     pub labels_imported: u32,
+    pub labels_not_imported: u32,
     pub keys_not_imported: u32,
     pub scripts_not_imported: u32,
     /// The seed was derived with Dash Core's BIP39 rules.
@@ -275,6 +276,7 @@ impl From<ImportReport> for CoreImportReport {
         let ImportReport {
             wallet_id,
             labels_imported,
+            labels_not_imported,
             keys_not_imported,
             scripts_not_imported,
             core_compat_seed,
@@ -282,6 +284,7 @@ impl From<ImportReport> for CoreImportReport {
         CoreImportReport {
             wallet_id: wallet_id.to_string(),
             labels_imported,
+            labels_not_imported,
             keys_not_imported,
             scripts_not_imported,
             core_compat_seed,
