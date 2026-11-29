@@ -460,18 +460,6 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <ShortcutCard onTransfer={() => transfer.start(defaultRoute(transferPools))} />
       </div>
       <div className="page-column">
-        <RestoredBanner />
-        <RestoredStatePanel />
-        <UpgradeNoticeBanner />
-        <HistoryGapNotice />
-        <ShieldedClosedNotice walletId={walletId} />
-        <UpgradeReplayNotice walletId={walletId} />
-        <ProtocolAdvisoryBanner network={network} />
-        <HomeInvitationCard />
-        <DroppedNoticeBanner walletId={walletId} network={network} />
-        <ExportStagingBanner />
-        <RatesConsentCard network={network} />
-        <BackupReminder walletId={walletId} />
         <HomeDashPayCard walletId={walletId} network={network} />
         <UnfinishedTransfersCard walletId={walletId} network={network} />
         <TransferSheet walletId={walletId} network={network} />
@@ -516,6 +504,20 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             </div>
           </>
         )}
+        <div className="home-notices">
+          <RestoredBanner />
+          <RestoredStatePanel />
+          <UpgradeNoticeBanner />
+          <HistoryGapNotice />
+          <ShieldedClosedNotice walletId={walletId} />
+          <UpgradeReplayNotice walletId={walletId} />
+          <ProtocolAdvisoryBanner network={network} />
+          <HomeInvitationCard />
+          <DroppedNoticeBanner walletId={walletId} network={network} />
+          <ExportStagingBanner />
+          <RatesConsentCard network={network} />
+          <BackupReminder walletId={walletId} />
+        </div>
       </div>
     </main>
   );
