@@ -16,7 +16,7 @@ import { refusedWhileLocked } from "../../api/lockGate";
 import type { AuthGrant } from "../../api/generated/AuthGrant";
 import type { CredentialSpec } from "../../api/generated/CredentialSpec";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import { keys, useBackend, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
+import { keys, useBackend, useFeePolicy, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
 import { AmountText, DashButton } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
@@ -26,8 +26,10 @@ import { FiatLine, useFiat } from "../../fiat/rates";
 import { useDisplay } from "../../format/display";
 import { feeWarningText, payFeeWarning } from "../../format/feeWarning";
 import { messageTable, t as tr, useT } from "../../i18n";
+import { full } from "../../format/amount";
 import { Avatar } from "../contacts/Avatar";
 import { useActionToast } from "../contacts/afterAction";
+import { targetTitle } from "./CoinControl";
 import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText, type Payee } from "./contact";
 import {
   acceptAndPayValue,
@@ -167,6 +169,7 @@ export function ConfirmSheet({
   // The fee against what the payee gets (after a subtract-fee share; the change is not in it).
   const feeWarn = payFeeWarning(estimate.fee, estimate.totalSent);
   const mixed = mixedSendNotes(coins.coins, estimate, feeWarn !== null);
+  const feePolicy = useFeePolicy();
   const toast = useActionToast(walletId);
   const normal = coins.coins !== "mixed";
   const mixing = useQuery({ queryKey: keys.coinjoinStatus(walletId), queryFn: () => b.coinjoinStatus(walletId), retry: false, enabled: normal });
@@ -456,6 +459,11 @@ export function ConfirmSheet({
             <AmountText text={shown.full(estimate.fee)} unitName={unit} glyph={false} />
             {value(estimate.fee, "pay-confirm-fee-fiat")}
           </DetailRow>
+          <DetailRow label={spec.fee.kind === "recommended" ? t("pay.confirm.feeTarget") : t("pay.confirm.feeRate")} testId="pay-confirm-fee-mode">
+            {spec.fee.kind === "recommended"
+              ? targetTitle(spec.fee.targetBlocks)
+              : t("pay.confirm.feeRateValue", { rate: full(spec.fee.duffsPerKb, false), unit: network.unitName })}
+          </DetailRow>
           <DetailRow label={t("pay.confirm.usingLabel")}>{coinsText(coins)}</DetailRow>
           {changeAddress !== null && (
             <DetailRow label={t("pay.confirm.changeTo")} testId="pay-confirm-change">
@@ -471,6 +479,11 @@ export function ConfirmSheet({
         {feeWarn && (
           <p className="fee-warning" role="alert" data-testid="pay-confirm-fee-warning">
             {feeWarningText(feeWarn)}
+          </p>
+        )}
+        {spec.fee.kind === "recommended" && feePolicy.data?.source === "minimumRelay" && (
+          <p className="placeholder-note" data-testid="pay-confirm-fallback-fee">
+            {t("pay.confirm.fallbackFee")}
           </p>
         )}
         {many
