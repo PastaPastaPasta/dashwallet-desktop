@@ -361,13 +361,11 @@ test.describe("amounts keep their order under ar-XB", () => {
       await inOrder(page.getByTestId("withdraw-quote").locator(".detail-value").nth(n), row);
     });
 
-  test("a credit balance before the cost table is read: a catalog sentence, its number in order", async ({ page }) => {
+  test("a Dash balance before the cost table is read keeps its number before the unit", async ({ page }) => {
     await open(page, "dashpay-registered", "&fail=credits_cost_table:none");
     await toProfile(page);
     const figure = page.getByTestId("profile-credits-figure");
-    await expect(figure).toContainText(/\p{Nd}/u);
-    // A catalog sentence: ar-XB marks it, so the number is a placeholder isolated from it.
-    await expect(figure).toContainText("‮");
-    await inOrder(figure, "the credits", /(\p{Nd})[\p{Nd},.٬٫\s]*(\p{Nd})/u);
+    await expect(figure).toContainText(/\p{Nd}[\p{Nd}.,]* tDASH/u);
+    await inOrder(figure, "the balance");
   });
 });
