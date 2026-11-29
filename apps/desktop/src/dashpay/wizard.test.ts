@@ -208,11 +208,22 @@ describe("IOS-067 Confirm & pay", () => {
     wiz.begin({ kind: "credits", identity: "ID" });
     wiz.setLabel("bob-77");
     wiz.next();
-    await wiz.registerName("ID");
+    await wiz.registerName("ID", { maxDuffs: 0, maxCredits: "2000000000" });
     expect(api.grantRequest).toHaveBeenCalledWith(WALLET_A, "ID", { kind: "registerName", label: "bob-77" });
     expect(vault.calls.authorize[0].purpose).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "2000000000" });
     expect(calls).toEqual(["name ID bob-77 grant-1"]);
     expect(wiz).toMatchObject({ step: null, named: { label: "bob-77", result: { kind: "registered" } } });
+  });
+
+  it("holds a username that now costs more than the confirmed quote", async () => {
+    const { wiz, api, vault } = setup();
+    wiz.begin({ kind: "credits", identity: "ID" });
+    wiz.setLabel("bob-77");
+    wiz.next();
+    await wiz.registerName("ID", { maxDuffs: 0, maxCredits: "1999999999" });
+    expect(wiz).toMatchObject({ step: "confirm", error: { code: "platform.grant_exceeded" } });
+    expect(vault.calls.authorize).toEqual([]);
+    expect(api.registerName).not.toHaveBeenCalled();
   });
 });
 

@@ -20,6 +20,7 @@ import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
 import { toastPendingTransfer } from "../transfer/dispatch";
 import { isAddressSendsOff, MAINNET_OFF_COPY } from "./mainnetOff";
 import { platformHoldText } from "../api/platformHold";
+import { MoveProgress, PLATFORM_TO_CORE_STAGES, type MoveProgressEvent } from "../transfer/progress";
 
 export type PlatformMoveApi = Pick<Backend, "platformMoveToCore" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly">;
 
@@ -428,6 +429,7 @@ export class PlatformMoveFlow extends Model {
   exitOf: string | null = null;
   running = false;
   readonly grants: GrantModel;
+  private readonly progress = new MoveProgress();
 
   constructor(
     private readonly api: PlatformMoveApi,
@@ -437,6 +439,14 @@ export class PlatformMoveFlow extends Model {
     this.grants = new GrantModel(api);
     this.grants.prompt = PAYMENT_PROMPT;
     this.grants.subscribe(() => this.changed());
+  }
+
+  moveSteps(final?: "done" | "failed") {
+    return this.progress.steps(final);
+  }
+
+  recordProgress(event: MoveProgressEvent) {
+    if (this.progress.record(event)) this.changed();
   }
 
   /** A result that came while the sheet was hidden, not yet seen. */
@@ -505,13 +515,15 @@ export class PlatformMoveFlow extends Model {
     this.running = true;
     this.error = null;
     this.exitOf = exitOf;
+    this.progress.clear();
     this.changed();
     try {
       const got = await this.grants.withGrant(platformOp(grant), this.walletId, (g: AuthGrant) => {
         ran = true;
         this.step = "running";
+        const progressId = this.progress.start(PLATFORM_TO_CORE_STAGES);
         this.changed();
-        return this.api.platformMoveToCore(this.walletId, amount, to, exitOf, g.id);
+        return this.api.platformMoveToCore(this.walletId, amount, to, exitOf, g.id, progressId);
       });
       if (got) {
         this.outcome = got.value;
@@ -532,6 +544,10 @@ export class PlatformMoveFlow extends Model {
 }
 
 const flows = new Map<string, PlatformMoveFlow>();
+
+export function recordPlatformWithdrawalProgress(event: MoveProgressEvent) {
+  flows.get(event.walletId)?.recordProgress(event);
+}
 
 /** The wallet's move flow, created on first use and kept while the app runs. */
 export function moveFor(api: PlatformMoveApi, walletId: string): PlatformMoveFlow {

@@ -8,6 +8,7 @@ import { CREDITS_PER_DUFF, creditsToDuffs, fundAmount } from "../api/pending";
 import { usePendingPlatformFunds, usePlatformFundQuote } from "../api/queries";
 import { useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
+import { MoveSteps } from "../components/MoveSteps";
 import { useDisplay } from "../format/display";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
 import { useT } from "../i18n";
@@ -126,14 +127,15 @@ function Outcome({ flow, fmt, pending }: { flow: PlatformFundFlow; fmt: Formats;
       : s.kind === "consumptionUnknown"
         ? C.done.checking
         : { title: C.done.notApplied.title, text: ended ?? C.done.notApplied.text(s.error) };
+  const steps = flow.moveSteps;
+  const failed = steps.some((stage) => stage.state === "failed");
   return (
-    <div role="status">
-      <p className="topup-title" data-testid="platform-fund-outcome-title">
-        {title}
-      </p>
-      <p className="sheet-text" data-testid="platform-fund-outcome-text">
-        {text}
-      </p>
+    <div>
+      <div role="status">
+        <p className="topup-title" data-testid="platform-fund-outcome-title">{title}</p>
+        {!failed && <p className="sheet-text" data-testid="platform-fund-outcome-text">{text}</p>}
+      </div>
+      <MoveSteps steps={steps} testId="platform-fund-progress" refusal={failed ? { text, testId: "platform-fund-outcome-text" } : undefined} />
       <div className="sheet-actions">
         {ended && (
           <DashButton variant="filledBlue" size="large" data-testid="platform-fund-outcome-finish" onClick={() => void flow.resume(o.txid)}>
@@ -157,32 +159,30 @@ export function FundBody({ flow, walletId, network }: { flow: PlatformFundFlow; 
   const { step } = flow;
   const ctx = { request: flow.request, pending };
   const retry = step === "refused" ? finishAfter(flow.error, ctx) : null;
+  const steps = flow.moveSteps;
+  const failed = steps.some((stage) => stage.state === "failed");
+  const refusal = step === "refused" ? fundErrorText(flow.error, fmt.credits, fmt.duffs, ctx) : "";
   return (
     <div data-testid="platform-fund-body" data-step={step}>
       {step === "confirm" && <ConfirmStep flow={flow} walletId={walletId} fmt={fmt} />}
       {step === "running" && (
-        <div role="status" className="topup-running">
-          <p className="topup-title">
-            {C.running.title}
-            <span className="spinner" aria-hidden="true" />
-          </p>
-          <p className="sheet-text" data-testid="platform-fund-progress">
-            {C.running.steps.join(" → ")}
-          </p>
-          <p className="sheet-text">{C.running.text}</p>
-          {flow.preparing.shown && (
-            <p className="sheet-text" data-testid="transfer-preparing">
-              {preparingText()}
+        <div className="topup-running">
+          <div role="status">
+            <p className="topup-title">
+              {C.running.title}
+              {!steps.length && <span className="spinner" aria-hidden="true" />}
             </p>
-          )}
+            <p className="sheet-text">{C.running.text}</p>
+            {!steps.length && flow.preparing.shown && <p className="sheet-text">{preparingText()}</p>}
+          </div>
+          <MoveSteps steps={steps} testId="platform-fund-progress" />
         </div>
       )}
       {step === "done" && <Outcome flow={flow} fmt={fmt} pending={pending} />}
       {step === "refused" && (
         <>
-          <p className="form-problem" role="alert" data-testid="platform-fund-refusal">
-            {fundErrorText(flow.error, fmt.credits, fmt.duffs, ctx)}
-          </p>
+          <MoveSteps steps={steps} testId="platform-fund-progress" refusal={{ text: refusal, testId: "platform-fund-refusal" }} />
+          {!failed && <p className="form-problem" role="alert" data-testid="platform-fund-refusal">{refusal}</p>}
           <div className="sheet-actions">
             {retry && (
               <DashButton variant="filledBlue" size="large" data-testid="platform-fund-refused-finish" onClick={() => void flow.resume(retry.txid)}>

@@ -37,9 +37,9 @@ export function useCostTable(walletId: string) {
   return useQuery({ queryKey: keys.costTable(walletId), queryFn: () => b.creditsCostTable(walletId), staleTime: 600_000 });
 }
 
-export function usePendingTopUps(walletId: string) {
+export function usePendingTopUps(walletId: string, enabled = true) {
   const b = useBackend();
-  return useQuery({ queryKey: profileKeys.pendingTopUps(walletId), queryFn: () => b.creditsPendingTopUps(walletId) });
+  return useQuery({ queryKey: profileKeys.pendingTopUps(walletId), queryFn: () => b.creditsPendingTopUps(walletId), enabled });
 }
 
 export function useStuckTopUps(walletId: string) {

@@ -11,8 +11,19 @@ import type { TopUpOutcome } from "../api/generated/TopUpOutcome";
 import type { WithdrawAmount } from "../api/generated/WithdrawAmount";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
-import { amountCanChange, FINISH_GRANT, minTopUp, onTopUpSettled, outcomeText, resetTopUps, routesToRepair, topUpCredits, topUpErrorText, topUpFor, TopUpFlow, unshieldCreditsFor } from "./topup";
+import { amountCanChange, FINISH_GRANT, identityShortfall, minTopUp, onTopUpSettled, outcomeText, resetTopUps, routesToRepair, topUpCredits, topUpDuffs, topUpErrorText, topUpFor, TopUpFlow, unshieldCreditsFor } from "./topup";
 import { fromPlatformErrorText } from "./topupSource";
+
+it("prefills enough to cover a proved shortfall and the Platform fee, rounded up", () => {
+  const costs = { creditsPerDuff: 1_000, topUpFee: "50000000", topUpMinDuffs: 1_000_000 };
+  const data = { kind: "credits", needed: "2000000001", available: "4000000" } as const;
+  expect(identityShortfall(appError("connect.credits", data))).toBe(1_996_000_001n);
+  expect(identityShortfall(appError("platform.insufficient_credits", data))).toBe(1_996_000_001n);
+  expect(identityShortfall(appError("platform.insufficient_credits"))).toBeNull();
+  expect(identityShortfall(appError("platform.grant_exceeded", data))).toBeNull();
+  expect(topUpDuffs(1_996_000_001n, costs)).toBe(2_046_001);
+  expect(topUpDuffs(1n, costs)).toBe(1_000_000);
+});
 
 const amount = (duffs: number) => `${duffs / 1e8} tDASH`;
 

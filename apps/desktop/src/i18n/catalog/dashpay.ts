@@ -417,6 +417,7 @@ export const dashpay = {
       /** `why` is a sentence. */
       message: "{username} could not be registered. {why}",
       another: "Choose another username",
+      review: "Review username",
     },
     /** Why a name was refused for good. */
     nameFailure: {
@@ -642,6 +643,15 @@ export const dashpay = {
   /** The top-up sheet. `amount` and `min` are amounts with their unit. */
   topUp: {
     title: "Top up Platform balance",
+    shortfall: {
+      confirm: "Add funds from your Dash wallet to continue. The amount covers what your identity is short and the Platform fee.",
+      running: "Dash Platform is confirming the payment.",
+      receive: "Receive Dash",
+      continue: "Continue",
+      refresh: "Refresh quote",
+      costUnavailable: "Could not read the cost of topping up.",
+      finish: "Finish top-up",
+    },
     amount: {
       intro: "Your Platform balance pays for contact requests and profile changes.",
       custom: "Other amount",
