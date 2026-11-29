@@ -60,6 +60,8 @@ pub enum CompatFailure {
     WrongPassphrase,
     /// No HD chain: only loose keys (sweep, M5).
     NoHdChain,
+    /// A wallet has more standalone plaintext keys than inspection can check.
+    TooManyPlainKeys,
     /// Keys of another network. `mainnet`: the keys are mainnet keys
     /// (otherwise test-network keys, which testnet, devnet and regtest
     /// share).
@@ -91,6 +93,7 @@ impl std::fmt::Display for CompatFailure {
             Self::PassphraseRequired => f.write_str("passphrase required"),
             Self::WrongPassphrase => f.write_str("wrong passphrase"),
             Self::NoHdChain => f.write_str("no HD chain"),
+            Self::TooManyPlainKeys => f.write_str("too many standalone keys to import"),
             Self::NetworkMismatch { mainnet } => {
                 write!(
                     f,
@@ -157,6 +160,7 @@ pub enum WalletFileKind {
 pub struct ImportReport {
     pub wallet_id: WalletId,
     pub labels_imported: u32,
+    pub labels_not_imported: u32,
     pub keys_not_imported: u32,
     pub scripts_not_imported: u32,
     /// The seed was derived with Dash Core's BIP39 rules.
@@ -451,6 +455,7 @@ impl NetworkSession {
         Ok(ImportReport {
             wallet_id,
             labels_imported,
+            labels_not_imported: 0,
             keys_not_imported: 0,
             scripts_not_imported: 0,
             core_compat_seed,
@@ -572,6 +577,7 @@ impl NetworkSession {
             .import_core_root(root, options, ImportedState::default())
             .await?;
         Ok(ImportReport {
+            labels_not_imported: 0,
             keys_not_imported: report_keys,
             scripts_not_imported: report_scripts,
             ..report
@@ -594,6 +600,7 @@ impl NetworkSession {
             root,
             loose_keys,
             scripts,
+            labels_not_imported,
             state,
         } = self
             .on_runtime(async move {
@@ -684,6 +691,7 @@ impl NetworkSession {
                         },
                         loose_keys: wallet.loose_keys,
                         scripts: wallet.scripts,
+                        labels_not_imported: wallet.address_book_skipped,
                         state: ImportedState {
                             issued,
                             locks,
@@ -697,6 +705,7 @@ impl NetworkSession {
             .await?;
         let report = self.import_core_root(root, options, state).await?;
         Ok(ImportReport {
+            labels_not_imported,
             keys_not_imported: loose_keys,
             scripts_not_imported: scripts,
             ..report
@@ -936,6 +945,7 @@ struct WalletDatImport {
     root: CoreRoot,
     loose_keys: u32,
     scripts: u32,
+    labels_not_imported: u32,
     state: ImportedState,
 }
 
@@ -1140,6 +1150,7 @@ fn walletdat_failure(e: WalletDatError) -> EngineError {
         WalletDatError::PassphraseRequired => CompatFailure::PassphraseRequired,
         WalletDatError::WrongPassphrase => CompatFailure::WrongPassphrase,
         WalletDatError::NoHdChain => CompatFailure::NoHdChain,
+        WalletDatError::TooManyPlainKeys => CompatFailure::TooManyPlainKeys,
         WalletDatError::RangeTooLarge => CompatFailure::WalletTooLarge,
         WalletDatError::ExtraHdAccount(account) => CompatFailure::ExtraHdAccount { account },
         WalletDatError::SeedLength(n) => {
