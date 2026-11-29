@@ -194,11 +194,12 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
 }
 
 function QuickReceiveButton({ walletId }: { walletId: string }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   return (
     <>
       <DashButton variant="plainWhite" data-testid="lock-quick-receive" onClick={() => setOpen(true)}>
-        Quick Receive
+        {t("lock.quickReceive.button")}
       </DashButton>
       {open && <QuickReceiveSheet walletId={walletId} onClose={() => setOpen(false)} />}
     </>
@@ -206,6 +207,7 @@ function QuickReceiveButton({ walletId }: { walletId: string }) {
 }
 
 function QuickReceiveSheet({ walletId, onClose }: { walletId: string; onClose: () => void }) {
+  const t = useT();
   const b = useBackend();
   const address = useQuery({ queryKey: keys.receiveAddress(walletId), queryFn: () => b.currentReceiveAddress(walletId) });
   const uri = useQuery({
@@ -215,21 +217,23 @@ function QuickReceiveSheet({ walletId, onClose }: { walletId: string; onClose: (
   });
   const qr = useQuery({ queryKey: ["quickReceiveQr", uri.data ?? ""], queryFn: () => b.qrMatrix(uri.data!), enabled: !!uri.data });
   return (
-    <Sheet title="Quick Receive" width="small" testId="quick-receive" onClose={onClose}>
-      <p className="sheet-text">Share this address to receive Dash. Your wallet stays locked.</p>
+    <Sheet title={t("lock.quickReceive.title")} width="small" testId="quick-receive" onClose={onClose}>
+      <p className="sheet-text">{t("lock.quickReceive.message")}</p>
       <div className="receive-qr">
-        {qr.data ? <QrCode matrix={qr.data} size={220} label="Dash receive address" testId="quick-receive-qr" /> : <QrPlaceholder size={220} label="Loading receive QR" testId="quick-receive-loading" showLabel />}
+        {qr.data ? <QrCode matrix={qr.data} size={220} label={t("lock.quickReceive.addressLabel")} testId="quick-receive-qr" /> : <QrPlaceholder size={220} label={t("lock.quickReceive.loadingQr")} testId="quick-receive-loading" showLabel />}
       </div>
       {address.data ? (
-        <DetailRow label="Address" testId="quick-receive-address">
-          <CopyValue value={address.data.address} label="address" truncate />
+        <DetailRow label={t("lock.quickReceive.address")} testId="quick-receive-address">
+          <CopyValue value={address.data.address} action={t("lock.quickReceive.copyAddress")} truncate />
         </DetailRow>
+      ) : address.isError ? (
+        <p role="alert">{t("lock.quickReceive.failed")}</p>
       ) : (
-        <p role="status">Loading receive address…</p>
+        <p role="status">{t("lock.quickReceive.loadingAddress")}</p>
       )}
       <div className="sheet-actions">
         <DashButton variant="filledWhiteBlue" size="large" onClick={onClose} data-testid="quick-receive-done">
-          Done
+          {t("lock.quickReceive.done")}
         </DashButton>
       </div>
     </Sheet>
