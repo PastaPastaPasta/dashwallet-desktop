@@ -35,7 +35,7 @@ pub(in crate::api) struct TokenPair {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct MerchantDetails {
+pub(in crate::api) struct MerchantDetails {
     pub id: String,
     pub name: String,
     #[serde(default)]
@@ -52,7 +52,7 @@ pub(super) struct MerchantDetails {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct GiftCardResponse {
+pub(in crate::api) struct GiftCardResponse {
     pub id: String,
     pub status: String,
     #[serde(default)]
