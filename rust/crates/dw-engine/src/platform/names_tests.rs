@@ -731,6 +731,7 @@ impl FakeNet {
     fn available(contested: bool) -> Self {
         Self::new(vec![Lookup::verdict(NameAvailability::Available {
             contested,
+            vote_poll_ms: None,
         })])
     }
 
@@ -2014,6 +2015,7 @@ fn second_name_concurrent_writes_serialize_identity_nonces() {
         async fn lookup(&self, check: &UsernameCheck) -> Result<Lookup, PlatformError> {
             Ok(Lookup::verdict(NameAvailability::Available {
                 contested: check.contested,
+                vote_poll_ms: None,
             }))
         }
 
