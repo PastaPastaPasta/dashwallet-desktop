@@ -94,6 +94,13 @@ export const home = {
     backup: "Back up",
     backupWhy: "Backing up the recovery phrase is not available yet",
   },
+  backupReminder: {
+    title: "Back up your wallet",
+    text: "Your wallet has funds and has not been backed up. Keep a copy of your recovery phrase so you can restore your funds if this computer is lost.",
+    backup: "Back up now",
+    later: "Remind me tomorrow",
+    dismiss: "Dismiss",
+  },
   history: {
     title: "History",
     /** `percent` has one decimal. */
