@@ -137,6 +137,13 @@ pub enum LinkOrigin {
     Entered,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct WalletConnectOrigin {
+    pub host: String,
+    pub verified: bool,
+}
+
 /// Extracts a plain lowercase DNS host from an `https` WalletConnect peer URL.
 /// Rejects missing, non-`https`, credentialed, IP-literal, single-label, or
 /// malformed URLs so the App Connect sheet always shows a real DNS origin.
@@ -732,7 +739,11 @@ impl Inbox {
             "testnet".into(),
             LinkRoute::AppConnect {
                 link_id: link_id.clone(),
-                returns_to: Some(peer_host),
+                returns_to: None,
+                wallet_connect: Some(WalletConnectOrigin {
+                    host: peer_host,
+                    verified: false,
+                }),
             },
         ));
         Ok((link_id, rx))
@@ -780,6 +791,9 @@ pub enum LinkRoute {
     AppConnect {
         link_id: String,
         returns_to: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        wallet_connect: Option<WalletConnectOrigin>,
     },
     /// A payment or contact link that arrived while the network has no
     /// wallet: kept in the link stash and offered once a wallet exists.
@@ -969,6 +983,7 @@ impl Inbox {
                     Some(link_id) => LinkRoute::AppConnect {
                         link_id,
                         returns_to,
+                        wallet_connect: None,
                     },
                     None => LinkRoute::rejected(LinkRejected::Connect {
                         reason: ConnectRejected::Busy,
@@ -992,6 +1007,7 @@ pub(crate) fn route(network: &str, text: &str) -> Result<LinkRoute, AppError> {
         Routed::Connect(_) => LinkRoute::AppConnect {
             link_id: String::new(),
             returns_to: None,
+            wallet_connect: None,
         },
     })
 }

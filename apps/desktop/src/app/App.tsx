@@ -439,6 +439,7 @@ function Shell() {
           linkId={connect.linkId}
           returnsTo={connect.returnsTo}
           network={network}
+          walletConnect={connect.walletConnect}
           onClose={closeConnect}
         />
       )}

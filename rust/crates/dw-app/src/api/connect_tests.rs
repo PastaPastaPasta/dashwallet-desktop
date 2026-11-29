@@ -84,6 +84,7 @@ fn only_an_os_link_opens_its_return_link() {
         LinkRoute::AppConnect {
             link_id: link_id(&os),
             returns_to: Some("yap.pr".into()),
+            wallet_connect: None,
         }
     );
     let id = link_id(&os);
@@ -377,7 +378,8 @@ fn walletconnect_return_channel_delivers_outcome_without_opening_browser() {
         drained,
         vec![LinkRoute::AppConnect {
             link_id: link_id_ok.clone(),
-            returns_to: Some("yap.pr".into()),
+            returns_to: None,
+            wallet_connect: Some(crate::shell::links::WalletConnectOrigin { host: "yap.pr".into(), verified: false }),
         }]
     );
     assert!(inbox.connect.start(&link_id_ok).is_some());
@@ -412,7 +414,8 @@ fn walletconnect_return_channel_delivers_outcome_without_opening_browser() {
         drained_bare,
         vec![LinkRoute::AppConnect {
             link_id: link_id_bare.clone(),
-            returns_to: Some("dapp.example".into()),
+            returns_to: None,
+            wallet_connect: Some(crate::shell::links::WalletConnectOrigin { host: "dapp.example".into(), verified: false }),
         }]
     );
     assert_eq!(
@@ -476,6 +479,7 @@ fn walletconnect_return_channel_delivers_outcome_without_opening_browser() {
         LinkRoute::AppConnect {
             link_id: os_id.clone(),
             returns_to: Some("yap.pr".into()),
+            wallet_connect: None,
         }
     );
     inbox.connect.complete(&os_id, "identity-b58".into(), vec![1]);

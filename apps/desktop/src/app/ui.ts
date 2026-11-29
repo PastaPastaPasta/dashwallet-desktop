@@ -96,9 +96,9 @@ export interface UiState {
   invitation: { linkId: string; entry: "welcome" | "join" } | null;
   /** The App Connect request "Sign in to an app" shows: its inbox id, and the host its return
    * link opens (`null`: none, or a request typed, pasted or scanned); `null`: none. */
-  appConnect: { linkId: string; returnsTo: string | null } | null;
+  appConnect: { linkId: string; returnsTo: string | null; walletConnect?: { host: string; verified: boolean } } | null;
   /** Requests that arrived while one was shown, in order: never swapped in under the user. */
-  appConnectQueue: { linkId: string; returnsTo: string | null }[];
+  appConnectQueue: { linkId: string; returnsTo: string | null; walletConnect?: { host: string; verified: boolean } }[];
   /** The wallet the window shows; `null` = the first. */
   walletId: string | null;
   /** Txid whose detail sheet is open. */

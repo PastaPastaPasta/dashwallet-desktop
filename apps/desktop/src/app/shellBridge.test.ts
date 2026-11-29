@@ -241,6 +241,21 @@ describe("App Connect links", () => {
     expect(ui.get().appConnect).toEqual({ linkId: "c0".repeat(16), returnsTo: null });
   });
 
+  it("a WalletConnect App Connect link forwards walletConnect origin without returnsTo", () => {
+    vi.stubGlobal("window", { setTimeout: () => 0 });
+    applyLink({
+      kind: "appConnect",
+      linkId: "e2".repeat(16),
+      returnsTo: null,
+      walletConnect: { host: "wc-test.localhost", verified: false },
+    });
+    expect(ui.get().appConnect).toEqual({
+      linkId: "e2".repeat(16),
+      returnsTo: null,
+      walletConnect: { host: "wc-test.localhost", verified: false },
+    });
+  });
+
   it("says why a request was refused before any sheet", () => {
     const rejected = (reason: "invalid" | "unsupported" | "needsNewerWallet" | "busy") => ({ kind: "rejected", reason: { kind: "connect", reason } }) as const;
     expect(linkProblem(rejected("invalid"))).toBe("This sign-in request can't be read. Ask the app for a new one.");
