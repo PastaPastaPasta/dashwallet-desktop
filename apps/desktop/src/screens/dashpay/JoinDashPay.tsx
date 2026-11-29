@@ -9,6 +9,8 @@
 
 import { useEffect, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { ShieldedCheckName } from "../../api/generated/ShieldedCheckName";
+import type { ShieldedReadiness } from "../../api/generated/ShieldedReadiness";
 import { useBackend, usePoolBalances } from "../../api/queries";
 import { navigate, ui, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
@@ -20,7 +22,7 @@ import { COPY, isWaitingForSync, JOIN_COPY, joinModel, shieldedFunds, type CardA
 import { findFriends, openEditProfile } from "../../dashpay/welcome";
 import { wizardFor } from "../../dashpay/wizard";
 import { known } from "../../format/homeBalance";
-import { useT } from "../../i18n";
+import { t, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { Page } from "../Routes";
 import { DashPayFaqSheet, VotingInfoSheet } from "./AboutDashPay";
@@ -47,6 +49,43 @@ function Intro() {
   );
 }
 
+const READINESS_COPY = {
+  poolActive: { get title() { return t("dashpay.join.shieldedReadiness.checks.poolActive.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.poolActive.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.poolActive.notReady"); } },
+  featureOn: { get title() { return t("dashpay.join.shieldedReadiness.checks.featureOn.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.featureOn.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.featureOn.notReady"); } },
+  denomination: { get title() { return t("dashpay.join.shieldedReadiness.checks.denomination.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.denomination.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.denomination.notReady"); } },
+  balance: { get title() { return t("dashpay.join.shieldedReadiness.checks.balance.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.balance.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.balance.notReady"); } },
+  noUnsettledSpend: { get title() { return t("dashpay.join.shieldedReadiness.checks.noUnsettledSpend.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.noUnsettledSpend.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.noUnsettledSpend.notReady"); } },
+  synced: { get title() { return t("dashpay.join.shieldedReadiness.checks.synced.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.synced.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.synced.notReady"); } },
+  rested: { get title() { return t("dashpay.join.shieldedReadiness.checks.rested.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.rested.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.rested.notReady"); } },
+  poolSize: { get title() { return t("dashpay.join.shieldedReadiness.checks.poolSize.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.poolSize.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.poolSize.notReady"); } },
+} satisfies Record<ShieldedCheckName, { title: string; ready: string; notReady: string }>;
+
+function ShieldedReadinessCard({ readiness }: { readiness: ShieldedReadiness }) {
+  const tr = useT();
+  const ready = readiness.denomination !== null && readiness.checks.every((check) => check.ready);
+  const checkState = (name: ShieldedCheckName) => readiness.checks.find((check) => check.check === name)?.ready === true;
+  return (
+    <section className="join-shielded-readiness card-l1" data-testid="join-shielded-readiness" data-ready={ready}>
+      <h2 className="join-shielded-readiness-title">{tr("dashpay.join.shieldedReadiness.title")}</h2>
+      <p className="join-line" data-testid="join-shielded-readiness-summary">
+        {ready ? tr("dashpay.join.shieldedReadiness.ready") : tr("dashpay.join.shieldedReadiness.waiting")}
+      </p>
+      <ul className="join-shielded-checks" role="list">
+        {readiness.checks.map(({ check: name }) => {
+          const ok = checkState(name);
+          const copy = READINESS_COPY[name];
+          return (
+            <li key={name} className="join-shielded-check" data-testid={`join-shielded-check-${name}`} data-ready={ok}>
+              <span className="join-shielded-check-title">{copy.title}</span>
+              <span className="join-shielded-check-state">{ok ? copy.ready : copy.notReady}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {readiness.poolNotes !== null && <p className="field-hint" data-testid="join-shielded-pool-notes">{tr("dashpay.join.shieldedReadiness.poolNotes", { notes: readiness.poolNotes, required: readiness.poolRequired })}</p>}
+    </section>
+  );
+}
 export function JoinDashPayPage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const tr = useT();
   const invitation = useUi((s) => s.invitation);
@@ -213,6 +252,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   return (
     <Page route="joinDashPay">
       <Intro />
+      {model.kind === "join" && readiness && <ShieldedReadinessCard readiness={readiness} />}
       <div className="join-readiness" data-testid="join-readiness" data-kind={model.kind}>
         {model.kind === "join" && (
           <>
