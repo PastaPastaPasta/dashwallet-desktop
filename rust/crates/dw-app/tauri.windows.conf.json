@@ -1,0 +1,17 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "DashPay Desktop",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 920,
+        "minHeight": 600,
+        "center": true,
+        "dragDropEnabled": false,
+        "create": false
+      }
+    ]
+  }
+}

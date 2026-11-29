@@ -217,7 +217,7 @@ describe("credits top-up from Platform (C-routes D-C3)", () => {
     const others = p.addresses.filter((a) => a.address !== quoteInputs[0]);
     expect(others.length).toBeGreaterThan(0);
     expect(move.credits).toBe(p.addresses.find((a) => a.address === quoteInputs[0])!.credits);
-    expect((await cmd.platformMoveToCore(W, { kind: "all" }, move.to, move.exitOf, g)).state).toBe("done");
+    expect((await cmd.platformMoveToCore(W, { kind: "all" }, move.to, move.exitOf, g, null)).state).toBe("done");
     expect(p.activity.find((a) => a.id === out.id)).toMatchObject({ state: "failed", mayLand: false });
     // The exit took the top-up's inputs only.
     expect(p.addresses).toEqual(others);
@@ -232,7 +232,7 @@ describe("credits top-up from Platform (C-routes D-C3)", () => {
     const g = (await cmd.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits: move.credits }, W, { kind: "passphrase", passphrase: "demo" })).id;
     p.activity = p.activity.map((a) => (a.id === out.id ? { ...a, state: "done" as const, mayLand: false } : a));
     const before = [...p.addresses];
-    await expect(cmd.platformMoveToCore(W, { kind: "all" }, move.to, move.exitOf, g)).rejects.toMatchObject({ code: "credits.quote_changed" });
+    await expect(cmd.platformMoveToCore(W, { kind: "all" }, move.to, move.exitOf, g, null)).rejects.toMatchObject({ code: "credits.quote_changed" });
     expect(p.addresses).toEqual(before);
     expect(p.activity.some((a) => a.kind === "moveToCore")).toBe(false);
   });
@@ -249,11 +249,11 @@ describe("credits top-up from Platform (C-routes D-C3)", () => {
     const before = p.addresses;
     p.addresses = p.addresses.map((a) => (inputs.includes(a.address) ? { ...a, credits: String(BigInt(a.credits) / 2n) } : a));
     const g = await grant();
-    await expect(cmd.platformMoveToCore(W, exact, move.to, move.exitOf, g)).rejects.toMatchObject({ code: "credits.quote_changed" });
+    await expect(cmd.platformMoveToCore(W, exact, move.to, move.exitOf, g, null)).rejects.toMatchObject({ code: "credits.quote_changed" });
     expect(fx.world.grants.find((x) => x.grant.id === g)?.used).toBe(false);
     expect(p.activity.some((a) => a.kind === "moveToCore")).toBe(false);
     p.addresses = before;
-    const moved = await cmd.platformMoveToCore(W, exact, move.to, move.exitOf, g);
+    const moved = await cmd.platformMoveToCore(W, exact, move.to, move.exitOf, g, null);
     expect(moved.state).toBe("done");
     expect([moved.credits, moved.expectedDuffs]).toEqual([move.credits, move.expectedDuffs]);
   });
@@ -269,7 +269,7 @@ describe("credits top-up from Platform (C-routes D-C3)", () => {
     const move = await cmd.platformMoveToCoreQuote(W, { kind: "all" });
     const g = (await cmd.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits: move.credits }, W, { kind: "passphrase", passphrase: "demo" })).id;
     p.nextMove = "lost";
-    expect((await cmd.platformMoveToCore(W, { kind: "all" }, move.to, move.exitOf, g)).state).toBe("failed");
+    expect((await cmd.platformMoveToCore(W, { kind: "all" }, move.to, move.exitOf, g, null)).state).toBe("failed");
     expect(p.activity.find((a) => a.id === out.id)).toMatchObject({ state: "done", mayLand: false, credits: String(1_000_000_000n + FROM_PLATFORM_RULES.fee), feeCredits: String(FROM_PLATFORM_RULES.fee) });
     expect(BigInt((await cmd.identities(W))[0].balance!)).toBe(before + 1_000_000_000n);
     expect(p.addresses.find((a) => a.address === input0.address)?.credits).toBe(String(kept));
@@ -295,7 +295,7 @@ describe("credits top-up from Platform (C-routes D-C3)", () => {
     p.nextMove = "pending";
     const move = await cmd.platformMoveToCoreQuote(W, { kind: "all" });
     const g = (await cmd.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits: move.credits }, W, { kind: "passphrase", passphrase: "demo" })).id;
-    expect((await cmd.platformMoveToCore(W, { kind: "all" }, move.to, move.exitOf, g)).state).toBe("pending");
+    expect((await cmd.platformMoveToCore(W, { kind: "all" }, move.to, move.exitOf, g, null)).state).toBe("pending");
     expect(p.activity.find((a) => a.id === out.id)).toMatchObject({ state: "failed", mayLand: true });
   });
 });

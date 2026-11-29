@@ -1760,7 +1760,7 @@ fn platform_addr_cmd(ctx: &Ctx, cmd: PlatformAddrCmd) -> Result<Value, CliError>
                 None => amount,
             };
             let ask = (quote.to.clone(), quote.exit_of.clone());
-            let outcome = ctx.block_on(dp.move_to_core(amount, ask.0, ask.1, grant))?;
+            let outcome = ctx.block_on(dp.move_to_core(amount, ask.0, ask.1, grant, None))?;
             Ok(json!({"quote": quote, "outcome": outcome}))
         }
         #[cfg(feature = "platform-addr-fund")]
