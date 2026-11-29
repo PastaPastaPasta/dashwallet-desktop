@@ -23,7 +23,7 @@ modules:
       - ar x dashpay-desktop.deb
       - tar -xf data.tar.*
       - install -Dm755 usr/bin/dashpay-desktop -t /app/bin
-      - install -Dm644 "usr/share/applications/DashPay Desktop.desktop" /app/share/applications/org.dash.wallet.desktop.desktop
+      - install -Dm644 usr/share/applications/dashpay-desktop.desktop /app/share/applications/org.dash.wallet.desktop.desktop
       - desktop-file-edit --set-icon=org.dash.wallet.desktop /app/share/applications/org.dash.wallet.desktop.desktop
       - install -Dm644 usr/share/icons/hicolor/32x32/apps/dashpay-desktop.png /app/share/icons/hicolor/32x32/apps/org.dash.wallet.desktop.png
       - install -Dm644 usr/share/icons/hicolor/128x128/apps/dashpay-desktop.png /app/share/icons/hicolor/128x128/apps/org.dash.wallet.desktop.png
