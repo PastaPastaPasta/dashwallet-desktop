@@ -3030,6 +3030,30 @@ fn a_commit_before_a_recorded_rewind_takes_effect_keeps_its_record() {
     assert!(replaying(f.guard()));
 }
 
+/// As above, with a clean quit: the close does not end the record either,
+/// though the session committed 1001, above its target.
+#[test]
+fn a_clean_quit_before_a_recorded_rewind_takes_effect_keeps_its_record() {
+    let f = fixture(false);
+    let record = f.a_commit_between_the_record_and_the_lower_birth();
+    let f = f.reopen();
+    let (synced, reopened) = (f.synced(), f.record());
+    eprintln!(
+        "REF1234 commit at 1001 before the rewind to 299, clean quit after the lower birth: record after the commit {record:?}; reopen: checkpoint {synced}, record {reopened:?}"
+    );
+    assert_eq!(record_shape(record), Some((1_000, 299, 0)));
+    assert_eq!(
+        reopened.map(|r| r.reached),
+        Some(299),
+        "the close ended the record"
+    );
+    assert_eq!(
+        synced, 299,
+        "the replay is not resumed: checkpoint {synced}"
+    );
+    assert!(replaying(f.guard()));
+}
+
 /// The same record ends once its rewind has taken effect and the replay
 /// is back above where the rewind found the checkpoint.
 #[test]

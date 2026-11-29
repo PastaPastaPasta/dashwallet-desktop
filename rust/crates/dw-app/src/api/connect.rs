@@ -63,11 +63,37 @@ pub enum ConnectScope {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+pub struct ConnectTokenCharge {
+    pub token_name: String,
+    #[ts(type = "string")]
+    #[serde(with = "crate::dto::credits")]
+    pub max_amount: u64,
+    pub decimals: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ConnectTokenCost {
+    None,
+    Known {
+        charges: Vec<ConnectTokenCharge>,
+        mutable: bool,
+    },
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct ConnectBinding {
     pub index: u8,
     pub primary: bool,
     pub level: ConnectLevel,
     pub scope: ConnectScope,
+    pub token_cost: ConnectTokenCost,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -109,6 +135,9 @@ pub struct ConnectSheet {
     #[ts(type = "string")]
     #[serde(with = "crate::dto::credits")]
     pub max_funding_limit: u64,
+    /// UNIX milliseconds: the highest expiry an approval may set.
+    #[ts(type = "number")]
+    pub max_expires_at_ms: u64,
     /// An approval of this request went to Platform from this wallet and no
     /// response to it is published: its keys may be on the identity, and
     /// approving again with this choice reuses them.
@@ -319,6 +348,29 @@ impl From<ConnectChoice> for engine::ConnectChoice {
     }
 }
 
+impl From<engine::ConnectTokenCharge> for ConnectTokenCharge {
+    fn from(c: engine::ConnectTokenCharge) -> Self {
+        Self {
+            token_name: c.token_name,
+            max_amount: c.max_amount,
+            decimals: c.decimals,
+        }
+    }
+}
+
+impl From<engine::ConnectTokenCost> for ConnectTokenCost {
+    fn from(c: engine::ConnectTokenCost) -> Self {
+        match c {
+            engine::ConnectTokenCost::None => Self::None,
+            engine::ConnectTokenCost::Known { charges, mutable } => Self::Known {
+                charges: charges.into_iter().map(Into::into).collect(),
+                mutable,
+            },
+            engine::ConnectTokenCost::Unknown => Self::Unknown,
+        }
+    }
+}
+
 fn sheet_of(s: engine::ConnectSheet, link: &ConnectLink) -> ConnectSheet {
     ConnectSheet {
         request: s.request,
@@ -339,11 +391,13 @@ fn sheet_of(s: engine::ConnectSheet, link: &ConnectLink) -> ConnectSheet {
                 primary: b.primary,
                 level: b.level.into(),
                 scope: b.scope.into(),
+                token_cost: b.token_cost.into(),
             })
             .collect(),
         encryption: s.encryption,
         terms: s.terms.into(),
         max_funding_limit: s.max_funding_limit,
+        max_expires_at_ms: s.max_expires_at_ms,
         earlier_approval: s.earlier_approval.map(Into::into),
         block_time_ms: s.block_time_ms,
         groups: hex::encode(s.groups),

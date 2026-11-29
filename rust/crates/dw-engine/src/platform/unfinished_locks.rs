@@ -634,6 +634,24 @@ pub(crate) trait LockKind: Send + Sync {
     ) -> impl Future<Output = Option<LockFinish>> + Send {
         std::future::ready(None)
     }
+    /// Platform's proved state of the restored lock at `outpoint`, read
+    /// with no lease and no signature, and what the kind keeps of it: a
+    /// used-up lock as [`Mark::Used`] (it leaves the lists), a remainder as
+    /// [`Mark::Remaining`]. The background check's read
+    /// ([`super::unfinished_auto`]); [`SpentRead::Unread`] (nothing kept) by
+    /// default.
+    fn check(&self, _outpoint: OutPoint) -> impl Future<Output = SpentRead> + Send {
+        std::future::ready(SpentRead::Unread)
+    }
+    /// The restored locks Platform's proved state showed unused in this
+    /// session, recently ([`super::unfinished_auto::KindChecks::unspent`]):
+    /// they read Ready, not Checking. A kind with a read in
+    /// [`Self::before_apply`] (the shield) reads Platform again before it
+    /// applies one; Platform refuses an apply of a lock it already used.
+    /// None by default.
+    fn checked_unspent(&self) -> HashSet<OutPoint> {
+        HashSet::new()
+    }
     /// The script of the credit output at `outpoint` (the lock's payload
     /// `credit_outputs[vout]`), as the library tracks the lock's
     /// transaction; `None` when it is not tracked.
@@ -772,6 +790,8 @@ pub(crate) struct Evidence<'a> {
     pub(crate) remaining: &'a HashMap<OutPoint, u64>,
     /// [`LockKind::remainder_floor`], read.
     pub(crate) remainder_floor: Option<u64>,
+    /// [`LockKind::checked_unspent`], read.
+    pub(crate) unspent: &'a HashSet<OutPoint>,
 }
 
 /// Whose `lock` is: this device's when one of the kind's own funding steps
@@ -822,9 +842,11 @@ pub(crate) fn classify(kind: LockKindId, lock: &KindLock, ev: &Evidence) -> Opti
         UnfinishedState::Checking
     } else if ev.minimum.is_some_and(|min| min.refuses(lock)) {
         UnfinishedState::TooSmall
-    } else if info.status == LockStatus::RecoveredFromChain {
+    } else if info.status == LockStatus::RecoveredFromChain && !ev.unspent.contains(&info.outpoint)
+    {
         // A restore's lock read back from the chain: Platform may already
-        // have taken it, and nothing the wallet reads says whether it did.
+        // have taken it, and nothing the wallet read since says whether it
+        // did. One a proved read showed unused is Ready.
         UnfinishedState::Checking
     } else {
         UnfinishedState::Ready
@@ -851,6 +873,7 @@ pub(crate) async fn detect(kind: &impl LockKind) -> Result<Vec<UnfinishedLock>, 
         .not_active()
         .map_or(Readiness::Ready, Readiness::NotActive);
     let remaining = &kind.remaining_locks().await?;
+    let unspent = &kind.checked_unspent();
     let ev = Evidence {
         own: &own,
         settled: &settled,
@@ -860,6 +883,7 @@ pub(crate) async fn detect(kind: &impl LockKind) -> Result<Vec<UnfinishedLock>, 
         minimum: kind.minimum(),
         remaining,
         remainder_floor: kind.remainder_floor(),
+        unspent,
     };
     let mut out: Vec<_> = (locks.iter())
         .filter_map(|l| classify(kind.id(), l, &ev))
@@ -989,6 +1013,7 @@ where
     let (settled, unknown) = (kind.settled_locks().await, kind.unknown_locks().await);
     let reported = kind.reported_locks().await;
     let remaining = kind.remaining_locks().await?;
+    let unspent = kind.checked_unspent();
     let ev = Evidence {
         own: &own,
         settled: &settled,
@@ -998,6 +1023,7 @@ where
         minimum: kind.minimum(),
         remaining: &remaining,
         remainder_floor: kind.remainder_floor(),
+        unspent: &unspent,
     };
     let Some(unfinished) = classify(kind.id(), &lock, &ev) else {
         // Platform said it is used, nothing proves it: finished elsewhere.

@@ -503,6 +503,8 @@ pub(crate) struct FakeShielded {
     consumed: AtomicBool,
     /// Platform's proved spent read of each outpoint; unread when unset.
     pub(super) spent_reads: Mutex<std::collections::HashMap<OutPoint, SpentRead>>,
+    /// Each outpoint a spent read was made for, in order.
+    pub(super) spent_asked: Mutex<Vec<OutPoint>>,
     /// The locks Platform proved partly used, unless `real_rows`.
     pub(super) partly_used: Mutex<HashSet<OutPoint>>,
     /// The next applies end with these library errors, in order, after
@@ -718,6 +720,7 @@ impl Default for FakeShielded {
             hooks: AtomicBool::new(false),
             drops_artifact: AtomicBool::new(false),
             spent_reads: Mutex::default(),
+            spent_asked: Mutex::default(),
             partly_used: Mutex::default(),
         }
     }
@@ -1219,6 +1222,7 @@ impl ShieldedLib for FakeShielded {
     }
 
     async fn spent(&self, outpoint: OutPoint) -> SpentRead {
+        self.spent_asked.lock().unwrap().push(outpoint);
         (self.spent_reads.lock().unwrap().get(&outpoint)).map_or(SpentRead::Unspent, |r| *r)
     }
 

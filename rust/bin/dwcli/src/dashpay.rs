@@ -2809,7 +2809,7 @@ mod tests {
         ),
         (
             "identity unfinished-transfers",
-            r#"{"ok":true,"result":{"locks":[],"complete":false,"unread":[]}}"#,
+            r#"{"ok":true,"result":{"locks":[],"complete":false,"unread":[],"checking":false}}"#,
         ),
         (
             "identity finish-transfer ab12",

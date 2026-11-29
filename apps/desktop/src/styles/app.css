@@ -7760,6 +7760,27 @@ button.bell-row-open:focus-visible {
   padding: 0;
 }
 
+.connect-expiry-field {
+  gap: var(--dw-space-xs);
+}
+
+.connect-expiry-presets {
+  flex-wrap: wrap;
+}
+
+.connect-expiry-presets .segment {
+  flex: 1 0 auto;
+  padding: var(--dw-space-xxs) var(--dw-space-s);
+}
+
+.connect-expiry-presets .segment:disabled {
+  opacity: 0.6;
+}
+
+.connect-expiry-custom {
+  margin-top: var(--dw-space-xxs);
+}
+
 .connect-quote-problem {
   display: flex;
   flex-direction: column;
@@ -7865,14 +7886,22 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-secondary);
 }
 
-.connect-step[data-current] {
+.connect-step-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--dw-space-l);
+  flex-shrink: 0;
+  font-weight: var(--dw-type-headline-weight);
+}
+
+.connect-step[data-state="active"] {
   color: var(--dw-role-text-primary);
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
-.connect-step:not([data-current])::before {
-  content: "";
-  width: var(--dw-space-l);
+.connect-step[data-state="done"] .connect-step-mark {
+  color: var(--dw-role-success-text);
 }
 
 .connected-apps-list {

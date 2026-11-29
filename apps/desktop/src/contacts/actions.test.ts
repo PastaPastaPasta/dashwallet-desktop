@@ -115,7 +115,7 @@ describe("ContactActions", () => {
     });
     const done = actions.accept(GRACE, "Grace");
     await authorize();
-    expect(await done).toMatchObject({ ok: false, text: "Not enough credits. Top up your credits and try again." });
+    expect(await done).toMatchObject({ ok: false, text: "Your Platform balance is too low. Top it up and try again." });
     expect(calls.revoked).toEqual(["grant-1"]);
   });
 

@@ -693,7 +693,7 @@ impl NetworkSession {
         let network = self.network.core_network();
         let now = crate::events::unix_now();
         let payouts = self.platform.payments.payouts(&wallet);
-        let scores = (self.hub.history).read(&wallet, |history| {
+        let scores = (self.hub.history).read_wallet(&wallet, |history| {
             scores(&parts.view(history, network), &payouts, &owner, now)
         });
         let limit = limit.clamp(1, MAX_FREQUENT) as usize;

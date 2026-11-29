@@ -74,7 +74,7 @@ export const home = {
    * `amount` is the held total with its unit; `count` the payments holding it. */
   shielded: {
     pending: "Pending history (in + out): {amount}",
-    credits: { one: "{amount} credit", other: "{amount} credits" },
+    credits: { one: "{amount}", other: "{amount}" },
     held: {
       one: "{amount} held for a payment",
       other: "{amount} held for {count} payments",

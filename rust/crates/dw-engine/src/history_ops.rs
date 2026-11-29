@@ -528,12 +528,13 @@ pub(crate) struct ViewParts {
 impl ViewParts {
     pub(crate) fn view<'a>(
         &'a self,
-        history: &'a HashMap<Txid, TxEntry>,
+        history: &'a crate::history::WalletHistory,
         network: dashcore::Network,
     ) -> ChainView<'a> {
         ChainView {
             owned: &self.owned,
-            history,
+            history: &history.txs,
+            lock_unverified: &history.fork_unverified,
             tip: self.tip,
             chainlock_height: self.chainlock_height,
             network,
@@ -698,7 +699,7 @@ struct LoadedHistory {
     /// [`crate::fork_marks::load`].
     fork_marks: crate::fork_marks::ForkMarks,
     /// The marked records with an InstantSend lock stored for them.
-    fork_locked: HashSet<Txid>,
+    fork_locked: StoredLocks,
     /// The marks and their locks read.
     forks_read: bool,
     /// The payments this app sent (#88).
@@ -863,20 +864,15 @@ impl NetworkSession {
                         None => (crate::fork_marks::ForkMarks::new(), false),
                     };
                     let fork_locked = match fork_marks.is_empty() {
-                        true => HashSet::new(),
-                        false => {
-                            match txids_with_outputs_and_locks(
-                                &db_path,
-                                wallet,
-                                fork_marks.keys().copied(),
-                            ) {
-                                Ok((_, locks)) => {
-                                    locks.verified.union(&locks.unverified).copied().collect()
-                                }
-                                Err(e) => {
-                                    tracing::warn!(%wallet, error = %e, "could not read the locks of the records a fork replaced: each counts as locked");
-                                    forks_read = false;
-                                    fork_marks.keys().copied().collect()
+                        true => StoredLocks::default(),
+                        false => match txids_with_outputs_and_locks(&db_path, wallet, fork_marks.keys().copied()) {
+                            Ok((_, locked)) => locked,
+                            Err(e) => {
+                                tracing::warn!(%wallet, error = %e, "could not read the locks of the records a fork replaced: each counts as locked");
+                                forks_read = false;
+                                StoredLocks {
+                                    verified: fork_marks.keys().copied().collect(),
+                                    unverified: HashSet::new(),
                                 }
                             }
                         }
@@ -1068,6 +1064,7 @@ impl NetworkSession {
             let stale_forks = self.hub.history.with_wallet_records(wallet, |h, locks| {
                 h.set_loaded_coins(loaded_coins);
                 h.load_incomplete = !complete;
+                let first_load = !h.loaded;
                 h.loaded = true;
                 h.unreadable_records = unreadable;
                 h.unread_holds = unread_holds;
@@ -1106,6 +1103,16 @@ impl NetworkSession {
                     for txid in sent.keys() {
                         h.remember_if_buffered(txid, locks);
                     }
+                }
+                // What this session's first load finds spent by an unmined
+                // transaction: a lock on it may have been heard before the
+                // open, and is gone with that session.
+                if first_load {
+                    let carried: Vec<OutPoint> = (h.txs.values())
+                        .filter(|e| e.context.block_info().is_none())
+                        .flat_map(|e| e.tx.input.iter().map(|i| i.previous_output))
+                        .collect();
+                    h.carried_spends.extend(carried);
                 }
                 for t in &beaten_locks {
                     if let Some(e) = h.txs.get_mut(t) {
@@ -1988,7 +1995,7 @@ impl NetworkSession {
         Ok(self
             .hub
             .history
-            .read(&wallet, |history| f(&parts.view(history, network))))
+            .read_wallet(&wallet, |history| f(&parts.view(history, network))))
     }
 
     /// One page of dash-qt history records (QT-086…089, IOS-027/028).

@@ -83,7 +83,7 @@ describe("a refused network switch", () => {
   it("says each variant as one sentence with English unchanged", () => {
     expect(NetworkText.busy(["payment"], false)).toBe("Wait for the payment to finish before switching networks.");
     expect(NetworkText.busy(["payment", "topUp", "withdraw"], true)).toBe(
-      "Wait for the payment, credit top-up and credit withdrawal to finish, or stop mixing, before switching networks.",
+      "Wait for the payment, platform top-up and platform withdrawal to finish, or stop mixing, before switching networks.",
     );
     expect(NetworkText.busy(["contactRequest"], true, ["contactRequest"])).toBe(
       "Wait for contact request to finish, or stop mixing, before switching networks. Locking the wallet stops contact request.",

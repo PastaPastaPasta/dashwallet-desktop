@@ -88,6 +88,7 @@ pub mod mix_shield_test;
 #[doc(hidden)]
 pub struct TestSupportProbe;
 
+mod fork_restore;
 mod restore_gate;
 mod tools;
 mod tx_actions;
@@ -106,7 +107,8 @@ pub use dw_appdb::BookPurpose;
 pub use engine::{CloseRefused, Engine, EngineConfig};
 pub use error::{EngineError, ShieldedHold, TASK_PANICKED, engine_poisoned};
 pub use events::{
-    EngineEvent, EventSink, MoveProgressStatus, MoveStage, NoticeCode, PlatformChange,
+    ConnectStep, ConnectStepStatus, EngineEvent, EventSink, MoveProgressStatus, MoveStage,
+    NoticeCode, PlatformChange,
 };
 pub use fees::{
     CoinSelectionSummary, FEE_TARGETS, FeePolicy, FeeSource, FeeTarget, MAX_BROADCAST_RATE_PER_KB,

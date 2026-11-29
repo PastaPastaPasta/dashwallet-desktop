@@ -57,6 +57,12 @@ export const CONNECT_LINKS = {
   /** Its group facts change before each of the first two quotes, and the read of the request
    * after the second fails once with `platform.unavailable`. */
   groupRefreshOffline: "a99c000000000000000000000000000b",
+  /** Its primary document type charges a known token cost (up to 50 Yappr Points per action). */
+  tokenCost: "a99c000000000000000000000000000c",
+  /** Its primary document type's token costs could not be fetched or parsed: fail safe. */
+  tokenCostUnknown: "a99c000000000000000000000000000d",
+  /** Advances through keys, confirm and send with delays between each step. */
+  slowSteps: "a99c000000000000000000000000000e",
 } as const;
 
 export type ConnectOutcome = keyof typeof CONNECT_LINKS;
@@ -83,7 +89,12 @@ export interface FixtureConnect {
   quotesFailed: number;
   /** Times the group facts changed so far (`groupRefreshOffline`). */
   groupChanges: number;
+  /** Per-step delay in ms for `slowSteps` (defaults to CONNECT_STEP_DELAY_MS). */
+  stepDelayMs?: number;
 }
+
+/** Default per-step delay when `slowSteps` drives the three approval steps. */
+export const CONNECT_STEP_DELAY_MS = 500;
 
 /** The host a fixture request delivered by the OS returns to. */
 export const CONNECT_HOST = "yappr.example";
@@ -98,18 +109,21 @@ const GROUP = base58("9YpprGrpEq1mZxWb6nH9cF4j");
 const APP_ID = "a7c3e5f1".repeat(8);
 const FORUM_APP_ID = "b8d4f6e2".repeat(8);
 const REQUEST = "5e2d".repeat(10);
+export const CONNECT_REQUEST = REQUEST;
 const REQUEST_YAPPR = "1a2b".repeat(10);
 const REQUEST_FORUM = "3c4d".repeat(10);
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+const MAX_LIFETIME_MS = 365 * DAY_MS;
 const FUNDING_LIMIT = "5000000000";
 const MAX_FUNDING_LIMIT = "500000000000";
 const KEY_CREDITS = 6_500_000n;
 const BASE_CREDITS = 20_000_000n;
 
 const BINDINGS: ConnectBinding[] = [
-  { index: 0, primary: true, level: "high", scope: { kind: "documentType", contract: POSTS, documentType: "post" } },
-  { index: 1, primary: false, level: "critical", scope: { kind: "profile" } },
-  { index: 2, primary: false, level: "critical", scope: { kind: "group", group: { group: GROUP, owner: OWNER, admins: [ADMIN], contracts: [POSTS, LIKES], documentTypes: [], tokens: [] } } },
+  { index: 0, primary: true, level: "high", scope: { kind: "documentType", contract: POSTS, documentType: "post" }, tokenCost: { kind: "none" } },
+  { index: 1, primary: false, level: "critical", scope: { kind: "profile" }, tokenCost: { kind: "none" } },
+  { index: 2, primary: false, level: "critical", scope: { kind: "group", group: { group: GROUP, owner: OWNER, admins: [ADMIN], contracts: [POSTS, LIKES], documentTypes: [], tokens: [] } }, tokenCost: { kind: "unknown" } },
 ];
 
 /** Sample connected apps for fixture scenarios (fixture data only). */
@@ -196,6 +210,16 @@ const groupGrew = (l: FixtureConnect) => (l.outcome === "groupChanged" && l.rere
 
 function bindingsOf(l: FixtureConnect): ConnectBinding[] {
   if (l.outcome === "planChanged" && l.reread) return BINDINGS.slice(0, 2);
+  if (l.outcome === "tokenCost") {
+    return BINDINGS.map((b, i): ConnectBinding =>
+      i === 0
+        ? { ...b, tokenCost: { kind: "known", charges: [{ tokenName: "Yappr Points", maxAmount: "5000", decimals: 2 }], mutable: false } }
+        : b,
+    );
+  }
+  if (l.outcome === "tokenCostUnknown") {
+    return BINDINGS.map((b, i): ConnectBinding => (i === 0 ? { ...b, tokenCost: { kind: "unknown" } } : b));
+  }
   if (!groupGrew(l)) return BINDINGS;
   return BINDINGS.map((b): ConnectBinding => (b.scope.kind === "group" ? { ...b, scope: { kind: "group", group: { ...b.scope.group, admins: [ADMIN, NEW_ADMIN] } } } : b));
 }
@@ -243,6 +267,7 @@ export function connectHandlers({ wallet, dashpay, grant, useGrant }: ConnectDep
       encryption: true,
       terms: { fundingLimit: FUNDING_LIMIT, expiresAtMs: now + 30 * DAY_MS },
       maxFundingLimit: MAX_FUNDING_LIMIT,
+      maxExpiresAtMs: now + MAX_LIFETIME_MS,
       earlierApproval: l.earlier,
       blockTimeMs: now,
       groups: groupsOf(l),
@@ -257,6 +282,8 @@ export function connectHandlers({ wallet, dashpay, grant, useGrant }: ConnectDep
     if (!choice.selection.includes(primary.index) || choice.selection.some((i) => !sheet.bindings.some((b) => b.index === i)))
       throw fail("invalid_argument", "invalid argument: selection");
     if (!/^\d+$/.test(choice.terms.fundingLimit) || BigInt(choice.terms.fundingLimit) === 0n) throw fail("invalid_argument", "invalid argument: funding limit");
+    if (choice.terms.expiresAtMs <= sheet.blockTimeMs + HOUR_MS || choice.terms.expiresAtMs > sheet.maxExpiresAtMs)
+      throw fail("invalid_argument", "invalid argument: terms");
     return { sheet, who };
   };
 
