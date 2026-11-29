@@ -6,6 +6,7 @@ import { Fragment, useLayoutEffect, useMemo, type ReactNode } from "react";
 import { ui, useUi } from "../app/ui";
 import { acrossParagraphs, build, fill, flatten, own, pluralForm, pseudoCatalog, renderTag, type At, type KeyOf, type Message, type Params, type ParamNames, type TagNames } from "./core";
 import { en } from "./en";
+import { messagesFor, SHIPPED_LOCALES } from "./locales";
 
 export type { Catalog } from "./core";
 export type Key = KeyOf<typeof en>;
@@ -26,6 +27,7 @@ const english = flatten(en);
 /** The languages this build ships, English first. */
 export const LANGUAGES: Language[] = [
   { tag: "en", name: "English", dir: "ltr", messages: english },
+  ...SHIPPED_LOCALES.map((l) => ({ tag: l.tag, name: l.name, dir: l.dir, messages: messagesFor(l.overrides) })),
   // `typeof`: e2e specs load this module in Node, where Vite's define does not run.
   ...(typeof __DW_FIXTURES__ !== "undefined" && __DW_FIXTURES__
     ? [
