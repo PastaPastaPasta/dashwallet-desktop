@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { MarketplaceName } from "../../api/generated/MarketplaceName";
 import { creditsToDuffs } from "../../api/pending";
+import { errorMessage } from "../../api/backend";
 import { DashButton } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
 import { useMarketplaceSearch } from "../../dashpay/marketplace";
@@ -38,6 +39,8 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
           </div>
           {search.isLoading ? (
             <LoadingState text={t("marketplace.loading")} testId="marketplace-loading" />
+          ) : search.isError ? (
+            <EmptyState title={t("marketplace.error")} message={errorMessage(search.error)} testId="marketplace-error" action={<DashButton variant="plainBlue" size="small" onClick={() => search.refetch()}>{t("marketplace.retry")}</DashButton>} />
           ) : names.length === 0 ? (
             <EmptyState title={t("marketplace.empty")} testId="marketplace-empty" />
           ) : (

@@ -75,6 +75,8 @@ export function MarketplaceDetail({
       <h3 className="marketplace-detail-history-title">{t("marketplace.detail.history")}</h3>
       {history.isLoading ? (
         <LoadingState text={t("marketplace.loading")} testId="history-loading" />
+      ) : history.isError ? (
+        <p className="placeholder" data-testid="history-error">{t("marketplace.detail.historyError")}</p>
       ) : (history.data?.length ?? 0) === 0 ? (
         <p className="placeholder">{t("marketplace.detail.noHistory")}</p>
       ) : (

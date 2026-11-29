@@ -4,6 +4,8 @@ export const marketplace = {
   searchPlaceholder: "Search usernames…",
   loading: "Loading…",
   empty: "No names found.",
+  error: "Could not load names.",
+  retry: "Retry",
   notForSale: "Not for sale",
   loadMore: "Load more",
   detail: {
@@ -12,6 +14,7 @@ export const marketplace = {
     registered: "Registered",
     history: "History",
     noHistory: "No trade history.",
+    historyError: "Could not load history.",
   },
   history: {
     registered: "Registered",

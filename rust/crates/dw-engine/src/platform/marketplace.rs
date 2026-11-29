@@ -119,6 +119,7 @@ impl DashPay {
         limit: u32,
         start_after: Option<String>,
     ) -> Result<Vec<MarketplaceName>, NameError> {
+        let limit = limit.min(100);
         let start_after_id = start_after
             .map(|s| {
                 Identifier::from_string(&s, dpp::platform_value::string_encoding::Encoding::Base58)
