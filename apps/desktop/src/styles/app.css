@@ -1667,9 +1667,17 @@ input[type="radio"]:disabled {
   line-height: var(--dw-type-caption2-line);
 }
 
+.page-overview {
+  scrollbar-gutter: stable;
+}
+
 /* The card's lower half (icon frame + caption + paddings ≈ 92 / 2) plus the section gap. */
 .page-overview .page-column {
   padding-top: calc(var(--dw-layout-shortcut-icon-size) + var(--dw-layout-section-gap));
+}
+
+.home-notices:not(:empty) {
+  margin-block-start: var(--dw-layout-section-gap);
 }
 
 /* ------------------------------------------------------------------ history (C7, C8, C9) */
