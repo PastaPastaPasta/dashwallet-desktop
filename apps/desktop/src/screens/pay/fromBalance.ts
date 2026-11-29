@@ -23,7 +23,7 @@ import { SHIELDED_SPENDS_COPY } from "../../shielded/spends";
 import { GrantModel, PAYMENT_PROMPT } from "../../tools/grant";
 import { platformHoldText } from "../../api/platformHold";
 
-export type PaySource = PaymentSourceName;
+export type PaySource = PaymentSourceName | "mixed";
 
 /** The sources this build's engine pays a contact from. Shielded reads "Not available in this
  * version" while it is not a live source for contact payments. */
@@ -38,6 +38,11 @@ export const liveSources = (network: NetworkInfo["kind"]): ReadonlySet<PaySource
 export interface FromInputs {
   /** What the Dash wallet can spend, in duffs; `undefined` while unread. */
   coreDuffs: number | undefined;
+  coreReason?: string;
+  mixedDuffs?: number;
+  mixedAvailable?: number;
+  recipientPool?: "platform" | "shielded";
+  directAddress?: boolean;
   shielded: PoolReading;
   platform: PoolReading;
   /** Duffs with the unit. */
@@ -59,11 +64,15 @@ export interface FromRow {
   balance: string | null;
   /** Why this source cannot pay now; `null` when it can. */
   reason: string | null;
+  detail?: string;
 }
 
 const LABEL: Record<PaySource, string> = {
   get core() {
     return t("pay.contact.from.core");
+  },
+  get mixed() {
+    return t("home.pools.mixed.title");
   },
   get shielded() {
     return t("pay.contact.from.shielded");
@@ -75,26 +84,33 @@ const LABEL: Record<PaySource, string> = {
 
 export const sourceLabel = (source: PaySource): string => LABEL[source];
 
-/** One row per source in the design's order: Dash wallet, Shielded, Platform. */
+/** One row per source in the design order. */
 export function fromRows(i: FromInputs): FromRow[] {
   const live = i.live ?? LIVE_SOURCES;
   const shown = (duffs: number | undefined) => (duffs === undefined || i.discreet ? null : i.amount(duffs));
+  const poolReason = (source: "shielded" | "platform", duffs: number | undefined): string | null => {
+    if (i.directAddress && i.recipientPool !== source) return t("pay.contact.from.addressSource", { source: LABEL[source] });
+    if (source === "shielded") {
+      if (i.shieldedSpendsOff || (!i.directAddress && !live.has(source))) return SHIELDED_SPENDS_COPY.source;
+    } else if (!live.has(source)) return t("pay.contact.from.notOffered");
+    if (i.acceptsToo) return t("pay.contact.from.acceptsToo");
+    if (duffs !== 0) return null;
+    return source === "shielded" && i.shieldedHold ? t("pay.contact.from.shieldedHeld") : t("pay.contact.from.empty");
+  };
   const pool = (source: "shielded" | "platform", reading: PoolReading): FromRow => {
     const duffs = typeof reading === "number" ? reading : reading === "absent" ? 0 : undefined;
-    const empty = source === "shielded" && i.shieldedHold ? t("pay.contact.from.shieldedHeld") : t("pay.contact.from.empty");
-    const reason =
-      source === "shielded" && (i.shieldedSpendsOff || !live.has(source))
-        ? SHIELDED_SPENDS_COPY.source
-        : !live.has(source)
-          ? t("pay.contact.from.notOffered")
-          : i.acceptsToo
-            ? t("pay.contact.from.acceptsToo")
-            : duffs === 0
-              ? empty
-              : null;
-    return { source, label: LABEL[source], balance: shown(duffs), reason };
+    return { source, label: LABEL[source], balance: shown(duffs), reason: poolReason(source, duffs) };
   };
-  return [{ source: "core", label: LABEL.core, balance: shown(i.coreDuffs), reason: null }, pool("shielded", i.shielded), pool("platform", i.platform)];
+  const mixedReason = i.coreReason ?? (i.mixedDuffs === undefined ? null : !i.mixedAvailable ? t("pay.contact.from.mixedEmpty") : null);
+  const mixedDetail = !mixedReason && !i.discreet && i.mixedAvailable !== undefined && i.mixedAvailable !== i.mixedDuffs
+    ? t("pay.contact.from.mixedAvailable", { amount: i.amount(i.mixedAvailable) })
+    : undefined;
+  return [
+    { source: "core", label: LABEL.core, balance: shown(i.coreDuffs), reason: i.coreReason ?? null },
+    ...(i.mixedDuffs === undefined ? [] : [{ source: "mixed" as const, label: LABEL.mixed, balance: shown(i.mixedDuffs), reason: mixedReason, detail: mixedDetail }]),
+    pool("shielded", i.shielded),
+    pool("platform", i.platform),
+  ];
 }
 
 /** Why the chosen source cannot pay now, or `null`. The form never moves a choice to another

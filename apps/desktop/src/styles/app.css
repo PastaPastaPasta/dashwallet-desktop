@@ -1531,6 +1531,17 @@ input[type="radio"]:disabled {
   padding: var(--dw-space-sm) var(--dw-space-l);
 }
 
+@media (min-width: 980px) {
+  .hero-breakdown:has(> :nth-child(7)) .breakdown-cell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+  }
+
+  .hero-breakdown:has(> :nth-child(7)) .breakdown-subtitle {
+    min-block-size: var(--dw-type-caption2-line);
+  }
+}
+
 .breakdown-title {
   font-size: var(--dw-type-footnote-medium-size);
   font-weight: var(--dw-type-footnote-medium-weight);

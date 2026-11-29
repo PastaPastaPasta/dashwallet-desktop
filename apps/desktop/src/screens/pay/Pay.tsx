@@ -4,8 +4,10 @@ import { errorMessage } from "../../api/backend";
 import type { ContactDetailInfo } from "../../api/generated/ContactDetailInfo";
 import type { ContactRecipient } from "../../api/generated/ContactRecipient";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import { keys, useBackend, useLockStatus, usePlatformActivity, usePoolBalances, useShieldedStatus, useWallets } from "../../api/queries";
+import { keys, useBackend, useBalance, useLockStatus, usePlatformActivity, usePlainSpendable, usePoolBalances, useShieldedStatus, useWallets } from "../../api/queries";
 import { ui, useUi, type PayPrefill } from "../../app/ui";
+import { useCoinJoinStatus } from "../../coinjoin/queries";
+import { corePools } from "../../format/homeBalance";
 import { DashButton } from "../../components/basics";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
 import { shortId } from "../../contacts/model";
@@ -113,9 +115,7 @@ export function Pay({
   };
   const [linkUsername, setLinkUsername] = useState(prefill?.username ?? null);
   const [note, setNote] = useState("");
-  const [source, setSource] = useState<PaySource>("core");
-  const sourceNow = useRef(source);
-  sourceNow.current = source;
+  const [balanceSource, setSource] = useState<"core" | "shielded" | "platform">("core");
   const subtractFeeByDefault = () => ui.get().prefs.subtractFeeByDefault;
   const [subtractFee, setSubtractFeeFirst] = useState(subtractFeeByDefault);
   const [advanced, setAdvanced] = useState<Advanced>(coins?.length ? { ...DEFAULT_ADVANCED, coins: "selected", selected: coins } : DEFAULT_ADVANCED);
@@ -189,6 +189,7 @@ export function Pay({
     setAmountFrom("none", "");
     setSubtractFee(subtractFeeByDefault());
     setAdvanced(DEFAULT_ADVANCED);
+    setSource("core");
     focusRecipient();
   };
   const focusRecipient = () => requestAnimationFrame(() => recipientField.current?.focus());
@@ -237,6 +238,7 @@ export function Pay({
     setAmountFrom("none", "");
     setSubtractFee(subtractFeeByDefault());
     setAdvanced(DEFAULT_ADVANCED);
+    setSource("core");
     if (contact !== null) setNote("");
     else clearAddressForm();
   }, contact === null ? "link" : null);
@@ -283,12 +285,35 @@ export function Pay({
   const discreet = useUi((s) => s.discreet);
   const available = useAvailable(walletId, advanced, sheets.held);
   const pools = usePoolBalances(walletId);
-  const rows = fromRows({ coreDuffs: available, shielded: pools.shielded, platform: pools.platform, amount: (d) => shown.withUnit(d), discreet, acceptsToo: accepts, shieldedHold: pools.shieldedHold, live: liveSources(network.kind), shieldedSpendsOff: spendsOff });
+  const walletBalance = useBalance(walletId).data;
+  const coinjoin = useCoinJoinStatus(walletId).data;
+  const plainSpendable = usePlainSpendable(walletId).data;
+  const core = walletBalance ? corePools(walletBalance, coinjoin, plainSpendable) : null;
+  const recipientPool = platform ? "platform" : shieldedTo ? "shielded" : undefined;
+  const source: PaySource = recipientPool ?? (balanceSource === "core" && advanced.coins === "mixed" ? "mixed" : balanceSource);
+  const sourceNow = useRef(source);
+  sourceNow.current = source;
+  const selectSource = (next: PaySource) => {
+    if (recipientPool) return;
+    setSource(next === "mixed" ? "core" : next);
+    if (next === "mixed") setAdvanced({ ...advanced, coins: "mixed" });
+    if (next === "core" && advanced.coins === "mixed") setAdvanced({ ...advanced, coins: "any" });
+  };
+  const mixedDuffs = core?.mixed;
+  const mixedAvailable = useAvailable(walletId, { ...DEFAULT_ADVANCED, coins: "mixed" }, sheets.held || typeof mixedDuffs !== "number");
+  const live = liveSources(network.kind);
+  const rows = fromRows({
+    coreDuffs: core?.core, mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
+    coreReason: recipientPool ? t("pay.contact.from.transparentSource") : undefined,
+    directAddress: contact === null, recipientPool, shielded: pools.shielded, platform: pools.platform,
+    amount: (d) => shown.withUnit(d), discreet, acceptsToo: accepts, shieldedHold: pools.shieldedHold,
+    live, shieldedSpendsOff: spendsOff,
+  });
   const activity = usePlatformActivity(walletId);
   const { duffs } = amount;
   const revision = `${instance}:${entry.revision}`;
   const balance = useBalancePay({
-    walletId, identity, contact, source, duffs, shown, blocked: chosenReason(rows, source),
+    walletId, identity, contact, source: balanceSource, duffs, shown, blocked: chosenReason(rows, balanceSource),
     settled: amount.settled && !amount.fiat.error && !scanner.busy,
     basis: `${pools.platform}|${activity.dataUpdatedAt}`,
     recipientRevision: revision,
@@ -346,7 +371,7 @@ export function Pay({
     multi ? more.reduce((n, r) => n + (r.amount ?? 0), 0) : 0,
     multi && !rowsSettled,
     revision,
-    () => entryNow.current.address?.route !== "platform" && sourceNow.current === "core",
+    () => entryNow.current.address?.route !== "platform" && (sourceNow.current === "core" || sourceNow.current === "mixed"),
   );
   const [duplicateAsk, setDuplicateAsk] = useState<"review" | "psbt" | null>(null);
   const hasDuplicateAddress = (): boolean => {
@@ -454,7 +479,7 @@ export function Pay({
                 </>
               )}
             </section>
-            {contact !== null && <section className="pay-card card-l1"><FromStep rows={rows} source={source} onChange={setSource} /></section>}
+            <section className="pay-card card-l1"><FromStep rows={rows} source={source} onChange={selectSource} /></section>
             {multi && more.map((row, i) => (
               <div key={row.id} hidden={platform}>
                 <MoreRecipient

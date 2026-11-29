@@ -7,13 +7,15 @@ export const transfer = {
   to: "To",
   pick: { from: "Transfer from", to: "Transfer to" },
   swap: "Swap From and To",
-  pools: { core: "Dash wallet", shielded: "Shielded", platform: "Platform" },
+  pools: { core: "Dash wallet", mixed: "Mixed", shielded: "Shielded", platform: "Platform" },
   unknownBalance: "—",
   /** An end's button: which end, its pool, its balance (or what it receives), and what the button does. */
   endLabel: "{end}: {pool}, {balance}. {pick}",
   balanceNotKnown: "balance not known",
-  /** What the Dash wallet holds in CoinJoin, under the From end. */
-  mixing: "{amount} mixing",
+  availableHere: "{amount} available for this transfer",
+  mixedIntro: "Transfer the coins this wallet can move from CoinJoin.",
+  mixedToPlatform: "Move your CoinJoin funds to your Dash wallet before transferring to Platform.",
+  mixedUnavailable: "No CoinJoin coins can be moved to this balance right now.",
   amountIn: "Amount ({unit})",
   max: "Max",
   wholeBalance: "This moves the spendable balance on your Platform addresses.",

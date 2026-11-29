@@ -5,6 +5,7 @@
 import { useEffect, useId, useState, useSyncExternalStore, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ContactPayQuoteInfo } from "../../api/generated/ContactPayQuoteInfo";
+import type { PaymentSourceName } from "../../api/generated/PaymentSourceName";
 import type { PlatformActivity } from "../../api/generated/PlatformActivity";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
 import { shieldedHold, useBackend, useShieldedStatus } from "../../api/queries";
@@ -45,6 +46,7 @@ export function FromStep({ rows, source, onChange }: { rows: readonly FromRow[];
               <bdi dir="ltr">{r.balance}</bdi>
             </span>
           )}
+          {r.detail && <span className="topup-choice-buys">{r.detail}</span>}
           {r.reason !== null && (
             <span className="topup-choice-buys pay-with-reason" id={`${id}-${r.source}-reason`} data-testid={`pay-from-${r.source}-reason`}>
               {r.reason}
@@ -99,7 +101,7 @@ export function useBalancePay({
   walletId: string;
   identity: string | null;
   contact: string | null;
-  source: PaySource;
+  source: PaymentSourceName;
   duffs: number | null | undefined;
   settled: boolean;
   shown: Shown;

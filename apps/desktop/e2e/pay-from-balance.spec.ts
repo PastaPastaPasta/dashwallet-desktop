@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
+import { PAYEE } from "./wallet";
 import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Pay ▸ To a contact ▸ From (C-funding D-C5, P13–P16) on the fixture backend
@@ -41,6 +42,7 @@ test("PAY-FROM the form opens on the Dash wallet, every source listed with its b
   const errors = await openBob(page);
   const from = page.getByTestId("pay-from");
   await expect(from.getByRole("radio", { name: /Dash wallet/ })).toBeChecked();
+  await expect(from.getByRole("radio", { name: /Mixed/ })).toBeDisabled();
   await expect(page.getByTestId("pay-from-platform-balance")).toHaveText("0.40000000 tDASH");
   await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("Not available in this version");
   await expect(from.getByRole("radio", { name: /Shielded balance/ })).toBeDisabled();
@@ -253,3 +255,19 @@ for (const theme of THEMES) {
     await page.screenshot({ path: artifactPath(info, `pay-from-${theme}-locked.png`), fullPage: true });
   });
 }
+
+
+test("PAY-FROM an address payment uses the Mixed source", async ({ page }) => {
+  await page.goto(fixtureUrl("coinjoin-mixing", "light"));
+  await page.getByTestId("shortcut-send").click();
+  await expect(page.getByTestId("pay-from-core-balance")).toHaveText("29.89697987 tDASH");
+  await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.30000300 tDASH");
+  await page.getByTestId("pay-from-mixed").getByRole("radio").check();
+  await expect(page.getByTestId("pay-address-form")).toContainText("Available (fully mixed): 0.200002");
+  await page.getByTestId("pay-address").fill(PAYEE);
+  await page.getByTestId("pay-max").click();
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.20000200");
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  await page.getByTestId("pay-from-core").getByRole("radio").check();
+  await expect(page.getByTestId("pay-address-form")).toContainText("Available: 29.89697987");
+});

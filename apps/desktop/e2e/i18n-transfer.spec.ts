@@ -118,8 +118,10 @@ const STATES: Record<string, State> = {
     scenario: "coinjoin-mixing",
     go: async (page) => {
       await openTransfer(page, "coreToPlatform");
-      await expect(page.getByTestId("transfer-mixing")).toBeVisible();
       await expect(page.getByTestId("transfer-pause-mixing")).toBeVisible();
+      await page.getByTestId("transfer-from").click();
+      await page.getByTestId("transfer-picker-mixed").click();
+      await expect(page.getByTestId("transfer-mixing")).toBeVisible();
     },
   },
   "form-shieldedToCore": { scenario: "funded", go: (page) => typed(page, "shieldedToCore", "0.5") },
@@ -365,10 +367,11 @@ test.describe("amounts keep their order under ar-XB", () => {
     await inOrder(page.getByTestId("transfer-picker-platform").locator(".transfer-end-balance"), "a picker balance");
   });
 
-  test("the mixing line's amount comes before its unit", async ({ page }) => {
+  test("the Mixed picker balance comes before its unit", async ({ page }) => {
     await open(page, "coinjoin-mixing");
     await openTransfer(page, "coreToPlatform");
-    await inOrder(page.getByTestId("transfer-mixing"), "the mixing amount");
+    await page.getByTestId("transfer-from").click();
+    await inOrder(page.getByTestId("transfer-picker-mixed").locator(".transfer-end-balance"), "the Mixed balance");
   });
 
   test("Not enough spendable Dash: the amount comes before its unit", async ({ page }) => {
