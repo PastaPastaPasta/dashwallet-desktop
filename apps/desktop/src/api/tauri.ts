@@ -279,6 +279,13 @@ export class IpcBackend implements Backend {
   quorumSource = () => cmd.quorumSource();
   trustedQuorumsOnly = () => cmd.trustedQuorumsOnly();
   searchUsers = cmd.searchUsers;
+  searchMarketplaceNames = cmd.searchMarketplaceNames;
+  marketplaceNameState = cmd.marketplaceNameState;
+  marketplaceNameHistory = cmd.marketplaceNameHistory;
+  marketplaceSetPrice = cmd.marketplaceSetPrice;
+  marketplaceDelist = cmd.marketplaceDelist;
+  marketplacePurchase = cmd.marketplacePurchase;
+  marketplaceTransfer = cmd.marketplaceTransfer;
   dashpayContact = cmd.dashpayContact;
   contactActivity = cmd.contactActivity;
   frequentContacts = cmd.frequentContacts;

@@ -418,6 +418,7 @@ test("keyboard only: pay a contact", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(passphrase).toBeFocused();
   await page.keyboard.type("demo");
+  await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
   await page.keyboard.press("Enter");
 
   // The result: a modal named for what happened, focus on its Close; Escape closes it and focus
@@ -923,6 +924,7 @@ test("keyboard only: while a contact payment is sent, Confirm payment keeps focu
   // The network holds the broadcast, as a slow one would. Enter disables the passphrase field
   // while the payment is authorized, prepared and broadcast: the dialog itself keeps the focus.
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("draft_broadcast"));
+  await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
   await page.keyboard.press("Enter");
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("draft_broadcast"))).toBe(true);
   const confirm = page.getByTestId("pay-confirm");

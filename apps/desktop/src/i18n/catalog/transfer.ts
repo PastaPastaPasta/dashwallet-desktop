@@ -105,6 +105,13 @@ export const transfer = {
     shieldedToCore: "Move from Shielded to Dash wallet",
     shieldedToPlatform: "Move from Shielded to Platform",
     platformToCore: "Move from Platform to Dash wallet",
+    platformToShielded: "Move from Platform to Shielded",
+  },
+  compound: {
+    intro: "Your Platform balance moves to Shielded in two steps: first to your Dash wallet, then shielded.",
+    advance: "Continue to Shield",
+    moveStep: "Step 1 of 2: Moving to Dash wallet",
+    shieldStep: "Step 2 of 2: Shielding",
   },
 
   /** Platform → Dash wallet (platform/move.ts). */

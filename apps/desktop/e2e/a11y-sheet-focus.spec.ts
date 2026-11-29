@@ -71,6 +71,7 @@ async function sendHeld(page: Page) {
   await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
   await page.keyboard.type(FIXTURE_PASSPHRASE);
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("draft_broadcast"));
+  await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
   await page.keyboard.press("Enter");
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("draft_broadcast"))).toBe(true);
   return () => release.evaluate((r) => r());

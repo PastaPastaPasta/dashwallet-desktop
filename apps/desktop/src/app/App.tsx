@@ -26,6 +26,7 @@ import { ReceivePage } from "../screens/Receive";
 import { RecoveryPhraseSheet } from "../screens/RecoveryPhrase";
 import { MasternodeKeysSheet } from "../screens/masternodes/KeysSheet";
 import { CoinJoinPage } from "../screens/coinjoin/CoinJoinPage";
+import { MarketplacePage } from "../screens/marketplace/MarketplacePage";
 import { MasternodesPage } from "../screens/masternodes/MasternodesPage";
 import { GovernanceStatusItem } from "../screens/masternodes/StatusItem";
 import { ContactsPage, PayPage } from "../screens/Routes";
@@ -193,7 +194,7 @@ function WalletChrome({
       </main>
     ));
   let content;
-  if (route === "home" || route === "activity" || route === "pay" || route === "receive" || route === "contacts" || route === "notifications" || route === "joinDashPay" || route === "profile" || route === "coinJoin" || route === "masternodes" || route === "explore") {
+  if (route === "home" || route === "activity" || route === "pay" || route === "receive" || route === "contacts" || route === "notifications" || route === "joinDashPay" || route === "profile" || route === "coinJoin" || route === "masternodes" || route === "explore" || route === "marketplace") {
     if (walletsBlocked) content = walletsBlocked;
     else if (!wallet)
       content = (
@@ -213,6 +214,7 @@ function WalletChrome({
     else if (route === "joinDashPay") content = <JoinDashPayPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
     else if (route === "profile") content = <MyProfilePage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
     else if (route === "explore") content = explore ? <GiftCardsPage key={`${network.dirName}:${wallet.walletId}`} wallet={wallet} network={network} /> : null;
+    else if (route === "marketplace") content = <MarketplacePage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
     else if (route === "coinJoin") content = <CoinJoinPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
     // Hidden while Show Masternodes is Off, or Auto finds nothing (MG-00 D1, D2): the effect above
     // sends a link or a menu that opened it home. The page stays while Auto has no answer yet.

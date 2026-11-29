@@ -324,11 +324,11 @@ test.describe("Transfer quotes", () => {
     await pick("to", "platform");
     await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "shieldedToPlatform");
     await expect.poll(focused).toBe("transfer-amount");
-    // Platform → Shielded has no command: no amount, focus back on To.
+    // Platform → Shielded is a compound route: its whole-balance form has Continue.
     await pick("from", "platform");
     await pick("to", "shielded");
-    await expect(page.getByTestId("transfer-unavailable")).toBeVisible();
-    await expect.poll(focused).toBe("transfer-to");
+    await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "platformToShielded");
+    await expect(page.getByTestId("transfer-continue")).toBeVisible();
     await page.keyboard.press("Escape");
     // A route that can't run yet (Shielded syncing): its amount is disabled, focus back on To.
     await open(page, "shielded-syncing");

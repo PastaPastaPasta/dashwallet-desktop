@@ -299,11 +299,13 @@ pub enum CoreExportFormatName {
     DumpWallet,
     /// `importdescriptors` JSON.
     ImportDescriptorsJson,
+    /// SQLite descriptor `wallet.dat`.
+    WalletDat,
 }
 
-mirror_enum!(CoreExportFormatName => CoreExportFormat { DumpWallet, ImportDescriptorsJson });
+mirror_enum!(CoreExportFormatName => CoreExportFormat { DumpWallet, ImportDescriptorsJson, WalletDat });
 
-mirror_enum!(CoreExportFormat => CoreExportFormatName { DumpWallet, ImportDescriptorsJson });
+mirror_enum!(CoreExportFormat => CoreExportFormatName { DumpWallet, ImportDescriptorsJson, WalletDat });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

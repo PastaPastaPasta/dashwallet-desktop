@@ -421,6 +421,7 @@ private struct CoreExportSheet: View {
             Picker(MacStrings.Wallets.format, selection: $format) {
                 Text(MacStrings.Wallets.dumpWallet).tag(CoreExportFormat.dumpWallet)
                 Text(MacStrings.Wallets.descriptorsJSON).tag(CoreExportFormat.importDescriptorsJSON)
+                Text("wallet.dat").tag(CoreExportFormat.walletDat)
             }
             .pickerStyle(.radioGroup)
             SystemNotice(text: MacStrings.Wallets.exportWarning, tone: .warning)
@@ -431,7 +432,11 @@ private struct CoreExportSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button(MacStrings.Common.saveEllipsis) {
                     Task {
-                        let name = format == .dumpWallet ? "\(wallet.name).txt" : "\(wallet.name).json"
+                        let name = switch format {
+                        case .dumpWallet: "\(wallet.name).txt"
+                        case .importDescriptorsJSON: "\(wallet.name).json"
+                        case .walletDat: "\(wallet.name).dat"
+                        }
                         guard let url = await MacSavePanel.chooseDestination(
                             suggestedName: name, title: MacStrings.Wallets.exportForCore)
                         else { return }

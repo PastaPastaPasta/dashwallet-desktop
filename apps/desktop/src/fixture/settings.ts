@@ -495,7 +495,11 @@ export function settingsHandlers({ wallet, grant, useGrant }: SettingsDeps): Han
       if (world.settings.files[destPath]) throw fail("compat.destination_unwritable", `${destPath} exists`);
       if (!grant(world, grantId, walletId, ["revealSecret"])) throw fail("vault.grant_invalid", "grant invalid");
       useGrant(world, grantId);
-      world.settings.files[destPath] = format === "dumpWallet" ? { info: dumpInfo(false) } : { info: { kind: "unknown" } };
+      world.settings.files[destPath] = format === "dumpWallet"
+        ? { info: dumpInfo(false) }
+        : format === "walletDat"
+          ? { info: { kind: "walletDatSqlite", encrypted: false, hasMnemonic: true } }
+          : { info: { kind: "unknown" } };
       return { path: destPath, format, keyCount: 62, warnings: warnings(world, walletId) };
     },
 

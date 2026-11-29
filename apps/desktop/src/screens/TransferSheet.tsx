@@ -117,7 +117,7 @@ function RunningLines({ t, here }: { t: TransferModel; here: RouteId | null }) {
       },
     });
   if ((fund.running || fund.unseen) && here !== "coreToPlatform") lines.push({ key: "coreToPlatform", text: fund.running ? T.running(T.routeNames.coreToPlatform) : FUND_COPY.unseen, show: () => t.start("coreToPlatform") });
-  if ((move.running || move.unseen) && here !== "platformToCore") lines.push({ key: "platformToCore", text: move.running ? T.running(T.routeNames.platformToCore) : MOVE_COPY.unseen, show: () => t.start("platformToCore") });
+  if ((move.running || move.unseen) && here !== "platformToCore" && here !== "platformToShielded") lines.push({ key: "platformToCore", text: move.running ? T.running(T.routeNames.platformToCore) : MOVE_COPY.unseen, show: () => t.start("platformToCore") });
   return lines.map((l) => (
     <p key={l.key} className="field-hint transfer-running" data-testid="transfer-running" data-route={l.key}>
       {l.text}{" "}
@@ -236,10 +236,15 @@ const INTRO: Record<RouteId, { readonly text: string; testId?: string }> = {
       return T.platformToCoreIntro;
     },
   },
+  platformToShielded: {
+    get text() {
+      return T.compound.intro;
+    },
+  },
 };
 
-/** The form of a route funded by an amount (every route but Platform → Dash wallet). */
-function AmountForm({ t, route, pools, why, network, walletId, status }: { t: TransferModel; route: Exclude<RouteId, "platformToCore">; pools: Pools; why: string | null; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
+/** The form of a route funded by an amount (every route but Platform → Dash wallet and the compound). */
+function AmountForm({ t, route, pools, why, network, walletId, status }: { t: TransferModel; route: Exclude<RouteId, "platformToCore" | "platformToShielded">; pools: Pools; why: string | null; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
   const tr = useT();
   const id = useId();
   const shown = useDisplay(network);
@@ -466,11 +471,21 @@ function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | n
   useModel(t.flows.shielded);
   useModel(t.flows.fund);
   const parsed = useParsed(route === "coreToPlatform" ? t.flows.fund.text : t.flows.shielded.text, network);
-  if (route === "platformToCore") return move.data?.expectedDuffs ?? null;
+  if (route === "platformToCore" || route === "platformToShielded") return move.data?.expectedDuffs ?? null;
   const line = route === "coreToShielded" ? add : route === "coreToPlatform" ? fund : route === "shieldedToPlatform" ? toPlatform : out;
   if (line.state.kind !== "quoted") return parsed ?? null;
   const q = line.state.quote;
   return "expectedDuffs" in q ? q.expectedDuffs ?? creditsToDuffs(q.credits) : creditsToDuffs(q.credits);
+}
+
+function CompoundForm({ t, pools, why, network, walletId, status }: { t: TransferModel; pools: Pools; why: string | null; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
+  if (t.compoundPhase === "shield") return <AmountForm key="coreToShielded" t={t} route={"coreToShielded"} pools={pools} why={null} network={network} walletId={walletId} status={status} />;
+  return (
+    <>
+      <p className="sheet-text" data-testid="transfer-compound-intro">{T.compound.intro}</p>
+      <WholeBalanceForm t={t} pools={pools} why={why} network={network} walletId={walletId} />
+    </>
+  );
 }
 
 function TransferForm({ t, pools, network, walletId, status }: { t: TransferModel; pools: Pools; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
@@ -530,6 +545,12 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
         </p>
       ) : route === "platformToCore" ? (
         <WholeBalanceForm t={t} pools={pools} why={why} network={network} walletId={walletId} />
+      ) : route === "platformToShielded" && pools.shielded?.spendsOff ? (
+        <p className="field-hint" role="status" data-testid="transfer-unavailable">
+          {unsupportedText(t.from, t.to, t.mainnet, true)}
+        </p>
+      ) : route === "platformToShielded" ? (
+        <CompoundForm t={t} pools={pools} why={why} network={network} walletId={walletId} status={status} />
       ) : route ? (
         <AmountForm key={route} t={t} route={route} pools={pools} why={why} network={network} walletId={walletId} status={status} />
       ) : null}
@@ -558,6 +579,9 @@ function Steps({ t, route, walletId, network, status, block }: { t: TransferMode
     case "coreToPlatform":
       return <FundBody flow={t.flows.fund} walletId={walletId} network={network} />;
     case "platformToCore":
+      return <MoveBody flow={t.flows.move} walletId={walletId} network={network} block={block} />;
+    case "platformToShielded":
+      if (t.compoundPhase === "shield") return <ShieldedBody flow={t.flows.shielded} walletId={walletId} network={network} status={status} />;
       return <MoveBody flow={t.flows.move} walletId={walletId} network={network} block={block} />;
   }
 }
@@ -598,7 +622,7 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
   const steps = t.stepFlow();
   const route = t.route;
   const here = steps ?? (route && route !== "unsupported" ? route : null);
-  const stepName = steps === null ? "form" : steps === "coreToPlatform" ? fund.step : steps === "platformToCore" ? move.step : shielded.displayStep;
+  const stepName = steps === null ? "form" : steps === "coreToPlatform" ? fund.step : steps === "platformToCore" || (steps === "platformToShielded" && t.compoundPhase === "move") ? move.step : shielded.displayStep;
   return (
     <>
       <Sheet title={T.title} width="small" testId="transfer-sheet" onClose={() => t.close()} focusKey={`${here ?? ""}:${stepName}`}>
@@ -606,8 +630,22 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
           <RunningLines t={t} here={here} />
           {steps ? (
             <>
-              <RouteHeader route={steps} />
-              <Steps t={t} route={steps} walletId={walletId} network={network} status={status} block={block} />
+              {t.begunRoute === "platformToShielded" ? (
+                <>
+                  <RouteHeader route={"platformToShielded"} />
+                  <p className="field-hint" data-testid="transfer-compound-step">{t.compoundPhase === "shield" ? T.compound.shieldStep : T.compound.moveStep}</p>
+                </>
+              ) : (
+                <RouteHeader route={steps} />
+              )}
+              <Steps t={t} route={t.begunRoute === "platformToShielded" ? "platformToShielded" : steps} walletId={walletId} network={network} status={status} block={block} />
+              {t.begunRoute === "platformToShielded" && t.compoundPhase === "move" && move.step === "done" && !move.pending && (
+                <div className="sheet-actions">
+                  <DashButton variant="filledBlue" size="large" data-testid="transfer-compound-advance" onClick={() => t.advanceCompound()}>
+                    {T.compound.advance}
+                  </DashButton>
+                </div>
+              )}
               {(t.flowOf(steps).running || t.flowOf(steps).unseen) && <DashButton variant="plainBlue" data-testid="transfer-choose-route" onClick={() => t.chooseRoute()}>{tr("transfer.another")}</DashButton>}
             </>
           ) : (
