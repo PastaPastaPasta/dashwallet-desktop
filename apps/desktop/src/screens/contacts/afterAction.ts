@@ -52,7 +52,7 @@ const REFOCUS_WAIT_MS = 10_000;
  * action succeeded; when `present(key)` turns false within REFOCUS_WAIT_MS and focus fell to the
  * body with the control, `target(index)` takes it. Focus the user moved meanwhile stays where it
  * is. */
-export function useRefocus(present: (key: string) => boolean, target: (index: number) => HTMLElement | null | undefined) {
+export function useRefocus(present: (key: string) => boolean, target: (index: number) => HTMLElement | null | undefined, focusOptions?: FocusOptions) {
   const [armed, setArmed] = useState<{ key: string; index: number } | null>(null);
   // A row that stays (its re-read failed) disarms: a later change must not move focus.
   useEffect(() => {
@@ -71,7 +71,7 @@ export function useRefocus(present: (key: string) => boolean, target: (index: nu
       const active = document.activeElement;
       if (active && active !== document.body) return;
       if (!el.hasAttribute("tabindex") && !el.matches("button, a[href], input, select, textarea")) el.tabIndex = -1;
-      el.focus();
+      el.focus(focusOptions);
       if (document.activeElement !== el && tries > 0) requestAnimationFrame(() => settle(tries - 1));
     };
     settle(10);

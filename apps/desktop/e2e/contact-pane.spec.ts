@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, trackPageErrors } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
 
 // DP2-09: the selected contact's pane on the fixture backend, whose DashPay writes check their
 // grant as the engine does (src/fixture/pane.test.ts). Tests are named by parity ID: IOS-074 (a
@@ -179,20 +179,33 @@ test("AND-093 a contact without payments says so", async ({ page }) => {
 });
 
 test("IOS-072 D10 without DashPay keys the banner offers Enable with its fee, and Accept waits for it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
   const errors = await openContacts(page, "dashpay-no-keys");
   const banner = page.getByTestId("contacts-enable-banner");
   await expect(banner).toContainText("Enable DashPay");
   await expect(page.getByTestId("contacts-enable-fee")).toHaveText("0.00061331 tDASH");
   await expect(rowItem(page, "heidi").getByTestId("contact-row-accept")).toBeDisabled();
   await row(page, "heidi").click();
-  await expect(page.getByTestId("contact-accept")).toBeDisabled();
+  const accept = page.getByTestId("contact-accept");
+  await expect(accept).toBeDisabled();
   await expect(page.getByTestId("contact-pane-note")).toHaveText("Enable DashPay first.");
+  await fontsReady(page);
+  const contacts = page.getByTestId("page-contacts");
+  await contacts.evaluate((el) => { el.scrollTop = 72; });
+  await expect.poll(() => contacts.evaluate((el) => el.scrollTop)).toBe(72);
+  const search = page.getByTestId("contacts-search").getByRole("searchbox");
+  const controls = [search, page.getByTestId("contacts-sort"), row(page, "heidi"), accept];
+  const boxes = () => Promise.all(controls.map((control) => control.boundingBox()));
+  const before = await boxes();
+  for (const box of before) expect(box).not.toBeNull();
 
   await page.getByTestId("contacts-enable").click();
   await authorize(page);
   await expect(page.locator(".toast")).toHaveText("DashPay is enabled.");
   await expect(banner).toHaveCount(0);
-  await expect(page.getByTestId("contact-accept")).toBeEnabled();
+  await expect(accept).toBeEnabled();
+  await expect(search).toBeFocused();
+  expect(await boxes()).toEqual(before);
   expect(errors).toEqual([]);
 });
 
