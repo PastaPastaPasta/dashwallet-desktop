@@ -31,7 +31,7 @@ export const ForgotText = {
     return t("onboarding.forgot.reset");
   },
   consequences: (names: string[]) =>
-    names.length === 1 ? t("onboarding.forgot.consequencesOne", { names: listed(names) }) : t("onboarding.forgot.consequencesSeveral", { names: listed(names) }),
+    t("onboarding.forgot.consequences", { names: listed(names), count: names.length }),
   walletsWithoutSecrets: (names: string[]) => t("onboarding.forgot.walletsWithoutSecrets", { names: listed(names) }),
 };
 

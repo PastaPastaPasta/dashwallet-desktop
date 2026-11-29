@@ -14,7 +14,7 @@ import { useSecretScreen } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
-import { ProtectionPending, ProtectionText } from "../../components/phrase";
+import { CaptureUnavailableNotice, ProtectionPending, ProtectionText } from "../../components/phrase";
 import { Sheet } from "../../components/sheet";
 import { detailDate } from "../../format/tx";
 import { useT } from "../../i18n";
@@ -413,11 +413,13 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
   const protection = useSecretScreen();
   return (
     <Sheet title="Import keys" width="medium" testId="settings-import-keys-sheet" focusKey={`${!!model.done} ${protection}`} closable={!model.working} onClose={onClose}>
-      {protection !== "on" ? (
+      {protection !== "on" && protection !== "unavailable" ? (
         <ProtectionPending protection={protection} failedText={ProtectionText.failedKeys} />
       ) : model.done ? (
         <DoneLines done={model.done} onClose={onClose} />
       ) : (
+        <>
+        {protection === "unavailable" && <CaptureUnavailableNotice />}
         <form
           className="secret-form"
           onSubmit={(e) => {
@@ -457,6 +459,7 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
             Import
           </DashButton>
         </form>
+        </>
       )}
     </Sheet>
   );

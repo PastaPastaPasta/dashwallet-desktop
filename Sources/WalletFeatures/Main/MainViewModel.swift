@@ -233,7 +233,7 @@ public final class MainViewModel {
             return
         }
         home = HomeViewModel(env: env, network: network, features: features)
-        let send = SendViewModel(env: env, network: network)
+        let send = SendViewModel(env: env, network: network, quickUnlock: m2?.quickUnlock)
         coinControl = m2.map { CoinControlViewModel(env: env, m2: $0) }
         if let coinControl { send.attach(coinControl) }
         self.send = send

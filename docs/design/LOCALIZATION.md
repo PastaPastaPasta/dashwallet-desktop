@@ -10,6 +10,9 @@ works, how a screen is converted, and what stays English.
   `apps/desktop/src/i18n/catalog/` (`catalog/pay.ts` holds the `pay.*` keys).
 - `apps/desktop/src/i18n/index.tsx`: the languages this build ships (`LANGUAGES`), the language in use,
   `t`, `useT` and `<html lang dir>`.
+- `apps/desktop/src/i18n/locales/`: the first release-candidate translations. They cover Spanish,
+  Brazilian Portuguese, German, French, Italian, Russian, Turkish, Simplified Chinese, Japanese,
+  Korean and Arabic. English remains the fallback for catalog messages that still need translation.
 - `apps/desktop/src/i18n/core.ts`: placeholders, plurals, rich text and the pseudo-locales.
 - `apps/desktop/src/i18n/glossary.md`: the terms that stay fixed across languages.
 - `apps/desktop/src/i18n/converted.test.ts`: the converted paths and the check that keeps them

@@ -490,6 +490,14 @@ struct SendAuthorizeSheet: View {
                     .dashFont(.subhead)
                     .foregroundStyle(Color.role.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let message = send.authorizationMessage {
+                    SystemNotice(text: message, tone: .warning)
+                }
+                if let name = send.quickUnlockName {
+                    Button(name) { Task { await send.authorizeQuickUnlock() } }
+                        .buttonStyle(.dash(.tintedBlue, .medium, fillsWidth: true))
+                        .accessibilityIdentifier("send.authorize.quickUnlock")
+                }
                 SecureField(MacStrings.Common.passphrase, text: $passphrase)
                     .modifier(DashFieldModifier())
                     .onSubmit(authorize)

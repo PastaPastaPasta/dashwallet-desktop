@@ -70,7 +70,7 @@ describe("the page (IOS-069)", () => {
     expect(pageModel(statusInputs({ statusError: true }))).toMatchObject({ kind: "card", noProfile: false, card: { state: "error" } });
     expect(pageModel(statusInputs({ status: { kind: "noIdentity", reason: null }, main: undefined }))).toMatchObject({ kind: "card", noProfile: true, card: { state: "join" } });
     expect(pageModel(statusInputs({}))).toMatchObject({ kind: "ready", contest: null });
-    expect(pageModel(statusInputs({ status: { kind: "contestPending", identity: "AliceId", label: "al", endsAt: 9 } }))).toMatchObject({ kind: "ready", contest: { label: "al", endsAt: 9 } });
+    expect(pageModel(statusInputs({ status: { kind: "contestPending", identity: "AliceId", label: "al", endsAt: 9, votePollMs: null } }))).toMatchObject({ kind: "ready", contest: { label: "al", endsAt: 9 } });
   });
 
   it("D4: the header's display name, @name, message and initials; the names states", () => {
@@ -254,7 +254,7 @@ describe("the request card (IOS-068, AND-071)", () => {
   it("gate (a): a watch-only wallet hides the offer, the card action and the won line; a keyed mainnet wallet shows them", () => {
     const none = alice({ mainName: null, names: [] });
     const card = (instant: InstantInputs) =>
-      homeCard(statusInputs({ status: { kind: "contestPending", identity: "AliceId", label: "al", endsAt: 5 }, main: none, instant }));
+      homeCard(statusInputs({ status: { kind: "contestPending", identity: "AliceId", label: "al", endsAt: 5, votePollMs: null }, main: none, instant }));
     const won = (instant: InstantInputs) => requestModel("al", 5, contest({ state: { kind: "won" }, temporaryName: "al2" }), false, alice(), date, instant).lines;
 
     expect(requestModel("al", 5, undefined, false, none, date, ON).instant).toBe(true);

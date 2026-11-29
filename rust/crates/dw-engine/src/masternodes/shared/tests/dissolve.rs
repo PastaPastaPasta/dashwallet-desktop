@@ -638,6 +638,7 @@ fn test_QT_127_a_reward_change_holds_dissolve_until_buried_and_after_a_reorg() {
         100,
         &[u.txid()],
         &[],
+        &[],
         crate::history::ForkRestorations::Reported(&[]),
     );
     f.tip(105);
