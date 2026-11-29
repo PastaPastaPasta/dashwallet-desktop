@@ -61,6 +61,7 @@ mod lock_inputs;
 pub(crate) mod money_gate;
 #[cfg(test)]
 pub(crate) mod money_gate_tests;
+mod marketplace;
 mod names;
 mod names_check;
 mod notifications;
@@ -178,6 +179,7 @@ pub use invitations::{
     InvitationInvalidReason, InvitationStatus, StashedLink, StashedLinkKind, TakenLink,
 };
 pub use lease::{FlowOutcome, FlowReport, LeaseError, LockPhase, LockReport};
+pub use marketplace::{MarketplaceHistoryEvent, MarketplaceHistoryKind, MarketplaceName};
 pub use names::{
     ContestContender, ContestState, ContestStatus, NameAvailability, NameOutcome, UserHit,
     UsernameCheck, UsernameRule, UsernameRuleCheck, check_username,

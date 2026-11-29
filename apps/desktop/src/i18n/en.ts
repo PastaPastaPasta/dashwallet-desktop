@@ -14,6 +14,7 @@ import { dashpay } from "./catalog/dashpay";
 import { giftCards } from "./catalog/giftCards";
 import { home } from "./catalog/home";
 import { lock } from "./catalog/lock";
+import { marketplace } from "./catalog/marketplace";
 import { masternodes } from "./catalog/masternodes";
 import { network } from "./catalog/network";
 import { notifications } from "./catalog/notifications";
@@ -52,6 +53,7 @@ export const en = {
   dashpay,
   coinjoin,
   notifications,
+  marketplace,
   masternodes,
   tools,
   transfer,
