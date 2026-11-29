@@ -121,6 +121,8 @@ import type { LockOutcome } from "./LockOutcome";
 import type { LockResolutionName } from "./LockResolutionName";
 import type { LockStatus } from "./LockStatus";
 import type { MaintenanceSent } from "./MaintenanceSent";
+import type { MarketplaceHistoryEvent } from "./MarketplaceHistoryEvent";
+import type { MarketplaceName } from "./MarketplaceName";
 import type { MasternodeDetail } from "./MasternodeDetail";
 import type { MasternodeKeyInfo } from "./MasternodeKeyInfo";
 import type { MasternodeKeyRoleName } from "./MasternodeKeyRoleName";
@@ -2012,6 +2014,30 @@ export function searchUsers(walletId: string, prefix: string, limit: number): Pr
  */
 export function resolveUser(walletId: string, username: string): Promise<UserHit | null> {
   return invoke<UserHit | null>("resolve_user", { walletId, username });
+}
+
+/**
+ * DPNS names with their sale state, ordered by normalized label.
+ * An empty prefix browses the marketplace alphabetically. `start_after`
+ * is the last returned document id for cursor pagination.
+ */
+export function searchMarketplaceNames(walletId: string, prefix: string, limit: number, startAfter: string | null): Promise<Array<MarketplaceName>> {
+  return invoke<Array<MarketplaceName>>("search_marketplace_names", { walletId, prefix, limit, startAfter });
+}
+
+/**
+ * The marketplace state of a single DPNS name.
+ */
+export function marketplaceNameState(walletId: string, name: string): Promise<MarketplaceName | null> {
+  return invoke<MarketplaceName | null>("marketplace_name_state", { walletId, name });
+}
+
+/**
+ * The trade history of a DPNS name: registrations, price changes,
+ * purchases and transfers, ordered by block time.
+ */
+export function marketplaceNameHistory(walletId: string, name: string): Promise<Array<MarketplaceHistoryEvent>> {
+  return invoke<Array<MarketplaceHistoryEvent>>("marketplace_name_history", { walletId, name });
 }
 
 /**
@@ -4120,6 +4146,9 @@ export type CommandArgs = {
   contest_status: { walletId: string; identity: string; label: string };
   search_users: { walletId: string; prefix: string; limit: number };
   resolve_user: { walletId: string; username: string };
+  search_marketplace_names: { walletId: string; prefix: string; limit: number; startAfter: string | null };
+  marketplace_name_state: { walletId: string; name: string };
+  marketplace_name_history: { walletId: string; name: string };
   credits_cost_table: { walletId: string };
   credits_top_up_quote: { walletId: string; identity: string; duffs: number };
   credits_top_up: { walletId: string; identity: string; duffs: number; grant: string };
@@ -4557,6 +4586,9 @@ export type CommandResults = {
   contest_status: ContestStatus;
   search_users: Array<UserHit>;
   resolve_user: UserHit | null;
+  search_marketplace_names: Array<MarketplaceName>;
+  marketplace_name_state: MarketplaceName | null;
+  marketplace_name_history: Array<MarketplaceHistoryEvent>;
   credits_cost_table: CostTable;
   credits_top_up_quote: TopUpQuote;
   credits_top_up: TopUpOutcome;
@@ -4996,6 +5028,9 @@ export const COMMANDS: Record<CommandName, string> = {
   contest_status: "identity",
   search_users: "identity",
   resolve_user: "identity",
+  search_marketplace_names: "identity",
+  marketplace_name_state: "identity",
+  marketplace_name_history: "identity",
   credits_cost_table: "identity",
   credits_top_up_quote: "identity",
   credits_top_up: "identity",

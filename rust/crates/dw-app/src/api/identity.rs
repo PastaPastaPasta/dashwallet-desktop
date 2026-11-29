@@ -11,6 +11,7 @@ mod credits;
 pub(crate) mod flows;
 mod invitations;
 mod keys;
+mod marketplace;
 mod names;
 mod platform_addresses;
 mod registration;
@@ -28,6 +29,7 @@ use self::credits::{
 use self::flows::{GrantAction, GrantRequest};
 use self::invitations::InvitationStatus;
 use self::keys::{FoundIdentity, IdentityDetail, IdentityRefresh, IdentitySummary};
+use self::marketplace::{MarketplaceHistoryEvent, MarketplaceName};
 use self::names::{ContestStatus, NameAvailability, NameOutcome, UserHit, UsernameCheck};
 use self::platform_addresses::{
     MoveToCoreOutcome, MoveToCoreQuote, PendingPlatformFund, PlatformActivity,
@@ -326,6 +328,58 @@ commands! {
     fn resolve_user(state, wallet_id: String, username: String) -> Option<UserHit> {
         let hit = state.dashpay(&wallet_id).await?.resolve_user(username).await?;
         Ok(hit.map(Into::into))
+    }
+
+    // Marketplace (browse).
+
+    /// DPNS names with their sale state, ordered by normalized label.
+    /// An empty prefix browses the marketplace alphabetically. `start_after`
+    /// is the last returned document id for cursor pagination.
+    #[facade("DashPay::search_marketplace_names")]
+    fn search_marketplace_names(
+        state,
+        wallet_id: String,
+        prefix: String,
+        limit: u32,
+        start_after: Option<String>,
+    ) -> Vec<MarketplaceName> {
+        let names = state
+            .dashpay(&wallet_id)
+            .await?
+            .search_marketplace_names(prefix, limit, start_after)
+            .await?;
+        Ok(names.into_iter().map(Into::into).collect())
+    }
+
+    /// The marketplace state of a single DPNS name.
+    #[facade("DashPay::marketplace_name_state")]
+    fn marketplace_name_state(
+        state,
+        wallet_id: String,
+        name: String,
+    ) -> Option<MarketplaceName> {
+        let state_opt = state
+            .dashpay(&wallet_id)
+            .await?
+            .marketplace_name_state(name)
+            .await?;
+        Ok(state_opt.map(Into::into))
+    }
+
+    /// The trade history of a DPNS name: registrations, price changes,
+    /// purchases and transfers, ordered by block time.
+    #[facade("DashPay::marketplace_name_history")]
+    fn marketplace_name_history(
+        state,
+        wallet_id: String,
+        name: String,
+    ) -> Vec<MarketplaceHistoryEvent> {
+        let events = state
+            .dashpay(&wallet_id)
+            .await?
+            .marketplace_name_history(name)
+            .await?;
+        Ok(events.into_iter().map(Into::into).collect())
     }
 
     // Credits.

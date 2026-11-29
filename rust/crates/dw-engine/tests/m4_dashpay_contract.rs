@@ -195,6 +195,10 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.app_connect_list",
     "DashPay.app_connect_disconnect_quote",
     "DashPay.app_connect_disconnect",
+    // #1386: marketplace browse.
+    "DashPay.search_marketplace_names",
+    "DashPay.marketplace_name_state",
+    "DashPay.marketplace_name_history",
 ];
 
 /// The facade's files in `src/platform/` (m4-dashpay-engine.md §0). A new
@@ -208,6 +212,7 @@ const FACADE: &[&str] = &[
     "flows.rs",
     "identity.rs",
     "invitations.rs",
+    "marketplace.rs",
     "names.rs",
     "notifications.rs",
     "payments.rs",
@@ -1567,6 +1572,15 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.resolve_user(s()).await.map(drop),
         ] {
             assert_eq!(found.unwrap_err().code(), "wallet_not_found");
+        }
+
+        // #1386 marketplace browse: an unknown wallet is refused.
+        for refused in [
+            dp.search_marketplace_names(s(), 10, None).await.map(drop),
+            dp.marketplace_name_state(s()).await.map(drop),
+            dp.marketplace_name_history(s()).await.map(drop),
+        ] {
+            assert_eq!(refused.unwrap_err().code(), "wallet_not_found");
         }
 
         // DP2-02's calls are implemented: an unknown wallet is refused.

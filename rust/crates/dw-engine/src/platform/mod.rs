@@ -58,6 +58,7 @@ pub mod keys_policy;
 mod known_wallets_tests;
 pub mod lease;
 mod lock_inputs;
+mod marketplace;
 pub(crate) mod money_gate;
 #[cfg(test)]
 pub(crate) mod money_gate_tests;
@@ -178,6 +179,7 @@ pub use invitations::{
     InvitationInvalidReason, InvitationStatus, StashedLink, StashedLinkKind, TakenLink,
 };
 pub use lease::{FlowOutcome, FlowReport, LeaseError, LockPhase, LockReport};
+pub use marketplace::{MarketplaceHistoryEvent, MarketplaceHistoryKind, MarketplaceName};
 pub use names::{
     ContestContender, ContestState, ContestStatus, NameAvailability, NameOutcome, UserHit,
     UsernameCheck, UsernameRule, UsernameRuleCheck, check_username,

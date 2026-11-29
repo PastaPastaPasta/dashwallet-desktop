@@ -1099,6 +1099,14 @@ every network: mainnet, testnet, devnet and regtest.
 | `app_connect_disconnect_quote(identity, request)` | async | `DisconnectQuote{request, identity_id, identity, revision, keys, needs_legacy_key_confirmation, max_credits, fee, balance, prior_conflict, prior_attempt_conflict, prior_attempt_debit}`: the verified still-enabled AUTHENTICATION session key ids for `request` on `identity` (skipping absent predicted IDs or IDs another key took, with an all-absent snapshot treated as `platform.unavailable` when no Disconnect is pending), the Drive-metered credit fee upper bound for those concrete bound keys at the current proved protocol version (from `ContractGroupInfo` metadata alone for groups and `DataContract` bytes for contracts, splitting multi-key sets over `DISCONNECT_FEE_BOUND` into sub-bound batches and refusing a single key above the bound with `connect.failed{fee_too_high}`. A pending attempt that cannot be safely resent instead quotes a zero-credit confirmation-only check), the identity's balance and proved revision, whether the user must confirm each older key ID, and any known or possible earlier conflict charge (`prior_attempt_conflict`, `prior_attempt_debit`) from a retired attempt. Refuses an unknown app connection (`invalid_argument`), unverified keys and keys that fail the app-session-key restrictions (`connect.failed{unverified_key}`), and insufficient credits (`connect.credits{needed, available}`). | `ConnectError` |
 | `app_connect_disconnect(identity, request, grant)` | async | Disables the app's verified AUTHENTICATION session keys on `identity` in a MASTER-signed IdentityUpdate under `grant` (an `AppDisconnect{max_credits, identity, request, revision, confirmed_legacy_keys, prior_conflict}` grant bound to the identity, request, revision and conflict marker from the quote for fresh signing, requiring a passphrase, never quick unlock, yielding only `PlatformIdentity`). Refreshes Platform and identity nonce with proved block heights under the identity's write lock; holds any parked `app_connect_retry_send` response for `(wallet, identity, request)` on authorization so automatic retries cannot fire while refused Disconnects preserve it for explicit sign-in retry, cancelling it once Disconnect is submitted or confirmed disabled; reconciles any in-flight sign-in response document (`response_may_have_landed` on `DisconnectDone`). Enforces one nonce owner per identity across live pending Disconnects, credit transfers, and credit withdrawals (`connect.failed{pending_write}` when another flow holds an unresolved nonce on the identity; `credits.move_pending` when a transfer/withdrawal meets a live pending Disconnect; retired conflict reservations forbid signing at `k` while allowing other writes at `>= k+1` computed locally. Keys disabled by a different update do not prove that the pending Disconnect's nonce was spent, so a reservation survives until Platform proves the nonce spent). A durable Disconnected record without a pending attempt confirms completion without signing and retains any reserved nonce. When every recorded app key is proved disabled or its predicted ID is proved foreign, returns `DisconnectDone{identity, keys_disabled: [], keys_remaining: 0, has_unresolved_keys: false, response_may_have_landed}` without spending credits or sending an update. Persists the signed `IdentityUpdateTransition` before broadcast: on retry, confirmation-only recovery runs without fee checks; revision advance or spent nonce at proved `id_height >= nonce_height` retires `pending_disconnect` (recording `last_conflict` for disclosure on the next re-quoted Disconnect and revoking the presented grant) without auto-resigning (`connect.failed{disconnect_conflict}`), while lagging reads (`id_height < nonce_height`) keep pending (`connect.failed{not_confirmed}`); live fee limits are enforced before rebroadcasting, keeping `pending_disconnect` and checking confirmation on refusal (`connect.failed{pending_fee_too_high}`, `platform.grant_exceeded`, `connect.credits`). Fresh signing is refused before the grant is redeemed with `platform.unavailable` while Platform funds are off or `platform.restored` while the restore holds Platform funds. It requires the grant's opaque `prior_conflict` from the disclosed retry quote to match the record and its revision to match the proved identity before and after the fee lookups (`platform.grant_invalid` on mismatch). The identity proof must reach the nonce proof height, and reuse of a retired nonce also requires proof at or beyond the conflict's recorded nonce tip and height (`platform.unavailable` on lagging proof). A paid update or resend for a legacy Published record requires `confirmed_legacy_keys`. It re-checks every key ID and public data or original or extended legacy expiry (`connect.failed{unverified_key}`), splits multi-key sets over `DISCONNECT_FEE_BOUND` into sub-bound batches (returning the number of verified keys still enabled and whether any recorded key remains unresolved), and polls Platform (0, 2 s, 4 s) to confirm every key in the batch is present, matching, and disabled (`connect.failed{not_confirmed}` if unseen in time). | `ConnectError` |
 
+### 2.16 Marketplace (`marketplace.rs`; #1386)
+
+| Call | Kind | Description | Errors |
+|---|---|---|---|
+| `search_marketplace_names(prefix, limit, start_after)` | async | Browse DPNS names with their sale state, ordered by normalized label. An empty prefix browses alphabetically. `start_after` is the last returned document id for cursor pagination. The limit is capped to 100. **Implemented (#1386).** | `NameError` |
+| `marketplace_name_state(name)` | async | The marketplace state of a single DPNS name: its document id, label, owner, sale price (if listed) and timestamps. **Implemented (#1386).** | `NameError` |
+| `marketplace_name_history(name)` | async | The trade history of a DPNS name: registrations, price changes, purchases and transfers, ordered by block time. **Implemented (#1386).** | `NameError` |
+
 ## 3. Surface (generated)
 
 The exact public surface: records, enums, error enums, signatures and the headers of every trait impl, with the
@@ -2129,6 +2137,37 @@ impl NetworkSession {
     pub async fn forget_invitation(self: &Arc<Self>, link_id: String) -> Result<(), InvitationError>;
 }
 impl InvitationNet for SdkInvitations;
+// src/platform/marketplace.rs
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarketplaceName {
+    pub document_id: String,
+    pub label: String,
+    pub normalized_label: String,
+    pub owner_id: String,
+    pub price: Option<Credits>,
+    pub created_at_ms: Option<u64>,
+    pub updated_at_ms: Option<u64>,
+    pub transferred_at_ms: Option<u64>,
+}
+impl From<DpnsDomainState> for MarketplaceName;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarketplaceHistoryEvent {
+    pub kind: MarketplaceHistoryKind,
+    pub at_ms: u64,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MarketplaceHistoryKind {
+    Registered,
+    PriceSet { price: Credits },
+    Purchased { price: Credits, seller: String, buyer: String },
+    Transferred { from: String, to: String },
+}
+impl From<DpnsNameHistoryEvent> for MarketplaceHistoryEvent;
+impl DashPay {
+    pub async fn search_marketplace_names(&self, prefix: String, limit: u32, start_after: Option<String>) -> Result<Vec<MarketplaceName>, NameError>;
+    pub async fn marketplace_name_state(&self, name: String) -> Result<Option<MarketplaceName>, NameError>;
+    pub async fn marketplace_name_history(&self, name: String) -> Result<Vec<MarketplaceHistoryEvent>, NameError>;
+}
 // src/platform/names.rs
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsernameCheck {
