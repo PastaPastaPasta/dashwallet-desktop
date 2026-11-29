@@ -123,7 +123,7 @@ test("IOS-074 saves an alias and a note under a grant; Hide saves at once and mo
   expect(errors).toEqual([]);
 });
 
-test("D7 Hide keeps an alias being typed, and a refused Hide shows the saved value again", async ({ page }) => {
+test("D7 Hide keeps an alias being typed, and a short balance keeps the saved value", async ({ page }) => {
   await openContacts(page);
   await row(page, "Bob Builder").click();
   await page.getByTestId("contact-alias").fill("Bobby");
@@ -139,7 +139,8 @@ test("D7 Hide keeps an alias being typed, and a refused Hide shows the saved val
   await row(page, "Bob Builder").click();
   await page.getByTestId("contact-hide").check();
   await authorize(page);
-  await expect(page.getByTestId("toast-alert-text")).toHaveText("Your Platform balance is too low. Top it up and try again.");
+  await expect(page.getByTestId("topup-quote")).toBeVisible();
+  await page.getByTestId("topup-back").click();
   await expect(page.getByTestId("contact-hide")).not.toBeChecked();
 });
 
@@ -199,12 +200,13 @@ test("D4 a refused accept stays in an alert until dismissed; a toast shows under
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => undefined } });
   });
-  await openContacts(page, "dashpay-low-credits");
+  await openContacts(page);
+  await page.evaluate(() => window.__dwFixture!.fail("dashpay_accept_request", "artifact"));
   await row(page, "heidi").click();
   await page.getByTestId("contact-accept").click();
   await authorize(page);
   const alert = page.getByTestId("toast-alert");
-  const why = "Your Platform balance is too low. Top it up and try again.";
+  const why = "Dash Platform did not confirm this change. It may already have gone through, so check before trying again.";
   await expect(page.getByTestId("toast-alert-text")).toHaveText(why);
   await expect(alert).toHaveAttribute("role", "alert");
   await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);
