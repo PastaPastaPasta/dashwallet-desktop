@@ -5,9 +5,10 @@
 #   feature build that it works); rust-linux then regenerates the Tauri bindings
 #   (apps/desktop/src/api/generated and the E0-13 facade coverage table) and fails if they
 #   differ from the committed ones, and checks the committed Swift bindings against dw-ffi
-#   (scripts/build-core.sh --check-bindings). lint also runs `cargo deny check advisories` (BL-151,
-#   rust/deny.toml) so a RustSec advisory against Cargo.lock fails CI. lint first checks that
-#   every tracked path can be checked out on Windows (ci/github/windows-paths.py).
+#   (scripts/build-core.sh --check-bindings). lint also runs `cargo deny check advisories bans`
+#   (BL-151, rust/deny.toml) so a RustSec advisory against Cargo.lock, or a denied crate version,
+#   fails CI. lint first checks that every tracked path can be checked out on Windows
+#   (ci/github/windows-paths.py).
 # - desktop-renderer: the Tauri renderer (apps/desktop): design tokens, tsc, vitest, the
 #   production and fixture bundles (scripts/check-bundle.mjs: neither fixture marker and none of
 #   the fixture sources' literals in production), the guard's negative control, and the test of
@@ -221,8 +222,8 @@ jobs:
           key: cargo-deny-${{ runner.os }}-${{ runner.arch }}-0.20.2
       - name: cargo-deny
         run: env -u CARGO_TARGET_DIR cargo install cargo-deny --version 0.20.2 --locked
-      - name: RustSec advisories (Cargo.lock; ignores in rust/deny.toml)
-        run: cargo deny --locked check advisories
+      - name: RustSec advisories and bans (Cargo.lock; ignores and bans in rust/deny.toml)
+        run: cargo deny --locked check advisories bans
 
   # The Windows code paths, cross-compiled from Linux with MinGW-w64: the same command as the Windows
   # job's clippy, for the GNU target instead of MSVC. Not on pull requests (runner time; fix forward):
