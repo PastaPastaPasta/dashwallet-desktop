@@ -11,6 +11,7 @@ import type { ShieldedSpendQuote } from "./generated/ShieldedSpendQuote";
 import type { ShieldedStatus } from "./generated/ShieldedStatus";
 import type { ShieldedSyncInfo } from "./generated/ShieldedSyncInfo";
 import type { SyncStatus } from "./generated/SyncStatus";
+import type { Utxo } from "./generated/Utxo";
 import type { ShieldQuote } from "./generated/ShieldQuote";
 import type { StoreLine } from "./generated/StoreLine";
 import type { WithdrawAmount } from "./generated/WithdrawAmount";
@@ -674,6 +675,10 @@ export function useUtxos(walletId: string, enabled: boolean) {
     queryFn: () => b.utxos(walletId, { includeLocked: true, fullyMixedOnly: false, minConfirmations: null }),
     enabled,
   });
+}
+
+export function assetLockBalance(coins: readonly Utxo[] | undefined): number | undefined {
+  return coins?.reduce((total, coin) => total + (coin.assetLockSpendable ? coin.amount : 0), 0);
 }
 
 /** The network's fee rules (constant on SPV). */
