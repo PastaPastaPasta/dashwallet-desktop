@@ -21,10 +21,9 @@ export const STATES: Record<string, { scenario: string; extra?: string; start?: 
   off: { scenario: "funded", title: "Not Started", home: false },
 };
 
-/** Seeds localStorage so the CoinJoin first-use explainer does not auto-open over the page.
- * Call before `page.goto` on any test that is not about the explainer itself. */
+/** Tests of mixing itself start with the CoinJoin explainer already seen. */
 export async function seedExplainerDismissed(page: Page) {
-  await page.addInitScript(`try { localStorage.setItem("dashpay.coinjoin.explainer.seen:${FIXTURE_WALLET_ID}", "1"); } catch {}`);
+  await page.addInitScript((walletId) => localStorage.setItem(`dashpay.coinjoin.explainer.seen:${walletId}`, "1"), FIXTURE_WALLET_ID);
 }
 
 /** Start Mixing from the page, then back to Home: Starting… is only a start this window saw, from
