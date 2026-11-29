@@ -208,7 +208,7 @@ private struct RevealPhraseView: View {
         captureProtected = screenCapture?.setSecretContentVisible(true) ?? false
         guard let revealed = await settings.revealPhrase(passphrase: passphrase) else {
             revealing = false
-            if words.isEmpty && captureProtected {
+            if words.isEmpty {
                 screenCapture?.setSecretContentVisible(false)
                 captureProtected = false
             }
@@ -223,9 +223,7 @@ private struct RevealPhraseView: View {
     private func hide() {
         words = []
         bip39 = ""
-        if screenCapture != nil {
-            screenCapture?.setSecretContentVisible(false)
-        }
+        screenCapture?.setSecretContentVisible(false)
         captureProtected = false
     }
 

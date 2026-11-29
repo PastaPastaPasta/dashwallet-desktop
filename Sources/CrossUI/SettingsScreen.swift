@@ -114,7 +114,7 @@ struct SettingsScreen: View {
                         let revealed = await model.revealPhrase(passphrase: model.needsPassphrase ? passphrase : nil)
                         guard let revealed else {
                             revealing = false
-                            if revealedWords.isEmpty && protected {
+                            if revealedWords.isEmpty {
                                 capture?.setSecretContentVisible(false)
                                 phraseProtected = false
                             }
