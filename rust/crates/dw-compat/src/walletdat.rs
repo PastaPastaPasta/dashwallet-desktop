@@ -1451,10 +1451,11 @@ pub fn write_descriptor_wallet(
         let desc_with_checksum = format!("{body}{checksum}");
         let mut value = Vec::new();
         put_bytes(&mut value, desc_with_checksum.as_bytes());
+        let range_end = std::cmp::max(next[i] + 1000, 1000);
         value.extend_from_slice(&0u64.to_le_bytes()); // creation_time
         value.extend_from_slice(&next[i].to_le_bytes()); // next_index
         value.extend_from_slice(&0i32.to_le_bytes()); // range_start
-        value.extend_from_slice(&0i32.to_le_bytes()); // range_end
+        value.extend_from_slice(&range_end.to_le_bytes()); // range_end
         records.push((db_key_with_hash("walletdescriptor", &id), value));
         let mut active = Vec::new();
         active.extend_from_slice(&id);
