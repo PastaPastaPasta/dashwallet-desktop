@@ -30,7 +30,7 @@ vi.mock("../api/queries", async (original) => ({
   usePendingPlatformFunds: () => ({ data: reads.funds }),
   usePlatformActivity: () => ({ data: reads.activity, ...reads.activityRead, refetch: () => undefined }),
   usePoolBalances: () => ({ shielded: 125_000_000, platform: reads.platform, platformDust: reads.platformDust }),
-  useUnfinishedTransfers: () => ({ isSuccess: true, data: { locks: [], complete: true, unread: [] } }),
+  useUnfinishedTransfers: () => ({ isSuccess: true, data: { locks: [], complete: true, unread: [], checking: false } }),
 }));
 vi.mock("../app/ui", async (original) => ({
   ...await original<typeof import("../app/ui")>(),

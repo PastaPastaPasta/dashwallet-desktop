@@ -218,6 +218,45 @@ impl<L: FundLib> LockKind for FundLocks<'_, L> {
         self.lib.credit_script(outpoint).await
     }
 
+    /// Platform's proved state of a restored fund lock, with no apply:
+    /// proved used up is kept [`Mark::Used`], as a proved "already
+    /// consumed" is after an apply. A fund keeps no remainder: a partly
+    /// used one stays Checking. No proved answer is kept for a lock with an
+    /// activity record (an earlier finish here armed it, and may have
+    /// signed), or whose record can't be read: it reads as unread, so it
+    /// stays Checking and is never listed Ready, and its Check again
+    /// settles the record.
+    async fn check(&self, outpoint: OutPoint) -> SpentRead {
+        let spent = self.lib.spent(outpoint).await;
+        if spent == SpentRead::Unread {
+            return spent;
+        }
+        let txid = outpoint.txid.to_string();
+        match platform_moves::fund_record(self.session, self.wallet, &txid).await {
+            Ok(None) => {}
+            Ok(Some(_)) => {
+                tracing::warn!(%outpoint, ?spent, "a restored fund lock with an activity record: left to Check again");
+                return SpentRead::Unread;
+            }
+            Err(e) => {
+                tracing::warn!(%outpoint, ?spent, error = %e, "a restored fund lock's record can't be read: left to Check again");
+                return SpentRead::Unread;
+            }
+        }
+        if spent != SpentRead::Consumed {
+            return spent;
+        }
+        let kind = LockKindId::PlatformAddress;
+        locks::record(self.session, self.wallet, kind, Mark::Used, outpoint).await;
+        spent
+    }
+
+    fn checked_unspent(&self) -> HashSet<OutPoint> {
+        (self.session.platform.auto_checks)
+            .of(self.wallet, self.id())
+            .unspent()
+    }
+
     async fn apply(
         &self,
         outpoint: OutPoint,

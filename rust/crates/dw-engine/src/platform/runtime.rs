@@ -164,6 +164,9 @@ pub(crate) struct PlatformRuntime {
     pub(crate) shielded_bind_warnings: Mutex<HashSet<&'static str>>,
     /// App Connect responses sealed and not yet published.
     pub(crate) app_connect: super::app_connect::PendingSends,
+    /// The background checks of restored transfers, and what their proved
+    /// reads showed in this session (`unfinished_auto`).
+    pub(crate) auto_checks: super::unfinished_auto::AutoChecks,
     /// A test's pause of the next shielded pass, after its admission and
     /// before the library's pass (`shielded_pool::guarded_pass`).
     #[cfg(test)]
@@ -594,6 +597,7 @@ impl PlatformRuntime {
             shielded_checked_at: AtomicU64::new(0),
             shielded_bind_warnings: Mutex::default(),
             app_connect: Default::default(),
+            auto_checks: Default::default(),
             #[cfg(test)]
             pass_pause: Mutex::new(None),
             #[cfg(test)]
