@@ -104,3 +104,28 @@ test("a duplicate address asks for confirmation, a removed row leaves the paymen
   await expect(page.getByTestId("pay-address")).toHaveValue("");
   await expect(page.getByTestId("pay-amount")).toHaveValue("");
 });
+
+test("confirming a duplicate address proceeds to the confirm sheet and sends both outputs", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("pay-address").fill(PAYEE);
+  await page.getByTestId("pay-amount").fill("0.1");
+  await page.getByTestId("pay-add-recipient").click();
+  await page.getByTestId("pay-more-2-address").fill(PAYEE);
+  await page.getByTestId("pay-more-2-amount").fill("0.2");
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  await page.getByTestId("pay-continue").click();
+  await expect(page.getByTestId("pay-duplicate-confirm")).toBeVisible();
+  await page.getByTestId("pay-duplicate-yes").click();
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  await expect(page.getByTestId("pay-confirm-recipient-0")).toContainText("0.10000000");
+  await expect(page.getByTestId("pay-confirm-recipient-1")).toContainText("0.20000000");
+  await page.getByTestId("pay-confirm-passphrase").fill("demo");
+  await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
+  await page.getByTestId("pay-confirm-send").click();
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+  const set = await world(page, (w) => Object.values(w.send.drafts).at(-1)!);
+  expect(set.recipients.map((r) => [r.address, r.amount])).toEqual([
+    [PAYEE, 10_000_000],
+    [PAYEE, 20_000_000],
+  ]);
+});
