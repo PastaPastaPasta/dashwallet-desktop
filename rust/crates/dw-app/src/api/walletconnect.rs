@@ -47,8 +47,9 @@ const SEAL_PURPOSE: &str = "walletconnect.v1";
 const MAX_STATE_BYTES: u64 = 2 * 1024 * 1024;
 const APP_CONNECT_TIMEOUT: Duration = Duration::from_secs(300);
 const CHANGED_COALESCE_WINDOW: Duration = Duration::from_millis(100);
-const APP_CONNECT_RATE_WINDOW: Duration = Duration::from_secs(60);
-const APP_CONNECT_RATE_MAX: usize = 4;
+const SESSION_REQUEST_RATE_WINDOW: Duration = Duration::from_secs(60);
+const SESSION_REQUEST_RATE_MAX: usize = 4;
+const WC_ERR_RATE_LIMITED: i64 = -32000;
 const REVEAL_MIN_INTERVAL: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -78,6 +79,7 @@ pub struct WalletConnectStatus {
     pub configured: bool,
     pub network_supported: bool,
     pub active: bool,
+    pub persistence_blocked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -175,14 +177,15 @@ impl Drop for ChangedCoalescer {
     }
 }
 
-/// Per-session sliding-window rate limiter for `dashevo_appConnect` requests.
-struct AppConnectRateLimiter {
+/// Per-session, per-method sliding-window rate limiter for WalletConnect
+/// session requests (`dashevo_getIdentities`, `dashevo_appConnect`).
+struct SessionRequestRateLimiter {
     window: Duration,
     max_per_window: usize,
-    hits: StdMutex<HashMap<String, VecDeque<Instant>>>,
+    hits: StdMutex<HashMap<(String, &'static str), VecDeque<Instant>>>,
 }
 
-impl AppConnectRateLimiter {
+impl SessionRequestRateLimiter {
     fn new(window: Duration, max_per_window: usize) -> Self {
         Self {
             window,
@@ -191,9 +194,9 @@ impl AppConnectRateLimiter {
         }
     }
 
-    fn allow(&self, session_topic: &str, now: Instant) -> bool {
+    fn allow(&self, session_topic: &str, method: &'static str, now: Instant) -> bool {
         let mut map = self.hits.lock().unwrap_or_else(|e| e.into_inner());
-        let entry = map.entry(session_topic.to_owned()).or_default();
+        let entry = map.entry((session_topic.to_owned(), method)).or_default();
         while let Some(&oldest) = entry.front() {
             if now.saturating_duration_since(oldest) >= self.window {
                 entry.pop_front();
@@ -212,7 +215,7 @@ impl AppConnectRateLimiter {
         self.hits
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .remove(session_topic);
+            .retain(|(topic, _), _| topic != session_topic);
     }
 
     fn clear_all(&self) {
@@ -263,7 +266,7 @@ pub(crate) struct WalletConnectHost {
     shell: Arc<Shell>,
     emit_shell: Arc<dyn Fn(ShellEvent) + Send + Sync>,
     reveal: Arc<dyn Fn() + Send + Sync>,
-    app_connect_limiter: Arc<AppConnectRateLimiter>,
+    request_limiter: Arc<SessionRequestRateLimiter>,
     reveal_throttle: Arc<RevealThrottle>,
 }
 
@@ -278,9 +281,9 @@ impl WalletConnectHost {
             shell,
             emit_shell,
             reveal,
-            app_connect_limiter: Arc::new(AppConnectRateLimiter::new(
-                APP_CONNECT_RATE_WINDOW,
-                APP_CONNECT_RATE_MAX,
+            request_limiter: Arc::new(SessionRequestRateLimiter::new(
+                SESSION_REQUEST_RATE_WINDOW,
+                SESSION_REQUEST_RATE_MAX,
             )),
             reveal_throttle: Arc::new(RevealThrottle::new(REVEAL_MIN_INTERVAL)),
         }
@@ -331,13 +334,51 @@ impl WalletConnectHost {
 
     async fn stop_and_clear(&self) {
         let prev = self.live.lock().await.take();
-        self.app_connect_limiter.clear_all();
+        self.request_limiter.clear_all();
         self.shell.inbox.decline_walletconnect(None);
         if let Some(live) = prev {
             live.pump_abort.abort();
             live.changed.abort();
             live.client.clear_memory().await;
         }
+    }
+
+    async fn is_persistence_blocked(&self, session: &NetworkSession) -> bool {
+        let guard = self.live.lock().await;
+        if let Some(live) = guard.as_ref()
+            && live.session_dir == session.data_dir()
+        {
+            return live.persistence_blocked.load(Ordering::Acquire);
+        }
+        drop(guard);
+        matches!(load_sealed_state(session), LoadedState::Failed)
+    }
+
+    async fn reset_saved_sessions(&self, session: &Arc<NetworkSession>) -> Result<(), AppError> {
+        let path = state_path(session);
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(AppError::invalid_argument(format!(
+                    "could not remove saved WalletConnect state: {e}"
+                )));
+            }
+        }
+        let guard = self.live.lock().await;
+        if let Some(live) = guard.as_ref()
+            && live.session_dir == session.data_dir()
+        {
+            live.persistence_blocked.store(false, Ordering::Release);
+            if sealing_wallet(session).is_some() {
+                let snap = live.client.snapshot_state().await;
+                let _ = save_sealed_state(session, &snap);
+            }
+            live.changed.mark_changed();
+        } else {
+            (self.emit_shell)(ShellEvent::WalletConnectChanged);
+        }
+        Ok(())
     }
 
     async fn ensure_client(
@@ -360,7 +401,7 @@ impl WalletConnectHost {
             }
             live.pump_abort.abort();
             live.changed.abort();
-            self.app_connect_limiter.clear_all();
+            self.request_limiter.clear_all();
             self.shell.inbox.decline_walletconnect(None);
             live.client.clear_memory().await;
             *guard = None;
@@ -376,6 +417,7 @@ impl WalletConnectHost {
                 (None, true)
             }
         };
+        let is_blocked = persistence_blocked;
         let persistence_blocked = Arc::new(AtomicBool::new(persistence_blocked));
         let (client, mut events) = WalletConnectClient::new(config, persisted)
             .map_err(|e| AppError::invalid_argument(e.to_string()))?;
@@ -384,6 +426,9 @@ impl WalletConnectHost {
             Arc::clone(&self.emit_shell),
             CHANGED_COALESCE_WINDOW,
         ));
+        if is_blocked {
+            changed.mark_changed();
+        }
         let client_for_pump = client.clone();
         let session_for_pump = Arc::clone(session);
         let shell_for_pump = Arc::clone(&state.shell);
@@ -392,7 +437,7 @@ impl WalletConnectHost {
         let reveal = Arc::clone(&self.reveal);
         let changed_for_pump = Arc::clone(&changed);
         let blocked_for_pump = Arc::clone(&persistence_blocked);
-        let limiter_for_pump = Arc::clone(&self.app_connect_limiter);
+        let limiter_for_pump = Arc::clone(&self.request_limiter);
         let reveal_throttle_for_pump = Arc::clone(&self.reveal_throttle);
 
         let pump = tokio::spawn(async move {
@@ -798,7 +843,7 @@ async fn handle_session_request(
     data_root: &Path,
     emit_shell: &Arc<dyn Fn(ShellEvent) + Send + Sync>,
     reveal: &Arc<dyn Fn() + Send + Sync>,
-    app_connect_limiter: &AppConnectRateLimiter,
+    request_limiter: &SessionRequestRateLimiter,
     reveal_throttle: &RevealThrottle,
     req: dw_walletconnect::SessionRequest,
 ) {
@@ -814,6 +859,12 @@ async fn handle_session_request(
 
     match req.method.as_str() {
         METHOD_GET_IDENTITIES => {
+            if !request_limiter.allow(&req.topic, METHOD_GET_IDENTITIES, Instant::now()) {
+                let _ = client
+                    .respond_request_err(&req.topic, req.id, WC_ERR_RATE_LIMITED, "rate limited")
+                    .await;
+                return;
+            }
             let approved_wid = client.session_wallet_id(&req.topic).await;
             let identities = collect_public_identities(session, approved_wid.as_deref());
             let result = serde_json::to_value(GetIdentitiesResult { identities })
@@ -822,9 +873,9 @@ async fn handle_session_request(
         }
         METHOD_APP_CONNECT => {
             let now = Instant::now();
-            if !app_connect_limiter.allow(&req.topic, now) {
+            if !request_limiter.allow(&req.topic, METHOD_APP_CONNECT, now) {
                 let _ = client
-                    .respond_request_err(&req.topic, req.id, -32000, "rate limited")
+                    .respond_request_err(&req.topic, req.id, WC_ERR_RATE_LIMITED, "rate limited")
                     .await;
                 return;
             }
@@ -915,16 +966,26 @@ commands! {
         let network_supported = state.window_network() == DashNetwork::Testnet;
         let enabled = network_supported && is_flag_enabled(&state.data_root);
         let configured = ClientConfig::from_env(true).is_configured();
+        let session_now = state.session_now();
         let active = enabled
             && configured
-            && state
-                .session_now()
-                .is_some_and(|s| matches!(s.network(), DashNetwork::Testnet) && is_vault_open(&s));
+            && session_now
+                .as_ref()
+                .is_some_and(|s| matches!(s.network(), DashNetwork::Testnet) && is_vault_open(s));
+        let persistence_blocked = if active {
+            match session_now.as_ref() {
+                Some(s) => state.walletconnect.is_persistence_blocked(s).await,
+                None => false,
+            }
+        } else {
+            false
+        };
         Ok(WalletConnectStatus {
             enabled,
             configured,
             network_supported,
             active,
+            persistence_blocked,
         })
     }
 
@@ -1044,8 +1105,17 @@ commands! {
             .await
             .map_err(|e| AppError::invalid_argument(e.to_string()))?;
         state.shell.inbox.decline_walletconnect(Some(&topic));
-        state.walletconnect.app_connect_limiter.clear_session(&topic);
+        state.walletconnect.request_limiter.clear_session(&topic);
         state.walletconnect.persist(&session).await;
+        Ok(())
+    }
+
+    /// Deletes an unreadable saved WalletConnect state file (`state.sealed`)
+    /// and clears the persistence block so new sessions can be saved again.
+    #[facade("NetworkSession::vault", "Vault::status")]
+    fn walletconnect_reset_saved_sessions(state) -> () {
+        let session = active(&state).await?;
+        state.walletconnect.reset_saved_sessions(&session).await?;
         Ok(())
     }
 }
@@ -1170,18 +1240,73 @@ mod tests {
     }
 
     #[test]
-    fn app_connect_rate_limiter_and_reveal_throttle_bound_bursts() {
+    fn session_request_rate_limiter_and_reveal_throttle_bound_bursts() {
         use std::sync::atomic::AtomicUsize;
 
         let t0 = Instant::now();
-        let limiter = AppConnectRateLimiter::new(Duration::from_secs(60), 2);
-        assert!(limiter.allow("sess-1", t0));
-        assert!(limiter.allow("sess-1", t0 + Duration::from_secs(1)));
-        assert!(!limiter.allow("sess-1", t0 + Duration::from_secs(2)));
-        assert!(limiter.allow("sess-2", t0 + Duration::from_secs(2)));
-        assert!(limiter.allow("sess-1", t0 + Duration::from_secs(61)));
+        let limiter = SessionRequestRateLimiter::new(Duration::from_secs(60), 2);
+        // App Connect rate limit per session:
+        assert!(limiter.allow("sess-1", METHOD_APP_CONNECT, t0));
+        assert!(limiter.allow(
+            "sess-1",
+            METHOD_APP_CONNECT,
+            t0 + Duration::from_secs(1)
+        ));
+        assert!(!limiter.allow(
+            "sess-1",
+            METHOD_APP_CONNECT,
+            t0 + Duration::from_secs(2)
+        ));
+        // dashevo_getIdentities has its own identical per-session limit:
+        assert!(limiter.allow(
+            "sess-1",
+            METHOD_GET_IDENTITIES,
+            t0 + Duration::from_secs(2)
+        ));
+        assert!(limiter.allow(
+            "sess-1",
+            METHOD_GET_IDENTITIES,
+            t0 + Duration::from_secs(3)
+        ));
+        assert!(!limiter.allow(
+            "sess-1",
+            METHOD_GET_IDENTITIES,
+            t0 + Duration::from_secs(4)
+        ));
+        // Another session is unaffected:
+        assert!(limiter.allow(
+            "sess-2",
+            METHOD_APP_CONNECT,
+            t0 + Duration::from_secs(2)
+        ));
+        assert!(limiter.allow(
+            "sess-2",
+            METHOD_GET_IDENTITIES,
+            t0 + Duration::from_secs(2)
+        ));
+        // Window rolls over after 60s:
+        assert!(limiter.allow(
+            "sess-1",
+            METHOD_APP_CONNECT,
+            t0 + Duration::from_secs(61)
+        ));
+        assert!(limiter.allow(
+            "sess-1",
+            METHOD_GET_IDENTITIES,
+            t0 + Duration::from_secs(63)
+        ));
+        // clear_session clears both method buckets for sess-1:
         limiter.clear_session("sess-1");
-        assert!(limiter.allow("sess-1", t0 + Duration::from_secs(61)));
+        assert!(limiter.allow(
+            "sess-1",
+            METHOD_APP_CONNECT,
+            t0 + Duration::from_secs(61)
+        ));
+        assert!(limiter.allow(
+            "sess-1",
+            METHOD_GET_IDENTITIES,
+            t0 + Duration::from_secs(63)
+        ));
 
         let reveals = Arc::new(AtomicUsize::new(0));
         let throttle = RevealThrottle::new(Duration::from_secs(3));
@@ -1339,10 +1464,20 @@ mod tests {
                 persistence_blocked: Arc::new(AtomicBool::new(true)),
                 session_dir: session.data_dir().to_path_buf(),
             });
+            assert!(host.is_persistence_blocked(&session).await);
             host.persist(&session).await;
+            assert_eq!(std::fs::read(&path).unwrap(), corrupt);
+
+            // Resetting saved sessions deletes the corrupt file, clears the
+            // block, and writes a fresh readable sealed state.
+            host.reset_saved_sessions(&session).await.unwrap();
+            assert!(!host.is_persistence_blocked(&session).await);
+            assert!(matches!(
+                load_sealed_state(&session),
+                LoadedState::Loaded(_)
+            ));
             host.stop_and_clear().await;
         });
-        assert_eq!(std::fs::read(&path).unwrap(), corrupt);
 
         // M2: known approving wallets resolve individually; missing/invalid/unknown fail closed.
         assert_eq!(

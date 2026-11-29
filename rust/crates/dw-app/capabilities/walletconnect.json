@@ -11,6 +11,7 @@
     "allow-walletconnect-approve-proposal",
     "allow-walletconnect-reject-proposal",
     "allow-walletconnect-sessions",
-    "allow-walletconnect-disconnect"
+    "allow-walletconnect-disconnect",
+    "allow-walletconnect-reset-saved-sessions"
   ]
 }

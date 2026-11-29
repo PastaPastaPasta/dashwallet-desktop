@@ -111,6 +111,8 @@ export interface FixtureOptions {
   mainnetLook?: boolean;
   /** `wcConfigured=yes|no`: whether DW_WALLETCONNECT_PROJECT_ID is configured in the fixture world. */
   wcConfigured?: boolean;
+  /** `wcPersistenceBlocked=yes|no`: simulate an unreadable WalletConnect `state.sealed` file. */
+  wcPersistenceBlocked?: boolean;
 }
 
 export interface FixtureHandle {
@@ -292,6 +294,9 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   if (!carried && opts.restoreAvailable !== undefined) world.restoreAvailable = opts.restoreAvailable;
   if (!carried && opts.restored) world.restored = true;
   if (opts.wcConfigured !== undefined) world.walletConnect = { ...world.walletConnect, configured: opts.wcConfigured };
+  if (opts.wcPersistenceBlocked !== undefined) {
+    world.walletConnect = { ...world.walletConnect, persistenceBlocked: opts.wcPersistenceBlocked };
+  }
   const failures = new Map(Object.entries(opts.failures ?? {}) as [CommandName, ErrorClass][]);
   const calls: string[] = [];
   let heldSettlement: Promise<void> | null = null;
@@ -478,6 +483,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
   const restored = oneOf(p, "restored", ["yes"] as const) === "yes" || undefined;
   const mainnetLook = oneOf(p, "mainnetLook", ["1", "yes"] as const) !== undefined || undefined;
   const wcCfg = oneOf(p, "wcConfigured", ["yes", "no"] as const);
+  const wcBlocked = oneOf(p, "wcPersistenceBlocked", ["yes", "no"] as const);
   return {
     scenario,
     theme,
@@ -504,6 +510,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     restored,
     mainnetLook,
     wcConfigured: wcCfg === undefined ? undefined : wcCfg === "yes",
+    wcPersistenceBlocked: wcBlocked === undefined ? undefined : wcBlocked === "yes",
   };
 
 }

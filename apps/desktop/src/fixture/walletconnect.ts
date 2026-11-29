@@ -16,12 +16,14 @@ const fail = (message: string): AppError => ({ code: "invalid_argument", message
 
 export interface WalletConnectWorld {
   configured?: boolean;
+  persistenceBlocked?: boolean;
   proposals?: WalletConnectProposal[];
   sessions?: WalletConnectSession[];
 }
 
 interface InternalState {
   nextId: number;
+  persistenceBlocked: boolean;
   proposals: WalletConnectProposal[];
   sessions: WalletConnectSession[];
 }
@@ -33,6 +35,7 @@ function stateOf(world: World): InternalState {
   if (!st) {
     st = {
       nextId: 1001,
+      persistenceBlocked: world.walletConnect?.persistenceBlocked ?? false,
       proposals: [...(world.walletConnect?.proposals ?? [])],
       sessions: [...(world.walletConnect?.sessions ?? [])],
     };
@@ -68,11 +71,13 @@ export function walletConnectHandlers(): Handlers {
       const enabled = networkSupported && world.settings.ui.walletConnectNetworks.includes("testnet");
       const isConfigured = configured(world);
       const unlocked = world.lock.state === "unlocked" || world.lock.state === "unencrypted";
+      const isActive = enabled && isConfigured && unlocked;
       return {
         enabled,
         configured: isConfigured,
         networkSupported,
-        active: enabled && isConfigured && unlocked,
+        active: isActive,
+        persistenceBlocked: isActive && stateOf(world).persistenceBlocked,
       };
     },
     walletconnect_pair: ({ uri }, { world }) => {
@@ -128,6 +133,11 @@ export function walletConnectHandlers(): Handlers {
       const idx = st.sessions.findIndex((s) => s.topic === topic);
       if (idx < 0) throw fail("unknown session");
       st.sessions.splice(idx, 1);
+      return null;
+    },
+    walletconnect_reset_saved_sessions: (_, { world }) => {
+      const st = active(world);
+      st.persistenceBlocked = false;
       return null;
     },
   };

@@ -80,6 +80,9 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
   const [dismissedProposalKey, setDismissedProposalKey] = useState<string | null>(null);
   const [proposalBusy, setProposalBusy] = useState<"approve" | "reject" | null>(null);
   const [proposalError, setProposalError] = useState<string | null>(null);
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
 
   const proposals = proposalsQuery.data ?? [];
   const sessions = sessionsQuery.data ?? [];
@@ -152,6 +155,20 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
     }
   }
 
+  async function handleResetSavedSessions() {
+    setResetting(true);
+    setResetError(null);
+    try {
+      await backend.walletconnectResetSavedSessions();
+      setConfirmingReset(false);
+      await queryClient.invalidateQueries({ queryKey: ["walletconnect", network.dirName] });
+    } catch (cause) {
+      setResetError(walletConnectError(cause, t("walletconnect.resetFailed")));
+    } finally {
+      setResetting(false);
+    }
+  }
+
   if (network.kind !== "testnet") {
     return (
       <Page route="walletConnect">
@@ -185,6 +202,62 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
 
   return (
     <Page route="walletConnect">
+      {status.persistenceBlocked && (
+        <section className="card-l1 wc-panel" data-testid="walletconnect-persistence-blocked">
+          <div className="wc-notice-row">
+            <p className="form-problem" role="alert">
+              {t("walletconnect.persistenceBlocked")}
+            </p>
+            {!confirmingReset && (
+              <DashButton
+                variant="plainRed"
+                size="small"
+                data-testid="wc-reset-saved-sessions"
+                onClick={() => {
+                  setResetError(null);
+                  setConfirmingReset(true);
+                }}
+              >
+                {t("walletconnect.resetSavedSessions")}
+              </DashButton>
+            )}
+          </div>
+          {confirmingReset && (
+            <div className="wc-notice-row" data-testid="wc-reset-confirm-box">
+              <p className="field-hint">{t("walletconnect.resetConfirmPrompt")}</p>
+              <div className="wc-notice-actions">
+                <DashButton
+                  variant="tintedGray"
+                  size="small"
+                  data-testid="wc-reset-cancel"
+                  disabled={resetting}
+                  onClick={() => {
+                    setConfirmingReset(false);
+                    setResetError(null);
+                  }}
+                >
+                  {t("walletconnect.resetCancel")}
+                </DashButton>
+                <DashButton
+                  variant="plainRed"
+                  size="small"
+                  data-testid="wc-reset-confirm"
+                  disabled={resetting}
+                  onClick={() => void handleResetSavedSessions()}
+                >
+                  {resetting ? t("walletconnect.resettingSavedSessions") : t("walletconnect.resetConfirmAction")}
+                </DashButton>
+              </div>
+            </div>
+          )}
+          {resetError && (
+            <p className="form-problem" role="alert" data-testid="wc-reset-error">
+              {resetError}
+            </p>
+          )}
+        </section>
+      )}
+
       <section className="card-l1 wc-panel" data-testid="walletconnect-pair-card">
         <p className="field-hint">{t("walletconnect.intro")}</p>
         <form className="wc-pair-form" onSubmit={(e) => void handlePair(e)}>

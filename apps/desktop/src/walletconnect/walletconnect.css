@@ -11,6 +11,20 @@
   margin: 0;
 }
 
+.wc-notice-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wc-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .wc-pair-form {
   display: grid;
   gap: 12px;

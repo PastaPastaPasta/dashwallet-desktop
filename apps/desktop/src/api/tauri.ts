@@ -511,6 +511,7 @@ export class IpcBackend implements Backend {
   walletconnectRejectProposal = cmd.walletconnectRejectProposal;
   walletconnectSessions = cmd.walletconnectSessions;
   walletconnectDisconnect = cmd.walletconnectDisconnect;
+  walletconnectResetSavedSessions = cmd.walletconnectResetSavedSessions;
   onEvent = (listener: (e: AppEvent) => void) => tracked(listen<AppEvent>(cmd.ENGINE_EVENT, (e) => listener(e.payload)));
   onShellEvent = (listener: (e: ShellEvent) => void) => tracked(listen<ShellEvent>(cmd.SHELL_EVENT, (e) => listener(e.payload)));
   now = () => this.clock();

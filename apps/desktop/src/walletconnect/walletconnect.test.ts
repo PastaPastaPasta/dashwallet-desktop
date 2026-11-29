@@ -63,6 +63,7 @@ describe("WalletConnect fixture IPC lifecycle", () => {
       configured: true,
       networkSupported: true,
       active: false,
+      persistenceBlocked: false,
     });
     await expect(b.walletconnectPair(VALID_URI)).rejects.toMatchObject({ code: "invalid_argument" });
 
@@ -159,5 +160,20 @@ describe("WalletConnect fixture IPC lifecycle", () => {
     expect(remaining).toHaveLength(1);
     expect(remaining[0].pairingTopic).toBe("bb".repeat(32));
     expect(remaining[0].name).toBe("Dapp B");
+  });
+
+  it("surfaces persistenceBlocked and clears it via walletconnectResetSavedSessions", async () => {
+    clearMocks();
+    fixture = installFixture({
+      scenario: "funded",
+      network: "testnet",
+      wcPersistenceBlocked: true,
+    });
+    b = new IpcBackend("fixture", () => fixture.now, fixture.locale);
+    await savePrefs(b, fixture.world.launch, { walletConnectNetworks: ["testnet"] });
+
+    expect((await b.walletconnectStatus()).persistenceBlocked).toBe(true);
+    await b.walletconnectResetSavedSessions();
+    expect((await b.walletconnectStatus()).persistenceBlocked).toBe(false);
   });
 });
