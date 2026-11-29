@@ -61,7 +61,8 @@ function script(tag: string): string | undefined {
 function sameLanguage(catalog: string, wanted: string): boolean {
   if (primary(catalog) !== primary(wanted)) return false;
   const [a, b] = [script(catalog), script(wanted)];
-  return a === undefined || b === undefined || a === b;
+  // An unparseable tag has no reliable script. Exact tags are handled before this fallback.
+  return a !== undefined && b !== undefined && a === b;
 }
 
 export const isLanguage = (tag: string) => byTag(tag) !== undefined;
@@ -173,7 +174,9 @@ function translate(language: Language, locale: string | undefined, key: string, 
 function translateRich(language: Language, locale: string | undefined, key: string, values: Record<string, unknown>): ReactNode {
   const { text, fallback } = lookup(language, key, values);
   const built = build<ReactNode>(text, values, { locale, isolate: language.dir === "rtl" }, (tag, children) => renderTag<ReactNode>(values, tag, children) as ReactNode, (node) => <bdi>{node}</bdi>);
-  const parts = fallback ? [LRI, ...built.map((p) => (typeof p === "string" ? acrossParagraphs(p, LRI, PDI) : p)), PDI] : built;
+  const parts = fallback
+    ? [LRI, <bdi dir="ltr" key="fallback">{built.map((p) => (typeof p === "string" ? acrossParagraphs(p, LRI, PDI) : p))}</bdi>, PDI]
+    : built;
   return parts.map((p, i) => <Fragment key={i}>{p}</Fragment>);
 }
 

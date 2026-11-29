@@ -111,10 +111,10 @@ describe("a refused network switch", () => {
 
   it("joins a translation's list with the language's own pattern", () => {
     const german = flatten({ network: { busyItem: { payment: "die Zahlung", topUp: "die Aufladung", withdraw: "die Auszahlung" } } });
-    const de: Language = { tag: "de", name: "Deutsch", dir: "ltr", messages: german };
+    const de: Language = { tag: "de-x-dwtest", name: "Deutsch", dir: "ltr", messages: german };
     LANGUAGES.push(de);
     try {
-      choose("de");
+      choose("de-x-dwtest");
       expect(NetworkText.busy(["payment", "topUp", "withdraw"], false)).toBe("Wait for die Zahlung, die Aufladung und die Auszahlung to finish before switching networks.");
     } finally {
       LANGUAGES.splice(LANGUAGES.indexOf(de), 1);
