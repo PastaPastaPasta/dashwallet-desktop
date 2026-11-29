@@ -581,6 +581,7 @@ function MixedTransfer({ t, pools, walletId, status }: { t: TransferModel; pools
   const shielded = t.to === "shielded";
   const shieldWait = shielded ? moveShieldWait(status) : null;
   const reason = t.to === "platform" ? (t.mainnet ? MAINNET_OFF_COPY.add : tr("transfer.mixedToPlatform"))
+    : shielded && !pools.shielded?.active ? SHIELDED_COPY.card.inactive
     : shielded && pools.shielded?.spendsOff ? SHIELDED_SPENDS_COPY.shieldIn
     : shieldWait?.why ?? (!mixed || (!mixed.movable && (shielded || !mixed.held)) ? tr("transfer.mixedUnavailable") : null);
   const proceed = () => {

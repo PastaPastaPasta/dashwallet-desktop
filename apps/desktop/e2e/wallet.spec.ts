@@ -121,7 +121,7 @@ test.describe("Home", () => {
   });
 
   test("an empty wallet offers Receive", async ({ page }) => {
-    await open(page, "empty");
+    await open(page, "empty-activity");
     await page.getByTestId("history-empty-receive").click();
     await expect(page.getByTestId("page-receive")).toBeVisible();
   });
