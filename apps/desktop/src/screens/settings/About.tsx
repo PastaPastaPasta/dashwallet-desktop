@@ -14,6 +14,7 @@ import { CopyValue, DetailRow } from "../../components/detail";
 import { useT } from "../../i18n";
 import { NotYetRow, pendingText, SettingsCard } from "./parts";
 import { UpdatesCard } from "./Updates";
+import { Sheet } from "../../components/sheet";
 
 const LINKS: ProjectLinkName[] = ["issues", "sourceCode", "website"];
 
@@ -90,11 +91,55 @@ function ProjectLinksCard() {
   return <ProjectLinksView failed={opener.failed} onOpen={(link) => void opener.open(link)} />;
 }
 
+function SupportSheet({ onClose }: { onClose: () => void }) {
+  const backend = useBackend();
+  const launch = useLaunch();
+  const node = useNodeInfo();
+  const [kind, setKind] = useState<"issue" | "feature">("issue");
+  const report = [
+    `Type: ${kind === "issue" ? "Issue" : "Feature request"}`,
+    `App: ${launch.buildVersion}`,
+    `Engine: ${launch.engineVersion}`,
+    `Network: ${launch.network.dirName}`,
+    node.data ? `User agent: ${node.data.userAgent}` : "User agent: unavailable",
+  ].join("\n");
+  const open = () => {
+    const subject = encodeURIComponent(`DashPay Desktop ${kind === "issue" ? "support request" : "feature request"}`);
+    const body = encodeURIComponent(`${report}\n\nDescribe what happened:\n`);
+    window.location.href = `mailto:support@dash.org?subject=${subject}&body=${body}`;
+  };
+  return (
+    <Sheet title="Contact support" width="small" testId="contact-support" onClose={onClose}>
+      <p className="sheet-text">Your report includes app diagnostics. Add any relevant log export before sending.</p>
+      <label className="form-field">
+        Report type
+        <select value={kind} onChange={(e) => setKind(e.target.value as "issue" | "feature")}>
+          <option value="issue">Issue</option>
+          <option value="feature">Feature request</option>
+        </select>
+      </label>
+      <pre className="license-text" data-testid="contact-support-diagnostics">{report}</pre>
+      <div className="sheet-actions">
+        <DashButton variant="tintedGray" onClick={() => void navigator.clipboard?.writeText(report)} data-testid="contact-support-copy">
+          Copy report
+        </DashButton>
+        <DashButton variant="filledBlue" onClick={open} data-testid="contact-support-open">
+          Open email
+        </DashButton>
+      </div>
+      <DashButton variant="plainBlue" onClick={() => void backend.openProjectLink("issues")} data-testid="contact-support-issues">
+        Open support issues
+      </DashButton>
+    </Sheet>
+  );
+}
+
 export function AboutTab() {
   const t = useT();
   const launch = useLaunch();
   const node = useNodeInfo();
   const backups = useBackupDirectory();
+  const [support, setSupport] = useState(false);
   return (
     <>
       <SettingsCard title={t("settings.about.title")} testId="settings-about">
@@ -129,8 +174,14 @@ export function AboutTab() {
       <UpdatesCard />
       <SettingsCard title={t("settings.about.more")} testId="settings-about-more">
         <NotYetRow testId="settings-command-line" title={t("settings.about.commandLine")} why={t("settings.about.commandLineWhy")} />
+        <div className="settings-row">
+          <DashButton variant="plainBlue" data-testid="settings-contact-support" onClick={() => setSupport(true)}>
+            Contact support
+          </DashButton>
+        </div>
       </SettingsCard>
       <ProjectLinksCard />
+      {support && <SupportSheet onClose={() => setSupport(false)} />}
     </>
   );
 }
