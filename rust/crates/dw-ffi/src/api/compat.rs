@@ -94,6 +94,8 @@ pub enum CoreExportFormat {
     DumpWallet,
     /// `importdescriptors` JSON for a dashd descriptor wallet.
     ImportDescriptorsJson,
+    /// SQLite descriptor `wallet.dat`.
+    WalletDat,
 }
 
 /// Why an export may not reproduce the wallet in dash-qt.
@@ -457,6 +459,7 @@ impl NetworkSession {
             CoreExportFormat::ImportDescriptorsJson => {
                 dw_engine::CoreExportFormat::ImportDescriptorsJson
             }
+            CoreExportFormat::WalletDat => dw_engine::CoreExportFormat::WalletDat,
         };
         let r = self
             .inner

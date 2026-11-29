@@ -498,6 +498,9 @@ function ExportSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
             >
               importdescriptors JSON
             </button>
+            <button type="button" className="segment" data-testid="settings-export-walletdat" aria-pressed={format === "walletDat"} onClick={() => setFormat("walletDat")}>
+              wallet.dat
+            </button>
           </div>
           <p className="sheet-warning" role="note">
             {FilesText.exportWarning}

@@ -77,7 +77,7 @@ export function fileStem(name: string): string {
   return stem || "wallet";
 }
 
-export const SUFFIX = { backup: ".dwbackup", dumpWallet: "-dumpwallet.txt", importDescriptorsJson: "-descriptors.json" } as const;
+export const SUFFIX = { backup: ".dwbackup", dumpWallet: "-dumpwallet.txt", importDescriptorsJson: "-descriptors.json", walletDat: "-wallet.dat" } as const;
 
 /** `<name>-YYYY-MM-DD-HH-MM-SS<suffix>` in local time. */
 export function fileName(walletName: string, at: Date, kind: keyof typeof SUFFIX): string {

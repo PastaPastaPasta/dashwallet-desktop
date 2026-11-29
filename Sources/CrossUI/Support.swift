@@ -398,6 +398,7 @@ enum CrossStrings {
         switch format {
         case .dumpWallet: "dumpwallet file"
         case .importDescriptorsJSON: "importdescriptors JSON"
+        case .walletDat: "wallet.dat"
         }
     }
     static let exportTitle = "Export…"

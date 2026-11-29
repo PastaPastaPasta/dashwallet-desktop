@@ -177,6 +177,7 @@ pub enum KeyMaterial {
 pub enum CoreExportFormat {
     DumpWallet,
     ImportDescriptorsJson,
+    WalletDat,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -864,7 +865,7 @@ impl NetworkSession {
                 drop(token);
                 let master = MasterKey::new(network, &secret.seed[..])?;
                 let mut warnings = Vec::new();
-                let (text, key_count) = match format {
+                let (bytes, key_count): (Vec<u8>, u32) = match format {
                     CoreExportFormat::DumpWallet => {
                         warnings.extend(coinjoin_warning);
                         let labels: std::collections::HashMap<String, String> = book
@@ -895,13 +896,60 @@ impl NetworkSession {
                             &mut warnings,
                         )?;
                         let n = dump.keys.len() as u32;
-                        (dump::write(&dump, network), n)
+                        (dump::write(&dump, network).as_bytes().to_vec(), n)
                     }
-                    CoreExportFormat::ImportDescriptorsJson => {
-                        (descriptors_of(&master, &addresses, network), 1)
+                    CoreExportFormat::ImportDescriptorsJson => (
+                        descriptors_of(&master, &addresses, network)
+                            .as_bytes()
+                            .to_vec(),
+                        1,
+                    ),
+                    CoreExportFormat::WalletDat => {
+                        let export_addresses = addresses
+                            .iter()
+                            .map(|a| dw_compat::walletdat::ExportAddress {
+                                address: a.address.clone(),
+                                chain: match a.chain {
+                                    AddressChain::Receiving => 0,
+                                    AddressChain::Change => 1,
+                                },
+                                index: a.index,
+                                used: a.used,
+                            })
+                            .collect::<Vec<_>>();
+                        let export_labels = book
+                            .iter()
+                            .map(|e| {
+                                (
+                                    e.address.clone(),
+                                    e.label.clone(),
+                                    match e.purpose {
+                                        BookPurpose::Send => "send".to_owned(),
+                                        BookPurpose::Receive => "receive".to_owned(),
+                                    },
+                                )
+                            })
+                            .collect::<Vec<_>>();
+                        let temp = tempfile::NamedTempFile::new_in(
+                            dest.parent().unwrap_or_else(|| Path::new(".")),
+                        )
+                        .map_err(|e| CompatFailure::DestinationUnwritable(e.to_string()))?;
+                        let key_count = dw_compat::walletdat::write_descriptor_wallet(
+                            temp.path(),
+                            &master.0,
+                            &secret.mnemonic,
+                            &secret.mnemonic_passphrase,
+                            network,
+                            &export_addresses,
+                            &export_labels,
+                        )
+                        .map_err(walletdat_failure)?;
+                        let bytes = std::fs::read(temp.path())
+                            .map_err(|e| CompatFailure::DestinationUnwritable(e.to_string()))?;
+                        (bytes, key_count)
                     }
                 };
-                write_export(&appdb, &dest, text.as_bytes())?;
+                write_export(&appdb, &dest, &bytes)?;
                 Ok(ExportReport {
                     path: dest,
                     format,

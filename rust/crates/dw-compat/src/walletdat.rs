@@ -27,6 +27,7 @@ use std::str::FromStr;
 
 use dashcore::ecdsa::{EcdsaPublicKey, EcdsaSecretKey};
 use key_wallet::bip32::{ChildNumber, ExtendedPrivKey, ExtendedPubKey};
+use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::crypter::{self, MasterKeyRecord};
@@ -1363,6 +1364,192 @@ pub const MAX_LOCKED_OUTPOINTS: usize = 10_000;
 /// The most address-book labels (`name`) or purposes (`purpose`) a wallet
 /// may have.
 pub const MAX_ADDRESS_BOOK_ENTRIES: usize = 50_000;
+
+/// One address carried into a Core descriptor-wallet export.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportAddress {
+    pub address: String,
+    /// 0 is receive, 1 is change.
+    pub chain: u32,
+    pub index: u32,
+    pub used: bool,
+}
+
+/// Writes a plaintext Dash Core descriptor wallet to `path`.
+///
+/// Core opens descriptor wallets as a SQLite database whose `main` table
+/// stores the same serialized records used by the legacy wallet database.
+/// The private descriptor key is deliberately written in plaintext. The
+/// caller has already redeemed a reveal grant and Core can encrypt the file
+/// immediately with `encryptwallet` after opening it.
+pub fn write_descriptor_wallet(
+    path: &Path,
+    master: &ExtendedPrivKey,
+    mnemonic: &[u8],
+    mnemonic_passphrase: &[u8],
+    network: dashcore::Network,
+    addresses: &[ExportAddress],
+    labels: &[(String, String, String)],
+) -> Result<u32, WalletDatError> {
+    let key = master.private_key.public_key().to_compressed();
+    let coin = if network == dashcore::Network::Mainnet {
+        5
+    } else {
+        1
+    };
+    let xpub = ExtendedPubKey::from_priv(master).to_string();
+    let descriptor = |path: &str| {
+        let body = format!("pkh({xpub}/{path}/*)");
+        let sum =
+            crate::descriptor::checksum(&body).ok_or_else(|| corrupt("descriptor checksum"))?;
+        Ok::<_, WalletDatError>(format!("{body}#{sum}"))
+    };
+    let descriptors = [
+        descriptor(&format!("44h/{coin}h/0h/0"))?,
+        descriptor(&format!("44h/{coin}h/0h/1"))?,
+        descriptor(&format!("9h/{coin}h/4h/0h/0"))?,
+    ];
+    let ranges = |chain: u32| {
+        addresses
+            .iter()
+            .filter(|a| a.chain == chain)
+            .map(|a| a.index.saturating_add(1))
+            .max()
+            .unwrap_or(0)
+    };
+    let next = [ranges(0), ranges(1), 0];
+    let mut records = Vec::<(Vec<u8>, Vec<u8>)>::new();
+    let mut flags = Vec::new();
+    flags.extend_from_slice(&(1u64 << 34).to_le_bytes());
+    records.push((db_key("flags"), flags));
+    let mut ids = Vec::new();
+    for (i, desc) in descriptors.iter().enumerate() {
+        let id: [u8; 32] = Sha256::digest(desc.as_bytes()).into();
+        ids.push(id);
+        let mut value = Vec::new();
+        put_bytes(&mut value, desc.as_bytes());
+        value.extend_from_slice(&0u64.to_le_bytes());
+        value.extend_from_slice(&(next[i] as i32).to_le_bytes());
+        value.extend_from_slice(&0i32.to_le_bytes());
+        value.extend_from_slice(&999i32.to_le_bytes());
+        records.push((db_key_with_hash("walletdescriptor", &id), value));
+        let mut active = Vec::new();
+        active.extend_from_slice(&id);
+        if i == 0 {
+            records.push((db_key("activeexternalspk"), active));
+        } else if i == 1 {
+            records.push((db_key("activeinternalspk"), active));
+        }
+    }
+    let der = ec_private_key_der(&master.private_key.to_bytes(), &key)?;
+    for id in &ids {
+        let mut record_key = db_key_with_hash("walletdescriptorkey", id);
+        put_bytes(&mut record_key, &key);
+        let mut value = Vec::new();
+        put_bytes(&mut value, &der);
+        // Core uses this hash to detect a damaged private-key record. The
+        // reader intentionally does not require it, but a deterministic hash
+        // keeps the record useful to Core versions that do verify it.
+        let mut key_checksum_input = Vec::with_capacity(key.len() + der.len());
+        key_checksum_input.extend_from_slice(&key);
+        key_checksum_input.extend_from_slice(&der);
+        let checksum: [u8; 32] = Sha256::digest(&key_checksum_input).into();
+        value.extend_from_slice(&checksum);
+        put_bytes(&mut value, mnemonic);
+        put_bytes(&mut value, mnemonic_passphrase);
+        records.push((record_key, value));
+    }
+    for (address, label, purpose) in labels {
+        let mut name = db_key_with_text("name", address.as_bytes());
+        let mut value = Vec::new();
+        put_bytes(&mut value, label.as_bytes());
+        records.push((std::mem::take(&mut name), value));
+        let mut purpose_value = Vec::new();
+        put_bytes(&mut purpose_value, purpose.as_bytes());
+        records.push((
+            db_key_with_text("purpose", address.as_bytes()),
+            purpose_value,
+        ));
+    }
+    let conn =
+        rusqlite::Connection::open(path).map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
+    conn.execute_batch(
+        "PRAGMA application_id = 0; PRAGMA user_version = 0; CREATE TABLE main (key BLOB PRIMARY KEY, value BLOB NOT NULL);",
+    )
+    .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
+    {
+        let mut stmt = tx
+            .prepare("INSERT INTO main (key, value) VALUES (?1, ?2)")
+            .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
+        for (record_key, value) in records {
+            stmt.execute(rusqlite::params![record_key, value])
+                .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
+        }
+    }
+    tx.commit()
+        .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
+    }
+    Ok(addresses.len() as u32)
+}
+
+fn db_key(kind: &str) -> Vec<u8> {
+    let mut key = Vec::new();
+    put_bytes(&mut key, kind.as_bytes());
+    key
+}
+
+fn db_key_with_hash(kind: &str, id: &[u8; 32]) -> Vec<u8> {
+    let mut key = db_key(kind);
+    key.extend_from_slice(id);
+    key
+}
+
+fn db_key_with_text(kind: &str, text: &[u8]) -> Vec<u8> {
+    let mut key = db_key(kind);
+    put_bytes(&mut key, text);
+    key
+}
+
+fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    let n = bytes.len() as u64;
+    if n <= 252 {
+        out.push(n as u8);
+    } else if n <= u16::MAX as u64 {
+        out.push(253);
+        out.extend_from_slice(&(n as u16).to_le_bytes());
+    } else if n <= u32::MAX as u64 {
+        out.push(254);
+        out.extend_from_slice(&(n as u32).to_le_bytes());
+    } else {
+        out.push(255);
+        out.extend_from_slice(&n.to_le_bytes());
+    }
+    out.extend_from_slice(bytes);
+}
+
+fn ec_private_key_der(secret: &[u8; 32], pubkey: &[u8; 33]) -> Result<Vec<u8>, WalletDatError> {
+    // OpenSSL's secp256k1 ECPrivateKey encoding, the format Core writes in a
+    // plaintext walletdescriptorkey record. The curve parameters are fixed.
+    const PREFIX: &[u8] = b"\x30\x81\xd3\x02\x01\x01\x04\x20";
+    const MIDDLE: &[u8] = b"\xa0\x81\x85\x30\x81\x82\x02\x01\x01\x30\x2c\x06\x07\x2a\x86\x48\xce\x3d\x01\x01\x02\x21\x00\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xfc\x2f\x30\x06\x04\x01\x00\x04\x01\x07\x04\x21\x02\x79\xbe\x66\x7e\xf9\xdc\xbb\xac\x55\xa0\x62\x95\xce\x87\x0b\x07\x02\x9b\xfc\xdb\x2d\xce\x28\xd9\x59\xf2\x81\x5b\x16\xf8\x17\x98\x02\x21\x00\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xba\xae\xdc\xe6\xaf\x48\xa0\x3b\xbf\xd2\x5e\x8c\xd0\x36\x41\x41\x02\x01\x01\xa1\x24\x03\x22\x00";
+    let mut der = Vec::with_capacity(214);
+    der.extend_from_slice(PREFIX);
+    der.extend_from_slice(secret);
+    der.extend_from_slice(MIDDLE);
+    der.extend_from_slice(pubkey);
+    if der.len() != 214 {
+        return Err(corrupt("private-key DER length"));
+    }
+    Ok(der)
+}
 
 fn parse_hdchain(v: &mut Reader<'_>) -> Result<LegacyChain, WalletDatError> {
     let _version = v.i32().ok_or_else(|| corrupt("hdchain record"))?;
@@ -2961,6 +3148,40 @@ mod tests {
             }
             assert_eq!(std::fs::read(&path).unwrap(), bytes, "{name}");
         }
+    }
+
+    #[test]
+    fn descriptor_wallet_export_round_trips_through_reader() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.dat");
+        let master = ExtendedPrivKey::new_master(dashcore::Network::Testnet, &[7u8; 64]).unwrap();
+        let addresses = vec![ExportAddress {
+            address: "yXfake".into(),
+            chain: 0,
+            index: 3,
+            used: true,
+        }];
+        let labels = vec![("yXfake".into(), "label".into(), "receive".into())];
+        write_descriptor_wallet(
+            &path,
+            &master,
+            b"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+            b"",
+            dashcore::Network::Testnet,
+            &addresses,
+            &labels,
+        )
+        .unwrap();
+        let wallet = read_sqlite(&path).unwrap();
+        assert!(wallet.is_descriptor_wallet());
+        assert_eq!(wallet.descriptors.len(), 3);
+        assert_eq!(wallet.next_index(), 4);
+        assert_eq!(wallet.address_book[0].label, "label");
+        let root = wallet.hd_root(None).unwrap();
+        assert_eq!(
+            root.master_pubkey,
+            master.private_key.public_key().to_compressed()
+        );
     }
 }
 
