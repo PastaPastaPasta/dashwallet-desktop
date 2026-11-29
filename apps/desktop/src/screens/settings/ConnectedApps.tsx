@@ -23,11 +23,13 @@ import {
   useConnectedApps,
 } from "../../dashpay/connectedApps";
 import { platformAmount } from "../../dashpay/profile";
+import { identityShortfall } from "../../dashpay/topup";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GroupDetails } from "../dashpay/AppConnectSheet";
 import { ConnectAppSheet } from "../dashpay/ConnectAppSheet";
+import { IdentityTopUp } from "../dashpay/TopUpSheet";
 import { GrantSheet } from "../tools/common";
 import { SettingsCard } from "./parts";
 
@@ -139,11 +141,13 @@ function AppRow({
   );
 }
 
-function DisconnectSheet({ model, username, amount }: { model: ConnectedAppsModel; username: string | null; amount: (duffs: number) => string }) {
+function DisconnectSheet({ model, username, amount, network }: { model: ConnectedAppsModel; username: string | null; amount: (duffs: number) => string; network: NetworkInfo }) {
   const t = useT();
+  const [dismissed, setDismissed] = useState<unknown>(null);
   const app = model.target;
   if (!app) return null;
   const error = model.quoteError ?? model.disconnectError;
+  const shortfall = identityShortfall(error);
   const confirmationOnly = model.quote?.fee === "0" && model.quote.keys.length > 0;
   // Once the live quote resolves, render only the key IDs the quote will
   // actually disable (falling back to cached metadata for descriptions).
@@ -265,13 +269,25 @@ function DisconnectSheet({ model, username, amount }: { model: ConnectedAppsMode
             variant="filledBlue"
             size="large"
             data-testid="disconnect-confirm"
-            disabled={model.disconnecting || model.quoting || model.quote === null || !model.legacyKeysConfirmed}
-            onClick={() => void model.confirmDisconnect()}
+            disabled={shortfall === null && (model.disconnecting || model.quoting || model.quote === null || !model.legacyKeysConfirmed)}
+            onClick={() => shortfall === null ? void model.confirmDisconnect() : setDismissed(null)}
           >
-            {t(confirmationOnly ? "dashpay.connect.connected.checkAttempt" : "dashpay.connect.connected.disconnect")}
+            {t(shortfall !== null ? "dashpay.topUp.title" : confirmationOnly ? "dashpay.connect.connected.checkAttempt" : "dashpay.connect.connected.disconnect")}
           </DashButton>
         </div>
       </div>
+      {shortfall !== null && error !== dismissed && (
+        <IdentityTopUp
+          walletId={model.walletId}
+          identity={app.identity}
+          network={network}
+          shortfall={shortfall}
+          onClose={(applied) => {
+            setDismissed(error);
+            if (applied) void model.openDisconnect(app);
+          }}
+        />
+      )}
     </Sheet>
   );
 }
@@ -388,7 +404,7 @@ export function ConnectedAppsCard({
           ))}
         </ul>
       )}
-      <DisconnectSheet model={model} username={username} amount={amount} />
+      <DisconnectSheet model={model} username={username} amount={amount} network={network} />
       {connectOpen && (
         <ConnectAppSheet
           network={network.dirName}
