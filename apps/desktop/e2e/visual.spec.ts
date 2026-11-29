@@ -257,6 +257,7 @@ for (const theme of THEMES) {
   for (const view of WALLET) {
     test(`visual ${view} ${theme}`, async ({ page }) => {
       await showWalletView(page, view, theme);
+      if (view === "payConfirm") await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
       await expect(page).toHaveScreenshot(`${theme}-${view}.png`, { animations: "disabled", caret: "hide" });
     });
   }
@@ -408,6 +409,7 @@ for (const theme of THEMES) {
         await page.getByTestId("pay-continue").and(page.locator(":enabled")).waitFor();
         await page.getByTestId("pay-continue").click();
         await page.getByTestId("pay-confirm-passphrase").waitFor();
+        await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
       } else if (where === "pay") {
         await page.getByTestId("pay-fee-line").waitFor();
       } else {
@@ -937,6 +939,7 @@ for (const theme of THEMES) {
     await payContactForm(page, "Grace Hopper");
     await page.getByTestId("pay-continue").click();
     await page.getByTestId("pay-confirm-passphrase").waitFor();
+    await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
     await shoot(page, "pay-contact-accept", theme);
   });
 }
