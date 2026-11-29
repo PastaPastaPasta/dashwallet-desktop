@@ -688,9 +688,10 @@ commands! {
         to: String,
         exit_of: Option<String>,
         grant: String,
+        progress_id: Option<u32>,
     ) -> MoveToCoreOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
-        Ok(dashpay.move_to_core(amount.into(), to, exit_of, grant).await?.into())
+        Ok(dashpay.move_to_core(amount.into(), to, exit_of, grant, progress_id).await?.into())
     }
 
     /// What cancelling the held move or contact payment `of` takes: its
@@ -767,9 +768,10 @@ commands! {
         wallet_id: String,
         amount: FundAmount,
         grant: String,
+        progress_id: Option<u32>,
     ) -> PlatformFundOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
-        Ok(dashpay.platform_fund(amount.into(), grant).await?.into())
+        Ok(dashpay.platform_fund(amount.into(), grant, progress_id).await?.into())
     }
 
     /// This install's "Add from Dash wallet" locks not applied yet.
@@ -788,9 +790,10 @@ commands! {
         wallet_id: String,
         txid: String,
         grant: String,
+        progress_id: Option<u32>,
     ) -> PlatformFundOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
-        Ok(dashpay.resume_platform_fund(txid, grant).await?.into())
+        Ok(dashpay.resume_platform_fund(txid, grant, progress_id).await?.into())
     }
 
     // Grants, flows and leases.

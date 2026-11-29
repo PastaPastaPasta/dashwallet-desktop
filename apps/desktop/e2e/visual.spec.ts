@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
-import { STATES as COINJOIN, pressStart } from "./coinjoin";
+import { seedExplainerDismissed, STATES as COINJOIN, pressStart } from "./coinjoin";
 import { CARDS, payFrom, payFromDashWallet, platformRunFails, privacyTip, setShielded, shieldedRunFails } from "./dashpay";
 import { openConnect, quoted } from "./connect";
 import { contrast } from "./contrast";
@@ -982,6 +982,7 @@ for (const theme of THEMES) {
   for (const [state, { scenario, start, home }] of Object.entries(COINJOIN)) {
     if (!home) continue;
     test(`visual coinjoin-card-${state} ${theme}`, async ({ page }) => {
+      await seedExplainerDismissed(page);
       await page.goto(fixtureUrl(scenario, theme));
       if (start) {
         await page.getByTestId("toolbar").waitFor();
@@ -995,6 +996,7 @@ for (const theme of THEMES) {
   }
   for (const state of COINJOIN_PAGES) {
     test(`visual coinjoin-page-${state} ${theme}`, async ({ page }) => {
+      await seedExplainerDismissed(page);
       await page.goto(fixtureUrl(COINJOIN[state].scenario, theme));
       await page.getByTestId("toolbar").waitFor();
       await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
@@ -1591,7 +1593,7 @@ const CONNECT: Record<string, { outcome: ConnectOutcome; returnsTo?: string | nu
   failed: { outcome: "failed", reach: async (page) => (await approveConnect(page), page.getByTestId("connect-refusal").waitFor()) },
   "not-confirmed": { outcome: "notConfirmed", reach: async (page) => (await approveConnect(page), page.getByTestId("connect-quote-error").scrollIntoViewIfNeeded()) },
   "quote-retry": { outcome: "quoteOffline", reach: (page) => page.getByTestId("connect-quote-retry").scrollIntoViewIfNeeded() },
-  credits: { outcome: "credits", reach: (page) => page.getByTestId("connect-quote-retry").scrollIntoViewIfNeeded() },
+  credits: { outcome: "credits", reach: (page) => page.getByTestId("topup-quote").waitFor() },
   "denied-typed": {
     outcome: "notConfirmed",
     returnsTo: null,

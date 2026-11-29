@@ -25,6 +25,7 @@ import { useModel } from "../../onboarding/model";
 import { Avatar } from "../contacts/Avatar";
 import { useActionToast, useRefocus } from "../contacts/afterAction";
 import { RequestButtons } from "../contacts/RequestButtons";
+import { ContactActionTopUp } from "../contacts/RequestButton";
 import { Page } from "../Routes";
 import { ReceivedSection } from "./Received";
 import { GrantSheet } from "../tools/common";
@@ -91,9 +92,12 @@ export function NotificationsPopover({
   const root = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const busy = actions.busy;
+  const toppingUp = actions.shortfall !== null;
   const cut = popoverCut(shown);
   const onDone = useRequestDone(walletId, cut.pending, root, () => heading.current);
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => {
+    if (!toppingUp) heading.current?.focus();
+  }, [toppingUp]);
   useEffect(() => {
     if (busy) return;
     const onKey = (e: KeyboardEvent) => {
@@ -127,6 +131,7 @@ export function NotificationsPopover({
   };
   const payments = useReceived(walletId);
   const empty = feed.isSuccess && cut.pending.length === 0 && cut.fresh.length === 0 && payments.length === 0;
+  if (toppingUp) return <ContactActionTopUp actions={actions} network={network} />;
   return (
     <div className="bell-popover card-l1" id={id} role="dialog" aria-labelledby={`${id}-title`} ref={root} data-testid="bell-popover">
       <h2 className="bell-title" id={`${id}-title`} tabIndex={-1} ref={heading}>
@@ -166,7 +171,7 @@ export function NotificationsPage({ walletId, network }: { walletId: string; net
   const received = useReceived(walletId);
   let body;
   // Another main identity starts the view over: its own feed, read and marked afresh.
-  if (owner.kind === "identity") body = <NotificationsView key={owner.identity} walletId={walletId} identity={owner.identity} />;
+  if (owner.kind === "identity") body = <NotificationsView key={owner.identity} walletId={walletId} identity={owner.identity} network={network} />;
   else if (owner.kind === "starting") body = <LoadingState testId="notifications-starting" text={t("notifications.startingDashPay")} />;
   else if (received.length === 0)
     body = (
@@ -195,7 +200,7 @@ export function NotificationsPage({ walletId, network }: { walletId: string; net
   );
 }
 
-function NotificationsView({ walletId, identity }: { walletId: string; identity: string }) {
+function NotificationsView({ walletId, identity, network }: { walletId: string; identity: string; network: NetworkInfo }) {
   const t = useT();
   const { feed, shown, nameOf, actions, hasKeys } = useBell(walletId, identity);
   useModel(actions);
@@ -244,6 +249,7 @@ function NotificationsView({ walletId, identity }: { walletId: string; identity:
         </DashButton>
       )}
       <GrantSheet grants={actions.grants} />
+      <ContactActionTopUp actions={actions} network={network} />
     </div>
   );
 }

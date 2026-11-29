@@ -107,7 +107,7 @@ describe("ContactActions", () => {
     expect(api.dashpayAcceptRequest).not.toHaveBeenCalled();
   });
 
-  it("D4 says a refusal in the user's words and revokes the unused grant", async () => {
+  it("offers a top-up for a short balance and revokes the unused grant", async () => {
     const { calls, actions, authorize } = setup({
       dashpayAcceptRequest: vi.fn(async () => {
         throw appError("platform.insufficient_credits", { kind: "credits", needed: "150000000", available: "4000000" });
@@ -115,8 +115,12 @@ describe("ContactActions", () => {
     });
     const done = actions.accept(GRACE, "Grace");
     await authorize();
-    expect(await done).toMatchObject({ ok: false, text: "Your Platform balance is too low. Top it up and try again." });
+    expect(await done).toBeNull();
+    expect(actions.shortfall).toBe(146_000_000n);
+    expect(actions.busy).toBe(true);
     expect(calls.revoked).toEqual(["grant-1"]);
+    actions.dismissTopUp();
+    expect(actions.busy).toBe(false);
   });
 
   it("L2 an accept that finds them contacts already succeeds, and every outcome re-reads", async () => {

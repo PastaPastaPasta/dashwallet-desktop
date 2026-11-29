@@ -856,10 +856,16 @@ function withInvitation(w: World, status?: InvitationStatus): World {
   return w;
 }
 
-/** Platform and Shielded history succeed with nothing. A failed command is a different state. */
-function quietOptionalHistory(w: World): World {
-  if (w.pending.platform) w.pending.platform.activity = [];
-  if (w.pending.shielded) w.pending.shielded.activity = [];
+function withEmptyPools(w: World): World {
+  const { platform, shielded } = w.pending;
+  if (platform) {
+    platform.addresses = platform.addresses.map((address) => ({ ...address, credits: "0" }));
+    platform.activity = [];
+  }
+  if (shielded) {
+    shielded.balance = "0";
+    shielded.activity = [];
+  }
   return w;
 }
 
@@ -1724,13 +1730,13 @@ const SCENARIOS = {
     w.pending.recovery.failures = 1;
     return w;
   },
-  /** A new wallet: no history, zero balance. Platform and Shielded still have their sample rows. */
+  /** An empty Core wallet with sample balances and activity in Platform and Shielded. */
   empty: (t) => base(t, "empty"),
-  /** That wallet with those optional histories empty too: the commands succeed and return nothing. */
-  "empty-activity": (t) => quietOptionalHistory(base(t, "empty")),
+  /** A new wallet with zero balance and no activity across all three pools. */
+  "empty-activity": (t) => withEmptyPools(base(t, "empty")),
   /** That wallet while the chain is still syncing: history must not offer Receive yet. */
   "empty-syncing": (t) => {
-    const w = quietOptionalHistory(base(t, "empty"));
+    const w = withEmptyPools(base(t, "empty"));
     w.sync = syncing();
     return w;
   },
@@ -1822,7 +1828,7 @@ const SCENARIOS = {
   /** Eight wrong passphrases: only Forgot passphrase is left (IOS-012). */
   "locked-disabled": (t) => lockedAfter(base(t), 8),
   /** Two wallets: the toolbar's wallet picker. */
-  "two-wallets": (t) => twoWallets(base(t)),
+  "two-wallets": (t) => twoWallets(withEmptyPools(base(t))),
   /** Two wallets behind the lock screen: Forgot passphrase asks which one (IOS-014). */
   "locked-two-wallets": (t) => lockedAfter(twoWallets(base(t)), 0),
   /** 10,003 transactions: paging and render cost. */
@@ -2285,6 +2291,24 @@ const SCENARIOS = {
     const w = base(t);
     w.dashpay = registered();
     w.dashpay.identities = w.dashpay.identities.map((i) => ({ ...i, balance: "4000000", creditLevel: "empty" }));
+    return w;
+  },
+  "dashpay-no-username-short": (t) => {
+    const w = buildWorld("dashpay-no-username", t);
+    w.dashpay.identities[0].balance = "4000000";
+    w.dashpay.identities[0].creditLevel = "empty";
+    return w;
+  },
+  "dashpay-short-unfunded": (t) => withAlice(base(t, "empty"), { balance: "4000000", creditLevel: "empty" }),
+  "dashpay-short-pending": (t) => {
+    const w = buildWorld("dashpay-low-credits", t);
+    w.dashpay.credits = newCreditsWorld({ next: "proofWaiting" });
+    return w;
+  },
+  "dashpay-disconnect-short": (t) => {
+    const w = buildWorld("dashpay-connected-apps", t);
+    w.dashpay.identities[0].balance = "4000000";
+    w.dashpay.identities[0].creditLevel = "empty";
     return w;
   },
   // DP1-10: My Profile's credits block, top-ups and the request card.

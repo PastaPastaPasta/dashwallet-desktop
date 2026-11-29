@@ -36,6 +36,8 @@ pub struct Utxo {
     pub coinjoin_rounds: Option<u32>,
     /// Spendable now: mature, not locked or reserved, keys available.
     pub spendable: bool,
+    /// Can fund an ordinary asset lock under the library's final-input policy.
+    pub asset_lock_spendable: bool,
     /// Kept out of spending and every balance, and why; `null` for any
     /// other coin.
     pub excluded: Option<CoinExclusion>,
@@ -82,6 +84,7 @@ impl From<CoinInfo> for Utxo {
             coinjoin_denominated,
             coinjoin_rounds,
             spendable,
+            asset_lock_spendable,
             excluded,
             pending_unproven,
         } = c;
@@ -102,6 +105,7 @@ impl From<CoinInfo> for Utxo {
             coinjoin_denominated,
             coinjoin_rounds,
             spendable,
+            asset_lock_spendable,
             excluded: excluded.map(Into::into),
             pending_unproven,
         }

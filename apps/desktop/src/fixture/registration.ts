@@ -41,6 +41,7 @@ import { IDENTITY, type DashPayWorld } from "./dashpay";
 import type { Ctx, Handlers } from "./handlers";
 import { finishRestored, reportOf } from "./recovery";
 import { isHeldOp } from "../platform/move";
+import { isAssetLockSpendable } from "./send";
 import type { PlatformWorld } from "./pending";
 import type { FixtureGrant, FixtureWallet, World } from "./scenarios";
 import type { ShieldedWorld } from "./shielded";
@@ -237,11 +238,9 @@ export interface RegistrationDeps {
   writeLease(ctx: Ctx, walletId: string, grant: string, flows: FlowKindName[], quote: bigint): () => void;
 }
 
-/** The wallet's auto-selectable coins for a `CoreBalance` funding: its confirmed Dash outside
- * CoinJoin (the quote's `availableDuffs`, m4 item 52). */
+/** The wallet's eligible coins for a `CoreBalance` funding (the quote's `availableDuffs`). */
 export function fundable(w: FixtureWallet): number {
-  const b = w.summary.balances;
-  return b ? Math.max(0, b.confirmed - b.coinjoin) : 0;
+  return w.coins.filter(isAssetLockSpendable).reduce((total, coin) => total + coin.amount, 0);
 }
 
 /** PV13's smallest member, 0.03 Dash in credits: a plain name's Shielded registration (C-funding F14). */
@@ -1026,7 +1025,7 @@ export function failRun(ctx: Ctx, walletId: string, draft: string, code: string,
   const dp = d.dashpay(ctx.world, walletId);
   const row = dp.registrations.find((r) => r.draft === draft);
   if (!row || finished(row)) return false;
-  if (code.startsWith("name.")) {
+  if (code.startsWith("name.") || (row.identity && code === "platform.insufficient_credits")) {
     Object.assign(row, { nameFailure: code });
     end(ctx, walletId, dp, row, d);
     if (row.identity) dp.status = { kind: "ready", main: row.identity };

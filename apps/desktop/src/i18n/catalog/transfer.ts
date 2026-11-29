@@ -94,6 +94,10 @@ export const transfer = {
   platformEmpty: "Nothing on your Platform addresses to move yet.",
   platformInactive: "Platform addresses are not active on this network yet.",
   noCoreBalance: "Nothing in your Dash wallet to move yet.",
+  noCoreAvailable: "No Dash is available to move yet.",
+  mixedCore: "Your CoinJoin funds are kept apart from this transfer.",
+  heldCore: "Your Dash is locked or held for another payment.",
+  confirmingCore: "Dash is still confirming. You can move it after an InstantSend lock or a block confirmation.",
   loading: "Reading your balances…",
   /** `what` is a route's name (`routeNames`). */
   running: "Running: {what}.",
@@ -235,7 +239,6 @@ export const transfer = {
     },
     running: {
       title: "Working…",
-      steps: { lock: "Locking funds", wait: "Waiting for the lock to confirm", add: "Adding to Platform" },
       text: "You can close this: Activity shows it.",
     },
     done: {
@@ -365,8 +368,12 @@ export const transfer = {
       stage: {
         checkTransfer: "Checking the transfer",
         coreAssetLock: "Locking Dash and obtaining the Core proof",
+        confirmCoreLock: "Confirming the Core asset lock",
         shieldedProof: "Building the Shielded proof",
+        buildPlatformWithdrawal: "Building the withdrawal",
         platformSubmission: "Submitting to Dash Platform for confirmation",
+        confirmPlatformWithdrawal: "Verifying the Platform withdrawal",
+        creditPlatform: "Updating the Platform balance",
         refreshShielded: "Refreshing the Shielded balance",
       },
       state: {

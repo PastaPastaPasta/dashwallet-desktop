@@ -15,7 +15,7 @@ interface State {
 }
 
 const STATES: State[] = [
-  { name: "empty-wallet", scenario: "empty", ready: (p) => p.getByTestId("history-empty").waitFor() },
+  { name: "empty-wallet", scenario: "empty-activity", ready: (p) => p.getByTestId("history-empty").waitFor() },
   { name: "no-wallet", scenario: "no-wallet", ready: (p) => p.getByTestId("onboarding-welcome").waitFor() },
   { name: "locked-at-start", scenario: "locked", ready: (p) => p.getByTestId("lock-field").waitFor() },
   { name: "loading", scenario: "funded", extra: "&delay=600000", ready: (p) => p.getByTestId("splash").waitFor() },
