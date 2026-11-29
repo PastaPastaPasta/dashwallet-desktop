@@ -8463,3 +8463,156 @@ fn disconnect_reservation_observed_height_blocks_split_read_lagging_skip() {
         );
     }
 }
+
+#[test]
+fn expiry_defaults_and_sheet_max_expires_at_ms() {
+    use super::super::app_connect_plan::{DEFAULT_LIFETIME_MS, MAX_LIFETIME_MS};
+    let f = Fixture::new();
+
+    // No proposed expiry: defaults to 90 days; sheet advertises the 365-day maximum.
+    let mut no_expiry = request();
+    for b in &mut no_expiry.auth_bindings {
+        b.expires_at_ms = None;
+    }
+    let sheet = f.sheet(&devnet(no_expiry)).unwrap();
+    assert_eq!(sheet.terms.expires_at_ms, NOW + DEFAULT_LIFETIME_MS);
+    assert_eq!(sheet.max_expires_at_ms, NOW + MAX_LIFETIME_MS);
+
+    // Proposed expiry (7 days): defaults to the app's requested duration.
+    let mut seven_days = request();
+    for b in &mut seven_days.auth_bindings {
+        b.expires_at_ms = Some(NOW + 7 * DAY_MS);
+    }
+    let sheet = f.sheet(&devnet(seven_days)).unwrap();
+    assert_eq!(sheet.terms.expires_at_ms, NOW + 7 * DAY_MS);
+    assert_eq!(sheet.max_expires_at_ms, NOW + MAX_LIFETIME_MS);
+
+    // Proposed expiry above 365 days: clamped to 365 days.
+    let mut too_long = request();
+    for b in &mut too_long.auth_bindings {
+        b.expires_at_ms = Some(NOW + 500 * DAY_MS);
+    }
+    let sheet = f.sheet(&devnet(too_long)).unwrap();
+    assert_eq!(sheet.terms.expires_at_ms, NOW + MAX_LIFETIME_MS);
+}
+
+#[test]
+fn expiry_over_max_or_in_past_is_refused_by_quote_and_approve() {
+    use super::super::app_connect_plan::{HOUR_MS, MAX_LIFETIME_MS};
+    let f = Fixture::new();
+    let l = devnet(request());
+    let valid_grant = f.quoted_grant(&l, &Fixture::choice());
+    let expected_err = Err(ConnectError::Platform(PlatformError::InvalidArgument {
+        detail: "terms".into(),
+    }));
+
+    for bad_expiry in [
+        0,
+        NOW - DAY_MS,
+        NOW - 1,
+        NOW,
+        NOW + HOUR_MS,
+        NOW + MAX_LIFETIME_MS + 1,
+        NOW + 400 * DAY_MS,
+        u64::MAX,
+    ] {
+        let bad = ConnectChoice {
+            terms: ConnectTerms {
+                expires_at_ms: bad_expiry,
+                ..Fixture::choice().terms
+            },
+            ..Fixture::choice()
+        };
+        assert_eq!(
+            f.quote(&l, &bad),
+            expected_err,
+            "quote must refuse expiry {bad_expiry}"
+        );
+        assert_eq!(
+            f.approve(&l, &bad, &valid_grant),
+            expected_err,
+            "approve must refuse expiry {bad_expiry}"
+        );
+        assert!(
+            f.unused(&valid_grant),
+            "grant stayed unused for {bad_expiry}"
+        );
+    }
+    assert!(f.net.signed().is_empty());
+    assert!(f.net.updates.lock().unwrap().is_empty());
+}
+
+#[test]
+fn chosen_expiry_is_bound_to_grant_stored_on_keys_and_listed() {
+    use super::super::app_connect_plan::MAX_LIFETIME_MS;
+    let f = Fixture::new();
+    let l = devnet(request());
+    let chosen_expiry = NOW + 7 * DAY_MS;
+    let chosen = ConnectChoice {
+        terms: ConnectTerms {
+            expires_at_ms: chosen_expiry,
+            ..Fixture::choice().terms
+        },
+        ..Fixture::choice()
+    };
+    let grant = f.quoted_grant(&l, &chosen);
+
+    // Changing the expiry after quoting is refused as PlanChanged with the grant unused.
+    let tampered = ConnectChoice {
+        terms: ConnectTerms {
+            expires_at_ms: NOW + 30 * DAY_MS,
+            ..chosen.terms
+        },
+        ..chosen.clone()
+    };
+    assert_eq!(
+        f.approve(&l, &tampered, &grant),
+        Err(ConnectError::PlanChanged)
+    );
+    assert!(f.unused(&grant));
+
+    // Approving with the quoted 7-day expiry writes it to Platform keys, record, and Connected Apps.
+    let done = f.approve(&l, &chosen, &grant).unwrap();
+    assert_eq!(done.keys_added, vec![6, 7, 8]);
+    let updates = f.net.updates.lock().unwrap();
+    let (add, _) = &updates[0];
+    assert_eq!(add[0].expires_at(), Some(chosen_expiry));
+    assert_eq!(add[1].expires_at(), Some(chosen_expiry));
+    drop(updates);
+
+    let req_hex = hex::encode(l.request.request_hash());
+    let rec = f
+        .engine
+        .block_on(records(&f.s, f.wallet))
+        .unwrap()
+        .into_iter()
+        .find(|r| r.request == req_hex)
+        .unwrap();
+    assert_eq!(rec.expires_at_ms, chosen_expiry);
+
+    let listed = f.list(&b58(&id(ME))).unwrap();
+    let app_row = listed.apps.iter().find(|a| a.request == req_hex).unwrap();
+    assert_eq!(app_row.expires_at_ms, Some(chosen_expiry));
+    assert!(
+        app_row
+            .keys
+            .iter()
+            .all(|k| k.expires_at_ms == Some(chosen_expiry))
+    );
+
+    // Exact 365-day maximum is accepted and stored.
+    let f_max = Fixture::new();
+    let l_max = devnet(request());
+    let max_expiry = NOW + MAX_LIFETIME_MS;
+    let max_choice = ConnectChoice {
+        terms: ConnectTerms {
+            expires_at_ms: max_expiry,
+            ..Fixture::choice().terms
+        },
+        ..Fixture::choice()
+    };
+    let max_grant = f_max.quoted_grant(&l_max, &max_choice);
+    f_max.approve(&l_max, &max_choice, &max_grant).unwrap();
+    let max_listed = f_max.list(&b58(&id(ME))).unwrap();
+    assert_eq!(max_listed.apps[0].expires_at_ms, Some(max_expiry));
+}

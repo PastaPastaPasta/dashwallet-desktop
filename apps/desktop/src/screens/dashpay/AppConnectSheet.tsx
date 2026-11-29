@@ -11,7 +11,20 @@ import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { Sheet } from "../../components/sheet";
-import { bindingText, ConnectFlow, connectErrorText, criticalText, expiryDays, limitText, quotedLimit, tokenCostText } from "../../dashpay/connect";
+import {
+  bindingText,
+  ConnectFlow,
+  connectErrorText,
+  criticalText,
+  EXPIRY_PRESET_DAYS,
+  expiryPresetLabel,
+  formatExpiryDate,
+  limitText,
+  maxCustomExpiryDate,
+  minCustomExpiryDate,
+  quotedLimit,
+  tokenCostText,
+} from "../../dashpay/connect";
 import { creditCount } from "../../dashpay/profile";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -120,12 +133,16 @@ function BindingRow({ flow, binding }: { flow: ConnectFlow; binding: ConnectBind
 
 function SheetStep({ flow, network }: { flow: ConnectFlow; network: string }) {
   const t = useT();
+  const backend = useBackend();
   const id = useId();
   const sheet = flow.sheet!;
   const limitProblem = flow.limitValid() ? null : t("dashpay.connect.limitInvalid", { max: limitText(sheet.maxFundingLimit) });
+  const expiryProblem = flow.expiryProblem(backend.locale);
+  const selectedExpiry = flow.expiresAtMs();
   return (
     <form
       className="connect-form"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
         void flow.approve();
@@ -187,6 +204,58 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: string }) {
       <p className="form-problem" id={`${id}-limit-problem`} role="alert" data-testid="connect-limit-problem">
         {limitProblem}
       </p>
+      <div className="form-field connect-expiry-field">
+        <span id={`${id}-expiry-label`}>{t("dashpay.connect.expiry")}</span>
+        <div
+          className="segmented connect-expiry-presets"
+          role="group"
+          aria-labelledby={`${id}-expiry-label`}
+          data-testid="connect-expiry-presets"
+        >
+          {EXPIRY_PRESET_DAYS.map((days) => (
+            <button
+              key={days}
+              type="button"
+              className="segment"
+              data-testid={`connect-expiry-preset-${days}`}
+              aria-pressed={flow.expiryMode === days}
+              disabled={!flow.editable}
+              onClick={() => flow.setExpiryPreset(days)}
+            >
+              {expiryPresetLabel(days)}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="segment"
+            data-testid="connect-expiry-preset-custom"
+            aria-pressed={flow.expiryMode === "custom"}
+            disabled={!flow.editable}
+            onClick={() => flow.selectCustomExpiry()}
+          >
+            {t("dashpay.connect.expiryPreset.custom")}
+          </button>
+        </div>
+        {flow.expiryMode === "custom" && (
+          <label className="form-field connect-expiry-custom">
+            {t("dashpay.connect.expiryCustomLabel")}
+            <input
+              type="date"
+              data-testid="connect-expiry-date"
+              min={minCustomExpiryDate(sheet.blockTimeMs)}
+              max={maxCustomExpiryDate(sheet.maxExpiresAtMs)}
+              value={flow.customExpiryDate}
+              disabled={!flow.editable}
+              aria-invalid={expiryProblem !== null}
+              aria-describedby={`${id}-expiry-problem`}
+              onChange={(e) => flow.setCustomExpiryDate(e.target.value)}
+            />
+          </label>
+        )}
+      </div>
+      <p className="form-problem" id={`${id}-expiry-problem`} role="alert" data-testid="connect-expiry-problem">
+        {expiryProblem}
+      </p>
       <dl className="detail-list connect-terms">
         {flow.quote && (
           <div className="detail-row">
@@ -199,7 +268,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: string }) {
         <div className="detail-row">
           <dt className="detail-label">{t("dashpay.connect.expiry")}</dt>
           <dd className="detail-value" data-testid="connect-expiry">
-            {t("dashpay.connect.expiryValue", { days: expiryDays({ blockTimeMs: sheet.blockTimeMs, terms: (flow.attempted ?? sheet).terms }) })}
+            {selectedExpiry !== null ? formatExpiryDate(selectedExpiry, backend.locale) : "—"}
           </dd>
         </div>
       </dl>
@@ -223,7 +292,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: string }) {
         <DashButton variant="tintedGray" size="large" type="button" data-testid="connect-deny" disabled={flow.busy} onClick={() => void flow.deny()}>
           {t("dashpay.connect.deny")}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" type="submit" data-testid="connect-approve" disabled={flow.busy || flow.quoting || flow.quote === null || limitProblem !== null}>
+        <DashButton variant="filledBlue" size="large" type="submit" data-testid="connect-approve" disabled={flow.busy || flow.quoting || flow.quote === null || limitProblem !== null || expiryProblem !== null}>
           {t("dashpay.connect.approve")}
         </DashButton>
       </div>

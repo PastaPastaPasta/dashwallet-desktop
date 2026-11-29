@@ -101,6 +101,8 @@ const REQUEST = "5e2d".repeat(10);
 const REQUEST_YAPPR = "1a2b".repeat(10);
 const REQUEST_FORUM = "3c4d".repeat(10);
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+const MAX_LIFETIME_MS = 365 * DAY_MS;
 const FUNDING_LIMIT = "5000000000";
 const MAX_FUNDING_LIMIT = "500000000000";
 const KEY_CREDITS = 6_500_000n;
@@ -243,6 +245,7 @@ export function connectHandlers({ wallet, dashpay, grant, useGrant }: ConnectDep
       encryption: true,
       terms: { fundingLimit: FUNDING_LIMIT, expiresAtMs: now + 30 * DAY_MS },
       maxFundingLimit: MAX_FUNDING_LIMIT,
+      maxExpiresAtMs: now + MAX_LIFETIME_MS,
       earlierApproval: l.earlier,
       blockTimeMs: now,
       groups: groupsOf(l),
@@ -257,6 +260,8 @@ export function connectHandlers({ wallet, dashpay, grant, useGrant }: ConnectDep
     if (!choice.selection.includes(primary.index) || choice.selection.some((i) => !sheet.bindings.some((b) => b.index === i)))
       throw fail("invalid_argument", "invalid argument: selection");
     if (!/^\d+$/.test(choice.terms.fundingLimit) || BigInt(choice.terms.fundingLimit) === 0n) throw fail("invalid_argument", "invalid argument: funding limit");
+    if (choice.terms.expiresAtMs <= sheet.blockTimeMs + HOUR_MS || choice.terms.expiresAtMs > sheet.maxExpiresAtMs)
+      throw fail("invalid_argument", "invalid argument: terms");
     return { sheet, who };
   };
 

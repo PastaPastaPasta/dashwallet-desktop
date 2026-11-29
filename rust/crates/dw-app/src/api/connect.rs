@@ -109,6 +109,9 @@ pub struct ConnectSheet {
     #[ts(type = "string")]
     #[serde(with = "crate::dto::credits")]
     pub max_funding_limit: u64,
+    /// UNIX milliseconds: the highest expiry an approval may set.
+    #[ts(type = "number")]
+    pub max_expires_at_ms: u64,
     /// An approval of this request went to Platform from this wallet and no
     /// response to it is published: its keys may be on the identity, and
     /// approving again with this choice reuses them.
@@ -344,6 +347,7 @@ fn sheet_of(s: engine::ConnectSheet, link: &ConnectLink) -> ConnectSheet {
         encryption: s.encryption,
         terms: s.terms.into(),
         max_funding_limit: s.max_funding_limit,
+        max_expires_at_ms: s.max_expires_at_ms,
         earlier_approval: s.earlier_approval.map(Into::into),
         block_time_ms: s.block_time_ms,
         groups: hex::encode(s.groups),
