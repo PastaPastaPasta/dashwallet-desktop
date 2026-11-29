@@ -104,11 +104,6 @@ function SupportSheet({ onClose }: { onClose: () => void }) {
     `${t("settings.about.network")}: ${launch.network.dirName}`,
     node.data ? `${t("settings.about.userAgent")}: ${node.data.userAgent}` : `${t("settings.about.userAgent")}: ${t("settings.about.support.unavailable")}`,
   ].join("\n");
-  const open = () => {
-    const subject = encodeURIComponent(`DashPay Desktop ${kind === "issue" ? "support request" : "feature request"}`);
-    const body = encodeURIComponent(`${report}\n\nDescribe what happened:\n`);
-    window.location.href = `mailto:support@dash.org?subject=${subject}&body=${body}`;
-  };
   return (
     <Sheet title={t("settings.about.support.title")} width="small" testId="contact-support" onClose={onClose}>
       <p className="sheet-text">{t("settings.about.support.intro")}</p>
@@ -121,11 +116,8 @@ function SupportSheet({ onClose }: { onClose: () => void }) {
       </label>
       <pre className="license-text" data-testid="contact-support-diagnostics">{report}</pre>
       <div className="sheet-actions">
-        <DashButton variant="tintedGray" onClick={() => void navigator.clipboard?.writeText(report)} data-testid="contact-support-copy">
+        <DashButton variant="filledBlue" onClick={() => void navigator.clipboard?.writeText(report)} data-testid="contact-support-copy">
           {t("settings.about.support.copy")}
-        </DashButton>
-        <DashButton variant="filledBlue" onClick={open} data-testid="contact-support-open">
-          {t("settings.about.support.email")}
         </DashButton>
       </div>
       <DashButton variant="plainBlue" onClick={() => void backend.openProjectLink("issues")} data-testid="contact-support-issues">
