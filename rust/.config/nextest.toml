@@ -33,6 +33,12 @@ test-group = 'runtime-serial'
 filter = 'package(dw-engine) & test(=mempool_sync_tests::crash_send_tests::all_cases_in_a_subprocess)'
 slow-timeout = { period = "120s", terminate-after = 5 }
 
+# 12-mutation x 5-seed x 300-step randomized stress test (~230-320 s in debug);
+# runs on main and nightly.yml with a generous timeout.
+[[profile.default.overrides]]
+filter = 'package(dw-engine) & test(=platform::lease::stress_tests::the_stress_catches_every_mutation)'
+slow-timeout = { period = "120s", terminate-after = 6 }
+
 # Full workspace CI profile (push to main, ci.yml nightly schedule, dispatch).
 [profile.ci]
 inherits = "default"
@@ -45,10 +51,11 @@ status-level = "pass"
 final-status-level = "flaky"
 retries = 0
 
-# Fast PR smoke profile: runs every unit test in the workspace (including the
-# crash-send subprocess row) and fast offline/CLI smoke integration tests,
-# deferring live-dashd regtest suites (already no-ops without DASHD_PATH) and
-# slow offline/subprocess integration suites to main + nightly.yml.
+# Fast PR smoke profile: runs workspace unit tests (including the crash-send
+# subprocess row and lease invariant stress smoke) and fast offline/CLI smoke
+# integration tests, deferring live-dashd regtest suites (already no-ops
+# without DASHD_PATH), the ~4 min lease mutation stress suite, and slow
+# offline/subprocess integration suites to main + nightly.yml.
 [profile.ci-pr]
 inherits = "ci"
 default-filter = '''
@@ -62,7 +69,8 @@ not (
     binary(=store_upgrade_open) |
     binary(=c3_legacy_recheck) |
     binary(=r2_compat_offline) |
-    binary(=r1_tools_offline)
+    binary(=r1_tools_offline) |
+    test(=platform::lease::stress_tests::the_stress_catches_every_mutation)
   )) |
   (package(dwcli) & (
     binary(=mn_shared_cli) |
@@ -77,9 +85,9 @@ not (
 )
 '''
 
-# Exact offline/CLI complement of ci-pr, run by nightly.yml (slow-integration).
-# The three *_regtest binaries run separately with live DASHD_PATH in
-# nightly.yml's regtest job.
+# Exact offline/CLI/stress complement of ci-pr, run by nightly.yml
+# (slow-integration). The three *_regtest binaries run separately with live
+# DASHD_PATH in nightly.yml's regtest job.
 [profile.nightly-slow]
 inherits = "ci"
 default-filter = '''
@@ -89,7 +97,8 @@ default-filter = '''
   binary(=store_upgrade_open) |
   binary(=c3_legacy_recheck) |
   binary(=r2_compat_offline) |
-  binary(=r1_tools_offline)
+  binary(=r1_tools_offline) |
+  test(=platform::lease::stress_tests::the_stress_catches_every_mutation)
 )) |
 (package(dwcli) & (
   binary(=mn_shared_cli) |

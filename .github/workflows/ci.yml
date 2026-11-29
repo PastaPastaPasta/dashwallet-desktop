@@ -215,7 +215,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo clippy --workspace --all-targets --features dw-app/selftest --locked -- -D warnings
       - run: cargo clippy --workspace --all-targets --features dwcli/mix-shield-test --locked -- -D warnings
-      - run: cargo clippy --workspace --all-targets --features dwcli/platform-addr-fund --locked -- -D warnings
+      # `-p dwcli`: enabling `dw-engine/test-fund` workspace-wide triggers an unused-import
+      # warning in dw-engine's platform_moves_tests (outside dwcli's targets).
+      - run: cargo clippy -p dwcli --all-targets --features platform-addr-fund --locked -- -D warnings
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -262,13 +264,14 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
       - run: cargo clippy -p dw-app --all-targets --features selftest --locked --target x86_64-pc-windows-gnu -- -D warnings
 
-  # Unit and integration tests on Linux, sharded 4 ways with cargo-nextest (`--partition count:N/4`,
-  # config in rust/.config/nextest.toml). On pull requests, profile `ci-pr` runs every unit test
-  # (including dw-engine's #[ignore] crash-send subprocess row) and fast smoke integration tests,
-  # deferring live-dashd regtest suites and slow offline/CLI integration suites to main and
-  # nightly.yml; if CRATES is set, the runtime filter narrows to those packages while keeping
-  # `--workspace` feature unification so external dependencies hit the `ci-Linux` cache.
-  # Main, schedule and dispatch run profile `ci` (the whole workspace).
+  # Unit tests (`--lib --bins`) on Linux, sharded 4 ways with cargo-nextest (`--partition count:N/4`,
+  # config in rust/.config/nextest.toml). Integration tests (`--test '*'`) run in parallel in
+  # `rust-linux-smoke` so the 4 unit-test shards never spend 4-5 minutes compiling 50+ integration
+  # test binaries. On pull requests, profile `ci-pr` keeps unit tests (including dw-engine's
+  # #[ignore] crash-send subprocess row) and fast smoke tests while deferring the ~4 min lease
+  # mutation stress test and slow/regtest integration suites to main and nightly.yml; if CRATES is
+  # set, the runtime filter narrows to those packages while keeping `--workspace` feature
+  # unification so external dependencies hit the `ci-Linux` cache.
   rust-linux-shard:
     name: Rust tests (Linux), shard ${{ matrix.shard }} of 4
     needs: changes
@@ -311,26 +314,75 @@ jobs:
           tool: cargo-nextest@0.9.152
           fallback: none
       # Always build with `--workspace` so feature unification matches the `ci-Linux` cache
-      # (zero external dependency recompilations). Build library test targets first at -j2
-      # (dw-engine's unit-test rustc peaks ~9 GB beside dw-app's ~4 GB; -j4 with dwcli OOMed the
-      # 16 GB runner, #1312), date dw-app's generated files before the build, then build remaining
-      # bins and integration test binaries at -j4 (~6 GB peak).
-      - name: Build workspace test binaries (nextest)
+      # (zero external dependency recompilations). Build `--lib --bins` at -j2 (dw-engine's
+      # unit-test rustc peaks ~9 GB beside dw-app's ~4 GB; -j4 with dwcli OOMed the 16 GB runner,
+      # #1312) and date dw-app's generated files so the nextest run step recompiles nothing.
+      - name: Build workspace unit-test binaries (--lib --bins)
+        env:
+          CARGO_BUILD_JOBS: "2"
         run: |
-          CARGO_BUILD_JOBS=2 cargo nextest run --workspace --no-run --locked --lib
+          cargo nextest run --workspace --no-run --locked --lib --bins
           shopt -s nullglob
-          generated=(target/debug/build/dw-app-*/out)
-          [[ -d crates/dw-app/permissions ]] && generated+=(crates/dw-app/permissions)
-          (( ${#generated[@]} == 0 )) || find "${generated[@]}" -exec touch -d @0 {} +
-          CARGO_BUILD_JOBS=4 cargo nextest run --workspace --no-run --locked
           generated=(target/debug/build/dw-app-*/out)
           [[ -d crates/dw-app/permissions ]] && generated+=(crates/dw-app/permissions)
           (( ${#generated[@]} == 0 )) || find "${generated[@]}" -exec touch -d @0 {} +
       - name: cargo nextest run (shard ${{ matrix.shard }} of 4)
         run: |
-          args=(--workspace --locked --profile "$NEXTEST_PROFILE" --partition "count:${SHARD}/4")
+          args=(--workspace --locked --lib --bins --profile "$NEXTEST_PROFILE" --partition "count:${SHARD}/4")
           if [[ -n $CRATES ]]; then
             echo "Pull request: only the tests of $CRATES"
+            read -ra pkgs <<< "$CRATES"
+            pkg_filter=$(printf 'package(=%s) | ' "${pkgs[@]}")
+            pkg_filter="${pkg_filter% | }"
+            args+=(-E "default() & ($pkg_filter)" --no-tests=pass)
+          fi
+          cargo nextest run "${args[@]}"
+
+  # Integration tests (`--test '*'`) on Linux, running in parallel with the 4 unit-test shards.
+  # Never compiles dw-engine's 9 GB unit-test binary, so it builds cleanly at -j4 and finishes
+  # well before the unit-test shards. On pull requests, profile `ci-pr` runs the fast smoke
+  # integration set; main, schedule and dispatch run profile `ci` (every integration test).
+  rust-linux-smoke:
+    name: Rust tests (Linux), integration tests
+    needs: changes
+    if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CRATES: ${{ github.event_name == 'pull_request' && needs.changes.outputs.crates || '' }}
+      NEXTEST_PROFILE: ${{ github.event_name == 'pull_request' && 'ci-pr' || 'ci' }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux packages for the workspace (WebKitGTK for dw-app)
+        env:
+          DW_APT_DOWNLOAD_DEADLINE: "60"
+        uses: ./.github/actions/linux-host-deps
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: ../ci/github/rust-toolchain-only.sh
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: rust -> target
+          shared-key: ci-${{ runner.os }}
+          save-if: false
+      - uses: ./.github/actions/pinned-sources
+      - name: Install cargo-nextest (pinned)
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@0.9.152
+          fallback: none
+      - name: cargo nextest run (integration tests)
+        env:
+          CARGO_BUILD_JOBS: "4"
+        run: |
+          args=(--workspace --locked --test '*' --profile "$NEXTEST_PROFILE")
+          if [[ -n $CRATES ]]; then
+            echo "Pull request: only the integration tests of $CRATES"
             read -ra pkgs <<< "$CRATES"
             pkg_filter=$(printf 'package(=%s) | ' "${pkgs[@]}")
             pkg_filter="${pkg_filter% | }"
@@ -438,12 +490,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: df -h / && du -sh target
 
-  # The required check. Green only when every nextest shard and the doc/bindings/feature job passed;
-  # any failed, cancelled or skipped dependency fails it. Skips where the shards do (docs-only or
-  # renderer-only pull requests).
+  # The required check. Green only when every nextest shard, the integration tests job and the
+  # doc/bindings/feature job passed; any failed, cancelled or skipped dependency fails it. Skips
+  # where the shards do (docs-only or renderer-only pull requests).
   rust-linux:
     name: Rust tests (Linux)
-    needs: [changes, rust-linux-shard, rust-linux-extras]
+    needs: [changes, rust-linux-shard, rust-linux-smoke, rust-linux-extras]
     if: ${{ always() && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -451,9 +503,11 @@ jobs:
       - name: All Rust test shards and checks passed
         env:
           SHARDS: ${{ needs.rust-linux-shard.result }}
+          SMOKE: ${{ needs.rust-linux-smoke.result }}
           EXTRAS: ${{ needs.rust-linux-extras.result }}
         run: |
-          [[ "$SHARDS" == success ]] || { echo "::error::the Rust test shards ended '$SHARDS', not success"; exit 1; }
+          [[ "$SHARDS" == success ]] || { echo "::error::the Rust unit-test shards ended '$SHARDS', not success"; exit 1; }
+          [[ "$SMOKE" == success ]] || { echo "::error::the Rust integration tests ended '$SMOKE', not success"; exit 1; }
           [[ "$EXTRAS" == success ]] || { echo "::error::the Rust doc, bindings and feature checks ended '$EXTRAS', not success"; exit 1; }
 
   desktop-renderer:
