@@ -86,7 +86,7 @@ export BACKUP="/Volumes/<offline backup drive>"     # an encrypted USB drive, ke
 ```
 
 Go on only after `backup ok`. If `BACKUP` was not a mounted, writable drive, the block printed nothing: mount it,
-fix `BACKUP` and paste the block again.
+fix `BACKUP` and paste the block again. (The last check may ask for the key passphrase once.)
 
 Move the signing subkey onto the YubiKey. Run `gpg --edit-key "$PGP_FPR"`, then type these at its `gpg>` prompt
 (don't paste them as a block):
@@ -104,8 +104,10 @@ Put the public key into your normal keyring, link the card, and delete the throw
   gpg --card-status >/dev/null &&
   gpg --list-secret-keys "$PGP_FPR" &&       # expect "sec#" (primary offline) and "ssb>" ed25519 [S] (on the card)
   echo ok | gpg --clearsign -u "$PGP_FPR" >/dev/null && echo "the YubiKey signs"   # card PIN; touch if asked
-gpgconf --kill scdaemon && ykman openpgp keys set-touch sig on   # optional: every signature needs a touch
 ```
+
+Optional: require a touch for every signature with `gpgconf --kill scdaemon && ykman openpgp keys set-touch sig on`
+(asks for the Admin PIN).
 
 Write `PGP_FPR` down: Part B needs it, and it is public. Keep the backup drive mounted for A2.
 
@@ -194,6 +196,7 @@ gh api -X POST "repos/$R/rulesets" --input - <<EOF
  "conditions":{"ref_name":{"include":["refs/heads/detached-sigs/*"],"exclude":[]}},
  "rules":[{"type":"creation"},{"type":"update"},{"type":"deletion"},{"type":"non_fast_forward"}]}
 EOF
+gh api "repos/$R/rulesets" --jq '.[] | .name'   # expect detached-sigs among them (release-tags uses the same User bypass)
 ```
 
 ---

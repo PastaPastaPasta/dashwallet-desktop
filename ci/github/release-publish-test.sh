@@ -2117,7 +2117,7 @@ PY
   pk=$e2e/pin-keys
   pk_tree() { # pk_tree <dir>: the files the script reads and writes, as at the tag
     rm -rf "$1" && mkdir -p "$1/docs/release" "$1/rust/crates/dw-app/src" "$1/ci/github" "$1/ci/release"
-    cp "$here/../../docs/release/signing-identities.json" "$here/../../docs/release/release-key.asc" "$1/docs/release/"
+    cp "$here/../../docs/release/signing-identities.json" "$here/../../docs/release/release-key.asc" "$here/../../docs/release/ci-release-key.asc" "$1/docs/release/"
     cp "$here/../../rust/crates/dw-app/tauri.conf.json" "$1/rust/crates/dw-app/"
     cp "$here/../../rust/crates/dw-app/src/updates_tests.rs" "$1/rust/crates/dw-app/src/"
     cp "$here/verify-minisign.py" "$1/ci/github/"

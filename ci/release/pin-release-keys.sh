@@ -53,12 +53,13 @@ if [[ -n "$pgp_fpr" ]]; then
   ! awk -F: '$1 == "fpr" { print toupper($10) }' "$work/colons" | grep -qx "$ci_fpr" ||
     die "$pgp_fpr carries CI's candidate key as a subkey; CI must never hold a key that verifies as the release key"
   # The same key material under another creation time has another fingerprint but the same keygrip.
-  if grep -qx -- '-----BEGIN PGP PUBLIC KEY BLOCK-----' "$ci_key_asc" 2>/dev/null; then
-    gpg --show-keys --with-colons --with-keygrip "$ci_key_asc" | awk -F: '$1 == "grp" { print $10 }' | sort -u > "$work/ci.grp"
-    gpg --show-keys --with-colons --with-keygrip "$work/release-key.asc" | awk -F: '$1 == "grp" { print $10 }' | sort -u > "$work/release.grp"
-    [[ -z "$(comm -12 "$work/ci.grp" "$work/release.grp")" ]] ||
-      die "$pgp_fpr shares key material with CI's candidate key (docs/release/ci-release-key.asc)"
-  fi
+  grep -qx -- '-----BEGIN PGP PUBLIC KEY BLOCK-----' "$ci_key_asc" 2>/dev/null ||
+    die "cannot read CI's candidate public key $ci_key_asc to compare key material"
+  gpg --show-keys --with-colons --with-keygrip "$ci_key_asc" | awk -F: '$1 == "grp" { print $10 }' | sort -u > "$work/ci.grp"
+  [[ -s "$work/ci.grp" ]] || die "no keygrip in $ci_key_asc"
+  gpg --show-keys --with-colons --with-keygrip "$work/release-key.asc" | awk -F: '$1 == "grp" { print $10 }' | sort -u > "$work/release.grp"
+  [[ -z "$(comm -12 "$work/ci.grp" "$work/release.grp")" ]] ||
+    die "$pgp_fpr shares key material with CI's candidate key (docs/release/ci-release-key.asc)"
   jq --arg f "$pgp_fpr" '.pgp_fingerprint = $f' "$ids" > "$work/ids.json"
 fi
 
