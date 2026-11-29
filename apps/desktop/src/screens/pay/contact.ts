@@ -171,9 +171,9 @@ export function foundLine(name: string, relation: UserRelation, eligibility: { d
     case "showContact":
       return { text: line.text, next: "pay" };
     case "showRequest":
-      return eligibility.data === "pendingIncoming"
-        ? { text: line.text, next: "acceptAndPay" }
-        : { text: t("pay.contact.foundRequested", { name }), next: null };
+      if (eligibility.data === "pendingIncoming") return { text: line.text, next: "acceptAndPay" };
+      if (eligibility.data === "privateRequest") return { text: line.text, next: null };
+      return { text: t("pay.contact.foundRequested", { name }), next: null };
     case "enable":
     case "retry":
       return { text: line.text, next: line.next };

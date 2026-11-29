@@ -64,6 +64,7 @@ pub(crate) mod send;
 mod session;
 #[cfg(test)]
 mod startup_list_tests;
+mod status_recheck;
 mod store;
 mod store_repair;
 pub mod store_upgrade;
@@ -105,7 +106,8 @@ pub use dw_appdb::BookPurpose;
 pub use engine::{CloseRefused, Engine, EngineConfig};
 pub use error::{EngineError, ShieldedHold, TASK_PANICKED, engine_poisoned};
 pub use events::{
-    EngineEvent, EventSink, MoveProgressStatus, MoveStage, NoticeCode, PlatformChange,
+    ConnectStep, ConnectStepStatus, EngineEvent, EventSink, MoveProgressStatus, MoveStage,
+    NoticeCode, PlatformChange,
 };
 pub use fees::{
     CoinSelectionSummary, FEE_TARGETS, FeePolicy, FeeSource, FeeTarget, MAX_BROADCAST_RATE_PER_KB,

@@ -11,6 +11,7 @@ import type { HistoryRows } from "./generated/HistoryRows";
 import type { PlatformChangeName } from "./generated/PlatformChangeName";
 import type { UnfinishedTransfers } from "./generated/UnfinishedTransfers";
 import { profileKeys } from "../dashpay/profileQueries";
+import { recordConnectProgress } from "../dashpay/connect";
 import { dashpayKeys } from "../dashpay/queries";
 import { mnKeys } from "../masternodes/queries";
 import { onTopUpSettled } from "../dashpay/topup";
@@ -142,6 +143,7 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
     // `newTransactions` is announced above (payments/received.ts), not read as a query.
     case "newTransactions":
     case "moveProgress":
+    case "appConnectProgress":
       return [];
     default:
       return unreachable(event);
@@ -224,6 +226,10 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     if (ofOtherNetwork(event, network)) return;
     if (event.kind === "moveProgress") {
       recordMoveProgress(event);
+      return;
+    }
+    if (event.kind === "appConnectProgress") {
+      recordConnectProgress(event);
       return;
     }
     // The lock is the engine's word: the gate closes before anything below reads again, and no

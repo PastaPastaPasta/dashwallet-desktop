@@ -27,7 +27,7 @@ export abstract class Model {
 
 /** Re-renders when `model` changes; read its fields directly. */
 export function useModel<M extends Model>(model: M): M {
-  useSyncExternalStore(model.subscribe, model.version);
+  useSyncExternalStore(model.subscribe, model.version, model.version);
   return model;
 }
 

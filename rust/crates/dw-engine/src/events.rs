@@ -17,7 +17,7 @@ use dash_spv::SyncEvent;
 use dash_spv::SyncProgress;
 use dash_spv::network::NetworkEvent;
 use dashcore::ephemerealdata::instant_lock::InstantLock;
-use dashcore::{Transaction, Txid};
+use dashcore::{OutPoint, Transaction, Txid};
 use key_wallet::account::AccountType;
 use key_wallet::transaction_checking::TransactionContext;
 use key_wallet::wallet::balance::WalletCoreBalance;
@@ -135,6 +135,16 @@ pub enum EngineEvent {
         stage: MoveStage,
         status: MoveProgressStatus,
     },
+    /// App Connect approval progress: emitted as `app_connect_approve` (or
+    /// `app_connect_retry_send`) enters and finishes each step
+    /// (`Keys` -> `Confirm` -> `Send`).
+    AppConnectProgress {
+        network: DashNetwork,
+        wallet_id: WalletId,
+        request: String,
+        step: ConnectStep,
+        status: ConnectStepStatus,
+    },
     /// DashPay news for the OS notifier (DP2-05): journal rows of the
     /// identity that this session added unread and that notify: never
     /// catch-up, our own accept or name, or a payment (the
@@ -198,6 +208,7 @@ impl EngineEvent {
         match self {
             Self::Platform { .. }
             | Self::MoveProgress { .. }
+            | Self::AppConnectProgress { .. }
             | Self::Masternodes { .. }
             | Self::DashPayNews { .. }
             | Self::LeaseChanged { .. }
@@ -227,6 +238,19 @@ pub enum MoveProgressStatus {
     Done,
     Pending,
     Failed { code: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ConnectStep {
+    Keys,
+    Confirm,
+    Send,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectStepStatus {
+    Active,
+    Done,
 }
 
 /// The domain of an [`EngineEvent::Platform`] signal (DASHPAY §3.5).
@@ -611,6 +635,9 @@ pub(crate) struct SessionHub {
     /// Reads a wallet's balances again from the manager, after the event
     /// being applied (`update_balance`).
     balance_reread: OnceLock<Box<dyn Fn(WalletId) + Send + Sync>>,
+    /// Sweeps a redelivered payment a ChainLock defeat abandoned, before
+    /// its balance is published (#1225).
+    defeat_resweep: OnceLock<Box<dyn Fn(WalletId, Txid) + Send + Sync>>,
     /// Refreshes the held report of every loaded wallet whose drops hold a
     /// coin: a lock key-wallet heard is noted before a restart forgets it
     /// (#749, Q81c C1).
@@ -1101,6 +1128,7 @@ impl SessionHub {
             funded: OnceLock::new(),
             peers_up: OnceLock::new(),
             balance_reread: OnceLock::new(),
+            defeat_resweep: OnceLock::new(),
             held_refresh: OnceLock::new(),
             held_refresh_queued: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
@@ -1272,6 +1300,11 @@ impl SessionHub {
         let _ = self.balance_reread.set(run);
     }
 
+    /// Sets what sweeps a redelivered ChainLock defeat again (once).
+    pub(crate) fn attach_defeat_resweep(&self, run: Box<dyn Fn(WalletId, Txid) + Send + Sync>) {
+        let _ = self.defeat_resweep.set(run);
+    }
+
     pub(crate) fn reread_loaded_balances(&self) {
         if let Some(reread) = self.balance_reread.get() {
             let ids: Vec<_> = self
@@ -1418,6 +1451,8 @@ impl SessionHub {
         let txid = lock.txid;
         let inputs = verified.then_some(lock.inputs.as_slice());
         let (wallets, withheld) = self.history.note_instant_lock(&txid, inputs, unloaded);
+        // A lock can hold a coin before key-wallet records its spender
+        // (`crate::withhold`), and no wallet event follows it then.
         if let Some(reread) = self.balance_reread.get() {
             for id in withheld {
                 reread(id);
@@ -2751,12 +2786,18 @@ impl SessionHub {
                 // is still abandoned, whatever its own context, is that
                 // too; after a restart an event is the transaction seen
                 // again, with its own balance.
-                let stale = (self.history).read_wallet(&id, |h| {
-                    h.abandoned_here.contains(&record.txid)
+                let (stale, defeated) = (self.history).read_wallet(&id, |h| {
+                    let defeated = h.defeats.contains_key(&record.txid);
+                    let stale = h.abandoned_here.contains(&record.txid)
                         && (matches!(record.context, TransactionContext::Mempool)
-                            || h.txs.get(&record.txid).is_some_and(|e| e.is_abandoned()))
+                            || h.txs.get(&record.txid).is_some_and(|e| e.is_abandoned()));
+                    (stale, defeated)
                 });
-                if stale {
+                if defeated {
+                    if let Some(run) = self.defeat_resweep.get() {
+                        run(id, record.txid);
+                    }
+                } else if stale {
                     if let Some(reread) = self.balance_reread.get() {
                         reread(id);
                     }
@@ -2783,10 +2824,15 @@ impl SessionHub {
                 account_balances,
                 ..
             } => {
+                let defeated = (self.history).read_wallet(&id, |h| h.defeats.contains_key(txid));
                 if self.history.with_wallet(id, |h| h.set_instant_locked(txid)) {
                     self.pump.mark_history(id, Some(&[*txid]));
                 }
-                if self.update_balance(id, balance, account_balances) {
+                if defeated {
+                    if let Some(run) = self.defeat_resweep.get() {
+                        run(id, *txid);
+                    }
+                } else if self.update_balance(id, balance, account_balances) {
                     self.pump.mark_balances(id);
                 }
                 self.note_seen(id, [*txid]);
@@ -2866,6 +2912,34 @@ impl SessionHub {
                         },
                     );
                 }
+                // An InstantSend-locked payment a ChainLocked spend beat stays
+                // listed when the winner is not in this history and it took
+                // one of this wallet's coins: only Abandon, with the stored
+                // block spend, can free the coins that spend did not take
+                // (#1231). A winner this wallet recorded, a child of a swept
+                // payment, or a payment whose own coins the sweep gave back
+                // is forgotten as before.
+                let released: HashSet<OutPoint> = released_outpoints.iter().copied().collect();
+                let swept_ids: HashSet<Txid> = swept.iter().map(|tx| tx.txid()).collect();
+                let winner_known = self
+                    .history
+                    .read_wallet(&id, |h| h.txs.contains_key(superseded_by));
+                let locked_open: HashSet<Txid> = match winner_known {
+                    true => HashSet::new(),
+                    false => (swept.iter())
+                        .zip(&own)
+                        .filter(|(tx, (own_inputs, locked))| {
+                            *locked
+                                && (tx.input.iter())
+                                    .all(|i| !swept_ids.contains(&i.previous_output.txid))
+                                && (tx.input.iter().enumerate()).any(|(index, i)| {
+                                    own_inputs.contains_key(&(index as u32))
+                                        && !released.contains(&i.previous_output)
+                                })
+                        })
+                        .map(|(tx, _)| tx.txid())
+                        .collect(),
+                };
                 // What is built on a never-valid claim stays listed, as
                 // dropped: its abandoned mark lists it again at a load, as
                 // the other drops of what is built on a claim do (#766).
@@ -2910,6 +2984,9 @@ impl SessionHub {
                         false => crate::history::unmined_children(&h.txs, txids),
                     };
                     for t in txids {
+                        if locked_open.contains(t) {
+                            continue;
+                        }
                         match (kept.iter()).any(|(k, ..)| k == t) {
                             true => {
                                 if let Some(e) = h.txs.get_mut(t) {
@@ -2951,26 +3028,53 @@ impl SessionHub {
                     ));
                 }
                 if let Some(appdb) = self.appdb.get().and_then(std::sync::Weak::upgrade) {
-                    let claims: &[Txid] = if claim { txids } else { &[] };
+                    let drop_ids: Vec<Txid> = (txids.iter())
+                        .copied()
+                        .filter(|t| !locked_open.contains(t))
+                        .collect();
+                    let claim_ids: Vec<Txid> = match claim {
+                        true => drop_ids.clone(),
+                        false => Vec::new(),
+                    };
+                    let mut dead_store = dead.clone();
+                    for t in &locked_open {
+                        dead_store.remove(t);
+                    }
+                    let noted: Vec<Transaction> = (swept.iter())
+                        .filter(|tx| !locked_open.contains(&tx.txid()))
+                        .cloned()
+                        .collect();
                     let sweep = crate::tx_actions::Sweep {
                         winner: *superseded_by,
                         block: winner_block.as_ref().map(|b| (b.height(), b.block_hash())),
                         claim,
-                        txs: &swept,
+                        txs: &noted,
                     };
                     let forgotten = crate::tx_actions::forget_swept(
                         &appdb,
                         id,
-                        txids,
-                        &dead,
-                        claims,
+                        &drop_ids,
+                        &dead_store,
+                        &claim_ids,
                         &kept,
                         Some(&sweep),
                     );
                     match forgotten {
                         Ok(()) => {
-                            self.history.drop_claims(&id, txids.iter().copied());
-                            self.forget_restore_holds(id, txids);
+                            self.history.drop_claims(&id, drop_ids.iter().copied());
+                            self.forget_restore_holds(id, &drop_ids);
+                            if !locked_open.is_empty() {
+                                let rows: Vec<(String, String)> = (locked_open.iter())
+                                    .map(|t| (format!("beaten_lock:{t}"), "1".to_string()))
+                                    .collect();
+                                let writes: Vec<(&str, Option<&str>)> = (rows.iter())
+                                    .map(|(k, v)| (k.as_str(), Some(v.as_str())))
+                                    .collect();
+                                if let Err(e) = appdb.set_settings_durable(&id.to_string(), &writes)
+                                {
+                                    tracing::warn!(wallet = %id, error = %e, "could not keep a locked payment a ChainLock beat");
+                                }
+                            }
                         }
                         Err(e) => {
                             tracing::warn!(wallet = %id, error = %e, "could not drop the marks of swept payments")

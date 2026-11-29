@@ -691,3 +691,51 @@ fn test_QT_127_a_replay_holds_a_reward_changes_fee_inputs() {
     f.checkpoint(0, 1_000);
     update().unwrap();
 }
+
+/// #967 (item 2): after a restart the history reloads a reward change in a
+/// block at 101 that a fork replaced (no truncation was stored), under the
+/// hub's ChainLock at 102 on the other branch and fewer than six
+/// confirmations. The reward change reads `sent` and a dissolution waits on
+/// it (`update_pending`). Once the header chain holds its block, it is
+/// confirmed and buried under that ChainLock, and the dissolution goes.
+#[test]
+fn test_a_reward_change_in_a_block_a_fork_replaced_holds_dissolve_after_a_restart() {
+    let mut f = fx(3, true);
+    let (_, txid) = listed(&f);
+    f.credit(0, 9, COIN);
+    let update = f
+        .run(f.mn().update_share(
+            f.wallets[0],
+            UpdateShareRequest {
+                pro_tx_hash: txid.to_string(),
+                share_index: 0,
+                reward: RewardChoice::NewAddress,
+            },
+            f.grant(0, COIN),
+        ))
+        .unwrap();
+    let u = f.net.sent()[0].clone();
+    let mined = f.seam.shared_mined.lock().unwrap().clone();
+    let list = f.seam.list.lock().unwrap().clone();
+    f.restart();
+    *f.seam.shared_mined.lock().unwrap() = mined;
+    *f.seam.list.lock().unwrap() = list;
+    mine_unlocked(&f, 0, u, 101);
+    let (other, lock) = (
+        dashcore::BlockHash::from_byte_array([0x61; 32]),
+        dashcore::BlockHash::from_byte_array([0x62; 32]),
+    );
+    f.forks.lock().unwrap().insert(101, other);
+    f.forks.lock().unwrap().insert(102, lock);
+    f.session.hub.note_chainlock(102, lock);
+    f.tip(102);
+    assert_eq!(op_state_of(&f, &update.id), ProTxOperationState::Sent);
+    assert_update_pending(dissolve_now(&f, txid, 0).unwrap_err(), &update.id);
+
+    f.forks.lock().unwrap().remove(&101);
+    assert_eq!(
+        op_state_of(&f, &update.id),
+        ProTxOperationState::Confirmed { height: 101 }
+    );
+    dissolve_now(&f, txid, 0).unwrap();
+}

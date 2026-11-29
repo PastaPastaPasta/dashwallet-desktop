@@ -118,7 +118,7 @@ async fn drop_psbt_sent_mark(session: &NetworkSession, wallet_id: WalletId, txid
             wallet = %wallet_id,
             %txid,
             error = %e,
-            "could not drop a PSBT broadcast's sent mark: inputs stay held until restart"
+            "could not drop a PSBT broadcast's sent mark: from the next start it holds the inputs and lists the transaction pending"
         );
     }
     dropped.is_ok()
@@ -750,7 +750,10 @@ impl NetworkSession {
     /// [`held_lock_input`]), then writes each owning wallet's durable sent
     /// mark (`sent:`, `senttx:`, `sentin:`) before handing the transaction to
     /// peers, drops freshly written marks on `NoPeers` / `BroadcastRejected`,
-    /// and keeps them on acceptance or `BroadcastUnknown`.
+    /// and keeps them on acceptance or `BroadcastUnknown`. A rejection whose
+    /// fresh mark cannot be dropped is `SendFailure::HeldUntilRestart`: not
+    /// sent, and the kept mark holds its inputs from the next start, where
+    /// it is listed pending, to be abandoned.
     pub async fn broadcast_psbt(
         self: &Arc<Self>,
         mut psbt: PartiallySignedTransaction,
@@ -901,11 +904,7 @@ impl NetworkSession {
                         }
                     }
                     if drop_failed {
-                        return Err(PsbtFailure::BroadcastUnknown {
-                            reason: "could not drop the sent mark after rejection; inputs stay held until restart"
-                                .into(),
-                        }
-                        .into());
+                        return Err(super::SendFailure::HeldUntilRestart.into());
                     }
                     Err(if reason_means_no_peers(&reason) {
                         PsbtFailure::NoPeers

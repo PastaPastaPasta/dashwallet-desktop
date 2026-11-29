@@ -212,6 +212,9 @@ pub(crate) struct Drops {
     pub inputs: BTreeMap<Txid, crate::tx_actions::OwnInputs>,
 }
 
+/// No record locked only by an unverified stored row.
+pub(crate) static NO_UNVERIFIED: BTreeSet<Txid> = BTreeSet::new();
+
 /// A view that shows no transaction as dropped.
 #[cfg(test)]
 pub(crate) static NO_DROPS: Drops = Drops {
@@ -746,9 +749,29 @@ impl Finality {
     }
 
     /// Whether the header chain may still make `block` final: it proves
-    /// it, or no ChainLock reaches its height yet.
+    /// it, or no ChainLock reaches its height yet and the block is not
+    /// [`Self::replaced`] (#967).
     pub(crate) fn may_hold(&self, block: &BlockInfo) -> bool {
-        self.chainlock.is_none_or(|(h, _)| block.height() > h) || self.proves(block)
+        match self.chainlock {
+            Some((h, _)) if block.height() <= h => self.proves(block),
+            _ => !self.replaced(block),
+        }
+    }
+
+    /// Whether the header chain was read at `block`'s height and holds
+    /// another block there: a fork replaced it (#967). An unread header
+    /// proves nothing either way.
+    pub(crate) fn replaced(&self, block: &BlockInfo) -> bool {
+        (self.active.get(&block.height())).is_some_and(|b| *b != block.block_hash())
+    }
+
+    /// Whether the ChainLock covers `height` on the header chain and that
+    /// chain's block there was read: a block the history holds at `height`
+    /// that [`Self::may_hold`] is then proven final.
+    pub(crate) fn proves_height(&self, height: u32) -> bool {
+        self.active
+            .get(&height)
+            .is_some_and(|hash| self.proves(&BlockInfo::new(height, *hash, 0)))
     }
 }
 
@@ -1616,6 +1639,16 @@ pub(crate) fn proven_settled(
         .collect()
 }
 
+/// A ChainLock that beat an abandoned payment (#1225): the winner and the
+/// block that holds it. Intake sweeps the payment again while no header
+/// shows that block replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Defeat {
+    pub winner: Txid,
+    pub height: u32,
+    pub hash: dashcore::BlockHash,
+}
+
 /// Whether the SPV header chain `headers` proves the block `(height, hash)`
 /// final: it holds that block, at or below the block of the wallet's own
 /// `chainlock`, which it holds too. A stored context, a height or a
@@ -1649,6 +1682,9 @@ pub(crate) struct WalletHistory {
     /// them, which it keeps in memory only, so a mempool event of one is
     /// one queued before the Abandon.
     pub abandoned_here: HashSet<Txid>,
+    /// ChainLock defeats kept with the abandoned marks (#1225), from those
+    /// marks at load and as an override abandon records one.
+    pub defeats: HashMap<Txid, Defeat>,
     /// Payments whose first hand-off this session was definitely not sent
     /// but whose sent marks could not be dropped (`Held`): in memory only,
     /// like the hold itself.
@@ -1699,6 +1735,10 @@ pub(crate) struct WalletHistory {
     /// block, with the context they were stored with and whether they were
     /// InstantSend-locked before their mark.
     pub(crate) fork_demoted: BTreeMap<Txid, (TransactionContext, bool)>,
+    /// Of [`Self::fork_replaced`], the records locked only by an
+    /// unverified stored lock row (#1311): they count as locked, but list
+    /// without a lock and offer Abandon, as on the sweep path (#859).
+    pub(crate) fork_unverified: BTreeSet<Txid>,
     /// Coins forks this session restored or found unspent. A verified lock
     /// arriving after the fork can identify a restored coin in this set.
     detected_fork_coins: HashSet<OutPoint>,
@@ -1725,6 +1765,12 @@ pub(crate) struct WalletHistory {
     pub put_back_unread: bool,
     /// A load filled the history: until then it may lack any record.
     pub loaded: bool,
+    /// Forks applied before the load filled the history (#1318): the
+    /// lowest height one truncated to, and the transactions key-wallet
+    /// said they removed. The load treats a stored record of one, or one
+    /// mined above that height that key-wallet no longer holds, as removed
+    /// by the fork, as the truncation would have had the history held it.
+    pre_load_fork: Option<(u32, HashSet<Txid>)>,
     /// Transactions with a verified InstantSend lock stored and no record
     /// at the last load, by the transactions their lock names inputs of.
     pub lock_parents: HashMap<Txid, Vec<Txid>>,
@@ -1797,6 +1843,14 @@ impl WalletHistory {
         instant_locked(entry) || (!entry.abandoned && self.session_locks.contains(txid))
     }
 
+    /// [`Self::knows_instant_lock`] for Abandon: a record locked only by
+    /// an unverified stored row ([`Self::fork_unverified`]) can be
+    /// abandoned unless this session verified its lock.
+    pub(crate) fn lock_refuses_abandon(&self, txid: &Txid, entry: &TxEntry) -> bool {
+        (instant_locked(entry) && !self.fork_unverified.contains(txid))
+            || (!entry.abandoned && self.session_locks.contains(txid))
+    }
+
     fn owns_output(&self, o: &OutPoint) -> bool {
         self.own_outputs
             .get(&o.txid)
@@ -1814,6 +1868,30 @@ impl WalletHistory {
                     .get(txid)
                     .is_some_and(|marked| marked.contains(&coin))
         })
+    }
+
+    /// Applies the forks noted before this load filled the history
+    /// ([`Self::pre_load_fork`]) to the stored records it just merged:
+    /// each one they removed, or mined above their height, that key-wallet
+    /// does not hold (`held`) goes as [`Self::truncate`] takes it.
+    pub(crate) fn apply_pre_load_forks(
+        &mut self,
+        records: &[TransactionRecord],
+        held: &HashSet<Txid>,
+        lock_overflow: bool,
+    ) {
+        let Some((height, removed)) = self.pre_load_fork.take() else {
+            return;
+        };
+        let forked: Vec<Txid> = (records.iter())
+            .filter(|r| !held.contains(&r.txid))
+            .filter(|r| {
+                removed.contains(&r.txid)
+                    || r.context.block_info().is_some_and(|b| b.height() > height)
+            })
+            .map(|r| r.txid)
+            .collect();
+        self.truncate(&forked, &[], lock_overflow);
     }
 
     pub(crate) fn awaiting_after_fork(&self, txid: &Txid) -> bool {
@@ -1847,6 +1925,7 @@ impl WalletHistory {
 
     fn remember_session_lock(&mut self, txid: Txid, inputs: &[OutPoint]) {
         self.session_locks.insert(txid);
+        self.fork_unverified.remove(&txid);
         self.session_lock_parents
             .entry(txid)
             .or_insert_with(|| inputs.iter().map(|o| o.txid).collect());
@@ -1909,6 +1988,7 @@ impl WalletHistory {
     pub fn forget(&mut self, txid: &Txid) {
         self.txs.remove(txid);
         self.drops.remove(txid);
+        self.defeats.remove(txid);
         self.drop_inputs.remove(txid);
         self.own_outputs.remove(txid);
         self.hidden_registrations.remove(txid);
@@ -2179,16 +2259,18 @@ impl WalletHistory {
     /// load: a record still in its marked block loads out of a block, as
     /// key-wallet left it, InstantSend-locked when its mark says so or
     /// `locked` (the locks the store holds) has it, and
-    /// is kept in [`Self::fork_replaced`]. Returns the marks no record
+    /// is kept in [`Self::fork_replaced`]. One locked only by unverified
+    /// rows is also kept in [`Self::fork_unverified`]. Returns the marks no record
     /// needs any more: one in another block, or gone.
     pub(crate) fn replaced_by_forks(
         &mut self,
         marks: crate::fork_marks::ForkMarks,
-        locked: &HashSet<Txid>,
+        locked: &crate::history_ops::StoredLocks,
     ) -> Vec<Txid> {
         let mut stale = Vec::new();
         self.fork_replaced.clear();
         self.fork_demoted.clear();
+        self.fork_unverified.clear();
         for (txid, replaced) in marks {
             let Some(entry) = self.txs.get_mut(&txid) else {
                 stale.push(txid);
@@ -2199,13 +2281,18 @@ impl WalletHistory {
                 stale.push(txid);
                 continue;
             }
+            let was_locked = instant_locked(entry);
             if block.is_some() {
                 let stored = std::mem::replace(&mut entry.context, TransactionContext::Mempool);
                 self.fork_demoted
                     .insert(txid, (stored, entry.instant_locked));
             }
-            if replaced.locked || locked.contains(&txid) {
+            let verified = replaced.locked || locked.verified.contains(&txid);
+            if verified || locked.unverified.contains(&txid) {
                 entry.instant_locked = true;
+            }
+            if !was_locked && !verified && locked.unverified.contains(&txid) {
+                self.fork_unverified.insert(txid);
             }
             self.fork_replaced.insert(txid, replaced);
         }
@@ -2230,6 +2317,7 @@ impl WalletHistory {
     /// no longer withheld. Returns whether it was still out of a block.
     pub(crate) fn back_in_its_block(&mut self, txid: &Txid) -> bool {
         self.fork_replaced.remove(txid);
+        self.fork_unverified.remove(txid);
         let Some((stored, was_locked)) = self.fork_demoted.remove(txid) else {
             return false;
         };
@@ -2281,7 +2369,7 @@ pub(crate) enum ForkRestorations<'a> {
 #[derive(Debug, Default)]
 pub(crate) struct EarlyInstantLocks {
     order: VecDeque<Txid>,
-    inputs: HashMap<Txid, Vec<OutPoint>>,
+    pub(crate) inputs: HashMap<Txid, Vec<OutPoint>>,
     pub(crate) spends: HashMap<OutPoint, HashSet<Txid>>,
     input_count: usize,
     pub(crate) overflow: bool,
@@ -2478,6 +2566,13 @@ impl HistoryStore {
         let held = forked_ancestor_inputs(&wallets, wallet, height, removed, unconfirmed);
         let history = wallets.entry(wallet).or_default();
         history.fork_kept_ancestor_inputs.extend(held);
+        if !history.loaded {
+            let (lowest, txids) = history
+                .pre_load_fork
+                .get_or_insert_with(|| (height, HashSet::new()));
+            *lowest = (*lowest).min(height);
+            txids.extend(removed.iter().copied());
+        }
         let changed = history.truncate(removed, unconfirmed, locks.overflow);
         match restored {
             ForkRestorations::Reported(coins) => {
@@ -2684,7 +2779,8 @@ impl HistoryStore {
     /// `verified_inputs` is present only for a verified lock. Each history
     /// that holds `txid`, or owns one of those inputs or holds the
     /// transaction of one, keeps it among its
-    /// [`WalletHistory::session_locks`].
+    /// [`WalletHistory::session_locks`]; those wallets, and any whose fork
+    /// holds changed, are returned second.
     pub(crate) fn note_instant_lock(
         &self,
         txid: &Txid,
@@ -2705,14 +2801,15 @@ impl HistoryStore {
         let mut withheld = Vec::new();
         for (id, h) in map.iter_mut().filter(|(id, _)| !skip.contains(*id)) {
             let restored = verified_inputs.is_some() && h.restore_fork_removed_spend(*txid);
+            let mut held = restored;
             if let Some(inputs) = verified_inputs
                 && (h.txs.contains_key(txid)
                     || inputs.iter().any(|o| h.owns_output(o) || h.holds_output(o)))
             {
                 h.remember_session_lock(*txid, inputs);
+                held = true;
             }
             let entry = h.txs.get(txid);
-            let mut held = restored;
             for (_, parent, spent) in ancestors.extract_if(.., |(owner, ..)| owner == id) {
                 if let std::collections::hash_map::Entry::Vacant(v) =
                     h.fork_kept_ancestor_inputs.entry(parent)
@@ -2847,6 +2944,9 @@ pub(crate) struct ChainView<'a> {
     pub payees: &'a Payees,
     /// The transactions this app dropped, resolved ([`drop_states`]).
     pub drops: &'a Drops,
+    /// [`WalletHistory::fork_unverified`]: listed without a lock, and
+    /// Abandon is offered.
+    pub lock_unverified: &'a BTreeSet<Txid>,
 }
 
 fn depth(context: &TransactionContext, tip: u32) -> u32 {
@@ -3278,6 +3378,7 @@ pub(crate) fn records_of(
     let txid_s = txid.to_string();
     let d = decompose_with(entry, view, labels.coinjoin_sends.contains(&txid_s));
     let (mut status, counts) = status_of(entry, view, d.all_from_me);
+    status.instant_locked &= !view.lock_unverified.contains(txid);
     if status.kind == TxStatusKind::Abandoned {
         status.dropped = view.drops.states.get(txid).copied();
     }
@@ -3696,6 +3797,76 @@ mod tests {
 
     use super::*;
 
+    /// #967: above the ChainLock, or without one, a block may hold unless the
+    /// header chain was read at its height and holds another block there;
+    /// at or under the ChainLock only a proven block holds.
+    #[test]
+    fn finality_tells_a_replaced_block_from_an_unread_one() {
+        let (mine, other, lock) = (
+            BlockHash::from_byte_array([1; 32]),
+            BlockHash::from_byte_array([2; 32]),
+            BlockHash::from_byte_array([3; 32]),
+        );
+        let block = |height| BlockInfo::new(height, mine, 0);
+        let fin = |chainlock: Option<u32>, active: &[(u32, BlockHash)]| {
+            let mut active: HashMap<u32, BlockHash> = active.iter().copied().collect();
+            Finality {
+                chainlock: chainlock.map(|h| {
+                    active.insert(h, lock);
+                    (h, lock)
+                }),
+                active,
+            }
+        };
+        let read = |f: &Finality, height| {
+            (
+                f.may_hold(&block(height)),
+                f.replaced(&block(height)),
+                f.proves_height(height),
+            )
+        };
+        assert_eq!(
+            read(&fin(Some(9), &[]), 10),
+            (true, false, false),
+            "above, unread"
+        );
+        assert_eq!(
+            read(&fin(Some(9), &[(10, mine)]), 10),
+            (true, false, false),
+            "above, held"
+        );
+        assert_eq!(
+            read(&fin(Some(9), &[(10, other)]), 10),
+            (false, true, false),
+            "above, replaced"
+        );
+        assert_eq!(
+            read(&fin(Some(11), &[]), 10),
+            (false, false, false),
+            "under, unread"
+        );
+        assert_eq!(
+            read(&fin(Some(11), &[(10, mine)]), 10),
+            (true, false, true),
+            "under, proven"
+        );
+        assert_eq!(
+            read(&fin(Some(11), &[(10, other)]), 10),
+            (false, true, true),
+            "under, replaced"
+        );
+        assert_eq!(
+            read(&fin(None, &[(10, other)]), 10),
+            (false, true, false),
+            "no ChainLock"
+        );
+        assert_eq!(
+            read(&Finality::default(), 10),
+            (true, false, false),
+            "nothing read"
+        );
+    }
+
     const NET: Network = Network::Regtest;
 
     fn hash_addr(n: u8) -> Address {
@@ -3816,6 +3987,7 @@ mod tests {
                 network: NET,
                 payees: &self.payees,
                 drops: &crate::history::NO_DROPS,
+                lock_unverified: &crate::history::NO_UNVERIFIED,
             }
         }
 

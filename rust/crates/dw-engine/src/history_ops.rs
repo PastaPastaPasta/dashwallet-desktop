@@ -20,8 +20,8 @@ use platform_wallet::PlatformWalletInfo;
 use platform_wallet::changeset::PlatformWalletPersistence;
 
 use crate::history::{
-    AddressChain, ChainView, HistoryPage, HistoryQuery, Labels, Owned, TxDetail, TxEntry,
-    detail_of, page, records_of, username_purposes, validate_query,
+    AddressChain, ChainView, HistoryPage, HistoryQuery, Labels, Owned, TxDetail, detail_of, page,
+    records_of, username_purposes, validate_query,
 };
 use crate::platform::attribution::Payees;
 use crate::session::{Manager, WALLET_DB_FILE};
@@ -528,12 +528,13 @@ pub(crate) struct ViewParts {
 impl ViewParts {
     pub(crate) fn view<'a>(
         &'a self,
-        history: &'a HashMap<Txid, TxEntry>,
+        history: &'a crate::history::WalletHistory,
         network: dashcore::Network,
     ) -> ChainView<'a> {
         ChainView {
             owned: &self.owned,
-            history,
+            history: &history.txs,
+            lock_unverified: &history.fork_unverified,
             tip: self.tip,
             chainlock_height: self.chainlock_height,
             network,
@@ -670,6 +671,10 @@ struct LoadedHistory {
     records: Vec<TransactionRecord>,
     seen: Vec<(String, u64)>,
     abandoned: Vec<(Txid, dashcore::Transaction)>,
+    /// [`crate::tx_actions::load_defeats`].
+    defeats: std::collections::HashMap<Txid, crate::history::Defeat>,
+    /// [`crate::tx_actions::load_beaten_locks`].
+    beaten_locks: std::collections::HashSet<Txid>,
     /// [`crate::tx_actions::load_drop_inputs`].
     drop_inputs: BTreeMap<Txid, crate::tx_actions::OwnInputs>,
     /// [`crate::rescan_hold::load_for_open`].
@@ -677,7 +682,7 @@ struct LoadedHistory {
     /// [`crate::fork_marks::load`].
     fork_marks: crate::fork_marks::ForkMarks,
     /// The marked records with an InstantSend lock stored for them.
-    fork_locked: HashSet<Txid>,
+    fork_locked: StoredLocks,
     /// The marks and their locks read.
     forks_read: bool,
     /// The payments this app sent (#88).
@@ -817,6 +822,8 @@ impl NetworkSession {
                         Vec::new()
                     });
                     let (abandoned, marks_read) = crate::tx_actions::load_abandoned(&appdb, wallet);
+                    let defeats = crate::tx_actions::load_defeats(&appdb, wallet);
+                    let beaten_locks = crate::tx_actions::load_beaten_locks(&appdb, wallet);
                     let drop_inputs = crate::tx_actions::load_drop_inputs(&appdb, wallet, network);
                     let (rescan_holds, holds_read) =
                         match crate::rescan_hold::load_for_open(&appdb, wallet) {
@@ -837,15 +844,18 @@ impl NetworkSession {
                         None => (crate::fork_marks::ForkMarks::new(), false),
                     };
                     let fork_locked = match fork_marks.is_empty() {
-                        true => HashSet::new(),
+                        true => StoredLocks::default(),
                         false => match txids_with_outputs_and_locks(&db_path, wallet, fork_marks.keys().copied()) {
-                            Ok((_, locked)) => locked.verified.into_iter().chain(locked.unverified).collect(),
+                            Ok((_, locked)) => locked,
                             Err(e) => {
                                 tracing::warn!(%wallet, error = %e, "could not read the locks of the records a fork replaced: each counts as locked");
                                 forks_read = false;
-                                fork_marks.keys().copied().collect()
+                                StoredLocks {
+                                    verified: fork_marks.keys().copied().collect(),
+                                    unverified: HashSet::new(),
+                                }
                             }
-                        },
+                        }
                     };
                     let (mut sent, sent_read) = crate::tx_actions::read_sent(&appdb, wallet);
                     #[cfg(test)]
@@ -905,6 +915,8 @@ impl NetworkSession {
                         records,
                         seen,
                         abandoned,
+                        defeats,
+                        beaten_locks,
                         drop_inputs,
                         rescan_holds,
                         fork_marks,
@@ -977,6 +989,8 @@ impl NetworkSession {
             records,
             seen,
             abandoned,
+            defeats,
+            beaten_locks,
             drop_inputs,
             rescan_holds,
             mut fork_marks,
@@ -1044,11 +1058,14 @@ impl NetworkSession {
                         h.upsert_with_locks(r, None, locks);
                     }
                 }
+                let held: HashSet<Txid> = in_memory.iter().map(|r| r.txid).collect();
+                h.apply_pre_load_forks(&records, &held, locks.overflow);
                 for r in &in_memory {
                     h.upsert_with_locks(r, None, locks);
                 }
                 h.session_held.extend(in_memory.iter().map(|r| r.txid));
                 h.mark_abandoned(&abandoned);
+                h.defeats = defeats;
                 h.fill_dropped_inputs(&drop_inputs);
                 for (coin, hold) in rescan_holds {
                     h.rescan_holds.entry(coin).or_insert(hold);
@@ -1064,6 +1081,11 @@ impl NetworkSession {
                     h.add_unrecorded_sends(&sent, &settled, self.network.core_network());
                     for txid in sent.keys() {
                         h.remember_if_buffered(txid, locks);
+                    }
+                }
+                for t in &beaten_locks {
+                    if let Some(e) = h.txs.get_mut(t) {
+                        e.instant_locked = true;
                     }
                 }
                 // Stored apart from the records, which can still say mempool.
@@ -1756,7 +1778,7 @@ impl NetworkSession {
         Ok(self
             .hub
             .history
-            .read(&wallet, |history| f(&parts.view(history, network))))
+            .read_wallet(&wallet, |history| f(&parts.view(history, network))))
     }
 
     /// One page of dash-qt history records (QT-086…089, IOS-027/028).

@@ -17,9 +17,6 @@ use dpp::block::extended_epoch_info::ExtendedEpochInfo;
 use dpp::block::extended_epoch_info::v0::ExtendedEpochInfoV0Getters;
 use dpp::contract_group::ContractGroupInfo;
 use dpp::data_contract::DataContract;
-use dpp::data_contract::accessors::v0::DataContractV0Getters;
-use dpp::data_contract::accessors::v1::DataContractV1Getters;
-use dpp::data_contract::config::v0::DataContractConfigGettersV0;
 use dpp::identity::accessors::{IdentityGettersV0, IdentitySettersV0};
 use dpp::identity::{Identity, IdentityPublicKey, KeyID, Purpose};
 use dpp::platform_value::Value;
@@ -37,6 +34,7 @@ use platform_wallet::PlatformWallet;
 use super::app_connect::{ConnectUpdateSigner, DisconnectKeyFeeSpec};
 use super::app_connect_plan::{
     ContractFacts, GroupFacts, GroupInfoFacts, MAX_GROUP_MEMBERS, RESPONSE_TYPE,
+    contract_facts_from_data_contract,
 };
 use super::errors::PlatformError;
 use super::signers::VaultIdentitySigner;
@@ -90,6 +88,12 @@ pub(crate) trait ConnectNet: Send + Sync {
         &self,
         id: Identifier,
     ) -> impl Future<Output = Result<Option<GroupFacts>, PlatformError>> + Send;
+    /// The wallet's clock (ms), for a request's freshness (#887); `None`
+    /// when it reads before the epoch.
+    fn wallet_now_ms(&self) -> Option<u64> {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        now.ok().map(|d| d.as_millis() as u64)
+    }
     /// The identity's current key for `contract` and `purpose`.
     fn current_contract_key(
         &self,
@@ -259,26 +263,16 @@ impl ConnectNet for SdkConnect {
         let Some(contract) = DataContract::fetch(&self.0, id).await? else {
             return Ok(None);
         };
-        let config = contract.config();
         let serialized_bytes = contract
             .serialize_to_bytes_with_platform_version(self.0.version())
             .map(|b| b.len())
             .map_err(|e| PlatformError::Internal {
                 detail: format!("serialize contract for fee bound: {e}"),
             })?;
-        Ok(Some(ContractFacts {
-            owner: contract.owner_id(),
-            document_types: contract.document_types().keys().cloned().collect(),
-            encryption_requirement: config
-                .requires_identity_encryption_bounded_key()
-                .map(|r| r as u8),
-            decryption_requirement: config
-                .requires_identity_decryption_bounded_key()
-                .map(|r| r as u8),
-            has_tokens: !contract.tokens().is_empty(),
-            readonly: config.readonly(),
+        Ok(Some(contract_facts_from_data_contract(
+            &contract,
             serialized_bytes,
-        }))
+        )))
     }
 
     async fn group_info(&self, id: Identifier) -> Result<Option<GroupInfoFacts>, PlatformError> {

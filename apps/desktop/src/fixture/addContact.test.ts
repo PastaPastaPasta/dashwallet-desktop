@@ -41,6 +41,12 @@ describe("dashpay_eligibility (fixture, as requests.rs)", () => {
     await expect(cmd.dashpayEligibility(W, ME, "nope")).rejects.toMatchObject({ code: "invalid_argument" });
   });
 
+  it("#1298 answers privateRequest for a request that came privately", async () => {
+    install("dashpay-private-request");
+    expect(await cmd.dashpayEligibility(W, ME, IDENTITY.grace)).toBe("privateRequest");
+    expect(await cmd.dashpayEligibility(W, ME, IDENTITY.heidi)).toBe("pendingIncoming");
+  });
+
   it("asks for the identity's own keys before the network", async () => {
     install("dashpay-no-keys");
     expect(await cmd.dashpayEligibility(W, ME, IDENTITY.mallory)).toBe("noDashPayKeys");

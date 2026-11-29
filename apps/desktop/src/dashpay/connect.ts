@@ -6,12 +6,14 @@
 
 import type { Backend } from "../api/backend";
 import { hasCode, isAppError } from "../api/backend";
+import type { AppEvent } from "../api/generated/commands";
 import type { ConnectBinding } from "../api/generated/ConnectBinding";
 import type { ConnectChoice } from "../api/generated/ConnectChoice";
 import type { ConnectDone } from "../api/generated/ConnectDone";
 import type { ConnectFailureName } from "../api/generated/ConnectFailureName";
 import type { ConnectQuote } from "../api/generated/ConnectQuote";
 import type { ConnectSheet } from "../api/generated/ConnectSheet";
+import type { ConnectStep } from "../api/generated/ConnectStep";
 import type { ErrorCode } from "../api/generated/ErrorCode";
 import { messageTable, t } from "../i18n";
 import { networkName } from "../network/choice";
@@ -142,7 +144,7 @@ const temporary = (e: unknown) => hasCode(e, "platform.timeout") || hasCode(e, "
 const ends = (e: unknown) => isAppError(e) && e.code.startsWith("connect.") && e.code !== "connect.credits" && !(e.code === "connect.failed" && failureName(e.data) === "notConfirmed");
 
 /** What a binding's row says. */
-export function bindingText(b: ConnectBinding): string {
+export function bindingText(b: Pick<ConnectBinding, "scope">): string {
   switch (b.scope.kind) {
     case "contract":
       return t("dashpay.connect.grant.contract");
@@ -288,24 +290,64 @@ export const quotedLimit = (quote: ConnectQuote) => creditsDash(quote.budgets.re
 
 /** Only a CRITICAL key can sign a token transition, and only one bound to a whole contract or a
  * group can reach tokens; a group always counts, since its owner can add contracts with tokens. */
-const signsTokens = (b: ConnectBinding) => b.level === "critical" && (b.scope.kind === "group" || (b.scope.kind === "contract" && b.scope.tokens));
+const signsTokens = (b: Pick<ConnectBinding, "level" | "scope">) =>
+  b.level === "critical" && (b.scope.kind === "group" || (b.scope.kind === "contract" && b.scope.tokens));
 
-export function criticalText(b: ConnectBinding): string | null {
+export function criticalText(b: Pick<ConnectBinding, "level" | "scope">): string | null {
   if (b.level !== "critical") return null;
   return signsTokens(b) ? t("dashpay.connect.critical") : t("dashpay.connect.criticalNoTokens");
 }
 
+/** Formats a token's base-unit amount with `decimals` fractional places, trimming trailing zeros. */
+export function tokenAmountText(amount: string, decimals: number): string {
+  const digits = BigInt(amount).toString();
+  if (decimals <= 0) return digits;
+  const padded = digits.padStart(decimals + 1, "0");
+  const whole = padded.slice(0, padded.length - decimals);
+  const frac = padded.slice(padded.length - decimals).replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : whole;
+}
+
 /** A document type can charge a token cost, even in another contract's token, which any key's
- * document writes pay; the DashPay profile charges none, and the critical warning already names
- * tokens where the key can sign token transitions. */
+ * document writes pay. Shows only when the contract's document types in scope can charge tokens
+ * (or couldn't be verified), and the critical warning already names tokens where the key can sign
+ * token transitions. */
 export function tokenCostText(b: ConnectBinding): string | null {
-  return b.scope.kind !== "profile" && !signsTokens(b) ? t("dashpay.connect.tokenCost") : null;
+  if (b.scope.kind === "profile" || signsTokens(b)) return null;
+  switch (b.tokenCost.kind) {
+    case "none":
+      return null;
+    case "known": {
+      if (b.tokenCost.charges.length === 0) return t("dashpay.connect.tokenCost");
+      const charges = b.tokenCost.charges.map((c) => `${tokenAmountText(c.maxAmount, c.decimals)} ${c.tokenName}`).join(", ");
+      return b.tokenCost.mutable
+        ? t("dashpay.connect.tokenCostKnownMutable", { charges })
+        : t("dashpay.connect.tokenCostKnown", { charges });
+    }
+    case "unknown":
+      return t("dashpay.connect.tokenCost");
+  }
 }
 
 export type ConnectPhase = "loading" | "sheet" | "approving" | "sendFailed" | "sending" | "done" | "denied" | "refused";
 
+export const CONNECT_STEPS = ["keys", "confirm", "send"] as const satisfies readonly ConnectStep[];
+export type ConnectStepState = "pending" | "active" | "done";
+export type ConnectStepsState = Readonly<Record<ConnectStep, ConnectStepState>>;
+export type ConnectProgressEvent = Pick<Extract<AppEvent, { kind: "appConnectProgress" }>, "walletId" | "request" | "step" | "status">;
+
+const pendingSteps = (): ConnectStepsState => ({ keys: "pending", confirm: "pending", send: "pending" });
+const sendingSteps = (): ConnectStepsState => ({ keys: "done", confirm: "done", send: "active" });
+
+const activeFlows = new Set<ConnectFlow>();
+
+export function recordConnectProgress(event: ConnectProgressEvent) {
+  for (const flow of activeFlows) flow.recordProgress(event);
+}
+
 export class ConnectFlow extends Model {
   phase: ConnectPhase = "loading";
+  steps: ConnectStepsState = pendingSteps();
   sheet: ConnectSheet | null = null;
   identity: string | null = null;
   /** The funding limit as typed, in Dash. */
@@ -592,7 +634,9 @@ export class ConnectFlow extends Model {
         return this.#reread();
       }
       const got = await this.grants.withGrant(quote.grant, this.walletId, (g) => {
+        this.steps = pendingSteps();
         this.phase = "approving";
+        activeFlows.add(this);
         this.changed();
         approving = true;
         return this.api.appConnectApprove(this.walletId, this.linkId, choice, g.id);
@@ -615,15 +659,46 @@ export class ConnectFlow extends Model {
         this.quoteError = e;
       }
     } finally {
+      activeFlows.delete(this);
       this.busy = false;
       this.changed();
     }
   }
 
+  recordProgress(event: ConnectProgressEvent) {
+    if ((this.phase !== "approving" && this.phase !== "sending") || this.#closed) return;
+    if (event.walletId !== this.walletId || event.request !== this.sheet?.request) return;
+    const target = CONNECT_STEPS.indexOf(event.step);
+    if (target < 0) return;
+    const next: Record<ConnectStep, ConnectStepState> = { ...this.steps };
+    let changed = false;
+    for (let i = 0; i < target; i++) {
+      const earlier = CONNECT_STEPS[i]!;
+      if (next[earlier] !== "done") {
+        next[earlier] = "done";
+        changed = true;
+      }
+    }
+    if (event.status === "done") {
+      if (next[event.step] !== "done") {
+        next[event.step] = "done";
+        changed = true;
+      }
+    } else if (next[event.step] === "pending") {
+      next[event.step] = "active";
+      changed = true;
+    }
+    if (!changed) return;
+    this.steps = next;
+    this.changed();
+  }
+
   async retrySend(): Promise<void> {
     if (this.phase !== "sendFailed") return;
+    this.steps = sendingSteps();
     this.phase = "sending";
     this.retryFailed = false;
+    activeFlows.add(this);
     this.changed();
     try {
       const done = await this.api.appConnectRetrySend(this.walletId, this.linkId);
@@ -637,6 +712,7 @@ export class ConnectFlow extends Model {
         this.retryFailed = true;
       } else this.#fail(e);
     } finally {
+      activeFlows.delete(this);
       this.changed();
     }
   }
@@ -685,6 +761,7 @@ export class ConnectFlow extends Model {
   close() {
     if (this.#closed || !this.closable) return;
     this.#closed = true;
+    activeFlows.delete(this);
     this.#stop();
     this.grants.cancel();
     void this.api.appConnectDismiss(this.linkId).catch(() => null);
