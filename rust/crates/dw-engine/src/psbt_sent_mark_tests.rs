@@ -16,7 +16,9 @@ use dw_psbt::PartiallySignedTransaction;
 use dw_vault::{Credential, GrantPurpose};
 use platform_wallet::broadcaster::BroadcastError;
 
-use super::own_spend_disk_tests::{COIN, assert_holds, spendable, wallet_funded_unmined};
+use super::own_spend_disk_tests::{
+    COIN, assert_holds, eventually, spendable, wallet_funded_unmined,
+};
 use super::{elsewhere, reopen, rows};
 use crate::send::psbt::PsbtBroadcaster;
 use crate::session::NetworkSession;
@@ -224,6 +226,10 @@ fn psbt_broadcast_drops_sent_mark_on_no_peers_and_rejected() {
         spendable(&engine, &session, id, a),
         "input must stay spendable after NoPeers"
     );
+    // `spendable` drops the payment it prepared, whose signed copy key-wallet
+    // abandons in a spawned task: until then `a` reads reserved, and the PSBT
+    // broadcast would refuse it as held.
+    released(&engine, &session, id, a);
 
     // Case 2: BroadcastRejected — mark is also written before broadcast and dropped.
     let seen_rejected = install_broadcaster(
@@ -256,6 +262,18 @@ fn psbt_broadcast_drops_sent_mark_on_no_peers_and_rejected() {
         spendable(&engine, &session, id, a),
         "input must stay spendable after BroadcastRejected"
     );
+}
+
+/// Waits until coin control lists `coin` unreserved.
+fn released(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId, coin: OutPoint) {
+    let filter = crate::CoinFilter {
+        include_locked: true,
+        ..Default::default()
+    };
+    eventually("the dropped payment releases the coin", || {
+        let listed = engine.block_on(session.utxos(id, filter)).unwrap();
+        listed.iter().any(|c| c.outpoint == coin && !c.reserved)
+    });
 }
 
 /// #1283: a rejected broadcast whose fresh sent mark cannot be dropped was
