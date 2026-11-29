@@ -34,8 +34,7 @@ fn check_ctx_enabled(state: &AppState, session: &Arc<NetworkSession>) -> Result<
     let dir_name = session.network().dir_name();
     if !settings::read(&state.data_root)
         .ctx_gift_cards_networks
-        .iter()
-        .any(|n| *n == dir_name)
+        .contains(&dir_name)
     {
         return Err(fail(
             "Enable experimental CTX gift cards in Settings first.",
@@ -169,10 +168,10 @@ impl<'a> CtxContext<'a> {
             .map_err(|_| fail("Could not read CTX orders."))?;
         let mut orders = Vec::new();
         for (key, value) in &rows {
-            if key.starts_with(CTX_ORDER) {
-                if let Ok(order) = self.store.open_ctx::<CtxStoredOrder>(CTX_ORDER_PURPOSE, value) {
-                    orders.push(order);
-                }
+            if key.starts_with(CTX_ORDER)
+                && let Ok(order) = self.store.open_ctx::<CtxStoredOrder>(CTX_ORDER_PURPOSE, value)
+            {
+                orders.push(order);
             }
         }
         orders.sort_by_key(|o| std::cmp::Reverse(o.created_at));
@@ -457,12 +456,12 @@ pub(super) async fn ctx_order_details(
         view.invoice = data
             .dash_payment_uri()
             .and_then(|uri| GiftInvoice::parse(uri, network).ok());
-        if view.invoice.is_some() {
-            if let Some(stored) = stored {
-                let mut updated = stored.clone();
-                updated.view = view.clone();
-                context.save_ctx_order(&updated).await?;
-            }
+        if view.invoice.is_some()
+            && let Some(stored) = stored
+        {
+            let mut updated = stored.clone();
+            updated.view = view.clone();
+            context.save_ctx_order(&updated).await?;
         }
     }
     let card_number = if matches!(status, CtxOrderStatus::Fulfilled) {
