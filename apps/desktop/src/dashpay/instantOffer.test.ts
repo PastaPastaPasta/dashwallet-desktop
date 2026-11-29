@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { IdentitySummary } from "../api/generated/IdentitySummary";
 import type { NameAvailability } from "../api/generated/NameAvailability";
+import type { NetworkKind } from "../api/generated/NetworkKind";
 import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
 import { contestRow, INSTANT_COPY, instantOffer, needsTemporaryLookup, registrationOffered, temporaryOutcome, VOTE_COPY, VOTE_POLL_MS, voteDuration, type InstantInputs, type NamesRead } from "./instantOffer";
 
@@ -82,9 +83,11 @@ describe("voteDuration: Platform's vote poll per network (dpp_voting_versions v2
     expect(voteDuration("regtest")).toBe("1 hour 30 minutes");
   });
 
-  it("\"about two weeks\" when neither the engine nor the table has a value", () => {
+  it("falls back to the table, then to \"about two weeks\" for an unknown network", () => {
     expect(voteDuration("testnet", undefined)).toBe("1 hour 30 minutes");
-    expect(INSTANT_COPY.offer(voteDuration("mainnet", null))[0]).toContain("voted on for 2 weeks.");
+    expect(voteDuration("mainnet", null)).toBe("2 weeks");
+    expect(voteDuration("other" as NetworkKind, null)).toBe("about two weeks");
+    expect(voteDuration("other" as NetworkKind, undefined)).toBe("about two weeks");
   });
 
   it("goes into the offer's body, the MG copy verbatim", () => {
