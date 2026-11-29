@@ -27,6 +27,7 @@ die() { echo "pin-release-keys: $*" >&2; exit 1; }
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 ids="$root/docs/release/signing-identities.json"
 key_asc="$root/docs/release/release-key.asc"
+ci_key_asc="$root/docs/release/ci-release-key.asc"
 conf="$root/rust/crates/dw-app/tauri.conf.json"
 tests="$root/rust/crates/dw-app/src/updates_tests.rs"
 
@@ -51,6 +52,14 @@ if [[ -n "$pgp_fpr" ]]; then
   awk -F: '$1 == "pub" { print $12 }' "$work/colons" | grep -q S || die "$pgp_fpr has no usable signing key (expired, revoked, or no [S] subkey)"
   ! awk -F: '$1 == "fpr" { print toupper($10) }' "$work/colons" | grep -qx "$ci_fpr" ||
     die "$pgp_fpr carries CI's candidate key as a subkey; CI must never hold a key that verifies as the release key"
+  # The same key material under another creation time has another fingerprint but the same keygrip.
+  if grep -qx -- '-----BEGIN PGP PUBLIC KEY BLOCK-----' "$ci_key_asc" 2>/dev/null; then
+    gpg --show-keys --with-colons --with-keygrip "$ci_key_asc" | awk -F: '$1 == "grp" { print $10 }' | sort -u > "$work/ci.grp"
+    gpg --show-keys --with-colons --with-keygrip "$work/release-key.asc" | awk -F: '$1 == "grp" { print $10 }' | sort -u > "$work/release.grp"
+    [[ -z "$(comm -12 "$work/ci.grp" "$work/release.grp")" ]] ||
+      die "$pgp_fpr shares key material with CI's candidate key (docs/release/ci-release-key.asc)"
+  fi
+  jq --arg f "$pgp_fpr" '.pgp_fingerprint = $f' "$ids" > "$work/ids.json"
 fi
 
 if [[ -n "$updater_pub" ]]; then
@@ -60,7 +69,7 @@ if [[ -n "$updater_pub" ]]; then
   python3 - "$new_pub" > "$work/updater" <<'PY' || die "--updater-pub is not a minisign public key written by tauri signer generate"
 import base64, re, sys
 text = base64.b64decode(sys.argv[1], validate=True).decode("ascii")
-m = re.fullmatch(r"untrusted comment: minisign public key: ([0-9A-F]{16})\n(RW[A-Za-z0-9+/]{54})\n?", text)
+m = re.fullmatch(r"untrusted comment: minisign public key: ([0-9A-F]{16})\n(RW[A-Za-z0-9+/]{54})\n", text)
 if not m:
     sys.exit(1)
 raw = base64.b64decode(m.group(2))
@@ -93,13 +102,17 @@ for pattern, repl in subs:
         sys.exit(f"pin-release-keys: expected one match of {pattern!r} in updates_tests.rs, found {n}")
 Path(work, "updates_tests.rs").write_text(t)
 PY
-  python3 "$root/ci/github/verify-minisign.py" --pubkey-from-tauri "$work/tauri.conf.json" --check-key-only >/dev/null
+  # Beside its real siblings, so verify-minisign.py's check for a pubkey in an overlay config sees them.
+  mkdir "$work/conf"
+  cp "$work/tauri.conf.json" "$work/conf/"
+  for sib in "$(dirname "$conf")"/tauri.*.conf.json; do [[ ! -f "$sib" ]] || cp "$sib" "$work/conf/"; done
+  python3 "$root/ci/github/verify-minisign.py" --pubkey-from-tauri "$work/conf/tauri.conf.json" --check-key-only >/dev/null
 fi
 
 # Every check passed: write.
 if [[ -n "$pgp_fpr" ]]; then
   cp "$work/release-key.asc" "$key_asc"
-  jq --arg f "$pgp_fpr" '.pgp_fingerprint = $f' "$ids" > "$work/ids.json" && cp "$work/ids.json" "$ids"
+  cp "$work/ids.json" "$ids"
   echo "pin-release-keys: pinned release PGP key $pgp_fpr (docs/release/release-key.asc, signing-identities.json)"
 fi
 if [[ -n "$updater_pub" ]]; then

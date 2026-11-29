@@ -2097,6 +2097,20 @@ PY
   pd_run link "$pd/link"
   check "push-detached-sigs: refuses a link in the signatures directory, and pushes nothing" \
     '[[ $pd_rc -ne 0 && "$(pd_tip)" == "$pd_second" ]] && grep -q "neither a file nor a directory" "$pd/link.out"'
+  pd_cs=$(cd "$pd/sigs" && find osx -name '*.cs' | head -n 1)
+  cp -R "$e2e/rc-sigs" "$pd/bigcs" && head -c 1400000 /dev/urandom > "$pd/bigcs/$pd_cs"
+  pd_run bigcs "$pd/bigcs"
+  check "push-detached-sigs: takes a code signature the size of the real x86_64 slice's (1.4 MB)" \
+    '[[ $pd_rc -eq 0 && "$(pd_tip)" == "$pd_commit" && "$pd_commit" != "$pd_second" ]]'
+  pd_third=$(pd_tip)
+  cp -R "$e2e/rc-sigs" "$pd/hugecs" && head -c 16777217 /dev/zero > "$pd/hugecs/$pd_cs"
+  pd_run hugecs "$pd/hugecs"
+  check "push-detached-sigs: refuses a code signature larger than 16 MiB" \
+    '[[ $pd_rc -ne 0 && "$(pd_tip)" == "$pd_third" ]] && grep -q "larger than 16777216 bytes" "$pd/hugecs.out"'
+  cp -R "$e2e/rc-sigs" "$pd/osxextra" && printf 'x\n' > "$pd/osxextra/osx/stable-updater.key"
+  pd_run osxextra "$pd/osxextra"
+  check "push-detached-sigs: refuses a file under osx/ that is not a macOS detached signature" \
+    '[[ $pd_rc -ne 0 && "$(pd_tip)" == "$pd_third" ]] && grep -q "unexpected file osx/stable-updater.key" "$pd/osxextra.out"'
 
   # pin-release-keys.sh: the signer pins his public keys in one pull request; nothing is written unless every
   # check passes
@@ -2142,6 +2156,10 @@ PY
   pk_run ci --pgp-fpr "$(jq -r .ci_pgp_fingerprint "$here/../../docs/release/signing-identities.json")"
   check "pin-release-keys: refuses CI's candidate PGP key as the release key" \
     '[[ $pk_rc -ne 0 ]] && pk_same ci && grep -q "is CI.s candidate key" "$pk/ci.out"'
+  python3 -c 'import base64,sys; t=base64.b64decode(open(sys.argv[1]).read()); print(base64.b64encode(t.rstrip(b"\n")).decode())' "$pk/new.pub" > "$pk/nonl.pub"
+  pk_run nonl --updater-pub "$pk/nonl.pub"
+  check "pin-release-keys: refuses a .pub whose key text has no final newline, which the Rust test would reject" \
+    '[[ $pk_rc -ne 0 ]] && pk_same nonl && grep -q "is not a minisign public key" "$pk/nonl.out"'
   pk_run private --updater-pub "$pk/stable-updater.key"
   check "pin-release-keys: refuses a file that is not the .pub, so a private key never reaches the tree" \
     '[[ $pk_rc -ne 0 ]] && pk_same private && grep -q "must be the .pub file" "$pk/private.out"'

@@ -10,7 +10,9 @@ Mac that holds the Dash Core signing identities.
   notary service and two workflow runs.
 
 Use one terminal window for all of Part A, and one for all of Part B: later blocks reuse the variables that earlier
-blocks set. The blocks work in zsh and bash. The first line of A0 and of B1 makes zsh accept the `#` comments.
+blocks set. Paste into zsh, the macOS default shell. The first lines of A0 and of B1 make zsh accept the `#`
+comments and let gpg ask for PINs in the terminal. Where a block is one `&&` chain, it stops at the first failure;
+read its last line before going on.
 
 Rules: no secret goes into chat, a pull request, a commit or a GitHub secret. Private keys stay on the YubiKey,
 on this Mac (passphrase-protected) or on the offline backup drive. Prompts for passphrases, PINs and passwords
@@ -33,7 +35,7 @@ create.
 ### A0. Tools (2 min; skip what you already have)
 
 ```sh
-setopt interactivecomments 2>/dev/null || true
+setopt interactivecomments 2>/dev/null || true; export GPG_TTY=$(tty)
 brew install osslsigncode libp11 yubico-piv-tool ykman opensc gnupg gh jq pnpm
 export R=PastaPastaPasta/dashwallet-desktop
 [ -d ~/src/dashwallet-desktop ] || git clone https://github.com/$R ~/src/dashwallet-desktop
@@ -56,8 +58,10 @@ First check that the applet's signature slot is free. **If `Signature key` shows
 already holds a key, and `keytocard` would replace it. Use the fallback at the end of this section instead.
 
 ```sh
-gpg --card-status | grep -E 'Version|Signature key|PIN retry'   # want: Signature key ....: [none]
+gpgconf --kill scdaemon                                        # gpg's card daemon would keep ykman off the card
 ykman openpgp info | grep -i version                           # ed25519 on the card needs firmware 5.2.3+
+gpg --card-status | grep -E 'Version|Signature key|PIN retry'   # want: Signature key ....: [none]
+gpgconf --kill scdaemon
 ```
 
 If the OpenPGP PINs were never changed (defaults: PIN `123456`, Admin PIN `12345678`), change them now with
@@ -67,17 +71,22 @@ Generate the key in a throwaway keyring. Set the e-mail address you want on the 
 
 ```sh
 export KEY_EMAIL="<release e-mail address>"
-export BACKUP="/Volumes/<offline backup drive>"     # an encrypted USB drive that stays offline
-export GNUPGHOME="$(mktemp -d)" && chmod 700 "$GNUPGHOME"
-gpg --quick-generate-key "DashPay Desktop Release Signing Key <$KEY_EMAIL>" ed25519 cert never
-#   pinentry asks for a passphrase: make it long and put it in your password manager
-export PGP_FPR=$(gpg --list-keys --with-colons | awk -F: '/^fpr/ { print $10; exit }') && echo "PGP_FPR=$PGP_FPR"
-gpg --quick-add-key "$PGP_FPR" ed25519 sign 3y
-gpg --armor --export-secret-keys "$PGP_FPR" > "$BACKUP/dashpay-desktop-release-$PGP_FPR.secret.asc"
-gpg --armor --export "$PGP_FPR"             > "$BACKUP/dashpay-desktop-release-$PGP_FPR.pub.asc"
-cp "$GNUPGHOME/openpgp-revocs.d/$PGP_FPR.rev" "$BACKUP/dashpay-desktop-release-$PGP_FPR.rev"
-ls -l "$BACKUP"/dashpay-desktop-release-"$PGP_FPR".*   # three files, none empty
+export BACKUP="/Volumes/<offline backup drive>"     # an encrypted USB drive, kept offline after A2
+[ -d "$BACKUP" ] && [ -w "$BACKUP" ] && gpgconf --kill scdaemon &&
+  export GNUPGHOME="$(mktemp -d)" && chmod 700 "$GNUPGHOME" &&
+  gpg --quick-generate-key "DashPay Desktop Release Signing Key <$KEY_EMAIL>" ed25519 cert never &&
+  PGP_FPR=$(gpg --list-keys --with-colons | awk -F: '/^fpr/ { print $10; exit }') && export PGP_FPR &&
+  gpg --quick-add-key "$PGP_FPR" ed25519 sign 3y &&
+  gpg --armor --export-secret-keys "$PGP_FPR" > "$BACKUP/dashpay-desktop-release-$PGP_FPR.secret.asc" &&
+  gpg --armor --export "$PGP_FPR" > "$BACKUP/dashpay-desktop-release-$PGP_FPR.pub.asc" &&
+  cp "$GNUPGHOME/openpgp-revocs.d/$PGP_FPR.rev" "$BACKUP/dashpay-desktop-release-$PGP_FPR.rev" &&
+  gpg --show-keys "$BACKUP/dashpay-desktop-release-$PGP_FPR.secret.asc" | grep -q "$PGP_FPR" &&
+  echo "backup ok: PGP_FPR=$PGP_FPR"
+#   pinentry asks for a passphrase twice: make it long and put it in your password manager
 ```
+
+Go on only after `backup ok`. If `BACKUP` was not a mounted, writable drive, the block printed nothing: mount it,
+fix `BACKUP` and paste the block again.
 
 Move the signing subkey onto the YubiKey. Run `gpg --edit-key "$PGP_FPR"`, then type these at its `gpg>` prompt
 (don't paste them as a block):
@@ -89,18 +98,19 @@ Move the signing subkey onto the YubiKey. Run `gpg --edit-key "$PGP_FPR"`, then 
 Put the public key into your normal keyring, link the card, and delete the throwaway keyring:
 
 ```sh
-gpgconf --kill all && rm -rf "$GNUPGHOME" && unset GNUPGHOME
-gpg --import "$BACKUP/dashpay-desktop-release-$PGP_FPR.pub.asc"
-gpg --card-status >/dev/null
-gpg --list-secret-keys "$PGP_FPR"          # expect "sec#" (primary offline) and "ssb>" ed25519 [S] (on the card)
-echo ok | gpg --clearsign -u "$PGP_FPR" >/dev/null && echo "the YubiKey signs"   # card PIN; touch if asked
-ykman openpgp keys set-touch sig on        # optional: every signature needs a touch
+[ -s "$BACKUP/dashpay-desktop-release-$PGP_FPR.secret.asc" ] && [ -s "$BACKUP/dashpay-desktop-release-$PGP_FPR.rev" ] &&
+  gpgconf --kill all && rm -rf "$GNUPGHOME" && unset GNUPGHOME &&
+  gpg --import "$BACKUP/dashpay-desktop-release-$PGP_FPR.pub.asc" &&
+  gpg --card-status >/dev/null &&
+  gpg --list-secret-keys "$PGP_FPR" &&       # expect "sec#" (primary offline) and "ssb>" ed25519 [S] (on the card)
+  echo ok | gpg --clearsign -u "$PGP_FPR" >/dev/null && echo "the YubiKey signs"   # card PIN; touch if asked
+gpgconf --kill scdaemon && ykman openpgp keys set-touch sig on   # optional: every signature needs a touch
 ```
 
-Eject the backup drive and keep it offline. Write `PGP_FPR` down: Part B needs it, and it is public.
+Write `PGP_FPR` down: Part B needs it, and it is public. Keep the backup drive mounted for A2.
 
-**Fallback, if the card's signature slot is taken:** in the block that moves the subkey, skip `gpg --edit-key`.
-Before `rm -rf "$GNUPGHOME"`, run
+**Fallback, if the card's signature slot is taken:** skip `gpg --edit-key`. Before the block that deletes the
+throwaway keyring, run
 `gpg --armor --export-secret-subkeys "$PGP_FPR" > "$BACKUP/dashpay-desktop-release-$PGP_FPR.subkeys.asc"`. After the
 `--import` line, also run `gpg --import "$BACKUP/dashpay-desktop-release-$PGP_FPR.subkeys.asc"`. The Mac then holds
 only the passphrase-protected signing subkey, and `gpg --list-secret-keys` shows `sec#` and `ssb`.
@@ -116,8 +126,11 @@ mkdir -p -m 700 ~/.config/dashpay-desktop-release
 pnpm --dir apps/desktop tauri signer generate -w ~/.config/dashpay-desktop-release/stable-updater.key
 #   asks for a password twice: long, into your password manager (Part B asks for it once)
 chmod 600 ~/.config/dashpay-desktop-release/stable-updater.key
-cp ~/.config/dashpay-desktop-release/stable-updater.key ~/.config/dashpay-desktop-release/stable-updater.key.pub "$BACKUP/"
+cp ~/.config/dashpay-desktop-release/stable-updater.key ~/.config/dashpay-desktop-release/stable-updater.key.pub "$BACKUP/" &&
+  ls -l "$BACKUP"/stable-updater.key*
 ```
+
+Now eject the backup drive and keep it offline.
 
 Delete the old key from GitHub. These are the only two secrets in the `release` environment, and nothing reads them:
 
@@ -170,13 +183,16 @@ done
 gh api "repos/$R/environments/release-signing/deployment-branch-policies" --jq '.branch_policies[] | "\(.type) \(.name)"'   # expect: tag v*
 ```
 
-Optional, 1 command: keep the signature branches from being deleted or rewritten.
+Then let only your account create, move or delete the signature branches `detached-sigs/*`. Anyone with write
+access could otherwise push there; a forged signature would still fail the checks against the pinned keys, but it
+could stall a release:
 
 ```sh
 gh api -X POST "repos/$R/rulesets" --input - <<EOF
 {"name":"detached-sigs","target":"branch","enforcement":"active",
+ "bypass_actors":[{"actor_id":$me,"actor_type":"User","bypass_mode":"always"}],
  "conditions":{"ref_name":{"include":["refs/heads/detached-sigs/*"],"exclude":[]}},
- "rules":[{"type":"deletion"},{"type":"non_fast_forward"}]}
+ "rules":[{"type":"creation"},{"type":"update"},{"type":"deletion"},{"type":"non_fast_forward"}]}
 EOF
 ```
 
@@ -196,15 +212,23 @@ Keep the YubiKey plugged in. It holds both the PIV certificate (Windows) and the
 ### B1. Tag and wait for the unsigned build (2 min, then a wait of about 30 to 60 minutes)
 
 ```sh
-setopt interactivecomments 2>/dev/null || true
+setopt interactivecomments 2>/dev/null || true; export GPG_TTY=$(tty)
 cd ~/src/dashwallet-desktop && git fetch origin --tags
 export R=PastaPastaPasta/dashwallet-desktop VERSION=1.0.0 TAG=v1.0.0
 export PGP_FPR=<the 40-hex fingerprint from A1>
 export REL_SHA=<the full commit the PM named>
-git merge-base --is-ancestor "$REL_SHA" origin/main && echo "on main"
-git tag -s -u "$PGP_FPR" "$TAG" "$REL_SHA" -m "DashPay Desktop $VERSION" && git tag -v "$TAG"   # card PIN; Good signature
-git push origin "$TAG"
-git switch --detach "$TAG" && export TAG_SHA=$(git rev-parse "$TAG^{commit}")
+git merge-base --is-ancestor "$REL_SHA" origin/main &&
+  git tag -s -u "$PGP_FPR" "$TAG" "$REL_SHA" -m "DashPay Desktop $VERSION" &&   # card PIN
+  git tag -v "$TAG" &&                                                         # Good signature
+  git push origin "$TAG" &&
+  git switch --detach "$TAG" && TAG_SHA=$(git rev-parse "$TAG^{commit}") && export TAG_SHA &&
+  echo "pushed $TAG at $TAG_SHA"
+```
+
+Go on only after `pushed v1.0.0 at <commit>`. A pushed tag is public and never moves. If the chain stopped before
+the push (not on main, or a local tag of that name already exists), tell the PM.
+
+```sh
 pnpm --dir apps/desktop install --frozen-lockfile
 RUN_ID=; until [ -n "$RUN_ID" ]; do sleep 10; RUN_ID=$(gh run list --repo "$R" --workflow release.yml --branch "$TAG" --event push --json databaseId,headSha --jq ".[] | select(.headSha == \"$TAG_SHA\") | .databaseId" | head -n 1); done
 export RUN_ID && gh run watch "$RUN_ID" --repo "$R" --exit-status
@@ -232,6 +256,7 @@ ci/release/fetch-unsigned.sh --tag "$TAG" --tag-sha "$TAG_SHA" --run-id "$RUN_ID
   --unsigned-dir "$UNSIGNED" --sigs-dir "$SIGS" &&
 ci/release/sign-macos.sh --version "$VERSION" --unsigned-dir "$UNSIGNED" --sigs-dir "$SIGS" --out-dir "$OUT" \
   --identity "$APPLE_IDENTITY" --notary-profile dash-notary &&
+gpgconf --kill scdaemon &&
 ci/release/sign-windows.sh --version "$VERSION" --unsigned-dir "$UNSIGNED" --sigs-dir "$SIGS" --out-dir "$OUT" \
   --pkcs11-module "$(brew --prefix yubico-piv-tool)/lib/libykcs11.dylib" \
   --pkcs11-cert "pkcs11:id=%02;type=cert" --pkcs11-key "pkcs11:id=%02;type=private" \
@@ -295,6 +320,7 @@ time. It needs A4 (the `release-signing` tag rule) and the repository variable s
 installer and dispatch `release-sign.yml`:
 
 ```sh
+setopt interactivecomments 2>/dev/null || true; export GPG_TTY=$(tty)
 export R=PastaPastaPasta/dashwallet-desktop TAG=v1.0.0-rc.N VERSION=1.0.0-rc.N PGP_FPR=<from A1>
 cd ~/src/dashwallet-desktop && git fetch origin --tags && git switch --detach "$TAG"
 export TAG_SHA=$(git rev-parse "$TAG^{commit}")
@@ -302,6 +328,7 @@ export RUN_ID=$(gh run list --repo "$R" --workflow release.yml --branch "$TAG" -
 export WORK="$HOME/dashpay-desktop-release-work/$TAG" && rm -rf "$WORK" && mkdir -p "$WORK" &&
 ci/release/fetch-unsigned.sh --tag "$TAG" --tag-sha "$TAG_SHA" --run-id "$RUN_ID" --repo "$R" \
   --unsigned-dir "$WORK/unsigned" --sigs-dir "$WORK/sigs" &&
+gpgconf --kill scdaemon &&
 ci/release/sign-windows.sh --version "$VERSION" --unsigned-dir "$WORK/unsigned" --sigs-dir "$WORK/sigs" --out-dir "$WORK/out" \
   --pkcs11-module "$(brew --prefix yubico-piv-tool)/lib/libykcs11.dylib" \
   --pkcs11-cert "pkcs11:id=%02;type=cert" --pkcs11-key "pkcs11:id=%02;type=private" \
