@@ -1,7 +1,7 @@
 # Nightly (roadmap T-03; DASHPAY §6 tiers T1 and GUI):
 # - regtest: the dashd v24 regtest suites of regtest/README.md against a host-built dwcli,
 #   dw-engine's live-dashd regtest integration tests (e0_04_bl76_regtest, restore_utxos_regtest,
-#   payout_change_mempool_regtest), and dwcli's tests with each of its debug features
+#   header_backfill_regtest, payout_change_mempool_regtest), and dwcli's tests with each of its debug features
 #   (`invitation-create-test`, `platform-addr-fund`, `mix-shield-test`);
 # - slow-integration: the slow offline/CLI integration suites deferred from PR CI (profile
 #   `nightly-slow` in rust/.config/nextest.toml: e0_05_bringup, store_upgrade_*, c3_legacy_recheck,
@@ -133,6 +133,10 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: rust
         run: DASHD_PATH="$DASHCORE_DIR/bin/dashd" cargo test -p dw-engine --test restore_utxos_regtest -- --nocapture
+      - name: header-backfill (wallet born below the header anchor against dashd)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        working-directory: rust
+        run: DASHD_PATH="$DASHCORE_DIR/bin/dashd" cargo test -p dw-engine --test header_backfill_regtest -- --nocapture
       - name: payout-change-mempool (ProUpRegTx fee sighting across installations against dashd)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: rust

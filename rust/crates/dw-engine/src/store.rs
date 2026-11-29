@@ -11,11 +11,12 @@ use std::sync::{Arc, RwLock};
 
 use dashcore::Txid;
 use dpp::prelude::Identifier;
+use dw_appdb::AppDb;
 use key_wallet::managed_account::transaction_record::TransactionRecord;
 use platform_wallet::changeset::changeset::DpnsNameStateEntry;
 use platform_wallet::changeset::{
     ClientStartState, ListedCoreTxid, PersistenceCapabilities, PersistenceError,
-    PlatformWalletChangeSet, PlatformWalletPersistence,
+    PersistenceErrorKind, PlatformWalletChangeSet, PlatformWalletPersistence,
 };
 use platform_wallet_storage::SqlitePersister;
 
@@ -26,6 +27,7 @@ type RawWalletId = [u8; 32];
 
 pub(crate) struct WalletStore {
     inner: Arc<SqlitePersister>,
+    appdb: Arc<AppDb>,
     /// Wallets `load` leaves out.
     unloaded: RwLock<HashSet<RawWalletId>>,
     tap: Arc<ChangesetTap>,
@@ -67,12 +69,14 @@ pub(crate) type RegisterHook = Box<dyn FnOnce(RawWalletId) + Send>;
 impl WalletStore {
     pub(crate) fn new(
         inner: Arc<SqlitePersister>,
+        appdb: Arc<AppDb>,
         unloaded: HashSet<RawWalletId>,
         tap: Arc<ChangesetTap>,
         forks: crate::fork_marks::ForkMarker,
     ) -> Self {
         Self {
             inner,
+            appdb,
             unloaded: RwLock::new(unloaded),
             tap,
             forks,
@@ -129,6 +133,48 @@ impl WalletStore {
         (self.loaded_at.lock().unwrap_or_else(|p| p.into_inner()))
             .get(id)
             .copied()
+    }
+
+    /// Writes `claim_swept:` for every swept transaction that spends an
+    /// output of its sweep's winner, before that sweep is stored (#797).
+    /// A record that cannot be read refuses the store: the sweep is not
+    /// saved without the note. A missing record is a sweep of something
+    /// already gone, and writes nothing.
+    fn note_claim_sweeps(
+        &self,
+        wallet_id: RawWalletId,
+        changeset: &PlatformWalletChangeSet,
+    ) -> Result<(), PersistenceError> {
+        let Some(core) = changeset.core.as_ref() else {
+            return Ok(());
+        };
+        let mut claims = Vec::new();
+        for batch in &core.sweeps {
+            for txid in &batch.txids {
+                match self.inner.get_core_tx_record(wallet_id, txid) {
+                    Ok(Some(record)) => {
+                        if (record.transaction.input.iter())
+                            .any(|i| i.previous_output.txid == batch.superseded_by)
+                        {
+                            claims.push(*txid);
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        if claims.is_empty() {
+            return Ok(());
+        }
+        crate::tx_actions::note_claims_swept(&self.appdb, WalletId(wallet_id), &claims).map_err(
+            |e| {
+                PersistenceError::backend_with_kind(
+                    PersistenceErrorKind::Transient,
+                    format!("claim sweep note: {e}"),
+                )
+            },
+        )
     }
 
     pub(crate) fn unloaded(&self) -> Vec<RawWalletId> {
@@ -275,6 +321,10 @@ impl PlatformWalletPersistence for WalletStore {
             return Err(PersistenceError::backend(e));
         }
         let mined = crate::fork_marks::mined_again(&changeset);
+        // A claim sweep's note lands before the sweep itself (#797): a stop
+        // after the sweep is saved still has the note, and a note written
+        // for a sweep that then fails names a parent the store still holds.
+        self.note_claim_sweeps(wallet_id, &changeset)?;
         if let Err(e) = self.inner.store(wallet_id, changeset) {
             if core && let Some(replay) = replay() {
                 replay.note_store_failed(WalletId(wallet_id));
