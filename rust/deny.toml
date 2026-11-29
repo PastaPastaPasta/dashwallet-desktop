@@ -30,4 +30,6 @@ ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no safe upgrade; through the platform, tenderdash and rust-dashcore pins and tauri-utils" },
     { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained, no safe upgrade; only through dpp in the platform pin" },
     { id = "RUSTSEC-2026-0559", reason = "chrono-tz-build unmaintained, no safe upgrade; build-time only, through dpp in the platform pin" },
+    # curve25519-dalek 4.1.3 has no patched 4.x release and this stable-only workspace cannot enable its AVX-512 backend; remove when a 4.x patch exists.
+    { id = "RUSTSEC-2026-0620", reason = "4.1.3 AVX-512 advisory; stable-only builds have no AVX-512 cfg or target features; remove when a 4.x patch exists" },
 ]

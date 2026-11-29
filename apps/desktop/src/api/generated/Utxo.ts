@@ -31,6 +31,10 @@ coinjoinRounds: number | null,
  */
 spendable: boolean,
 /**
+ * Can fund an ordinary asset lock under the library's final-input policy.
+ */
+assetLockSpendable: boolean,
+/**
  * Kept out of spending and every balance, and why; `null` for any
  * other coin.
  */

@@ -484,7 +484,7 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
       <Outcomes walletId={walletId} identity={main.identity} date={inputs.date} />
       <TopUpSheet flow={flow} walletId={walletId} network={network} costs={costs.data} name={main.mainName ? `@${main.mainName}` : FROM_PLATFORM_COPY.you} />
       <WithdrawSheet flow={withdraw} walletId={walletId} network={network} costs={costs.data} />
-      <EditProfileSheet model={editor} letters={headerModel(main, contest?.label ?? null).initials} username={main.mainName} />
+      <EditProfileSheet model={editor} letters={headerModel(main, contest?.label ?? null).initials} username={main.mainName} network={network} />
     </>
   );
 }
@@ -499,7 +499,7 @@ function useEditor(walletId: string): EditProfileModel {
   const pictures = useContactPictures();
   useEffect(() => editor.setLimits(limits.data), [editor, limits.data]);
   useEffect(() => editor.setAvailability(upload.data === true, pictures.data === true), [editor, upload.data, pictures.data]);
-  useEffect(() => setLeaveGuard((route, go) => route !== "profile" && editor.requestLeave(go)), [editor]);
+  useEffect(() => setLeaveGuard((route, go) => route !== "profile" && (route !== "receive" || editor.shortfall === null) && editor.requestLeave(go)), [editor]);
   return editor;
 }
 

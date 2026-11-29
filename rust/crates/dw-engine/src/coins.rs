@@ -235,10 +235,16 @@ impl WalletCoin {
         self.utxo.is_spendable(height) && self.trusted() && !self.user_locked && !self.reserved
     }
 
-    /// Eligible for automatic ordinary selection. A denomination is not:
-    /// Pay, a move to Shielded and an asset-lock funding leave it alone.
+    /// Eligible for automatic selection in an ordinary payment.
     pub(crate) fn auto_selectable(&self, height: u32) -> bool {
         self.trusted_spendable(height) && !self.counted_denomination
+    }
+
+    pub(crate) fn asset_lock_selectable(&self, height: u32) -> bool {
+        self.send_account
+            && !self.counted_denomination
+            && (self.utxo.is_confirmed || self.utxo.is_instantlocked)
+            && self.chosen_selectable(height)
     }
 
     /// Eligible when picked by hand (coin control may spend untrusted
@@ -745,6 +751,8 @@ pub struct CoinInfo {
     /// other coins and unknown chains ("n/a").
     pub coinjoin_rounds: Option<u32>,
     pub spendable: bool,
+    /// Can fund an ordinary asset lock under the library's final-input policy.
+    pub asset_lock_spendable: bool,
     /// Kept out of spending and every balance, and why
     /// ([`crate::withhold`]).
     pub excluded: Option<crate::ExclusionReason>,
@@ -1432,6 +1440,7 @@ impl NetworkSession {
                         coinjoin_rounds: (m.denominated() && m.rounds >= 0)
                             .then_some(m.rounds as u32),
                         spendable: can_spend && c.chosen_selectable(height),
+                        asset_lock_spendable: c.asset_lock_selectable(height),
                         excluded: c.excluded,
                         pending_unproven: restore_outputs.contains(&u.outpoint.txid)
                             || restore_inputs.contains(&u.outpoint),

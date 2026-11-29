@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP3-06: Pay ▸ To a contact on the fixture backend, whose contact payments follow DP3-01's
 // engine rules (src/fixture/payContact.test.ts): the frequent strip and the picker, U-03's confirm
@@ -242,29 +242,34 @@ test("IOS-050 C8: an accept that went through with a payment that did not says b
   await expect(page.getByTestId("pay-result-note")).toHaveCount(0);
 });
 
-test("IOS-050 an accept refused pays nothing and says why", async ({ page }) => {
+test("an unfunded accept-and-pay offers a top-up and keeps the payment for review", async ({ page }) => {
   await openPay(page);
   await world(page, (w) => (w.dashpay.identities[0].balance = "0"));
   await pickerRow(page, GRACE).click();
   await fillAmount(page, "0.02");
   const rows = await world(page, (w) => w.wallets[0].rows.length);
   await send(page);
-  await expect(page.getByTestId("pay-result-failed")).toBeVisible();
-  await expect(page.getByTestId("pay-result-text")).toHaveText("Your Platform balance is too low. Top it up and try again. Nothing was paid.");
-  // Refused inside the open sheet, it is said there, in view.
-  await expect(page.getByTestId("pay-result-text")).toBeVisible();
-  await expect(page.getByRole("dialog").getByTestId("pay-result-text")).toBeVisible();
+  await expect(page.getByTestId("topup-quote")).toBeVisible();
   expect(await world(page, (w) => w.wallets[0].rows.length)).toBe(rows);
   expect(await world(page, (w) => w.dashpay.contacts.find((c) => c.summary.username === "grace")?.summary.relation)).toBe("pendingIncoming");
   expect(await world(page, (w) => w.leases.filter((l) => l.flow === "acceptAndPay").map((l) => l.state.kind))).toEqual(["ended"]);
-  // A wrong passphrase stays on the sheet: nothing was accepted.
-  await page.getByTestId("pay-result-back").click();
-  const review = page.getByTestId("pay-continue");
-  await review.and(page.locator(":enabled")).waitFor();
-  await review.click();
+  await page.getByTestId("topup-back").click();
+  await expect(page.getByTestId("topup-sheet")).toHaveCount(0);
   await page.getByTestId("pay-confirm-passphrase").fill("wrong");
   await page.getByTestId("pay-confirm-send").click();
   await expect(page.getByTestId("pay-confirm-error")).toHaveText("The passphrase you entered was incorrect.");
+  await send(page);
+  await page.getByTestId("topup-pay").click();
+  await authorize(page);
+  await expect(page.getByTestId("topup-body")).toHaveAttribute("data-outcome", "applied");
+  await page.getByTestId("topup-done").click();
+  await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
+  await expect(page.getByTestId("pay-amount")).toHaveValue(/^0\.02/);
+  const review = page.getByTestId("pay-continue");
+  await review.and(page.locator(":enabled")).waitFor();
+  await review.click();
+  await send(page);
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible();
 });
 
 test("IOS-050 Accept and pay when another device accepted first pays under the same lease", async ({ page }) => {

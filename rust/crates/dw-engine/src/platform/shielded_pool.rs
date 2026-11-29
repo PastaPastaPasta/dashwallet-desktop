@@ -4607,7 +4607,7 @@ impl ShieldedLib for PwShielded {
         let fence = session.coin_fence(self.pw.wallet_id).await?;
         let snapshot = session.fenced_coins(&fence).await?;
         Ok((snapshot.coins.iter())
-            .filter(|c| c.send_account && c.auto_selectable(snapshot.height))
+            .filter(|c| c.asset_lock_selectable(snapshot.height))
             .map(|c| c.utxo.value())
             .collect())
     }

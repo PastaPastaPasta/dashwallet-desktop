@@ -21,6 +21,7 @@ import { toastPendingTransfer } from "../transfer/dispatch";
 import { isAddressSendsOff, MAINNET_OFF_COPY } from "./mainnetOff";
 import { moveErrorText, onMoveSettledNotify } from "./move";
 import { platformHoldText } from "../api/platformHold";
+import { CORE_TO_PLATFORM_STAGES, RESUME_PLATFORM_FUND_STAGES, MoveProgress, type MoveProgressEvent } from "../transfer/progress";
 
 export type PlatformFundApi = Pick<Backend, "platformFund" | "resumePlatformFund" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly">;
 
@@ -112,9 +113,6 @@ export const FUND_COPY = {
   running: {
     get title() {
       return t("transfer.fund.running.title");
-    },
-    get steps() {
-      return [t("transfer.fund.running.steps.lock"), t("transfer.fund.running.steps.wait"), t("transfer.fund.running.steps.add")];
     },
     get text() {
       return t("transfer.fund.running.text");
@@ -286,6 +284,7 @@ export class PlatformFundFlow extends Model {
   error: unknown = null;
   running = false;
   readonly grants: GrantModel;
+  private readonly progress = new MoveProgress();
 
   constructor(
     private readonly api: PlatformFundApi,
@@ -300,6 +299,15 @@ export class PlatformFundFlow extends Model {
   /** A result that came while the sheet was hidden, not yet seen. */
   get unseen(): boolean {
     return !this.open && !this.running && (this.step === "done" || this.step === "refused");
+  }
+
+  get moveSteps() {
+    const applied = this.step === "done" && this.outcome?.state.kind === "applied";
+    return this.progress.steps(applied ? "done" : undefined);
+  }
+
+  recordProgress(event: MoveProgressEvent) {
+    if (this.progress.record(event)) this.changed();
   }
 
   /** Opens the sheet: at a fresh form, or where a running or unseen call is. */
@@ -365,14 +373,16 @@ export class PlatformFundFlow extends Model {
     let ran = false;
     this.running = true;
     this.error = null;
+    this.progress.clear();
     this.changed();
     try {
       const got = await this.grants.withGrant(platformOp(grant), this.walletId, (g: AuthGrant) => {
         ran = true;
         this.step = "running";
+        const progressId = this.progress.start(request.kind === "add" ? CORE_TO_PLATFORM_STAGES : RESUME_PLATFORM_FUND_STAGES);
         if (request.kind === "add") this.preparing.start();
         this.changed();
-        return request.kind === "add" ? this.api.platformFund(this.walletId, fundAmount(request, coinSet), g.id) : this.api.resumePlatformFund(this.walletId, request.txid, g.id);
+        return request.kind === "add" ? this.api.platformFund(this.walletId, fundAmount(request, coinSet), g.id, progressId) : this.api.resumePlatformFund(this.walletId, request.txid, g.id, progressId);
       });
       if (got) {
         this.outcome = got.value;
@@ -398,6 +408,10 @@ export class PlatformFundFlow extends Model {
 }
 
 const flows = new Map<string, PlatformFundFlow>();
+
+export function recordPlatformFundProgress(event: MoveProgressEvent) {
+  flows.get(event.walletId)?.recordProgress(event);
+}
 
 /** The wallet's add flow, created on first use and kept while the app runs. */
 export function fundFor(api: PlatformFundApi, walletId: string): PlatformFundFlow {
