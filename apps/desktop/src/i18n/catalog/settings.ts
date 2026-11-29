@@ -317,6 +317,18 @@ export const settings = {
     more: "More",
     commandLine: "Command-line options",
     commandLineWhy: "These options are not available here yet.",
+    support: {
+      open: "Contact support",
+      title: "Contact support",
+      intro: "Your report includes app diagnostics. Add any relevant log export before sending.",
+      type: "Report type",
+      issue: "Issue",
+      feature: "Feature request",
+      copy: "Copy report",
+      email: "Open email",
+      issues: "Open support issues",
+      unavailable: "Unavailable",
+    },
     /** Pages About opens in the browser. */
     links: {
       title: "Help and source",
