@@ -14,6 +14,7 @@ import { CopyValue, DetailRow } from "../../components/detail";
 import { useT } from "../../i18n";
 import { NotYetRow, pendingText, SettingsCard } from "./parts";
 import { UpdatesCard } from "./Updates";
+import { Sheet } from "../../components/sheet";
 
 const LINKS: ProjectLinkName[] = ["issues", "sourceCode", "website"];
 
@@ -90,11 +91,48 @@ function ProjectLinksCard() {
   return <ProjectLinksView failed={opener.failed} onOpen={(link) => void opener.open(link)} />;
 }
 
+function SupportSheet({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const backend = useBackend();
+  const launch = useLaunch();
+  const node = useNodeInfo();
+  const [kind, setKind] = useState<"issue" | "feature">("issue");
+  const report = [
+    `Type: ${kind === "issue" ? "Issue" : "Feature request"}`,
+    `${t("settings.about.version")}: ${launch.buildVersion}`,
+    `${t("settings.about.engine")}: ${launch.engineVersion}`,
+    `${t("settings.about.network")}: ${launch.network.dirName}`,
+    node.data ? `${t("settings.about.userAgent")}: ${node.data.userAgent}` : `${t("settings.about.userAgent")}: ${t("settings.about.support.unavailable")}`,
+  ].join("\n");
+  return (
+    <Sheet title={t("settings.about.support.title")} width="small" testId="contact-support" onClose={onClose}>
+      <p className="sheet-text">{t("settings.about.support.intro")}</p>
+      <label className="form-field">
+        {t("settings.about.support.type")}
+        <select value={kind} onChange={(e) => setKind(e.target.value as "issue" | "feature")}>
+          <option value="issue">{t("settings.about.support.issue")}</option>
+          <option value="feature">{t("settings.about.support.feature")}</option>
+        </select>
+      </label>
+      <pre className="license-text" data-testid="contact-support-diagnostics">{report}</pre>
+      <div className="sheet-actions">
+        <DashButton variant="filledBlue" onClick={() => void navigator.clipboard?.writeText(report)} data-testid="contact-support-copy">
+          {t("settings.about.support.copy")}
+        </DashButton>
+      </div>
+      <DashButton variant="plainBlue" onClick={() => void backend.openProjectLink("issues")} data-testid="contact-support-issues">
+        {t("settings.about.support.issues")}
+      </DashButton>
+    </Sheet>
+  );
+}
+
 export function AboutTab() {
   const t = useT();
   const launch = useLaunch();
   const node = useNodeInfo();
   const backups = useBackupDirectory();
+  const [support, setSupport] = useState(false);
   return (
     <>
       <SettingsCard title={t("settings.about.title")} testId="settings-about">
@@ -129,8 +167,14 @@ export function AboutTab() {
       <UpdatesCard />
       <SettingsCard title={t("settings.about.more")} testId="settings-about-more">
         <NotYetRow testId="settings-command-line" title={t("settings.about.commandLine")} why={t("settings.about.commandLineWhy")} />
+        <div className="settings-row">
+          <DashButton variant="plainBlue" data-testid="settings-contact-support" onClick={() => setSupport(true)}>
+            {t("settings.about.support.open")}
+          </DashButton>
+        </div>
       </SettingsCard>
       <ProjectLinksCard />
+      {support && <SupportSheet onClose={() => setSupport(false)} />}
     </>
   );
 }

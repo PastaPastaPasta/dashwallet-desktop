@@ -50,7 +50,7 @@ export async function untranslated(page: Page, areas: string[], kind: PseudoKind
     },
     { areas, kind },
   );
-  return found.filter((text) => ![...DATA, ...data].some((re) => re.test(text)));
+  return found.filter((text) => text.startsWith("missing root ") || ![...DATA, ...data].some((re) => re.test(text)));
 }
 
 /** The panes whose descendants must stay inside them: the shell, the page and the lock column. */

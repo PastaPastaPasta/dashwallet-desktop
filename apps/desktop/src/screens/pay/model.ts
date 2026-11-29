@@ -595,6 +595,11 @@ export type Outcome =
   | { kind: "unknown"; text: string; retry: boolean; txid: string; draft: number; prepared: number; amount: number; fee: number; note?: string }
   | { kind: "failed"; text: string };
 
+function lazyOutcomeText<T extends { text: string }>(outcome: T, read: () => string): T {
+  Object.defineProperty(outcome, "text", { enumerable: true, configurable: false, get: read });
+  return outcome;
+}
+
 /** A signed payment handed to the broadcast, its outcome not yet known. */
 export type Sending = { amount: number; fee: number; note?: string };
 
@@ -632,13 +637,12 @@ export function broadcastFailure(
   contact = false,
 ): Outcome {
   // Not sent, but its coins stay reserved until a restart: no retry, which would send it.
-  if (hasCode(e, "send.held_until_restart")) return { kind: "failed", text: failureText(e, chain, unit) };
+  if (hasCode(e, "send.held_until_restart")) return lazyOutcomeText({ kind: "failed" as const, text: "" }, () => failureText(e, chain, unit));
   const gone = hasCode(e, "app.unknown_handle");
   const notSent = [...RELEASED, UNRECORDED, ...(contact ? CONTACT_HELD : [])];
-  if (first && (gone || notSent.some((c) => hasCode(e, c)))) return { kind: "failed", text: failureText(e, chain, unit) };
+  if (first && (gone || notSent.some((c) => hasCode(e, c)))) return lazyOutcomeText({ kind: "failed" as const, text: "" }, () => failureText(e, chain, unit));
   // The handle went with the draft (a lock or network switch closed it): nothing to retry here.
-  const text = gone ? t("pay.error.noRetryHere") : failureText(e, chain, unit);
-  return { kind: "unknown", text, retry: !gone, ...held };
+  return lazyOutcomeText({ kind: "unknown" as const, text: "", retry: !gone, ...held }, () => (gone ? t("pay.error.noRetryHere") : failureText(e, chain, unit)));
 }
 
 /** `contact`: the payment pays a DashPay contact, whose data refusals say so (`contactDataText`). */

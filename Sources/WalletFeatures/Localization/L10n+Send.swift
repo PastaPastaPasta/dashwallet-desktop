@@ -92,5 +92,7 @@ extension L10n {
         public static func inputCount(_ count: Int) -> String {
             count == 1 ? "This transaction will consume 1 input" : "This transaction will consume \(count) inputs"
         }
+
+        public static let quickUnlockPaymentReason = "Authorize this payment"
     }
 }
