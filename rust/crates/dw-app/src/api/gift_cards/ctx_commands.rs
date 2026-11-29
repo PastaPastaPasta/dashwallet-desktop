@@ -572,11 +572,14 @@ pub(super) async fn ctx_broadcast(
             "A payment was already started for this CTX order.",
         ));
     }
-    let access = context.live_access().await?;
-    let ctx = ctx_client(state)?;
-    let data = ctx.order_status(&order_id, &access).await?;
-    data.verify_ctx_quote(invoice, context.session.network().core_network())?;
-    state.gift_cards.open_quote(&key)?;
+    // A retry of the transaction already handed over spends nothing new.
+    if previous.is_none() {
+        let access = context.live_access().await?;
+        let ctx = ctx_client(state)?;
+        let data = ctx.order_status(&order_id, &access).await?;
+        data.verify_ctx_quote(invoice, context.session.network().core_network())?;
+        state.gift_cards.open_quote(&key)?;
+    }
     check_ctx_enabled(state, &context.session)?;
     let d = state.sends.for_payment(draft, Some(key))?;
     let tx = super::send::prepared_of(state, draft, prepared)?;
@@ -687,7 +690,7 @@ mod tests {
     }
 
     #[test]
-    fn a_ctx_draft_key_routes_prepare_to_ctx() {
+    fn ctx_draft_keys_are_remembered() {
         let cards = super::super::GiftCards::default();
         let key = ctx_invoice_key("order-1");
         assert!(!cards.is_ctx_key(&key));

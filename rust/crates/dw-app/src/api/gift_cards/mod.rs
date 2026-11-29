@@ -284,7 +284,7 @@ impl GiftInvoice {
     }
 
     fn parse(uri: &str, network: Network) -> Result<Self, AppError> {
-        let invalid = || fail("PiggyCards did not return a valid DASH payment invoice.");
+        let invalid = || fail("The provider did not return a valid DASH payment invoice.");
         let (_, query) = uri
             .strip_prefix("dash:")
             .and_then(|uri| uri.split_once('?'))
