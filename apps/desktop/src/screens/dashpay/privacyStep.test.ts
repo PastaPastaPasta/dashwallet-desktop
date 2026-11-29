@@ -64,7 +64,7 @@ const inputs = {
 function renderStep(r: ShieldedReadiness | null, shieldedDuffs: number | null = 2e8) {
   state.readiness = r;
   state.pools = { platform: 5e8, shielded: shieldedDuffs, shieldedHold: null } as unknown as PoolBalances;
-  return renderToStaticMarkup(createElement(WizardSteps, { wiz, walletId: "w", inputs, network: "testnet" }));
+  return renderToStaticMarkup(createElement(WizardSteps, { wiz, walletId: "w", inputs, network: { kind: "testnet", dirName: "testnet", unitName: "tDASH" } }));
 }
 
 describe("PrivacyStep heading and body", () => {

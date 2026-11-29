@@ -160,6 +160,19 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         return void wiz.finish();
       case "another":
         return void wiz.another(row ?? null);
+      case "reviewName": {
+        if (!row?.identity) return;
+        if (row.temporaryLabel !== null && isExistingNamePair(row)) {
+          const returnTo = wiz.mode.kind === "credits" ? wiz.mode.returnTo : "profile";
+          wiz.begin({ kind: "credits", identity: row.identity, extra: true, returnTo });
+          wiz.setLabel(row.label);
+          wiz.createInstant(row.temporaryLabel);
+          return wiz.confirmInstant();
+        }
+        wiz.begin({ kind: "credits", identity: row.identity });
+        wiz.setLabel(row.label);
+        return wiz.next();
+      }
       case "instantRetry":
         if (!row?.identity || !row.temporaryLabel) return;
         if (isExistingNamePair(row)) {
@@ -208,7 +221,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         {wiz.step === "confirm" && wiz.mode.kind === "invitation" ? (
           <ClaimConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} />
         ) : (
-          <WizardSteps wiz={wiz} walletId={walletId} inputs={inputs} network={network.kind} />
+          <WizardSteps wiz={wiz} walletId={walletId} inputs={inputs} network={network} />
         )}
       </Page>
     );

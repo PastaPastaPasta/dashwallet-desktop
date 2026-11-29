@@ -106,7 +106,7 @@ export const REG_COPY = {
     title: (label: string) => t("dashpay.registration.extraDone.title", username(label)),
     message: (label: string) => t("dashpay.registration.extraDone.message", username(label)),
   }),
-  nameFailed: withTable(reg("nameFailed", ["title", "another"]), {
+  nameFailed: withTable(reg("nameFailed", ["title", "another", "review"]), {
     message: (label: string, why: string) => t("dashpay.registration.nameFailed.message", { ...username(label), why }),
   }),
   voting: withTable(reg("voting", ["title", "action", "info"]), {
@@ -264,6 +264,7 @@ export type ScreenActionKind =
   | "settings"
   | "votingInfo"
   | "instantRetry"
+  | "reviewName"
   | Exclude<WelcomeStepKind, "share">;
 
 /** R9's next steps (PRODUCT #4). */
@@ -347,10 +348,13 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
     ...rest,
   });
   if (row.phase === "done") {
-    if (row.nameFailure)
-      return base("nameFailed", REG_COPY.nameFailed.title, [REG_COPY.nameFailed.message(label, nameFailureText(row.nameFailure))], [act("another", REG_COPY.nameFailed.another)], {
+    if (row.nameFailure) {
+      const actions = [act("another", REG_COPY.nameFailed.another)];
+      if (row.nameFailure === "platform.insufficient_credits" && row.identity) actions.unshift(act("reviewName", REG_COPY.nameFailed.review));
+      return base("nameFailed", REG_COPY.nameFailed.title, [REG_COPY.nameFailed.message(label, nameFailureText(row.nameFailure))], actions, {
         step: null,
       });
+    }
     const voting = i.contestPending || (existing && row.temporaryNameOutcome != null);
     const done = voting ? votingScreen(label, row.contestEndsAt ?? i.contestEndsAt, i.date, instantOf(row, i), existing) : doneScreen(label);
     const note = requestNote(row);

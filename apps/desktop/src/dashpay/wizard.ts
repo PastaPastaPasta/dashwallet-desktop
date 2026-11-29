@@ -457,16 +457,24 @@ export class RegistrationWizard extends Model {
   }
 
   /** The credits path's Confirm (D6): `register_name` under the grant `grant_request` sizes. */
-  async registerName(identity: string): Promise<void> {
+  async registerName(identity: string, confirmed: GrantRequest): Promise<void> {
     const label = this.label;
     await this.#call("name", async () => {
       const grant = await this.api.grantRequest(this.walletId, identity, { kind: "registerName", label });
+      if (grant.maxDuffs > confirmed.maxDuffs || BigInt(grant.maxCredits) > BigInt(confirmed.maxCredits)) {
+        throw { code: "platform.grant_exceeded", message: "The username quote increased", data: null } satisfies AppError;
+      }
       const outcome = await this.#withGrant(grant, (g) => this.api.registerName(this.walletId, identity, label, g.id));
       if (outcome) {
         this.named = { label, result: outcome };
         this.step = null;
       }
     });
+  }
+
+  clearError() {
+    this.error = null;
+    this.changed();
   }
 
   #started(draft: string) {

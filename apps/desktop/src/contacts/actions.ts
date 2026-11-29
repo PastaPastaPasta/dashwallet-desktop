@@ -11,6 +11,7 @@ import type { GrantAction } from "../api/generated/GrantAction";
 import type { PrivateContactDetails } from "../api/generated/PrivateContactDetails";
 import type { PublishStateName } from "../api/generated/PublishStateName";
 import { t } from "../i18n";
+import { identityShortfall } from "../dashpay/topup";
 import { Model } from "../onboarding/model";
 import { AddText, eligibilityLine } from "./add";
 import type { GrantModel } from "../tools/grant";
@@ -73,6 +74,7 @@ export class ContactActions extends Model {
   running: { kind: ActionKind; contact: string | null } | null = null;
   /** The last action's outcome; a new action clears it. */
   outcome: ActionOutcome | null = null;
+  shortfall: bigint | null = null;
 
   constructor(
     private readonly api: ActionApi,
@@ -86,7 +88,7 @@ export class ContactActions extends Model {
 
   /** Whether an action runs now (the screens disable every action meanwhile). */
   get busy(): boolean {
-    return this.running !== null;
+    return this.running !== null || this.shortfall !== null;
   }
 
   /** Whether `kind` runs for `contact` now. */
@@ -170,6 +172,11 @@ export class ContactActions extends Model {
     this.grants.cancel();
   }
 
+  dismissTopUp() {
+    this.shortfall = null;
+    this.changed();
+  }
+
   /** `run` under a `platformOp` grant sized by `action`; `null` when the user cancelled. */
   async #withPlatformGrant<T>(action: GrantAction, run: (grant: AuthGrant) => Promise<T>): Promise<T | null> {
     const since = this.grants.epoch;
@@ -180,7 +187,7 @@ export class ContactActions extends Model {
 
   /** One action at a time: its outcome, or `null` when it was cancelled or another one runs. */
   async #run(kind: ActionKind, contact: string | null, refresh: Refresh[], act: () => Promise<string | { text: string; established: boolean } | null>): Promise<ActionOutcome | null> {
-    if (this.running) return null;
+    if (this.busy) return null;
     this.running = { kind, contact };
     this.outcome = null;
     this.changed();
@@ -189,14 +196,15 @@ export class ContactActions extends Model {
       const done = await act();
       if (done) outcome = { kind, contact, ok: true, ...(typeof done === "string" ? { text: done } : done) };
     } catch (e) {
-      outcome = { kind, contact, ok: false, text: actionError(e) };
+      this.shortfall = identityShortfall(e);
+      if (this.shortfall === null) outcome = { kind, contact, ok: false, text: actionError(e) };
     } finally {
       this.running = null;
       this.outcome = outcome;
       this.changed();
     }
     // A refusal re-reads too: it may say another surface or device acted first.
-    if (outcome) this.refresh(refresh);
+    if (outcome || this.shortfall !== null) this.refresh(refresh);
     return outcome;
   }
 }

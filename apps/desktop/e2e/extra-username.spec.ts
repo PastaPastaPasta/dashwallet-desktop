@@ -228,6 +228,15 @@ test("the extra-name pair cannot start when the identity can only fund the conte
   await page.getByTestId("registration-accept").check();
   await expect(page.getByTestId("registration-pay")).toBeDisabled();
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations)).toEqual([]);
+  await page.getByTestId("registration-top-up").click();
+  await expect(page.getByTestId("topup-sheet")).toBeVisible();
+  await page.getByTestId("topup-pay").click();
+  await authorize(page);
+  await page.getByTestId("topup-done").click();
+  await expect(page.getByTestId("registration-confirm-instant")).toContainText("@diana2");
+  await expect(page.getByTestId("registration-cost")).toContainText("up to 0.24 tDASH");
+  await expect(page.getByTestId("registration-accept")).not.toBeChecked();
+  expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations)).toEqual([]);
 });
 
 test("insufficient credits refusal and Cancel returning to My Profile", async ({ page }) => {
@@ -243,7 +252,9 @@ test("insufficient credits refusal and Cancel returning to My Profile", async ({
   await page.getByTestId("registration-next").click();
   await page.getByTestId("registration-pay").click();
   await authorize(page);
-  await expect(page.getByTestId("registration-error")).toHaveText("The identity's Platform balance does not cover this username.");
+  await expect(page.getByTestId("topup-sheet")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("topup-sheet")).toHaveCount(0);
   expect(await assetLocks(page)).toBe(locksBefore);
   expect(errors).toEqual([]);
 });

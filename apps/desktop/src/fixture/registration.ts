@@ -1086,7 +1086,7 @@ export function failRun(ctx: Ctx, walletId: string, draft: string, code: string,
   const dp = d.dashpay(ctx.world, walletId);
   const row = dp.registrations.find((r) => r.draft === draft);
   if (!row || finished(row)) return false;
-  if (code.startsWith("name.")) {
+  if (code.startsWith("name.") || (row.identity && code === "platform.insufficient_credits")) {
     Object.assign(row, { nameFailure: code });
     end(ctx, walletId, dp, row, d);
     if (row.identity) dp.status = { kind: "ready", main: row.identity };

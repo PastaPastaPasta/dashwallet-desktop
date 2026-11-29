@@ -29,11 +29,13 @@ import {
   type ConnectStepsState,
 } from "../../dashpay/connect";
 import { platformAmount } from "../../dashpay/profile";
+import { identityShortfall } from "../../dashpay/topup";
 import { useDisplay } from "../../format/display";
 import { shortId } from "../../contacts/model";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
+import { IdentityTopUp } from "./TopUpSheet";
 
 function AppHeader({ flow }: { flow: ConnectFlow }) {
   const t = useT();
@@ -444,7 +446,9 @@ export function AppConnectSheet({ walletId, linkId, returnsTo, network, onClose 
   const t = useT();
   const backend = useBackend();
   const [flow] = useState(() => new ConnectFlow(backend, walletId, linkId, returnsTo, onClose));
+  const [dismissed, setDismissed] = useState<unknown>(null);
   useModel(flow);
+  const shortfall = flow.phase === "sheet" && flow.quoteError !== dismissed ? identityShortfall(flow.quoteError) : null;
   useEffect(() => {
     void flow.load();
   }, [flow]);
@@ -457,6 +461,19 @@ export function AppConnectSheet({ walletId, linkId, returnsTo, network, onClose 
         </div>
       </Sheet>
       <GrantSheet grants={flow.grants} />
+      {flow.identity !== null && shortfall !== null && (
+        <IdentityTopUp
+          walletId={walletId}
+          identity={flow.identity}
+          network={network}
+          shortfall={shortfall}
+          onClose={(applied) => {
+            setDismissed(flow.quoteError);
+            if (applied) flow.retryQuote();
+          }}
+          onReceive={() => flow.close()}
+        />
+      )}
     </>
   );
 }
