@@ -213,24 +213,25 @@ describe("pending transfers", () => {
 });
 
 describe("routes", () => {
-  it("are the five with a command; Platform → Shielded has none", () => {
+  it("are the six with a command; Platform → Shielded is a compound route", () => {
     expect(routeOf("core", "shielded")).toBe("coreToShielded");
     expect(routeOf("core", "platform")).toBe("coreToPlatform");
     expect(routeOf("shielded", "core")).toBe("shieldedToCore");
     expect(routeOf("shielded", "platform")).toBe("shieldedToPlatform");
     expect(routeOf("platform", "core")).toBe("platformToCore");
-    expect(routeOf("platform", "shielded")).toBe("unsupported");
+    expect(routeOf("platform", "shielded")).toBe("platformToShielded");
+    expect(routeOf("platform", "shielded", true)).toBe("unsupported");
     expect(routeOf("core", "core")).toBeNull();
-    expect(Object.keys(ROUTES).sort()).toEqual(["coreToPlatform", "coreToShielded", "platformToCore", "shieldedToCore", "shieldedToPlatform"]);
+    expect(Object.keys(ROUTES).sort()).toEqual(["coreToPlatform", "coreToShielded", "platformToCore", "platformToShielded", "shieldedToCore", "shieldedToPlatform"]);
     expect(MAX_DERIVE.shieldedToPlatform).toBe(shieldedSpendMax);
-    expect(unsupportedText("platform", "shielded")).toBe(TRANSFER_COPY.unsupported);
+    expect(unsupportedText("platform", "shielded", true)).toBe(TRANSFER_COPY.offOnMainnet.platformToShielded);
     for (const mainnet of [false, true]) {
       expect(unsupportedText("platform", "shielded", mainnet, true)).toBe(SHIELDED_SPENDS_COPY.shieldIn);
       expect(unsupportedText("shielded", "platform", mainnet, true)).toBe(SHIELDED_SPENDS_COPY.unavailable);
       expect(unsupportedText("core", "platform", mainnet, true)).toBe(unsupportedText("core", "platform", mainnet));
       expect(unsupportedText("platform", "shielded", mainnet, false)).toBe(unsupportedText("platform", "shielded", mainnet));
     }
-    expect(canSwap("shielded", "platform")).toBe(false);
+    expect(canSwap("shielded", "platform")).toBe(true);
   });
 
   it("on mainnet the off routes name no detour through the Dash wallet, whose move to Platform is off there too", () => {
@@ -426,15 +427,15 @@ describe("the picks", () => {
     expect([t.from, t.to]).toEqual(["shielded", "core"]);
     t.pick("to", "platform", POOLS);
     expect([t.from, t.to, t.route]).toEqual(["shielded", "platform", "shieldedToPlatform"]);
-    // Platform → Shielded has no command: no swap.
+    // Platform → Shielded is now a compound route: swap works.
     t.swap();
-    expect([t.from, t.to]).toEqual(["shielded", "platform"]);
+    expect([t.from, t.to]).toEqual(["platform", "shielded"]);
     t.pick("from", "core", POOLS);
-    expect(t.route).toBe("coreToPlatform");
+    expect(t.route).toBe("coreToShielded");
     t.swap();
-    expect(t.route).toBe("platformToCore");
+    expect(t.route).toBe("shieldedToCore");
     t.pick("to", "platform", POOLS);
-    expect([t.from, t.to]).toEqual(["core", "platform"]);
+    expect([t.from, t.to]).toEqual(["shielded", "platform"]);
   });
 });
 
@@ -907,7 +908,7 @@ describe("the sheet over the routes' flows", () => {
     t.review();
     expect(t.stepFlow()).toBe("platformToCore");
     t.pick("to", "shielded", POOLS);
-    expect([t.reviewed, move.open]).toEqual([false, false]);
+    expect([t.reviewed, move.open, t.compoundPhase]).toEqual([false, true, "move"]);
   });
 });
 
