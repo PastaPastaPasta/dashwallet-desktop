@@ -66,7 +66,7 @@ test("extra username registration and primary-name chooser: availability, credit
   await next.click();
   await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2 · Confirm");
   await expect(page.getByTestId("registration-confirm").getByRole("heading", { level: 2 })).toHaveText("Confirm your new username");
-  await expect(page.getByTestId("registration-cost")).toHaveText("Paid from your identity's credits: up to 2,000,000,000 credits");
+  await expect(page.getByTestId("registration-cost")).toHaveText("Paid from your identity's Platform balance: up to 0.02 tDASH");
   await expect(page.getByTestId("registration-accept")).toHaveCount(0);
 
   // Authorize grant and submit preorder + domain for the current identity.
@@ -120,7 +120,7 @@ for (const theme of THEMES) {
     expect(await seriousAxeViolations(page)).toEqual([]);
 
     await page.getByTestId("registration-next").click();
-    await expect(page.getByTestId("registration-cost")).toContainText("2,000,000,000 credits");
+    await expect(page.getByTestId("registration-cost")).toContainText("0.02 tDASH");
     expect(await seriousAxeViolations(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
@@ -158,7 +158,7 @@ test("contested extra username: shows voting notice, contest-fund credit preview
   // No instant-name offer sheet for an identity that already owns a username.
   await expect(page.getByTestId("instant-offer")).toHaveCount(0);
   await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2 · Confirm");
-  await expect(page.getByTestId("registration-cost")).toContainText("22,000,000,000 credits");
+  await expect(page.getByTestId("registration-cost")).toContainText("20.02 tDASH");
   await expect(page.getByTestId("registration-confirm-contested")).toBeVisible();
   await expect(page.getByTestId("registration-pay")).toBeDisabled();
 
@@ -192,7 +192,7 @@ test("insufficient credits refusal and Cancel returning to My Profile", async ({
   await page.getByTestId("registration-next").click();
   await page.getByTestId("registration-pay").click();
   await authorize(page);
-  await expect(page.getByTestId("registration-error")).toHaveText("The identity's credits do not cover this username.");
+  await expect(page.getByTestId("registration-error")).toHaveText("The identity's Platform balance does not cover this username.");
   expect(await assetLocks(page)).toBe(locksBefore);
   expect(errors).toEqual([]);
 });

@@ -7,6 +7,13 @@ import { flatten } from "./core";
 import { en } from "./en";
 
 describe("the Checking lines", () => {
+  it("never exposes the internal Platform unit name in rendered copy", () => {
+    const strings = [...flatten(en).values()].flatMap((message) =>
+      typeof message === "string" ? [message] : Object.values(message),
+    );
+    expect(strings.filter((text) => /credit/i.test(text))).toEqual([]);
+  });
+
   it("never tell the user to wait: no catalog string says we can't confirm it yet", () => {
     const texts = [...flatten(en).values()].flatMap((m) => (typeof m === "string" ? [m] : Object.values(m)));
     expect(texts.filter((m) => /can't confirm it yet/i.test(m))).toEqual([]);

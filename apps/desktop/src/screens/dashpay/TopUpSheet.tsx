@@ -7,6 +7,7 @@ import { useId } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { CostTable } from "../../api/generated/CostTable";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { ShieldedSpendQuote } from "../../api/generated/ShieldedSpendQuote";
 import type { TopUpFromPlatformQuote } from "../../api/generated/TopUpFromPlatformQuote";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
 import { useBackend, useBalance, usePlatformActivity, usePlatformAddresses, usePoolBalances } from "../../api/queries";
@@ -14,12 +15,13 @@ import { useDebounced } from "../../app/useDebounced";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
-import { creditBalance, creditCount, estimateText } from "../../dashpay/profile";
+import { creditBalance, estimateText } from "../../dashpay/profile";
 import { useTopUpQuote } from "../../dashpay/profileQueries";
-import { amountCanChange, minTopUp, outcomeText, platformAmount, PRESETS, routesToRepair, TOPUP_COPY, topUpCredits, topUpErrorText, type TopUpFlow } from "../../dashpay/topup";
+import { amountCanChange, minTopUp, outcomeText, platformAmount, PRESETS, routesToRepair, TOPUP_COPY, topUpCredits, topUpErrorText, unshieldCreditsFor, type TopUpFlow } from "../../dashpay/topup";
 import {
   canPay,
   FROM_PLATFORM_COPY,
+  FROM_SHIELDED_COPY,
   fromPlatformErrorText,
   liveOutcome,
   offersMove,
@@ -31,6 +33,7 @@ import {
   type PlatformHold,
   type SourceRow,
 } from "../../dashpay/topupSource";
+import { shieldedErrorText } from "../../shielded/flow";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -117,8 +120,9 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
   const parsed = useQuery({ queryKey: ["parseAmount", shown.unit, checked], queryFn: () => b.parseAmount(checked, shown.unit), enabled: checked !== "", staleTime: Infinity });
   const sources = useSources(walletId, network, amount, discreet);
   const platform = flow.source === "platform";
-  // Platform's own floor is the engine's (`credits.send_out_of_range`), far below Core's.
-  const min = platform ? 1 : minTopUp(costs);
+  const shielded = flow.source === "shielded";
+  // Platform's and Shielded's own floor is the engine's (`credits.send_out_of_range`), far below Core's.
+  const min = platform || shielded ? 1 : minTopUp(costs);
   const otherDuffs = choice.kind === "other" && checked === text && typeof parsed.data === "number" ? parsed.data : null;
   const otherProblem =
     choice.kind !== "other" || text === "" || checked !== text || parsed.isPending
@@ -130,8 +134,8 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
           : null;
   const max = choice.kind === "max";
   const duffs = choice.kind === "preset" ? choice.duffs : choice.kind === "other" && otherProblem === null ? otherDuffs : null;
-  // From Platform the identity gains the amount itself; Platform's fee is taken besides it.
-  const buys = (d: number) => (costs ? estimateText(platform ? BigInt(d) * CREDITS_PER_DUFF : topUpCredits(d, costs), costs) : null);
+  // From Platform or Shielded the identity gains the amount itself; the fee is taken besides it.
+  const buys = (d: number) => (costs ? estimateText(platform || shielded ? BigInt(d) * CREDITS_PER_DUFF : topUpCredits(d, costs), costs) : null);
   const payable = canPay(sources.rows, flow.source);
   return (
     <form
@@ -234,7 +238,7 @@ function ConfirmStep({ flow, walletId, costs, amount, discreet }: { flow: TopUpF
               </dd>
             </div>
           </dl>
-          {costs && <p className="sheet-text">{TOPUP_COPY.confirm.adds(creditCount(q.credits), estimateText(q.credits, costs))}</p>}
+          {costs && <p className="sheet-text">{TOPUP_COPY.confirm.adds(amount(Number(BigInt(q.credits) / BigInt(costs.creditsPerDuff))), estimateText(q.credits, costs))}</p>}
         </>
       )}
       <div className="sheet-actions">
@@ -316,6 +320,70 @@ function PlatformConfirmStep({ flow, walletId, name, amount, discreet, masked }:
   );
 }
 
+/** Shielded top-up step 1: quote the unshield to Platform, show the quote, Confirm & pay. */
+function ShieldedConfirmStep({ flow, walletId, name, amount }: { flow: TopUpFlow; walletId: string; name: string; amount: (duffs: number) => string }) {
+  useT();
+  const b = useBackend();
+  const credits = flow.duffs !== null ? unshieldCreditsFor(flow.duffs) : "0";
+  const quote = useQuery<ShieldedSpendQuote>({
+    queryKey: ["dashpay", "unshieldToPlatformQuote", walletId, credits],
+    queryFn: () => b.unshieldToPlatformQuote(walletId, credits, null),
+    enabled: flow.duffs !== null,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const q = quote.isSuccess && !quote.isFetching ? quote.data : undefined;
+  const creditsAmount = (c: string) => amount(creditsToDuffs(c));
+  return (
+    <>
+      {quote.isError ? (
+        <p className="form-problem" role="alert" data-testid="topup-quote-error">
+          {shieldedErrorText(quote.error, creditsAmount, amount, "toPlatform")}
+        </p>
+      ) : !q ? (
+        <p className="sheet-text" role="status">
+          {TOPUP_COPY.confirm.quoting}
+        </p>
+      ) : (
+        <>
+          <p className="sheet-text topup-platform-message" data-testid="topup-shielded-message">
+            {FROM_SHIELDED_COPY.confirm(amount(flow.duffs ?? 0), name, creditsAmount(q.feeCredits))}
+          </p>
+          <dl className="detail-list topup-quote" data-testid="topup-quote">
+            <div className="detail-row">
+              <dt className="detail-label">{FROM_SHIELDED_COPY.amount}</dt>
+              <dd className="detail-value">
+                <bdi dir="ltr">{creditsAmount(q.credits)}</bdi>
+              </dd>
+            </div>
+            <div className="detail-row">
+              <dt className="detail-label">{FROM_SHIELDED_COPY.fee}</dt>
+              <dd className="detail-value">
+                <bdi dir="ltr">{creditsAmount(q.feeCredits)}</bdi>
+              </dd>
+            </div>
+            <div className="detail-row topup-total">
+              <dt className="detail-label">{FROM_SHIELDED_COPY.total}</dt>
+              <dd className="detail-value">
+                <bdi dir="ltr">{creditsAmount(q.totalCredits)}</bdi>
+              </dd>
+            </div>
+          </dl>
+        </>
+      )}
+      <div className="sheet-actions">
+        <DashButton variant="tintedGray" size="large" data-testid="topup-back" disabled={flow.running} onClick={() => flow.back()}>
+          {TOPUP_COPY.confirm.back}
+        </DashButton>
+        <DashButton variant="filledBlue" size="large" data-testid="topup-pay" disabled={!q || flow.running} onClick={() => q && void flow.payFromShielded(q.grant)}>
+          {TOPUP_COPY.confirm.pay}
+        </DashButton>
+      </div>
+    </>
+  );
+}
+
 export function TopUpSheet({ flow, walletId, network, costs, name }: { flow: TopUpFlow; walletId: string; network: NetworkInfo; costs: CostTable | undefined; name: string }) {
   useT();
   useModel(flow);
@@ -328,23 +396,26 @@ export function TopUpSheet({ flow, walletId, network, costs, name }: { flow: Top
   const { step } = flow;
   const balance = (credits: string) => creditBalance(credits, costs, discreet, amount, shown.masked());
   // A top-up from Platform answered `pending` may since have failed by height: Activity says.
-  const fromPlatform = step === "done" && flow.platformOutcome ? platformOutcomeText(liveOutcome(flow.platformOutcome, activity.data), balance, maxMasked(discreet, flow.duffs === null, shown.masked())) : null;
-  const done = fromPlatform ?? (step === "done" && flow.outcome ? outcomeText(flow.outcome, balance) : null);
-  const errorText = flow.source === "platform" ? fromPlatformErrorText : topUpErrorText;
+  const fromPlatform = step === "done" && flow.platformOutcome ? platformOutcomeText(liveOutcome(flow.platformOutcome, activity.data), balance, (d) => amount(d), maxMasked(discreet, flow.duffs === null, shown.masked())) : null;
+  const done = fromPlatform ?? (step === "done" && flow.outcome ? outcomeText(flow.outcome, balance, amount) : null);
+  const errorText = flow.source === "platform" || flow.shieldedPhase === "platformTopUp" ? fromPlatformErrorText : flow.source === "shielded" ? (e: unknown, a: (d: number) => string, _discreet?: boolean) => shieldedErrorText(e, (c: string) => a(creditsToDuffs(c)), a, "toPlatform") : topUpErrorText;
+  const shieldedUnshield = flow.source === "shielded" && flow.shieldedPhase !== "platformTopUp";
+  const shieldedPlatform = flow.source === "shielded" && flow.shieldedPhase === "platformTopUp";
   return (
     <>
       <Sheet title={TOPUP_COPY.title} width="small" testId="topup-sheet" onClose={() => flow.close()}>
-        <div data-testid="topup-body" data-step={step} data-source={flow.source} data-outcome={flow.platformOutcome?.state ?? flow.outcome?.state.kind}>
+        <div data-testid="topup-body" data-step={step} data-source={flow.source} data-phase={flow.shieldedPhase ?? undefined} data-outcome={flow.platformOutcome?.state ?? flow.outcome?.state.kind}>
           {step === "amount" && <AmountStep flow={flow} walletId={walletId} costs={costs} network={network} amount={amount} discreet={discreet} />}
-          {step === "confirm" && flow.source === "platform" && <PlatformConfirmStep flow={flow} walletId={walletId} name={name} amount={amount} discreet={discreet} masked={shown.masked()} />}
-          {step === "confirm" && flow.source !== "platform" && <ConfirmStep flow={flow} walletId={walletId} costs={costs} amount={amount} discreet={discreet} />}
+          {step === "confirm" && shieldedUnshield && <ShieldedConfirmStep flow={flow} walletId={walletId} name={name} amount={amount} />}
+          {step === "confirm" && (flow.source === "platform" || shieldedPlatform) && <PlatformConfirmStep flow={flow} walletId={walletId} name={name} amount={amount} discreet={discreet} masked={shown.masked()} />}
+          {step === "confirm" && flow.source === "core" && <ConfirmStep flow={flow} walletId={walletId} costs={costs} amount={amount} discreet={discreet} />}
           {step === "running" && (
             <div role="status" className="topup-running">
               <p className="topup-title">
-                {TOPUP_COPY.running.title}
+                {shieldedUnshield ? FROM_SHIELDED_COPY.running.title : TOPUP_COPY.running.title}
                 <span className="spinner" aria-hidden="true" />
               </p>
-              <p className="sheet-text">{TOPUP_COPY.running.text}</p>
+              <p className="sheet-text">{shieldedUnshield ? FROM_SHIELDED_COPY.running.text : TOPUP_COPY.running.text}</p>
             </div>
           )}
           {done && (

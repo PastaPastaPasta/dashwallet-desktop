@@ -278,6 +278,7 @@ async fn standing(
         minimum: None,
         remaining: &remaining,
         remainder_floor: Some(floor),
+        unspent: &std::collections::HashSet::new(),
     };
     let Some(listed) = locks::classify(kind, &lock, &ev) else {
         let done = match used.contains(&outpoint) {

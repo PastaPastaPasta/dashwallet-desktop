@@ -11,6 +11,8 @@ import type { PlatformActivity } from "../api/generated/PlatformActivity";
 import type { ShieldedActivity } from "../api/generated/ShieldedActivity";
 import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
 import { creditsToDuffs } from "../api/pending";
+import type { RowDecor } from "../components/history";
+import { contactName, isProblem, TxTitle } from "../format/tx";
 import { t } from "../i18n";
 import { pendingDispatchLabel } from "../transfer/dispatch";
 
@@ -25,7 +27,7 @@ export const SourceRowText = {
   moveToCore: "Moved to Dash wallet",
   platformSend: "Sent to a Platform address",
   /** A top-up of the wallet's own identity paid from the Platform addresses. */
-  toIdentity: "Credit top-up from Platform",
+  toIdentity: "Platform top-up",
   /** "Add from Dash wallet": the lock of the Core coins and what Platform added for it. */
   fromCore: "Moved from Dash wallet",
   /** An unshield to this wallet's own Platform address, seen from the address (C-routes D-C1). */
@@ -248,4 +250,30 @@ export function mergeActivity(rows: TxRow[], more: boolean, extra: TxRow[]): TxR
   const shown = oldest === null ? extra : extra.filter((r) => at(r) >= oldest);
   // Stable: on a tie the Core row stays first.
   return shown.length === 0 ? rows : [...rows, ...shown].sort(newestFirst);
+}
+
+const decorateSource = (row: ActivityRow): RowDecor => {
+  const source = rowSource(row);
+  if (!source) return {};
+  const replaced = isReplacedRow(row);
+  const party = contactName(row.counterparty);
+  return {
+    title: activityRowTitle(row),
+    ...(party ? { party } : {}),
+    tag: SOURCE_TAG[source],
+    ...(replaced ? { note: SourceRowText.replaced, hideAmount: true } : isSettledUnknownRow(row) ? (row.amount === 0 ? { hideAmount: true } : {}) : isMayLandRow(row) ? { note: SourceRowText.mayLand } : {}),
+  };
+};
+
+export function pendingShieldDispatches(status: ShieldedStatus | null | undefined, isError: boolean): Map<string, PendingDispatch> {
+  if (isError || !status) return new Map();
+  return new Map(status.pendingShields.map((lock) => [lock.txid, lock.pendingDispatch ?? "queued"]));
+}
+
+export function decorateActivityRow(row: ActivityRow, pendingShields: ReadonlyMap<string, PendingDispatch>): RowDecor {
+  const dispatch = pendingShields.get(row.txid);
+  if (row.txType === "assetLock" && dispatch !== undefined && !isProblem(row.status)) {
+    return { title: pendingDispatchLabel(dispatch), note: TxTitle.chipPending };
+  }
+  return decorateSource(row);
 }

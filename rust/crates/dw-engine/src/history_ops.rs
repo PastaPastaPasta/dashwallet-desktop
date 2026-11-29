@@ -20,8 +20,8 @@ use platform_wallet::PlatformWalletInfo;
 use platform_wallet::changeset::PlatformWalletPersistence;
 
 use crate::history::{
-    AddressChain, ChainView, HistoryPage, HistoryQuery, Labels, Owned, TxDetail, detail_of, page,
-    records_of, username_purposes, validate_query,
+    AddressChain, ChainView, HistoryPage, HistoryQuery, Labels, Owned, TxDetail, TxEntry,
+    detail_of, page, records_of, username_purposes, validate_query,
 };
 use crate::platform::attribution::Payees;
 use crate::session::{Manager, WALLET_DB_FILE};
@@ -551,9 +551,9 @@ impl ViewParts {
 fn claim_choice(
     h: &crate::history::WalletHistory,
     sent: &crate::tx_actions::Sent,
-    chainlock: Option<u32>,
+    proves_final: impl Fn(&TxEntry) -> bool,
 ) -> (Vec<(OutPoint, Txid)>, HashSet<Txid>) {
-    let mut claims = crate::history::unmined_own_spends(&h.txs, sent, chainlock);
+    let mut claims = crate::history::unmined_own_spends(&h.txs, sent, proves_final);
     // An incomplete load still claims an unlocked payment (#1221). A locked
     // one keeps the hold the history already applies without a claim.
     if h.load_incomplete {
@@ -622,24 +622,64 @@ fn revived_marks(
     Some((sent, revived))
 }
 
-/// Stores `lock` for `wallet` when its store holds `txid`'s record out of a
-/// block, or holds none and `recordless` (the payment the history holds
-/// from its sent mark alone): the history load reads that record, or the
-/// mark's entry, locked. False when the store failed.
+enum StoredLock {
+    MissingRecord,
+    Mined,
+    Saved,
+}
+
+#[cfg(test)]
+pub(crate) mod lock_index_fault {
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+
+    static ARMED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    pub(crate) fn arm(db_path: &Path) {
+        ARMED.lock().unwrap().push(db_path.to_path_buf());
+    }
+
+    pub(crate) fn take(db_path: &Path) -> bool {
+        let mut armed = ARMED.lock().unwrap();
+        let found = armed.iter().position(|p| p == db_path);
+        found.map(|i| armed.remove(i)).is_some()
+    }
+}
+
 async fn store_lock(
     live: &crate::session::Live,
     wallet: WalletId,
     txid: Txid,
-    lock: InstantLock,
+    lock: &InstantLock,
     recordless: bool,
-) -> bool {
-    use platform_wallet::changeset::PlatformWalletPersistence;
-    let (persister, store) = (Arc::clone(&live.persister), Arc::clone(&live.store));
-    let stored = tokio::task::spawn_blocking(move || {
-        match persister.get_core_tx_record(wallet.0, &txid)? {
-            Some(record) if record.block_info().is_none() => {}
-            None if recordless => {}
-            _ => return Ok(false),
+) -> Result<StoredLock, EngineError> {
+    let (persister, store, appdb, lock) = (
+        Arc::clone(&live.persister),
+        Arc::clone(&live.store),
+        Arc::clone(&live.appdb),
+        lock.clone(),
+    );
+    tokio::task::spawn_blocking(move || {
+        let storage = |e: platform_wallet::changeset::PersistenceError| {
+            EngineError::Storage(format!("storing InstantSend lock: {e}"))
+        };
+        match persister
+            .get_core_tx_record(wallet.0, &txid)
+            .map_err(storage)?
+        {
+            Some(record) if record.block_info().is_some() => return Ok(StoredLock::Mined),
+            Some(_) => {}
+            None if !recordless
+                && !crate::tx_actions::has_recordless_lock_mark(
+                    &appdb,
+                    wallet,
+                    txid,
+                    store.is_unloaded(&wallet.0),
+                )? =>
+            {
+                return Ok(StoredLock::MissingRecord);
+            }
+            None => {}
         }
         let changeset = platform_wallet::changeset::PlatformWalletChangeSet {
             core: Some(platform_wallet::changeset::CoreChangeSet {
@@ -648,16 +688,11 @@ async fn store_lock(
             }),
             ..Default::default()
         };
-        store.store(wallet.0, changeset)?;
-        store.flush(wallet.0)?;
-        Ok::<_, platform_wallet::changeset::PersistenceError>(true)
+        store.store(wallet.0, changeset).map_err(storage)?;
+        store.flush(wallet.0).map_err(storage)?;
+        Ok(StoredLock::Saved)
     })
-    .await;
-    let ok = matches!(stored, Ok(Ok(_)));
-    if !ok {
-        tracing::warn!(%wallet, %txid, ?stored, "could not store an InstantSend lock no event named");
-    }
-    ok
+    .await?
 }
 
 /// A wallet's stored history and the payments this app sent, read before
@@ -735,7 +770,7 @@ impl NetworkSession {
     /// Fills the history store at open: persisted records first (they
     /// include chainlocked transactions platform-wallet no longer keeps in
     /// memory), then the in-memory records, then first-seen times.
-    pub(crate) async fn load_history(&self) -> Result<(), EngineError> {
+    pub(crate) async fn load_history(self: &Arc<Self>) -> Result<(), EngineError> {
         let ids: Vec<WalletId> = self
             .manager()?
             .list_wallet_ids_blocking()
@@ -746,7 +781,10 @@ impl NetworkSession {
     }
 
     /// [`Self::load_history`] for some wallets (a wallet just loaded).
-    pub(crate) async fn load_history_for(&self, ids: Vec<WalletId>) -> Result<(), EngineError> {
+    pub(crate) async fn load_history_for(
+        self: &Arc<Self>,
+        ids: Vec<WalletId>,
+    ) -> Result<(), EngineError> {
         #[cfg(test)]
         let fail = (self.hub.fail_history_read).swap(false, std::sync::atomic::Ordering::SeqCst);
         #[cfg(not(test))]
@@ -1200,7 +1238,7 @@ impl NetworkSession {
     /// stored transaction, and `orphan_exempt` ([`LoadedHistory`]), for the
     /// orphans.
     async fn restore_unmined_spends(
-        &self,
+        self: &Arc<Self>,
         manager: &Manager,
         wallet: WalletId,
         sent: &crate::tx_actions::Sent,
@@ -1212,18 +1250,25 @@ impl NetworkSession {
             self.hub
                 .history
                 .with_wallet(wallet, |h| h.claim_marks = None);
-            self.apply_spend_claims(manager, wallet, |_, _| (Vec::new(), HashSet::new()))
-                .await;
+            self.apply_spend_claims(manager, wallet, BTreeSet::new(), |_, _| {
+                (Vec::new(), HashSet::new())
+            })
+            .await;
+            self.replay_locks(wallet).await;
             self.refresh_held(manager, wallet).await;
             return;
         }
         let (mut candidates, mut own) = (Vec::new(), None);
-        self.apply_spend_claims(manager, wallet, |core, chainlock| {
+        let heights = self
+            .hub
+            .history
+            .read(&wallet, crate::history::rival_heights);
+        self.apply_spend_claims(manager, wallet, heights, |core, proves_final| {
             self.hub.history.with_wallet(wallet, |h| {
                 for t in core.instant_send_locks() {
                     h.set_instant_locked(t);
                 }
-                let choice = claim_choice(h, sent, chainlock);
+                let choice = claim_choice(h, sent, proves_final);
                 own = (core.metadata.last_applied_chain_lock.as_ref())
                     .map(|c| (c.block_height, c.block_hash));
                 candidates =
@@ -1234,6 +1279,7 @@ impl NetworkSession {
             })
         })
         .await;
+        self.replay_locks(wallet).await;
         if !complete {
             tracing::warn!(%wallet, "history load incomplete: no sent mark settled");
             self.refresh_held(manager, wallet).await;
@@ -1256,19 +1302,181 @@ impl NetworkSession {
         }
     }
 
+    /// Indexes the unmined transaction keys a closed wallet can match
+    /// without accessing an unreadable record or taking its abandon gate.
+    pub(crate) async fn index_closed_lock_targets(
+        &self,
+        wallet: WalletId,
+    ) -> Result<(), EngineError> {
+        self.hub.begin_closed_lock_index(wallet);
+        #[cfg(test)]
+        if lock_index_fault::take(&self.data_dir().join(WALLET_DB_FILE)) {
+            return Err(EngineError::Storage(
+                "listing closed-wallet InstantSend targets".into(),
+            ));
+        }
+        let appdb = self.live()?.appdb;
+        let path = self.data_dir().join(WALLET_DB_FILE);
+        let (records, marks) = tokio::task::spawn_blocking(move || {
+            let records = (|| -> Result<HashSet<Txid>, rusqlite::Error> {
+                let conn = rusqlite::Connection::open_with_flags(
+                    path,
+                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                )?;
+                conn.busy_timeout(std::time::Duration::from_secs(5))?;
+                let mut stmt = conn.prepare(
+                    "SELECT txid FROM core_transactions WHERE wallet_id = ?1 AND height IS NULL AND record_blob IS NOT NULL",
+                )?;
+                let rows = stmt.query_map([wallet.0.as_slice()], |r| r.get::<_, Vec<u8>>(0))?;
+                rows.filter_map(|row| match row {
+                    Ok(bytes) => Txid::from_slice(&bytes).ok().map(Ok),
+                    Err(e) => Some(Err(e)),
+                }).collect()
+            })();
+            (records, crate::tx_actions::lock_mark_ids(&appdb, wallet))
+        }).await?;
+        let targets = records
+            .as_ref()
+            .into_iter()
+            .chain(marks.as_ref())
+            .flatten()
+            .copied()
+            .collect();
+        let complete = records.is_ok() && marks.is_ok();
+        self.hub
+            .index_closed_lock_targets(wallet, targets, complete);
+        records.map_err(|e| {
+            EngineError::Storage(format!("listing closed-wallet InstantSend targets: {e}"))
+        })?;
+        marks?;
+        Ok(())
+    }
+
+    /// Preserve the locks already buffered before retrying a wallet open
+    /// that may finish an older abandon.
+    pub(crate) async fn persist_pending_locks_before_open(
+        &self,
+        live: &crate::session::Live,
+        wallet: WalletId,
+    ) -> Result<(), EngineError> {
+        for lock in self.hub.pending_locks_for_open(wallet) {
+            store_lock(live, wallet, lock.txid, &lock, false).await?;
+        }
+        Ok(())
+    }
+
+    /// Persists locks accepted before shutdown while both stores are open.
+    /// One that can't be stored is saved in the app database for the next
+    /// start ([`Self::store_saved_locks`]).
+    pub(crate) async fn drain_pending_locks(&self) {
+        for (wallet, lock, mut recordless) in self.hub.seal_lock_delivery() {
+            let txid = lock.txid;
+            let Err(error) = self
+                .rerun_locked_claim(wallet, txid, &lock, &mut recordless)
+                .await
+            else {
+                continue;
+            };
+            let saved = match self.live() {
+                Ok(live) => {
+                    let appdb = Arc::clone(&live.appdb);
+                    tokio::task::spawn_blocking(move || {
+                        crate::tx_actions::save_pending_lock(&appdb, wallet, &lock, recordless)
+                    })
+                    .await
+                    .map_err(EngineError::from)
+                    .and_then(|r| r.map_err(|e| EngineError::Storage(e.to_string())))
+                }
+                Err(e) => Err(e),
+            };
+            match saved {
+                Ok(()) => {
+                    tracing::warn!(%wallet, %txid, %error, "could not persist an accepted InstantSend lock during close; saved for the next start");
+                }
+                Err(saving) => {
+                    tracing::error!(%wallet, %txid, %error, %saving, "could not persist or save an accepted InstantSend lock during close");
+                }
+            }
+        }
+    }
+
+    /// Stores the locks a close saved instead ([`Self::drain_pending_locks`])
+    /// before any wallet's history loads; returns those still not stored,
+    /// whose saved copies stay for the next start.
+    pub(crate) async fn store_saved_locks(&self, wallets: Vec<WalletId>) -> Vec<InstantLock> {
+        let Ok(live) = self.live() else {
+            return Vec::new();
+        };
+        let appdb = Arc::clone(&live.appdb);
+        let saved = tokio::task::spawn_blocking(move || {
+            (wallets.into_iter())
+                .flat_map(|wallet| {
+                    (crate::tx_actions::saved_pending_locks(&appdb, wallet).into_iter())
+                        .map(move |(lock, recordless)| (wallet, lock, recordless))
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        let mut failed = Vec::new();
+        for (wallet, lock, recordless) in saved {
+            let txid = lock.txid;
+            // The drain's claim choice isn't rerun: a durable mark of the
+            // payment stores the lock without its record.
+            let appdb = Arc::clone(&live.appdb);
+            let marked = tokio::task::spawn_blocking(move || {
+                crate::tx_actions::has_recordless_lock_mark(&appdb, wallet, txid, true)
+            })
+            .await;
+            let Ok(Ok(marked)) = marked else {
+                tracing::warn!(%wallet, %txid, "could not read the marks of a saved InstantSend lock");
+                failed.push(lock);
+                continue;
+            };
+            if let Err(error) = store_lock(&live, wallet, txid, &lock, recordless || marked).await {
+                tracing::warn!(%wallet, %txid, %error, "could not store a saved InstantSend lock");
+                failed.push(lock);
+                continue;
+            }
+            let appdb = Arc::clone(&live.appdb);
+            let dropped = tokio::task::spawn_blocking(move || {
+                crate::tx_actions::drop_saved_pending_lock(&appdb, wallet, txid)
+            })
+            .await;
+            if !matches!(dropped, Ok(Ok(()))) {
+                tracing::warn!(%wallet, %txid, "could not drop a stored InstantSend lock's saved copy");
+            }
+        }
+        failed
+    }
+
     /// Hands the hub what follows a lock that wallets learned of without an
-    /// event of theirs ([`Self::rerun_locked_claims`]).
+    /// event of theirs ([`Self::rerun_locked_claim`]).
     pub(crate) fn attach_lock_rerun(self: &Arc<Self>) {
+        let Ok(live) = self.live() else {
+            return;
+        };
         let weak = Arc::downgrade(self);
         let rt = self.rt.clone();
         #[cfg(test)]
         let hub = Arc::downgrade(&self.hub);
-        self.hub
-            .attach_lock_rerun(Box::new(move |txid, lock, wallets| {
+        self.hub.attach_lock_rerun(
+            &live.store,
+            Box::new(move |txid, lock, wallets| {
                 let task = weak.clone();
                 let run = rt.spawn(async move {
                     if let Some(session) = task.upgrade() {
-                        session.rerun_locked_claims(txid, lock, wallets).await;
+                        for wallet in wallets {
+                            if let Ok(_op) = session.enter().await {
+                                if session.hub.closed_lock_index_incomplete(&wallet)
+                                    && let Err(error) =
+                                        session.index_closed_lock_targets(wallet).await
+                                {
+                                    tracing::warn!(%wallet, %error, "could not index all closed-wallet InstantSend targets");
+                                }
+                                session.run_lock(wallet, txid, &lock).await;
+                            }
+                        }
                     }
                 });
                 #[cfg(test)]
@@ -1280,72 +1488,158 @@ impl NetworkSession {
                 }
                 #[cfg(not(test))]
                 drop(run);
-            }));
+            }),
+        );
     }
 
-    /// `txid`'s InstantSend lock reached `wallets`' histories with no event
-    /// of theirs (#828): each chooses again, under the guard that installs
-    /// them, the spend claims of the payments the lock can revive (`txid`
-    /// and its unlocked descendants out of a block) as its last load would
-    /// have with the lock known, from that load's sent marks still held and
-    /// not dropped since, and stores the lock for the next load. A wallet whose
-    /// last load restored no claim chooses none. A lock whose store failed
-    /// runs again at the next lock heard while the history still shows it;
-    /// the session's end or the wallet's unload drops it.
-    async fn rerun_locked_claims(&self, txid: Txid, lock: InstantLock, wallets: Vec<WalletId>) {
-        let Ok(live) = self.live() else {
+    async fn replay_locks(self: &Arc<Self>, wallet: WalletId) {
+        for (txid, lock) in self.hub.take_loading_locks(wallet) {
+            if self.hub.replay_pending_lock(wallet, txid, &lock) {
+                self.run_lock(wallet, txid, &lock).await;
+            }
+        }
+    }
+
+    async fn run_lock(self: &Arc<Self>, wallet: WalletId, txid: Txid, lock: &InstantLock) {
+        if !self.attempt_lock(wallet, txid, lock, false).await {
             return;
+        }
+        let session = Arc::downgrade(self);
+        self.rt.spawn(async move {
+            while let Some(open) = session.upgrade() {
+                match open.hub.take_due_lock_retries() {
+                    crate::events::LockRetries::Ready(retries) => {
+                        for (wallet, lock, recordless) in retries {
+                            let Ok(_op) = open.enter().await else {
+                                return;
+                            };
+                            open.attempt_lock(wallet, lock.txid, &lock, recordless)
+                                .await;
+                        }
+                    }
+                    crate::events::LockRetries::Wait(at) => {
+                        drop(open);
+                        tokio::time::sleep_until(at).await;
+                    }
+                    crate::events::LockRetries::Done => return,
+                }
+            }
+        });
+    }
+
+    fn lock_retry_at(&self) -> tokio::time::Instant {
+        #[cfg(not(test))]
+        let delay = std::time::Duration::from_secs(30);
+        #[cfg(test)]
+        let delay = std::time::Duration::from_millis(
+            self.hub
+                .lock_retry_millis
+                .load(std::sync::atomic::Ordering::SeqCst),
+        );
+        tokio::time::Instant::now() + delay
+    }
+
+    async fn attempt_lock(
+        &self,
+        wallet: WalletId,
+        txid: Txid,
+        lock: &InstantLock,
+        mut recordless: bool,
+    ) -> bool {
+        let Err(error) = self
+            .process_pending_lock(wallet, txid, lock, &mut recordless)
+            .await
+        else {
+            return false;
         };
+        let (start, first) =
+            self.hub
+                .queue_lock_retry(wallet, txid, recordless, self.lock_retry_at());
+        if first {
+            tracing::warn!(%wallet, %txid, %error, "could not store an InstantSend lock; will retry");
+        }
+        start
+    }
+
+    async fn process_pending_lock(
+        &self,
+        wallet: WalletId,
+        txid: Txid,
+        lock: &InstantLock,
+        recordless: &mut bool,
+    ) -> Result<(), EngineError> {
+        loop {
+            self.rerun_locked_claim(wallet, txid, lock, recordless)
+                .await?;
+            if self.hub.finish_pending_lock(wallet, txid) {
+                return Ok(());
+            }
+        }
+    }
+
+    async fn rerun_locked_claim(
+        &self,
+        wallet: WalletId,
+        txid: Txid,
+        lock: &InstantLock,
+        recordless: &mut bool,
+    ) -> Result<(), EngineError> {
+        let live = self.live()?;
         let history = &self.hub.history;
-        let mut runs = self.hub.take_unstored_locks();
-        runs.retain(|(wallet, txid), _| {
-            history.read_wallet(wallet, |h| {
+        let _abandon = self.abandon_gate(wallet).write_owned().await;
+        let abandoned_copy = history.read_wallet(&wallet, |h| {
+            (h.txs.get(&txid)).is_some_and(|e| e.abandoned && e.context.block_info().is_none())
+                && !h.drops.contains_key(&txid)
+        });
+        // A stored record or abandon mark must have its lock before the
+        // next load can observe the newly installed claims.
+        *recordless |= abandoned_copy;
+        let stored = store_lock(&live, wallet, txid, lock, *recordless).await?;
+        let active = || {
+            history.read_wallet(&wallet, |h| {
                 h.loaded
-                    && (h.txs.get(txid)).is_some_and(|e| {
+                    && (h.txs.get(&txid)).is_some_and(|e| {
                         e.context.block_info().is_none() && crate::history::instant_locked(e)
                     })
             })
-        });
-        runs.extend(wallets.into_iter().map(|w| ((w, txid), lock.clone())));
-        for ((wallet, txid), lock) in runs {
-            let current = self
-                .appdb_op(move |db| Ok(crate::tx_actions::read_sent(db, wallet)))
-                .await;
-            let current: Option<HashSet<Txid>> = match current {
-                Ok((sent, read)) if read != crate::tx_actions::SentRead::Failed => {
-                    Some(sent.into_keys().collect())
-                }
-                _ => {
-                    tracing::warn!(%wallet, %txid, "sent marks unread: the load's are used after a lock");
-                    None
-                }
-            };
-            let current = current.as_ref();
-            let mut claimants = BTreeSet::new();
-            if history.read_wallet(&wallet, |h| revived_marks(h, txid, current).is_some()) {
-                claimants = self
-                    .apply_spend_claims(&live.manager, wallet, |_, chainlock| {
-                        history.with_wallet(wallet, |h| match revived_marks(h, txid, current) {
-                            Some((sent, revived)) => {
-                                let (mut claims, locked) = claim_choice(h, &sent, chainlock);
-                                claims.retain(|(_, spender)| revived.contains(spender));
-                                (claims, locked)
-                            }
-                            None => (Vec::new(), HashSet::new()),
-                        })
-                    })
-                    .await;
-            }
-            // With no record, the lock is stored only for a payment it
-            // gave a claim to, one that isn't abandoned (#832).
-            let recordless = claimants.contains(&txid)
-                && history.read_wallet(&wallet, |h| {
-                    (h.txs.get(&txid)).is_some_and(|e| !e.abandoned)
-                });
-            if !store_lock(&live, wallet, txid, lock.clone(), recordless).await {
-                self.hub.note_unstored_lock(wallet, txid, lock);
-            }
+        };
+        if matches!(stored, StoredLock::Mined) || !active() {
+            return Ok(());
         }
+        let current = self
+            .appdb_op(move |db| Ok(crate::tx_actions::read_sent(db, wallet)))
+            .await;
+        let current: Option<HashSet<Txid>> = match current {
+            Ok((sent, read)) if read != crate::tx_actions::SentRead::Failed => {
+                Some(sent.into_keys().collect())
+            }
+            _ => {
+                tracing::warn!(%wallet, %txid, "sent marks unread: the load's are used after a lock");
+                None
+            }
+        };
+        let current = current.as_ref();
+        if !history.read_wallet(&wallet, |h| revived_marks(h, txid, current).is_some()) {
+            return Ok(());
+        }
+        let heights = history.read(&wallet, crate::history::rival_heights);
+        let claimants = self
+            .apply_spend_claims(&live.manager, wallet, heights, |_, proves_final| {
+                history.with_wallet(wallet, |h| match revived_marks(h, txid, current) {
+                    Some((sent, revived)) => {
+                        let (mut claims, locked) = claim_choice(h, &sent, proves_final);
+                        claims.retain(|(_, spender)| revived.contains(spender));
+                        (claims, locked)
+                    }
+                    None => (Vec::new(), HashSet::new()),
+                })
+            })
+            .await;
+        if matches!(stored, StoredLock::MissingRecord) && claimants.contains(&txid) {
+            *recordless = true;
+            store_lock(&live, wallet, txid, lock, true).await?;
+        }
+        Ok(())
     }
 
     /// [`crate::history::proven_settled`] against the SPV header chain,
@@ -1416,8 +1710,8 @@ impl NetworkSession {
     }
 
     /// Restores the claims `select` chooses, given the wallet and the best
-    /// ChainLock height any loaded wallet applied or SPV reported (one
-    /// applied while this wallet was closed counts), under the write lock
+    /// ChainLock backed by the active headers (one applied while this
+    /// wallet was closed counts), under the write lock
     /// that installs them, as key-wallet spent-output claims of `wallet`. A
     /// claimed coin the wallet still holds (a block processed for a wallet
     /// opened later before its claims were set, or a store written while
@@ -1427,13 +1721,14 @@ impl NetworkSession {
     /// good, as the wallet's open read them (`tx_actions::dropped_holds`),
     /// are claimed with no claimant, as the drops left them. Returns the
     /// payments given a claim.
-    pub(crate) async fn apply_spend_claims(
+    async fn apply_spend_claims(
         &self,
         manager: &Manager,
         wallet: WalletId,
+        rival_heights: BTreeSet<u32>,
         select: impl FnOnce(
             &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
-            Option<u32>,
+            &dyn Fn(&TxEntry) -> bool,
         ) -> (Vec<(OutPoint, Txid)>, HashSet<Txid>),
     ) -> BTreeSet<Txid> {
         let Ok(live) = self.live() else {
@@ -1450,17 +1745,37 @@ impl NetworkSession {
             pause.release.notified().await;
         }
         let wm = manager.wallet_manager_arc();
+        let truncations = self.hub.truncations();
+        let chainlock = if rival_heights.is_empty() {
+            None
+        } else {
+            let wm = wm.read().await;
+            (wm.get_all_wallet_infos().values())
+                .filter_map(|info| info.core_wallet.metadata.last_applied_chain_lock.as_ref())
+                .map(|cl| (cl.block_height, cl.block_hash))
+                .chain(self.hub.best_chainlock())
+                .max_by_key(|(height, _)| *height)
+        };
+        let headers = match chainlock {
+            Some(cl) => self.headers_under(cl, rival_heights).await,
+            None => None,
+        };
         let mut wm = wm.write().await;
-        let chainlock = (wm.get_all_wallet_infos().values())
-            .filter_map(applied_chainlock)
-            .max()
-            .max(self.hub.tracker().chainlock_height())
-            .max(self.hub.best_chainlock().map(|(h, _)| h));
+        let headers = headers.filter(|_| self.hub.truncations() == truncations);
+        let proves_final = |entry: &TxEntry| {
+            (entry.context.block_info().zip(headers.as_ref())).is_some_and(|(block, headers)| {
+                crate::history::proven_final(
+                    (block.height(), block.block_hash()),
+                    chainlock,
+                    headers,
+                )
+            })
+        };
         let Some(info) = wm.get_wallet_info_mut(&wallet.0) else {
             return BTreeSet::new();
         };
         let core = &mut info.core_wallet;
-        let (claims, locked) = select(core, chainlock);
+        let (claims, locked) = select(core, &proves_final);
         let claims = claims.as_slice();
         if claims.is_empty() && holds.is_empty() {
             return BTreeSet::new();
@@ -1468,16 +1783,11 @@ impl NetworkSession {
         (self.hub.history).with_wallet(wallet, |h| {
             h.claimed_at_load.extend(claims.iter().map(|c| c.1))
         });
-        // A block this process saw spend a claimed coin mined the payment or
-        // beat it: either way it claims nothing. Only a block the ChainLock
-        // covers beats an InstantSend-locked one.
+        // Observations carry only a height. A lock needs the rival's
+        // proven block hash, which the claim choice already checked.
         let observed = core.observed_spent_outpoints();
         let beaten: BTreeSet<Txid> = (claims.iter())
-            .filter(|(o, t)| {
-                observed
-                    .get(o)
-                    .is_some_and(|h| !locked.contains(t) || chainlock.is_some_and(|cl| cl >= *h))
-            })
+            .filter(|(o, t)| observed.contains_key(o) && !locked.contains(t))
             .map(|(_, t)| *t)
             .collect();
         let restore: Vec<(OutPoint, Option<Txid>)> = (claims.iter())
@@ -1624,11 +1934,12 @@ impl NetworkSession {
         wallet: WalletId,
         (mut history, sent): StoredSpends,
     ) {
-        self.apply_spend_claims(manager, wallet, |core, chainlock| {
+        let heights = crate::history::rival_heights(&history.txs);
+        self.apply_spend_claims(manager, wallet, heights, |core, proves_final| {
             for t in core.instant_send_locks() {
                 history.set_instant_locked(t);
             }
-            let mut claims = crate::history::unmined_own_spends(&history.txs, &sent, chainlock);
+            let mut claims = crate::history::unmined_own_spends(&history.txs, &sent, proves_final);
             claims.extend(unreadable_payment_claims(&history, &sent));
             let locked = crate::history::locked_claimants(&history.txs, &claims);
             (claims, locked)

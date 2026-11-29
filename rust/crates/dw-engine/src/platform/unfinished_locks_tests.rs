@@ -64,6 +64,7 @@ struct Ev {
     minimum: Option<Minimum>,
     remaining: HashMap<OutPoint, u64>,
     remainder_floor: Option<u64>,
+    unspent: HashSet<OutPoint>,
 }
 
 impl Default for Ev {
@@ -77,6 +78,7 @@ impl Default for Ev {
             minimum: None,
             remaining: HashMap::new(),
             remainder_floor: None,
+            unspent: HashSet::new(),
         }
     }
 }
@@ -106,6 +108,7 @@ impl Ev {
             minimum: self.minimum,
             remaining: &self.remaining,
             remainder_floor: self.remainder_floor,
+            unspent: &self.unspent,
         };
         classify(LockKindId::Shielded, l, &ev).map(|u| (u.origin, u.state))
     }
@@ -146,6 +149,44 @@ fn a_restored_chain_locked_lock_is_checking() {
     assert_eq!(
         state,
         Some((LockOrigin::Restored, UnfinishedState::Checking))
+    );
+}
+
+/// A restore's lock Platform's proved state showed unused in this session
+/// reads Ready; this device's own recovered lock, or one whose apply may
+/// have executed, stays Checking whatever the read said.
+#[test]
+fn a_restored_lock_proved_unused_is_ready_and_no_other() {
+    let l = lock(1, LockStatus::RecoveredFromChain);
+    let unspent = HashSet::from([l.outpoint]);
+    let ev = Ev {
+        unspent: unspent.clone(),
+        ..Ev::default()
+    };
+    assert_eq!(
+        ev.state(&l),
+        Some((LockOrigin::Restored, UnfinishedState::Ready))
+    );
+    let tried = Ev {
+        unspent: unspent.clone(),
+        unknown: Marks {
+            outpoints: HashSet::from([l.outpoint]),
+            txids: HashSet::new(),
+        },
+        ..Ev::default()
+    };
+    assert_eq!(
+        tried.state(&l),
+        Some((LockOrigin::Restored, UnfinishedState::Checking))
+    );
+    let own = Ev {
+        unspent,
+        own: HashSet::from([l.outpoint.txid]),
+        ..Ev::default()
+    };
+    assert_eq!(
+        own.state(&l),
+        Some((LockOrigin::ThisDevice, UnfinishedState::Checking))
     );
 }
 

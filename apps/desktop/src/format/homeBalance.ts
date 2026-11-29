@@ -6,7 +6,7 @@ import type { Balances } from "../api/generated/Balances";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import type { ShieldedHold } from "../api/queries";
 import type { ListArrival } from "../components/emptyStates";
-import { formatLocale, messageTable, t } from "../i18n";
+import { messageTable, t } from "../i18n";
 import { hasPendingMove, isPendingPlatformCredit, type MoveBlock } from "../platform/move";
 
 export type Pool = "core" | "shielded" | "platform";
@@ -169,8 +169,7 @@ export function coreDetails(core: Balances, fmt: (duffs: number) => string): str
 function exactCredits(value: string, fmt: (duffs: number) => string): string {
   const credits = BigInt(value);
   const duffs = Number(credits / CREDITS_PER_DUFF);
-  if (credits % CREDITS_PER_DUFF === 0n && Number.isSafeInteger(duffs)) return fmt(duffs);
-  return t("home.shielded.credits", { amount: credits.toLocaleString(formatLocale(undefined)), count: Number(credits) });
+  return fmt(duffs);
 }
 
 export function shieldedDetails(hold: ShieldedHold | null, fmt: (duffs: number) => string, pendingCredits = "0"): string {

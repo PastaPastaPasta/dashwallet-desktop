@@ -3,13 +3,15 @@
 // arrived").
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { PlatformAddressBalance } from "../api/generated/PlatformAddressBalance";
 import type { PlatformAddressRow } from "../api/generated/PlatformAddressRow";
+import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome";
 import type { TopUpFromPlatformOutcome } from "../api/generated/TopUpFromPlatformOutcome";
 import type { TopUpOutcome } from "../api/generated/TopUpOutcome";
 import type { WithdrawAmount } from "../api/generated/WithdrawAmount";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
-import { amountCanChange, FINISH_GRANT, minTopUp, onTopUpSettled, outcomeText, resetTopUps, routesToRepair, topUpCredits, topUpErrorText, topUpFor, TopUpFlow } from "./topup";
+import { amountCanChange, FINISH_GRANT, minTopUp, onTopUpSettled, outcomeText, resetTopUps, routesToRepair, topUpCredits, topUpErrorText, topUpFor, TopUpFlow, unshieldCreditsFor } from "./topup";
 import { fromPlatformErrorText } from "./topupSource";
 
 const amount = (duffs: number) => `${duffs / 1e8} tDASH`;
@@ -18,6 +20,7 @@ function setup(lock = { encrypted: false }) {
   const vault = fakeVault(lock);
   const calls: string[] = [];
   let resolveTopUp: ((o: TopUpOutcome) => void) | null = null;
+  const unshieldOutcome: ShieldedSpendOutcome = { credits: "9004000000", balance: "115996000000", to: "tdash1recv", state: "done", unresolved: null, pendingReason: null };
   const api = {
     ...vault.api,
     creditsTopUp: vi.fn(
@@ -36,6 +39,12 @@ function setup(lock = { encrypted: false }) {
       calls.push(`fromPlatform ${identity} ${JSON.stringify(amount)} fee ${feeInput?.address}:${feeInput?.credits} ${grant}`);
       return { id: "ti-1", credits: amount.kind === "all" ? "9" : amount.credits, feeCredits: "1000000", state: "done", mayLand: false, balance: "10" };
     }),
+    unshieldToPlatformQuote: vi.fn(async () => ({ credits: "9004000000", feeCredits: "500000", totalCredits: "9004500000", expectedDuffs: null, grant: { maxDuffs: 0, maxCredits: "9004500000" } })),
+    unshieldToPlatform: vi.fn(async (_walletId: string, _credits: string, _to: string | null, grant: string): Promise<ShieldedSpendOutcome> => {
+      calls.push(`unshield ${grant}`);
+      return unshieldOutcome;
+    }),
+    platformAddressesSync: vi.fn(async (): Promise<PlatformAddressBalance> => ({ credits: "9004000000", movableCredits: "9004000000", duffs: 9_004_000, addresses: [{ address: "tdash1recv", credits: "9004000000" }], syncedAt: null, syncing: false, sendsActive: true, sendsOff: null })),
   };
   const flow = new TopUpFlow(api, WALLET_A);
   return { flow, api, vault, calls, finishTopUp: (o: TopUpOutcome) => resolveTopUp!(o) };
@@ -115,10 +124,10 @@ describe("the top-up sheet (IOS-069, AND-078)", () => {
 
   it("T4–T7: the outcome screens", () => {
     const balance = (c: string) => `${c} cr`;
-    expect(outcomeText(applied, balance)).toEqual({ title: "Credits added", text: "+4,950,000,000 credits. Your balance is 189450000000 cr." });
+    expect(outcomeText(applied, balance)).toEqual({ title: "Funds added", text: "+4950000. Your balance is 189450000000 cr." });
     expect(outcomeText({ txid: "a", state: { kind: "proofWaiting" } }, balance).title).toBe("Payment sent");
-    expect(outcomeText({ txid: "a", state: { kind: "notApplied", error: "x" } }, balance).title).toBe("The credits were not added yet");
-    expect(outcomeText({ txid: "a", state: { kind: "consumptionUnknown", balance: null } }, balance).title).toBe("Check your credit balance");
+    expect(outcomeText({ txid: "a", state: { kind: "notApplied", error: "x" } }, balance).title).toBe("The funds were not added yet");
+    expect(outcomeText({ txid: "a", state: { kind: "consumptionUnknown", balance: null } }, balance).title).toBe("Check your Platform balance");
   });
 
   it("D17: refusal copy by code, DP3-04's gate codes included; discreet hides what is available", () => {
@@ -309,5 +318,94 @@ describe("the top-up from Platform (C-routes D-C3, C3-8)", () => {
     expect(fromPlatformErrorText(flow.error, (d) => `${d}`)).toBe("What you can pay from your Platform addresses changed since you reviewed this top-up. Review it again.");
     flow.back();
     expect([flow.step, flow.error]).toEqual(["amount", null]);
+  });
+});
+
+describe("the top-up from Shielded (#735)", () => {
+  it("unshieldCreditsFor adds the Platform overhead to the duffs-to-credits conversion", () => {
+    expect(unshieldCreditsFor(5_000_000)).toBe("5004000000");
+  });
+
+  it("step 1 unshields to Platform, step 2 tops up from Platform, with separate grants", async () => {
+    const { flow, calls, api } = setup();
+    flow.begin("A");
+    flow.chooseSource("shielded");
+    expect([flow.source, flow.shieldedPhase]).toEqual(["shielded", null]);
+    flow.next(5_000_000);
+    expect(flow.step).toBe("confirm");
+    await flow.payFromShielded({ maxDuffs: 0, maxCredits: "9004500000" });
+    expect(calls).toEqual(["unshield grant-1"]);
+    expect(api.unshieldToPlatform).toHaveBeenCalledWith(WALLET_A, "5004000000", null, "grant-1", false);
+    expect(api.platformAddressesSync).toHaveBeenCalled();
+    expect([flow.shieldedPhase, flow.step]).toEqual(["platformTopUp", "confirm"]);
+    await flow.payFromPlatform({ credits: "5000000000", grant: { maxDuffs: 0, maxCredits: "5003000000" }, inputs: [INPUT_0] });
+    expect(calls[1]).toMatch(/^fromPlatform A/);
+    expect([flow.step, flow.shieldedPhase, flow.platformOutcome?.state]).toEqual(["done", null, "done"]);
+  });
+
+  it("the sheet can close between steps and reopen at step 2", async () => {
+    const { flow } = setup();
+    flow.begin("A");
+    flow.chooseSource("shielded");
+    flow.next(5_000_000);
+    await flow.payFromShielded({ maxDuffs: 0, maxCredits: "9004500000" });
+    expect(flow.shieldedPhase).toBe("platformTopUp");
+    flow.close();
+    expect(flow.open).toBe(false);
+    expect(flow.shieldedPhase).toBe("platformTopUp");
+    expect(flow.unseenFor("A")).toBe(true);
+    flow.begin("A");
+    expect([flow.open, flow.shieldedPhase, flow.step]).toEqual([true, "platformTopUp", "confirm"]);
+  });
+
+  it("Back from step 2 goes to the amount step and clears the shielded state", async () => {
+    const { flow } = setup();
+    flow.begin("A");
+    flow.chooseSource("shielded");
+    flow.next(5_000_000);
+    await flow.payFromShielded({ maxDuffs: 0, maxCredits: "9004500000" });
+    expect(flow.shieldedPhase).toBe("platformTopUp");
+    flow.back();
+    expect([flow.step, flow.shieldedPhase, flow.unshieldOutcome]).toEqual(["amount", null, null]);
+  });
+
+  it("a cancelled passphrase on the unshield stays at step 1 confirm", async () => {
+    const { flow, calls } = setup({ encrypted: true });
+    flow.begin("A");
+    flow.chooseSource("shielded");
+    flow.next(5_000_000);
+    const paying = flow.payFromShielded({ maxDuffs: 0, maxCredits: "9004500000" });
+    await vi.waitFor(() => expect(flow.grants.pending).not.toBeNull());
+    flow.grants.cancel();
+    await paying;
+    expect([flow.step, flow.shieldedPhase, calls.length]).toEqual(["confirm", "unshield", 0]);
+  });
+
+  it("an unshield refusal shows the refused step", async () => {
+    const { flow, api } = setup();
+    api.unshieldToPlatform.mockRejectedValueOnce(appError("shielded.insufficient_funds", { kind: "credits", needed: "10000", available: "1000" }));
+    flow.begin("A");
+    flow.chooseSource("shielded");
+    flow.next(5_000_000);
+    await flow.payFromShielded({ maxDuffs: 0, maxCredits: "9004500000" });
+    expect(flow.step).toBe("refused");
+  });
+
+  it("Confirm & pay from Shielded does nothing when source is not shielded", async () => {
+    const { flow, calls } = setup();
+    flow.begin("A");
+    flow.chooseSource("core");
+    flow.next(5_000_000);
+    await flow.payFromShielded({ maxDuffs: 0, maxCredits: "1" });
+    expect(calls).toEqual([]);
+  });
+
+  it("chooseSource clears the shielded state", () => {
+    const { flow } = setup();
+    flow.begin("A");
+    flow.chooseSource("shielded");
+    flow.shieldedPhase = "platformTopUp";
+    flow.chooseSource("core");
+    expect([flow.shieldedPhase, flow.unshieldOutcome]).toEqual([null, null]);
   });
 });

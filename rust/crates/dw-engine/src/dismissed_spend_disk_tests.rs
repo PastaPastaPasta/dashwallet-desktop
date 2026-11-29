@@ -527,13 +527,14 @@ fn known_gap_story(
     format!("held {held:?} (A {a}, B {b})\n{}", each.join("\n"))
 }
 
-/// Pins a known gap. L, which the user abandoned, spends coins A and B;
-/// another payment E, as another device on the same recovery phrase would
-/// make, spends B. L then comes back locked, so E loses to it, and a
-/// ChainLocked W beats L on A: B is handed back as free although E spends
-/// it, until E is in a block.
+/// L, which the user abandoned, spends coins A and B; another payment E,
+/// as another device on the same recovery phrase would make, spends B. L
+/// then comes back locked, so E loses to it, and a ChainLocked W beats L on
+/// A. B is not handed back as free, in this session or after a restart:
+/// L's late lock is stored, and a locked payment a ChainLock beat stays
+/// listed (#1231).
 #[test]
-fn known_gap_a_coin_another_device_spent_shows_again_when_the_abandoned_payment_loses() {
+fn a_coin_another_device_spent_stays_out_when_the_abandoned_payment_loses() {
     let (_dir, engine, session, id) = engine_wallet();
     let to: Vec<Address> = (0..COINS)
         .map(|_| fresh_address(&engine, &session, id))
@@ -613,10 +614,11 @@ fn known_gap_a_coin_another_device_spent_shows_again_when_the_abandoned_payment_
 
     let session = reopen(&engine, session);
     assert!(
-        held(&engine, &session, id).contains(&b),
-        "known gap: after a restart B is offered although E spends it"
+        !held(&engine, &session, id).contains(&b),
+        "E spends B, after a restart: {}",
+        known_gap_story(&engine, &session, id, (a, b), &named)
     );
-    assert!(spendable(&engine, &session, id, b));
+    assert!(!spendable(&engine, &session, id, b));
 
     mined(&engine, &session, id, TIP + 2, vec![other_device]);
     let coins = coins(&engine, &session, id);

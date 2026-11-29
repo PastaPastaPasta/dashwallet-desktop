@@ -250,7 +250,7 @@ test("IOS-050 an accept refused pays nothing and says why", async ({ page }) => 
   const rows = await world(page, (w) => w.wallets[0].rows.length);
   await send(page);
   await expect(page.getByTestId("pay-result-failed")).toBeVisible();
-  await expect(page.getByTestId("pay-result-text")).toHaveText("Not enough credits. Top up your credits and try again. Nothing was paid.");
+  await expect(page.getByTestId("pay-result-text")).toHaveText("Your Platform balance is too low. Top it up and try again. Nothing was paid.");
   // Refused inside the open sheet, it is said there, in view.
   await expect(page.getByTestId("pay-result-text")).toBeVisible();
   await expect(page.getByRole("dialog").getByTestId("pay-result-text")).toBeVisible();

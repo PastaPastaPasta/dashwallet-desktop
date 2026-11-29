@@ -37,6 +37,7 @@ import { AddContact } from "./AddContact";
 import { ContactPane } from "./ContactPane";
 import { dropDetailFocusUnless, useActionToast, useRefocus } from "./afterAction";
 import { RequestButtons } from "./RequestButtons";
+import { useDisplay } from "../../format/display";
 
 /** Opens Add contact's slot (D12), in place of a selection or a link's card. */
 const openAdd = (addContact: AddContactIntent) => ui.set({ addContact, contact: null, contactPrefill: null });
@@ -324,7 +325,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
         </label>
       </div>
       <div className="contacts-feedback">
-        {banner && <EnableDashPay banner={banner} actions={actions} onDone={enableDone} />}
+        {banner && <EnableDashPay banner={banner} network={network} actions={actions} onDone={enableDone} />}
         {hint && (
           <div className={`contacts-hint card-l1 is-${hint.kind}`} role="status" data-testid="contacts-setup-hint">
             <span>{hint.text}</span>
@@ -381,17 +382,19 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
 
 /** "Enable DashPay" (DP2-09 D10): the main identity lacks its DashPay keys, so it cannot accept
  * requests nor pay contacts until it adds them. Success removes the banner, so a toast says it. */
-function EnableDashPay({ banner, actions, onDone }: { banner: EnableBanner; actions: ContactActions; onDone: (o: ActionOutcome | null) => void }) {
+function EnableDashPay({ banner, network, actions, onDone }: { banner: EnableBanner; network: NetworkInfo; actions: ContactActions; onDone: (o: ActionOutcome | null) => void }) {
   useModel(actions);
   const t = useT();
+  const shown = useDisplay(network);
+  const fee = banner.fee === null ? null : `${shown.compact(banner.fee)} ${shown.name}`;
   return (
     <div className="contacts-hint contacts-enable card-l1" data-testid="contacts-enable-banner">
       <span className="contacts-enable-text">
         <strong>{t("contacts.enable.title")}</strong>
         <span>
-          {banner.fee === null
+          {fee === null
             ? t("contacts.enable.text")
-            : t.rich("contacts.enable.textWithFee", { fee: banner.fee, amount: (text) => <span data-testid="contacts-enable-fee">{text}</span> })}
+            : t.rich("contacts.enable.textWithFee", { fee, amount: (text) => <span data-testid="contacts-enable-fee">{text}</span> })}
         </span>
       </span>
       <DashButton variant="tintedBlue" size="small" data-testid="contacts-enable" disabled={actions.busy} onClick={() => void actions.enable().then(onDone)}>

@@ -920,6 +920,21 @@ mod tests {
         assert!(!desktop.contains("Name={{name}}"));
         assert!(desktop.lines().any(|line| line == "Exec={{exec}} %u"));
         assert!(desktop.lines().any(|line| line == "Icon={{icon}}"));
+        let schemes: Vec<&str> = conf["plugins"]["deep-link"]["desktop"]["schemes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|scheme| scheme.as_str().unwrap())
+            .collect();
+        assert_eq!(schemes, crate::shell::links::SCHEMES);
+        let mime_type = format!(
+            "MimeType={}",
+            schemes
+                .iter()
+                .map(|scheme| format!("x-scheme-handler/{scheme};"))
+                .collect::<String>()
+        );
+        assert!(desktop.lines().any(|line| line == mime_type));
 
         let metainfo = include_str!("../linux/org.dash.wallet.desktop.metainfo.xml");
         assert!(metainfo.contains("<id>org.dash.wallet.desktop</id>"));

@@ -1608,6 +1608,20 @@ export function lockedOutpoints(walletId: string): Promise<Array<OutPoint>> {
 }
 
 /**
+ * Whether the wallet's own unconfirmed change is spendable (QT-065).
+ */
+export function spendUnconfirmedChange(): Promise<boolean> {
+  return invoke<boolean>("spend_unconfirmed_change");
+}
+
+/**
+ * Turns "Spend unconfirmed change" on or off.
+ */
+export function setSpendUnconfirmedChange(on: boolean): Promise<null> {
+  return invoke<null>("set_spend_unconfirmed_change", { on });
+}
+
+/**
  * The dust attack protection threshold in duffs; `null` = off (QT-075).
  */
 export function dustProtection(): Promise<number | null> {
@@ -4053,6 +4067,8 @@ export type CommandArgs = {
   lock_outpoints: { walletId: string; outpoints: Array<OutPoint> };
   unlock_outpoints: { walletId: string; outpoints: Array<OutPoint> };
   locked_outpoints: { walletId: string };
+  spend_unconfirmed_change: {  };
+  set_spend_unconfirmed_change: { on: boolean };
   dust_protection: {  };
   set_dust_protection: { threshold: number | null };
   fee_policy: {  };
@@ -4488,6 +4504,8 @@ export type CommandResults = {
   lock_outpoints: null;
   unlock_outpoints: null;
   locked_outpoints: Array<OutPoint>;
+  spend_unconfirmed_change: boolean;
+  set_spend_unconfirmed_change: null;
   dust_protection: number | null;
   set_dust_protection: null;
   fee_policy: FeePolicy;
@@ -4925,6 +4943,8 @@ export const COMMANDS: Record<CommandName, string> = {
   lock_outpoints: "send",
   unlock_outpoints: "send",
   locked_outpoints: "send",
+  spend_unconfirmed_change: "send",
+  set_spend_unconfirmed_change: "send",
   dust_protection: "send",
   set_dust_protection: "send",
   fee_policy: "send",

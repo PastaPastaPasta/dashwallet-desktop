@@ -23,7 +23,7 @@ const lock = (n: number, state: UnfinishedLock["state"], origin: UnfinishedLock[
 /** This device's refused transfer to Shielded with `credits` left (#402). */
 const partly = (n: number, state: "recoverable" | "tooSmall", credits: string): UnfinishedLock => ({ ...lock(n, state, "thisDevice"), remainingCredits: credits });
 const fundLock = (n: number, state: UnfinishedLock["state"], duffs = 50_000_000): UnfinishedLock => ({ ...lock(n, state, "restored", duffs), kind: "platformAddress" });
-const list = (locks: UnfinishedLock[], complete = true): UnfinishedTransfers => ({ locks, complete, unread: [] });
+const list = (locks: UnfinishedLock[], complete = true, checking = false): UnfinishedTransfers => ({ locks, complete, unread: [], checking });
 const IDLE: RecoveryState = { kind: "idle" };
 const duffs = (d: number) => `${d} duffs`;
 const errorText = (e: unknown) => `error ${(e as { code: string }).code}`;
@@ -87,20 +87,38 @@ describe("unfinished transfers card", () => {
     expect(sheetRows(list([lock(2, "ready")]), results).map((r) => r.lock.kind)).toEqual(["shielded", "platformAddress"]);
   });
 
-  it("checking locks only: Check again, singular and plural", () => {
-    expect(view(list([lock(1, "checking")]))).toMatchObject({ kind: "checking", text: "1 transfer may already be finished. Choose Check again to confirm it. If its amount wasn't added yet, Check again tries to add it. If it still shows Checking, try again later.", actions: ["checkAgain", "details"] });
-    expect(view(list([lock(1, "checking"), lock(2, "checking")]))?.text).toBe(
-      "2 transfers may already be finished. Choose Check again to confirm them. If an amount wasn't added yet, Check again tries to add it. If any still show Checking, try again later.",
-    );
+  it("checking locks the background check got no answer for: Check again, singular and plural", () => {
+    expect(view(list([lock(1, "checking")]))).toMatchObject({ kind: "checking", text: "1 transfer still needs to be checked with the network. Choose Check again to check it now. If its amount wasn't added yet, Check again tries to add it.", actions: ["checkAgain", "details"] });
+    expect(view(list([lock(1, "checking"), lock(2, "checking")]))?.text).toBe("2 transfers still need to be checked with the network. Choose Check again to check them now. If an amount wasn't added yet, Check again tries to add it.");
+  });
+
+  it("while the background check runs: only a quiet checking line, no count of maybes and no action", () => {
+    const many = Array.from({ length: 49 }, (_, i) => lock(i + 1, "checking"));
+    const got = view(list(many, true, true));
+    expect(got).toEqual({ kind: "verifying", text: "Checking transfers from before the restore with the network…", note: null, actions: [], lock: null });
+    expect(got?.text).not.toMatch(/\d/);
+    expect(got?.text).not.toMatch(/may already be finished/);
+    // A transfer the check proved unused is offered at once; the unread ones stay quiet behind it.
+    expect(view(list([...many, lock(50, "ready")], true, true))).toMatchObject({ kind: "ready", actions: ["finish", "details"] });
+  });
+
+  it("after the background check: nothing when every restored transfer was used, only the unresolved ones otherwise", () => {
+    expect(view(list([], true, false))).toBeNull();
+    expect(view(list([lock(1, "checking"), lock(2, "checking")], true, false))).toMatchObject({ kind: "checking", actions: ["checkAgain", "details"] });
+  });
+
+  it("no card line counts transfers that may already be finished", () => {
+    for (const line of [C.unchecked(1), C.unchecked(49), C.verifying]) expect(line).not.toMatch(/may already be finished/);
   });
 
   it("names the Check again button by its own label in each Checking line", () => {
     const label = C.checkAgain;
-    const lines = [C.checking(1), C.checking(2), C.sheet.done.checking];
-    for (const line of lines) {
-      expect(line).toContain(`Choose ${label} to confirm`);
+    for (const line of [C.unchecked(1), C.unchecked(2)]) {
+      expect(line).toContain(`Choose ${label} to check`);
       expect(line).toContain(`, ${label} tries to add it.`);
     }
+    expect(C.sheet.done.checking).toContain(`Choose ${label} to confirm`);
+    expect(C.sheet.done.checking).toContain(`, ${label} tries to add it.`);
   });
 
   it("running says Finishing…, whatever the list", () => {
@@ -383,6 +401,21 @@ describe("RecoveryModel", () => {
     expect(moved).toHaveBeenCalledTimes(1);
     expect(model.state).toEqual({ kind: "done", text: "2 resumed, 2 completed, 0 still pending. Shielded: 1 completed. Add from Dash wallet: 1 completed." });
     stop();
+  });
+
+  it("a Finish Platform proved says the transfer was added, in its own amount less the fee", async () => {
+    for (const l of [lock(1, "ready"), fundLock(2, "ready")]) {
+      const { model } = setup();
+      model.duffs = duffs;
+      await model.finish(l);
+      const text = l.kind === "platformAddress" ? "Your 50000000 duffs transfer was added to your Platform address, less Platform's fee." : "Your 50000000 duffs transfer was added to Shielded, less Platform's fee.";
+      expect(model.state).toEqual({ kind: "done", text });
+      expect(view(list([]), model.state)).toMatchObject({ kind: "done", text, actions: ["dismiss"] });
+    }
+    const { model } = setup(() => ({ kind: "checking" }));
+    model.duffs = duffs;
+    await model.finish(lock(1, "ready"));
+    expect(model.state).toEqual({ kind: "idle" });
   });
 
   it("Check again finishes each lock in turn, and a lock still checking stays", async () => {

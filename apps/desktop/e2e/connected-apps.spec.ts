@@ -70,7 +70,7 @@ test("Disconnect shows the fee, requires the passphrase, and removes the app on 
   await expect(sheet.getByRole("heading", { name: "Disconnect this app?" })).toBeVisible();
   await expect(sheet.getByTestId("disconnect-claim")).toHaveText("“Yappr” (name given by the app, not verified)");
   await expect(sheet.getByTestId("disconnect-fee")).toContainText("Disabling these keys costs about");
-  await expect(sheet.getByTestId("disconnect-fee")).toContainText("in credits.");
+  await expect(sheet.getByTestId("disconnect-fee")).toContainText("DASH.");
 
   await sheet.getByTestId("disconnect-confirm").click();
   const grantSheet = page.getByTestId("grant-sheet");
@@ -98,7 +98,7 @@ test("Disconnect failure shows a plain error and keeps the row in the list", asy
   const errors = await openConnectedApps(page, "dashpay-connected-apps");
   const rows = page.getByTestId("connected-app-row");
   await rows.nth(0).getByTestId("connected-app-disconnect").click();
-  await expect(page.getByTestId("disconnect-fee")).toContainText("in credits.");
+  await expect(page.getByTestId("disconnect-fee")).toContainText("DASH.");
 
   await page.evaluate(() => {
     window.__dwFixture!.world.disconnectOutcome = "notConfirmed";
@@ -221,7 +221,7 @@ test("lists and disconnects connected apps on mainnet", async ({ page }) => {
 
   await rows.nth(0).getByTestId("connected-app-disconnect").click();
   const sheet = page.getByTestId("disconnect-sheet");
-  await expect(sheet.getByTestId("disconnect-fee")).toContainText("in credits.");
+  await expect(sheet.getByTestId("disconnect-fee")).toContainText("DASH.");
   await sheet.getByTestId("disconnect-confirm").click();
   await authorize(page);
   await expect(page.getByTestId("connected-apps-done")).toHaveText("Disconnected “Yappr”.");
@@ -257,7 +257,7 @@ test("Disconnect sheet shows only the keys included in the live quote", async ({
 
   await yappr.getByTestId("connected-app-disconnect").click();
   const sheet = page.getByTestId("disconnect-sheet");
-  await expect(sheet.getByTestId("disconnect-fee")).toContainText("in credits.");
+  await expect(sheet.getByTestId("disconnect-fee")).toContainText("DASH.");
   await expect(sheet.getByTestId("disconnect-keys").getByTestId("connected-app-key")).toHaveCount(1);
   await expect(sheet.getByTestId("disconnect-keys")).toContainText("Key 6");
   await expect(sheet.getByTestId("disconnect-keys")).not.toContainText("Key 7");
@@ -267,7 +267,7 @@ test("Disconnect sheet shows only the keys included in the live quote", async ({
 test("Disconnect warns when an earlier sign-in response was still in flight", async ({ page }) => {
   const errors = await openConnectedApps(page, "dashpay-connected-apps");
   await page.getByTestId("connected-app-row").nth(0).getByTestId("connected-app-disconnect").click();
-  await expect(page.getByTestId("disconnect-fee")).toContainText("in credits.");
+  await expect(page.getByTestId("disconnect-fee")).toContainText("DASH.");
   await page.evaluate(() => {
     window.__dwFixture!.world.disconnectOutcome = "responseInFlight";
   });
@@ -286,7 +286,7 @@ test("Disconnect warns when an earlier sign-in response was still in flight", as
 test("Disconnect auto-requotes after grant_exceeded and shows both error and updated fee", async ({ page }) => {
   const errors = await openConnectedApps(page, "dashpay-connected-apps");
   await page.getByTestId("connected-app-row").nth(0).getByTestId("connected-app-disconnect").click();
-  await expect(page.getByTestId("disconnect-fee")).toContainText("in credits.");
+  await expect(page.getByTestId("disconnect-fee")).toContainText("DASH.");
 
   await page.evaluate(() => {
     window.__dwFixture!.world.disconnectOutcome = "grantExceeded";
@@ -295,7 +295,7 @@ test("Disconnect auto-requotes after grant_exceeded and shows both error and upd
   await authorize(page);
 
   await expect(page.getByTestId("disconnect-error")).toContainText("fee changed while disconnecting");
-  await expect(page.getByTestId("disconnect-fee")).toContainText("in credits.");
+  await expect(page.getByTestId("disconnect-fee")).toContainText("DASH.");
   await expect(page.getByTestId("disconnect-confirm")).toBeEnabled();
 
   // User reviews the refreshed fee and confirms again.
@@ -316,8 +316,8 @@ test("Re-quoted Disconnect discloses any known or possible earlier conflict char
   await page.getByTestId("connected-app-row").nth(0).getByTestId("connected-app-disconnect").click();
   const prior = page.getByTestId("disconnect-prior-charge");
   await expect(prior).toHaveAttribute("role", "alert");
-  await expect(prior).toContainText("up to 500,000 in credits were debited");
-  await expect(page.getByTestId("disconnect-fee")).toContainText("in credits.");
+  await expect(prior).toContainText("up to 500,000 DASH were debited");
+  await expect(page.getByTestId("disconnect-fee")).toContainText("DASH.");
   await fontsReady(page);
   expect(await seriousAxeViolations(page)).toEqual([]);
   expect(errors).toEqual([]);

@@ -43,6 +43,8 @@ fn connect_uri(cb: bool) -> String {
     uri
 }
 
+const DASH_KEY_URI: &str = "dash-key:2fAANHHASdojyjV9Sqa2wf2nwZE8kLLqmeHpZWa8sBfaGsddVqyMG2ZVte7xJkTKsXvmFYbXzXbNnMo7bJQBxNcf79N8YWi7pLKyb39Rqv6b1KUmxw9UeJGYz2CV9hFGNUQtcyMYVq2Fg6vAxtxpYays61H8gLMcWqaG8TfgGA3H7setGAYiBsM5YmdZgeuCdGAHSwfNfav5cfFjXNDkPWv37UNSgFxj6o58jfXc3kCLKqLJtc5ZPjm1thEGYxK8HVYBi8fRQeEVy76n27DXGrVTyHz94CfJRuMnH76xGYbMgeuvurxjJMLrQgWUu53cjocYyzzNWdJrgs2D5?n=t&v=2";
+
 fn take(inbox: &Inbox, text: &str, origin: LinkOrigin) -> LinkRoute {
     tauri::async_runtime::block_on(inbox.intake(None, "testnet", text, origin)).unwrap()
 }
@@ -52,6 +54,15 @@ fn link_id(route: &LinkRoute) -> String {
         LinkRoute::AppConnect { link_id, .. } => link_id.clone(),
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn dash_key_is_kept_for_the_existing_app_connect_sheet() {
+    let inbox = Inbox::default();
+    let route = take(&inbox, DASH_KEY_URI, LinkOrigin::Os);
+    let id = link_id(&route);
+    assert!(matches!(route, LinkRoute::AppConnect { returns_to: None, .. }));
+    assert_eq!(inbox.connect.get(&id).unwrap().uri.carrier, dw_uri::connect::Carrier::DashKey);
 }
 
 /// A request typed, pasted or scanned never opens its return link, even

@@ -11,6 +11,10 @@ import type { ConnectTerms } from "./ConnectTerms";
  */
 export type ConnectSheet = { request: string, appId: string, label: string, appOwner: string, returnsTo: string | null, identities: Array<ConnectIdentity>, bindings: Array<ConnectBinding>, encryption: boolean, terms: ConnectTerms, maxFundingLimit: string,
 /**
+ * UNIX milliseconds: the highest expiry an approval may set.
+ */
+maxExpiresAtMs: number,
+/**
  * An approval of this request went to Platform from this wallet and no
  * response to it is published: its keys may be on the identity, and
  * approving again with this choice reuses them.

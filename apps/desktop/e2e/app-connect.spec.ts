@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { APP_ID, CONNECT_HOST, CONNECT_LINKS, deliverConnect, openConnect, quoted } from "./connect";
 import { authorize, fontsReady, trackPageErrors } from "./helpers";
+import { toAdvanced } from "./identities";
 
 // "Sign in to an app" (DashPay App Connect) on the fixture backend: the sheet says who asks (the
 // app's own unverified name, its App ID, where it returns to) and for what; the primary key can't be
@@ -39,7 +40,8 @@ test("the sheet shows the App ID, the app's unverified name and where it returns
   await expect(rows.nth(2).getByTestId("connect-token-cost")).toHaveCount(0);
   await expect(page.getByTestId("connect-encryption")).toContainText("An encryption key for the app");
   await expect(page.getByTestId("connect-limit")).toHaveValue("0.05");
-  await expect(page.getByTestId("connect-expiry")).toHaveText("In 30 days");
+  await expect(page.getByTestId("connect-expiry-preset-30")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("connect-expiry")).toHaveText("Nov 5, 2026");
   await quoted(page);
   await expect(page.getByTestId("connect-limit-confirm")).toHaveText("0.05");
   const fee = await page.getByTestId("connect-fee").textContent();
@@ -289,10 +291,10 @@ test("a reopened sheet whose quote failed offers Try again, which quotes the sam
 
 test("a credit shortfall offers Try again, which checks the balance again", async ({ page }) => {
   await openConnect(page, "credits");
-  await expect(page.getByTestId("connect-quote-error")).toContainText("more in credits");
+  await expect(page.getByTestId("connect-quote-error")).toContainText("more DASH");
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
   await page.getByTestId("connect-quote-retry").click();
-  await expect(page.getByTestId("connect-quote-error")).toContainText("more in credits");
+  await expect(page.getByTestId("connect-quote-error")).toContainText("more DASH");
   await expect(page.getByTestId("connect-quote-retry")).toBeVisible();
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
 });
@@ -341,4 +343,84 @@ test("a request refused because every kept request is open or being approved say
   await page.evaluate(() => window.__dwFixture!.deliverLinks([{ kind: "rejected", reason: { kind: "connect", reason: "busy" } }]));
   await expect(page.getByText("DashPay Desktop already has too many sign-in requests in progress. Finish or close one, then start signing in again from the app.")).toBeVisible();
   await expect(page.getByTestId("connect-claim")).toBeVisible();
+});
+
+test("picking 7 days grants that expiry and Connected Apps shows the chosen end date", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await openConnect(page, "ok");
+  await quoted(page);
+  await expect(page.getByTestId("connect-expiry-preset-30")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("connect-expiry")).toHaveText("Nov 5, 2026");
+
+  await page.getByTestId("connect-expiry-preset-7").click();
+  await expect(page.getByTestId("connect-expiry-preset-7")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("connect-expiry")).toHaveText("Oct 13, 2026");
+  await quoted(page);
+
+  await page.getByTestId("connect-approve").click();
+  await authorize(page);
+  await expect(page.getByTestId("connect-done")).toBeVisible();
+  await page.getByTestId("connect-close").click();
+  await expect(page.getByTestId("connect-sheet")).toHaveCount(0);
+
+  await toAdvanced(page);
+  await page.getByTestId("connected-apps-card").waitFor();
+  const row = page.getByTestId("connected-app-row").first();
+  await expect(row.getByTestId("connected-app-claim")).toContainText("Yappr");
+  await expect(row.getByTestId("connected-app-expiry").locator("dd")).toHaveText("Oct 13, 2026");
+  await fontsReady(page);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("custom end date validates past dates and the 1-year maximum with an inline error, and a valid custom date connects", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await openConnect(page, "ok");
+  await quoted(page);
+
+  await page.getByTestId("connect-expiry-preset-custom").click();
+  const dateInput = page.getByTestId("connect-expiry-date");
+  await expect(dateInput).toBeVisible();
+  await expect(dateInput).toHaveAttribute("min", "2026-10-07");
+  await expect(dateInput).toHaveAttribute("max", "2027-10-06");
+
+  // Past date
+  await dateInput.fill("2026-10-05");
+  await expect(page.getByTestId("connect-expiry-problem")).toHaveText("Choose a date after today.");
+  await expect(page.getByTestId("connect-approve")).toBeDisabled();
+
+  // Today (not after today)
+  await dateInput.fill("2026-10-06");
+  await expect(page.getByTestId("connect-expiry-problem")).toHaveText("Choose a date after today.");
+  await expect(page.getByTestId("connect-approve")).toBeDisabled();
+
+  // Over 1-year maximum
+  await dateInput.fill("2027-10-07");
+  await expect(page.getByTestId("connect-expiry-problem")).toHaveText("Access can last at most 1 year (on or before Oct 6, 2027).");
+  await expect(page.getByTestId("connect-approve")).toBeDisabled();
+
+  // Cleared / empty date
+  await dateInput.fill("");
+  await expect(page.getByTestId("connect-expiry-problem")).toHaveText("Enter a valid end date.");
+  await expect(page.getByTestId("connect-approve")).toBeDisabled();
+
+  // Valid custom date
+  await dateInput.fill("2026-11-20");
+  await expect(page.getByTestId("connect-expiry-problem")).toBeEmpty();
+  await expect(page.getByTestId("connect-expiry")).toHaveText("Nov 20, 2026");
+  await quoted(page);
+  await expect(page.getByTestId("connect-approve")).toBeEnabled();
+
+  await fontsReady(page);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+
+  await page.getByTestId("connect-approve").click();
+  await authorize(page);
+  await expect(page.getByTestId("connect-done")).toBeVisible();
+  await page.getByTestId("connect-close").click();
+
+  await toAdvanced(page);
+  await page.getByTestId("connected-apps-card").waitFor();
+  await expect(page.getByTestId("connected-app-row").first().getByTestId("connected-app-expiry").locator("dd")).toHaveText("Nov 20, 2026");
+  expect(errors).toEqual([]);
 });

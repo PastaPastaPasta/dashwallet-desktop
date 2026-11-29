@@ -21,7 +21,7 @@ import { Model } from "../onboarding/model";
 import { GrantModel } from "../tools/grant";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { dashText, parseDash } from "../masternodes/shared";
-import { creditCount } from "./profile";
+import { platformAmount } from "./profile";
 
 export type ConnectApi = Pick<
   Backend,
@@ -123,7 +123,7 @@ const BY_CODE: Partial<Record<ErrorCode, string>> = {
 };
 
 /** What a refusal says, for the window's network `network` (a directory name). */
-export function connectErrorText(e: unknown, network: string): string {
+export function connectErrorText(e: unknown, network: string, amount: (duffs: number) => string = (duffs) => String(duffs)): string {
   if (!isAppError(e)) return t("dashpay.connect.err.check");
   if (e.code === "platform.restored") return t("dashpay.connect.err.platformRestored");
   if (e.code === "platform.unavailable") return t("dashpay.connect.err.platformUnavailable");
@@ -132,7 +132,7 @@ export function connectErrorText(e: unknown, network: string): string {
   if (e.code === "connect.failed") return failedText(e.data);
   if (e.code === "connect.credits" && e.data?.kind === "credits") {
     const short = BigInt(e.data.needed) - BigInt(e.data.available);
-    return t("dashpay.connect.err.credits", { amount: creditCount(short > 0n ? short : 0n) });
+    return t("dashpay.connect.err.credits", { amount: platformAmount(short > 0n ? short : 0n, amount) });
   }
   return BY_CODE[e.code] ?? t("dashpay.connect.err.check");
 }
@@ -162,6 +162,104 @@ export function bindingText(b: Pick<ConnectBinding, "scope">): string {
 /** Whole days from the sheet's block time to the terms' end, at least 1. */
 export function expiryDays(sheet: Pick<ConnectSheet, "blockTimeMs" | "terms">): number {
   return Math.max(1, Math.round((sheet.terms.expiresAtMs - sheet.blockTimeMs) / 86_400_000));
+}
+
+const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+/** Requests can be up to 10 min old plus 2 min skew, so a requested expiry within 15 min of a
+ * preset matches that preset. */
+const PRESET_TOLERANCE_MS = 15 * 60_000;
+
+export const EXPIRY_PRESET_DAYS = [1, 7, 30, 90, 365] as const;
+export type ExpiryPresetDays = (typeof EXPIRY_PRESET_DAYS)[number];
+export type ExpiryMode = ExpiryPresetDays | "custom";
+export type ExpiryProblemKind = "invalid" | "past" | "tooFar";
+
+export type ParsedCustomExpiry =
+  | { ok: true; expiresAtMs: number }
+  | { ok: false; reason: ExpiryProblemKind };
+
+/** Formats a UNIX-ms timestamp as a local `YYYY-MM-DD` string for `<input type="date">`. */
+export function formatDateInput(ms: number): string {
+  const d = new Date(ms);
+  const year = String(d.getFullYear()).padStart(4, "0");
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/** Formats a UNIX-ms expiry date in the backend's locale. */
+export function formatExpiryDate(ms: number, locale?: string): string {
+  return new Date(ms).toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" });
+}
+
+/** Earliest selectable calendar date for custom access end: tomorrow relative to `blockTimeMs`. */
+export function minCustomExpiryDate(blockTimeMs: number): string {
+  const d = new Date(blockTimeMs);
+  d.setDate(d.getDate() + 1);
+  return formatDateInput(d.getTime());
+}
+
+/** Latest selectable calendar date for custom access end. */
+export function maxCustomExpiryDate(maxExpiresAtMs: number): string {
+  return formatDateInput(maxExpiresAtMs);
+}
+
+/** Matches an expiry timestamp against the preset durations (within request-age tolerance). */
+export function matchExpiryPreset(expiresAtMs: number, blockTimeMs: number): ExpiryPresetDays | null {
+  const delta = expiresAtMs - blockTimeMs;
+  for (const days of EXPIRY_PRESET_DAYS) {
+    if (Math.abs(delta - days * DAY_MS) <= PRESET_TOLERANCE_MS) return days;
+  }
+  return null;
+}
+
+/** Parses and validates a local `YYYY-MM-DD` end date against `(blockTimeMs, maxExpiresAtMs]`.
+ * The chosen day expires at end of local day, clamped to `maxExpiresAtMs` on the last allowed day. */
+export function parseCustomExpiryDate(dateStr: string, blockTimeMs: number, maxExpiresAtMs: number): ParsedCustomExpiry {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (!match) return { ok: false, reason: "invalid" };
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const start = new Date(year, month - 1, day, 0, 0, 0, 0);
+  if (start.getFullYear() !== year || start.getMonth() !== month - 1 || start.getDate() !== day) {
+    return { ok: false, reason: "invalid" };
+  }
+  const end = new Date(year, month - 1, day, 23, 59, 59, 999);
+  if (start.getTime() <= blockTimeMs || end.getTime() <= blockTimeMs + HOUR_MS) {
+    return { ok: false, reason: "past" };
+  }
+  if (start.getTime() > maxExpiresAtMs) {
+    return { ok: false, reason: "tooFar" };
+  }
+  return { ok: true, expiresAtMs: Math.min(end.getTime(), maxExpiresAtMs) };
+}
+
+export function expiryPresetLabel(days: ExpiryPresetDays): string {
+  switch (days) {
+    case 1:
+      return t("dashpay.connect.expiryPreset.day1");
+    case 7:
+      return t("dashpay.connect.expiryPreset.days7");
+    case 30:
+      return t("dashpay.connect.expiryPreset.days30");
+    case 90:
+      return t("dashpay.connect.expiryPreset.days90");
+    case 365:
+      return t("dashpay.connect.expiryPreset.year1");
+  }
+}
+
+export function expiryProblemText(reason: ExpiryProblemKind, maxExpiresAtMs: number, locale?: string): string {
+  switch (reason) {
+    case "invalid":
+      return t("dashpay.connect.expiryError.invalid");
+    case "past":
+      return t("dashpay.connect.expiryError.past");
+    case "tooFar":
+      return t("dashpay.connect.expiryError.tooFar", { max: formatExpiryDate(maxExpiresAtMs, locale) });
+  }
 }
 
 /** The funding limit as typed, in Dash, as credits; `null` when it isn't a positive amount or has
@@ -254,6 +352,10 @@ export class ConnectFlow extends Model {
   identity: string | null = null;
   /** The funding limit as typed, in Dash. */
   limit = "";
+  /** Selected access duration preset, or `"custom"` for a calendar date. */
+  expiryMode: ExpiryMode = 90;
+  /** Custom end date (`YYYY-MM-DD`, local calendar day). */
+  customExpiryDate = "";
   quote: ConnectQuote | null = null;
   quoteError: unknown = null;
   quoting = false;
@@ -275,6 +377,8 @@ export class ConnectFlow extends Model {
   readonly grants: GrantModel;
   /** The non-primary bindings left out, by index. */
   #off = new Set<number>();
+  #initialExpiresAtMs: number | null = null;
+  #expiryDirty = false;
   #typing: ReturnType<typeof setTimeout> | undefined;
   #quotes = 0;
   #loads = 0;
@@ -314,12 +418,14 @@ export class ConnectFlow extends Model {
       if (!sheet.identities.some((i) => i.identity === this.identity)) this.identity = sheet.identities[0]?.identity ?? null;
       this.#off = new Set(sheet.bindings.filter((b) => !b.primary && this.#off.has(b.index)).map((b) => b.index));
       if (!again || !this.limitValid()) this.limit = limitText(sheet.terms.fundingLimit);
+      if (!again || !this.expiryValid()) this.#syncExpiryFrom(sheet, sheet.terms.expiresAtMs);
       const earlier = this.attempted ?? sheet.earlierApproval;
       if (earlier) {
         this.attempted = earlier;
         this.identity = earlier.identity;
         this.#off = new Set(sheet.bindings.filter((b) => !b.primary && !earlier.selection.includes(b.index)).map((b) => b.index));
         this.limit = limitText(earlier.terms.fundingLimit);
+        this.#syncExpiryFrom(sheet, earlier.terms.expiresAtMs);
       }
       this.#refresh = false;
       this.phase = "sheet";
@@ -349,6 +455,37 @@ export class ConnectFlow extends Model {
     return this.sheet !== null && validLimit(this.limit, this.sheet.maxFundingLimit);
   }
 
+  /** The selected expiry timestamp (UNIX ms), or `null` while invalid. */
+  expiresAtMs(): number | null {
+    if (this.attempted) return this.attempted.terms.expiresAtMs;
+    const { sheet } = this;
+    if (!sheet) return null;
+    if (!this.#expiryDirty && this.#initialExpiresAtMs !== null) {
+      if (this.#initialExpiresAtMs > sheet.blockTimeMs + HOUR_MS && this.#initialExpiresAtMs <= sheet.maxExpiresAtMs) {
+        return this.#initialExpiresAtMs;
+      }
+    }
+    if (this.expiryMode !== "custom") {
+      const ms = sheet.blockTimeMs + this.expiryMode * DAY_MS;
+      return ms > sheet.blockTimeMs + HOUR_MS && ms <= sheet.maxExpiresAtMs ? ms : null;
+    }
+    const parsed = parseCustomExpiryDate(this.customExpiryDate, sheet.blockTimeMs, sheet.maxExpiresAtMs);
+    return parsed.ok ? parsed.expiresAtMs : null;
+  }
+
+  /** Whether the selected expiry is valid for the current sheet. */
+  expiryValid(): boolean {
+    return this.expiresAtMs() !== null;
+  }
+
+  /** Inline problem for an invalid custom expiry date, or `null` when valid. */
+  expiryProblem(locale?: string): string | null {
+    if (this.attempted || !this.sheet || this.expiryMode !== "custom") return null;
+    if (!this.#expiryDirty && this.#initialExpiresAtMs !== null) return null;
+    const parsed = parseCustomExpiryDate(this.customExpiryDate, this.sheet.blockTimeMs, this.sheet.maxExpiresAtMs);
+    return parsed.ok ? null : expiryProblemText(parsed.reason, this.sheet.maxExpiresAtMs, locale);
+  }
+
   selected(b: ConnectBinding): boolean {
     return b.primary || !this.#off.has(b.index);
   }
@@ -374,21 +511,65 @@ export class ConnectFlow extends Model {
     this.#quotes++;
     this.quote = null;
     this.quoteError = null;
-    this.quoting = this.limitValid();
+    this.quoting = this.limitValid() && this.expiryValid();
     this.#typing = setTimeout(() => void this.requote(), LIMIT_QUOTE_DELAY_MS);
     this.changed();
   }
 
-  /** What Approve approves: `null` until an identity is picked and the limit is valid; after an
-   * approval that did not finish, that approval's choice. */
+  setExpiryPreset(days: ExpiryPresetDays) {
+    if (!this.editable || !this.sheet) return;
+    clearTimeout(this.#typing);
+    this.expiryMode = days;
+    this.#expiryDirty = true;
+    this.customExpiryDate = formatDateInput(this.sheet.blockTimeMs + days * DAY_MS);
+    void this.requote();
+  }
+
+  selectCustomExpiry() {
+    if (!this.editable || !this.sheet) return;
+    clearTimeout(this.#typing);
+    const current = this.expiresAtMs() ?? this.sheet.terms.expiresAtMs;
+    this.expiryMode = "custom";
+    this.customExpiryDate = formatDateInput(current);
+    this.#expiryDirty = true;
+    void this.requote();
+  }
+
+  setCustomExpiryDate(date: string) {
+    if (!this.editable) return;
+    clearTimeout(this.#typing);
+    this.expiryMode = "custom";
+    this.customExpiryDate = date;
+    this.#expiryDirty = true;
+    if (this.expiryValid()) {
+      void this.requote();
+    } else {
+      this.#quotes++;
+      this.quote = null;
+      this.quoteError = null;
+      this.quoting = false;
+      this.changed();
+    }
+  }
+
+  #syncExpiryFrom(sheet: ConnectSheet, targetMs: number) {
+    this.#initialExpiresAtMs = targetMs;
+    this.#expiryDirty = false;
+    this.expiryMode = matchExpiryPreset(targetMs, sheet.blockTimeMs) ?? "custom";
+    this.customExpiryDate = formatDateInput(targetMs);
+  }
+
+  /** What Approve approves: `null` until an identity is picked and the limit and expiry are valid;
+   * after an approval that did not finish, that approval's choice. */
   choice(): ConnectChoice | null {
     if (this.attempted) return this.attempted;
     const { sheet, identity } = this;
-    if (!sheet || identity === null || !this.limitValid()) return null;
+    const expiresAtMs = this.expiresAtMs();
+    if (!sheet || identity === null || !this.limitValid() || expiresAtMs === null) return null;
     return {
       identity,
       selection: sheet.bindings.filter((b) => this.selected(b)).map((b) => b.index),
-      terms: { fundingLimit: String(limitCredits(this.limit)), expiresAtMs: sheet.terms.expiresAtMs },
+      terms: { fundingLimit: String(limitCredits(this.limit)), expiresAtMs },
     };
   }
 

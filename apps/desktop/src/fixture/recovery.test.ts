@@ -26,8 +26,33 @@ afterEach(() => {
 });
 
 describe("fixture unfinished transfers", () => {
+  it("the background check of restored transfers: checking while it runs, then only what is unresolved", async () => {
+    vi.useFakeTimers();
+    try {
+      open("recovery-restored-many");
+      const first = await cmd.unfinishedTransfers(W);
+      expect([first.checking, first.locks.length, first.locks.every((l) => l.state === "checking")]).toEqual([true, 49, true]);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(await cmd.unfinishedTransfers(W)).toEqual({ locks: [], complete: true, unread: [], checking: false });
+
+      open("recovery-auto-unresolved");
+      await cmd.unfinishedTransfers(W);
+      await vi.advanceTimersByTimeAsync(0);
+      const after = await cmd.unfinishedTransfers(W);
+      expect([after.checking, after.locks.map((l) => l.state)]).toEqual([false, ["checking", "checking"]]);
+
+      open("recovery-auto-ready");
+      await cmd.unfinishedTransfers(W);
+      await vi.advanceTimersByTimeAsync(0);
+      const [ready, ...rest] = (await cmd.unfinishedTransfers(W)).locks;
+      expect([ready.state, ready.duffs, rest]).toEqual(["ready", 50_000_000, []]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("lists nothing in an ordinary scenario", async () => {
-    expect(await cmd.unfinishedTransfers(W)).toEqual({ locks: [], complete: true, unread: [] });
+    expect(await cmd.unfinishedTransfers(W)).toEqual({ locks: [], complete: true, unread: [], checking: false });
   });
 
   it("a kind that can't be read is unread, neither listed nor finished; the other kind is both", async () => {

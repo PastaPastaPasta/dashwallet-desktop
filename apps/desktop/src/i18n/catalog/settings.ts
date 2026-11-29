@@ -51,6 +51,9 @@ export const settings = {
     resetTitle: "Confirm options reset",
     resetMessage: "This resets the appearance, units, language, auto lock and the other display settings to their defaults.",
     resetDone: "The options were reset.",
+    wallet: "Wallet",
+    spendUnconfirmedChange: "Spend unconfirmed change",
+    spendUnconfirmedChangeHint: "Allow spending change from your own unconfirmed transactions. Enabled by default, matching Dash Core. When disabled, change must be confirmed or InstantSend-locked before it can be spent.",
     dust: "Dust attack protection",
     dustOn: "Hide received coins at or under a threshold",
     dustThreshold: "Threshold (duffs)",
@@ -288,7 +291,7 @@ export const settings = {
       byName: "Found by username {username}",
       noUsername: "No username",
       own: "This is one of your identities",
-      balance: "Credit balance",
+      balance: "Platform balance",
     },
     errors: {
       unavailable: "Dash Platform did not answer. Try again.",

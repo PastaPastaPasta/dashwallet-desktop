@@ -1158,6 +1158,19 @@ impl NetworkSession {
         session.attach_defeat_resweep();
         session.attach_held_refresh();
         session.attach_lock_rerun();
+        let mut unstored_locks = Vec::new();
+        if let Ok(live) = session.live() {
+            for wallet in live.store.unloaded().into_iter().map(WalletId) {
+                if let Err(error) = session.index_closed_lock_targets(wallet).await {
+                    tracing::warn!(%wallet, %error, "could not index all closed-wallet InstantSend targets");
+                }
+            }
+            let wallets = (manager.list_wallet_ids_blocking().into_iter())
+                .chain(live.store.unloaded())
+                .map(WalletId)
+                .collect();
+            unstored_locks = session.store_saved_locks(wallets).await;
+        }
         session.attach_sweep_news();
         // Only a header the SPV store holds is evidence for a sweep record:
         // absent, unreadable or no SPV, its chunk stays pending.
@@ -1243,6 +1256,15 @@ impl NetworkSession {
             drop((manager, appdb));
             session.close_after_failed_open().await;
             return Err(e);
+        }
+        for instant_lock in unstored_locks {
+            dash_spv::EventHandler::on_sync_event(
+                &*session.hub,
+                &dash_spv::SyncEvent::InstantLockReceived {
+                    instant_lock,
+                    validated: true,
+                },
+            );
         }
         session.clean_export_staging().await;
         session.start_pump(&manager, appdb);
@@ -1654,6 +1676,7 @@ impl NetworkSession {
         self.platform.registrations.abort_all();
         let _closing = self.gate.close().await;
         self.abort_resends();
+        self.drain_pending_locks().await;
         // Drain drops a wallet close unblocked while the session was sealing.
         if let Ok(live) = self.live() {
             self.drain_deferred_drops(&live.manager).await;

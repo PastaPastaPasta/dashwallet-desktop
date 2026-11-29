@@ -32,10 +32,10 @@ describe("the evonode withdrawal over unverified data (H-09)", () => {
 });
 
 describe("the evonode withdrawal held by an unconfirmed payout change", () => {
-  const LINE = "A payout change for this evonode hasn't confirmed yet. You can withdraw once it confirms, so the credits go to the new payout address.";
-  const WAIT = "This evonode's payout is changing, and the change hasn't confirmed yet. Withdraw once it confirms, so the credits go to the new payout address.";
+  const LINE = "A payout change for this evonode hasn't confirmed yet. You can withdraw once it confirms, so the rewards go to the new payout address.";
+  const WAIT = "This evonode's payout is changing, and the change hasn't confirmed yet. Withdraw once it confirms, so the rewards go to the new payout address.";
   const ABANDON =
-    "If the change will never confirm, because it was replaced or dropped from the network, you can abandon it in History and withdraw then. Don't abandon a change that may still be on the network: if it confirms after you withdraw, the credits can go to the old payout address.";
+    "If the change will never confirm, because it was replaced or dropped from the network, you can abandon it in History and withdraw then. Don't abandon a change that may still be on the network: if it confirms after you withdraw, the rewards can go to the old payout address.";
 
   it("says under the destination that the change hasn't confirmed", () => {
     expect(destinationNote(checking("payout_change_unconfirmed"))).toBe(LINE);
@@ -61,7 +61,7 @@ describe("the evonode withdrawal held by an unconfirmed payout change", () => {
 describe("the owner-key withdrawal of an evonode whose payout is P2SH", () => {
   it("says why the owner key can't withdraw and what to do", () => {
     expect(destinationNote(checking("owner_payout_p2sh"))).toBe(
-      "Owner-key withdrawals don't work with this evonode's payout address, because it's a P2SH address: Platform would send the credits to an address nobody can spend. To withdraw with the owner key, change the payout to a regular address first. You can withdraw once that change confirms.",
+      "Owner-key withdrawals don't work with this evonode's payout address, because it's a P2SH address: Platform would send the rewards to an address nobody can spend. To withdraw with the owner key, change the payout to a regular address first. You can withdraw once that change confirms.",
     );
     expect(payoutUnconfirmedRefusal(err("masternodes.withdrawal_destination_checking"), checking("owner_payout_p2sh"))).toBeNull();
   });

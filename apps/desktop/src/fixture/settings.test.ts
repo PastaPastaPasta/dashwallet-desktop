@@ -194,6 +194,14 @@ describe("fixture settings engine", () => {
     await expect(cmd.setDustProtection(0)).rejects.toMatchObject({ code: "invalid_argument" });
     await expect(cmd.setDustProtection(1_000_001)).rejects.toMatchObject({ code: "invalid_argument" });
   });
+
+  it("toggles spend unconfirmed change on and off (QT-065)", async () => {
+    expect(await cmd.spendUnconfirmedChange()).toBe(true);
+    await cmd.setSpendUnconfirmedChange(false);
+    expect(await cmd.spendUnconfirmedChange()).toBe(false);
+    await cmd.setSpendUnconfirmedChange(true);
+    expect(await cmd.spendUnconfirmedChange()).toBe(true);
+  });
 });
 
 describe("fixture vault credential", () => {

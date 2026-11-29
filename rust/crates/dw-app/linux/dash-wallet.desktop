@@ -9,4 +9,4 @@ Icon={{icon}}
 Name=DashPay Desktop
 Terminal=false
 Type=Application
-MimeType=x-scheme-handler/dash;x-scheme-handler/pay;x-scheme-handler/dashwallet;x-scheme-handler/dashpay;
+MimeType=x-scheme-handler/dash;x-scheme-handler/pay;x-scheme-handler/dashwallet;x-scheme-handler/dashpay;x-scheme-handler/dash-key;

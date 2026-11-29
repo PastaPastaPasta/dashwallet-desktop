@@ -88,6 +88,10 @@ pub const DUST_PROTECTION_KEY: &str = "dust_protection_threshold";
 /// dash-qt's range for the threshold (QT-075).
 pub const DUST_PROTECTION_MAX: u64 = 1_000_000;
 
+/// Settings key for Dash Core's `-spendzeroconfchange` (QT-065).
+/// Absent or `"1"` = on (default, matching Core); `"0"` = off.
+pub const SPEND_UNCONFIRMED_CHANGE_KEY: &str = "spend_unconfirmed_change";
+
 /// Wall clock in UNIX seconds.
 pub(crate) fn now_secs() -> u64 {
     SystemTime::now()
@@ -1134,7 +1138,12 @@ impl NetworkSession {
                 snapshot,
                 pending_lock_inputs(state.tracked_asset_locks.values()),
                 unseen,
-                crate::history_ops::applied_chainlock(&state),
+                state
+                    .core_wallet
+                    .metadata
+                    .last_applied_chain_lock
+                    .as_ref()
+                    .map(|c| (c.block_height, c.block_hash)),
                 self.hub.spend_exclusions(wallet_id, &state.core_wallet)?,
             )
         };
@@ -1183,7 +1192,7 @@ impl NetworkSession {
             .filter(|coin| !coin.utxo.is_confirmed)
             .map(|coin| coin.utxo.outpoint.txid)
             .collect();
-        let (locked, sweep_outs, handoffs, returning) = self
+        let (locked, sweep_outs, handoffs, returning, spend_unconfirmed_change) = self
             .appdb_op(move |db| {
                 if let Some(threshold) =
                     parse_threshold(db.setting(GLOBAL_SCOPE, DUST_PROTECTION_KEY)?)?
@@ -1216,7 +1225,11 @@ impl NetworkSession {
                         returning.insert(txid);
                     }
                 }
-                Ok((locked, sweep_outs, handoffs, returning))
+                let spend_unconf = db
+                    .setting(GLOBAL_SCOPE, SPEND_UNCONFIRMED_CHANGE_KEY)?
+                    .as_deref()
+                    != Some("0");
+                Ok((locked, sweep_outs, handoffs, returning, spend_unconf))
             })
             .await?;
         // A sweep chunk that may be on the network holds its inputs from
@@ -1241,12 +1254,47 @@ impl NetworkSession {
         let unresolved = self.leases.unresolved_lock_inputs(wallet_id);
         // A replay re-credits a coin whose spender is still unconfirmed at
         // close until a block spends it (0.1.x-bal §1): held as Core holds it.
-        let chainlock = (applied.max(self.hub.tracker().chainlock_height()))
-            .max(self.hub.best_chainlock().map(|(h, _)| h));
+        let chainlock = applied
+            .into_iter()
+            .chain(self.hub.best_chainlock())
+            .max_by_key(|(height, _)| *height);
+        let heights = self
+            .hub
+            .history
+            .read(&wallet_id, crate::history::rival_heights);
+        let (proven_lock, active) = match chainlock {
+            Some(cl) if !heights.is_empty() => {
+                match self.headers_under(cl, heights.clone()).await {
+                    Some(headers) => (Some(cl), headers),
+                    None => (None, self.hub.header_hashes(heights).await),
+                }
+            }
+            _ => (None, self.hub.header_hashes(heights).await),
+        };
         let (spent, (restore_outputs, restore_inputs)) =
             (self.hub.history).read_wallet(&wallet_id, |h| {
                 (
-                    crate::history::spent_outpoints(&h.txs, chainlock),
+                    crate::history::spent_outpoints(&h.txs, |txid, entry, locked| {
+                        let Some(block) = entry.context.block_info() else {
+                            return false;
+                        };
+                        let (height, hash) = (block.height(), block.block_hash());
+                        let final_by_height = crate::history::chain_locked(
+                            &entry.context,
+                            chainlock.map(|(height, _)| height),
+                        );
+                        if locked || final_by_height {
+                            return crate::history::proven_final(
+                                (height, hash),
+                                proven_lock,
+                                &active,
+                            );
+                        }
+                        match active.get(&height) {
+                            Some(current) => *current == hash,
+                            None => h.session_held.contains(txid),
+                        }
+                    }),
                     h.restore_held_coins(),
                 )
             });
@@ -1257,6 +1305,16 @@ impl NetworkSession {
                 .entry(outpoint)
                 .or_insert(ExclusionReason::RescanHold);
             *reason = (*reason).max(ExclusionReason::RescanHold);
+        }
+        // QT-065: when "Spend unconfirmed change" is off, unconfirmed change
+        // that the library marked as trusted is no longer spendable until it
+        // is confirmed or InstantSend-locked.
+        if !spend_unconfirmed_change {
+            for coin in &mut snapshot.coins {
+                if coin.is_change && coin.utxo.is_trusted && !coin.utxo.is_confirmed && !coin.utxo.is_instantlocked {
+                    coin.utxo.is_trusted = false;
+                }
+            }
         }
         for coin in &mut snapshot.coins {
             let o = coin.utxo.outpoint;
@@ -1523,6 +1581,46 @@ impl NetworkSession {
                         .map_err(|_| EngineError::Storage(format!("bad lock txid {:?}", r.txid)))
                 })
                 .collect()
+        })
+        .await
+    }
+
+    /// Dash Core's `spendzeroconfchange` (QT-065): whether the wallet's own
+    /// unconfirmed change is treated as spendable. Default `true`.
+    pub async fn spend_unconfirmed_change(self: &Arc<Self>) -> Result<bool, EngineError> {
+        let this = Arc::clone(self);
+        self.on_runtime(async move {
+            let _op = this.enter().await?;
+            this.manager()?;
+            this.appdb_op(|db| {
+                Ok(db
+                    .setting(GLOBAL_SCOPE, SPEND_UNCONFIRMED_CHANGE_KEY)?
+                    .as_deref()
+                    != Some("0"))
+            })
+            .await
+        })
+        .await
+    }
+
+    /// Turns "Spend unconfirmed change" on or off. The change takes effect
+    /// the next time the wallet's coins are read.
+    pub async fn set_spend_unconfirmed_change(
+        self: &Arc<Self>,
+        on: bool,
+    ) -> Result<(), EngineError> {
+        let this = Arc::clone(self);
+        self.on_runtime(async move {
+            let _op = this.enter().await?;
+            this.manager()?;
+            this.appdb_op(move |db| {
+                db.set_setting(
+                    GLOBAL_SCOPE,
+                    SPEND_UNCONFIRMED_CHANGE_KEY,
+                    if on { None } else { Some("0") },
+                )
+            })
+            .await
         })
         .await
     }
@@ -2176,6 +2274,34 @@ mod tests {
         assert_eq!(parse_threshold(None).unwrap(), None);
         assert_eq!(parse_threshold(Some("10000".into())).unwrap(), Some(10_000));
         assert!(parse_threshold(Some("x".into())).is_err());
+    }
+
+    #[test]
+    fn test_qt_065_trusted_needs_is_trusted_for_unconfirmed_change() {
+        let mut c = coin(1, true);
+        c.is_change = true;
+        c.utxo.is_confirmed = false;
+        c.utxo.is_instantlocked = false;
+        c.utxo.is_trusted = true;
+
+        // With is_trusted on, the coin is trusted (spendable).
+        assert!(c.trusted());
+        assert!(c.trusted_spendable(100));
+
+        // Clearing is_trusted (as coin_snapshot does when the setting is off)
+        // makes it untrusted: not auto-selectable.
+        c.utxo.is_trusted = false;
+        assert!(!c.trusted());
+        assert!(!c.trusted_spendable(100));
+
+        // A confirmed coin stays trusted regardless.
+        c.utxo.is_confirmed = true;
+        assert!(c.trusted());
+
+        // An InstantSend-locked coin stays trusted too.
+        c.utxo.is_confirmed = false;
+        c.utxo.is_instantlocked = true;
+        assert!(c.trusted());
     }
 
     /// One fence per wallet, never reentrant; `try_acquire` refuses a held
