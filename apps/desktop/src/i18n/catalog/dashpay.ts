@@ -66,6 +66,7 @@ export const dashpay = {
     confirm: "You chose {username} as an instant username. It can't be changed once it's registered.",
     success: "In the meantime you are reachable at “{instant}”, which is yours to keep. If the vote awards you “{requested}”, you will be reachable at both usernames.",
     failure: "The instant username “{username}” could not be registered, so you have no username to use while the vote runs.",
+    failureExtra: "The instant username “{username}” could not be registered.",
     retry: "Try again",
     weeks: { one: "{count} week", other: "{count} weeks" },
     /** A network without a known vote length: the existing voting copy's wording. */

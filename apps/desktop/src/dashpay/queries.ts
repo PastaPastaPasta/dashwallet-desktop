@@ -21,7 +21,7 @@ import { AVAILABILITY_DEBOUNCE_MS, isRunning } from "./registration";
 import { AvailabilityChecker, needsAvailability, suggest } from "./instantName";
 import { canShowName, contestRow, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rowSecond, temporaryOutcome, type InstantInputs, type NamesRead } from "./instantOffer";
 import { QUOTE_REQUEST, READINESS_FAILED, type StatusInputs } from "./status";
-import { coreRequest, invitationRequest, platformRequest, shieldedRequest } from "./wizard";
+import { coreRequest, existingIdentityRequest, invitationRequest, platformRequest, shieldedRequest } from "./wizard";
 
 export const dashpayKeys = {
   registrationsAll: ["dashpay", "registrations"] as const,
@@ -42,8 +42,8 @@ export const dashpayKeys = {
   syncInfo: (walletId: string) => ["dashpay", "syncInfo", walletId] as const,
   /** DP5-03: a stashed invitation's status (`invitation_status`), and a claim's quote. */
   invitation: (linkId: string) => ["dashpay", "invitation", linkId] as const,
-  claimQuote: (walletId: string, label: string, linkId: string, requestInviter: boolean) =>
-    ["dashpay", "quote", walletId, label, "invitation", linkId, requestInviter] as const,
+  claimQuote: (walletId: string, label: string, linkId: string, requestInviter: boolean, temporaryLabel: string | null = null) =>
+    ["dashpay", "quote", walletId, label, "invitation", linkId, requestInviter, temporaryLabel] as const,
   /** C-funding F16: the Shielded balance's readiness to pay a registration, under `quote`; an
    * object where `labelQuote` has its label, so no username shares its key. */
   shieldedReadiness: (walletId: string) => ["dashpay", "quote", walletId, { funding: "shielded" }] as const,
@@ -121,12 +121,13 @@ export function useNameCredits(walletId: string, identity: string | null, label:
 
 /** Step 2's quote for `label` and the instant username beside it, from the Dash wallet or the
  * Platform balance. */
-export function useLabelQuote(walletId: string, label: string, enabled: boolean, source: PaySource = "core", temporaryLabel: string | null = null) {
+export function useLabelQuote(walletId: string, label: string, enabled: boolean, source: PaySource = "core", temporaryLabel: string | null = null, identity: string | null = null) {
   const b = useBackend();
   const request = { core: coreRequest, platform: (l: string, temp: string | null) => platformRequest(l, undefined, temp), shielded: (l: string, temp: string | null) => shieldedRequest(l, undefined, temp) }[source];
+  const pair = identity !== null && temporaryLabel !== null;
   return useQuery({
-    queryKey: dashpayKeys.labelQuote(walletId, label, source, temporaryLabel),
-    queryFn: () => b.registrationQuote(walletId, request(label, temporaryLabel)),
+    queryKey: pair ? [...dashpayKeys.labelQuote(walletId, label, source, temporaryLabel), { identity }] : dashpayKeys.labelQuote(walletId, label, source, temporaryLabel),
+    queryFn: () => b.registrationQuote(walletId, pair ? existingIdentityRequest(label, identity, temporaryLabel) : request(label, temporaryLabel)),
     enabled,
     retry: false,
   });
@@ -139,11 +140,11 @@ export function useInvitationStatus(linkId: string, enabled: boolean) {
 }
 
 /** DP5-03 C11: the claim's quote for `label`: its grant is the start's (D9). */
-export function useClaimQuote(walletId: string, label: string, linkId: string, requestInviter: boolean) {
+export function useClaimQuote(walletId: string, label: string, linkId: string, requestInviter: boolean, temporaryLabel: string | null) {
   const b = useBackend();
   return useQuery({
-    queryKey: dashpayKeys.claimQuote(walletId, label, linkId, requestInviter),
-    queryFn: () => b.registrationQuote(walletId, invitationRequest(label, linkId, requestInviter)),
+    queryKey: dashpayKeys.claimQuote(walletId, label, linkId, requestInviter, temporaryLabel),
+    queryFn: () => b.registrationQuote(walletId, invitationRequest(label, linkId, requestInviter, temporaryLabel)),
     retry: false,
   });
 }

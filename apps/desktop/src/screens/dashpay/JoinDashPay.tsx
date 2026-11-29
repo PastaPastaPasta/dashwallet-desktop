@@ -17,7 +17,7 @@ import { DashButton } from "../../components/basics";
 import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
 import { useNamesRead, useRegistrations, useShieldedReadiness, useStatusInputs, useUsernameQuote } from "../../dashpay/queries";
 import { temporaryOutcome } from "../../dashpay/instantOffer";
-import { namedModel, pendingModel, screenModel, type ScreenActionKind } from "../../dashpay/registration";
+import { isExistingNamePair, namedModel, pendingModel, screenModel, type ScreenActionKind } from "../../dashpay/registration";
 import { COPY, isWaitingForSync, JOIN_COPY, joinModel, shieldedFunds, type CardActionKind } from "../../dashpay/status";
 import { findFriends, openEditProfile } from "../../dashpay/welcome";
 import { wizardFor } from "../../dashpay/wizard";
@@ -107,8 +107,9 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const stopped = rows.data?.findLast((r) => r.phase === "failed" && r.fundsCommitted && r.failure?.retryable === false);
   // DP5-03 D5: the invitation's own claim first, whatever its status says.
   const claim = invitation ? claimRow(rows.data, invitation.linkId) : undefined;
+  const extra = rows.data?.findLast((r) => isExistingNamePair(r) && r.phase !== "done" && (!r.failure || r.failure.retryable));
   const draft =
-    wiz.draft ?? claim?.draft ?? (status?.kind === "registering" ? status.draft : status?.kind === "noIdentity" ? (stopped?.draft ?? null) : null);
+    wiz.draft ?? claim?.draft ?? (status?.kind === "registering" ? status.draft : extra?.draft ?? (status?.kind === "noIdentity" ? stopped?.draft : undefined) ?? null);
   const row = draft === null ? undefined : rows.data?.find((r) => r.draft === draft);
   // What became of the row's temporary name, from a names read since it reached its contest.
   const namesRead = useNamesRead(walletId, row);
@@ -161,6 +162,11 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         return void wiz.another(row ?? null);
       case "instantRetry":
         if (!row?.identity || !row.temporaryLabel) return;
+        if (isExistingNamePair(row)) {
+          const returnTo = wiz.mode.kind === "credits" ? wiz.mode.returnTo : "profile";
+          wiz.begin({ kind: "credits", identity: row.identity, instant: true, extra: true, returnTo });
+          return wiz.setLabel(row.temporaryLabel);
+        }
         wiz.close();
         return chooseName(b, walletId, row.identity, true, row.temporaryLabel);
       case "reconfirm":
@@ -168,8 +174,8 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
       case "done": {
         const returnTo = wiz.mode.kind === "credits" ? wiz.mode.returnTo : undefined;
         leave();
-        if (returnTo === "profile") return navigate("profile");
         if (returnTo === "settings") return navigate("settings", { settingsTab: "advanced" });
+        if (returnTo === "profile" || (row && isExistingNamePair(row))) return navigate("profile");
         return;
       }
       case "profile":

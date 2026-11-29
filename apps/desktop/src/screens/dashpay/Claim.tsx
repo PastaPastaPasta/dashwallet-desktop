@@ -13,7 +13,7 @@ import { navigate, ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { CopyValue } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
-import { CLAIM_COPY, claimModel, handleOf, recipientLines, type ClaimActionKind, type ClaimEntry, type InviterCard } from "../../dashpay/claim";
+import { CLAIM_COPY, claimErrorText, claimModel, handleOf, recipientLines, type ClaimActionKind, type ClaimEntry, type InviterCard } from "../../dashpay/claim";
 import { dashpayKeys, useClaimQuote, useInvitationStatus, useUsernameCheck } from "../../dashpay/queries";
 import { REG_COPY } from "../../dashpay/registration";
 import { isWaitingForSync, type StatusInputs } from "../../dashpay/status";
@@ -24,7 +24,7 @@ import { GrantSheet } from "../tools/common";
 import { Avatar } from "../contacts/Avatar";
 import { useT } from "../../i18n";
 import { useScreenScanMode } from "../../contacts/queries";
-import { ErrorLine, StepHeader } from "./Registration";
+import { ErrorLine, InstantConfirmation, StepHeader } from "./Registration";
 
 /** Leaves the claim screen (D3): welcome goes Home, Join stays on the Join page. */
 function leaveClaim(entry: ClaimEntry) {
@@ -149,20 +149,25 @@ export function ClaimConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationW
   const mode = wiz.mode.kind === "invitation" ? wiz.mode : null;
   const inviter = mode?.inviter ?? null;
   const asking = wiz.requestInviter && inviter !== null;
-  const quote = useClaimQuote(walletId, wiz.label, mode?.linkId ?? "", asking);
+  const quote = useClaimQuote(walletId, wiz.label, mode?.linkId ?? "", asking, wiz.temporaryLabel);
   const contested = useUsernameCheck(wiz.label).data?.contested ?? false;
   const recipient = recipientLines(inviter);
   const handle = inviter ? handleOf(inviter) : "";
   const waitingForSync = isWaitingForSync(inputs.status);
-  const disabled = waitingForSync || !quote.data || wiz.running !== null || (contested && !accepted);
+  const disabled = waitingForSync || !quote.data || quote.isError || wiz.running !== null || (contested && !accepted);
   return (
     <section className="registration claim card-l1" data-testid="registration-confirm" data-claim="" aria-labelledby={`${id}-title`}>
       <StepHeader n={2} step={REG_COPY.confirm.step} title={REG_COPY.confirm.title} id={`${id}-title`} />
       <p className="registration-line">{REG_COPY.confirm.message(wiz.label)}</p>
+      <InstantConfirmation label={wiz.temporaryLabel} />
       <p className="registration-line" data-testid="claim-paid">
         {CLAIM_COPY.paid}
       </p>
-      {quote.isError && <p className="registration-line registration-problem">{REG_COPY.confirm.quoteFailed}</p>}
+      {quote.isError && (
+        <p className="registration-line registration-problem">
+          {hasCode(quote.error, "registration.funding_insufficient") ? claimErrorText(quote.error, inputs.amount) : REG_COPY.confirm.quoteFailed}
+        </p>
+      )}
       {contested && <p className="registration-line">{REG_COPY.confirm.contested}</p>}
       {recipient && (
         <div className="claim-recipient" data-testid="claim-recipient">
@@ -204,7 +209,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationW
           data-testid="registration-pay"
           aria-describedby={waitingForSync ? `${id}-sync-wait` : undefined}
           disabled={disabled}
-          onClick={() => !waitingForSync && quote.data && void wiz.confirm(quote.data)}
+          onClick={() => !disabled && quote.data && void wiz.confirm(quote.data)}
         >
           {wiz.running !== null && <span className="spinner" aria-hidden="true" />}
           {CLAIM_COPY.confirm.claim}

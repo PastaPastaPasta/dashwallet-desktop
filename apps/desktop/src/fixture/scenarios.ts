@@ -1778,6 +1778,13 @@ const SCENARIOS = {
   // DP5-03: an invitation in the stash (its status `World.invitations`, else valid from Bob).
   /** The funded wallet without an identity, an invitation opened: "Links you opened" offers it. */
   "invitation-valid": (t) => withInvitation(base(t)),
+  "invitation-contested": (t) => withInvitation(base(t), {
+    kind: "valid",
+    inviter: { identity: IDENTITY.bob, username: "bob", displayName: "Bob Builder", avatarUrl: null },
+    fundingDuffs: 30_000_000,
+    contestedAllowed: true,
+    expiresAt: null,
+  }),
   /** The same invitation, claimed by someone else. */
   "invitation-claimed": (t) => withInvitation(base(t), { kind: "claimed" }),
   /** The same invitation, not a valid one. */
@@ -1858,6 +1865,13 @@ const SCENARIOS = {
     const dp = registered();
     dp.journal = [];
     w.dashpay = dp;
+    return w;
+  },
+  "dashpay-extra-instant": (t) => {
+    const w = base(t);
+    w.dashpay = registered();
+    w.dashpay.journal = [];
+    w.dashpay.identities[0].balance = "24000000000";
     return w;
   },
   /** `dashpay-registered` where this build cannot spend from Shielded: Pay a contact's Shielded row says so. */

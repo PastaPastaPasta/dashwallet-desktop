@@ -155,8 +155,7 @@ test("contested extra username: shows voting notice, contest-fund credit preview
   await expect(page.getByTestId("registration-contested")).toBeVisible();
   await page.getByTestId("registration-next").click();
 
-  // No instant-name offer sheet for an identity that already owns a username.
-  await expect(page.getByTestId("instant-offer")).toHaveCount(0);
+  await page.getByTestId("instant-offer-decline").click();
   await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2 · Confirm");
   await expect(page.getByTestId("registration-cost")).toContainText("up to 0.22 tDASH");
   await expect(page.getByTestId("registration-confirm-contested")).toBeVisible();
@@ -177,6 +176,58 @@ test("contested extra username: shows voting notice, contest-fund credit preview
   await expect(page.getByTestId("profile-username")).toHaveText("@alice");
   await expect(page.getByTestId("profile-request")).toContainText("Voting – @diana");
   expect(errors).toEqual([]);
+});
+
+test("contested extra username offers the instant name and quotes both from the same identity", async ({ page }) => {
+  await openProfile(page, "dashpay-extra-instant");
+  const locksBefore = await assetLocks(page);
+  await page.getByTestId("profile-add-username").click();
+  await page.getByTestId("registration-name-field").fill("diana");
+  await page.getByTestId("registration-next").click();
+  await expect(page.getByTestId("instant-offer-create")).toBeFocused();
+  await page.keyboard.press("Enter");
+  const field = page.getByTestId("registration-instant-field");
+  const check = page.getByTestId("registration-instant-check");
+  await expect(field).toHaveValue("diana2");
+  await field.fill("alicia");
+  await expect(check).toHaveAttribute("data-kind", "contested");
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+  await field.fill("diana2");
+  await expect(check).toHaveText("Username available");
+  await page.getByTestId("registration-next").click();
+  await expect(page.getByTestId("registration-confirm-instant")).toContainText("@diana2");
+  await expect(page.getByTestId("registration-cost")).toContainText("up to 0.24 tDASH");
+  await expect(page.getByTestId("registration-pay")).toBeDisabled();
+  await page.getByTestId("registration-accept").check();
+  await page.getByTestId("registration-pay").click();
+  await authorize(page);
+  await page.evaluate(() => {
+    const fixture = window.__dwFixture!;
+    const row = fixture.world.dashpay.registrations.at(-1)!;
+    while (fixture.advanceRegistration(row.draft));
+  });
+  await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "voting");
+  await expect(page.getByTestId("registration-lines")).toContainText("you are reachable at “diana2”");
+  expect(await assetLocks(page)).toBe(locksBefore);
+  expect(await identityCount(page)).toBe(1);
+  await page.getByTestId("registration-done").click();
+  await expect(page.locator('[data-testid="profile-name-row"][data-name="alice"]')).toBeVisible();
+  await expect(page.locator('[data-testid="profile-name-row"][data-name="diana2"]')).toBeVisible();
+  expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.identities[0].balance)).toBe("0");
+});
+
+test("the extra-name pair cannot start when the identity can only fund the contest", async ({ page }) => {
+  await openProfile(page, "dashpay-extra-instant");
+  await page.evaluate(() => { window.__dwFixture!.world.dashpay.identities[0].balance = "22000000000"; });
+  await page.getByTestId("profile-add-username").click();
+  await page.getByTestId("registration-name-field").fill("diana");
+  await page.getByTestId("registration-next").click();
+  await page.getByTestId("instant-offer-create").click();
+  await page.getByTestId("registration-next").click();
+  await expect(page.getByTestId("registration-quote-failed")).toHaveText("The identity's Platform balance does not cover this username.");
+  await page.getByTestId("registration-accept").check();
+  await expect(page.getByTestId("registration-pay")).toBeDisabled();
+  expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations)).toEqual([]);
 });
 
 test("insufficient credits refusal and Cancel returning to My Profile", async ({ page }) => {
