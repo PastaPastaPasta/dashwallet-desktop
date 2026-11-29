@@ -11,7 +11,9 @@ import { charCount, EDIT_COPY, type EditProfileModel } from "../../dashpay/editP
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { Avatar } from "../contacts/Avatar";
+import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { GrantSheet } from "../tools/common";
+import { IdentityTopUp } from "./TopUpSheet";
 
 const C = EDIT_COPY;
 /** The crop frame's side in CSS pixels (D4). */
@@ -389,7 +391,7 @@ function DiscardSheet({ m, back }: { m: EditProfileModel; back: () => HTMLElemen
 /** The step's first field, or its crop frame. */
 const FIRST_FIELD = "input:not(:disabled), textarea:not(:disabled), [data-autofocus]";
 
-export function EditProfileSheet({ model, letters, username }: { model: EditProfileModel; letters: string; username: string | null }) {
+export function EditProfileSheet({ model, letters, username, network }: { model: EditProfileModel; letters: string; username: string | null; network: NetworkInfo }) {
   useT();
   const m = useModel(model);
   const body = useRef<HTMLDivElement>(null);
@@ -405,6 +407,7 @@ export function EditProfileSheet({ model, letters, username }: { model: EditProf
       </Sheet>
       {m.asking && <DiscardSheet m={m} back={() => body.current?.querySelector<HTMLElement>(FIRST_FIELD) ?? null} />}
       <GrantSheet grants={m.grants} />
+      {m.shortfall !== null && <IdentityTopUp walletId={m.walletId} identity={m.identity} network={network} shortfall={m.shortfall} onClose={() => m.dismissTopUp()} />}
     </>
   );
 }

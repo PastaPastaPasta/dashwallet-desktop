@@ -2287,6 +2287,24 @@ const SCENARIOS = {
     w.dashpay.identities = w.dashpay.identities.map((i) => ({ ...i, balance: "4000000", creditLevel: "empty" }));
     return w;
   },
+  "dashpay-no-username-short": (t) => {
+    const w = buildWorld("dashpay-no-username", t);
+    w.dashpay.identities[0].balance = "4000000";
+    w.dashpay.identities[0].creditLevel = "empty";
+    return w;
+  },
+  "dashpay-short-unfunded": (t) => withAlice(base(t, "empty"), { balance: "4000000", creditLevel: "empty" }),
+  "dashpay-short-pending": (t) => {
+    const w = buildWorld("dashpay-low-credits", t);
+    w.dashpay.credits = newCreditsWorld({ next: "proofWaiting" });
+    return w;
+  },
+  "dashpay-disconnect-short": (t) => {
+    const w = buildWorld("dashpay-connected-apps", t);
+    w.dashpay.identities[0].balance = "4000000";
+    w.dashpay.identities[0].creditLevel = "empty";
+    return w;
+  },
   // DP1-10: My Profile's credits block, top-ups and the request card.
   /** "alice" at or below the low threshold: the low warning and Home's card (C2, S19). */
   "dashpay-credits-low": (t) => withAlice(base(t), { balance: "1000000000", creditLevel: "low" }),

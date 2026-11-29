@@ -2,8 +2,11 @@
 // Send Contact Request and Enable through `ContactActions`, and Enable's refusal.
 
 import { DashButton } from "../../components/basics";
+import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
 import { useT } from "../../i18n";
+import { useModel } from "../../onboarding/model";
+import { IdentityTopUp } from "../dashpay/TopUpSheet";
 import { Outcome } from "../tools/common";
 
 type Size = "small" | "medium";
@@ -46,4 +49,10 @@ export function EnableButton({ actions, size, testId, onDone }: { actions: Conta
 export function EnableFailure({ actions, testId }: { actions: ContactActions | null; testId: string }) {
   const o = actions?.outcome?.kind === "enable" && !actions.outcome.ok ? actions.outcome : null;
   return o && <Outcome ok={false} text={o.text} testId={testId} />;
+}
+
+export function ContactActionTopUp({ actions, network }: { actions: ContactActions; network: NetworkInfo }) {
+  const { walletId, identity, shortfall } = useModel(actions);
+  if (shortfall === null) return null;
+  return <IdentityTopUp walletId={walletId} identity={identity} network={network} shortfall={shortfall} onClose={() => actions.dismissTopUp()} />;
 }
