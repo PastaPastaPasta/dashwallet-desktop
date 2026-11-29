@@ -311,6 +311,18 @@ commands! {
         Ok(locked.into_iter().map(Into::into).collect())
     }
 
+    /// Whether the wallet's own unconfirmed change is spendable (QT-065).
+    #[facade("NetworkSession::spend_unconfirmed_change")]
+    fn spend_unconfirmed_change(state) -> bool {
+        Ok(state.session().await?.spend_unconfirmed_change().await?)
+    }
+
+    /// Turns "Spend unconfirmed change" on or off.
+    #[facade("NetworkSession::set_spend_unconfirmed_change")]
+    fn set_spend_unconfirmed_change(state, on: bool) -> () {
+        Ok(state.session().await?.set_spend_unconfirmed_change(on).await?)
+    }
+
     /// The dust attack protection threshold in duffs; `null` = off (QT-075).
     #[facade("NetworkSession::dust_protection")]
     fn dust_protection(state) -> Option<u64> {

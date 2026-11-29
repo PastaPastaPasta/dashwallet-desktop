@@ -9,7 +9,7 @@ import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { MasternodesItem } from "../../api/generated/MasternodesItem";
 import type { ThemeName } from "../../api/generated/ThemeName";
 import type { UiSettings } from "../../api/generated/UiSettings";
-import { keys, useBackend, useDustProtection, useNodeInfo } from "../../api/queries";
+import { keys, useBackend, useDustProtection, useNodeInfo, useSpendUnconfirmedChange } from "../../api/queries";
 import { useLaunch } from "../../app/App";
 import { DEFAULT_PREFS, useUi } from "../../app/ui";
 import { useTurnOnGovernance } from "../../governance/queries";
@@ -171,6 +171,7 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
         </label>
         <Hint id={`${id}-gift-cards-hint`}>{t("giftCards.settingHint")}</Hint>
       </SettingsCard>
+      <WalletCard />
       <DustCard />
       <PrivacyCard />
       <NetworkCard />
@@ -213,6 +214,41 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
         </Sheet>
       )}
     </>
+  );
+}
+
+/** Spend unconfirmed change (QT-065): on by default, matching Dash Core. */
+function WalletCard() {
+  const t = useT();
+  const backend = useBackend();
+  const client = useQueryClient();
+  const id = useId();
+  const setting = useSpendUnconfirmedChange();
+  const [turning, setTurning] = useState<boolean | null>(null);
+  if (setting.isPending) return null;
+  const on = turning ?? (setting.data !== false);
+  return (
+    <SettingsCard title={t("settings.general.wallet")} testId="settings-wallet">
+      <label className="checkbox-row">
+        <input
+          type="checkbox"
+          data-testid="settings-spend-unconfirmed"
+          checked={on}
+          disabled={turning !== null}
+          onChange={(e) => {
+            const want = e.target.checked;
+            setTurning(want);
+            void backend
+              .setSpendUnconfirmedChange(want)
+              .then(() => client.invalidateQueries({ queryKey: keys.spendUnconfirmedChange }))
+              .catch(() => undefined)
+              .finally(() => setTurning(null));
+          }}
+        />
+        {t("settings.general.spendUnconfirmedChange")}
+      </label>
+      <Hint id={`${id}-spend-hint`}>{t("settings.general.spendUnconfirmedChangeHint")}</Hint>
+    </SettingsCard>
   );
 }
 
