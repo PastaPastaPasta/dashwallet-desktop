@@ -4379,13 +4379,14 @@ mod tests {
             }
         }
         for t in unrelated {
-            store.truncate(wallet, 0, &[t], &[], ForkRestorations::Reported(&[]));
+            store.truncate(wallet, 0, &[t], &[], &[], ForkRestorations::Reported(&[]));
             store.read_wallet(&wallet, |h| assert!(h.session_locks.is_empty()));
         }
         store.truncate(
             wallet,
             0,
             &[held.txid()],
+            &[],
             &[],
             ForkRestorations::Reported(&[]),
         );
@@ -4411,6 +4412,7 @@ mod tests {
             wallet,
             0,
             &[p.txid(), t],
+            &[],
             &[],
             ForkRestorations::Reported(&[]),
         );
