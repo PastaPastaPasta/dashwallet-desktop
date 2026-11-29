@@ -92,7 +92,6 @@ export const home = {
     receive: "Receive",
     send: "Send",
     backup: "Back up",
-    backupWhy: "Backing up the recovery phrase is not available yet",
   },
   backupReminder: {
     title: "Back up your wallet",

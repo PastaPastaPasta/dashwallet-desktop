@@ -16,6 +16,7 @@ import { LockModel } from "../onboarding/lock";
 import { failureText, Model } from "../onboarding/model";
 import { passphraseProblem } from "../onboarding/passphrase";
 import { t } from "../i18n";
+import { completeBackupReminder } from "../app/backupReminder";
 import { vaultCredential } from "./security";
 import { optionalName, WalletsText } from "./wallets";
 
@@ -128,6 +129,7 @@ export class BackupModel extends Model {
     try {
       const dest = inDirectory(await this.api.backupDirectory(), fileName(name, this.now(), "backup"));
       this.done = await this.api.backupWallet(walletId, dest, passphrase);
+      completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
     } catch (e) {
       this.error = failureText(e);
     }

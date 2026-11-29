@@ -10,6 +10,7 @@ import type { TxRow } from "../api/generated/TxRow";
 import { mark } from "../app/startup";
 import { navigate, openPayForm, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
+import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
 import { useBackend, useBalance, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { AmountText, DashButton, Icon, NetworkCapsule, VisuallyHidden } from "../components/basics";
 import { historyEmptyCopy, listDisplay, type ListArrival } from "../components/emptyStates";
@@ -218,7 +219,7 @@ const SHORTCUTS: { id: string; icon: UsedIcon; title: () => string; run: ((trans
   { id: "receive", icon: "shortcutReceive", title: () => t("home.shortcuts.receive"), run: () => navigate("receive") },
   { id: "send", icon: "shortcutSend", title: () => t("home.shortcuts.send"), run: () => openPayForm() },
   { id: "transfer", icon: "transfer", title: () => t("transfer.shortcut"), run: (transfer) => transfer() },
-  { id: "backup", icon: "shortcutBackup", title: () => t("home.shortcuts.backup"), run: null, why: () => t("home.shortcuts.backupWhy") },
+  { id: "backup", icon: "shortcutBackup", title: () => t("home.shortcuts.backup"), run: () => navigate("settings", { settingsTab: "backups" }) },
 ];
 
 function ShortcutCard({ onTransfer }: { onTransfer: () => void }) {
@@ -254,6 +255,34 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
     return defaultCardAction(kind, retry, () => moveToDashWallet(b, walletId));
   };
   return card && <DashPayCard card={card} onAction={onAction} />;
+}
+
+function BackupReminder({ walletId }: { walletId: string }) {
+  const tr = useT();
+  const b = useBackend();
+  const balance = useBalance(walletId);
+  const wallets = useWallets();
+  const [revision, setRevision] = useState(0);
+  const now = Math.floor(b.now().getTime() / 1000);
+  const funded = (balance.data?.total ?? 0) > 0;
+  useEffect(() => {
+    if (funded) backupReminder(walletId, now, true);
+  }, [funded, now, walletId]);
+  void revision;
+  const wallet = wallets.data?.find((item) => item.walletId === walletId);
+  const due = !wallet?.watchOnly && wallet?.hasMnemonic !== false && backupReminder(walletId, now, funded);
+  if (!due) return null;
+  return (
+    <section className="home-backup-reminder card-l1" data-testid="home-backup-reminder">
+      <h2 className="home-backup-reminder-title">{tr("home.backupReminder.title")}</h2>
+      <p className="home-backup-reminder-text">{tr("home.backupReminder.text")}</p>
+      <div className="card-actions">
+        <DashButton variant="filledBlue" data-testid="home-backup-reminder-open" onClick={() => navigate("settings", { settingsTab: "backups" })}>{tr("home.backupReminder.backup")}</DashButton>
+        <DashButton variant="plainBlue" data-testid="home-backup-reminder-later" onClick={() => { snoozeBackupReminder(walletId, now); setRevision((n) => n + 1); }}>{tr("home.backupReminder.later")}</DashButton>
+        <DashButton variant="plainBlue" data-testid="home-backup-reminder-dismiss" onClick={() => { dismissBackupReminder(walletId, now); setRevision((n) => n + 1); }}>{tr("home.backupReminder.dismiss")}</DashButton>
+      </div>
+    </section>
+  );
 }
 
 /** DP3-07 D7: the main identity's frequent contacts (DP3-06's strip); a pick opens Pay with
@@ -367,6 +396,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <DroppedNoticeBanner walletId={walletId} network={network} />
         <ExportStagingBanner />
         <RatesConsentCard network={network} />
+        <BackupReminder walletId={walletId} />
         <HomeDashPayCard walletId={walletId} network={network} />
         <UnfinishedTransfersCard walletId={walletId} network={network} />
         <TransferSheet walletId={walletId} network={network} />
