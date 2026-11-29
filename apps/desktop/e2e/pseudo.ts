@@ -83,7 +83,9 @@ export async function untranslated(page: Page, areas: string[], kind: PseudoKind
     { areas, kind },
   );
   const regs = [...DATA, ...data];
-  return found.filter((item) => !matchesData(item.text, regs) && !item.also.some((alt) => matchesData(alt, regs))).map((item) => item.text);
+  return found
+    .filter((item) => item.text.startsWith("missing root ") || (!matchesData(item.text, regs) && !item.also.some((alt) => matchesData(alt, regs))))
+    .map((item) => item.text);
 }
 
 /** The panes whose descendants must stay inside them: the shell, the page and the lock column. */
