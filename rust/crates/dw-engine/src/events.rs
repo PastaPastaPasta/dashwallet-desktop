@@ -135,6 +135,16 @@ pub enum EngineEvent {
         stage: MoveStage,
         status: MoveProgressStatus,
     },
+    /// App Connect approval progress: emitted as `app_connect_approve` (or
+    /// `app_connect_retry_send`) enters and finishes each step
+    /// (`Keys` -> `Confirm` -> `Send`).
+    AppConnectProgress {
+        network: DashNetwork,
+        wallet_id: WalletId,
+        request: String,
+        step: ConnectStep,
+        status: ConnectStepStatus,
+    },
     /// DashPay news for the OS notifier (DP2-05): journal rows of the
     /// identity that this session added unread and that notify: never
     /// catch-up, our own accept or name, or a payment (the
@@ -198,6 +208,7 @@ impl EngineEvent {
         match self {
             Self::Platform { .. }
             | Self::MoveProgress { .. }
+            | Self::AppConnectProgress { .. }
             | Self::Masternodes { .. }
             | Self::DashPayNews { .. }
             | Self::LeaseChanged { .. }
@@ -227,6 +238,19 @@ pub enum MoveProgressStatus {
     Done,
     Pending,
     Failed { code: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ConnectStep {
+    Keys,
+    Confirm,
+    Send,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectStepStatus {
+    Active,
+    Done,
 }
 
 /// The domain of an [`EngineEvent::Platform`] signal (DASHPAY §3.5).
