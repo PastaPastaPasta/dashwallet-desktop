@@ -25,6 +25,51 @@ test.describe("Transfer states", () => {
   }
 });
 
+for (const route of ["coreToShielded", "coreToPlatform"] as const) {
+  test(`${route} counts InstantSend and explains unavailable Core funds`, async ({ page }) => {
+    await open(page, "funded");
+    const setCoin = (kind: "instant" | "change" | "mixed" | "held") =>
+      page.evaluate((kind) => {
+        const f = window.__dwFixture!;
+        const w = f.world.wallets[0];
+        const coin = w.coins[0];
+        w.coins = [{
+          ...coin,
+          amount: 50_000_000,
+          blockHeight: null,
+          chainLocked: false,
+          confirmations: 0,
+          instantLocked: kind !== "change",
+          isChange: kind === "change",
+          coinjoinDenominated: kind === "mixed",
+          coinjoinRounds: kind === "mixed" ? 4 : null,
+          reserved: kind === "mixed" || kind === "held",
+          spendable: kind === "instant" || kind === "change",
+        }];
+        f.emit({ kind: "historyChanged", network: "testnet", walletId: w.summary.walletId, txids: [] });
+      }, kind);
+
+    await setCoin("instant");
+    await openTransfer(page, route);
+    const from = page.getByTestId("transfer-from");
+    const hint = page.getByTestId("transfer-fee");
+    await expect(from).toContainText("0.50000000");
+    await page.getByTestId("transfer-max").click();
+    await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+    await page.getByTestId("transfer-amount").clear();
+
+    await setCoin("change");
+    await expect(from).toContainText("0.00000000");
+    await expect(hint).toHaveText("Dash is still confirming. You can move it after an InstantSend lock or a block confirmation.");
+
+    await setCoin("mixed");
+    await expect(hint).toHaveText("Your CoinJoin funds are kept apart from this transfer.");
+
+    await setCoin("held");
+    await expect(hint).toHaveText("Your Dash is locked or held for another payment.");
+  });
+}
+
 for (const theme of ["light", "dark"] as const) {
   test(`a broadcast move shows Sent and still blocks a repeat in ${theme}`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme));
