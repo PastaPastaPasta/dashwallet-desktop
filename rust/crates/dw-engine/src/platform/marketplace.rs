@@ -13,6 +13,8 @@ use platform_wallet::wallet::identity::network::{
 
 use super::dashpay::DashPay;
 use super::errors::PlatformError;
+use super::flows::{BudgetPurpose, DOCUMENT_10K_CREDITS};
+use super::lease::CallQuote;
 use super::registration_flow::parse_identity;
 
 type NameError = super::errors::NameError;
@@ -186,6 +188,9 @@ impl DashPay {
         let identity_id = parse_identity(&identity)?;
         let wallet_id = self.wallet_id;
         self.on_wallet(move |session, _, wallet| async move {
+            let (index, _) = super::withdrawal::own(&wallet, identity_id)
+                .await
+                .map_err(NameError::from)?;
             let lease = session
                 .begin_lease(
                     wallet_id,
@@ -194,10 +199,16 @@ impl DashPay {
                 )
                 .await
                 .map_err(PlatformError::from)?;
+            let quote = CallQuote {
+                purpose: BudgetPurpose::Credits,
+                amount: DOCUMENT_10K_CREDITS,
+            };
             let permit = lease
-                .call_permit("set_name_price", None)
+                .call_permit("set_name_price", Some(quote))
                 .map_err(PlatformError::from)?;
-            let signer = permit.identity_signer(&[]).map_err(PlatformError::from)?;
+            let signer = permit
+                .identity_signer(&[index])
+                .map_err(PlatformError::from)?;
             let result = wallet
                 .identity()
                 .set_dpns_name_price(&identity_id, &name, price, &signer)
@@ -221,6 +232,9 @@ impl DashPay {
         let identity_id = parse_identity(&identity)?;
         let wallet_id = self.wallet_id;
         self.on_wallet(move |session, _, wallet| async move {
+            let (index, _) = super::withdrawal::own(&wallet, identity_id)
+                .await
+                .map_err(NameError::from)?;
             let lease = session
                 .begin_lease(
                     wallet_id,
@@ -229,10 +243,16 @@ impl DashPay {
                 )
                 .await
                 .map_err(PlatformError::from)?;
+            let quote = CallQuote {
+                purpose: BudgetPurpose::Credits,
+                amount: DOCUMENT_10K_CREDITS,
+            };
             let permit = lease
-                .call_permit("delist_name", None)
+                .call_permit("delist_name", Some(quote))
                 .map_err(PlatformError::from)?;
-            let signer = permit.identity_signer(&[]).map_err(PlatformError::from)?;
+            let signer = permit
+                .identity_signer(&[index])
+                .map_err(PlatformError::from)?;
             let result = wallet
                 .identity()
                 .delist_dpns_name(&identity_id, &name, &signer)
@@ -257,6 +277,14 @@ impl DashPay {
         let identity_id = parse_identity(&identity)?;
         let wallet_id = self.wallet_id;
         self.on_wallet(move |session, _, wallet| async move {
+            let (index, _) = super::withdrawal::own(&wallet, identity_id)
+                .await
+                .map_err(NameError::from)?;
+            let total = expected_price.checked_add(DOCUMENT_10K_CREDITS).ok_or(
+                PlatformError::InvalidArgument {
+                    detail: "price overflow".into(),
+                },
+            )?;
             let lease = session
                 .begin_lease(
                     wallet_id,
@@ -265,10 +293,16 @@ impl DashPay {
                 )
                 .await
                 .map_err(PlatformError::from)?;
+            let quote = CallQuote {
+                purpose: BudgetPurpose::Credits,
+                amount: total,
+            };
             let permit = lease
-                .call_permit("purchase_name", None)
+                .call_permit("purchase_name", Some(quote))
                 .map_err(PlatformError::from)?;
-            let signer = permit.identity_signer(&[]).map_err(PlatformError::from)?;
+            let signer = permit
+                .identity_signer(&[index])
+                .map_err(PlatformError::from)?;
             let result = wallet
                 .identity()
                 .purchase_dpns_name(&identity_id, &name, expected_price, &signer)
@@ -294,6 +328,9 @@ impl DashPay {
         let recipient_id = parse_identity(&recipient)?;
         let wallet_id = self.wallet_id;
         self.on_wallet(move |session, _, wallet| async move {
+            let (index, _) = super::withdrawal::own(&wallet, identity_id)
+                .await
+                .map_err(NameError::from)?;
             let lease = session
                 .begin_lease(
                     wallet_id,
@@ -302,10 +339,16 @@ impl DashPay {
                 )
                 .await
                 .map_err(PlatformError::from)?;
+            let quote = CallQuote {
+                purpose: BudgetPurpose::Credits,
+                amount: DOCUMENT_10K_CREDITS,
+            };
             let permit = lease
-                .call_permit("transfer_name", None)
+                .call_permit("transfer_name", Some(quote))
                 .map_err(PlatformError::from)?;
-            let signer = permit.identity_signer(&[]).map_err(PlatformError::from)?;
+            let signer = permit
+                .identity_signer(&[index])
+                .map_err(PlatformError::from)?;
             let result = wallet
                 .identity()
                 .transfer_dpns_name(&identity_id, &name, &recipient_id, &signer)
