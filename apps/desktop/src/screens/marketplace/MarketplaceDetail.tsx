@@ -1,11 +1,9 @@
-import { useState } from "react";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { MarketplaceName } from "../../api/generated/MarketplaceName";
 import type { MarketplaceHistoryEvent } from "../../api/generated/MarketplaceHistoryEvent";
 import { creditsToDuffs } from "../../api/pending";
 import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
-import { useBackend } from "../../api/queries";
 import { useMarketplaceHistory } from "../../dashpay/marketplace";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -42,13 +40,11 @@ export function MarketplaceDetail({
   network,
   name,
   identity,
-  onAction,
 }: {
   walletId: string;
   network: NetworkInfo;
   name: MarketplaceName;
   identity: string | null;
-  onAction?: () => void;
 }) {
   const t = useT();
   const fmt = useDisplay(network);
