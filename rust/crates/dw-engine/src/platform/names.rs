@@ -507,7 +507,10 @@ pub(crate) fn vote_verdict(
         Some(ContestedDocumentVotePollWinnerInfo::NoWinner) | None => {}
     }
     if contenders.is_empty() {
-        return Lookup::verdict(NameAvailability::Available { contested: true, vote_poll_ms: None });
+        return Lookup::verdict(NameAvailability::Available {
+            contested: true,
+            vote_poll_ms: None,
+        });
     }
     Lookup {
         availability: NameAvailability::ContestOpen {
@@ -964,7 +967,11 @@ impl DashPay {
         let network = self.session.network().clone();
         self.on_wallet(move |_, manager, _| async move {
             let mut a = lookup(&manager.sdk_arc(), &check).await?.availability;
-            if let NameAvailability::Available { contested: true, vote_poll_ms: ref mut ms } = a {
+            if let NameAvailability::Available {
+                contested: true,
+                vote_poll_ms: ref mut ms,
+            } = a
+            {
                 let sdk = manager.sdk_arc();
                 *ms = super::protocol::platform_version(sdk.protocol_version_number())
                     .ok()
