@@ -42,11 +42,12 @@ use super::flows::FlowKind;
 use super::platform_fund::{self as fund, FundLib};
 use super::platform_moves::{self, FundEvidence, FundHold};
 use super::registration_flow::LockStatus;
+use super::shielded::move_progress;
 use super::unfinished_locks::{
     self as locks, ApplyReply, KindLock, LockKeySigner, LockKind, LockKindId, Mark, Marks, Minimum,
-    Readiness, SpentRead, reply_from,
+    Readiness, SpentRead, UnfinishedLock, reply_from,
 };
-use crate::{NetworkSession, PlatformChange, WalletId};
+use crate::{MoveStage, NetworkSession, PlatformChange, WalletId};
 
 /// The wallet's fund locks as a [`LockKind`].
 pub(crate) struct FundLocks<'a, L> {
@@ -214,6 +215,15 @@ impl<L: FundLib> LockKind for FundLocks<'_, L> {
         fund::fund_lock(self.wallet)
     }
 
+    async fn before_apply(
+        &self,
+        _outpoint: OutPoint,
+        _lock: &UnfinishedLock,
+    ) -> Option<locks::LockFinish> {
+        move_progress::advance(MoveStage::PlatformSubmission);
+        None
+    }
+
     async fn credit_script(&self, outpoint: OutPoint) -> Option<ScriptBuf> {
         self.lib.credit_script(outpoint).await
     }
@@ -334,6 +344,7 @@ impl<L: FundLib> LockKind for FundLocks<'_, L> {
     }
 
     async fn settle(&self, lock: &KindLock) {
+        move_progress::advance(MoveStage::CreditPlatform);
         let at = lock.info.outpoint;
         self.record(Mark::Settled, lock).await;
         if lock.alone()

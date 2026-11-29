@@ -334,6 +334,9 @@ for (const theme of THEMES) {
     await authorize(page);
     await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("The move did not go through");
     await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("Another payment or move from your Platform balance went first, possibly from another device using the same recovery phrase. Check your Platform balance: anything still there can be moved again.");
+    const failed = page.getByTestId("platform-move-progress").locator('[data-state="failed"]');
+    await expect(failed).toHaveAttribute("data-stage", "confirmPlatformWithdrawal");
+    await expect(failed.getByRole("alert")).toBeVisible();
     await moveShot(page, theme, "exit-lost");
     expect(await seriousAxeViolations(page)).toEqual([]);
     expect(errors).toEqual([]);

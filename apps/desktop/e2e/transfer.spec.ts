@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
+import { CORE_TO_PLATFORM_STAGES, PLATFORM_TO_CORE_STAGES, RESUME_PLATFORM_FUND_STAGES } from "../src/transfer/progress";
 import { authorize, fixtureUrl, openTransfer, trackPageErrors } from "./helpers";
 import { amountsInClear, callsOf, FEE_ON_NEXT_STEP, hold, lastGrant, moveProgressAt, release, TRANSFER_STATES } from "./transfer";
 
@@ -50,6 +51,64 @@ for (const theme of ["light", "dark"] as const) {
 }
 
 test.describe("Live transfer steps", () => {
+  for (const [route, command, prefix, stages, failure] of [
+    ["coreToPlatform", "platform_fund", "platform-fund", CORE_TO_PLATFORM_STAGES, "transfer-fund-not-applied"],
+    ["platformToCore", "platform_move_to_core", "platform-move", PLATFORM_TO_CORE_STAGES, "transfer-move-refused"],
+  ] as const) {
+    for (const [index, stage] of stages.entries()) {
+      test(`${route} reports ${stage}`, async ({ page }) => {
+        await open(page, "funded");
+        await hold(page, command, stage);
+        await openTransfer(page, route);
+        if (route === "coreToPlatform") await page.getByTestId("transfer-amount").fill("0.5");
+        await page.getByTestId("transfer-continue").click();
+        await page.getByTestId(`${prefix}-go`).click();
+        await authorize(page);
+
+        const list = page.getByTestId(`${prefix}-progress`);
+        await expect(list.locator('[aria-current="step"]')).toHaveAttribute("data-stage", stage);
+        await expect(list.locator('[data-state="done"]')).toHaveCount(index);
+        await expect(list.locator('[data-state="upcoming"]')).toHaveCount(stages.length - index - 1);
+        await release(page);
+        await expect(page.getByTestId(`${prefix}-outcome-title`)).toBeVisible();
+        await expect(list.locator('[data-state="done"]')).toHaveCount(stages.length);
+      });
+    }
+
+    test(`${route} shows the failure on the Platform submission step`, async ({ page }) => {
+      await open(page, failure);
+      await openTransfer(page, route);
+      if (route === "coreToPlatform") await page.getByTestId("transfer-amount").fill("0.5");
+      await page.getByTestId("transfer-continue").click();
+      await page.getByTestId(`${prefix}-go`).click();
+      await authorize(page);
+
+      const list = page.getByTestId(`${prefix}-progress`);
+      const failed = list.locator('[data-state="failed"]');
+      await expect(failed).toHaveAttribute("data-stage", "platformSubmission");
+      await expect(failed.getByRole("alert")).toBeVisible();
+      await expect(list.locator('[data-state="done"]')).toHaveCount(2);
+      await expect(list.locator('[data-state="upcoming"]')).toHaveCount(1);
+    });
+  }
+
+  for (const stage of RESUME_PLATFORM_FUND_STAGES) {
+    test(`Finish reports ${stage} on the existing lock`, async ({ page }) => {
+      await open(page, "paddr-fund-proof-waiting");
+      await hold(page, "resume_platform_fund", stage);
+      await page.getByTestId("platform-fund-finish").click();
+      await authorize(page);
+      const list = page.getByTestId("platform-fund-progress");
+      await expect(list.locator('[aria-current="step"]')).toHaveAttribute("data-stage", stage);
+      await expect(list.locator('[data-stage="coreAssetLock"]')).toHaveCount(0);
+      await release(page);
+      await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Added to Platform");
+      await expect(list.locator('[data-state="done"]')).toHaveCount(RESUME_PLATFORM_FUND_STAGES.length);
+      expect(await callsOf(page, "resume_platform_fund")).toBe(1);
+      expect(await callsOf(page, "platform_fund")).toBe(0);
+    });
+  }
+
   for (const route of ["coreToShielded", "shieldedToCore", "shieldedToPlatform"] as const) {
     test(`${route} keeps its checklist through confirmation`, async ({ page }) => {
       await open(page, "funded");

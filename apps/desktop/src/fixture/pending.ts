@@ -956,12 +956,15 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
       throw fail("platform.grant_exceeded", "grant exceeded", { kind: "budget", purpose: "funding", needed: String(q.totalDuffs), remaining: String(g.grant.purpose.maxDuffs) });
     if (q.max && g.grant.purpose.maxDuffs !== q.totalDuffs) throw fail("credits.coins_changed", "the coins changed since the quote");
     useGrant(world, grant);
+    ctx.moveStage?.("coreAssetLock");
     const txid = `f0${(p.activity.length + 1).toString(16).padStart(2, "0")}`.padEnd(64, "d");
     const pending = p.nextFund !== "done";
     const credits = BigInt(q.credits);
     p.activity = [{ id: `fund-${txid}`, kind: "fromCore", state: pending ? "pending" : "done", credits: q.credits, address: q.to, to: null, expectedDuffs: null, feeCredits: null, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: false, estimated: false }, ...p.activity];
+    if (p.nextFund !== "proofWaiting") ctx.moveStage?.("platformSubmission");
     switch (p.nextFund) {
       case "done":
+        ctx.moveStage?.("creditPlatform");
         applyFund(p, txid, credits);
         return { txid, state: { kind: "applied", credits: q.credits } };
       case "proofWaiting":
@@ -982,21 +985,24 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     wallet(world, walletId);
     return platformOf(world, "pending_platform_funds").funds;
   },
-  resume_platform_fund: ({ walletId, txid, grant }: { walletId: string; txid: string; grant: string }, { world }: Ctx): PlatformFundOutcome => {
+  resume_platform_fund: ({ walletId, txid, grant }: { walletId: string; txid: string; grant: string }, { world, moveStage }: Ctx): PlatformFundOutcome => {
     wallet(world, walletId);
     const p = platformOf(world, "resume_platform_fund");
     const fund = p.funds.find((f) => f.txid === txid);
     if (!fund) throw fail("invalid_argument", "not a pending add", { kind: "reason", reason: "not a pending add" });
     if (fund.state === "tooSmall" || fund.state === "unsupported") throw fail("invalid_argument", "can't be finished in this version", { kind: "reason", reason: "can't be finished in this version" });
+    moveStage?.("confirmCoreLock");
     const g = checkGrant(world, grant, walletId, ["platformOp"]);
     if (g?.grant.purpose.kind !== "platformOp" || g.grant.purpose.maxDuffs < 1) throw fail("platform.grant_invalid", "grant invalid");
     useGrant(world, grant);
+    moveStage?.("platformSubmission");
     if (p.nextResume === "needsGrant") {
       p.nextResume = "done";
       throw fail("platform.needs_grant", "needs a grant", { kind: "needsGrant", purpose: "funding" });
     }
     const credits = fundCredits(fund.duffs);
     p.nextFund = "done";
+    moveStage?.("creditPlatform");
     applyFund(p, txid, credits);
     return { txid, state: { kind: "applied", credits: String(credits) } };
   },
@@ -1028,6 +1034,7 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     // settles). A move that failed by height does not: the next one signs at the same inputs and frees it.
     const holding = p.activity.find((a) => isHeldOp(a) && ((a.kind === "send" && a.id !== exitOf && !resends.includes(a.id)) || a.state === "pending"));
     if (holding) throw moveHeld(holding.id);
+    ctx.moveStage?.("buildPlatformWithdrawal");
     preCheck(p);
     // The move or payment a held cancel cancels, which the exit's document settles with it.
     const cancelled = exitOf != null ? (exited?.cancels ?? null) : null;
@@ -1039,8 +1046,10 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     if (BigInt(g.grant.purpose.maxCredits) < BigInt(q.credits))
       throw fail("platform.grant_exceeded", "grant exceeded", { kind: "budget", purpose: "credits", needed: q.credits, remaining: g.grant.purpose.maxCredits });
     useGrant(world, grant);
-    if (p.nextMove === "refused") throw fail("platform.unavailable", "the fixture refuses the move");
     if (p.nextMove === "tooManyCoins") throw fail("invalid_argument", "more than 50 separate balances", { kind: "reason", reason: "Your Platform addresses hold too many separate balances to move at once. Consolidate coins first" });
+    ctx.moveStage?.("platformSubmission");
+    if (p.nextMove === "refused") throw fail("platform.unavailable", "the fixture refuses the move");
+    ctx.moveStage?.("confirmPlatformWithdrawal");
     // `lost`: the held top-up it exits executed in its place, so the move fails and moves nothing.
     const state = p.nextMove === "pending" || p.nextMove === "broadcast" ? "pending" : p.nextMove === "lost" || p.nextMove === "lostToCancel" ? "failed" : "done";
     const pendingDispatch = state === "pending" ? (p.nextMove === "broadcast" ? "broadcast" : "queued") : undefined;

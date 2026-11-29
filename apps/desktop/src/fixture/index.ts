@@ -15,6 +15,8 @@ import type { ConnectStepStatus } from "../api/generated/ConnectStepStatus";
 import type { LinkRoute } from "../api/generated/LinkRoute";
 import type { MoveProgressStatus } from "../api/generated/MoveProgressStatus";
 import type { MoveStage } from "../api/generated/MoveStage";
+import type { MoveToCoreOutcome } from "../api/generated/MoveToCoreOutcome";
+import type { PlatformFundOutcome } from "../api/generated/PlatformFundOutcome";
 import type { ShieldOutcome } from "../api/generated/ShieldOutcome";
 import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome";
 import type { ShellCommand } from "../api/generated/ShellCommand";
@@ -160,7 +162,7 @@ function oneOf<T extends string>(p: URLSearchParams, name: string, allowed: read
 
 /** Where `relaunch` leaves the world for the next page load (one tab's session). */
 const RELAUNCH_KEY = "dw-fixture-relaunch";
-const MOVE_COMMANDS = new Set(["shield_from_core", "unshield_to_core", "unshield_to_platform"]);
+const MOVE_COMMANDS = new Set(["shield_from_core", "unshield_to_core", "unshield_to_platform", "platform_fund", "resume_platform_fund", "platform_move_to_core"]);
 
 type FixtureAnswer = { result: unknown } | { error: unknown };
 
@@ -169,9 +171,14 @@ function moveOutcome(answer: FixtureAnswer): MoveProgressStatus {
     const code = (answer.error as Partial<AppError> | null)?.code ?? "internal";
     return code === "platform.broadcast_unknown" ? { kind: "pending" } : { kind: "failed", code };
   }
-  const { state } = answer.result as ShieldOutcome | ShieldedSpendOutcome;
-  if (state === "done" || (typeof state !== "string" && state.kind === "applied")) return { kind: "done" };
-  if (typeof state !== "string" && state.kind === "notApplied") return { kind: "failed", code: state.error };
+  const result = answer.result as ShieldOutcome | ShieldedSpendOutcome | PlatformFundOutcome | MoveToCoreOutcome;
+  const { state } = result;
+  if (typeof state === "string") {
+    const confirmed = state === "done" && (!("winnerKnown" in result) || result.winnerKnown !== false);
+    return { kind: confirmed ? "done" : "pending" };
+  }
+  if (state.kind === "applied") return { kind: "done" };
+  if (state.kind === "notApplied") return { kind: "failed", code: state.error };
   return { kind: "pending" };
 }
 
@@ -247,7 +254,9 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       let answer: FixtureAnswer;
       try {
         if (cls === "artifact" && progress) {
-          if (cmd === "shield_from_core") stages.push("coreAssetLock");
+          if (cmd === "shield_from_core" || cmd === "platform_fund") stages.push("coreAssetLock");
+          else if (cmd === "resume_platform_fund") stages.push("confirmCoreLock", "platformSubmission");
+          else if (cmd === "platform_move_to_core") stages.push("buildPlatformWithdrawal", "platformSubmission");
           else stages.push("shieldedProof", "platformSubmission");
         }
         if (cls) throw sampleError(cls);
