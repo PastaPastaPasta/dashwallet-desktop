@@ -26,9 +26,15 @@ export const SOURCE_COPY = withTable(messageTable("dashpay.topUp.payWith", ["tit
   get notOffered() {
     return PAY_WITH_COPY.notOffered;
   },
-  /** The Shielded row's reason, on every network. */
+  /** The Shielded row's reason on mainnet, where unshield-to-platform is off. */
   get shieldedNotOffered() {
     return t("dashpay.topUp.source.shieldedNotOffered");
+  },
+  get shieldedEmpty() {
+    return t("dashpay.topUp.source.shieldedEmpty");
+  },
+  get shieldedAbsent() {
+    return t("dashpay.topUp.source.shieldedAbsent");
   },
   /** A move or payment from Platform holds the addresses (the Transfer sheet's copy). */
   get heldByOther() {
@@ -45,6 +51,13 @@ export const SOURCE_COPY = withTable(messageTable("dashpay.topUp.payWith", ["tit
 });
 
 const from = <K extends string>(prefix: string, keys: readonly K[]) => messageTable(`dashpay.topUp.fromPlatform.${prefix}`, keys);
+const shielded = <K extends string>(prefix: string, keys: readonly K[]) => messageTable(`dashpay.topUp.fromShielded.${prefix}`, keys);
+
+export const FROM_SHIELDED_COPY = withTable(messageTable("dashpay.topUp.fromShielded", ["amount", "fee", "total"]), {
+  confirm: (amount: string, identity: string, fee: string) => t("dashpay.topUp.fromShielded.confirm", { amount, identity, fee }),
+  running: shielded("running", ["title", "text"]),
+  done: shielded("done", ["title", "text"]),
+});
 
 export const FROM_PLATFORM_COPY = withTable(messageTable("dashpay.topUp.fromPlatform", ["fee", "you"]), {
   confirm: (identity: string, amount: string, total: string, fee: string, address: string) => t("dashpay.topUp.fromPlatform.confirm", { identity, amount, total, fee, address }),
@@ -109,7 +122,7 @@ export interface SourceRow {
 }
 
 /** One row per source, Dash wallet first. Platform pays when its addresses hold something a move
- * can take and nothing holds them; Shielded is not offered yet. */
+ * can take and nothing holds them; Shielded pays on testnet when it has a balance. */
 export function topUpSources(i: SourceInputs): SourceRow[] {
   const shown = (duffs: number | null | undefined) => (duffs === null || duffs === undefined || i.discreet ? null : i.amount(duffs));
   const p = i.platform;
@@ -129,10 +142,20 @@ export function topUpSources(i: SourceInputs): SourceRow[] {
               : BigInt(p.movableCredits) === 0n
               ? SOURCE_COPY.nothing
               : null;
+  const shieldedReason =
+    i.mainnet
+      ? SOURCE_COPY.shieldedNotOffered
+      : i.shieldedDuffs === null
+        ? SOURCE_COPY.shieldedAbsent
+        : i.shieldedDuffs === undefined
+          ? SOURCE_COPY.loading
+          : i.shieldedDuffs <= 0
+            ? SOURCE_COPY.shieldedEmpty
+            : null;
   return [
     { source: "core", label: SOURCE_COPY.core, balance: shown(i.coreDuffs), reason: null },
     { source: "platform", label: SOURCE_COPY.platform, balance: shown(typeof p === "object" ? p?.duffs : undefined), reason: platformReason },
-    { source: "shielded", label: SOURCE_COPY.shielded, balance: shown(i.shieldedDuffs), reason: SOURCE_COPY.shieldedNotOffered },
+    { source: "shielded", label: SOURCE_COPY.shielded, balance: shown(i.shieldedDuffs), reason: shieldedReason },
   ];
 }
 
