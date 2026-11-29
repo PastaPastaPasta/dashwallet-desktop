@@ -139,7 +139,7 @@ test("D7 Hide keeps an alias being typed, and a refused Hide shows the saved val
   await row(page, "Bob Builder").click();
   await page.getByTestId("contact-hide").check();
   await authorize(page);
-  await expect(page.getByTestId("toast-alert-text")).toHaveText("Not enough credits. Top up your credits and try again.");
+  await expect(page.getByTestId("toast-alert-text")).toHaveText("Your Platform balance is too low. Top it up and try again.");
   await expect(page.getByTestId("contact-hide")).not.toBeChecked();
 });
 
@@ -204,7 +204,7 @@ test("D4 a refused accept stays in an alert until dismissed; a toast shows under
   await page.getByTestId("contact-accept").click();
   await authorize(page);
   const alert = page.getByTestId("toast-alert");
-  const why = "Not enough credits. Top up your credits and try again.";
+  const why = "Your Platform balance is too low. Top it up and try again.";
   await expect(page.getByTestId("toast-alert-text")).toHaveText(why);
   await expect(alert).toHaveAttribute("role", "alert");
   await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);

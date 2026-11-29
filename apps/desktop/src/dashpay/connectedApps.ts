@@ -17,7 +17,7 @@ import { t } from "../i18n";
 import { Model } from "../onboarding/model";
 import { GrantModel } from "../tools/grant";
 import { bindingText, criticalText } from "./connect";
-import { creditCount } from "./profile";
+import { platformAmount } from "./profile";
 
 export type ConnectedAppsApi = Pick<
   Backend,
@@ -82,14 +82,14 @@ function connectFailureName(data: unknown): ConnectFailureName | null {
 }
 
 /** Plain-language error for a Disconnect quote or action refusal. */
-export function disconnectErrorText(e: unknown): string {
+export function disconnectErrorText(e: unknown, amount: (duffs: number) => string = (duffs) => String(duffs)): string {
   if (!isAppError(e)) return t("dashpay.connect.connected.err.generic");
   if (e.code === "platform.restored") return t("dashpay.connect.err.platformRestored");
   if (e.code === "platform.unavailable") return t("dashpay.connect.err.platformUnavailable");
   if (e.code === "platform.grant_exceeded") return t("dashpay.connect.connected.err.grantExceeded");
   if (e.code === "connect.credits" && e.data?.kind === "credits") {
     const short = BigInt(e.data.needed) - BigInt(e.data.available);
-    return t("dashpay.connect.connected.lowCredits", { amount: creditCount(short > 0n ? short : 0n) });
+    return t("dashpay.connect.connected.lowCredits", { amount: platformAmount(short > 0n ? short : 0n, amount) });
   }
   if (e.code === "connect.failed") {
     const failure = connectFailureName(e.data);

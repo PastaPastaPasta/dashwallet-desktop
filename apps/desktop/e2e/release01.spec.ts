@@ -424,7 +424,7 @@ test.describe("network choice", () => {
     await mainnet.click();
     await page.getByTestId("network-switch-confirm").click();
     await expect(page.getByTestId("settings-network-choice-problem")).toHaveText(
-      "Wait for the payment, username registration and credit top-up to finish, or stop mixing, before switching networks.",
+      "Wait for the payment, username registration and Platform top-up to finish, or stop mixing, before switching networks.",
     );
     expect(await across()).toEqual(before);
     await expect(page.getByTestId("network-switching")).toHaveCount(0);
@@ -1086,7 +1086,7 @@ test.describe("Shielded", () => {
     await authorize(page);
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
     await page.getByTestId("shielded-done").click();
-    // 1.25 plus the lock less the pool's fee, in credits.
+    // 1.25 plus the lock less the pool's fee, DASH.
     await expect.poll(() => shielded(page, `(s) => s.balance`)).toBe("125090000000");
   });
 

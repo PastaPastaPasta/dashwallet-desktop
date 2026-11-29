@@ -41,7 +41,7 @@ test.describe("a refused store", () => {
     const text = page.getByTestId("store-refused-text");
     await expect(text).toContainText("DashPay Desktop retired the backup from before the upgrade as part of removing a wallet.");
     await expect(text).toContainText("Payment holds, in-progress operations, imported keys and other local records stay in that folder.");
-    await expect(text).toContainText("If a payment, a governance proposal, a username or identity registration, a credit top-up or a masternode transaction was in progress, or you don't have a recovery phrase, choose Report a problem first.");
+    await expect(text).toContainText("If a payment, a governance proposal, a username or identity registration, a Platform top-up or a masternode transaction was in progress, or you don't have a recovery phrase, choose Report a problem first.");
     await expect(screen.locator("button")).toHaveText(["Set up from recovery phrase", "Report a problem", "Quit"]);
     await page.getByTestId("store-refused-button-storeUpgrade.refused.recover").click();
     await expect(page.getByTestId("recover-confirm")).toBeVisible();

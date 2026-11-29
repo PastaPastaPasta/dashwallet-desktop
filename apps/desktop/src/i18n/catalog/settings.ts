@@ -288,7 +288,7 @@ export const settings = {
       byName: "Found by username {username}",
       noUsername: "No username",
       own: "This is one of your identities",
-      balance: "Credit balance",
+      balance: "Platform balance",
     },
     errors: {
       unavailable: "Dash Platform did not answer. Try again.",
