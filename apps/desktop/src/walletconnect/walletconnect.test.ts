@@ -33,6 +33,7 @@ describe("WalletConnect UI model", () => {
     expect(methodDisplayName("dashevo_getIdentities")).toContain("identities");
     expect(methodDisplayName("dashevo_appConnect")).toContain("App Connect");
     expect(verifyStatusText("verified")).toBe("Verified domain");
+    expect(verifyStatusText("unverified")).toBe("Domain not verified");
     expect(verifyStatusText("scam")).toBe("Flagged as suspicious");
     expect(peerInitial("Dash Dapp")).toBe("D");
     expect(peerInitial("  ")).toBe("?");

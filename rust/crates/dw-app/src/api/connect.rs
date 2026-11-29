@@ -585,6 +585,16 @@ commands! {
     #[facade()]
     fn app_connect_return(state, link_id: String) -> () {
         let link = (state.shell.inbox.connect).get(&link_id).ok_or_else(unknown_link)?;
+        if matches!(
+            link.return_channel,
+            crate::shell::links::ConnectReturnChannel::WalletConnect(_)
+        ) {
+            if link.answer.is_none() {
+                return Err(AppError::invalid_argument("no return link to open"));
+            }
+            // Answer was already sent over WalletConnect JSON-RPC; never open a browser URL.
+            return Ok(());
+        }
         let url = link
             .return_url()
             .ok_or_else(|| AppError::invalid_argument("no return link to open"))?;

@@ -52,6 +52,12 @@ export function ProposalSheet({ proposal, busy, error, onApprove, onReject, onCl
           {proposal.description || t("walletconnect.proposal.descriptionFallback")}
         </p>
 
+        {proposal.verifyStatus === "unverified" && (
+          <p className="sheet-warning wc-unverified-note" role="note" data-testid="wc-proposal-unverified-note">
+            {t("walletconnect.proposal.unverifiedNote")}
+          </p>
+        )}
+
         {proposal.icon && (
           <div className="wc-proposal-section">
             <h3>{t("walletconnect.proposal.iconLabel")}</h3>

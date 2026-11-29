@@ -137,6 +137,69 @@ pub enum LinkOrigin {
     Entered,
 }
 
+/// Extracts a plain lowercase DNS host from an `https` WalletConnect peer URL.
+/// Rejects missing, non-`https`, credentialed, IP-literal, single-label, or
+/// malformed URLs so the App Connect sheet always shows a real DNS origin.
+pub fn peer_https_host(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return None;
+    }
+    let parsed = reqwest::Url::parse(trimmed).ok()?;
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
+    }
+    let host = parsed.host_str()?;
+    if host.is_empty()
+        || host.len() > 253
+        || !host.contains('.')
+        || host.parse::<std::net::IpAddr>().is_ok()
+    {
+        return None;
+    }
+    let valid_labels = host.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    });
+    let tld_starts_alpha = host
+        .rsplit('.')
+        .next()
+        .and_then(|last| last.bytes().next())
+        .is_some_and(|b| b.is_ascii_lowercase());
+    (valid_labels && tld_starts_alpha).then(|| host.to_owned())
+}
+
+/// Error returned when a WalletConnect `dashevo_appConnect` request cannot be
+/// accepted into the App Connect inbox.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WalletConnectIntakeError {
+    InvalidParams(String),
+    RequestPending,
+    InboxFull,
+}
+
+impl WalletConnectIntakeError {
+    pub fn code(&self) -> i64 {
+        match self {
+            Self::InvalidParams(_) => -32602,
+            Self::RequestPending | Self::InboxFull => -32000,
+        }
+    }
+
+    pub fn message(&self) -> &str {
+        match self {
+            Self::InvalidParams(msg) => msg,
+            Self::RequestPending => "request pending",
+            Self::InboxFull => "App Connect inbox is busy",
+        }
+    }
+}
+
 /// Outcome delivered back to a WalletConnect `dashevo_appConnect` requester.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConnectOutcome {
@@ -151,11 +214,14 @@ pub enum ConnectOutcome {
 }
 
 /// One-shot return channel bound to a specific WalletConnect session and
-/// JSON-RPC request id. Delivers at most one outcome.
+/// JSON-RPC request id, carrying the session's peer metadata so the App Connect
+/// sheet displays its origin host. Delivers at most one outcome.
 #[derive(Clone)]
 pub struct WalletConnectReply {
     pub session_topic: String,
     pub request_id: u64,
+    pub peer_host: String,
+    pub peer_name: String,
     sender: Arc<Mutex<Option<tokio::sync::oneshot::Sender<ConnectOutcome>>>>,
 }
 
@@ -164,6 +230,8 @@ impl std::fmt::Debug for WalletConnectReply {
         f.debug_struct("WalletConnectReply")
             .field("session_topic", &self.session_topic)
             .field("request_id", &self.request_id)
+            .field("peer_host", &self.peer_host)
+            .field("peer_name", &self.peer_name)
             .finish_non_exhaustive()
     }
 }
@@ -172,12 +240,16 @@ impl WalletConnectReply {
     pub fn channel(
         session_topic: String,
         request_id: u64,
+        peer_host: String,
+        peer_name: String,
     ) -> (Self, tokio::sync::oneshot::Receiver<ConnectOutcome>) {
         let (tx, rx) = tokio::sync::oneshot::channel();
         (
             Self {
                 session_topic,
                 request_id,
+                peer_host,
+                peer_name,
                 sender: Arc::new(Mutex::new(Some(tx))),
             },
             rx,
@@ -255,12 +327,15 @@ pub struct ConnectLink {
 }
 
 impl ConnectLink {
-    /// The host the return link opens, when it may be opened at all.
+    /// The host the approval sheet displays as the request's origin / return
+    /// target: the callback host for OS deep links, or the WalletConnect
+    /// session peer's DNS host for WalletConnect requests.
     pub fn returns_to(&self) -> Option<String> {
         match (&self.return_channel, self.origin) {
             (ConnectReturnChannel::DeepLink, LinkOrigin::Os) => {
                 self.uri.callback.as_ref().map(|c| c.host().to_owned())
             }
+            (ConnectReturnChannel::WalletConnect(reply), _) => Some(reply.peer_host.clone()),
             _ => None,
         }
     }
@@ -303,6 +378,62 @@ impl ConnectLinks {
             reply.reject_user();
         }
         Some(id)
+    }
+
+    /// Keeps a WalletConnect `link` under a new id, enforcing:
+    /// - at most one open (unanswered) request per `session_topic`;
+    /// - never evicts a [`ConnectReturnChannel::DeepLink`] entry to make room.
+    pub fn put_walletconnect(&self, link: ConnectLink) -> Result<String, WalletConnectIntakeError> {
+        let session_topic = match &link.return_channel {
+            ConnectReturnChannel::WalletConnect(r) => r.session_topic.clone(),
+            ConnectReturnChannel::DeepLink => {
+                return Err(WalletConnectIntakeError::InvalidParams(
+                    "not a WalletConnect request".into(),
+                ));
+            }
+        };
+        let mut id = [0u8; 16];
+        getrandom::getrandom(&mut id).expect("OS random source");
+        let id = hex::encode(id);
+        let evicted = {
+            let mut links = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            let has_open = links.iter().any(|(_, existing)| {
+                existing.answer.is_none()
+                    && matches!(
+                        &existing.return_channel,
+                        ConnectReturnChannel::WalletConnect(r) if r.session_topic == session_topic
+                    )
+            });
+            if has_open {
+                return Err(WalletConnectIntakeError::RequestPending);
+            }
+            let evicted = if links.len() >= MAX_CONNECT_LINKS {
+                let oldest_wc = links.iter().position(|(_, existing)| {
+                    !existing.started
+                        && !existing.shown
+                        && matches!(
+                            existing.return_channel,
+                            ConnectReturnChannel::WalletConnect(_)
+                        )
+                });
+                let Some(pos) = oldest_wc else {
+                    return Err(WalletConnectIntakeError::InboxFull);
+                };
+                links.remove(pos).map(|(_, l)| l)
+            } else {
+                None
+            };
+            links.push_back((id.clone(), link));
+            evicted
+        };
+        if let Some(ConnectLink {
+            return_channel: ConnectReturnChannel::WalletConnect(reply),
+            ..
+        }) = evicted
+        {
+            reply.reject_user();
+        }
+        Ok(id)
     }
 
     fn with<R>(&self, id: &str, f: impl FnOnce(&mut ConnectLink) -> R) -> Option<R> {
@@ -533,28 +664,56 @@ impl Inbox {
     }
 
     /// Parses a testnet `dashpay://connect?...` URI received over WalletConnect,
-    /// stores it in [`ConnectLinks`] with a WalletConnect return channel, and
-    /// queues the [`LinkRoute::AppConnect`] for the renderer's existing App
-    /// Connect sheet.
+    /// validates the session peer's `https` DNS host (and any `cb` callback host
+    /// against it), stores it in [`ConnectLinks`] with a WalletConnect return
+    /// channel, and queues the [`LinkRoute::AppConnect`] for the renderer's
+    /// existing App Connect sheet showing `peer_host` as the origin.
     pub fn deliver_walletconnect_app_connect(
         &self,
         uri_text: &str,
-        reply: WalletConnectReply,
-    ) -> Result<String, AppError> {
+        peer_url: &str,
+        peer_name: &str,
+        session_topic: String,
+        request_id: u64,
+    ) -> Result<(String, tokio::sync::oneshot::Receiver<ConnectOutcome>), WalletConnectIntakeError>
+    {
+        let peer_host = peer_https_host(peer_url).ok_or_else(|| {
+            WalletConnectIntakeError::InvalidParams(
+                "WalletConnect peer URL must be https with a plain DNS host".into(),
+            )
+        })?;
         if uri_text.len() > MAX_LINK_BYTES {
-            return Err(AppError::invalid_argument("App Connect URI is too long"));
+            return Err(WalletConnectIntakeError::InvalidParams(
+                "App Connect URI is too long".into(),
+            ));
         }
         let trimmed = uri_text.trim();
         if !dw_uri::connect::is_connect_link(trimmed) {
-            return Err(AppError::invalid_argument("not a dashpay://connect URI"));
-        }
-        let parsed = dw_uri::connect::parse(trimmed)
-            .map_err(|_| AppError::invalid_argument("invalid App Connect URI"))?;
-        if parsed.network != dw_uri::connect::NetworkSel::Testnet {
-            return Err(AppError::invalid_argument(
-                "WalletConnect only supports testnet App Connect requests",
+            return Err(WalletConnectIntakeError::InvalidParams(
+                "not a dashpay://connect URI".into(),
             ));
         }
+        let parsed = dw_uri::connect::parse(trimmed).map_err(|_| {
+            WalletConnectIntakeError::InvalidParams("invalid App Connect URI".into())
+        })?;
+        if parsed.network != dw_uri::connect::NetworkSel::Testnet {
+            return Err(WalletConnectIntakeError::InvalidParams(
+                "WalletConnect only supports testnet App Connect requests".into(),
+            ));
+        }
+        if let Some(cb) = &parsed.callback
+            && cb.host() != peer_host
+        {
+            return Err(WalletConnectIntakeError::InvalidParams(
+                "App Connect callback host does not match WalletConnect peer".into(),
+            ));
+        }
+        let (reply, rx) = WalletConnectReply::channel(
+            session_topic,
+            request_id,
+            peer_host.clone(),
+            peer_name.to_owned(),
+        );
         let link = ConnectLink {
             uri: parsed,
             origin: LinkOrigin::Entered,
@@ -563,23 +722,20 @@ impl Inbox {
             started: false,
             shown: false,
         };
-        let link_id = self
-            .connect
-            .put(link)
-            .ok_or_else(|| AppError::invalid_argument("App Connect inbox is busy"))?;
+        let link_id = self.connect.put_walletconnect(link)?;
         let mut pre = self.pre_routed.lock().unwrap_or_else(|e| e.into_inner());
         if pre.len() >= MAX_QUEUED {
             self.connect.forget(&link_id);
-            return Err(AppError::invalid_argument("link queue full"));
+            return Err(WalletConnectIntakeError::InboxFull);
         }
         pre.push_back((
             "testnet".into(),
             LinkRoute::AppConnect {
                 link_id: link_id.clone(),
-                returns_to: None,
+                returns_to: Some(peer_host),
             },
         ));
-        Ok(link_id)
+        Ok((link_id, rx))
     }
 
     pub fn len(&self) -> usize {

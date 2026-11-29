@@ -62,3 +62,9 @@ unsupported method returns WalletConnect error `5101`.
   ```bash
   cd tools/walletconnect-test-dapp && pnpm run interop
   ```
+
+## Mainnet Blockers
+
+- Implement the Reown Verify API attestation before any mainnet enablement.
+  On testnet, proposal verification status is always `Unverified` and the
+  proposal sheet states plainly that the app's domain is not verified.

@@ -35,6 +35,7 @@ export const walletconnect = {
     verifyLabel: "Verification",
     chains: "Requested networks",
     methods: "Requested methods",
+    unverifiedNote: "This app's domain is not verified. Only approve if you trust the WalletConnect link you pasted.",
     signingNote: "DashPay Desktop never signs arbitrary state transitions over WalletConnect. App sign-ins open the standard App Connect approval sheet.",
     approve: "Approve",
     approving: "Approving…",
@@ -44,7 +45,7 @@ export const walletconnect = {
   },
   verify: {
     verified: "Verified domain",
-    unverified: "Unverified",
+    unverified: "Domain not verified",
     domainMismatch: "Domain mismatch",
     scam: "Flagged as suspicious",
   },

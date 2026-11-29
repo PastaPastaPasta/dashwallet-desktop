@@ -119,8 +119,12 @@
 }
 
 .wc-verify[data-status="unverified"] {
-  color: var(--dw-c-secondary-text);
-  background: var(--dw-c-primary-background);
+  color: var(--dw-role-warning);
+  background: var(--dw-role-warning-tint);
+}
+
+.wc-unverified-note {
+  margin: 0;
 }
 
 .wc-verify[data-status="domainMismatch"],

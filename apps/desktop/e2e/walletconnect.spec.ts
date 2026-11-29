@@ -27,7 +27,8 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("walletconnect-proposal-sheet")).toBeVisible();
     await expect(page.getByTestId("wc-proposal-name")).toHaveText("Fixture Dash Testnet Dapp");
     await expect(page.getByTestId("wc-proposal-url")).toHaveText("https://testnet-dapp.fixture.invalid");
-    await expect(page.getByTestId("wc-proposal-verify")).toHaveText("Verified domain");
+    await expect(page.getByTestId("wc-proposal-verify")).toHaveText("Domain not verified");
+    await expect(page.getByTestId("wc-proposal-unverified-note")).toBeVisible();
     await expect(page.getByTestId("wc-proposal-chains")).toContainText("dashevo:dash-testnet-51");
     await expect(page.getByTestId("wc-proposal-methods")).toContainText("dashevo_getIdentities");
     await expect(page.getByTestId("wc-proposal-methods")).toContainText("dashevo_appConnect");

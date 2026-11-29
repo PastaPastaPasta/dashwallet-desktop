@@ -89,7 +89,7 @@ export function walletConnectHandlers(): Handlers {
         description: "Testnet dapp requesting DashPay identity access over WalletConnect v2.",
         url: "https://testnet-dapp.fixture.invalid",
         icon: "https://testnet-dapp.fixture.invalid/icon.png",
-        verifyStatus: "verified",
+        verifyStatus: "unverified",
         chains: [DASHEVO_TESTNET_CHAIN, BIP122_TESTNET_CHAIN],
         methods: [METHOD_GET_IDENTITIES, METHOD_APP_CONNECT],
         expiresAt: Math.floor(Date.now() / 1000) + 300,

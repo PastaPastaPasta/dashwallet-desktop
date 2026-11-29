@@ -28,11 +28,13 @@ use tokio::sync::Mutex as AsyncMutex;
 use ts_rs::TS;
 use zeroize::Zeroizing;
 
-use crate::dto::cap_text;
+use crate::bridge::AppEvent;
+use crate::dto::platform::LockProgress;
+use crate::dto::{LockStateName, cap_text};
 use crate::error::AppError;
 use crate::ipc::commands;
 use crate::settings;
-use crate::shell::links::{ConnectOutcome, WalletConnectReply};
+use crate::shell::links::ConnectOutcome;
 use crate::shell::{Shell, ShellEvent};
 use crate::state::{AppState, parse_wallet_id};
 
@@ -148,6 +150,30 @@ impl WalletConnectHost {
 
     pub(crate) async fn on_network_closed(&self) {
         self.stop_and_clear().await;
+    }
+
+    /// Non-blocking engine-event hook wired into [`crate::bridge::TauriSink`]:
+    /// clears the live WalletConnect relay and in-memory keys on any vault lock
+    /// (including auto-lock via `lock_vault_sync`, console `walletlock`, and
+    /// revoking vault ops) or session close without blocking the engine thread.
+    pub(crate) fn observe_engine_event(self: &Arc<Self>, event: &AppEvent) {
+        let should_clear = match event {
+            AppEvent::VaultLockState { state, .. } => {
+                !matches!(state, LockStateName::Unlocked | LockStateName::Unencrypted)
+            }
+            AppEvent::LockProgress {
+                progress: LockProgress::Done { .. },
+                ..
+            }
+            | AppEvent::SessionClosed { .. } => true,
+            _ => false,
+        };
+        if should_clear {
+            let host = Arc::clone(self);
+            tauri::async_runtime::spawn(async move {
+                host.stop_and_clear().await;
+            });
+        }
     }
 
     pub(crate) async fn sync_settings(&self, state: &AppState) {
@@ -512,12 +538,17 @@ async fn handle_session_request(
                     .await;
                 return;
             };
-            let (reply, rx) = WalletConnectReply::channel(req.topic.clone(), req.id);
-            let link_id = match shell.inbox.deliver_walletconnect_app_connect(&uri, reply) {
-                Ok(id) => id,
+            let (link_id, rx) = match shell.inbox.deliver_walletconnect_app_connect(
+                &uri,
+                &req.peer.url,
+                &req.peer.name,
+                req.topic.clone(),
+                req.id,
+            ) {
+                Ok(pair) => pair,
                 Err(e) => {
                     let _ = client
-                        .respond_request_err(&req.topic, req.id, -32602, &e.message)
+                        .respond_request_err(&req.topic, req.id, e.code(), e.message())
                         .await;
                     return;
                 }
@@ -762,5 +793,74 @@ mod tests {
             )
             .unwrap_err();
         assert_eq!(err["code"], "invalid_argument");
+    }
+
+    #[test]
+    fn auto_lock_engine_event_clears_walletconnect_host() {
+        use dw_engine::{EngineEvent, EventSink};
+
+        let app = tauri::test::mock_app();
+        let host = Arc::new(WalletConnectHost::new(Arc::new(|_| {}), Arc::new(|| {})));
+
+        let mut persisted = PersistedState::empty(Zeroizing::new([0x22; 32]));
+        persisted.pairings.push(dw_walletconnect::PersistedPairing {
+            topic: "ab".repeat(32),
+            sym_key: Zeroizing::new([0x33; 32]),
+            expiry: dw_walletconnect::unix_seconds() + 3600,
+            peer_metadata: None,
+        });
+        let cfg = ClientConfig {
+            enabled: true,
+            project_id: Some("unit-test".into()),
+            relay_url: dw_walletconnect::DEFAULT_RELAY_URL.into(),
+            metadata: dw_walletconnect::wallet_metadata(),
+        };
+        let (client, _events) = WalletConnectClient::new(cfg, Some(persisted)).unwrap();
+        let client_check = client.clone();
+
+        tauri::async_runtime::block_on(async {
+            let pump = tokio::spawn(std::future::pending::<()>());
+            *host.live.lock().await = Some(LiveWalletConnect {
+                client,
+                pump_abort: pump.abort_handle(),
+                session_dir: PathBuf::from("/tmp/wc-lock-test"),
+            });
+            assert_eq!(client_check.snapshot_state().await.pairings.len(), 1);
+        });
+
+        let host_obs = Arc::clone(&host);
+        let sink = crate::bridge::TauriSink::new_with_observer(
+            app.handle().clone(),
+            Arc::default(),
+            Some(Arc::new(move |ev| host_obs.observe_engine_event(ev))),
+        )
+        .unwrap();
+
+        // Unlocked event must keep live WalletConnect state intact.
+        sink.emit(EngineEvent::VaultLockState {
+            network: DashNetwork::Testnet,
+            state: LockState::Unlocked,
+        });
+        tauri::async_runtime::block_on(async {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            assert!(host.live.lock().await.is_some());
+        });
+
+        // Auto-lock (`lock_vault_sync`) emits VaultLockState(Locked): must drop
+        // the live client and erase in-memory keys/pairings.
+        sink.emit(EngineEvent::VaultLockState {
+            network: DashNetwork::Testnet,
+            state: LockState::Locked,
+        });
+        tauri::async_runtime::block_on(async {
+            for _ in 0..40 {
+                if host.live.lock().await.is_none() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert!(host.live.lock().await.is_none());
+            assert!(client_check.snapshot_state().await.pairings.is_empty());
+        });
     }
 }
