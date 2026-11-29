@@ -215,7 +215,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
     toast(o, false);
     if (o?.ok) arm(c.contact, requests.indexOf(c));
   };
-  const armEnable = useRefocus(() => banner !== null, pageHeading);
+  const armEnable = useRefocus(() => banner !== null, () => searchRef.current ?? pageHeading(), { preventScroll: true });
   const enableDone = (o: ActionOutcome | null) => {
     toast(o, false);
     if (o?.ok) armEnable("enable");
