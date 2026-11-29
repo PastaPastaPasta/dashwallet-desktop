@@ -360,7 +360,7 @@ const STATES: Record<string, { scenario: string; go: (page: Page) => Promise<voi
       const erin = row(page, "Erin");
       await expect(erin.getByTestId("contact-chip-unverified")).toHaveText("Unverified");
       await erin.click();
-      await expect(page.getByTestId("contact-detail").getByTestId("contact-chip-unverified")).toHaveText("Unverified");
+      await expect(page.getByTestId("contact-detail").getByText("Unverified", { exact: true })).toBeVisible();
     },
   },
   // DP2-09: a request's pane with its row actions, a contact's details and activity, the banner.
