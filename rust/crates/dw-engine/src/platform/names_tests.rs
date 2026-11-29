@@ -142,7 +142,10 @@ fn b58(byte: u8) -> Option<String> {
 #[test]
 fn the_vote_state_verdicts() {
     use ContestedDocumentVotePollWinnerInfo as W;
-    let available = NameAvailability::Available { contested: true, vote_poll_ms: None };
+    let available = NameAvailability::Available {
+        contested: true,
+        vote_poll_ms: None,
+    };
     let taken = NameAvailability::Taken { owner: b58(1) };
     assert_eq!(vote_verdict(None, vec![]).availability, available);
     assert_eq!(
@@ -177,7 +180,10 @@ fn the_registration_steps() {
 
     assert_eq!(
         step(
-            &verdict(NameAvailability::Available { contested: false, vote_poll_ms: None }),
+            &verdict(NameAvailability::Available {
+                contested: false,
+                vote_poll_ms: None
+            }),
             None
         ),
         Ok(None)
@@ -1269,7 +1275,10 @@ fn a_temporary_name_is_recorded_on_every_path() {
     let f = contending(dir.path());
     let net = Arc::new(
         FakeNet::new(vec![
-            Lookup::verdict(NameAvailability::Available { contested: false, vote_poll_ms: None }),
+            Lookup::verdict(NameAvailability::Available {
+                contested: false,
+                vote_poll_ms: None,
+            }),
             taken_by(me()),
         ])
         .failing(),
@@ -1288,7 +1297,10 @@ fn a_temporary_name_is_recorded_on_every_path() {
     let f = contending(dir.path());
     let net = Arc::new(
         FakeNet::new(vec![
-            Lookup::verdict(NameAvailability::Available { contested: false, vote_poll_ms: None }),
+            Lookup::verdict(NameAvailability::Available {
+                contested: false,
+                vote_poll_ms: None,
+            }),
             taken_by(b58(2)),
         ])
         .failing(),
@@ -1337,7 +1349,10 @@ fn a_contest_is_recorded_on_every_path() {
     let f = Fixture::signing(dir.path(), &["carol"]);
     let net = Arc::new(
         FakeNet::new(vec![
-            Lookup::verdict(NameAvailability::Available { contested: true, vote_poll_ms: None }),
+            Lookup::verdict(NameAvailability::Available {
+                contested: true,
+                vote_poll_ms: None,
+            }),
             contest_with(vec![IDENTITY.into()], Some(5)),
         ])
         .failing(),

@@ -243,10 +243,15 @@ impl NetworkSession {
             caught_up: self.hub.tracker().caught_up(),
         });
         if let DashPayStatus::ContestPending { vote_poll_ms, .. } = &mut status {
-            *vote_poll_ms = self.manager().ok().map(|m| {
-                let v = super::protocol::platform_version(m.sdk_arc().protocol_version_number());
-                v.map(|pv| super::names::vote_poll_ms(self.network(), pv))
-            }).and_then(Result::ok);
+            *vote_poll_ms = self
+                .manager()
+                .ok()
+                .map(|m| {
+                    let v =
+                        super::protocol::platform_version(m.sdk_arc().protocol_version_number());
+                    v.map(|pv| super::names::vote_poll_ms(self.network(), pv))
+                })
+                .and_then(Result::ok);
         }
         // Only an answer the proof alone gives turns at its expiry (D23).
         let relies_on_proof = !created_here
