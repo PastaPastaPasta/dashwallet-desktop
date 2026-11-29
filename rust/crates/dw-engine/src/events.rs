@@ -546,6 +546,8 @@ pub(crate) struct Truncated<'a> {
     /// InstantSend-locked transactions recorded in blocks above the
     /// height, out of a block now.
     pub unconfirmed: &'a [Txid],
+    /// Transactions recorded out of a block without InstantSend evidence.
+    pub unlocked: &'a [Txid],
     pub restored: ForkRestorations<'a>,
     /// A check proved this fork though key-wallet's processed height did
     /// not drop below the hub's: the replacement chain regained it first.
@@ -2835,9 +2837,14 @@ impl SessionHub {
         }
         self.note_sweep_news(id, crate::coinjoin::SweepNews::Truncated { height });
         self.note_held_fork(id, height);
-        let changed =
-            self.history
-                .truncate(id, height, found.removed, found.unconfirmed, found.restored);
+        let changed = self.history.truncate(
+            id,
+            height,
+            found.removed,
+            found.unconfirmed,
+            found.unlocked,
+            found.restored,
+        );
         self.rebuild_restore_holds_after_truncation(id);
         // A reader of the wallet's checkpoint hears it go down, as it hears
         // every advance.
@@ -2922,16 +2929,18 @@ impl SessionHub {
             .map(|(_, h)| *h)
             .min();
         let accounts = core.accounts.all_accounts();
-        let mut records: HashMap<Txid, bool> = HashMap::new();
+        let mut records: HashMap<Txid, (bool, bool)> = HashMap::new();
         for (t, r) in (accounts.iter())
             .flat_map(|a| a.transactions().iter())
             .filter(|(_, r)| crate::history::is_wallets(r))
         {
-            *records.entry(*t).or_default() |= r.context.block_info().is_some();
+            let record = records.entry(*t).or_default();
+            record.0 |= r.context.block_info().is_some();
+            record.1 |= matches!(r.context, TransactionContext::InstantSend(_));
         }
         let finalized = |t: &Txid| accounts.iter().any(|a| a.transaction_is_finalized(t));
         let still_recorded = |t: &Txid| accounts.iter().any(|a| a.transactions().contains_key(t));
-        let (mut removed, mut unconfirmed) = (Vec::new(), Vec::new());
+        let (mut removed, mut unconfirmed, mut unlocked) = (Vec::new(), Vec::new(), Vec::new());
         // The lowest block of a transaction key-wallet held this session
         // that it no longer holds there.
         let mut lost_at: Option<u32> = None;
@@ -2948,8 +2957,19 @@ impl SessionHub {
                 }
                 let lost = match records.get(txid) {
                     None => &mut removed,
-                    Some(false) => &mut unconfirmed,
-                    Some(true) => continue,
+                    Some((true, _)) => continue,
+                    Some((false, record_locked)) => {
+                        if crate::history::out_of_block_stays_locked([
+                            *record_locked,
+                            crate::history::instant_locked(entry),
+                            core.instant_send_locks().contains(txid),
+                            h.session_locks.contains(txid),
+                        ]) {
+                            &mut unconfirmed
+                        } else {
+                            &mut unlocked
+                        }
+                    }
                 };
                 if held_here {
                     lost_at = Some(lost_at.map_or(mined, |l| l.min(mined)));
@@ -2983,6 +3003,7 @@ impl SessionHub {
             Truncated {
                 removed: &removed,
                 unconfirmed: &unconfirmed,
+                unlocked: &unlocked,
                 restored: ForkRestorations::Detected {
                     core,
                     prior: hub_processed,
@@ -3423,6 +3444,7 @@ impl SessionHub {
                     Truncated {
                         removed: txids,
                         unconfirmed: unconfirmed_txids,
+                        unlocked: &[],
                         restored: ForkRestorations::Reported(restored_outpoints),
                         regained: false,
                     },
