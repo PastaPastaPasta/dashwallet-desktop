@@ -121,9 +121,17 @@ test.describe("Home", () => {
   });
 
   test("an empty wallet offers Receive", async ({ page }) => {
-    await open(page, "empty");
+    await open(page, "empty-activity");
     await page.getByTestId("history-empty-receive").click();
     await expect(page.getByTestId("page-receive")).toBeVisible();
+  });
+
+  test("shows Shielded and Platform history when Core has no transactions", async ({ page }) => {
+    await open(page, "empty");
+    const home = page.getByTestId("page-home");
+    await expect(home.getByRole("button", { name: /Received in Shielded/ })).toBeVisible();
+    await expect(home.getByRole("button", { name: /Received on Platform/ })).toHaveCount(2);
+    await expect(home.getByTestId("history-empty")).toHaveCount(0);
   });
 });
 
