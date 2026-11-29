@@ -79,7 +79,7 @@ export function MarketplaceDetail({
       </dl>
       {canBuy && (
         <div className="marketplace-actions" data-testid="marketplace-actions">
-          <DashButton variant="primary" size="medium" data-testid="marketplace-buy">
+          <DashButton variant="filledBlue" size="medium" data-testid="marketplace-buy">
             {t("marketplace.action.buy", { price: `${fmt.compact(creditsToDuffs(name.price!))} ${fmt.name}` })}
           </DashButton>
         </div>

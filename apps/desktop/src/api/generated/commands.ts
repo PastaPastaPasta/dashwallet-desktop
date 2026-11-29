@@ -2040,6 +2040,22 @@ export function marketplaceNameHistory(walletId: string, name: string): Promise<
   return invoke<Array<MarketplaceHistoryEvent>>("marketplace_name_history", { walletId, name });
 }
 
+export function marketplaceSetPrice(walletId: string, identity: string, name: string, price: string, grant: string): Promise<MarketplaceName> {
+  return invoke<MarketplaceName>("marketplace_set_price", { walletId, identity, name, price, grant });
+}
+
+export function marketplaceDelist(walletId: string, identity: string, name: string, grant: string): Promise<MarketplaceName> {
+  return invoke<MarketplaceName>("marketplace_delist", { walletId, identity, name, grant });
+}
+
+export function marketplacePurchase(walletId: string, identity: string, name: string, expectedPrice: string, grant: string): Promise<MarketplaceName> {
+  return invoke<MarketplaceName>("marketplace_purchase", { walletId, identity, name, expectedPrice, grant });
+}
+
+export function marketplaceTransfer(walletId: string, identity: string, name: string, recipient: string, grant: string): Promise<MarketplaceName> {
+  return invoke<MarketplaceName>("marketplace_transfer", { walletId, identity, name, recipient, grant });
+}
+
 /**
  * Credit costs of the DashPay actions, for "about N contact requests"
  * and the low-credit warnings.
@@ -4149,6 +4165,10 @@ export type CommandArgs = {
   search_marketplace_names: { walletId: string; prefix: string; limit: number; startAfter: string | null };
   marketplace_name_state: { walletId: string; name: string };
   marketplace_name_history: { walletId: string; name: string };
+  marketplace_set_price: { walletId: string; identity: string; name: string; price: string; grant: string };
+  marketplace_delist: { walletId: string; identity: string; name: string; grant: string };
+  marketplace_purchase: { walletId: string; identity: string; name: string; expectedPrice: string; grant: string };
+  marketplace_transfer: { walletId: string; identity: string; name: string; recipient: string; grant: string };
   credits_cost_table: { walletId: string };
   credits_top_up_quote: { walletId: string; identity: string; duffs: number };
   credits_top_up: { walletId: string; identity: string; duffs: number; grant: string };
@@ -4589,6 +4609,10 @@ export type CommandResults = {
   search_marketplace_names: Array<MarketplaceName>;
   marketplace_name_state: MarketplaceName | null;
   marketplace_name_history: Array<MarketplaceHistoryEvent>;
+  marketplace_set_price: MarketplaceName;
+  marketplace_delist: MarketplaceName;
+  marketplace_purchase: MarketplaceName;
+  marketplace_transfer: MarketplaceName;
   credits_cost_table: CostTable;
   credits_top_up_quote: TopUpQuote;
   credits_top_up: TopUpOutcome;
@@ -5031,6 +5055,10 @@ export const COMMANDS: Record<CommandName, string> = {
   search_marketplace_names: "identity",
   marketplace_name_state: "identity",
   marketplace_name_history: "identity",
+  marketplace_set_price: "identity",
+  marketplace_delist: "identity",
+  marketplace_purchase: "identity",
+  marketplace_transfer: "identity",
   credits_cost_table: "identity",
   credits_top_up_quote: "identity",
   credits_top_up: "identity",
