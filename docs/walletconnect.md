@@ -1,0 +1,44 @@
+# WalletConnect v2 (Experimental)
+
+DashPay Desktop's experimental WalletConnect v2 wallet is disabled by default
+and available on Dash testnet only (`dashevo:dash-testnet-51`, plus the
+read-only Dash Core testnet chain `bip122:00000bafbc94add76cb75e2ec9289483` with
+no methods). Enable it per network in Settings, then paste a `wc:` v2 pairing
+URI.
+
+## Configuration
+
+- The relay project ID is read at runtime from `DW_WALLETCONNECT_PROJECT_ID`.
+  If unset or empty, the wallet reports "WalletConnect is not configured" and
+  never opens a relay connection.
+- While the experimental testnet setting is off, no relay connection opens and
+  every WalletConnect command refuses.
+- Mainnet (`dashevo:evo1`, `bip122:00000ffd590b1485b3caadc19b22e637`) is never
+  accepted: proposals requiring mainnet are rejected with WalletConnect error
+  `5100`.
+
+## Supported Methods
+
+Only two methods are supported on `dashevo:dash-testnet-51`:
+
+- `dashevo_getIdentities`: returns public identity data only
+  (`{ "identities": [{ "identityId": "<base58>", "username"?: "<dpns>" }] }`).
+  No keys and no signatures.
+- `dashevo_appConnect`: takes `{ "uri": "dashpay://connect?..." }` (testnet
+  only) and routes the request into DashPay Desktop's existing App Connect
+  inbox and `AppConnectSheet` (`dw-vault` `SignerScope::AppConnect` grant
+  flow), with its return channel bound to the WalletConnect request instead of
+  opening a browser return link.
+  - On user approval, `dw-engine` publishes the sealed `loginKeyResponse`
+    document to Dash Platform as usual and the wallet returns
+    `{ "status": "ok", "identity": "<base58>", "keysAdded": [..] }` as the
+    JSON-RPC result.
+  - Deny, dismissal, or expiry returns JSON-RPC error `5000` (`User rejected`).
+
+## Intentionally Unsupported Methods
+
+`dashevo_signStateTransition` and `dashevo_signAndBroadcastStateTransition` from
+the original draft spec are intentionally **not** implemented.
+`dashevo_appConnect` replaces them so the wallet never signs arbitrary
+dapp-supplied state transitions or messages with identity or wallet keys. Any
+unsupported method returns WalletConnect error `5101`.
