@@ -199,6 +199,11 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.search_marketplace_names",
     "DashPay.marketplace_name_state",
     "DashPay.marketplace_name_history",
+    // #1386: marketplace trade.
+    "DashPay.set_name_price",
+    "DashPay.delist_name",
+    "DashPay.purchase_name",
+    "DashPay.transfer_name",
 ];
 
 /// The facade's files in `src/platform/` (m4-dashpay-engine.md §0). A new
