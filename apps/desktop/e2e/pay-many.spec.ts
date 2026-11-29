@@ -6,8 +6,8 @@ import { PAYEE } from "./wallet";
 
 // QT-052 on the fixture: Add recipient pays several addresses in one transaction; the confirm sheet
 // lists each with what it receives; one recipient at most subtracts the fee; the signed transaction
-// pays each exactly that (src/fixture/send.ts). Testnet only (`multiRecipientPay`): mainnet shows
-// no Add recipient. DW_ROUTE_SHOTS=<dir> (scripts/e2e-docker.sh) also writes the shots there.
+// pays each exactly that (src/fixture/send.ts). DW_ROUTE_SHOTS=<dir> (scripts/e2e-docker.sh) also
+// writes the shots there.
 
 const SECOND = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const shots = process.env.DW_ROUTE_SHOTS;
@@ -71,17 +71,20 @@ for (const theme of THEMES)
     expect(errors).toEqual([]);
   });
 
-test("a removed row leaves the payment, a refused row says so, and mainnet has no Add recipient", async ({ page }) => {
+test("a duplicate address asks for confirmation, a removed row leaves the payment, and Clear All resets", async ({ page }) => {
   await open(page);
   await page.getByTestId("pay-address").fill(PAYEE);
   await page.getByTestId("pay-amount").fill("0.1");
   await page.getByTestId("pay-add-recipient").click();
   await page.getByTestId("pay-more-2-address").fill(PAYEE);
   await page.getByTestId("pay-more-2-amount").fill("0.1");
-  // The same address twice: the engine refuses it, on the repeated row.
-  await expect(page.getByTestId("pay-continue")).toBeDisabled();
-  await expect(page.getByTestId("pay-problem")).toBeVisible();
-  await expect(page.getByTestId("pay-more-2")).toContainText(await page.getByTestId("pay-problem").innerText());
+  // The same address twice: Review asks for confirmation instead of refusing.
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  await page.getByTestId("pay-continue").click();
+  await expect(page.getByTestId("pay-duplicate-confirm")).toBeVisible();
+  // Cancel goes back to the form.
+  await page.getByTestId("pay-duplicate-confirm").getByRole("button", { name: /cancel/i }).click();
+  await expect(page.getByTestId("pay-duplicate-confirm")).toHaveCount(0);
   // Max waits for every row's amount, and pays around it.
   await page.getByTestId("pay-more-2-address").fill("");
   await page.getByTestId("pay-max").click();
@@ -95,13 +98,40 @@ test("a removed row leaves the payment, a refused row says so, and mainnet has n
   await page.getByTestId("pay-add-recipient").click();
   await page.getByTestId("pay-more-2-address").fill(PAYEE);
   await page.getByTestId("pay-more-2-amount").fill("0.1");
-  await page.getByTestId("pay-more-2-remove").click();
+  // Clear All resets everything.
+  await page.getByTestId("pay-clear-all").click();
   await expect(page.getByTestId("pay-more-2")).toHaveCount(0);
-  await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  await expect(page.getByTestId("pay-address")).toHaveValue("");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("");
 
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
   await page.getByTestId("toolbar").waitFor();
   await page.getByTestId("sidebar-pay").click();
   await expect(page.getByTestId("pay-address")).toBeVisible();
-  await expect(page.getByTestId("pay-add-recipient")).toHaveCount(0);
+  await expect(page.getByTestId("pay-add-recipient")).toBeVisible();
+});
+
+test("confirming a duplicate address proceeds to the confirm sheet and sends both outputs", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("pay-address").fill(PAYEE);
+  await page.getByTestId("pay-amount").fill("0.1");
+  await page.getByTestId("pay-add-recipient").click();
+  await page.getByTestId("pay-more-2-address").fill(PAYEE);
+  await page.getByTestId("pay-more-2-amount").fill("0.2");
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  await page.getByTestId("pay-continue").click();
+  await expect(page.getByTestId("pay-duplicate-confirm")).toBeVisible();
+  await page.getByTestId("pay-duplicate-yes").click();
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  await expect(page.getByTestId("pay-confirm-recipient-0")).toContainText("0.10000000");
+  await expect(page.getByTestId("pay-confirm-recipient-1")).toContainText("0.20000000");
+  await page.getByTestId("pay-confirm-passphrase").fill("demo");
+  await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
+  await page.getByTestId("pay-confirm-send").click();
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+  const set = await world(page, (w) => Object.values(w.send.drafts).at(-1)!);
+  expect(set.recipients.map((r) => [r.address, r.amount])).toEqual([
+    [PAYEE, 10_000_000],
+    [PAYEE, 20_000_000],
+  ]);
 });
