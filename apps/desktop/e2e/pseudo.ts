@@ -19,8 +19,25 @@ export const SIZES = [
   { width: 920, height: 600 },
 ];
 
-/** Text that is data, not copy: the fixture's username, its avatar initial and wallet name, units and paths. */
-export const DATA = [/^@[\w.-]+$/, /^\p{Lu}$/u, /^Main$/, /^(t?DASH|mDASH|μDASH|duffs)$/, /^\/[\w./-]+$/];
+/** Text that is data, not copy: the fixture's username, its avatar initial and wallet name, units,
+ * a figure that is only an amount, and paths. */
+export const DATA = [
+  /^@[\w.-]+$/,
+  /^\p{Lu}$/u,
+  /^Main$/,
+  /^(?:t?DASH|mtDASH|mDASH|μtDASH|μDASH|tduffs|duffs)$/,
+  /^[+-]?[\p{Nd}.,٫٬\s]+(?: (?:t?DASH|mtDASH|mDASH|μtDASH|μDASH|tduffs|duffs))?$/u,
+  /^\/[\w./-]+$/,
+];
+
+/** Directional marks the layout wraps around an amount. They are not copy. */
+const BIDI = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+
+function matchesData(text: string, regs: RegExp[]): boolean {
+  if (regs.some((re) => re.test(text))) return true;
+  const plain = text.replace(BIDI, "");
+  return plain !== text && regs.some((re) => re.test(plain));
+}
 
 /** The visible text in `areas` that bypasses the catalog: plain Latin text that is no catalog
  * string's and is not data. A root that is not on the page is reported, so a check never passes
@@ -28,11 +45,11 @@ export const DATA = [/^@[\w.-]+$/, /^\p{Lu}$/u, /^Main$/, /^(t?DASH|mDASH|μDASH
 export async function untranslated(page: Page, areas: string[], kind: PseudoKind, data: RegExp[] = []): Promise<string[]> {
   const found = await page.evaluate(
     ({ areas, kind }) => {
-      const out: string[] = [];
+      const out: { text: string; also: string[] }[] = [];
       for (const testId of areas) {
         const root = document.querySelector(`[data-testid="${testId}"]`);
         if (!root) {
-          out.push(`missing root [data-testid="${testId}"]`);
+          out.push({ text: `missing root [data-testid="${testId}"]`, also: [] });
           continue;
         }
         const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -43,14 +60,28 @@ export async function untranslated(page: Page, areas: string[], kind: PseudoKind
           if (el.closest("option") && !(el.closest("option") as HTMLOptionElement).selected) continue;
           if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: false })) continue;
           const catalog = kind === "long" ? /[⟦⟧]/.test(text) : text.includes("‮");
-          if (!catalog) out.push(text);
+          if (catalog) continue;
+          // An identifier shows a shortened id and keeps the full id for copying and for
+          // the screen reader. Either form is data when the other is.
+          const ident = el.closest(".identifier");
+          const also: string[] = [];
+          if (ident) {
+            const shown = ident.querySelector("[aria-hidden]")?.textContent?.trim() ?? "";
+            const full = (ident.querySelector(".sr-only")?.textContent ?? ident.getAttribute("title") ?? "").trim();
+            if (shown && full && (text === shown || text === full)) {
+              if (shown !== text) also.push(shown);
+              if (full !== text) also.push(full);
+            }
+          }
+          out.push({ text, also });
         }
       }
       return out;
     },
     { areas, kind },
   );
-  return found.filter((text) => ![...DATA, ...data].some((re) => re.test(text)));
+  const regs = [...DATA, ...data];
+  return found.filter((item) => !matchesData(item.text, regs) && !item.also.some((alt) => matchesData(alt, regs))).map((item) => item.text);
 }
 
 /** The panes whose descendants must stay inside them: the shell, the page and the lock column. */
