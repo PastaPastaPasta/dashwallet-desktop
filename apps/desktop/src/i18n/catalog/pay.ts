@@ -168,8 +168,8 @@ export const pay = {
       mixed: "Fully mixed funds only (CoinJoin)",
       selected: "Selected coins",
     },
-    minutes: "{minutes} minutes",
-    hours: "{hours} hours",
+    minutes: { one: "{minutes} minute", other: "{minutes} minutes" },
+    hours: { one: "{hours} hour", other: "{hours} hours" },
     /** The word after a block count, chosen by `count`. */
     target: { one: "{time} ({blocks} block)", other: "{time} ({blocks} blocks)" },
     rateMissing: "Enter a fee rate in DASH per kB.",

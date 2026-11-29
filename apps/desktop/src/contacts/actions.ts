@@ -108,12 +108,11 @@ export class ContactActions extends Model {
    * contacts (another surface or device accepted first) is what was asked for. */
   accept(contact: string, name: string): Promise<ActionOutcome | null> {
     return this.#run("accept", contact, ["contacts"], async () => {
-      const text = t("contacts.actions.established", { name });
       try {
         const done = await this.#withPlatformGrant({ kind: "acceptRequest" }, (grant) => this.api.dashpayAcceptRequest(this.walletId, this.identity, contact, grant.id));
-        return done ? text : null;
+        return done ? t("contacts.actions.established", { name }) : null;
       } catch (e) {
-        if (hasCode(e, "contact.already_contact")) return text;
+        if (hasCode(e, "contact.already_contact")) return t("contacts.actions.established", { name });
         throw e;
       }
     });
