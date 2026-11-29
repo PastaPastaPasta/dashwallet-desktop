@@ -103,6 +103,18 @@ stop_app() {
       ((waited++ < 15)) || { taskkill //IM msedgewebview2.exe //F >/dev/null 2>&1 || true; break; }
       sleep 1
     done
+    # How long the profile stays locked after that (#1314), recorded in the background: the cold
+    # start goes ahead at once, so the app's own wait for the profile is what gets tested. Chromium
+    # deletes the lock file on close; checking that it exists opens no handle that could clash.
+    local profile_lock
+    profile_lock="$(cygpath -u "$LOCALAPPDATA")/org.dash.wallet.desktop/EBWebView/lockfile"
+    (
+      for i in $(seq 0 180); do
+        [[ -e "$profile_lock" ]] || { echo "WebView2 profile lock gone ${i} s after the stop"; exit 0; }
+        sleep 1
+      done
+      echo "WebView2 profile lock still there 180 s after the stop"
+    ) > "$out/webview2-lock.txt" 2>&1 &
   fi
 }
 # The app the OS started (U-01 D25), by its executable's path: ours, never a wallet the user runs.
@@ -259,14 +271,7 @@ cold_start() {
   expect "routed appConnect" 3
   expect "routed ready" 2
 }
-if [[ "$os" == windows ]]; then
-  # Non-blocking on Windows until the follow-up lands: the OS-started launch takes the link and
-  # then exits (proof run 46170730017). A subshell, so its failure keeps the diagnostics and the
-  # run goes on.
-  (cold_start) || echo "::warning::deep-links: the Windows cold start did not route its link (non-blocking, #1314)"
-else
-  cold_start
-fi
+cold_start
 stop_os_started "$exe"
 case "$os" in
   macos) launchctl unsetenv DW_SELFTEST_LINK_TRACE ;;

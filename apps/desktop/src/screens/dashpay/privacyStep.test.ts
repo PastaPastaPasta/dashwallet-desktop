@@ -61,13 +61,26 @@ const inputs = {
   date: () => "",
 } as unknown as StatusInputs;
 
-function renderStep(r: ShieldedReadiness | null, shieldedDuffs: number | null = 2e8) {
+function renderStep(r: ShieldedReadiness | null, shieldedDuffs: number | null = 2e8, network: "testnet" | "mainnet" = "testnet") {
   state.readiness = r;
   state.pools = { platform: 5e8, shielded: shieldedDuffs, shieldedHold: null } as unknown as PoolBalances;
-  return renderToStaticMarkup(createElement(WizardSteps, { wiz, walletId: "w", inputs, network: { kind: "testnet", dirName: "testnet", unitName: "tDASH" } }));
+  return renderToStaticMarkup(createElement(WizardSteps, {
+    wiz,
+    walletId: "w",
+    inputs,
+    network: { kind: network, dirName: network, unitName: network === "mainnet" ? "DASH" : "tDASH" },
+    onCore: () => undefined,
+  }));
 }
 
 describe("PrivacyStep heading and body", () => {
+  it("omits Shielded on mainnet even when a cached readiness quote is ready", () => {
+    const html = renderStep(readiness(null), 2e8, "mainnet");
+    expect(html).toContain('data-testid="pay-with-core"');
+    expect(html).not.toContain('data-testid="pay-with-shielded"');
+    expect(html).not.toContain('data-testid="privacy-body"');
+  });
+
   it("uses Pay for your username and omits the privacy body when Shielded is not offered", () => {
     for (const r of [READINESS_FAILED, readiness("poolActive"), readiness("featureOn"), readiness("denomination")]) {
       const html = renderStep(r);
