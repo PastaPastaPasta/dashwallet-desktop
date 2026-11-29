@@ -183,6 +183,15 @@ impl WalletStore {
             })?;
         serde_json::from_slice(&bytes).map_err(|_| storage_error())
     }
+
+    pub fn seal_ctx<T: serde::Serialize>(&self, purpose: &str, value: &T) -> Result<String, AppError> {
+        let bytes = serde_json::to_vec(value).map_err(|_| storage_error())?;
+        self.seal(purpose, &bytes)
+    }
+
+    pub fn open_ctx<T: DeserializeOwned>(&self, purpose: &str, value: &str) -> Result<T, AppError> {
+        self.open(purpose, value)
+    }
 }
 
 fn encode<T: Serialize>(value: &T) -> Result<Zeroizing<Vec<u8>>, AppError> {

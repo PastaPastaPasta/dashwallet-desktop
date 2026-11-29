@@ -7,6 +7,7 @@ import type { GiftCardProduct } from "../../api/generated/GiftCardProduct";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { WalletSummary } from "../../api/generated/WalletSummary";
 import { useBackend } from "../../api/queries";
+import { useUi } from "../../app/ui";
 import { DashButton, Icon } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
@@ -14,6 +15,7 @@ import { useT } from "../../i18n";
 import { Page } from "../Routes";
 import { FormField } from "../pay/form";
 import { Checkout } from "./Checkout";
+import { CtxCards } from "./CtxCards";
 import "./giftCards.css";
 
 const US_STATES = "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(" ");
@@ -32,9 +34,13 @@ function parseCents(text: string): number | null {
 
 export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
   const t = useT();
+  const piggyEnabled = useUi((s) => s.prefs.giftCardsNetworks.includes(network.dirName));
+  const ctxEnabled = useUi((s) => s.prefs.ctxGiftCardsNetworks.includes(network.dirName));
   return (
     <Page route="explore">
-      {network.kind === "mainnet" ? <PiggyCards wallet={wallet} network={network} /> : (
+      {piggyEnabled && network.kind === "mainnet" && <PiggyCards wallet={wallet} network={network} />}
+      {ctxEnabled && <CtxCards wallet={wallet} network={network} />}
+      {!piggyEnabled && !ctxEnabled && (
         <p className="placeholder card-l1">{t("giftCards.unavailable")}</p>
       )}
     </Page>

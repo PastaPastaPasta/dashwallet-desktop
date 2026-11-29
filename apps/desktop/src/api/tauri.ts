@@ -180,6 +180,17 @@ export class IpcBackend implements Backend {
   giftCardOpenClaim = cmd.giftCardOpenClaim;
   giftCardDraft = cmd.giftCardDraft;
   giftCardBroadcast = cmd.giftCardBroadcast;
+  ctxGiftCardLogin = cmd.ctxGiftCardLogin;
+  ctxGiftCardVerify = cmd.ctxGiftCardVerify;
+  ctxGiftCardAccount = cmd.ctxGiftCardAccount;
+  ctxGiftCardSignIn = cmd.ctxGiftCardSignIn;
+  ctxGiftCardSignOut = cmd.ctxGiftCardSignOut;
+  ctxGiftCardMerchant = cmd.ctxGiftCardMerchant;
+  ctxGiftCardPurchase = cmd.ctxGiftCardPurchase;
+  ctxGiftCardDetails = cmd.ctxGiftCardDetails;
+  ctxGiftCardOrders = cmd.ctxGiftCardOrders;
+  ctxGiftCardDraft = cmd.ctxGiftCardDraft;
+  ctxGiftCardBroadcast = cmd.ctxGiftCardBroadcast;
   draftAbandon = cmd.draftAbandon;
   maxSpendable = cmd.maxSpendable;
   feePolicy = () => cmd.feePolicy();
