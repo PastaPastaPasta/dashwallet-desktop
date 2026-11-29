@@ -1409,6 +1409,15 @@ pub fn write_descriptor_wallet(
         descriptor(&format!("44h/{coin}h/0h/1"))?,
         descriptor(&format!("9h/{coin}h/4h/0h/0"))?,
     ];
+    let high_water = |chain: u32| -> i32 {
+        addresses
+            .iter()
+            .filter(|a| a.chain == chain)
+            .map(|a| a.index.saturating_add(1))
+            .max()
+            .unwrap_or(0) as i32
+    };
+    let next = [high_water(0), high_water(1), 0i32];
     let mut records = Vec::<(Vec<u8>, Vec<u8>)>::new();
     let mut flags = Vec::new();
     flags.extend_from_slice(&FLAG_DESCRIPTORS.to_le_bytes());
@@ -1420,7 +1429,7 @@ pub fn write_descriptor_wallet(
         let mut value = Vec::new();
         put_bytes(&mut value, desc.as_bytes());
         value.extend_from_slice(&0u64.to_le_bytes()); // creation_time
-        value.extend_from_slice(&0i32.to_le_bytes()); // next_index
+        value.extend_from_slice(&next[i].to_le_bytes()); // next_index
         value.extend_from_slice(&0i32.to_le_bytes()); // range_start
         value.extend_from_slice(&0i32.to_le_bytes()); // range_end
         records.push((db_key_with_hash("walletdescriptor", &id), value));
@@ -3174,11 +3183,7 @@ mod tests {
         let wallet = read_sqlite(&path).unwrap();
         assert!(wallet.is_descriptor_wallet());
         assert_eq!(wallet.descriptors.len(), 3);
-        assert_eq!(
-            wallet.next_index(),
-            0,
-            "ranges start at 0; Core fills them via TopUp"
-        );
+        assert_eq!(wallet.next_index(), 4, "receive high-water mark + 1");
         assert_eq!(wallet.address_book[0].label, "label");
         let root = wallet.hd_root(None).unwrap();
         assert_eq!(
