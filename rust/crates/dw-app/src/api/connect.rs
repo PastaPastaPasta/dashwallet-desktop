@@ -5,7 +5,6 @@
 //! is built and opened here.
 
 use dw_engine::platform as engine;
-use dw_uri::connect::Status;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -550,7 +549,7 @@ commands! {
             links.unstart(&link_id);
         }
         let done = answered(links, &link_id, &link, done)?;
-        links.answer(&link_id, Status::Ok);
+        links.complete(&link_id, done.identity.clone(), done.keys_added.clone());
         Ok(done.into())
     }
 
@@ -563,7 +562,7 @@ commands! {
         let dashpay = state.dashpay(&wallet_id).await?;
         let done = dashpay.app_connect_retry_send(link.uri.clone()).await;
         let done = answered(links, &link_id, &link, done)?;
-        links.answer(&link_id, Status::Ok);
+        links.complete(&link_id, done.identity.clone(), done.keys_added.clone());
         Ok(done.into())
     }
 

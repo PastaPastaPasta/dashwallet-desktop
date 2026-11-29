@@ -109,6 +109,8 @@ export interface FixtureOptions {
    * fresh USD prices, 1.0.0 version label, and mainnet-shaped seeded addresses and masternode ports
    * on the initial fixture world). */
   mainnetLook?: boolean;
+  /** `wcConfigured=yes|no`: whether DW_WALLETCONNECT_PROJECT_ID is configured in the fixture world. */
+  wcConfigured?: boolean;
 }
 
 export interface FixtureHandle {
@@ -289,6 +291,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   if (!carried && opts.upgradeNotice) world.upgradeNotice = UPGRADE_NOTICES[opts.upgradeNotice];
   if (!carried && opts.restoreAvailable !== undefined) world.restoreAvailable = opts.restoreAvailable;
   if (!carried && opts.restored) world.restored = true;
+  if (opts.wcConfigured !== undefined) world.walletConnect = { ...world.walletConnect, configured: opts.wcConfigured };
   const failures = new Map(Object.entries(opts.failures ?? {}) as [CommandName, ErrorClass][]);
   const calls: string[] = [];
   let heldSettlement: Promise<void> | null = null;
@@ -474,6 +477,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
   const upgradeNotice = oneOf(p, "upgradeNotice", UPGRADE_NOTICE_NAMES);
   const restored = oneOf(p, "restored", ["yes"] as const) === "yes" || undefined;
   const mainnetLook = oneOf(p, "mainnetLook", ["1", "yes"] as const) !== undefined || undefined;
+  const wcCfg = oneOf(p, "wcConfigured", ["yes", "no"] as const);
   return {
     scenario,
     theme,
@@ -499,6 +503,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     restoreAvailable: available === undefined ? undefined : available === "yes",
     restored,
     mainnetLook,
+    wcConfigured: wcCfg === undefined ? undefined : wcCfg === "yes",
   };
 
 }

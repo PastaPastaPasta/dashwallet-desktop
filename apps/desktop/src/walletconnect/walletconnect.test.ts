@@ -1,0 +1,119 @@
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { IpcBackend } from "../api/tauri";
+import { DEFAULT_PREFS, ui } from "../app/ui";
+import { installFixture, type FixtureHandle } from "../fixture";
+import { FIXTURE_WALLET_ID } from "../fixture/scenarios";
+import { savePrefs } from "../settings/prefs";
+import {
+  BIP122_TESTNET_CHAIN,
+  DASHEVO_TESTNET_CHAIN,
+  chainDisplayName,
+  isPlausiblePairingUri,
+  methodDisplayName,
+  peerInitial,
+  verifyStatusText,
+} from "./model";
+
+const VALID_URI = `wc:${"ab".repeat(32)}@2?relay-protocol=irn&symKey=${"cd".repeat(32)}`;
+
+describe("WalletConnect UI model", () => {
+  it("validates WalletConnect v2 pairing URIs", () => {
+    expect(isPlausiblePairingUri(VALID_URI)).toBe(true);
+    expect(isPlausiblePairingUri("https://example.com")).toBe(false);
+    expect(isPlausiblePairingUri(`wc:${"ab".repeat(32)}@1?relay-protocol=irn&symKey=${"cd".repeat(32)}`)).toBe(false);
+    expect(isPlausiblePairingUri(`wc:${"ab".repeat(32)}@2?relay-protocol=waku&symKey=${"cd".repeat(32)}`)).toBe(false);
+    expect(isPlausiblePairingUri(`wc:${"ab".repeat(32)}@2?relay-protocol=irn&symKey=nothex`)).toBe(false);
+    expect(isPlausiblePairingUri("wc:short@2?relay-protocol=irn&symKey=aa")).toBe(false);
+  });
+
+  it("formats chain, method, verification status and peer initial", () => {
+    expect(chainDisplayName(DASHEVO_TESTNET_CHAIN)).toBe("Dash Platform Testnet");
+    expect(chainDisplayName(BIP122_TESTNET_CHAIN)).toBe("Dash Core Testnet (read-only)");
+    expect(methodDisplayName("dashevo_getIdentities")).toContain("identities");
+    expect(methodDisplayName("dashevo_appConnect")).toContain("App Connect");
+    expect(verifyStatusText("verified")).toBe("Verified domain");
+    expect(verifyStatusText("scam")).toBe("Flagged as suspicious");
+    expect(peerInitial("Dash Dapp")).toBe("D");
+    expect(peerInitial("  ")).toBe("?");
+  });
+});
+
+describe("WalletConnect fixture IPC lifecycle", () => {
+  let fixture: FixtureHandle;
+  let b: IpcBackend;
+
+  beforeEach(() => {
+    vi.stubGlobal("window", globalThis);
+    fixture = installFixture({ scenario: "funded", network: "testnet" });
+    b = new IpcBackend("fixture", () => fixture.now, fixture.locale);
+    ui.set({ prefs: DEFAULT_PREFS, theme: null, discreet: false });
+  });
+
+  afterEach(() => {
+    clearMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("refuses commands while experimental flag is off or project id is missing", async () => {
+    const statusOff = await b.walletconnectStatus();
+    expect(statusOff).toEqual({
+      enabled: false,
+      configured: true,
+      networkSupported: true,
+      active: false,
+    });
+    await expect(b.walletconnectPair(VALID_URI)).rejects.toMatchObject({ code: "invalid_argument" });
+
+    await savePrefs(b, fixture.world.launch, { walletConnectNetworks: ["testnet"] });
+    fixture.world.walletConnect = { configured: false };
+    const unconfigured = await b.walletconnectStatus();
+    expect(unconfigured.configured).toBe(false);
+    expect(unconfigured.active).toBe(false);
+    await expect(b.walletconnectPair(VALID_URI)).rejects.toMatchObject({
+      code: "invalid_argument",
+      message: "Fixture WalletConnect project ID is unset.",
+    });
+  });
+
+  it("refuses WalletConnect on mainnet even if settings contain mainnet", async () => {
+    clearMocks();
+    fixture = installFixture({ scenario: "funded", network: "mainnet" });
+    b = new IpcBackend("fixture", () => fixture.now, fixture.locale);
+    fixture.world.settings.ui.walletConnectNetworks = ["mainnet", "testnet"];
+    const status = await b.walletconnectStatus();
+    expect(status.networkSupported).toBe(false);
+    expect(status.enabled).toBe(false);
+    expect(status.active).toBe(false);
+    await expect(b.walletconnectPair(VALID_URI)).rejects.toMatchObject({ code: "invalid_argument" });
+  });
+
+  it("pairs, reviews proposal, approves, lists session, and disconnects", async () => {
+    await savePrefs(b, fixture.world.launch, { walletConnectNetworks: ["testnet"] });
+    const pairing = await b.walletconnectPair(VALID_URI);
+    expect(pairing.topic).toBe("ab".repeat(32));
+    expect(pairing.relayProtocol).toBe("irn");
+
+    const proposals = await b.walletconnectProposals();
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0].chains).toContain(DASHEVO_TESTNET_CHAIN);
+    expect(proposals[0].methods).toEqual(["dashevo_getIdentities", "dashevo_appConnect"]);
+
+    const session = await b.walletconnectApproveProposal(proposals[0].id, FIXTURE_WALLET_ID);
+    expect(session.name).toBe("Fixture Dash Testnet Dapp");
+    expect(await b.walletconnectProposals()).toHaveLength(0);
+    expect(await b.walletconnectSessions()).toHaveLength(1);
+
+    await b.walletconnectDisconnect(session.topic);
+    expect(await b.walletconnectSessions()).toHaveLength(0);
+  });
+
+  it("rejects a proposal cleanly", async () => {
+    await savePrefs(b, fixture.world.launch, { walletConnectNetworks: ["testnet"] });
+    await b.walletconnectPair(VALID_URI);
+    const [proposal] = await b.walletconnectProposals();
+    await b.walletconnectRejectProposal(proposal.id);
+    expect(await b.walletconnectProposals()).toHaveLength(0);
+    expect(await b.walletconnectSessions()).toHaveLength(0);
+  });
+});

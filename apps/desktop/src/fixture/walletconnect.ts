@@ -1,0 +1,134 @@
+// dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
+import type { AppError } from "../api/generated/AppError";
+import type { WalletConnectProposal } from "../api/generated/WalletConnectProposal";
+import type { WalletConnectSession } from "../api/generated/WalletConnectSession";
+import {
+  BIP122_TESTNET_CHAIN,
+  DASHEVO_TESTNET_CHAIN,
+  METHOD_APP_CONNECT,
+  METHOD_GET_IDENTITIES,
+  isPlausiblePairingUri,
+} from "../walletconnect/model";
+import type { Handlers } from "./handlers";
+import type { World } from "./scenarios";
+
+const fail = (message: string): AppError => ({ code: "invalid_argument", message, data: null });
+
+export interface WalletConnectWorld {
+  configured?: boolean;
+  proposals?: WalletConnectProposal[];
+  sessions?: WalletConnectSession[];
+}
+
+interface InternalState {
+  nextId: number;
+  proposals: WalletConnectProposal[];
+  sessions: WalletConnectSession[];
+}
+
+const states = new WeakMap<World, InternalState>();
+
+function stateOf(world: World): InternalState {
+  let st = states.get(world);
+  if (!st) {
+    st = {
+      nextId: 1001,
+      proposals: [...(world.walletConnect?.proposals ?? [])],
+      sessions: [...(world.walletConnect?.sessions ?? [])],
+    };
+    states.set(world, st);
+  }
+  return st;
+}
+
+function configured(world: World): boolean {
+  return world.walletConnect?.configured ?? true;
+}
+
+function active(world: World): InternalState {
+  if (world.launch.network.kind !== "testnet") {
+    throw fail("Fixture WalletConnect requires testnet.");
+  }
+  if (!world.settings.ui.walletConnectNetworks.includes("testnet")) {
+    throw fail("Fixture WalletConnect requires experimental toggle enabled.");
+  }
+  if (world.lock.state !== "unlocked" && world.lock.state !== "unencrypted") {
+    throw fail("Fixture WalletConnect requires an unlocked wallet.");
+  }
+  if (!configured(world)) {
+    throw fail("Fixture WalletConnect project ID is unset.");
+  }
+  return stateOf(world);
+}
+
+export function walletConnectHandlers(): Handlers {
+  return {
+    walletconnect_status: (_, { world }) => {
+      const networkSupported = world.launch.network.kind === "testnet";
+      const enabled = networkSupported && world.settings.ui.walletConnectNetworks.includes("testnet");
+      const isConfigured = configured(world);
+      const unlocked = world.lock.state === "unlocked" || world.lock.state === "unencrypted";
+      return {
+        enabled,
+        configured: isConfigured,
+        networkSupported,
+        active: enabled && isConfigured && unlocked,
+      };
+    },
+    walletconnect_pair: ({ uri }, { world }) => {
+      const st = active(world);
+      if (!isPlausiblePairingUri(uri)) {
+        throw fail("invalid WalletConnect URI: expected wc:<64-hex>@2?relay-protocol=irn&symKey=<64-hex>");
+      }
+      const topic = uri.trim().slice(3, 67).toLowerCase();
+      const id = String(st.nextId++);
+      st.proposals.push({
+        id,
+        pairingTopic: topic,
+        name: "Fixture Dash Testnet Dapp",
+        description: "Testnet dapp requesting DashPay identity access over WalletConnect v2.",
+        url: "https://testnet-dapp.fixture.invalid",
+        icon: "https://testnet-dapp.fixture.invalid/icon.png",
+        verifyStatus: "verified",
+        chains: [DASHEVO_TESTNET_CHAIN, BIP122_TESTNET_CHAIN],
+        methods: [METHOD_GET_IDENTITIES, METHOD_APP_CONNECT],
+        expiresAt: Math.floor(Date.now() / 1000) + 300,
+      });
+      return { topic, relayProtocol: "irn" };
+    },
+    walletconnect_proposals: (_, { world }) => [...active(world).proposals],
+    walletconnect_approve_proposal: ({ proposalId }, { world }) => {
+      const st = active(world);
+      const idx = st.proposals.findIndex((p) => p.id === proposalId);
+      if (idx < 0) throw fail("unknown proposal");
+      const [proposal] = st.proposals.splice(idx, 1);
+      const session: WalletConnectSession = {
+        topic: `session-${proposal.id}-${proposal.pairingTopic.slice(0, 12)}`,
+        name: proposal.name,
+        description: proposal.description,
+        url: proposal.url,
+        icon: proposal.icon,
+        expiry: Math.floor(Date.now() / 1000) + 7 * 86_400,
+        chains: proposal.chains,
+        methods: proposal.methods,
+      };
+      st.sessions.push(session);
+      return session;
+    },
+    walletconnect_reject_proposal: ({ proposalId }, { world }) => {
+      const st = active(world);
+      const idx = st.proposals.findIndex((p) => p.id === proposalId);
+      if (idx < 0) throw fail("unknown proposal");
+      st.proposals.splice(idx, 1);
+      return null;
+    },
+    walletconnect_sessions: (_, { world }) => [...active(world).sessions],
+    walletconnect_disconnect: ({ topic }, { world }) => {
+      const st = active(world);
+      const idx = st.sessions.findIndex((s) => s.topic === topic);
+      if (idx < 0) throw fail("unknown session");
+      st.sessions.splice(idx, 1);
+      return null;
+    },
+  };
+}

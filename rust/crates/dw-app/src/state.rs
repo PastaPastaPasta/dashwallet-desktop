@@ -95,6 +95,7 @@ pub struct AppState {
     pub(crate) earlier_network_data: bool,
     pub(crate) gift_cards: crate::api::gift_cards::GiftCards,
     pub(crate) dex: crate::api::dex::Dex,
+    pub(crate) walletconnect: crate::api::walletconnect::WalletConnectHost,
     /// Gives the main window an appearance (`None`: the system's).
     pub apply_theme: Box<dyn Fn(Option<ThemeName>) + Send + Sync>,
     /// Titles the main window.
@@ -636,6 +637,8 @@ impl AppState {
         let restarting = app.clone();
         let window = app.clone();
         let titled = app.clone();
+        let wc_emit_app = app.clone();
+        let wc_reveal_app = app.clone();
         let window_network = StdMutex::new(launch.network.clone());
         let shell = crate::shell::shell(app)
             .unwrap_or_else(|| Arc::new(Shell::new(launch.selftest_link_trace.clone())));
@@ -653,6 +656,10 @@ impl AppState {
             earlier_network_data,
             gift_cards: Default::default(),
             dex: Default::default(),
+            walletconnect: crate::api::walletconnect::WalletConnectHost::new(
+                Arc::new(move |event| crate::shell::emit(&wc_emit_app, event)),
+                Arc::new(move || crate::shell::reveal(&wc_reveal_app)),
+            ),
             apply_theme: Box::new(move |theme| {
                 if let Some(w) = window.get_webview_window("main") {
                     let _ = w.set_theme(theme.map(Into::into));

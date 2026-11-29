@@ -352,3 +352,111 @@ fn only_a_retryable_refusal_reopens_a_started_request() {
         inbox.connect.unstart(&id);
     }
 }
+
+/// WalletConnect `dashevo_appConnect` delivers approved `ConnectDone` data on
+/// its return channel, never exposes a browser return URL, and maps deny /
+/// dismiss / eviction / refusal to the expected WalletConnect error codes
+/// while leaving OS deep-link behavior unchanged.
+#[test]
+fn walletconnect_return_channel_delivers_outcome_without_opening_browser() {
+    use crate::shell::links::{ConnectOutcome, WalletConnectReply};
+
+    let inbox = Inbox::default();
+    let uri = connect_uri(true);
+
+    // 1. Approved WalletConnect request: returns ConnectDone fields and never opens cb=.
+    let (reply_ok, mut rx_ok) = WalletConnectReply::channel("session-1".into(), 101);
+    let link_id_ok = inbox
+        .deliver_walletconnect_app_connect(&uri, reply_ok)
+        .unwrap();
+    let drained = tauri::async_runtime::block_on(inbox.take(None, "testnet")).unwrap();
+    assert_eq!(
+        drained,
+        vec![LinkRoute::AppConnect {
+            link_id: link_id_ok.clone(),
+            returns_to: None,
+        }]
+    );
+    assert!(inbox.connect.start(&link_id_ok).is_some());
+    inbox
+        .connect
+        .complete(&link_id_ok, "identity-b58".into(), vec![3, 4]);
+    let link = inbox.connect.get(&link_id_ok).unwrap();
+    assert_eq!(link.answer, Some(Status::Ok));
+    assert_eq!(link.returns_to(), None);
+    assert_eq!(link.return_url(), None);
+    assert_eq!(
+        rx_ok.try_recv().unwrap(),
+        ConnectOutcome::Approved {
+            identity: "identity-b58".into(),
+            keys_added: vec![3, 4],
+        }
+    );
+
+    // 2. Denied WalletConnect request -> 5000 "User rejected".
+    let (reply_deny, mut rx_deny) = WalletConnectReply::channel("session-1".into(), 102);
+    let link_id_deny = inbox
+        .deliver_walletconnect_app_connect(&uri, reply_deny)
+        .unwrap();
+    assert!(inbox.connect.decline(&link_id_deny));
+    assert_eq!(
+        rx_deny.try_recv().unwrap(),
+        ConnectOutcome::Rejected {
+            code: dw_walletconnect::WC_ERR_USER_REJECTED,
+            message: "User rejected".into(),
+        }
+    );
+
+    // 3. Dismissed (forgotten) before answer -> 5000 "User rejected".
+    let (reply_dismiss, mut rx_dismiss) = WalletConnectReply::channel("session-1".into(), 103);
+    let link_id_dismiss = inbox
+        .deliver_walletconnect_app_connect(&uri, reply_dismiss)
+        .unwrap();
+    inbox.connect.forget(&link_id_dismiss);
+    assert_eq!(
+        rx_dismiss.try_recv().unwrap(),
+        ConnectOutcome::Rejected {
+            code: dw_walletconnect::WC_ERR_USER_REJECTED,
+            message: "User rejected".into(),
+        }
+    );
+
+    // 4. Stale/expired refusal status -> 5000 "User rejected".
+    let (reply_stale, mut rx_stale) = WalletConnectReply::channel("session-1".into(), 104);
+    let link_id_stale = inbox
+        .deliver_walletconnect_app_connect(&uri, reply_stale)
+        .unwrap();
+    inbox.connect.answer(&link_id_stale, Status::Stale);
+    assert_eq!(
+        rx_stale.try_recv().unwrap(),
+        ConnectOutcome::Rejected {
+            code: dw_walletconnect::WC_ERR_USER_REJECTED,
+            message: "User rejected".into(),
+        }
+    );
+
+    // 5. Mainnet App Connect URI is refused by WalletConnect intake.
+    let mainnet_uri = format!("dashpay://connect?v=2&n=m&r={}", base64url_encode(&body()));
+    let (reply_mainnet, _rx) = WalletConnectReply::channel("session-1".into(), 105);
+    assert!(
+        inbox
+            .deliver_walletconnect_app_connect(&mainnet_uri, reply_mainnet)
+            .is_err()
+    );
+
+    // 6. Standard OS deep link still carries returnsTo and builds return_url unchanged.
+    let os_route = take(&inbox, &uri, LinkOrigin::Os);
+    let os_id = link_id(&os_route);
+    assert_eq!(
+        os_route,
+        LinkRoute::AppConnect {
+            link_id: os_id.clone(),
+            returns_to: Some("yap.pr".into()),
+        }
+    );
+    inbox.connect.complete(&os_id, "identity-b58".into(), vec![1]);
+    assert_eq!(
+        inbox.connect.get(&os_id).unwrap().return_url().as_deref(),
+        Some("https://yap.pr/staging/connect/?r=abc&ac=ok")
+    );
+}

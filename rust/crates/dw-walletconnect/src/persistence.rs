@@ -5,18 +5,25 @@
 //! `dw-app` can seal it directly with `dw_vault::Vault::seal_wallet_data`.
 
 use std::collections::BTreeMap;
+#[cfg(test)]
 use std::io::Write as _;
+#[cfg(test)]
 use std::path::Path;
 
+#[cfg(test)]
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+#[cfg(test)]
 use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::Error;
-use crate::crypto::{decode_hex_32, random_bytes};
+use crate::crypto::decode_hex_32;
+#[cfg(test)]
+use crate::crypto::random_bytes;
 use crate::protocol::{ApprovedNamespace, Metadata};
 
+#[cfg(test)]
 const STATE_AAD: &[u8] = b"dw-walletconnect:state:v1";
 const STORE_VERSION: u32 = 1;
 
@@ -102,12 +109,14 @@ impl PersistedState {
     }
 }
 
-/// Standalone ChaCha20-Poly1305 file store for tests and callers managing their
-/// own 32-byte key.
-pub struct EncryptedStore {
+/// Test-only ChaCha20-Poly1305 file store. Production code persists
+/// [`PersistedState`] exclusively through `dw_vault::Vault::seal_wallet_data`.
+#[cfg(test)]
+pub(crate) struct EncryptedStore {
     key: Zeroizing<[u8; 32]>,
 }
 
+#[cfg(test)]
 impl EncryptedStore {
     pub fn new(key: [u8; 32]) -> Self {
         Self {
@@ -158,6 +167,7 @@ impl EncryptedStore {
     }
 }
 
+#[cfg(test)]
 fn write_owner_only_file(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create(true).truncate(true);

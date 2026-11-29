@@ -163,6 +163,7 @@ export const DEFAULT_PREFS: UiSettings = {
   giftCardsNetworks: [],
   ctxGiftCardsNetworks: [],
   bitrefillGiftCardsNetworks: [],
+  walletConnectNetworks: [],
 };
 
 /** Where the sidebar's collapsed state is kept (app/sidebar.ts toggles it). */

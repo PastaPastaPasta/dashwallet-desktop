@@ -22,8 +22,8 @@ use dw_walletconnect::protocol::{
 };
 use dw_walletconnect::{
     BIP122_MAINNET_CHAIN, BIP122_NAMESPACE, BIP122_TESTNET_CHAIN, ClientConfig,
-    DASHEVO_MAINNET_CHAIN, DASHEVO_NAMESPACE, DASHEVO_TESTNET_CHAIN, EncryptedStore, Error,
-    METHOD_APP_CONNECT, METHOD_GET_IDENTITIES, PairingUri, RelayClient, WalletConnectClient,
+    DASHEVO_MAINNET_CHAIN, DASHEVO_NAMESPACE, DASHEVO_TESTNET_CHAIN, Error, METHOD_APP_CONNECT,
+    METHOD_GET_IDENTITIES, PairingUri, PersistedState, RelayClient, WalletConnectClient,
     WalletEvent, unix_seconds,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -847,15 +847,12 @@ async fn full_sign_v2_lifecycle_and_refusals() {
         other => panic!("expected TamperedEnvelope event, got {other:?}"),
     }
 
-    // 12. Encrypted persistence across restart + wc_sessionPing still works!
-    let dir = tempfile::tempdir().unwrap();
-    let store_path = dir.path().join("wc.sealed");
-    let store = EncryptedStore::new([0x5a; 32]);
+    // 12. PersistedState round-trip across restart + wc_sessionPing still works!
     let snap = wallet.snapshot_state().await;
-    store.save(&store_path, &snap).unwrap();
+    let encoded = snap.to_zeroizing_json().unwrap();
     wallet.disconnect_relay().await;
 
-    let restored = store.load(&store_path).unwrap();
+    let restored = PersistedState::from_json_slice(&encoded).unwrap();
     let (wallet2, _) = WalletConnectClient::new(
         ClientConfig {
             enabled: true,

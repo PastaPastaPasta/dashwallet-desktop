@@ -42,3 +42,20 @@ the original draft spec are intentionally **not** implemented.
 `dashevo_appConnect` replaces them so the wallet never signs arbitrary
 dapp-supplied state transitions or messages with identity or wallet keys. Any
 unsupported method returns WalletConnect error `5101`.
+
+## Persistence & Offline Interop Check
+
+- WalletConnect pairings, active sessions, symmetric keys, and relay auth keys
+  are persisted solely through `dw_vault::Vault::seal_wallet_data` at
+  `<testnet-data-dir>/walletconnect/state.sealed`. No unsealed WalletConnect
+  key material is written to disk.
+- Locking the vault, closing or switching the network, or turning off the
+  experimental setting immediately closes the relay connection and drops all
+  in-memory WalletConnect session keys and pending proposals.
+- To verify wire-level compatibility offline against Reown's pinned JS SDK
+  (`@walletconnect/sign-client@2.26.1`, `@walletconnect/utils`,
+  `@walletconnect/relay-auth`, `@walletconnect/core`), run:
+
+  ```bash
+  cd tools/walletconnect-test-dapp && pnpm run interop
+  ```

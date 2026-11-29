@@ -120,6 +120,10 @@ enum Queued {
 #[derive(Default)]
 pub struct Inbox {
     queue: Mutex<VecDeque<Queued>>,
+    /// Pre-routed links scoped to a network directory name (e.g. WalletConnect
+    /// `dashevo_appConnect` requests), drained by [`Inbox::take`] alongside OS
+    /// deep links.
+    pre_routed: Mutex<VecDeque<(String, LinkRoute)>>,
     pub connect: ConnectLinks,
 }
 
@@ -131,6 +135,98 @@ pub enum LinkOrigin {
     /// Typed into Open URI, pasted or scanned: its return link is never
     /// opened (DIP "Return Link").
     Entered,
+}
+
+/// Outcome delivered back to a WalletConnect `dashevo_appConnect` requester.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnectOutcome {
+    Approved {
+        identity: String,
+        keys_added: Vec<u32>,
+    },
+    Rejected {
+        code: i64,
+        message: String,
+    },
+}
+
+/// One-shot return channel bound to a specific WalletConnect session and
+/// JSON-RPC request id. Delivers at most one outcome.
+#[derive(Clone)]
+pub struct WalletConnectReply {
+    pub session_topic: String,
+    pub request_id: u64,
+    sender: Arc<Mutex<Option<tokio::sync::oneshot::Sender<ConnectOutcome>>>>,
+}
+
+impl std::fmt::Debug for WalletConnectReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WalletConnectReply")
+            .field("session_topic", &self.session_topic)
+            .field("request_id", &self.request_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl WalletConnectReply {
+    pub fn channel(
+        session_topic: String,
+        request_id: u64,
+    ) -> (Self, tokio::sync::oneshot::Receiver<ConnectOutcome>) {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        (
+            Self {
+                session_topic,
+                request_id,
+                sender: Arc::new(Mutex::new(Some(tx))),
+            },
+            rx,
+        )
+    }
+
+    pub fn send(&self, outcome: ConnectOutcome) {
+        if let Some(tx) = self.sender.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = tx.send(outcome);
+        }
+    }
+
+    pub fn reject_user(&self) {
+        self.send(ConnectOutcome::Rejected {
+            code: dw_walletconnect::WC_ERR_USER_REJECTED,
+            message: "User rejected".into(),
+        });
+    }
+
+    pub fn reject_status(&self, status: dw_uri::connect::Status) {
+        use dw_uri::connect::Status;
+        let (code, message) = match status {
+            Status::Ok => return,
+            Status::Declined | Status::Stale => {
+                (dw_walletconnect::WC_ERR_USER_REJECTED, "User rejected")
+            }
+            Status::Unsupported => (
+                dw_walletconnect::WC_ERR_UNSUPPORTED_METHODS,
+                "Unsupported App Connect request",
+            ),
+            Status::Invalid => (-32602, "Invalid App Connect request"),
+            Status::Failed => (-32000, "App Connect approval failed"),
+        };
+        self.send(ConnectOutcome::Rejected {
+            code,
+            message: message.into(),
+        });
+    }
+}
+
+/// How an App Connect request delivers its answer back to the caller.
+#[derive(Debug, Clone, Default)]
+pub enum ConnectReturnChannel {
+    /// Standard OS deep link or entered URI.
+    #[default]
+    DeepLink,
+    /// WalletConnect v2 `dashevo_appConnect`: replies via JSON-RPC instead of
+    /// opening any browser return link.
+    WalletConnect(WalletConnectReply),
 }
 
 /// The App Connect requests the renderer can act on, by id, at most
@@ -149,6 +245,7 @@ pub const MAX_CONNECT_LINKS: usize = 8;
 pub struct ConnectLink {
     pub uri: dw_uri::connect::ConnectUri,
     pub origin: LinkOrigin,
+    pub return_channel: ConnectReturnChannel,
     /// The status the app gets back, once the request is answered.
     pub answer: Option<dw_uri::connect::Status>,
     /// An approval started: Deny no longer answers it.
@@ -160,15 +257,20 @@ pub struct ConnectLink {
 impl ConnectLink {
     /// The host the return link opens, when it may be opened at all.
     pub fn returns_to(&self) -> Option<String> {
-        match self.origin {
-            LinkOrigin::Os => self.uri.callback.as_ref().map(|c| c.host().to_owned()),
-            LinkOrigin::Entered => None,
+        match (&self.return_channel, self.origin) {
+            (ConnectReturnChannel::DeepLink, LinkOrigin::Os) => {
+                self.uri.callback.as_ref().map(|c| c.host().to_owned())
+            }
+            _ => None,
         }
     }
 
     /// The return link with the answer, when the request came from the OS,
-    /// has one and is answered.
+    /// has one and is answered. Never returns a URL for WalletConnect requests.
     pub fn return_url(&self) -> Option<String> {
+        if !matches!(self.return_channel, ConnectReturnChannel::DeepLink) {
+            return None;
+        }
         let callback = self.uri.callback.as_ref()?;
         let answer = self.answer?;
         (self.origin == LinkOrigin::Os).then(|| callback.with_status(answer))
@@ -182,12 +284,24 @@ impl ConnectLinks {
         let mut id = [0u8; 16];
         getrandom::getrandom(&mut id).expect("OS random source");
         let id = hex::encode(id);
-        let mut links = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if links.len() >= MAX_CONNECT_LINKS {
-            let oldest = links.iter().position(|(_, l)| !l.started && !l.shown)?;
-            links.remove(oldest);
+        let evicted = {
+            let mut links = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            let evicted = if links.len() >= MAX_CONNECT_LINKS {
+                let oldest = links.iter().position(|(_, l)| !l.started && !l.shown)?;
+                links.remove(oldest).map(|(_, l)| l)
+            } else {
+                None
+            };
+            links.push_back((id.clone(), link));
+            evicted
+        };
+        if let Some(ConnectLink {
+            return_channel: ConnectReturnChannel::WalletConnect(reply),
+            ..
+        }) = evicted
+        {
+            reply.reject_user();
         }
-        links.push_back((id.clone(), link));
         Some(id)
     }
 
@@ -222,9 +336,39 @@ impl ConnectLinks {
 
     /// Records the answer of `id`; a request keeps its first answer.
     pub fn answer(&self, id: &str, status: dw_uri::connect::Status) {
-        self.with(id, |l| {
-            l.answer.get_or_insert(status);
-        });
+        let wc_reply = self
+            .with(id, |l| {
+                let first = l.answer.is_none();
+                l.answer.get_or_insert(status);
+                match &l.return_channel {
+                    ConnectReturnChannel::WalletConnect(reply) if first => Some(reply.clone()),
+                    _ => None,
+                }
+            })
+            .flatten();
+        if let Some(reply) = wc_reply {
+            reply.reject_status(status);
+        }
+    }
+
+    /// Records an approved App Connect outcome and delivers it on the return
+    /// channel (if WalletConnect).
+    pub fn complete(&self, id: &str, identity: String, keys_added: Vec<u32>) {
+        let wc_reply = self
+            .with(id, |l| {
+                l.answer.get_or_insert(dw_uri::connect::Status::Ok);
+                match &l.return_channel {
+                    ConnectReturnChannel::WalletConnect(reply) => Some(reply.clone()),
+                    ConnectReturnChannel::DeepLink => None,
+                }
+            })
+            .flatten();
+        if let Some(reply) = wc_reply {
+            reply.send(ConnectOutcome::Approved {
+                identity,
+                keys_added,
+            });
+        }
     }
 
     /// Marks an approval of `id` started: the link, unless it is answered
@@ -248,19 +392,41 @@ impl ConnectLinks {
 
     /// Answers `id` declined, unless an approval started or it is answered.
     pub fn decline(&self, id: &str) -> bool {
-        self.with(id, |l| {
-            let open = !l.started && l.answer.is_none();
-            if open {
-                l.answer = Some(dw_uri::connect::Status::Declined);
-            }
-            open
-        })
-        .unwrap_or(false)
+        let (declined, wc_reply) = self
+            .with(id, |l| {
+                let open = !l.started && l.answer.is_none();
+                if open {
+                    l.answer = Some(dw_uri::connect::Status::Declined);
+                }
+                let reply = match &l.return_channel {
+                    ConnectReturnChannel::WalletConnect(r) if open => Some(r.clone()),
+                    _ => None,
+                };
+                (open, reply)
+            })
+            .unwrap_or((false, None));
+        if let Some(reply) = wc_reply {
+            reply.reject_user();
+        }
+        declined
     }
 
     pub fn forget(&self, id: &str) {
-        let mut links = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        links.retain(|(i, _)| i != id);
+        let removed = {
+            let mut links = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            let mut removed = None;
+            if let Some(pos) = links.iter().position(|(i, _)| i == id) {
+                removed = links.remove(pos).map(|(_, l)| l);
+            }
+            removed
+        };
+        if let Some(ConnectLink {
+            return_channel: ConnectReturnChannel::WalletConnect(reply),
+            ..
+        }) = removed
+        {
+            reply.reject_user();
+        }
     }
 }
 
@@ -351,7 +517,69 @@ impl Inbox {
                 tracing::warn!(dropped = over, "link queue full");
             }
         }
+        {
+            let mut pre = self.pre_routed.lock().unwrap_or_else(|e| e.into_inner());
+            let mut keep = VecDeque::new();
+            for (target_net, route) in pre.drain(..) {
+                if target_net == network {
+                    routes.push(route);
+                } else {
+                    keep.push_back((target_net, route));
+                }
+            }
+            *pre = keep;
+        }
         Ok(routes)
+    }
+
+    /// Parses a testnet `dashpay://connect?...` URI received over WalletConnect,
+    /// stores it in [`ConnectLinks`] with a WalletConnect return channel, and
+    /// queues the [`LinkRoute::AppConnect`] for the renderer's existing App
+    /// Connect sheet.
+    pub fn deliver_walletconnect_app_connect(
+        &self,
+        uri_text: &str,
+        reply: WalletConnectReply,
+    ) -> Result<String, AppError> {
+        if uri_text.len() > MAX_LINK_BYTES {
+            return Err(AppError::invalid_argument("App Connect URI is too long"));
+        }
+        let trimmed = uri_text.trim();
+        if !dw_uri::connect::is_connect_link(trimmed) {
+            return Err(AppError::invalid_argument("not a dashpay://connect URI"));
+        }
+        let parsed = dw_uri::connect::parse(trimmed)
+            .map_err(|_| AppError::invalid_argument("invalid App Connect URI"))?;
+        if parsed.network != dw_uri::connect::NetworkSel::Testnet {
+            return Err(AppError::invalid_argument(
+                "WalletConnect only supports testnet App Connect requests",
+            ));
+        }
+        let link = ConnectLink {
+            uri: parsed,
+            origin: LinkOrigin::Entered,
+            return_channel: ConnectReturnChannel::WalletConnect(reply),
+            answer: None,
+            started: false,
+            shown: false,
+        };
+        let link_id = self
+            .connect
+            .put(link)
+            .ok_or_else(|| AppError::invalid_argument("App Connect inbox is busy"))?;
+        let mut pre = self.pre_routed.lock().unwrap_or_else(|e| e.into_inner());
+        if pre.len() >= MAX_QUEUED {
+            self.connect.forget(&link_id);
+            return Err(AppError::invalid_argument("link queue full"));
+        }
+        pre.push_back((
+            "testnet".into(),
+            LinkRoute::AppConnect {
+                link_id: link_id.clone(),
+                returns_to: None,
+            },
+        ));
+        Ok(link_id)
     }
 
     pub fn len(&self) -> usize {
@@ -575,6 +803,7 @@ impl Inbox {
                 let link = ConnectLink {
                     uri: *uri,
                     origin,
+                    return_channel: ConnectReturnChannel::DeepLink,
                     answer: None,
                     started: false,
                     shown: false,

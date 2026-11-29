@@ -21,9 +21,10 @@ use crate::protocol::{
     RelayProtocol, SessionDeleteParams, SessionProposal, SessionProposeParams,
     SessionProposeResult, SessionRequest, SessionRequestParams, SessionSettleParams,
     SessionSummary, TAG_PAIRING_DELETE_RESP, TAG_PAIRING_PING_RESP, TAG_SESSION_DELETE,
-    TAG_SESSION_DELETE_RESP, TAG_SESSION_PING_RESP, TAG_SESSION_PROPOSE_RESP,
-    TAG_SESSION_REQUEST_RESP, TAG_SESSION_SETTLE, TTL_PAIRING_DELETE, TTL_PING, TTL_PROPOSE,
-    TTL_REQUEST, TTL_SESSION_DELETE, TTL_SETTLE, VerifyStatus, WC_ERR_EXPIRED,
+    TAG_SESSION_DELETE_RESP, TAG_SESSION_PING_RESP, TAG_SESSION_PROPOSE_AUTO_REJECT,
+    TAG_SESSION_PROPOSE_REJECT, TAG_SESSION_PROPOSE_RESP, TAG_SESSION_REQUEST_RESP,
+    TAG_SESSION_SETTLE, TTL_PAIRING_DELETE, TTL_PAIRING_PING, TTL_PROPOSE, TTL_REQUEST,
+    TTL_SESSION_DELETE, TTL_SESSION_PING, TTL_SETTLE, VerifyStatus, WC_ERR_EXPIRED,
     WC_ERR_USER_DISCONNECTED, WC_ERR_USER_REJECTED, build_approved_namespaces, validate_proposal,
     validate_session_request,
 };
@@ -415,7 +416,7 @@ impl WalletConnectClient {
                         proposal.id,
                         err.wc_code(),
                         &err.to_string(),
-                        TAG_SESSION_PROPOSE_RESP,
+                        TAG_SESSION_PROPOSE_AUTO_REJECT,
                         TTL_PROPOSE,
                     )
                     .await;
@@ -556,7 +557,7 @@ impl WalletConnectClient {
                 proposal.id,
                 WC_ERR_USER_REJECTED,
                 "User rejected",
-                TAG_SESSION_PROPOSE_RESP,
+                TAG_SESSION_PROPOSE_REJECT,
                 TTL_PROPOSE,
             )
             .await?;
@@ -721,7 +722,7 @@ impl WalletConnectClient {
                     id,
                     WC_ERR_EXPIRED,
                     "Proposal expired",
-                    TAG_SESSION_PROPOSE_RESP,
+                    TAG_SESSION_PROPOSE_AUTO_REJECT,
                     TTL_PROPOSE,
                 )
                 .await;
@@ -834,7 +835,7 @@ impl WalletConnectClient {
                                         id,
                                         WC_ERR_USER_REJECTED,
                                         &format!("Invalid session proposal: {e}"),
-                                        TAG_SESSION_PROPOSE_RESP,
+                                        TAG_SESSION_PROPOSE_AUTO_REJECT,
                                         TTL_PROPOSE,
                                     )
                                     .await;
@@ -863,7 +864,7 @@ impl WalletConnectClient {
                                     id,
                                     err.wc_code(),
                                     &err.to_string(),
-                                    TAG_SESSION_PROPOSE_RESP,
+                                    TAG_SESSION_PROPOSE_AUTO_REJECT,
                                     TTL_PROPOSE,
                                 )
                                 .await;
@@ -896,7 +897,7 @@ impl WalletConnectClient {
                                 &sym_key,
                                 id,
                                 TAG_PAIRING_PING_RESP,
-                                TTL_PING,
+                                TTL_PAIRING_PING,
                             )
                             .await;
                         }
@@ -1027,7 +1028,7 @@ impl WalletConnectClient {
                                 &sym_key,
                                 id,
                                 TAG_SESSION_PING_RESP,
-                                TTL_PING,
+                                TTL_SESSION_PING,
                             )
                             .await;
                         }

@@ -1,0 +1,22 @@
+{
+  "name": "walletconnect-test-dapp",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Standalone testnet dapp exercising DashPay Desktop experimental WalletConnect v2 Sign API",
+  "scripts": {
+    "dev": "vite --port 5179",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 5179",
+    "interop": "node scripts/interop-check.mjs"
+  },
+  "dependencies": {
+    "@walletconnect/sign-client": "2.26.1",
+    "qrcode": "1.5.4"
+  },
+  "devDependencies": {
+    "@types/qrcode": "1.5.6",
+    "typescript": "5.8.3",
+    "vite": "8.3.3"
+  }
+}

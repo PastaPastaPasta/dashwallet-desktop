@@ -439,6 +439,7 @@ commands! {
                         }
                         eprintln!("dw-app: the close of {} failed: {e}", left.dir_name());
                     }
+                    state.walletconnect.on_network_closed().await;
                 }
                 match open_window_network(&state, &target, SessionSettings::default(), true).await {
                     Ok(s) => {
@@ -602,6 +603,7 @@ commands! {
     fn close_network(state) -> bool {
         // No session yet, including while the engine is still starting:
         // `false`, without waiting out the build.
+        state.walletconnect.on_network_closed().await;
         let mut slot = state.session_slot().await;
         let Some(network) = slot.as_ref().map(|s| s.network().clone()) else {
             return Ok(false);

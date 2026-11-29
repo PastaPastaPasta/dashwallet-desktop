@@ -28,7 +28,7 @@ pub use crypto::{
     RelayAuthKey, decrypt_envelope, decrypt_type0, decrypt_type1, derive_sym_key, encrypt_type0,
     encrypt_type1, generate_x25519_keypair, topic_from_sym_key, verify_relay_jwt,
 };
-pub use persistence::{EncryptedStore, PersistedPairing, PersistedSession, PersistedState};
+pub use persistence::{PersistedPairing, PersistedSession, PersistedState};
 pub use protocol::{
     AppConnectParams, AppConnectResult, ApprovedNamespace, ApprovedPlan, GetIdentitiesResult,
     IdentityInfo, JsonRpcError, JsonRpcFailure, JsonRpcMessage, JsonRpcRequest, JsonRpcResult,

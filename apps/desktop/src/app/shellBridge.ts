@@ -364,7 +364,7 @@ export function useShellBridge(backend: Backend, network: string, trace: boolean
     const take = () => (drains = drains.then(drain));
     const unlisten = backend.onShellEvent((event) => {
       if (event.kind === "linksPending") void take();
-      else runCommand(event.command, lockNow);
+      else if (event.kind === "command") runCommand(event.command, lockNow);
     });
     // The first take once the listener is in: a link queued in between still gets heard.
     void unlisten

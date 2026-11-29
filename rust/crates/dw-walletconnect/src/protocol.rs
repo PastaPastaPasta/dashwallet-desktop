@@ -12,6 +12,8 @@ use crate::{
     DASHEVO_NAMESPACE, DASHEVO_TESTNET_CHAIN, Error, METHOD_APP_CONNECT, METHOD_GET_IDENTITIES,
 };
 
+// Tags and TTLs matching `@walletconnect/core` (`PAIRING_RPC_OPTS`) and
+// `@walletconnect/sign-client@2.26.1` (`ENGINE_RPC_OPTS`).
 pub const TAG_PAIRING_DELETE: u32 = 1000;
 pub const TAG_PAIRING_DELETE_RESP: u32 = 1001;
 pub const TAG_PAIRING_PING: u32 = 1002;
@@ -27,13 +29,17 @@ pub const TAG_SESSION_DELETE: u32 = 1112;
 pub const TAG_SESSION_DELETE_RESP: u32 = 1113;
 pub const TAG_SESSION_PING: u32 = 1114;
 pub const TAG_SESSION_PING_RESP: u32 = 1115;
+pub const TAG_SESSION_PROPOSE_REJECT: u32 = 1120;
+pub const TAG_SESSION_PROPOSE_AUTO_REJECT: u32 = 1121;
 
 pub const TTL_PAIRING_DELETE: u64 = 86_400;
-pub const TTL_PING: u64 = 30;
+pub const TTL_PAIRING_PING: u64 = 30;
 pub const TTL_PROPOSE: u64 = 300;
 pub const TTL_SETTLE: u64 = 300;
-pub const TTL_REQUEST: u64 = 300;
+pub const TTL_REQUEST: u64 = 900;
 pub const TTL_SESSION_DELETE: u64 = 86_400;
+pub const TTL_SESSION_PING: u64 = 86_400;
+pub const TTL_PING: u64 = TTL_SESSION_PING;
 
 pub const DEFAULT_PAIRING_EXPIRY_SECS: u64 = 30 * 86_400;
 pub const DEFAULT_SESSION_EXPIRY_SECS: u64 = 7 * 86_400;
@@ -713,5 +719,36 @@ mod tests {
             validate_proposal(&sample_proposal(required, BTreeMap::new(), 100), 200),
             Err(Error::Expired)
         );
+    }
+
+    /// Asserts our `irn_publish` tag and TTL constants match Reown's
+    /// `@walletconnect/core` (`PAIRING_RPC_OPTS`) and
+    /// `@walletconnect/sign-client@2.26.1` (`ENGINE_RPC_OPTS`).
+    #[test]
+    fn reown_sign_client_rpc_opts_match() {
+        assert_eq!((TAG_PAIRING_DELETE, TTL_PAIRING_DELETE), (1000, 86_400));
+        assert_eq!(
+            (TAG_PAIRING_DELETE_RESP, TTL_PAIRING_DELETE),
+            (1001, 86_400)
+        );
+        assert_eq!((TAG_PAIRING_PING, TTL_PAIRING_PING), (1002, 30));
+        assert_eq!((TAG_PAIRING_PING_RESP, TTL_PAIRING_PING), (1003, 30));
+
+        assert_eq!((TAG_SESSION_PROPOSE, TTL_PROPOSE), (1100, 300));
+        assert_eq!((TAG_SESSION_PROPOSE_RESP, TTL_PROPOSE), (1101, 300));
+        assert_eq!((TAG_SESSION_PROPOSE_REJECT, TTL_PROPOSE), (1120, 300));
+        assert_eq!((TAG_SESSION_PROPOSE_AUTO_REJECT, TTL_PROPOSE), (1121, 300));
+
+        assert_eq!((TAG_SESSION_SETTLE, TTL_SETTLE), (1102, 300));
+        assert_eq!((TAG_SESSION_SETTLE_RESP, TTL_SETTLE), (1103, 300));
+        assert_eq!((TAG_SESSION_REQUEST, TTL_REQUEST), (1108, 900));
+        assert_eq!((TAG_SESSION_REQUEST_RESP, TTL_REQUEST), (1109, 900));
+        assert_eq!((TAG_SESSION_DELETE, TTL_SESSION_DELETE), (1112, 86_400));
+        assert_eq!(
+            (TAG_SESSION_DELETE_RESP, TTL_SESSION_DELETE),
+            (1113, 86_400)
+        );
+        assert_eq!((TAG_SESSION_PING, TTL_SESSION_PING), (1114, 86_400));
+        assert_eq!((TAG_SESSION_PING_RESP, TTL_SESSION_PING), (1115, 86_400));
     }
 }
