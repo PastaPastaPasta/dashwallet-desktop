@@ -2194,7 +2194,7 @@ pub enum UsernameRule {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NameAvailability {
     Invalid { rules: Vec<UsernameRule> },
-    Available { contested: bool },
+    Available { contested: bool, vote_poll_ms: Option<u64> },
     Taken { owner: Option<String> },
     ContestOpen { ends_at: Option<u64>, contenders: u32 },
     Locked,

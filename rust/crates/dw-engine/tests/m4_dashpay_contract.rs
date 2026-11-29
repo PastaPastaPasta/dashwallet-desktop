@@ -195,6 +195,10 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.app_connect_list",
     "DashPay.app_connect_disconnect_quote",
     "DashPay.app_connect_disconnect",
+    // #1386: marketplace browse.
+    "DashPay.search_marketplace_names",
+    "DashPay.marketplace_name_state",
+    "DashPay.marketplace_name_history",
 ];
 
 /// The facade's files in `src/platform/` (m4-dashpay-engine.md §0). A new
