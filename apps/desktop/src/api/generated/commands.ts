@@ -2040,18 +2040,30 @@ export function marketplaceNameHistory(walletId: string, name: string): Promise<
   return invoke<Array<MarketplaceHistoryEvent>>("marketplace_name_history", { walletId, name });
 }
 
+/**
+ * List a DPNS name for sale at `price` credits (decimal string).
+ */
 export function marketplaceSetPrice(walletId: string, identity: string, name: string, price: string, grant: string): Promise<MarketplaceName> {
   return invoke<MarketplaceName>("marketplace_set_price", { walletId, identity, name, price, grant });
 }
 
+/**
+ * Remove a DPNS name from sale.
+ */
 export function marketplaceDelist(walletId: string, identity: string, name: string, grant: string): Promise<MarketplaceName> {
   return invoke<MarketplaceName>("marketplace_delist", { walletId, identity, name, grant });
 }
 
+/**
+ * Purchase a DPNS name at `expected_price` credits (decimal string).
+ */
 export function marketplacePurchase(walletId: string, identity: string, name: string, expectedPrice: string, grant: string): Promise<MarketplaceName> {
   return invoke<MarketplaceName>("marketplace_purchase", { walletId, identity, name, expectedPrice, grant });
 }
 
+/**
+ * Transfer a DPNS name to another identity.
+ */
 export function marketplaceTransfer(walletId: string, identity: string, name: string, recipient: string, grant: string): Promise<MarketplaceName> {
   return invoke<MarketplaceName>("marketplace_transfer", { walletId, identity, name, recipient, grant });
 }
