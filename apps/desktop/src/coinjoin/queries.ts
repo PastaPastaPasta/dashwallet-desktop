@@ -92,15 +92,13 @@ export function useMixingAction(walletId: string, network: NetworkInfo) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const run = async (kind: "start" | "stop") => {
-    if (busy) return false;
+    if (busy) return;
     setBusy(true);
     setProblem(null);
     try {
       await (kind === "start" ? b.startMixing(walletId) : b.stopMixing(walletId));
-      return true;
     } catch (e) {
       setProblem(actionFailureText(e, amount));
-      return false;
     } finally {
       await Promise.all([client.invalidateQueries({ queryKey: keys.coinjoinStatus(walletId) }), client.invalidateQueries({ queryKey: keys.coinsAll(walletId) })]);
       setBusy(false);

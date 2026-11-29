@@ -43,7 +43,7 @@ test("the sheet shows the App ID, the app's unverified name and where it returns
   await expect(page.getByTestId("connect-expiry-preset-30")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("connect-expiry")).toHaveText("Nov 5, 2026");
   await quoted(page);
-  await expect(page.getByTestId("connect-limit-confirm")).toHaveText("0.05");
+  await expect(page.getByTestId("connect-limit-confirm")).toHaveText("0.05 tDASH");
   const fee = await page.getByTestId("connect-fee").textContent();
 
   const primary = rows.nth(0).getByTestId("connect-binding-check");
@@ -63,7 +63,7 @@ test("the sheet shows the App ID, the app's unverified name and where it returns
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
   await page.getByTestId("connect-limit").fill("0.01");
   await quoted(page);
-  await expect(page.getByTestId("connect-limit-confirm")).toHaveText("0.01");
+  await expect(page.getByTestId("connect-limit-confirm")).toHaveText("0.01 tDASH");
   await expect(page.getByTestId("connect-approve")).toBeEnabled();
   await expect(sheet).not.toContainText(/Disconnect|Connected apps/);
   await fontsReady(page);
@@ -289,13 +289,13 @@ test("a reopened sheet whose quote failed offers Try again, which quotes the sam
   await expect(page.getByTestId("connect-done")).toBeVisible();
 });
 
-test("a credit shortfall offers Try again, which checks the balance again", async ({ page }) => {
+test("a credit shortfall opens the top-up sheet and cancel keeps approval disabled", async ({ page }) => {
   await openConnect(page, "credits");
-  await expect(page.getByTestId("connect-quote-error")).toContainText("more DASH");
+  await expect(page.getByTestId("topup-body")).toHaveAttribute("data-step", "confirm");
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
+  await page.getByTestId("topup-back").click();
   await page.getByTestId("connect-quote-retry").click();
-  await expect(page.getByTestId("connect-quote-error")).toContainText("more DASH");
-  await expect(page.getByTestId("connect-quote-retry")).toBeVisible();
+  await expect(page.getByTestId("topup-sheet")).toBeVisible();
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
 });
 

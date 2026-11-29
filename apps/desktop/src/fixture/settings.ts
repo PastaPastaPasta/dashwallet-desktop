@@ -83,9 +83,9 @@ export interface FixtureFile {
   wallets?: { walletId: string; name: string; phrase: string | null }[];
   automatic?: boolean;
   /** A wallet.dat read and refused on purpose: inspecting it fails with this code. */
-  refusal?: "compat.wallet_too_large" | "compat.extra_hd_account";
+  refusal?: "compat.too_many_plain_keys" | "compat.wallet_too_large" | "compat.extra_hd_account";
   /** What a Dash Core import reports for it. */
-  report?: Pick<CoreImportReport, "labelsImported" | "keysNotImported" | "scriptsNotImported">;
+  report?: Pick<CoreImportReport, "labelsImported" | "labelsNotImported" | "keysNotImported" | "scriptsNotImported">;
 }
 
 export interface SettingsWorld {
@@ -147,12 +147,12 @@ export function newSettingsWorld(): SettingsWorld {
     dust: 100,
     coreIncompatible: [],
     files: {
-      [FIXTURE_FILES.dumpwallet]: { info: dumpInfo(false), report: { labelsImported: 3, keysNotImported: 2, scriptsNotImported: 0 } },
+      [FIXTURE_FILES.dumpwallet]: { info: dumpInfo(false), report: { labelsImported: 3, labelsNotImported: 0, keysNotImported: 2, scriptsNotImported: 0 } },
       [FIXTURE_FILES.mainnetDump]: { info: dumpInfo(true) },
       [FIXTURE_FILES.walletDat]: {
         info: { kind: "walletDatSqlite", encrypted: true, hasMnemonic: true },
         passphrase: CORE_WALLET_PASSPHRASE,
-        report: { labelsImported: 1, keysNotImported: 0, scriptsNotImported: 1 },
+        report: { labelsImported: 1, labelsNotImported: 0, keysNotImported: 0, scriptsNotImported: 1 },
       },
       [FIXTURE_FILES.walletDatBdb]: { info: { kind: "walletDatBdb", encrypted: false } },
       [FIXTURE_FILES.walletDatBdbLocked]: {
@@ -261,7 +261,7 @@ export function settingsHandlers({ wallet, grant, useGrant }: SettingsDeps): Han
     needKey(ctx.world);
     const name = checkName(options.name);
     const walletId = register(ctx, walletIdOf(`core-import ${path}`), name, `core import of ${path}`);
-    return { walletId, labelsImported: 0, keysNotImported: 0, scriptsNotImported: 0, ...f?.report, coreCompatSeed: true };
+    return { walletId, labelsImported: 0, labelsNotImported: 0, keysNotImported: 0, scriptsNotImported: 0, ...f?.report, coreCompatSeed: true };
   };
   const warnings = (w: World, walletId: string): CoreExportWarningName[] =>
     w.settings.coreIncompatible.includes(walletId) ? ["mnemonicNotCoreCompatible"] : [];
@@ -494,7 +494,11 @@ export function settingsHandlers({ wallet, grant, useGrant }: SettingsDeps): Han
       if (world.settings.files[destPath]) throw fail("compat.destination_unwritable", `${destPath} exists`);
       if (!grant(world, grantId, walletId, ["revealSecret"])) throw fail("vault.grant_invalid", "grant invalid");
       useGrant(world, grantId);
-      world.settings.files[destPath] = format === "dumpWallet" ? { info: dumpInfo(false) } : { info: { kind: "unknown" } };
+      world.settings.files[destPath] = format === "dumpWallet"
+        ? { info: dumpInfo(false) }
+        : format === "walletDat"
+          ? { info: { kind: "walletDatSqlite", encrypted: false, hasMnemonic: true } }
+          : { info: { kind: "unknown" } };
       return { path: destPath, format, keyCount: 62, warnings: warnings(world, walletId) };
     },
 

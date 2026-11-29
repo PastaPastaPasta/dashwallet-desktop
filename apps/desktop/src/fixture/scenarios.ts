@@ -724,7 +724,7 @@ function contestPending(w: World, endsAt: number | null): World {
   const world = registered();
   w.dashpay = {
     ...world,
-    status: { kind: "contestPending", identity: IDENTITY.alice, label: "alice", endsAt },
+    status: { kind: "contestPending", identity: IDENTITY.alice, label: "alice", endsAt, votePollMs: w.launch.network.kind === "mainnet" ? 1_209_600_000 : 5_400_000 },
     identities: world.identities.map((i) => ({ ...i, names: ["alice007"], mainName: "alice007" })),
   };
   return w;
@@ -2285,6 +2285,24 @@ const SCENARIOS = {
     const w = base(t);
     w.dashpay = registered();
     w.dashpay.identities = w.dashpay.identities.map((i) => ({ ...i, balance: "4000000", creditLevel: "empty" }));
+    return w;
+  },
+  "dashpay-no-username-short": (t) => {
+    const w = buildWorld("dashpay-no-username", t);
+    w.dashpay.identities[0].balance = "4000000";
+    w.dashpay.identities[0].creditLevel = "empty";
+    return w;
+  },
+  "dashpay-short-unfunded": (t) => withAlice(base(t, "empty"), { balance: "4000000", creditLevel: "empty" }),
+  "dashpay-short-pending": (t) => {
+    const w = buildWorld("dashpay-low-credits", t);
+    w.dashpay.credits = newCreditsWorld({ next: "proofWaiting" });
+    return w;
+  },
+  "dashpay-disconnect-short": (t) => {
+    const w = buildWorld("dashpay-connected-apps", t);
+    w.dashpay.identities[0].balance = "4000000";
+    w.dashpay.identities[0].creditLevel = "empty";
     return w;
   },
   // DP1-10: My Profile's credits block, top-ups and the request card.

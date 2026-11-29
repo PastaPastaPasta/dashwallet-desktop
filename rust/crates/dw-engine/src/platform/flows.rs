@@ -89,6 +89,10 @@ pub enum FlowKind {
     /// `PlatformOp` grant (C-funding P15), with the one key class its source
     /// needs; never a `ContactPayment` lease, nor the reverse.
     ContactPayFromBalance,
+    /// A DPNS marketplace trade (buy, list, delist, transfer) under a
+    /// `PlatformOp` grant's `max_credits` for the purchase price or the
+    /// document-transition processing fee.
+    MarketplaceTrade,
     /// One App Connect login under an `AppConnect` grant: the MASTER-signed
     /// IdentityUpdate adding the app's keys, then the response document,
     /// each under its own call permit. Its signers are `PlatformIdentity`

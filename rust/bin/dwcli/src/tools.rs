@@ -221,11 +221,12 @@ fn print_coins(
         .map_err(|e| e.to_string())?;
     for c in coins {
         println!(
-            "utxo {} {} conf={} reserved={}",
+            "utxo {} {} conf={} reserved={} asset_lock_spendable={}",
             c.outpoint,
             c.amount,
             c.confirmations,
-            flag(c.reserved)
+            flag(c.reserved),
+            flag(c.asset_lock_spendable)
         );
     }
     if let Some(b) = session.balances(&id).map_err(|e| e.to_string())? {

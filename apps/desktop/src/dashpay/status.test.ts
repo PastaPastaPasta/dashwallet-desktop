@@ -230,7 +230,7 @@ describe("IOS-065 / AND-024 Home card: one per banner state", () => {
   });
 
   it("S15 / AND-069–070: a contested username's vote, its end or a notice, and the temporary name", () => {
-    const contest = (endsAt: number | null): DashPayStatus => ({ kind: "contestPending", identity: "A", label: "alice", endsAt });
+    const contest = (endsAt: number | null): DashPayStatus => ({ kind: "contestPending", identity: "A", label: "alice", endsAt, votePollMs: null });
     expect(homeCard(inputs(contest(1_900_000_000), { main: identity("alice007") }))).toMatchObject({
       state: "voting",
       tone: "pending",
@@ -399,7 +399,7 @@ describe("AND-071 / IOS-134 voting info and IOS-129 FAQ", () => {
 });
 
 describe("the voting card's instant username (D4 reversed)", () => {
-  const CONTEST: DashPayStatus = { kind: "contestPending", identity: "A", label: "alice", endsAt: 1_900_000_000 };
+  const CONTEST: DashPayStatus = { kind: "contestPending", identity: "A", label: "alice", endsAt: 1_900_000_000, votePollMs: null };
   const named = (mainName: string | null, balance: string | null = "5000000000") =>
     ({ identity: "A", mainName, names: mainName ? [mainName] : [], namesUpdating: false, namesCheck: null, balance }) as IdentitySummary;
   const on: InstantInputs = { offered: true, nameCredits: "2000000000", asked: null };

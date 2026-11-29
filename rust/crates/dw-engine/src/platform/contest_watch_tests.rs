@@ -509,15 +509,15 @@ fn a_lost_contest_ends_the_pending_status_of_a_parked_flow() {
         }))
         .unwrap();
     let status = || f.s.dashpay_status_of(f.wallet).unwrap();
-    let pending = |ends_at| DashPayStatus::ContestPending {
-        identity: b58(ME),
-        label: "alice".into(),
-        ends_at,
+    let is_pending = |s: &DashPayStatus, ends_at| {
+        matches!(s, DashPayStatus::ContestPending {
+            identity, label, ends_at: ea, vote_poll_ms: Some(_),
+        } if identity == &b58(ME) && label == "alice" && *ea == ends_at)
     };
     // Before its watch row: the library lists the contest.
-    assert_eq!(status(), pending(None));
+    assert!(is_pending(&status(), None));
     f.watch("alice", 9_000);
-    assert_eq!(status(), pending(Some(9_000)));
+    assert!(is_pending(&status(), Some(9_000)));
     let net = FakePolls::default();
     net.set(
         "a11ce",

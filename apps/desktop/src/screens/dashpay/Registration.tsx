@@ -19,6 +19,9 @@ import { useInstantChecks, useLabelQuote, useNameChecks, useNameCredits, usePlat
 import { instantCheck, suggest } from "../../dashpay/instantName";
 import { INSTANT_COPY, voteDuration } from "../../dashpay/instantOffer";
 import type { NetworkKind } from "../../api/generated/NetworkKind";
+import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import { hasCode } from "../../api/backend";
+import { identityShortfall } from "../../dashpay/topup";
 import {
   availabilityLine,
   canChoose,
@@ -40,6 +43,7 @@ import { navigate } from "../../app/ui";
 import { transferFor } from "../../transfer/model";
 import { VotingInfoSheet } from "./AboutDashPay";
 import { ShareSheet } from "./ShareSheet";
+import { IdentityTopUp } from "./TopUpSheet";
 import { WelcomeSteps } from "./Welcome";
 
 export function StepHeader({ n, step, title, id }: { n: 1 | 2; step: string; title: string; id: string }) {
@@ -70,7 +74,7 @@ export function ErrorLine({ wiz, inputs, claim = false, fromPlatform = wiz.fromP
 
 /** The instant username's offer (D4 reversed; iOS `CreateInstantUsernameSheet`), over step 1 once
  * a contested name is chosen: Create instant username is the default, focused, so Enter takes it. */
-export function InstantOfferSheet({ wiz, network }: { wiz: RegistrationWizard; network: NetworkKind }) {
+export function InstantOfferSheet({ wiz, network, votePollMs }: { wiz: RegistrationWizard; network: NetworkKind; votePollMs?: number | null }) {
   useT();
   const create = () => wiz.createInstant(suggest(wiz.label));
   return (
@@ -81,7 +85,7 @@ export function InstantOfferSheet({ wiz, network }: { wiz: RegistrationWizard; n
           create();
         }}
       >
-        {INSTANT_COPY.offer(voteDuration(network)).map((text) => (
+        {INSTANT_COPY.offer(voteDuration(network, votePollMs)).map((text) => (
           <p key={text} className="sheet-text">
             {text}
           </p>
@@ -252,7 +256,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
         </div>
       </form>
       {votingInfo && <VotingInfoSheet onClose={() => setVotingInfo(false)} />}
-      {wiz.offer && !waitingForSync && <InstantOfferSheet wiz={wiz} network={network} />}
+      {wiz.offer && !waitingForSync && <InstantOfferSheet wiz={wiz} network={network} votePollMs={availability?.kind === "available" ? availability.votePollMs : undefined} />}
     </section>
   );
 }
@@ -435,7 +439,7 @@ function CostLines({
 }
 
 /** Step 2 (IOS-067): the cost in Dash (D2) from the wallet's coins, or the identity's credits (D6). */
-function ConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs }) {
+function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkInfo }) {
   useT();
   const id = useId();
   const [accepted, setAccepted] = useState(false);
@@ -450,6 +454,7 @@ function ConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
     if (!stands) void refetch();
   }, [stands, refetch]);
   const credits = useNameCredits(walletId, identity, wiz.label);
+  const shortfall = identity !== null ? identityShortfall(wiz.error) : null;
   const check = useUsernameCheck(wiz.label);
   const contested = identity !== null ? (check.data?.contested ?? false) : (quote.data?.contested ?? false);
   const block = useShieldedBlock(wiz, quote.data, inputs);
@@ -458,13 +463,18 @@ function ConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
   // for every readiness check.
   const ready =
     identity !== null
-      ? credits.data !== undefined
+      ? credits.isSuccess && !credits.isFetching && check.data?.valid === true
       : quote.data !== undefined && !quote.isError && stands && confirmModel(quote.data, inputs.amount).shortfall === null && block === null;
-  const disabled = waitingForSync || !ready || wiz.running !== null || (contested && !accepted);
-  const pay = () => {
-    if (waitingForSync) return;
-    if (identity !== null) void wiz.registerName(identity);
-    else if (quote.data) void wiz.confirm(quote.data);
+  const disabled = waitingForSync || !ready || wiz.running !== null || shortfall !== null || (contested && !accepted);
+  const pay = async () => {
+    if (disabled) return;
+    if (identity !== null && credits.data) {
+      await wiz.registerName(identity, credits.data);
+      if (hasCode(wiz.error, "platform.grant_exceeded")) {
+        setAccepted(false);
+        void credits.refetch();
+      }
+    } else if (identity === null && quote.data) void wiz.confirm(quote.data);
   };
   return (
     <section className="registration card-l1" data-testid="registration-confirm" aria-labelledby={`${id}-title`}>
@@ -489,7 +499,7 @@ function ConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
           {REG_COPY.confirm.syncWait}
         </p>
       )}
-      <ErrorLine wiz={wiz} inputs={inputs} />
+      {shortfall === null && <ErrorLine wiz={wiz} inputs={inputs} />}
       <div className="registration-actions">
         <DashButton variant="tintedGray" data-testid="registration-back" disabled={wiz.running !== null} onClick={() => wiz.back()}>
           {REG_COPY.confirm.back}
@@ -506,6 +516,21 @@ function ConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
         </DashButton>
       </div>
       {wiz.wedge !== null && quote.data && <WedgeSheet wiz={wiz} quote={quote.data} inputs={inputs} />}
+      {identity !== null && shortfall !== null && (
+        <IdentityTopUp
+          walletId={walletId}
+          identity={identity}
+          network={network}
+          shortfall={shortfall}
+          onClose={(applied) => {
+            wiz.clearError();
+            if (applied) {
+              setAccepted(false);
+              void credits.refetch();
+            }
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -655,15 +680,15 @@ function PrivacyStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
 
 /** Steps 1 and 2 (after the source step when it was opened), and the passphrase prompt their grants
  * ask for. */
-export function WizardSteps({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkKind }) {
+export function WizardSteps({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkInfo }) {
   useT();
   useModel(wiz);
   return (
     <>
       {wiz.step === "source" && <PrivacyStep wiz={wiz} walletId={walletId} inputs={inputs} />}
-      {wiz.step === "name" && <NameStep wiz={wiz} walletId={walletId} inputs={inputs} network={network} />}
+      {wiz.step === "name" && <NameStep wiz={wiz} walletId={walletId} inputs={inputs} network={network.kind} />}
       {wiz.step === "instant" && <InstantStep wiz={wiz} walletId={walletId} />}
-      {wiz.step === "confirm" && <ConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} />}
+      {wiz.step === "confirm" && <ConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} network={network} />}
       <GrantSheet grants={wiz.grants} />
     </>
   );

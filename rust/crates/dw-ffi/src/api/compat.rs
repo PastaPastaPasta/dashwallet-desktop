@@ -94,6 +94,8 @@ pub enum CoreExportFormat {
     DumpWallet,
     /// `importdescriptors` JSON for a dashd descriptor wallet.
     ImportDescriptorsJson,
+    /// SQLite descriptor `wallet.dat`.
+    WalletDat,
 }
 
 /// Why an export may not reproduce the wallet in dash-qt.
@@ -217,7 +219,9 @@ impl From<dw_engine::EngineError> for CompatError {
                 F::InvalidKeyMaterial(detail) => Self::InvalidKeyMaterial { detail },
                 F::WatchOnly => Self::WatchOnly,
                 F::DestinationUnwritable(detail) => Self::DestinationUnwritable { detail },
-                F::WalletTooLarge | F::ExtraHdAccount { .. } => Self::UnsupportedFormat { detail },
+                F::TooManyPlainKeys | F::WalletTooLarge | F::ExtraHdAccount { .. } => {
+                    Self::UnsupportedFormat { detail }
+                }
             },
             // A phrase in a Core file that no BIP39 rule accepts.
             E::InvalidMnemonic(_) => Self::Corrupt { detail },
@@ -457,6 +461,7 @@ impl NetworkSession {
             CoreExportFormat::ImportDescriptorsJson => {
                 dw_engine::CoreExportFormat::ImportDescriptorsJson
             }
+            CoreExportFormat::WalletDat => dw_engine::CoreExportFormat::WalletDat,
         };
         let r = self
             .inner

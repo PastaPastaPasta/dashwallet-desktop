@@ -121,6 +121,8 @@ import type { LockOutcome } from "./LockOutcome";
 import type { LockResolutionName } from "./LockResolutionName";
 import type { LockStatus } from "./LockStatus";
 import type { MaintenanceSent } from "./MaintenanceSent";
+import type { MarketplaceHistoryEvent } from "./MarketplaceHistoryEvent";
+import type { MarketplaceName } from "./MarketplaceName";
 import type { MasternodeDetail } from "./MasternodeDetail";
 import type { MasternodeKeyInfo } from "./MasternodeKeyInfo";
 import type { MasternodeKeyRoleName } from "./MasternodeKeyRoleName";
@@ -2015,6 +2017,58 @@ export function resolveUser(walletId: string, username: string): Promise<UserHit
 }
 
 /**
+ * DPNS names with their sale state, ordered by normalized label.
+ * An empty prefix browses the marketplace alphabetically. `start_after`
+ * is the last returned document id for cursor pagination.
+ */
+export function searchMarketplaceNames(walletId: string, prefix: string, limit: number, startAfter: string | null): Promise<Array<MarketplaceName>> {
+  return invoke<Array<MarketplaceName>>("search_marketplace_names", { walletId, prefix, limit, startAfter });
+}
+
+/**
+ * The marketplace state of a single DPNS name.
+ */
+export function marketplaceNameState(walletId: string, name: string): Promise<MarketplaceName | null> {
+  return invoke<MarketplaceName | null>("marketplace_name_state", { walletId, name });
+}
+
+/**
+ * The trade history of a DPNS name: registrations, price changes,
+ * purchases and transfers, ordered by block time.
+ */
+export function marketplaceNameHistory(walletId: string, name: string): Promise<Array<MarketplaceHistoryEvent>> {
+  return invoke<Array<MarketplaceHistoryEvent>>("marketplace_name_history", { walletId, name });
+}
+
+/**
+ * List a DPNS name for sale at `price` credits (decimal string).
+ */
+export function marketplaceSetPrice(walletId: string, identity: string, name: string, price: string, grant: string): Promise<MarketplaceName> {
+  return invoke<MarketplaceName>("marketplace_set_price", { walletId, identity, name, price, grant });
+}
+
+/**
+ * Remove a DPNS name from sale.
+ */
+export function marketplaceDelist(walletId: string, identity: string, name: string, grant: string): Promise<MarketplaceName> {
+  return invoke<MarketplaceName>("marketplace_delist", { walletId, identity, name, grant });
+}
+
+/**
+ * Purchase a DPNS name at `expected_price` credits (decimal string).
+ */
+export function marketplacePurchase(walletId: string, identity: string, name: string, expectedPrice: string, grant: string): Promise<MarketplaceName> {
+  return invoke<MarketplaceName>("marketplace_purchase", { walletId, identity, name, expectedPrice, grant });
+}
+
+/**
+ * Transfer a DPNS name to another identity.
+ */
+export function marketplaceTransfer(walletId: string, identity: string, name: string, recipient: string, grant: string): Promise<MarketplaceName> {
+  return invoke<MarketplaceName>("marketplace_transfer", { walletId, identity, name, recipient, grant });
+}
+
+/**
  * Credit costs of the DashPay actions, for "about N contact requests"
  * and the low-credit warnings.
  */
@@ -2162,8 +2216,8 @@ export function platformShieldQuote(walletId: string, amount: WithdrawAmount): P
  * quote's: one of the wallet's Core receiving addresses) under `grant`.
  * `exit_of`: the quote's, the held record this move is the exit of.
  */
-export function platformMoveToCore(walletId: string, amount: WithdrawAmount, to: string, exitOf: string | null, grant: string): Promise<MoveToCoreOutcome> {
-  return invoke<MoveToCoreOutcome>("platform_move_to_core", { walletId, amount, to, exitOf, grant });
+export function platformMoveToCore(walletId: string, amount: WithdrawAmount, to: string, exitOf: string | null, grant: string, progressId: number | null): Promise<MoveToCoreOutcome> {
+  return invoke<MoveToCoreOutcome>("platform_move_to_core", { walletId, amount, to, exitOf, grant, progressId });
 }
 
 /**
@@ -2217,8 +2271,8 @@ export function platformFundQuote(walletId: string, amount: FundAmount): Promise
  * "Add from Dash wallet": adds `amount` of the Core balance to the
  * wallet's Platform address under `grant`.
  */
-export function platformFund(walletId: string, amount: FundAmount, grant: string): Promise<PlatformFundOutcome> {
-  return invoke<PlatformFundOutcome>("platform_fund", { walletId, amount, grant });
+export function platformFund(walletId: string, amount: FundAmount, grant: string, progressId: number | null): Promise<PlatformFundOutcome> {
+  return invoke<PlatformFundOutcome>("platform_fund", { walletId, amount, grant, progressId });
 }
 
 /**
@@ -2232,8 +2286,8 @@ export function pendingPlatformFunds(walletId: string): Promise<Array<PendingPla
  * Applies the pending fund lock `txid` under `grant` ("Pending —
  * finish", "Check again").
  */
-export function resumePlatformFund(walletId: string, txid: string, grant: string): Promise<PlatformFundOutcome> {
-  return invoke<PlatformFundOutcome>("resume_platform_fund", { walletId, txid, grant });
+export function resumePlatformFund(walletId: string, txid: string, grant: string, progressId: number | null): Promise<PlatformFundOutcome> {
+  return invoke<PlatformFundOutcome>("resume_platform_fund", { walletId, txid, grant, progressId });
 }
 
 /**
@@ -2954,7 +3008,8 @@ export function dismissStashedLink(linkId: string): Promise<null> {
  * and whether Lock Wallet is enabled; and whether a secret is on
  * screen (the window's content protection). Answers once the
  * protection change has run on the window (U-02 D27);
- * `app.screen_protection` when it could not run.
+ * `app.screen_capture_unavailable` when the platform has no capture
+ * exclusion (Linux); `app.screen_protection` on other failures.
  */
 export function shellSync(sync: ShellSync): Promise<null> {
   return invoke<null>("shell_sync", { sync });
@@ -4119,6 +4174,13 @@ export type CommandArgs = {
   contest_status: { walletId: string; identity: string; label: string };
   search_users: { walletId: string; prefix: string; limit: number };
   resolve_user: { walletId: string; username: string };
+  search_marketplace_names: { walletId: string; prefix: string; limit: number; startAfter: string | null };
+  marketplace_name_state: { walletId: string; name: string };
+  marketplace_name_history: { walletId: string; name: string };
+  marketplace_set_price: { walletId: string; identity: string; name: string; price: string; grant: string };
+  marketplace_delist: { walletId: string; identity: string; name: string; grant: string };
+  marketplace_purchase: { walletId: string; identity: string; name: string; expectedPrice: string; grant: string };
+  marketplace_transfer: { walletId: string; identity: string; name: string; recipient: string; grant: string };
   credits_cost_table: { walletId: string };
   credits_top_up_quote: { walletId: string; identity: string; duffs: number };
   credits_top_up: { walletId: string; identity: string; duffs: number; grant: string };
@@ -4138,16 +4200,16 @@ export type CommandArgs = {
   platform_addresses_sync: { walletId: string };
   platform_move_to_core_quote: { walletId: string; amount: WithdrawAmount };
   platform_shield_quote: { walletId: string; amount: WithdrawAmount };
-  platform_move_to_core: { walletId: string; amount: WithdrawAmount; to: string; exitOf: string | null; grant: string };
+  platform_move_to_core: { walletId: string; amount: WithdrawAmount; to: string; exitOf: string | null; grant: string; progressId: number | null };
   platform_cancel_quote: { walletId: string; of: string };
   platform_cancel: { walletId: string; of: string; to: string; grant: string };
   platform_receive_address: { walletId: string };
   platform_send_quote: { walletId: string; to: string; amount: WithdrawAmount; retryOf: string | null };
   platform_send: { walletId: string; operation: string; grant: string };
   platform_fund_quote: { walletId: string; amount: FundAmount };
-  platform_fund: { walletId: string; amount: FundAmount; grant: string };
+  platform_fund: { walletId: string; amount: FundAmount; grant: string; progressId: number | null };
   pending_platform_funds: { walletId: string };
-  resume_platform_fund: { walletId: string; txid: string; grant: string };
+  resume_platform_fund: { walletId: string; txid: string; grant: string; progressId: number | null };
   grant_request: { walletId: string; identity: string; action: GrantAction };
   dispatch_status: { walletId: string; artifact: string };
   resolve_stuck_funding: { walletId: string; step: string; grant: string };
@@ -4556,6 +4618,13 @@ export type CommandResults = {
   contest_status: ContestStatus;
   search_users: Array<UserHit>;
   resolve_user: UserHit | null;
+  search_marketplace_names: Array<MarketplaceName>;
+  marketplace_name_state: MarketplaceName | null;
+  marketplace_name_history: Array<MarketplaceHistoryEvent>;
+  marketplace_set_price: MarketplaceName;
+  marketplace_delist: MarketplaceName;
+  marketplace_purchase: MarketplaceName;
+  marketplace_transfer: MarketplaceName;
   credits_cost_table: CostTable;
   credits_top_up_quote: TopUpQuote;
   credits_top_up: TopUpOutcome;
@@ -4995,6 +5064,13 @@ export const COMMANDS: Record<CommandName, string> = {
   contest_status: "identity",
   search_users: "identity",
   resolve_user: "identity",
+  search_marketplace_names: "identity",
+  marketplace_name_state: "identity",
+  marketplace_name_history: "identity",
+  marketplace_set_price: "identity",
+  marketplace_delist: "identity",
+  marketplace_purchase: "identity",
+  marketplace_transfer: "identity",
   credits_cost_table: "identity",
   credits_top_up_quote: "identity",
   credits_top_up: "identity",
@@ -5376,6 +5452,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "compat.invalid_key_material",
   "compat.watch_only",
   "compat.destination_unwritable",
+  "compat.too_many_plain_keys",
   "compat.wallet_too_large",
   "compat.extra_hd_account",
   "backup.vault_locked",
