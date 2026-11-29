@@ -4,12 +4,15 @@
 // unlock from mixing only with the same model and copy.
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
 import type { LockOutcome } from "../api/generated/LockOutcome";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import { FLOW_NAME, OUTCOME_LINE, reportsAnything, summarizeLockReport } from "../api/lockReport";
-import { useBackend, useLastLockReport, useLockDrain, useLockReconcile } from "../api/queries";
+import { keys, useBackend, useLastLockReport, useLockDrain, useLockReconcile } from "../api/queries";
 import { DashButton, DashLogo, NetworkCapsule } from "../components/basics";
+import { QrCode, QrPlaceholder } from "../components/qr";
+import { CopyValue, DetailRow } from "../components/detail";
 import { PassphrasePrompt } from "../components/passphrase";
 import { Sheet } from "../components/sheet";
 import { useT, type Translate } from "../i18n";
@@ -111,7 +114,7 @@ function LockReportBody({ report }: { report: LockOutcome }) {
 
 /** `covered`: Forgot passphrase is open over it, so it takes no focus and is hidden from
  * assistive tech. */
-export function LockScreen({ network, covered = false, onForgot }: { network: NetworkInfo; covered?: boolean; onForgot: () => void }) {
+export function LockScreen({ network, walletId, covered = false, onForgot }: { network: NetworkInfo; walletId: string | null; covered?: boolean; onForgot: () => void }) {
   const t = useT();
   const model = useLockModel(useBackend());
   const [passphrase, setPassphrase] = useState("");
@@ -183,9 +186,53 @@ export function LockScreen({ network, covered = false, onForgot }: { network: Ne
             {t("lock.forgot")}
           </DashButton>
         )}
+        {walletId && <QuickReceiveButton walletId={walletId} />}
         <LockReportNotice />
       </div>
     </div>
+  );
+}
+
+function QuickReceiveButton({ walletId }: { walletId: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <DashButton variant="plainWhite" data-testid="lock-quick-receive" onClick={() => setOpen(true)}>
+        Quick Receive
+      </DashButton>
+      {open && <QuickReceiveSheet walletId={walletId} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function QuickReceiveSheet({ walletId, onClose }: { walletId: string; onClose: () => void }) {
+  const b = useBackend();
+  const address = useQuery({ queryKey: keys.receiveAddress(walletId), queryFn: () => b.currentReceiveAddress(walletId) });
+  const uri = useQuery({
+    queryKey: ["quickReceiveUri", walletId, address.data?.address ?? ""],
+    queryFn: () => b.buildPaymentUri(address.data!.address, null, null, null, null),
+    enabled: address.data !== undefined,
+  });
+  const qr = useQuery({ queryKey: ["quickReceiveQr", uri.data ?? ""], queryFn: () => b.qrMatrix(uri.data!), enabled: !!uri.data });
+  return (
+    <Sheet title="Quick Receive" width="small" testId="quick-receive" onClose={onClose}>
+      <p className="sheet-text">Share this address to receive Dash. Your wallet stays locked.</p>
+      <div className="receive-qr">
+        {qr.data ? <QrCode matrix={qr.data} size={220} label="Dash receive address" testId="quick-receive-qr" /> : <QrPlaceholder size={220} label="Loading receive QR" testId="quick-receive-loading" showLabel />}
+      </div>
+      {address.data ? (
+        <DetailRow label="Address" testId="quick-receive-address">
+          <CopyValue value={address.data.address} label="address" truncate />
+        </DetailRow>
+      ) : (
+        <p role="status">Loading receive address…</p>
+      )}
+      <div className="sheet-actions">
+        <DashButton variant="filledWhiteBlue" size="large" onClick={onClose} data-testid="quick-receive-done">
+          Done
+        </DashButton>
+      </div>
+    </Sheet>
   );
 }
 

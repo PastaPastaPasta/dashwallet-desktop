@@ -290,6 +290,13 @@ function Shell() {
   const recoveryWallet = useUi((s) => s.recoveryWallet);
   const mnKeysRole = useUi((s) => s.mnKeysRole);
   const walletId = useUi((s) => s.walletId);
+  const [lastWalletId, setLastWalletId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem("dashpay.last-wallet");
+    } catch {
+      return null;
+    }
+  });
   const discreet = useUi((s) => s.discreet);
   const addWallet = useUi((s) => s.onboarding);
   const wiping = useUi((s) => s.wiping);
@@ -315,6 +322,15 @@ function Shell() {
   // Platform's refusals read the session's platformOff from it, on whatever page (api/platformHold.ts).
   useRestoreStatus(!locked);
   const wallet = locked ? undefined : (wallets.data?.find((w) => w.walletId === walletId) ?? wallets.data?.[0]);
+  useEffect(() => {
+    if (!wallet?.walletId) return;
+    setLastWalletId(wallet.walletId);
+    try {
+      localStorage.setItem("dashpay.last-wallet", wallet.walletId);
+    } catch {
+      // Some webviews disable storage. The in-memory value still covers this session.
+    }
+  }, [wallet?.walletId]);
   // Back from the lock screen, once the page is there again, focus lands on its title, as a link
   // or a menu leaves it.
   const backFromLock = useRef(false);
@@ -440,7 +456,7 @@ function Shell() {
       {shown === "savedLinks" && <SavedLinksSheet onClose={closeDialog} />}
       {onboarding && <Onboarding network={network} inert={notice} onCancel={noWallet ? null : closeOnboarding} onDone={finishOnboarding} />}
       {/* In place of the wallet's views, not over them: a locked window holds nothing of the wallet. */}
-      {locked && lockShown && <LockScreen network={network} covered={forgot || notice} onForgot={() => ui.set({ forgotPassphrase: true })} />}
+      {locked && lockShown && <LockScreen network={network} walletId={lastWalletId} covered={forgot || notice} onForgot={() => ui.set({ forgotPassphrase: true })} />}
       {/* Over the lock screen, and still open once the recovery unlocked the vault (U-02 D11). */}
       {forgot && !onboarding && !notice && <ForgotPassphraseSheet onClose={closeForgot} />}
       {/* Over everything, the lock screen too: the first thing a new install shows. */}
