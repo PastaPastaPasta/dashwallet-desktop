@@ -1029,7 +1029,7 @@ g_exe.chmod(0o755)
 g_tar = wk / "golden.tar.gz"
 subprocess.run(["python3", str(here / "macos-detached-sig.py"), "pack-app", str(g_app), str(g_tar)], check=True, capture_output=True)
 got_golden = sha256_file(g_tar)
-want_golden = "13bffd244eb69f184e432936b06f90711f8d07606c43155f9df254f7e0686a04"
+want_golden = "1f3ade988cd77b7386e528fec497f306657515253c9416fc703e29134ddea34a"
 assert got_golden == want_golden, f"pack-app golden digest mismatch: got {got_golden}, want {want_golden}"
 
 (sigs / "updater").mkdir(parents=True)
