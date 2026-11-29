@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { IdentitySummary } from "../api/generated/IdentitySummary";
 import type { NameAvailability } from "../api/generated/NameAvailability";
+import type { NetworkKind } from "../api/generated/NetworkKind";
 import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
 import { contestRow, INSTANT_COPY, instantOffer, needsTemporaryLookup, registrationOffered, temporaryOutcome, VOTE_COPY, VOTE_POLL_MS, voteDuration, type InstantInputs, type NamesRead } from "./instantOffer";
 
@@ -51,7 +52,7 @@ const summary = (s: Partial<IdentitySummary> = {}): IdentitySummary => ({
   ...s,
 });
 
-const FREE: NameAvailability = { kind: "available", contested: false };
+const FREE: NameAvailability = { kind: "available", contested: false, votePollMs: null };
 const OWNED: NameAvailability = { kind: "taken", owner: "A" };
 
 /** A read that started `afterSecs` after the row last changed, answering `s`; DPNS says the
@@ -63,33 +64,34 @@ const read = (afterSecs: number, s: Partial<IdentitySummary> = {}, temporary: Na
 });
 
 describe("voteDuration: Platform's vote poll per network (dpp_voting_versions v2)", () => {
-  it("mainnet: two weeks", () => {
+  it("mainnet: two weeks from the engine's value", () => {
+    expect(voteDuration("mainnet", 1_209_600_000)).toBe("2 weeks");
+  });
+
+  it("testnet: 90 minutes from the engine's value", () => {
+    expect(voteDuration("testnet", 5_400_000)).toBe("1 hour 30 minutes");
+  });
+
+  it("falls back to the renderer's table when the engine sends null", () => {
     expect(VOTE_POLL_MS.mainnet).toBe(1_209_600_000);
+    expect(voteDuration("mainnet", null)).toBe("2 weeks");
+    expect(voteDuration("testnet", null)).toBe("1 hour 30 minutes");
+  });
+
+  it("falls back to the renderer's table when ms is omitted", () => {
     expect(voteDuration("mainnet")).toBe("2 weeks");
-  });
-
-  it("testnet: 90 minutes", () => {
-    expect(VOTE_POLL_MS.testnet).toBe(5_400_000);
-    expect(voteDuration("testnet")).toBe("1 hour 30 minutes");
-  });
-
-  it("devnet: 90 minutes", () => {
-    expect(VOTE_POLL_MS.devnet).toBe(5_400_000);
-    expect(voteDuration("devnet")).toBe("1 hour 30 minutes");
-  });
-
-  it("regtest: 90 minutes", () => {
-    expect(VOTE_POLL_MS.regtest).toBe(5_400_000);
     expect(voteDuration("regtest")).toBe("1 hour 30 minutes");
   });
 
-  it("a network without a value: the existing copy's \"about two weeks\", never a blank", () => {
-    expect(voteDuration("testnet", { mainnet: 1_209_600_000 })).toBe("about two weeks");
-    expect(INSTANT_COPY.offer(voteDuration("devnet", {}))[0]).toContain("voted on for about two weeks.");
+  it("falls back to the table, then to \"about two weeks\" for an unknown network", () => {
+    expect(voteDuration("testnet", undefined)).toBe("1 hour 30 minutes");
+    expect(voteDuration("mainnet", null)).toBe("2 weeks");
+    expect(voteDuration("other" as NetworkKind, null)).toBe("about two weeks");
+    expect(voteDuration("other" as NetworkKind, undefined)).toBe("about two weeks");
   });
 
   it("goes into the offer's body, the MG copy verbatim", () => {
-    expect(INSTANT_COPY.offer(voteDuration("mainnet"))).toEqual([
+    expect(INSTANT_COPY.offer(voteDuration("mainnet", 1_209_600_000))).toEqual([
       "Your requested username will be voted on for 2 weeks. For immediate contacts and payments, you can create a similar instant username.",
       "If your request is approved, it becomes your main username and the instant one stays yours too, with your contacts and history kept. If not, keep using the instant one without interruption.",
     ]);
