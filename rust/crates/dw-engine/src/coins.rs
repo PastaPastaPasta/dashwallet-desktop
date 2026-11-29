@@ -2297,6 +2297,11 @@ mod tests {
         // A confirmed coin stays trusted regardless.
         c.utxo.is_confirmed = true;
         assert!(c.trusted());
+
+        // An InstantSend-locked coin stays trusted too.
+        c.utxo.is_confirmed = false;
+        c.utxo.is_instantlocked = true;
+        assert!(c.trusted());
     }
 
     /// One fence per wallet, never reentrant; `try_acquire` refuses a held
