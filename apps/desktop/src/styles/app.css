@@ -1667,9 +1667,17 @@ input[type="radio"]:disabled {
   line-height: var(--dw-type-caption2-line);
 }
 
+.page-overview {
+  scrollbar-gutter: stable;
+}
+
 /* The card's lower half (icon frame + caption + paddings ≈ 92 / 2) plus the section gap. */
 .page-overview .page-column {
   padding-top: calc(var(--dw-layout-shortcut-icon-size) + var(--dw-layout-section-gap));
+}
+
+.home-notices:not(:empty) {
+  margin-block-start: var(--dw-layout-section-gap);
 }
 
 /* ------------------------------------------------------------------ history (C7, C8, C9) */
@@ -4814,7 +4822,8 @@ button.bell-row-open:focus-visible {
   gap: var(--dw-space-xs);
 }
 
-.join-intro {
+.join-intro,
+.join-shielded-readiness {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-s);
@@ -4823,11 +4832,23 @@ button.bell-row-open:focus-visible {
   border-radius: var(--dw-radius-card);
 }
 
-.join-intro-headline {
+.join-intro-headline,
+.join-shielded-readiness-title {
   margin: 0;
   font-size: var(--dw-type-title3-medium-size);
   font-weight: var(--dw-type-title3-medium-weight);
   line-height: var(--dw-type-title3-medium-line);
+}
+
+.join-shielded-checks {
+  margin: 0;
+  padding-inline-start: var(--dw-space-l);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.join-shielded-check-title {
+  font-weight: var(--dw-type-subhead-medium-weight);
 }
 
 .join-intro-pitch,
