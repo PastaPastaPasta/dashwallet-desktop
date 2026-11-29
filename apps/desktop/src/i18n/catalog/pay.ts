@@ -247,7 +247,9 @@ export const pay = {
     /** Send's label while a contact payment waits for the contact's data to be checked (H-09). */
     checkingContact: "Checking contact…",
     acceptAndPay: "Accept and pay",
+    acceptAndPayCountdown: "Accept and pay ({secs})",
     send: "Send",
+    sendCountdown: "Send ({secs})",
   },
   result: {
     title: {
