@@ -218,7 +218,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
 }
 
 function detailForPool(pool: "core" | "shielded" | "platform", balances: Balances | null, shieldedHold: ShieldedHold | null, shieldedPendingCredits: string, platformHold: ReturnType<typeof usePlatformHold>, fmt: (duffs: number) => string, unit: string): string {
-  if (pool === "core" && balances) return coreDetails(balances, fmt);
+  if (pool === "core") return balances ? coreDetails(balances, fmt) : "";
   if (pool === "shielded") return shieldedDetails(shieldedHold, (duffs) => `${fmt(duffs)} ${unit}`, shieldedPendingCredits);
   return platformSubtitle(platformHold.activity.data, platformHold.block);
 }
