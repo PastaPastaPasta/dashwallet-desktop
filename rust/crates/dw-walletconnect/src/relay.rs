@@ -10,14 +10,17 @@ use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc, oneshot};
-use tokio_tungstenite::connect_async;
+use tokio_tungstenite::connect_async_with_config;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use crate::Error;
 use crate::crypto::RelayAuthKey;
 use crate::protocol::{JsonRpcMessage, JsonRpcRequest, JsonRpcResult};
 
 const RPC_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_WS_MESSAGE_BYTES: usize = 64 * 1024;
+const RELAY_EVENT_QUEUE_CAP: usize = 256;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RelaySubscriptionData {
@@ -88,13 +91,16 @@ impl RelayClient {
             pairs.append_pair("auth", &jwt);
             pairs.append_pair("projectId", project_id);
         }
-        let (ws, _) = connect_async(parsed.as_str())
+        let ws_config = WebSocketConfig::default()
+            .max_message_size(Some(MAX_WS_MESSAGE_BYTES))
+            .max_frame_size(Some(MAX_WS_MESSAGE_BYTES));
+        let (ws, _) = connect_async_with_config(parsed.as_str(), Some(ws_config), false)
             .await
             .map_err(|e| Error::Relay(e.to_string()))?;
 
         let (mut sink, mut stream) = ws.split();
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
-        let (events_tx, events_rx) = mpsc::channel::<RelaySubscriptionData>(256);
+        let (events_tx, events_rx) = mpsc::channel::<RelaySubscriptionData>(RELAY_EVENT_QUEUE_CAP);
         let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
 
         let writer_handle = tokio::spawn(async move {
@@ -137,7 +143,14 @@ impl RelayClient {
                                     if let Ok(sub) =
                                         serde_json::from_value::<RelaySubscriptionParams>(params)
                                     {
-                                        let _ = events_tx.send(sub.data).await;
+                                        // Never await on the events channel here: RPC replies
+                                        // share this reader loop and must not head-of-line block.
+                                        if let Err(err) = events_tx.try_send(sub.data) {
+                                            tracing::warn!(
+                                                error = %err,
+                                                "dropping relay subscription event (channel full)"
+                                            );
+                                        }
                                     }
                                 }
                             }
@@ -252,4 +265,116 @@ impl RelayClient {
 /// Helper to build a JSON-RPC ack payload for tests.
 pub fn jsonrpc_true(id: u64) -> Value {
     json!({ "id": id, "jsonrpc": "2.0", "result": true })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::TcpListener;
+    use tokio_tungstenite::accept_async;
+
+    #[tokio::test]
+    async fn rpc_replies_do_not_head_of_line_block_when_events_channel_is_full() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let ws = accept_async(stream).await.unwrap();
+            let (mut sink, mut rx) = ws.split();
+
+            // Flood well past RELAY_EVENT_QUEUE_CAP (256) before answering RPCs.
+            for i in 1..=(RELAY_EVENT_QUEUE_CAP as u64 + 64) {
+                let push = json!({
+                    "id": i,
+                    "jsonrpc": "2.0",
+                    "method": "irn_subscription",
+                    "params": {
+                        "id": "sub-flood",
+                        "data": {
+                            "topic": "aa".repeat(32),
+                            "message": "ping",
+                            "publishedAt": 1,
+                            "tag": 1114
+                        }
+                    }
+                });
+                sink.send(Message::Text(push.to_string().into()))
+                    .await
+                    .unwrap();
+            }
+
+            while let Some(Ok(Message::Text(text))) = rx.next().await {
+                if let Ok(JsonRpcMessage::Request { id, method, .. }) =
+                    JsonRpcMessage::parse(text.as_bytes())
+                    && method == "irn_publish"
+                {
+                    let reply = jsonrpc_true(id);
+                    sink.send(Message::Text(reply.to_string().into()))
+                        .await
+                        .unwrap();
+                    break;
+                }
+            }
+        });
+
+        let auth = RelayAuthKey::generate().unwrap();
+        let (relay, _unread_events_rx) = RelayClient::connect(
+            &format!("ws://127.0.0.1:{}", addr.port()),
+            "test-project",
+            &auth,
+            1_800_000_000,
+        )
+        .await
+        .unwrap();
+
+        // Give the server a moment to fill the unread 256-slot events buffer.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        // RPC publish must still resolve quickly without waiting for _unread_events_rx.
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            relay.publish(&"aa".repeat(32), "hello", 300, 1109, false),
+        )
+        .await
+        .expect("publish head-of-line blocked behind full events channel")
+        .unwrap();
+
+        relay.close().await;
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn oversized_relay_message_is_rejected() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let ws = accept_async(stream).await.unwrap();
+            let (mut sink, _rx) = ws.split();
+            let huge = "x".repeat(MAX_WS_MESSAGE_BYTES + 1024);
+            let _ = sink.send(Message::Text(huge.into())).await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        });
+
+        let auth = RelayAuthKey::generate().unwrap();
+        let (relay, mut events_rx) = RelayClient::connect(
+            &format!("ws://127.0.0.1:{}", addr.port()),
+            "test-project",
+            &auth,
+            1_800_000_000,
+        )
+        .await
+        .unwrap();
+
+        // Reader must drop the connection on the >64 KiB frame and close events_rx.
+        let next = tokio::time::timeout(Duration::from_secs(3), events_rx.recv())
+            .await
+            .expect("reader did not drop oversized message promptly");
+        assert!(next.is_none(), "oversized frame must not yield an event");
+
+        relay.close().await;
+        server.await.unwrap();
+    }
 }

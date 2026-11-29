@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use dw_uri::connect::{AppConnectRequest, AuthBinding, Bounds, Level, base64url_encode};
 use dw_walletconnect::crypto::{
-    RelayAuthKey, decode_hex_32, decrypt_type0, derive_sym_key, encrypt_type0,
+    RelayAuthKey, decode_hex_32, decrypt_type0, derive_sym_key, encrypt_type0, encrypt_type1,
     generate_x25519_keypair, random_bytes, topic_from_sym_key, verify_relay_jwt,
 };
 use dw_walletconnect::protocol::{
@@ -332,7 +332,7 @@ fn valid_app_connect_uri() -> String {
     format!("dashpay://connect?v=2&n=t&r={}", base64url_encode(&body))
 }
 
-async fn next_wallet_event(rx: &mut mpsc::UnboundedReceiver<WalletEvent>) -> WalletEvent {
+async fn next_wallet_event(rx: &mut mpsc::Receiver<WalletEvent>) -> WalletEvent {
     tokio::time::timeout(Duration::from_secs(5), rx.recv())
         .await
         .expect("timed out waiting for wallet event")
@@ -585,9 +585,23 @@ async fn full_sign_v2_lifecycle_and_refusals() {
     // Wallet approves proposal.
     let identity_id = "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx".to_owned();
     let settled_summary = wallet
-        .approve_proposal(proposal.id, std::slice::from_ref(&identity_id), &[])
+        .approve_proposal(
+            &proposal.pairing_topic,
+            proposal.id,
+            Some("wallet-a".into()),
+            std::slice::from_ref(&identity_id),
+            &[],
+        )
         .await
         .unwrap();
+    assert_eq!(settled_summary.wallet_id.as_deref(), Some("wallet-a"));
+    assert_eq!(
+        wallet
+            .session_wallet_id(&settled_summary.topic)
+            .await
+            .as_deref(),
+        Some("wallet-a")
+    );
 
     // Dapp receives wc_sessionPropose response and derives session key + topic.
     let responder_pub_hex = match dapp.recv_decrypted(&pairing.topic, &pairing.sym_key).await {
@@ -896,5 +910,427 @@ async fn full_sign_v2_lifecycle_and_refusals() {
             assert_eq!(del.code, WC_ERR_USER_DISCONNECTED);
         }
         other => panic!("expected wc_sessionDelete, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn proposals_keyed_by_pairing_topic_do_not_collide_or_overwrite() {
+    let relay = MockRelay::start().await;
+    let (wallet, mut wallet_events) = WalletConnectClient::new(
+        ClientConfig {
+            enabled: true,
+            project_id: Some("wallet-project-id".into()),
+            relay_url: relay.url.clone(),
+            metadata: dw_walletconnect::wallet_metadata(),
+        },
+        None,
+    )
+    .unwrap();
+
+    let dapp_a = ScriptedDapp::connect(&relay.url).await;
+    let dapp_b = ScriptedDapp::connect(&relay.url).await;
+    let pairing_a = dapp_a.create_pairing().await;
+    let pairing_b = dapp_b.create_pairing().await;
+    wallet.pair(&pairing_a.to_uri_string()).await.unwrap();
+    wallet.pair(&pairing_b.to_uri_string()).await.unwrap();
+
+    let shared_id = 4242u64;
+    let (_, pk_a) = generate_x25519_keypair().unwrap();
+    let (_, pk_b) = generate_x25519_keypair().unwrap();
+
+    let make_propose = |name: &str, url: &str, pk_hex: String| {
+        JsonRpcRequest::new(
+            shared_id,
+            "wc_sessionPropose",
+            SessionProposeParams {
+                required_namespaces: BTreeMap::from([(
+                    DASHEVO_NAMESPACE.into(),
+                    NamespaceProposal {
+                        chains: vec![DASHEVO_TESTNET_CHAIN.into()],
+                        methods: vec![METHOD_GET_IDENTITIES.into()],
+                        events: vec![],
+                    },
+                )]),
+                optional_namespaces: BTreeMap::new(),
+                relays: vec![RelayProtocol::irn()],
+                proposer: Proposer {
+                    public_key: pk_hex,
+                    metadata: Metadata {
+                        name: name.into(),
+                        description: "test".into(),
+                        url: url.into(),
+                        icons: vec![],
+                    },
+                },
+                expiry_timestamp: Some(unix_seconds() + 300),
+            },
+        )
+    };
+
+    // Send proposal id 4242 on pairing A.
+    let prop_a = make_propose("Dapp A", "https://a.example.org", hex::encode(pk_a));
+    dapp_a
+        .relay
+        .publish(
+            &pairing_a.topic,
+            &encrypt_type0(&pairing_a.sym_key, &serde_json::to_vec(&prop_a).unwrap()).unwrap(),
+            TTL_PROPOSE,
+            TAG_SESSION_PROPOSE,
+            true,
+        )
+        .await
+        .unwrap();
+
+    // Send proposal with the SAME id 4242 on pairing B.
+    let prop_b = make_propose("Dapp B", "https://b.example.org", hex::encode(pk_b));
+    dapp_b
+        .relay
+        .publish(
+            &pairing_b.topic,
+            &encrypt_type0(&pairing_b.sym_key, &serde_json::to_vec(&prop_b).unwrap()).unwrap(),
+            TTL_PROPOSE,
+            TAG_SESSION_PROPOSE,
+            true,
+        )
+        .await
+        .unwrap();
+
+    let mut received = Vec::new();
+    while received.len() < 2 {
+        match next_wallet_event(&mut wallet_events).await {
+            WalletEvent::ProposalReceived(p) => received.push(p),
+            WalletEvent::StateChanged => continue,
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+
+    // Duplicate (pairing_a, 4242) with different metadata must NOT overwrite Dapp A.
+    let spoof_a = make_propose("Evil A", "https://evil.example.org", hex::encode(pk_a));
+    dapp_a
+        .relay
+        .publish(
+            &pairing_a.topic,
+            &encrypt_type0(&pairing_a.sym_key, &serde_json::to_vec(&spoof_a).unwrap()).unwrap(),
+            TTL_PROPOSE,
+            TAG_SESSION_PROPOSE,
+            true,
+        )
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let pending = wallet.pending_proposals().await.unwrap();
+    assert_eq!(pending.len(), 2);
+    let stored_a = wallet
+        .proposal(&pairing_a.topic, shared_id)
+        .await
+        .unwrap()
+        .expect("pairing A proposal present");
+    assert_eq!(stored_a.proposer.metadata.name, "Dapp A");
+
+    // Approving (pairing_a, 4242) leaves (pairing_b, 4242) intact.
+    wallet
+        .approve_proposal(&pairing_a.topic, shared_id, Some("w1".into()), &[], &[])
+        .await
+        .unwrap();
+    let remaining = wallet.pending_proposals().await.unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].pairing_topic, pairing_b.topic);
+    assert_eq!(remaining[0].proposer.metadata.name, "Dapp B");
+
+    // Rejecting (pairing_b, 4242) clears the last proposal.
+    wallet
+        .reject_proposal(&pairing_b.topic, shared_id)
+        .await
+        .unwrap();
+    assert!(wallet.pending_proposals().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn type1_envelope_rejected_on_session_and_replayed_request_dropped() {
+    let relay = MockRelay::start().await;
+    let (wallet, mut wallet_events) = WalletConnectClient::new(
+        ClientConfig {
+            enabled: true,
+            project_id: Some("wallet-project-id".into()),
+            relay_url: relay.url.clone(),
+            metadata: dw_walletconnect::wallet_metadata(),
+        },
+        None,
+    )
+    .unwrap();
+
+    let mut dapp = ScriptedDapp::connect(&relay.url).await;
+    let pairing = dapp.create_pairing().await;
+    wallet.pair(&pairing.to_uri_string()).await.unwrap();
+
+    let (dapp_sk, dapp_pk) = generate_x25519_keypair().unwrap();
+    let propose_id = dapp.next_rpc_id();
+    let propose = JsonRpcRequest::new(
+        propose_id,
+        "wc_sessionPropose",
+        SessionProposeParams {
+            required_namespaces: BTreeMap::from([(
+                DASHEVO_NAMESPACE.into(),
+                NamespaceProposal {
+                    chains: vec![DASHEVO_TESTNET_CHAIN.into()],
+                    methods: vec![METHOD_GET_IDENTITIES.into()],
+                    events: vec![],
+                },
+            )]),
+            optional_namespaces: BTreeMap::new(),
+            relays: vec![RelayProtocol::irn()],
+            proposer: Proposer {
+                public_key: hex::encode(dapp_pk),
+                metadata: dapp_metadata(),
+            },
+            expiry_timestamp: Some(unix_seconds() + 300),
+        },
+    );
+    dapp.relay
+        .publish(
+            &pairing.topic,
+            &encrypt_type0(&pairing.sym_key, &serde_json::to_vec(&propose).unwrap()).unwrap(),
+            TTL_PROPOSE,
+            TAG_SESSION_PROPOSE,
+            true,
+        )
+        .await
+        .unwrap();
+
+    let proposal = loop {
+        match next_wallet_event(&mut wallet_events).await {
+            WalletEvent::ProposalReceived(p) => break p,
+            WalletEvent::StateChanged => continue,
+            other => panic!("unexpected event: {other:?}"),
+        }
+    };
+    let summary = wallet
+        .approve_proposal(&proposal.pairing_topic, proposal.id, None, &[], &[])
+        .await
+        .unwrap();
+
+    let responder_pub_hex = match dapp.recv_decrypted(&pairing.topic, &pairing.sym_key).await {
+        JsonRpcMessage::Result { result, .. } => {
+            serde_json::from_value::<SessionProposeResult>(result)
+                .unwrap()
+                .responder_public_key
+        }
+        other => panic!("expected propose result, got {other:?}"),
+    };
+    let responder_pub = decode_hex_32(&responder_pub_hex).unwrap();
+    let session_sym_key = derive_sym_key(&dapp_sk, &responder_pub).unwrap();
+    let session_topic = summary.topic.clone();
+
+    // L2: Type-1 envelope on an active session topic MUST be rejected as TamperedEnvelope.
+    let req_id = dapp.next_rpc_id();
+    let req = JsonRpcRequest::new(
+        req_id,
+        "wc_sessionRequest",
+        SessionRequestParams {
+            chain_id: DASHEVO_TESTNET_CHAIN.into(),
+            request: SessionRequestPayload {
+                method: METHOD_GET_IDENTITIES.into(),
+                params: Value::Array(vec![]),
+            },
+        },
+    );
+    let plain = serde_json::to_vec(&req).unwrap();
+    let type1_env = encrypt_type1(&dapp_sk, &responder_pub, &plain).unwrap();
+    dapp.relay
+        .publish(
+            &session_topic,
+            &type1_env,
+            TTL_REQUEST,
+            TAG_SESSION_REQUEST,
+            false,
+        )
+        .await
+        .unwrap();
+
+    loop {
+        match next_wallet_event(&mut wallet_events).await {
+            WalletEvent::TamperedEnvelope { topic } => {
+                assert_eq!(topic, session_topic);
+                break;
+            }
+            WalletEvent::SessionSettled(_) | WalletEvent::StateChanged => continue,
+            other => panic!("expected TamperedEnvelope for Type-1 on session, got {other:?}"),
+        }
+    }
+
+    // L4: Send a valid Type-0 request twice with the same JSON-RPC id -> second is dropped.
+    let type0_env = encrypt_type0(&session_sym_key, &plain).unwrap();
+    dapp.relay
+        .publish(
+            &session_topic,
+            &type0_env,
+            TTL_REQUEST,
+            TAG_SESSION_REQUEST,
+            true,
+        )
+        .await
+        .unwrap();
+    let first = match next_wallet_event(&mut wallet_events).await {
+        WalletEvent::SessionRequest(r) => r,
+        other => panic!("expected SessionRequest, got {other:?}"),
+    };
+    assert_eq!(first.id, req_id);
+
+    // Replay the same id on the same topic.
+    let replay_env = encrypt_type0(&session_sym_key, &plain).unwrap();
+    dapp.relay
+        .publish(
+            &session_topic,
+            &replay_env,
+            TTL_REQUEST,
+            TAG_SESSION_REQUEST,
+            true,
+        )
+        .await
+        .unwrap();
+
+    // Follow with a distinct id to prove the pump kept moving and dropped the replay.
+    let next_id = dapp.next_rpc_id();
+    let req2 = JsonRpcRequest::new(
+        next_id,
+        "wc_sessionRequest",
+        SessionRequestParams {
+            chain_id: DASHEVO_TESTNET_CHAIN.into(),
+            request: SessionRequestPayload {
+                method: METHOD_GET_IDENTITIES.into(),
+                params: Value::Array(vec![]),
+            },
+        },
+    );
+    dapp.relay
+        .publish(
+            &session_topic,
+            &encrypt_type0(&session_sym_key, &serde_json::to_vec(&req2).unwrap()).unwrap(),
+            TTL_REQUEST,
+            TAG_SESSION_REQUEST,
+            true,
+        )
+        .await
+        .unwrap();
+
+    let second = match next_wallet_event(&mut wallet_events).await {
+        WalletEvent::SessionRequest(r) => r,
+        other => panic!("expected second SessionRequest, got {other:?}"),
+    };
+    assert_eq!(
+        second.id, next_id,
+        "replayed request id {req_id} should have been dropped"
+    );
+}
+
+#[tokio::test]
+async fn clear_memory_disables_client_and_blocks_connect_and_pair() {
+    let relay = MockRelay::start().await;
+    let (wallet, _) = WalletConnectClient::new(
+        ClientConfig {
+            enabled: true,
+            project_id: Some("wallet-project-id".into()),
+            relay_url: relay.url.clone(),
+            metadata: dw_walletconnect::wallet_metadata(),
+        },
+        None,
+    )
+    .unwrap();
+
+    wallet.connect().await.unwrap();
+    assert!(wallet.is_enabled().await);
+
+    wallet.clear_memory().await;
+    assert!(!wallet.is_enabled().await);
+    assert_eq!(wallet.connect().await, Err(Error::Disabled));
+
+    let pairing = PairingUri {
+        topic: hex::encode(*random_bytes::<32>().unwrap()),
+        version: 2,
+        sym_key: random_bytes::<32>().unwrap(),
+        relay_protocol: "irn".into(),
+        expiry_timestamp: Some(unix_seconds() + 300),
+        methods: Vec::new(),
+    };
+    assert_eq!(
+        wallet.pair(&pairing.to_uri_string()).await,
+        Err(Error::Disabled)
+    );
+}
+
+#[tokio::test]
+async fn prune_expired_drops_short_lived_proposal_and_replies_expired() {
+    let relay = MockRelay::start().await;
+    let (wallet, mut wallet_events) = WalletConnectClient::new(
+        ClientConfig {
+            enabled: true,
+            project_id: Some("wallet-project-id".into()),
+            relay_url: relay.url.clone(),
+            metadata: dw_walletconnect::wallet_metadata(),
+        },
+        None,
+    )
+    .unwrap();
+
+    let mut dapp = ScriptedDapp::connect(&relay.url).await;
+    let pairing = dapp.create_pairing().await;
+    wallet.pair(&pairing.to_uri_string()).await.unwrap();
+
+    let (_, dapp_pk) = generate_x25519_keypair().unwrap();
+    let propose_id = dapp.next_rpc_id();
+    let propose = JsonRpcRequest::new(
+        propose_id,
+        "wc_sessionPropose",
+        SessionProposeParams {
+            required_namespaces: BTreeMap::from([(
+                DASHEVO_NAMESPACE.into(),
+                NamespaceProposal {
+                    chains: vec![DASHEVO_TESTNET_CHAIN.into()],
+                    methods: vec![METHOD_GET_IDENTITIES.into()],
+                    events: vec![],
+                },
+            )]),
+            optional_namespaces: BTreeMap::new(),
+            relays: vec![RelayProtocol::irn()],
+            proposer: Proposer {
+                public_key: hex::encode(dapp_pk),
+                metadata: dapp_metadata(),
+            },
+            expiry_timestamp: Some(unix_seconds() + 2),
+        },
+    );
+    dapp.relay
+        .publish(
+            &pairing.topic,
+            &encrypt_type0(&pairing.sym_key, &serde_json::to_vec(&propose).unwrap()).unwrap(),
+            TTL_PROPOSE,
+            TAG_SESSION_PROPOSE,
+            true,
+        )
+        .await
+        .unwrap();
+
+    loop {
+        match next_wallet_event(&mut wallet_events).await {
+            WalletEvent::ProposalReceived(p) => {
+                assert_eq!(p.id, propose_id);
+                break;
+            }
+            WalletEvent::StateChanged => continue,
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    wallet.prune_expired().await;
+    assert!(wallet.pending_proposals().await.unwrap().is_empty());
+
+    match dapp.recv_decrypted(&pairing.topic, &pairing.sym_key).await {
+        JsonRpcMessage::Error { id, error } => {
+            assert_eq!(id, propose_id);
+            assert_eq!(error.code, WC_ERR_EXPIRED);
+        }
+        other => panic!("expected WC_ERR_EXPIRED reply, got {other:?}"),
     }
 }

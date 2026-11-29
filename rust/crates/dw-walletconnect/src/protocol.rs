@@ -297,6 +297,8 @@ pub struct SessionSummary {
     pub peer: Metadata,
     pub namespaces: BTreeMap<String, ApprovedNamespace>,
     pub expiry: u64,
+    #[serde(default)]
+    pub wallet_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

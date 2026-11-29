@@ -1,10 +1,10 @@
 //! Async WalletConnect v2 Sign wallet client managing pairings, proposals,
 //! sessions, request inboxes, and relay transport.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use tokio::sync::{Mutex, mpsc};
@@ -36,6 +36,9 @@ const MAX_PAIRINGS: usize = 32;
 const MAX_SESSIONS: usize = 32;
 const MAX_PROPOSALS: usize = 16;
 const MAX_REQUESTS: usize = 32;
+const MAX_SEEN_IDS_PER_TOPIC: usize = 128;
+const WALLET_EVENT_QUEUE_CAP: usize = 256;
+const PRUNE_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone)]
 pub struct ClientConfig {
@@ -82,8 +85,9 @@ struct Inner {
     auth_key: RelayAuthKey,
     pairings: BTreeMap<String, PersistedPairing>,
     sessions: BTreeMap<String, PersistedSession>,
-    proposals: BTreeMap<u64, SessionProposal>,
+    proposals: BTreeMap<(String, u64), SessionProposal>,
     requests: BTreeMap<(String, u64), SessionRequest>,
+    seen_ids: HashMap<String, VecDeque<u64>>,
     subscriptions: HashMap<String, String>,
     relay: Option<RelayClient>,
     pump_abort: Option<tokio::task::AbortHandle>,
@@ -108,13 +112,26 @@ impl Inner {
             sessions: self.sessions.values().cloned().collect(),
         }
     }
+
+    /// Records `id` on `topic`; returns `false` if already seen (replay).
+    fn record_seen_id(&mut self, topic: &str, id: u64) -> bool {
+        let entry = self.seen_ids.entry(topic.to_owned()).or_default();
+        if entry.contains(&id) {
+            return false;
+        }
+        if entry.len() >= MAX_SEEN_IDS_PER_TOPIC {
+            entry.pop_front();
+        }
+        entry.push_back(id);
+        true
+    }
 }
 
 /// Cloneable handle to the WalletConnect v2 wallet client.
 #[derive(Clone)]
 pub struct WalletConnectClient {
     inner: Arc<Mutex<Inner>>,
-    events_tx: mpsc::UnboundedSender<WalletEvent>,
+    events_tx: mpsc::Sender<WalletEvent>,
     next_rpc_id: Arc<AtomicU64>,
 }
 
@@ -122,7 +139,7 @@ impl WalletConnectClient {
     pub fn new(
         config: ClientConfig,
         persisted: Option<PersistedState>,
-    ) -> Result<(Self, mpsc::UnboundedReceiver<WalletEvent>), Error> {
+    ) -> Result<(Self, mpsc::Receiver<WalletEvent>), Error> {
         let (auth_key, pairings, sessions) = match persisted {
             Some(state) => {
                 let auth_key = RelayAuthKey::from_seed(*state.relay_auth_seed);
@@ -144,7 +161,7 @@ impl WalletConnectClient {
             None => (RelayAuthKey::generate()?, BTreeMap::new(), BTreeMap::new()),
         };
 
-        let (events_tx, events_rx) = mpsc::unbounded_channel();
+        let (events_tx, events_rx) = mpsc::channel(WALLET_EVENT_QUEUE_CAP);
         let inner = Inner {
             config,
             auth_key,
@@ -152,6 +169,7 @@ impl WalletConnectClient {
             sessions,
             proposals: BTreeMap::new(),
             requests: BTreeMap::new(),
+            seen_ids: HashMap::new(),
             subscriptions: HashMap::new(),
             relay: None,
             pump_abort: None,
@@ -164,6 +182,12 @@ impl WalletConnectClient {
             },
             events_rx,
         ))
+    }
+
+    fn emit_event(&self, event: WalletEvent) {
+        if let Err(err) = self.events_tx.try_send(event) {
+            tracing::warn!(error = %err, "dropping WalletConnect event (channel full)");
+        }
     }
 
     pub async fn is_configured(&self) -> bool {
@@ -204,15 +228,17 @@ impl WalletConnectClient {
             .collect();
     }
 
-    /// Erases all in-memory keys, sessions, pairings, and closes the relay
-    /// connection (e.g. on vault lock).
+    /// Erases all in-memory keys, sessions, pairings, disables the client, and
+    /// closes the relay connection (e.g. on vault lock).
     pub async fn clear_memory(&self) {
         let mut inner = self.inner.lock().await;
+        inner.config.enabled = false;
         Self::stop_relay_locked(&mut inner).await;
         inner.pairings.clear();
         inner.sessions.clear();
         inner.proposals.clear();
         inner.requests.clear();
+        inner.seen_ids.clear();
     }
 
     pub async fn snapshot_state(&self) -> PersistedState {
@@ -233,6 +259,7 @@ impl WalletConnectClient {
     /// active pairing and session topics. Refuses when disabled or missing
     /// project id without opening any socket.
     pub async fn connect(&self) -> Result<(), Error> {
+        self.prune_expired().await;
         let (relay_url, project_id, auth_key, topics) = {
             let inner = self.inner.lock().await;
             inner.ensure_ready()?;
@@ -265,10 +292,24 @@ impl WalletConnectClient {
 
         let this = self.clone();
         let pump = tokio::spawn(async move {
-            while let Some(data) = rx.recv().await {
-                this.handle_relay_data(data).await;
+            let mut prune_tick = tokio::time::interval(PRUNE_INTERVAL);
+            prune_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            // Skip immediate first tick since connect() just pruned.
+            prune_tick.tick().await;
+            loop {
+                tokio::select! {
+                    maybe_data = rx.recv() => {
+                        let Some(data) = maybe_data else {
+                            break;
+                        };
+                        this.handle_relay_data(data).await;
+                    }
+                    _ = prune_tick.tick() => {
+                        this.prune_expired().await;
+                    }
+                }
             }
-            let _ = this.events_tx.send(WalletEvent::RelayDisconnected);
+            this.emit_event(WalletEvent::RelayDisconnected);
             let mut inner = this.inner.lock().await;
             inner.relay = None;
             inner.subscriptions.clear();
@@ -314,6 +355,7 @@ impl WalletConnectClient {
                     .map(|(k, _)| k.clone())
             {
                 inner.pairings.remove(&oldest_key);
+                inner.seen_ids.remove(&oldest_key);
             }
             let expiry = parsed
                 .expiry_timestamp
@@ -338,7 +380,7 @@ impl WalletConnectClient {
                 .subscriptions
                 .insert(parsed.topic.clone(), sub_id);
         }
-        let _ = self.events_tx.send(WalletEvent::StateChanged);
+        self.emit_event(WalletEvent::StateChanged);
         Ok(parsed)
     }
 
@@ -350,12 +392,19 @@ impl WalletConnectClient {
         Ok(inner.proposals.values().cloned().collect())
     }
 
-    pub async fn proposal(&self, id: u64) -> Result<Option<SessionProposal>, Error> {
+    pub async fn proposal(
+        &self,
+        pairing_topic: &str,
+        id: u64,
+    ) -> Result<Option<SessionProposal>, Error> {
         let now = unix_seconds();
         let mut inner = self.inner.lock().await;
         inner.ensure_ready()?;
         inner.proposals.retain(|_, p| p.expiry_timestamp > now);
-        Ok(inner.proposals.get(&id).cloned())
+        Ok(inner
+            .proposals
+            .get(&(pairing_topic.to_owned(), id))
+            .cloned())
     }
 
     pub async fn sessions(&self) -> Result<Vec<SessionSummary>, Error> {
@@ -371,16 +420,28 @@ impl WalletConnectClient {
                 peer: s.peer.clone(),
                 namespaces: s.namespaces.clone(),
                 expiry: s.expiry,
+                wallet_id: s.wallet_id.clone(),
             })
             .collect())
     }
 
-    /// Approves a pending proposal by id: derives the X25519 session key &
-    /// topic, subscribes to the session topic, replies to `wc_sessionPropose`,
-    /// and sends `wc_sessionSettle`.
+    pub async fn session_wallet_id(&self, topic: &str) -> Option<String> {
+        self.inner
+            .lock()
+            .await
+            .sessions
+            .get(topic)
+            .and_then(|s| s.wallet_id.clone())
+    }
+
+    /// Approves a pending proposal by `(pairing_topic, proposal_id)`: derives
+    /// the X25519 session key & topic, subscribes to the session topic, replies
+    /// to `wc_sessionPropose`, and sends `wc_sessionSettle`.
     pub async fn approve_proposal(
         &self,
+        pairing_topic: &str,
         proposal_id: u64,
+        wallet_id: Option<String>,
         identity_ids: &[String],
         core_addresses: &[String],
     ) -> Result<SessionSummary, Error> {
@@ -390,7 +451,7 @@ impl WalletConnectClient {
             inner.ensure_ready()?;
             let proposal = inner
                 .proposals
-                .remove(&proposal_id)
+                .remove(&(pairing_topic.to_owned(), proposal_id))
                 .ok_or_else(|| Error::Protocol("unknown proposal".into()))?;
             let pairing_sym_key = inner
                 .pairings
@@ -437,11 +498,11 @@ impl WalletConnectClient {
             topic: session_topic.clone(),
             pairing_topic: proposal.pairing_topic.clone(),
             sym_key: session_sym_key.clone(),
-            self_secret,
             peer_public_key: proposal.proposer.public_key.clone(),
             peer: proposal.proposer.metadata.clone(),
             namespaces: namespaces.clone(),
             expiry,
+            wallet_id,
         };
 
         let summary = SessionSummary {
@@ -449,6 +510,7 @@ impl WalletConnectClient {
             peer: session.peer.clone(),
             namespaces: session.namespaces.clone(),
             expiry: session.expiry,
+            wallet_id: session.wallet_id.clone(),
         };
 
         {
@@ -461,6 +523,7 @@ impl WalletConnectClient {
                     .map(|(k, _)| k.clone())
             {
                 inner.sessions.remove(&oldest);
+                inner.seen_ids.remove(&oldest);
             }
             if let Some(pairing) = inner.pairings.get_mut(&proposal.pairing_topic) {
                 pairing.peer_metadata = Some(proposal.proposer.metadata.clone());
@@ -527,21 +590,23 @@ impl WalletConnectClient {
                 .await?;
         }
 
-        let _ = self
-            .events_tx
-            .send(WalletEvent::SessionSettled(summary.clone()));
-        let _ = self.events_tx.send(WalletEvent::StateChanged);
+        self.emit_event(WalletEvent::SessionSettled(summary.clone()));
+        self.emit_event(WalletEvent::StateChanged);
         Ok(summary)
     }
 
     /// Rejects a pending proposal with WalletConnect error 5000 (`User rejected`).
-    pub async fn reject_proposal(&self, proposal_id: u64) -> Result<(), Error> {
+    pub async fn reject_proposal(
+        &self,
+        pairing_topic: &str,
+        proposal_id: u64,
+    ) -> Result<(), Error> {
         let (proposal, pairing_sym_key, relay) = {
             let mut inner = self.inner.lock().await;
             inner.ensure_ready()?;
             let proposal = inner
                 .proposals
-                .remove(&proposal_id)
+                .remove(&(pairing_topic.to_owned(), proposal_id))
                 .ok_or_else(|| Error::Protocol("unknown proposal".into()))?;
             let sym_key = inner
                 .pairings
@@ -639,6 +704,7 @@ impl WalletConnectClient {
                 .remove(topic)
                 .ok_or_else(|| Error::Protocol("unknown session".into()))?;
             inner.requests.retain(|(t, _), _| t != topic);
+            inner.seen_ids.remove(topic);
             let sub_id = inner.subscriptions.remove(topic);
             (session, sub_id, inner.relay.clone())
         };
@@ -663,23 +729,24 @@ impl WalletConnectClient {
                 let _ = relay.unsubscribe(topic, &sub_id).await;
             }
         }
-        let _ = self.events_tx.send(WalletEvent::SessionDeleted {
+        self.emit_event(WalletEvent::SessionDeleted {
             topic: topic.to_owned(),
         });
-        let _ = self.events_tx.send(WalletEvent::StateChanged);
+        self.emit_event(WalletEvent::StateChanged);
         Ok(())
     }
 
     /// Expires stale proposals, requests, and sessions.
     pub async fn prune_expired(&self) {
         let now = unix_seconds();
-        let (expired_proposals, expired_requests, relay) = {
+        let (expired_proposals, expired_requests, pruned_any, relay) = {
             let mut inner = self.inner.lock().await;
             let Inner {
                 proposals,
                 pairings,
                 requests,
                 sessions,
+                seen_ids,
                 relay,
                 ..
             } = &mut *inner;
@@ -709,37 +776,69 @@ impl WalletConnectClient {
                     true
                 }
             });
-            sessions.retain(|_, s| s.expiry > now);
-            pairings.retain(|_, p| p.expiry > now);
-            (expired_proposals, expired_requests, relay.clone())
+            let prev_sessions = sessions.len();
+            sessions.retain(|topic, s| {
+                if s.expiry > now {
+                    true
+                } else {
+                    seen_ids.remove(topic);
+                    false
+                }
+            });
+            let prev_pairings = pairings.len();
+            pairings.retain(|topic, p| {
+                if p.expiry > now {
+                    true
+                } else {
+                    seen_ids.remove(topic);
+                    false
+                }
+            });
+            let pruned_any = !expired_proposals.is_empty()
+                || !expired_requests.is_empty()
+                || sessions.len() != prev_sessions
+                || pairings.len() != prev_pairings;
+            (
+                expired_proposals,
+                expired_requests,
+                pruned_any,
+                relay.clone(),
+            )
         };
-        if let Some(relay) = relay {
-            for (topic, sym_key, id) in expired_proposals {
-                let _ = Self::publish_error(
-                    &relay,
-                    &topic,
-                    &sym_key,
-                    id,
-                    WC_ERR_EXPIRED,
-                    "Proposal expired",
-                    TAG_SESSION_PROPOSE_AUTO_REJECT,
-                    TTL_PROPOSE,
-                )
-                .await;
-            }
-            for (topic, sym_key, id) in expired_requests {
-                let _ = Self::publish_error(
-                    &relay,
-                    &topic,
-                    &sym_key,
-                    id,
-                    WC_ERR_USER_REJECTED,
-                    "User rejected",
-                    TAG_SESSION_REQUEST_RESP,
-                    TTL_REQUEST,
-                )
-                .await;
-            }
+        if let Some(relay) = relay
+            && (!expired_proposals.is_empty() || !expired_requests.is_empty())
+        {
+            tokio::spawn(async move {
+                for (topic, sym_key, id) in expired_proposals {
+                    let _ = Self::publish_error(
+                        &relay,
+                        &topic,
+                        &sym_key,
+                        id,
+                        WC_ERR_EXPIRED,
+                        "Proposal expired",
+                        TAG_SESSION_PROPOSE_AUTO_REJECT,
+                        TTL_PROPOSE,
+                    )
+                    .await;
+                }
+                for (topic, sym_key, id) in expired_requests {
+                    let _ = Self::publish_error(
+                        &relay,
+                        &topic,
+                        &sym_key,
+                        id,
+                        WC_ERR_USER_REJECTED,
+                        "User rejected",
+                        TAG_SESSION_REQUEST_RESP,
+                        TTL_REQUEST,
+                    )
+                    .await;
+                }
+            });
+        }
+        if pruned_any {
+            self.emit_event(WalletEvent::StateChanged);
         }
     }
 
@@ -752,7 +851,6 @@ impl WalletConnectClient {
             },
             Session {
                 sym_key: Zeroizing<[u8; 32]>,
-                self_secret: Zeroizing<[u8; 32]>,
                 peer: Metadata,
                 namespaces: BTreeMap<String, crate::protocol::ApprovedNamespace>,
                 expiry: u64,
@@ -767,7 +865,6 @@ impl WalletConnectClient {
             let kind = if let Some(s) = inner.sessions.get(&data.topic) {
                 Some(TopicKind::Session {
                     sym_key: s.sym_key.clone(),
-                    self_secret: s.self_secret.clone(),
                     peer: s.peer.clone(),
                     namespaces: s.namespaces.clone(),
                     expiry: s.expiry,
@@ -785,22 +882,15 @@ impl WalletConnectClient {
             return;
         };
 
-        let (sym_key, self_secret) = match &kind {
-            TopicKind::Pairing { sym_key, .. } => (sym_key, None),
-            TopicKind::Session {
-                sym_key,
-                self_secret,
-                ..
-            } => (sym_key, Some(&**self_secret)),
+        let sym_key = match &kind {
+            TopicKind::Pairing { sym_key, .. } | TopicKind::Session { sym_key, .. } => sym_key,
         };
 
-        let plain = match decrypt_envelope(sym_key, self_secret, &data.message) {
+        let plain = match decrypt_envelope(sym_key, &data.message) {
             Ok(p) => p,
             Err(_) => {
                 tracing::warn!(topic = %data.topic, "dropping tampered WalletConnect envelope");
-                let _ = self
-                    .events_tx
-                    .send(WalletEvent::TamperedEnvelope { topic: data.topic });
+                self.emit_event(WalletEvent::TamperedEnvelope { topic: data.topic });
                 return;
             }
         };
@@ -819,7 +909,13 @@ impl WalletConnectClient {
                 JsonRpcMessage::Request { id, method, params },
             ) => {
                 if expiry <= now {
-                    self.inner.lock().await.pairings.remove(&data.topic);
+                    let mut inner = self.inner.lock().await;
+                    inner.pairings.remove(&data.topic);
+                    inner.seen_ids.remove(&data.topic);
+                    return;
+                }
+                if !self.inner.lock().await.record_seen_id(&data.topic, id) {
+                    tracing::debug!(topic = %data.topic, id, "dropping replayed pairing request");
                     return;
                 }
                 match method.as_str() {
@@ -827,18 +923,17 @@ impl WalletConnectClient {
                         let parsed: SessionProposeParams = match serde_json::from_value(params) {
                             Ok(p) => p,
                             Err(e) => {
-                                if let Some(relay) = &relay {
-                                    let _ = Self::publish_error(
+                                if let Some(relay) = relay {
+                                    Self::spawn_publish_error(
                                         relay,
-                                        &data.topic,
-                                        &sym_key,
+                                        data.topic,
+                                        sym_key,
                                         id,
                                         WC_ERR_USER_REJECTED,
-                                        &format!("Invalid session proposal: {e}"),
+                                        format!("Invalid session proposal: {e}"),
                                         TAG_SESSION_PROPOSE_AUTO_REJECT,
                                         TTL_PROPOSE,
-                                    )
-                                    .await;
+                                    );
                                 }
                                 return;
                             }
@@ -856,73 +951,77 @@ impl WalletConnectClient {
                             verify_status: VerifyStatus::Unverified,
                         };
                         if let Err(err) = validate_proposal(&proposal, now) {
-                            if let Some(relay) = &relay {
-                                let _ = Self::publish_error(
+                            if let Some(relay) = relay {
+                                Self::spawn_publish_error(
                                     relay,
-                                    &data.topic,
-                                    &sym_key,
+                                    data.topic,
+                                    sym_key,
                                     id,
                                     err.wc_code(),
-                                    &err.to_string(),
+                                    err.to_string(),
                                     TAG_SESSION_PROPOSE_AUTO_REJECT,
                                     TTL_PROPOSE,
-                                )
-                                .await;
+                                );
                             }
-                            let _ = self
-                                .events_tx
-                                .send(WalletEvent::ProposalAutoRejected { id, reason: err });
+                            self.emit_event(WalletEvent::ProposalAutoRejected { id, reason: err });
                             return;
                         }
                         {
                             let mut inner = self.inner.lock().await;
+                            let proposal_key = (data.topic.clone(), id);
+                            if inner.proposals.contains_key(&proposal_key) {
+                                return;
+                            }
                             if inner.proposals.len() >= MAX_PROPOSALS
                                 && let Some(oldest) = inner
                                     .proposals
                                     .iter()
                                     .min_by_key(|(_, p)| p.expiry_timestamp)
-                                    .map(|(k, _)| *k)
+                                    .map(|(k, _)| k.clone())
                             {
                                 inner.proposals.remove(&oldest);
                             }
-                            inner.proposals.insert(id, proposal.clone());
+                            inner.proposals.insert(proposal_key, proposal.clone());
                         }
-                        let _ = self.events_tx.send(WalletEvent::ProposalReceived(proposal));
+                        self.emit_event(WalletEvent::ProposalReceived(proposal));
                     }
                     "wc_pairingPing" => {
-                        if let Some(relay) = &relay {
-                            let _ = Self::publish_true(
+                        if let Some(relay) = relay {
+                            Self::spawn_publish_true(
                                 relay,
-                                &data.topic,
-                                &sym_key,
+                                data.topic,
+                                sym_key,
                                 id,
                                 TAG_PAIRING_PING_RESP,
                                 TTL_PAIRING_PING,
-                            )
-                            .await;
+                            );
                         }
                     }
                     "wc_pairingDelete" => {
-                        if let Some(relay) = &relay {
-                            let _ = Self::publish_true(
-                                relay,
-                                &data.topic,
-                                &sym_key,
-                                id,
-                                TAG_PAIRING_DELETE_RESP,
-                                TTL_PAIRING_DELETE,
-                            )
-                            .await;
-                        }
                         let sub_id = {
                             let mut inner = self.inner.lock().await;
                             inner.pairings.remove(&data.topic);
+                            inner.seen_ids.remove(&data.topic);
                             inner.subscriptions.remove(&data.topic)
                         };
-                        if let (Some(relay), Some(sub_id)) = (&relay, sub_id) {
-                            let _ = relay.unsubscribe(&data.topic, &sub_id).await;
+                        if let Some(relay) = relay {
+                            let topic = data.topic.clone();
+                            tokio::spawn(async move {
+                                let _ = Self::publish_true(
+                                    &relay,
+                                    &topic,
+                                    &sym_key,
+                                    id,
+                                    TAG_PAIRING_DELETE_RESP,
+                                    TTL_PAIRING_DELETE,
+                                )
+                                .await;
+                                if let Some(sub_id) = sub_id {
+                                    let _ = relay.unsubscribe(&topic, &sub_id).await;
+                                }
+                            });
                         }
-                        let _ = self.events_tx.send(WalletEvent::StateChanged);
+                        self.emit_event(WalletEvent::StateChanged);
                     }
                     _ => {}
                 }
@@ -938,20 +1037,27 @@ impl WalletConnectClient {
                 JsonRpcMessage::Request { id, method, params },
             ) => {
                 if expiry <= now {
-                    self.inner.lock().await.sessions.remove(&data.topic);
-                    if let Some(relay) = &relay {
-                        let _ = Self::publish_error(
+                    {
+                        let mut inner = self.inner.lock().await;
+                        inner.sessions.remove(&data.topic);
+                        inner.seen_ids.remove(&data.topic);
+                    }
+                    if let Some(relay) = relay {
+                        Self::spawn_publish_error(
                             relay,
-                            &data.topic,
-                            &sym_key,
+                            data.topic,
+                            sym_key,
                             id,
                             WC_ERR_EXPIRED,
-                            "Session expired",
+                            "Session expired".to_owned(),
                             TAG_SESSION_REQUEST_RESP,
                             TTL_REQUEST,
-                        )
-                        .await;
+                        );
                     }
+                    return;
+                }
+                if !self.inner.lock().await.record_seen_id(&data.topic, id) {
+                    tracing::debug!(topic = %data.topic, id, "dropping replayed session request");
                     return;
                 }
                 match method.as_str() {
@@ -960,18 +1066,17 @@ impl WalletConnectClient {
                         {
                             Ok(p) => p,
                             Err(e) => {
-                                if let Some(relay) = &relay {
-                                    let _ = Self::publish_error(
+                                if let Some(relay) = relay {
+                                    Self::spawn_publish_error(
                                         relay,
-                                        &data.topic,
-                                        &sym_key,
+                                        data.topic,
+                                        sym_key,
                                         id,
                                         WC_ERR_USER_REJECTED,
-                                        &format!("Invalid session request: {e}"),
+                                        format!("Invalid session request: {e}"),
                                         TAG_SESSION_REQUEST_RESP,
                                         TTL_REQUEST,
-                                    )
-                                    .await;
+                                    );
                                 }
                                 return;
                             }
@@ -981,18 +1086,17 @@ impl WalletConnectClient {
                             &req_params.chain_id,
                             &req_params.request.method,
                         ) {
-                            if let Some(relay) = &relay {
-                                let _ = Self::publish_error(
+                            if let Some(relay) = relay {
+                                Self::spawn_publish_error(
                                     relay,
-                                    &data.topic,
-                                    &sym_key,
+                                    data.topic,
+                                    sym_key,
                                     id,
                                     err.wc_code(),
-                                    &err.to_string(),
+                                    err.to_string(),
                                     TAG_SESSION_REQUEST_RESP,
                                     TTL_REQUEST,
-                                )
-                                .await;
+                                );
                             }
                             return;
                         }
@@ -1018,46 +1122,47 @@ impl WalletConnectClient {
                             }
                             inner.requests.insert((data.topic.clone(), id), req.clone());
                         }
-                        let _ = self.events_tx.send(WalletEvent::SessionRequest(req));
+                        self.emit_event(WalletEvent::SessionRequest(req));
                     }
                     "wc_sessionPing" => {
-                        if let Some(relay) = &relay {
-                            let _ = Self::publish_true(
+                        if let Some(relay) = relay {
+                            Self::spawn_publish_true(
                                 relay,
-                                &data.topic,
-                                &sym_key,
+                                data.topic,
+                                sym_key,
                                 id,
                                 TAG_SESSION_PING_RESP,
                                 TTL_SESSION_PING,
-                            )
-                            .await;
+                            );
                         }
                     }
                     "wc_sessionDelete" => {
-                        if let Some(relay) = &relay {
-                            let _ = Self::publish_true(
-                                relay,
-                                &data.topic,
-                                &sym_key,
-                                id,
-                                TAG_SESSION_DELETE_RESP,
-                                TTL_SESSION_DELETE,
-                            )
-                            .await;
-                        }
                         let sub_id = {
                             let mut inner = self.inner.lock().await;
                             inner.sessions.remove(&data.topic);
                             inner.requests.retain(|(t, _), _| t != &data.topic);
+                            inner.seen_ids.remove(&data.topic);
                             inner.subscriptions.remove(&data.topic)
                         };
-                        if let (Some(relay), Some(sub_id)) = (&relay, sub_id) {
-                            let _ = relay.unsubscribe(&data.topic, &sub_id).await;
+                        if let Some(relay) = relay {
+                            let topic = data.topic.clone();
+                            tokio::spawn(async move {
+                                let _ = Self::publish_true(
+                                    &relay,
+                                    &topic,
+                                    &sym_key,
+                                    id,
+                                    TAG_SESSION_DELETE_RESP,
+                                    TTL_SESSION_DELETE,
+                                )
+                                .await;
+                                if let Some(sub_id) = sub_id {
+                                    let _ = relay.unsubscribe(&topic, &sub_id).await;
+                                }
+                            });
                         }
-                        let _ = self
-                            .events_tx
-                            .send(WalletEvent::SessionDeleted { topic: data.topic });
-                        let _ = self.events_tx.send(WalletEvent::StateChanged);
+                        self.emit_event(WalletEvent::SessionDeleted { topic: data.topic });
+                        self.emit_event(WalletEvent::StateChanged);
                     }
                     _ => {}
                 }
@@ -1066,6 +1171,36 @@ impl WalletConnectClient {
                 // Acknowledgements for wc_sessionSettle / wc_sessionDelete.
             }
         }
+    }
+
+    fn spawn_publish_true(
+        relay: RelayClient,
+        topic: String,
+        sym_key: Zeroizing<[u8; 32]>,
+        id: u64,
+        tag: u32,
+        ttl: u64,
+    ) {
+        tokio::spawn(async move {
+            let _ = Self::publish_true(&relay, &topic, &sym_key, id, tag, ttl).await;
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_publish_error(
+        relay: RelayClient,
+        topic: String,
+        sym_key: Zeroizing<[u8; 32]>,
+        id: u64,
+        code: i64,
+        message: String,
+        tag: u32,
+        ttl: u64,
+    ) {
+        tokio::spawn(async move {
+            let _ =
+                Self::publish_error(&relay, &topic, &sym_key, id, code, &message, tag, ttl).await;
+        });
     }
 
     async fn publish_true(

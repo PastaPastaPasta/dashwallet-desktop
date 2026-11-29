@@ -140,24 +140,16 @@ pub fn decrypt_type1(recipient_secret: &[u8; 32], encoded: &str) -> Result<Vec<u
 }
 
 /// Decodes either a Type-0 envelope (using `sym_key`) or a Type-1 envelope
-/// (using `self_secret`, if available).
-pub fn decrypt_envelope(
-    sym_key: &[u8; 32],
-    self_secret: Option<&[u8; 32]>,
-    encoded: &str,
-) -> Result<Vec<u8>, Error> {
+/// using the symmetric topic key.
+pub fn decrypt_envelope(sym_key: &[u8; 32], encoded: &str) -> Result<Vec<u8>, Error> {
     let raw = STANDARD
         .decode(encoded.trim())
         .map_err(|_| Error::TamperedEnvelope)?;
     let &kind = raw.first().ok_or(Error::TamperedEnvelope)?;
-    match kind {
-        ENVELOPE_TYPE_0 => decrypt_type0(sym_key, encoded),
-        ENVELOPE_TYPE_1 => {
-            let secret = self_secret.ok_or(Error::TamperedEnvelope)?;
-            decrypt_type1(secret, encoded)
-        }
-        _ => Err(Error::TamperedEnvelope),
+    if kind != ENVELOPE_TYPE_0 {
+        return Err(Error::TamperedEnvelope);
     }
+    decrypt_type0(sym_key, encoded)
 }
 
 /// Ed25519 key used to sign WalletConnect v2 Relay Auth JWTs (`did:key`).
@@ -351,10 +343,11 @@ mod tests {
         );
         let env = encrypt_type1(&alice_sk, &bob_pk, b"asymmetric payload").unwrap();
         assert_eq!(decrypt_type1(&bob_sk, &env).unwrap(), b"asymmetric payload");
-        assert_eq!(
-            decrypt_envelope(&[0u8; 32], Some(&bob_sk), &env).unwrap(),
-            b"asymmetric payload"
-        );
+        // Pairing/session topics accept only Type-0 envelopes (L2).
+        assert!(matches!(
+            decrypt_envelope(&[0u8; 32], &env),
+            Err(Error::TamperedEnvelope)
+        ));
         // Wrong recipient secret must fail.
         let (eve_sk, _) = generate_x25519_keypair().unwrap();
         assert_eq!(decrypt_type1(&eve_sk, &env), Err(Error::TamperedEnvelope));

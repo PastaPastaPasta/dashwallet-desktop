@@ -271,16 +271,16 @@ async fn start_mock_relay() -> (String, tokio::task::AbortHandle) {
                             let _ = tx.send(make_reply(json!(true)));
                         }
                         "irn_publish" => {
-                            publish_one(&state, &tx, &params).await;
                             let _ = tx.send(make_reply(json!(true)));
+                            publish_one(&state, &tx, &params).await;
                         }
                         "irn_batchPublish" => {
+                            let _ = tx.send(make_reply(json!(true)));
                             if let Some(msgs) = params["messages"].as_array() {
                                 for m in msgs {
                                     publish_one(&state, &tx, m).await;
                                 }
                             }
-                            let _ = tx.send(make_reply(json!(true)));
                         }
                         "irn_batchFetchMessages" => {
                             let _ = tx.send(make_reply(json!({
@@ -349,7 +349,13 @@ async fn main() {
         match ev {
             WalletEvent::ProposalReceived(proposal) => {
                 client
-                    .approve_proposal(proposal.id, &[fixture_identity.to_owned()], &[])
+                    .approve_proposal(
+                        &proposal.pairing_topic,
+                        proposal.id,
+                        None,
+                        &[fixture_identity.to_owned()],
+                        &[],
+                    )
                     .await
                     .unwrap();
             }
@@ -391,6 +397,9 @@ async fn main() {
                 other => panic!("unexpected method passed through to app handler: {other}"),
             },
             WalletEvent::SessionDeleted { .. } => {
+                // Allow the spawned wc_sessionDelete ack and mock relay
+                // irn_publish reply to flush to SignClient before tearing down.
+                tokio::time::sleep(Duration::from_millis(200)).await;
                 println!("{}", json!({ "done": true }));
                 std::io::stdout().flush().unwrap();
                 break;

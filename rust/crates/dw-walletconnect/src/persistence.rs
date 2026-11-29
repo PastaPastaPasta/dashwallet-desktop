@@ -51,12 +51,13 @@ pub struct PersistedSession {
     pub pairing_topic: String,
     #[serde(with = "hex_key_32")]
     pub sym_key: Zeroizing<[u8; 32]>,
-    #[serde(with = "hex_key_32")]
-    pub self_secret: Zeroizing<[u8; 32]>,
     pub peer_public_key: String,
     pub peer: Metadata,
     pub namespaces: BTreeMap<String, ApprovedNamespace>,
     pub expiry: u64,
+    /// Wallet whose public identities were approved for this session.
+    #[serde(default)]
+    pub wallet_id: Option<String>,
 }
 
 impl std::fmt::Debug for PersistedSession {
