@@ -159,6 +159,11 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         return void wiz.finish();
       case "another":
         return void wiz.another(row ?? null);
+      case "reviewName":
+        if (!row?.identity) return;
+        wiz.begin({ kind: "credits", identity: row.identity });
+        wiz.setLabel(row.label);
+        return wiz.next();
       case "instantRetry":
         if (!row?.identity || !row.temporaryLabel) return;
         wiz.close();
@@ -202,7 +207,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         {wiz.step === "confirm" && wiz.mode.kind === "invitation" ? (
           <ClaimConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} />
         ) : (
-          <WizardSteps wiz={wiz} walletId={walletId} inputs={inputs} network={network.kind} />
+          <WizardSteps wiz={wiz} walletId={walletId} inputs={inputs} network={network} />
         )}
       </Page>
     );

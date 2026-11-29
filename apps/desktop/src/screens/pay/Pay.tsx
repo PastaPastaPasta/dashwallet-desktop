@@ -450,7 +450,7 @@ export function Pay({
         {contact && notice && !held && !balance.active && <PayBanner banner={notice} contact={contact} checking={estimate.isFetching || reopen !== null} onCheck={check} retry={tryAgain} actionRef={retryButton} />}
         {contact && <ActionLine ok={shownFound?.resolved ?? true} text={shownFound?.text ?? null} testId="pay-lock-resolve" />}
         {found && owner.kind === "identity" && (
-          <FoundUser walletId={walletId} identity={owner.identity} hit={found} onPay={(payee) => pickContact({ payee, unverified: found.unverified })} onBack={() => { changeRecipient(lastSearch.current); focusRecipient(); }} />
+          <FoundUser walletId={walletId} identity={owner.identity} network={network} hit={found} onPay={(payee) => pickContact({ payee, unverified: found.unverified })} onBack={() => { changeRecipient(lastSearch.current); focusRecipient(); }} />
         )}
         {!held && !found && (
           <>
