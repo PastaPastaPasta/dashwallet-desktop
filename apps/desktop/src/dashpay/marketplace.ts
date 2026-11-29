@@ -17,6 +17,8 @@ export const marketplaceKeys = {
     ["marketplace", "history", walletId, name] as const,
 };
 
+const STALE_MS = 20_000;
+
 export function useMarketplaceSearch(walletId: string, prefix: string) {
   const b = useBackend();
   const settled = useDebounced(prefix, 300);
@@ -29,6 +31,7 @@ export function useMarketplaceSearch(walletId: string, prefix: string) {
       lastPage.length >= PAGE_SIZE
         ? lastPage[lastPage.length - 1].documentId
         : undefined,
+    staleTime: STALE_MS,
   });
 }
 
@@ -42,6 +45,7 @@ export function useMarketplaceNameState(
     queryKey: marketplaceKeys.nameState(walletId, name),
     queryFn: () => b.marketplaceNameState(walletId, name),
     enabled: enabled && name.length > 0,
+    staleTime: STALE_MS,
   });
 }
 
@@ -55,5 +59,6 @@ export function useMarketplaceHistory(
     queryKey: marketplaceKeys.history(walletId, name),
     queryFn: () => b.marketplaceNameHistory(walletId, name),
     enabled: enabled && name.length > 0,
+    staleTime: STALE_MS,
   });
 }

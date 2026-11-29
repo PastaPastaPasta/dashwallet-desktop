@@ -382,6 +382,81 @@ commands! {
         Ok(events.into_iter().map(Into::into).collect())
     }
 
+    // Marketplace (write).
+
+    /// List a DPNS name for sale at `price` credits (decimal string).
+    #[facade("DashPay::set_name_price")]
+    fn marketplace_set_price(
+        state,
+        wallet_id: String,
+        identity: String,
+        name: String,
+        price: String,
+        grant: String,
+    ) -> MarketplaceName {
+        let credits: u64 = price.parse().map_err(|_| crate::error::AppError::invalid_argument("invalid price"))?;
+        let result = state
+            .dashpay(&wallet_id)
+            .await?
+            .set_name_price(identity, name, credits, grant)
+            .await?;
+        Ok(result.into())
+    }
+
+    /// Remove a DPNS name from sale.
+    #[facade("DashPay::delist_name")]
+    fn marketplace_delist(
+        state,
+        wallet_id: String,
+        identity: String,
+        name: String,
+        grant: String,
+    ) -> MarketplaceName {
+        let result = state
+            .dashpay(&wallet_id)
+            .await?
+            .delist_name(identity, name, grant)
+            .await?;
+        Ok(result.into())
+    }
+
+    /// Purchase a DPNS name at `expected_price` credits (decimal string).
+    #[facade("DashPay::purchase_name")]
+    fn marketplace_purchase(
+        state,
+        wallet_id: String,
+        identity: String,
+        name: String,
+        expected_price: String,
+        grant: String,
+    ) -> MarketplaceName {
+        let credits: u64 = expected_price.parse().map_err(|_| crate::error::AppError::invalid_argument("invalid price"))?;
+        let result = state
+            .dashpay(&wallet_id)
+            .await?
+            .purchase_name(identity, name, credits, grant)
+            .await?;
+        Ok(result.into())
+    }
+
+    /// Transfer a DPNS name to another identity.
+    #[facade("DashPay::transfer_name")]
+    fn marketplace_transfer(
+        state,
+        wallet_id: String,
+        identity: String,
+        name: String,
+        recipient: String,
+        grant: String,
+    ) -> MarketplaceName {
+        let result = state
+            .dashpay(&wallet_id)
+            .await?
+            .transfer_name(identity, name, recipient, grant)
+            .await?;
+        Ok(result.into())
+    }
+
     // Credits.
 
     /// Credit costs of the DashPay actions, for "about N contact requests"

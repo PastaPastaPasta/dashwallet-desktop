@@ -1,4 +1,4 @@
-//! Username marketplace: browse, name details and trade history (read-only).
+//! Username marketplace: browse, buy, list and transfer DPNS names.
 //!
 //! The SDK (`platform_wallet::dpns_marketplace`) does the DPNS queries and
 //! document-history assembly. This module wraps those into the `DashPay`
@@ -13,6 +13,9 @@ use platform_wallet::wallet::identity::network::{
 
 use super::dashpay::DashPay;
 use super::errors::PlatformError;
+use super::flows::{BudgetPurpose, DOCUMENT_10K_CREDITS};
+use super::lease::CallQuote;
+use super::registration_flow::parse_identity;
 
 type NameError = super::errors::NameError;
 
@@ -169,6 +172,191 @@ impl DashPay {
                 .into_iter()
                 .map(MarketplaceHistoryEvent::from)
                 .collect())
+        })
+        .await
+    }
+
+    /// List a DPNS name for sale at `price` credits.
+    pub async fn set_name_price(
+        &self,
+        identity: String,
+        name: String,
+        price: Credits,
+        grant: String,
+    ) -> Result<MarketplaceName, NameError> {
+        self.session.refuse_platform_funds(self.wallet_id)?;
+        let identity_id = parse_identity(&identity)?;
+        let wallet_id = self.wallet_id;
+        self.on_wallet(move |session, _, wallet| async move {
+            let (index, _) = super::withdrawal::own(&wallet, identity_id)
+                .await
+                .map_err(NameError::from)?;
+            let lease = session
+                .begin_lease(
+                    wallet_id,
+                    super::flows::FlowKind::MarketplaceTrade,
+                    &[grant],
+                )
+                .await
+                .map_err(PlatformError::from)?;
+            let quote = CallQuote {
+                purpose: BudgetPurpose::Credits,
+                amount: DOCUMENT_10K_CREDITS,
+            };
+            let permit = lease
+                .call_permit("set_name_price", Some(quote))
+                .map_err(PlatformError::from)?;
+            let signer = permit
+                .identity_signer(&[index])
+                .map_err(PlatformError::from)?;
+            let result = wallet
+                .identity()
+                .set_dpns_name_price(&identity_id, &name, price, &signer)
+                .await;
+            drop(signer);
+            permit.finish(result.is_ok());
+            drop(lease);
+            Ok(MarketplaceName::from(result.map_err(pw)?))
+        })
+        .await
+    }
+
+    /// Remove a DPNS name from sale.
+    pub async fn delist_name(
+        &self,
+        identity: String,
+        name: String,
+        grant: String,
+    ) -> Result<MarketplaceName, NameError> {
+        self.session.refuse_platform_funds(self.wallet_id)?;
+        let identity_id = parse_identity(&identity)?;
+        let wallet_id = self.wallet_id;
+        self.on_wallet(move |session, _, wallet| async move {
+            let (index, _) = super::withdrawal::own(&wallet, identity_id)
+                .await
+                .map_err(NameError::from)?;
+            let lease = session
+                .begin_lease(
+                    wallet_id,
+                    super::flows::FlowKind::MarketplaceTrade,
+                    &[grant],
+                )
+                .await
+                .map_err(PlatformError::from)?;
+            let quote = CallQuote {
+                purpose: BudgetPurpose::Credits,
+                amount: DOCUMENT_10K_CREDITS,
+            };
+            let permit = lease
+                .call_permit("delist_name", Some(quote))
+                .map_err(PlatformError::from)?;
+            let signer = permit
+                .identity_signer(&[index])
+                .map_err(PlatformError::from)?;
+            let result = wallet
+                .identity()
+                .delist_dpns_name(&identity_id, &name, &signer)
+                .await;
+            drop(signer);
+            permit.finish(result.is_ok());
+            drop(lease);
+            Ok(MarketplaceName::from(result.map_err(pw)?))
+        })
+        .await
+    }
+
+    /// Purchase a DPNS name at `expected_price` credits.
+    pub async fn purchase_name(
+        &self,
+        identity: String,
+        name: String,
+        expected_price: Credits,
+        grant: String,
+    ) -> Result<MarketplaceName, NameError> {
+        self.session.refuse_platform_funds(self.wallet_id)?;
+        let identity_id = parse_identity(&identity)?;
+        let wallet_id = self.wallet_id;
+        self.on_wallet(move |session, _, wallet| async move {
+            let (index, _) = super::withdrawal::own(&wallet, identity_id)
+                .await
+                .map_err(NameError::from)?;
+            let total = expected_price.checked_add(DOCUMENT_10K_CREDITS).ok_or(
+                PlatformError::InvalidArgument {
+                    detail: "price overflow".into(),
+                },
+            )?;
+            let lease = session
+                .begin_lease(
+                    wallet_id,
+                    super::flows::FlowKind::MarketplaceTrade,
+                    &[grant],
+                )
+                .await
+                .map_err(PlatformError::from)?;
+            let quote = CallQuote {
+                purpose: BudgetPurpose::Credits,
+                amount: total,
+            };
+            let permit = lease
+                .call_permit("purchase_name", Some(quote))
+                .map_err(PlatformError::from)?;
+            let signer = permit
+                .identity_signer(&[index])
+                .map_err(PlatformError::from)?;
+            let result = wallet
+                .identity()
+                .purchase_dpns_name(&identity_id, &name, expected_price, &signer)
+                .await;
+            drop(signer);
+            permit.finish(result.is_ok());
+            drop(lease);
+            Ok(MarketplaceName::from(result.map_err(pw)?))
+        })
+        .await
+    }
+
+    /// Transfer a DPNS name to another identity.
+    pub async fn transfer_name(
+        &self,
+        identity: String,
+        name: String,
+        recipient: String,
+        grant: String,
+    ) -> Result<MarketplaceName, NameError> {
+        self.session.refuse_platform_funds(self.wallet_id)?;
+        let identity_id = parse_identity(&identity)?;
+        let recipient_id = parse_identity(&recipient)?;
+        let wallet_id = self.wallet_id;
+        self.on_wallet(move |session, _, wallet| async move {
+            let (index, _) = super::withdrawal::own(&wallet, identity_id)
+                .await
+                .map_err(NameError::from)?;
+            let lease = session
+                .begin_lease(
+                    wallet_id,
+                    super::flows::FlowKind::MarketplaceTrade,
+                    &[grant],
+                )
+                .await
+                .map_err(PlatformError::from)?;
+            let quote = CallQuote {
+                purpose: BudgetPurpose::Credits,
+                amount: DOCUMENT_10K_CREDITS,
+            };
+            let permit = lease
+                .call_permit("transfer_name", Some(quote))
+                .map_err(PlatformError::from)?;
+            let signer = permit
+                .identity_signer(&[index])
+                .map_err(PlatformError::from)?;
+            let result = wallet
+                .identity()
+                .transfer_dpns_name(&identity_id, &name, &recipient_id, &signer)
+                .await;
+            drop(signer);
+            permit.finish(result.is_ok());
+            drop(lease);
+            Ok(MarketplaceName::from(result.map_err(pw)?))
         })
         .await
     }

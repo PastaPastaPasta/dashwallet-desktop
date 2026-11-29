@@ -199,6 +199,11 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.search_marketplace_names",
     "DashPay.marketplace_name_state",
     "DashPay.marketplace_name_history",
+    // #1386: marketplace trade.
+    "DashPay.set_name_price",
+    "DashPay.delist_name",
+    "DashPay.purchase_name",
+    "DashPay.transfer_name",
 ];
 
 /// The facade's files in `src/platform/` (m4-dashpay-engine.md §0). A new
@@ -1581,6 +1586,15 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.marketplace_name_history(s()).await.map(drop),
         ] {
             assert_eq!(refused.unwrap_err().code(), "wallet_not_found");
+        }
+        // #1386 marketplace trade: a bad identity is refused before the wallet.
+        for refused in [
+            dp.set_name_price(s(), s(), 1, s()).await.map(drop),
+            dp.delist_name(s(), s(), s()).await.map(drop),
+            dp.purchase_name(s(), s(), 1, s()).await.map(drop),
+            dp.transfer_name(s(), s(), s(), s()).await.map(drop),
+        ] {
+            assert_eq!(refused.unwrap_err().code(), "invalid_argument");
         }
 
         // DP2-02's calls are implemented: an unknown wallet is refused.

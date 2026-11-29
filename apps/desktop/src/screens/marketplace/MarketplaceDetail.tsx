@@ -2,6 +2,7 @@ import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { MarketplaceName } from "../../api/generated/MarketplaceName";
 import type { MarketplaceHistoryEvent } from "../../api/generated/MarketplaceHistoryEvent";
 import { creditsToDuffs } from "../../api/pending";
+import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
 import { useMarketplaceHistory } from "../../dashpay/marketplace";
 import { useDisplay } from "../../format/display";
@@ -38,14 +39,18 @@ export function MarketplaceDetail({
   walletId,
   network,
   name,
+  identity,
 }: {
   walletId: string;
   network: NetworkInfo;
   name: MarketplaceName;
+  identity: string | null;
 }) {
   const t = useT();
   const fmt = useDisplay(network);
   const history = useMarketplaceHistory(walletId, name.label);
+  const isOwner = identity != null && name.ownerId === identity;
+  const canBuy = identity != null && !isOwner && name.price != null;
 
   return (
     <aside className="marketplace-detail" data-testid="marketplace-detail">
@@ -72,6 +77,13 @@ export function MarketplaceDetail({
           </>
         )}
       </dl>
+      {canBuy && (
+        <div className="marketplace-actions" data-testid="marketplace-actions">
+          <DashButton variant="filledBlue" size="medium" data-testid="marketplace-buy">
+            {t("marketplace.action.buy", { price: `${fmt.compact(creditsToDuffs(name.price!))} ${fmt.name}` })}
+          </DashButton>
+        </div>
+      )}
       <h3 className="marketplace-detail-history-title">{t("marketplace.detail.history")}</h3>
       {history.isLoading ? (
         <LoadingState text={t("marketplace.loading")} testId="history-loading" />

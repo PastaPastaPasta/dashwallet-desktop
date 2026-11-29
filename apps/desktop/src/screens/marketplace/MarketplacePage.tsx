@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { MarketplaceName } from "../../api/generated/MarketplaceName";
 import { creditsToDuffs } from "../../api/pending";
 import { errorMessage } from "../../api/backend";
+import { keys, mainIdentityOf, useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
 import { useMarketplaceSearch } from "../../dashpay/marketplace";
@@ -18,10 +20,13 @@ function PriceLabel({ credits, network }: { credits: string; network: NetworkInf
 
 export function MarketplacePage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const t = useT();
+  const b = useBackend();
   const [prefix, setPrefix] = useState("");
   const [selected, setSelected] = useState<MarketplaceName | null>(null);
   const search = useMarketplaceSearch(walletId, prefix);
   const names = search.data?.pages.flat() ?? [];
+  const status = useQuery({ queryKey: keys.dashpayStatus(walletId), queryFn: () => b.dashpayStatus(walletId) });
+  const identity = mainIdentityOf(status.data);
 
   return (
     <Page route="marketplace">
@@ -85,6 +90,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
             walletId={walletId}
             network={network}
             name={selected}
+            identity={identity}
           />
         )}
       </div>

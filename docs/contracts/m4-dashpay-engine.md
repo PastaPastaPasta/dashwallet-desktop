@@ -1106,6 +1106,10 @@ every network: mainnet, testnet, devnet and regtest.
 | `search_marketplace_names(prefix, limit, start_after)` | async | Browse DPNS names with their sale state, ordered by normalized label. An empty prefix browses alphabetically. `start_after` is the last returned document id for cursor pagination. The limit is capped to 100. **Implemented (#1386).** | `NameError` |
 | `marketplace_name_state(name)` | async | The marketplace state of a single DPNS name: its document id, label, owner, sale price (if listed) and timestamps. **Implemented (#1386).** | `NameError` |
 | `marketplace_name_history(name)` | async | The trade history of a DPNS name: registrations, price changes, purchases and transfers, ordered by block time. **Implemented (#1386).** | `NameError` |
+| `set_name_price(identity, name, price, grant)` | async | List a DPNS name for sale at `price` credits. Resolves the identity via the wallet's managed identities (watched-only refused). Charges `DOCUMENT_10K_CREDITS` against the grant's credit cap. **Implemented (#1386).** | `NameError` |
+| `delist_name(identity, name, grant)` | async | Remove a DPNS name from sale. Resolves the identity via the wallet's managed identities. Charges `DOCUMENT_10K_CREDITS` against the grant's credit cap. **Implemented (#1386).** | `NameError` |
+| `purchase_name(identity, name, expected_price, grant)` | async | Purchase a DPNS name at `expected_price` credits. Resolves the identity. Charges `expected_price + DOCUMENT_10K_CREDITS` (overflow refused) against the grant's credit cap. Consensus rejects a price mismatch. **Implemented (#1386).** | `NameError` |
+| `transfer_name(identity, name, recipient, grant)` | async | Transfer a DPNS name to another identity. Resolves both identities. Charges `DOCUMENT_10K_CREDITS` against the grant's credit cap. **Implemented (#1386).** | `NameError` |
 
 ## 3. Surface (generated)
 
@@ -1879,6 +1883,7 @@ pub enum FlowKind {
     ShieldDrain,
     MasternodeWithdraw,
     ContactPayFromBalance,
+    MarketplaceTrade,
     AppConnect,
     AppDisconnect,
 }
@@ -2167,6 +2172,10 @@ impl DashPay {
     pub async fn search_marketplace_names(&self, prefix: String, limit: u32, start_after: Option<String>) -> Result<Vec<MarketplaceName>, NameError>;
     pub async fn marketplace_name_state(&self, name: String) -> Result<Option<MarketplaceName>, NameError>;
     pub async fn marketplace_name_history(&self, name: String) -> Result<Vec<MarketplaceHistoryEvent>, NameError>;
+    pub async fn set_name_price(&self, identity: String, name: String, price: Credits, grant: String) -> Result<MarketplaceName, NameError>;
+    pub async fn delist_name(&self, identity: String, name: String, grant: String) -> Result<MarketplaceName, NameError>;
+    pub async fn purchase_name(&self, identity: String, name: String, expected_price: Credits, grant: String) -> Result<MarketplaceName, NameError>;
+    pub async fn transfer_name(&self, identity: String, name: String, recipient: String, grant: String) -> Result<MarketplaceName, NameError>;
 }
 // src/platform/names.rs
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

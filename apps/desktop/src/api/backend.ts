@@ -597,6 +597,15 @@ export interface Backend {
   marketplaceNameState(walletId: string, name: string): Promise<MarketplaceName | null>;
   /** The trade history of a DPNS name. */
   marketplaceNameHistory(walletId: string, name: string): Promise<MarketplaceHistoryEvent[]>;
+  // Username marketplace (write).
+  /** List a DPNS name for sale at `price` credits (decimal string). */
+  marketplaceSetPrice(walletId: string, identity: string, name: string, price: string, grant: string): Promise<MarketplaceName>;
+  /** Remove a DPNS name from sale. */
+  marketplaceDelist(walletId: string, identity: string, name: string, grant: string): Promise<MarketplaceName>;
+  /** Purchase a DPNS name at `expectedPrice` credits (decimal string). */
+  marketplacePurchase(walletId: string, identity: string, name: string, expectedPrice: string, grant: string): Promise<MarketplaceName>;
+  /** Transfer a DPNS name to another identity. */
+  marketplaceTransfer(walletId: string, identity: string, name: string, recipient: string, grant: string): Promise<MarketplaceName>;
   // The contact pane and the bell (DP2-09).
   dashpayContact(walletId: string, identity: string, contact: string): Promise<ContactDetailInfo | null>;
   contactActivity(walletId: string, identity: string, contact: string, cursor: string | null, filter: ActivityFilterName): Promise<ContactActivityPage>;

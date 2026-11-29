@@ -16,6 +16,12 @@ export const marketplace = {
     noHistory: "No trade history.",
     historyError: "Could not load history.",
   },
+  action: {
+    buy: "Buy for {price}",
+    list: "List for sale",
+    delist: "Remove listing",
+    transfer: "Transfer",
+  },
   history: {
     registered: "Registered",
     priceSet: "Price set",
