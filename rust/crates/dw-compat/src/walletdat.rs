@@ -1480,7 +1480,7 @@ pub fn write_descriptor_wallet(
         put_bytes(&mut value, mnemonic_passphrase);
         records.push((record_key, value));
     }
-    for (i, (id, path)) in ids.iter().zip(paths.iter()).enumerate() {
+    for (id, path) in ids.iter().zip(paths.iter()) {
         let derived = master
             .derive_priv(path)
             .map_err(|e| corrupt(format!("descriptor cache derivation: {e}")))?;
