@@ -1257,7 +1257,7 @@ export function txNotices(walletId: string, txids: Array<string>): Promise<Array
 }
 
 /**
- * The notices of payments Dash Wallet dropped because what they spent
+ * The notices of payments DashPay Desktop dropped because what they spent
  * came from a transaction that was never valid, not yet dismissed.
  */
 export function droppedNotices(walletId: string): Promise<Array<DroppedNoticeRow>> {

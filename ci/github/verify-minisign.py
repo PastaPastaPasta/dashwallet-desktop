@@ -100,10 +100,10 @@ assert _BX is not None
 _B = (_BX, _BY, 1, (_BX * _BY) % _P)
 
 EXPECTED_PLATFORM_FILES = {
-    "darwin-aarch64-app": "dash-wallet-{version}-macos-universal.app.tar.gz",
-    "darwin-x86_64-app": "dash-wallet-{version}-macos-universal.app.tar.gz",
-    "linux-x86_64-appimage": "dash-wallet-{version}-linux-x86_64.AppImage",
-    "windows-x86_64-nsis": "dash-wallet-{version}-windows-x64-setup.exe",
+    "darwin-aarch64-app": "dashpay-desktop-{version}-macos-universal.app.tar.gz",
+    "darwin-x86_64-app": "dashpay-desktop-{version}-macos-universal.app.tar.gz",
+    "linux-x86_64-appimage": "dashpay-desktop-{version}-linux-x86_64.AppImage",
+    "windows-x86_64-nsis": "dashpay-desktop-{version}-windows-x64-setup.exe",
 }
 EXPECTED_PLATFORMS = tuple(EXPECTED_PLATFORM_FILES.keys())
 

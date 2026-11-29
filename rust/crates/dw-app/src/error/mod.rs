@@ -810,7 +810,7 @@ pub enum TxActionRefusalName {
     /// read at its load, so what descends from this one is unknown.
     RecordUnreadable,
     /// It, or a later transaction that spends from it, funds a Platform
-    /// transfer that hasn't finished, which Dash Wallet sends again.
+    /// transfer that hasn't finished, which DashPay Desktop sends again.
     PlatformFunding,
     /// The network's data was restored from its backup: Abandon, Resend
     /// and Remove Unconfirmed wait for its first full sync.

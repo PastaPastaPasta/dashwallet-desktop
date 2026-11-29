@@ -21,7 +21,7 @@
 # default, as for a link the OS opens: the opened launch has no `--datadir`, and only a launch
 # on the same data root hands its link over (U-01 D2).
 #
-# CI only on macOS and Windows: there it replaces ~/Applications/Dash Wallet.app or installs into
+# CI only on macOS and Windows: there it replaces ~/Applications/DashPay Desktop.app or installs into
 # %LOCALAPPDATA%, claims the schemes for the user and uses the default data root. Set
 # DW_LINKS_LOCAL=1 to run it anyway. The Linux leg keeps everything under its work directory.
 set -euo pipefail
@@ -61,7 +61,7 @@ fail() {
     # The OS-started launch has no console; the same launch run here shows what it printed.
     if [[ -n "${cold_link:-}" ]]; then
       RUST_BACKTRACE=1 DW_LOG=info timeout 90 "$exe" "$cold_link" > "$out/app-cold-direct.log" 2>&1 || echo "exit $?" >> "$out/app-cold-direct.log"
-      taskkill //IM dash-wallet.exe //F >/dev/null 2>&1 || true
+      taskkill //IM dashpay-desktop.exe //F >/dev/null 2>&1 || true
     fi
     powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; [System.Drawing.Graphics]::FromImage(\$i).CopyFromScreen(\$b.Location,[System.Drawing.Point]::Empty,\$b.Size); \$i.Save('$(cygpath -w "$out/screen-at-fail.png")')" || true
   fi
@@ -83,16 +83,16 @@ stop_app() {
   [[ -n "$app_pid" ]] || return 0
   step "stopping the app"
   case "$os" in
-    windows) kill "$app_pid" 2>/dev/null || taskkill //IM dash-wallet.exe //F >/dev/null 2>&1 || true ;;
+    windows) kill "$app_pid" 2>/dev/null || taskkill //IM dashpay-desktop.exe //F >/dev/null 2>&1 || true ;;
     *) kill "$app_pid" 2>/dev/null || true ;;
   esac
   wait "$app_pid" 2>/dev/null || true
-  # Git Bash's wait can return while dash-wallet.exe is still exiting; a launch then would hand
+  # Git Bash's wait can return while dashpay-desktop.exe is still exiting; a launch then would hand
   # its link to the dying instance's single-instance window and exit (proof run 46164331281).
   if [[ "$os" == windows ]]; then
     local waited=0
-    while tasklist //FI "IMAGENAME eq dash-wallet.exe" //NH | grep -qi dash-wallet.exe; do
-      ((waited++ < 30)) || { taskkill //IM dash-wallet.exe //F >/dev/null 2>&1 || true; break; }
+    while tasklist //FI "IMAGENAME eq dashpay-desktop.exe" //NH | grep -qi dashpay-desktop.exe; do
+      ((waited++ < 30)) || { taskkill //IM dashpay-desktop.exe //F >/dev/null 2>&1 || true; break; }
       sleep 1
     done
     # A hard-stopped host leaves its WebView2 processes holding the profile for a while; a
@@ -109,7 +109,7 @@ stop_app() {
 # With `quiet` (the EXIT trap) it neither fails nor waits.
 stop_os_started() {
   case "$os" in
-    windows) taskkill //IM dash-wallet.exe //F >/dev/null 2>&1 || true ;;
+    windows) taskkill //IM dashpay-desktop.exe //F >/dev/null 2>&1 || true ;;
     *)
       local pids waited=0
       pids=$(pgrep -f -- "$1" || true)
@@ -149,10 +149,9 @@ case "$os" in
     grep -q '^Exec=.* %u$' "$desktop" || fail "$desktop does not pass the link (%u): $(grep '^Exec=' "$desktop")"
     export XDG_DATA_HOME="$work/share" XDG_CONFIG_HOME="$work/config" HOME="$work/home"
     mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME" "$HOME"
-    # Registered as `dash-wallet.desktop`: the bundle names the file after productName
-    # ("Dash Wallet.desktop"), and xdg-utils' generic path (no desktop environment, as here)
-    # splits a desktop-file id at the space (U-01 D21; GNOME and KDE resolve it through gio/kio).
-    name=dash-wallet.desktop
+    # Register the extracted desktop entry in the isolated XDG profile.
+    name=dashpay-desktop.desktop
+    [[ $(basename "$desktop") == "$name" ]] || fail "wrong desktop entry: $desktop"
     cp "$desktop" "$XDG_DATA_HOME/applications/$name"
     for scheme in dash pay dashwallet dashpay dash-key; do
       xdg-mime default "$name" "x-scheme-handler/$scheme"
@@ -167,27 +166,27 @@ case "$os" in
   macos)
     apps="$HOME/Applications"
     mkdir -p "$apps"
-    rm -rf "$apps/Dash Wallet.app"
+    rm -rf "$apps/DashPay Desktop.app"
     step "copying and registering $bundle"
-    ditto "$bundle" "$apps/Dash Wallet.app"
-    plist="$apps/Dash Wallet.app/Contents/Info.plist"
+    ditto "$bundle" "$apps/DashPay Desktop.app"
+    plist="$apps/DashPay Desktop.app/Contents/Info.plist"
     cp "$plist" "$out/"
     for scheme in dash pay dashwallet dashpay dash-key; do
       plutil -extract CFBundleURLTypes json -o - "$plist" | grep -q "\"$scheme\"" || fail "Info.plist does not claim $scheme"
     done
-    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$apps/Dash Wallet.app"
-    exe="$apps/Dash Wallet.app/Contents/MacOS/dash-wallet"
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$apps/DashPay Desktop.app"
+    exe="$apps/DashPay Desktop.app/Contents/MacOS/dashpay-desktop"
     open_link() { step "opening a ${1%%:*}: link"; open "$1"; }
     ;;
   windows)
     step "installing $bundle silently"
     "$bundle" //S
     # NSIS installs per user by default, into %LOCALAPPDATA%\<productName>.
-    exe="$(cygpath -u "$LOCALAPPDATA")/Dash Wallet/dash-wallet.exe"
+    exe="$(cygpath -u "$LOCALAPPDATA")/DashPay Desktop/dashpay-desktop.exe"
     [[ -f "$exe" ]] || fail "the installer put no $exe"
     for scheme in dash pay dashwallet dashpay dash-key; do
-      reg query "HKCU\\Software\\Classes\\$scheme\\shell\\open\\command" //ve | tee -a "$out/registry.txt" | grep -qi 'dash-wallet.exe" "%1"' \
-        || fail "HKCU\\Software\\Classes\\$scheme does not open dash-wallet.exe with the link"
+      reg query "HKCU\\Software\\Classes\\$scheme\\shell\\open\\command" //ve | tee -a "$out/registry.txt" | grep -qi 'dashpay-desktop.exe" "%1"' \
+        || fail "HKCU\\Software\\Classes\\$scheme does not open dashpay-desktop.exe with the link"
     done
     # Not `cmd /c start`: Git Bash does not quote an argument without spaces, so cmd would
     # split the link at `&`. The URL handler takes the rest of its command line as is.
@@ -298,21 +297,21 @@ if [[ "$os" == linux ]]; then
   chmod +x "$appimage"
   step "AppImage launch"
   # The bundle's GTK hook (linuxdeploy-plugin-gtk) puts its own share/ first, whose
-  # `Dash Wallet.desktop` declares every scheme: the app must look past it.
+  # `dashpay-desktop.desktop` declares every scheme: the app must look past it.
   APPIMAGE="$appimage" APPDIR="$root" XDG_DATA_DIRS="$root/usr/share:$XDG_DATA_DIRS" "$appimage" "${CHAIN[@]}" --selftest-link-trace "$trace" > "$out/app-appimage.log" 2>&1 &
   app_pid=$!
   expect "routed ready" 3
   waited=0
-  until [[ $(xdg-mime query default x-scheme-handler/dashpay) == dash-wallet-appimage.desktop ]]; do
+  until [[ $(xdg-mime query default x-scheme-handler/dashpay) == dashpay-desktop-appimage.desktop ]]; do
     ((waited++ < TIMEOUT)) || fail "the AppImage did not claim dashpay:"
     sleep 1
   done
-  entry="$XDG_DATA_HOME/applications/dash-wallet-appimage.desktop"
+  entry="$XDG_DATA_HOME/applications/dashpay-desktop-appimage.desktop"
   cp "$entry" "$out/"
-  grep -qxF "Exec=$XDG_DATA_HOME/applications/.dash-wallet.AppImage %u" "$entry" || fail "the entry does not run the AppImage's link: $(grep '^Exec=' "$entry")"
+  grep -qxF "Exec=$XDG_DATA_HOME/applications/.dashpay-desktop.AppImage %u" "$entry" || fail "the entry does not run the AppImage's link: $(grep '^Exec=' "$entry")"
   grep -qxF "MimeType=x-scheme-handler/dashwallet;x-scheme-handler/dashpay;x-scheme-handler/dash-key;" "$entry" || fail "the entry claims $(grep '^MimeType=' "$entry")"
-  [[ $(xdg-mime query default x-scheme-handler/dashwallet) == dash-wallet-appimage.desktop ]] || fail "the AppImage did not claim dashwallet:"
-  [[ $(xdg-mime query default x-scheme-handler/dash-key) == dash-wallet-appimage.desktop ]] || fail "the AppImage did not claim dash-key:"
+  [[ $(xdg-mime query default x-scheme-handler/dashwallet) == dashpay-desktop-appimage.desktop ]] || fail "the AppImage did not claim dashwallet:"
+  [[ $(xdg-mime query default x-scheme-handler/dash-key) == dashpay-desktop-appimage.desktop ]] || fail "the AppImage did not claim dash-key:"
   [[ $(xdg-mime query default x-scheme-handler/pay) == other-wallet.desktop ]] || fail "the AppImage took pay: from the user's handler"
   [[ $(xdg-mime query default x-scheme-handler/dash) == installed-wallet.desktop ]] || fail "the AppImage took dash: from the installed app"
   open_link "dashpay://connect?v=2&n=t&r=$CONNECT_R&cb=https%3A%2F%2Fapp.example%2Fconnect"

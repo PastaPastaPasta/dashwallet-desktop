@@ -10,7 +10,7 @@
 // `vaultLocked` (S10) → unlock for mixing only → Start Mixing → Stop Mixing, confirmed → Not
 // Started. Screenshots, the app's log, dashd's log and result.json (the evidence) go to $DW_E2E_OUT.
 //
-//   DW_APP=…/dash-wallet DWCLI=…/dwcli TAURI_DRIVER=…/tauri-driver DASHD=…/dashd \
+//   DW_APP=…/dashpay-desktop DWCLI=…/dwcli TAURI_DRIVER=…/tauri-driver DASHD=…/dashd \
 //     node e2e-tauri/regtest-coinjoin.ts
 // `scripts/e2e-regtest-coinjoin.sh` builds the binaries, finds dashd and runs it under a private
 // session bus. It needs a private X display. Not in CI: it needs dashd.

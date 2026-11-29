@@ -3,6 +3,6 @@ import type { DropCauseName } from "./DropCauseName";
 import type { DropStateInfo } from "./DropStateInfo";
 
 /**
- * A transaction Dash Wallet dropped itself.
+ * A transaction DashPay Desktop dropped itself.
  */
 export type TxDropInfo = { cause: DropCauseName, state: DropStateInfo, };

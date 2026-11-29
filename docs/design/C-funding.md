@@ -127,17 +127,17 @@ the user finishes with "Choose a username" (DP1-09 D6).
 | Shielded: notes resting | "Your shielded funds arrived less than 3 hours ago. For your privacy, you can use them from HH:MM." |
 | Shielded: an earlier spend is unknown | "An earlier shielded payment is still being checked. Try again when it is settled." |
 | Shielded: still syncing | "Your shielded balance is still syncing." |
-| Shielded: pool too small | "The shielded pool is too small for this right now. Dash Wallet is checking that nothing was sent; do not start again until it says so." Then, once it is definitely unsent: "Nothing was paid. Try again later, or pay with your Dash wallet." |
+| Shielded: pool too small | "The shielded pool is too small for this right now. DashPay Desktop is checking that nothing was sent; do not start again until it says so." Then, once it is definitely unsent: "Nothing was paid. Try again later, or pay with your Dash wallet." |
 | Confirm, Platform | "About N Dash leaves your Platform balance: M for your identity and a network fee of about F. Your identity starts with M." (M is `funding_credits`, exact; F is `fee_credits`; N is M plus F. `debit_credits` is the grant's cap and is not shown.) |
 | Confirm, Shielded | "N Dash leaves your Shielded balance. The rest of the notes used returns to your Shielded balance after the next sync." |
 | `registration.quote_changed` | "The cost changed. Review it and confirm again. Nothing was paid." |
-| `PaymentUnknown` | "We could not confirm the payment yet. Dash Wallet keeps checking; do not start again. Nothing more is needed from you." Button: "Check again". |
+| `PaymentUnknown` | "We could not confirm the payment yet. DashPay Desktop keeps checking; do not start again. Nothing more is needed from you." Button: "Check again". |
 | `PaymentHeld` (F22) | "This payment hasn't gone through yet and still could. To free your Platform balance, move these credits to your Dash wallet; only one of the two can happen." Action: "Move to Dash wallet". |
 | After the exit executed (F22) | "The credits moved to your Dash wallet and no identity was paid for. Review the cost and confirm to try again." |
 | `registration.refunded`, Platform source (F10) | "The network could not create the identity with this wallet's keys and kept N from your Platform balance for the attempt: a network fee and a penalty for the failed request. The rest of your Platform balance was not used." (N is the inputs' proved fall in balance at the nonce proof against the balances the plan signed against: the processing fee plus Drive's 10,000,000- or 50,000,000-credit penalty. If any input's balance cannot be compared, for example because a deposit arrived, the copy drops the amount: "…and kept a network fee and a penalty from your Platform balance for the attempt.") |
 | Refund, an identity already existed (F13) | "This wallet already had an identity, so the payment came back to your Platform balance, less a network fee of N." |
 | `registration.refunded` (F12) | "The network could not create the identity with this wallet's keys. The payment came back to your Platform balance, less a network fee of N. Nothing else was paid." |
-| `registration.payment_consumed` (F12) | "Dash Wallet couldn't register the username. The Shielded funds chosen to pay for it have been spent, but no username was registered. Either this payment spent them, and Dash Platform kept a penalty and sent the rest to your Platform balance, or another device using this recovery phrase spent them. Check your Platform balance before you start a new registration." |
+| `registration.payment_consumed` (F12) | "DashPay Desktop couldn't register the username. The Shielded funds chosen to pay for it have been spent, but no username was registered. Either this payment spent them, and Dash Platform kept a penalty and sent the rest to your Platform balance, or another device using this recovery phrase spent them. Check your Platform balance before you start a new registration." |
 
 ### Contract rows (m4)
 
@@ -290,7 +290,7 @@ and WebKit; DEC-1484 images, light and dark.
 |---|---|---|---|
 | Refused before a signature | none written, or its row removed | stays reserved for the pair | The refusal. "Nothing was paid." |
 | Refused by Platform's structure or signature check | cleared (not sent) | back to the pair | "Payment not sent." |
-| Refused for the shielded pool's note floor | held until A5 reads definitely unsent, then cleared (not sent) | consumed | "The shielded pool is too small for this right now. Dash Wallet is checking that nothing was sent. Do not pay again until this is settled." |
+| Refused for the shielded pool's note floor | held until A5 reads definitely unsent, then cleared (not sent) | consumed | "The shielded pool is too small for this right now. DashPay Desktop is checking that nothing was sent. Do not pay again until this is settled." |
 | Executed | cleared (sent) | consumed | "Payment sent. It arrives in @bob's wallet once the Dash network processes it." |
 | Unknown | held | consumed | "Payment status unknown" and the locked banner. |
 | Later proved executed | cleared (sent) | consumed | The banner goes; history shows it sent. |

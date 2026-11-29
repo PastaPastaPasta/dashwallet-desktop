@@ -111,7 +111,7 @@ fn no_log_sink_carries_a_link() {
     // D30: a line break inside a link carries nothing of it on.
     assert!(stderr.contains("careless multiline: <link>"), "{stderr}");
     assert!(
-        stderr.contains("dash-wallet: unknown option --bad\n"),
+        stderr.contains("dashpay-desktop: unknown option --bad\n"),
         "{stderr}"
     );
     assert!(!stderr.contains('\x1b'), "{stderr}");

@@ -70,7 +70,7 @@ describe("ContactActions", () => {
       [appError("platform.context_unavailable"), "You can send this request once the wallet has synced."],
       [appError("contact.ineligible", { kind: "ineligible", reason: "alreadyContact" }), "Already in your contacts."],
       [appError("contact.ineligible", { kind: "ineligible", reason: "contactCannotReceive" }), "This user cannot receive contact requests yet."],
-      [appError("contact.ineligible", { kind: "ineligible", reason: "privateRequest" }), "They sent you a private contact request. Dash Wallet can't reply to private requests yet, so it can't be accepted here. You can ignore it."],
+      [appError("contact.ineligible", { kind: "ineligible", reason: "privateRequest" }), "They sent you a private contact request. DashPay Desktop can't reply to private requests yet, so it can't be accepted here. You can ignore it."],
       [appError("contact.ineligible", { kind: "ineligible", reason: "noDashPayKeys" }), "Enable DashPay first."],
     ];
     for (const [e, text] of cases) {

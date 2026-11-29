@@ -52,7 +52,7 @@ if [[ -n "$ca_file" ]]; then
 fi
 
 version=${tag#v}
-exe="dash-wallet-$version-windows-x64-setup.exe"
+exe="dashpay-desktop-$version-windows-x64-setup.exe"
 [[ -f "$unsigned_dir/$exe" && ! -L "$unsigned_dir/$exe" ]] || die "missing unsigned installer $unsigned_dir/$exe"
 [[ -s "$sigs_dir/unsigned.SHA256SUMS" && ! -L "$sigs_dir/unsigned.SHA256SUMS" ]] ||
   die "missing $sigs_dir/unsigned.SHA256SUMS (run ci/release/fetch-unsigned.sh first)"

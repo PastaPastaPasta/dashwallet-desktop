@@ -4134,7 +4134,7 @@ renames or reshapes them takes the next version bump:
       read it, and a contact pays to the xpub in the owner's `contactRequest` (account 0,
       `register_external_contact_account`). DIP-15 defines `acceptedAccounts` as the contact's account references the
       owner accepted; desktop uses account 0 only. iOS goes through the same rs-platform-wallet call, so it also
-      writes an empty list. Android's dash-wallet has no `contactInfo` yet (a TODO in `IdentityRepository.kt`; it picks
+      writes an empty list. Android's dashpay-desktop has no `contactInfo` yet (a TODO in `IdentityRepository.kt`; it picks
       a request by timestamp). The cost: a document another client wrote with accepted accounts loses them when
       desktop rewrites it.
     - **Residual (accepted): the newest document wins.** Another device's later edit of the same contact replaces

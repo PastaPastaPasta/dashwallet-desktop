@@ -184,7 +184,7 @@ function nodeInfo(world: World): NodeSummary {
   const { sync, launch } = world;
   return {
     // Settings ▸ About and General show these two (U-04).
-    userAgent: `/DashWallet:${launch.appVersion}/`,
+    userAgent: `/dashpay-desktop:${launch.appVersion}/`,
     dataDir: FIXTURE_DATA_DIR,
     startupTime: STARTED_SECS,
     network: launch.network,

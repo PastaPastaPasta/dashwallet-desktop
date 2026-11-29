@@ -1,4 +1,4 @@
-// A transaction Dash Wallet dropped itself because it can never confirm: the line its details show,
+// A transaction DashPay Desktop dropped itself because it can never confirm: the line its details show,
 // from the cause and the state the engine gives (never worked out here), and who a dropped payment
 // was to.
 

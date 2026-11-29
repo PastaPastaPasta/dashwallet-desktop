@@ -255,7 +255,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          dmg_name="dash-wallet-$VERSION-macos-universal.dmg"
+          dmg_name="dashpay-desktop-$VERSION-macos-universal.dmg"
           mkdir -p "$RUNNER_TEMP/dmg-stage"
           gh release download "$DMG_TAG" --repo "$GITHUB_REPOSITORY" \
             -p "$dmg_name" -D "$RUNNER_TEMP/dmg-stage"
@@ -269,7 +269,7 @@ jobs:
       - name: Unpack the signatures signed in CI
         if: ${{ inputs.signed_artifact }}
         run: |
-          dmg="$RUNNER_TEMP/ci-signed/dash-wallet-$VERSION-macos-universal.dmg"
+          dmg="$RUNNER_TEMP/ci-signed/dashpay-desktop-$VERSION-macos-universal.dmg"
           [[ -f "$dmg" && ! -L "$dmg" ]] || { echo "::error::the signing job's artifact has no $(basename "$dmg")" >&2; exit 1; }
           mkdir "$RUNNER_TEMP/ci-sigs"
           python3 ci/github/unpack-signatures.py "$RUNNER_TEMP/ci-signed/signatures.tar" "$RUNNER_TEMP/ci-sigs"
@@ -335,7 +335,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          dmg_name="dash-wallet-$VERSION-macos-universal.dmg"
+          dmg_name="dashpay-desktop-$VERSION-macos-universal.dmg"
           draft_id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
             --jq ".[] | select(.tag_name == \"$DMG_TAG\" and .draft == true and (.assets | length) == 1 and .assets[0].name == \"$dmg_name\") | .id" | head -n 1 || true)
           if [[ -n "$draft_id" ]]; then

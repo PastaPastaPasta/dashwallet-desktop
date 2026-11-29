@@ -44,14 +44,14 @@ first candidate.
 `vX.Y.Z-rc.N`; without the file the release gets a one-line body. Follow
 [`0.1.0-notes.md`](0.1.0-notes.md):
 
-- [ ] Title `# Dash Wallet Desktop X.Y.Z`, one paragraph on what the app is, and the bold warning while there is no
+- [ ] Title `# DashPay Desktop X.Y.Z`, one paragraph on what the app is, and the bold warning while there is no
       completed security review ("No security review has been done. Use small amounts only.").
 - [ ] **What is in X.Y**: by area, as the user sees it.
 - [ ] **Known limitations**: what does not work or behaves surprisingly, in the user's words; signing and
       notarization state (section 6).
 - [ ] **How X.Y was tested**: the test bar of section 4 as it was actually run, with OS and build.
 - [ ] **Files**: one row per OS with the five bundles (Linux: AppImage, .deb, Flatpak), plus `SHA256SUMS` and the two SBOMs
-      (`dash-wallet-X.Y.Z-sbom-rust.cdx.json`, `dash-wallet-X.Y.Z-sbom-npm.cdx.json`).
+      (`dashpay-desktop-X.Y.Z-sbom-rust.cdx.json`, `dashpay-desktop-X.Y.Z-sbom-npm.cdx.json`).
 - [ ] **Install**: the first-launch steps for each OS (they change once signing exists).
 - [ ] **Verify**: `gh attestation verify` and `sha256sum -c` for this version, and a pointer to
       [`verifying.md`](verifying.md).
@@ -113,7 +113,7 @@ The workflow screenshots only Linux: on the hosted macOS and Windows runners the
       text, never key material (no phrase, no private key, no passphrase).
 - [ ] Optional dry run of the whole build without publishing: `git tag v0.0.0-rel<N> <sha> && git push origin
       v0.0.0-rel<N>`. A tag that is not `vX.Y.Z[-rc.N]` builds and never starts the publish job. Delete it after.
-- [ ] Release candidate: `git tag -a vX.Y.Z-rc.N <sha> -m "Dash Wallet Desktop X.Y.Z-rc.N"`, push it. It becomes a
+- [ ] Release candidate: `git tag -a vX.Y.Z-rc.N <sha> -m "DashPay Desktop X.Y.Z-rc.N"`, push it. It becomes a
       prerelease, never Latest. To have the candidate signed by the release signer instead of keyless, set the
       repository variable `DW_SIGN_RC=1` **before** pushing the tag and follow [`RC-SIGNING.md`](RC-SIGNING.md)
       (the pinned identities and the version bump must already be on `main`).
@@ -121,14 +121,14 @@ The workflow screenshots only Linux: on the hosted macOS and Windows runners the
       since, in which case cut a new candidate first):
 
       ```sh
-      git tag -s -u <RELEASE_PGP_FINGERPRINT> vX.Y.Z <sha> -m "Dash Wallet Desktop X.Y.Z"
+      git tag -s -u <RELEASE_PGP_FINGERPRINT> vX.Y.Z <sha> -m "DashPay Desktop X.Y.Z"
       git tag -v vX.Y.Z
       ```
 
       Check that `git tag -v vX.Y.Z` reports `Good signature` and that `Primary key fingerprint` matches the
       `RELEASE_PGP_FINGERPRINT` published in the release notes (and that the tagged commit matches `<sha>`). Until the
       release PGP key exists for pre-1.0 releases, fall back to an unsigned annotated tag (`git tag -a vX.Y.Z <sha> -m
-      "Dash Wallet Desktop X.Y.Z"`), where GitHub build attestations are the only signature.
+      "DashPay Desktop X.Y.Z"`), where GitHub build attestations are the only signature.
 - [ ] `git push origin vX.Y.Z`. Never move or re-push a tag that has published: fix forward with a new version.
 
 ## 6. What the workflow publishes
@@ -137,20 +137,20 @@ The Release run on the tag (`.github/workflows/release.yml`, zero signing secret
 
 1. `decide` checks the commit is on `main` and outputs `stable_tag=true` for a pushed final tag `vX.Y.Z` on `main`.
    `macos`, `windows`, `linux` and `flatpak` build and launch-check the unsigned bundles (`macos` also packs
-   `dash-wallet-X.Y.Z-macos-unsigned.tar.gz` on stable tags for detached signing); `sbom` writes the two SBOMs
+   `dashpay-desktop-X.Y.Z-macos-unsigned.tar.gz` on stable tags for detached signing); `sbom` writes the two SBOMs
    (`ci/github/release-sbom.sh`); `checksums` writes `SHA256SUMS` over all seven files (and `unsigned.SHA256SUMS` on
    stable tags).
 2. `publish` (the only job with write permissions):
    - **On `vX.Y.Z-rc.N` (keyless candidate):** attests and publishes the 8 base assets as a prerelease (never Latest,
      no `.asc`, no `latest.json`, unchanged even when `DW_SIGNING_REQUIRED=1`):
-     - `dash-wallet-X.Y.Z-rc.N-macos-universal.dmg` (ad-hoc `"-"` signed, not notarized);
-     - `dash-wallet-X.Y.Z-rc.N-windows-x64-setup.exe` (unsigned NSIS installer);
-     - `dash-wallet-X.Y.Z-rc.N-linux-x86_64.AppImage`, `dash-wallet-X.Y.Z-rc.N-linux-amd64.deb`, and
-       `dash-wallet-X.Y.Z-rc.N-linux-x86_64.flatpak`;
-     - `dash-wallet-X.Y.Z-rc.N-sbom-rust.cdx.json`, `dash-wallet-X.Y.Z-rc.N-sbom-npm.cdx.json` (CycloneDX JSON);
+     - `dashpay-desktop-X.Y.Z-rc.N-macos-universal.dmg` (ad-hoc `"-"` signed, not notarized);
+     - `dashpay-desktop-X.Y.Z-rc.N-windows-x64-setup.exe` (unsigned NSIS installer);
+     - `dashpay-desktop-X.Y.Z-rc.N-linux-x86_64.AppImage`, `dashpay-desktop-X.Y.Z-rc.N-linux-amd64.deb`, and
+       `dashpay-desktop-X.Y.Z-rc.N-linux-x86_64.flatpak`;
+     - `dashpay-desktop-X.Y.Z-rc.N-sbom-rust.cdx.json`, `dashpay-desktop-X.Y.Z-rc.N-sbom-npm.cdx.json` (CycloneDX JSON);
      - `SHA256SUMS`.
    - **On `vX.Y.Z-rc.N` with `DW_SIGN_RC=1` (signed candidate, [`RC-SIGNING.md`](RC-SIGNING.md)):** like a final
-     tag below, attests the unsigned build inputs (including `dash-wallet-X.Y.Z-rc.N-macos-unsigned.tar.gz` and
+     tag below, attests the unsigned build inputs (including `dashpay-desktop-X.Y.Z-rc.N-macos-unsigned.tar.gz` and
      `unsigned.SHA256SUMS`) and publishes nothing. `release-publish-signed.yml` later publishes the prerelease with
      9 assets: the 8 above with the `.dmg` and `.exe` signed, plus `SHA256SUMS.asc`; no updater feed.
    - **On final `vX.Y.Z` (fail-closed default):** attests the unsigned build inputs (so the signer and
@@ -169,7 +169,7 @@ The Release run on the tag (`.github/workflows/release.yml`, zero signing secret
    the exact attested unsigned build and publishes all **11** final assets (all attested):
    - the 8 base assets above (with signed/notarized macOS `.dmg` and signed Windows `.exe`);
    - `SHA256SUMS.asc` (conditional ninth asset: detached armored PGP signature over the final `SHA256SUMS`);
-   - `latest.json` and `dash-wallet-X.Y.Z-macos-universal.app.tar.gz` (the signed updater feed and signed macOS app
+   - `latest.json` and `dashpay-desktop-X.Y.Z-macos-universal.app.tar.gz` (the signed updater feed and signed macOS app
      archive, both listed in `SHA256SUMS`).
 
 ### Pinned identities & configuration for stable signing (zero CI secrets)
@@ -211,7 +211,7 @@ for f in *; do
 done
 # For keyless candidates (vX.Y.Z-rc.N) or unsigned releases, use
 # --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml instead.
-jq -r '.metadata.component.name, (.components | length)' dash-wallet-X.Y.Z-sbom-*.cdx.json
+jq -r '.metadata.component.name, (.components | length)' dashpay-desktop-X.Y.Z-sbom-*.cdx.json
 ```
 
 - [ ] Base assets (8: 5 bundles, 2 SBOMs, `SHA256SUMS`; plus `SHA256SUMS.asc` when PGP-signed and `latest.json` +
@@ -219,8 +219,8 @@ jq -r '.metadata.component.name, (.components | length)' dash-wallet-X.Y.Z-sbom-
 - [ ] On a signed release: `gpg --verify SHA256SUMS.asc SHA256SUMS` reports `Good signature` for the published primary
       key fingerprint; macOS passes `codesign --verify --deep --strict` and `spctl -a -vv`; Windows passes
       `Get-AuthenticodeSignature` (`Status: Valid`) on the NSIS installer ([`verifying.md`](verifying.md)).
-- [ ] Both SBOMs parse, name `dw-app` and `dashwallet-desktop` at `X.Y.Z`, and hold no machine path
-      (`grep -c 'file:///' dash-wallet-X.Y.Z-sbom-*.cdx.json` prints 0 for each).
+- [ ] Both SBOMs parse, name `dw-app` and `dashpay-desktop` at `X.Y.Z`, and hold no machine path
+      (`grep -c 'file:///' dashpay-desktop-X.Y.Z-sbom-*.cdx.json` prints 0 for each).
 - [ ] The release is marked as the notes intend (full release, or prerelease for a candidate), the body is
       `X.Y.Z-notes.md`, and the final tag is Latest.
 - [ ] Install each bundle once more from the published files (the screenshots of section 4 can be these):

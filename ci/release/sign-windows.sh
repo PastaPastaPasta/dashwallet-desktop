@@ -5,8 +5,8 @@
 #   - a cloud-held key via jsign (--jsign-jar): any jsign store type. No workflow uses this today
 #     (docs/release/CI-SIGNING.md, appendix).
 #
-# Signs dash-wallet-<version>-windows-x64-setup.exe, extracts the detached PEM signature into
-# <sigs-dir>/win/dash-wallet-<version>-windows-x64-setup.exe.pem, and round-trip verifies that
+# Signs dashpay-desktop-<version>-windows-x64-setup.exe, extracts the detached PEM signature into
+# <sigs-dir>/win/dashpay-desktop-<version>-windows-x64-setup.exe.pem, and round-trip verifies that
 # osslsigncode attach-signature on the unsigned CI .exe reproduces the exact signed .exe.
 #
 #   ci/release/sign-windows.sh \
@@ -100,7 +100,7 @@ if [[ -n "$ca_file" ]]; then
 fi
 command -v osslsigncode >/dev/null 2>&1 || die "osslsigncode not found (brew install osslsigncode libp11 yubico-piv-tool)"
 
-exe_name="dash-wallet-$version-windows-x64-setup.exe"
+exe_name="dashpay-desktop-$version-windows-x64-setup.exe"
 unsigned_exe="$unsigned_dir/$exe_name"
 [[ -f "$unsigned_exe" && ! -L "$unsigned_exe" ]] || die "missing or symlink $unsigned_exe"
 unsigned_sums="$unsigned_dir/unsigned.SHA256SUMS"

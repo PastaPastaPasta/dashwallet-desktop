@@ -37,31 +37,23 @@ Windows code signing) and they come with no security review: small amounts only.
 longer builds every merge (release tags, the nightly run and manual runs only), so `continuous` holds the last
 merge built before then; release candidates (`v<version>-rc.N`) are the newer builds.
 
-| OS | Latest build |
-|---|---|
-| **macOS** (Apple silicon and Intel) | [**DashWallet-continuous-macos-universal.dmg**](https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/continuous/DashWallet-continuous-macos-universal.dmg) |
-| Windows (x64) | [DashWallet-continuous-windows-x64-setup.exe](https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/continuous/DashWallet-continuous-windows-x64-setup.exe) |
-| Linux (x86_64) | [DashWallet-continuous-linux-x86_64.AppImage](https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/continuous/DashWallet-continuous-linux-x86_64.AppImage), [DashWallet-continuous-linux-amd64.deb](https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/continuous/DashWallet-continuous-linux-amd64.deb), [DashWallet-continuous-linux-x86_64.flatpak](https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/continuous/DashWallet-continuous-linux-x86_64.flatpak) |
-| Checksums | [SHA256SUMS](https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/continuous/SHA256SUMS) |
-
-The [`continuous` release](https://github.com/PastaPastaPasta/dashwallet-desktop/releases/tag/continuous) says which
-commit it holds. Merges until 11-25 also kept their own build, `v<version>-dev.<run>+<commit>`, on the
-[releases page](https://github.com/PastaPastaPasta/dashwallet-desktop/releases), next to the tagged releases
-(`v0.1.0` to `v0.3.0`). Check a download with [`docs/release/verifying.md`](docs/release/verifying.md).
+Download a preview from the [releases page](https://github.com/PastaPastaPasta/dashwallet-desktop/releases).
+The [continuous release](https://github.com/PastaPastaPasta/dashwallet-desktop/releases/tag/continuous) lists its
+build commit and assets. Check a download with [the verification guide](docs/release/verifying.md).
 
 ## Install
 
-| OS | File (the per-build and tagged names; the latest-build names above replace `dash-wallet-<version>` with `DashWallet-continuous`) |
+| OS | File |
 |---|---|
-| macOS | `dash-wallet-<version>-macos-universal.dmg` |
-| Windows | `dash-wallet-<version>-windows-x64-setup.exe` |
-| Linux | `dash-wallet-<version>-linux-x86_64.AppImage`, `dash-wallet-<version>-linux-amd64.deb` or `dash-wallet-<version>-linux-x86_64.flatpak` |
+| macOS | `dashpay-desktop-<version>-macos-universal.dmg` |
+| Windows | `dashpay-desktop-<version>-windows-x64-setup.exe` |
+| Linux | `dashpay-desktop-<version>-linux-x86_64.AppImage`, `dashpay-desktop-<version>-linux-amd64.deb` or `dashpay-desktop-<version>-linux-x86_64.flatpak` |
 
 The binaries are not notarized (macOS) or signed (Windows), so each OS warns on first launch.
 
-- **macOS.** Open the dmg and drag Dash Wallet to Applications. The app is ad-hoc signed only. Right-click
+- **macOS.** Open the dmg and drag DashPay Desktop to Applications. The app is ad-hoc signed only. Right-click
   the app ▸ **Open** ▸ Open, or clear the quarantine flag once:
-  `xattr -dr com.apple.quarantine "/Applications/Dash Wallet.app"`
+  `xattr -dr com.apple.quarantine "/Applications/DashPay Desktop.app"`
 - **Windows.** Run the installer. When SmartScreen says "Windows protected your PC", choose **More info ▸
   Run anyway**. It installs for the current user. Windows needs the WebView2 runtime, which Windows 11 and
   current Windows 10 already have.
@@ -70,7 +62,7 @@ The binaries are not notarized (macOS) or signed (Windows), so each OS warns on 
 - **Linux .deb.** `sudo apt install ./*.deb` (Debian, Ubuntu). It registers the `dash:`, `pay:`,
   `dashwallet:` and `dashpay:` links.
 - **Linux Flatpak.** `flatpak install --user ./*.flatpak`, then `flatpak run org.dash.wallet.desktop` or
-  start Dash Wallet from the app menu. Any distribution with Flatpak; the GNOME runtime comes from Flathub
+  start DashPay Desktop from the app menu. Any distribution with Flatpak; the GNOME runtime comes from Flathub
   (`flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`).
   It registers the same links. The sandbox has network and display access only: wallet data lives in
   `~/.var/app/org.dash.wallet.desktop/data/org.dash.wallet.desktop`, `--datadir` must point inside the

@@ -1,4 +1,4 @@
-# Handoff: dashwallet-desktop (2026-10-08)
+# Handoff: DashPay Desktop (2026-10-08)
 
 This project moves from the laptop to agentbox. The laptop session that built it has been stopped.
 Finishing this project is part of your plan. You will need to start new agents to do the work below.
