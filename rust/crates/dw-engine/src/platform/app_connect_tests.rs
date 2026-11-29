@@ -9348,9 +9348,9 @@ fn expiry_over_max_or_in_past_is_refused_by_quote_and_approve() {
     let f = Fixture::new();
     let l = devnet(request());
     let valid_grant = f.quoted_grant(&l, &Fixture::choice());
-    let expected_err = Err(ConnectError::Platform(PlatformError::InvalidArgument {
+    let expected_err = ConnectError::Platform(PlatformError::InvalidArgument {
         detail: "terms".into(),
-    }));
+    });
 
     for bad_expiry in [
         0,
@@ -9371,12 +9371,12 @@ fn expiry_over_max_or_in_past_is_refused_by_quote_and_approve() {
         };
         assert_eq!(
             f.quote(&l, &bad),
-            expected_err,
+            Err(expected_err.clone()),
             "quote must refuse expiry {bad_expiry}"
         );
         assert_eq!(
             f.approve(&l, &bad, &valid_grant),
-            expected_err,
+            Err(expected_err.clone()),
             "approve must refuse expiry {bad_expiry}"
         );
         assert!(
@@ -9436,7 +9436,7 @@ fn chosen_expiry_is_bound_to_grant_stored_on_keys_and_listed() {
         .unwrap();
     assert_eq!(rec.expires_at_ms, chosen_expiry);
 
-    let listed = f.list(&b58(&id(ME))).unwrap();
+    let listed = f.list_apps(&b58(&id(ME))).unwrap();
     let app_row = listed.apps.iter().find(|a| a.request == req_hex).unwrap();
     assert_eq!(app_row.expires_at_ms, Some(chosen_expiry));
     assert!(
@@ -9459,6 +9459,6 @@ fn chosen_expiry_is_bound_to_grant_stored_on_keys_and_listed() {
     };
     let max_grant = f_max.quoted_grant(&l_max, &max_choice);
     f_max.approve(&l_max, &max_choice, &max_grant).unwrap();
-    let max_listed = f_max.list(&b58(&id(ME))).unwrap();
+    let max_listed = f_max.list_apps(&b58(&id(ME))).unwrap();
     assert_eq!(max_listed.apps[0].expires_at_ms, Some(max_expiry));
 }
