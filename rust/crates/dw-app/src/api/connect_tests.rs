@@ -71,7 +71,13 @@ fn dash_key_is_kept_for_the_existing_app_connect_sheet() {
 fn only_an_os_link_opens_its_return_link() {
     let inbox = Inbox::default();
     let entered = take(&inbox, &connect_uri(true), LinkOrigin::Entered);
-    assert!(matches!(entered, LinkRoute::AppConnect { returns_to: None, .. }));
+    assert!(matches!(
+        entered,
+        LinkRoute::AppConnect {
+            returns_to: None,
+            ..
+        }
+    ));
     let id = link_id(&entered);
     assert!(inbox.connect.decline(&id));
     let link = inbox.connect.get(&id).unwrap();
@@ -88,7 +94,11 @@ fn only_an_os_link_opens_its_return_link() {
         }
     );
     let id = link_id(&os);
-    assert_eq!(inbox.connect.get(&id).unwrap().return_url(), None, "not answered");
+    assert_eq!(
+        inbox.connect.get(&id).unwrap().return_url(),
+        None,
+        "not answered"
+    );
     inbox.connect.answer(&id, Status::Ok);
     assert_eq!(
         inbox.connect.get(&id).unwrap().return_url().as_deref(),
@@ -112,7 +122,11 @@ fn a_started_approval_cannot_be_denied() {
     assert!(inbox.connect.decline(&id));
     assert!(inbox.connect.start(&id).is_none(), "answered");
     inbox.connect.answer(&id, Status::Ok);
-    assert_eq!(inbox.connect.get(&id).unwrap().answer, Some(Status::Declined), "first answer kept");
+    assert_eq!(
+        inbox.connect.get(&id).unwrap().answer,
+        Some(Status::Declined),
+        "first answer kept"
+    );
 }
 
 #[test]
@@ -136,7 +150,10 @@ fn a_started_approval_keeps_its_link_past_the_bound() {
     take(&inbox, &connect_uri(false), LinkOrigin::Os);
     inbox.connect.answer(&active, Status::Ok);
     assert_eq!(inbox.connect.get(&active).unwrap().answer, Some(Status::Ok));
-    assert!(inbox.connect.get(&queued[0]).is_none(), "the oldest not started goes");
+    assert!(
+        inbox.connect.get(&queued[0]).is_none(),
+        "the oldest not started goes"
+    );
 }
 
 /// The request whose sheet is on screen stays past the bound, before
@@ -151,11 +168,20 @@ fn the_shown_request_keeps_its_link_past_the_bound() {
         .collect();
     let next = link_id(&take(&inbox, &connect_uri(false), LinkOrigin::Os));
     assert!(inbox.connect.get(&shown).is_some_and(|l| l.shown));
-    assert!(inbox.connect.get(&queued[0]).is_none(), "the oldest not shown goes");
-    assert!(inbox.connect.start(&shown).is_some(), "Approve still answers it");
+    assert!(
+        inbox.connect.get(&queued[0]).is_none(),
+        "the oldest not shown goes"
+    );
+    assert!(
+        inbox.connect.start(&shown).is_some(),
+        "Approve still answers it"
+    );
 
     assert!(inbox.connect.show(&next).is_some());
-    assert!(!inbox.connect.get(&shown).unwrap().shown, "one sheet at a time");
+    assert!(
+        !inbox.connect.get(&shown).unwrap().shown,
+        "one sheet at a time"
+    );
     assert!(inbox.connect.show("unknown").is_none());
     assert!(!inbox.connect.get(&next).unwrap().shown);
 }
@@ -210,7 +236,10 @@ fn a_new_request_is_refused_when_every_kept_one_is_shown_or_started() {
     }
     take(&inbox, &connect_uri(false), LinkOrigin::Os);
     assert!(inbox.connect.get(&kept[0]).is_some(), "still shown");
-    assert!(inbox.connect.get(&kept[1]).is_none(), "an answered one goes");
+    assert!(
+        inbox.connect.get(&kept[1]).is_none(),
+        "an answered one goes"
+    );
 }
 
 /// "Retry sending" needs the approval that parked the response: a request
@@ -272,7 +301,13 @@ fn connect_errors_carry_codes_only() {
     }
     .into();
     assert_eq!(e.code.as_str(), "connect.credits");
-    assert!(matches!(e.data, Some(ErrorData::Credits { needed: 5, available: 1 })));
+    assert!(matches!(
+        e.data,
+        Some(ErrorData::Credits {
+            needed: 5,
+            available: 1
+        })
+    ));
     let e: AppError = ConnectError::Platform(PlatformError::Timeout).into();
     assert_eq!(e.code.as_str(), "platform.timeout");
     for c in [ConnectError::Network, ConnectError::SendFailed] {
@@ -288,8 +323,8 @@ fn a_network_refusal_names_the_requested_network() {
     let inbox = Inbox::default();
     let id = link_id(&take(&inbox, &connect_uri(true), LinkOrigin::Os));
     let link = inbox.connect.get(&id).unwrap();
-    let e = super::answered::<()>(&inbox.connect, &id, &link, Err(ConnectError::Network))
-        .unwrap_err();
+    let e =
+        super::answered::<()>(&inbox.connect, &id, &link, Err(ConnectError::Network)).unwrap_err();
     assert_eq!(e.code.as_str(), "connect.network");
     assert_eq!(
         e.data,
@@ -379,7 +414,10 @@ fn walletconnect_return_channel_delivers_outcome_without_opening_browser() {
         vec![LinkRoute::AppConnect {
             link_id: link_id_ok.clone(),
             returns_to: None,
-            wallet_connect: Some(crate::shell::links::WalletConnectOrigin { host: "yap.pr".into(), verified: false }),
+            wallet_connect: Some(crate::shell::links::WalletConnectOrigin {
+                host: "yap.pr".into(),
+                verified: false
+            }),
         }]
     );
     assert!(inbox.connect.start(&link_id_ok).is_some());
@@ -415,11 +453,19 @@ fn walletconnect_return_channel_delivers_outcome_without_opening_browser() {
         vec![LinkRoute::AppConnect {
             link_id: link_id_bare.clone(),
             returns_to: None,
-            wallet_connect: Some(crate::shell::links::WalletConnectOrigin { host: "dapp.example".into(), verified: false }),
+            wallet_connect: Some(crate::shell::links::WalletConnectOrigin {
+                host: "dapp.example".into(),
+                verified: false
+            }),
         }]
     );
     assert_eq!(
-        inbox.connect.get(&link_id_bare).unwrap().returns_to().as_deref(),
+        inbox
+            .connect
+            .get(&link_id_bare)
+            .unwrap()
+            .returns_to()
+            .as_deref(),
         Some("dapp.example")
     );
     assert_eq!(inbox.connect.get(&link_id_bare).unwrap().return_url(), None);
@@ -467,7 +513,13 @@ fn walletconnect_return_channel_delivers_outcome_without_opening_browser() {
     // 5. Mainnet App Connect URI is refused by WalletConnect intake (-32602).
     let mainnet_uri = format!("dashpay://connect?v=2&n=m&r={}", base64url_encode(&body()));
     let err_mainnet = inbox
-        .deliver_walletconnect_app_connect(&mainnet_uri, peer_url, peer_name, "session-5".into(), 105)
+        .deliver_walletconnect_app_connect(
+            &mainnet_uri,
+            peer_url,
+            peer_name,
+            "session-5".into(),
+            105,
+        )
         .unwrap_err();
     assert_eq!(err_mainnet.code(), -32602);
 
@@ -482,7 +534,9 @@ fn walletconnect_return_channel_delivers_outcome_without_opening_browser() {
             wallet_connect: None,
         }
     );
-    inbox.connect.complete(&os_id, "identity-b58".into(), vec![1]);
+    inbox
+        .connect
+        .complete(&os_id, "identity-b58".into(), vec![1]);
     assert_eq!(
         inbox.connect.get(&os_id).unwrap().return_url().as_deref(),
         Some("https://yap.pr/staging/connect/?r=abc&ac=ok")
@@ -519,7 +573,11 @@ fn walletconnect_app_connect_validates_peer_url_and_callback_host() {
                 201,
             )
             .unwrap_err();
-        assert_eq!(err.code(), -32602, "peer url should fail -32602: {bad_peer_url}");
+        assert_eq!(
+            err.code(),
+            -32602,
+            "peer url should fail -32602: {bad_peer_url}"
+        );
         assert!(matches!(err, WalletConnectIntakeError::InvalidParams(_)));
     }
 
@@ -534,7 +592,10 @@ fn walletconnect_app_connect_validates_peer_url_and_callback_host() {
         )
         .unwrap_err();
     assert_eq!(err_mismatch.code(), -32602);
-    assert!(matches!(err_mismatch, WalletConnectIntakeError::InvalidParams(_)));
+    assert!(matches!(
+        err_mismatch,
+        WalletConnectIntakeError::InvalidParams(_)
+    ));
 
     // Matching https DNS host -> accepted and surfaced as returns_to.
     let (id, _rx) = inbox
@@ -616,7 +677,13 @@ fn walletconnect_app_connect_limits_pending_per_session_and_never_evicts_deep_li
 
     // A different session is unaffected.
     let (other_id, _rx_other) = inbox
-        .deliver_walletconnect_app_connect(&uri, "https://other.example", "Other", "sess-b".into(), 3)
+        .deliver_walletconnect_app_connect(
+            &uri,
+            "https://other.example",
+            "Other",
+            "sess-b".into(),
+            3,
+        )
         .unwrap();
     assert!(inbox.connect.get(&other_id).is_some());
 
@@ -652,4 +719,60 @@ fn walletconnect_app_connect_limits_pending_per_session_and_never_evicts_deep_li
             "OS deep-link entry {id} must not be evicted by WalletConnect"
         );
     }
+}
+
+#[test]
+fn walletconnect_decline_clears_open_entries_without_touching_started_or_deep_links() {
+    use crate::shell::links::ConnectOutcome;
+
+    let inbox = Inbox::default();
+    let uri = connect_uri(false);
+    let os_uri = connect_uri(true);
+
+    // One OS deep link, two open WC sessions, and one started WC session.
+    let os_id = link_id(&take(&inbox, &os_uri, LinkOrigin::Os));
+    let (id_a, mut rx_a) = inbox
+        .deliver_walletconnect_app_connect(&uri, "https://a.example", "A", "sess-a".into(), 1)
+        .unwrap();
+    let (id_b, mut rx_b) = inbox
+        .deliver_walletconnect_app_connect(&uri, "https://b.example", "B", "sess-b".into(), 2)
+        .unwrap();
+    let (id_started, mut rx_started) = inbox
+        .deliver_walletconnect_app_connect(&uri, "https://c.example", "C", "sess-c".into(), 3)
+        .unwrap();
+    assert!(inbox.connect.start(&id_started).is_some());
+
+    // Scoped decline for sess-a declines only sess-a.
+    assert_eq!(inbox.decline_walletconnect(Some("sess-a")), 1);
+    assert_eq!(
+        rx_a.try_recv().unwrap(),
+        ConnectOutcome::Rejected {
+            code: dw_walletconnect::WC_ERR_USER_REJECTED,
+            message: "User rejected".into(),
+        }
+    );
+    assert_eq!(
+        inbox.connect.get(&id_a).unwrap().answer,
+        Some(Status::Declined)
+    );
+    assert_eq!(inbox.connect.get(&id_b).unwrap().answer, None);
+    assert!(rx_b.try_recv().is_err());
+
+    // Global decline (None) declines sess-b, leaves started sess-c and OS deep link intact.
+    assert_eq!(inbox.decline_walletconnect(None), 1);
+    assert_eq!(
+        rx_b.try_recv().unwrap(),
+        ConnectOutcome::Rejected {
+            code: dw_walletconnect::WC_ERR_USER_REJECTED,
+            message: "User rejected".into(),
+        }
+    );
+    assert!(inbox.connect.started(&id_started).is_some());
+    assert!(rx_started.try_recv().is_err());
+    assert_eq!(inbox.connect.get(&os_id).unwrap().answer, None);
+
+    // Pre-routed queue should only still contain the started sess-c route.
+    let remaining = tauri::async_runtime::block_on(inbox.take(None, "testnet")).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(link_id(&remaining[0]), id_started);
 }

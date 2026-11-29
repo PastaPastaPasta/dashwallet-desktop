@@ -97,9 +97,9 @@ export function walletConnectHandlers(): Handlers {
       return { topic, relayProtocol: "irn" };
     },
     walletconnect_proposals: (_, { world }) => [...active(world).proposals],
-    walletconnect_approve_proposal: ({ proposalId }, { world }) => {
+    walletconnect_approve_proposal: ({ pairingTopic, proposalId }, { world }) => {
       const st = active(world);
-      const idx = st.proposals.findIndex((p) => p.id === proposalId);
+      const idx = st.proposals.findIndex((p) => p.pairingTopic === pairingTopic && p.id === proposalId);
       if (idx < 0) throw fail("unknown proposal");
       const [proposal] = st.proposals.splice(idx, 1);
       const session: WalletConnectSession = {
@@ -115,9 +115,9 @@ export function walletConnectHandlers(): Handlers {
       st.sessions.push(session);
       return session;
     },
-    walletconnect_reject_proposal: ({ proposalId }, { world }) => {
+    walletconnect_reject_proposal: ({ pairingTopic, proposalId }, { world }) => {
       const st = active(world);
-      const idx = st.proposals.findIndex((p) => p.id === proposalId);
+      const idx = st.proposals.findIndex((p) => p.pairingTopic === pairingTopic && p.id === proposalId);
       if (idx < 0) throw fail("unknown proposal");
       st.proposals.splice(idx, 1);
       return null;

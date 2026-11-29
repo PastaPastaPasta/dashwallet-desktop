@@ -6,11 +6,12 @@
 //! enters the existing `ConnectLinks` inbox and `AppConnectSheet` with its
 //! return channel bound to the WalletConnect JSON-RPC request.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{ErrorKind, Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -24,7 +25,7 @@ use dw_walletconnect::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{Mutex as AsyncMutex, Notify};
 use ts_rs::TS;
 use zeroize::Zeroizing;
 
@@ -34,7 +35,7 @@ use crate::dto::{LockStateName, cap_text};
 use crate::error::AppError;
 use crate::ipc::commands;
 use crate::settings;
-use crate::shell::links::ConnectOutcome;
+use crate::shell::links::{ConnectOutcome, Inbox};
 use crate::shell::{Shell, ShellEvent};
 use crate::state::{AppState, parse_wallet_id};
 
@@ -45,6 +46,10 @@ const STATE_FILE: &str = "state.sealed";
 const SEAL_PURPOSE: &str = "walletconnect.v1";
 const MAX_STATE_BYTES: u64 = 2 * 1024 * 1024;
 const APP_CONNECT_TIMEOUT: Duration = Duration::from_secs(300);
+const CHANGED_COALESCE_WINDOW: Duration = Duration::from_millis(100);
+const APP_CONNECT_RATE_WINDOW: Duration = Duration::from_secs(60);
+const APP_CONNECT_RATE_MAX: usize = 4;
+const REVEAL_MIN_INTERVAL: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -119,28 +124,165 @@ struct SealedEnvelope {
     sealed: String,
 }
 
+/// Coalesces bursts of [`ShellEvent::WalletConnectChanged`] notifications so
+/// relay/dapp floods cannot spam the webview IPC event bus.
+struct ChangedCoalescer {
+    dirty: Arc<AtomicBool>,
+    notify: Arc<Notify>,
+    abort: tokio::task::AbortHandle,
+}
+
+impl ChangedCoalescer {
+    fn new(emit_shell: Arc<dyn Fn(ShellEvent) + Send + Sync>, window: Duration) -> Self {
+        let dirty = Arc::new(AtomicBool::new(false));
+        let notify = Arc::new(Notify::new());
+        let dirty_task = Arc::clone(&dirty);
+        let notify_task = Arc::clone(&notify);
+        let task = tokio::spawn(async move {
+            loop {
+                notify_task.notified().await;
+                if !dirty_task.swap(false, Ordering::AcqRel) {
+                    continue;
+                }
+                emit_shell(ShellEvent::WalletConnectChanged);
+                tokio::time::sleep(window).await;
+                if dirty_task.load(Ordering::Acquire) {
+                    notify_task.notify_one();
+                }
+            }
+        });
+        Self {
+            dirty,
+            notify,
+            abort: task.abort_handle(),
+        }
+    }
+
+    fn mark_changed(&self) {
+        if !self.dirty.swap(true, Ordering::AcqRel) {
+            self.notify.notify_one();
+        }
+    }
+
+    fn abort(&self) {
+        self.abort.abort();
+    }
+}
+
+impl Drop for ChangedCoalescer {
+    fn drop(&mut self) {
+        self.abort.abort();
+    }
+}
+
+/// Per-session sliding-window rate limiter for `dashevo_appConnect` requests.
+struct AppConnectRateLimiter {
+    window: Duration,
+    max_per_window: usize,
+    hits: StdMutex<HashMap<String, VecDeque<Instant>>>,
+}
+
+impl AppConnectRateLimiter {
+    fn new(window: Duration, max_per_window: usize) -> Self {
+        Self {
+            window,
+            max_per_window,
+            hits: StdMutex::new(HashMap::new()),
+        }
+    }
+
+    fn allow(&self, session_topic: &str, now: Instant) -> bool {
+        let mut map = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = map.entry(session_topic.to_owned()).or_default();
+        while let Some(&oldest) = entry.front() {
+            if now.saturating_duration_since(oldest) >= self.window {
+                entry.pop_front();
+            } else {
+                break;
+            }
+        }
+        if entry.len() >= self.max_per_window {
+            return false;
+        }
+        entry.push_back(now);
+        true
+    }
+
+    fn clear_session(&self, session_topic: &str) {
+        self.hits
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(session_topic);
+    }
+
+    fn clear_all(&self) {
+        self.hits.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+}
+
+/// Throttles window `reveal()` calls so repeated dapp prompts cannot steal focus
+/// continuously.
+struct RevealThrottle {
+    min_interval: Duration,
+    last: StdMutex<Option<Instant>>,
+}
+
+impl RevealThrottle {
+    fn new(min_interval: Duration) -> Self {
+        Self {
+            min_interval,
+            last: StdMutex::new(None),
+        }
+    }
+
+    fn try_reveal(&self, now: Instant, reveal: &dyn Fn()) -> bool {
+        let mut guard = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(prev) = *guard
+            && now.saturating_duration_since(prev) < self.min_interval
+        {
+            return false;
+        }
+        *guard = Some(now);
+        drop(guard);
+        reveal();
+        true
+    }
+}
+
 struct LiveWalletConnect {
     client: WalletConnectClient,
     pump_abort: tokio::task::AbortHandle,
+    changed: Arc<ChangedCoalescer>,
+    persistence_blocked: Arc<AtomicBool>,
     session_dir: PathBuf,
 }
 
 /// Process-wide WalletConnect host owned by [`AppState`].
 pub(crate) struct WalletConnectHost {
     live: AsyncMutex<Option<LiveWalletConnect>>,
+    shell: Arc<Shell>,
     emit_shell: Arc<dyn Fn(ShellEvent) + Send + Sync>,
     reveal: Arc<dyn Fn() + Send + Sync>,
+    app_connect_limiter: Arc<AppConnectRateLimiter>,
+    reveal_throttle: Arc<RevealThrottle>,
 }
 
 impl WalletConnectHost {
     pub(crate) fn new(
+        shell: Arc<Shell>,
         emit_shell: Arc<dyn Fn(ShellEvent) + Send + Sync>,
         reveal: Arc<dyn Fn() + Send + Sync>,
     ) -> Self {
         Self {
             live: AsyncMutex::new(None),
+            shell,
             emit_shell,
             reveal,
+            app_connect_limiter: Arc::new(AppConnectRateLimiter::new(
+                APP_CONNECT_RATE_WINDOW,
+                APP_CONNECT_RATE_MAX,
+            )),
+            reveal_throttle: Arc::new(RevealThrottle::new(REVEAL_MIN_INTERVAL)),
         }
     }
 
@@ -189,8 +331,11 @@ impl WalletConnectHost {
 
     async fn stop_and_clear(&self) {
         let prev = self.live.lock().await.take();
+        self.app_connect_limiter.clear_all();
+        self.shell.inbox.decline_walletconnect(None);
         if let Some(live) = prev {
             live.pump_abort.abort();
+            live.changed.abort();
             live.client.clear_memory().await;
         }
     }
@@ -214,20 +359,41 @@ impl WalletConnectHost {
                 return Ok(live.client.clone());
             }
             live.pump_abort.abort();
+            live.changed.abort();
+            self.app_connect_limiter.clear_all();
+            self.shell.inbox.decline_walletconnect(None);
             live.client.clear_memory().await;
             *guard = None;
         }
 
-        let persisted = load_sealed_state(session);
+        let (persisted, persistence_blocked) = match load_sealed_state(session) {
+            LoadedState::Loaded(s) => (Some(s), false),
+            LoadedState::Missing => (None, false),
+            LoadedState::Failed => {
+                tracing::warn!(
+                    "existing WalletConnect sealed state could not be loaded; refusing to overwrite it"
+                );
+                (None, true)
+            }
+        };
+        let persistence_blocked = Arc::new(AtomicBool::new(persistence_blocked));
         let (client, mut events) = WalletConnectClient::new(config, persisted)
             .map_err(|e| AppError::invalid_argument(e.to_string()))?;
 
+        let changed = Arc::new(ChangedCoalescer::new(
+            Arc::clone(&self.emit_shell),
+            CHANGED_COALESCE_WINDOW,
+        ));
         let client_for_pump = client.clone();
         let session_for_pump = Arc::clone(session);
         let shell_for_pump = Arc::clone(&state.shell);
         let data_root = state.data_root.clone();
         let emit_shell = Arc::clone(&self.emit_shell);
         let reveal = Arc::clone(&self.reveal);
+        let changed_for_pump = Arc::clone(&changed);
+        let blocked_for_pump = Arc::clone(&persistence_blocked);
+        let limiter_for_pump = Arc::clone(&self.app_connect_limiter);
+        let reveal_throttle_for_pump = Arc::clone(&self.reveal_throttle);
 
         let pump = tokio::spawn(async move {
             while let Some(event) = events.recv().await {
@@ -236,14 +402,23 @@ impl WalletConnectHost {
                     | WalletEvent::ProposalAutoRejected { .. }
                     | WalletEvent::TamperedEnvelope { .. }
                     | WalletEvent::RelayDisconnected => {
-                        emit_shell(ShellEvent::WalletConnectChanged);
+                        changed_for_pump.mark_changed();
                     }
-                    WalletEvent::SessionSettled(_)
-                    | WalletEvent::SessionDeleted { .. }
-                    | WalletEvent::StateChanged => {
-                        let snap = client_for_pump.snapshot_state().await;
-                        let _ = save_sealed_state(&session_for_pump, &snap);
-                        emit_shell(ShellEvent::WalletConnectChanged);
+                    WalletEvent::SessionDeleted { topic } => {
+                        shell_for_pump.inbox.decline_walletconnect(Some(&topic));
+                        limiter_for_pump.clear_session(&topic);
+                        if !blocked_for_pump.load(Ordering::Acquire) {
+                            let snap = client_for_pump.snapshot_state().await;
+                            let _ = save_sealed_state(&session_for_pump, &snap);
+                        }
+                        changed_for_pump.mark_changed();
+                    }
+                    WalletEvent::SessionSettled(_) | WalletEvent::StateChanged => {
+                        if !blocked_for_pump.load(Ordering::Acquire) {
+                            let snap = client_for_pump.snapshot_state().await;
+                            let _ = save_sealed_state(&session_for_pump, &snap);
+                        }
+                        changed_for_pump.mark_changed();
                     }
                     WalletEvent::SessionRequest(req) => {
                         handle_session_request(
@@ -253,6 +428,8 @@ impl WalletConnectHost {
                             &data_root,
                             &emit_shell,
                             &reveal,
+                            &limiter_for_pump,
+                            &reveal_throttle_for_pump,
                             req,
                         )
                         .await;
@@ -264,14 +441,22 @@ impl WalletConnectHost {
         *guard = Some(LiveWalletConnect {
             client: client.clone(),
             pump_abort: pump.abort_handle(),
+            changed,
+            persistence_blocked,
             session_dir,
         });
         Ok(client)
     }
 
     async fn persist(&self, session: &Arc<NetworkSession>) {
-        let client = self.live.lock().await.as_ref().map(|l| l.client.clone());
-        if let Some(client) = client {
+        let target = self
+            .live
+            .lock()
+            .await
+            .as_ref()
+            .filter(|l| !l.persistence_blocked.load(Ordering::Acquire))
+            .map(|l| l.client.clone());
+        if let Some(client) = target {
             let snap = client.snapshot_state().await;
             let _ = save_sealed_state(session, &snap);
         }
@@ -304,9 +489,37 @@ fn sanitize_icon(icons: &[String]) -> Option<String> {
     })
 }
 
+fn is_unicode_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{0600}'..='\u{0605}'
+            | '\u{061C}'
+            | '\u{06DD}'
+            | '\u{070F}'
+            | '\u{0890}'..='\u{0891}'
+            | '\u{08E2}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{110BD}'
+            | '\u{110CD}'
+            | '\u{13430}'..='\u{1343F}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0001}'
+            | '\u{E0020}'..='\u{E007F}'
+    )
+}
+
 fn clean_text(raw: &str, max_bytes: usize) -> String {
     let filtered: String = raw
         .chars()
+        .filter(|&c| !is_unicode_format(c))
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     cap_text(filtered.trim().to_owned(), max_bytes)
@@ -430,8 +643,8 @@ fn save_sealed_state(session: &NetworkSession, state: &PersistedState) -> Result
     let dir = session.data_dir().join(STATE_DIR);
     dw_fs::create_private_dir(&dir)
         .map_err(|e| AppError::invalid_argument(format!("walletconnect dir: {e}")))?;
-    let encoded = serde_json::to_vec(&envelope)
-        .map_err(|e| AppError::invalid_argument(e.to_string()))?;
+    let encoded =
+        serde_json::to_vec(&envelope).map_err(|e| AppError::invalid_argument(e.to_string()))?;
     let mut temp = tempfile::NamedTempFile::new_in(&dir)
         .map_err(|e| AppError::invalid_argument(e.to_string()))?;
     temp.write_all(&encoded)
@@ -444,53 +657,125 @@ fn save_sealed_state(session: &NetworkSession, state: &PersistedState) -> Result
     Ok(())
 }
 
-fn load_sealed_state(session: &NetworkSession) -> Option<PersistedState> {
+enum LoadedState {
+    Loaded(PersistedState),
+    Missing,
+    Failed,
+}
+
+fn load_sealed_state(session: &NetworkSession) -> LoadedState {
     let path = state_path(session);
     let file = match dw_fs::open_owner_only(&path) {
         Ok(f) => f,
-        Err(e) if e.kind() == ErrorKind::NotFound => return None,
-        Err(_) => return None,
+        Err(e) if e.kind() == ErrorKind::NotFound => return LoadedState::Missing,
+        Err(e) => {
+            tracing::warn!(error = %e, "could not open WalletConnect sealed state");
+            return LoadedState::Failed;
+        }
     };
     let mut raw = Vec::new();
-    file.take(MAX_STATE_BYTES + 1).read_to_end(&mut raw).ok()?;
-    if raw.len() as u64 > MAX_STATE_BYTES {
-        return None;
+    if file
+        .take(MAX_STATE_BYTES + 1)
+        .read_to_end(&mut raw)
+        .is_err()
+        || raw.len() as u64 > MAX_STATE_BYTES
+    {
+        return LoadedState::Failed;
     }
-    let envelope: SealedEnvelope = serde_json::from_slice(&raw).ok()?;
+    let Ok(envelope) = serde_json::from_slice::<SealedEnvelope>(&raw) else {
+        return LoadedState::Failed;
+    };
     if envelope.version != 1 {
-        return None;
+        return LoadedState::Failed;
     }
-    let wallet_bytes = hex::decode(&envelope.wallet_id).ok()?;
-    let wallet_arr: [u8; 32] = wallet_bytes.try_into().ok()?;
-    let sealed = BASE64.decode(&envelope.sealed).ok()?;
-    let plain = session
+    let Ok(wallet_bytes) = hex::decode(&envelope.wallet_id) else {
+        return LoadedState::Failed;
+    };
+    let Ok(wallet_arr) = <[u8; 32]>::try_from(wallet_bytes) else {
+        return LoadedState::Failed;
+    };
+    let Ok(sealed) = BASE64.decode(&envelope.sealed) else {
+        return LoadedState::Failed;
+    };
+    let Ok(plain) = session
         .vault()
         .open_wallet_data(&wallet_arr, SEAL_PURPOSE, &sealed)
-        .ok()?;
-    PersistedState::from_json_slice(&plain).ok()
+    else {
+        return LoadedState::Failed;
+    };
+    match PersistedState::from_json_slice(&plain) {
+        Ok(state) => LoadedState::Loaded(state),
+        Err(_) => LoadedState::Failed,
+    }
 }
 
-fn collect_public_identities(session: &Arc<NetworkSession>) -> Vec<IdentityInfo> {
-    let Ok(wallets) = session.wallet_infos() else {
+fn approved_wallet_id(
+    session: &NetworkSession,
+    approved_wallet_id_hex: Option<&str>,
+) -> Option<WalletId> {
+    let raw = approved_wallet_id_hex?;
+    let wid = parse_wallet_id(raw).ok()?;
+    let known = session
+        .wallet_infos()
+        .ok()?
+        .into_iter()
+        .any(|w| w.wallet_id == wid);
+    known.then_some(wid)
+}
+
+fn collect_public_identities(
+    session: &Arc<NetworkSession>,
+    approved_wallet_id_hex: Option<&str>,
+) -> Vec<IdentityInfo> {
+    let Some(wid) = approved_wallet_id(session, approved_wallet_id_hex) else {
+        return Vec::new();
+    };
+    let dashpay = session.dashpay(wid);
+    let Ok(identities) = dashpay.identities() else {
         return Vec::new();
     };
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for wallet in wallets {
-        let dashpay = session.dashpay(wallet.wallet_id);
-        let Ok(identities) = dashpay.identities() else {
-            continue;
-        };
-        for id in identities {
-            if seen.insert(id.identity.clone()) {
-                out.push(IdentityInfo {
-                    identity_id: id.identity,
-                    username: id.main_name.or_else(|| id.names.into_iter().next()),
-                });
-            }
+    for id in identities {
+        if seen.insert(id.identity.clone()) {
+            out.push(IdentityInfo {
+                identity_id: id.identity,
+                username: id.main_name.or_else(|| id.names.into_iter().next()),
+            });
         }
     }
     out
+}
+
+async fn await_app_connect_outcome(
+    inbox: &Inbox,
+    link_id: &str,
+    mut rx: tokio::sync::oneshot::Receiver<ConnectOutcome>,
+    timeout: Duration,
+) -> ConnectOutcome {
+    match tokio::time::timeout(timeout, &mut rx).await {
+        Ok(Ok(outcome)) => outcome,
+        Ok(Err(_)) => ConnectOutcome::Rejected {
+            code: WC_ERR_USER_REJECTED,
+            message: "User rejected".into(),
+        },
+        Err(_) => {
+            // Decline only unstarted, unanswered entries so a running approval
+            // or "Retry sending" keeps its inbox entry intact.
+            if inbox.connect.decline(link_id) {
+                inbox.drop_pre_routed(link_id);
+                ConnectOutcome::Rejected {
+                    code: WC_ERR_USER_REJECTED,
+                    message: "User rejected".into(),
+                }
+            } else {
+                rx.await.unwrap_or_else(|_| ConnectOutcome::Rejected {
+                    code: WC_ERR_USER_REJECTED,
+                    message: "User rejected".into(),
+                })
+            }
+        }
+    }
 }
 
 fn parse_app_connect_uri(params: &Value) -> Option<String> {
@@ -505,6 +790,7 @@ fn parse_app_connect_uri(params: &Value) -> Option<String> {
     None
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_session_request(
     client: &WalletConnectClient,
     session: &Arc<NetworkSession>,
@@ -512,6 +798,8 @@ async fn handle_session_request(
     data_root: &Path,
     emit_shell: &Arc<dyn Fn(ShellEvent) + Send + Sync>,
     reveal: &Arc<dyn Fn() + Send + Sync>,
+    app_connect_limiter: &AppConnectRateLimiter,
+    reveal_throttle: &RevealThrottle,
     req: dw_walletconnect::SessionRequest,
 ) {
     if !matches!(session.network(), DashNetwork::Testnet)
@@ -526,12 +814,20 @@ async fn handle_session_request(
 
     match req.method.as_str() {
         METHOD_GET_IDENTITIES => {
-            let identities = collect_public_identities(session);
+            let approved_wid = client.session_wallet_id(&req.topic).await;
+            let identities = collect_public_identities(session, approved_wid.as_deref());
             let result = serde_json::to_value(GetIdentitiesResult { identities })
                 .unwrap_or_else(|_| serde_json::json!({ "identities": [] }));
             let _ = client.respond_request_ok(&req.topic, req.id, result).await;
         }
         METHOD_APP_CONNECT => {
+            let now = Instant::now();
+            if !app_connect_limiter.allow(&req.topic, now) {
+                let _ = client
+                    .respond_request_err(&req.topic, req.id, -32000, "rate limited")
+                    .await;
+                return;
+            }
             let Some(uri) = parse_app_connect_uri(&req.params) else {
                 let _ = client
                     .respond_request_err(&req.topic, req.id, -32602, "Missing uri parameter")
@@ -553,7 +849,7 @@ async fn handle_session_request(
                     return;
                 }
             };
-            reveal();
+            reveal_throttle.try_reveal(now, reveal.as_ref());
             emit_shell(ShellEvent::LinksPending);
 
             let client_reply = client.clone();
@@ -561,43 +857,31 @@ async fn handle_session_request(
             let topic = req.topic;
             let request_id = req.id;
             tokio::spawn(async move {
-                match tokio::time::timeout(APP_CONNECT_TIMEOUT, rx).await {
-                    Ok(Ok(ConnectOutcome::Approved {
+                match await_app_connect_outcome(
+                    &shell_reply.inbox,
+                    &link_id,
+                    rx,
+                    APP_CONNECT_TIMEOUT,
+                )
+                .await
+                {
+                    ConnectOutcome::Approved {
                         identity,
                         keys_added,
-                    })) => {
+                    } => {
                         let res = serde_json::to_value(AppConnectResult {
                             status: "ok".into(),
                             identity,
                             keys_added,
                         })
                         .unwrap_or(Value::Null);
-                        let _ = client_reply.respond_request_ok(&topic, request_id, res).await;
+                        let _ = client_reply
+                            .respond_request_ok(&topic, request_id, res)
+                            .await;
                     }
-                    Ok(Ok(ConnectOutcome::Rejected { code, message })) => {
+                    ConnectOutcome::Rejected { code, message } => {
                         let _ = client_reply
                             .respond_request_err(&topic, request_id, code, &message)
-                            .await;
-                    }
-                    Ok(Err(_)) => {
-                        let _ = client_reply
-                            .respond_request_err(
-                                &topic,
-                                request_id,
-                                WC_ERR_USER_REJECTED,
-                                "User rejected",
-                            )
-                            .await;
-                    }
-                    Err(_) => {
-                        shell_reply.inbox.connect.forget(&link_id);
-                        let _ = client_reply
-                            .respond_request_err(
-                                &topic,
-                                request_id,
-                                WC_ERR_USER_REJECTED,
-                                "User rejected",
-                            )
                             .await;
                     }
                 }
@@ -674,15 +958,29 @@ commands! {
 
     /// Approves a pending proposal from the Rust inbox using the wallet's
     /// public testnet identity ids (no keys, no signatures).
-    #[facade("NetworkSession::vault", "Vault::status", "DashPay::identities")]
+    #[facade(
+        "NetworkSession::vault",
+        "Vault::status",
+        "NetworkSession::wallet_infos",
+        "DashPay::identities"
+    )]
     fn walletconnect_approve_proposal(
         state,
+        pairing_topic: String,
         proposal_id: String,
         wallet_id: String,
     ) -> WalletConnectSession {
         let session = active(&state).await?;
         let id = parse_proposal_id(&proposal_id)?;
         let wid = parse_wallet_id(&wallet_id)?;
+        let known = session
+            .wallet_infos()
+            .map_err(|e| AppError::invalid_argument(e.to_string()))?
+            .into_iter()
+            .any(|w| w.wallet_id == wid);
+        if !known {
+            return Err(AppError::invalid_argument("unknown wallet"));
+        }
         let identity_ids: Vec<String> = session
             .dashpay(wid)
             .identities()
@@ -690,7 +988,13 @@ commands! {
             .unwrap_or_default();
         let client = state.walletconnect.ensure_client(&state, &session).await?;
         let settled = client
-            .approve_proposal(id, &identity_ids, &[])
+            .approve_proposal(
+                &pairing_topic,
+                id,
+                Some(hex::encode(wid.0)),
+                &identity_ids,
+                &[],
+            )
             .await
             .map_err(|e| AppError::invalid_argument(e.to_string()))?;
         state.walletconnect.persist(&session).await;
@@ -699,12 +1003,16 @@ commands! {
 
     /// Rejects a pending proposal from the Rust inbox with error 5000.
     #[facade("NetworkSession::vault", "Vault::status")]
-    fn walletconnect_reject_proposal(state, proposal_id: String) -> () {
+    fn walletconnect_reject_proposal(
+        state,
+        pairing_topic: String,
+        proposal_id: String,
+    ) -> () {
         let session = active(&state).await?;
         let id = parse_proposal_id(&proposal_id)?;
         let client = state.walletconnect.ensure_client(&state, &session).await?;
         client
-            .reject_proposal(id)
+            .reject_proposal(&pairing_topic, id)
             .await
             .map_err(|e| AppError::invalid_argument(e.to_string()))?;
         Ok(())
@@ -735,6 +1043,8 @@ commands! {
             .disconnect_session(&topic)
             .await
             .map_err(|e| AppError::invalid_argument(e.to_string()))?;
+        state.shell.inbox.decline_walletconnect(Some(&topic));
+        state.walletconnect.app_connect_limiter.clear_session(&topic);
         state.walletconnect.persist(&session).await;
         Ok(())
     }
@@ -787,12 +1097,267 @@ mod tests {
         assert!(!status.active);
 
         let err = demo
-            .call(
-                "walletconnect_pair",
-                serde_json::json!({ "uri": "wc:ab" }),
-            )
+            .call("walletconnect_pair", serde_json::json!({ "uri": "wc:ab" }))
             .unwrap_err();
         assert_eq!(err["code"], "invalid_argument");
+    }
+
+    fn sample_testnet_connect_uri() -> String {
+        use dw_uri::connect::{AppConnectRequest, AuthBinding, Bounds, Level, base64url_encode};
+
+        let mut eph = [0u8; 33];
+        eph[0] = 0x02;
+        eph[1..].copy_from_slice(&[
+            0x79, 0xbe, 0x66, 0x7e, 0xf9, 0xdc, 0xbb, 0xac, 0x55, 0xa0, 0x62, 0x95, 0xce, 0x87,
+            0x0b, 0x07, 0x02, 0x9b, 0xfc, 0xdb, 0x2d, 0xce, 0x28, 0xd9, 0x59, 0xf2, 0x81, 0x5b,
+            0x16, 0xf8, 0x17, 0x98,
+        ]);
+        let body = AppConnectRequest {
+            app_eph_pub: eph,
+            app_id: [4; 32],
+            label: "Dash Test Dapp".into(),
+            identity_hint: None,
+            auth_bindings: vec![AuthBinding {
+                bounds: Bounds::Group([5; 32]),
+                level: Level::High,
+                budget: Some(1_000),
+                expires_at_ms: Some(2_000_000_000_000),
+            }],
+            connection_id: None,
+            enc_bindings: Vec::new(),
+            renew: false,
+            created_at_ms: 1_800_000_000_000,
+        }
+        .encode();
+        format!("dashpay://connect?v=2&n=t&r={}", base64url_encode(&body))
+    }
+
+    #[test]
+    fn clean_text_strips_unicode_bidi_and_format_characters() {
+        let spoofed = "Dash\u{202E}evil\u{2066}App\u{200B}\u{FEFF}\u{00AD}\tOK";
+        assert_eq!(clean_text(spoofed, 128), "DashevilApp OK");
+    }
+
+    #[test]
+    fn changed_coalescer_collapses_burst_of_ui_events() {
+        use std::sync::atomic::AtomicUsize;
+
+        let count = Arc::new(AtomicUsize::new(0));
+        let count_emit = Arc::clone(&count);
+        tauri::async_runtime::block_on(async move {
+            let coalescer = ChangedCoalescer::new(
+                Arc::new(move |_| {
+                    count_emit.fetch_add(1, Ordering::SeqCst);
+                }),
+                Duration::from_millis(80),
+            );
+            for _ in 0..50 {
+                coalescer.mark_changed();
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            assert_eq!(count.load(Ordering::SeqCst), 1);
+            for _ in 0..50 {
+                coalescer.mark_changed();
+            }
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            let total = count.load(Ordering::SeqCst);
+            assert!(
+                (1..=2).contains(&total),
+                "expected 1-2 coalesced events, got {total}"
+            );
+            coalescer.abort();
+        });
+    }
+
+    #[test]
+    fn app_connect_rate_limiter_and_reveal_throttle_bound_bursts() {
+        use std::sync::atomic::AtomicUsize;
+
+        let t0 = Instant::now();
+        let limiter = AppConnectRateLimiter::new(Duration::from_secs(60), 2);
+        assert!(limiter.allow("sess-1", t0));
+        assert!(limiter.allow("sess-1", t0 + Duration::from_secs(1)));
+        assert!(!limiter.allow("sess-1", t0 + Duration::from_secs(2)));
+        assert!(limiter.allow("sess-2", t0 + Duration::from_secs(2)));
+        assert!(limiter.allow("sess-1", t0 + Duration::from_secs(61)));
+        limiter.clear_session("sess-1");
+        assert!(limiter.allow("sess-1", t0 + Duration::from_secs(61)));
+
+        let reveals = Arc::new(AtomicUsize::new(0));
+        let throttle = RevealThrottle::new(Duration::from_secs(3));
+        let inc = || {
+            reveals.fetch_add(1, Ordering::SeqCst);
+        };
+        assert!(throttle.try_reveal(t0, &inc));
+        assert!(!throttle.try_reveal(t0 + Duration::from_secs(1), &inc));
+        assert!(throttle.try_reveal(t0 + Duration::from_secs(3), &inc));
+        assert_eq!(reveals.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn await_app_connect_outcome_declines_unstarted_and_preserves_started() {
+        let inbox = Inbox::default();
+        let uri = sample_testnet_connect_uri();
+
+        tauri::async_runtime::block_on(async {
+            // 1. Unstarted entry times out -> declined (not forgotten) and returns 5000.
+            let (id_unstarted, rx_unstarted) = inbox
+                .deliver_walletconnect_app_connect(
+                    &uri,
+                    "https://dapp.example",
+                    "Dapp",
+                    "sess-timeout-1".into(),
+                    1,
+                )
+                .unwrap();
+            let outcome = await_app_connect_outcome(
+                &inbox,
+                &id_unstarted,
+                rx_unstarted,
+                Duration::from_millis(25),
+            )
+            .await;
+            assert_eq!(
+                outcome,
+                ConnectOutcome::Rejected {
+                    code: WC_ERR_USER_REJECTED,
+                    message: "User rejected".into(),
+                }
+            );
+            assert_eq!(
+                inbox.connect.get(&id_unstarted).unwrap().answer,
+                Some(dw_uri::connect::Status::Declined)
+            );
+            // Un-taken pre-routed entry was cleaned up too.
+            assert!(inbox.take(None, "testnet").await.unwrap().is_empty());
+
+            // 2. Started entry times out -> left intact for retry_send, and
+            // delivers the real Approved outcome once completion finishes.
+            let (id_started, rx_started) = inbox
+                .deliver_walletconnect_app_connect(
+                    &uri,
+                    "https://dapp.example",
+                    "Dapp",
+                    "sess-timeout-2".into(),
+                    2,
+                )
+                .unwrap();
+            assert!(inbox.connect.start(&id_started).is_some());
+
+            let inbox_arc = Arc::new(inbox);
+            let waiter_inbox = Arc::clone(&inbox_arc);
+            let id_wait = id_started.clone();
+            let waiter = tokio::spawn(async move {
+                await_app_connect_outcome(
+                    &waiter_inbox,
+                    &id_wait,
+                    rx_started,
+                    Duration::from_millis(25),
+                )
+                .await
+            });
+
+            // Wait past timeout: entry must still be present and started.
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            assert!(inbox_arc.connect.started(&id_started).is_some());
+            assert_eq!(inbox_arc.connect.get(&id_started).unwrap().answer, None);
+
+            // Completing the in-flight approval delivers Approved to the waiter.
+            inbox_arc
+                .connect
+                .complete(&id_started, "identity-b58".into(), vec![2, 3]);
+            assert_eq!(
+                waiter.await.unwrap(),
+                ConnectOutcome::Approved {
+                    identity: "identity-b58".into(),
+                    keys_added: vec![2, 3],
+                }
+            );
+        });
+    }
+
+    #[test]
+    fn load_sealed_state_preserves_corrupt_file_and_identities_fail_closed() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        let w1 = demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }))["walletId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let w2 = demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }))["walletId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_ne!(w1, w2);
+
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+
+        // Missing file -> Missing.
+        assert!(matches!(load_sealed_state(&session), LoadedState::Missing));
+
+        // Valid sealed round-trip -> Loaded.
+        let initial = PersistedState::empty(Zeroizing::new([0x44; 32]));
+        save_sealed_state(&session, &initial).unwrap();
+        assert!(matches!(
+            load_sealed_state(&session),
+            LoadedState::Loaded(_)
+        ));
+
+        // Write corrupt bytes to state.sealed -> Failed, and persistence_blocked
+        // prevents persist() from overwriting it with empty state.
+        let path = state_path(&session);
+        let corrupt = b"corrupt-sealed-state-must-not-be-clobbered";
+        std::fs::write(&path, corrupt).unwrap();
+        assert!(matches!(load_sealed_state(&session), LoadedState::Failed));
+
+        let host = Arc::new(WalletConnectHost::new(
+            Arc::new(Shell::new(None)),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+        ));
+        tauri::async_runtime::block_on(async {
+            let cfg = ClientConfig {
+                enabled: true,
+                project_id: Some("unit-test".into()),
+                relay_url: dw_walletconnect::DEFAULT_RELAY_URL.into(),
+                metadata: dw_walletconnect::wallet_metadata(),
+            };
+            let (client, _) = WalletConnectClient::new(cfg, None).unwrap();
+            let pump = tokio::spawn(std::future::pending::<()>());
+            let changed = Arc::new(ChangedCoalescer::new(
+                Arc::new(|_| {}),
+                CHANGED_COALESCE_WINDOW,
+            ));
+            *host.live.lock().await = Some(LiveWalletConnect {
+                client,
+                pump_abort: pump.abort_handle(),
+                changed,
+                persistence_blocked: Arc::new(AtomicBool::new(true)),
+                session_dir: session.data_dir().to_path_buf(),
+            });
+            host.persist(&session).await;
+            host.stop_and_clear().await;
+        });
+        assert_eq!(std::fs::read(&path).unwrap(), corrupt);
+
+        // M2: known approving wallets resolve individually; missing/invalid/unknown fail closed.
+        assert_eq!(
+            approved_wallet_id(&session, Some(&w1)),
+            Some(parse_wallet_id(&w1).unwrap())
+        );
+        assert_eq!(
+            approved_wallet_id(&session, Some(&w2)),
+            Some(parse_wallet_id(&w2).unwrap())
+        );
+        assert!(approved_wallet_id(&session, None).is_none());
+        assert!(approved_wallet_id(&session, Some("not-hex")).is_none());
+        assert!(approved_wallet_id(&session, Some(&hex::encode([0x99u8; 32]))).is_none());
+        assert!(collect_public_identities(&session, None).is_empty());
+        assert!(collect_public_identities(&session, Some(&hex::encode([0x99u8; 32]))).is_empty());
     }
 
     #[test]
@@ -800,7 +1365,12 @@ mod tests {
         use dw_engine::{EngineEvent, EventSink};
 
         let app = tauri::test::mock_app();
-        let host = Arc::new(WalletConnectHost::new(Arc::new(|_| {}), Arc::new(|| {})));
+        let shell = Arc::new(Shell::new(None));
+        let host = Arc::new(WalletConnectHost::new(
+            Arc::clone(&shell),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+        ));
 
         let mut persisted = PersistedState::empty(Zeroizing::new([0x22; 32]));
         persisted.pairings.push(dw_walletconnect::PersistedPairing {
@@ -818,11 +1388,30 @@ mod tests {
         let (client, _events) = WalletConnectClient::new(cfg, Some(persisted)).unwrap();
         let client_check = client.clone();
 
+        // Queue a pending WalletConnect App Connect entry to verify L1 cleanup on auto-lock.
+        let uri = sample_testnet_connect_uri();
+        let (pending_link_id, mut pending_rx) = shell
+            .inbox
+            .deliver_walletconnect_app_connect(
+                &uri,
+                "https://dapp.example",
+                "Dapp",
+                "sess-lock".into(),
+                77,
+            )
+            .unwrap();
+
         tauri::async_runtime::block_on(async {
             let pump = tokio::spawn(std::future::pending::<()>());
+            let changed = Arc::new(ChangedCoalescer::new(
+                Arc::new(|_| {}),
+                CHANGED_COALESCE_WINDOW,
+            ));
             *host.live.lock().await = Some(LiveWalletConnect {
                 client,
                 pump_abort: pump.abort_handle(),
+                changed,
+                persistence_blocked: Arc::new(AtomicBool::new(false)),
                 session_dir: PathBuf::from("/tmp/wc-lock-test"),
             });
             assert_eq!(client_check.snapshot_state().await.pairings.len(), 1);
@@ -836,7 +1425,7 @@ mod tests {
         )
         .unwrap();
 
-        // Unlocked event must keep live WalletConnect state intact.
+        // Unlocked event must keep live WalletConnect state and pending request intact.
         sink.emit(EngineEvent::VaultLockState {
             network: DashNetwork::Testnet,
             state: LockState::Unlocked,
@@ -844,10 +1433,15 @@ mod tests {
         tauri::async_runtime::block_on(async {
             tokio::time::sleep(Duration::from_millis(25)).await;
             assert!(host.live.lock().await.is_some());
+            assert_eq!(
+                shell.inbox.connect.get(&pending_link_id).unwrap().answer,
+                None
+            );
         });
 
         // Auto-lock (`lock_vault_sync`) emits VaultLockState(Locked): must drop
-        // the live client and erase in-memory keys/pairings.
+        // the live client, erase in-memory keys/pairings, disable the client,
+        // and decline pending WalletConnect App Connect entries (L1 + L6).
         sink.emit(EngineEvent::VaultLockState {
             network: DashNetwork::Testnet,
             state: LockState::Locked,
@@ -861,6 +1455,15 @@ mod tests {
             }
             assert!(host.live.lock().await.is_none());
             assert!(client_check.snapshot_state().await.pairings.is_empty());
+            assert!(!client_check.is_enabled().await);
+            assert_eq!(
+                pending_rx.try_recv().unwrap(),
+                ConnectOutcome::Rejected {
+                    code: WC_ERR_USER_REJECTED,
+                    message: "User rejected".into(),
+                }
+            );
+            assert!(shell.inbox.take(None, "testnet").await.unwrap().is_empty());
         });
     }
 }

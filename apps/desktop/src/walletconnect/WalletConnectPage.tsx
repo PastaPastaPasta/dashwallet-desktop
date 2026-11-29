@@ -76,17 +76,18 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
   const [pairError, setPairError] = useState<string | null>(null);
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
-  const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
-  const [dismissedProposalId, setDismissedProposalId] = useState<string | null>(null);
+  const [selectedProposalKey, setSelectedProposalKey] = useState<string | null>(null);
+  const [dismissedProposalKey, setDismissedProposalKey] = useState<string | null>(null);
   const [proposalBusy, setProposalBusy] = useState<"approve" | "reject" | null>(null);
   const [proposalError, setProposalError] = useState<string | null>(null);
 
   const proposals = proposalsQuery.data ?? [];
   const sessions = sessionsQuery.data ?? [];
+  const proposalKey = (p: WalletConnectProposal) => `${p.pairingTopic}:${p.id}`;
 
   const activeProposal: WalletConnectProposal | null =
-    proposals.find((p) => p.id === selectedProposalId) ??
-    proposals.find((p) => p.id !== dismissedProposalId) ??
+    proposals.find((p) => proposalKey(p) === selectedProposalKey) ??
+    proposals.find((p) => proposalKey(p) !== dismissedProposalKey) ??
     null;
 
   async function handlePair(event: FormEvent) {
@@ -98,7 +99,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
     }
     setPairing(true);
     setPairError(null);
-    setDismissedProposalId(null);
+    setDismissedProposalKey(null);
     try {
       await backend.walletconnectPair(trimmed);
       setUri("");
@@ -114,8 +115,8 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
     setProposalBusy("approve");
     setProposalError(null);
     try {
-      await backend.walletconnectApproveProposal(proposal.id, wallet.walletId);
-      setSelectedProposalId(null);
+      await backend.walletconnectApproveProposal(proposal.pairingTopic, proposal.id, wallet.walletId);
+      setSelectedProposalKey(null);
       await queryClient.invalidateQueries({ queryKey: ["walletconnect", network.dirName] });
     } catch (cause) {
       setProposalError(walletConnectError(cause, t("walletconnect.proposal.actionFailed")));
@@ -128,8 +129,8 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
     setProposalBusy("reject");
     setProposalError(null);
     try {
-      await backend.walletconnectRejectProposal(proposal.id);
-      setSelectedProposalId(null);
+      await backend.walletconnectRejectProposal(proposal.pairingTopic, proposal.id);
+      setSelectedProposalKey(null);
       await queryClient.invalidateQueries({ queryKey: ["walletconnect", network.dirName] });
     } catch (cause) {
       setProposalError(walletConnectError(cause, t("walletconnect.proposal.actionFailed")));
@@ -226,7 +227,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
           <h2>{t("walletconnect.pendingTitle")}</h2>
           <ul className="wc-list">
             {proposals.map((proposal) => (
-              <li key={proposal.id} className="wc-card" data-testid="walletconnect-proposal-item">
+              <li key={proposalKey(proposal)} className="wc-card" data-testid="walletconnect-proposal-item">
                 <div className="wc-card-head">
                   <div className="wc-peer">
                     <span className="wc-avatar" aria-hidden="true">
@@ -246,7 +247,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
                     data-testid="wc-proposal-review"
                     onClick={() => {
                       setProposalError(null);
-                      setSelectedProposalId(proposal.id);
+                      setSelectedProposalKey(proposalKey(proposal));
                     }}
                   >
                     {t("walletconnect.reviewProposal")}
@@ -326,8 +327,8 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
           onApprove={() => void handleApprove(activeProposal)}
           onReject={() => void handleReject(activeProposal)}
           onClose={() => {
-            setSelectedProposalId(null);
-            setDismissedProposalId(activeProposal.id);
+            setSelectedProposalKey(null);
+            setDismissedProposalKey(proposalKey(activeProposal));
           }}
         />
       )}

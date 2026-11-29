@@ -627,9 +627,12 @@ impl AppState {
             worker_threads: None,
             vault,
         };
+        let shell = crate::shell::shell(app)
+            .unwrap_or_else(|| Arc::new(Shell::new(launch.selftest_link_trace.clone())));
         let wc_emit_app = app.clone();
         let wc_reveal_app = app.clone();
         let walletconnect = Arc::new(crate::api::walletconnect::WalletConnectHost::new(
+            Arc::clone(&shell),
             Arc::new(move |event| crate::shell::emit(&wc_emit_app, event)),
             Arc::new(move || crate::shell::reveal(&wc_reveal_app)),
         ));
@@ -650,8 +653,6 @@ impl AppState {
         let window = app.clone();
         let titled = app.clone();
         let window_network = StdMutex::new(launch.network.clone());
-        let shell = crate::shell::shell(app)
-            .unwrap_or_else(|| Arc::new(Shell::new(launch.selftest_link_trace.clone())));
         let engine = EngineHandle::pending();
         // Before any engine work: the caller shows the window, then starts
         // the build. The mark is this instant, not the paint.

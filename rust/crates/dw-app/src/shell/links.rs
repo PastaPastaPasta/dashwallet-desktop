@@ -549,6 +549,35 @@ impl ConnectLinks {
         declined
     }
 
+    /// Declines every open (unstarted, unanswered) WalletConnect App Connect
+    /// request, scoped to `session_topic` when `Some` or all WalletConnect
+    /// entries when `None` (e.g. on vault lock or session close). Started
+    /// approvals and OS/entered deep links are never touched. Returns the link
+    /// ids that were declined.
+    pub fn decline_walletconnect(&self, session_topic: Option<&str>) -> Vec<String> {
+        let mut declined_ids = Vec::new();
+        let mut replies = Vec::new();
+        {
+            let mut links = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            for (id, link) in links.iter_mut() {
+                if link.started || link.answer.is_some() {
+                    continue;
+                }
+                if let ConnectReturnChannel::WalletConnect(reply) = &link.return_channel
+                    && session_topic.is_none_or(|topic| reply.session_topic == topic)
+                {
+                    link.answer = Some(dw_uri::connect::Status::Declined);
+                    declined_ids.push(id.clone());
+                    replies.push(reply.clone());
+                }
+            }
+        }
+        for reply in replies {
+            reply.reject_user();
+        }
+        declined_ids
+    }
+
     pub fn forget(&self, id: &str) {
         let removed = {
             let mut links = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -747,6 +776,27 @@ impl Inbox {
             },
         ));
         Ok((link_id, rx))
+    }
+
+    /// Drops an un-taken `pre_routed` App Connect route matching `link_id`.
+    pub fn drop_pre_routed(&self, link_id: &str) {
+        let mut pre = self.pre_routed.lock().unwrap_or_else(|e| e.into_inner());
+        pre.retain(|(_, route)| !matches!(route, LinkRoute::AppConnect { link_id: id, .. } if id == link_id));
+    }
+
+    /// Declines open WalletConnect App Connect entries (scoped to
+    /// `session_topic` when `Some`, or all when `None`) and drops any matching
+    /// un-taken `pre_routed` routes.
+    pub fn decline_walletconnect(&self, session_topic: Option<&str>) -> usize {
+        let declined = self.connect.decline_walletconnect(session_topic);
+        if !declined.is_empty() {
+            let mut pre = self.pre_routed.lock().unwrap_or_else(|e| e.into_inner());
+            pre.retain(|(_, route)| match route {
+                LinkRoute::AppConnect { link_id, .. } => !declined.iter().any(|id| id == link_id),
+                _ => true,
+            });
+        }
+        declined.len()
     }
 
     pub fn len(&self) -> usize {

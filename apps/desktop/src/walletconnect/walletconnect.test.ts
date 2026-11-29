@@ -100,7 +100,11 @@ describe("WalletConnect fixture IPC lifecycle", () => {
     expect(proposals[0].chains).toContain(DASHEVO_TESTNET_CHAIN);
     expect(proposals[0].methods).toEqual(["dashevo_getIdentities", "dashevo_appConnect"]);
 
-    const session = await b.walletconnectApproveProposal(proposals[0].id, FIXTURE_WALLET_ID);
+    const session = await b.walletconnectApproveProposal(
+      proposals[0].pairingTopic,
+      proposals[0].id,
+      FIXTURE_WALLET_ID,
+    );
     expect(session.name).toBe("Fixture Dash Testnet Dapp");
     expect(await b.walletconnectProposals()).toHaveLength(0);
     expect(await b.walletconnectSessions()).toHaveLength(1);
@@ -109,12 +113,51 @@ describe("WalletConnect fixture IPC lifecycle", () => {
     expect(await b.walletconnectSessions()).toHaveLength(0);
   });
 
-  it("rejects a proposal cleanly", async () => {
+  it("rejects a proposal cleanly by (pairingTopic, id)", async () => {
     await savePrefs(b, fixture.world.launch, { walletConnectNetworks: ["testnet"] });
     await b.walletconnectPair(VALID_URI);
     const [proposal] = await b.walletconnectProposals();
-    await b.walletconnectRejectProposal(proposal.id);
+    await b.walletconnectRejectProposal(proposal.pairingTopic, proposal.id);
     expect(await b.walletconnectProposals()).toHaveLength(0);
     expect(await b.walletconnectSessions()).toHaveLength(0);
+  });
+
+  it("disambiguates proposals with the same id across different pairing topics", async () => {
+    await savePrefs(b, fixture.world.launch, { walletConnectNetworks: ["testnet"] });
+    fixture.world.walletConnect = {
+      configured: true,
+      proposals: [
+        {
+          id: "77",
+          pairingTopic: "aa".repeat(32),
+          name: "Dapp A",
+          description: "A",
+          url: "https://a.example",
+          icon: null,
+          verifyStatus: "unverified",
+          chains: [DASHEVO_TESTNET_CHAIN],
+          methods: ["dashevo_getIdentities"],
+          expiresAt: Math.floor(Date.now() / 1000) + 300,
+        },
+        {
+          id: "77",
+          pairingTopic: "bb".repeat(32),
+          name: "Dapp B",
+          description: "B",
+          url: "https://b.example",
+          icon: null,
+          verifyStatus: "unverified",
+          chains: [DASHEVO_TESTNET_CHAIN],
+          methods: ["dashevo_getIdentities"],
+          expiresAt: Math.floor(Date.now() / 1000) + 300,
+        },
+      ],
+    };
+    const approved = await b.walletconnectApproveProposal("aa".repeat(32), "77", FIXTURE_WALLET_ID);
+    expect(approved.name).toBe("Dapp A");
+    const remaining = await b.walletconnectProposals();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].pairingTopic).toBe("bb".repeat(32));
+    expect(remaining[0].name).toBe("Dapp B");
   });
 });
