@@ -254,6 +254,7 @@ describe("pseudo-locales", () => {
   });
 });
 
+
 describe("cached formatters and catalog checks", () => {
   it("follow each language switch, there and back", () => {
     const ru: Language = { tag: "ru-x-dwtest", name: "Русский", dir: "ltr", messages: new Map([["shell.status.peers", { one: "{count} пир", few: "{count} пира", many: "{count} пиров", other: "{count} пира" }]]) };
@@ -322,10 +323,10 @@ describe("bidi isolation", () => {
       choose("ar-x-dwtest");
       expect(t("shell.status.synced")).toBe("متزامن");
       expect(t("shell.status.peers", { count: 21 })).toBe(`\u2066\u2068${new Intl.NumberFormat("ar").format(21)}\u2069 peers\u2069`);
-      expect(text(t.rich("network.confirmTitle", { network: "x" }))).toBe("\u2066Switch to \u2068x\u2069?\u2069");
+      expect(text(t.rich("network.confirmTitle", { network: "x" }))).toBe("\u2066[bdi:Switch to \u2068x\u2069?]\u2069");
       // The left-to-right isolate cannot span a paragraph separator either, so it ends and starts again at one.
       expect(t("network.confirmTitle", { network: "x\u2029y" })).toBe("\u2066Switch to \u2068x\u2069\u2069\u2029\u2066\u2068y\u2069?\u2069");
-      expect(text(t.rich("network.confirmTitle", { network: "x\u2029y" }))).toBe("\u2066Switch to \u2068x\u2069\u2069\u2029\u2066\u2068y\u2069?\u2069");
+      expect(text(t.rich("network.confirmTitle", { network: "x\u2029y" }))).toBe("\u2066[bdi:Switch to \u2068x\u2069\u2069\u2029\u2066\u2068y\u2069?]\u2069");
     } finally {
       LANGUAGES.pop();
     }

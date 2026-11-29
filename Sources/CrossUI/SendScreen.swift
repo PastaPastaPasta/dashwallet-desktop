@@ -137,7 +137,15 @@ struct SendScreen: View {
             }
         case .authorizing:
             DashCard {
+                if let message = model.authorizationMessage {
+                    Toast(message, kind: .warning)
+                }
                 Text(L10n.Common.passphraseRequired).dashFont(.footnote)
+                if let name = model.quickUnlockName {
+                    DashButton(name, style: .tintedBlue, size: .small) {
+                        Task { await model.authorizeQuickUnlock() }
+                    }
+                }
                 DashSecureField(CrossStrings.passphrase, placeholder: CrossStrings.walletPassphrase, text: $passphrase)
                 HStack(spacing: Int(DashSpacing.s)) {
                     DashButton(CrossStrings.authorize, isEnabled: !passphrase.isEmpty) {

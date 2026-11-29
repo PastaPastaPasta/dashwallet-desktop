@@ -2498,6 +2498,38 @@ fn held_settled(core: &ManagedWalletInfo, t: &Txid) -> Option<TxActionRefusal> {
     locked.then_some(TxActionRefusal::InstantLocked)
 }
 
+/// Whether `planned` takes a transaction this wallet's own accounts store
+/// and the history `txs` has not heard of, which spends a transaction the
+/// history holds that this abandon would take and that is not abandoned.
+/// An abandoned parent's unheard child is not that: the abandon already
+/// holds that parent. A contact's spend is not in these accounts, so a
+/// payment reached only through one is not this either.
+fn takes_unheard_own_spend(
+    txs: &HashMap<Txid, TxEntry>,
+    core: &ManagedWalletInfo,
+    root: Txid,
+    planned: &BTreeSet<Txid>,
+) -> bool {
+    let accounts: Vec<_> = (core.accounts.all_accounts().into_iter())
+        .filter(|a| !a.managed_account_type().is_contact_owned())
+        .collect();
+    planned.iter().any(|t| {
+        if txs.contains_key(t) {
+            return false;
+        }
+        let Some(tx) =
+            (accounts.iter()).find_map(|a| a.transactions().get(t).map(|r| &r.transaction))
+        else {
+            return false;
+        };
+        (tx.input.iter()).any(|input| {
+            let parent = input.previous_output.txid;
+            (parent == root || planned.contains(&parent))
+                && (txs.get(&parent)).is_some_and(|entry| !entry.is_abandoned())
+        })
+    })
+}
+
 /// The transactions out of a block that descend from `root` and are not
 /// InstantSend-locked, every child of an output followed, in the history
 /// `txs` and in key-wallet's records of `core` (which credits a mempool
@@ -5684,6 +5716,20 @@ impl NetworkSession {
         if overridden.is_none()
             && (self.hub.history).read(&wallet, |txs| {
                 settled_descendant(txs, settled, &root, proof)
+            })
+        {
+            return Err(EngineError::TxActionRefused(
+                TxActionRefusal::SettledDescendant,
+            ));
+        }
+        // The walk would take a spend key-wallet stores and the history has
+        // not heard, of a transaction this abandon would take. That spend
+        // may be another device's payment: releasing its coins would offer
+        // one that may still be spent. A settled descendant is the same
+        // refusal, and it does not replace a lock or a confirmation above.
+        if overridden.is_none()
+            && (self.hub.history).read(&wallet, |txs| {
+                takes_unheard_own_spend(txs, core, root, &planned)
             })
         {
             return Err(EngineError::TxActionRefused(

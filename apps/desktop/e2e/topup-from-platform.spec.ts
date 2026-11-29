@@ -82,11 +82,11 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 
-  test(`Pay with: Dash wallet by default, Platform with Max, Shielded not offered (${theme})`, async ({ page }) => {
+  test(`Pay with: Dash wallet by default, Platform with Max, Shielded offered on testnet (${theme})`, async ({ page }) => {
     const errors = await openTopUp(page, theme);
     await expect(page.getByTestId("topup-source-core").locator("input")).toBeChecked();
-    await expect(page.getByTestId("topup-source-shielded")).toContainText("Paying from Shielded isn't available here yet.");
-    await expect(page.getByTestId("topup-source-shielded").locator("input")).toBeDisabled();
+    await expect(page.getByTestId("topup-source-shielded").locator("input")).not.toBeDisabled();
+    await expect(page.getByTestId("topup-source-shielded")).toContainText("Shielded");
     await expect(page.getByTestId("topup-max")).toHaveCount(0);
     await shot(page, theme, "pay-with-dash-wallet");
     expect(await seriousAxeViolations(page)).toEqual([]);

@@ -181,7 +181,7 @@ test("IOS-072 D10 without DashPay keys the banner offers Enable with its fee, an
   const errors = await openContacts(page, "dashpay-no-keys");
   const banner = page.getByTestId("contacts-enable-banner");
   await expect(banner).toContainText("Enable DashPay");
-  await expect(page.getByTestId("contacts-enable-fee")).toHaveText("61,331");
+  await expect(page.getByTestId("contacts-enable-fee")).toHaveText("0.00061331 tDASH");
   await expect(rowItem(page, "heidi").getByTestId("contact-row-accept")).toBeDisabled();
   await row(page, "heidi").click();
   await expect(page.getByTestId("contact-accept")).toBeDisabled();
