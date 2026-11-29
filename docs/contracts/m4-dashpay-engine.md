@@ -1883,6 +1883,7 @@ pub enum FlowKind {
     ShieldDrain,
     MasternodeWithdraw,
     ContactPayFromBalance,
+    MarketplaceTrade,
     AppConnect,
     AppDisconnect,
 }

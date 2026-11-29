@@ -1582,6 +1582,15 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
         ] {
             assert_eq!(refused.unwrap_err().code(), "wallet_not_found");
         }
+        // #1386 marketplace trade: a bad identity is refused before the wallet.
+        for refused in [
+            dp.set_name_price(s(), s(), 1, s()).await.map(drop),
+            dp.delist_name(s(), s(), s()).await.map(drop),
+            dp.purchase_name(s(), s(), 1, s()).await.map(drop),
+            dp.transfer_name(s(), s(), s(), s()).await.map(drop),
+        ] {
+            assert_eq!(refused.unwrap_err().code(), "invalid_argument");
+        }
 
         // DP2-02's calls are implemented: an unknown wallet is refused.
         for refused in [
