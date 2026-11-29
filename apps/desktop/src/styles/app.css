@@ -1121,7 +1121,7 @@ input[type="radio"]:disabled {
 }
 
 .top-intro {
-  padding: var(--dw-layout-page-padding-top) 0 var(--dw-space-l);
+  padding: var(--dw-layout-page-padding-top) 0 var(--dw-layout-section-gap);
 }
 
 .top-intro-title {
@@ -1680,13 +1680,31 @@ input[type="radio"]:disabled {
   margin-block-start: var(--dw-layout-section-gap);
 }
 
+.page-overview .home-notices > * {
+  margin-block-end: 0;
+}
+
+.home-notices > * + * {
+  margin-block-start: var(--dw-layout-section-gap);
+}
+
+.home-invitation-card,
+.home-backup-reminder {
+  padding: var(--dw-layout-card-padding);
+}
+
+.home-invitation-text,
+.home-backup-reminder-text {
+  margin-block: var(--dw-space-xxs) var(--dw-space-m);
+}
+
 /* ------------------------------------------------------------------ history (C7, C8, C9) */
 
 .history-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: var(--dw-space-xs);
+  margin-bottom: var(--dw-space-s);
 }
 
 .history-title {
@@ -2492,6 +2510,7 @@ input[type="radio"]:disabled {
 
 .sheet-actions {
   justify-content: flex-end;
+  gap: var(--dw-space-m);
 }
 
 .sheet-actions .dash-button {
@@ -3802,8 +3821,8 @@ input[type="radio"]:disabled {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--dw-space-xs);
-  margin-bottom: var(--dw-space-l);
+  gap: var(--dw-space-m);
+  margin-bottom: var(--dw-layout-section-gap);
   padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
 }
@@ -4158,7 +4177,7 @@ input[type="radio"]:disabled {
 .tool-card {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-sm);
+  gap: var(--dw-space-m);
   padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
 }
@@ -4531,7 +4550,7 @@ input[type="radio"]:disabled {
 .contact-details-form {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-s);
+  gap: var(--dw-space-m);
 }
 
 .contact-note {
@@ -4825,8 +4844,8 @@ button.bell-row-open:focus-visible {
 .join-intro {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-s);
-  margin-bottom: var(--dw-space-l);
+  gap: var(--dw-space-m);
+  margin-bottom: var(--dw-layout-section-gap);
   padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
 }
@@ -4877,11 +4896,33 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-footnote-line);
 }
 
+.join-shielded-readiness {
+  margin-block-end: var(--dw-layout-section-gap);
+  padding: var(--dw-layout-card-padding);
+}
+
+.join-shielded-readiness-title {
+  margin-block-end: var(--dw-space-xxs);
+}
+
+.join-shielded-checks {
+  margin-block: var(--dw-space-s);
+  padding-inline-start: var(--dw-space-l);
+}
+
+.join-shielded-check + .join-shielded-check {
+  margin-block-start: var(--dw-space-xxs);
+}
+
+.join-shielded-check-state {
+  margin-inline-start: var(--dw-space-s);
+}
+
 .join-readiness {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-s);
-  margin-bottom: var(--dw-space-l);
+  margin-bottom: var(--dw-layout-section-gap);
 }
 
 .join-readiness .dashpay-card {
@@ -5066,7 +5107,7 @@ button.bell-row-open:focus-visible {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--dw-space-s);
+  gap: var(--dw-space-m);
 }
 
 /* R9, the welcome moment (PRODUCT #4): the greeting, then three next steps as rows. */
@@ -5344,7 +5385,7 @@ button.bell-row-open:focus-visible {
 .transfer {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-m);
+  gap: var(--dw-space-l);
 }
 
 .transfer-running {
@@ -6115,7 +6156,7 @@ button.bell-row-open:focus-visible {
 .topup-form {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-s);
+  gap: var(--dw-space-m);
 }
 
 .topup-choices {
@@ -6380,7 +6421,6 @@ button.bell-row-open:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: var(--dw-space-m);
-  margin-bottom: var(--dw-space-l);
 }
 
 .mg-header-actions {
@@ -6498,7 +6538,7 @@ button.bell-row-open:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-l);
-  padding: var(--dw-layout-card-padding) var(--dw-space-xl);
+  padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
 }
 
@@ -6735,8 +6775,8 @@ button.bell-row-open:focus-visible {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
   gap: var(--dw-space-xl);
-  margin-bottom: var(--dw-space-l);
-  padding: var(--dw-layout-card-padding) var(--dw-space-xl);
+  margin-bottom: var(--dw-layout-section-gap);
+  padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
 }
 
@@ -6956,7 +6996,7 @@ button.bell-row-open:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: var(--dw-space-m);
-  padding: var(--dw-space-m) var(--dw-layout-page-padding-h) var(--dw-layout-page-padding-h);
+  padding: var(--dw-space-l) var(--dw-layout-page-padding-h) var(--dw-layout-page-padding-h);
   border-top: 1px solid var(--dw-role-separator);
 }
 
@@ -6968,6 +7008,7 @@ button.bell-row-open:focus-visible {
 
 .mg-sheet-footer .mg-actions {
   flex-wrap: nowrap;
+  gap: var(--dw-space-m);
 }
 
 /* The wizard's long steps keep the footer, and the primary action, in view while they scroll. */
