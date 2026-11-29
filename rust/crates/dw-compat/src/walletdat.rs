@@ -1383,14 +1383,13 @@ pub struct ExportAddress {
 /// caller has already redeemed a reveal grant and Core can encrypt the file
 /// immediately with `encryptwallet` after opening it.
 pub fn write_descriptor_wallet(
-    path: &Path,
     master: &ExtendedPrivKey,
     mnemonic: &[u8],
     mnemonic_passphrase: &[u8],
     network: dashcore::Network,
     addresses: &[ExportAddress],
     labels: &[(String, String, String)],
-) -> Result<u32, WalletDatError> {
+) -> Result<(Vec<u8>, u32), WalletDatError> {
     let key = master.private_key.public_key().to_compressed();
     let coin = if network == dashcore::Network::Mainnet {
         5
@@ -1447,13 +1446,10 @@ pub fn write_descriptor_wallet(
         put_bytes(&mut record_key, &key);
         let mut value = Vec::new();
         put_bytes(&mut value, &der);
-        // Core uses this hash to detect a damaged private-key record. The
-        // reader intentionally does not require it, but a deterministic hash
-        // keeps the record useful to Core versions that do verify it.
         let mut key_checksum_input = Vec::with_capacity(key.len() + der.len());
         key_checksum_input.extend_from_slice(&key);
         key_checksum_input.extend_from_slice(&der);
-        let checksum: [u8; 32] = Sha256::digest(&key_checksum_input).into();
+        let checksum = sha256d(&key_checksum_input);
         value.extend_from_slice(&checksum);
         put_bytes(&mut value, mnemonic);
         put_bytes(&mut value, mnemonic_passphrase);
@@ -1471,11 +1467,12 @@ pub fn write_descriptor_wallet(
             purpose_value,
         ));
     }
-    let conn =
-        rusqlite::Connection::open(path).map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
-    conn.execute_batch(
-        "PRAGMA application_id = 0; PRAGMA user_version = 0; CREATE TABLE main (key BLOB PRIMARY KEY, value BLOB NOT NULL);",
-    )
+    let app_id = network_application_id(network);
+    let mut conn = rusqlite::Connection::open_in_memory()
+        .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
+    conn.execute_batch(&format!(
+        "PRAGMA application_id = {app_id}; PRAGMA user_version = 0; CREATE TABLE main (key BLOB PRIMARY KEY, value BLOB NOT NULL);"
+    ))
     .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
     let tx = conn
         .unchecked_transaction()
@@ -1491,13 +1488,12 @@ pub fn write_descriptor_wallet(
     }
     tx.commit()
         .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
-    }
-    Ok(addresses.len() as u32)
+    let data = conn
+        .serialize(rusqlite::MAIN_DB)
+        .map_err(|e| WalletDatError::Unreadable(e.to_string()))?;
+    let bytes = data.to_vec();
+    let count = addresses.len() as u32;
+    Ok((bytes, count))
 }
 
 fn db_key(kind: &str) -> Vec<u8> {
@@ -1549,6 +1545,16 @@ fn ec_private_key_der(secret: &[u8; 32], pubkey: &[u8; 33]) -> Result<Vec<u8>, W
         return Err(corrupt("private-key DER length"));
     }
     Ok(der)
+}
+
+fn network_application_id(network: dashcore::Network) -> i32 {
+    let magic: [u8; 4] = match network {
+        dashcore::Network::Mainnet => [0xbf, 0x0c, 0x6b, 0xbd],
+        dashcore::Network::Testnet => [0xce, 0xe2, 0xca, 0xff],
+        dashcore::Network::Devnet => [0xe2, 0xca, 0xff, 0xce],
+        dashcore::Network::Regtest => [0xfc, 0xc1, 0xb7, 0xdc],
+    };
+    u32::from_be_bytes(magic) as i32
 }
 
 fn parse_hdchain(v: &mut Reader<'_>) -> Result<LegacyChain, WalletDatError> {
@@ -3162,8 +3168,7 @@ mod tests {
             used: true,
         }];
         let labels = vec![("yXfake".into(), "label".into(), "receive".into())];
-        write_descriptor_wallet(
-            &path,
+        let (bytes, count) = write_descriptor_wallet(
             &master,
             b"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
             b"",
@@ -3172,6 +3177,8 @@ mod tests {
             &labels,
         )
         .unwrap();
+        assert_eq!(count, 1);
+        std::fs::write(&path, &bytes).unwrap();
         let wallet = read_sqlite(&path).unwrap();
         assert!(wallet.is_descriptor_wallet());
         assert_eq!(wallet.descriptors.len(), 3);
@@ -3181,6 +3188,42 @@ mod tests {
         assert_eq!(
             root.master_pubkey,
             master.private_key.public_key().to_compressed()
+        );
+
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let app_id: i32 = conn
+            .pragma_query_value(None, "application_id", |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            app_id,
+            super::network_application_id(dashcore::Network::Testnet),
+            "application_id must match Dash Core's ReadBE32(MessageStart)"
+        );
+
+        let pubkey = master.private_key.public_key().to_compressed();
+        let der = super::ec_private_key_der(&master.private_key.to_bytes(), &pubkey).unwrap();
+        let mut check_input = Vec::new();
+        check_input.extend_from_slice(&pubkey);
+        check_input.extend_from_slice(&der);
+        let expected_hash = super::sha256d(&check_input);
+        let all_rows: Vec<(Vec<u8>, Vec<u8>)> = conn
+            .prepare("SELECT key, value FROM main")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0).unwrap(), r.get(1).unwrap())))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let desc_key_row = all_rows
+            .iter()
+            .find(|(k, _)| k.starts_with(b"\x13walletdescriptorkey"))
+            .expect("walletdescriptorkey record");
+        let val = &desc_key_row.1;
+        let der_len = val[0] as usize;
+        let hash_start = 1 + der_len;
+        let stored_hash = &val[hash_start..hash_start + 32];
+        assert_eq!(
+            stored_hash, &expected_hash,
+            "descriptor key checksum must be sha256d(pubkey || der)"
         );
     }
 }

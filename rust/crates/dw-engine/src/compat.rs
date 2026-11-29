@@ -930,12 +930,7 @@ impl NetworkSession {
                                 )
                             })
                             .collect::<Vec<_>>();
-                        let temp = tempfile::NamedTempFile::new_in(
-                            dest.parent().unwrap_or_else(|| Path::new(".")),
-                        )
-                        .map_err(|e| CompatFailure::DestinationUnwritable(e.to_string()))?;
-                        let key_count = dw_compat::walletdat::write_descriptor_wallet(
-                            temp.path(),
+                        dw_compat::walletdat::write_descriptor_wallet(
                             &master.0,
                             &secret.mnemonic,
                             &secret.mnemonic_passphrase,
@@ -943,10 +938,7 @@ impl NetworkSession {
                             &export_addresses,
                             &export_labels,
                         )
-                        .map_err(walletdat_failure)?;
-                        let bytes = std::fs::read(temp.path())
-                            .map_err(|e| CompatFailure::DestinationUnwritable(e.to_string()))?;
-                        (bytes, key_count)
+                        .map_err(walletdat_failure)?
                     }
                 };
                 write_export(&appdb, &dest, &bytes)?;
