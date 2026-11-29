@@ -480,7 +480,12 @@ function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | n
 
 function CompoundForm({ t, pools, why, network, walletId, status }: { t: TransferModel; pools: Pools; why: string | null; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
   if (t.compoundPhase === "shield") return <AmountForm key="coreToShielded" t={t} route={"coreToShielded"} pools={pools} why={null} network={network} walletId={walletId} status={status} />;
-  return <WholeBalanceForm t={t} pools={pools} why={why} network={network} walletId={walletId} />;
+  return (
+    <>
+      <p className="sheet-text" data-testid="transfer-compound-intro">{T.compound.intro}</p>
+      <WholeBalanceForm t={t} pools={pools} why={why} network={network} walletId={walletId} />
+    </>
+  );
 }
 
 function TransferForm({ t, pools, network, walletId, status }: { t: TransferModel; pools: Pools; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
@@ -540,6 +545,10 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
         </p>
       ) : route === "platformToCore" ? (
         <WholeBalanceForm t={t} pools={pools} why={why} network={network} walletId={walletId} />
+      ) : route === "platformToShielded" && pools.shielded?.spendsOff ? (
+        <p className="field-hint" role="status" data-testid="transfer-unavailable">
+          {unsupportedText(t.from, t.to, t.mainnet, true)}
+        </p>
       ) : route === "platformToShielded" ? (
         <CompoundForm t={t} pools={pools} why={why} network={network} walletId={walletId} status={status} />
       ) : route ? (
