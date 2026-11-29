@@ -143,6 +143,7 @@ if !headless {
                 "WalletFeatures",
                 // Value types the view models expose (Amount, TxRecord, DashNetwork, ...).
                 "WalletRuntime",
+                "PlatformServices",
                 .target(name: "PlatformServicesDesktop", condition: .when(platforms: [.linux, .windows])),
             ] + crossUI
         ),

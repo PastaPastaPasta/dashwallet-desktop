@@ -9,6 +9,8 @@ extension L10n {
             "Write down these words in order and keep them somewhere safe. Anyone with them can spend your funds."
         public static let screenCaptureWarning =
             "A screenshot or recording of your recovery phrase was detected. Anyone who sees it can take your funds. Delete it, or start again to get a new phrase."
+        public static let captureProtectedNotice =
+            "Screenshots and screen recordings of this window are blocked while the phrase is shown."
         public static let verifyPrompt = "Tap the words in the order shown."
         public static let verifyWrongWord = "That is not the right word. Try again."
         public static let verifiedSuccessfully = "Verified Successfully"

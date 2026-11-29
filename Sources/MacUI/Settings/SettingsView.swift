@@ -141,6 +141,8 @@ private struct FormMessages: View {
 }
 
 /// Shows the phrase after authorization; the words exist only while shown.
+/// Screen-capture protection is established before the phrase is fetched
+/// (IOS-006, U-02 D15/D27).
 private struct RevealPhraseView: View {
     let settings: SettingsViewModel
     let screenCapture: (any ScreenCaptureGuard)?
@@ -148,6 +150,7 @@ private struct RevealPhraseView: View {
     @State private var passphrase = ""
     @State private var words: [String] = []
     @State private var bip39 = ""
+    @State private var captureProtected = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: DashSpacing.m) {
@@ -162,6 +165,9 @@ private struct RevealPhraseView: View {
                 FormMessages(settings: settings)
             } else {
                 SystemNotice(text: MacStrings.Settings.phraseWarning, tone: .warning)
+                if captureProtected {
+                    SystemNotice(text: MacStrings.Onboarding.captureProtected, tone: .info)
+                }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: DashSpacing.s) {
                     ForEach(Array(words.enumerated()), id: \.offset) { index, word in
                         Text("\(index + 1). \(word)")
@@ -195,8 +201,11 @@ private struct RevealPhraseView: View {
     }
 
     private func load(passphrase: String?) async {
-        guard let revealed = await settings.revealPhrase(passphrase: passphrase) else { return }
-        screenCapture?.setSecretContentVisible(true)
+        captureProtected = screenCapture?.setSecretContentVisible(true) ?? false
+        guard let revealed = await settings.revealPhrase(passphrase: passphrase) else {
+            if captureProtected { screenCapture?.setSecretContentVisible(false); captureProtected = false }
+            return
+        }
         words = revealed.phrase.withUnsafeBytes { String(decoding: $0, as: UTF8.self) }
             .split(separator: " ").map(String.init)
         bip39 = revealed.bip39Passphrase.withUnsafeBytes { String(decoding: $0, as: UTF8.self) }
@@ -206,6 +215,7 @@ private struct RevealPhraseView: View {
         words = []
         bip39 = ""
         screenCapture?.setSecretContentVisible(false)
+        captureProtected = false
     }
 
     private func close() {
