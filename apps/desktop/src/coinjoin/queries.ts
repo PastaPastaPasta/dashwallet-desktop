@@ -87,6 +87,11 @@ export function useCoinJoinView(walletId: string, network: NetworkInfo): { view:
   return { view, status: status.data, retry: () => void status.refetch() };
 }
 
+export function useCoinJoinStatus(walletId: string, enabled = true) {
+  const b = useBackend();
+  return useQuery({ queryKey: keys.coinjoinStatus(walletId), queryFn: () => b.coinjoinStatus(walletId), enabled });
+}
+
 /** Start or Stop Mixing for the wallet (D9): one call at a time; the failure's text until the next
  * press; the status is read again either way. */
 export function useMixingAction(walletId: string, network: NetworkInfo) {
@@ -96,13 +101,15 @@ export function useMixingAction(walletId: string, network: NetworkInfo) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const run = async (kind: "start" | "stop") => {
-    if (busy) return;
+    if (busy) return false;
     setBusy(true);
     setProblem(null);
     try {
       await (kind === "start" ? b.startMixing(walletId) : b.stopMixing(walletId));
+      return true;
     } catch (e) {
       setProblem(actionFailureText(e, amount));
+      return false;
     } finally {
       await Promise.all([client.invalidateQueries({ queryKey: keys.coinjoinStatus(walletId) }), client.invalidateQueries({ queryKey: keys.coinsAll(walletId) })]);
       setBusy(false);
