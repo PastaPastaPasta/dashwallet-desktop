@@ -490,7 +490,7 @@ fn test_recovery_refuses_an_input_a_buffered_lock_names_before_its_spender() {
     assert!(abandon_action(&f.recovery(1, &id)).is_some());
     let txid = foreign_spend(&[coin], 1).txid();
     let history = &f.session.hub.history;
-    history.note_instant_lock(&txid, Some(&[coin]), &HashSet::new());
+    history.note_instant_lock(&txid, Some(&[coin]), |_| false, |_| false);
     history.read_wallet(&wallet, |h| assert!(!h.txs.contains_key(&txid)));
     assert!(f.held_coin(1, coin).is_some());
     assert_abandon_cannot_spend(&f, &id);
@@ -505,7 +505,7 @@ fn test_recovery_refuses_an_input_a_buffered_lock_names_after_its_spender_is_aba
     let spend = foreign_spend(&[coin], 1);
     let txid = spend.txid();
     let history = &f.session.hub.history;
-    history.note_instant_lock(&txid, Some(&[coin]), &HashSet::new());
+    history.note_instant_lock(&txid, Some(&[coin]), |_| false, |_| false);
     history.with_wallet(wallet, |h| h.mark_abandoned(&[(txid, spend)]));
     history.read_wallet(&wallet, |h| assert!(h.txs[&txid].is_abandoned()));
     assert!(f.held_coin(1, coin).is_some());
@@ -520,7 +520,12 @@ fn test_recovery_refuses_a_mined_spend_after_the_lock_buffer_evicted() {
     for n in 0..=crate::history::EARLY_LOCK_LIMIT as u32 {
         let mut bytes = [0xee; 32];
         bytes[..4].copy_from_slice(&n.to_le_bytes());
-        history.note_instant_lock(&Txid::from_byte_array(bytes), Some(&[]), &HashSet::new());
+        history.note_instant_lock(
+            &Txid::from_byte_array(bytes),
+            Some(&[]),
+            |_| false,
+            |_| false,
+        );
     }
     fork_without_wallet_event(&f, &id, true, false);
     assert_abandon_cannot_spend(&f, &id);

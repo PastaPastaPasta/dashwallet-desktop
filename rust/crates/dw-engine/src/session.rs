@@ -1158,6 +1158,13 @@ impl NetworkSession {
         session.attach_defeat_resweep();
         session.attach_held_refresh();
         session.attach_lock_rerun();
+        if let Ok(live) = session.live() {
+            for wallet in live.store.unloaded().into_iter().map(WalletId) {
+                if let Err(error) = session.index_closed_lock_targets(wallet).await {
+                    tracing::warn!(%wallet, %error, "could not index all closed-wallet InstantSend targets");
+                }
+            }
+        }
         session.attach_sweep_news();
         // Only a header the SPV store holds is evidence for a sweep record:
         // absent, unreadable or no SPV, its chunk stays pending.
@@ -1654,6 +1661,7 @@ impl NetworkSession {
         self.platform.registrations.abort_all();
         let _closing = self.gate.close().await;
         self.abort_resends();
+        self.drain_pending_locks().await;
         // Drain drops a wallet close unblocked while the session was sealing.
         if let Ok(live) = self.live() {
             self.drain_deferred_drops(&live.manager).await;
