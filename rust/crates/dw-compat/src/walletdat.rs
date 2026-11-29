@@ -1668,10 +1668,17 @@ mod tests {
                 &entry,
             ))
             .unwrap();
-            assert!(
-                over.address_book_skipped > 0,
-                "{kind}: expected skipped labels, got 0"
-            );
+            if kind == "name" {
+                assert!(
+                    over.address_book_skipped > 0,
+                    "name: expected skipped labels, got 0"
+                );
+            } else {
+                assert_eq!(
+                    over.address_book_skipped, 0,
+                    "purpose: skipped labels should be 0"
+                );
+            }
         }
     }
 
