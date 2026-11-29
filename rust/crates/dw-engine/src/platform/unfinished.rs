@@ -355,21 +355,28 @@ pub(crate) fn start_checks(session: &Arc<NetworkSession>, wallet: WalletId, kind
                     .map_err(|e| e.code().to_owned())
                 }
             };
-            let ended = match read {
-                Ok(Some(_)) => false,
-                Ok(None) => true,
+            let wake = match read {
+                Ok(Some(_)) => None,
+                Ok(None) => Some(checks.next_wakeup()),
                 Err(code) => {
                     tracing::warn!(%wallet, ?kind, %code, "the check of restored transfers stopped");
-                    true
+                    Some(auto::RECHECK_AFTER)
                 }
             };
-            if ended {
+            if let Some(delay) = wake {
                 drop(running);
                 let change = match kind {
                     LockKindId::Shielded => PlatformChange::Shielded,
                     LockKindId::PlatformAddress => PlatformChange::PlatformAddresses,
                 };
                 session.hub.pump.mark_platform(wallet, [change]);
+                let weak = Arc::downgrade(&session);
+                session.rt.spawn(async move {
+                    tokio::time::sleep(delay).await;
+                    if let Some(session) = weak.upgrade() {
+                        start_checks(&session, wallet, kind);
+                    }
+                });
                 return;
             }
             drop(session);

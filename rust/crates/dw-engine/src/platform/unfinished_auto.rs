@@ -119,6 +119,20 @@ impl KindChecks {
         self.lock().running
     }
 
+    /// How long until the earliest remembered answer should be checked again.
+    /// When no answer is remembered, retry after one normal recheck interval.
+    pub(crate) fn next_wakeup(&self) -> Duration {
+        let now = Instant::now();
+        let checked = self.lock();
+        checked
+            .unspent
+            .values()
+            .chain(checked.held.values())
+            .map(|when| RECHECK_AFTER.saturating_sub(now.saturating_duration_since(*when)))
+            .min()
+            .unwrap_or(RECHECK_AFTER)
+    }
+
     /// The locks proved unused less than [`RECHECK_AFTER`] ago.
     pub(crate) fn unspent(&self) -> HashSet<OutPoint> {
         let now = Instant::now();
