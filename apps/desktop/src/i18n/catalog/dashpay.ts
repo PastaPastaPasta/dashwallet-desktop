@@ -856,6 +856,8 @@ export const dashpay = {
       unverified: "DashPay Desktop can't check which app sent this request. Approve it only if you just started signing in on that app's own website.",
       id: "App ID",
       copyId: "Copy App ID",
+      owner: "App owner",
+      ownerLoading: "Loading…",
     },
     returnsTo: "Returns you to {host}",
     signInAs: "Sign in as",
