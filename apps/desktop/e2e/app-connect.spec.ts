@@ -289,13 +289,13 @@ test("a reopened sheet whose quote failed offers Try again, which quotes the sam
   await expect(page.getByTestId("connect-done")).toBeVisible();
 });
 
-test("a credit shortfall offers Try again, which checks the balance again", async ({ page }) => {
+test("a credit shortfall opens the top-up sheet and cancel keeps approval disabled", async ({ page }) => {
   await openConnect(page, "credits");
-  await expect(page.getByTestId("connect-quote-error")).toContainText("tDASH more");
+  await expect(page.getByTestId("topup-body")).toHaveAttribute("data-step", "confirm");
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
+  await page.getByTestId("topup-back").click();
   await page.getByTestId("connect-quote-retry").click();
-  await expect(page.getByTestId("connect-quote-error")).toContainText("tDASH more");
-  await expect(page.getByTestId("connect-quote-retry")).toBeVisible();
+  await expect(page.getByTestId("topup-sheet")).toBeVisible();
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
 });
 
