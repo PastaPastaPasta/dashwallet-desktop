@@ -264,14 +264,15 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
       - run: cargo clippy -p dw-app --all-targets --features selftest --locked --target x86_64-pc-windows-gnu -- -D warnings
 
-  # Unit tests (`--lib --bins`) on Linux, sharded 4 ways with cargo-nextest (`--partition count:N/4`,
-  # config in rust/.config/nextest.toml). Integration tests (`--test '*'`) run in parallel in
-  # `rust-linux-smoke` so the 4 unit-test shards never spend 4-5 minutes compiling 50+ integration
-  # test binaries. On pull requests, profile `ci-pr` keeps unit tests (including dw-engine's
-  # #[ignore] crash-send subprocess row) and fast smoke tests while deferring the ~4 min lease
-  # mutation stress test and slow/regtest integration suites to main and nightly.yml; if CRATES is
-  # set, the runtime filter narrows to those packages while keeping `--workspace` feature
-  # unification so external dependencies hit the `ci-Linux` cache.
+  # Library unit tests (`--lib`) on Linux, sharded 4 ways with cargo-nextest (`--partition count:N/4`,
+  # config in rust/.config/nextest.toml). Binary unit tests and integration tests (`--bins --test '*'`)
+  # run in parallel in `rust-linux-smoke` so the 4 unit-test shards compile only `--lib` targets
+  # (avoiding dwcli/dw-app binary links and 50+ integration binaries on every shard). On pull
+  # requests, profile `ci-pr` keeps unit tests (including dw-engine's #[ignore] crash-send
+  # subprocess row) and fast smoke tests while deferring the ~4 min lease mutation stress test and
+  # slow/regtest integration suites to main and nightly.yml; if CRATES is set, the runtime filter
+  # narrows to those packages while keeping `--workspace` feature unification so external
+  # dependencies hit the `ci-Linux` cache.
   rust-linux-shard:
     name: Rust tests (Linux), shard ${{ matrix.shard }} of 4
     needs: changes
@@ -314,21 +315,21 @@ jobs:
           tool: cargo-nextest@0.9.152
           fallback: none
       # Always build with `--workspace` so feature unification matches the `ci-Linux` cache
-      # (zero external dependency recompilations). Build `--lib --bins` at -j2 (dw-engine's
-      # unit-test rustc peaks ~9 GB beside dw-app's ~4 GB; -j4 with dwcli OOMed the 16 GB runner,
-      # #1312) and date dw-app's generated files so the nextest run step recompiles nothing.
-      - name: Build workspace unit-test binaries (--lib --bins)
+      # (zero external dependency recompilations). Build `--lib` at -j2 (dw-engine's unit-test
+      # rustc peaks ~9 GB beside dw-app's ~4 GB; #1312) and date dw-app's generated files so the
+      # nextest run step recompiles nothing.
+      - name: Build workspace library test binaries (--lib)
         env:
           CARGO_BUILD_JOBS: "2"
         run: |
-          cargo nextest run --workspace --no-run --locked --lib --bins
+          cargo nextest run --workspace --no-run --locked --lib
           shopt -s nullglob
           generated=(target/debug/build/dw-app-*/out)
           [[ -d crates/dw-app/permissions ]] && generated+=(crates/dw-app/permissions)
           (( ${#generated[@]} == 0 )) || find "${generated[@]}" -exec touch -d @0 {} +
       - name: cargo nextest run (shard ${{ matrix.shard }} of 4)
         run: |
-          args=(--workspace --locked --lib --bins --profile "$NEXTEST_PROFILE" --partition "count:${SHARD}/4")
+          args=(--workspace --locked --lib --profile "$NEXTEST_PROFILE" --partition "count:${SHARD}/4")
           if [[ -n $CRATES ]]; then
             echo "Pull request: only the tests of $CRATES"
             read -ra pkgs <<< "$CRATES"
@@ -338,12 +339,13 @@ jobs:
           fi
           cargo nextest run "${args[@]}"
 
-  # Integration tests (`--test '*'`) on Linux, running in parallel with the 4 unit-test shards.
-  # Never compiles dw-engine's 9 GB unit-test binary, so it builds cleanly at -j4 and finishes
-  # well before the unit-test shards. On pull requests, profile `ci-pr` runs the fast smoke
-  # integration set; main, schedule and dispatch run profile `ci` (every integration test).
+  # Binary unit tests and integration tests (`--bins --test '*'`) on Linux, running in parallel
+  # with the 4 library unit-test shards. Never compiles dw-engine's 9 GB unit-test binary, so it
+  # builds cleanly at -j3 and finishes well before the shards. On pull requests, profile `ci-pr`
+  # runs binary unit tests plus the fast smoke integration set; main, schedule and dispatch run
+  # profile `ci` (every binary and integration test).
   rust-linux-smoke:
-    name: Rust tests (Linux), integration tests
+    name: Rust tests (Linux), bins & integration tests
     needs: changes
     if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
     runs-on: ubuntu-24.04
@@ -376,13 +378,13 @@ jobs:
         with:
           tool: cargo-nextest@0.9.152
           fallback: none
-      - name: cargo nextest run (integration tests)
+      - name: cargo nextest run (bins & integration tests)
         env:
-          CARGO_BUILD_JOBS: "4"
+          CARGO_BUILD_JOBS: "3"
         run: |
-          args=(--workspace --locked --test '*' --profile "$NEXTEST_PROFILE")
+          args=(--workspace --locked --bins --test '*' --profile "$NEXTEST_PROFILE")
           if [[ -n $CRATES ]]; then
-            echo "Pull request: only the integration tests of $CRATES"
+            echo "Pull request: only the bin and integration tests of $CRATES"
             read -ra pkgs <<< "$CRATES"
             pkg_filter=$(printf 'package(=%s) | ' "${pkgs[@]}")
             pkg_filter="${pkg_filter% | }"

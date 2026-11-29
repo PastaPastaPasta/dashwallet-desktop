@@ -63,6 +63,7 @@ not (
   (package(dw-engine) & (
     binary(=e0_04_bl76_regtest) |
     binary(=restore_utxos_regtest) |
+    binary(=header_backfill_regtest) |
     binary(=payout_change_mempool_regtest) |
     binary(=e0_05_bringup) |
     binary(=store_upgrade_restore) |
