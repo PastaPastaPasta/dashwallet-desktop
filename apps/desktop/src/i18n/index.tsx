@@ -6,6 +6,7 @@ import { Fragment, useLayoutEffect, useMemo, type ReactNode } from "react";
 import { ui, useUi } from "../app/ui";
 import { acrossParagraphs, build, fill, flatten, own, pluralForm, pseudoCatalog, renderTag, type At, type KeyOf, type Message, type Params, type ParamNames, type TagNames } from "./core";
 import { en } from "./en";
+import { messagesFor, SHIPPED_LOCALES } from "./locales";
 
 export type { Catalog } from "./core";
 export type Key = KeyOf<typeof en>;
@@ -26,6 +27,7 @@ const english = flatten(en);
 /** The languages this build ships, English first. */
 export const LANGUAGES: Language[] = [
   { tag: "en", name: "English", dir: "ltr", messages: english },
+  ...SHIPPED_LOCALES.map((l) => ({ tag: l.tag, name: l.name, dir: l.dir, messages: messagesFor(l.overrides) })),
   // `typeof`: e2e specs load this module in Node, where Vite's define does not run.
   ...(typeof __DW_FIXTURES__ !== "undefined" && __DW_FIXTURES__
     ? [
@@ -59,7 +61,8 @@ function script(tag: string): string | undefined {
 function sameLanguage(catalog: string, wanted: string): boolean {
   if (primary(catalog) !== primary(wanted)) return false;
   const [a, b] = [script(catalog), script(wanted)];
-  return a === undefined || b === undefined || a === b;
+  // An unparseable tag has no reliable script. Exact tags are handled before this fallback.
+  return a !== undefined && b !== undefined && a === b;
 }
 
 export const isLanguage = (tag: string) => byTag(tag) !== undefined;
@@ -171,7 +174,9 @@ function translate(language: Language, locale: string | undefined, key: string, 
 function translateRich(language: Language, locale: string | undefined, key: string, values: Record<string, unknown>): ReactNode {
   const { text, fallback } = lookup(language, key, values);
   const built = build<ReactNode>(text, values, { locale, isolate: language.dir === "rtl" }, (tag, children) => renderTag<ReactNode>(values, tag, children) as ReactNode, (node) => <bdi>{node}</bdi>);
-  const parts = fallback ? [LRI, ...built.map((p) => (typeof p === "string" ? acrossParagraphs(p, LRI, PDI) : p)), PDI] : built;
+  const parts = fallback
+    ? [LRI, <bdi dir="ltr" key="fallback">{built.map((p) => (typeof p === "string" ? acrossParagraphs(p, LRI, PDI) : p))}</bdi>, PDI]
+    : built;
   return parts.map((p, i) => <Fragment key={i}>{p}</Fragment>);
 }
 
