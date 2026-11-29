@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::Duration;
 
 use reqwest::{Client, Method, StatusCode, Url};
@@ -67,6 +68,31 @@ impl<T> Data<T> {
 }
 
 #[derive(Deserialize)]
+struct Brand {
+    id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct CatalogImage {
+    brand_id: u32,
+    image: Option<String>,
+}
+
+impl CatalogImage {
+    fn url(&self) -> Option<String> {
+        let url = Url::parse(self.image.as_deref()?).ok()?;
+        (url.scheme() == "https"
+            && url.host_str() == Some("piggy.cards")
+            && url.port().is_none()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.path().starts_with("/image/"))
+        .then(|| url.into())
+    }
+}
+
+#[derive(Deserialize)]
 struct Product {
     id: u32,
     name: String,
@@ -75,7 +101,7 @@ struct Product {
     min_denomination: f64,
     max_denomination: f64,
     denomination: String,
-    quantity: u32,
+    quantity: i32,
 }
 
 fn dollar_cents(value: f64) -> Option<u32> {
@@ -113,10 +139,10 @@ pub(super) fn excluded(brand: &str, name: &str) -> bool {
 
 impl Product {
     fn available(self) -> Option<GiftCardProduct> {
-        if self.currency != "USD" || self.quantity == 0 {
+        if !self.currency.trim().eq_ignore_ascii_case("USD") || self.quantity <= 0 {
             return None;
         }
-        let (values, min, max) = match self.price_type.as_str() {
+        let (values, min, max) = match self.price_type.trim().to_ascii_lowercase().as_str() {
             "range" => {
                 let min = dollar_cents(self.min_denomination)?;
                 let max = dollar_cents(self.max_denomination)?;
@@ -282,7 +308,28 @@ impl Piggy {
     }
 
     pub async fn brands(&self, token: &str) -> Result<Vec<GiftBrand>, AppError> {
-        self.get(&["brands", "US"], &[], token).await
+        let brands: Vec<Brand> = self.get(&["brands", "US"], &[], token).await?;
+        if brands.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut images = HashMap::new();
+        let catalog: Result<Data<Option<Vec<CatalogImage>>>, _> =
+            self.get(&["giftcards", "US"], &[], token).await;
+        if let Ok(Some(catalog)) = catalog.and_then(Data::result) {
+            for product in catalog {
+                if let Some(url) = product.url() {
+                    images.entry(product.brand_id.to_string()).or_insert(url);
+                }
+            }
+        }
+        Ok(brands
+            .into_iter()
+            .map(|brand| GiftBrand {
+                logo_url: images.remove(&brand.id),
+                id: brand.id,
+                name: brand.name,
+            })
+            .collect())
     }
 
     pub async fn products(
@@ -290,11 +337,12 @@ impl Piggy {
         brand: &str,
         token: &str,
     ) -> Result<Vec<GiftCardProduct>, AppError> {
-        let payload: Data<Vec<Product>> = self
+        let payload: Data<Option<Vec<Product>>> = self
             .get(&["giftcards", "US"], &[("brandId", brand)], token)
             .await?;
         Ok(payload
             .result()?
+            .unwrap_or_default()
             .into_iter()
             .filter_map(Product::available)
             .filter(|p| !excluded(brand, &p.name))

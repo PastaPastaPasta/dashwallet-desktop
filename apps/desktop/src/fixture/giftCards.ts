@@ -7,7 +7,12 @@ import type { Handlers } from "./handlers";
 import type { World } from "./scenarios";
 
 const ADDRESS = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
-const BRANDS = [{ id: "45", name: "Fixture Groceries" }, { id: "88", name: "Fixture Books" }];
+const VALUES = [2500, 5000, 10000];
+const BRANDS = [
+  { id: "45", name: "Fixture Groceries", logoUrl: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Crect width='32' height='32' rx='4' fill='%23008c95'/%3E%3Cpath d='M7 14h18l-2 10H9zm4 0 3-5m7 5-3-5' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E" },
+  { id: "88", name: "Fixture Books", logoUrl: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Crect width='32' height='32' rx='4' fill='%2344508f'/%3E%3Cpath d='M10 9h12v14H10zM13 12h6m-6 4h6' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E" },
+];
+const IN_STOCK = BRANDS[0];
 const fail = (message: string): AppError => ({ code: "invalid_argument", message, data: null });
 type Wallet = { account: GiftAccount; accounts: GiftStoredAccount[] };
 const states = new WeakMap<World, { wallets: Map<string, Wallet>; orders: (GiftOrder & { walletId: string; paid: boolean })[]; drafts: Map<number, string> }>();
@@ -76,17 +81,15 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     gift_card_products: ({ walletId, brand }, { world }) => {
       signedIn(world, walletId);
-      const found = BRANDS.find((b) => b.id === brand);
-      return found ? [{ id: Number(brand), name: found.name, values: [2500, 5000, 10000], min: null, max: null }] : [];
+      return brand === IN_STOCK.id ? [{ id: 21, name: IN_STOCK.name, values: VALUES, min: null, max: null }] : [];
     },
     gift_card_orders: ({ walletId }, { world }) => signedIn(world, walletId).orders.filter((o) => o.walletId === walletId).slice().reverse(),
     gift_card_create_order: ({ walletId, brand, productId, cents }, { world }) => {
       const state = signedIn(world, walletId);
-      const found = BRANDS.find((b) => b.id === brand);
-      if (!found || productId !== Number(brand) || ![2500, 5000, 10000].includes(cents)) throw fail("This gift card value is unavailable.");
+      if (brand !== IN_STOCK.id || productId !== 21 || !VALUES.includes(cents)) throw fail("This gift card value is unavailable.");
       const expiresAt = Math.floor(Date.now() / 1000) + 120;
       const order = {
-        id: `fixture-order-${state.orders.length + 1}`, name: found.name, cents, expiresAt, txid: null,
+        id: `fixture-order-${state.orders.length + 1}`, name: IN_STOCK.name, cents, expiresAt, txid: null,
         invoice: { address: ADDRESS, duffs: 12_345_678 }, walletId, paid: false,
       };
       state.orders.push(order);

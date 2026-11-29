@@ -1,0 +1,30 @@
+{
+  "code": 200,
+  "message": "OK",
+  "data": [
+    {
+      "id": 21,
+      "name": "Fixture Groceries",
+      "brand_id": 45,
+      "image": "https://piggy.cards/image/catalog/fixture-groceries.png",
+      "currency": "USD",
+      "price_type": " Option ",
+      "min_denomination": 0,
+      "max_denomination": 0,
+      "denomination": "25, 50, 100",
+      "quantity": 5
+    },
+    {
+      "id": 22,
+      "name": "Fixture Books",
+      "brand_id": 88,
+      "image": "https://piggy.cards/image/catalog/fixture-books.png",
+      "currency": "USD",
+      "price_type": "fixed",
+      "min_denomination": 0,
+      "max_denomination": 0,
+      "denomination": "25",
+      "quantity": 0
+    }
+  ]
+}

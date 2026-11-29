@@ -3,7 +3,7 @@ import { fixtureUrl, THEMES, type Theme } from "./helpers";
 
 const toggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental gift cards" });
 
-async function quote(page: Page, theme: Theme, value = "25.00") {
+async function signIn(page: Page, theme: Theme) {
   await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
   await expect(page.getByTestId("sidebar-home")).toBeVisible();
   await expect(page.getByTestId("sidebar-explore")).toHaveCount(0);
@@ -20,11 +20,34 @@ async function quote(page: Page, theme: Theme, value = "25.00") {
   await page.getByRole("button", { name: "Send email code" }).click();
   await page.getByLabel("Email code", { exact: true }).fill("123456");
   await page.getByRole("button", { name: "Verify email" }).click();
+}
+
+async function quote(page: Page, theme: Theme, value = "25.00") {
+  await signIn(page, theme);
   await page.getByLabel("Search merchants").fill("Groceries");
   await expect(page.getByRole("button", { name: "Fixture Books" })).toHaveCount(0);
   await page.getByRole("button", { name: "Fixture Groceries" }).click();
   await page.getByLabel("Card value (USD)").selectOption(value);
   await page.getByRole("button", { name: "Get payment quote" }).click();
+}
+
+for (const theme of THEMES) {
+  test(`catalog shows logos and distinguishes an empty merchant from stock (${theme})`, async ({ page }) => {
+    await signIn(page, theme);
+    const groceries = page.getByRole("button", { name: "Fixture Groceries" });
+    const books = page.getByRole("button", { name: "Fixture Books" });
+    for (const merchant of [groceries, books]) {
+      await expect(merchant.locator("img")).toHaveJSProperty("complete", true);
+      await expect.poll(() => merchant.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    }
+    const noStock = page.getByText("This merchant has no US gift cards in stock.");
+    await groceries.click();
+    await expect(page.getByLabel("Card value (USD)").locator("option[value]:not([disabled])")).toHaveText(["25.00", "50.00", "100.00"]);
+    await expect(noStock).toHaveCount(0);
+    await books.click();
+    await expect(noStock).toBeVisible();
+    await expect(page.getByLabel("Card value (USD)")).toHaveCount(0);
+  });
 }
 
 async function openConfirmation(page: Page) {
