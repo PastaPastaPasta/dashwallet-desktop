@@ -13,7 +13,7 @@ import { DashButton, DashLogo, NetworkCapsule } from "../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../components/networkPicker";
 import { OnboardingRatesChoice, useRatesConsent } from "../fiat/consent";
 import { NewPassphraseForm, PassphrasePrompt } from "../components/passphrase";
-import { Bip39Field, noCopy, PhraseGrid, PhraseInput, ProtectionPending } from "../components/phrase";
+import { Bip39Field, CaptureUnavailableNotice, noCopy, PhraseGrid, PhraseInput, ProtectionPending } from "../components/phrase";
 import { useModel } from "../onboarding/model";
 import { OnboardingModel, type OnboardingStep } from "../onboarding/onboarding";
 import { useT } from "../i18n";
@@ -61,7 +61,7 @@ export function Onboarding({
   // The whole flow, from Welcome: no step shows until the window is kept out of screen
   // captures (D15, D27).
   const protection = useSecretScreen();
-  const ready = protection === "on";
+  const ready = protection === "on" || protection === "unavailable";
 
   // Each step starts on its first field, else its title, so screen readers hear the step.
   const body = useRef<HTMLElement>(null);
@@ -89,7 +89,10 @@ export function Onboarding({
         </header>
         <main className="onboarding-body" ref={body} data-testid={ready ? `onboarding-${step}` : "onboarding-preparing"}>
           {ready ? (
-            <Step model={model} network={network} onCancel={onCancel} onDone={onDone} restoreText={restoreText} setRestoreText={setRestoreText} />
+            <>
+              {protection === "unavailable" && <CaptureUnavailableNotice />}
+              <Step model={model} network={network} onCancel={onCancel} onDone={onDone} restoreText={restoreText} setRestoreText={setRestoreText} />
+            </>
           ) : (
             <ProtectionPending protection={protection} onCancel={onCancel} />
           )}

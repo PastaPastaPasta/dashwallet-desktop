@@ -70,7 +70,7 @@ export function ErrorLine({ wiz, inputs, claim = false, fromPlatform = wiz.fromP
 
 /** The instant username's offer (D4 reversed; iOS `CreateInstantUsernameSheet`), over step 1 once
  * a contested name is chosen: Create instant username is the default, focused, so Enter takes it. */
-export function InstantOfferSheet({ wiz, network }: { wiz: RegistrationWizard; network: NetworkKind }) {
+export function InstantOfferSheet({ wiz, network, votePollMs }: { wiz: RegistrationWizard; network: NetworkKind; votePollMs?: number | null }) {
   useT();
   const create = () => wiz.createInstant(suggest(wiz.label));
   return (
@@ -81,7 +81,7 @@ export function InstantOfferSheet({ wiz, network }: { wiz: RegistrationWizard; n
           create();
         }}
       >
-        {INSTANT_COPY.offer(voteDuration(network)).map((text) => (
+        {INSTANT_COPY.offer(voteDuration(network, votePollMs)).map((text) => (
           <p key={text} className="sheet-text">
             {text}
           </p>
@@ -252,7 +252,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
         </div>
       </form>
       {votingInfo && <VotingInfoSheet onClose={() => setVotingInfo(false)} />}
-      {wiz.offer && !waitingForSync && <InstantOfferSheet wiz={wiz} network={network} />}
+      {wiz.offer && !waitingForSync && <InstantOfferSheet wiz={wiz} network={network} votePollMs={availability?.kind === "available" ? availability.votePollMs : undefined} />}
     </section>
   );
 }

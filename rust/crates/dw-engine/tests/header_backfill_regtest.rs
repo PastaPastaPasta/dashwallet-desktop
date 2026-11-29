@@ -385,7 +385,9 @@ impl Fixture {
 /// The tip wallet syncs first with the headers anchored above the history
 /// wallet's payment; the history wallet is then added with its birth at
 /// genesis, while SPV runs or across a reopen, and gets its payment with no
-/// reset. A block mined after it is added is scanned too.
+/// reset. A block mined once the backfill is done is scanned too; one mined
+/// while it runs can be dropped by dash-spv on a single peer
+/// (dashpay/rust-dashcore#1551).
 fn a_wallet_born_below_the_header_anchor_gets_its_payment(restart: bool) {
     let dir = dw_testutil::private_tempdir();
     let Some((node, paid)) = chain_with_history(dir.path()) else {
@@ -417,11 +419,12 @@ fn a_wallet_born_below_the_header_anchor_gets_its_payment(restart: bool) {
         f.reopen(&node);
         f.start_spv();
     }
+    let samples = f.wait_backfilled(history, &paid, TIP);
+    eprintln!("caught up after {samples} samples");
+
     node.mine(1);
     let tip = TIP + 1;
-
-    let samples = f.wait_backfilled(history, &paid, tip);
-    eprintln!("caught up after {samples} samples");
+    f.wait_scanned(history, tip);
 
     assert_eq!(f.gap(), None);
     assert_eq!(f.holdings(history), (vec![paid], COIN));

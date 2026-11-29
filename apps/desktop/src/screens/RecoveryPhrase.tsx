@@ -6,7 +6,7 @@ import { useBackend } from "../api/queries";
 import { useSecretScreen } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { PassphrasePrompt } from "../components/passphrase";
-import { PhraseGrid, ProtectionPending, WalletChoiceList } from "../components/phrase";
+import { CaptureUnavailableNotice, PhraseGrid, ProtectionPending, WalletChoiceList } from "../components/phrase";
 import { Sheet } from "../components/sheet";
 import { useModel } from "../onboarding/model";
 import { useT } from "../i18n";
@@ -28,10 +28,11 @@ export function RecoveryPhraseSheet({ walletId, onClose }: { walletId: string | 
   const name = model.wallets.find((w) => w.walletId === model.walletId)?.name;
   return (
     <Sheet title={RecoveryText.title} width="medium" testId="recovery-phrase" focusKey={`${model.step} ${protection}`} onClose={onClose}>
-      {protection !== "on" ? (
+      {protection !== "on" && protection !== "unavailable" ? (
         <ProtectionPending protection={protection} />
       ) : (
         <>
+          {protection === "unavailable" && <CaptureUnavailableNotice />}
           {(model.step === "loading" || model.step === "working") && (
             <p className="sheet-text" role="status">
               {model.step === "loading" ? t("onboarding.loading") : t("onboarding.recovery.checking")}
