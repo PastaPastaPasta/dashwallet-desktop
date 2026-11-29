@@ -1581,6 +1581,15 @@ pub(crate) fn instant_locked(e: &TxEntry) -> bool {
     e.instant_locked || matches!(e.context, TransactionContext::InstantSend(_))
 }
 
+/// A record key-wallet holds out of a block stays InstantSend-locked when a
+/// fork drops the block the history had, only with lock evidence. `evidence`
+/// is the record's InstantSend context, the history's lock, key-wallet's
+/// lock table, and this session's lock, in that order. Otherwise it was a
+/// plain mempool transaction and goes back unlocked.
+pub(crate) fn out_of_block_stays_locked(evidence: [bool; 4]) -> bool {
+    evidence.into_iter().any(|held| held)
+}
+
 /// The payments of `claims` the history holds InstantSend-locked.
 pub(crate) fn locked_claimants(
     txs: &HashMap<Txid, TxEntry>,
@@ -1889,7 +1898,7 @@ impl WalletHistory {
             })
             .map(|r| r.txid)
             .collect();
-        self.truncate(&forked, &[], lock_overflow);
+        self.truncate(&forked, &[], &[], lock_overflow);
     }
 
     pub(crate) fn awaiting_after_fork(&self, txid: &Txid) -> bool {
@@ -2198,6 +2207,7 @@ impl WalletHistory {
         &mut self,
         removed: &[Txid],
         unconfirmed: &[Txid],
+        unlocked: &[Txid],
         lock_overflow: bool,
     ) -> Vec<Txid> {
         let mut changed = Vec::new();
@@ -2252,6 +2262,13 @@ impl WalletHistory {
             if let Some(e) = self.txs.get_mut(txid) {
                 e.context = TransactionContext::Mempool;
                 e.instant_locked = true;
+                changed.push(*txid);
+            }
+        }
+        for txid in unlocked {
+            if let Some(e) = self.txs.get_mut(txid) {
+                e.context = TransactionContext::Mempool;
+                e.instant_locked = false;
                 changed.push(*txid);
             }
         }
@@ -2565,6 +2582,7 @@ impl HistoryStore {
         height: u32,
         removed: &[Txid],
         unconfirmed: &[Txid],
+        unlocked: &[Txid],
         restored: ForkRestorations<'_>,
     ) -> Vec<Txid> {
         let mut wallets = self.wallets.write().unwrap_or_else(|p| p.into_inner());
@@ -2579,7 +2597,7 @@ impl HistoryStore {
             *lowest = (*lowest).min(height);
             txids.extend(removed.iter().copied());
         }
-        let changed = history.truncate(removed, unconfirmed, locks.overflow);
+        let changed = history.truncate(removed, unconfirmed, unlocked, locks.overflow);
         match restored {
             ForkRestorations::Reported(coins) => {
                 history.fork_restores.note_event_fork(height);
@@ -3975,6 +3993,7 @@ mod tests {
             10,
             &[parent.txid()],
             &[],
+            &[],
             ForkRestorations::Reported(&[]),
         );
         let held = store.read_wallet(&sender, |h| h.fork_kept_ancestor_inputs.clone());
@@ -4217,6 +4236,7 @@ mod tests {
             0,
             &[removed.txid()],
             &[kept.txid()],
+            &[],
             ForkRestorations::Reported(&[]),
         );
         assert_eq!(
@@ -4629,7 +4649,7 @@ mod tests {
         let locked = add(3, in_block(8, 3));
         let unknown = Txid::from_byte_array([9; 32]);
 
-        let changed = h.truncate(&[removed, unknown], &[locked, unknown], false);
+        let changed = h.truncate(&[removed, unknown], &[locked, unknown], &[], false);
 
         assert_eq!(changed, [removed, locked]);
         assert!(!h.txs.contains_key(&removed));
@@ -4639,6 +4659,27 @@ mod tests {
         // Mined again on the new chain.
         let again = merge_context(&h.txs[&locked].context, &in_block(9, 4));
         assert_eq!(again, in_block(9, 4));
+    }
+
+    #[test]
+    fn truncation_puts_an_unlocked_transaction_back_unlocked() {
+        let mut h = WalletHistory::default();
+        let e = entry(
+            tx(vec![foreign_input(4)], vec![out(1_000, &hash_addr(1))]),
+            in_block(8, 3),
+        );
+        let unlocked = e.tx.txid();
+        h.txs.insert(unlocked, e);
+
+        let changed = h.truncate(&[], &[], &[unlocked], false);
+
+        assert_eq!(changed, [unlocked]);
+        assert_eq!(h.txs[&unlocked].context, TransactionContext::Mempool);
+        assert!(!h.txs[&unlocked].instant_locked, "no lock was heard");
+        assert!(
+            !out_of_block_stays_locked([false, false, false, false]),
+            "no lock evidence keeps it locked"
+        );
     }
 
     fn rec(txid: u8, idx: u32, ts: Option<u64>, amount: i64, tx_type: TxType) -> TxRecord {
@@ -7134,7 +7175,14 @@ mod tests {
                 e.abandoned = abandoned;
                 h.txs.insert(t2.txid(), e);
             });
-            store.truncate(a, 100, &[t1.txid()], &[], ForkRestorations::Reported(&[]));
+            store.truncate(
+                a,
+                100,
+                &[t1.txid()],
+                &[],
+                &[],
+                ForkRestorations::Reported(&[]),
+            );
             store.note_instant_lock(
                 &c.txid(),
                 Some(&[OutPoint::new(t2.txid(), 0)]),
@@ -7168,7 +7216,14 @@ mod tests {
             h.txs
                 .insert(other.txid(), entry(other.clone(), in_block(90, 0)));
         });
-        store.truncate(a, 100, &[t1.txid()], &[], ForkRestorations::Reported(&[]));
+        store.truncate(
+            a,
+            100,
+            &[t1.txid()],
+            &[],
+            &[],
+            ForkRestorations::Reported(&[]),
+        );
         store.note_instant_lock(
             &c.txid(),
             Some(&[OutPoint::new(other.txid(), 0)]),

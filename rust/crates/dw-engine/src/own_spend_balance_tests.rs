@@ -2080,26 +2080,20 @@ fn assert_spent_coin_out(
     assert!(!spendable(engine, session, id, a), "coin control {when}");
     let fee = crate::send::FeeMode::PerKb(1_000);
     let max = (engine.block_on(session.max_spendable(id, CoinSource::Any, fee))).unwrap();
-    if max > 0 {
-        let mut attempts = vec![(max, true, "Max")];
-        if max >= COIN / 2 {
-            attempts.push((COIN / 2, false, "Send"));
-        }
-        for (amount, subtract_fee, what) in attempts {
-            let (_draft, prepared) = prepare(
-                engine,
-                session,
-                id,
-                CoinSource::Any,
-                amount,
-                subtract_fee,
-                &Arc::new(Accept::default()),
-            );
-            let inputs: Vec<OutPoint> = (prepared.unwrap().summary().inputs.iter())
-                .map(|i| i.outpoint)
-                .collect();
-            assert!(!inputs.contains(&a), "{what} {when} spends a: {inputs:?}");
-        }
+    for (amount, subtract_fee, what) in [(max, true, "Max"), (COIN / 2, false, "Send")] {
+        let (_draft, prepared) = prepare(
+            engine,
+            session,
+            id,
+            CoinSource::Any,
+            amount,
+            subtract_fee,
+            &Arc::new(Accept::default()),
+        );
+        let inputs: Vec<OutPoint> = (prepared.unwrap().summary().inputs.iter())
+            .map(|i| i.outpoint)
+            .collect();
+        assert!(!inputs.contains(&a), "{what} {when} spends a: {inputs:?}");
     }
 }
 
