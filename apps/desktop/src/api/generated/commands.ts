@@ -2216,8 +2216,8 @@ export function platformShieldQuote(walletId: string, amount: WithdrawAmount): P
  * quote's: one of the wallet's Core receiving addresses) under `grant`.
  * `exit_of`: the quote's, the held record this move is the exit of.
  */
-export function platformMoveToCore(walletId: string, amount: WithdrawAmount, to: string, exitOf: string | null, grant: string): Promise<MoveToCoreOutcome> {
-  return invoke<MoveToCoreOutcome>("platform_move_to_core", { walletId, amount, to, exitOf, grant });
+export function platformMoveToCore(walletId: string, amount: WithdrawAmount, to: string, exitOf: string | null, grant: string, progressId: number | null): Promise<MoveToCoreOutcome> {
+  return invoke<MoveToCoreOutcome>("platform_move_to_core", { walletId, amount, to, exitOf, grant, progressId });
 }
 
 /**
@@ -2271,8 +2271,8 @@ export function platformFundQuote(walletId: string, amount: FundAmount): Promise
  * "Add from Dash wallet": adds `amount` of the Core balance to the
  * wallet's Platform address under `grant`.
  */
-export function platformFund(walletId: string, amount: FundAmount, grant: string): Promise<PlatformFundOutcome> {
-  return invoke<PlatformFundOutcome>("platform_fund", { walletId, amount, grant });
+export function platformFund(walletId: string, amount: FundAmount, grant: string, progressId: number | null): Promise<PlatformFundOutcome> {
+  return invoke<PlatformFundOutcome>("platform_fund", { walletId, amount, grant, progressId });
 }
 
 /**
@@ -2286,8 +2286,8 @@ export function pendingPlatformFunds(walletId: string): Promise<Array<PendingPla
  * Applies the pending fund lock `txid` under `grant` ("Pending —
  * finish", "Check again").
  */
-export function resumePlatformFund(walletId: string, txid: string, grant: string): Promise<PlatformFundOutcome> {
-  return invoke<PlatformFundOutcome>("resume_platform_fund", { walletId, txid, grant });
+export function resumePlatformFund(walletId: string, txid: string, grant: string, progressId: number | null): Promise<PlatformFundOutcome> {
+  return invoke<PlatformFundOutcome>("resume_platform_fund", { walletId, txid, grant, progressId });
 }
 
 /**
@@ -4200,16 +4200,16 @@ export type CommandArgs = {
   platform_addresses_sync: { walletId: string };
   platform_move_to_core_quote: { walletId: string; amount: WithdrawAmount };
   platform_shield_quote: { walletId: string; amount: WithdrawAmount };
-  platform_move_to_core: { walletId: string; amount: WithdrawAmount; to: string; exitOf: string | null; grant: string };
+  platform_move_to_core: { walletId: string; amount: WithdrawAmount; to: string; exitOf: string | null; grant: string; progressId: number | null };
   platform_cancel_quote: { walletId: string; of: string };
   platform_cancel: { walletId: string; of: string; to: string; grant: string };
   platform_receive_address: { walletId: string };
   platform_send_quote: { walletId: string; to: string; amount: WithdrawAmount; retryOf: string | null };
   platform_send: { walletId: string; operation: string; grant: string };
   platform_fund_quote: { walletId: string; amount: FundAmount };
-  platform_fund: { walletId: string; amount: FundAmount; grant: string };
+  platform_fund: { walletId: string; amount: FundAmount; grant: string; progressId: number | null };
   pending_platform_funds: { walletId: string };
-  resume_platform_fund: { walletId: string; txid: string; grant: string };
+  resume_platform_fund: { walletId: string; txid: string; grant: string; progressId: number | null };
   grant_request: { walletId: string; identity: string; action: GrantAction };
   dispatch_status: { walletId: string; artifact: string };
   resolve_stuck_funding: { walletId: string; step: string; grant: string };

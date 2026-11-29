@@ -1728,7 +1728,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.platform_activity().await.map(drop),
             dp.sync_platform_addresses().await.map(drop),
             dp.move_to_core_quote(WithdrawAmount::All).await.map(drop),
-            dp.move_to_core(WithdrawAmount::All, s(), None, s())
+            dp.move_to_core(WithdrawAmount::All, s(), None, s(), None)
                 .await
                 .map(drop),
             dp.platform_cancel_quote(s()).await.map(drop),

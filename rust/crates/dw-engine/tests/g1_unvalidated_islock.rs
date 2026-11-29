@@ -208,7 +208,7 @@ impl Fixture {
             balances: self.session.balances(&wallet).unwrap().expect("balances"),
             coins: coins
                 .iter()
-                .map(|c| (c.instant_locked, c.confirmations))
+                .map(|c| (c.instant_locked, c.confirmations, c.asset_lock_spendable))
                 .collect(),
             auto_spendable,
         }
@@ -222,8 +222,8 @@ struct View {
     /// Its activity rows: status and whether each counts toward the balance.
     activity: Vec<(TxStatus, bool)>,
     balances: WalletBalances,
-    /// Its coins: `(instant_locked, confirmations)`.
-    coins: Vec<(bool, u32)>,
+    /// Its coins: `(instant_locked, confirmations, asset_lock_spendable)`.
+    coins: Vec<(bool, u32, bool)>,
     /// What a send without coin control may spend.
     auto_spendable: u64,
 }
@@ -250,7 +250,7 @@ fn assert_not_final(view: &View, what: &str) {
             (view.balances.confirmed, view.balances.unconfirmed) != (0, AMOUNT),
             "the balance buckets",
         ),
-        (view.coins != [(false, 0)], "the coin"),
+        (view.coins != [(false, 0, false)], "the coin"),
         (view.auto_spendable != 0, "what a send may spend"),
     ]
     .into_iter()
@@ -281,7 +281,7 @@ fn assert_final(view: &View, what: &str) {
         (AMOUNT, 0),
         "{what}: the balance buckets"
     );
-    assert_eq!(view.coins, [(true, 0)], "{what}: the coin");
+    assert_eq!(view.coins, [(true, 0, true)], "{what}: the coin");
     assert_eq!(view.auto_spendable, AMOUNT, "{what}: what a send may spend");
 }
 

@@ -11,7 +11,7 @@ import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { ShieldedSpendQuote } from "../../api/generated/ShieldedSpendQuote";
 import type { TopUpFromPlatformQuote } from "../../api/generated/TopUpFromPlatformQuote";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
-import { useBackend, useBalance, usePlatformActivity, usePlatformAddresses, usePoolBalances } from "../../api/queries";
+import { assetLockBalance, useBackend, usePlatformActivity, usePlatformAddresses, usePoolBalances, useUtxos } from "../../api/queries";
 import { useDebounced } from "../../app/useDebounced";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
@@ -53,7 +53,7 @@ function useMoveToCore(flow: TopUpFlow, walletId: string) {
 
 /** The sources as the picker shows them, from the balances and the Platform hold. */
 function useSources(walletId: string, network: NetworkInfo, amount: (duffs: number) => string, discreet: boolean) {
-  const balance = useBalance(walletId);
+  const coins = useUtxos(walletId, true);
   const platform = usePlatformAddresses(walletId);
   const activity = usePlatformActivity(walletId);
   const pools = usePoolBalances(walletId);
@@ -61,7 +61,7 @@ function useSources(walletId: string, network: NetworkInfo, amount: (duffs: numb
   const shieldedDuffs = typeof shielded === "number" ? shielded : shielded === "absent" ? null : undefined;
   const hold = platformHold(activity.data);
   const rows = topUpSources({
-    coreDuffs: balance.data?.confirmed,
+    coreDuffs: assetLockBalance(coins.isError ? undefined : coins.data),
     // Holds come from Activity: unread, nothing is known about them yet.
     platform: platform.isError || activity.isError ? "unread" : activity.data === undefined ? undefined : platform.data,
     hold,
