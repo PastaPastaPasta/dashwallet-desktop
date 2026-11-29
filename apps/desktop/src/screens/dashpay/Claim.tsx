@@ -5,7 +5,7 @@
 // is dashpay/claim.ts.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { errorMessage, hasCode } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
@@ -223,6 +223,7 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
   const paste = async () => {
     setBusy(true);
     setProblem(null);
@@ -240,6 +241,7 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
   };
   return (
     <Sheet title={CLAIM_COPY.paste.title} width="small" testId="claim-paste" onClose={onClose}>
+      {scanning ? <InvitationQrScan onClose={() => setScanning(false)} onInvitation={(linkId) => { setScanning(false); onClose(); ui.set({ invitation: { linkId, entry: "join" } }); }} /> : (
       <form
         className="registration-form"
         onSubmit={(e) => {
@@ -268,11 +270,55 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
           <DashButton variant="tintedGray" size="large" type="button" onClick={onClose}>
             {CLAIM_COPY.paste.cancel}
           </DashButton>
+          <DashButton variant="tintedGray" size="large" type="button" data-testid="claim-paste-scan" onClick={() => setScanning(true)}>
+            Scan QR
+          </DashButton>
           <DashButton variant="filledBlue" size="large" type="submit" data-testid="claim-paste-ok" disabled={busy || text.trim() === ""}>
             {CLAIM_COPY.paste.ok}
           </DashButton>
         </div>
       </form>
+      )}
     </Sheet>
+  );
+}
+
+function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onInvitation: (linkId: string) => void }) {
+  const b = useBackend();
+  const [busy, setBusy] = useState<"file" | "screen" | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const read = async (source: "file" | "screen", get: () => Promise<string[] | null>) => {
+    setBusy(source);
+    setProblem(null);
+    try {
+      const texts = await get();
+      for (const text of texts ?? []) {
+        if (!text.trim()) continue;
+        try {
+          const linkId = await b.stashInvitation(text.trim());
+          onInvitation(linkId);
+          return;
+        } catch {
+          // Try the next decoded QR value. The sheet reports one refusal only after all values fail.
+        }
+      }
+      setProblem("The QR code does not contain a valid DashPay invitation.");
+    } catch {
+      setProblem("The QR code could not be read. Try another image.");
+    } finally {
+      setBusy(null);
+    }
+  };
+  useEffect(() => () => { if (busy === "screen") void b.cancelScreenScan().catch(() => undefined); }, [b, busy]);
+  return (
+    <div className="registration-form" data-testid="claim-qr-scan">
+      <p className="sheet-text">Scan an invitation QR code from an image or your screen.</p>
+      {problem && <p className="form-problem" role="alert" data-testid="claim-qr-error">{problem}</p>}
+      <div className="sheet-actions">
+        <DashButton variant="tintedGray" size="large" onClick={onClose}>Back</DashButton>
+        <DashButton variant="tintedGray" size="large" data-testid="claim-qr-file" disabled={busy !== null} onClick={() => void read("file", () => b.scanQrFile())}>Open image…</DashButton>
+        <DashButton variant="filledBlue" size="large" data-testid="claim-qr-screen" disabled={busy !== null} onClick={() => void read("screen", () => b.scanQrScreen())}>{busy === "screen" ? "Reading…" : "Scan screen"}</DashButton>
+      </div>
+    </div>
   );
 }

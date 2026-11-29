@@ -94,6 +94,15 @@ export const home = {
     backup: "Back up",
     backupWhy: "Backing up the recovery phrase is not available yet",
   },
+  invitation: {
+    title: "You have a DashPay invitation",
+    inviter: "Invited by {name}",
+    ready: "Claim it to create your DashPay identity.",
+    claimed: "This invitation has already been claimed.",
+    expired: "This invitation has expired.",
+    claim: "Claim invitation",
+    dismiss: "Dismiss",
+  },
   history: {
     title: "History",
     /** `percent` has one decimal. */

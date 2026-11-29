@@ -11,6 +11,7 @@ import { mark } from "../app/startup";
 import { navigate, openPayForm, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { useBackend, useBalance, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, Icon, NetworkCapsule, VisuallyHidden } from "../components/basics";
 import { historyEmptyCopy, listDisplay, optionalHistorySource, type ListArrival } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
@@ -45,6 +46,7 @@ import { TransferSheet, useTransferPools } from "./TransferSheet";
 import { UnfinishedTransfersCard } from "./UnfinishedTransfersCard";
 import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
+import { SAVED_LINKS_KEY } from "./SavedLinks";
 
 /** dash-qt's overview shows this many recent transactions. */
 const RECENT_COUNT = 5;
@@ -256,6 +258,33 @@ function HomeDashPayCard({ walletId, network }: { walletId: string; network: Net
   return card && <DashPayCard card={card} onAction={onAction} />;
 }
 
+function HomeInvitationCard() {
+  const tr = useT();
+  const b = useBackend();
+  const client = useQueryClient();
+  const links = useQuery({ queryKey: SAVED_LINKS_KEY, queryFn: () => b.stashedLinks(), staleTime: 0 });
+  const invitation = links.data?.filter((link) => link.kind === "invitation").toSorted((a, z) => z.stashedAt - a.stashedAt)[0];
+  const status = useQuery({ queryKey: ["homeInvitation", invitation?.id], queryFn: () => b.invitationStatus(invitation!.id), enabled: invitation !== undefined, retry: false });
+  if (!invitation || !status.data) return null;
+  const state = status.data.kind;
+  const inviter = state === "valid" && status.data.inviter ? status.data.inviter.username ?? status.data.inviter.displayName ?? "a DashPay user" : null;
+  const dismiss = async () => {
+    await b.dismissStashedLink(invitation.id);
+    void client.invalidateQueries({ queryKey: SAVED_LINKS_KEY });
+  };
+  return (
+    <section className="home-invitation-card card-l1" data-testid="home-invitation-card" data-state={state}>
+      <h2 className="home-invitation-title">{tr("home.invitation.title")}</h2>
+      {inviter && <p className="home-invitation-inviter">{tr("home.invitation.inviter", { name: inviter })}</p>}
+      <p className="home-invitation-text">{state === "valid" ? tr("home.invitation.ready") : state === "claimed" ? tr("home.invitation.claimed") : tr("home.invitation.expired")}</p>
+      <div className="card-actions">
+        {state === "valid" && <DashButton variant="filledBlue" data-testid="home-invitation-claim" onClick={() => ui.set({ route: "joinDashPay", invitation: { linkId: invitation.id, entry: "welcome" } })}>{tr("home.invitation.claim")}</DashButton>}
+        <DashButton variant="plainBlue" data-testid="home-invitation-dismiss" onClick={() => void dismiss()}>{tr("home.invitation.dismiss")}</DashButton>
+      </div>
+    </section>
+  );
+}
+
 /** DP3-07 D7: the main identity's frequent contacts (DP3-06's strip); a pick opens Pay with
  * that contact selected, as the contact pane's Pay does. Nothing without an owner. */
 function HomeFrequent({ walletId }: { walletId: string }) {
@@ -371,6 +400,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <ShieldedClosedNotice walletId={walletId} />
         <UpgradeReplayNotice walletId={walletId} />
         <ProtocolAdvisoryBanner network={network} />
+        <HomeInvitationCard />
         <DroppedNoticeBanner walletId={walletId} network={network} />
         <ExportStagingBanner />
         <RatesConsentCard network={network} />
