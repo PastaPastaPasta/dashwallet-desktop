@@ -1375,7 +1375,8 @@ pub struct ExportAddress {
     pub used: bool,
 }
 
-/// Writes a plaintext Dash Core descriptor wallet to `path`.
+/// Builds a plaintext Dash Core descriptor wallet in memory and returns
+/// the serialized SQLite bytes.
 ///
 /// Core opens descriptor wallets as a SQLite database whose `main` table
 /// stores the same serialized records used by the legacy wallet database.
@@ -1419,7 +1420,7 @@ pub fn write_descriptor_wallet(
     let next = [ranges(0), ranges(1), 0];
     let mut records = Vec::<(Vec<u8>, Vec<u8>)>::new();
     let mut flags = Vec::new();
-    flags.extend_from_slice(&(1u64 << 34).to_le_bytes());
+    flags.extend_from_slice(&FLAG_DESCRIPTORS.to_le_bytes());
     records.push((db_key("flags"), flags));
     let mut ids = Vec::new();
     for (i, desc) in descriptors.iter().enumerate() {
