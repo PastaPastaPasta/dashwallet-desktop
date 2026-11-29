@@ -24,6 +24,7 @@ export const components = {
     preparing: "Preparing…",
     failed: "DashPay Desktop could not keep this window out of screenshots and screen sharing, so it will not show or take a recovery phrase.",
     failedKeys: "DashPay Desktop could not keep this window out of screenshots and screen sharing, so it will not take a seed or private key.",
+    unavailable: "Screenshot and screen-recording protection is not available on this platform. Write down your recovery phrase in a safe place and avoid taking screenshots.",
     tryAgain: "Try again",
     label: "Recovery phrase",
     suggestions: "Suggestions",

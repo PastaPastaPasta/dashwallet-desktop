@@ -1,6 +1,6 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { errorMessage, type Backend } from "../api/backend";
+import { errorMessage, hasCode, type Backend } from "../api/backend";
 import type { LockStatus } from "../api/generated/LockStatus";
 import type { LaunchInfo } from "../api/generated/LaunchInfo";
 import type { TxRow } from "../api/generated/TxRow";
@@ -367,13 +367,13 @@ function Shell() {
     const call = ++syncs.current;
     if (!secretShown) ui.set({ protection: "off" });
     else if (ui.get().protection !== "on") ui.set({ protection: "pending" });
-    const settle = (protection: "on" | "failed") => {
+    const settle = (protection: "on" | "failed" | "unavailable") => {
       if (secretShown && call === syncs.current) ui.set({ protection });
     };
     shellSynced.current = shellSynced.current.then(() =>
       backend.shellSync(sync).then(
         () => settle("on"),
-        () => settle("failed"),
+        (e) => settle(hasCode(e, "app.screen_capture_unavailable") ? "unavailable" : "failed"),
       ),
     );
   }, [backend, discreet, canLock, secretShown, protectionTries]);
