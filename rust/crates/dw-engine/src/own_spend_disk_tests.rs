@@ -7200,6 +7200,172 @@ fn closing_retries_a_verified_lock_before_its_backoff_elapses() {
     assert!(history_shows_locked(&session, f.id, f.txid));
 }
 
+/// #1270 case 1: a wallet that starts closed and whose InstantSend
+/// targets could not be indexed still stores a verified lock of its
+/// payment heard while it is closed.
+#[test]
+fn a_failed_closed_wallet_index_still_stores_a_later_verified_lock() {
+    let f = FailedLock::new();
+    f.allow_writes();
+    let a = OutPoint::new(f.paid.txid(), 0);
+    let other = second_wallet(&f.engine, &f.session);
+    f.engine
+        .block_on(f.session.set_load_on_startup(other, true))
+        .unwrap();
+    f.engine
+        .block_on(f.session.set_load_on_startup(f.id, false))
+        .unwrap();
+    f.engine.block_on(f.session.unload_wallet(f.id)).unwrap();
+    crate::history_ops::lock_index_fault::arm(
+        &f.session.data_dir().join(crate::session::WALLET_DB_FILE),
+    );
+    let session = reopen(&f.engine, f.session);
+    assert!(session.live().unwrap().store.is_unloaded(&f.id.0));
+
+    hear_verified_lock(&session, f.txid);
+    lock_reruns_done(&f.engine, &session);
+    assert!(
+        stored_lock(&session, f.id, f.txid),
+        "the lock heard after a failed index is stored"
+    );
+    f.engine.block_on(session.load_wallet(f.id)).unwrap();
+    assert!(history_shows_locked(&session, f.id, f.txid));
+    mined(&f.engine, &session, f.id, TIP, vec![f.paid.clone()]);
+    assert!(!held(&f.engine, &session, f.id).contains(&a));
+    assert!(!spendable(&f.engine, &session, f.id, a));
+}
+
+/// #1270 case 2: a verified lock whose write fails before its retry is
+/// due, and fails again in the close's drain, is stored by the next start.
+#[test]
+fn a_lock_the_close_cannot_store_is_stored_by_the_next_start() {
+    let f = FailedLock::new();
+    let a = OutPoint::new(f.paid.txid(), 0);
+    f.hear(f.txid);
+    assert!(!stored_lock(&f.session, f.id, f.txid));
+
+    let session = reopen(&f.engine, f.session);
+    lock_reruns_done(&f.engine, &session);
+    assert!(
+        stored_lock(&session, f.id, f.txid),
+        "the next start stored the lock the close could not"
+    );
+    assert!(
+        crate::tx_actions::saved_pending_locks(&session.live().unwrap().appdb, f.id).is_empty(),
+        "the stored lock's saved copy is dropped"
+    );
+    assert!(history_shows_locked(&session, f.id, f.txid));
+    mined(&f.engine, &session, f.id, TIP, vec![f.paid.clone()]);
+    assert!(!held(&f.engine, &session, f.id).contains(&a));
+    assert!(!spendable(&f.engine, &session, f.id, a));
+}
+
+/// #1270 case 2: a verified lock whose record lookup fails, in the session
+/// and again in the close's drain, is stored by the next start.
+#[test]
+fn a_lock_whose_lookup_fails_at_close_is_stored_by_the_next_start() {
+    let f = FailedLock::new();
+    f.allow_writes();
+    let a = OutPoint::new(f.paid.txid(), 0);
+    let db = f.session.data_dir().join(crate::session::WALLET_DB_FILE);
+    let hide = |sql: &str| {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.busy_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        conn.execute_batch(sql).unwrap();
+    };
+    hide("ALTER TABLE core_transactions RENAME TO hidden_core_transactions");
+    f.hear(f.txid);
+    assert!(f.session.hub.has_pending_lock(f.id, f.txid));
+
+    let FailedLock {
+        _dir,
+        engine,
+        session,
+        id,
+        paid,
+        txid,
+        ..
+    } = f;
+    drop(session);
+    assert!(
+        engine
+            .block_on(engine.close_network(crate::DashNetwork::Regtest))
+            .unwrap()
+    );
+    hide("ALTER TABLE hidden_core_transactions RENAME TO core_transactions");
+    let session = super::open(&engine);
+    lock_reruns_done(&engine, &session);
+    assert!(
+        stored_lock(&session, id, txid),
+        "the next start stored the lock whose lookup failed at close"
+    );
+    assert!(history_shows_locked(&session, id, txid));
+    mined(&engine, &session, id, TIP, vec![paid]);
+    assert!(!held(&engine, &session, id).contains(&a));
+    assert!(!spendable(&engine, &session, id, a));
+}
+
+/// #1270 case 2: a saved lock of a payment whose record is gone but whose
+/// sent mark stays is stored without its record by the next start.
+#[test]
+fn a_saved_lock_of_a_sent_mark_only_payment_is_stored_by_the_next_start() {
+    let f = FailedLock::new();
+    f.allow_writes();
+    assert!(sent_marks(&f.session, f.id).contains(&f.txid));
+    let lock = InstantLock {
+        txid: f.txid,
+        ..InstantLock::default()
+    };
+    crate::tx_actions::save_pending_lock(&f.session.live().unwrap().appdb, f.id, &lock, false)
+        .unwrap();
+    delete_stored_record(&f.session, f.id, f.txid);
+
+    let session = reopen(&f.engine, f.session);
+    assert!(
+        stored_lock(&session, f.id, f.txid),
+        "the sent mark's saved lock is stored"
+    );
+    assert!(
+        crate::tx_actions::saved_pending_locks(&session.live().unwrap().appdb, f.id).is_empty()
+    );
+}
+
+/// #1270 case 2: a verified lock still waiting for admission when the
+/// network switches, whose drain write fails, is stored by the next start.
+#[test]
+fn a_queued_lock_a_network_switch_cannot_store_is_stored_by_the_next_start() {
+    let f = FailedLock::new();
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *f.session.gate.hold_before_sessions.lock().unwrap() = Some(Arc::clone(&pause));
+    std::thread::scope(|scope| {
+        let _release = crate::held_writes::ReleaseOnDrop(Arc::clone(&pause));
+        let close = scope.spawn(|| {
+            f.engine.block_on(f.engine.close_network_unless_busy::<()>(
+                crate::DashNetwork::Regtest,
+                std::time::Duration::from_secs(10),
+                |_| None,
+            ))
+        });
+        eventually("the network switch pauses admission", || {
+            pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+        });
+        hear_verified_lock(&f.session, f.txid);
+        eventually("the lock worker waits on admission", || {
+            f.session.gate.waiting_on_pause() > 0
+        });
+        pause.release.notify_one();
+        assert!(close.join().unwrap().unwrap());
+    });
+    let session = super::open(&f.engine);
+    lock_reruns_done(&f.engine, &session);
+    assert!(
+        stored_lock(&session, f.id, f.txid),
+        "the next start stored the queued lock"
+    );
+    assert!(history_shows_locked(&session, f.id, f.txid));
+}
+
 #[test]
 fn a_replaced_rival_does_not_discard_a_sent_mark_only_payments_verified_lock() {
     let (_dir, engine, session, id, paid) = wallet_funded_unmined();
