@@ -78,7 +78,7 @@ function ShieldedReadinessCard({ readiness }: { readiness: ShieldedReadiness }) 
           const copy = READINESS_COPY[name];
           return (
             <li key={name} className="join-shielded-check" data-testid={`join-shielded-check-${name}`} data-ready={ok}>
-              <span className="join-shielded-check-title">{copy.title}</span>
+              <span className="join-shielded-check-title">{copy.title}</span>{" "}
               <span className="join-shielded-check-state">{ok ? copy.ready : copy.notReady}</span>
             </li>
           );

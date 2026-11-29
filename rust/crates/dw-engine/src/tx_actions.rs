@@ -2498,6 +2498,41 @@ fn held_settled(core: &ManagedWalletInfo, t: &Txid) -> Option<TxActionRefusal> {
     locked.then_some(TxActionRefusal::InstantLocked)
 }
 
+/// Whether `planned` takes a transaction this wallet's own accounts store
+/// and the history `txs` has not heard of, which spends a transaction the
+/// history holds that this abandon would take and that is not abandoned.
+/// An abandoned parent's unheard child is not that: the abandon already
+/// holds that parent. A payment this app sent (`sent`) is not that either:
+/// its history event can still be queued, and the abandon marks it with its
+/// parent. A contact's spend is not in these accounts, so a payment reached
+/// only through one is not this either.
+fn takes_unheard_own_spend(
+    txs: &HashMap<Txid, TxEntry>,
+    core: &ManagedWalletInfo,
+    root: Txid,
+    planned: &BTreeSet<Txid>,
+    sent: &BTreeSet<Txid>,
+) -> bool {
+    let accounts: Vec<_> = (core.accounts.all_accounts().into_iter())
+        .filter(|a| !a.managed_account_type().is_contact_owned())
+        .collect();
+    planned.iter().any(|t| {
+        if txs.contains_key(t) || sent.contains(t) {
+            return false;
+        }
+        let Some(tx) =
+            (accounts.iter()).find_map(|a| a.transactions().get(t).map(|r| &r.transaction))
+        else {
+            return false;
+        };
+        (tx.input.iter()).any(|input| {
+            let parent = input.previous_output.txid;
+            (parent == root || planned.contains(&parent))
+                && (txs.get(&parent)).is_some_and(|entry| !entry.is_abandoned())
+        })
+    })
+}
+
 /// The transactions out of a block that descend from `root` and are not
 /// InstantSend-locked, every child of an output followed, in the history
 /// `txs` and in key-wallet's records of `core` (which credits a mempool
@@ -3071,13 +3106,19 @@ impl NetworkSession {
             let wm = wm.read().await;
             let infos = wm.get_all_wallet_infos().iter();
             let settled = self.settled_all(infos.map(|(id, i)| (id, &i.core_wallet)), [txid]);
-            let planned = (wm.get_wallet_info(&wallet.0)).map(|i| {
-                let (descendants, _) = (self.hub.history).read(&wallet, |txs| {
-                    unmined_descendants(txs, &i.core_wallet, txid)
-                });
-                let core = &i.core_wallet;
-                self.plan_abandon(wallet, txid, &descendants, &proof, core, &settled)
-            });
+            let planned = match wm.get_wallet_info(&wallet.0) {
+                Some(i) => {
+                    let (descendants, _) = (self.hub.history).read(&wallet, |txs| {
+                        unmined_descendants(txs, &i.core_wallet, txid)
+                    });
+                    let core = &i.core_wallet;
+                    Some(
+                        self.plan_abandon(wallet, txid, &descendants, &proof, core, &settled)
+                            .await,
+                    )
+                }
+                None => None,
+            };
             if let Some(Err(EngineError::TxActionRefused(
                 TxActionRefusal::InstantLocked | TxActionRefusal::Confirmed,
             ))) = planned
@@ -3505,14 +3546,16 @@ impl NetworkSession {
             }) {
                 return Err(EngineError::TxActionRefused(refusal));
             }
-            let (planned, overridden) = self.plan_abandon(
-                wallet,
-                root,
-                &descendants,
-                &proof,
-                &info.core_wallet,
-                &settled,
-            )?;
+            let (planned, overridden) = self
+                .plan_abandon(
+                    wallet,
+                    root,
+                    &descendants,
+                    &proof,
+                    &info.core_wallet,
+                    &settled,
+                )
+                .await?;
             // Repair's abandon of its own locks takes nothing else: no
             // descendant, and no dead parent.
             if !own.is_empty() && (!links.is_empty() || planned.iter().any(|t| !own.contains(t))) {
@@ -5616,11 +5659,28 @@ impl NetworkSession {
         Ok(abandoned)
     }
 
+    /// The txids this app sent ([`load_sent`]), when every mark read. Empty
+    /// when the read failed: an unheard spend is then not treated as this
+    /// app's, so the abandon still refuses it.
+    async fn sent_ids(&self, wallet: WalletId) -> BTreeSet<Txid> {
+        match self.appdb_op(move |db| Ok(load_sent(db, wallet))).await {
+            Ok((marks, true)) => marks.into_keys().collect(),
+            Ok((_, false)) => {
+                tracing::warn!(%wallet, "sent marks did not read; an unheard spend stays refused");
+                BTreeSet::new()
+            }
+            Err(error) => {
+                tracing::warn!(%wallet, %error, "sent marks did not read; an unheard spend stays refused");
+                BTreeSet::new()
+            }
+        }
+    }
+
     /// Plans abandoning `root` and `descendants` on a copy of `core`: the
     /// txids key-wallet would abandon, and the coins the ChainLock
     /// exception releases (`None` without it). Refuses as the abandon
     /// would.
-    fn plan_abandon(
+    async fn plan_abandon(
         &self,
         wallet: WalletId,
         root: Txid,
@@ -5689,6 +5749,23 @@ impl NetworkSession {
             return Err(EngineError::TxActionRefused(
                 TxActionRefusal::SettledDescendant,
             ));
+        }
+        // The walk would take a spend key-wallet stores and the history has
+        // not heard, of a transaction this abandon would take. That spend
+        // may be another device's payment: releasing its coins would offer
+        // one that may still be spent. A payment this app sent is not that
+        // spend: the history may not have heard it yet, and the abandon
+        // marks it with its parent. A settled descendant is the same
+        // refusal, and it does not replace a lock or a confirmation above.
+        if overridden.is_none() {
+            let sent = self.sent_ids(wallet).await;
+            if (self.hub.history).read(&wallet, |txs| {
+                takes_unheard_own_spend(txs, core, root, &planned, &sent)
+            }) {
+                return Err(EngineError::TxActionRefused(
+                    TxActionRefusal::SettledDescendant,
+                ));
+            }
         }
         Ok((planned, overridden))
     }
