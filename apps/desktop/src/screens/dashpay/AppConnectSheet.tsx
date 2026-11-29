@@ -44,7 +44,15 @@ function AppHeader({ flow }: { flow: ConnectFlow }) {
           )}
           <p className="connect-owner" data-testid="connect-owner">
             <span className="detail-label">{t("dashpay.connect.app.owner")}</span>
-            <span className="connect-owner-value">{owner.isPending ? t("dashpay.connect.app.ownerLoading") : owner.data?.names[0] ?? shortId(sheet.appOwner)}</span>
+            <span className="connect-owner-value">
+              {owner.isPending ? (
+                t("dashpay.connect.app.ownerLoading")
+              ) : owner.data?.names[0] ? (
+                <bdi dir="ltr">@{owner.data.names[0]}</bdi>
+              ) : (
+                <bdi dir="ltr">{shortId(sheet.appOwner)}</bdi>
+              )}
+            </span>
           </p>
           <div className="connect-app-id">
             <span className="detail-label">{t("dashpay.connect.app.id")}</span>
