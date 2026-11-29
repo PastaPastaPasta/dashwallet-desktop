@@ -135,9 +135,8 @@ export type PayRecipient = Recipient | ContactRecipient;
 
 export const isContact = (r: PayRecipient): r is ContactRecipient => "contact" in r;
 
-/** Pay ▸ To an address takes more than one recipient (dash-qt's Add Recipient, QT-052). A funds
- * flow still waiting on its funds ruling: on for testnet, regtest and devnet, off on mainnet. */
-export const multiRecipientPay = (network: { kind: string }) => network.kind !== "mainnet";
+/** Pay ▸ To an address takes more than one recipient (dash-qt's Add Recipient, QT-052). */
+export const multiRecipientPay = (_network: { kind: string }) => true;
 
 /** Every recipient of a payment: the form's first, then the added ones (address recipients only). */
 export const recipientsOf = (first: PayRecipient, more: readonly Recipient[]): PayRecipient[] => [first, ...more];

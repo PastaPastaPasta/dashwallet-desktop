@@ -574,8 +574,8 @@ describe("a payment to several recipients (QT-052)", () => {
   const prepared = (over: Partial<PreparedTxSummary> = {}) =>
     summary({ fee: 300, outputs, totalSent: 74_999_700, totalDebit: 75_000_000, externalSent: 74_999_700, ...over });
 
-  it("is off on mainnet only", () => {
-    expect(multiRecipientPay({ kind: "mainnet" })).toBe(false);
+  it("is on for every network", () => {
+    expect(multiRecipientPay({ kind: "mainnet" })).toBe(true);
     expect(multiRecipientPay({ kind: "testnet" })).toBe(true);
     expect(multiRecipientPay({ kind: "regtest" })).toBe(true);
   });

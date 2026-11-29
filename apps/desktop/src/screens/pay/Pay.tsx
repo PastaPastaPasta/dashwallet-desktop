@@ -457,7 +457,6 @@ export function Pay({
                 <DashButton variant="tintedBlue" size="small" data-testid="pay-add-recipient" onClick={() => setMore((rows) => [...rows, { id: nextRow.current++, recipient: null, amount: null, settled: true, subtractFee: false }])}>
                   {t("pay.more.add")}
                 </DashButton>
-                <span className="field-hint" data-testid="pay-add-recipient-note">{t("pay.more.testnetOnly")}</span>
               </div>
             )}
             {!platform && !balance.active && (

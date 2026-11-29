@@ -6,8 +6,8 @@ import { PAYEE } from "./wallet";
 
 // QT-052 on the fixture: Add recipient pays several addresses in one transaction; the confirm sheet
 // lists each with what it receives; one recipient at most subtracts the fee; the signed transaction
-// pays each exactly that (src/fixture/send.ts). Testnet only (`multiRecipientPay`): mainnet shows
-// no Add recipient. DW_ROUTE_SHOTS=<dir> (scripts/e2e-docker.sh) also writes the shots there.
+// pays each exactly that (src/fixture/send.ts). DW_ROUTE_SHOTS=<dir> (scripts/e2e-docker.sh) also
+// writes the shots there.
 
 const SECOND = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const shots = process.env.DW_ROUTE_SHOTS;
@@ -71,7 +71,7 @@ for (const theme of THEMES)
     expect(errors).toEqual([]);
   });
 
-test("a removed row leaves the payment, a refused row says so, and mainnet has no Add recipient", async ({ page }) => {
+test("a removed row leaves the payment, a refused row says so, and mainnet has Add recipient", async ({ page }) => {
   await open(page);
   await page.getByTestId("pay-address").fill(PAYEE);
   await page.getByTestId("pay-amount").fill("0.1");
@@ -103,5 +103,5 @@ test("a removed row leaves the payment, a refused row says so, and mainnet has n
   await page.getByTestId("toolbar").waitFor();
   await page.getByTestId("sidebar-pay").click();
   await expect(page.getByTestId("pay-address")).toBeVisible();
-  await expect(page.getByTestId("pay-add-recipient")).toHaveCount(0);
+  await expect(page.getByTestId("pay-add-recipient")).toBeVisible();
 });
