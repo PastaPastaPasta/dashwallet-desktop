@@ -41,7 +41,7 @@ export const contacts = {
   enable: {
     title: "Enable DashPay",
     text: "Add the keys DashPay needs to accept contact requests and pay contacts.",
-    textWithFee: "Add the keys DashPay needs to accept contact requests and pay contacts (a fee of about <amount>{fee}</amount> duffs in credits).",
+    textWithFee: "Add the keys DashPay needs to accept contact requests and pay contacts (a fee of about <amount>{fee}</amount>).",
     button: "Enable",
     busy: "Enabling…",
     done: "DashPay is enabled.",
@@ -161,7 +161,7 @@ export const contacts = {
     requestPending: "A contact request to this user is already being sent.",
     self: "This is you.",
     notSynced: "You can send this request once the wallet has synced.",
-    credits: "Not enough credits. Top up your credits and try again.",
+    credits: "Your Platform balance is too low. Top it up and try again.",
     alreadyContact: "You are already contacts.",
     detailsTooLong: "The alias and note are too long.",
     platform: "Could not reach Dash Platform. Try again.",

@@ -291,10 +291,10 @@ test("a reopened sheet whose quote failed offers Try again, which quotes the sam
 
 test("a credit shortfall offers Try again, which checks the balance again", async ({ page }) => {
   await openConnect(page, "credits");
-  await expect(page.getByTestId("connect-quote-error")).toContainText("more in credits");
+  await expect(page.getByTestId("connect-quote-error")).toContainText("more DASH");
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
   await page.getByTestId("connect-quote-retry").click();
-  await expect(page.getByTestId("connect-quote-error")).toContainText("more in credits");
+  await expect(page.getByTestId("connect-quote-error")).toContainText("more DASH");
   await expect(page.getByTestId("connect-quote-retry")).toBeVisible();
   await expect(page.getByTestId("connect-approve")).toBeDisabled();
 });

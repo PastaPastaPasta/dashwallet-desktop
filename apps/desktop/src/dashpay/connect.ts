@@ -21,7 +21,7 @@ import { Model } from "../onboarding/model";
 import { GrantModel } from "../tools/grant";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { dashText, parseDash } from "../masternodes/shared";
-import { creditCount } from "./profile";
+import { platformAmount } from "./profile";
 
 export type ConnectApi = Pick<
   Backend,
@@ -123,7 +123,7 @@ const BY_CODE: Partial<Record<ErrorCode, string>> = {
 };
 
 /** What a refusal says, for the window's network `network` (a directory name). */
-export function connectErrorText(e: unknown, network: string): string {
+export function connectErrorText(e: unknown, network: string, amount: (duffs: number) => string = (duffs) => String(duffs)): string {
   if (!isAppError(e)) return t("dashpay.connect.err.check");
   if (e.code === "platform.restored") return t("dashpay.connect.err.platformRestored");
   if (e.code === "platform.unavailable") return t("dashpay.connect.err.platformUnavailable");
@@ -132,7 +132,7 @@ export function connectErrorText(e: unknown, network: string): string {
   if (e.code === "connect.failed") return failedText(e.data);
   if (e.code === "connect.credits" && e.data?.kind === "credits") {
     const short = BigInt(e.data.needed) - BigInt(e.data.available);
-    return t("dashpay.connect.err.credits", { amount: creditCount(short > 0n ? short : 0n) });
+    return t("dashpay.connect.err.credits", { amount: platformAmount(short > 0n ? short : 0n, amount) });
   }
   return BY_CODE[e.code] ?? t("dashpay.connect.err.check");
 }

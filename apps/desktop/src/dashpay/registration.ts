@@ -17,7 +17,7 @@ import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
 import type { UsernameCheck } from "../api/generated/UsernameCheck";
 import type { UsernameRuleName } from "../api/generated/UsernameRuleName";
 import { waitText } from "../onboarding/model";
-import { formatLocale, messageTable, t } from "../i18n";
+import { messageTable, t } from "../i18n";
 import { listed } from "../network/choice";
 import { INSTANT_COPY, type TemporaryOutcome } from "./instantOffer";
 import { PAY_WITH_COPY } from "./payWith";
@@ -64,7 +64,7 @@ export const REG_COPY = {
   confirm: withTable(reg("confirm", ["step", "title", "addTitle", "fee", "credits", "contested", "contestedCredits", "quoting", "quoteFailed", "accept", "syncWait", "pay", "register", "back"]), {
     message: (label: string) => t("dashpay.registration.confirm.message", username(label)),
     shortfall: (amount: string) => t("dashpay.registration.confirm.shortfall", { amount }),
-    fromCredits: (credits: string) => t("dashpay.registration.confirm.fromCredits", { credits: new Intl.NumberFormat(formatLocale(undefined)).format(BigInt(credits)) }),
+    fromCredits: (credits: string, amount: (duffs: number) => string) => t("dashpay.registration.confirm.fromCredits", { amount: amount(creditsToDuffs(credits)) }),
     fromPlatform: (total: string, funding: string, fee: string) => t("dashpay.registration.confirm.fromPlatform", { total, funding, fee }),
     shielded: {
       leaves: (denomination: string) => t("dashpay.registration.confirm.shielded.leaves", { denomination }),

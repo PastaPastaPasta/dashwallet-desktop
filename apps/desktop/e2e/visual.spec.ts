@@ -1110,7 +1110,7 @@ for (const theme of THEMES) {
     await shoot(page, "profile-extra-name-step", theme);
 
     await page.getByTestId("registration-next").click();
-    await expect(page.getByTestId("registration-cost")).toContainText("2,000,000,000 credits");
+    await expect(page.getByTestId("registration-cost")).toContainText("0.02 tDASH");
     await page.mouse.move(0, 0);
     await shoot(page, "profile-extra-name-confirm", theme);
 
@@ -1498,6 +1498,32 @@ for (const theme of THEMES) {
       await expect(card).toHaveScreenshot(`${theme}-unfinished-card-${scenario}.png`, SHOT);
     });
   }
+  // The background check of restored transfers: still running (no count, no action), and after it
+  // the transfers the network gave no answer for.
+  for (const [scenario, kind] of [
+    ["recovery-auto-checking", "verifying"],
+    ["recovery-auto-unresolved", "checking"],
+  ] as const) {
+    test(`visual unfinished-card ${scenario} ${theme}`, async ({ page }) => {
+      await page.clock.setFixedTime(FIXTURE_NOW);
+      await page.goto(fixtureUrl(scenario, theme));
+      const card = page.getByTestId("unfinished-card");
+      await expect(card).toHaveAttribute("data-kind", kind);
+      await fontsReady(page);
+      await expect(card).toHaveScreenshot(`${theme}-unfinished-card-${scenario}.png`, SHOT);
+    });
+  }
+  test(`visual unfinished-card recovery-auto-finished ${theme}`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.goto(fixtureUrl("recovery-auto-ready", theme));
+    const card = page.getByTestId("unfinished-card");
+    await expect(card).toHaveAttribute("data-kind", "ready");
+    await card.getByTestId("unfinished-finish").click();
+    await authorize(page);
+    await expect(card).toHaveAttribute("data-kind", "done");
+    await fontsReady(page);
+    await expect(card).toHaveScreenshot(`${theme}-unfinished-card-recovery-auto-finished.png`, SHOT);
+  });
   test(`visual unfinished-sheet recovery-unsupported ${theme}`, async ({ page }) => {
     await page.clock.setFixedTime(FIXTURE_NOW);
     await page.goto(fixtureUrl("recovery-unsupported", theme));
@@ -1618,14 +1644,14 @@ const CONNECTED_APPS: Record<string, { scenario: string; extra?: string; reach: 
     scenario: "dashpay-connected-apps",
     reach: async (page) => {
       await page.getByTestId("connected-app-row").first().getByTestId("connected-app-disconnect").click();
-      await page.getByTestId("disconnect-fee").filter({ hasText: "in credits." }).waitFor();
+      await page.getByTestId("disconnect-fee").filter({ hasText: "DASH." }).waitFor();
     },
   },
   passphrase: {
     scenario: "dashpay-connected-apps",
     reach: async (page) => {
       await page.getByTestId("connected-app-row").first().getByTestId("connected-app-disconnect").click();
-      await page.getByTestId("disconnect-fee").filter({ hasText: "in credits." }).waitFor();
+      await page.getByTestId("disconnect-fee").filter({ hasText: "DASH." }).waitFor();
       await page.getByTestId("disconnect-confirm").click();
       await page.getByTestId("grant-sheet-field").waitFor();
     },
@@ -1634,7 +1660,7 @@ const CONNECTED_APPS: Record<string, { scenario: string; extra?: string; reach: 
     scenario: "dashpay-connected-apps",
     reach: async (page) => {
       await page.getByTestId("connected-app-row").first().getByTestId("connected-app-disconnect").click();
-      await page.getByTestId("disconnect-fee").filter({ hasText: "in credits." }).waitFor();
+      await page.getByTestId("disconnect-fee").filter({ hasText: "DASH." }).waitFor();
       await page.evaluate(() => {
         window.__dwFixture!.world.disconnectOutcome = "notConfirmed";
       });
@@ -1647,7 +1673,7 @@ const CONNECTED_APPS: Record<string, { scenario: string; extra?: string; reach: 
     scenario: "dashpay-connected-apps",
     reach: async (page) => {
       await page.getByTestId("connected-app-row").first().getByTestId("connected-app-disconnect").click();
-      await page.getByTestId("disconnect-fee").filter({ hasText: "in credits." }).waitFor();
+      await page.getByTestId("disconnect-fee").filter({ hasText: "DASH." }).waitFor();
       await page.getByTestId("disconnect-confirm").click();
       await authorize(page);
       await page.getByTestId("connected-apps-done").waitFor();

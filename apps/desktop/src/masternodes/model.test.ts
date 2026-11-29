@@ -175,8 +175,8 @@ describe("pane", () => {
     expect(unavailable(added("owner", "unchecked"))).toBe(short);
     expect(unavailable(added("payout", "key_mismatch"))).toBe(short);
     // An evonode with a matching owner or payout key a dwcli import left can still withdraw its credits.
-    expect(unavailable(added("owner"))).toBe(`${short} You can still withdraw evonode credits with an added owner or payout key.`);
-    expect(unavailable(added("payout"))).toBe(`${short} You can still withdraw evonode credits with an added owner or payout key.`);
+    expect(unavailable(added("owner"))).toBe(`${short} You can still withdraw evonode rewards with an added owner or payout key.`);
+    expect(unavailable(added("payout"))).toBe(`${short} You can still withdraw evonode rewards with an added owner or payout key.`);
   });
 
   it("splits 30 days of payouts into attributed and flagged, each with its txids", () => {
