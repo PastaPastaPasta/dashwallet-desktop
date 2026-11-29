@@ -3,14 +3,14 @@
 // CoinJoin cards (DP1-08, U-06), the frequent contacts
 // (DP3-07), then the recent history in day-group cards.
 
-import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import type { Balances } from "../api/generated/Balances";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import type { TxRow } from "../api/generated/TxRow";
 import { mark } from "../app/startup";
 import { navigate, openPayForm, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
-import { useBackend, useBalance, useHeroSync, useHistory, usePoolBalances, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
+import { useBackend, useBalance, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { AmountText, DashButton, Icon, NetworkCapsule, VisuallyHidden } from "../components/basics";
 import { historyEmptyCopy, listDisplay, type ListArrival } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
@@ -23,6 +23,8 @@ import { useDisplay } from "../format/display";
 import { RatesConsentCard } from "../fiat/consent";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
+import { heldActivities, mergeActivity, platformRow, shieldedRow } from "../history/sourceRows";
+import { decorateActivityRow, pendingShieldDispatches } from "./Transactions";
 import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { CoinJoinCard } from "./coinjoin/CoinJoinCard";
@@ -302,8 +304,21 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const { arrival, recheck } = useWalletCatchUp(walletId);
   const hero = useHeroSync(walletId);
   const recent = useHistory(walletId, RECENT_FILTER, RECENT_COUNT);
+  const platform = usePlatformActivity(walletId);
+  const shielded = useShieldedHistory(walletId);
+  const shieldedStatus = useShieldedStatus(walletId);
+  const pendingShields = useMemo(
+    () => pendingShieldDispatches(shieldedStatus.data, shieldedStatus.isError),
+    [shieldedStatus.data, shieldedStatus.isError],
+  );
+  const extra = useMemo(() => {
+    const held = heldActivities(shieldedStatus.isError ? undefined : shieldedStatus.data);
+    return [...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...(shielded.data ?? []).map((a) => shieldedRow(a, held))];
+  }, [platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError]);
   const discreet = useUi((s) => s.discreet);
-  const rows = recent.data?.pages[0]?.rows ?? [];
+  const coreRows = recent.data?.pages[0]?.rows ?? [];
+  const rows = useMemo(() => mergeActivity(coreRows, false, extra).slice(0, RECENT_COUNT), [coreRows, extra]);
+  const decorate = (row: TxRow) => decorateActivityRow(row, pendingShields);
   const ctx = useRowContext(network);
   const historyList = listDisplay({
     rowCount: rows.length,
@@ -389,7 +404,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
           <HistoryEmpty arrival="settled" recheck={recheck} />
         ) : (
           <>
-            <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" />
+            <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" decorate={decorate} />
             <div className="see-all" data-testid="see-all">
               <DashButton variant="plainBlue" size="medium" onClick={() => navigate("activity")}>
                 {tr("home.history.seeAll")}
