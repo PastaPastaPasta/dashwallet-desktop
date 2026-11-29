@@ -35,6 +35,7 @@ function utxo(n: number, amount: number, patch: Partial<Utxo> = {}): Utxo {
     spendable: true,
     excluded: null,
     pendingUnproven: false,
+    assetLockSpendable: true,
     ...patch,
   };
 }

@@ -1505,6 +1505,7 @@ fn a_finish_without_platform_holds_platform_funds_until_platform_is_checked() {
                 "x".into(),
                 Some("cancel-of-move-1-0-at-1-1".into()),
                 g4.clone(),
+                None,
             ))
             .err()
             .map(|e| e.code()),
@@ -1809,16 +1810,24 @@ fn without_platform_every_platform_funds_flow_is_refused_up_front() {
         amount(),
         "x".into(),
         None,
-        g.clone()
+        g.clone(),
+        None
     ));
     call!("platform_cancel", |g| dp.platform_cancel(
         "move-1-0".into(),
         "x".into(),
         g.clone()
     ));
-    call!("platform_fund", |g| dp.platform_fund(fund(), g.clone()));
-    call!("resume_platform_fund", |g| dp
-        .resume_platform_fund(txid.clone(), g.clone()));
+    call!("platform_fund", |g| dp.platform_fund(
+        fund(),
+        g.clone(),
+        None
+    ));
+    call!("resume_platform_fund", |g| dp.resume_platform_fund(
+        txid.clone(),
+        g.clone(),
+        None
+    ));
     call!("top_up", |g| dp.top_up(ident.clone(), COIN / 10, g.clone()));
     call!("resume_top_up", |g| dp
         .resume_top_up(txid.clone(), g.clone()));

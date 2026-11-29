@@ -12,7 +12,6 @@ import type { GrantRequest } from "../api/generated/GrantRequest";
 import type { ShieldedPendingReason } from "../api/generated/ShieldedPendingReason";
 import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome";
 import type { ShieldOutcome } from "../api/generated/ShieldOutcome";
-import type { AppEvent } from "../api/generated/AppEvent";
 import type { MoveStage } from "../api/generated/MoveStage";
 import { coreMaxRefusal, fundAmount, SHIELDED_CODES } from "../api/pending";
 import { RESCAN_TEXT } from "../app/rescan";
@@ -25,6 +24,7 @@ import { spendsOffRefusal, spendsOffText } from "./spends";
 import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
 import { toastPendingShieldedSpend, toastPendingTransfer, toastTransferFailure } from "../transfer/dispatch";
 import { platformHoldText } from "../api/platformHold";
+import { moveSteps, type MoveProgressEvent, type MoveProgressUpdate, type MoveStep } from "../transfer/progress";
 
 export type ShieldedApi = Pick<
   Backend,
@@ -48,9 +48,6 @@ export type ShieldedRequest =
 export type ShieldedStep = "form" | "confirm" | "running" | "done" | "refused";
 
 export type ShieldedResult = { kind: "shield"; outcome: ShieldOutcome } | { kind: "spend"; outcome: ShieldedSpendOutcome };
-
-type MoveProgress = Pick<Extract<AppEvent, { kind: "moveProgress" }>, "progressId" | "stage" | "status">;
-type MoveStep = { stage: MoveStage; state: "upcoming" | "current" | "done" | "waiting" } | { stage: MoveStage; state: "failed"; code: string };
 
 const SPEND_STAGES: readonly MoveStage[] = ["checkTransfer", "shieldedProof", "platformSubmission", "refreshShielded"];
 const SHIELD_STAGES: readonly MoveStage[] = ["checkTransfer", "coreAssetLock", "shieldedProof", "platformSubmission", "refreshShielded"];
@@ -464,7 +461,7 @@ export class ShieldedFlow extends Model {
   running = false;
   readonly grants: GrantModel;
   private progressId: number | undefined;
-  private progress: MoveProgress | null = null;
+  private progress: MoveProgressUpdate | null = null;
   private progressInterrupted = false;
 
   constructor(
@@ -495,17 +492,10 @@ export class ShieldedFlow extends Model {
     if (this.step === "form" || this.step === "confirm" || !this.progress) return [];
     const { stage, status } = this.progress;
     if (status.kind === "running" && this.displayStep === "done") return [];
-    const stages = moveStages(this.kind);
-    const current = stages.indexOf(stage);
-    return stages.map((step, index) => {
-      if (index < current || status.kind === "done") return { stage: step, state: "done" };
-      if (index > current) return { stage: step, state: "upcoming" };
-      if (status.kind === "failed") return { stage: step, state: "failed", code: status.code };
-      return { stage: step, state: status.kind === "pending" ? "waiting" : "current" };
-    });
+    return moveSteps(moveStages(this.kind), stage, status);
   }
 
-  recordProgress(progress: MoveProgress) {
+  recordProgress(progress: MoveProgressUpdate) {
     if (progress.progressId !== this.progressId || !moveStages(this.kind).includes(progress.stage)) return;
     this.progress = progress;
     this.changed();
@@ -677,7 +667,7 @@ export class ShieldedFlow extends Model {
 
 const flows = new Map<string, ShieldedFlow>();
 
-export function recordMoveProgress(event: Extract<AppEvent, { kind: "moveProgress" }>) {
+export function recordMoveProgress(event: MoveProgressEvent) {
   flows.get(event.walletId)?.recordProgress(event);
 }
 

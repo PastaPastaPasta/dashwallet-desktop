@@ -177,9 +177,6 @@ export const TRANSFER_COPY = {
   get platformInactive() {
     return t("transfer.platformInactive");
   },
-  get noCoreBalance() {
-    return t("transfer.noCoreBalance");
-  },
   get loading() {
     return t("transfer.loading");
   },
@@ -214,7 +211,7 @@ export const TRANSFER_COPY = {
 
 /** What the sheet knows of the balances, from the reads the Home cards use. */
 export interface Pools {
-  /** The Dash wallet's balance in duffs; `null` while it is not read. */
+  /** Dash wallet funds eligible for asset locks; `null` until known. */
   core: number | null;
   /** The duffs of coins that enable Core Max, including arriving coins locked in Coin Selection.
    * `null` while loading and `undefined` when the coin list can't be read and the balance decides. */
@@ -230,6 +227,15 @@ export interface Pools {
   platform: { duffs: number | null; dust: boolean; dustText: string; block: MoveBlock | null; waitingText: string; mainnet?: MainnetOff } | null | undefined;
   /** The wallet's Core sync is running and not caught up: a shield's funding waits for it. */
   coreSyncing?: boolean;
+}
+
+export function coreUnavailable(pools: Pools): string | null {
+  if (pools.core !== 0 || !pools.coreCoinRows) return null;
+  const coins = pools.coreCoinRows;
+  if (pools.mixed?.duffs || pools.mixed?.mixing || coins.some((c) => c.coinjoinDenominated)) return t("transfer.mixedCore");
+  if (coins.some((c) => c.reserved || c.userLocked || c.pendingUnproven || c.excluded !== null)) return t("transfer.heldCore");
+  if (coins.some((c) => c.confirmations === 0 && !c.instantLocked)) return t("transfer.confirmingCore");
+  return t(coins.length ? "transfer.noCoreAvailable" : "transfer.noCoreBalance");
 }
 
 /** Set where this version keeps the Platform addresses' funds paths off (mainnet). `held`: payments or
