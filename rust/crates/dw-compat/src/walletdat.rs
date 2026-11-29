@@ -285,6 +285,7 @@ struct Gather {
     key_pubs: Vec<Vec<u8>>,
     /// A `key` or `wkey` record was read.
     plain_key: bool,
+    plain_key_count: usize,
 }
 
 /// The records of a wallet.dat an import uses, not yet decrypted.
@@ -1019,6 +1020,7 @@ fn finish(w: &mut SqliteWallet, gather: Gather) -> Result<(), WalletDatError> {
         hd_pubs,
         key_pubs,
         plain_key,
+        ..
     } = gather;
     for (address, label) in names {
         note_network(w, &address)?;
@@ -1263,10 +1265,17 @@ fn parse_record(
             g.key_pubs.push(pubkey.clone());
             if kind == b"ckey" {
                 w.crypted_keys.push(CryptedKey { pubkey, secret });
-            } else if !plain_key_matches(&pubkey, &secret) {
-                return Err(corrupt("private key does not match its public key"));
             } else {
+                if g.plain_key_count >= MAX_PLAIN_KEYS {
+                    return Err(WalletDatError::Unsupported(format!(
+                        "more than {MAX_PLAIN_KEYS} standalone private keys cannot be inspected"
+                    )));
+                }
+                if !plain_key_matches(&pubkey, &secret) {
+                    return Err(corrupt("private key does not match its public key"));
+                }
                 g.plain_key = true;
+                g.plain_key_count += 1;
             }
         }
         b"wkey" => {
@@ -1276,11 +1285,17 @@ fn parse_record(
             let _created = v.i64().ok_or_else(|| bad("wkey"))?;
             let _expires = v.i64().ok_or_else(|| bad("wkey"))?;
             let _comment = v.bytes().ok_or_else(|| bad("wkey"))?;
+            if g.plain_key_count >= MAX_PLAIN_KEYS {
+                return Err(WalletDatError::Unsupported(format!(
+                    "more than {MAX_PLAIN_KEYS} standalone private keys cannot be inspected"
+                )));
+            }
             if !plain_key_matches(&pubkey, secret) {
                 return Err(corrupt("private key does not match its public key"));
             }
             g.key_pubs.push(pubkey);
             g.plain_key = true;
+            g.plain_key_count += 1;
         }
         b"keymeta" => {
             let _pubkey = k.bytes().ok_or_else(|| bad("keymeta"))?;
@@ -1363,6 +1378,10 @@ pub const MAX_LOCKED_OUTPOINTS: usize = 10_000;
 /// The most address-book labels (`name`) or purposes (`purpose`) a wallet
 /// may have.
 pub const MAX_ADDRESS_BOOK_ENTRIES: usize = 50_000;
+
+/// The most standalone private keys inspected from a legacy wallet. Each
+/// record requires an elliptic-curve multiplication to verify its public key.
+pub const MAX_PLAIN_KEYS: usize = 10_000;
 
 fn parse_hdchain(v: &mut Reader<'_>) -> Result<LegacyChain, WalletDatError> {
     let _version = v.i32().ok_or_else(|| corrupt("hdchain record"))?;
@@ -1644,6 +1663,36 @@ mod tests {
                 "{kind}: {over:?}"
             );
         }
+    }
+
+    /// Standalone private keys are capped before the importer performs the
+    /// elliptic-curve multiplication that checks each key against its public
+    /// key. The cap also applies to `wkey` records through the same counter.
+    #[test]
+    fn too_many_plain_keys_are_refused_before_the_next_key_is_checked() {
+        let secret = [0x42u8; 32];
+        let pubkey = compressed(&secret);
+        let der = der_of(&secret);
+        let mut records = Vec::with_capacity(MAX_PLAIN_KEYS + 1);
+        for _ in 0..MAX_PLAIN_KEYS {
+        records.push(Ok((db_key_pub("key", &pubkey), {
+                let mut value = Vec::new();
+                ser_bytes(&mut value, &der);
+                value
+        })));
+        }
+        // If the cap were checked after validation, this malformed public key
+        // would report a key mismatch instead of the bounded-work refusal.
+        records.push(Ok((db_key_pub("key", &[0x01]), {
+            let mut value = Vec::new();
+            ser_bytes(&mut value, &der);
+            value
+        })));
+        let error = SqliteWallet::from_records(records).unwrap_err();
+        assert!(
+            matches!(error, WalletDatError::Unsupported(detail) if detail.contains("standalone private keys")),
+            "{error:?}"
+        );
     }
 
     #[test]
