@@ -7,6 +7,7 @@ import { creditsToDuffs } from "../api/pending";
 import { usePlatformActivity, usePlatformMoveQuote } from "../api/queries";
 import { navigate, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
+import { MoveSteps } from "../components/MoveSteps";
 import { useDisplay } from "../format/display";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
 import { useModel } from "../onboarding/model";
@@ -139,26 +140,32 @@ export function MoveBody({ flow, walletId, network, block }: { flow: PlatformMov
   const failed = outcome?.state === "failed" && !row?.mayLand && (flow.exitOf === null || row?.state === "failed");
   // What the move was the exit of, which the outcome names.
   const copy = outcome ? moveOutcomeCopy(outcome, failed, credits, amount, moveExit(activity.data, flow.exitOf)) : null;
+  const settledStage = step !== "done" || outcome?.winnerKnown === false ? undefined : outcome?.state === "done" ? "done" : failedId !== null ? "failed" : undefined;
+  const steps = flow.moveSteps(settledStage);
+  const failedStage = steps.some((stage) => stage.state === "failed");
+  const refusal = step === "refused" ? moveErrorText(flow.error, credits, activity.data, flow.exitOf) : "";
   return (
     <div data-testid="platform-move-body" data-step={step}>
       {step === "confirm" && <ConfirmStep flow={flow} walletId={walletId} credits={credits} amount={amount} block={block} />}
       {step === "running" && (
-        <div role="status" className="topup-running">
-          <p className="topup-title">
-            {C.running.title}
-            <span className="spinner" aria-hidden="true" />
-          </p>
-          <p className="sheet-text">{C.running.text}</p>
+        <div className="topup-running">
+          <div role="status">
+            <p className="topup-title">
+              {C.running.title}
+              {!steps.length && <span className="spinner" aria-hidden="true" />}
+            </p>
+            <p className="sheet-text">{C.running.text}</p>
+          </div>
+          <MoveSteps steps={steps} testId="platform-move-progress" />
         </div>
       )}
       {step === "done" && copy && (
-        <div role="status">
-          <p className="topup-title" data-testid="platform-move-outcome-title">
-            {copy.title}
-          </p>
-          <p className="sheet-text" data-testid="platform-move-outcome-text">
-            {copy.text}
-          </p>
+        <div>
+          <div role="status">
+            <p className="topup-title" data-testid="platform-move-outcome-title">{copy.title}</p>
+            {!failedStage && <p className="sheet-text" data-testid="platform-move-outcome-text">{copy.text}</p>}
+          </div>
+          <MoveSteps steps={steps} testId="platform-move-progress" refusal={failedStage ? { text: copy.text, testId: "platform-move-outcome-text" } : undefined} />
           <div className="sheet-actions">
             <DashButton variant="filledBlue" size="large" data-testid="platform-move-done" onClick={() => flow.close()}>
               {C.close}
@@ -168,9 +175,8 @@ export function MoveBody({ flow, walletId, network, block }: { flow: PlatformMov
       )}
       {step === "refused" && (
         <>
-          <p className="form-problem" role="alert" data-testid="platform-move-refusal">
-            {moveErrorText(flow.error, credits, activity.data, flow.exitOf)}
-          </p>
+          <MoveSteps steps={steps} testId="platform-move-progress" refusal={{ text: refusal, testId: "platform-move-refusal" }} />
+          {!failedStage && <p className="form-problem" role="alert" data-testid="platform-move-refusal">{refusal}</p>}
           <div className="sheet-actions">
             {moveCanRetry(flow.error) && (
               <DashButton variant="tintedGray" size="large" data-testid="platform-move-refused-back" onClick={() => flow.back()}>
