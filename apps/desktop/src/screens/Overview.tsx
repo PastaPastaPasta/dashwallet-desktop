@@ -49,10 +49,15 @@ import { t, useT } from "../i18n";
 /** dash-qt's overview shows this many recent transactions. */
 const RECENT_COUNT = 5;
 const RECENT_FILTER: HistoryFilter = { categories: [], text: null, sort: "newestFirst" };
+const POOL_INFO = {
+  core: { get title() { return t("home.poolInfo.core.title"); }, get text() { return t("home.poolInfo.core.text"); } },
+  shielded: { get title() { return t("home.poolInfo.shielded.title"); }, get text() { return t("home.poolInfo.shielded.text"); } },
+  platform: { get title() { return t("home.poolInfo.platform.title"); }, get text() { return t("home.poolInfo.platform.text"); } },
+} as const;
 
 
 /** `amount` null: the read failed, shown as "—" with no unit; `undefined`: still being read. */
-function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode }) {
+function BreakdownCell({ title, description, subtitle, detail, amount, unitName, testId, fiat, onOpen }: { title: string; description: string; subtitle: string; detail: string; amount: string | null | undefined; unitName: string; testId: string; fiat: ReactNode; onOpen: () => void }) {
   const tr = useT();
   const detailId = useId();
   const [dismissed, setDismissed] = useState(false);
@@ -60,15 +65,22 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
     <div
       className="breakdown-cell"
       data-testid={testId}
-      role="group"
+      role="button"
       aria-label={title}
       aria-description={description}
       aria-describedby={detail ? detailId : undefined}
-      tabIndex={detail ? 0 : undefined}
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen();
+        }
+        if (e.key === "Escape") setDismissed(true);
+      }}
       data-dismissed={dismissed || undefined}
       onFocus={() => setDismissed(false)}
       onPointerEnter={() => setDismissed(false)}
-      onKeyDown={(e) => { if (e.key === "Escape") setDismissed(true); }}
     >
       <span className="breakdown-title">{title}</span>
       {amount === null || amount === undefined ? (
@@ -132,6 +144,8 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const held = balances ? heldLine(balances, fmt) : "";
   const digits = home ? heroDigits(fmt(home.total)) : null;
   const fiat = useFiat();
+  const [infoPool, setInfoPool] = useState<"core" | "shielded" | "platform" | null>(null);
+  const info = infoPool ? POOL_INFO[infoPool] : null;
   return (
     <section className="hero" data-testid="hero" aria-label={tr("home.hero.label")}>
       {network.kind === "mainnet" ? <span className="network-capsule-slot" /> : <NetworkCapsule network={network} testId="hero-capsule" />}
@@ -182,6 +196,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
                   unitName={unit}
                   testId={`breakdown-${row.pool}`}
                   fiat={known(reading) && <FiatLine fiat={fiat} duffs={reading} hidden={discreet} className="breakdown-fiat" testId={`breakdown-${row.pool}-fiat`} />}
+                  onOpen={() => setInfoPool(row.pool)}
                 />
               </Fragment>
             );
@@ -189,8 +204,24 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
         </div>
       )}
       {held && balances && <HeldLine text={held} walletId={walletId} awaiting={balances.heldAwaiting} />}
+      {infoPool && info && (
+        <Sheet title={info.title} width="small" testId="balance-info-sheet" onClose={() => setInfoPool(null)}>
+          <p className="sheet-text" data-testid="balance-info-text">{info.text}</p>
+          {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit) && (
+            <p className="field-hint" data-testid="balance-info-status">
+              {detailForPool(infoPool, balances, shieldedHold, shieldedPendingCredits, platformHold, fmt, unit)}
+            </p>
+          )}
+        </Sheet>
+      )}
     </section>
   );
+}
+
+function detailForPool(pool: "core" | "shielded" | "platform", balances: Balances | null, shieldedHold: ShieldedHold | null, shieldedPendingCredits: string, platformHold: ReturnType<typeof usePlatformHold>, fmt: (duffs: number) => string, unit: string): string {
+  if (pool === "core") return balances ? coreDetails(balances, fmt) : "";
+  if (pool === "shielded") return shieldedDetails(shieldedHold, (duffs) => `${fmt(duffs)} ${unit}`, shieldedPendingCredits);
+  return platformSubtitle(platformHold.activity.data, platformHold.block);
 }
 
 /** The hero's fiat line and what is said about prices (MP-01): nothing on test networks or with
