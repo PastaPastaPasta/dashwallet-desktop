@@ -11,7 +11,7 @@ import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { Sheet } from "../../components/sheet";
-import { bindingText, ConnectFlow, connectErrorText, criticalText, expiryDays, limitText, quotedLimit, tokenCostText } from "../../dashpay/connect";
+import { bindingText, CONNECT_STEPS, ConnectFlow, connectErrorText, criticalText, expiryDays, limitText, quotedLimit, tokenCostText, type ConnectStepsState } from "../../dashpay/connect";
 import { creditCount } from "../../dashpay/profile";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -231,20 +231,31 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: string }) {
   );
 }
 
-const STEPS = ["keys", "confirm", "send"] as const;
-
-/** The approval's steps, display only: it is one call, so the first shows while it runs. */
-function Steps({ at }: { at: (typeof STEPS)[number] }) {
+/** The approval's live steps, driven by engine `appConnectProgress` events. */
+export function ConnectSteps({ steps }: { steps: ConnectStepsState }) {
   const t = useT();
-  const step = { keys: t("dashpay.connect.step.keys"), confirm: t("dashpay.connect.step.confirm"), send: t("dashpay.connect.step.send") };
+  const label = { keys: t("dashpay.connect.step.keys"), confirm: t("dashpay.connect.step.confirm"), send: t("dashpay.connect.step.send") };
+  const active = CONNECT_STEPS.find((s) => steps[s] === "active");
   return (
-    <ol className="connect-steps" role="status" data-testid="connect-steps" data-step={at}>
-      {STEPS.map((s) => (
-        <li key={s} className="connect-step" data-current={s === at || undefined}>
-          {s === at && <span className="spinner" aria-hidden="true" />}
-          <span>{step[s]}</span>
-        </li>
-      ))}
+    <ol className="connect-steps" aria-live="polite" data-testid="connect-steps" data-step={active}>
+      {CONNECT_STEPS.map((s) => {
+        const state = steps[s];
+        return (
+          <li
+            key={s}
+            className="connect-step"
+            data-testid={`connect-step-${s}`}
+            data-state={state}
+            data-current={state === "active" || undefined}
+            aria-current={state === "active" ? "step" : undefined}
+          >
+            <span className="connect-step-mark" aria-hidden="true">
+              {state === "active" ? <span className="spinner" /> : state === "done" ? "✓" : "○"}
+            </span>
+            <span>{label[s]}</span>
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -295,9 +306,8 @@ function Body({ flow, network }: { flow: ConnectFlow; network: string }) {
     case "sheet":
       return <SheetStep flow={flow} network={network} />;
     case "approving":
-      return <Steps at="keys" />;
     case "sending":
-      return <Steps at="send" />;
+      return <ConnectSteps steps={flow.steps} />;
     case "sendFailed":
       return (
         <>

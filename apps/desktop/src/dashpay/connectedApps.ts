@@ -47,8 +47,8 @@ export function useConnectedApps(walletId: string, identity: string | null) {
   });
 }
 
-function asBinding(key: ConnectedAppKey): ConnectBinding {
-  return { index: 0, primary: true, level: key.level, scope: key.scope };
+function asBinding(key: ConnectedAppKey): Pick<ConnectBinding, "level" | "scope"> {
+  return { level: key.level, scope: key.scope };
 }
 
 /** Scope summary for one still-enabled app session key, reusing the sign-in sheet's wording. */

@@ -34,9 +34,7 @@ test("the sheet shows the App ID, the app's unverified name and where it returns
   await expect(rows.nth(0).getByTestId("connect-critical")).toHaveCount(0);
   await expect(rows.nth(1).getByTestId("connect-critical")).toHaveText("This key has critical access: within what it covers, it can do anything your identity can.");
   await expect(rows.nth(2).getByTestId("connect-critical")).toContainText("The funding limit doesn't cap tokens.");
-  await expect(rows.nth(0).getByTestId("connect-token-cost")).toHaveText(
-    "Saving documents with this key can also spend tokens your identity holds, if the contract charges tokens for them. The funding limit doesn't apply to tokens.",
-  );
+  await expect(rows.nth(0).getByTestId("connect-token-cost")).toHaveCount(0);
   await expect(rows.nth(1).getByTestId("connect-token-cost")).toHaveCount(0);
   await expect(rows.nth(2).getByTestId("connect-token-cost")).toHaveCount(0);
   await expect(page.getByTestId("connect-encryption")).toContainText("An encryption key for the app");
@@ -97,6 +95,61 @@ test("Approve takes the passphrase, adds the keys and offers the way back", asyn
   expect(errors).toEqual([]);
 });
 
+test("Approve advances each progress step from pending to active to done in order", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await openConnect(page, "slowSteps");
+  await quoted(page);
+
+  await page.evaluate(() => {
+    const seen: Array<{ states: string; step: string | null; at: number }> = [];
+    const snap = () => {
+      const list = document.querySelector('[data-testid="connect-steps"]');
+      if (!list) return;
+      const ids = ["keys", "confirm", "send"];
+      const states = ids.map((s) => list.querySelector(`[data-testid="connect-step-${s}"]`)?.getAttribute("data-state") ?? null);
+      if (states.every((s) => s !== null)) {
+        const line = states.join(",");
+        const step = list.getAttribute("data-step");
+        const prev = seen[seen.length - 1];
+        if (!prev || prev.states !== line || prev.step !== step) {
+          seen.push({ states: line, step, at: performance.now() });
+        }
+      }
+    };
+    (window as unknown as { __connectStepsSeen?: typeof seen }).__connectStepsSeen = seen;
+    const observer = new MutationObserver(snap);
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state", "data-step"] });
+  });
+
+  await page.getByTestId("connect-approve").click();
+  await authorize(page);
+
+  await expect(page.getByTestId("connect-steps")).toBeVisible();
+  await expect(page.getByTestId("connect-done")).toHaveText("You're signed in to “Yappr”.");
+  const seen = await page.evaluate(
+    () => (window as unknown as { __connectStepsSeen?: Array<{ states: string; step: string | null; at: number }> }).__connectStepsSeen ?? [],
+  );
+  const expected: Array<{ states: string; step: string | null }> = [
+    { states: "pending,pending,pending", step: null },
+    { states: "active,pending,pending", step: "keys" },
+    { states: "done,active,pending", step: "confirm" },
+    { states: "done,done,active", step: "send" },
+  ];
+  const matched: number[] = [];
+  let cursor = 0;
+  for (const want of expected) {
+    const found = seen.findIndex((s, i) => i >= cursor && s.states === want.states && s.step === want.step);
+    expect(found, `expected ${JSON.stringify(want)} in ${JSON.stringify(seen)} after index ${cursor}`).toBeGreaterThanOrEqual(cursor);
+    matched.push(seen[found]!.at);
+    cursor = found + 1;
+  }
+  // Each step advances live across the delays, not all at once at the end.
+  for (let i = 1; i < matched.length; i++) {
+    expect(matched[i]! - matched[i - 1]!).toBeGreaterThanOrEqual(100);
+  }
+  expect(errors).toEqual([]);
+});
+
 const closeSheet = (page: Page) => page.getByTestId("connect-sheet").locator(".sheet-close").click();
 
 test("a request typed into Open URI has no way back; closing the sheet forgets the request", async ({ page }) => {
@@ -124,9 +177,7 @@ test("on mainnet the sheet signs in like on a test network, with the same warnin
   const rows = sheet.getByTestId("connect-binding");
   await expect(rows.nth(1).getByTestId("connect-critical")).toHaveText("This key has critical access: within what it covers, it can do anything your identity can.");
   await expect(rows.nth(2).getByTestId("connect-critical")).toContainText("The funding limit doesn't cap tokens.");
-  await expect(rows.nth(0).getByTestId("connect-token-cost")).toHaveText(
-    "Saving documents with this key can also spend tokens your identity holds, if the contract charges tokens for them. The funding limit doesn't apply to tokens.",
-  );
+  await expect(rows.nth(0).getByTestId("connect-token-cost")).toHaveCount(0);
   await quoted(page);
   await page.getByTestId("connect-approve").click();
   await authorize(page);

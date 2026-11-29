@@ -82,16 +82,14 @@ test("extra username registration and primary-name chooser: availability, credit
   await page.getByTestId("registration-profile").click();
   await expect(page.getByTestId("page-profile")).toBeVisible();
   await expect(page.getByTestId("profile-username")).toHaveText("@alice");
-  await expect(page.getByTestId("toolbar-chip")).toContainText("@alice");
   await expect(page.getByTestId("profile-name-row")).toHaveCount(2);
   await expect(page.locator('[data-testid="profile-name-row"][data-name="alice"]')).toHaveAttribute("data-primary", "true");
   await expect(page.locator('[data-testid="profile-name-row"][data-name="alice2"]').getByTestId("profile-set-primary")).toBeVisible();
 
-  // Switch primary to @alice2 and verify profile, toolbar chip, Share Username, and persistence across relaunch.
+  // Switch primary to @alice2 and verify profile, Share Username, and persistence across relaunch.
   await page.locator('[data-testid="profile-name-row"][data-name="alice2"]').getByTestId("profile-set-primary").click();
   await expect(page.locator('[data-testid="profile-name-row"][data-name="alice2"]')).toHaveAttribute("data-primary", "true");
   await expect(page.getByTestId("profile-username")).toHaveText("@alice2");
-  await expect(page.getByTestId("toolbar-chip")).toContainText("@alice2");
 
   await page.getByTestId("profile-share").click();
   const shareSheet = page.getByTestId("profile-share-sheet");
@@ -103,7 +101,6 @@ test("extra username registration and primary-name chooser: availability, credit
   await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);
-  await expect(page.getByTestId("toolbar-chip")).toContainText("@alice2");
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
   await expect(page.getByTestId("profile-username")).toHaveText("@alice2");
   await expect(page.locator('[data-testid="profile-name-row"][data-name="alice2"]')).toHaveAttribute("data-primary", "true");

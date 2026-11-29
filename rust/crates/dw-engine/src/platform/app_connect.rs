@@ -51,7 +51,9 @@ use super::lease::session::HeldKey;
 use super::lease::{Lease, SignatureCount};
 use super::requests::{leased, write_permit};
 use super::signers::VaultIdentitySigner;
-use crate::{DashNetwork, EngineError, NetworkSession, WalletId};
+use crate::{
+    ConnectStep, ConnectStepStatus, DashNetwork, EngineError, EngineEvent, NetworkSession, WalletId,
+};
 
 /// What the IdentityUpdate adding the keys may cost, in credits.
 pub(crate) const CONNECT_UPDATE_CREDITS: u64 = 300_000_000;
@@ -472,6 +474,39 @@ pub struct ConnectToken {
     pub position: u16,
 }
 
+/// One token a document write in a binding's scope can charge, with its
+/// highest per-action amount across all checked document types and actions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectTokenCharge {
+    pub token_name: String,
+    /// Maximum per-action amount in the token's base units.
+    pub max_amount: u64,
+    pub decimals: u8,
+}
+
+/// Whether saving documents with a binding's key can spend tokens the
+/// identity holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ConnectTokenCost {
+    /// Proved from the fetched contract(s): no document action in scope can
+    /// charge tokens, and no contract update can add one to this scope.
+    None,
+    /// At least one document action in scope charges tokens, and every charge
+    /// resolved to a named token from the fetched contract(s). `mutable` is
+    /// `true` when a non-read-only whole-contract binding can gain additional
+    /// document types with token costs via a future contract update.
+    Known {
+        charges: Vec<ConnectTokenCharge>,
+        mutable: bool,
+    },
+    /// Document writes may charge tokens, but the exact token name(s) or cap
+    /// could not be established from the fetched contract(s) (fetch or parse
+    /// failure, unfetched external token, mutable whole-contract binding with
+    /// no current costs, or a contract group).
+    Unknown,
+}
+
 /// One auth binding of the request, as the sheet lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectBinding {
@@ -480,6 +515,7 @@ pub struct ConnectBinding {
     pub primary: bool,
     pub level: ConnectLevel,
     pub scope: ConnectScope,
+    pub token_cost: ConnectTokenCost,
 }
 
 /// One of the wallet's identities on the sheet.
@@ -1208,6 +1244,7 @@ pub(crate) async fn sheet(
                 Level::High => ConnectLevel::High,
             },
             scope: scope(&b.bounds, &facts),
+            token_cost: plan::binding_token_cost(&b.bounds, &facts.contracts),
         })
         .collect();
     Ok(ConnectSheet {
@@ -2027,6 +2064,22 @@ async fn same_encryption(
     Ok(())
 }
 
+fn emit_step(
+    session: &NetworkSession,
+    wallet_id: WalletId,
+    request: &str,
+    step: ConnectStep,
+    status: ConnectStepStatus,
+) {
+    session.sink.emit(EngineEvent::AppConnectProgress {
+        network: session.network.clone(),
+        wallet_id,
+        request: request.to_owned(),
+        step,
+        status,
+    });
+}
+
 pub(crate) async fn approve(
     net: &impl ConnectNet,
     session: &Arc<NetworkSession>,
@@ -2060,6 +2113,13 @@ pub(crate) async fn approve(
             failure: ConnectFailure::NotConfirmed,
         });
     }
+    emit_step(
+        session,
+        wallet_id,
+        &req_hex,
+        ConnectStep::Keys,
+        ConnectStepStatus::Active,
+    );
     // The update signs at `tip + 1` of this one read, so every check below
     // decides the nonce it signs at. It never takes a nonce an unresolved
     // transfer or withdrawal holds, a live pending Disconnect holds, or an
@@ -2201,6 +2261,27 @@ pub(crate) async fn approve(
     };
     if plan.add.is_empty() && disable.is_empty() {
         update.finish(false);
+        emit_step(
+            session,
+            wallet_id,
+            &req_hex,
+            ConnectStep::Keys,
+            ConnectStepStatus::Done,
+        );
+        emit_step(
+            session,
+            wallet_id,
+            &req_hex,
+            ConnectStep::Confirm,
+            ConnectStepStatus::Active,
+        );
+        emit_step(
+            session,
+            wallet_id,
+            &req_hex,
+            ConnectStep::Confirm,
+            ConnectStepStatus::Done,
+        );
     } else {
         if let Err(e) = same_groups(net, &p.groups).await {
             update.finish(false);
@@ -2235,6 +2316,20 @@ pub(crate) async fn approve(
         if let Err(e) = &written {
             tracing::info!("app connect update: {}", e.code());
         }
+        emit_step(
+            session,
+            wallet_id,
+            &req_hex,
+            ConnectStep::Keys,
+            ConnectStepStatus::Done,
+        );
+        emit_step(
+            session,
+            wallet_id,
+            &req_hex,
+            ConnectStep::Confirm,
+            ConnectStepStatus::Active,
+        );
         if !confirm(net, wallet, id, &plan.add, &disable).await {
             return Err(match written {
                 Err(e) if refused_unsent(&e) => e.into(),
@@ -2243,9 +2338,23 @@ pub(crate) async fn approve(
                 },
             });
         }
+        emit_step(
+            session,
+            wallet_id,
+            &req_hex,
+            ConnectStep::Confirm,
+            ConnectStepStatus::Done,
+        );
     }
     record.state = RecordState::Confirmed;
     put_record(session, wallet_id, record.clone()).await?;
+    emit_step(
+        session,
+        wallet_id,
+        &req_hex,
+        ConnectStep::Send,
+        ConnectStepStatus::Active,
+    );
     let response = {
         let seal = write_permit(&lease, "app_connect_seal", 0)?;
         let keys = seal.app_connect_keys().map_err(PlatformError::from)?;
@@ -2279,6 +2388,13 @@ pub(crate) async fn approve(
             if let Err(e) = put_record(session, wallet_id, record).await {
                 tracing::warn!("app connect record after publish: {}", e.code());
             }
+            emit_step(
+                session,
+                wallet_id,
+                &req_hex,
+                ConnectStep::Send,
+                ConnectStepStatus::Done,
+            );
             Ok(ConnectDone {
                 identity: b58(&id),
                 keys_added: plan.add.iter().map(|k| k.id()).collect(),
@@ -2452,6 +2568,14 @@ pub(crate) async fn retry_send(
                 return Err(nothing());
             }
         }
+        let req_hex = hex::encode(request.request_hash());
+        emit_step(
+            session,
+            wallet_id,
+            &req_hex,
+            ConnectStep::Send,
+            ConnectStepStatus::Active,
+        );
         if !net
             .response_exists(request.request_hash(), pending.identity)
             .await?
@@ -2474,11 +2598,19 @@ pub(crate) async fn retry_send(
     .await;
     match sent {
         Ok(mut record) => {
+            let req_hex = record.request.clone();
             record.state = RecordState::Published;
             record.response_delivery = ResponseDelivery::Delivered;
             if let Err(e) = put_record(session, wallet_id, record.clone()).await {
                 tracing::warn!("app connect record after publish: {}", e.code());
             }
+            emit_step(
+                session,
+                wallet_id,
+                &req_hex,
+                ConnectStep::Send,
+                ConnectStepStatus::Done,
+            );
             Ok(ConnectDone {
                 identity: record.identity,
                 keys_added: Vec::new(),

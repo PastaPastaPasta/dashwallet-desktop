@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { contrast } from "./contrast";
-import { authorize, fixtureUrl, fontsReady, moveFromPlatform, openTransfer, platformMoveWhy, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, moveFromPlatform, openTransfer, platformMoveWhy, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // The 0.1 release's renderer pieces on the fixture backend: the first-run notice, the network
 // choice, Export CSV, Show Masternodes, the Experimental label and Home's three-pool balance.
@@ -724,7 +724,7 @@ test.describe("Export CSV", () => {
     await failSave(true);
     await page.getByTestId("tx-export-csv").click();
     await expect(alert).toContainText("The history could not be exported.");
-    await page.getByTestId("toolbar-wallet-picker").selectOption({ index: 1 });
+    await selectWallet(page, { index: 1 });
     await expect(alert).toHaveCount(0);
   });
 

@@ -2039,6 +2039,7 @@ fn add_known(
     known: &mut HashMap<Txid, Known>,
     txs: &HashMap<Txid, TxEntry>,
     core: &ManagedWalletInfo,
+    unlocked: &BTreeSet<Txid>,
 ) {
     let accounts = core.accounts.all_accounts();
     let finalized = |t: &Txid| accounts.iter().any(|a| a.transaction_is_finalized(t));
@@ -2053,7 +2054,12 @@ fn add_known(
         k.mined |= mined;
     };
     for (t, e) in txs {
-        add(*t, &e.tx, locked(e), e.context.block_info().is_some());
+        add(
+            *t,
+            &e.tx,
+            locked(e) && !unlocked.contains(t),
+            e.context.block_info().is_some(),
+        );
     }
     for account in &accounts {
         for (t, r) in account.transactions() {
@@ -2073,8 +2079,19 @@ fn add_known(
 /// and the inputs a fork kept for a removed ancestor of a lock still link
 /// it to its parents, which it neither settles nor mines. Neither clears
 /// what another wallet's entry for the same transaction set.
-fn add_wallet(known: &mut HashMap<Txid, Known>, h: &WalletHistory, core: &ManagedWalletInfo) {
-    add_known(known, &h.txs, core);
+/// With `unverified`, a record locked only by an unverified stored row
+/// ([`WalletHistory::fork_unverified`]) settles nothing through its lock.
+fn add_wallet(
+    known: &mut HashMap<Txid, Known>,
+    h: &WalletHistory,
+    core: &ManagedWalletInfo,
+    unverified: bool,
+) {
+    let unlocked = match unverified {
+        true => &h.fork_unverified,
+        false => &crate::history::NO_UNVERIFIED,
+    };
+    add_known(known, &h.txs, core, unlocked);
     for (t, inputs) in &h.fork_kept_ancestor_inputs {
         let k = known.entry(*t).or_default();
         if k.parents.is_empty() {
@@ -2130,7 +2147,7 @@ pub(crate) fn settled_under(
     core: &ManagedWalletInfo,
 ) -> (HashSet<Txid>, HashSet<Txid>) {
     let mut known = HashMap::new();
-    add_known(&mut known, txs, core);
+    add_known(&mut known, txs, core, &crate::history::NO_UNVERIFIED);
     walk_known(&known)
 }
 
@@ -2179,12 +2196,24 @@ impl NetworkSession {
         infos: impl Iterator<Item = (&'a [u8; 32], &'a ManagedWalletInfo)> + Clone,
         candidates: impl IntoIterator<Item = Txid>,
     ) -> Settled {
+        self.settled_all_with(infos, candidates, false)
+    }
+
+    /// [`Self::settled_all`]; with `unverified`, what each wallet holds
+    /// locked only by an unverified stored row settles nothing through
+    /// that lock ([`add_wallet`]).
+    fn settled_all_with<'a>(
+        &self,
+        infos: impl Iterator<Item = (&'a [u8; 32], &'a ManagedWalletInfo)> + Clone,
+        candidates: impl IntoIterator<Item = Txid>,
+        unverified: bool,
+    ) -> Settled {
         let (mut known, mut incomplete) = (HashMap::new(), None);
         let mut core_locks = HashSet::new();
         for (id, core) in infos.clone() {
             core_locks.extend(core.instant_send_locks().iter().copied());
             let unread = (self.hub.history).read_wallet(&WalletId(*id), |h| {
-                add_wallet(&mut known, h, core);
+                add_wallet(&mut known, h, core, unverified);
                 for t in h.drops.keys() {
                     known.entry(*t).or_default();
                 }
@@ -2629,13 +2658,14 @@ fn facts(entry: &TxEntry, view: &ChainView<'_>, proof: &ChainProof) -> Facts {
     let (credit, debit, from_me) = amounts(entry, view);
     let all_from_me = from_me > 0 && from_me == entry.tx.input.len();
     let (status, _) = status_of(entry, view, all_from_me);
+    let instant_locked = status.instant_locked && !view.lock_unverified.contains(&entry.tx.txid());
     let depth = depth_of(entry, view.tip);
     Facts {
         depth,
         chain_locked: status.chain_locked,
-        instant_locked: status.instant_locked,
+        instant_locked,
         uncertain_fork: false,
-        chainlock_beaten: status.instant_locked
+        chainlock_beaten: instant_locked
             && depth == 0
             && !proof.blocked.contains(&entry.tx.txid())
             && (chainlock_beaten(
@@ -3214,10 +3244,20 @@ impl NetworkSession {
         let mut wm = wm.write().await;
         let held_since = std::time::Instant::now();
         let (abandoned, released, overridden, txs, links, sent, defeat) = {
-            let settled = {
+            let mut settled = {
                 let infos = wm.get_all_wallet_infos().iter();
                 self.settled_all(infos.map(|(id, i)| (id, &i.core_wallet)), [root])
             };
+            // A root locked only by an unverified stored row (#1311) is not
+            // refused for that lock, unless something else settles it.
+            if (self.hub.history).read_wallet(&wallet, |h| h.fork_unverified.contains(&root)) {
+                let infos = wm.get_all_wallet_infos().iter();
+                let without =
+                    self.settled_all_with(infos.map(|(id, i)| (id, &i.core_wallet)), [root], true);
+                if !without.direct.contains_key(&root) {
+                    settled.direct.remove(&root);
+                }
+            }
             let locks: Vec<platform_wallet::TrackedAssetLock> = (loaded_locks(&wm).into_iter())
                 .filter(|l| !own.contains(&l.out_point.txid))
                 .cloned()
@@ -3681,6 +3721,10 @@ impl NetworkSession {
             for t in &abandoned {
                 if let Some(e) = h.txs.get_mut(t) {
                     e.abandoned = true;
+                    // Its only lock was an unverified stored row (#1311).
+                    if h.fork_unverified.remove(t) {
+                        e.instant_locked = false;
+                    }
                     if overridden && *t == root {
                         e.instant_locked = false;
                         h.fork_kept_locks.remove(t);
@@ -5152,7 +5196,7 @@ impl NetworkSession {
                     || core.instant_send_locks().contains(t)
                     || h.txs
                         .get(t)
-                        .is_some_and(|entry| h.knows_instant_lock(t, entry));
+                        .is_some_and(|entry| h.lock_refuses_abandon(t, entry));
             }
             (mined, held_locked)
         });
@@ -5271,7 +5315,7 @@ impl NetworkSession {
             let Some(e) = txs.get(root) else {
                 return Ok(None);
             };
-            if !h.knows_instant_lock(root, e) && !core.instant_send_locks().contains(root) {
+            if !h.lock_refuses_abandon(root, e) && !core.instant_send_locks().contains(root) {
                 return Ok(None);
             }
             let synced = core.synced_height();
@@ -7484,6 +7528,7 @@ mod tests {
             network: dashcore::Network::Regtest,
             payees: &payees,
             drops: &crate::history::NO_DROPS,
+            lock_unverified: &crate::history::NO_UNVERIFIED,
         };
         assert_eq!(
             facts(&entry, &view, &ChainProof::default()).abandon_refusal(),
@@ -7532,7 +7577,7 @@ mod tests {
         for order in [[&a, &b], [&b, &a]] {
             let mut known = HashMap::new();
             for h in order {
-                add_wallet(&mut known, h, &core);
+                add_wallet(&mut known, h, &core, false);
             }
             assert!(known[&c.txid()].settled);
             let (under, mined) = walk_known(&known);

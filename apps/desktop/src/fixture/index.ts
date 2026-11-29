@@ -10,6 +10,8 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { COMMANDS, ENGINE_EVENT, SHELL_EVENT, type AppError, type AppEvent, type CommandName, type ShellEvent } from "../api/generated/commands";
+import type { ConnectStep } from "../api/generated/ConnectStep";
+import type { ConnectStepStatus } from "../api/generated/ConnectStepStatus";
 import type { LinkRoute } from "../api/generated/LinkRoute";
 import type { MoveProgressStatus } from "../api/generated/MoveProgressStatus";
 import type { MoveStage } from "../api/generated/MoveStage";
@@ -37,6 +39,7 @@ import {
   type UpgradeNoticeName,
 } from "./errors";
 import { landSend, PENDING_HANDLERS, switchedWorld } from "./pending";
+import { CONNECT_REQUEST, CONNECT_STEP_DELAY_MS } from "./connect";
 import { HANDLERS, registrationRun, type Ctx } from "./handlers";
 import { restarted } from "./registration";
 import { buildWorld, DEFAULT_SCENARIO, FIXTURE_WALLET_ID, isScenario, type ScenarioName, type World } from "./scenarios";
@@ -259,6 +262,32 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
         const pause = release.atMoveStage ? stages.indexOf(release.atMoveStage) : Math.min(1, stages.length - 1);
         for (const stage of stages.splice(0, Math.max(1, pause + 1))) progress?.(stage, { kind: "running" });
         await release.promise;
+      }
+      if (cmd === "app_connect_approve" && walletId) {
+        const { linkId } = (payload ?? {}) as { linkId?: string };
+        const link = linkId ? world.connect?.[linkId] : undefined;
+        const emitConnect = (step: ConnectStep, status: ConnectStepStatus) =>
+          ctx.emit({ kind: "appConnectProgress", network, walletId, request: CONNECT_REQUEST, step, status });
+        if (link?.outcome === "slowSteps" && !("error" in answer)) {
+          const wait = () => new Promise((r) => setTimeout(r, link.stepDelayMs ?? CONNECT_STEP_DELAY_MS));
+          await wait();
+          emitConnect("keys", "active");
+          await wait();
+          emitConnect("keys", "done");
+          emitConnect("confirm", "active");
+          await wait();
+          emitConnect("confirm", "done");
+          emitConnect("send", "active");
+          await wait();
+          emitConnect("send", "done");
+        } else if (!("error" in answer)) {
+          emitConnect("keys", "active");
+          emitConnect("keys", "done");
+          emitConnect("confirm", "active");
+          emitConnect("confirm", "done");
+          emitConnect("send", "active");
+          emitConnect("send", "done");
+        }
       }
       if (progress) {
         for (const stage of stages) progress(stage, { kind: "running" });

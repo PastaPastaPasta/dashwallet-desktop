@@ -421,6 +421,30 @@ test.describe("Wallets", () => {
     await expect(page.getByTestId("settings-wallet-list")).toContainText("Cold storage");
     await expect(page.getByTestId("settings-wallet-list")).toContainText("Watch-only");
   });
+
+  test("wallet display name uses user-set name, else DPNS main name, else default Wallet N", async ({ page }) => {
+    await settings(page, "wallets", "dashpay-two-wallets");
+    const thirdId = "c3".repeat(32);
+    await page.evaluate((id) => {
+      const f = window.__dwFixture!;
+      const w = f.world;
+      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1" };
+      w.wallets[1].summary = { ...w.wallets[1].summary, name: "Savings" };
+      w.wallets.push({
+        ...w.wallets[1],
+        summary: { ...w.wallets[1].summary, walletId: id, name: "Wallet 3" },
+      });
+      w.dashpayOf = {
+        ...(w.dashpayOf ?? {}),
+        [id]: { ...w.dashpay, status: { kind: "noIdentity", reason: null }, identities: [], contacts: [], journal: [] },
+      };
+      f.emit({ kind: "walletCreated", network: "testnet", walletId: id });
+    }, thirdId);
+    const C = `settings-wallet-${thirdId.slice(0, 8)}`;
+    await expect(page.getByTestId(A).locator(".settings-wallet-name")).toHaveText("@alice");
+    await expect(page.getByTestId(B).locator(".settings-wallet-name")).toHaveText("Savings");
+    await expect(page.getByTestId(C).locator(".settings-wallet-name")).toHaveText("Wallet 3");
+  });
 });
 
 test.describe("Backups", () => {

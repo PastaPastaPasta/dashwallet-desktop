@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, authorize, fixtureUrl, fontsReady, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP2-09: the bell's popover and the Notifications page on the fixture backend, whose journal
 // holds alice's events (src/fixture/dashpay.ts `journal`). IOS-075 is the parity ID: a request
@@ -100,7 +100,9 @@ test("D27 a wallet switch from the keyboard closes the bell; the other wallet's 
   await expect(bell(page)).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(picker).toBeFocused();
-  await picker.selectOption({ index: 1 });
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
   // Its bell, once its identity is known, stays closed and its events unread.
   await expect(bell(page)).toHaveAttribute("aria-haspopup", "dialog");
   await expect(bell(page)).toHaveAttribute("aria-expanded", "false");
@@ -109,7 +111,7 @@ test("D27 a wallet switch from the keyboard closes the bell; the other wallet's 
   await page.getByTestId("sidebar-home").click();
   await expect(badge).toBeVisible();
   // Wallet A's bell is read; reopening wallet A does not reopen it.
-  await picker.selectOption({ index: 0 });
+  await selectWallet(page, { index: 0 });
   await expect(bell(page)).toHaveAttribute("aria-haspopup", "dialog");
   await expect(popover(page)).toHaveCount(0);
   await expect(badge).toHaveCount(0);
@@ -119,12 +121,12 @@ test("D27 a wallet switch from the keyboard closes the bell; the other wallet's 
 test("D27 an accept that ends after a wallet switch says so under its wallet's name", async ({ page }) => {
   await open(page, "dashpay-two-wallets");
   const picker = page.getByTestId("toolbar-wallet-picker");
-  const walletA = (await picker.locator("option").first().textContent())!;
+  const walletA = (await picker.locator(".toolbar-wallet-name").textContent())!;
   await openBell(page);
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dashpay_accept_request"));
   await request(page, "heidi").getByTestId("bell-accept").click();
   await authorize(page);
-  await picker.selectOption({ index: 1 });
+  await selectWallet(page, { index: 1 });
   await expect(popover(page)).toHaveCount(0);
   await release.evaluate((r) => r());
   await expect(page.locator(".toast")).toHaveText(`${walletA}: You and heidi are now contacts.`);

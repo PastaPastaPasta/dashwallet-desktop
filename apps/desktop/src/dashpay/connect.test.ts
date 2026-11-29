@@ -3,8 +3,12 @@
 // that stays, re-quotes, Deny, Approve to done, a send that failed and its retry, a request that
 // changed on Platform.
 
+import { QueryClient } from "@tanstack/react-query";
 import { clearMocks } from "@tauri-apps/api/mocks";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bridgeEvents } from "../api/events";
 import type { AppError } from "../api/generated/AppError";
 import type { ConnectFailureName } from "../api/generated/ConnectFailureName";
 import type { LockStatus } from "../api/generated/LockStatus";
@@ -13,8 +17,9 @@ import { CONNECT_LINKS, type ConnectOutcome } from "../fixture/connect";
 import { installFixture } from "../fixture/index";
 import { FIXTURE_WALLET_ID } from "../fixture/scenarios";
 import { t } from "../i18n";
+import { ConnectSteps } from "../screens/dashpay/AppConnectSheet";
 import { needsPassphrase } from "../tools/grant";
-import { bindingText, ConnectFlow, connectErrorText, creditsDash, criticalText, expiryDays, FAILURE_KEYS, failureDetail, limitCredits, limitText, quotedLimit, tokenCostText, validLimit } from "./connect";
+import { bindingText, ConnectFlow, connectErrorText, creditsDash, criticalText, expiryDays, FAILURE_KEYS, failureDetail, limitCredits, limitText, quotedLimit, tokenAmountText, tokenCostText, validLimit } from "./connect";
 import type { ConnectBinding } from "../api/generated/ConnectBinding";
 
 const err = (code: AppError["code"], data: AppError["data"] = null, message = "a message the engine wrote"): AppError => ({ code, message, data });
@@ -141,7 +146,7 @@ describe("helpers", () => {
       { kind: "documentType", contract: "c", documentType: "post" },
       { kind: "profile" },
     ];
-    const line = (level: ConnectBinding["level"]) => scopes.map((scope) => criticalText({ index: 0, primary: true, level, scope }));
+    const line = (level: ConnectBinding["level"]) => scopes.map((scope) => criticalText({ level, scope }));
     const tokens =
       "This key has critical access: it can do anything these contracts let your identity do, including sending the app's tokens your identity holds. The funding limit doesn't cap tokens.";
     const noTokens = "This key has critical access: within what it covers, it can do anything your identity can.";
@@ -149,7 +154,7 @@ describe("helpers", () => {
     expect(line("high")).toEqual([null, null, null, null, null]);
   });
 
-  it("says document writes can spend tokens, except on the profile and where the critical warning names tokens", () => {
+  it("shows no token-cost warning when the contract has none, names the token and max when known, and fails safe when unknown", () => {
     const group = { group: "g", owner: "o", admins: [], contracts: [], documentTypes: [], tokens: [] };
     const scopes: ConnectBinding["scope"][] = [
       { kind: "group", group },
@@ -158,15 +163,51 @@ describe("helpers", () => {
       { kind: "documentType", contract: "c", documentType: "post" },
       { kind: "profile" },
     ];
-    const line = (level: ConnectBinding["level"]) => scopes.map((scope) => tokenCostText({ index: 0, primary: true, level, scope }));
-    const spends = "Saving documents with this key can also spend tokens your identity holds, if the contract charges tokens for them. The funding limit doesn't apply to tokens.";
-    expect(line("high")).toEqual([spends, spends, spends, spends, null]);
-    expect(line("critical")).toEqual([null, null, spends, spends, null]);
+    const line = (level: ConnectBinding["level"], tokenCost: ConnectBinding["tokenCost"]) =>
+      scopes.map((scope) => tokenCostText({ index: 0, primary: true, level, scope, tokenCost }));
+    const unknown = "Saving documents with this key can also spend tokens your identity holds, if the contract charges tokens for them. The funding limit doesn't apply to tokens.";
+    const known: ConnectBinding["tokenCost"] = { kind: "known", charges: [{ tokenName: "Yappr Points", maxAmount: "5000", decimals: 2 }], mutable: false };
+    const knownMutable: ConnectBinding["tokenCost"] = { kind: "known", charges: [{ tokenName: "Yappr Points", maxAmount: "5000", decimals: 2 }], mutable: true };
+    const multi: ConnectBinding["tokenCost"] = {
+      kind: "known",
+      charges: [
+        { tokenName: "Yappr Points", maxAmount: "1250", decimals: 2 },
+        { tokenName: "Badges", maxAmount: "3", decimals: 0 },
+      ],
+      mutable: false,
+    };
+    const namedText = "Saving documents with this key can spend up to 50 Yappr Points per action. The funding limit doesn't apply to tokens.";
+    const mutableText = "Saving documents with this key can spend up to 50 Yappr Points per action, and this contract can be updated to add more token costs. The funding limit doesn't apply to tokens.";
+    const multiText = "Saving documents with this key can spend up to 12.5 Yappr Points, 3 Badges per action. The funding limit doesn't apply to tokens.";
+
+    // No token costs -> no warning anywhere.
+    expect(line("high", { kind: "none" })).toEqual([null, null, null, null, null]);
+    expect(line("critical", { kind: "none" })).toEqual([null, null, null, null, null]);
+
+    // Unknown (fetch/parse failure, external unfetched token, mutable contract without costs, or group) -> fail safe.
+    expect(line("high", { kind: "unknown" })).toEqual([unknown, unknown, unknown, unknown, null]);
+    expect(line("critical", { kind: "unknown" })).toEqual([null, null, unknown, unknown, null]);
+
+    // Known token cost -> names token and max per-action amount, unless profile or critical already warns about tokens.
+    expect(line("high", known)).toEqual([namedText, namedText, namedText, namedText, null]);
+    expect(line("critical", known)).toEqual([null, null, namedText, namedText, null]);
+    expect(tokenCostText({ index: 0, primary: true, level: "high", scope: scopes[1], tokenCost: knownMutable })).toBe(mutableText);
+    expect(tokenCostText({ index: 0, primary: true, level: "high", scope: scopes[2], tokenCost: multi })).toBe(multiText);
+
+    // Token amount decimal formatting.
+    expect([
+      tokenAmountText("50", 0),
+      tokenAmountText("5000", 2),
+      tokenAmountText("1250", 2),
+      tokenAmountText("5", 2),
+      tokenAmountText("100000000", 8),
+      tokenAmountText("25000000", 8),
+    ]).toEqual(["50", "50", "12.5", "0.05", "1", "0.25"]);
   });
 
   it("pins the ruled group sentence, {admins, select}, as its two keys", () => {
     const group = { group: "g", owner: "o", admins: [] as string[], contracts: ["a", "b"], documentTypes: [], tokens: [] };
-    const row = (admins: string[]) => bindingText({ index: 2, primary: false, level: "high", scope: { kind: "group", group: { ...group, admins } } });
+    const row = (admins: string[]) => bindingText({ scope: { kind: "group", group: { ...group, admins } } });
     expect(row([])).toBe("A key for the app's contracts (2). The app's owner can add contracts to this group later, and this key will work for those too.");
     expect(row(["x"])).toBe("A key for the app's contracts (2). The app's owner and admins can add contracts to this group later, and this key will work for those too.");
   });
@@ -687,5 +728,92 @@ describe("the flow over the fixture", () => {
     await flow.requote();
     expect([flow.phase, flow.quote, flow.quoting]).toEqual(["sheet", null, false]);
     expect(connectErrorText(flow.quoteError, "testnet")).toMatch(/^Your identity needs [\d,]+ more in credits/);
+  });
+
+  it("carries token-cost state on the sheet: none for ok, named for tokenCost, unknown for tokenCostUnknown", async () => {
+    const none = (await open("ok")).flow;
+    expect(tokenCostText(none.sheet!.bindings[0]!)).toBeNull();
+    clearMocks();
+
+    const named = (await open("tokenCost")).flow;
+    expect(tokenCostText(named.sheet!.bindings[0]!)).toBe(
+      "Saving documents with this key can spend up to 50 Yappr Points per action. The funding limit doesn't apply to tokens.",
+    );
+    clearMocks();
+
+    const unknown = (await open("tokenCostUnknown")).flow;
+    expect(tokenCostText(unknown.sheet!.bindings[0]!)).toBe(
+      "Saving documents with this key can also spend tokens your identity holds, if the contract charges tokens for them. The funding limit doesn't apply to tokens.",
+    );
+  });
+
+  it("moves each progress step from pending to active to done as appConnectProgress events arrive", async () => {
+    const { fixture, flow, backend } = await open("ok");
+    const client = new QueryClient();
+    const network = fixture.world.launch.network.dirName;
+    const stopBridge = await bridgeEvents(backend, client, network);
+    const request = flow.sheet!.request;
+    const stepStates = () => {
+      const html = renderToStaticMarkup(createElement(ConnectSteps, { steps: flow.steps }));
+      const stateOf = (step: string) => html.match(new RegExp(`data-testid="connect-step-${step}"[^>]*data-state="([^"]+)"`))?.[1];
+      return { keys: stateOf("keys"), confirm: stateOf("confirm"), send: stateOf("send"), html };
+    };
+    try {
+      const release = fixture.hold("app_connect_approve");
+      const done = flow.approve();
+      await vi.waitFor(() => expect(flow.grants.pending).not.toBeNull());
+      expect(await flow.grants.submit("demo")).toBe(true);
+      await vi.waitFor(() => expect(flow.phase).toBe("approving"));
+
+      expect(stepStates()).toMatchObject({ keys: "pending", confirm: "pending", send: "pending" });
+
+      // Events for another wallet, another request, or another network are ignored.
+      fixture.emit({ kind: "appConnectProgress", network, walletId: "other-wallet", request, step: "confirm", status: "active" });
+      fixture.emit({ kind: "appConnectProgress", network, walletId: FIXTURE_WALLET_ID, request: "00".repeat(20), step: "confirm", status: "active" });
+      fixture.emit({ kind: "appConnectProgress", network: "mainnet", walletId: FIXTURE_WALLET_ID, request, step: "confirm", status: "active" });
+      await settle();
+      expect(stepStates()).toMatchObject({ keys: "pending", confirm: "pending", send: "pending" });
+
+      // Step 1: pending -> active -> done
+      fixture.emit({ kind: "appConnectProgress", network, walletId: FIXTURE_WALLET_ID, request, step: "keys", status: "active" });
+      await vi.waitFor(() => expect(flow.steps.keys).toBe("active"));
+      expect(stepStates()).toMatchObject({ keys: "active", confirm: "pending", send: "pending" });
+      expect(stepStates().html).toContain('data-step="keys"');
+
+      fixture.emit({ kind: "appConnectProgress", network, walletId: FIXTURE_WALLET_ID, request, step: "keys", status: "done" });
+      await vi.waitFor(() => expect(flow.steps.keys).toBe("done"));
+      expect(stepStates()).toMatchObject({ keys: "done", confirm: "pending", send: "pending" });
+
+      // Step 2: pending -> active -> done
+      fixture.emit({ kind: "appConnectProgress", network, walletId: FIXTURE_WALLET_ID, request, step: "confirm", status: "active" });
+      await vi.waitFor(() => expect(flow.steps.confirm).toBe("active"));
+      expect(stepStates()).toMatchObject({ keys: "done", confirm: "active", send: "pending" });
+      expect(stepStates().html).toContain('data-step="confirm"');
+
+      // Regressing to an earlier step is ignored.
+      fixture.emit({ kind: "appConnectProgress", network, walletId: FIXTURE_WALLET_ID, request, step: "keys", status: "active" });
+      await settle();
+      expect(stepStates()).toMatchObject({ keys: "done", confirm: "active", send: "pending" });
+
+      fixture.emit({ kind: "appConnectProgress", network, walletId: FIXTURE_WALLET_ID, request, step: "confirm", status: "done" });
+      await vi.waitFor(() => expect(flow.steps.confirm).toBe("done"));
+      expect(stepStates()).toMatchObject({ keys: "done", confirm: "done", send: "pending" });
+
+      // Step 3: pending -> active -> done
+      fixture.emit({ kind: "appConnectProgress", network, walletId: FIXTURE_WALLET_ID, request, step: "send", status: "active" });
+      await vi.waitFor(() => expect(flow.steps.send).toBe("active"));
+      expect(stepStates()).toMatchObject({ keys: "done", confirm: "done", send: "active" });
+      expect(stepStates().html).toContain('data-step="send"');
+
+      fixture.emit({ kind: "appConnectProgress", network, walletId: FIXTURE_WALLET_ID, request, step: "send", status: "done" });
+      await vi.waitFor(() => expect(flow.steps.send).toBe("done"));
+      expect(stepStates()).toMatchObject({ keys: "done", confirm: "done", send: "done" });
+
+      release();
+      await done;
+      expect(flow.phase).toBe("done");
+    } finally {
+      stopBridge();
+    }
   });
 });
