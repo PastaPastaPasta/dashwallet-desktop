@@ -760,9 +760,29 @@ impl Finality {
     }
 
     /// Whether the header chain may still make `block` final: it proves
-    /// it, or no ChainLock reaches its height yet.
+    /// it, or no ChainLock reaches its height yet and the block is not
+    /// [`Self::replaced`] (#967).
     pub(crate) fn may_hold(&self, block: &BlockInfo) -> bool {
-        self.chainlock.is_none_or(|(h, _)| block.height() > h) || self.proves(block)
+        match self.chainlock {
+            Some((h, _)) if block.height() <= h => self.proves(block),
+            _ => !self.replaced(block),
+        }
+    }
+
+    /// Whether the header chain was read at `block`'s height and holds
+    /// another block there: a fork replaced it (#967). An unread header
+    /// proves nothing either way.
+    pub(crate) fn replaced(&self, block: &BlockInfo) -> bool {
+        (self.active.get(&block.height())).is_some_and(|b| *b != block.block_hash())
+    }
+
+    /// Whether the ChainLock covers `height` on the header chain and that
+    /// chain's block there was read: a block the history holds at `height`
+    /// that [`Self::may_hold`] is then proven final.
+    pub(crate) fn proves_height(&self, height: u32) -> bool {
+        self.active
+            .get(&height)
+            .is_some_and(|hash| self.proves(&BlockInfo::new(height, *hash, 0)))
     }
 }
 
@@ -1635,6 +1655,16 @@ pub(crate) fn proven_settled(
         .collect()
 }
 
+/// A ChainLock that beat an abandoned payment (#1225): the winner and the
+/// block that holds it. Intake sweeps the payment again while no header
+/// shows that block replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Defeat {
+    pub winner: Txid,
+    pub height: u32,
+    pub hash: dashcore::BlockHash,
+}
+
 /// Whether the SPV header chain `headers` proves the block `(height, hash)`
 /// final: it holds that block, at or below the block of the wallet's own
 /// `chainlock`, which it holds too. A stored context, a height or a
@@ -1668,6 +1698,9 @@ pub(crate) struct WalletHistory {
     /// them, which it keeps in memory only, so a mempool event of one is
     /// one queued before the Abandon.
     pub abandoned_here: HashSet<Txid>,
+    /// ChainLock defeats kept with the abandoned marks (#1225), from those
+    /// marks at load and as an override abandon records one.
+    pub defeats: HashMap<Txid, Defeat>,
     /// Payments whose first hand-off this session was definitely not sent
     /// but whose sent marks could not be dropped (`Held`): in memory only,
     /// like the hold itself.
@@ -1693,7 +1726,8 @@ pub(crate) struct WalletHistory {
     /// rebuilds no records at load).
     pub session_held: HashSet<Txid>,
     /// Verified locks whose transaction or one of its inputs belongs to
-    /// this wallet. In memory only.
+    /// this wallet, or whose input is an output of a transaction the
+    /// history holds. In memory only.
     pub(crate) session_locks: HashSet<Txid>,
     session_lock_parents: HashMap<Txid, Vec<Txid>>,
     /// Of [`Self::session_locks`], those a fork took out of their block
@@ -1743,6 +1777,12 @@ pub(crate) struct WalletHistory {
     pub put_back_unread: bool,
     /// A load filled the history: until then it may lack any record.
     pub loaded: bool,
+    /// Forks applied before the load filled the history (#1318): the
+    /// lowest height one truncated to, and the transactions key-wallet
+    /// said they removed. The load treats a stored record of one, or one
+    /// mined above that height that key-wallet no longer holds, as removed
+    /// by the fork, as the truncation would have had the history held it.
+    pre_load_fork: Option<(u32, HashSet<Txid>)>,
     /// Transactions with a verified InstantSend lock stored and no record
     /// at the last load, by the transactions their lock names inputs of.
     pub lock_parents: HashMap<Txid, Vec<Txid>>,
@@ -1821,24 +1861,47 @@ impl WalletHistory {
             .is_some_and(|out| out.contains_key(&o.vout))
     }
 
-    fn owned_inputs_of(&self, txid: &Txid, entry: &TxEntry) -> Vec<OutPoint> {
-        entry
-            .tx
-            .input
-            .iter()
-            .enumerate()
-            .filter_map(|(n, input)| {
-                let coin = input.previous_output;
-                (entry.own_inputs.contains_key(&(n as u32))
-                    || self.owns_output(&coin)
-                    || self.claimed.contains_key(&coin)
-                    || self
-                        .marked
-                        .get(txid)
-                        .is_some_and(|marked| marked.contains(&coin)))
-                .then_some(coin)
+    fn spends_wallet_coin(&self, txid: &Txid, entry: &TxEntry) -> bool {
+        entry.tx.input.iter().enumerate().any(|(n, input)| {
+            let coin = input.previous_output;
+            entry.own_inputs.contains_key(&(n as u32))
+                || self.owns_output(&coin)
+                || self.claimed.contains_key(&coin)
+                || self
+                    .marked
+                    .get(txid)
+                    .is_some_and(|marked| marked.contains(&coin))
+        })
+    }
+
+    /// Applies the forks noted before this load filled the history
+    /// ([`Self::pre_load_fork`]) to the stored records it just merged:
+    /// each one they removed, or mined above their height, that key-wallet
+    /// does not hold (`held`) goes as [`Self::truncate`] takes it.
+    pub(crate) fn apply_pre_load_forks(
+        &mut self,
+        records: &[TransactionRecord],
+        held: &HashSet<Txid>,
+        lock_overflow: bool,
+    ) {
+        let Some((height, removed)) = self.pre_load_fork.take() else {
+            return;
+        };
+        let forked: Vec<Txid> = (records.iter())
+            .filter(|r| !held.contains(&r.txid))
+            .filter(|r| {
+                removed.contains(&r.txid)
+                    || r.context.block_info().is_some_and(|b| b.height() > height)
             })
-            .collect()
+            .map(|r| r.txid)
+            .collect();
+        self.truncate(&forked, &[], lock_overflow);
+    }
+
+    pub(crate) fn awaiting_after_fork(&self, txid: &Txid) -> bool {
+        self.fork_kept_locks.contains(txid)
+            || self.uncertain_fork_spends.contains_key(txid)
+            || self.fork_removed_spends.contains_key(txid)
     }
 
     pub(crate) fn remember_if_buffered(&mut self, txid: &Txid, locks: &EarlyInstantLocks) {
@@ -1847,6 +1910,21 @@ impl WalletHistory {
         {
             self.remember_session_lock(*txid, inputs);
         }
+        let outputs = self.txs.get(txid).map_or(0, |e| e.tx.output.len());
+        let spenders: Vec<Txid> = (0..outputs as u32)
+            .filter_map(|vout| locks.spends.get(&OutPoint::new(*txid, vout)))
+            .flatten()
+            .copied()
+            .collect();
+        for spender in spenders {
+            self.remember_session_lock(spender, &locks.inputs[&spender]);
+        }
+    }
+
+    fn holds_output(&self, o: &OutPoint) -> bool {
+        self.txs
+            .get(&o.txid)
+            .is_some_and(|e| (o.vout as usize) < e.tx.output.len())
     }
 
     fn remember_session_lock(&mut self, txid: Txid, inputs: &[OutPoint]) {
@@ -1879,16 +1957,6 @@ impl WalletHistory {
             return new;
         }
         self.remember_if_buffered(&record.txid, locks);
-        for output in record
-            .output_details
-            .iter()
-            .filter(|o| matches!(o.role, OutputRole::Received | OutputRole::Change))
-        {
-            let outpoint = OutPoint::new(record.txid, output.index);
-            for txid in locks.spends.get(&outpoint).into_iter().flatten() {
-                self.remember_session_lock(*txid, &locks.inputs[txid]);
-            }
-        }
         new
     }
 
@@ -1923,6 +1991,7 @@ impl WalletHistory {
     pub fn forget(&mut self, txid: &Txid) {
         self.txs.remove(txid);
         self.drops.remove(txid);
+        self.defeats.remove(txid);
         self.drop_inputs.remove(txid);
         self.own_outputs.remove(txid);
         self.hidden_registrations.remove(txid);
@@ -2139,12 +2208,11 @@ impl WalletHistory {
             {
                 (self.restored_fork_inputs)
                     .extend(entry.tx.input.iter().map(|i| i.previous_output));
-                let own_inputs = self.owned_inputs_of(txid, entry);
-                if !own_inputs.is_empty() {
+                if self.spends_wallet_coin(txid, entry) {
                     self.uncertain_fork_spends
                         .entry(*txid)
                         .or_default()
-                        .extend(own_inputs);
+                        .extend(entry.tx.input.iter().map(|input| input.previous_output));
                 }
             }
             if self.session_locks.contains(txid)
@@ -2168,7 +2236,7 @@ impl WalletHistory {
             self.hidden_registrations.remove(txid);
             let own_outputs = self.own_outputs.remove(txid);
             if let Some(entry) = self.txs.remove(txid) {
-                if !self.owned_inputs_of(txid, &entry).is_empty() {
+                if self.spends_wallet_coin(txid, &entry) {
                     self.fork_removed_spends.insert(
                         *txid,
                         ForkRemovedSpend {
@@ -2299,7 +2367,7 @@ pub(crate) enum ForkRestorations<'a> {
 #[derive(Debug, Default)]
 pub(crate) struct EarlyInstantLocks {
     order: VecDeque<Txid>,
-    inputs: HashMap<Txid, Vec<OutPoint>>,
+    pub(crate) inputs: HashMap<Txid, Vec<OutPoint>>,
     pub(crate) spends: HashMap<OutPoint, HashSet<Txid>>,
     input_count: usize,
     pub(crate) overflow: bool,
@@ -2373,8 +2441,18 @@ fn forked_ancestor_inputs(
     let removed: HashSet<_> = removed.iter().copied().collect();
     let mut parents: Vec<_> = wallets
         .values()
-        .flat_map(WalletHistory::lock_parent_links)
-        .flat_map(|(_, parents)| parents.iter().copied())
+        .flat_map(|h| {
+            let links = h.lock_parent_links().flat_map(|(_, p)| p.iter().copied());
+            let locked = (h.txs.values())
+                .filter(|e| {
+                    instant_locked(e)
+                        && !e.is_abandoned()
+                        && e.context.block_info().is_none_or(|b| b.height() > height)
+                })
+                .flat_map(|e| e.tx.input.iter().map(|i| i.previous_output.txid));
+            let kept = (h.fork_kept_ancestor_inputs.values().flatten()).map(|o| o.txid);
+            links.chain(locked).chain(kept)
+        })
         .chain(
             wallets
                 .get(&wallet)
@@ -2389,30 +2467,17 @@ fn forked_ancestor_inputs(
             continue;
         }
         let forked = removed.contains(&parent);
-        // A different wallet may still show the old block, or may already
-        // have removed this record and kept its inputs.
-        for h in wallets.values() {
-            if let Some(inputs) = h.fork_kept_ancestor_inputs.get(&parent) {
-                parents.extend(inputs.iter().map(|o| o.txid));
-                if forked {
-                    held.push((parent, inputs.clone()));
-                }
-                break;
-            }
-            if let Some(entry) = h.txs.get(&parent)
-                && (forked
-                    || (!entry.is_abandoned()
-                        && entry
-                            .context
-                            .block_info()
-                            .is_none_or(|b| b.height() > height)))
-            {
-                let inputs = entry.tx.input.iter().map(|i| i.previous_output);
-                parents.extend(inputs.clone().map(|o| o.txid));
-                if forked {
-                    held.push((parent, inputs.collect()));
-                }
-                break;
+        // Any wallet's record links its inputs, whatever its status, as do
+        // the inputs a wallet kept for a record it already removed.
+        let inputs = wallets.values().find_map(|h| {
+            (h.fork_kept_ancestor_inputs.get(&parent).cloned()).or_else(|| {
+                (h.txs.get(&parent)).map(|e| e.tx.input.iter().map(|i| i.previous_output).collect())
+            })
+        });
+        if let Some(inputs) = inputs {
+            parents.extend(inputs.iter().map(|o| o.txid));
+            if forked {
+                held.push((parent, inputs));
             }
         }
     }
@@ -2510,6 +2575,13 @@ impl HistoryStore {
         let held = forked_ancestor_inputs(&wallets, wallet, height, removed, unconfirmed);
         let history = wallets.entry(wallet).or_default();
         history.fork_kept_ancestor_inputs.extend(held);
+        if !history.loaded {
+            let (lowest, txids) = history
+                .pre_load_fork
+                .get_or_insert_with(|| (height, HashSet::new()));
+            *lowest = (*lowest).min(height);
+            txids.extend(removed.iter().copied());
+        }
         let changed = history.truncate(removed, unconfirmed, locks.overflow);
         match restored {
             ForkRestorations::Reported(coins) => {
@@ -2715,9 +2787,11 @@ impl HistoryStore {
     /// Returns the wallets whose history or balances changed. Only a
     /// verified network lock supplies inputs for the reorg fallback, even
     /// if no load currently needs a claim rerun. Each history that holds
-    /// `txid` or owns one of those inputs keeps it among its
-    /// [`WalletHistory::session_locks`]. Fork-removed spends and their
-    /// inputs are held for every wallet but those of `fork_skip`.
+    /// `txid`, or owns one of those inputs or holds the transaction of one,
+    /// keeps it among its [`WalletHistory::session_locks`]; those wallets
+    /// but those of `fork_skip`, and any whose fork holds changed, are
+    /// returned second. Fork-removed spends and their inputs are held for
+    /// every wallet but those of `fork_skip`.
     pub(crate) fn note_instant_lock(
         &self,
         txid: &Txid,
@@ -2727,7 +2801,8 @@ impl HistoryStore {
     ) -> (Vec<WalletId>, Vec<WalletId>) {
         let owns_lock = |history: &WalletHistory| {
             verified_inputs.is_some_and(|inputs| {
-                history.txs.contains_key(txid) || inputs.iter().any(|o| history.owns_output(o))
+                history.txs.contains_key(txid)
+                    || (inputs.iter()).any(|o| history.owns_output(o) || history.holds_output(o))
             })
         };
         let wants_lock = |id: &WalletId, h: &WalletHistory| {
@@ -2775,14 +2850,15 @@ impl HistoryStore {
         for (id, h) in map.iter_mut() {
             let forks = verified_inputs.filter(|_| !fork_skip(id));
             let restored = forks.is_some() && h.restore_fork_removed_spend(*txid);
+            let mut held = restored;
             if let Some(inputs) = verified_inputs
                 && owns_lock(h)
             {
                 h.remember_session_lock(*txid, inputs);
+                held |= !fork_skip(id);
             }
             if let Some(inputs) = forks {
                 let recorded = h.txs.contains_key(txid);
-                let mut held = restored;
                 for (_, parent, spent) in ancestors.extract_if(.., |(owner, ..)| owner == id) {
                     if let std::collections::hash_map::Entry::Vacant(v) =
                         h.fork_kept_ancestor_inputs.entry(parent)
@@ -2820,11 +2896,18 @@ impl HistoryStore {
         }
     }
 
-    pub fn remove_wallet(&self, wallet: &WalletId) {
-        self.wallets
-            .write()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(wallet);
+    /// Removes `wallet`'s history, handing `retire` the history under the
+    /// same lock first.
+    pub(crate) fn remove_wallet_with(
+        &self,
+        wallet: &WalletId,
+        retire: impl FnOnce(&WalletHistory),
+    ) {
+        let mut wallets = self.wallets.write().unwrap_or_else(|p| p.into_inner());
+        if let Some(h) = wallets.get(wallet) {
+            retire(h);
+        }
+        wallets.remove(wallet);
     }
 
     /// Txids of the wallet's transactions whose status can still change with
@@ -3795,6 +3878,76 @@ mod tests {
 
     use super::*;
 
+    /// #967: above the ChainLock, or without one, a block may hold unless the
+    /// header chain was read at its height and holds another block there;
+    /// at or under the ChainLock only a proven block holds.
+    #[test]
+    fn finality_tells_a_replaced_block_from_an_unread_one() {
+        let (mine, other, lock) = (
+            BlockHash::from_byte_array([1; 32]),
+            BlockHash::from_byte_array([2; 32]),
+            BlockHash::from_byte_array([3; 32]),
+        );
+        let block = |height| BlockInfo::new(height, mine, 0);
+        let fin = |chainlock: Option<u32>, active: &[(u32, BlockHash)]| {
+            let mut active: HashMap<u32, BlockHash> = active.iter().copied().collect();
+            Finality {
+                chainlock: chainlock.map(|h| {
+                    active.insert(h, lock);
+                    (h, lock)
+                }),
+                active,
+            }
+        };
+        let read = |f: &Finality, height| {
+            (
+                f.may_hold(&block(height)),
+                f.replaced(&block(height)),
+                f.proves_height(height),
+            )
+        };
+        assert_eq!(
+            read(&fin(Some(9), &[]), 10),
+            (true, false, false),
+            "above, unread"
+        );
+        assert_eq!(
+            read(&fin(Some(9), &[(10, mine)]), 10),
+            (true, false, false),
+            "above, held"
+        );
+        assert_eq!(
+            read(&fin(Some(9), &[(10, other)]), 10),
+            (false, true, false),
+            "above, replaced"
+        );
+        assert_eq!(
+            read(&fin(Some(11), &[]), 10),
+            (false, false, false),
+            "under, unread"
+        );
+        assert_eq!(
+            read(&fin(Some(11), &[(10, mine)]), 10),
+            (true, false, true),
+            "under, proven"
+        );
+        assert_eq!(
+            read(&fin(Some(11), &[(10, other)]), 10),
+            (false, true, true),
+            "under, replaced"
+        );
+        assert_eq!(
+            read(&fin(None, &[(10, other)]), 10),
+            (false, true, false),
+            "no ChainLock"
+        );
+        assert_eq!(
+            read(&Finality::default(), 10),
+            (true, false, false),
+            "nothing read"
+        );
+    }
+
     const NET: Network = Network::Regtest;
 
     fn hash_addr(n: u8) -> Address {
@@ -3843,6 +3996,43 @@ mod tests {
 
     fn in_block(height: u32, time: u32) -> TransactionContext {
         TransactionContext::InBlock(BlockInfo::new(height, BlockHash::all_zeros(), time))
+    }
+
+    /// After a restart, a locked child another wallet still shows mined
+    /// above the fork seeds the walk of the wallet that hears the fork
+    /// first: the coin of the parent it spends stays held.
+    #[test]
+    fn a_locked_child_another_wallet_still_shows_mined_seeds_the_forks_walk() {
+        let store = HistoryStore::default();
+        let (sender, recipient) = (WalletId([1; 32]), WalletId([2; 32]));
+        let coin = OutPoint::new(Txid::from_byte_array([7; 32]), 0);
+        let out = |value| TxOut {
+            value,
+            script_pubkey: ScriptBuf::new(),
+        };
+        let input = |previous_output| TxIn {
+            previous_output,
+            ..TxIn::default()
+        };
+        let parent = tx(vec![input(coin)], vec![out(5)]);
+        let child = tx(vec![input(OutPoint::new(parent.txid(), 0))], vec![out(4)]);
+        store.with_wallet(sender, |h| {
+            (h.txs).insert(parent.txid(), entry(parent.clone(), in_block(11, 0)));
+        });
+        store.with_wallet(recipient, |h| {
+            let mut locked = entry(child.clone(), in_block(12, 0));
+            locked.instant_locked = true;
+            h.txs.insert(child.txid(), locked);
+        });
+        store.truncate(
+            sender,
+            10,
+            &[parent.txid()],
+            &[],
+            ForkRestorations::Reported(&[]),
+        );
+        let held = store.read_wallet(&sender, |h| h.fork_kept_ancestor_inputs.clone());
+        assert_eq!(held, HashMap::from([(parent.txid(), vec![coin])]));
     }
 
     struct Fixture {

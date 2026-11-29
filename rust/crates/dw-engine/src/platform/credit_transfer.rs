@@ -14,9 +14,13 @@
 //!   withdrawals' (C6-6, [`WithdrawalNonces`]): of an unconfirmed write and
 //!   the next, at most one executes, and no second transfer signs while one
 //!   may still execute.
-//! - **The outcome (C6-7).** Once signed, the transfer counts as executed
-//!   only by the identity's proved nonce ([`executed`]), never by the
-//!   answer or a balance.
+//! - **The outcome (C6-7, #994).** Once signed, the transfer counts as
+//!   executed only by its own effect once its nonce is used ([`executed`]):
+//!   the recipient's proved credits up by the amount from the read before
+//!   signing, and the identity's down by it. A used nonce alone is any
+//!   write's, another device's included; with no effect shown the outcome
+//!   is unknown, and nothing signed at it can execute any more. Never the
+//!   answer.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -48,8 +52,8 @@ use super::platform_moves::{
 use super::registration_flow::parse_identity;
 use super::requests::{flow_signer, leased, write_lease, write_permit};
 use super::withdrawal::{
-    READ_BACK_TRIES, Signed, Unsent, WithdrawNet, WithdrawalNonces, executed, internal,
-    landed_error, nonce_for, own, platform,
+    Decided, Effect, READ_BACK_TRIES, Signed, Unsent, WithdrawNet, WithdrawalNonces, executed,
+    internal, landed_error, nonce_for, own, platform,
 };
 use crate::{NetworkSession, WalletId};
 
@@ -119,11 +123,11 @@ async fn plan(
     net: &impl WithdrawNet,
     id: Identifier,
     amount: WithdrawAmount,
-) -> Result<(u64, TransferRules), CreditsError> {
+) -> Result<(u64, TransferRules, u64), CreditsError> {
     let balance =
         (net.balance(id).await?).ok_or(PlatformError::Identity(IdentityError::NotFound))?;
     let rules = TransferRules::at(net.version())?;
-    Ok((rules.credits(balance, amount)?, rules))
+    Ok((rules.credits(balance, amount)?, rules, balance))
 }
 
 /// `to` as one of the wallet's own Platform addresses (C6-1); anything
@@ -154,7 +158,7 @@ pub(crate) async fn quote(
     address_sends_open(network)?;
     let id = parse_identity(identity)?;
     own(wallet, id).await?;
-    let (credits, rules) = plan(net, id, amount).await?;
+    let (credits, rules, _) = plan(net, id, amount).await?;
     Ok(WithdrawToPlatformQuote {
         credits,
         fee_credits: rules.fee,
@@ -199,17 +203,35 @@ async fn decide(
     signed: &[Signed],
     (id, k): (Identifier, u64),
     height: u64,
-) -> Result<Option<Signed>, PlatformError> {
+) -> Result<Decided, PlatformError> {
     for _ in 0..READ_BACK_TRIES {
         let (state, at) = net.nonce_state(id).await?;
         if at < height {
             continue;
         }
-        if let Some(s) = executed(net, signed, (id, k), (state, at)).await? {
-            return Ok(Some(s));
+        match executed(net, signed, (id, k), (state, at)).await? {
+            Decided::Open => {}
+            decided => return Ok(decided),
         }
     }
-    Ok(None)
+    Ok(Decided::Open)
+}
+
+/// `to`'s proved credits before the transfer is signed, read at least as
+/// recent as `height` (the nonce's read), at most [`READ_BACK_TRIES`]
+/// times; from further back, `platform.unavailable`, and nothing is signed.
+async fn recipient_before(
+    net: &impl WithdrawNet,
+    to: PlatformAddress,
+    height: u64,
+) -> Result<u64, PlatformError> {
+    for _ in 0..READ_BACK_TRIES {
+        let (credits, at) = net.address_credits(to).await?;
+        if at >= height {
+            return Ok(credits);
+        }
+    }
+    Err(PlatformError::Unavailable)
 }
 
 /// `DashPay::withdraw_to_platform` (module doc).
@@ -232,11 +254,17 @@ pub(crate) async fn transfer(
     let locks = identity_locks(wallet_id, id);
     let _write = locks.write.lock().await;
     let (index, me) = own(wallet, id).await?;
-    let (credits, rules) = plan(net, id, amount).await?;
+    let (credits, rules, identity_before) = plan(net, id, amount).await?;
     let version = net.version();
     let quote = credits + rules.fee;
     let nonces: &WithdrawalNonces = &session.withdrawal_nonces;
     let (nonce, height) = nonce_for(net, session, wallet_id, id, true).await?;
+    let effect = Effect {
+        to: address,
+        credits,
+        to_before: recipient_before(net, address, height).await?,
+        identity_before,
+    };
     let lease = write_lease(
         session,
         wallet_id,
@@ -258,19 +286,19 @@ pub(crate) async fn transfer(
     let sent = leased(&lease, async {
         let signed = transition(&me, (address, credits, nonce), &key, &signer, version).await?;
         let st_hash = signed.transaction_id().map_err(internal)?;
-        nonces.signed(id, nonce, Signed::Transfer { st_hash });
+        nonces.signed(id, nonce, Signed::Transfer { st_hash, effect });
         Ok::<_, PlatformError>((st_hash, net.broadcast(signed).await))
     })
     .await;
     drop(signer);
     permit.finish(matches!(sent, Ok((_, Ok(_)))));
     let (st_hash, answer) = sent.map_err(CreditsError::from)?;
-    let (this, transition) = (Signed::Transfer { st_hash }, hex::encode(st_hash));
+    let (this, transition) = (Signed::Transfer { st_hash, effect }, hex::encode(st_hash));
     let rivals = (nonces.unconfirmed(id))
         .filter(|(k, _)| *k == nonce)
         .map_or_else(|| vec![this], |(_, all)| all);
     match decide(net, &rivals, (id, nonce), height).await {
-        Ok(Some(s)) if s == this => {
+        Ok(Decided::Landed(s)) if s == this => {
             nonces.executed(id, nonce);
             Ok(WithdrawToPlatformOutcome {
                 credits,
@@ -279,9 +307,18 @@ pub(crate) async fn transfer(
                 transition,
             })
         }
-        Ok(Some(s)) => {
+        Ok(Decided::Landed(s)) => {
             nonces.executed(id, nonce);
             Err(landed_error(s))
+        }
+        // The nonce is used and no effect of this transfer shows: it can
+        // never execute from now on, and whether it did is unknown (#994).
+        Ok(Decided::Spent) => {
+            nonces.executed(id, nonce);
+            Err(PlatformError::BroadcastUnknown {
+                artifact: transition,
+            }
+            .into())
         }
         read => {
             if let Err(e) = read {

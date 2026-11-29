@@ -19,6 +19,7 @@ use tokio::sync::{Mutex, mpsc};
 
 use crate::coins::appdb_job;
 use crate::events::SessionHub;
+use crate::keys::{WIDE_SCAN_SETTING, WideScan};
 use crate::session::Manager;
 use crate::{EngineError, WalletId};
 
@@ -190,6 +191,12 @@ pub(crate) struct ReplayRecords {
     /// ([`Self::lift`]) and not yet stored: every read lifts it again,
     /// and no record ends while one is noted.
     lifts: std::sync::Mutex<HashMap<WalletId, u32>>,
+    /// Rewinds whose record is stored ahead of the change that makes them
+    /// and that have not taken effect: each wallet's lowest such
+    /// checkpoint. Until the checkpoint is down there, a commit above the
+    /// target is no sign the replay ran, so no record of such a wallet
+    /// ends (#1234).
+    pending: std::sync::Mutex<HashMap<WalletId, u32>>,
     /// Tests: holds the next commit's note before it is applied.
     #[cfg(test)]
     pub(crate) pause_commit: std::sync::Mutex<Option<Arc<crate::coins::TestPause>>>,
@@ -230,6 +237,7 @@ impl ReplayRecords {
             truncations: Default::default(),
             forked: Default::default(),
             lifts: Default::default(),
+            pending: Default::default(),
             #[cfg(test)]
             pause_commit: Default::default(),
             #[cfg(test)]
@@ -279,6 +287,28 @@ impl ReplayRecords {
         let mut stale = self.stale.lock().unwrap_or_else(|p| p.into_inner());
         let entry = stale.entry(wallet).or_default();
         *entry = (*entry).max(height);
+    }
+
+    /// A rewind of `wallet` to `checkpoint` is recorded and has not taken
+    /// effect. The caller holds the manager's write lock.
+    pub(crate) fn note_pending(&self, wallet: WalletId, checkpoint: u32) {
+        let mut pending = self.pending.lock().unwrap_or_else(|p| p.into_inner());
+        let entry = pending.entry(wallet).or_insert(checkpoint);
+        *entry = (*entry).min(checkpoint);
+    }
+
+    /// `wallet`'s checkpoint is at `checkpoint` or below: the rewinds
+    /// recorded to it or above have taken effect. The caller holds the
+    /// manager's write lock.
+    pub(crate) fn note_rewound(&self, wallet: WalletId, checkpoint: u32) {
+        let mut pending = self.pending.lock().unwrap_or_else(|p| p.into_inner());
+        if pending.get(&wallet).is_some_and(|p| *p >= checkpoint) {
+            pending.remove(&wallet);
+        }
+    }
+
+    fn rewind_pending(&self, wallet: WalletId) -> bool {
+        (self.pending.lock().unwrap_or_else(|p| p.into_inner())).contains_key(&wallet)
     }
 
     /// Whether the hub still waits on `wallet`'s replay: a cancel's hold,
@@ -354,6 +384,7 @@ impl ReplayRecords {
                 && committed >= r.target
                 && r.past_fork(live)
                 && !self.lift_noted(wallet)
+                && !self.rewind_pending(wallet)
                 && let Err(e) = self.write(&mut records, wallet, None).await
             {
                 tracing::warn!(error = %e, wallet = %wallet, "could not delete the finished replay record");
@@ -657,6 +688,7 @@ impl ReplayRecords {
         (self.lifts.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);
         (self.truncations.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);
         (self.forked.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);
+        (self.pending.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);
     }
 
     /// `record` with this session's forks of `wallet` (`forked`).
@@ -743,7 +775,8 @@ impl ReplayRecords {
         match self.load(&mut records, wallet).await {
             Ok(r)
                 if due(r).is_some_and(|r| live >= r.target && r.past_fork(live))
-                    && !self.lift_noted(wallet) =>
+                    && !self.lift_noted(wallet)
+                    && !self.rewind_pending(wallet) =>
             {
                 if let Err(e) = self.write(&mut records, wallet, None).await {
                     tracing::warn!(error = %e, wallet = %wallet, "could not delete the finished replay record");
@@ -896,6 +929,34 @@ impl ReplayRecords {
         }
     }
 
+    /// Lowers `wallet`'s pending wide-scan marker to a fork's `height` when
+    /// it starts above it ([`WideScan::truncated_to`]): the new chain's
+    /// blocks above it may be matched with narrow pools. The write is kept
+    /// only over the marker read, so a lower start noted meanwhile stays.
+    async fn lower_wide_scan(&self, wallet: WalletId, height: u32) -> Result<(), EngineError> {
+        let (db, scope) = (
+            Arc::clone(&self.appdb),
+            dw_appdb::local_scope(&wallet.to_string()),
+        );
+        appdb_job(db, move |db| {
+            loop {
+                let marker = db.setting(&scope, WIDE_SCAN_SETTING)?;
+                let lower = (marker.as_deref())
+                    .and_then(WideScan::parse)
+                    .and_then(|m| m.truncated_to(height));
+                let Some(lower) = lower.map(WideScan::encode) else {
+                    return Ok(());
+                };
+                let guard = (scope.as_str(), WIDE_SCAN_SETTING, marker.as_deref());
+                let write = (scope.as_str(), WIDE_SCAN_SETTING, Some(lower.as_str()));
+                if db.set_scoped_settings_if_durable(Some(guard), &[write])? {
+                    return Ok(());
+                }
+            }
+        })
+        .await
+    }
+
     /// A fork truncated the wallet to `height`, whose highest checkpoint
     /// the hub had seen was `from`: the replay is done at the new chain's
     /// height, not above it. The old target stays the bound of the
@@ -914,6 +975,7 @@ impl ReplayRecords {
         height: u32,
         from: u32,
     ) -> Result<Option<ReplayRecord>, EngineError> {
+        self.lower_wide_scan(wallet, height).await?;
         let committed = (self.commits.lock().unwrap_or_else(|p| p.into_inner()))
             .get(&wallet)
             .map_or(0, |c| c.0);

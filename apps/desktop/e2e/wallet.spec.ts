@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { qrPath } from "../src/components/qr";
 import { qrMatrix } from "../src/fixture/send";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
 import { PAYEE, WALLET_VIEWS, showWalletView } from "./wallet";
 
 // U-03: Home's shortcuts, Pay ▸ To an address (estimate, refusals, coin control, confirm with
@@ -193,7 +193,7 @@ test.describe("Pay", () => {
     await sendWithPassphrase(page);
     await expect(page.getByTestId("pay-result-sent")).toBeVisible();
     const txid = await world(page, (w) => w.wallets[0].rows[0].txid);
-    await expect(page.getByTestId("pay-result-txid")).toContainText(txid);
+    await expect(page.getByTestId("pay-result-txid").locator("bdi[title]")).toHaveAttribute("title", txid);
     // The spend grant was capped at the confirmed total.
     expect(await world(page, (w) => w.grants.map((g) => [g.grant.purpose, g.used]))).toEqual([[{ kind: "spend", maxDuffs: 50_000_226 }, true]]);
 
@@ -710,20 +710,19 @@ test.describe("Receive", () => {
       });
     });
     await open(page, "two-wallets");
-    const picker = page.getByTestId("toolbar-wallet-picker");
     const address = page.getByTestId("receive-address");
     // Wallet B's address, as Receive shows it fresh.
-    await picker.selectOption({ label: "Savings" });
+    await selectWallet(page, { label: "Savings" });
     await page.getByTestId("sidebar-receive").click();
     await expect(address).toHaveText(/^y/);
     const b = (await address.textContent())!;
     // Wallet A: a new address, then back to B.
-    await picker.selectOption({ index: 0 });
+    await selectWallet(page, { index: 0 });
     await expect(address).not.toHaveText(b);
     const a = (await address.textContent())!;
     await page.getByTestId("receive-new-address").click();
     await expect(address).not.toHaveText(a);
-    await picker.selectOption({ label: "Savings" });
+    await selectWallet(page, { label: "Savings" });
     await expect(address).toHaveText(b);
     await page.getByTestId("receive-copy-address").click();
     expect(await page.evaluate(() => (window as unknown as { __copied: string }).__copied)).toBe(b);

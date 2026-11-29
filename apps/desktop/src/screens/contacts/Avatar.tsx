@@ -14,6 +14,7 @@ export function Avatar({
   size = "row",
   identity = null,
   own = false,
+  walletId,
   png,
 }: {
   letters: string;
@@ -22,10 +23,12 @@ export function Avatar({
   identity?: string | null;
   /** One of the wallet's own identities (shown with "Load contact pictures" off too). */
   own?: boolean;
+  /** Wallet owning `identity`; defaults to the window's PictureScope wallet. */
+  walletId?: string;
   /** A picture to show instead of the identity's (Edit Profile's new one). */
   png?: string | null;
 }) {
-  const read = useAvatar(png === undefined ? identity : null, size === "pane" ? "large" : "small", own);
+  const read = useAvatar(png === undefined ? identity : null, size === "pane" ? "large" : "small", own, walletId);
   const shown = png === undefined ? read : png;
   const [broken, setBroken] = useState<string | null>(null);
   const picture = shown !== null && shown !== broken;

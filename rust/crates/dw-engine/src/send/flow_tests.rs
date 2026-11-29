@@ -2968,6 +2968,88 @@ fn a_quit_between_the_record_and_the_rewind_costs_only_a_replay() {
     assert_eq!(f.guard().unwrap(), 1_001);
 }
 
+impl Fixture {
+    /// A rescan from 300, below the birth at 500, stopped where
+    /// `start_rescan` has stored its replay record and not yet lowered the
+    /// birth, with the checkpoint at 1000; then a filter batch at 1001
+    /// commits, and the lower birth is stored. Returns the record once the
+    /// commit is applied.
+    fn a_commit_between_the_record_and_the_lower_birth(
+        &self,
+    ) -> Option<crate::replay_record::ReplayRecord> {
+        self.credit(1, COIN);
+        self.engine
+            .block_on(self.session.set_birth_height(self.wallet, 500))
+            .unwrap();
+        self.advance(1_000);
+        self.commit(1_000).unwrap();
+        let (s, id) = (Arc::clone(&self.session), self.wallet);
+        self.engine
+            .block_on(self.session.on_runtime(async move {
+                let manager = s.manager()?;
+                s.record_rewind(&manager, id, 299).await
+            }))
+            .unwrap();
+        self.advance(1_001);
+        self.commit(1_001).unwrap();
+        let record = self.record();
+        let (s, id) = (Arc::clone(&self.session), self.wallet);
+        self.engine
+            .block_on(
+                self.session
+                    .on_runtime(async move { s.store_birth_height(id, 300).await.map(drop) }),
+            )
+            .unwrap();
+        record
+    }
+}
+
+/// A batch committed above the target after a rescan's record is stored
+/// and before its rewind does not end the record (#1234): a quit once the
+/// lower birth is stored resumes the replay from it, so the blocks below
+/// the old checkpoint are scanned.
+#[test]
+fn a_commit_before_a_recorded_rewind_takes_effect_keeps_its_record() {
+    let f = fixture(false);
+    let record = f.a_commit_between_the_record_and_the_lower_birth();
+    f.crash_on_close();
+    let f = f.reopen();
+    let (synced, reopened) = (f.synced(), f.record());
+    eprintln!(
+        "#1234 commit at 1001 before the rewind to 299, quit after the lower birth: record after the commit {record:?}; reopen: checkpoint {synced}, record {reopened:?}"
+    );
+    assert_eq!(
+        record_shape(record),
+        Some((1_000, 299, 0)),
+        "the commit ended it"
+    );
+    assert!(
+        synced < 300,
+        "the replay is not resumed: checkpoint {synced}"
+    );
+    assert!(replaying(f.guard()));
+}
+
+/// The same record ends once its rewind has taken effect and the replay
+/// is back above where the rewind found the checkpoint.
+#[test]
+fn a_record_kept_for_its_rewind_ends_once_the_replay_is_back() {
+    let f = fixture(false);
+    let record = f.a_commit_between_the_record_and_the_lower_birth();
+    assert!(record.is_some(), "the commit ended it");
+    let (s, id) = (Arc::clone(&f.session), f.wallet);
+    f.engine
+        .block_on(f.session.on_runtime(async move {
+            let manager = s.manager()?;
+            s.rewind_recorded(&manager, id, 299).await.map(drop)
+        }))
+        .unwrap();
+    assert_eq!(f.synced(), 299);
+    f.advance(1_002);
+    f.commit(1_002).unwrap();
+    assert_eq!(f.record(), None, "the replay is back and stored");
+}
+
 /// The replay runs past its target in memory while the persister commits
 /// none of it, and a store made before the rewind commits after it: a
 /// restart then resumes at or below what is committed.
@@ -7019,6 +7101,36 @@ fn a_fork_before_a_resumed_replay_is_published_ends_it_at_the_new_tip() {
     assert_eq!(resume, Some(900));
     assert!(progress.is_none(), "the rescan waits for the old height");
     assert!(again.is_ok(), "{again:?}");
+}
+
+/// #1307: a rescan whose scan is back at its old height before the rescan
+/// is published ends then, with no later height.
+#[test]
+fn a_rescan_back_before_it_is_published_ends_with_no_later_height() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.store_heights(1_000, 1_000);
+    f.advance(1_000);
+    f.commit(1_000).unwrap();
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *f.session.hub.pause_publish.lock().unwrap() = Some(Arc::clone(&pause));
+    let rescan = {
+        let (s, id) = (Arc::clone(&f.session), f.wallet);
+        f.session
+            .rt
+            .spawn(async move { s.start_rescan(vec![id], 400, |_| 400).await })
+    };
+    eventually("the rescan's pause", || {
+        pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+    });
+    assert!(f.synced() < 1_000, "the rescan rewound");
+    f.advance(1_000);
+    pause.release.notify_one();
+    f.engine.block_on(rescan).unwrap().unwrap();
+    assert!(
+        f.session.rescan_progress().unwrap().is_none(),
+        "the rescan is back"
+    );
 }
 
 /// A fork to 900 between a rescan's rewind and its publication: the

@@ -55,7 +55,7 @@ test("F15 the pay-to-contact picker, its frequent strip and the payee show pictu
 
 test("F15 the bell's requests and events show pictures; the chip shows the own one", async ({ page }) => {
   await open(page);
-  await expect(pictured(page.getByTestId("toolbar-chip"))).toHaveCount(1);
+  await expect(pictured(page.getByTestId("toolbar-wallet-picker"))).toHaveCount(1);
   await page.getByTestId("toolbar-bell").click();
   const popover = page.getByTestId("bell-popover");
   await expect(pictured(popover.getByTestId("bell-request")).first()).toBeVisible();
@@ -74,7 +74,7 @@ async function avatarReads(page: Page) {
 
 test("D13 with Load contact pictures off only the wallet's own picture shows, and no other is read", async ({ page }) => {
   const errors = await open(page, "dashpay-pictures-off");
-  await expect(pictured(page.getByTestId("toolbar-chip"))).toHaveCount(1);
+  await expect(pictured(page.getByTestId("toolbar-wallet-picker"))).toHaveCount(1);
   await page.getByTestId("hero").waitFor();
   await expect(page.getByTestId("home-frequent-chip").first()).toBeVisible();
   await page.getByTestId("sidebar-activity").click();

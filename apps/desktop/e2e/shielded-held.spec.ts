@@ -130,4 +130,30 @@ test.describe("Shielded funds held for a payment that may still go through", () 
       expect(errors).toEqual([]);
     });
   }
+
+  test("a generic pending Send from Shielded closes with do-not-resend guidance in the toast and Activity detail", async ({ page }) => {
+    const errors = await open(page, "funded", "light");
+    await page.evaluate(() => {
+      window.__dwFixture!.world.pending.shielded!.next = "unknown";
+    });
+    await page.getByTestId("sidebar-pay").click();
+    await page.getByTestId("shielded-send").click();
+    await page.getByTestId("shielded-amount").fill("0.1");
+    await page.getByTestId("shielded-to").fill("tdash1zabcdef");
+    await page.getByTestId("shielded-next").click();
+    await page.getByTestId("shielded-go").click();
+    await authorize(page);
+    await expect(page.getByTestId("shielded-sheet")).toHaveCount(0);
+    await expect(page.locator(".toast")).toHaveText("Sending… Don't send it again: Activity shows it until it's confirmed.");
+    await page.getByTestId("sidebar-activity").click();
+    const row = page.locator('[data-txid^="shielded:sent:"]').first();
+    await expect(row).toContainText("Sending…");
+    await expect(row).toContainText("Pending");
+    await row.click();
+    await expect(page.getByTestId("source-detail-title")).toHaveText("Sending…");
+    await expect(page.getByTestId("source-detail-status")).toHaveText("Pending");
+    await expect(page.getByTestId("source-detail-pending-note")).toHaveText("Don't send it again: Activity shows it until it's confirmed.");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
 });

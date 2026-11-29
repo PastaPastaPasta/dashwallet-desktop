@@ -133,6 +133,11 @@ pub enum Eligibility {
     PendingOutgoing,
     /// Their request is in: accept it instead.
     PendingIncoming,
+    /// Their request came privately, through DashPay's private store, and
+    /// this app replies only with a public request, which would publish the
+    /// relationship they kept private: neither accepted nor paid here;
+    /// ignore it, or answer from an app that replies privately (#1298).
+    PrivateRequest,
     /// The contact has no key a request can be encrypted to (DP2-02).
     ContactCannotReceive,
 }
@@ -229,8 +234,9 @@ impl DashPay {
 impl DashPay {
     /// Whether `identity` may send `contact` a request, before any prompt
     /// or grant (DP2-02, `requests.rs`): its own state first (`IsSelf`,
-    /// `AlreadyContact`, `PendingOutgoing`, `PendingIncoming`, then
-    /// `NoDashPayKeys` for its own keys), then the contact's keys on
+    /// `AlreadyContact`, `PendingOutgoing`, `PrivateRequest`,
+    /// `PendingIncoming`, then `NoDashPayKeys` for its own keys), then the
+    /// contact's keys on
     /// Platform (`ContactCannotReceive`; an unknown contact is
     /// `identity.not_found`).
     pub async fn eligibility(
