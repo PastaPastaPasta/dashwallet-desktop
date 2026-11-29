@@ -1570,6 +1570,15 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             assert_eq!(found.unwrap_err().code(), "wallet_not_found");
         }
 
+        // #1386 marketplace browse: an unknown wallet is refused.
+        for refused in [
+            dp.search_marketplace_names(s(), 10, None).await.map(drop),
+            dp.marketplace_name_state(s()).await.map(drop),
+            dp.marketplace_name_history(s()).await.map(drop),
+        ] {
+            assert_eq!(refused.unwrap_err().code(), "wallet_not_found");
+        }
+
         // DP2-02's calls are implemented: an unknown wallet is refused.
         for refused in [
             dp.eligibility(s(), s()).await.map(drop),
