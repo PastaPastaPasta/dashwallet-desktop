@@ -20,6 +20,77 @@ use platform_wallet::AssetLockFundingType;
 
 const COIN: u64 = 100_000_000;
 
+#[test]
+fn funding_availability_matches_the_asset_lock_builder() {
+    use crate::platform::platform_fund::{FundLib, PwFund};
+    use crate::platform::registration_flow::RegistrationLib;
+    use crate::platform::topup::TopUpLib;
+
+    let w = wallet_fixture(false);
+    let locked = w.credit(0x81, COIN);
+    let change = w.credit(0x82, COIN / 2);
+    let held = w.credit(0x83, COIN / 4);
+    w.credit_coinjoin(0x84, COIN / 10 + 100);
+    w.engine
+        .block_on(w.session.lock_outpoints(w.wallet, vec![held]))
+        .unwrap();
+
+    w.engine.block_on(async {
+        let wallet = w.session.wallet(&w.wallet).await.unwrap();
+        let mut state = wallet.state_mut().await;
+        let utxos = &mut state
+            .core_wallet
+            .accounts
+            .standard_bip44_accounts
+            .get_mut(&0)
+            .unwrap()
+            .utxos;
+        let locked = utxos.get_mut(&locked).unwrap();
+        locked.is_confirmed = false;
+        locked.is_instantlocked = true;
+        let change = utxos.get_mut(&change).unwrap();
+        change.is_confirmed = false;
+        change.is_trusted = true;
+    });
+
+    assert_eq!(
+        w.engine
+            .block_on(w.session.max_spendable(
+                w.wallet,
+                crate::CoinSource::Any,
+                crate::FeeMode::PerKb(1_000),
+            ))
+            .unwrap(),
+        COIN + COIN / 2,
+        "ordinary sends also accept trusted change",
+    );
+
+    w.engine.block_on(async {
+        let (_, registration) = PwLib::open(&w.session, w.wallet).await.unwrap();
+        let shield = pool::PwShielded::open(&w.session, w.wallet).await.unwrap();
+        let platform = PwFund::open(&w.session, w.wallet).await.unwrap();
+        for (route, available) in [
+            (
+                "asset lock",
+                RegistrationLib::spendable(&registration).await.unwrap(),
+            ),
+            (
+                "identity top-up",
+                TopUpLib::spendable(&registration).await.unwrap(),
+            ),
+            ("shield", ShieldedLib::spendable(&shield).await.unwrap()),
+            (
+                "internal move to Platform",
+                FundLib::spendable(&platform).await.unwrap(),
+            ),
+        ] {
+            assert_eq!((available.duffs, available.protected), (COIN, 1), "{route}");
+        }
+        assert_eq!(ShieldedLib::coin_values(&shield).await.unwrap(), [COIN]);
+        assert_eq!(FundLib::coin_values(&platform).await.unwrap(), [COIN]);
+    });
+}
+
 /// Two confirmed BIP44 coins and a CoinJoin coin.
 fn wallet_with_coins() -> Wallet {
     let w = wallet_fixture(false);

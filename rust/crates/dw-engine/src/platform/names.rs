@@ -915,12 +915,12 @@ impl DashPay {
         let engine = |e: EngineError| E::from(PlatformError::from(e));
         self.session
             .rt
-            .spawn(async move {
+            .spawn(super::shielded::move_progress::inherit(async move {
                 let _op = session.enter().await.map_err(engine)?;
                 let manager = session.manager().map_err(engine)?;
                 let wallet = platform_wallet(&manager, wallet_id).await?;
                 body(Arc::clone(&session), manager, wallet).await
-            })
+            }))
             .await
             .map_err(|e| engine(e.into()))?
     }

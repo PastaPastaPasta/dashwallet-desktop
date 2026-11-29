@@ -173,17 +173,17 @@ const MAX_ARRIVING_TOO_SMALL = "Your Dash wallet's coins are still arriving (0.0
 const MAX_NOTHING = "Max has nothing to move: it doesn't include mixed coins, payments from contacts or coins in other accounts.";
 const MAX_EMPTY = "There's nothing in your Dash wallet to move.";
 const NO_CORE_BALANCE = "Nothing in your Dash wallet to move yet.";
+const HELD_CORE_BALANCE = "Your Dash is locked or held for another payment.";
 
-/** No coin a Max could take in the Dash wallet: Max is disabled, the line under the amount (not beside
- * Max, where it squeezed the field) says there is nothing to move, nothing is quoted, no refusal. */
-async function maxNone(page: Page, route: "coreToShielded" | "coreToPlatform") {
+/** No coin a Max could take in the Dash wallet: Max is disabled and the line under the amount explains why. */
+async function maxNone(page: Page, route: "coreToShielded" | "coreToPlatform", text = NO_CORE_BALANCE) {
   await openTransfer(page, route);
   await expect(page.getByTestId("transfer-max")).toBeDisabled();
   await expect(page.getByTestId("transfer-sheet").locator(".transfer-amount-row .dash-button-why")).toHaveCount(0);
   await expect(page.getByTestId("transfer-unavailable")).toHaveCount(0);
   await expect(page.getByTestId("transfer-amount")).toBeEnabled();
   await expect(page.getByTestId("transfer-fee")).toHaveClass(/field-hint/);
-  await expect(page.getByTestId("transfer-fee")).toHaveText(NO_CORE_BALANCE);
+  await expect(page.getByTestId("transfer-fee")).toHaveText(text);
   expect(await callsOf(page, route === "coreToShielded" ? "shield_quote" : "platform_fund_quote")).toBe(0);
 }
 
@@ -307,7 +307,7 @@ export const TRANSFER_STATES: TransferState[] = [
   { id: "coreToShielded-max-nothing", scenario: "transfer-max-nothing", go: (page) => maxZero(page, "coreToShielded", MAX_NOTHING) },
   { id: "coreToShielded-max-empty", scenario: "transfer-max-tiny", go: (page) => maxZero(page, "coreToShielded", MAX_EMPTY) },
   { id: "coreToShielded-max-none", scenario: "transfer-max-none", go: (page) => maxNone(page, "coreToShielded") },
-  { id: "coreToShielded-max-locked-only", scenario: "transfer-max-locked-only", go: (page) => maxNone(page, "coreToShielded") },
+  { id: "coreToShielded-max-locked-only", scenario: "transfer-max-locked-only", go: (page) => maxNone(page, "coreToShielded", HELD_CORE_BALANCE) },
   {
     id: "coreToShielded-confirm",
     scenario: "funded",
@@ -410,7 +410,7 @@ export const TRANSFER_STATES: TransferState[] = [
   { id: "coreToPlatform-max-nothing", scenario: "transfer-max-nothing", go: (page) => maxZero(page, "coreToPlatform", MAX_NOTHING) },
   { id: "coreToPlatform-max-empty", scenario: "transfer-max-tiny", go: (page) => maxZero(page, "coreToPlatform", MAX_EMPTY) },
   { id: "coreToPlatform-max-none", scenario: "transfer-max-none", go: (page) => maxNone(page, "coreToPlatform") },
-  { id: "coreToPlatform-max-locked-only", scenario: "transfer-max-locked-only", go: (page) => maxNone(page, "coreToPlatform") },
+  { id: "coreToPlatform-max-locked-only", scenario: "transfer-max-locked-only", go: (page) => maxNone(page, "coreToPlatform", HELD_CORE_BALANCE) },
   {
     id: "coreToPlatform-confirm",
     scenario: "funded",
@@ -419,7 +419,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await expect(page.getByTestId("platform-fund-confirm")).toContainText("You receive about");
     },
   },
-  { id: "coreToPlatform-progress", scenario: "funded", go: (page) => inProgress(page, "coreToPlatform", "platform_fund", (p) => expect(p.getByTestId("platform-fund-progress")).toBeVisible().then(() => expect(p.getByTestId("transfer-preparing")).toBeVisible())) },
+  { id: "coreToPlatform-progress", scenario: "funded", go: (page) => inProgress(page, "coreToPlatform", "platform_fund", (p) => expect(p.getByTestId("platform-fund-progress").locator('[aria-current="step"]')).toHaveAttribute("data-stage", "coreAssetLock")) },
   {
     id: "coreToPlatform-done",
     scenario: "funded",
@@ -709,7 +709,7 @@ export const TRANSFER_STATES: TransferState[] = [
   {
     id: "platformToCore-progress",
     scenario: "funded",
-    go: (page) => inProgress(page, "platformToCore", "platform_move_to_core", (p) => expect(p.getByTestId("platform-move-body")).toContainText("Moving…")),
+    go: (page) => inProgress(page, "platformToCore", "platform_move_to_core", (p) => expect(p.getByTestId("platform-move-progress").locator('[aria-current="step"]')).toHaveAttribute("data-stage", "buildPlatformWithdrawal")),
   },
   {
     id: "platformToCore-done",

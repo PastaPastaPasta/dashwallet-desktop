@@ -621,6 +621,7 @@ export class ConnectFlow extends Model {
    * reads the request again instead. */
   async approve(): Promise<void> {
     const choice = this.choice();
+    const shown = this.quote;
     if (this.phase !== "sheet" || this.busy || !choice) return;
     this.busy = true;
     this.planChanged = false;
@@ -629,7 +630,7 @@ export class ConnectFlow extends Model {
     try {
       const quote = await this.api.appConnectQuote(this.walletId, this.linkId, choice);
       if (this.#closed) return;
-      if (planOf(quote) !== planOf(this.quote) || quote.groups !== this.sheet?.groups) {
+      if (!shown || planOf(quote) !== planOf(shown) || quote.groups !== this.sheet?.groups || BigInt(quote.fee) > BigInt(shown.fee)) {
         this.busy = false;
         return this.#reread();
       }
@@ -657,6 +658,7 @@ export class ConnectFlow extends Model {
         if (approving) this.attempted = choice;
         this.phase = "sheet";
         this.quoteError = e;
+        if (hasCode(e, "connect.credits")) this.quote = null;
       }
     } finally {
       activeFlows.delete(this);
