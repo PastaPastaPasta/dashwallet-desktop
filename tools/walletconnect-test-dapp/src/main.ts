@@ -8,6 +8,9 @@ const DASHEVO_TESTNET = "dashevo:dash-testnet-51";
 const BIP122_TESTNET = "bip122:00000bafbc94add76cb75e2ec9289483";
 
 const projectId = (import.meta.env.VITE_WC_PROJECT_ID ?? "").trim();
+const dappOrigin = (
+  (import.meta.env.VITE_WC_DAPP_URL ?? "").trim() || window.location.origin
+).replace(/\/+$/, "");
 const root = document.getElementById("app")!;
 
 let client: SignClient | null = null;
@@ -27,7 +30,7 @@ async function ensureClient(): Promise<SignClient> {
     metadata: {
       name: "DashPay WC Test Dapp",
       description: "Testnet Sign v2 dapp for DashPay Desktop",
-      url: window.location.origin,
+      url: dappOrigin,
       icons: [],
     },
   });
@@ -96,7 +99,10 @@ async function callGetIdentities() {
 async function callAppConnect() {
   if (!client || !session) return;
   try {
-    const uri = buildTestnetAppConnectUri();
+    const uri = buildTestnetAppConnectUri(
+      "DashPay WC Test Dapp",
+      `${dappOrigin}/connect`,
+    );
     appendLog(`Sending dashevo_appConnect (${uri.slice(0, 48)}…)`);
     const result = await client.request({
       topic: session.topic,

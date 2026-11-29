@@ -6,12 +6,34 @@ the desktop app bundle.
 
 ## Run
 
+The wallet enforces strict `https` multi-label DNS origins for WalletConnect
+peers (and requires any App Connect `cb` callback host to match the peer host).
+The dev server therefore serves over HTTPS on `wc-test.localhost:5173` using a
+self-signed certificate generated on demand in `.cert/` (gitignored, never
+committed).
+
+1. In your Reown Cloud dapp project (https://cloud.reown.com), add the exact
+   allowed origin:
+   - `https://wc-test.localhost:5173`
+2. Configure `.env` and start the dev server:
+
 ```bash
 cp .env.example .env
 # Fill in VITE_WC_PROJECT_ID
 pnpm install
 pnpm dev
 ```
+
+3. Open `https://wc-test.localhost:5173` in your browser and accept the local
+   self-signed certificate warning. (RFC 6761 resolves `*.localhost` to
+   loopback automatically on macOS and modern Linux; if your OS does not, add
+   `127.0.0.1 wc-test.localhost` to `/etc/hosts`.)
+
+Both the WalletConnect session `metadata.url` and the `dashevo_appConnect`
+callback (`cb`) are derived from `window.location.origin` by default so they
+always match. When hosting the built dapp on a real HTTPS domain, set
+`VITE_WC_DAPP_URL` (for example `https://wc-test.example.org`) in `.env` to
+override the origin.
 
 ## Offline Reown SDK ↔ Rust Interop Check
 

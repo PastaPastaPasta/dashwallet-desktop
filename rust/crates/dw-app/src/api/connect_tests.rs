@@ -549,6 +549,50 @@ fn walletconnect_app_connect_validates_peer_url_and_callback_host() {
 }
 
 #[test]
+fn walletconnect_peer_https_host_accepts_multi_label_loopback_wc_test_localhost() {
+    use crate::shell::links::{WalletConnectIntakeError, peer_https_host};
+
+    assert_eq!(
+        peer_https_host("https://wc-test.localhost:5173").as_deref(),
+        Some("wc-test.localhost")
+    );
+    assert_eq!(peer_https_host("http://wc-test.localhost:5173"), None);
+    assert_eq!(peer_https_host("https://localhost:5173"), None);
+
+    let inbox = Inbox::default();
+    let uri_with_matching_cb = format!(
+        "dashpay://connect?v=2&n=t&r={}&cb=https%3A%2F%2Fwc-test.localhost%3A5173%2Fconnect",
+        base64url_encode(&body())
+    );
+    let (id, _rx) = inbox
+        .deliver_walletconnect_app_connect(
+            &uri_with_matching_cb,
+            "https://wc-test.localhost:5173",
+            "DashPay WC Test Dapp",
+            "session-wc-test".into(),
+            301,
+        )
+        .unwrap();
+    let link = inbox.connect.get(&id).unwrap();
+    assert_eq!(link.returns_to().as_deref(), Some("wc-test.localhost"));
+    assert_eq!(link.return_url(), None);
+
+    // A mismatched cb host against https://wc-test.localhost:5173 is still refused.
+    let uri_other_cb = connect_uri(true); // cb host is "yap.pr"
+    let err = inbox
+        .deliver_walletconnect_app_connect(
+            &uri_other_cb,
+            "https://wc-test.localhost:5173",
+            "DashPay WC Test Dapp",
+            "session-wc-test-mismatch".into(),
+            302,
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), -32602);
+    assert!(matches!(err, WalletConnectIntakeError::InvalidParams(_)));
+}
+
+#[test]
 fn walletconnect_app_connect_limits_pending_per_session_and_never_evicts_deep_links() {
     use crate::shell::links::WalletConnectIntakeError;
 

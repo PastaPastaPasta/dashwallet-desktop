@@ -5,9 +5,9 @@
   "type": "module",
   "description": "Standalone testnet dapp exercising DashPay Desktop experimental WalletConnect v2 Sign API",
   "scripts": {
-    "dev": "vite --port 5179",
+    "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --port 5179",
+    "preview": "vite preview",
     "interop": "node scripts/interop-check.mjs"
   },
   "dependencies": {

@@ -55,8 +55,14 @@ const FIXTURE_GROUP_ID_HEX =
  * Builds a syntactically valid DashPay Connect v2 testnet request URI using
  * the repo's App Connect v2 TLV codec and test-vector public key/ids, with a
  * fresh `createdAtMs` and 7-day `expiresAtMs`.
+ *
+ * When `callbackUrl` is provided, appends `&cb=...` so the wallet can verify
+ * that the callback host matches the WalletConnect session's peer origin.
  */
-export function buildTestnetAppConnectUri(label = "WC Test Dapp"): string {
+export function buildTestnetAppConnectUri(
+  label = "WC Test Dapp",
+  callbackUrl?: string,
+): string {
   const nowMs = BigInt(Date.now());
   const expiresMs = nowMs + 7n * 24n * 60n * 60n * 1000n;
   const labelBytes = Array.from(new TextEncoder().encode(label));
@@ -86,5 +92,8 @@ export function buildTestnetAppConnectUri(label = "WC Test Dapp"): string {
   writeU64BE(createdPayload, nowMs);
   writeTlv(out, TAG_CREATED_AT, createdPayload);
 
-  return `dashpay://connect?v=2&n=t&r=${base64UrlEncode(new Uint8Array(out))}`;
+  const base = `dashpay://connect?v=2&n=t&r=${base64UrlEncode(new Uint8Array(out))}`;
+  const trimmedCb = callbackUrl?.trim();
+  if (!trimmedCb) return base;
+  return `${base}&cb=${encodeURIComponent(trimmedCb)}`;
 }
