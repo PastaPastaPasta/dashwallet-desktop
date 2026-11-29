@@ -292,7 +292,7 @@ function Shell() {
   const walletId = useUi((s) => s.walletId);
   const [lastWalletId, setLastWalletId] = useState<string | null>(() => {
     try {
-      return localStorage.getItem("dashpay.last-wallet");
+      return localStorage.getItem(`dashpay.last-wallet:${network.dirName}`);
     } catch {
       return null;
     }
@@ -326,11 +326,11 @@ function Shell() {
     if (!wallet?.walletId) return;
     setLastWalletId(wallet.walletId);
     try {
-      localStorage.setItem("dashpay.last-wallet", wallet.walletId);
+    localStorage.setItem(`dashpay.last-wallet:${network.dirName}`, wallet.walletId);
     } catch {
       // Some webviews disable storage. The in-memory value still covers this session.
     }
-  }, [wallet?.walletId]);
+  }, [network.dirName, wallet?.walletId]);
   // Back from the lock screen, once the page is there again, focus lands on its title, as a link
   // or a menu leaves it.
   const backFromLock = useRef(false);
