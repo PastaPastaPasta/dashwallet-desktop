@@ -55,10 +55,19 @@ for (const theme of THEMES) {
 }
 
 test("banner appears live when Platform status learns an upgraded version, and surfaces open errors", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("protocol-unknown", "light", "&fail=open_releases_page:none"));
-  await expect(page.getByTestId("hero-amount")).toBeVisible();
+  await expect(page.getByTestId("dashpay-card")).toHaveAttribute("data-state", "join");
   await expect(page.getByTestId("protocol-advisory-banner")).toHaveCount(0);
+  const controls = [
+    page.getByTestId("history-header").getByRole("button"),
+    page.getByTestId("overview-group-0").getByRole("button").first(),
+  ];
+  for (const control of controls) await expect(control).toBeVisible();
+  await fontsReady(page);
+  const boxes = () => Promise.all(controls.map((control) => control.boundingBox()));
+  const before = await boxes();
 
   await page.evaluate(() => {
     const f = window.__dwFixture!;
@@ -73,8 +82,13 @@ test("banner appears live when Platform status learns an upgraded version, and s
 
   const banner = page.getByTestId("protocol-advisory-banner");
   await expect(banner).toBeVisible();
+  expect(await boxes()).toEqual(before);
   await page.getByTestId("protocol-advisory-link").click();
   await expect(page.getByTestId("protocol-advisory-error")).toHaveRole("alert");
   await expect(page.getByTestId("protocol-advisory-error")).toHaveText("Could not open the releases page.");
+  await page.getByTestId("protocol-advisory-dismiss").click();
+  await expect(banner).toHaveCount(0);
+  await page.getByTestId("page-home").evaluate((el) => { el.scrollTop = 0; });
+  expect(await boxes()).toEqual(before);
   expect(errors).toEqual([]);
 });
