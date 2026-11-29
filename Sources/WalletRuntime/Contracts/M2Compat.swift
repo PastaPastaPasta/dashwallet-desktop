@@ -50,6 +50,7 @@ public struct WalletImportReport: Sendable, Hashable {
 public enum CoreExportFormat: Sendable, Hashable, CaseIterable {
     case dumpWallet
     case importDescriptorsJSON
+    case walletDat
 }
 
 public enum CoreExportWarning: Sendable, Hashable {

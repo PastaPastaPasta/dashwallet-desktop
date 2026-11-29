@@ -351,6 +351,7 @@ public final class CoreExportService: CoreExporting {
         let kitFormat: DashKit.CoreExportFormat = switch format {
         case .dumpWallet: .dumpWallet
         case .importDescriptorsJSON: .importDescriptorsJSON
+        case .walletDat: .walletDat
         }
         let grantID = grant.id
         let report = try await context.call { engine, network throws(DashKitError) in
@@ -359,6 +360,7 @@ public final class CoreExportService: CoreExporting {
         let reportFormat: CoreExportFormat = switch report.format {
         case .dumpWallet: .dumpWallet
         case .importDescriptorsJSON: .importDescriptorsJSON
+        case .walletDat: .walletDat
         }
         return CoreExportReport(
             file: report.file, format: reportFormat, keyCount: Int(report.keyCount),

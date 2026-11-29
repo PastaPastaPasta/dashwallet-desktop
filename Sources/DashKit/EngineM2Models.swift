@@ -457,11 +457,13 @@ public struct ImportReport: Sendable, Hashable {
 public enum CoreExportFormat: Sendable, Hashable {
     case dumpWallet
     case importDescriptorsJSON
+    case walletDat
 
     init(_ ffi: DashWalletCore.CoreExportFormat) {
         switch ffi {
         case .dumpWallet: self = .dumpWallet
         case .importDescriptorsJson: self = .importDescriptorsJSON
+        case .walletDat: self = .walletDat
         }
     }
 
@@ -469,6 +471,7 @@ public enum CoreExportFormat: Sendable, Hashable {
         switch self {
         case .dumpWallet: .dumpWallet
         case .importDescriptorsJSON: .importDescriptorsJson
+        case .walletDat: .walletDat
         }
     }
 }
