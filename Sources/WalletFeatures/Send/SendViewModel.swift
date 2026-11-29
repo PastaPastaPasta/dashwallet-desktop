@@ -174,6 +174,9 @@ public final class SendViewModel {
     /// An OS biometric prompt failed while authorizing the current payment.
     /// The passphrase field remains available as a fallback.
     public private(set) var authorizationMessage: String?
+    /// The quick-unlock spend limit loaded when authorization starts; `nil`
+    /// until the policy is fetched or when quick unlock is not enrolled.
+    private var quickUnlockSpendLimit: Amount?
     public private(set) var estimate: TxEstimate?
     /// Seconds before Send is enabled in the confirm step.
     public private(set) var confirmCountdown = 0
@@ -291,16 +294,19 @@ public final class SendViewModel {
             page: page, quickUnlock: quickUnlock)
     }
 
-    /// The payment confirm flow offers the enrolled OS credential. Other
-    /// purposes stay passphrase-only in this release.
+    /// The payment confirm flow offers the enrolled OS credential when the
+    /// spend is within the quick-unlock limit. Hidden when the provider is
+    /// unavailable, quick unlock is not enrolled, or the spend exceeds the
+    /// vault's spend limit.
     public var quickUnlockName: String? {
-        guard quickUnlock != nil, auth.requirement(for: .spend(max: spendLimit ?? .zero)) == .quickUnlockOrPassphrase else {
-            return nil
-        }
-        switch quickUnlock?.provider {
+        guard let quickUnlock, let spendLimit, let quickUnlockSpendLimit,
+            quickUnlockSpendLimit >= spendLimit,
+            auth.requirement(for: .spend(max: spendLimit)) == .quickUnlockOrPassphrase
+        else { return nil }
+        switch quickUnlock.provider {
         case .touchID: return L10n.Security.touchID
         case .windowsHello: return L10n.Security.windowsHello
-        case .unavailable, nil: return nil
+        case .unavailable: return nil
         }
     }
 
@@ -525,14 +531,15 @@ public final class SendViewModel {
         authorizationMessage = nil
         let started = generation
         do {
-            let credential = try await quickUnlock.credential(reason: L10n.Security.quickUnlockReason)
+            let credential = try await quickUnlock.credential(reason: L10n.Send.quickUnlockPaymentReason)
+            guard started == generation else { return }
             let grant = try await auth.authorize(
                 .spend(max: spendLimit), wallet: draftWallet, credential: credential)
             guard started == generation else {
                 auth.revoke(grant)
                 return
             }
-            await prepare(grant: grant, fallbackToPassphrase: true)
+            await prepare(grant: grant)
         } catch {
             guard started == generation else { return }
             authorizationMessage = ErrorText.m2(error.code)
@@ -564,6 +571,7 @@ public final class SendViewModel {
         case .broadcasting, .broadcastUnknown, .done:
             return
         case .editing, .confirmDuplicates, .authorizing, .preparing, .confirm, .failed:
+            authorizationMessage = nil
             await releaseReview()
             phase = .editing
         }
@@ -758,6 +766,11 @@ public final class SendViewModel {
                 }
                 await prepare(grant: grant)
             case .passphrase, .quickUnlockOrPassphrase:
+                quickUnlockSpendLimit = nil
+                if let quickUnlock {
+                    quickUnlockSpendLimit = try? await quickUnlock.policy().spendLimit
+                }
+                guard started == generation else { return }
                 phase = .authorizing
             }
         } catch {
@@ -766,7 +779,7 @@ public final class SendViewModel {
         }
     }
 
-    private func prepare(grant: AuthGrant, fallbackToPassphrase: Bool = false) async {
+    private func prepare(grant: AuthGrant) async {
         guard let draft else { return }
         phase = .preparing
         pendingGrant = grant
@@ -774,7 +787,6 @@ public final class SendViewModel {
         do {
             let prepared = try await draft.prepare(grant: grant)
             guard started == generation else {
-                // Edited or cancelled while signing: release at once.
                 try? await draft.abandon(prepared)
                 return
             }
@@ -785,12 +797,7 @@ public final class SendViewModel {
         } catch {
             guard started == generation else { return }
             revokePendingGrant()
-            if fallbackToPassphrase {
-                authorizationMessage = ErrorText.m2(error.code)
-                phase = .authorizing
-            } else {
-                handle(error)
-            }
+            handle(error)
         }
     }
 
