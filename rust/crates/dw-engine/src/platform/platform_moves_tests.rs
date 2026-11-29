@@ -291,6 +291,7 @@ fn limits() -> Limits {
         fee_base: 7,
         fee_per_input: 1,
         band: 1,
+        metered: (0, 0),
     }
 }
 
@@ -431,6 +432,13 @@ pub(crate) enum Act {
     /// The protocol version rises after the pre-check, then a node answers
     /// the signed call with a structure error.
     VersionRisesThenInvalid,
+    /// The protocol version rises inside the call, before its structure
+    /// check: the transition, built and checked at the version it was
+    /// handed, executes (#793).
+    VersionRises,
+    /// A deposit of this many credits reaches the fee source after the
+    /// signature, then it executes (#467).
+    FeeSourceFundedThenExecutes(u64),
     /// Signed and broadcast; Platform answers that an input's balance is
     /// short (a state error: nothing proves it never executes).
     NotEnoughFunds,
@@ -493,6 +501,8 @@ pub(crate) struct FakeMoves {
     calls: AtomicUsize,
     /// The addresses each read asked for, in order.
     pub(crate) read_sets: Mutex<Vec<BTreeSet<PlatformAddress>>>,
+    /// The protocol version each signed call was handed to build at.
+    pub(crate) built_at: Mutex<Vec<u32>>,
 }
 
 impl FakeMoves {
@@ -527,6 +537,7 @@ impl FakeMoves {
             withdrawal_reads: AtomicUsize::new(0),
             calls: AtomicUsize::new(0),
             read_sets: Mutex::default(),
+            built_at: Mutex::default(),
         })
     }
 
@@ -705,8 +716,9 @@ impl FakeMoves {
         inputs: BTreeMap<PlatformAddress, (u32, u64)>,
         output: Option<(PlatformAddress, u64)>,
         (fee_strategy, effect): (AddressFundsFeeStrategy, Effect),
-        signer: &VaultPlatformAddressSigner,
+        (signer, version): (&VaultPlatformAddressSigner, &'static PlatformVersion),
     ) -> Result<(), Box<PlatformWalletError>> {
+        self.built_at.lock().unwrap().push(version.protocol_version);
         let recorded = self
             .store
             .lock()
@@ -781,6 +793,16 @@ impl FakeMoves {
                         TransitionNoInputsError::new().into(),
                     )),
                 ))
+            }
+            Act::VersionRises => {
+                *self.version.lock().unwrap() = raised();
+                self.execute_as(&inputs, source, output, &effect);
+                Ok(())
+            }
+            Act::FeeSourceFundedThenExecutes(credits) => {
+                self.fund(source.expect("a fee source"), credits);
+                assert!(self.execute_as(&inputs, source, output, &effect));
+                Ok(())
             }
             Act::VersionRisesThenInvalid => {
                 use dpp::consensus::basic::state_transition::TransitionNoInputsError;
@@ -867,12 +889,12 @@ impl MoveNet for FakeMoves {
         inputs: BTreeMap<PlatformAddress, (u32, u64)>,
         script: CoreScript,
         fee_strategy: AddressFundsFeeStrategy,
-        signer: &VaultPlatformAddressSigner,
+        signing: (&VaultPlatformAddressSigner, &'static PlatformVersion),
     ) -> Result<(), PlatformWalletError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let effect = Effect::Withdrawal(script.as_bytes().to_vec());
         (self
-            .broadcast(inputs, None, (fee_strategy, effect), signer)
+            .broadcast(inputs, None, (fee_strategy, effect), signing)
             .await)
             .map_err(|e| *e)
     }
@@ -892,11 +914,11 @@ impl MoveNet for FakeMoves {
         inputs: BTreeMap<PlatformAddress, (u32, u64)>,
         to: (PlatformAddress, u64),
         fee_strategy: AddressFundsFeeStrategy,
-        signer: &VaultPlatformAddressSigner,
+        signing: (&VaultPlatformAddressSigner, &'static PlatformVersion),
     ) -> Result<(), PlatformWalletError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         (self
-            .broadcast(inputs, Some(to), (fee_strategy, Effect::Moves), signer)
+            .broadcast(inputs, Some(to), (fee_strategy, Effect::Moves), signing)
             .await)
             .map_err(|e| *e)
     }
@@ -905,13 +927,13 @@ impl MoveNet for FakeMoves {
         &self,
         _identity: &Identity,
         inputs: BTreeMap<PlatformAddress, (u32, u64)>,
-        signer: &VaultPlatformAddressSigner,
+        signing: (&VaultPlatformAddressSigner, &'static PlatformVersion),
     ) -> Result<u64, PlatformWalletError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         // dpp's constructor fixes the fee on input 0.
         let strategy = vec![AddressFundsFeeStrategyStep::DeductFromInput(0)];
         (self
-            .broadcast(inputs, None, (strategy, Effect::TopUp), signer)
+            .broadcast(inputs, None, (strategy, Effect::TopUp), signing)
             .await)
             .map_err(|e| *e)?;
         Ok(self.topped_up.load(Ordering::SeqCst))
@@ -942,8 +964,14 @@ impl MoveNet for FakeMoves {
             .map_err(|e| PlatformWalletError::Sdk(e.into()))?;
         assert_eq!(identity.id(), id, "the identity its inputs give");
         let strategy = vec![AddressFundsFeeStrategyStep::DeductFromInput(0)];
+        let version = *self.version.lock().unwrap();
         (self
-            .broadcast(inputs, None, (strategy, Effect::Register(id)), signer)
+            .broadcast(
+                inputs,
+                None,
+                (strategy, Effect::Register(id)),
+                (signer, version),
+            )
             .await)
             .map_err(|e| *e)?;
         Ok(id)
@@ -1118,6 +1146,16 @@ fn an_answer_without_the_nonce_stays_pending() {
     w.net.then(Act::AnswersOnly);
     let out = w.move_all(&w.f.grant(3 * DASH)).unwrap();
     assert_eq!(out.state, PlatformActivityState::Pending);
+    assert_eq!(
+        serde_json::to_value(&out).unwrap()["pending_dispatch"],
+        "broadcast"
+    );
+    let activity = w.activity();
+    let row = find(&activity, PlatformActivityKind::MoveToCore);
+    assert_eq!(
+        serde_json::to_value(row).unwrap()["pending_dispatch"],
+        "broadcast"
+    );
     let grant = w.f.grant(3 * DASH);
     assert_eq!(
         w.move_all(&grant).unwrap_err().code(),
@@ -1185,7 +1223,24 @@ fn an_unconfirmed_move_is_pending_and_holds_its_inputs() {
     w.net.then(Act::Unconfirmed);
     let out = w.move_all(&w.f.grant(3 * DASH)).unwrap();
     assert_eq!(out.state, PlatformActivityState::Pending);
+    assert_eq!(
+        serde_json::to_value(&out).unwrap()["pending_dispatch"],
+        "queued"
+    );
     let moves = w.moves();
+    let mut preparing = moves[0].clone();
+    preparing.signed = false;
+    preparing.answered = false;
+    assert_eq!(
+        serde_json::to_value(preparing.activity()).unwrap()["pending_dispatch"],
+        "preparing"
+    );
+    let activity = w.activity();
+    let row = find(&activity, PlatformActivityKind::MoveToCore);
+    assert_eq!(
+        serde_json::to_value(row).unwrap()["pending_dispatch"],
+        "queued"
+    );
     assert!(moves[0].signed && moves[0].can_land && moves[0].holds());
     assert_eq!(
         w.move_all(&w.f.grant(3 * DASH)).unwrap_err().code(),
@@ -1842,17 +1897,11 @@ fn a_group_with_two_destinations_names_none() {
     let first = w.move_to(one, &w.to, &w.f.grant(2 * DASH)).unwrap();
     w.net.fund(b, 9 * DASH);
     w.activity();
-    // The current address is not recorded as issued, so the first issue
-    // may be `w.to` itself: issue until another own address comes.
-    let other = std::iter::repeat_with(|| {
-        (w.f.engine)
-            .block_on(w.f.s.next_receive_address(w.f.wallet, None))
-            .unwrap()
-            .address
-    })
-    .take(3)
-    .find(|a| *a != w.to)
-    .unwrap();
+    let other = (w.f.engine)
+        .block_on(w.f.s.next_receive_address(w.f.wallet, None))
+        .unwrap()
+        .address;
+    assert_ne!(other, w.to);
     w.net.then(Act::EarlierExecutes(0));
     let retry = w.move_to(one, &other, &w.f.grant(2 * DASH)).unwrap();
     assert_eq!(first.to.as_deref(), Some(w.to.as_str()));
@@ -2018,7 +2067,7 @@ fn a_registration_fallback_is_never_the_receive_address() {
     let w = World::new();
     let first = w.receive_address();
     assert_eq!(first.index, 0);
-    insert_shielded_row(&w, &first.address);
+    insert_shielded_row(&w, &first.address, "draft", false);
     let next = w.receive_address();
     assert_eq!(next.index, 1, "{next:?}");
     assert_ne!(next.address, first.address);
@@ -2026,11 +2075,12 @@ fn a_registration_fallback_is_never_the_receive_address() {
 }
 
 /// A Shielded-funded registration row of `fallback`.
-fn insert_shielded_row(w: &World, fallback: &str) {
+fn insert_shielded_row(w: &World, fallback: &str, phase: &str, named: bool) -> i64 {
+    let identity = named.then(|| super::super::registration_flow::b58(&[42; 32].into()));
     let funding = super::super::registration_rows::Funding::Shielded {
         denomination: DASH,
         fallback: fallback.to_owned(),
-        identity: None,
+        identity,
     }
     .encode();
     let row = dw_appdb::NewRegistration {
@@ -2040,16 +2090,17 @@ fn insert_shielded_row(w: &World, fallback: &str) {
         temp_label: None,
         funding,
         initial_profile: None,
-        phase: "draft".into(),
+        phase: phase.into(),
     };
     w.call(move |_, s, _, id| async move {
         let wallet = id.to_string();
-        s.appdb_op(move |db| db.insert_registration(&wallet, &row, 1))
-            .await
-            .map_err(PlatformError::from)?;
-        Ok(())
+        Ok(
+            s.appdb_op(move |db| db.insert_registration(&wallet, &row, 1))
+                .await
+                .map_err(PlatformError::from)?,
+        )
     })
-    .unwrap();
+    .unwrap()
 }
 
 /// The account's index of `address`.
@@ -2243,19 +2294,114 @@ fn a_fallback_not_derived_again_after_a_reload_is_still_skipped() {
     assert_eq!(index_of(&w, next), Some(3));
 }
 
-/// C-funding F13 (bot r4702054059): after a reload that derived only index
-/// 0, the activity read still asks for every recorded fallback, so a
-/// refund there is read as the refund it is. Mutant: activity reads
-/// without deriving them first.
 #[test]
-fn the_activity_read_covers_every_recorded_fallback_after_a_reload() {
+fn activity_keeps_a_fallback_receipt_spent_while_registration_is_pending() {
     let w = World::new();
     let fallback = published_fallback(&w);
+    let address = parse(&fallback).unwrap();
+    insert_shielded_row(&w, &fallback, "keys_prepared", true);
+    assert!(w.activity().is_empty());
+
+    w.net.fund(address, DASH);
+    assert_eq!(incoming_total(&w.activity()), DASH);
+
+    w.net.state.lock().unwrap().insert(address, (1, 0));
+    w.net.tick();
+    let rows = w.activity();
+    assert_eq!(incoming_total(&rows), DASH);
+    assert!(rows.iter().any(|row| {
+        row.kind == PlatformActivityKind::Outgoing
+            && row.address.as_deref() == Some(fallback.as_str())
+            && row.credits == DASH
+    }));
+}
+
+#[test]
+fn activity_reads_a_fallback_after_the_registration_completes() {
+    let w = World::new();
+    let fallback = published_fallback(&w);
+    let address = parse(&fallback).unwrap();
+    let draft = insert_shielded_row(&w, &fallback, "keys_prepared", true);
     reload_derived_to(&w, 0);
-    assert_eq!(index_of(&w, fallback.clone()), None, "not derived");
-    w.activity();
-    let read = w.net.read_sets.lock().unwrap().last().cloned();
-    assert!(read.unwrap().contains(&parse(&fallback).unwrap()));
+    assert_eq!(index_of(&w, fallback.clone()), None);
+    assert!(w.activity().is_empty());
+    assert!(
+        w.net
+            .read_sets
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .contains(&address)
+    );
+    assert!(index_of(&w, fallback.clone()).is_some());
+
+    w.call(move |_, session, _, wallet| async move {
+        let wallet = wallet.to_string();
+        let changed = session
+            .appdb_op(move |db| {
+                let change = dw_appdb::RegistrationChange {
+                    phase: Some("identity_registered".into()),
+                    identity: Some(super::super::registration_flow::b58(&[42; 32].into())),
+                    ..Default::default()
+                };
+                db.update_registration(&wallet, draft, 0, "keys_prepared", false, &change, 2)
+            })
+            .await
+            .map_err(PlatformError::from)?;
+        assert_eq!(changed, dw_appdb::RegistrationUpdate::Applied);
+        Ok(())
+    })
+    .unwrap();
+    w.net.fund(address, DASH);
+    let rows = w.activity();
+    assert_eq!(incoming_total(&rows), DASH);
+    assert_eq!(rows[0].address.as_deref(), Some(fallback.as_str()));
+}
+
+#[test]
+fn activity_reads_later_credits_after_a_registration_refund_settles() {
+    let w = World::new();
+    let fallback = published_fallback(&w);
+    let address = parse(&fallback).unwrap();
+    let draft = insert_shielded_row(&w, &fallback, "keys_prepared", true);
+    assert!(w.activity().is_empty());
+    let named_at = w.activity_height();
+
+    w.net.fund(address, 2 * DASH);
+    w.arm_refund_for(draft, 7, address, DASH, (named_at, w.height()));
+    let rows = w.activity();
+    assert_eq!(
+        incoming_total(&rows),
+        DASH,
+        "credits above the refund are incoming"
+    );
+    assert_eq!(w.refund_rows()[0].credits, DASH);
+
+    w.net.fund(address, DASH);
+    assert_eq!(incoming_total(&w.activity()), 2 * DASH);
+    assert_eq!(w.refund_rows()[0].credits, DASH);
+}
+
+#[test]
+fn reusing_a_fallback_requires_a_readable_receive_record() {
+    let w = World::new();
+    new_fallback(&w);
+    let result = w.call(|_, session, wallet, id| async move {
+        let scope = dw_appdb::local_scope(&id.to_string());
+        session
+            .appdb_op(move |db| {
+                db.set_setting(
+                    &scope,
+                    dw_appdb::DP_PLATFORM_RECEIVE_HANDED_OUT,
+                    Some("invalid"),
+                )
+            })
+            .await
+            .map_err(PlatformError::from)?;
+        Ok(fallback_address(&session, &wallet, session.vault.network()).await?)
+    });
+    assert!(result.is_err());
 }
 
 /// C-funding F13 (bot r4699213569): a fallback no row names and no create
@@ -2283,7 +2429,7 @@ fn a_published_or_named_fallback_is_never_given_again() {
     let named = new_fallback(&w);
     assert_ne!(named, published);
     assert_eq!(index_of(&w, named.clone()), Some(3));
-    insert_shielded_row(&w, &named);
+    insert_shielded_row(&w, &named, "draft", false);
     let third = new_fallback(&w);
     assert_eq!(index_of(&w, third.clone()), Some(5));
     assert!(third != published && third != named);
@@ -3279,6 +3425,97 @@ fn a_version_rise_after_the_pre_check_releases_nothing() {
     }
 }
 
+/// #793: the version rises inside the signed call, before its structure
+/// check. The move to Core and the send are each built and checked at the
+/// version they were planned and pre-checked at, so the rise refuses
+/// nothing: each executes, once, and settles done (the top-up's case is
+/// in `platform_top_up_tests.rs`).
+#[test]
+fn a_version_rise_inside_the_call_builds_at_the_planned_version() {
+    let one = WithdrawAmount::Credits { credits: DASH };
+    for kind in 0..2 {
+        let w = World::new();
+        w.net.fund(w.address(0), 5 * DASH);
+        let (them, to) = w.theirs(9);
+        w.net.then(Act::VersionRises);
+        let state = match kind {
+            0 => {
+                w.move_to(one, &w.to.clone(), &w.f.grant(3 * DASH))
+                    .unwrap()
+                    .state
+            }
+            _ => w.send(one, &to, &w.f.grant(20 * DASH)).unwrap().state,
+        };
+        assert_eq!(state, PlatformActivityState::Done, "kind {kind}");
+        assert_eq!(w.net.version().protocol_version, raised().protocol_version);
+        let latest = PlatformVersion::latest().protocol_version;
+        assert_eq!(*w.net.built_at.lock().unwrap(), vec![latest], "kind {kind}");
+        assert_eq!(w.net.sent().len(), 1);
+        if kind == 1 {
+            assert_eq!(w.net.credits(them), DASH, "paid once");
+        }
+    }
+}
+
+/// #467: at every version with address withdrawals and every input count
+/// one takes, the fee source of a move to Core or a contact payout keeps
+/// at least dpp's estimate (the band of it) and the bound on the fee
+/// Platform meters; past a few inputs the bound is the larger.
+#[test]
+fn a_withdrawal_keeps_the_metered_bound() {
+    use super::super::credit_costs::address_withdrawal_metered_bound;
+    for v in 1..=PlatformVersion::latest().protocol_version {
+        let version = PlatformVersion::get(v).unwrap();
+        let Ok(limits) = Limits::at(version) else {
+            continue;
+        };
+        let contact = Limits::to_contact_at(version).unwrap();
+        let (base, per_input) = address_withdrawal_metered_bound(version).unwrap();
+        for n in 1..=limits.max_inputs {
+            let bound = base + per_input * n as u64;
+            assert!(limits.keep(n) >= limits.fee(n).max(bound), "v{v} {n}");
+            assert!(
+                contact.keep(n) >= (3 * contact.fee(n)).max(bound),
+                "v{v} {n}"
+            );
+        }
+        assert!(
+            limits.keep(4) > limits.fee(4),
+            "v{v}: the bound is the larger"
+        );
+    }
+}
+
+/// #467: a four-input move to Core, its fee source funded after the
+/// signature, and Platform metering a fee above dpp's estimate (within the
+/// metered bound). Drive takes the fee from what the fee source holds at
+/// execution, capped by nothing else, so a fee source that kept only the
+/// estimate let the move take more than the grant of exactly the quote's
+/// debit. Keeping the metered bound, the debit stays within that grant.
+#[test]
+fn a_metered_fee_above_the_estimate_stays_within_the_grant() {
+    let w = World::new();
+    let addresses: Vec<_> = (0..4).map(|n| w.address(n)).collect();
+    w.net.fund(addresses[0], 2 * DASH);
+    for a in &addresses[1..] {
+        w.net.fund(*a, DASH);
+    }
+    let four = WithdrawAmount::Credits { credits: 4 * DASH };
+    let q = w.quote(four).unwrap();
+    let estimate = Limits::at(PlatformVersion::latest()).unwrap().fee(4);
+    assert_eq!(q.fee_credits, estimate);
+    let metered = estimate + 7_000_000;
+    w.net.set_fee(metered);
+    w.net.then(Act::FeeSourceFundedThenExecutes(DASH));
+    let out = w.move_to(four, &q.to, &w.f.grant(q.credits)).unwrap();
+    assert_eq!(out.state, PlatformActivityState::Done);
+    assert_eq!(w.net.sent()[0].len(), 4, "four inputs");
+    let after: u64 = addresses.iter().map(|a| w.net.credits(*a)).sum();
+    let debit = 5 * DASH + DASH - after;
+    assert_eq!(debit, 4 * DASH + metered);
+    assert!(debit <= q.credits, "{debit} past the grant {}", q.credits);
+}
+
 /// #471: the pre-check refusing a held send's exact retry releases nothing.
 /// Nothing is signed, recorded or redeemed, and the send keeps its hold
 /// until proof; at the real version its retry goes out and settles it.
@@ -3710,7 +3947,7 @@ fn the_rise_after_an_applied_fund_is_no_incoming_row() {
     );
     let s2 = Arc::clone(&s);
     (w.f.engine)
-        .block_on(async move { record_fund(&s2, id, (at, 1_000_000), a, 999).await })
+        .block_on(async move { record_fund(&s2, id, (at, 1_000_000), a, 999, true).await })
         .unwrap();
     // The apply executes on Platform while a read runs: not compared.
     let hold = FundHold::new(&s.platform.fund_holds, id, to.clone());
@@ -4722,6 +4959,17 @@ impl World {
     /// named at activity height `named_at` and proved executed by
     /// `executed_by`.
     fn arm_refund(&self, n: u8, to: PlatformAddress, cap: u64, heights: (u64, u64)) {
+        self.arm_refund_for(7, n, to, cap, heights);
+    }
+
+    fn arm_refund_for(
+        &self,
+        draft: i64,
+        n: u8,
+        to: PlatformAddress,
+        cap: u64,
+        heights: (u64, u64),
+    ) {
         let (s, id) = (Arc::clone(&self.f.s), self.f.wallet);
         let to = bech32m(&to, Network::Regtest);
         (self.f.engine)
@@ -4730,7 +4978,7 @@ impl World {
                     &s,
                     id,
                     ([n; 32], [n.wrapping_add(1); 32]),
-                    (7, to, cap),
+                    (draft, to, cap),
                     heights,
                 )
                 .await
@@ -4818,4 +5066,52 @@ fn two_armed_records_absorb_in_arming_order() {
     let refund = w.refund_rows();
     assert_eq!(unshield.credits, DASH, "the unshield's first");
     assert_eq!((refund.len(), refund[0].credits), (1, DASH));
+}
+
+#[test]
+fn fund_record_and_from_shielded_record_pending_dispatch_labels() {
+    let at = dashcore::OutPoint::new(dashcore::Txid::from_byte_array([0x42; 32]), 0);
+    let mut broadcast_fund = FundRecord::pending((at, 1_000_000), "tdash1qtest".into(), 999);
+    broadcast_fund.lock_sent = true;
+    assert_eq!(
+        broadcast_fund.activity().pending_dispatch,
+        Some(PendingDispatch::Broadcast)
+    );
+
+    let queued_fund = FundRecord::pending((at, 1_000_000), "tdash1qtest".into(), 999);
+    assert_eq!(
+        queued_fund.activity().pending_dispatch,
+        Some(PendingDispatch::Queued)
+    );
+
+    let mut recovered_fund = broadcast_fund.clone();
+    recovered_fund.recovered = true;
+    assert_eq!(recovered_fund.activity().pending_dispatch, None);
+
+    let mut done_fund = broadcast_fund;
+    done_fund.state = PlatformActivityState::Done;
+    assert_eq!(done_fund.activity().pending_dispatch, None);
+
+    let unshield = FromShieldedRecord::staged(
+        FromShieldedSource::Unshield,
+        ([1u8; 32], [2u8; 32]),
+        "tdash1qtest".into(),
+        DASH,
+    );
+    assert_eq!(
+        unshield.activity().pending_dispatch,
+        Some(PendingDispatch::Queued)
+    );
+
+    let mut unshield_done = unshield;
+    unshield_done.state = PlatformActivityState::Done;
+    assert_eq!(unshield_done.activity().pending_dispatch, None);
+
+    let registration = FromShieldedRecord::staged(
+        FromShieldedSource::Registration { draft: 7 },
+        ([3u8; 32], [4u8; 32]),
+        "tdash1qtest".into(),
+        DASH,
+    );
+    assert_eq!(registration.activity().pending_dispatch, None);
 }

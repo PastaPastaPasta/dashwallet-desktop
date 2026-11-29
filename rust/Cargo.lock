@@ -2832,6 +2832,7 @@ dependencies = [
  "async-trait",
  "cbc",
  "chacha20poly1305",
+ "dash-sdk",
  "dashcore",
  "dpp",
  "dw-compat",

@@ -56,14 +56,14 @@ pub fn is_app_url(url: &Url) -> bool {
     }
 }
 
-/// "Dash Wallet", with " — Testnet" (or another network name) off mainnet (DASHPAY R11).
+/// "DashPay Desktop", with " — Testnet" (or another network name) off mainnet (DASHPAY R11).
 pub fn window_title(network: &dw_engine::DashNetwork) -> String {
     use dw_engine::DashNetwork as N;
     match network {
-        N::Mainnet => "Dash Wallet".into(),
-        N::Testnet => "Dash Wallet — Testnet".into(),
-        N::Regtest => "Dash Wallet — Regtest".into(),
-        N::Devnet { name } => format!("Dash Wallet — Devnet {name}"),
+        N::Mainnet => "DashPay Desktop".into(),
+        N::Testnet => "DashPay Desktop — Testnet".into(),
+        N::Regtest => "DashPay Desktop — Regtest".into(),
+        N::Devnet { name } => format!("DashPay Desktop — Devnet {name}"),
     }
 }
 
@@ -109,28 +109,61 @@ fn exit_on_signal<R: Runtime>(app: tauri::AppHandle<R>) {
     let _ = app;
 }
 
-/// Without a DRM render node (a VM, a CI runner, remote X) WebKitGTK's DMA-BUF
-/// renderer falls back to software buffers that cost about a second before the
-/// first paint; the shared-memory renderer does not (G-02: first paint 0.9–1.8 s
-/// instead of 2.4–3.0 s on agentbox). Machines with a GPU keep the default, and
-/// a value the user set is kept. A render node the user cannot open counts as
-/// one (the check is for the device, not for access to it).
+/// WebKitGTK's DMA-BUF renderer is turned off (`WEBKIT_DISABLE_DMABUF_RENDERER=1`)
+/// in two cases, unless the user set the variable (any value, "0" included):
+///
+/// - Without a DRM render node (a VM, a CI runner, remote X) it falls back to
+///   software buffers that cost about a second before the first paint; the
+///   shared-memory renderer does not (G-02: first paint 0.9–1.8 s instead of
+///   2.4–3.0 s on agentbox). A render node the user cannot open counts as one
+///   (the check is for the device, not for access to it).
+/// - With the NVIDIA proprietary driver it aborts at startup with "Could not
+///   create GBM EGL display", so the window never draws. A hybrid laptop whose
+///   display runs on the integrated GPU loses DMA-BUF too: slower, not broken.
+///   Flatpak hides `/sys/module`; the other probes are visible there.
+///
+/// Other machines with a GPU keep the default.
 ///
 /// # Safety
 ///
 /// It sets an environment variable (which WebKitGTK reads when it creates the
 /// web view), so no other thread may exist: call it first in `main`.
 #[cfg(target_os = "linux")]
-pub unsafe fn webkit_renderer_without_gpu() {
+pub unsafe fn webkit_renderer_defaults() {
     const VAR: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
-    let render_node = std::fs::read_dir("/dev/dri").is_ok_and(|dir| {
-        dir.flatten()
-            .any(|e| e.file_name().to_string_lossy().starts_with("renderD"))
-    });
-    if !render_node && std::env::var_os(VAR).is_none() {
+    let has_render_node = || {
+        std::fs::read_dir("/dev/dri").is_ok_and(|dir| {
+            dir.flatten()
+                .any(|e| e.file_name().to_string_lossy().starts_with("renderD"))
+        })
+    };
+    let has_nvidia = || {
+        let exists = |p: &str| std::path::Path::new(p).exists();
+        exists("/proc/driver/nvidia/version")
+            || exists("/sys/module/nvidia")
+            || exists("/sys/bus/pci/drivers/nvidia")
+            || std::fs::read_dir("/dev").is_ok_and(|dir| {
+                dir.flatten().any(|e| {
+                    e.file_name()
+                        .to_str()
+                        .and_then(|n| n.strip_prefix("nvidia"))
+                        .is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit()))
+                })
+            })
+    };
+    if disable_dmabuf_renderer(std::env::var_os(VAR), has_render_node, has_nvidia) {
         // SAFETY: the caller guarantees that no other thread exists.
         unsafe { std::env::set_var(VAR, "1") };
     }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn disable_dmabuf_renderer(
+    user_value: Option<std::ffi::OsString>,
+    has_render_node: impl FnOnce() -> bool,
+    has_nvidia: impl FnOnce() -> bool,
+) -> bool {
+    user_value.is_none() && (!has_render_node() || has_nvidia())
 }
 
 /// Milliseconds from the process's creation to now, from `/proc/self/stat`'s
@@ -515,6 +548,26 @@ mod tests {
     }
 
     #[test]
+    fn dmabuf_renderer_is_off_without_a_render_node_or_with_nvidia() {
+        let probe = |v: bool| move || v;
+        assert!(disable_dmabuf_renderer(None, probe(false), probe(false)));
+        assert!(disable_dmabuf_renderer(None, probe(true), probe(true)));
+        assert!(!disable_dmabuf_renderer(None, probe(true), probe(false)));
+    }
+
+    #[test]
+    fn a_user_set_dmabuf_value_wins() {
+        let unprobed = || -> bool { panic!("probed although the user set the variable") };
+        for value in ["0", "1", ""] {
+            assert!(!disable_dmabuf_renderer(
+                Some(value.into()),
+                unprobed,
+                unprobed
+            ));
+        }
+    }
+
+    #[test]
     fn only_app_origins_are_navigable() {
         let ok = |s: &str| is_app_url(&Url::parse(s).unwrap());
         assert!(ok("tauri://localhost/index.html"));
@@ -807,13 +860,75 @@ mod tests {
     #[test]
     fn window_title_names_the_network_off_mainnet() {
         use dw_engine::DashNetwork;
-        assert_eq!(window_title(&DashNetwork::Mainnet), "Dash Wallet");
-        assert_eq!(window_title(&DashNetwork::Testnet), "Dash Wallet — Testnet");
+        assert_eq!(window_title(&DashNetwork::Mainnet), "DashPay Desktop");
+        assert_eq!(
+            window_title(&DashNetwork::Testnet),
+            "DashPay Desktop — Testnet"
+        );
         assert_eq!(
             window_title(&DashNetwork::Devnet {
                 name: "paloma".into()
             }),
-            "Dash Wallet — Devnet paloma"
+            "DashPay Desktop — Devnet paloma"
         );
+    }
+
+    /// Installer identity keys must stay identical to the rc.1/rc.2 releases so
+    /// Windows NSIS (`UNINSTKEY`, `MANUPRODUCTKEY`, `$INSTDIR`), Linux `.deb`
+    /// (`Package: dash-wallet`, `.desktop` filename), Flatpak, and macOS bundle
+    /// upgrades replace the previous install in place, while user-visible
+    /// display surfaces show "DashPay Desktop".
+    #[test]
+    fn installer_identities_stay_pinned_for_in_place_upgrades() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+
+        // Installer identities (unchanged from rc.1/rc.2).
+        assert_eq!(conf["productName"], "Dash Wallet");
+        assert_eq!(conf["mainBinaryName"], "dash-wallet");
+        assert_eq!(conf["identifier"], "org.dash.wallet.desktop");
+        assert_eq!(
+            conf["bundle"]["publisher"],
+            "Dash Wallet Desktop contributors"
+        );
+        assert_eq!(
+            conf["bundle"]["windows"]["nsis"]["installMode"],
+            "currentUser"
+        );
+        assert_eq!(
+            conf["bundle"]["linux"]["deb"]["desktopTemplate"],
+            "linux/dash-wallet.desktop"
+        );
+        assert_eq!(
+            conf["bundle"]["linux"]["rpm"]["desktopTemplate"],
+            "linux/dash-wallet.desktop"
+        );
+
+        // User-visible display surfaces show "DashPay Desktop".
+        assert_eq!(conf["app"]["windows"][0]["title"], "DashPay Desktop");
+        assert_eq!(conf["bundle"]["macOS"]["bundleName"], "DashPay Desktop");
+        assert_eq!(conf["bundle"]["macOS"]["infoPlist"], "Info.plist");
+
+        let plist = include_str!("../Info.plist");
+        assert!(plist.contains("<key>CFBundleName</key>\n  <string>DashPay Desktop</string>"));
+        assert!(
+            plist.contains("<key>CFBundleDisplayName</key>\n  <string>DashPay Desktop</string>")
+        );
+
+        let desktop = include_str!("../linux/dash-wallet.desktop");
+        assert!(desktop.lines().any(|line| line == "Name=DashPay Desktop"));
+        assert!(!desktop.contains("Name={{name}}"));
+        assert!(desktop.lines().any(|line| line == "Exec={{exec}} %u"));
+        assert!(desktop.lines().any(|line| line == "Icon={{icon}}"));
+
+        let metainfo = include_str!("../linux/org.dash.wallet.desktop.metainfo.xml");
+        assert!(metainfo.contains("<id>org.dash.wallet.desktop</id>"));
+        assert!(metainfo.contains("<name>DashPay Desktop</name>"));
+
+        let flatpak_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../packaging/flatpak/org.dash.wallet.desktop.yml");
+        let flatpak = std::fs::read_to_string(&flatpak_path).unwrap();
+        assert!(flatpak.contains("id: org.dash.wallet.desktop"));
+        assert!(flatpak.contains("\"usr/share/applications/Dash Wallet.desktop\""));
     }
 }

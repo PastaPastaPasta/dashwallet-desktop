@@ -27,6 +27,7 @@ mod events;
 #[cfg(test)]
 mod failed_open_tests;
 mod fees;
+mod fork_marks;
 mod fsutil;
 mod gate;
 mod gift_card_rows;
@@ -63,6 +64,7 @@ pub(crate) mod send;
 mod session;
 #[cfg(test)]
 mod startup_list_tests;
+mod status_recheck;
 mod store;
 mod store_repair;
 pub mod store_upgrade;
@@ -86,6 +88,7 @@ pub mod mix_shield_test;
 #[doc(hidden)]
 pub struct TestSupportProbe;
 
+mod fork_restore;
 mod restore_gate;
 mod tools;
 mod tx_actions;
@@ -103,7 +106,10 @@ pub use compat::{
 pub use dw_appdb::BookPurpose;
 pub use engine::{CloseRefused, Engine, EngineConfig};
 pub use error::{EngineError, ShieldedHold, TASK_PANICKED, engine_poisoned};
-pub use events::{EngineEvent, EventSink, NoticeCode, PlatformChange};
+pub use events::{
+    ConnectStep, ConnectStepStatus, EngineEvent, EventSink, MoveProgressStatus, MoveStage,
+    NoticeCode, PlatformChange,
+};
 pub use fees::{
     CoinSelectionSummary, FEE_TARGETS, FeePolicy, FeeSource, FeeTarget, MAX_BROADCAST_RATE_PER_KB,
     fee_policy,

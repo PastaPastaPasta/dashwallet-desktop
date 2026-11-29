@@ -9,8 +9,11 @@
 import { isAppError, type Backend } from "../api/backend";
 import type { AuthGrant } from "../api/generated/AuthGrant";
 import type { GrantRequest } from "../api/generated/GrantRequest";
+import type { ShieldedPendingReason } from "../api/generated/ShieldedPendingReason";
 import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome";
 import type { ShieldOutcome } from "../api/generated/ShieldOutcome";
+import type { AppEvent } from "../api/generated/AppEvent";
+import type { MoveStage } from "../api/generated/MoveStage";
 import { coreMaxRefusal, fundAmount, SHIELDED_CODES } from "../api/pending";
 import { RESCAN_TEXT } from "../app/rescan";
 import { platformOp } from "../dashpay/topup";
@@ -20,7 +23,7 @@ import { moveErrorText } from "../platform/move";
 import { SHIELDED_SYNC_COPY, syncingRefusal, type ShieldedWait } from "./syncing";
 import { spendsOffRefusal, spendsOffText } from "./spends";
 import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
-import { Preparing } from "../transfer/preparing";
+import { toastPendingShieldedSpend, toastPendingTransfer, toastTransferFailure } from "../transfer/dispatch";
 import { platformHoldText } from "../api/platformHold";
 
 export type ShieldedApi = Pick<
@@ -45,6 +48,18 @@ export type ShieldedRequest =
 export type ShieldedStep = "form" | "confirm" | "running" | "done" | "refused";
 
 export type ShieldedResult = { kind: "shield"; outcome: ShieldOutcome } | { kind: "spend"; outcome: ShieldedSpendOutcome };
+
+type MoveProgress = Pick<Extract<AppEvent, { kind: "moveProgress" }>, "progressId" | "stage" | "status">;
+type MoveStep = { stage: MoveStage; state: "upcoming" | "current" | "done" | "waiting" } | { stage: MoveStage; state: "failed"; code: string };
+
+const SPEND_STAGES: readonly MoveStage[] = ["checkTransfer", "shieldedProof", "platformSubmission", "refreshShielded"];
+const SHIELD_STAGES: readonly MoveStage[] = ["checkTransfer", "coreAssetLock", "shieldedProof", "platformSubmission", "refreshShielded"];
+
+function moveStages(kind: ShieldedKind): readonly MoveStage[] {
+  if (kind === "add") return SHIELD_STAGES;
+  if (kind === "out" || kind === "toPlatform") return SPEND_STAGES;
+  return [];
+}
 
 export const SHIELDED_COPY = {
   card: {
@@ -225,15 +240,6 @@ export const SHIELDED_COPY = {
       },
       text: (amount: string) => t("transfer.shielded.done.send.text", { amount }),
     },
-    /** The spend went out and its result is not confirmed: pending, never failed, never offered for a resend. */
-    unconfirmed: {
-      get title() {
-        return t("transfer.shielded.done.unconfirmed.title");
-      },
-      get text() {
-        return t("transfer.shielded.done.unconfirmed.text");
-      },
-    },
     /** A hooked unshield refused for the pool's outgoing note floor while its notes stay held until proof settles it. */
     poolTooSmall: {
       get title() {
@@ -325,6 +331,21 @@ export const SHIELDED_COPY = {
   },
 };
 
+/** Pending Shielded spend outcome copy for a known `ShieldedPendingReason`, or `null` for a
+ * generic pending spend (which closes with a toast instead of keeping the sheet open).
+ * Exhaustive over `ShieldedPendingReason["kind"]` so a new kind fails to compile until wired. */
+export function pendingSpendOutcome(reason: ShieldedPendingReason | null | undefined): { title: string; text: string } | null {
+  if (reason == null) return null;
+  switch (reason.kind) {
+    case "poolTooSmall":
+      return SHIELDED_COPY.done.poolTooSmall;
+    default: {
+      const _exhaustive: never = reason.kind;
+      return _exhaustive;
+    }
+  }
+}
+
 /** An error as dw-app sends it: its code (the generated `ErrorCode` lists the shielded ones) and data. */
 function errorLike(e: unknown): { code: string; data: Record<string, unknown> | null } | null {
   if (!isAppError(e)) return null;
@@ -386,6 +407,8 @@ export function shieldedErrorText(e: unknown, credits: (c: string) => string, du
       return t("transfer.shielded.error.coinsLocked");
     case SHIELDED_CODES.unrecordedSpend:
       return SHIELDED_COPY.unrecorded.refused;
+    case SHIELDED_CODES.spendRefused:
+      return t("transfer.shielded.error.spendRefused");
     case SHIELDED_CODES.storeClosed:
       return t(SHIELDED_CLOSED_TEXT[shieldedClosedReason(e) ?? "failed"]);
     case SHIELDED_CODES.tooManyInputs:
@@ -431,8 +454,6 @@ export class ShieldedFlow extends Model {
   open = false;
   kind: ShieldedKind = "add";
   step: ShieldedStep = "form";
-  /** A shield's call has been pending for a second. */
-  readonly preparing = new Preparing(() => this.changed());
   /** The form's fields as typed (the amount in the display unit). */
   text = "";
   to = "";
@@ -442,6 +463,9 @@ export class ShieldedFlow extends Model {
   error: unknown = null;
   running = false;
   readonly grants: GrantModel;
+  private progressId: number | undefined;
+  private progress: MoveProgress | null = null;
+  private progressInterrupted = false;
 
   constructor(
     private readonly api: ShieldedApi,
@@ -456,6 +480,41 @@ export class ShieldedFlow extends Model {
   /** A result that came while the sheet was hidden, not yet seen. */
   get unseen(): boolean {
     return !this.open && !this.running && (this.step === "done" || this.step === "refused");
+  }
+
+  get displayStep(): ShieldedStep | "checkActivity" | "balanceUnavailable" {
+    if (this.step !== "done" || this.progressId === undefined || this.progress?.status.kind === "done") return this.step;
+    const result = this.result;
+    const confirmed = result?.kind === "shield" ? result.outcome.state.kind === "applied" : result?.outcome.state === "done";
+    if (!confirmed) return this.step;
+    if (this.progress?.stage === "refreshShielded" && this.progress.status.kind === "pending") return "balanceUnavailable";
+    return this.progressInterrupted ? "checkActivity" : "running";
+  }
+
+  get moveSteps(): MoveStep[] {
+    if (this.step === "form" || this.step === "confirm" || !this.progress) return [];
+    const { stage, status } = this.progress;
+    if (status.kind === "running" && this.displayStep === "done") return [];
+    const stages = moveStages(this.kind);
+    const current = stages.indexOf(stage);
+    return stages.map((step, index) => {
+      if (index < current || status.kind === "done") return { stage: step, state: "done" };
+      if (index > current) return { stage: step, state: "upcoming" };
+      if (status.kind === "failed") return { stage: step, state: "failed", code: status.code };
+      return { stage: step, state: status.kind === "pending" ? "waiting" : "current" };
+    });
+  }
+
+  recordProgress(progress: MoveProgress) {
+    if (progress.progressId !== this.progressId || !moveStages(this.kind).includes(progress.stage)) return;
+    this.progress = progress;
+    this.changed();
+  }
+
+  moveEventsOverflowed() {
+    if (this.progressId === undefined || this.progress?.status.kind === "done") return;
+    this.progressInterrupted = true;
+    this.changed();
   }
 
   /** Opens the sheet for `kind`: at a fresh form, or where a running or unseen call is. */
@@ -516,11 +575,22 @@ export class ShieldedFlow extends Model {
 
   /** Hides the sheet; a running call goes on and its result waits. A result seen is dropped. */
   close() {
+    const seen = this.open && this.displayStep !== "running";
     this.open = false;
     if (!this.running) {
-      if (this.step === "done" || this.step === "refused") this.step = "form";
+      if (seen && (this.step === "done" || this.step === "refused")) this.step = "form";
       this.grants.cancel();
     }
+    this.changed();
+  }
+
+  /** Drops a toasted pending outcome and closes the sheet, even if hidden while running, so
+   * reopening never lands on an empty `done` view. */
+  private dismissPending() {
+    this.open = false;
+    this.step = "form";
+    this.result = null;
+    this.grants.cancel();
     this.changed();
   }
 
@@ -545,12 +615,15 @@ export class ShieldedFlow extends Model {
     let ran = false;
     this.running = true;
     this.error = null;
+    this.progressId = undefined;
+    this.progress = null;
+    this.progressInterrupted = false;
     this.changed();
     try {
       const got = await this.grants.withGrant(platformOp(grant), this.walletId, (g: AuthGrant) => {
         ran = true;
         this.step = "running";
-        if (request.kind === "add") this.preparing.start();
+        if (moveStages(request.kind).length) this.progressId = crypto.getRandomValues(new Uint32Array(1))[0];
         this.changed();
         return this.call(request, g.id, confirmUnrecorded, coinSet);
       });
@@ -566,12 +639,17 @@ export class ShieldedFlow extends Model {
     } catch (e) {
       this.error = e;
       this.step = "refused";
+      if (isCode(e, SHIELDED_CODES.spendRefused)) toastTransferFailure();
     } finally {
       this.running = false;
-      this.preparing.stop();
       // A cancelled passphrase ran nothing: nothing to read again.
       if (ran) shieldedSettled();
-      this.changed();
+      const result = this.step === "done" ? this.result : null;
+      if (result?.kind === "spend" && result.outcome.state === "pending" && pendingSpendOutcome(result.outcome.pendingReason) === null) {
+        toastPendingShieldedSpend(result.outcome.pendingDispatch, () => this.dismissPending());
+      } else if (result?.kind === "shield" && result.outcome.state.kind === "proofWaiting") {
+        toastPendingTransfer(result.outcome.pendingDispatch, () => this.dismissPending());
+      } else this.changed();
     }
   }
 
@@ -584,20 +662,28 @@ export class ShieldedFlow extends Model {
   private async call(r: ShieldedRequest, grant: string, confirmUnrecorded: boolean, coinSet?: string): Promise<ShieldedResult> {
     switch (r.kind) {
       case "add":
-        return { kind: "shield", outcome: await this.api.shieldFromCore(this.walletId, fundAmount(r, coinSet), grant) };
+        return { kind: "shield", outcome: await this.api.shieldFromCore(this.walletId, fundAmount(r, coinSet), grant, this.progressId) };
       case "resume":
         return { kind: "shield", outcome: await this.api.resumeShield(this.walletId, r.txid, grant) };
       case "send":
         return { kind: "spend", outcome: await this.api.shieldedSend(this.walletId, r.to, r.credits, r.memo, grant, confirmUnrecorded) };
       case "out":
-        return { kind: "spend", outcome: await this.api.unshieldToCore(this.walletId, r.credits, null, grant, confirmUnrecorded) };
+        return { kind: "spend", outcome: await this.api.unshieldToCore(this.walletId, r.credits, null, grant, confirmUnrecorded, this.progressId) };
       case "toPlatform":
-        return { kind: "spend", outcome: await this.api.unshieldToPlatform(this.walletId, r.credits, null, grant, confirmUnrecorded) };
+        return { kind: "spend", outcome: await this.api.unshieldToPlatform(this.walletId, r.credits, null, grant, confirmUnrecorded, this.progressId) };
     }
   }
 }
 
 const flows = new Map<string, ShieldedFlow>();
+
+export function recordMoveProgress(event: Extract<AppEvent, { kind: "moveProgress" }>) {
+  flows.get(event.walletId)?.recordProgress(event);
+}
+
+export function moveEventsOverflowed() {
+  for (const flow of flows.values()) flow.moveEventsOverflowed();
+}
 
 /** The wallet's shielded flow, created on first use and kept while the app runs. */
 export function shieldedFor(api: ShieldedApi, walletId: string): ShieldedFlow {

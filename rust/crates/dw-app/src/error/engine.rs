@@ -228,6 +228,13 @@ impl From<EngineError> for AppError {
             E::RescanInProgress => (EngineCode::RescanInProgress.into(), None),
             E::RescanInterrupted => (EngineCode::RescanInterrupted.into(), None),
             E::InvalidXpub(_) => (EngineCode::InvalidXpub.into(), None),
+            E::RescanFirst(_) => (
+                EngineCode::TxActionRefused.into(),
+                Some(ErrorData::TxAction {
+                    refusal: super::TxActionRefusalName::RescanFirst,
+                    wallet_id: None,
+                }),
+            ),
             E::TxActionRefused(refusal) => (
                 EngineCode::TxActionRefused.into(),
                 Some(ErrorData::TxAction {
@@ -344,7 +351,7 @@ mod tests {
                 "kind": "storeRefused",
                 "screen": {
                     "titleKey": "storeUpgrade.refused.title",
-                    "title": "Dash Wallet can't open this wallet data safely",
+                    "title": "DashPay Desktop can't open this wallet data safely",
                     "textKey": "storeUpgrade.refused.wayOut.restore",
                     "text": screen.text("/data/regtest"),
                     "lines": [
@@ -369,7 +376,7 @@ mod tests {
         );
         let text = data["screen"]["text"].as_str().unwrap();
         assert!(text.starts_with(
-            "This version of Dash Wallet can't safely open the wallet data in /data/regtest: "
+            "This version of DashPay Desktop can't safely open the wallet data in /data/regtest: "
         ));
         assert!(!text.contains("{folder}"));
         let lines: Vec<&str> = (data["screen"]["lines"].as_array().unwrap().iter())
@@ -640,6 +647,13 @@ mod tests {
             rescan["data"],
             serde_json::json!({ "kind": "txAction", "refusal": "rescanFirst", "walletId": null })
         );
+        let fork = serde_json::to_value(AppError::from(EngineError::RescanFirst(100))).unwrap();
+        assert_eq!(fork["code"], rescan["code"]);
+        assert_eq!(fork["data"], rescan["data"]);
+        assert_eq!(
+            fork["message"],
+            "Run Rescan from block 100 or earlier before spending."
+        );
         let wallet = dw_engine::WalletId([7; 32]);
         assert_eq!(
             e(TxActionRefusal::RecordUnreadable(wallet))["data"],
@@ -651,7 +665,7 @@ mod tests {
         );
         assert_eq!(
             rescan["message"],
-            "Restart Dash Wallet, run Rescan from the wallet's birth, then try Abandon again."
+            "Restart DashPay Desktop, run Rescan from the wallet's birth, then try Abandon again."
         );
         assert_eq!(
             e(TxActionRefusal::InstantLocked)["message"],

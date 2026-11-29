@@ -155,6 +155,8 @@ describe("the card of a user the search found", () => {
   it("pays a contact, and accepts and pays a request", () => {
     expect(line("alreadyContact")?.next).toBe("pay");
     expect(line("pendingIncoming")?.next).toBe("acceptAndPay");
+    // #1298: a private request is neither accepted nor paid here.
+    expect(line("privateRequest")).toEqual({ text: "They sent you a private contact request. Dash Wallet can't reply to private requests yet, so it can't be accepted here. You can ignore it.", next: null });
   });
 
   it("says why no request can go, with the step that helps", () => {

@@ -3,16 +3,16 @@
 //! foreign spend of A paying only someone else, mined and ChainLocked. After a
 //! restart between P and W, key-wallet holds no record of P, so W's block
 //! does not sweep it; it only notes W's spend of A, and the ChainLock prunes
-//! that note. Removing or abandoning P then releases A, which the store
-//! keeps unspent. No evidence holds A spent any more, so A waits for the
-//! remove's rescan (#818): neither counted nor listed in coin control, also
-//! after a restart, while that rescan is owed. Once it passes W's block
-//! again, it spends A for good. Reset chain data and a restore from the
-//! recovery phrase do the same; Remove unconfirmed again does not. Blocks
-//! reach the wallet as dash-spv's filter scan hands them: only above its
+//! that note. P's claim on A is restored through platform-wallet's claim
+//! mirror, so W's block is also stored as a durable block spend of A.
+//! Removing or abandoning P then keeps A spent: neither counted, listed in
+//! coin control nor offered, after a restart too, whether the ChainLock came
+//! in the remove's session or a restart before it. The remove's rescan,
+//! Reset chain data and a restore from the recovery phrase keep it so. A coin
+//! whose only spender was the removed payment still comes back. Blocks reach
+//! the wallet as dash-spv's filter scan hands them: only above its
 //! checkpoint, and only when the block's BIP158 filter matches its scan
-//! scripts. W's block matches through A's spent script alone. The root fix
-//! of the store keeping A unspent waits on #268.
+//! scripts. W's block matches through A's spent script alone.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -212,6 +212,28 @@ impl Fx {
         fetched
     }
 
+    /// [`Self::scan`] with no wallet event reaching the hub: the hub's
+    /// scan state stays where it was.
+    fn scan_unheard(&self, height: u32, txs: &[Transaction]) {
+        let block = block_at(height, txs);
+        let fetched = self.matches(&block, &self.filter(&block, true));
+        let (id, manager) = (self.id, self.session.manager().unwrap());
+        self.engine.block_on(async move {
+            let wm = manager.wallet_manager_arc();
+            let mut wm = wm.write().await;
+            if fetched {
+                wm.process_block_for_wallets(
+                    &block,
+                    block.block_hash(),
+                    height,
+                    &BTreeSet::from([id.0]),
+                )
+                .await;
+            }
+            wm.update_wallet_synced_height(&id.0, height);
+        });
+    }
+
     /// The filter scan over [`Self::chain`]; which blocks it fetched.
     fn replay(&self) -> [bool; 3] {
         self.chain().map(|(height, txs)| self.scan(height, &txs))
@@ -268,14 +290,20 @@ impl Fx {
             .collect()
     }
 
-    /// A is back in key-wallet and the store, unspent, and waits for the
-    /// remove's rescan: not listed in coin control, not counted and not
-    /// offered. The scan has not passed W's block since the remove.
-    fn assert_held_for_rescan(&self, state: &str) {
-        assert!(self.held(), "{state}: key-wallet holds A");
+    /// A stays spent after the remove: key-wallet does not hold it, the
+    /// store neither holds it unspent nor forgets W's block spend of it, and
+    /// it is not listed in coin control, counted or offered. The store keeps
+    /// no record of W, which pays only someone else.
+    fn assert_kept_spent(&self, state: &str) {
+        assert!(!self.held(), "{state}: key-wallet holds A");
         assert!(
-            stored_coins(&self.session, self.id).contains(&self.a),
+            !stored_coins(&self.session, self.id).contains(&self.a),
             "{state}: A is stored unspent"
+        );
+        assert_eq!(
+            self.block_spender(),
+            Some(self.w.txid()),
+            "{state}: the store keeps W's block spend of A"
         );
         assert!(!self.listed(), "{state}: coin control lists A");
         assert_eq!(
@@ -287,7 +315,17 @@ impl Fx {
             !spendable(&self.engine, &self.session, self.id, self.a),
             "{state}: A is offered"
         );
+        assert!(self.prepare_from_a().is_err(), "{state}: a payment from A");
         assert!(!records(&self.session, self.id, self.w.txid()));
+    }
+
+    /// The spender of A in a block the wallet store keeps.
+    fn block_spender(&self) -> Option<Txid> {
+        use platform_wallet::changeset::PlatformWalletPersistence;
+        let persister = Arc::clone(&self.session.live().unwrap().persister);
+        persister.flush(self.id.0).unwrap();
+        let spends = persister.block_spent_outpoints(&self.id.0).unwrap();
+        spends.get(&self.a).map(|s| s.spender_txid)
     }
 
     /// A is spent by W, whose record the store holds: A is not held, not
@@ -341,7 +379,7 @@ impl Fx {
 /// `restart_after_lock` Dash Wallet restarts again. The user then removes
 /// P `how`, and Dash Wallet restarts before the remove's rescan passes W's
 /// block again. Returns that session.
-fn brought_back(restart_after_lock: bool, how: Removal) -> Fx {
+fn removed_and_restarted(restart_after_lock: bool, how: Removal) -> Fx {
     let (dir, engine, session, id) = engine_wallet();
     let to: Vec<Address> = (0..COINS)
         .map(|_| fresh_address(&engine, &session, id))
@@ -425,28 +463,71 @@ fn brought_back(restart_after_lock: bool, how: Removal) -> Fx {
     fx
 }
 
+/// As [`removed_and_restarted`] with no W: P is the only spender of A.
+fn removed_alone(how: Removal) -> Fx {
+    let (dir, engine, session, id) = engine_wallet();
+    let to: Vec<Address> = (0..COINS)
+        .map(|_| fresh_address(&engine, &session, id))
+        .collect();
+    let funded = funding(7, &to, COIN);
+    let a = OutPoint::new(funded.txid(), 0);
+    let mut fx = Fx {
+        _dir: dir,
+        engine,
+        session,
+        id,
+        a,
+        funded,
+        p: foreign(),
+        w: foreign(),
+    };
+    let [funding_block, other_block, _] = fx.chain();
+    assert!(fx.scan(funding_block.0, &funding_block.1));
+    assert!(!fx.scan(other_block.0, &other_block.1));
+    fx.p = send(
+        &fx.engine,
+        &fx.session,
+        id,
+        CoinSource::Outpoints(vec![a]),
+        COIN,
+        true,
+    );
+    mempool(&fx.engine, &fx.session, id, &fx.p);
+    wait_stored(&fx.session, id, &[fx.p.txid()]);
+    let fx = fx.reopen();
+    start_spv(&fx);
+    match how {
+        Removal::Remove => assert_eq!(
+            (fx.engine)
+                .block_on(fx.session.drop_unconfirmed(Some(id)))
+                .unwrap(),
+            1
+        ),
+        Removal::Abandon => (fx.engine)
+            .block_on(fx.session.abandon_transaction(id, fx.p.txid()))
+            .unwrap(),
+    }
+    fx.reopen()
+}
+
 /// Every order of the story: the ChainLock in the remove's session or
 /// before a restart, removed by Remove unconfirmed or Abandon.
 fn each_story(check: impl Fn(Fx, &str)) {
     for restart_after_lock in [false, true] {
         for how in [Removal::Remove, Removal::Abandon] {
             let state = format!("{how:?}, restart after the lock: {restart_after_lock}");
-            check(brought_back(restart_after_lock, how), &state);
+            check(removed_and_restarted(restart_after_lock, how), &state);
         }
     }
 }
 
-/// After the restart A is back in the store, but held for the remove's
-/// rescan: neither counted nor listed in coin control. No payment can be
-/// prepared from it while that rescan is owed (`replay_guard`).
+/// After the restart A stays spent: the store kept W's block spend of A
+/// past the ChainLock's prune, and the remove did not set A unspent. The
+/// remove's rescan is still owed and resumes.
 #[test]
-fn a_removed_payment_holds_a_coin_a_chain_locked_block_spent_until_its_rescan() {
+fn a_removed_payment_keeps_a_coin_a_chain_locked_block_spent_spent_after_a_restart() {
     each_story(|fx, state| {
-        fx.assert_held_for_rescan(state);
-        assert!(
-            matches!(fx.prepare_from_a(), Err(EngineError::RescanInProgress)),
-            "{state}: the remove's rescan is owed"
-        );
+        fx.assert_kept_spent(state);
         assert!(
             fx.session.rescan_progress().unwrap().is_some(),
             "{state}: the remove's rescan resumes after the restart"
@@ -454,12 +535,12 @@ fn a_removed_payment_holds_a_coin_a_chain_locked_block_spent_until_its_rescan() 
     });
 }
 
-/// The way out that needs nothing of the user: the remove's own rescan,
-/// resumed after the restart, fetches W's block again; key-wallet then
-/// records W's spend of A, which the store keeps, after another restart
-/// too. The user's Rescan from birth is refused while it runs.
+/// The remove's own rescan, resumed after the restart, fetches W's block
+/// again; key-wallet then records W's spend of A, which the store keeps,
+/// after another restart too. The user's Rescan from birth is refused
+/// while it runs.
 #[test]
-fn the_removes_rescan_passing_the_spends_block_spends_the_coin_brought_back() {
+fn the_removes_rescan_passing_the_spends_block_keeps_the_coin_spent() {
     each_story(|fx, state| {
         start_spv(&fx);
         assert!(
@@ -477,21 +558,16 @@ fn the_removes_rescan_passing_the_spends_block_spends_the_coin_brought_back() {
 }
 
 /// Cancelling the remove's rescan puts the checkpoint back above W's
-/// block, keeps sends refused as interrupted, and keeps A held.
+/// block, keeps sends refused as interrupted, and keeps A spent.
 /// Rescan from birth then goes through: once its scan fetches W's block,
-/// A is spent, after another restart too.
+/// A is spent by W's record, after another restart too.
 #[test]
-fn rescan_from_birth_after_cancelling_the_removes_rescan_spends_the_coin_brought_back() {
+fn rescan_from_birth_after_cancelling_the_removes_rescan_keeps_the_coin_spent() {
     each_story(|fx, state| {
         start_spv(&fx);
         assert!(fx.engine.block_on(fx.session.cancel_rescan()).unwrap());
         assert_eq!(fx.synced(), TIP + 1, "{state}: the cancel's checkpoint");
-        fx.assert_held_for_rescan(&format!("{state}, cancelled"));
-        assert!(
-            matches!(fx.prepare_from_a(), Err(EngineError::RescanInterrupted)),
-            "{state}, cancelled: {:?}",
-            fx.prepare_from_a()
-        );
+        fx.assert_kept_spent(&format!("{state}, cancelled"));
         (fx.engine)
             .block_on(fx.session.rescan(crate::RescanFrom::WalletBirth))
             .unwrap();
@@ -503,11 +579,11 @@ fn rescan_from_birth_after_cancelling_the_removes_rescan_spends_the_coin_brought
     });
 }
 
-/// Remove unconfirmed again finds nothing to remove and keeps A held,
+/// Remove unconfirmed again finds nothing to remove and keeps A spent,
 /// after another restart too, with the scan still below W's block.
 #[test]
-fn remove_unconfirmed_again_keeps_the_coin_brought_back_held() {
-    let fx = brought_back(false, Removal::Remove);
+fn remove_unconfirmed_again_keeps_the_coin_spent() {
+    let fx = removed_and_restarted(false, Removal::Remove);
     start_spv(&fx);
     assert_eq!(
         (fx.engine)
@@ -516,25 +592,26 @@ fn remove_unconfirmed_again_keeps_the_coin_brought_back_held() {
         0
     );
     assert_eq!(fx.synced(), FUNDED_AT - 1);
-    fx.assert_held_for_rescan("removed again");
+    fx.assert_kept_spent("removed again");
     let fx = fx.reopen();
     assert_eq!(fx.synced(), FUNDED_AT - 1);
-    fx.assert_held_for_rescan("removed again, a restart");
+    fx.assert_kept_spent("removed again, a restart");
 }
 
 /// Reset chain data on its own: the remove's rescan is cancelled first,
-/// which puts the checkpoint back above W's block with A still held; Reset
-/// then lowers it below the wallet's birth, and once the scan it owes
-/// fetches W's block, A is spent, after another restart too.
+/// which puts the checkpoint back above W's block with A still spent;
+/// Reset then lowers it below the wallet's birth, and once the scan it owes
+/// fetches W's block, A is spent by W's record, after another restart too.
 #[test]
-fn reset_chain_data_spends_the_coin_brought_back() {
-    let fx = brought_back(false, Removal::Remove);
+fn reset_chain_data_keeps_the_coin_spent() {
+    let fx = removed_and_restarted(false, Removal::Remove);
     assert!(fx.engine.block_on(fx.session.cancel_rescan()).unwrap());
     assert_eq!(fx.synced(), TIP + 1, "the cancel's checkpoint");
-    fx.assert_held_for_rescan("cancelled");
+    fx.assert_kept_spent("cancelled");
     fx.engine.block_on(fx.session.reset_chain_data()).unwrap();
     assert_eq!(fx.synced(), BIRTH - 1, "Reset rewinds below the birth");
-    fx.assert_held_for_rescan("reset, not scanned yet");
+    assert!(!fx.held(), "reset, not scanned yet: key-wallet holds A");
+    assert!(!fx.listed(), "reset, not scanned yet: coin control lists A");
     assert_eq!(fx.replay(), FUNDING_AND_W);
     fx.assert_gone("reset");
     let fx = fx.reopen();
@@ -544,8 +621,8 @@ fn reset_chain_data_spends_the_coin_brought_back() {
 /// Removing the wallet and restoring it from its recovery phrase: the
 /// restore's scan fetches W's block, and A is spent, after a restart too.
 #[test]
-fn restoring_the_wallet_spends_the_coin_brought_back() {
-    let fx = brought_back(false, Removal::Remove);
+fn restoring_the_wallet_keeps_the_coin_spent() {
+    let fx = removed_and_restarted(false, Removal::Remove);
     let wipe = (fx.session.vault())
         .authorize(
             dw_vault::GrantPurpose::Wipe,
@@ -631,4 +708,134 @@ fn a_payment_beaten_in_its_own_session_goes_with_the_block_and_its_coin_stays_sp
     assert!(!fx.held(), "A stays spent");
     assert!(!fx.listed());
     assert_eq!(fx.total(), (COINS as u64 - 1) * COIN);
+}
+
+/// #1307: the remove's rescan, resumed on the wallet's load, scans its
+/// blocks back past the height it had reached before the load shows it as
+/// a rescan. A counts and is offered then, with no later block.
+#[test]
+fn a_coin_only_the_removed_payment_spent_comes_back_at_the_end_of_its_rescan() {
+    for how in [Removal::Remove, Removal::Abandon] {
+        let fx = removed_alone(how);
+        start_spv(&fx);
+        eventually(&format!("{how:?}: the remove's batch is done"), || {
+            !fx.session.hub.abandon_batch_pending(&fx.id)
+        });
+        (fx.engine)
+            .block_on(fx.session.unload_wallet(fx.id))
+            .unwrap();
+        let pause = Arc::new(crate::coins::TestPause::default());
+        *fx.session.hub.pause_publish.lock().unwrap() = Some(Arc::clone(&pause));
+        let load = {
+            let (s, id) = (Arc::clone(&fx.session), fx.id);
+            fx.session.rt.spawn(async move { s.load_wallet(id).await })
+        };
+        eventually(&format!("{how:?}: the resume's pause"), || {
+            pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+        });
+        assert!(fx.synced() < FUNDED_AT, "{how:?}: the resume rewound");
+        assert_eq!(fx.replay(), [true, false, false], "{how:?}");
+        pause.release.notify_one();
+        fx.engine.block_on(load).unwrap().unwrap();
+        let all = COINS as u64 * COIN;
+        eventually(&format!("{how:?}: A counts with no later block"), || {
+            fx.total() == all
+        });
+        assert!(fx.listed(), "{how:?}: coin control lists A");
+        assert!(
+            spendable(&fx.engine, &fx.session, fx.id, fx.a),
+            "{how:?}: A is offered"
+        );
+    }
+}
+
+/// #1351: the resumed replay's scan reaches its target before the replay
+/// is published, and the hub hears none of its heights, so the resume
+/// itself settles nothing. The refresh that follows every resume (the
+/// load's here, the open's alike) reads key-wallet's synced height into
+/// the hub and settles the hold: A counts once the load is done, with no
+/// later event.
+#[test]
+fn a_resumed_replay_already_back_unheard_is_settled_by_the_refresh_after_the_resume() {
+    for how in [Removal::Remove, Removal::Abandon] {
+        let fx = removed_alone(how);
+        start_spv(&fx);
+        eventually(&format!("{how:?}: the remove's batch is done"), || {
+            !fx.session.hub.abandon_batch_pending(&fx.id)
+        });
+        (fx.engine)
+            .block_on(fx.session.unload_wallet(fx.id))
+            .unwrap();
+        let pause = Arc::new(crate::coins::TestPause::default());
+        *fx.session.hub.pause_publish.lock().unwrap() = Some(Arc::clone(&pause));
+        let load = {
+            let (s, id) = (Arc::clone(&fx.session), fx.id);
+            fx.session.rt.spawn(async move { s.load_wallet(id).await })
+        };
+        eventually(&format!("{how:?}: the resume's pause"), || {
+            pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+        });
+        assert!(fx.synced() < FUNDED_AT, "{how:?}: the resume rewound");
+        for (height, txs) in fx.chain() {
+            fx.scan_unheard(height, &txs);
+        }
+        pause.release.notify_one();
+        fx.engine.block_on(load).unwrap().unwrap();
+        let all = COINS as u64 * COIN;
+        eventually(&format!("{how:?}: A counts with no event"), || {
+            fx.total() == all
+        });
+        assert!(fx.listed(), "{how:?}: coin control lists A");
+        assert!(
+            spendable(&fx.engine, &fx.session, fx.id, fx.a),
+            "{how:?}: A is offered"
+        );
+    }
+}
+
+/// A coin whose only spender was the removed payment still comes back: no
+/// block spent A, so nothing keeps it spent. Once the remove's rescan has
+/// passed the blocks the scan had reached, A counts and a payment can use
+/// it, after another restart too.
+#[test]
+fn a_coin_only_the_removed_payment_spent_comes_back() {
+    for how in [Removal::Remove, Removal::Abandon] {
+        let fx = removed_alone(how);
+        start_spv(&fx);
+        assert_eq!(fx.block_spender(), None, "{how:?}: no block spent A");
+        eventually(&format!("{how:?}: the remove's batch is done"), || {
+            !fx.session.hub.abandon_batch_pending(&fx.id)
+        });
+        eventually(&format!("{how:?}: the remove's rescan is resumed"), || {
+            fx.synced() < FUNDED_AT
+        });
+        assert_eq!(fx.replay(), [true, false, false], "{how:?}");
+        let all = COINS as u64 * COIN;
+        // Each block the scan reaches settles the hold again, as the
+        // network's next blocks do.
+        let mut next = TIP + 2;
+        eventually(
+            &format!("{how:?}: A counts once its rescan is back"),
+            || {
+                if fx.total() == all {
+                    return true;
+                }
+                fx.scan(next, &[foreign()]);
+                next += 1;
+                false
+            },
+        );
+        assert!(fx.held(), "{how:?}: key-wallet holds A");
+        assert!(fx.listed(), "{how:?}: coin control lists A");
+        assert!(
+            spendable(&fx.engine, &fx.session, fx.id, fx.a),
+            "{how:?}: A is offered"
+        );
+        let fx = fx.reopen();
+        assert_eq!(fx.total(), all, "{how:?}, a restart: A counts");
+        assert!(
+            spendable(&fx.engine, &fx.session, fx.id, fx.a),
+            "{how:?}, a restart: A is offered"
+        );
+    }
 }

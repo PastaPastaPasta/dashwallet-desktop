@@ -143,6 +143,54 @@ fn a_payment_on_a_claim_the_store_dropped_goes_with_it() {
     assert_payment_dropped(&engine, &session, id, &payment);
 }
 
+/// #797: the sweep of the claim is stored, and the engine's later note
+/// write fails. The note was written with the sweep, so a restart does
+/// not hold the coin the payment spends.
+#[test]
+fn a_claim_sweep_saved_before_its_note_keeps_the_payment() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let (funding, claim, payment) = payment_on_a_claims_change(&engine, &session, id);
+    let coin = OutPoint::new(claim.txid(), 1);
+    let session = reopen(&engine, session);
+    mempool(&engine, &session, id, &claim);
+    let path = session.data_dir().join(dw_appdb::APP_DB_FILE);
+    // The sweep's own note write retries once when it has claims, so one
+    // fault is absorbed and the note lands without the pre-store write.
+    dw_appdb::fault::arm(
+        &path,
+        crate::tx_actions::FORGET_SENT_FAULT,
+        dw_appdb::fault::Stage::Before,
+    );
+    dw_appdb::fault::arm(
+        &path,
+        crate::tx_actions::FORGET_SENT_FAULT,
+        dw_appdb::fault::Stage::Before,
+    );
+    mined(&engine, &session, id, BIRTH - 20, vec![funding]);
+    super::own_spend_disk_tests::eventually("the claim sweep is noted", || {
+        let noted = crate::tx_actions::claims_swept(&session.live().unwrap().appdb, id)
+            .unwrap()
+            .contains(&claim.txid());
+        let gone = rows(&engine, &session, id)
+            .iter()
+            .all(|r| r.0 != claim.txid().to_string());
+        noted && gone
+    });
+    dw_appdb::fault::disarm(&path);
+    let session = reopen(&engine, session);
+    assert!(
+        crate::tx_actions::claims_swept(&session.live().unwrap().appdb, id)
+            .unwrap()
+            .contains(&claim.txid()),
+        "the claim sweep was noted before it was saved"
+    );
+    assert!(
+        !session.hub.dropped_holds(id).contains(&coin),
+        "the coin the payment spends is not held"
+    );
+    let _ = payment;
+}
+
 /// After a restart a peer relays the claim again, so key-wallet holds it
 /// but not the payment (it rebuilds none at load). When the scan finds the
 /// coin key-wallet sweeps the claim, and the payment goes with it.
@@ -914,6 +962,125 @@ fn another_wallet_cannot_select_change_from_a_dropped_claim() {
     });
 }
 
+/// A proves the claim invalid and is closed, and an open of A fails: B's
+/// output of the claim stays out of B's balance, Max, coin control and
+/// Send.
+#[test]
+fn closing_the_wallet_that_proved_a_claim_invalid_keeps_the_recipients_output_out() {
+    use super::own_spend_disk_tests::{fresh_address, second_wallet};
+
+    let (_dir, engine, session, id) = engine_wallet();
+    let other = second_wallet(&engine, &session);
+    let to = fresh_address(&engine, &session, other);
+    let (_, funding, mut claim) = funding_and_spend(&engine, &session, id);
+    claim.output[0].value -= CHANGE;
+    claim.output.push(TxOut {
+        value: CHANGE,
+        script_pubkey: to.script_pubkey(),
+    });
+    let output = OutPoint::new(claim.txid(), 2);
+    mempool(&engine, &session, id, &claim);
+    assert!(spendable(&engine, &session, other, output));
+    mined(&engine, &session, id, BIRTH - 20, vec![funding]);
+    super::own_spend_disk_tests::eventually("the claim was marked dropped", || {
+        dropped_records(&session, id).contains(&claim.txid())
+    });
+    super::own_spend_disk_tests::eventually("the recipient excludes the invalid output", || {
+        balances(&session, other).total == 0
+    });
+
+    engine.block_on(session.unload_wallet(id)).unwrap();
+    // An open of A that fails before its history loads unloads it again.
+    session.hub.admit(id);
+    session.hub.unload_wallet(&id);
+    mined(
+        &engine,
+        &session,
+        other,
+        BIRTH + 1,
+        vec![super::own_spend_disk_tests::foreign()],
+    );
+    assert_invalid_output_out(&engine, &session, other, output, "A closed");
+}
+
+/// B's output `output` of a claim proven invalid is out of B's balance,
+/// Max, coin control and Send.
+fn assert_invalid_output_out(
+    engine: &Engine,
+    session: &Arc<NetworkSession>,
+    other: WalletId,
+    output: OutPoint,
+    state: &str,
+) {
+    use super::own_spend_disk_tests::{Accept, prepare};
+    assert_eq!(balances(session, other).total, 0, "{state}: balance");
+    assert!(
+        !spendable(engine, session, other, output),
+        "{state}: coin control"
+    );
+    let fee = crate::send::FeeMode::PerKb(1_000);
+    let max = engine.block_on(session.max_spendable(other, CoinSource::Any, fee));
+    assert!(!max.as_ref().is_ok_and(|m| *m > 0), "{state}: Max: {max:?}");
+    let (_, prepared) = prepare(
+        engine,
+        session,
+        other,
+        CoinSource::Any,
+        CHANGE / 2,
+        false,
+        &Arc::new(Accept::default()),
+    );
+    assert!(prepared.is_err(), "{state}: Send");
+}
+
+/// #1209: A proves the claim invalid and is closed, and the app restarts
+/// with only B open: B's output of the claim stays out of B's balance,
+/// Max, coin control and Send, read from A's drop marks; also once A is
+/// opened again and closed once more.
+#[test]
+fn a_wallet_left_closed_across_a_restart_keeps_its_invalid_verdicts_for_the_recipient() {
+    use super::own_spend_disk_tests::{fresh_address, second_wallet};
+
+    let (_dir, engine, session, id) = engine_wallet();
+    let other = second_wallet(&engine, &session);
+    let to = fresh_address(&engine, &session, other);
+    let (_, funding, mut claim) = funding_and_spend(&engine, &session, id);
+    claim.output[0].value -= CHANGE;
+    claim.output.push(TxOut {
+        value: CHANGE,
+        script_pubkey: to.script_pubkey(),
+    });
+    let output = OutPoint::new(claim.txid(), 2);
+    mempool(&engine, &session, id, &claim);
+    mined(&engine, &session, id, BIRTH - 20, vec![funding]);
+    super::own_spend_disk_tests::eventually("the claim was marked dropped", || {
+        dropped_records(&session, id).contains(&claim.txid())
+    });
+    super::own_spend_disk_tests::eventually("the recipient excludes the invalid output", || {
+        balances(&session, other).total == 0
+    });
+    engine.block_on(session.unload_wallet(id)).unwrap();
+    engine
+        .block_on(session.set_load_on_startup(other, true))
+        .unwrap();
+    engine
+        .block_on(session.set_load_on_startup(id, false))
+        .unwrap();
+
+    let session = reopen(&engine, session);
+    let loaded = session.manager().unwrap().list_wallet_ids_blocking();
+    assert!(
+        loaded.contains(&other.0) && !loaded.contains(&id.0),
+        "only B is open"
+    );
+    assert_invalid_output_out(&engine, &session, other, output, "a restart with A closed");
+
+    engine.block_on(session.load_wallet(id)).unwrap();
+    assert_invalid_output_out(&engine, &session, other, output, "A open again");
+    engine.block_on(session.unload_wallet(id)).unwrap();
+    assert_invalid_output_out(&engine, &session, other, output, "A closed again");
+}
+
 /// S is dropped, nothing it made counts, and b, scanned again where the
 /// drop released it, counts once and is offered.
 fn assert_payment_dropped_with_b(
@@ -1243,7 +1410,7 @@ fn a_settled_dead_tree_keeps_its_pending_child(settle_claim: bool) {
                 .core_wallet
                 .restore_dismissed(dead.keys().copied(), []);
             s.abandon_on_dead(&manager, id, &dead, crate::tx_actions::DeadSource::Restore)
-                .await;
+                .await?;
             Ok(())
         }))
         .unwrap();
@@ -1396,7 +1563,7 @@ fn dead_parent_drop_order(first_parent_first: bool, settle_second: bool) {
                     &crate::tx_actions::Dead::from([(t, DropCause::InvalidSource)]),
                     crate::tx_actions::DeadSource::Restore,
                 )
-                .await;
+                .await?;
                 if settle_second {
                     break;
                 }

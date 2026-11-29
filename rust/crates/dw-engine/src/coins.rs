@@ -256,6 +256,9 @@ impl WalletCoin {
 pub(crate) struct CoinSnapshot {
     pub height: u32,
     pub coins: Vec<WalletCoin>,
+    /// Full exclusion map before unlisted reasons (`ForkKeptLock`,
+    /// `RescanHold`) are pruned from `coins`.
+    pub excluded: crate::withhold::Exclusions,
 }
 
 /// Why a funding-account coin holds a library funding build back (E0-04
@@ -847,6 +850,7 @@ pub(crate) fn read_coins(info: &ManagedWalletInfo) -> CoinSnapshot {
     CoinSnapshot {
         height: info.last_processed_height(),
         coins,
+        excluded: Default::default(),
     }
 }
 
@@ -981,8 +985,10 @@ impl NetworkSession {
     }
 
     /// Reads wallet `id`'s balances from the manager into the hub, under
-    /// the manager's lock.
+    /// the manager's lock, once the records a fork's mark took out of their
+    /// block that the header chain holds are back in it.
     pub(crate) async fn reread_balances(&self, id: WalletId) {
+        self.settle_fork_marks(id).await;
         let Ok(manager) = self.manager() else { return };
         let wm = manager.wallet_manager_arc();
         let wm = wm.read().await;
@@ -1009,6 +1015,27 @@ impl NetworkSession {
             rt.spawn(async move {
                 if let Some(session) = weak.upgrade() {
                     session.reread_balances(id).await;
+                }
+                #[cfg(test)]
+                drop(running);
+            });
+        }));
+    }
+
+    /// Hands the hub what sweeps a redelivered ChainLock defeat again
+    /// ([`NetworkSession::resweep_chainlock_defeat`]), on the runtime, and
+    /// counted as a balance reread so a test that delivers the record waits
+    /// for the sweep.
+    pub(crate) fn attach_defeat_resweep(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        let rt = self.rt.clone();
+        self.hub.attach_defeat_resweep(Box::new(move |id, txid| {
+            let weak = weak.clone();
+            #[cfg(test)]
+            let running = weak.upgrade().map(|s| s.hub.reread_started());
+            rt.spawn(async move {
+                if let Some(session) = weak.upgrade() {
+                    session.resweep_chainlock_defeat(id, txid).await;
                 }
                 #[cfg(test)]
                 drop(running);
@@ -1101,7 +1128,6 @@ impl NetworkSession {
         );
         let (mut snapshot, lock_inputs, unseen, applied, mut excluded) = {
             let state = crate::wallet_read::info_of(wallet).await?;
-            self.hub.detect_truncation(wallet_id, &state.core_wallet);
             let snapshot = read_coins(&state.core_wallet);
             let unseen = unseen_collateral_sized(&self.hub.history, wallet_id, &snapshot.coins);
             (
@@ -1109,15 +1135,19 @@ impl NetworkSession {
                 pending_lock_inputs(state.tracked_asset_locks.values()),
                 unseen,
                 crate::history_ops::applied_chainlock(&state),
-                self.hub.excluded_coins(wallet_id, &state.core_wallet),
+                self.hub.spend_exclusions(wallet_id, &state.core_wallet)?,
             )
         };
         // Coins before the history: a ProRegTx that lands between the two
         // reads is still seen, where the other order could read its coin
         // without it.
         let collaterals = self.hub.history.registration_collaterals(&wallet_id);
-        self.lock_collaterals(fence, collaterals, &snapshot.coins)
-            .await?;
+        let unlocked = (self.lock_collaterals(fence, collaterals, &snapshot.coins)).await?;
+        for coin in &mut snapshot.coins {
+            if unlocked.contains(&coin.utxo.outpoint) {
+                coin.utxo.is_locked = false;
+            }
+        }
         let id = wallet_id.to_string();
         let dust_candidates: Vec<(u64, String, u32)> = snapshot
             .coins
@@ -1270,6 +1300,20 @@ impl NetworkSession {
                 coin.mixing_held = false;
             }
         }
+        snapshot.excluded = excluded;
+        // Coins of a payment whose record did not read, and every coin when
+        // the sent marks did not: nothing offers them until a restart (#1221).
+        let (marks_unread, unread_holds) = self
+            .hub
+            .history
+            .read_wallet(&wallet_id, |h| (h.marks_unread, h.unread_holds.clone()));
+        if marks_unread || !unread_holds.is_empty() {
+            for coin in &mut snapshot.coins {
+                if marks_unread || unread_holds.contains(&coin.utxo.outpoint) {
+                    coin.reserved = true;
+                }
+            }
+        }
         // An excluded coin is listed with its reason, or not at all.
         (snapshot.coins).retain(|c| c.excluded.is_none_or(|r| r.listed()));
         fence.record_checked(snapshot.free_outpoints());
@@ -1289,8 +1333,9 @@ impl NetworkSession {
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
+            let can_spend =
+                this.refuse_while_restored().is_ok() && this.vault.has_wallet_secret(&wallet_id.0);
             let view = this.read_mix_view(wallet_id).await?;
-            let has_keys = this.vault.has_wallet_secret(&wallet_id.0);
             let id = wallet_id.to_string();
             let labels: HashMap<String, String> = this
                 .appdb_op(move |db| Ok(db.labels(&id, LabelKind::Address)?.into_iter().collect()))
@@ -1324,7 +1369,7 @@ impl NetworkSession {
                         coinjoin_denominated: m.denominated(),
                         coinjoin_rounds: (m.denominated() && m.rounds >= 0)
                             .then_some(m.rounds as u32),
-                        spendable: has_keys && c.chosen_selectable(height),
+                        spendable: can_spend && c.chosen_selectable(height),
                         excluded: c.excluded,
                         pending_unproven: restore_outputs.contains(&u.outpoint.txid)
                             || restore_inputs.contains(&u.outpoint),
@@ -2106,6 +2151,7 @@ mod tests {
                 coinjoin,
                 unresolved.clone(),
             ],
+            excluded: Default::default(),
         };
         let held: Vec<HeldCoin> = snapshot.held_funding_coins().collect();
         let expect = |c: &WalletCoin, hold| HeldCoin {

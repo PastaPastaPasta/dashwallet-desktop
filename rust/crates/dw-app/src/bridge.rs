@@ -196,6 +196,20 @@ pub enum AppEvent {
         network: String,
         progress: LockProgress,
     },
+    MoveProgress {
+        network: String,
+        wallet_id: String,
+        progress_id: u32,
+        stage: MoveStage,
+        status: MoveProgressStatus,
+    },
+    AppConnectProgress {
+        network: String,
+        wallet_id: String,
+        request: String,
+        step: ConnectStep,
+        status: ConnectStepStatus,
+    },
     DispatchResolved {
         network: String,
         settled: DispatchSettled,
@@ -331,6 +345,66 @@ mirror_enum!(NoticeCode => NoticeCodeName {
     DispatchJournalUnavailable, PlatformTrustMismatch, ExportStagingDeleted, ExportStagingNotDeleted
 });
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum MoveStage {
+    CheckTransfer,
+    CoreAssetLock,
+    ShieldedProof,
+    PlatformSubmission,
+    RefreshShielded,
+}
+
+mirror_enum!(dw_engine::MoveStage => MoveStage {
+    CheckTransfer, CoreAssetLock, ShieldedProof, PlatformSubmission, RefreshShielded
+});
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum MoveProgressStatus {
+    Running,
+    Done,
+    Pending,
+    Failed { code: String },
+}
+
+impl From<dw_engine::MoveProgressStatus> for MoveProgressStatus {
+    fn from(status: dw_engine::MoveProgressStatus) -> Self {
+        use dw_engine::MoveProgressStatus as Status;
+        match status {
+            Status::Running => Self::Running,
+            Status::Done => Self::Done,
+            Status::Pending => Self::Pending,
+            Status::Failed { code } => Self::Failed {
+                code: cap_text(code, MAX_ID_BYTES),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectStep {
+    Keys,
+    Confirm,
+    Send,
+}
+
+mirror_enum!(dw_engine::ConnectStep => ConnectStep {
+    Keys, Confirm, Send
+});
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectStepStatus {
+    Active,
+    Done,
+}
+
+mirror_enum!(dw_engine::ConnectStepStatus => ConnectStepStatus {
+    Active, Done
+});
+
 impl From<EngineEvent> for AppEvent {
     fn from(event: EngineEvent) -> Self {
         let net = |n: DashNetwork| n.dir_name();
@@ -347,6 +421,32 @@ impl From<EngineEvent> for AppEvent {
             },
             EngineEvent::SessionClosed { network } => AppEvent::SessionClosed {
                 network: net(network),
+            },
+            EngineEvent::MoveProgress {
+                network,
+                wallet_id,
+                progress_id,
+                stage,
+                status,
+            } => AppEvent::MoveProgress {
+                network: net(network),
+                wallet_id: wallet_id.to_string(),
+                progress_id,
+                stage: stage.into(),
+                status: status.into(),
+            },
+            EngineEvent::AppConnectProgress {
+                network,
+                wallet_id,
+                request,
+                step,
+                status,
+            } => AppEvent::AppConnectProgress {
+                network: net(network),
+                wallet_id: wallet_id.to_string(),
+                request: cap_text(request, MAX_ID_BYTES),
+                step: step.into(),
+                status: status.into(),
             },
             EngineEvent::WalletCreated { network, wallet_id } => AppEvent::WalletCreated {
                 network: net(network),
@@ -752,6 +852,35 @@ mod tests {
         });
         assert_eq!(done["progress"]["kind"], "done");
         assert_eq!(done["progress"]["report"]["status"]["state"], "locked");
+        assert_eq!(
+            json(EngineEvent::MoveProgress {
+                network: DashNetwork::Regtest,
+                wallet_id,
+                progress_id: 42,
+                stage: dw_engine::MoveStage::ShieldedProof,
+                status: dw_engine::MoveProgressStatus::Failed {
+                    code: "platform.unavailable".into(),
+                },
+            }),
+            serde_json::json!({
+                "kind": "moveProgress", "network": "regtest", "walletId": wallet_id.to_string(),
+                "progressId": 42, "stage": "shieldedProof",
+                "status": { "kind": "failed", "code": "platform.unavailable" }
+            })
+        );
+        assert_eq!(
+            json(EngineEvent::AppConnectProgress {
+                network: DashNetwork::Testnet,
+                wallet_id,
+                request: "5e2d".repeat(10),
+                step: dw_engine::ConnectStep::Confirm,
+                status: dw_engine::ConnectStepStatus::Active,
+            }),
+            serde_json::json!({
+                "kind": "appConnectProgress", "network": "testnet", "walletId": wallet_id.to_string(),
+                "request": "5e2d".repeat(10), "step": "confirm", "status": "active"
+            })
+        );
         let settled = json(EngineEvent::DispatchResolved {
             network: DashNetwork::Mainnet,
             resolved: DispatchResolved {
@@ -964,6 +1093,22 @@ mod tests {
                 EngineEvent::Governance { network: network() },
                 EngineEvent::Rates,
                 EngineEvent::Backups { network: network() },
+                EngineEvent::MoveProgress {
+                    network: network(),
+                    wallet_id,
+                    progress_id: u32::MAX,
+                    stage: dw_engine::MoveStage::PlatformSubmission,
+                    status: dw_engine::MoveProgressStatus::Failed {
+                        code: text(MAX_ID_BYTES),
+                    },
+                },
+                EngineEvent::AppConnectProgress {
+                    network: network(),
+                    wallet_id,
+                    request: text(MAX_ID_BYTES),
+                    step: dw_engine::ConnectStep::Confirm,
+                    status: dw_engine::ConnectStepStatus::Active,
+                },
                 // More than the engine sends: the bridge cuts too.
                 EngineEvent::DashPayNews {
                     network: network(),
@@ -1016,9 +1161,11 @@ mod tests {
                 AppEvent::Governance { .. } => 20,
                 AppEvent::Rates => 21,
                 AppEvent::Backups { .. } => 22,
+                AppEvent::MoveProgress { .. } => 23,
+                AppEvent::AppConnectProgress { .. } => 24,
             };
             let seen: std::collections::BTreeSet<_> = events.iter().map(variant).collect();
-            assert_eq!(seen, (0..23).collect());
+            assert_eq!(seen, (0..25).collect());
 
             let mut largest = (0, None);
             for event in &events {

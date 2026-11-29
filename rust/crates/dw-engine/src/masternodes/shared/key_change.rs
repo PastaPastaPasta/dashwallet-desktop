@@ -303,7 +303,7 @@ fn seen_payees(
     registered: &[CollateralShare],
 ) -> Vec<CollateralShare> {
     let mut shares = registered.to_vec();
-    for entry in chain.history.values() {
+    for entry in chain.history().values() {
         if entry.context.block_info().is_none()
             || entry.tx.tx_type().to_u16() != TRANSACTION_PROVIDER_UPDATE_SHARE
         {
@@ -345,9 +345,13 @@ fn check_seen_payees(
 /// The height of the funder's key change in a block: `sent` in a
 /// ChainLocked block, else the best of `sent` and every confirmed
 /// ProUpSharedRegTx with the payload this wallet signed under another
-/// txid, as a registration's copies (`copy_rank`).
+/// txid, as a registration's copies (`copy_rank`). A block the header
+/// chain replaced holds none of them (#967).
 fn mined_height(chain: &ChainView, signed: Option<&[u8]>, sent: Option<&Txid>) -> Option<u32> {
-    let original = sent.and_then(|t| chain.history.get(t));
+    let on_chain = |e: &&crate::history::TxEntry| {
+        (e.context.block_info()).is_some_and(|b| !chain.beats.replaced(b))
+    };
+    let original = sent.and_then(|t| chain.history().get(t)).filter(on_chain);
     if let Some(e) =
         original.filter(|e| matches!(e.context, TransactionContext::InChainLockedBlock(_)))
     {
@@ -358,10 +362,10 @@ fn mined_height(chain: &ChainView, signed: Option<&[u8]>, sent: Option<&Txid>) -
         .filter(|s| s.tx_type == TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR)
         .map(|s| s.payload);
     chain
-        .history
+        .history()
         .iter()
         .filter(|(id, entry)| {
-            entry.context.block_info().is_some()
+            on_chain(entry)
                 && (Some(*id) == sent
                     || payload.as_ref().is_some_and(|p| {
                         entry.tx.tx_type().to_u16() == TRANSACTION_PROVIDER_UPDATE_SHARED_REGISTRAR
@@ -567,7 +571,7 @@ impl NetworkSession {
             return Ok(());
         }
         let v = self.together_read(wallet).await?;
-        let buried = self.buried();
+        let buried = self.buried_confirmation(&v.chain.beats);
         for row in rows {
             let id = row.id.clone();
             // Out but no longer read: held, as an out row is (D17).
@@ -1319,6 +1323,7 @@ impl NetworkSession {
         let network = self.network.core_network();
         let v = self.together_read(wallet).await?;
         let buried = self.buried();
+        let confirmation_buried = self.buried_confirmation(&v.chain.beats);
         let mut released = false;
         for listed in rows {
             let Some(_flight) = self.try_claim_shared_session(wallet, &listed.id) else {
@@ -1331,7 +1336,7 @@ impl NetworkSession {
                 continue;
             }
             let Ok(k) = KeyChange::of(row.clone(), network) else {
-                if releasable_by_columns(&row, &v.chain, &buried) {
+                if releasable_by_columns(&row, &v.chain, &confirmation_buried) {
                     let (w, id, expected) = (wallet.to_string(), row.id, row.reserved);
                     released |= self
                         .appdb_op(move |db| {
@@ -1342,7 +1347,7 @@ impl NetworkSession {
                 continue;
             };
             let release = match self.key_change_session(&k, &v).stage {
-                SharedStage::Confirmed { height } => buried(height),
+                SharedStage::Confirmed { height } => confirmation_buried(height),
                 SharedStage::Conflicted => {
                     let txid = k.row.txid.as_deref().and_then(|t| Txid::from_str(t).ok());
                     v.chain

@@ -92,6 +92,7 @@ describe("event bridge", () => {
     expect(invalidationsFor({ kind: "masternodes", network: "testnet" })).toEqual([["masternodes"]]);
     expect(invalidationsFor({ kind: "eventsOverflowed" })).toBe("all");
     expect(invalidationsFor({ kind: "lockProgress", network: "testnet", progress: { kind: "draining", inFlight: 1, deadlineInMs: 500 } })).toEqual([]);
+    expect(invalidationsFor({ kind: "appConnectProgress", network: "testnet", walletId: "w", request: "5e".repeat(20), step: "confirm", status: "active" })).toEqual([]);
     expect(invalidationsFor({ kind: "platform", network: "testnet", walletId: "w", change: { domain: "names" } })).toEqual([keys.dashpayAll, keys.historyAll("w"), keys.txDetailAll("w"), keys.receiveAll("w")]);
     // The lock's "Username @name" title follows the registration (PRODUCT #2).
     expect(invalidationsFor({ kind: "platform", network: "testnet", walletId: "w", change: { domain: "registration", draft: "d" } })).toEqual([

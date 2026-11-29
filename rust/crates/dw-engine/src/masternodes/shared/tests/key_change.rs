@@ -1705,3 +1705,82 @@ fn test_an_unreadable_out_key_change_is_abandoned_and_released_once_buried() {
         "masternodes.shared_stage"
     );
 }
+
+/// #967 (item 2): after a restart the funder's history reloads its sent key
+/// change in a block at 101 that a fork replaced (no truncation was
+/// stored), while the hub holds a ChainLock at 102, ahead of the tracker's
+/// (none). With `replaced`, the header chain holds another block at 101;
+/// with `proven`, it holds that ChainLock's block, else not yet (the hub's
+/// ChainLock seeded before sync caught up), and `deep` puts the tip six
+/// blocks past 101. The follower keeps the fee reservation and a later key
+/// change of the masternode is `update_pending`: a replaced block confirms
+/// nothing, and a ChainLock's height alone buries nothing. Once the header
+/// chain holds the block under the proven ChainLock, or six deep, the
+/// reservation goes.
+fn assert_a_key_change_in_a_stale_block_keeps_its_reservation(
+    replaced: bool,
+    proven: bool,
+    deep: bool,
+) {
+    let mut f = fx(3, true);
+    let (_, txid) = keyed(&f);
+    let (id, request) = complete(&f, txid);
+    send(&f, 0, &id, request.session.fee.unwrap()).unwrap();
+    let tx = f.net.sent().last().unwrap().clone();
+    let reserved = f.locked(0);
+    assert!(!reserved.is_empty());
+    f.mine(tx, 101);
+    let mined = f.seam.shared_mined.lock().unwrap().clone();
+    let list = f.seam.list.lock().unwrap().clone();
+    f.restart();
+    *f.seam.shared_mined.lock().unwrap() = mined;
+    *f.seam.list.lock().unwrap() = list;
+    let lock = dashcore::BlockHash::from_byte_array([0x62; 32]);
+    if replaced {
+        let other = dashcore::BlockHash::from_byte_array([0x61; 32]);
+        f.forks.lock().unwrap().insert(101, other);
+    }
+    if proven {
+        f.forks.lock().unwrap().insert(102, lock);
+    }
+    f.session.hub.note_chainlock(102, lock);
+    f.tip(if deep { 106 } else { 102 });
+    f.follow();
+    let stage = f.session_of(0, &id).stage;
+    if replaced {
+        assert_eq!(
+            stage,
+            SharedStage::Sent,
+            "a replaced block confirms nothing"
+        );
+    }
+    assert_eq!(f.locked(0), reserved, "the fee reservation stays");
+    f.credit(0, 10, COIN);
+    assert_update_pending(start(&f, 0, rotate(txid), 0).unwrap_err(), &id);
+
+    f.forks.lock().unwrap().remove(&101);
+    if !proven {
+        f.tip(106);
+    }
+    assert_eq!(
+        f.session_of(0, &id).stage,
+        SharedStage::Confirmed { height: 101 }
+    );
+    f.follow();
+    assert!(reserved.iter().all(|o| !f.locked(0).contains(o)));
+}
+
+#[test]
+fn test_a_key_change_in_a_block_a_fork_replaced_keeps_its_reservation_after_a_restart() {
+    assert_a_key_change_in_a_stale_block_keeps_its_reservation(true, true, false);
+}
+
+#[test]
+fn test_a_key_change_under_an_unproven_chainlock_keeps_its_reservation_after_a_restart() {
+    assert_a_key_change_in_a_stale_block_keeps_its_reservation(false, false, false);
+}
+
+#[test]
+fn test_a_key_change_in_a_replaced_block_six_deep_keeps_its_reservation_after_a_restart() {
+    assert_a_key_change_in_a_stale_block_keeps_its_reservation(true, false, true);
+}

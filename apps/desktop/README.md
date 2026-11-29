@@ -92,9 +92,12 @@ exits. The packages register the four schemes (`tauri.conf.json`); nothing is re
 and `routed <route>` for each route the renderer opens, never the link itself; `ci/github/deep-links.sh`
 reads it.
 
-On Linux without a GPU (no `/dev/dri/renderD*`), the app sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` before
-GTK starts: WebKitGTK's DMA-BUF renderer falls back to slow software rendering there (about 1 s of first
-paint and 170 MB of memory on agentbox). Set the variable yourself to override the choice.
+On Linux the app sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` before GTK starts in two cases. Without a GPU
+(no `/dev/dri/renderD*`), WebKitGTK's DMA-BUF renderer falls back to slow software rendering (about 1 s of
+first paint and 170 MB of memory on agentbox). With the NVIDIA proprietary driver
+(`/proc/driver/nvidia/version`, `/sys/module/nvidia` or a `/dev/nvidia<N>` device), it crashes at startup
+with "Could not create GBM EGL display" (hybrid laptops with the NVIDIA driver loaded get it too). A value
+you set yourself always wins: `0` keeps the DMA-BUF renderer on, any other value turns it off.
 
 The gate harness that measured G-UI (Xvfb + AT-SPI, the UIA walk, `ci/gate/`) stays on branch
 `dw/g-02-tauri-measure`. Results and method: [ADR 0003](../../docs/adr/0003-ui-stack.md).

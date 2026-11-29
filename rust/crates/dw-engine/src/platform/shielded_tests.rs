@@ -377,6 +377,8 @@ pub(crate) struct FakeShielded {
     /// What a proved read of the version returns.
     refreshed: u32,
     pub(crate) refreshes: AtomicU32,
+    sync_success: AtomicBool,
+    ledger_missing_after_scan: AtomicBool,
     bound: bool,
     /// What a bind says while not `bound`.
     unbound_as: ShieldedAccount,
@@ -624,6 +626,8 @@ impl Default for FakeShielded {
             version: LATEST,
             refreshed: LATEST,
             refreshes: AtomicU32::new(0),
+            sync_success: AtomicBool::new(true),
+            ledger_missing_after_scan: AtomicBool::new(false),
             bound: true,
             unbound_as: ShieldedAccount::Binding,
             ledger: Some(Ledger {
@@ -1010,6 +1014,11 @@ impl ShieldedLib for FakeShielded {
     }
 
     async fn ledger(&self) -> Result<Option<Ledger>, PlatformError> {
+        if self.ledger_missing_after_scan.load(Ordering::SeqCst)
+            && self.syncs.load(Ordering::SeqCst) > 0
+        {
+            return Ok(None);
+        }
         Ok(self.scan_ledger.lock().unwrap().or(self.ledger))
     }
 
@@ -1045,7 +1054,11 @@ impl ShieldedLib for FakeShielded {
                 row.status = found;
             }
         }
-        pool::PassOutcome::Ran
+        if self.sync_success.load(Ordering::SeqCst) {
+            pool::PassOutcome::Ran
+        } else {
+            pool::PassOutcome::RanUnscanned
+        }
     }
 
     fn sync_state(&self) -> SyncState {
@@ -1898,9 +1911,15 @@ fn the_status_reads_the_ledger_pending_rows_and_open_shields() {
     assert_eq!(status.last_sync_at, Some(1_700_000_000));
     assert!(status.prover_ready && !status.syncing);
     let shields: Vec<_> = (status.pending_shields.iter())
-        .map(|p| (p.duffs, p.proved))
+        .map(|p| (p.duffs, p.proved, p.pending_dispatch))
         .collect();
-    assert_eq!(shields, [(1_000_000, true), (3_000_000, false)]);
+    assert_eq!(
+        shields,
+        [
+            (1_000_000, true, super::flows::PendingDispatch::Broadcast),
+            (3_000_000, false, super::flows::PendingDispatch::Queued),
+        ]
+    );
 
     // Unbound, or bound with nothing restored or scanned: not a reading.
     for lib in [
@@ -2591,7 +2610,91 @@ fn resume_refuses_an_unknown_lock_and_waits_for_a_proof() {
     });
     assert_eq!(unknown, "invalid_argument");
     assert_eq!(waiting.state, super::shielded::ShieldState::ProofWaiting);
+    assert_eq!(
+        serde_json::to_value(&waiting).unwrap()["pending_dispatch"],
+        "queued"
+    );
     assert!(fx.unused(&grant));
+}
+
+#[test]
+fn finish_lock_reports_broadcast_only_with_matching_fund_evidence() {
+    use super::flows::PendingDispatch;
+    let fx = Fixture::new(0);
+    let wallet = fx.wallet;
+    let grant = shield_grant(&fx, 1_001_000);
+    let pending = lock(1, LockStatus::Broadcast);
+    let outpoint = pending.outpoint;
+    let lib = Arc::new(FakeShielded {
+        locks: vec![pending],
+        ..FakeShielded::default()
+    });
+    let step = "shield/0/funding".to_owned();
+    let (broadcast_out, queued_out) = run(&fx, &lib, move |s, lib| async move {
+        let lease = s
+            .begin_lease(wallet, FlowKind::Shield, &[grant])
+            .await
+            .unwrap();
+        let signer = lease.uncounted_funding_signer().unwrap();
+        lease
+            .scope_step(Some(step.clone()), async {
+                let fence = s.coin_fence(wallet).await.unwrap();
+                let permit = s
+                    .funding_call_permit(
+                        &lease,
+                        step.clone(),
+                        1_000_000,
+                        step.clone(),
+                        pool::SHIELD_KEY,
+                        fence,
+                    )
+                    .await
+                    .unwrap();
+                let sighash = outpoint.txid.to_byte_array();
+                permit.note_signed(sighash);
+                s.leases.record_signed_locks(
+                    wallet,
+                    &[super::lease::StoredLock {
+                        txid: outpoint.txid,
+                        inputs: vec![OutPoint::new(Txid::from_byte_array([0x66; 32]), 0)],
+                        sighashes: Some(vec![sighash]),
+                        built: true,
+                    }],
+                );
+                permit.finish(true);
+            })
+            .await;
+        let broadcast_out = pool::finish_lock(
+            &s,
+            wallet,
+            &*lib,
+            &lease,
+            &signer,
+            step.clone(),
+            Ok(outpoint),
+        )
+        .await
+        .unwrap();
+        let queued_out = pool::finish_lock(
+            &s,
+            wallet,
+            &*lib,
+            &lease,
+            &signer,
+            step,
+            Err(FundError::NotSent(PlatformError::Unavailable)),
+        )
+        .await
+        .unwrap();
+        (broadcast_out, queued_out)
+    });
+    assert_eq!(broadcast_out.state, ShieldState::ProofWaiting);
+    assert_eq!(
+        broadcast_out.pending_dispatch,
+        Some(PendingDispatch::Broadcast)
+    );
+    assert_eq!(queued_out.state, ShieldState::ProofWaiting);
+    assert_eq!(queued_out.pending_dispatch, Some(PendingDispatch::Queued));
 }
 
 /// #879: a close that starts while "Check again" waits for a shield lock's
@@ -4302,9 +4405,9 @@ fn the_spends_off_refusals_wait_for_no_pass() {
             refused!(dp.shield_mixed_quote()),
             refused!(dp.platform_shield_quote(super::WithdrawAmount::All)),
             refused!(dp.shielded_send(String::new(), 1, None, String::new(), true)),
-            refused!(dp.unshield_to_core(1, None, String::new(), true)),
-            refused!(dp.unshield_to_platform(1, None, String::new(), true)),
-            refused!(dp.shield_from_core(one, String::new())),
+            refused!(dp.unshield_to_core(1, None, String::new(), true, None)),
+            refused!(dp.unshield_to_platform(1, None, String::new(), true, None)),
+            refused!(dp.shield_from_core(one, String::new(), None)),
             refused!(dp.shield_mixed_coins(String::new())),
         ];
         assert_eq!(codes, ["platform.unavailable"; 12]);
@@ -5350,7 +5453,7 @@ fn shielded_spends_are_off_until_their_funds_review() {
             let sent =
                 engine.block_on(dp.shielded_send(to.clone(), CREDITS, None, grant.clone(), false));
             let unshielded =
-                engine.block_on(dp.unshield_to_core(CREDITS, None, grant.clone(), false));
+                engine.block_on(dp.unshield_to_core(CREDITS, None, grant.clone(), false, None));
             let kept = (s.vault())
                 .grant_purpose(&grant, dw_vault::GrantKind::PlatformOp, Some(&wallet.0))
                 .is_ok();
@@ -5368,7 +5471,7 @@ fn shielded_spends_are_off_until_their_funds_review() {
         );
         if network == DashNetwork::Mainnet {
             let to_platform =
-                engine.block_on(dp.unshield_to_platform(CREDITS, None, "g".into(), false));
+                engine.block_on(dp.unshield_to_platform(CREDITS, None, "g".into(), false, None));
             assert_eq!(to_platform.unwrap_err().code(), "platform.feature_off");
         }
         let (sent, unshielded, kept) = refusals(Some(true));
@@ -5779,6 +5882,224 @@ fn shield_on(fx: &Fixture, lib: &Arc<FakeShielded>) -> (OutPoint, ShieldState) {
     let outpoint = lib.funded.lock().unwrap()[funded].outpoint;
     assert_eq!(shielded.txid, outpoint.txid.to_string());
     (outpoint, shielded.state)
+}
+
+#[test]
+fn shield_move_reports_order_and_the_failed_step() {
+    use super::shielded::move_progress;
+    use crate::{EngineEvent, MoveProgressStatus as Status, MoveStage as Stage};
+
+    for applied in [true, false] {
+        let fx = Fixture::new(0);
+        let lib = real_rows(&fx);
+        *lib.applies.lock().unwrap() = Some(if applied {
+            Ok(Applied::Done)
+        } else {
+            Err(PlatformError::Unavailable)
+        });
+        if applied {
+            *lib.sign_next.lock().unwrap() = vec!["m/9'/1'/5'/5'/0".parse().unwrap()];
+        }
+        let (wallet, grant) = (fx.wallet, shield_grant(&fx, 2_000_000));
+        let result = run(&fx, &lib, move |s, lib| async move {
+            move_progress::report(
+                &s,
+                wallet,
+                Some(42),
+                pool::shield(
+                    &s,
+                    wallet,
+                    &*lib,
+                    FundAmount::Duffs { duffs: 1_000_000 },
+                    &grant,
+                ),
+                move_progress::shield_outcome,
+            )
+            .await
+        })
+        .unwrap();
+        assert_eq!(matches!(result.state, ShieldState::Applied { .. }), applied);
+        let events: Vec<_> = fx
+            .events
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|event| {
+                let EngineEvent::MoveProgress {
+                    network,
+                    wallet_id,
+                    progress_id,
+                    stage,
+                    status,
+                } = event
+                else {
+                    return None;
+                };
+                assert_eq!(
+                    (network, *wallet_id, *progress_id),
+                    (fx.s.network(), wallet, 42)
+                );
+                Some((*stage, status.clone()))
+            })
+            .collect();
+        let mut expected = vec![
+            (Stage::CheckTransfer, Status::Running),
+            (Stage::CoreAssetLock, Status::Running),
+            (Stage::ShieldedProof, Status::Running),
+        ];
+        if applied {
+            assert_eq!(*lib.signed.lock().unwrap(), [true]);
+            expected.extend([
+                (Stage::PlatformSubmission, Status::Running),
+                (Stage::RefreshShielded, Status::Running),
+                (Stage::RefreshShielded, Status::Done),
+            ]);
+        } else {
+            expected.push((
+                Stage::ShieldedProof,
+                Status::Failed {
+                    code: "platform.unavailable".into(),
+                },
+            ));
+        }
+        assert_eq!(events, expected);
+    }
+}
+
+#[test]
+fn broadcast_unknown_keeps_the_current_move_stage_pending() {
+    use super::shielded::move_progress;
+    use crate::{EngineEvent, MoveProgressStatus, MoveStage};
+
+    let fx = Fixture::new(0);
+    let result = fx.engine.block_on(move_progress::report(
+        &fx.s,
+        fx.wallet,
+        Some(42),
+        async {
+            move_progress::advance(MoveStage::PlatformSubmission);
+            Err::<(), _>(
+                PlatformError::BroadcastUnknown {
+                    artifact: "fixture".into(),
+                }
+                .into(),
+            )
+        },
+        |()| MoveProgressStatus::Done,
+    ));
+    assert_eq!(result.unwrap_err().code(), "platform.broadcast_unknown");
+    assert!(fx.events.0.lock().unwrap().iter().any(|event| matches!(
+        event,
+        EngineEvent::MoveProgress {
+            stage: MoveStage::PlatformSubmission,
+            status: MoveProgressStatus::Pending,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn refresh_uses_only_this_wallet_in_this_pass() {
+    use platform_wallet::manager::shielded_sync::{ShieldedSyncPassSummary, WalletShieldedOutcome};
+    let wallet = crate::WalletId([1; 32]);
+    let other = crate::WalletId([2; 32]);
+    let scanned = platform_wallet::wallet::shielded::ShieldedSyncSummary {
+        balances: [(dw_vault::SHIELDED_ACCOUNT, 0)].into(),
+        ..Default::default()
+    };
+    let mut pass = ShieldedSyncPassSummary::default();
+    assert!(!pool::wallet_scanned(&pass, wallet));
+    pass.wallet_results
+        .insert(other.0, WalletShieldedOutcome::Ok(scanned.clone()));
+    assert!(!pool::wallet_scanned(&pass, wallet));
+    for outcome in [
+        WalletShieldedOutcome::Err("scan failed".into()),
+        WalletShieldedOutcome::Skipped,
+        WalletShieldedOutcome::Ok(Default::default()),
+        WalletShieldedOutcome::Ok(platform_wallet::wallet::shielded::ShieldedSyncSummary {
+            is_cooldown_skip: true,
+            ..scanned.clone()
+        }),
+    ] {
+        pass.wallet_results.insert(wallet.0, outcome);
+        assert!(!pool::wallet_scanned(&pass, wallet));
+    }
+    pass.wallet_results
+        .insert(other.0, WalletShieldedOutcome::Err("other wallet".into()));
+    pass.wallet_results
+        .insert(wallet.0, WalletShieldedOutcome::Ok(scanned));
+    assert!(pool::wallet_scanned(&pass, wallet));
+}
+
+#[test]
+fn move_refresh_requires_a_successful_wallet_scan_and_a_readable_balance() {
+    use super::shielded::move_progress;
+    use crate::{EngineEvent, MoveProgressStatus, MoveStage};
+
+    for shield in [true, false] {
+        for scan_ok in [false, true] {
+            let fx = Fixture::new(0);
+            let lib = real_rows(&fx);
+            *lib.applies.lock().unwrap() = Some(Ok(Applied::Done));
+            lib.sync_success.store(scan_ok, Ordering::SeqCst);
+            lib.ledger_missing_after_scan
+                .store(scan_ok, Ordering::SeqCst);
+            let wallet = fx.wallet;
+            if shield {
+                let grant = shield_grant(&fx, 2_000_000);
+                let result = run(&fx, &lib, move |s, lib| async move {
+                    move_progress::report(
+                        &s,
+                        wallet,
+                        Some(43),
+                        pool::shield(
+                            &s,
+                            wallet,
+                            &*lib,
+                            FundAmount::Duffs { duffs: 1_000_000 },
+                            &grant,
+                        ),
+                        move_progress::shield_outcome,
+                    )
+                    .await
+                })
+                .unwrap();
+                assert!(matches!(result.state, ShieldState::Applied { .. }));
+            } else {
+                let lease = fx.flow(FlowKind::ShieldedSpend, vec![fx.grant(10 * NOTE)]);
+                let result = run(&fx, &lib, move |s, lib| async move {
+                    move_progress::report(
+                        &s,
+                        wallet,
+                        Some(43),
+                        pool::unshield(&s, wallet, &*lib, NOTE, None, &lease, false),
+                        |o| move_progress::spend_outcome(o.state),
+                    )
+                    .await
+                })
+                .unwrap();
+                assert_eq!(result.state, ShieldedSpendState::Done);
+            }
+            let last = fx
+                .events
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .rev()
+                .find_map(|event| match event {
+                    EngineEvent::MoveProgress { stage, status, .. } => {
+                        Some((*stage, status.clone()))
+                    }
+                    _ => None,
+                });
+            assert_eq!(
+                last,
+                Some((MoveStage::RefreshShielded, MoveProgressStatus::Pending))
+            );
+        }
+    }
 }
 
 /// "Check again" on the pending shield of `outpoint`, its apply (if any)

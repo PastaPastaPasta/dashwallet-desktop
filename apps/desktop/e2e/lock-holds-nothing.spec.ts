@@ -62,7 +62,7 @@ test("a launch while locked holds and reads nothing of the wallet until the unlo
 
   await unlock(page);
   await expect(page.getByTestId("hero")).toContainText(BALANCE);
-  await expect(page.locator(".toolbar-wallet")).toHaveText("Main");
+  await expect(page.getByTestId("toolbar-wallet-picker")).toContainText("Main");
   await expect(page.locator("[data-txid]").first()).toBeVisible();
   const rows = (await rowTexts(page)).filter(Boolean);
   expect(rows.length).toBeGreaterThan(0);
@@ -210,7 +210,7 @@ for (const answer of ["sent", "unknown"] as const)
     await unlock(page);
     await expect(page.getByTestId("page-pay")).toBeVisible();
     await expect(page.getByTestId(`pay-result-${answer}`)).toBeVisible();
-    await expect(page.getByTestId("pay-result-txid")).toContainText(txid);
+    await expect(page.getByTestId("pay-result-txid").locator("bdi[title]")).toHaveAttribute("title", txid);
     if (answer === "unknown") {
       await expect(page.getByTestId("pay-result-text")).toContainText("Check Activity before you pay again.");
       await expect(page.getByTestId("pay-result-retry")).toHaveCount(0);
@@ -235,7 +235,7 @@ test("an unlock before the broadcast answers shows the payment being sent, then 
   await release.evaluate((r) => r());
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
   await expect(page.getByTestId("pay-sending")).toHaveCount(0);
-  await expect(page.getByTestId("pay-result-txid")).toContainText(txid);
+  await expect(page.getByTestId("pay-result-txid").locator("bdi[title]")).toHaveAttribute("title", txid);
   await expectNotResubmittable(page);
   expect(errors).toEqual([]);
 });
@@ -259,7 +259,9 @@ test("a Try again running as the vault locks keeps the result busy across the un
   await unlock(page);
   await expect(page.getByTestId("pay-result-unknown")).toBeVisible();
   await expect(page.getByTestId("pay-result-close")).toBeDisabled();
-  await expect(page.getByTestId("pay-result-retry")).toHaveCount(0);
+  // The Try again still running shows as Sending, and nothing can start another.
+  await expect(page.getByTestId("pay-result-retry")).toBeDisabled();
+  await expect(page.getByTestId("pay-result-retry")).toHaveText("Sending…");
   await release.evaluate((r) => r());
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
   await expectNotResubmittable(page);

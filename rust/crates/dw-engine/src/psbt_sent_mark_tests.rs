@@ -16,7 +16,9 @@ use dw_psbt::PartiallySignedTransaction;
 use dw_vault::{Credential, GrantPurpose};
 use platform_wallet::broadcaster::BroadcastError;
 
-use super::own_spend_disk_tests::{COIN, assert_holds, spendable, wallet_funded_unmined};
+use super::own_spend_disk_tests::{
+    COIN, assert_holds, eventually, spendable, wallet_funded_unmined,
+};
 use super::{elsewhere, reopen, rows};
 use crate::send::psbt::PsbtBroadcaster;
 use crate::session::NetworkSession;
@@ -224,6 +226,10 @@ fn psbt_broadcast_drops_sent_mark_on_no_peers_and_rejected() {
         spendable(&engine, &session, id, a),
         "input must stay spendable after NoPeers"
     );
+    // `spendable` drops the payment it prepared, whose signed copy key-wallet
+    // abandons in a spawned task: until then `a` reads reserved, and the PSBT
+    // broadcast would refuse it as held.
+    released(&engine, &session, id, a);
 
     // Case 2: BroadcastRejected — mark is also written before broadcast and dropped.
     let seen_rejected = install_broadcaster(
@@ -256,6 +262,68 @@ fn psbt_broadcast_drops_sent_mark_on_no_peers_and_rejected() {
         spendable(&engine, &session, id, a),
         "input must stay spendable after BroadcastRejected"
     );
+}
+
+/// Waits until coin control lists `coin` unreserved.
+fn released(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId, coin: OutPoint) {
+    let filter = crate::CoinFilter {
+        include_locked: true,
+        ..Default::default()
+    };
+    eventually("the dropped payment releases the coin", || {
+        let listed = engine.block_on(session.utxos(id, filter)).unwrap();
+        listed.iter().any(|c| c.outpoint == coin && !c.reserved)
+    });
+}
+
+/// #1283: a rejected broadcast whose fresh sent mark cannot be dropped was
+/// never sent. It says so (`send.held_until_restart`), not that the outcome is
+/// unknown. The kept mark holds the input from the next start, where the
+/// payment is listed pending, to be abandoned in Activity.
+#[test]
+fn psbt_rejected_broadcast_whose_sent_mark_cannot_be_dropped_is_held_until_restart() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let (signed, a) = signed_psbt_spending(&engine, &session, id, &paid, 0);
+    let db = rusqlite::Connection::open(session.data_dir().join(dw_appdb::APP_DB_FILE)).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER fail_sent_drop BEFORE DELETE ON settings_kv \
+         WHEN OLD.key LIKE 'sent%' BEGIN SELECT RAISE(ABORT, 'sent mark drop failed'); END;",
+    )
+    .unwrap();
+    install_broadcaster(
+        &session,
+        id,
+        Err(BroadcastError::Rejected {
+            reason: "txn-mempool-conflict".into(),
+        }),
+    );
+    let err = engine
+        .block_on(session.broadcast_psbt(signed))
+        .expect_err("a rejected broadcast fails");
+    assert!(
+        matches!(
+            err,
+            EngineError::Send(crate::send::SendFailure::HeldUntilRestart)
+        ),
+        "expected send.held_until_restart, got {err:?}"
+    );
+    let marks = sent_marks(&session, id);
+    assert_eq!(
+        marks.len(),
+        1,
+        "the sent mark the drop could not remove stays"
+    );
+    let txid = *marks.first().unwrap();
+
+    db.execute_batch("DROP TRIGGER fail_sent_drop;").unwrap();
+    let session = reopen(&engine, session);
+    assert!(
+        rows(&engine, &session, id)
+            .iter()
+            .any(|r| r.0 == txid.to_string()),
+        "the kept mark lists the payment pending after a restart"
+    );
+    assert!(!spendable(&engine, &session, id, a));
 }
 
 #[test]

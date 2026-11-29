@@ -5,6 +5,7 @@
 // profileQueries.ts and the page screens/dashpay/MyProfile.tsx. Copy follows the mobile wallets
 // (Android `strings-dashpay.xml`, the low-credit copy m4 item 44's), adapted (DP1-10 D-rows).
 
+import { hasCode } from "../api/backend";
 import type { ContestStatus } from "../api/generated/ContestStatus";
 import type { CostTable } from "../api/generated/CostTable";
 import type { CreditLevelName } from "../api/generated/CreditLevelName";
@@ -14,7 +15,7 @@ import type { IdentitySummary } from "../api/generated/IdentitySummary";
 import type { PendingTopUp } from "../api/generated/PendingTopUp";
 import type { StuckTopUpFunding } from "../api/generated/StuckTopUpFunding";
 import { formatLocale, messageTable, t } from "../i18n";
-import { INSTANT_COPY, instantOffer, VOTE_COPY, type InstantInputs } from "./instantOffer";
+import { INSTANT_COPY, instantOffer, temporaryForDisplay, VOTE_COPY, type InstantInputs } from "./instantOffer";
 import { REG_COPY } from "./registration";
 import { COPY, homeCard, namesState, temporaryLine, withTable, type CardModel, type NamesState, type StatusInputs } from "./status";
 
@@ -24,8 +25,27 @@ const cr = <K extends string>(prefix: string, keys: readonly K[]) => messageTabl
 const at = (label: string) => `@${label}`;
 
 export const PROFILE_COPY = withTable(
-  pr("", ["loading", "noProfile", "editProfile", "share", "usernames", "identity", "copyIdentityId", "noUsername", "updating", "notLoaded", "chooseName"]),
+  pr("", [
+    "loading",
+    "noProfile",
+    "editProfile",
+    "share",
+    "usernames",
+    "identity",
+    "copyIdentityId",
+    "noUsername",
+    "updating",
+    "notLoaded",
+    "chooseName",
+    "addUsername",
+    "primaryName",
+    "setPrimary",
+    "primaryNotOwned",
+    "primaryFailed",
+  ]),
   {
+    /** Accessible button label naming which username becomes primary. */
+    setPrimaryFor: (label: string) => t("dashpay.profile.setPrimaryFor", { username: at(label) }),
     /** The requested name while its vote runs and no other name is held (as the chip says it). */
     contested: (label: string) => t("dashpay.profile.contested", { username: at(label) }),
     credits: withTable(cr("", ["title", "unknown", "unknownLine", "updating", "topUp", "toppingUp", "pendingFirst", "unseen", "showResult"]), {
@@ -140,6 +160,16 @@ export function headerModel(main: IdentitySummary, contest: string | null = null
   const initials = (Array.from(display ?? main.mainName ?? "?")[0] ?? "?").toUpperCase();
   const shareable = names === "named" && !main.namesUpdating && main.namesCheck === null;
   return { title, username, names, message: main.profile?.publicMessage?.trim() || null, initials, shareable };
+}
+
+/** Add username shows only for an identity that already owns at least one username. */
+export function canAddUsername(main: Pick<IdentitySummary, "names">): boolean {
+  return main.names.length > 0;
+}
+
+/** Why switching the primary username failed. */
+export function primaryErrorText(e: unknown): string {
+  return hasCode(e, "invalid_argument") ? PROFILE_COPY.primaryNotOwned : PROFILE_COPY.primaryFailed;
 }
 
 /** Credits as duffs (D6): what they would buy back, rounded down. */
@@ -322,7 +352,7 @@ export function requestModel(
   switch (read?.state.kind) {
     case "won": {
       // The engine's proved result (a won state), never the tally; the instant name stays owned.
-      const kept = instant?.offered && read.temporaryName ? read.temporaryName : null;
+      const kept = instant?.offered ? temporaryForDisplay(read.temporaryName, instant) : null;
       return { ...closed, state: "won", title: C.won.title(label), lines: [kept ? VOTE_COPY.wonMain(label, kept) : C.won.text], tally: tallyRows(read) };
     }
     case "lost":
@@ -332,7 +362,7 @@ export function requestModel(
     default: {
       const end = read?.endsAt ?? endsAt;
       const fromMain = !main.namesUpdating && main.mainName && main.mainName !== label ? main.mainName : null;
-      const temporary = read?.temporaryName ?? fromMain;
+      const temporary = temporaryForDisplay(read?.temporaryName ?? fromMain, instant);
       const lines: string[] = [C.deciding, end === null ? C.notify : C.endsOn(date(end))];
       if (temporary) lines.push(temporaryLine(temporary, label, instant?.asked));
       const offer = instantOffer(main, temporary, instant);

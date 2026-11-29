@@ -1558,3 +1558,20 @@ fn a_refusal_past_the_known_version_says_the_rules_changed() {
         assert!(grants.iter().all(|g| w.f.unused(g)), "nothing redeemed");
     }
 }
+
+/// #793: the version rises inside the top-up's signed call, before its
+/// structure check. Built and checked at the version it was planned and
+/// pre-checked at, the top-up executes once and settles done.
+#[test]
+fn a_version_rise_inside_the_top_up_builds_at_the_planned_version() {
+    let w = World::new();
+    w.net.fund(w.address(0), 5 * DASH);
+    w.net.then(Act::VersionRises);
+    let out = w.top_up(credits(DASH)).unwrap();
+    assert_eq!(out.state, PlatformActivityState::Done);
+    assert_eq!(w.net.version().protocol_version, raised().protocol_version);
+    let latest = PlatformVersion::latest().protocol_version;
+    assert_eq!(*w.net.built_at.lock().unwrap(), vec![latest]);
+    assert_eq!(w.sent(), 1);
+    assert_eq!(w.net.topped_up.load(Ordering::SeqCst), DASH);
+}

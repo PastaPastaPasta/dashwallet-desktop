@@ -19,7 +19,7 @@ import type { StartupStatus } from "../api/generated/StartupStatus";
 import { RESCAN_TEXT } from "../app/rescan";
 import { oneDecimal } from "../format/sync";
 import { messageTable, t } from "../i18n";
-import { INSTANT_COPY, instantOffer, VOTE_COPY, type AskedTemporary, type InstantInputs } from "./instantOffer";
+import { INSTANT_COPY, instantOffer, temporaryForDisplay, VOTE_COPY, type AskedTemporary, type InstantInputs } from "./instantOffer";
 
 
 /** Each rendered state of the Home card (the design's state inventory, S2–S17; DP1-10's S19, S20). */
@@ -46,6 +46,7 @@ export type CardState =
 /** What a card's button does: the screen maps each to its navigation or call. */
 export type CardActionKind =
   | "join"
+  | "sync"
   | "retry"
   | "unlock"
   | "continue"
@@ -86,6 +87,8 @@ export interface CardModel {
   busy: boolean;
   /** The pill under the card (iOS "Available after sync finishes"). */
   note: string | null;
+  /** Accessible name for the pill button when `note` opens Sync progress. */
+  noteLabel?: string;
   action: CardAction | null;
   /** A second button beside `action` (a held Platform payment's Move to Dash wallet). */
   secondary: CardAction | null;
@@ -127,7 +130,7 @@ export const COPY = {
   lookFailed: at("lookFailed", ["title", "message"]),
   unverified: at("unverified", ["title", "message"]),
   join: at("join", ["title", "message", "action"]),
-  joinWaiting: at("joinWaiting", ["note"]),
+  joinWaiting: at("joinWaiting", ["note", "openSync"]),
   watchOnly: at("watchOnly", ["title", "message"]),
   registering: at("registering", ["title", "message"]),
   creating: (label: string) => t("dashpay.card.creating", { username: `@${label}` }),
@@ -405,6 +408,11 @@ export function namesState(main: IdentitySummary | undefined): NamesState {
   return main.namesCheck === "failed" ? "unknown" : "none";
 }
 
+/** Whether the wallet is still syncing before a DashPay registration can spend or create an identity. */
+export function isWaitingForSync(status: DashPayStatus | undefined): boolean {
+  return status?.kind === "noIdentity" && status.reason === "waitingForSync";
+}
+
 /**
  * The Home card for the wallet's DashPay state (S1–S18), or `null` where Home shows none (D2):
  * the status unread, a `ready` identity with a name, or one whose names are not known yet. A named
@@ -421,9 +429,11 @@ export function homeCard(i: StatusInputs): CardModel | null {
     case "noIdentity":
       if (s.reason === "watchOnly") return card("watchOnly", "quiet", COPY.watchOnly.title, [COPY.watchOnly.message]);
       if (s.reason === "waitingForSync") {
+        const percent = i.syncPercent === null ? null : oneDecimal(i.syncPercent);
         return card("joinWaiting", "quiet", COPY.join.title, [COPY.join.message], {
-          note: i.syncPercent === null ? COPY.joinWaiting.note : t("dashpay.card.joinWaiting.notePercent", { percent: oneDecimal(i.syncPercent) }),
-          action: action("join", COPY.join.action, true),
+          note: percent === null ? COPY.joinWaiting.note : t("dashpay.card.joinWaiting.notePercent", { percent }),
+          noteLabel: percent === null ? COPY.joinWaiting.openSync : t("dashpay.card.joinWaiting.openSyncPercent", { percent }),
+          action: action("join", COPY.join.action, false),
         });
       }
       return card("join", "quiet", COPY.join.title, [COPY.join.message], { action: action("join", COPY.join.action) });
@@ -432,7 +442,8 @@ export function homeCard(i: StatusInputs): CardModel | null {
     case "contestPending": {
       const lines: string[] = [COPY.voting.deciding, s.endsAt === null ? COPY.voting.notify : COPY.voting.endsOn(i.date(s.endsAt))];
       // The temporary name shows on a live read only (DASHPAY F5).
-      const temporary = i.main && !i.main.namesUpdating && i.main.mainName !== s.label ? i.main.mainName : null;
+      const candidate = i.main && !i.main.namesUpdating && i.main.mainName !== s.label ? i.main.mainName : null;
+      const temporary = temporaryForDisplay(candidate, i.instant);
       if (temporary) lines.push(temporaryLine(temporary, s.label, i.instant?.asked));
       const title = COPY.voting.title(s.label);
       const info = action("votingInfo", COPY.voting.action);

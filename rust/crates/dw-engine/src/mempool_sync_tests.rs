@@ -26,6 +26,8 @@ mod dismissed_spend_disk_tests;
 mod dropped_claim_tests;
 #[path = "fork_kept_lock_tests.rs"]
 mod fork_kept_lock_tests;
+#[path = "fork_restart_tests.rs"]
+mod fork_restart_tests;
 #[path = "g1_islock_tests.rs"]
 mod g1_islock_tests;
 #[path = "h03_kill9_core_tests.rs"]
@@ -45,10 +47,14 @@ mod removed_payment_way_out_tests;
 mod restore_holds_tests;
 #[path = "signed_coin_pin_tests.rs"]
 mod signed_coin_pin_tests;
+#[path = "status_recheck_tests.rs"]
+mod status_recheck_tests;
 #[path = "store_repair_legacy_tests.rs"]
 mod store_repair_legacy_tests;
 #[path = "store_repair_tests.rs"]
 mod store_repair_tests;
+#[path = "stored_verdict_tests.rs"]
+mod stored_verdict_tests;
 #[path = "stuck_lock_repair_tests.rs"]
 mod stuck_lock_repair_tests;
 #[path = "withheld_coin_tests.rs"]
@@ -295,6 +301,17 @@ fn mempool(engine: &Engine, session: &NetworkSession, id: WalletId, tx: &Transac
         Box::pin(async move {
             let result = wm.process_mempool_transaction(&tx, None).await;
             assert!(result.is_relevant, "the payment is the wallet's");
+        })
+    });
+}
+
+/// A peer relays `tx` again. It may be a payment the wallet already
+/// dismissed, which key-wallet then does not count.
+fn relay(engine: &Engine, session: &NetworkSession, id: WalletId, tx: &Transaction) {
+    let tx = tx.clone();
+    deliver(engine, session, id, move |wm| {
+        Box::pin(async move {
+            let _ = wm.process_mempool_transaction(&tx, None).await;
         })
     });
 }

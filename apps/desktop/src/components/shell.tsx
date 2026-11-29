@@ -1,15 +1,16 @@
 // The window shell (UX-SPEC §4.1, DASHPAY §4 R11): toolbar, sidebar and status bar.
 
-import { useCallback, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { DashPayStatus } from "../api/generated/DashPayStatus";
 import type { IdentitySummary } from "../api/generated/IdentitySummary";
 import type { LockStatus } from "../api/generated/LockStatus";
 import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
 import type { SyncStatus } from "../api/generated/SyncStatus";
 import type { WalletSummary } from "../api/generated/WalletSummary";
-import { useBackend } from "../api/queries";
+import { useBackend, type WalletDashPayInfo } from "../api/queries";
 import { navigate, switchWallet, ui, useUi, type Route } from "../app/ui";
 import { namesState, type NamesState } from "../dashpay/status";
+import { walletAvatarLetter, walletDisplayName } from "../format/walletName";
 import { useT, type Translate } from "../i18n";
 import { ExperimentalBadge } from "./basics";
 import { barSync, type SyncItem } from "../format/syncItems";
@@ -182,16 +183,20 @@ export function chipState(
   }
 }
 
-function chipLabel(t: Translate, name: string | null, names: NamesState): string {
-  if (name) return `@${name}`;
-  switch (names) {
-    case "unknown":
-      return t("shell.toolbar.usernameNotLoaded");
-    case "none":
-      return t("shell.toolbar.noUsername");
-    default:
-      return t("shell.toolbar.updating");
-  }
+function ChevronIcon({ open }: { open: boolean }) {
+  return (
+    <svg viewBox="0 0 12 12" aria-hidden="true" className={`toolbar-wallet-chevron ${open ? "is-open" : ""}`}>
+      <path d="M3 4.5 6 7.5l3-3" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" className="wallet-menu-check">
+      <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+    </svg>
+  );
 }
 
 function chipText(t: Translate, chip: Exclude<ChipState, { kind: "identity" } | null>): string {
@@ -203,49 +208,220 @@ function chipText(t: Translate, chip: Exclude<ChipState, { kind: "identity" } | 
   }
 }
 
-function IdentityChip({ chip }: { chip: ChipState }) {
-  const t = useT();
-  if (chip === null) return null;
-  if (chip.kind !== "identity") {
-    return (
-      // A contested name's identity has My Profile (DP1-10 D21); a registration shows its progress.
-      <button type="button" className="identity-chip" data-testid="toolbar-chip" onClick={() => navigate(chip.kind === "contest" ? "profile" : "joinDashPay")}>
-        {chipText(t, chip)}
-      </button>
-    );
-  }
-  const name = chip.username;
-  return (
-    <button
-      type="button"
-      className="identity-chip"
-      data-testid="toolbar-chip"
-      aria-label={name ? t("shell.toolbar.myProfileNamed", { name: `@${name}` }) : t("shell.toolbar.myProfile")}
-      onClick={() => navigate("profile")}
-    >
-      <Avatar letters={(name ?? "?").slice(0, 1).toUpperCase()} size="chip" identity={chip.identity} own />
-      <bdi>{chipLabel(t, name, chip.names)}</bdi>
-    </button>
-  );
-}
+type MenuFocusTarget = "active" | "first" | "last";
 
-function WalletPicker({ wallets, current }: { wallets: WalletSummary[]; current: WalletSummary | undefined }) {
+function WalletSwitcher({
+  wallets,
+  current,
+  chip,
+  walletDashPay,
+}: {
+  wallets: WalletSummary[];
+  current: WalletSummary | undefined;
+  chip: ChipState;
+  walletDashPay?: ReadonlyMap<string, WalletDashPayInfo>;
+}) {
   const t = useT();
-  if (wallets.length < 2) return <bdi className="toolbar-wallet">{current?.name}</bdi>;
+  const [open, setOpen] = useState(false);
+  const [focusTarget, setFocusTarget] = useState<MenuFocusTarget>("active");
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+
+  const close = useCallback(({ refocus = true }: { refocus?: boolean } = {}) => {
+    setOpen(false);
+    if (refocus) triggerRef.current?.focus();
+  }, []);
+
+  const openMenu = useCallback((target: MenuFocusTarget) => {
+    setFocusTarget(target);
+    setOpen(true);
+  }, []);
+
+  const currentId = current?.walletId ?? null;
+  const prevWalletId = useRef<string | null>(currentId);
+  useEffect(() => {
+    if (prevWalletId.current !== currentId) {
+      prevWalletId.current = currentId;
+      setOpen(false);
+    }
+  }, [currentId]);
+
+  useEffect(() => {
+    if (!open) return;
+    const menu = menuRef.current;
+    if (menu) {
+      const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]'));
+      if (items.length > 0) {
+        const target =
+          focusTarget === "last"
+            ? items[items.length - 1]
+            : focusTarget === "active"
+              ? (menu.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]') ?? items[0])
+              : items[0];
+        target?.focus();
+      }
+    }
+    const onDown = (e: MouseEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) close({ refocus: false });
+    };
+    const onFocus = (e: FocusEvent) => {
+      const target = e.target as Node | null;
+      if (target && target !== document.body && !rootRef.current?.contains(target)) close({ refocus: false });
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("focusin", onFocus);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("focusin", onFocus);
+    };
+  }, [open, focusTarget, close]);
+
+  if (!current) return null;
+
+  const currentInfo = walletDashPay?.get(current.walletId);
+  const currentMainName = currentInfo?.mainName ?? (chip?.kind === "identity" ? chip.username : null);
+  const currentIdentity = currentInfo?.identity ?? (chip?.kind === "identity" ? chip.identity : null);
+  const displayName = walletDisplayName(current.name, currentMainName);
+
+  const onTriggerKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      openMenu("first");
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      openMenu("last");
+    }
+  };
+
+  const onMenuKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]') ?? []);
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close({ refocus: true });
+      return;
+    }
+    if (e.key === "Tab") {
+      close({ refocus: false });
+      return;
+    }
+    if (items.length === 0) return;
+    const index = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      items[(index + 1 + items.length) % items.length]?.focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      items[(index - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    }
+  };
+
   return (
-    <select
-      className="toolbar-wallet wallet-picker"
-      data-testid="toolbar-wallet-picker"
-      aria-label={t("shell.toolbar.wallet")}
-      value={current?.walletId}
-      onChange={(e) => switchWallet(e.target.value)}
-    >
-      {wallets.map((w) => (
-        <option key={w.walletId} value={w.walletId}>
-          {w.name}
-        </option>
-      ))}
-    </select>
+    <div ref={rootRef} className="toolbar-wallet-switcher">
+      <button
+        ref={triggerRef}
+        type="button"
+        className="identity-chip toolbar-wallet-trigger"
+        data-testid="toolbar-wallet-picker"
+        data-wallet-id={current.walletId}
+        aria-label={t("shell.toolbar.walletNamed", { name: displayName })}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => (open ? close({ refocus: false }) : openMenu("active"))}
+        onKeyDown={onTriggerKeyDown}
+      >
+        <Avatar letters={walletAvatarLetter(displayName)} size="chip" identity={currentIdentity} own walletId={current.walletId} />
+        <bdi className="toolbar-wallet-name">{displayName}</bdi>
+        <ChevronIcon open={open} />
+      </button>
+      {open && (
+        <div
+          ref={menuRef}
+          id={menuId}
+          role="menu"
+          className="wallet-menu"
+          data-testid="toolbar-wallet-menu"
+          aria-label={t("shell.toolbar.wallet")}
+          onKeyDown={onMenuKeyDown}
+        >
+          {wallets.map((w) => {
+            const info = walletDashPay?.get(w.walletId);
+            const mainName = info?.mainName ?? (w.walletId === current.walletId ? currentMainName : null);
+            const identity = info?.identity ?? (w.walletId === current.walletId ? currentIdentity : null);
+            const name = walletDisplayName(w.name, mainName);
+            const selected = w.walletId === current.walletId;
+            return (
+              <button
+                key={w.walletId}
+                type="button"
+                role="menuitemradio"
+                aria-checked={selected}
+                className={`wallet-menu-item ${selected ? "is-current" : ""}`}
+                data-testid={`toolbar-wallet-option-${w.walletId.slice(0, 8)}`}
+                data-wallet-id={w.walletId}
+                onClick={() => {
+                  close({ refocus: true });
+                  if (!selected) switchWallet(w.walletId);
+                }}
+              >
+                <Avatar letters={walletAvatarLetter(name)} size="chip" identity={identity} own walletId={w.walletId} />
+                <bdi className="wallet-menu-name">{name}</bdi>
+                {selected && <CheckIcon />}
+              </button>
+            );
+          })}
+          <div role="separator" className="wallet-menu-sep" />
+          {(chip?.kind === "identity" || chip?.kind === "contest") && (
+            <button
+              type="button"
+              role="menuitem"
+              className="wallet-menu-item wallet-menu-action"
+              data-testid="toolbar-menu-profile"
+              onClick={() => {
+                close({ refocus: false });
+                navigate("profile");
+              }}
+            >
+              <span>{chip.kind === "contest" ? chipText(t, chip) : t("shell.toolbar.myProfile")}</span>
+            </button>
+          )}
+          {chip?.kind === "registering" && (
+            <button
+              type="button"
+              role="menuitem"
+              className="wallet-menu-item wallet-menu-action"
+              data-testid="toolbar-menu-registering"
+              onClick={() => {
+                close({ refocus: false });
+                navigate("joinDashPay");
+              }}
+            >
+              <span>{chipText(t, chip)}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            className="wallet-menu-item wallet-menu-action"
+            data-testid="toolbar-menu-manage-wallets"
+            onClick={() => {
+              close({ refocus: false });
+              navigate("settings", { settingsTab: "wallets" });
+            }}
+          >
+            <span>{t("shell.toolbar.manageWallets")}</span>
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -253,6 +429,7 @@ export function Toolbar({
   wallets,
   wallet,
   chip,
+  walletDashPay,
   unread,
   canLock,
   onLock,
@@ -262,6 +439,7 @@ export function Toolbar({
   wallets: WalletSummary[];
   wallet: WalletSummary | undefined;
   chip: ChipState;
+  walletDashPay?: ReadonlyMap<string, WalletDashPayInfo>;
   /** Unread DashPay events (the bell's badge); `null` while unknown or without an identity. */
   unread: number | null;
   canLock: boolean;
@@ -290,8 +468,7 @@ export function Toolbar({
   return (
     <header className="toolbar" data-testid="toolbar">
       <span className="toolbar-start">
-        <IdentityChip chip={chip} />
-        <WalletPicker wallets={wallets} current={wallet} />
+        <WalletSwitcher wallets={wallets} current={wallet} chip={chip} walletDashPay={walletDashPay} />
       </span>
       <span className="toolbar-actions">
         <span className="toolbar-bell" data-bell>
@@ -370,18 +547,52 @@ export function StatusBar({
   const t = useT();
   const { locale } = useBackend();
   const bar = barSync(sync, items);
+  const percentText =
+    bar.percent !== null
+      ? new Intl.NumberFormat(locale, { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(bar.percent / 100)
+      : null;
+  const syncLabel =
+    percentText !== null
+      ? t("shell.status.showSyncPercent", { state: bar.text, percent: percentText })
+      : t("shell.status.showSyncState", { state: bar.text });
   const buttonText = bar.button && t(`shell.status.${bar.button}`);
   const lockText = lock && t(`shell.status.lock.${lock.state}`);
   return (
     <footer className="status-bar" data-testid="status-bar">
       <span className="status-left">
-        <span role="status" data-testid="status-state">
-          {bar.text}
-        </span>
-        {bar.percent !== null && (
+        {onSync ? (
           <>
-            <span aria-hidden="true">{new Intl.NumberFormat(locale, { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(bar.percent / 100)}</span>
-            <progress className="status-progress" max={100} value={bar.percent} aria-label={t("shell.status.syncProgress")} />
+            <button
+              type="button"
+              className="status-sync-trigger"
+              data-testid="status-sync-trigger"
+              title={t("shell.status.showSync")}
+              aria-label={syncLabel}
+              onClick={onSync}
+            >
+              <span data-testid="status-state">{bar.text}</span>
+              {bar.percent !== null && (
+                <>
+                  <span aria-hidden="true">{percentText}</span>
+                  <progress className="status-progress" max={100} value={bar.percent} aria-hidden="true" />
+                </>
+              )}
+            </button>
+            <span role="status" className="sr-only">
+              {bar.text}
+            </span>
+          </>
+        ) : (
+          <>
+            <span role="status" data-testid="status-state">
+              {bar.text}
+            </span>
+            {bar.percent !== null && (
+              <>
+                <span aria-hidden="true">{percentText}</span>
+                <progress className="status-progress" max={100} value={bar.percent} aria-label={t("shell.status.syncProgress")} />
+              </>
+            )}
           </>
         )}
       </span>

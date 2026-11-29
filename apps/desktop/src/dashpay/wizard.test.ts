@@ -536,6 +536,68 @@ describe("the source step (C-funding F18, F19, mobile parity)", () => {
     expect(wiz.fromPlatform).toBe(false);
     expect(wiz.request(platformQuote).funding.kind).toBe("invitation");
   });
+
+  it("mid-sync deferred source step: preselects nothing, Next routes to source keeping the label, and Back works", async () => {
+    const { wiz, api } = setup();
+    wiz.begin({ kind: "core" }, "name", true);
+    expect(wiz).toMatchObject({ step: "name", source: null, picked: false, sourceDeferred: true });
+
+    // Defensive: never starts a Core registration while no source has been chosen.
+    await wiz.confirm(quote("alice-77"));
+    expect(api.startRegistration).not.toHaveBeenCalled();
+
+    // Sync finishes: Continue trims and keeps the typed label, opening the source step with nothing chosen.
+    wiz.setLabel("  alice-77 ");
+    wiz.next(false);
+    expect(wiz).toMatchObject({ step: "source", label: "alice-77", source: null, sourceDeferred: true, offer: false });
+
+    // Back from the deferred source step returns to the name step, keeping the label and dropping any unconfirmed radio pick.
+    wiz.setSource("core");
+    wiz.back();
+    expect(wiz).toMatchObject({ step: "name", label: "alice-77", source: null, sourceDeferred: true, picked: false });
+
+    // Contested labels also route to the source step first rather than opening the instant offer before a source is picked.
+    wiz.setLabel("alice");
+    wiz.next(true);
+    expect(wiz).toMatchObject({ step: "source", label: "alice", source: null, offer: false, sourceDeferred: true });
+
+    // Choosing a source clears the deferral and returns to the name step with the label kept and Back enabled.
+    wiz.setSource("shielded");
+    wiz.pickSource();
+    expect(wiz).toMatchObject({ step: "name", label: "alice", source: "shielded", picked: true, sourceDeferred: false });
+
+    // From there, Back returns to the source step just like a registration started after sync.
+    wiz.back();
+    expect(wiz).toMatchObject({ step: "source", label: "alice", source: "shielded", picked: true, sourceDeferred: false });
+    wiz.pickSource();
+    expect(wiz).toMatchObject({ step: "name", label: "alice", source: "shielded" });
+
+    // Continuing now follows the normal contested flow and confirms from the user's chosen source.
+    wiz.next(true);
+    expect(wiz).toMatchObject({ step: "name", offer: true, label: "alice" });
+    wiz.declineInstant();
+    expect(wiz).toMatchObject({ step: "confirm", label: "alice", source: "shielded" });
+    expect(wiz.fromShielded).toBe(true);
+
+    // Back walks Confirm -> Name -> Source -> closed.
+    wiz.back();
+    expect(wiz.step).toBe("name");
+    wiz.back();
+    expect(wiz.step).toBe("source");
+    wiz.back();
+    expect(wiz.step).toBeNull();
+
+    // Continue without privacy also clears deferral and keeps the label; close resets deferral.
+    wiz.begin({ kind: "core" }, "name", true);
+    wiz.setLabel("carol-88");
+    wiz.next(false);
+    expect(wiz).toMatchObject({ step: "source", label: "carol-88", source: null });
+    wiz.withoutPrivacy();
+    expect(wiz).toMatchObject({ step: "name", label: "carol-88", source: "core", picked: true, sourceDeferred: false });
+    wiz.begin({ kind: "core" }, "name", true);
+    wiz.close();
+    expect(wiz).toMatchObject({ step: null, sourceDeferred: false });
+  });
 });
 
 describe("the instant username beside a contested one (D4 reversed)", () => {

@@ -32,6 +32,16 @@ export function fixtureUrl(scenario: string, theme: Theme, extra = ""): string {
   return `/?scenario=${scenario}&theme=${theme}${extra}`;
 }
 
+/** Explore is the experimental gift cards: a mainnet window (`EXPLORE_NETWORK` in the fixture URL)
+ * shows it once Settings turns it on. Turns it on, opens it and waits for its first panel. */
+export const EXPLORE_NETWORK = "&network=mainnet";
+export async function openExplore(page: Page) {
+  await page.getByTestId("sidebar-settings").click();
+  await page.getByTestId("settings-gift-cards").getByRole("checkbox").check();
+  await page.getByTestId("sidebar-explore").click();
+  await expect(page.getByTestId("page-explore").locator(".gift-panel").first()).toBeVisible();
+}
+
 /** Collects the page's uncaught errors; the returned list fills as they happen. */
 export function trackPageErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -67,6 +77,27 @@ export async function authorize(page: Page, passphrase = "demo") {
   await sheet.locator("input[type=password]").fill(passphrase);
   await sheet.locator("input[type=password]").press("Enter");
   await expect(sheet).toHaveCount(0);
+}
+
+/** Switches the active wallet through the header wallet switcher menu. */
+export async function selectWallet(page: Page, target: { label?: string; id?: string; index?: number }) {
+  const trigger = page.getByTestId("toolbar-wallet-picker");
+  await trigger.click();
+  const menu = page.getByTestId("toolbar-wallet-menu");
+  await menu.waitFor();
+  if (target.id !== undefined) {
+    await menu.locator(`[role="menuitemradio"][data-wallet-id="${target.id}"]`).click();
+  } else if (target.label !== undefined) {
+    await menu.getByRole("menuitemradio", { name: target.label }).click();
+  } else if (target.index !== undefined) {
+    await menu.getByRole("menuitemradio").nth(target.index).click();
+  }
+}
+
+/** Opens My Profile via the header wallet switcher menu. */
+export async function openProfileFromHeader(page: Page) {
+  await page.getByTestId("toolbar-wallet-picker").click();
+  await page.getByTestId("toolbar-menu-profile").click();
 }
 
 /** Opens a Tools tab as the menu does. The command focuses the page's heading on the next frame;

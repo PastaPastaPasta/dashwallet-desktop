@@ -26,7 +26,9 @@ use platform_wallet::{DpnsNameInfo, PlatformWallet};
 
 use super::super::app_connect_net::{ConnectNet, Response};
 use super::super::app_connect_plan::{
-    ContractFacts, DAY_MS, GroupFacts, GroupInfoFacts, MAX_FUNDING,
+    ContractFacts, DAY_MS, DocumentTokenCostFact, DocumentTypeTokenCosts, GroupFacts,
+    GroupInfoFacts, MAX_FUNDING, TokenDisplayFacts, binding_token_cost,
+    contract_facts_from_data_contract, extract_document_type_token_costs,
 };
 use super::super::errors::{ConnectError, PlatformError};
 use super::super::journal_tests::{engine, id, session};
@@ -116,6 +118,8 @@ type AfterUpdate = Box<dyn FnOnce(&FakeConnect) + Send>;
 pub(crate) struct FakeConnect {
     protocol: AtomicU32,
     block_time: Mutex<u64>,
+    /// The wallet clock (#887); `None` reads as a clock before the epoch.
+    wallet_now: Mutex<Option<u64>>,
     identities: Mutex<HashMap<Identifier, Identity>>,
     contracts: Mutex<HashMap<Identifier, ContractFacts>>,
     groups: Mutex<HashMap<Identifier, GroupFacts>>,
@@ -172,6 +176,8 @@ pub(crate) struct FakeConnect {
     transfer_timeout: AtomicBool,
     /// Every credit transfer transition broadcast via `WithdrawNet`.
     transfers_sent: Mutex<Vec<dpp::state_transition::StateTransition>>,
+    /// The Platform addresses' credits executed transfers paid.
+    address_credits: Mutex<HashMap<dpp::address_funds::PlatformAddress, u64>>,
     /// Simulate an SDK cache refresh failure while direct identity fetches
     /// (`refresh` / `identity`) still succeed (`r4712172979`).
     fail_cache_refresh: AtomicBool,
@@ -190,6 +196,12 @@ impl FakeConnect {
                 has_tokens: true,
                 readonly: false,
                 serialized_bytes: 4_096,
+                token_display: BTreeMap::new(),
+                document_type_token_costs: [(
+                    "post".to_string(),
+                    DocumentTypeTokenCosts::Parsed(Vec::new()),
+                )]
+                .into(),
             },
         );
         contracts.insert(
@@ -202,11 +214,24 @@ impl FakeConnect {
                 has_tokens: false,
                 readonly: true,
                 serialized_bytes: 8_192,
+                token_display: BTreeMap::new(),
+                document_type_token_costs: [
+                    (
+                        "profile".to_string(),
+                        DocumentTypeTokenCosts::Parsed(Vec::new()),
+                    ),
+                    (
+                        "contactRequest".to_string(),
+                        DocumentTypeTokenCosts::Parsed(Vec::new()),
+                    ),
+                ]
+                .into(),
             },
         );
         Self {
             protocol: AtomicU32::new(14),
             block_time: Mutex::new(NOW),
+            wallet_now: Mutex::new(Some(NOW)),
             identities: Mutex::new([(me.id(), me)].into()),
             contracts: Mutex::new(contracts),
             groups: Mutex::new([(group(), yappr_group())].into()),
@@ -238,6 +263,7 @@ impl FakeConnect {
             fail_group_info: Mutex::default(),
             transfer_timeout: AtomicBool::new(false),
             transfers_sent: Mutex::default(),
+            address_credits: Mutex::default(),
             fail_cache_refresh: AtomicBool::new(false),
         }
     }
@@ -280,6 +306,10 @@ fn merge_fake_nonce(cur: u64, nonce: u64) -> u64 {
 }
 
 impl ConnectNet for FakeConnect {
+    fn wallet_now_ms(&self) -> Option<u64> {
+        *self.wallet_now.lock().unwrap()
+    }
+
     async fn protocol_version(&self) -> Result<u32, PlatformError> {
         self.read("protocol");
         Ok(self.protocol.load(Ordering::SeqCst))
@@ -623,6 +653,34 @@ impl ConnectNet for FakeConnect {
     }
 }
 
+impl FakeConnect {
+    /// The first credit transfer sent, landed on Platform after its
+    /// broadcast timed out: its nonce used, its recipients paid and its
+    /// owner debited, as the broadcast does.
+    fn land_first_transfer(&self) {
+        use dpp::state_transition::identity_credit_transfer_to_addresses_transition::accessors::IdentityCreditTransferToAddressesTransitionAccessorsV0;
+        let first = self.transfers_sent.lock().unwrap()[0].clone();
+        let dpp::state_transition::StateTransition::IdentityCreditTransferToAddresses(t) = first
+        else {
+            panic!("the first transition sent is not a credit transfer");
+        };
+        let owner = t.identity_id();
+        let mut nonces = self.nonces.lock().unwrap();
+        let cur = *nonces.get(&owner).unwrap_or(&0);
+        nonces.insert(owner, merge_fake_nonce(cur, t.nonce()));
+        drop(nonces);
+        let spent: u64 = t.recipient_addresses().values().copied().sum();
+        let mut paid = self.address_credits.lock().unwrap();
+        for (to, credits) in t.recipient_addresses() {
+            *paid.entry(*to).or_default() += credits;
+        }
+        drop(paid);
+        let mut all = self.identities.lock().unwrap();
+        let me = all.get_mut(&owner).unwrap();
+        me.set_balance(me.balance().saturating_sub(spent + 10_000_000));
+    }
+}
+
 impl crate::platform::withdrawal::WithdrawNet for FakeConnect {
     fn version(&self) -> &'static dpp::version::PlatformVersion {
         dpp::version::PlatformVersion::get(self.protocol.load(Ordering::SeqCst))
@@ -636,6 +694,11 @@ impl crate::platform::withdrawal::WithdrawNet for FakeConnect {
             .unwrap()
             .get(&id)
             .map(IdentityGettersV0::balance))
+    }
+
+    async fn balance_at(&self, id: Identifier) -> Result<(Option<u64>, u64), PlatformError> {
+        let balance = self.balance(id).await?;
+        Ok((balance, *self.nonce_height.lock().unwrap()))
     }
 
     async fn nonce_state(&self, id: Identifier) -> Result<(u64, u64), PlatformError> {
@@ -676,6 +739,11 @@ impl crate::platform::withdrawal::WithdrawNet for FakeConnect {
         nonces.insert(owner, merge_fake_nonce(cur, nonce));
         drop(nonces);
         let spent: u64 = t.recipient_addresses().values().copied().sum();
+        let mut paid = self.address_credits.lock().unwrap();
+        for (to, credits) in t.recipient_addresses() {
+            *paid.entry(*to).or_default() += credits;
+        }
+        drop(paid);
         let mut all = self.identities.lock().unwrap();
         let me = all.get_mut(&owner).unwrap();
         let remaining = me.balance().saturating_sub(spent + 10_000_000);
@@ -697,6 +765,14 @@ impl crate::platform::withdrawal::WithdrawNet for FakeConnect {
     ) -> Result<Vec<dpp::document::Document>, PlatformError> {
         Ok(Vec::new())
     }
+
+    async fn address_credits(
+        &self,
+        address: dpp::address_funds::PlatformAddress,
+    ) -> Result<(u64, u64), PlatformError> {
+        let credits = self.address_credits.lock().unwrap().get(&address).copied();
+        Ok((credits.unwrap_or(0), *self.nonce_height.lock().unwrap()))
+    }
 }
 
 struct Fixture {
@@ -704,6 +780,7 @@ struct Fixture {
     s: Arc<NetworkSession>,
     wallet: WalletId,
     net: Arc<FakeConnect>,
+    rec: Arc<super::super::journal_tests::Recorder>,
     _dir: tempfile::TempDir,
 }
 
@@ -715,10 +792,8 @@ impl Fixture {
     /// `mainnet`: a mainnet session (no Platform).
     fn on(mainnet: bool) -> Self {
         let dir = dw_testutil::private_tempdir();
-        let engine = engine(
-            dir.path(),
-            Arc::new(super::super::journal_tests::Recorder::default()) as Arc<dyn EventSink>,
-        );
+        let rec = Arc::new(super::super::journal_tests::Recorder::default());
+        let engine = engine(dir.path(), Arc::clone(&rec) as Arc<dyn EventSink>);
         let (s, wallet) = if mainnet {
             mainnet_session(&engine)
         } else {
@@ -749,8 +824,28 @@ impl Fixture {
             s,
             wallet,
             net,
+            rec,
             _dir: dir,
         }
+    }
+
+    fn connect_progress(&self) -> Vec<(String, ConnectStep, ConnectStepStatus)> {
+        self.rec
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| match e {
+                EngineEvent::AppConnectProgress {
+                    wallet_id,
+                    request,
+                    step,
+                    status,
+                    ..
+                } if *wallet_id == self.wallet => Some((request.clone(), *step, *status)),
+                _ => None,
+            })
+            .collect()
     }
 
     fn restart(&mut self) {
@@ -1431,6 +1526,81 @@ fn an_old_or_future_request_is_stale() {
     assert_eq!(f.sheet(&devnet(request())), Err(ConnectError::Stale));
     *f.net.block_time.lock().unwrap() = NOW - 4 * 60 * 1000;
     assert_eq!(f.sheet(&devnet(request())), Err(ConnectError::Stale));
+}
+
+/// #887: the request must also be fresh by the wallet clock, so a block
+/// time that lags lets no stale request through, at the sheet or at the
+/// approval, and the grant stays unused. A wallet clock that cannot be
+/// read leaves the block time alone to judge.
+#[test]
+fn a_request_stale_by_the_wallet_clock_is_refused_while_blocks_lag() {
+    let f = Fixture::new();
+    let l = devnet(request());
+    let grant = f.quoted_grant(&l, &Fixture::choice());
+    *f.net.wallet_now.lock().unwrap() = Some(NOW + 11 * 60 * 1000);
+    assert_eq!(f.sheet(&l), Err(ConnectError::Stale));
+    assert_eq!(
+        f.approve(&l, &Fixture::choice(), &grant),
+        Err(ConnectError::Stale)
+    );
+    assert!(f.unused(&grant));
+    assert!(f.net.updates.lock().unwrap().is_empty());
+    // A request made after the block, by the wallet clock, is refused too.
+    *f.net.wallet_now.lock().unwrap() = Some(NOW - 4 * 60 * 1000);
+    assert_eq!(f.sheet(&l), Err(ConnectError::Stale));
+    *f.net.wallet_now.lock().unwrap() = None;
+    assert!(f.sheet(&l).is_ok());
+}
+
+/// #887: a key that lands at the expected id with the expected data but
+/// other terms (here a budget the approval did not set) is not the key
+/// approved: the approval is not confirmed, and no response goes out.
+#[test]
+fn a_key_that_landed_with_another_budget_is_not_confirmed() {
+    use dpp::identity::identity_public_key::v0::IdentityPublicKeyV0;
+    use dpp::identity::identity_public_key::v1::IdentityPublicKeyV1;
+    let f = Fixture::new();
+    let l = devnet(request());
+    let grant = f.quoted_grant(&l, &Fixture::choice());
+    *f.net.after_update.lock().unwrap() = Some(Box::new(|net: &FakeConnect| {
+        let added = net.updates.lock().unwrap()[0].0.clone();
+        let session = (added.iter())
+            .find(|k| k.total_budget().is_some())
+            .expect("a session key with a budget");
+        let mut all = net.identities.lock().unwrap();
+        let me = all.get_mut(&id(ME)).unwrap();
+        let on = me.public_keys().get(&session.id()).unwrap().clone();
+        assert_eq!(on.data(), session.data());
+        let v0 = IdentityPublicKeyV0 {
+            id: on.id(),
+            purpose: on.purpose(),
+            security_level: on.security_level(),
+            contract_bounds: on.contract_bounds().cloned(),
+            key_type: on.key_type(),
+            read_only: on.read_only(),
+            data: on.data().clone(),
+            disabled_at: on.disabled_at(),
+        };
+        let budget = on.total_budget().map(|b| b + 1);
+        me.public_keys_mut().insert(
+            on.id(),
+            IdentityPublicKey::V1(IdentityPublicKeyV1::from_v0_with_limits(
+                v0,
+                budget,
+                on.expires_at(),
+            )),
+        );
+    }));
+    assert_eq!(
+        f.approve(&l, &Fixture::choice(), &grant),
+        Err(ConnectError::Failed {
+            failure: ConnectFailure::NotConfirmed
+        })
+    );
+    assert!(
+        f.net.published.lock().unwrap().is_empty(),
+        "no response is sent"
+    );
 }
 
 #[test]
@@ -4437,6 +4607,95 @@ fn disconnect_paid_revision_conflict_retires_pending_without_auto_resigning_or_d
     assert_eq!(q_done.prior_attempt_debit, None);
 }
 
+/// #965: the bound against the charge Drive itself meters. These are
+/// `Drive::disable_identity_keys` fees (processing, storage) from running Drive
+/// at the pinned platform revision (7f0a1b0, protocol 16) with
+/// `tools/drive-disconnect-fee-probe`: HIGH/CRITICAL `ECDSA_HASH160` session
+/// keys with limits, bound to the DashPay `profile` type (the contract cold,
+/// 6110 bytes, mutable) or to a contract group with full metadata (16 admins,
+/// 64-character name, 256-character description, 4-byte characters), on fresh
+/// trees and with 3000 and 30000 other identities. The part of the bound
+/// above its transition base must cover each charge.
+#[test]
+fn disconnect_fee_bound_covers_drives_metered_disable_charge() {
+    use dpp::version::PlatformVersion;
+
+    let pv = PlatformVersion::get(16).unwrap();
+    assert_eq!(
+        PlatformVersion::latest().protocol_version,
+        16,
+        "re-run tools/drive-disconnect-fee-probe at the new pin and update the charges"
+    );
+    let contract = DisconnectKeyFeeSpec::Contract {
+        serialized_bytes: 6_110,
+        readonly: false,
+    };
+    let group = DisconnectKeyFeeSpec::Group {
+        serialized_bytes: 96,
+    };
+    let ten: Vec<_> = (0..10)
+        .map(|i| if i % 2 == 0 { contract } else { group })
+        .collect();
+    let cases = [
+        (
+            "one contract key",
+            vec![contract],
+            [
+                (1_451_860, 81_000),
+                (2_044_260, 81_000),
+                (2_304_020, 81_000),
+            ],
+        ),
+        (
+            "one group key",
+            vec![group],
+            [
+                (1_084_820, 81_000),
+                (1_563_540, 81_000),
+                (1_775_700, 81_000),
+            ],
+        ),
+        (
+            "contract and group keys",
+            vec![contract, group],
+            [
+                (1_994_820, 162_000),
+                (2_525_220, 162_000),
+                (2_737_380, 162_000),
+            ],
+        ),
+        (
+            "ten keys",
+            ten,
+            [
+                (5_772_120, 810_000),
+                (6_203_240, 810_000),
+                (6_461_640, 810_000),
+            ],
+        ),
+    ];
+    let (base, _) = disconnect_metered_operations(pv, &[]).unwrap();
+    for (name, specs, measured) in cases {
+        let (processing, disk) = disconnect_metered_operations(pv, &specs).unwrap();
+        let per_key = processing - base;
+        for (populated, (charged_processing, charged_storage)) in
+            [0, 3_000, 30_000].into_iter().zip(measured)
+        {
+            assert!(
+                per_key >= charged_processing && disk >= charged_storage,
+                "{name} with {populated} identities: bound {per_key}+{disk} below Drive's {charged_processing}+{charged_storage}"
+            );
+        }
+        let fee = disconnect_fee_at(16, &specs).unwrap();
+        let (worst_processing, worst_storage) = measured[2];
+        assert!(fee >= worst_processing + worst_storage);
+        assert!(
+            fee <= DISCONNECT_FEE_BOUND,
+            "{name}: {fee} over the per-transition bound"
+        );
+    }
+}
+
 #[test]
 fn disconnect_fee_matches_drive_ephemeral_cost_and_splits_oversized_batches() {
     use dpp::contract_group::{ContractGroupInfo, ContractGroupInfoV0, ContractGroupOwner};
@@ -5083,6 +5342,48 @@ fn disconnect_disables_present_verified_keys_when_predicted_reapproval_key_never
     assert!(f.list_apps(&me_b58).unwrap().apps.is_empty());
 }
 
+/// #1068: an approval that ends `NotConfirmed` leaves its nonce unreserved, so
+/// a credit transfer signed after it could be reported landed on the
+/// approval's nonce. Until that is fixed, mainnet address sends stay off: on
+/// mainnet the transfer and its quote are refused before anything is read or
+/// signed.
+#[test]
+fn mainnet_transfer_after_an_unconfirmed_approval_stays_off_until_1068() {
+    use crate::platform::errors::CreditsError;
+    use crate::platform::platform_moves::{ADDRESS_SENDS_ON_MAINNET, PLATFORM_ADDRESS_SENDS};
+
+    const {
+        assert!(
+            !ADDRESS_SENDS_ON_MAINNET,
+            "mainnet address sends must stay off until #1068 reserves an unconfirmed App Connect approval's nonce"
+        )
+    };
+    let f = Fixture::on(true);
+    let me = b58(&id(ME));
+    let main = link(request(), NetworkSel::Mainnet);
+    let choice = Fixture::choice();
+    let grant = f.quoted_grant(&main, &choice);
+    f.net.lose_updates.store(true, Ordering::SeqCst);
+    assert_eq!(
+        f.approve(&main, &choice, &grant).unwrap_err(),
+        ConnectError::Failed {
+            failure: ConnectFailure::NotConfirmed
+        }
+    );
+    let off = |r: Result<(), CreditsError>| match r {
+        Err(CreditsError::Platform(PlatformError::FeatureOff { feature }))
+            if feature == PLATFORM_ADDRESS_SENDS => {}
+        other => panic!("a mainnet transfer must stay off until #1068 is fixed, got {other:?}"),
+    };
+    let amount = 100_000_000;
+    off(f.transfer_quote(&me, amount).map(drop));
+    let transfer = f.withdraw_grant(amount);
+    off(f
+        .transfer_to_platform(&me, "dash1notreached", amount, &transfer)
+        .map(drop));
+    assert!(f.net.transfers_sent.lock().unwrap().is_empty());
+}
+
 #[test]
 fn e1_transfer_timeout_blocks_disconnect_from_stealing_nonce_and_never_falsely_reports_landed() {
     use crate::platform::errors::CreditsError;
@@ -5138,7 +5439,7 @@ fn e1_transfer_timeout_blocks_disconnect_from_stealing_nonce_and_never_falsely_r
     // 4. Once the timed-out transfer genuinely lands on Platform (nonce 1 used),
     //    Disconnect proceeds cleanly at nonce 2 without clobbering withdrawal_nonces,
     //    and the next transfer accurately reports WithdrawalLanded ONCE.
-    f.net.nonces.lock().unwrap().insert(id(ME), 1);
+    f.net.land_first_transfer();
     f.net.refreshed.store(false, Ordering::SeqCst);
     let done = f.disconnect(&me_b58, &req_hex, &g_disc).unwrap();
     assert_eq!(done.keys_disabled, dq.keys);
@@ -5195,7 +5496,7 @@ fn approve_refuses_while_a_transfer_holds_the_next_nonce() {
         })
     );
 
-    f.net.nonces.lock().unwrap().insert(id(ME), 1);
+    f.net.land_first_transfer();
     assert_eq!(
         f.transfer_to_platform(&me_b58, &tq.to, amount, &w_grant2),
         Err(CreditsError::WithdrawalLanded { artifact: t1_hash })
@@ -7187,8 +7488,10 @@ fn disconnect_nothing_to_disable_reservation_never_blocks_transfer_or_other_app_
 /// - Arm 1: if A's retry is refused before signing (`GrantExceeded`), the
 ///   persisted record MUST keep `last_conflict.nonce == Some(30)`; after a
 ///   restart (fresh session floor = 0, record reloaded from disk) and a lagging
-///   read at tip 29, the reservation blocks a transfer at nonce 30. After the
-///   dead bytes consume 30, a stale read can still offer the already-used 31.
+///   read at tip 29, the reservation keeps a transfer off nonce 30. The
+///   transfer skips to 31, which the transfer before the restart already used,
+///   and is sent there once: Platform refuses a used nonce before any fee
+///   (the fake answers `Unavailable`), and it is not reported landed.
 /// - Arm 2: after the transfer lands at 31 (`floor == 32`), A's own re-quoted
 ///   retry MUST sign at exact nonce `30`, not `32`.
 #[test]
@@ -7318,10 +7621,10 @@ fn disconnect_reservation_survives_higher_floor_write_and_blocks_post_restart_la
             "reloaded record after restart must still hold reservation 30"
         );
 
-        // 5. Even if A's dead bytes land at 30 on live Platform while a lagging
-        //    node still reads tip 29, the transfer skips reserved 30 -> attempts
-        //    31 (already spent) -> Unavailable, NEVER signs at 30, and NEVER
-        //    reports WithdrawalLanded.
+        // 5. A's dead bytes land at 30 on live Platform while a lagging node
+        //    still reads tip 29: the transfer skips reserved 30 and is sent at
+        //    31, the nonce the transfer before the restart used. The fake
+        //    refuses the used nonce, so the call ends Unavailable, not landed.
         *f.net.paid_conflict_fee.lock().unwrap() = 500_000;
         let pw = f.wallet();
         assert!(
@@ -7343,16 +7646,19 @@ fn disconnect_reservation_survives_higher_floor_write_and_blocks_post_restart_la
             !matches!(res2, Err(CreditsError::WithdrawalLanded { .. })),
             "lagging read at tip 29 must never report WithdrawalLanded"
         );
-        for st in f.net.transfers_sent.lock().unwrap().iter() {
-            if let dpp::state_transition::StateTransition::IdentityCreditTransferToAddresses(t) = st
-            {
-                assert_ne!(
-                    t.nonce(),
-                    30,
-                    "transfer must NEVER sign at reserved nonce 30"
-                );
-            }
-        }
+        let nonces: Vec<u64> = (f.net.transfers_sent.lock().unwrap().iter())
+            .map(|st| match st {
+                dpp::state_transition::StateTransition::IdentityCreditTransferToAddresses(t) => {
+                    t.nonce()
+                }
+                other => panic!("expected credit transfer transition, got {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            nonces,
+            vec![31, 31],
+            "after the restart the lagging transfer is sent once, at 31 (not reserved 30)"
+        );
     }
 
     // --- Arm 2: after step 2 (floor == 32), A's own retry signs at exact 30, not 32 ---
@@ -7776,6 +8082,8 @@ fn disconnect_pending_rebroadcast_enforces_funds_gate_while_allowing_confirmatio
 
         // Arm 2: once Platform shows the pending keys disabled, confirmation-only
         // recovery still succeeds under the restored mark with ZERO broadcasts.
+        // The first read still shows the keys enabled, so the gate refuses the
+        // rebroadcast and the confirmation read after that refusal completes it.
         *f.net.stale_refresh_once.lock().unwrap() = Some(f.net.me());
         *f.net.identity_height.lock().unwrap() = 101;
         {
@@ -8324,4 +8632,680 @@ fn disconnect_reservation_observed_height_blocks_split_read_lagging_skip() {
             "post-fresh split retire must persist observed_height = 107"
         );
     }
+}
+
+fn make_token_config(
+    singular: &str,
+    plural: &str,
+    decimals: u8,
+) -> dpp::data_contract::TokenConfiguration {
+    use dpp::data_contract::associated_token::token_configuration::v0::TokenConfigurationV0;
+    use dpp::data_contract::associated_token::token_configuration_convention::TokenConfigurationConvention;
+    use dpp::data_contract::associated_token::token_configuration_convention::v0::TokenConfigurationConventionV0;
+    use dpp::data_contract::associated_token::token_configuration_localization::TokenConfigurationLocalization;
+    use dpp::data_contract::associated_token::token_configuration_localization::v0::TokenConfigurationLocalizationV0;
+
+    let mut localizations = BTreeMap::new();
+    localizations.insert(
+        "en".to_string(),
+        TokenConfigurationLocalization::V0(TokenConfigurationLocalizationV0 {
+            should_capitalize: true,
+            singular_form: singular.to_string(),
+            plural_form: plural.to_string(),
+        }),
+    );
+    let mut cfg = TokenConfigurationV0::default_most_restrictive();
+    cfg.conventions = TokenConfigurationConvention::V0(TokenConfigurationConventionV0 {
+        localizations,
+        decimals,
+    });
+    dpp::data_contract::TokenConfiguration::V0(cfg)
+}
+
+fn make_real_contract(
+    contract_id: Identifier,
+    readonly: bool,
+    tokens: BTreeMap<u16, dpp::data_contract::TokenConfiguration>,
+    doc_schemas: BTreeMap<String, dpp::platform_value::Value>,
+) -> dpp::data_contract::DataContract {
+    use dpp::data_contract::config::DataContractConfig;
+    use dpp::data_contract::config::v1::DataContractConfigV1;
+    use dpp::data_contract::document_type::DocumentType;
+    use dpp::data_contract::v1::DataContractV1;
+
+    let pv = PlatformVersion::latest();
+    let config = DataContractConfigV1 {
+        readonly,
+        ..Default::default()
+    };
+    let config = DataContractConfig::V1(config);
+    let mut document_types = BTreeMap::new();
+    for (name, schema) in doc_schemas {
+        let dt = DocumentType::try_from_schema(
+            contract_id,
+            1,
+            1,
+            &name,
+            schema,
+            None,
+            &tokens,
+            &config,
+            false,
+            &mut vec![],
+            pv,
+        )
+        .expect("build document type from schema");
+        document_types.insert(name, dt);
+    }
+    dpp::data_contract::DataContract::V1(DataContractV1 {
+        id: contract_id,
+        config,
+        version: 1,
+        owner_id: app_owner(),
+        document_types,
+        schema_defs: None,
+        created_at: None,
+        updated_at: None,
+        created_at_block_height: None,
+        updated_at_block_height: None,
+        created_at_epoch: None,
+        updated_at_epoch: None,
+        groups: BTreeMap::new(),
+        tokens,
+        keywords: Vec::new(),
+        description: None,
+    })
+}
+
+#[test]
+fn token_cost_is_none_for_document_type_without_token_costs_even_on_mutable_contract() {
+    let cid = app();
+    let schema = dpp::platform_value::platform_value!({
+        "type": "object",
+        "properties": {
+            "body": { "type": "string", "position": 0 }
+        },
+        "additionalProperties": false
+    });
+    let contract = make_real_contract(
+        cid,
+        false,
+        BTreeMap::new(),
+        [("post".to_string(), schema)].into(),
+    );
+    let facts = contract_facts_from_data_contract(&contract, 1_024);
+    let contracts = BTreeMap::from([(cid, Some(facts))]);
+
+    // Existing document types' token costs are immutable in DPP even when !readonly.
+    assert_eq!(
+        binding_token_cost(
+            &Bounds::DocumentType(cid.to_buffer(), "post".into()),
+            &contracts
+        ),
+        ConnectTokenCost::None,
+    );
+    // Whole-contract binding on a mutable contract fails safe to Unknown because
+    // a future contract update can add a new document type with a token cost.
+    assert_eq!(
+        binding_token_cost(&Bounds::Contract(cid.to_buffer()), &contracts),
+        ConnectTokenCost::Unknown,
+    );
+}
+
+#[test]
+fn token_cost_is_none_for_readonly_contract_without_token_costs() {
+    let cid = app();
+    let schema = dpp::platform_value::platform_value!({
+        "type": "object",
+        "properties": {
+            "body": { "type": "string", "position": 0 }
+        },
+        "additionalProperties": false
+    });
+    let contract = make_real_contract(
+        cid,
+        true,
+        BTreeMap::new(),
+        [("post".to_string(), schema)].into(),
+    );
+    let facts = contract_facts_from_data_contract(&contract, 1_024);
+    let contracts = BTreeMap::from([(cid, Some(facts))]);
+
+    assert_eq!(
+        binding_token_cost(&Bounds::Contract(cid.to_buffer()), &contracts),
+        ConnectTokenCost::None,
+    );
+    assert_eq!(
+        binding_token_cost(
+            &Bounds::DocumentType(cid.to_buffer(), "post".into()),
+            &contracts
+        ),
+        ConnectTokenCost::None,
+    );
+}
+
+#[test]
+fn token_cost_checks_every_document_action_and_takes_maximum() {
+    let cid = app();
+    let tokens = BTreeMap::from([
+        (0u16, make_token_config("Yappr Point", "Yappr Points", 2)),
+        (1u16, make_token_config("Badge", "Badges", 0)),
+    ]);
+
+    // Check all 6 schema actions individually (`create`, `replace`, `delete`,
+    // `transfer`, `update_price`, `purchase`), including `optional: true`.
+    for action in [
+        "create",
+        "replace",
+        "delete",
+        "transfer",
+        "update_price",
+        "purchase",
+    ] {
+        let mut tc_map = vec![(
+            dpp::platform_value::Value::Text(action.to_string()),
+            dpp::platform_value::platform_value!({
+                "tokenPosition": 0u16,
+                "amount": 100u64,
+                "optional": action == "replace",
+            }),
+        )];
+        let schema = dpp::platform_value::Value::Map(vec![
+            (
+                dpp::platform_value::Value::Text("type".into()),
+                dpp::platform_value::Value::Text("object".into()),
+            ),
+            (
+                dpp::platform_value::Value::Text("properties".into()),
+                dpp::platform_value::platform_value!({
+                    "body": { "type": "string", "position": 0 }
+                }),
+            ),
+            (
+                dpp::platform_value::Value::Text("additionalProperties".into()),
+                dpp::platform_value::Value::Bool(false),
+            ),
+            (
+                dpp::platform_value::Value::Text("tokenCost".into()),
+                dpp::platform_value::Value::Map(std::mem::take(&mut tc_map)),
+            ),
+        ]);
+        let contract = make_real_contract(
+            cid,
+            true,
+            tokens.clone(),
+            [("post".to_string(), schema)].into(),
+        );
+        let facts = contract_facts_from_data_contract(&contract, 1_024);
+        let contracts = BTreeMap::from([(cid, Some(facts))]);
+        // 100 with 2 decimals = 1.00 -> singular form "Yappr Point".
+        assert_eq!(
+            binding_token_cost(
+                &Bounds::DocumentType(cid.to_buffer(), "post".into()),
+                &contracts
+            ),
+            ConnectTokenCost::Known {
+                charges: vec![ConnectTokenCharge {
+                    token_name: "Yappr Point".into(),
+                    max_amount: 100,
+                    decimals: 2,
+                }],
+                mutable: false,
+            },
+            "action {action} must be detected",
+        );
+    }
+
+    // Multiple actions and multiple tokens across document types: max per token.
+    let post_schema = dpp::platform_value::platform_value!({
+        "type": "object",
+        "properties": { "body": { "type": "string", "position": 0 } },
+        "additionalProperties": false,
+        "tokenCost": {
+            "create": { "tokenPosition": 0u16, "amount": 250u64 },
+            "replace": { "tokenPosition": 0u16, "amount": 500u64 }
+        }
+    });
+    let item_schema = dpp::platform_value::platform_value!({
+        "type": "object",
+        "properties": { "title": { "type": "string", "position": 0 } },
+        "additionalProperties": false,
+        "tokenCost": {
+            "purchase": { "tokenPosition": 0u16, "amount": 1250u64 },
+            "transfer": { "tokenPosition": 1u16, "amount": 3u64 }
+        }
+    });
+    let contract = make_real_contract(
+        cid,
+        true,
+        tokens.clone(),
+        [
+            ("post".to_string(), post_schema.clone()),
+            ("item".to_string(), item_schema.clone()),
+        ]
+        .into(),
+    );
+    let facts = contract_facts_from_data_contract(&contract, 2_048);
+    let contracts = BTreeMap::from([(cid, Some(facts))]);
+
+    assert_eq!(
+        binding_token_cost(
+            &Bounds::DocumentType(cid.to_buffer(), "post".into()),
+            &contracts
+        ),
+        ConnectTokenCost::Known {
+            charges: vec![ConnectTokenCharge {
+                token_name: "Yappr Points".into(),
+                max_amount: 500,
+                decimals: 2,
+            }],
+            mutable: false,
+        }
+    );
+    assert_eq!(
+        binding_token_cost(&Bounds::Contract(cid.to_buffer()), &contracts),
+        ConnectTokenCost::Known {
+            charges: vec![
+                ConnectTokenCharge {
+                    token_name: "Yappr Points".into(),
+                    max_amount: 1250,
+                    decimals: 2,
+                },
+                ConnectTokenCharge {
+                    token_name: "Badges".into(),
+                    max_amount: 3,
+                    decimals: 0,
+                },
+            ],
+            mutable: false,
+        }
+    );
+
+    // Non-readonly whole contract marks `mutable: true` alongside current charges.
+    let mutable_contract = make_real_contract(
+        cid,
+        false,
+        tokens,
+        [("post".to_string(), post_schema)].into(),
+    );
+    let mutable_facts = contract_facts_from_data_contract(&mutable_contract, 2_048);
+    let mutable_contracts = BTreeMap::from([(cid, Some(mutable_facts))]);
+    assert_eq!(
+        binding_token_cost(&Bounds::Contract(cid.to_buffer()), &mutable_contracts),
+        ConnectTokenCost::Known {
+            charges: vec![ConnectTokenCharge {
+                token_name: "Yappr Points".into(),
+                max_amount: 500,
+                decimals: 2,
+            }],
+            mutable: true,
+        }
+    );
+}
+
+#[test]
+fn token_cost_fails_safe_on_fetch_failure_parse_failure_and_unfetched_external_token() {
+    let cid = app();
+    let other_cid = id(77);
+
+    // 1. Contract fetch failure (absent or None in contracts map).
+    let empty_contracts = BTreeMap::new();
+    let missing_contract = BTreeMap::from([(cid, None)]);
+    for map in [&empty_contracts, &missing_contract] {
+        assert_eq!(
+            binding_token_cost(&Bounds::Contract(cid.to_buffer()), map),
+            ConnectTokenCost::Unknown,
+        );
+        assert_eq!(
+            binding_token_cost(&Bounds::DocumentType(cid.to_buffer(), "post".into()), map),
+            ConnectTokenCost::Unknown,
+        );
+    }
+
+    // 2. Parse failure / unknown schema action under `tokenCost` fails safe.
+    let schema = dpp::platform_value::platform_value!({
+        "type": "object",
+        "properties": { "body": { "type": "string", "position": 0 } },
+        "additionalProperties": false,
+        "tokenCost": {
+            "futureAction": { "tokenPosition": 0u16, "amount": 10u64 }
+        }
+    });
+    let contract = make_real_contract(
+        cid,
+        true,
+        BTreeMap::new(),
+        [("post".to_string(), schema)].into(),
+    );
+    if let dpp::data_contract::DataContract::V1(ref v1) = contract {
+        let dt = v1.document_types.get("post").unwrap();
+        assert_eq!(
+            extract_document_type_token_costs(dt),
+            DocumentTypeTokenCosts::Unknown,
+        );
+    }
+    let unknown_facts = contract_facts_from_data_contract(&contract, 1_024);
+    let contracts = BTreeMap::from([(cid, Some(unknown_facts))]);
+    assert_eq!(
+        binding_token_cost(
+            &Bounds::DocumentType(cid.to_buffer(), "post".into()),
+            &contracts
+        ),
+        ConnectTokenCost::Unknown,
+    );
+    assert_eq!(
+        binding_token_cost(&Bounds::Contract(cid.to_buffer()), &contracts),
+        ConnectTokenCost::Unknown,
+    );
+
+    // 3. External token cost: fails safe when external contract wasn't fetched,
+    //    names the token when it was already fetched.
+    let mut ext_facts = ContractFacts {
+        owner: app_owner(),
+        document_types: ["post".to_string()].into(),
+        encryption_requirement: None,
+        decryption_requirement: None,
+        has_tokens: false,
+        readonly: true,
+        serialized_bytes: 512,
+        token_display: BTreeMap::new(),
+        document_type_token_costs: [(
+            "post".to_string(),
+            DocumentTypeTokenCosts::Parsed(vec![DocumentTokenCostFact {
+                contract_id: Some(other_cid),
+                token_position: 0,
+                amount: 25,
+            }]),
+        )]
+        .into(),
+    };
+    let without_external = BTreeMap::from([(cid, Some(ext_facts.clone()))]);
+    assert_eq!(
+        binding_token_cost(
+            &Bounds::DocumentType(cid.to_buffer(), "post".into()),
+            &without_external
+        ),
+        ConnectTokenCost::Unknown,
+    );
+    let other_facts = ContractFacts {
+        owner: app_owner(),
+        document_types: BTreeSet::new(),
+        encryption_requirement: None,
+        decryption_requirement: None,
+        has_tokens: true,
+        readonly: true,
+        serialized_bytes: 512,
+        token_display: [(
+            0u16,
+            TokenDisplayFacts {
+                singular: Some("Star".into()),
+                plural: Some("Stars".into()),
+                decimals: 0,
+            },
+        )]
+        .into(),
+        document_type_token_costs: BTreeMap::new(),
+    };
+    let with_external = BTreeMap::from([
+        (cid, Some(ext_facts.clone())),
+        (other_cid, Some(other_facts)),
+    ]);
+    assert_eq!(
+        binding_token_cost(
+            &Bounds::DocumentType(cid.to_buffer(), "post".into()),
+            &with_external
+        ),
+        ConnectTokenCost::Known {
+            charges: vec![ConnectTokenCharge {
+                token_name: "Stars".into(),
+                max_amount: 25,
+                decimals: 0,
+            }],
+            mutable: false,
+        }
+    );
+
+    // 4. Missing document_type_token_costs entry for a declared doc type fails safe.
+    ext_facts.document_type_token_costs.clear();
+    let missing_dt = BTreeMap::from([(cid, Some(ext_facts))]);
+    assert_eq!(
+        binding_token_cost(&Bounds::Contract(cid.to_buffer()), &missing_dt),
+        ConnectTokenCost::Unknown,
+    );
+
+    // 5. Unsafe control/bidi characters in token name fail safe to Unknown.
+    let bad_tokens = BTreeMap::from([(
+        0u16,
+        make_token_config("Bad\u{202E}Token", "Bad\u{202E}Tokens", 0),
+    )]);
+    let bad_schema = dpp::platform_value::platform_value!({
+        "type": "object",
+        "properties": { "body": { "type": "string", "position": 0 } },
+        "additionalProperties": false,
+        "tokenCost": { "create": { "tokenPosition": 0u16, "amount": 5u64 } }
+    });
+    let bad_contract = make_real_contract(
+        cid,
+        true,
+        bad_tokens,
+        [("post".to_string(), bad_schema)].into(),
+    );
+    let bad_facts = contract_facts_from_data_contract(&bad_contract, 512);
+    let bad_map = BTreeMap::from([(cid, Some(bad_facts))]);
+    assert_eq!(
+        binding_token_cost(
+            &Bounds::DocumentType(cid.to_buffer(), "post".into()),
+            &bad_map
+        ),
+        ConnectTokenCost::Unknown,
+    );
+
+    // 6. Profile is always None; Group is always Unknown.
+    assert_eq!(
+        binding_token_cost(
+            &Bounds::DocumentType(dashpay_contract::ID.to_buffer(), "profile".into()),
+            &empty_contracts,
+        ),
+        ConnectTokenCost::None,
+    );
+    assert_eq!(
+        binding_token_cost(&Bounds::Group(group().to_buffer()), &empty_contracts),
+        ConnectTokenCost::Unknown,
+    );
+}
+
+#[test]
+fn sheet_reports_binding_token_cost_from_fetched_contract() {
+    let f = Fixture::new();
+    let mut r = request();
+    r.auth_bindings = vec![
+        AuthBinding {
+            bounds: Bounds::DocumentType(app().to_buffer(), "post".into()),
+            level: Level::High,
+            budget: Some(1_000),
+            expires_at_ms: Some(NOW + 30 * DAY_MS),
+        },
+        AuthBinding {
+            bounds: Bounds::DocumentType(dashpay_contract::ID.to_buffer(), "profile".into()),
+            level: Level::Critical,
+            budget: None,
+            expires_at_ms: None,
+        },
+    ];
+
+    // No token costs on `post`: sheet reports None.
+    let s = f.sheet(&devnet(r.clone())).unwrap();
+    assert_eq!(s.bindings[0].token_cost, ConnectTokenCost::None);
+    assert_eq!(s.bindings[1].token_cost, ConnectTokenCost::None);
+
+    // With a token cost on `post`: sheet names the token and max amount.
+    {
+        let mut contracts = f.net.contracts.lock().unwrap();
+        let c = contracts.get_mut(&app()).unwrap();
+        c.token_display.insert(
+            0,
+            TokenDisplayFacts {
+                singular: Some("Yappr Point".into()),
+                plural: Some("Yappr Points".into()),
+                decimals: 2,
+            },
+        );
+        c.document_type_token_costs.insert(
+            "post".into(),
+            DocumentTypeTokenCosts::Parsed(vec![DocumentTokenCostFact {
+                contract_id: None,
+                token_position: 0,
+                amount: 5_000,
+            }]),
+        );
+    }
+    let s = f.sheet(&devnet(r.clone())).unwrap();
+    assert_eq!(
+        s.bindings[0].token_cost,
+        ConnectTokenCost::Known {
+            charges: vec![ConnectTokenCharge {
+                token_name: "Yappr Points".into(),
+                max_amount: 5_000,
+                decimals: 2,
+            }],
+            mutable: false,
+        }
+    );
+
+    // When token cost parsing failed (Unknown): sheet keeps Unknown (fail safe).
+    {
+        let mut contracts = f.net.contracts.lock().unwrap();
+        let c = contracts.get_mut(&app()).unwrap();
+        c.document_type_token_costs
+            .insert("post".into(), DocumentTypeTokenCosts::Unknown);
+    }
+    let s = f.sheet(&devnet(r)).unwrap();
+    assert_eq!(s.bindings[0].token_cost, ConnectTokenCost::Unknown);
+}
+
+#[test]
+fn approve_emits_progress_steps_in_order_live() {
+    let f = Fixture::new();
+    let link = devnet(request());
+    let req_hex = hex::encode(link.request.request_hash());
+    let choice = Fixture::choice();
+    let grant = f.quoted_grant(&link, &choice);
+
+    let rec = Arc::clone(&f.rec);
+    let during_update = Arc::new(Mutex::new(Vec::new()));
+    let during_update_hook = Arc::clone(&during_update);
+    *f.net.after_update.lock().unwrap() = Some(Box::new(move |_| {
+        let seen: Vec<_> = rec
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| match e {
+                EngineEvent::AppConnectProgress { step, status, .. } => Some((*step, *status)),
+                _ => None,
+            })
+            .collect();
+        *during_update_hook.lock().unwrap() = seen;
+    }));
+
+    f.approve(&link, &choice, &grant).unwrap();
+
+    assert_eq!(
+        *during_update.lock().unwrap(),
+        vec![(ConnectStep::Keys, ConnectStepStatus::Active)],
+        "step 1 must be active while update_identity runs, before confirm or send"
+    );
+    assert_eq!(
+        f.connect_progress(),
+        vec![
+            (
+                req_hex.clone(),
+                ConnectStep::Keys,
+                ConnectStepStatus::Active
+            ),
+            (req_hex.clone(), ConnectStep::Keys, ConnectStepStatus::Done),
+            (
+                req_hex.clone(),
+                ConnectStep::Confirm,
+                ConnectStepStatus::Active
+            ),
+            (
+                req_hex.clone(),
+                ConnectStep::Confirm,
+                ConnectStepStatus::Done
+            ),
+            (
+                req_hex.clone(),
+                ConnectStep::Send,
+                ConnectStepStatus::Active
+            ),
+            (req_hex, ConnectStep::Send, ConnectStepStatus::Done),
+        ]
+    );
+}
+
+#[test]
+fn approve_progress_stops_at_failing_step_and_retry_send_finishes_step_three() {
+    let f = Fixture::new();
+    let link = devnet(request());
+    let req_hex = hex::encode(link.request.request_hash());
+    let choice = Fixture::choice();
+    let grant = f.quoted_grant(&link, &choice);
+
+    f.net.fail_publish.store(true, Ordering::SeqCst);
+    assert_eq!(
+        f.approve(&link, &choice, &grant),
+        Err(ConnectError::SendFailed)
+    );
+    assert_eq!(
+        f.connect_progress(),
+        vec![
+            (
+                req_hex.clone(),
+                ConnectStep::Keys,
+                ConnectStepStatus::Active
+            ),
+            (req_hex.clone(), ConnectStep::Keys, ConnectStepStatus::Done),
+            (
+                req_hex.clone(),
+                ConnectStep::Confirm,
+                ConnectStepStatus::Active
+            ),
+            (
+                req_hex.clone(),
+                ConnectStep::Confirm,
+                ConnectStepStatus::Done
+            ),
+            (
+                req_hex.clone(),
+                ConnectStep::Send,
+                ConnectStepStatus::Active
+            ),
+        ]
+    );
+
+    f.rec.0.lock().unwrap().clear();
+    f.net.fail_publish.store(false, Ordering::SeqCst);
+    f.engine
+        .block_on(async {
+            let wallet =
+                f.s.manager()
+                    .unwrap()
+                    .get_wallet(&f.wallet.0)
+                    .await
+                    .unwrap();
+            retry_send(&*f.net, &f.s, &wallet, f.wallet, &link).await
+        })
+        .unwrap();
+    assert_eq!(
+        f.connect_progress(),
+        vec![
+            (
+                req_hex.clone(),
+                ConnectStep::Send,
+                ConnectStepStatus::Active
+            ),
+            (req_hex, ConnectStep::Send, ConnectStepStatus::Done),
+        ]
+    );
 }

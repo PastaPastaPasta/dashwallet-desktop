@@ -316,7 +316,15 @@ pub(crate) struct FakeWithdrawals {
     pub(crate) before_send: Mutex<Option<Box<dyn Fn(&StateTransition) + Send>>>,
     /// The document reads fail.
     reads_fail: Mutex<bool>,
+    /// The Platform addresses' credits.
+    addresses: Mutex<BTreeMap<PlatformAddress, u64>>,
+    /// The balance and height a node behind answers the next balance
+    /// reads with, and how many.
+    balance_lag: Mutex<Option<(BalanceRead, u32)>>,
 }
+
+/// A proved balance and the height of its proof.
+type BalanceRead = (Option<u64>, u64);
 
 fn withdrawal_of(transition: &StateTransition) -> &IdentityCreditWithdrawalTransition {
     let StateTransition::IdentityCreditWithdrawal(w) = transition else {
@@ -350,6 +358,8 @@ impl FakeWithdrawals {
             transfers: Mutex::default(),
             before_send: Mutex::default(),
             reads_fail: Mutex::new(false),
+            addresses: Mutex::default(),
+            balance_lag: Mutex::default(),
         })
     }
 
@@ -416,6 +426,32 @@ impl FakeWithdrawals {
         self.used.lock().unwrap().insert(nonce);
     }
 
+    /// The identity's balance and the chain's height.
+    pub(crate) fn balance_snapshot(&self) -> BalanceRead {
+        (*self.balance.lock().unwrap(), *self.height.lock().unwrap())
+    }
+
+    /// A node stopped at `snapshot` answers the next `reads` balance reads.
+    pub(crate) fn balance_lag_for(&self, snapshot: BalanceRead, reads: u32) {
+        *self.balance_lag.lock().unwrap() = Some((snapshot, reads));
+    }
+
+    /// `credits` reach Platform address `to` from elsewhere.
+    pub(crate) fn deposit(&self, to: PlatformAddress, credits: u64) {
+        *self.addresses.lock().unwrap().entry(to).or_default() += credits;
+        *self.height.lock().unwrap() += 1;
+    }
+
+    /// Platform address `to`'s credits.
+    pub(crate) fn address_credits_now(&self, to: PlatformAddress) -> u64 {
+        self.addresses
+            .lock()
+            .unwrap()
+            .get(&to)
+            .copied()
+            .unwrap_or(0)
+    }
+
     /// Drive executes `transition` by its nonce rule: the nonce taken, the
     /// credits and `fee` charged, the document written. False when Drive
     /// refuses it.
@@ -433,6 +469,10 @@ impl FakeWithdrawals {
             *balance = Some(after);
             self.used.lock().unwrap().insert(t.nonce());
             *self.height.lock().unwrap() += 1;
+            let mut addresses = self.addresses.lock().unwrap();
+            for (to, paid) in t.recipient_addresses() {
+                *addresses.entry(*to).or_default() += paid;
+            }
             self.transfers.lock().unwrap().push(transition.clone());
             return true;
         }
@@ -477,6 +517,20 @@ impl WithdrawNet for FakeWithdrawals {
     async fn balance(&self, _: Identifier) -> Result<Option<u64>, PlatformError> {
         self.ratchet();
         Ok(*self.balance.lock().unwrap())
+    }
+
+    async fn balance_at(&self, _: Identifier) -> Result<BalanceRead, PlatformError> {
+        self.ratchet();
+        let mut lag = self.balance_lag.lock().unwrap();
+        if let Some((read, left)) = lag.as_mut() {
+            let read = *read;
+            *left -= 1;
+            if *left == 0 {
+                *lag = None;
+            }
+            return Ok(read);
+        }
+        Ok(self.balance_snapshot())
     }
 
     async fn nonce_state(&self, _: Identifier) -> Result<(u64, u64), PlatformError> {
@@ -561,6 +615,10 @@ impl WithdrawNet for FakeWithdrawals {
         let documents = self.documents.lock().unwrap();
         let document = documents.iter().find(|d| d.id() == id).cloned();
         Ok((document, *self.height.lock().unwrap()))
+    }
+
+    async fn address_credits(&self, to: PlatformAddress) -> Result<(u64, u64), PlatformError> {
+        Ok((self.address_credits_now(to), *self.height.lock().unwrap()))
     }
 
     async fn withdrawals(

@@ -1,14 +1,21 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, authorize, fixtureUrl, fontsReady, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 async function openPay(page: Page, scenario: string, theme: Theme = "light") {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl(scenario, theme));
   await page.getByTestId("toolbar").waitFor();
+  await goToPay(page);
+  return errors;
+}
+
+/** A navigation lands focus on the page title a frame later, unless a key or a click came first.
+ * `fill` is neither, so typing before the landing would see the title take focus and close the list. */
+async function goToPay(page: Page) {
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
   await page.getByTestId("pay-address").waitFor();
-  return errors;
+  await expect(page.getByTestId("page-pay").getByRole("heading", { level: 1 })).toBeFocused();
 }
 
 const searchField = (page: Page) => page.getByTestId("pay-address");
@@ -157,7 +164,7 @@ test("PAY-6 a refused Enable on the found user's card says why", async ({ page }
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("dashpay-no-keys", "light", "&fail=dashpay_enable_keys:none"));
   await page.getByTestId("toolbar").waitFor();
-  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await goToPay(page);
   await searchFor(page, "mal");
   await networkRow(page, "Mallory").click();
   await expect(page.getByTestId("pay-found-line")).toHaveText("Enable DashPay to send contact requests.");
@@ -190,7 +197,7 @@ test("Switching wallets clears an ordinary recipient draft", async ({ page }) =>
   await openPay(page, "dashpay-two-wallets");
   await searchFor(page, "bob");
   await expect(page.getByTestId("pay-picker-row").first()).toBeVisible();
-  await page.getByTestId("toolbar-wallet-picker").selectOption({ index: 1 });
+  await selectWallet(page, { index: 1 });
   await expect(searchField(page)).toHaveValue("");
   await expect(page.getByTestId("pay-recipient-popover")).toHaveCount(0);
 });
@@ -200,7 +207,7 @@ test("PAY-6 a wallet switch after a payment link keeps the linked address", asyn
   const address = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
   await page.evaluate((a) => window.__dwFixture!.deliverLinks([{ kind: "pay", uri: { address: a, amount: null, label: null, message: null }, username: null }]), address);
   await expect(page.getByTestId("pay-address")).toHaveValue(address);
-  await page.getByTestId("toolbar-wallet-picker").selectOption({ index: 1 });
+  await selectWallet(page, { index: 1 });
   await expect(page.getByTestId("pay-address")).toHaveValue(address);
 });
 
@@ -208,9 +215,9 @@ test("PAY-6 a link's form is gone once Pay is left; wallet switches keep the for
   await openPay(page, "dashpay-two-wallets");
   await page.evaluate(() => window.__dwFixture!.deliverLinks([{ kind: "pay", uri: { address: "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf", amount: null, label: null, message: null }, username: null }]));
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
-  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await goToPay(page);
   await expect(page.getByTestId("pay-address")).toHaveValue("");
-  await page.getByTestId("toolbar-wallet-picker").selectOption({ index: 1 });
+  await selectWallet(page, { index: 1 });
 });
 
 test("PAY-6 a contact picked on Pay is gone once Pay is left; the next visit has an empty field", async ({ page }) => {
@@ -219,7 +226,7 @@ test("PAY-6 a contact picked on Pay is gone once Pay is left; the next visit has
   await page.getByTestId("pay-picker-row").first().click();
   await expect(page.getByTestId("pay-payee-change")).toBeVisible();
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
-  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await goToPay(page);
   await expect(page.getByTestId("pay-address")).toBeVisible();
   await expect(page.getByTestId("pay-payee-change")).toHaveCount(0);
 });
@@ -254,7 +261,7 @@ test("PAY-6 a contact or request that matches stays in the picker; strangers sho
 test("PAY-6 the username search still answers when the picker's own contacts cannot be read", async ({ page }) => {
   await page.goto(fixtureUrl("dashpay-registered", "light", "&fail=dashpay_contacts:none"));
   await page.getByTestId("toolbar").waitFor();
-  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await goToPay(page);
   await page.getByTestId("pay-contacts").click();
   await searchFor(page, "ma");
   await expect(networkRow(page, "Mallory")).toBeVisible();

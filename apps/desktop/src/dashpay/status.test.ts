@@ -116,8 +116,17 @@ describe("IOS-065 / AND-024 Home card: one per banner state", () => {
       action: { kind: "join", disabled: false },
     });
     const waiting = homeCard(inputs({ kind: "noIdentity", reason: "waitingForSync" }, { syncPercent: 42.25 }))!;
-    expect(waiting).toMatchObject({ state: "joinWaiting", note: "Available after sync finishes · 42.3%", action: { kind: "join", disabled: true } });
-    expect(homeCard(inputs({ kind: "noIdentity", reason: "waitingForSync" }))!.note).toBe(COPY.joinWaiting.note);
+    expect(waiting).toMatchObject({
+      state: "joinWaiting",
+      note: "Available after sync finishes · 42.3%",
+      noteLabel: "Available after sync finishes · 42.3% — Show sync progress",
+      action: { kind: "join", disabled: false },
+    });
+    expect(homeCard(inputs({ kind: "noIdentity", reason: "waitingForSync" }))).toMatchObject({
+      note: COPY.joinWaiting.note,
+      noteLabel: COPY.joinWaiting.openSync,
+      action: { kind: "join", disabled: false },
+    });
     expect(homeCard(inputs({ kind: "noIdentity", reason: "watchOnly" }))).toMatchObject({ state: "watchOnly", action: null });
   });
 
@@ -395,6 +404,11 @@ describe("the voting card's instant username (D4 reversed)", () => {
     ({ identity: "A", mainName, names: mainName ? [mainName] : [], namesUpdating: false, namesCheck: null, balance }) as IdentitySummary;
   const on: InstantInputs = { offered: true, nameCredits: "2000000000", asked: null };
   const base = [COPY.voting.deciding, "Results on day 1900000000."];
+
+  it("hides a cached temporary name when current ownership is unconfirmed", () => {
+    const instant = { ...on, asked: { label: "alice2", outcome: null, recorded: true } };
+    expect(homeCard(inputs(CONTEST, { main: named("alice2"), instant }))).toMatchObject({ lines: base });
+  });
 
   it("no temporary name: the hint and Create instant username, voting info beside it", () => {
     expect(homeCard(inputs(CONTEST, { main: named(null), instant: on }))).toMatchObject({

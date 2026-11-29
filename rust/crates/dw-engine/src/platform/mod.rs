@@ -5,6 +5,7 @@
 //! live in the domain files and are re-exported here one by one, so a `pub`
 //! helper never becomes API by accident.
 
+mod address_transitions;
 pub(crate) mod app_connect;
 mod app_connect_net;
 mod app_connect_plan;
@@ -92,6 +93,7 @@ pub(crate) mod registration_ledger;
 mod registration_platform;
 mod registration_rows;
 mod registration_shielded;
+pub(crate) use registration_shielded::preserve_consumed_proofs;
 #[cfg(test)]
 mod registration_tests;
 #[cfg(test)]
@@ -142,7 +144,8 @@ pub(crate) mod withdrawal;
 pub use app_connect::{
     ConnectBinding, ConnectChoice, ConnectDocumentType, ConnectDone, ConnectFailure, ConnectGroup,
     ConnectIdentity, ConnectLevel, ConnectQuote, ConnectScope, ConnectSheet, ConnectTerms,
-    ConnectToken, ConnectedApp, ConnectedAppKey, ConnectedApps, DisconnectDone, DisconnectQuote,
+    ConnectToken, ConnectTokenCharge, ConnectTokenCost, ConnectedApp, ConnectedAppKey,
+    ConnectedApps, DisconnectDone, DisconnectQuote,
 };
 pub(crate) use avatar::{Locks, keyed_lock};
 pub use bringup::CREATED_HERE_BUDGET;
@@ -164,7 +167,7 @@ pub use errors::{
 };
 pub use flows::{
     BudgetPurpose, BudgetView, DispatchResolution, DispatchResolved, DispatchState, FlowKind,
-    GrantAction, GrantRequest, LeaseStateView, LeaseView, ParkReason, RevokeCause,
+    GrantAction, GrantRequest, LeaseStateView, LeaseView, ParkReason, PendingDispatch, RevokeCause,
 };
 pub use identity::{
     FoundBy, FoundIdentity, IdentityDetail, IdentityKeyInfo, IdentityRefresh, IdentitySummary,
