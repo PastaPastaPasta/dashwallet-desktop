@@ -269,7 +269,6 @@ interface ContactSpec {
   note?: string | null;
   hidden?: boolean;
   paymentLockTxid?: string;
-  unverified?: boolean;
 }
 
 /** Every relation and every channel state at least once. */
@@ -285,7 +284,7 @@ const CONTACTS: ContactSpec[] = [
     lastActivityAt: at(12),
     paymentLockTxid: "d4".repeat(32),
   },
-  { name: "erin", displayName: "Erin", relation: "contact", channel: "notEstablished", since: at(5), unverified: true },
+  { name: "erin", displayName: "Erin", relation: "contact", channel: "notEstablished", since: at(5) },
   { name: "frank", displayName: "Frank", relation: "pendingOutgoing", channel: "notEstablished", since: null },
   { name: "grace", displayName: "Grace Hopper", relation: "pendingIncoming", channel: "notEstablished", since: null },
   // An hour after Grace's: requests are newest first, which no sort's order gives (DP2-07).
@@ -304,7 +303,7 @@ const CONTACTS: ContactSpec[] = [
   },
 ];
 
-function contact(spec: ContactSpec): ContactDetailInfo {
+function contact(spec: ContactSpec, unverified: boolean): ContactDetailInfo {
   const incoming = spec.relation === "pendingIncoming";
   const outgoing = spec.relation === "pendingOutgoing";
   // A request rests on its own time (m4 §2.4 `since`).
@@ -323,7 +322,7 @@ function contact(spec: ContactSpec): ContactDetailInfo {
       channel: spec.channel,
       since,
       lastActivityAt,
-      unverified: spec.unverified ?? false,
+      unverified,
     },
     profile: spec.displayName ? profile(spec.displayName) : null,
     privateDetails: { alias: spec.alias ?? null, note: spec.note ?? null, hidden: spec.hidden ?? false },
@@ -573,8 +572,8 @@ function activity(): Record<string, ContactActivityItem[]> {
   };
 }
 
-export function registered(): DashPayWorld {
-  const contacts = CONTACTS.map(contact);
+export function registered(unverifiedContact?: keyof typeof IDENTITY): DashPayWorld {
+  const contacts = CONTACTS.map((spec) => contact(spec, spec.name === unverifiedContact));
   const requestTimesById = Object.fromEntries(contacts.map((c, i) => [c.summary.contact, requestTimes(c, i)]));
   const hit = (c: ContactDetailInfo): UserHit => ({
     identity: c.summary.contact,

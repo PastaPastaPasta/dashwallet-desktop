@@ -2264,13 +2264,13 @@ const SCENARIOS = {
    * `platform.context_unavailable` (`hold=draft_prepare` shows the wait). */
   "dashpay-contact-unchecked": (t) => {
     const w = base(t);
-    w.dashpay = { ...registered(), unverifiedPrepare: "contextUnavailable" };
+    w.dashpay = { ...registered("erin"), unverifiedPrepare: "contextUnavailable" };
     return w;
   },
   /** H-09: a payment to Erin is refused with `platform.trust_mismatch`. */
   "dashpay-contact-mismatch": (t) => {
     const w = base(t);
-    w.dashpay = { ...registered(), unverifiedPrepare: "trustMismatch" };
+    w.dashpay = { ...registered("erin"), unverifiedPrepare: "trustMismatch" };
     return w;
   },
   /** H-09: Grace's request comes from a profile not yet verified: Accept warns and stays on. */
