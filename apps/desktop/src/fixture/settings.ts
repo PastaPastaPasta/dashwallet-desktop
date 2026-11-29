@@ -113,6 +113,8 @@ export interface SettingsWorld {
   /** Wallets whose latest automatic backup failed (`automatic_backup_failures`). */
   backupFailures: AutomaticBackupFailure[];
   keep: number;
+  /** Spend unconfirmed change (QT-065). */
+  spendUnconfirmedChange: boolean;
   /** Dust protection in duffs; null: off (QT-075). */
   dust: number | null;
   files: Record<string, FixtureFile>;
@@ -141,6 +143,7 @@ export function newSettingsWorld(): SettingsWorld {
     backups: [],
     backupFailures: [],
     keep: 5,
+    spendUnconfirmedChange: true,
     dust: 100,
     coreIncompatible: [],
     files: {
@@ -495,7 +498,12 @@ export function settingsHandlers({ wallet, grant, useGrant }: SettingsDeps): Han
       return { path: destPath, format, keyCount: 62, warnings: warnings(world, walletId) };
     },
 
-    // Options (QT-075, QT-138)
+    // Options (QT-065, QT-075, QT-138)
+    spend_unconfirmed_change: (_, { world }) => world.settings.spendUnconfirmedChange,
+    set_spend_unconfirmed_change: ({ on }: { on: boolean }, { world }) => {
+      world.settings.spendUnconfirmedChange = on;
+      return null;
+    },
     dust_protection: (_, { world }) => world.settings.dust,
     set_dust_protection: ({ threshold }, { world }) => {
       if (threshold !== null && (!Number.isInteger(threshold) || threshold < 1 || threshold > MAX_DUST))

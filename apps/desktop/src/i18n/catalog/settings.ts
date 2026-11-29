@@ -51,6 +51,9 @@ export const settings = {
     resetTitle: "Confirm options reset",
     resetMessage: "This resets the appearance, units, language, auto lock and the other display settings to their defaults.",
     resetDone: "The options were reset.",
+    wallet: "Wallet",
+    spendUnconfirmedChange: "Spend unconfirmed change",
+    spendUnconfirmedChangeHint: "Allow spending change from your own unconfirmed transactions. Enabled by default, matching Dash Core. When disabled, change must be confirmed or InstantSend-locked before it can be spent.",
     dust: "Dust attack protection",
     dustOn: "Hide received coins at or under a threshold",
     dustThreshold: "Threshold (duffs)",
@@ -314,6 +317,18 @@ export const settings = {
     more: "More",
     commandLine: "Command-line options",
     commandLineWhy: "These options are not available here yet.",
+    support: {
+      open: "Contact support",
+      title: "Contact support",
+      intro: "Your report includes app diagnostics. Add any relevant log export before sending.",
+      type: "Report type",
+      issue: "Issue",
+      feature: "Feature request",
+      copy: "Copy report",
+      email: "Open email",
+      issues: "Open support issues",
+      unavailable: "Unavailable",
+    },
     /** Pages About opens in the browser. */
     links: {
       title: "Help and source",

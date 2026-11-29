@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deep links through the OS (U-01): the packaged app registers dash:, pay:, dashwallet: and
-# dashpay: (tauri.conf.json plugins.deep-link.desktop.schemes, written by the bundler into the
-# .desktop file, Info.plist or the NSIS installer's registry keys), and a link the OS opens
+# dashpay: and dash-key: (tauri.conf.json plugins.deep-link.desktop.schemes, written by the
+# bundler into the .desktop file, Info.plist or the NSIS installer's registry keys), and a link the OS opens
 # reaches the running app and is routed.
 #
 #   ci/github/deep-links.sh linux|macos|windows <app bundle or binary>
@@ -143,7 +143,7 @@ case "$os" in
     desktop=$(find "$root/usr/share/applications" -name '*.desktop' | head -n 1)
     [[ -n "$desktop" ]] || fail "no .desktop file in $bundle"
     cp "$desktop" "$out/"
-    for scheme in dash pay dashwallet dashpay; do
+    for scheme in dash pay dashwallet dashpay dash-key; do
       grep -qE "^MimeType=(.*;)?x-scheme-handler/$scheme(;|$)" "$desktop" || fail "$desktop does not claim x-scheme-handler/$scheme"
     done
     grep -q '^Exec=.* %u$' "$desktop" || fail "$desktop does not pass the link (%u): $(grep '^Exec=' "$desktop")"
@@ -154,7 +154,7 @@ case "$os" in
     # splits a desktop-file id at the space (U-01 D21; GNOME and KDE resolve it through gio/kio).
     name=dash-wallet.desktop
     cp "$desktop" "$XDG_DATA_HOME/applications/$name"
-    for scheme in dash pay dashwallet dashpay; do
+    for scheme in dash pay dashwallet dashpay dash-key; do
       xdg-mime default "$name" "x-scheme-handler/$scheme"
       [[ $(xdg-mime query default "x-scheme-handler/$scheme") == "$name" ]] || fail "xdg-mime did not take $name for $scheme"
     done
@@ -172,7 +172,7 @@ case "$os" in
     ditto "$bundle" "$apps/Dash Wallet.app"
     plist="$apps/Dash Wallet.app/Contents/Info.plist"
     cp "$plist" "$out/"
-    for scheme in dash pay dashwallet dashpay; do
+    for scheme in dash pay dashwallet dashpay dash-key; do
       plutil -extract CFBundleURLTypes json -o - "$plist" | grep -q "\"$scheme\"" || fail "Info.plist does not claim $scheme"
     done
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$apps/Dash Wallet.app"
@@ -185,7 +185,7 @@ case "$os" in
     # NSIS installs per user by default, into %LOCALAPPDATA%\<productName>.
     exe="$(cygpath -u "$LOCALAPPDATA")/Dash Wallet/dash-wallet.exe"
     [[ -f "$exe" ]] || fail "the installer put no $exe"
-    for scheme in dash pay dashwallet dashpay; do
+    for scheme in dash pay dashwallet dashpay dash-key; do
       reg query "HKCU\\Software\\Classes\\$scheme\\shell\\open\\command" //ve | tee -a "$out/registry.txt" | grep -qi 'dash-wallet.exe" "%1"' \
         || fail "HKCU\\Software\\Classes\\$scheme does not open dash-wallet.exe with the link"
     done
@@ -227,9 +227,13 @@ expect "received $source dashwallet"
 expect "routed scanQr"
 # An App Connect sign-in request (F24): routed to its sheet by link id, never with its text.
 CONNECT_R=AgPfC_HerGbuN861rY69hsYlvTr86ch45cUruykqqMZpLZwt86HkjsCsihrV0xDcs6M1oSZT921FTWzp4TaiFUxzCkRhc2ggRm9yZ2UCMgICVl0Y8ypVxY3H5lh-cDQ8B56Dj0FohI1Ap2rUOC2C1GcAAAAF0h26AAAAAaTHOvh4AxCmmxtPZmaBRT3sNzRmelqyBggAAAGhKEJcAA
+KEY_LINK='dash-key:2fAANHHASdojyjV9Sqa2wf2nwZE8kLLqmeHpZWa8sBfaGsddVqyMG2ZVte7xJkTKsXvmFYbXzXbNnMo7bJQBxNcf79N8YWi7pLKyb39Rqv6b1KUmxw9UeJGYz2CV9hFGNUQtcyMYVq2Fg6vAxtxpYays61H8gLMcWqaG8TfgGA3H7setGAYiBsM5YmdZgeuCdGAHSwfNfav5cfFjXNDkPWv37UNSgFxj6o58jfXc3kCLKqLJtc5ZPjm1thEGYxK8HVYBi8fRQeEVy76n27DXGrVTyHz94CfJRuMnH76xGYbMgeuvurxjJMLrQgWUu53cjocYyzzNWdJrgs2D5?n=d&v=2&cb=https%3A%2F%2Fyap.pr%2Fconnect%3Fr%3Dd77dc0da9df83a47755a15c42c5d9db9d7a7fd62'
 open_link "dashpay://connect?v=2&n=t&r=$CONNECT_R&cb=https%3A%2F%2Fapp.example%2Fconnect"
 expect "received $source dashpay" 3
 expect "routed appConnect"
+open_link "$KEY_LINK"
+expect "received $source dash-key"
+expect "routed appConnect" 2
 # A link the wallet reads but refuses (the address is not a regtest one) is still routed.
 open_link "dash:XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg"
 expect "routed rejected payment invalidAddress"
@@ -252,7 +256,7 @@ open_link "$cold_link"
 cold_start() {
   # macOS hands the link over as an Apple Event, after three while the app ran.
   if [[ "$os" == macos ]]; then expect "received opened dashpay" 4; else expect "received launch dashpay"; fi
-  expect "routed appConnect" 2
+  expect "routed appConnect" 3
   expect "routed ready" 2
 }
 if [[ "$os" == windows ]]; then
@@ -285,7 +289,7 @@ if [[ "$os" == linux ]]; then
     > "$system/applications/installed-wallet.desktop"
   printf '[MIME Cache]\nx-scheme-handler/dash=installed-wallet.desktop;\n' > "$system/applications/mimeinfo.cache"
   [[ $(xdg-mime query default x-scheme-handler/dash) == installed-wallet.desktop ]] || fail "the installed entry does not handle dash:"
-  for scheme in dashwallet dashpay; do
+  for scheme in dashwallet dashpay dash-key; do
     [[ -z $(xdg-mime query default "x-scheme-handler/$scheme") ]] || fail "x-scheme-handler/$scheme has a handler before the AppImage runs"
   done
   appimage="$work/My Apps/Dash \$Wallet.AppImage"
@@ -306,13 +310,17 @@ if [[ "$os" == linux ]]; then
   entry="$XDG_DATA_HOME/applications/dash-wallet-appimage.desktop"
   cp "$entry" "$out/"
   grep -qxF "Exec=$XDG_DATA_HOME/applications/.dash-wallet.AppImage %u" "$entry" || fail "the entry does not run the AppImage's link: $(grep '^Exec=' "$entry")"
-  grep -qxF "MimeType=x-scheme-handler/dashwallet;x-scheme-handler/dashpay;" "$entry" || fail "the entry claims $(grep '^MimeType=' "$entry")"
+  grep -qxF "MimeType=x-scheme-handler/dashwallet;x-scheme-handler/dashpay;x-scheme-handler/dash-key;" "$entry" || fail "the entry claims $(grep '^MimeType=' "$entry")"
   [[ $(xdg-mime query default x-scheme-handler/dashwallet) == dash-wallet-appimage.desktop ]] || fail "the AppImage did not claim dashwallet:"
+  [[ $(xdg-mime query default x-scheme-handler/dash-key) == dash-wallet-appimage.desktop ]] || fail "the AppImage did not claim dash-key:"
   [[ $(xdg-mime query default x-scheme-handler/pay) == other-wallet.desktop ]] || fail "the AppImage took pay: from the user's handler"
   [[ $(xdg-mime query default x-scheme-handler/dash) == installed-wallet.desktop ]] || fail "the AppImage took dash: from the installed app"
   open_link "dashpay://connect?v=2&n=t&r=$CONNECT_R&cb=https%3A%2F%2Fapp.example%2Fconnect"
   expect "received forwarded dashpay" 4
-  expect "routed appConnect" 3
+  expect "routed appConnect" 4
+  open_link "$KEY_LINK"
+  expect "received forwarded dash-key"
+  expect "routed appConnect" 5
   open_link "dashwallet://scanqr"
   expect "received forwarded dashwallet" 2
   expect "routed scanQr" 2
