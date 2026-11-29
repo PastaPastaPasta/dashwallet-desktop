@@ -23,7 +23,7 @@ import { SHIELDED_SYNC_COPY, type ShieldedWait } from "../shielded/syncing";
 export type Pool = "core" | "shielded" | "platform";
 
 /** The routes with a desktop command. */
-export type RouteId = "coreToShielded" | "coreToPlatform" | "shieldedToCore" | "shieldedToPlatform" | "platformToCore";
+export type RouteId = "coreToShielded" | "coreToPlatform" | "shieldedToCore" | "shieldedToPlatform" | "platformToCore" | "platformToShielded";
 
 export const ROUTES: Record<RouteId, { from: Pool; to: Pool }> = {
   coreToShielded: { from: "core", to: "shielded" },
@@ -31,11 +31,12 @@ export const ROUTES: Record<RouteId, { from: Pool; to: Pool }> = {
   shieldedToCore: { from: "shielded", to: "core" },
   shieldedToPlatform: { from: "shielded", to: "platform" },
   platformToCore: { from: "platform", to: "core" },
+  platformToShielded: { from: "platform", to: "shielded" },
 };
 
 /** The routes the engine keeps off on mainnet (`platform.feature_off`), each by its flag. Platform →
  * Dash wallet is off there too, but still exits a held move (`platformToCoreOff`). */
-export const OFF_ON_MAINNET: ReadonlySet<RouteId> = new Set<RouteId>(["shieldedToPlatform", "coreToPlatform"]);
+export const OFF_ON_MAINNET: ReadonlySet<RouteId> = new Set<RouteId>(["shieldedToPlatform", "coreToPlatform", "platformToShielded"]);
 
 /** The route from `from` to `to`; `"unsupported"` where no desktop command moves it (Platform →
  * Shielded) or the route is off on this network; `null` for the same pool. */
@@ -148,6 +149,20 @@ export const TRANSFER_COPY = {
       return t("transfer.offOnMainnet.platformToShielded");
     },
   },
+  compound: {
+    get intro() {
+      return t("transfer.compound.intro");
+    },
+    get advance() {
+      return t("transfer.compound.advance");
+    },
+    get moveStep() {
+      return t("transfer.compound.moveStep");
+    },
+    get shieldStep() {
+      return t("transfer.compound.shieldStep");
+    },
+  },
   none: {
     get absent() {
       return t("transfer.none.absent");
@@ -187,6 +202,9 @@ export const TRANSFER_COPY = {
     },
     get platformToCore() {
       return t("transfer.routeNames.platformToCore");
+    },
+    get platformToShielded() {
+      return t("transfer.routeNames.platformToShielded");
     },
     get send() {
       return SHIELDED_COPY.titles.send;
@@ -298,6 +316,8 @@ export function routeActive(route: RouteId, flows: Flows): boolean {
       return flows.fund.running || flows.fund.unseen;
     case "platformToCore":
       return flows.move.running || flows.move.unseen;
+    case "platformToShielded":
+      return flows.move.running || flows.move.unseen || ((flows.shielded.running || flows.shielded.unseen) && shieldedRoute(flows.shielded.kind) === "coreToShielded");
   }
 }
 
@@ -332,6 +352,21 @@ export function routeWhy(route: RouteId, pools: Pools, flows: Flows): string | n
       if (p.block === "checking") return MOVE_COPY.check.loading;
       if (p.block === "failed") return MOVE_COPY.check.failed;
       if (!p.duffs) return p.dust ? p.dustText : TRANSFER_COPY.platformEmpty;
+      return null;
+    }
+    case "platformToShielded": {
+      const p = pools.platform;
+      if (p === undefined) return TRANSFER_COPY.loading;
+      if (!p) return TRANSFER_COPY.platformInactive;
+      if (flows.move.pending || p.block === "pending") return p.waitingText;
+      if (p.block === "checking") return MOVE_COPY.check.loading;
+      if (p.block === "failed") return MOVE_COPY.check.failed;
+      if (!p.duffs) return p.dust ? p.dustText : TRANSFER_COPY.platformEmpty;
+      const s = pools.shielded;
+      if (s === undefined) return TRANSFER_COPY.loading;
+      if (!s?.active) return SHIELDED_COPY.card.inactive;
+      if (s.spendsOff) return SHIELDED_SPENDS_COPY.shieldIn;
+      if (s.syncing) return SHIELDED_SYNC_COPY.wait(s.wait ?? "syncing");
       return null;
     }
   }
@@ -576,7 +611,7 @@ export function coreMaxNotes(max: CoreMax | null | undefined, fmt: (d: number) =
 }
 
 /** What the fee line says for a quote of the amount (`null`: nothing yet; a refusal says its own). */
-export function feeText(route: Exclude<RouteId, "platformToCore">, state: LineState<unknown>, fmt: (d: number) => string): string | null {
+export function feeText(route: Exclude<RouteId, "platformToCore" | "platformToShielded">, state: LineState<unknown>, fmt: (d: number) => string): string | null {
   if (state.kind === "idle" || state.kind === "refused") return null;
   if (state.kind === "quoting") return TRANSFER_COPY.quoting;
   const credits = (c: string | bigint) => fmt(Number(BigInt(c) / CREDITS_PER_DUFF));
@@ -619,12 +654,14 @@ export class TransferModel extends Model {
   reviewed = false;
   /** Opened by the shortcut before the pools were read: the default route is picked once they are. */
   awaitingDefault = false;
+  /** Platform → Shielded compound: `"move"` runs Platform → Core, `"shield"` runs Core → Shielded. */
+  compoundPhase: "move" | "shield" | null = null;
   /** The wallet is on mainnet: the routes in `OFF_ON_MAINNET` are not offered. */
   mainnet = false;
   /** The route whose flow the sheet opened. */
   private begun: RouteId | null = null;
   /** The text Max last filled on each route: discreet mode masks it while the field still holds it. */
-  readonly maxText: Partial<Record<Exclude<RouteId, "platformToCore">, string>> = {};
+  readonly maxText: Partial<Record<Exclude<RouteId, "platformToCore" | "platformToShielded">, string>> = {};
   readonly lines: Lines;
 
   constructor(
@@ -660,7 +697,7 @@ export class TransferModel extends Model {
   }
 
   /** The amount on `route` was edited: it is no longer Max's. */
-  edited(route: Exclude<RouteId, "platformToCore">) {
+  edited(route: Exclude<RouteId, "platformToCore" | "platformToShielded">) {
     delete this.maxText[route];
     if (isCoreRoute(route)) delete this.maxAt[route];
   }
@@ -705,16 +742,18 @@ export class TransferModel extends Model {
   stepFlow(): RouteId | null {
     const r = this.flowRoute();
     if (r === null) return null;
+    const sub = (v: RouteId | null) => v !== null && this.begun === "platformToShielded" ? "platformToShielded" as RouteId : v;
     switch (r) {
       case "coreToShielded":
       case "shieldedToCore":
       case "shieldedToPlatform":
-        // A lock's Finish waits for its grant at "form" with no amount to edit.
-        return this.flows.shielded.step === "form" && this.flows.shielded.kind !== "resume" ? null : r;
+        return sub(this.flows.shielded.step === "form" && this.flows.shielded.kind !== "resume" ? null : r);
       case "coreToPlatform":
-        return this.flows.fund.step === "form" ? null : r;
+        return sub(this.flows.fund.step === "form" ? null : r);
       case "platformToCore":
-        return this.flows.move.step === "confirm" && !this.reviewed ? null : r;
+        return sub(this.flows.move.step === "confirm" && !this.reviewed ? null : r);
+      case "platformToShielded":
+        return null;
     }
   }
 
@@ -764,8 +803,14 @@ export class TransferModel extends Model {
     this.awaitingDefault = false;
     this.reviewed = false;
     const r = this.begun ?? this.flowRoute();
+    if (r === "platformToShielded" && this.compoundPhase) {
+      if (this.compoundPhase === "move") this.flows.move.close();
+      else this.flows.shielded.close();
+    } else if (r) {
+      this.flowOf(r).close();
+    }
     this.begun = null;
-    if (r) this.flowOf(r).close();
+    this.compoundPhase = null;
     this.changed();
   }
 
@@ -783,6 +828,7 @@ export class TransferModel extends Model {
     this.from = from;
     this.to = to;
     this.reviewed = false;
+    this.compoundPhase = null;
     const route = this.route;
     if (before && before === route) this.begun = before;
     else {
@@ -809,26 +855,51 @@ export class TransferModel extends Model {
         this.flows.fund.begin();
         return;
       case "platformToCore":
-        // A move Platform has not confirmed is not offered again: the route says so, as the card does.
         if (this.flows.move.pending) return;
         this.begun = route;
         this.flows.move.begin();
         return;
+      case "platformToShielded":
+        if (this.flows.move.pending) return;
+        this.begun = route;
+        this.compoundPhase = "move";
+        this.flows.move.begin();
+        return;
     }
+  }
+
+  /** The sub-route the compound is running: `"platformToCore"` during move, `"coreToShielded"` during
+   * shield, `null` when the route is not compound. */
+  get compoundSubRoute(): RouteId | null {
+    if (this.begun !== "platformToShielded" || !this.compoundPhase) return null;
+    return this.compoundPhase === "move" ? "platformToCore" : "coreToShielded";
+  }
+
+  /** Advance the compound from the move phase to the shield phase. */
+  advanceCompound() {
+    if (this.compoundPhase !== "move" || this.begun !== "platformToShielded") return;
+    this.flows.move.close();
+    this.compoundPhase = "shield";
+    const s = this.flows.shielded;
+    if ((s.running || s.unseen) && shieldedRoute(s.kind) !== "coreToShielded") return;
+    s.begin(s.running || s.unseen ? s.kind : "add");
+    this.changed();
   }
 
   /** The flow `route` runs (the Shielded routes share one). */
   flowOf(route: ShieldedRouteId): ShieldedFlow;
   flowOf(route: "coreToPlatform"): PlatformFundFlow;
   flowOf(route: "platformToCore"): PlatformMoveFlow;
-  flowOf(route: Exclude<RouteId, "platformToCore">): ShieldedFlow | PlatformFundFlow;
+  flowOf(route: "platformToShielded"): ShieldedFlow | PlatformMoveFlow;
+  flowOf(route: Exclude<RouteId, "platformToCore" | "platformToShielded">): ShieldedFlow | PlatformFundFlow;
   flowOf(route: RouteId): ShieldedFlow | PlatformFundFlow | PlatformMoveFlow;
   flowOf(route: RouteId): ShieldedFlow | PlatformFundFlow | PlatformMoveFlow {
+    if (route === "platformToShielded") return this.compoundPhase === "shield" ? this.flows.shielded : this.flows.move;
     return isShieldedRoute(route) ? this.flows.shielded : route === "coreToPlatform" ? this.flows.fund : this.flows.move;
   }
 
   /** The fee line of `route`. */
-  lineOf(route: Exclude<RouteId, "platformToCore">): QuoteLine<unknown> {
+  lineOf(route: Exclude<RouteId, "platformToCore" | "platformToShielded">): QuoteLine<unknown> {
     return this.lines[route] as QuoteLine<unknown>;
   }
 
@@ -837,11 +908,15 @@ export class TransferModel extends Model {
   private onFlow() {
     const open = this.flowRoute();
     if (this.begun && open !== this.begun && !this.flowIsOpen(this.begun)) {
-      this.begun = null;
-      if (this.open) {
-        this.open = false;
-        this.picking = null;
-        this.reviewed = false;
+      if (this.begun === "platformToShielded" && this.compoundPhase) {
+        // empty: compound transitions are handled by advanceCompound
+      } else {
+        this.begun = null;
+        if (this.open) {
+          this.open = false;
+          this.picking = null;
+          this.reviewed = false;
+        }
       }
     }
     if (open && !this.begun) {
@@ -854,6 +929,9 @@ export class TransferModel extends Model {
   }
 
   private flowIsOpen(route: RouteId): boolean {
+    if (route === "platformToShielded") {
+      return this.compoundPhase === "move" ? this.flows.move.open : this.compoundPhase === "shield" ? this.flows.shielded.open : false;
+    }
     const f = this.flowOf(route);
     return f.open && (f !== this.flows.shielded || shieldedRoute(this.flows.shielded.kind) === route);
   }
@@ -861,7 +939,7 @@ export class TransferModel extends Model {
   /** The amount typed on `route` (`null`: none, or the route can't run), with the source pool's
    * balance (`basis`): the fee line quotes it, except on a route quoted only on Continue, where
    * typing only clears what Max left. */
-  typed(route: Exclude<RouteId, "platformToCore">, amount: number | null, basis?: number | null) {
+  typed(route: Exclude<RouteId, "platformToCore" | "platformToShielded">, amount: number | null, basis?: number | null) {
     const line = this.lineOf(route);
     // A Core Max is the field's figure only for the balance it read: another amount or another
     // balance makes the figure an amount of its own.
@@ -873,7 +951,7 @@ export class TransferModel extends Model {
 
   /** Max on `route`: `probe` is the pool's whole balance in duffs. The field is filled (`fill`, the
    * amount in duffs) only from the last quote that took it; `text` is how the field shows that amount. */
-  async max(route: Exclude<RouteId, "platformToCore">, probe: number, fill: (duffs: number) => void, text?: (duffs: number) => string): Promise<void> {
+  async max(route: Exclude<RouteId, "platformToCore" | "platformToShielded">, probe: number, fill: (duffs: number) => void, text?: (duffs: number) => string): Promise<void> {
     const line = this.lineOf(route);
     const got = isCoreRoute(route) ? await line.maxWhole(probe, this.wholeQuote[route], (q) => (q as ShieldQuote | PlatformFundQuote).duffs) : await line.max(probe, MAX_DERIVE[route] as (answer: Settled<unknown>, amount: number) => number | null, SHIELDED_MAX_QUOTES);
     if (got === null) return;
