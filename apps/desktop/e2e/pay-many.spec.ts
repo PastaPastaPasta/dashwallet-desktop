@@ -6,8 +6,8 @@ import { PAYEE } from "./wallet";
 
 // QT-052 on the fixture: Add recipient pays several addresses in one transaction; the confirm sheet
 // lists each with what it receives; one recipient at most subtracts the fee; the signed transaction
-// pays each exactly that (src/fixture/send.ts). Testnet only (`multiRecipientPay`): mainnet shows
-// no Add recipient. DW_ROUTE_SHOTS=<dir> (scripts/e2e-docker.sh) also writes the shots there.
+// pays each exactly that (src/fixture/send.ts). DW_ROUTE_SHOTS=<dir> (scripts/e2e-docker.sh) also
+// writes the shots there.
 
 const SECOND = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const shots = process.env.DW_ROUTE_SHOTS;
@@ -103,6 +103,12 @@ test("a duplicate address asks for confirmation, a removed row leaves the paymen
   await expect(page.getByTestId("pay-more-2")).toHaveCount(0);
   await expect(page.getByTestId("pay-address")).toHaveValue("");
   await expect(page.getByTestId("pay-amount")).toHaveValue("");
+
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.getByTestId("sidebar-pay").click();
+  await expect(page.getByTestId("pay-address")).toBeVisible();
+  await expect(page.getByTestId("pay-add-recipient")).toBeVisible();
 });
 
 test("confirming a duplicate address proceeds to the confirm sheet and sends both outputs", async ({ page }) => {
