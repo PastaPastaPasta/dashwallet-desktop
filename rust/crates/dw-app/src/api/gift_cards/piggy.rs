@@ -110,23 +110,6 @@ fn dollar_cents(value: f64) -> Option<u32> {
         .then_some(cents as u32)
 }
 
-pub(super) fn parse_dollar_cents(value: &str) -> Option<u32> {
-    let (dollars, fraction) = value.split_once('.').unwrap_or((value, ""));
-    if dollars.is_empty()
-        || dollars.len() > 4
-        || fraction.len() > 2
-        || !dollars
-            .bytes()
-            .chain(fraction.bytes())
-            .all(|b| b.is_ascii_digit())
-    {
-        return None;
-    }
-    let cents = dollars.parse::<u32>().ok()? * 100
-        + fraction.parse::<u32>().unwrap_or(0) * if fraction.len() == 1 { 10 } else { 1 };
-    (1..=250_000).contains(&cents).then_some(cents)
-}
-
 /// Products the mobile wallets never sell, by brand and a fragment of the
 /// product name (iOS `PiggyCardsCache.disabledGiftCards`).
 const EXCLUDED_PRODUCTS: &[(&str, &str)] = &[("174", "Xbox Live"), ("174", "Xbox Game Pass")];
@@ -155,8 +138,11 @@ impl Product {
                 let mut values: Vec<_> = self
                     .denomination
                     .split(',')
-                    .map(|v| parse_dollar_cents(v.trim()))
-                    .collect::<Option<Vec<_>>>()?;
+                    .filter_map(|v| dollar_cents(v.trim().parse().ok()?))
+                    .collect();
+                if values.is_empty() {
+                    return None;
+                }
                 values.sort_unstable();
                 values.dedup();
                 (values, None, None)

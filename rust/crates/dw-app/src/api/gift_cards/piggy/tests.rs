@@ -136,8 +136,20 @@ async fn catalog_keeps_in_stock_denominations_and_merchant_images() {
         get("GET /dash/v1/giftcards/US HTTP/1.1", fixture),
     ]);
     let products = piggy.products("45", "fixture-token").await.unwrap();
-    assert_eq!(products.len(), 1);
-    assert_eq!(products[0].values, [2500, 5000, 10000]);
+    let denominations: Vec<_> = products
+        .iter()
+        .map(|p| (p.id, p.values.as_slice(), p.min.zip(p.max)))
+        .collect();
+    assert_eq!(
+        denominations,
+        [
+            (21, &[2500, 5000, 10000][..], None),
+            (23, &[1525][..], None),
+            (24, &[2000][..], None),
+            (25, &[][..], Some((1250, 5000))),
+            (26, &[][..], Some((5000, 25000))),
+        ]
+    );
     assert!(piggy.products("88", "fixture-token").await.unwrap().is_empty());
     let brands = piggy.brands("fixture-token").await.unwrap();
     assert_eq!(
