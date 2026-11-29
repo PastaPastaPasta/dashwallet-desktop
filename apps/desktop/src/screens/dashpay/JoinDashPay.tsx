@@ -7,13 +7,15 @@
 // claim screen (Claim.tsx) in place of the intro; its claim is the wizard's invitation mode.
 // Routes.tsx re-exports the other pages; this one is imported directly, as it uses Routes' `Page`.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { ShieldedCheckName } from "../../api/generated/ShieldedCheckName";
 import type { ShieldedReadiness } from "../../api/generated/ShieldedReadiness";
 import { useBackend, usePoolBalances } from "../../api/queries";
 import { navigate, ui, useUi } from "../../app/ui";
+import { useCoinJoinStatus, useMixingAction } from "../../coinjoin/queries";
 import { DashButton } from "../../components/basics";
+import { Sheet } from "../../components/sheet";
 import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
 import { useNamesRead, useRegistrations, useShieldedReadiness, useStatusInputs, useUsernameQuote } from "../../dashpay/queries";
 import { temporaryOutcome } from "../../dashpay/instantOffer";
@@ -76,7 +78,7 @@ function ShieldedReadinessCard({ readiness }: { readiness: ShieldedReadiness }) 
           const copy = READINESS_COPY[name];
           return (
             <li key={name} className="join-shielded-check" data-testid={`join-shielded-check-${name}`} data-ready={ok}>
-              <span className="join-shielded-check-title">{copy.title}</span>
+              <span className="join-shielded-check-title">{copy.title}</span>{" "}
               <span className="join-shielded-check-state">{ok ? copy.ready : copy.notReady}</span>
             </li>
           );
@@ -95,11 +97,18 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const { status } = inputs;
   const waitingForSync = isWaitingForSync(status);
   const joining = status?.kind === "noIdentity" && status.reason !== "watchOnly";
+  const coinJoin = useCoinJoinStatus(walletId, joining);
   const quote = useUsernameQuote(walletId, joining);
-  const readiness = useShieldedReadiness(walletId, joining);
+  const readiness = useShieldedReadiness(walletId, joining && network.kind !== "mainnet");
   const pools = usePoolBalances(walletId);
   const model = joinModel(inputs, quote?.totalDuffs ?? null, quote?.availableDuffs ?? null, shieldedFunds(readiness, known(pools.shielded) ? pools.shielded : null));
   const [sheet, setSheet] = useState<"voting" | "faq" | "invitation" | null>(null);
+  const [mixPrompt, setMixPrompt] = useState(false);
+  const continueFromCore = () => {
+    const mixer = coinJoin.isSuccess ? coinJoin.data : undefined;
+    if (mixer?.state === "idle" && mixer.unavailable === null && mixer.balances.anonymizable > 0) setMixPrompt(true);
+    else wiz.withoutPrivacy();
+  };
   // The row shown: this session's (until Done), else the one the status says goes on (D12), else
   // one that stopped for good with its funds committed, which the status no longer names but
   // which still blocks a start (D22).
@@ -207,7 +216,18 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         {wiz.step === "confirm" && wiz.mode.kind === "invitation" ? (
           <ClaimConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} />
         ) : (
-          <WizardSteps wiz={wiz} walletId={walletId} inputs={inputs} network={network} />
+          <WizardSteps wiz={wiz} walletId={walletId} inputs={inputs} network={network} onCore={continueFromCore} />
+        )}
+        {wiz.step === "source" && mixPrompt && (
+          <MixDashFirstSheet
+            walletId={walletId}
+            network={network}
+            onClose={() => setMixPrompt(false)}
+            onContinue={() => {
+              setMixPrompt(false);
+              if (!waitingForSync) wiz.withoutPrivacy();
+            }}
+          />
         )}
       </Page>
     );
@@ -320,5 +340,36 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
       {sheet === "faq" && <DashPayFaqSheet onClose={() => setSheet(null)} />}
       {sheet === "invitation" && <InvitationPasteSheet onClose={() => setSheet(null)} />}
     </Page>
+  );
+}
+
+function MixDashFirstSheet({ walletId, network, onClose, onContinue }: { walletId: string; network: NetworkInfo; onClose: () => void; onContinue: () => void }) {
+  const mixing = useMixingAction(walletId, network);
+  const live = useRef(false);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const start = async () => {
+    if ((await mixing.run("start")) && live.current) {
+      onClose();
+      navigate("coinJoin");
+    }
+  };
+  return (
+    <Sheet title={JOIN_COPY.mixFirst.title} width="small" testId="mix-dash-first" onClose={onClose} closable={!mixing.busy}>
+      <p className="sheet-text">{JOIN_COPY.mixFirst.message}</p>
+      {mixing.problem && <p className="form-problem" role="alert">{mixing.problem}</p>}
+      <div className="sheet-actions">
+        <DashButton variant="tintedGray" data-testid="mix-dash-first-continue" onClick={onContinue} disabled={mixing.busy}>
+          {JOIN_COPY.mixFirst.continue}
+        </DashButton>
+        <DashButton variant="filledBlue" data-testid="mix-dash-first-start" onClick={() => void start()} disabled={mixing.busy}>
+          {JOIN_COPY.mixFirst.start}
+        </DashButton>
+      </div>
+    </Sheet>
   );
 }

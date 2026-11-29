@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+scripts="$work/repo/ci/github"
+bundles="$work/repo/rust/target/release/bundle"
+mkdir -p "$scripts" "$bundles"/{deb,appimage} "$work/bin" "$work/pkg"/{DEBIAN,usr/share}
+cp "$here"/{release-stage,linux-package-version}.sh "$scripts/"
+cat > "$work/bin/pnpm" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$TAURI_TEST_ARGS"
+SH
+chmod +x "$work/bin/pnpm"
+
+deb_versions=()
+rpm_versions=()
+packages=()
+versions=(1.0.0-rc.3 1.0.0-rc.4 1.0.0)
+for expected in "${versions[@]}"; do
+  envfile="$work/version-env"
+  : > "$envfile"
+  GITHUB_ENV="$envfile" GITHUB_REF_TYPE=tag GITHUB_REF_NAME="v$expected" "$here/release-version.sh"
+  version=$(sed -n 's/^VERSION=//p' "$envfile")
+  [[ "$version" == "$expected" ]]
+
+  cat > "$work/pkg/DEBIAN/control" <<EOF
+Package: package-version-test
+Version: 1.0.0
+Architecture: all
+Maintainer: Package version test <nobody@example.org>
+Description: Package version test
+EOF
+  printf '%s\n' "$version" > "$work/pkg/usr/share/package-version-test"
+  source_deb="$bundles/deb/Package Version Test_1.0.0_all.deb"
+  dpkg-deb -Zgzip --root-owner-group --build "$work/pkg" "$source_deb" >/dev/null
+  deb=$("$scripts/release-stage.sh" "$work/dist" "$version" linux-amd64.deb 'release/bundle/deb/*.deb')
+  packages+=("$deb")
+  deb_versions+=("$(dpkg-deb -f "$deb" Version)")
+  cmp <(ar p "$source_deb" data.tar.gz) <(ar p "$deb" data.tar.gz)
+  diff -u <(dpkg-deb -f "$source_deb" | sed '/^Version: /d') <(dpkg-deb -f "$deb" | sed '/^Version: /d')
+
+  source_appimage="$bundles/appimage/Package Version Test_1.0.0_amd64.AppImage"
+  printf '%s\n' "$version" > "$source_appimage"
+  appimage=$("$scripts/release-stage.sh" "$work/dist" "$version" linux-x86_64.AppImage 'release/bundle/appimage/*.AppImage')
+  [[ "$appimage" == *-"$version"-linux-x86_64.AppImage ]]
+  cmp "$source_appimage" "$appimage"
+
+  env PATH="$work/bin:$PATH" TAURI_TEST_ARGS="$work/tauri-args" DW_BUILD_VERSION="$version" \
+    DW_ENABLE_UPDATER=0 TAURI_SIGNING_PRIVATE_KEY= "$here/tauri-build.sh" --bundles rpm
+  rpm_release=$(jq -Rrs '[split("\n")[] | select(startswith("{")) | fromjson | .bundle.linux.rpm.release] | first // "1"' "$work/tauri-args")
+  rpm_versions+=("1.0.0-$rpm_release")
+done
+
+[[ "${deb_versions[*]}" == '1.0.0~rc.3 1.0.0~rc.4 1.0.0' ]]
+dpkg --compare-versions "${deb_versions[0]}" lt "${deb_versions[1]}"
+dpkg --compare-versions "${deb_versions[1]}" lt "${deb_versions[2]}"
+printf 'Debian version order: %s < %s < %s\n' "${deb_versions[@]}"
+
+[[ "${rpm_versions[*]}" == '1.0.0-0.rc.3 1.0.0-0.rc.4 1.0.0-1' ]]
+if command -v rpm >/dev/null; then
+  [[ $(rpm --eval "%{lua:print(rpm.vercmp('${rpm_versions[0]}', '${rpm_versions[1]}') < 0)}") == true ]]
+  [[ $(rpm --eval "%{lua:print(rpm.vercmp('${rpm_versions[1]}', '${rpm_versions[2]}') < 0)}") == true ]]
+  printf 'RPM version order: %s < %s < %s\n' "${rpm_versions[@]}"
+else
+  echo 'RPM comparison skipped (rpm is unavailable)'
+fi
+
+root="$work/installed"
+mkdir -p "$root/var/lib/dpkg"
+touch "$root/var/lib/dpkg/status"
+for i in "${!packages[@]}"; do
+  dpkg --force-not-root --root="$root" --log="$work/dpkg.log" --install "${packages[i]}"
+  installed=$(dpkg-query --admindir="$root/var/lib/dpkg" -W -f='${Version}' package-version-test)
+  [[ "$installed" == "${deb_versions[i]}" ]]
+  [[ $(cat "$root/usr/share/package-version-test") == "${versions[i]}" ]]
+done
+printf 'Debian install and upgrades: %s -> %s -> %s\n' "${deb_versions[@]}"
