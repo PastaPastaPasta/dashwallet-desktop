@@ -6,10 +6,10 @@
 
 use dpp::fee::Credits;
 use dpp::prelude::Identifier;
+use platform_wallet::PlatformWalletError;
 use platform_wallet::wallet::identity::network::{
     DpnsDomainState, DpnsNameHistoryEvent, DpnsNameHistoryEventKind,
 };
-use platform_wallet::PlatformWalletError;
 
 use super::dashpay::DashPay;
 use super::errors::PlatformError;
@@ -36,10 +36,14 @@ pub struct MarketplaceName {
 impl From<DpnsDomainState> for MarketplaceName {
     fn from(d: DpnsDomainState) -> Self {
         Self {
-            document_id: d.document_id.to_string(dpp::platform_value::string_encoding::Encoding::Base58),
+            document_id: d
+                .document_id
+                .to_string(dpp::platform_value::string_encoding::Encoding::Base58),
             label: d.label,
             normalized_label: d.normalized_label,
-            owner_id: d.owner_id.to_string(dpp::platform_value::string_encoding::Encoding::Base58),
+            owner_id: d
+                .owner_id
+                .to_string(dpp::platform_value::string_encoding::Encoding::Base58),
             price: d.price,
             created_at_ms: d.created_at_ms,
             updated_at_ms: d.updated_at_ms,
@@ -58,7 +62,9 @@ pub struct MarketplaceHistoryEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MarketplaceHistoryKind {
     Registered,
-    PriceSet { price: Credits },
+    PriceSet {
+        price: Credits,
+    },
     Purchased {
         price: Credits,
         seller: String,
@@ -116,9 +122,11 @@ impl DashPay {
         let start_after_id = start_after
             .map(|s| {
                 Identifier::from_string(&s, dpp::platform_value::string_encoding::Encoding::Base58)
-                    .map_err(|_| NameError::from(PlatformError::InvalidArgument {
-                        detail: "invalid start_after document id".into(),
-                    }))
+                    .map_err(|_| {
+                        NameError::from(PlatformError::InvalidArgument {
+                            detail: "invalid start_after document id".into(),
+                        })
+                    })
             })
             .transpose()?;
         self.on_wallet(move |_, _, wallet| async move {
@@ -138,11 +146,7 @@ impl DashPay {
         name: String,
     ) -> Result<Option<MarketplaceName>, NameError> {
         self.on_wallet(move |_, _, wallet| async move {
-            let state = wallet
-                .identity()
-                .dpns_name_state(&name)
-                .await
-                .map_err(pw)?;
+            let state = wallet.identity().dpns_name_state(&name).await.map_err(pw)?;
             Ok(state.map(MarketplaceName::from))
         })
         .await
@@ -160,7 +164,10 @@ impl DashPay {
                 .dpns_name_history(&name)
                 .await
                 .map_err(pw)?;
-            Ok(events.into_iter().map(MarketplaceHistoryEvent::from).collect())
+            Ok(events
+                .into_iter()
+                .map(MarketplaceHistoryEvent::from)
+                .collect())
         })
         .await
     }

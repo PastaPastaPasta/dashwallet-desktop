@@ -58,10 +58,10 @@ pub mod keys_policy;
 mod known_wallets_tests;
 pub mod lease;
 mod lock_inputs;
+mod marketplace;
 pub(crate) mod money_gate;
 #[cfg(test)]
 pub(crate) mod money_gate_tests;
-mod marketplace;
 mod names;
 mod names_check;
 mod notifications;
