@@ -930,10 +930,27 @@ impl NetworkSession {
                                 )
                             })
                             .collect::<Vec<_>>();
+                        let mnemonic_compatible = !secret.mnemonic.is_empty()
+                            && dw_compat::bip39core::core_check(&secret.mnemonic)
+                            && {
+                                let core = dw_compat::bip39core::core_seed(
+                                    &secret.mnemonic,
+                                    &secret.mnemonic_passphrase,
+                                );
+                                core[..] == secret.seed[..]
+                            };
+                        let (mnemonic, passphrase): (&[u8], &[u8]) = if mnemonic_compatible {
+                            (&secret.mnemonic, &secret.mnemonic_passphrase)
+                        } else {
+                            if !secret.mnemonic.is_empty() {
+                                warnings.push(ExportWarning::MnemonicNotCoreCompatible);
+                            }
+                            (b"", b"")
+                        };
                         dw_compat::walletdat::write_descriptor_wallet(
                             &master.0,
-                            &secret.mnemonic,
-                            &secret.mnemonic_passphrase,
+                            mnemonic,
+                            passphrase,
                             network,
                             &export_addresses,
                             &export_labels,
