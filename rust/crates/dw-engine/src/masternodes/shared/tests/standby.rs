@@ -1165,7 +1165,6 @@ fn ep_r1_standby_penalty_distinguishes_missing_history_from_zero() {
             49,
             &[],
             &[txid],
-            &[],
             crate::history::ForkRestorations::Reported(&[]),
         );
         assert_eq!(
@@ -1177,7 +1176,6 @@ fn ep_r1_standby_penalty_distinguishes_missing_history_from_zero() {
             restored.wallets[0],
             49,
             &[txid],
-            &[],
             &[],
             crate::history::ForkRestorations::Reported(&[]),
         );
