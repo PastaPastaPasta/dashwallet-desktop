@@ -1402,13 +1402,35 @@ pub fn write_descriptor_wallet(
         let body = format!("pkh({xpub}/{path}/*)");
         let sum =
             crate::descriptor::checksum(&body).ok_or_else(|| corrupt("descriptor checksum"))?;
-        Ok::<_, WalletDatError>(format!("{body}#{sum}"))
+        Ok::<_, WalletDatError>((body, format!("#{sum}")))
     };
     let descriptors = [
         descriptor(&format!("44h/{coin}h/0h/0"))?,
         descriptor(&format!("44h/{coin}h/0h/1"))?,
         descriptor(&format!("9h/{coin}h/4h/0h/0"))?,
     ];
+    let paths: &[&[ChildNumber]] = &[
+        &[
+            ChildNumber::Hardened { index: 44 },
+            ChildNumber::Hardened { index: coin },
+            ChildNumber::Hardened { index: 0 },
+            ChildNumber::Normal { index: 0 },
+        ],
+        &[
+            ChildNumber::Hardened { index: 44 },
+            ChildNumber::Hardened { index: coin },
+            ChildNumber::Hardened { index: 0 },
+            ChildNumber::Normal { index: 1 },
+        ],
+        &[
+            ChildNumber::Hardened { index: 9 },
+            ChildNumber::Hardened { index: coin },
+            ChildNumber::Hardened { index: 4 },
+            ChildNumber::Hardened { index: 0 },
+            ChildNumber::Normal { index: 0 },
+        ],
+    ];
+
     let high_water = |chain: u32| -> i32 {
         addresses
             .iter()
@@ -1423,11 +1445,12 @@ pub fn write_descriptor_wallet(
     flags.extend_from_slice(&FLAG_DESCRIPTORS.to_le_bytes());
     records.push((db_key("flags"), flags));
     let mut ids = Vec::new();
-    for (i, desc) in descriptors.iter().enumerate() {
-        let id: [u8; 32] = Sha256::digest(desc.as_bytes()).into();
+    for (i, (body, checksum)) in descriptors.iter().enumerate() {
+        let id: [u8; 32] = Sha256::digest(body.as_bytes()).into();
         ids.push(id);
+        let desc_with_checksum = format!("{body}{checksum}");
         let mut value = Vec::new();
-        put_bytes(&mut value, desc.as_bytes());
+        put_bytes(&mut value, desc_with_checksum.as_bytes());
         value.extend_from_slice(&0u64.to_le_bytes()); // creation_time
         value.extend_from_slice(&next[i].to_le_bytes()); // next_index
         value.extend_from_slice(&0i32.to_le_bytes()); // range_start
@@ -1456,6 +1479,35 @@ pub fn write_descriptor_wallet(
         put_bytes(&mut value, mnemonic_passphrase);
         records.push((record_key, value));
     }
+    for (i, (id, path)) in ids.iter().zip(paths.iter()).enumerate() {
+        let derived = master
+            .derive_priv(path)
+            .map_err(|e| corrupt(format!("descriptor cache derivation: {e}")))?;
+        let parent_xpub = ExtendedPubKey::from_priv(&derived);
+        let parent_encoded = encode_xpub(&parent_xpub);
+        let mut cache_key = db_key_with_hash("walletdescriptorcache", id);
+        cache_key.extend_from_slice(&0u32.to_le_bytes());
+        let mut cache_val = Vec::new();
+        put_bytes(&mut cache_val, &parent_encoded);
+        records.push((cache_key, cache_val));
+
+        let last_hardened_idx = path
+            .iter()
+            .rposition(|c| matches!(c, ChildNumber::Hardened { .. }))
+            .unwrap_or(0);
+        let lh_path: Vec<ChildNumber> = path[..=last_hardened_idx].to_vec();
+        let lh_derived = master
+            .derive_priv(&lh_path)
+            .map_err(|e| corrupt(format!("lh cache derivation: {e}")))?;
+        let lh_xpub = ExtendedPubKey::from_priv(&lh_derived);
+        let lh_encoded = encode_xpub(&lh_xpub);
+        let mut lh_key = db_key_with_hash("walletdescriptorlhcache", id);
+        lh_key.extend_from_slice(&0u32.to_le_bytes());
+        let mut lh_val = Vec::new();
+        put_bytes(&mut lh_val, &lh_encoded);
+        records.push((lh_key, lh_val));
+    }
+
     for (address, label, purpose) in labels {
         let mut name = db_key_with_text("name", address.as_bytes());
         let mut value = Vec::new();
@@ -1513,6 +1565,21 @@ fn db_key_with_text(kind: &str, text: &[u8]) -> Vec<u8> {
     let mut key = db_key(kind);
     put_bytes(&mut key, text);
     key
+}
+
+fn encode_xpub(xpub: &ExtendedPubKey) -> [u8; 74] {
+    let mut buf = [0u8; 74];
+    buf[0] = xpub.depth;
+    buf[1..5].copy_from_slice(&xpub.parent_fingerprint[..]);
+    let child: u32 = match xpub.child_number {
+        ChildNumber::Normal { index } => index,
+        ChildNumber::Hardened { index } => index | 0x80000000,
+        _ => 0,
+    };
+    buf[5..9].copy_from_slice(&child.to_be_bytes());
+    buf[9..41].copy_from_slice(&xpub.chain_code[..]);
+    buf[41..74].copy_from_slice(&xpub.public_key.to_compressed());
+    buf
 }
 
 fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
