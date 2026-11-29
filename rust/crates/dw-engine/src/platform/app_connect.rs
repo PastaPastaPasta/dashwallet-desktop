@@ -545,6 +545,9 @@ pub struct ConnectSheet {
     pub terms: ConnectTerms,
     /// The highest funding limit an approval may set, in credits.
     pub max_funding_limit: u64,
+    /// The highest expiry an approval may set, in UNIX milliseconds
+    /// (`block_time_ms + 365 days`).
+    pub max_expires_at_ms: u64,
     /// An approval of this request went to Platform from this wallet and
     /// no response to it is published: its keys may be on the identity.
     /// Approving it again with this choice reuses them.
@@ -1263,6 +1266,7 @@ pub(crate) async fn sheet(
         encryption: !request.enc_bindings.is_empty(),
         terms: plan::default_terms(request, block_time_ms),
         max_funding_limit: MAX_FUNDING,
+        max_expires_at_ms: block_time_ms.saturating_add(plan::MAX_LIFETIME_MS),
         earlier_approval,
         block_time_ms,
         groups,

@@ -900,7 +900,21 @@ export const dashpay = {
     /** `max` is the most the wallet lets an approval set, in Dash. */
     limitInvalid: "Enter an amount of Dash more than 0 and at most {max}, like 0.5.",
     expiry: "Access ends",
-    expiryValue: "In {days} days",
+    expiryPreset: {
+      day1: "1 day",
+      days7: "7 days",
+      days30: "30 days",
+      days90: "90 days",
+      year1: "1 year",
+      custom: "Custom",
+    },
+    expiryCustomLabel: "End date",
+    expiryError: {
+      invalid: "Enter a valid end date.",
+      past: "Choose a date after today.",
+      /** `max` is the latest allowed end date, formatted in the user's locale. */
+      tooFar: "Access can last at most 1 year (on or before {max}).",
+    },
     fee: "Adding these keys costs about {amount}.",
     approve: "Approve",
     deny: "Deny",

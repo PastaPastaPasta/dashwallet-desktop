@@ -1559,6 +1559,26 @@ const approveConnect = async (page: Page) => {
 const CONNECT: Record<string, { outcome: ConnectOutcome; returnsTo?: string | null; extra?: string; reach: (page: Page) => Promise<unknown> }> = {
   sheet: { outcome: "ok", reach: quoted },
   "sheet-end": { outcome: "ok", reach: async (page) => (await quoted(page), page.getByTestId("connect-approve").scrollIntoViewIfNeeded()) },
+  "expiry-custom": {
+    outcome: "ok",
+    reach: async (page) => {
+      await quoted(page);
+      await page.getByTestId("connect-expiry-preset-custom").click();
+      await page.getByTestId("connect-expiry-date").fill("2026-11-20");
+      await quoted(page);
+      await page.getByTestId("connect-approve").scrollIntoViewIfNeeded();
+    },
+  },
+  "expiry-error": {
+    outcome: "ok",
+    reach: async (page) => {
+      await quoted(page);
+      await page.getByTestId("connect-expiry-preset-custom").click();
+      await page.getByTestId("connect-expiry-date").fill("2027-10-07");
+      await page.getByTestId("connect-expiry-problem").waitFor();
+      await page.getByTestId("connect-approve").scrollIntoViewIfNeeded();
+    },
+  },
   done: { outcome: "ok", reach: async (page) => (await approveConnect(page), page.getByTestId("connect-done").waitFor()) },
   "sheet-mainnet": { outcome: "ok", extra: "&network=mainnet", reach: quoted },
   "sheet-end-mainnet": {

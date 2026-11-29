@@ -19,7 +19,31 @@ import { FIXTURE_WALLET_ID } from "../fixture/scenarios";
 import { t } from "../i18n";
 import { ConnectSteps } from "../screens/dashpay/AppConnectSheet";
 import { needsPassphrase } from "../tools/grant";
-import { bindingText, ConnectFlow, connectErrorText, creditsDash, criticalText, expiryDays, FAILURE_KEYS, failureDetail, limitCredits, limitText, quotedLimit, tokenAmountText, tokenCostText, validLimit } from "./connect";
+import {
+  bindingText,
+  ConnectFlow,
+  connectErrorText,
+  creditsDash,
+  criticalText,
+  EXPIRY_PRESET_DAYS,
+  expiryDays,
+  expiryPresetLabel,
+  expiryProblemText,
+  FAILURE_KEYS,
+  failureDetail,
+  formatDateInput,
+  formatExpiryDate,
+  limitCredits,
+  limitText,
+  matchExpiryPreset,
+  maxCustomExpiryDate,
+  minCustomExpiryDate,
+  parseCustomExpiryDate,
+  quotedLimit,
+  tokenAmountText,
+  tokenCostText,
+  validLimit,
+} from "./connect";
 import type { ConnectBinding } from "../api/generated/ConnectBinding";
 
 const err = (code: AppError["code"], data: AppError["data"] = null, message = "a message the engine wrote"): AppError => ({ code, message, data });
@@ -210,6 +234,40 @@ describe("helpers", () => {
     const row = (admins: string[]) => bindingText({ scope: { kind: "group", group: { ...group, admins } } });
     expect(row([])).toBe("A key for the app's contracts (2). The app's owner can add contracts to this group later, and this key will work for those too.");
     expect(row(["x"])).toBe("A key for the app's contracts (2). The app's owner and admins can add contracts to this group later, and this key will work for those too.");
+  });
+
+  it("validates expiry presets and custom end dates against the 1-year maximum", () => {
+    const day = 86_400_000;
+    const blockTime = new Date(2026, 9, 6, 12, 0, 0).getTime();
+    const maxExpires = blockTime + 365 * day;
+    expect(EXPIRY_PRESET_DAYS).toEqual([1, 7, 30, 90, 365]);
+    expect(EXPIRY_PRESET_DAYS.map(expiryPresetLabel)).toEqual(["1 day", "7 days", "30 days", "90 days", "1 year"]);
+    expect(minCustomExpiryDate(blockTime)).toBe("2026-10-07");
+    expect(maxCustomExpiryDate(maxExpires)).toBe("2027-10-06");
+    expect(formatDateInput(blockTime)).toBe("2026-10-06");
+    expect(matchExpiryPreset(blockTime + 7 * day, blockTime)).toBe(7);
+    expect(matchExpiryPreset(blockTime + 30 * day - 5 * 60_000, blockTime)).toBe(30);
+    expect(matchExpiryPreset(blockTime + 14 * day, blockTime)).toBeNull();
+
+    // Past, today, invalid, and over-max dates are rejected.
+    expect(parseCustomExpiryDate("", blockTime, maxExpires)).toEqual({ ok: false, reason: "invalid" });
+    expect(parseCustomExpiryDate("2026-02-30", blockTime, maxExpires)).toEqual({ ok: false, reason: "invalid" });
+    expect(parseCustomExpiryDate("not-a-date", blockTime, maxExpires)).toEqual({ ok: false, reason: "invalid" });
+    expect(parseCustomExpiryDate("2026-10-05", blockTime, maxExpires)).toEqual({ ok: false, reason: "past" });
+    expect(parseCustomExpiryDate("2026-10-06", blockTime, maxExpires)).toEqual({ ok: false, reason: "past" });
+    expect(parseCustomExpiryDate("2027-10-07", blockTime, maxExpires)).toEqual({ ok: false, reason: "tooFar" });
+
+    // Tomorrow, an intermediate date, and the exact 365th day are valid and within bounds.
+    const tomorrow = parseCustomExpiryDate("2026-10-07", blockTime, maxExpires);
+    expect(tomorrow.ok).toBe(true);
+    if (tomorrow.ok) expect(formatDateInput(tomorrow.expiresAtMs)).toBe("2026-10-07");
+
+    const maxDay = parseCustomExpiryDate("2027-10-06", blockTime, maxExpires);
+    expect(maxDay).toEqual({ ok: true, expiresAtMs: maxExpires });
+
+    expect(expiryProblemText("invalid", maxExpires, "en-US")).toBe("Enter a valid end date.");
+    expect(expiryProblemText("past", maxExpires, "en-US")).toBe("Choose a date after today.");
+    expect(expiryProblemText("tooFar", maxExpires, "en-US")).toBe(`Access can last at most 1 year (on or before ${formatExpiryDate(maxExpires, "en-US")}).`);
   });
 });
 
@@ -816,4 +874,138 @@ describe("the flow over the fixture", () => {
       stopBridge();
     }
   });
+  it("defaults to the sheet's expiry preset, lets the user pick another preset or custom date, and grants the chosen expiry", async () => {
+    const day = 86_400_000;
+    const { flow, backend } = await open("ok");
+    const blockTime = flow.sheet!.blockTimeMs;
+    // Fixture request asks for 30 days.
+    expect(flow.expiryMode).toBe(30);
+    expect(flow.choice()!.terms.expiresAtMs).toBe(blockTime + 30 * day);
+
+    // Pick 7 days preset -> requotes with 7-day expiry.
+    flow.setExpiryPreset(7);
+    await vi.waitFor(() => expect(flow.quote).not.toBeNull());
+    expect(flow.expiryMode).toBe(7);
+    expect(flow.choice()!.terms.expiresAtMs).toBe(blockTime + 7 * day);
+
+    // Switch to custom date and enter invalid dates (past, over 1 year, empty) -> inline error, no quote.
+    flow.selectCustomExpiry();
+    await vi.waitFor(() => expect(flow.quote).not.toBeNull());
+    expect(flow.expiryMode).toBe("custom");
+
+    flow.setCustomExpiryDate("2026-10-05");
+    expect(flow.expiryProblem("en-US")).toBe("Choose a date after today.");
+    expect([flow.choice(), flow.quote]).toEqual([null, null]);
+
+    flow.setCustomExpiryDate("2027-10-07");
+    expect(flow.expiryProblem("en-US")).toContain("at most 1 year");
+    expect([flow.choice(), flow.quote]).toEqual([null, null]);
+
+    flow.setCustomExpiryDate("");
+    expect(flow.expiryProblem("en-US")).toBe("Enter a valid end date.");
+    expect([flow.choice(), flow.quote]).toEqual([null, null]);
+
+    // Pick 7 days again and approve -> Connected Apps lists the 7-day expiry.
+    flow.setExpiryPreset(7);
+    await vi.waitFor(() => expect(flow.quote).not.toBeNull());
+    expect(flow.expiryProblem("en-US")).toBeNull();
+    await approve(flow);
+    expect(flow.phase).toBe("done");
+    const listed = await backend.appConnectList(FIXTURE_WALLET_ID, flow.done!.identity);
+    expect(listed.apps[0]!.expiresAtMs).toBe(blockTime + 7 * day);
+  });
+
+  it("defaults to 90 days when the sheet returns the 90-day default and selects custom for a non-preset request", async () => {
+    const day = 86_400_000;
+    const { flow, backend } = await open("ok");
+    const realSheet = backend.appConnectSheet.bind(backend);
+    const base = flow.sheet!;
+    vi.spyOn(backend, "appConnectSheet").mockResolvedValueOnce({
+      ...base,
+      terms: { ...base.terms, expiresAtMs: base.blockTimeMs + 90 * day },
+    });
+    const flow90 = new ConnectFlow(backend, FIXTURE_WALLET_ID, flow.linkId, flow.returnsTo, vi.fn());
+    await flow90.load();
+    expect(flow90.expiryMode).toBe(90);
+    expect(flow90.expiresAtMs()).toBe(base.blockTimeMs + 90 * day);
+
+    vi.spyOn(backend, "appConnectSheet").mockResolvedValueOnce({
+      ...base,
+      terms: { ...base.terms, expiresAtMs: base.blockTimeMs + 14 * day },
+    });
+    const flow14 = new ConnectFlow(backend, FIXTURE_WALLET_ID, flow.linkId, flow.returnsTo, vi.fn());
+    await flow14.load();
+    expect(flow14.expiryMode).toBe("custom");
+    expect(flow14.expiresAtMs()).toBe(base.blockTimeMs + 14 * day);
+    expect(flow14.expiryProblem("en-US")).toBeNull();
+    vi.spyOn(backend, "appConnectSheet").mockImplementation(realSheet);
+  });
+
+  it("defaults to the sheet's expiry preset, lets the user pick another preset or custom date, and grants the chosen expiry", async () => {
+    const day = 86_400_000;
+    const { flow, backend } = await open("ok");
+    const blockTime = flow.sheet!.blockTimeMs;
+    // Fixture request asks for 30 days.
+    expect(flow.expiryMode).toBe(30);
+    expect(flow.choice()!.terms.expiresAtMs).toBe(blockTime + 30 * day);
+
+    // Pick 7 days preset -> requotes with 7-day expiry.
+    flow.setExpiryPreset(7);
+    await vi.waitFor(() => expect(flow.quote).not.toBeNull());
+    expect(flow.expiryMode).toBe(7);
+    expect(flow.choice()!.terms.expiresAtMs).toBe(blockTime + 7 * day);
+
+    // Switch to custom date and enter invalid dates (past, over 1 year, empty) -> inline error, no quote.
+    flow.selectCustomExpiry();
+    await vi.waitFor(() => expect(flow.quote).not.toBeNull());
+    expect(flow.expiryMode).toBe("custom");
+
+    flow.setCustomExpiryDate("2026-10-05");
+    expect(flow.expiryProblem("en-US")).toBe("Choose a date after today.");
+    expect([flow.choice(), flow.quote]).toEqual([null, null]);
+
+    flow.setCustomExpiryDate("2027-10-07");
+    expect(flow.expiryProblem("en-US")).toContain("at most 1 year");
+    expect([flow.choice(), flow.quote]).toEqual([null, null]);
+
+    flow.setCustomExpiryDate("");
+    expect(flow.expiryProblem("en-US")).toBe("Enter a valid end date.");
+    expect([flow.choice(), flow.quote]).toEqual([null, null]);
+
+    // Pick 7 days again and approve -> Connected Apps lists the 7-day expiry.
+    flow.setExpiryPreset(7);
+    await vi.waitFor(() => expect(flow.quote).not.toBeNull());
+    expect(flow.expiryProblem("en-US")).toBeNull();
+    await approve(flow);
+    expect(flow.phase).toBe("done");
+    const listed = await backend.appConnectList(FIXTURE_WALLET_ID, flow.done!.identity);
+    expect(listed.apps[0]!.expiresAtMs).toBe(blockTime + 7 * day);
+  });
+
+  it("defaults to 90 days when the sheet returns the 90-day default and selects custom for a non-preset request", async () => {
+    const day = 86_400_000;
+    const { flow, backend } = await open("ok");
+    const realSheet = backend.appConnectSheet.bind(backend);
+    const base = flow.sheet!;
+    vi.spyOn(backend, "appConnectSheet").mockResolvedValueOnce({
+      ...base,
+      terms: { ...base.terms, expiresAtMs: base.blockTimeMs + 90 * day },
+    });
+    const flow90 = new ConnectFlow(backend, FIXTURE_WALLET_ID, flow.linkId, flow.returnsTo, vi.fn());
+    await flow90.load();
+    expect(flow90.expiryMode).toBe(90);
+    expect(flow90.expiresAtMs()).toBe(base.blockTimeMs + 90 * day);
+
+    vi.spyOn(backend, "appConnectSheet").mockResolvedValueOnce({
+      ...base,
+      terms: { ...base.terms, expiresAtMs: base.blockTimeMs + 14 * day },
+    });
+    const flow14 = new ConnectFlow(backend, FIXTURE_WALLET_ID, flow.linkId, flow.returnsTo, vi.fn());
+    await flow14.load();
+    expect(flow14.expiryMode).toBe("custom");
+    expect(flow14.expiresAtMs()).toBe(base.blockTimeMs + 14 * day);
+    expect(flow14.expiryProblem("en-US")).toBeNull();
+    vi.spyOn(backend, "appConnectSheet").mockImplementation(realSheet);
+  });
 });
+
