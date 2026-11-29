@@ -12,7 +12,7 @@ import { navigate, openPayForm, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { useBackend, useBalance, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { AmountText, DashButton, Icon, NetworkCapsule, VisuallyHidden } from "../components/basics";
-import { historyEmptyCopy, listDisplay, optionalHistorySource, type ListArrival } from "../components/emptyStates";
+import { historyEmptyCopy, listDisplay, type ListArrival } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
 import { Sheet } from "../components/sheet";
 import type { UsedIcon } from "../components/icons";
@@ -23,7 +23,7 @@ import { useDisplay } from "../format/display";
 import { RatesConsentCard } from "../fiat/consent";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
-import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow } from "../history/sourceRows";
+import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, shieldedRow } from "../history/sourceRows";
 import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { CoinJoinCard } from "./coinjoin/CoinJoinCard";
@@ -319,20 +319,13 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const rows = useMemo(() => mergeActivity(coreRows, false, extra).slice(0, RECENT_COUNT), [coreRows, extra]);
   const decorate = (row: TxRow) => decorateActivityRow(row, pendingShields);
   const ctx = useRowContext(network);
-  const platformCount = extra.filter((r) => rowSource(r) === "platform").length;
-  const shieldedCount = extra.filter((r) => rowSource(r) === "shielded").length;
-  const optional = [
-    optionalHistorySource(platform, platformCount),
-    optionalHistorySource(shielded, shieldedCount),
-  ].filter((s): s is NonNullable<typeof s> => s !== null);
   const historyList = listDisplay({
-    rowCount: coreRows.length,
+    rowCount: rows.length,
     pending: recent.isPending,
     failed: recent.isError,
     hasSnapshot: recent.data !== undefined,
     refreshing: recent.isFetching,
     arrival,
-    extras: optional,
   });
   const syncing = !!sync.data && isSyncing(sync.data);
   const percent = sync.data ? syncPercent(sync.data) : null;
