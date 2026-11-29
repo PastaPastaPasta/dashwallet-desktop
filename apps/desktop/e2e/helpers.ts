@@ -79,6 +79,27 @@ export async function authorize(page: Page, passphrase = "demo") {
   await expect(sheet).toHaveCount(0);
 }
 
+/** Switches the active wallet through the header wallet switcher menu. */
+export async function selectWallet(page: Page, target: { label?: string; id?: string; index?: number }) {
+  const trigger = page.getByTestId("toolbar-wallet-picker");
+  await trigger.click();
+  const menu = page.getByTestId("toolbar-wallet-menu");
+  await menu.waitFor();
+  if (target.id !== undefined) {
+    await menu.locator(`[role="menuitemradio"][data-wallet-id="${target.id}"]`).click();
+  } else if (target.label !== undefined) {
+    await menu.getByRole("menuitemradio", { name: target.label }).click();
+  } else if (target.index !== undefined) {
+    await menu.getByRole("menuitemradio").nth(target.index).click();
+  }
+}
+
+/** Opens My Profile via the header wallet switcher menu. */
+export async function openProfileFromHeader(page: Page) {
+  await page.getByTestId("toolbar-wallet-picker").click();
+  await page.getByTestId("toolbar-menu-profile").click();
+}
+
 /** Opens a Tools tab as the menu does. The command focuses the page's heading on the next frame;
  * under load that frame came after the tab showed and took the focus from a fill in progress,
  * which then typed nowhere (U-05 D25). So the focus is let go first and the heading's is waited for. */

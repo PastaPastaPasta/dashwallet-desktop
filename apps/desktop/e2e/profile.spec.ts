@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { IDENTITY } from "../src/fixture/dashpay";
-import { authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openProfileFromHeader, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP1-10: My Profile, the username request card, the credits block and the top-up sheet on the
 // fixture backend, by parity ID: IOS-068 (the username request status: tallies, deadline,
@@ -298,7 +298,7 @@ test("IOS-069 D5: a custom amount below the floor is refused before Continue; a 
   await expect(sheet(page)).toContainText("You have chosen to top up your identity.");
   await page.getByTestId("topup-pay").click();
   await authorize(page);
-  await expect(page.getByTestId("topup-outcome-title")).toHaveText("Credits added");
+  await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
   await page.getByTestId("topup-done").click();
   await expect(page.getByTestId("topup-sheet")).toHaveCount(0);
   await expect(page.getByTestId("profile-credits-figure")).toHaveText(/^1\.94/);
@@ -328,7 +328,7 @@ test("D16: a stuck top-up funding routes to Tools ▸ Repair, which resolves it"
   await page.getByTestId("profile-stuck-repair").click();
   await expect(page.getByTestId("tools-repair")).toBeVisible();
   const row = page.getByTestId("repair-stuck-topup/0-1/funding");
-  await expect(row).toContainText("A top-up of @alice's credits");
+  await expect(row).toContainText("A top-up of @alice's Platform balance");
   await page.getByTestId("repair-resolve-topup/0-1/funding").click();
   await expect(page.getByTestId("repair-confirm")).toContainText("Whether the top-up's payment reached the network");
   await page.getByTestId("repair-confirm-ok").click();
@@ -357,7 +357,7 @@ test("T8 / D16 / D22: a funding left unknown at pay routes to Repair, which list
   await expect(page.getByTestId("topup-refused-back")).toHaveCount(0);
   await page.getByTestId("topup-repair").click();
   await expect(page.getByTestId("tools-repair")).toBeVisible();
-  await expect(page.getByTestId("repair-stuck-topup/0-1/funding")).toContainText("A top-up of @alice's credits");
+  await expect(page.getByTestId("repair-stuck-topup/0-1/funding")).toContainText("A top-up of @alice's Platform balance");
   // No Platform signal followed the refusal; the page read the stuck funding again anyway.
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
   await expect(page.getByTestId("profile-stuck")).toBeVisible();
@@ -377,7 +377,7 @@ test("D14: a top-up that ends while the sheet is closed is offered on the page a
   await release.evaluate((r) => r());
   await expect(page.getByTestId("profile-top-up-unseen")).toContainText("Your top-up has an update.");
   await page.getByTestId("profile-top-up-show").click();
-  await expect(page.getByTestId("topup-outcome-title")).toHaveText("Credits added");
+  await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
   await page.getByTestId("topup-done").click();
   await expect(page.getByTestId("profile-top-up-unseen")).toHaveCount(0);
   await page.getByTestId("profile-top-up").click();
@@ -419,9 +419,9 @@ test("R6: a failed contest read keeps the card and Try again reads it", async ({
   await expect(page.getByTestId("profile-tally")).toContainText("Votes for you12");
 });
 
-test("D21: the contested chip opens My Profile", async ({ page }) => {
+test("D21: the contested menu item opens My Profile", async ({ page }) => {
   await page.goto(fixtureUrl("dashpay-contest-pending", "light"));
-  await page.getByTestId("toolbar-chip").click();
+  await openProfileFromHeader(page);
   await expect(page.getByTestId("page-profile")).toBeVisible();
 });
 
@@ -465,7 +465,7 @@ test("the request card: a temporary name that failed offers Try again prefilled;
   await expect(page.getByTestId("registration-name-field")).toHaveValue("alice2");
 
   await openProfile(page, "dashpay-contest-instant-short");
-  await expect(request(page)).toContainText("Not enough credits for an instant username.");
+  await expect(request(page)).toContainText("Your Platform balance cannot cover an instant username.");
   await page.getByTestId("profile-instant-top-up").click();
   await expect(sheet(page)).toBeVisible();
 });

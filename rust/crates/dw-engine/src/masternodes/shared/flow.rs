@@ -258,8 +258,8 @@ impl NetworkSession {
                 .appdb_op(move |db| crate::tx_actions::load_swept_by(db, wallet))
                 .await?;
             let finality = self
-                .finality(|at_most| {
-                    crate::history::rival_spender_heights(&[&history], &[&swept_by], extra, at_most)
+                .finality(|_| {
+                    super::super::protx::ops::finality_heights(&history, &swept_by, extra)
                 })
                 .await;
             let chainlock = (applied.max(self.hub.tracker().chainlock_height()))
@@ -373,7 +373,7 @@ impl NetworkSession {
             let wallet = fence.wallet_id();
             let others = self.held_by_others(wallet, id).await?;
             let state = crate::wallet_read::info_of(w).await?;
-            let excluded = self.hub.excluded_coins(wallet, &state.core_wallet);
+            let excluded = self.hub.spend_exclusions(wallet, &state.core_wallet)?;
             for c in read_coins(&state.core_wallet).coins {
                 if also.contains(&c.utxo.outpoint)
                     && !others.contains(&c.utxo.outpoint)
@@ -472,7 +472,7 @@ impl NetworkSession {
         }
         let w = self.wallet(&wallet).await?;
         let state = crate::wallet_read::info_of(&w).await?;
-        let excluded = self.hub.excluded_coins(wallet, &state.core_wallet);
+        let excluded = self.hub.spend_exclusions(wallet, &state.core_wallet)?;
         if outpoints.iter().any(|o| excluded.contains_key(o)) {
             return Err(dead());
         }

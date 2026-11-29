@@ -4,6 +4,7 @@
 // `installFixture({ scenario })` (vitest).
 
 import type { AuthGrant } from "../api/generated/AuthGrant";
+import type { ChosenNetwork } from "../api/generated/ChosenNetwork";
 import type { ContestStatus } from "../api/generated/ContestStatus";
 import type { DashPayStatus } from "../api/generated/DashPayStatus";
 import type { IdentitySummary } from "../api/generated/IdentitySummary";
@@ -43,7 +44,7 @@ import type { Withdrawal } from "../api/generated/Withdrawal";
 import { buildCoins, newReceiveWorld, newSendWorld, type ReceiveWorld, type SendWorld } from "./send";
 import { newToolsWorld, type ToolsWorld } from "./tools";
 import { newSettingsWorld, withAutomaticBackups, withRestoreBackup, type SettingsWorld } from "./settings";
-import { partlyUsedLock, restoredFundLock, restoredLock } from "./recovery";
+import { partlyUsedLock, restoredFundLock, restoredLock, restoredMany } from "./recovery";
 import { newPendingWorld, PLATFORM_PAYEE, sendTerms, type PendingWorld } from "./pending";
 import { scanWorld, type ScanWorld } from "./scan";
 import { holdShielded } from "./shielded";
@@ -90,6 +91,7 @@ export interface World {
     busy?: { flows: FlowKindName[]; mixing: boolean; broadcast: boolean; stalled?: boolean; draining?: boolean };
     closeRefused?: "wallet" | "shielded_spend_unresolved" | "transfer_preparing";
     fail?: { rolledBack: boolean };
+    damaged?: ChosenNetwork;
     reopenFails?: boolean;
     /** The switch goes through but its choice is not written. */
     saveFails?: boolean;
@@ -1591,6 +1593,45 @@ const SCENARIOS = {
     w.pending.recovery.checksBeforeApply = 0;
     return w;
   },
+  /** A restore read back 49 earlier transfers, all of which Platform already took: Home says it is
+   * checking while the background check runs, and then shows no card. */
+  "recovery-restored-many": (t) => {
+    const w = base(t);
+    const r = w.pending.recovery;
+    r.locks = restoredMany(49);
+    r.consumed = r.locks.map((l) => l.txid);
+    r.autoCheck = { unreadable: [], afterMs: 600, started: false };
+    return w;
+  },
+  /** As `recovery-restored-many`, while the background check still runs: the quiet checking line only. */
+  "recovery-auto-checking": (t) => {
+    const w = base(t);
+    const r = w.pending.recovery;
+    r.locks = restoredMany(49);
+    r.consumed = r.locks.map((l) => l.txid);
+    r.autoCheck = { unreadable: [], afterMs: null, started: false };
+    return w;
+  },
+  /** 49 restored transfers: the check shows 47 used, and the network gives no answer for 2, which stay
+   * on the card with Check again (the next one hears they were used). */
+  "recovery-auto-unresolved": (t) => {
+    const w = base(t);
+    const r = w.pending.recovery;
+    r.locks = restoredMany(49);
+    r.consumed = r.locks.map((l) => l.txid);
+    r.autoCheck = { unreadable: [r.locks[10].txid, r.locks[20].txid], afterMs: 0, started: false };
+    return w;
+  },
+  /** 49 restored transfers: the check shows 48 used and one of 0.5 DASH not added yet, which Home offers
+   * to finish; finishing it says it was added. */
+  "recovery-auto-ready": (t) => {
+    const w = base(t);
+    const r = w.pending.recovery;
+    r.locks = [...restoredMany(48), restoredLock(49, 50_000_000, "checking")];
+    r.consumed = r.locks.slice(0, 48).map((l) => l.txid);
+    r.autoCheck = { unreadable: [], afterMs: 0, started: false };
+    return w;
+  },
   /** A restored lock still waiting for its confirmations: Home has no card. */
   "recovery-confirming": (t) => {
     const w = base(t);
@@ -1809,6 +1850,14 @@ const SCENARIOS = {
     const w = base(t);
     w.dashpay = registered();
     attributePayments(w);
+    return w;
+  },
+  /** An existing identity with a single username (@alice) and credits ready to add another username. */
+  "dashpay-one-username": (t) => {
+    const w = base(t);
+    const dp = registered();
+    dp.journal = [];
+    w.dashpay = dp;
     return w;
   },
   /** `dashpay-registered` where this build cannot spend from Shielded: Pay a contact's Shielded row says so. */
@@ -2203,6 +2252,12 @@ const SCENARIOS = {
     const w = base(t);
     w.dashpay = registered();
     w.dashpay.identities = w.dashpay.identities.map((i) => ({ ...i, hasDashpayKeys: false }));
+    return w;
+  },
+  /** #1298: Grace's waiting request came privately, so it can be ignored but not accepted or paid. */
+  "dashpay-private-request": (t) => {
+    const w = base(t);
+    w.dashpay = { ...registered(), privateRequests: [IDENTITY.grace] };
     return w;
   },
   /** H-09: a payment to Erin, whose data is unverified, waits in `prepare` and is refused with

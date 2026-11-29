@@ -135,7 +135,6 @@ test("IOS-067 / IOS-068: Confirm & pay, the progress through its steps on the pa
   await complete(page, draft);
   await expect(screen(page)).toHaveAttribute("data-kind", "done");
   await expect(screen(page).locator("h2")).toHaveText(`Welcome to DashPay, @${LABEL}`);
-  await expect(page.getByTestId("toolbar-chip")).toContainText(`@${LABEL}`);
   await page.getByTestId("registration-wallet").click();
   await expect(page.getByTestId("hero")).toBeVisible();
   await toJoin(page);
@@ -328,7 +327,8 @@ test("IOS-068 contested: I accept before paying, then voting has begun", async (
   await complete(page, await draftOf(page));
   await expect(screen(page)).toHaveAttribute("data-kind", "voting");
   await expect(screen(page).locator("h2")).toHaveText("Voting for your username has begun");
-  await expect(page.getByTestId("toolbar-chip")).toContainText("Pending");
+  await page.getByTestId("toolbar-wallet-picker").click();
+  await expect(page.getByTestId("toolbar-menu-profile")).toContainText("Pending");
 });
 
 test("IOS-068 failures: a retryable stop continues the same registration; a refused name keeps the identity and pays the next one from credits", async ({ page }) => {
@@ -350,7 +350,7 @@ test("IOS-068 failures: a retryable stop continues the same registration; a refu
   await expect(page.getByTestId("registration-lines")).toHaveText(`@${LABEL} could not be registered. Username was taken by another user.`);
   await page.getByTestId("registration-another").click();
   await chooseName(page, "alice-78");
-  await expect(page.getByTestId("registration-cost")).toHaveText("Paid from your identity's credits: up to 2,000,000,000 credits");
+  await expect(page.getByTestId("registration-cost")).toHaveText("Paid from your identity's Platform balance: up to 0.02 tDASH");
   await page.getByTestId("registration-pay").click();
   await authorize(page);
   await expect(screen(page)).toHaveAttribute("data-kind", "done");
@@ -575,7 +575,7 @@ test("C-funding F22: a Platform run whose plan changed says so, and Continue goe
   await platformRunFails(page, LABEL, "replanRefused");
   await expect(screen(page)).toContainText("Registration failed");
   await expect(page.getByTestId("registration-lines")).toHaveText(
-    "No identity was paid for. If you chose Move to Dash wallet for this registration, those credits are in your Dash wallet now, less that move's fee. Review the cost and confirm to try again.",
+    "No identity was paid for. If you chose Move to Dash wallet for this registration, that Dash is in your Dash wallet now, less that move's fee. Review the cost and confirm to try again.",
   );
   await expect(page.getByTestId("registration-lines")).not.toContainText("Nothing was paid");
   await expect(page.getByTestId("registration-lines")).not.toContainText("registration.quote_changed");

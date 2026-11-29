@@ -10,7 +10,6 @@ import { useBackend, usePendingPlatformFunds, usePoolBalances, useShieldedStatus
 import { DashButton } from "../components/basics";
 import { CopyValue } from "../components/detail";
 import { Sheet } from "../components/sheet";
-import { shortId } from "../dashpay/identities";
 import { known } from "../format/homeBalance";
 import { unreadText } from "../dashpay/registration";
 import { creditsToDuffs } from "../api/pending";
@@ -50,6 +49,9 @@ export function UnfinishedTransfersCard({ walletId, network }: { walletId: strin
   useModel(model);
   const query = useUnfinishedTransfers(walletId);
   const fmt = useFormats(network, "compact");
+  useEffect(() => {
+    model.duffs = fmt.duffs;
+  }, [model, fmt.duffs]);
   const [details, setDetails] = useState(false);
   const status = useShieldedStatus(walletId);
   const errorText = (e: unknown) => shieldedErrorText(e, fmt.credits, fmt.duffs, undefined, shieldedWait(status.data));
@@ -245,7 +247,7 @@ export function UnfinishedTransfersSheet({ model, walletId, network, onClose }: 
                   {offHere ? C.sheet.testNetworksOnly : C.sheet.state[lock.state]}
                 </span>
                 <br />
-                <CopyValue value={lock.txid} display={shortId(lock.txid)} action={tr("home.unfinished.copyTxid")} mono />
+                <CopyValue value={lock.txid} action={tr("home.unfinished.copyTxid")} mono truncate />
                 {result && (
                   <p className={result.kind === "notApplied" ? "form-problem" : "field-hint"} role="status" data-testid="unfinished-row-result">
                     {resultText(result, errorText, recovered ? "platformAddress" : lock.kind)}

@@ -511,7 +511,7 @@ export const masternodes = {
       registration_unavailable: "Changing keys needs this masternode's registration, which this wallet doesn't hold.",
       /** An evonode with an owner or payout key a dwcli import left (the app adds voting keys only). */
       registrationUnavailableWithdraw:
-        "Changing keys needs this masternode's registration, which this wallet doesn't hold. You can still withdraw evonode credits with an added owner or payout key.",
+        "Changing keys needs this masternode's registration, which this wallet doesn't hold. You can still withdraw evonode rewards with an added owner or payout key.",
       no_owner_key: "This wallet doesn't hold this masternode's owner key.",
       vault_locked: "Unlock to check the keys you added.",
     },
@@ -597,7 +597,7 @@ export const masternodes = {
       send: "Send change",
       sending: "Sending…",
       sent: "Change sent. It applies once it's in a block.",
-      sentEvonode: "Credit withdrawals wait until Platform sees the new payout address.",
+      sentEvonode: "Platform withdrawals wait until Platform sees the new payout address.",
       done: "Done",
       payeeReuse: "The payout address can't be the address of the owner or voting key.",
       keyInUse: "Another of this wallet's masternode changes already uses that operator key.",
@@ -746,7 +746,7 @@ export const masternodes = {
       regular: "Masternode",
       regularText: "{amount} Dash collateral. Runs Dash Core.",
       evonode: "Evonode",
-      evonodeText: "{amount} Dash collateral. Also runs Dash Platform and earns Platform credits.",
+      evonodeText: "{amount} Dash collateral. Also runs Dash Platform and earns Platform rewards.",
       who: "Who runs the server?",
       hosted: "A hosting provider, or someone else",
       hostedText: "They give you an operator key (a public key), the server's address and their fee. You keep the collateral and the owner key.",
@@ -1753,19 +1753,19 @@ export const masternodes = {
     checking: "Checking…",
     /** Under "Checking…" while a payout change only the wallet's history holds is unconfirmed. */
     payoutUnconfirmed:
-      "A payout change for this evonode hasn't confirmed yet. You can withdraw once it confirms, so the credits go to the new payout address.",
+      "A payout change for this evonode hasn't confirmed yet. You can withdraw once it confirms, so the rewards go to the new payout address.",
     /** Under "Checking…" while this wallet's own payout change, abandoned in Activity, may still
      * confirm (MG-13 P16): its barrier holds until one of its coins is spent in a block. */
     heldAbandonedChange:
       "An abandoned change to this masternode's payout address may still confirm, so withdrawals wait. To end the wait, send one of that change's coins to yourself. Withdrawals resume once that payment is in a block.",
     /** The withdrawal refused over that change: first, wait for it. */
     payoutUnconfirmedWait:
-      "This evonode's payout is changing, and the change hasn't confirmed yet. Withdraw once it confirms, so the credits go to the new payout address.",
+      "This evonode's payout is changing, and the change hasn't confirmed yet. Withdraw once it confirms, so the rewards go to the new payout address.",
     /** The owner key's destination while the evonode's payout is a P2SH address. */
     ownerPayoutP2sh:
-      "Owner-key withdrawals don't work with this evonode's payout address, because it's a P2SH address: Platform would send the credits to an address nobody can spend. To withdraw with the owner key, change the payout to a regular address first. You can withdraw once that change confirms.",
+      "Owner-key withdrawals don't work with this evonode's payout address, because it's a P2SH address: Platform would send the rewards to an address nobody can spend. To withdraw with the owner key, change the payout to a regular address first. You can withdraw once that change confirms.",
     /** Then when abandoning it is safe, and when it is not. */
     payoutUnconfirmedAbandon:
-      "If the change will never confirm, because it was replaced or dropped from the network, you can abandon it in History and withdraw then. Don't abandon a change that may still be on the network: if it confirms after you withdraw, the credits can go to the old payout address.",
+      "If the change will never confirm, because it was replaced or dropped from the network, you can abandon it in History and withdraw then. Don't abandon a change that may still be on the network: if it confirms after you withdraw, the rewards can go to the old payout address.",
   },
 } as const satisfies Tree;

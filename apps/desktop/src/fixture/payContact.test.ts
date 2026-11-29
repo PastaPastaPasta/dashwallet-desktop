@@ -140,6 +140,17 @@ describe("fixture contact payment", () => {
     expect(await refusal(cmd.draftPrepare(bob, small.id))).toMatchObject({ code: "send.grant_exceeded", data: { kind: "spendCap", maxDuffs: 1000 } });
   });
 
+  it("#1298 refuses to pay or accept a request that came privately, before the grant", async () => {
+    clearMocks();
+    fixture = installFixture({ scenario: "dashpay-private-request" });
+    const privateRequest = { code: "contact.ineligible", data: { kind: "ineligible", reason: "privateRequest" } };
+    expect(await refusal(cmd.newTxDraft(W).then((d) => cmd.draftSetContactRecipient(d, to("grace"))))).toEqual(privateRequest);
+    const grant = (await cmd.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits: "150000000" }, W, PASS)).id;
+    expect(await refusal(cmd.dashpayAcceptRequest(W, ME, IDENTITY.grace, grant))).toEqual(privateRequest);
+    // The grant was not spent: it still accepts heidi's public request.
+    expect(await cmd.dashpayAcceptRequest(W, ME, IDENTITY.heidi, grant)).toMatchObject({ kind: "established" });
+  });
+
   it("accepts and pays under one lease, charged once", async () => {
     const d = await draftFor(to("grace"));
     const est = await cmd.draftEstimate(d);

@@ -4,6 +4,7 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IpcBackend, liveListenerCount } from "../api/tauri";
+import { STORE_SCREENS, storeRefusedError } from "../fixture/errors";
 import { bootAgain, switchOutcome, takeSwitchNote } from "./switch";
 
 // The link takes asked for so far: a test sets one still in flight.
@@ -78,6 +79,11 @@ describe("switchOutcome", () => {
     data: { kind: "networkBusy", flows, mixing, broadcast, stalled: false, draining: false, ...more },
   });
 
+  it("keeps the damaged target's recovery screen", () => {
+    const refusal = STORE_SCREENS.damaged("/data/testnet");
+    expect(switchOutcome(storeRefusedError(refusal), "testnet", "mainnet")).toEqual({ recovery: refusal });
+  });
+
   it("says what a busy network waits for", () => {
     expect(switchOutcome(busy(["registration"], false, false), "mainnet", "testnet")).toEqual({
       problem: "Wait for username registration to finish before switching networks.",
@@ -85,7 +91,7 @@ describe("switchOutcome", () => {
     expect(switchOutcome(busy([], false, true), "mainnet", "testnet")).toEqual({ problem: "Wait for the payment to finish before switching networks." });
     expect(switchOutcome(busy([], true, false), "mainnet", "testnet")).toEqual({ problem: "Stop mixing before switching networks." });
     expect(switchOutcome(busy(["topUp", "withdraw"], true, true), "mainnet", "testnet")).toEqual({
-      problem: "Wait for the payment, credit top-up and credit withdrawal to finish, or stop mixing, before switching networks.",
+      problem: "Wait for the payment, platform top-up and platform withdrawal to finish, or stop mixing, before switching networks.",
     });
   });
 

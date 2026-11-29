@@ -5,17 +5,26 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use dpp::data_contract::accessors::v0::DataContractV0Getters;
+use dpp::data_contract::accessors::v1::DataContractV1Getters;
+use dpp::data_contract::associated_token::token_configuration::accessors::v0::TokenConfigurationV0Getters;
+use dpp::data_contract::associated_token::token_configuration_convention::accessors::v0::TokenConfigurationConventionV0Getters;
+use dpp::data_contract::associated_token::token_configuration_localization::accessors::v0::TokenConfigurationLocalizationV0Getters;
+use dpp::data_contract::config::v0::DataContractConfigGettersV0;
+use dpp::data_contract::document_type::DocumentType;
+use dpp::data_contract::document_type::accessors::{DocumentTypeV0Getters, DocumentTypeV1Getters};
+use dpp::data_contract::{DataContract, TokenConfiguration};
 use dpp::identity::identity_public_key::contract_bounds::ContractBounds;
 use dpp::identity::identity_public_key::v0::IdentityPublicKeyV0;
 use dpp::identity::identity_public_key::v1::IdentityPublicKeyV1;
 use dpp::identity::{IdentityPublicKey, KeyID, KeyType, Purpose, SecurityLevel};
-use dpp::platform_value::BinaryData;
+use dpp::platform_value::{BinaryData, Value};
 use dpp::prelude::Identifier;
 use dpp::system_data_contracts::dashpay_contract;
 use dw_uri::connect::{AppConnectRequest, Bounds, EncPurpose, Level};
 use key_wallet::dip9::ApplicationKeyPurpose;
 
-use super::app_connect::ConnectTerms;
+use super::app_connect::{ConnectTerms, ConnectTokenCharge, ConnectTokenCost};
 use sha2::{Digest, Sha256};
 
 /// Platform's credits per DASH.
@@ -51,6 +60,38 @@ pub(crate) enum ConnectRefusal {
     Owner,
 }
 
+/// Display metadata for one token defined on a contract, from its
+/// `TokenConfiguration::conventions`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TokenDisplayFacts {
+    pub(crate) singular: Option<String>,
+    pub(crate) plural: Option<String>,
+    pub(crate) decimals: u8,
+}
+
+/// One token cost declared on a document type action (`create`, `replace`,
+/// `delete`, `transfer`, `update_price`, `purchase`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DocumentTokenCostFact {
+    /// Target token contract (`None` means the document's own contract).
+    pub(crate) contract_id: Option<Identifier>,
+    pub(crate) token_position: u16,
+    pub(crate) amount: u64,
+}
+
+/// Parsed token-cost status of one document type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum DocumentTypeTokenCosts {
+    /// Inspected every known action and verified the raw schema carries no
+    /// unrecognized or malformed `tokenCost` entries. Empty means no token
+    /// costs.
+    Parsed(Vec<DocumentTokenCostFact>),
+    /// The document type's `tokenCost` schema could not be parsed or declared
+    /// an unrecognized action: fail safe and treat as capable of charging
+    /// tokens.
+    Unknown,
+}
+
 /// A contract as the proved read found it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ContractFacts {
@@ -60,12 +101,17 @@ pub(crate) struct ContractFacts {
     pub(crate) encryption_requirement: Option<u8>,
     pub(crate) decryption_requirement: Option<u8>,
     pub(crate) has_tokens: bool,
-    /// No update can change it, so it can never gain tokens.
+    /// No update can change it, so it can never gain tokens or new document types.
     pub(crate) readonly: bool,
     /// Serialized contract size in bytes at the network's protocol version,
     /// used to bound the real contract lookup Drive meters when disabling a
     /// contract-bound key.
     pub(crate) serialized_bytes: usize,
+    /// Display metadata for tokens defined on this contract, by position.
+    pub(crate) token_display: BTreeMap<u16, TokenDisplayFacts>,
+    /// Parsed token-cost status for each document type in this contract.
+    /// Any document type absent from this map is treated as `Unknown` (fail safe).
+    pub(crate) document_type_token_costs: BTreeMap<String, DocumentTypeTokenCosts>,
 }
 
 /// A contract group's metadata only (`ContractGroupInfo`), fetched without
@@ -435,4 +481,258 @@ pub(crate) fn groups_digest(groups: &BTreeMap<Identifier, Option<GroupFacts>>) -
     h.update(b"dashwallet-desktop app-connect groups v1\0");
     h.update(&bytes);
     Some(h.finalize().into())
+}
+
+const MAX_TOKEN_NAME_CHARS: usize = 64;
+
+/// Rejects empty, overly long, control, or bidi-override strings from untrusted
+/// on-chain token conventions before displaying them inside a funds warning.
+fn clean_token_name(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > MAX_TOKEN_NAME_CHARS {
+        return None;
+    }
+    if trimmed.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{061C}'
+                    | '\u{200E}'
+                    | '\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2066}'..='\u{2069}'
+            )
+    }) {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
+fn token_display_from_config(cfg: &TokenConfiguration) -> TokenDisplayFacts {
+    let conventions = cfg.conventions();
+    let localizations = conventions.localizations();
+    let loc = localizations
+        .get("en")
+        .or_else(|| localizations.values().next());
+    TokenDisplayFacts {
+        singular: loc.and_then(|l| clean_token_name(l.singular_form())),
+        plural: loc.and_then(|l| clean_token_name(l.plural_form())),
+        decimals: conventions.decimals(),
+    }
+}
+
+/// Extracts every document-action token cost declared on `dt` (`create`,
+/// `replace`, `delete`, `transfer`, `update_price`, `purchase`) and cross-checks
+/// both `all_document_token_costs()` and the raw `tokenCost` schema object.
+/// Any unrecognized action or malformed schema fails safe to
+/// [`DocumentTypeTokenCosts::Unknown`].
+pub(crate) fn extract_document_type_token_costs(dt: &DocumentType) -> DocumentTypeTokenCosts {
+    let create = dt.document_creation_token_cost();
+    let replace = dt.document_replacement_token_cost();
+    let delete = dt.document_deletion_token_cost();
+    let transfer = dt.document_transfer_token_cost();
+    let update_price = dt.document_update_price_token_cost();
+    let purchase = dt.document_purchase_token_cost();
+
+    let known_slots = [
+        ("create", create),
+        ("replace", replace),
+        ("delete", delete),
+        ("transfer", transfer),
+        ("update_price", update_price),
+        ("purchase", purchase),
+    ];
+
+    let parsed_count = known_slots.iter().filter(|(_, c)| c.is_some()).count();
+    if dt.all_document_token_costs().len() != parsed_count {
+        return DocumentTypeTokenCosts::Unknown;
+    }
+
+    let Value::Map(schema_map) = dt.schema() else {
+        return DocumentTypeTokenCosts::Unknown;
+    };
+    if let Some((_, tc_val)) = schema_map
+        .iter()
+        .find(|(k, _)| matches!(k, Value::Text(s) if s == "tokenCost"))
+    {
+        match tc_val {
+            Value::Null => {}
+            Value::Map(tc_map) => {
+                for (k, v) in tc_map {
+                    let Value::Text(action) = k else {
+                        return DocumentTypeTokenCosts::Unknown;
+                    };
+                    let Some((_, slot)) = known_slots.iter().find(|(name, _)| *name == action)
+                    else {
+                        return DocumentTypeTokenCosts::Unknown;
+                    };
+                    if !v.is_null() && slot.is_none() {
+                        return DocumentTypeTokenCosts::Unknown;
+                    }
+                }
+            }
+            _ => return DocumentTypeTokenCosts::Unknown,
+        }
+    }
+
+    let costs = known_slots
+        .into_iter()
+        .filter_map(|(_, cost)| {
+            cost.map(|c| DocumentTokenCostFact {
+                contract_id: c.contract_id,
+                token_position: c.token_contract_position,
+                amount: c.token_amount,
+            })
+        })
+        .collect();
+    DocumentTypeTokenCosts::Parsed(costs)
+}
+
+/// Extracts [`ContractFacts`] from a fetched [`DataContract`], including token
+/// display conventions and per-document-type token costs.
+pub(crate) fn contract_facts_from_data_contract(
+    contract: &DataContract,
+    serialized_bytes: usize,
+) -> ContractFacts {
+    let config = contract.config();
+    let token_display = contract
+        .tokens()
+        .iter()
+        .map(|(&pos, cfg)| (pos, token_display_from_config(cfg)))
+        .collect();
+    let document_type_token_costs = contract
+        .document_types()
+        .iter()
+        .map(|(name, dt)| (name.clone(), extract_document_type_token_costs(dt)))
+        .collect();
+    ContractFacts {
+        owner: contract.owner_id(),
+        document_types: contract.document_types().keys().cloned().collect(),
+        encryption_requirement: config
+            .requires_identity_encryption_bounded_key()
+            .map(|r| r as u8),
+        decryption_requirement: config
+            .requires_identity_decryption_bounded_key()
+            .map(|r| r as u8),
+        has_tokens: !contract.tokens().is_empty(),
+        readonly: config.readonly(),
+        serialized_bytes,
+        token_display,
+        document_type_token_costs,
+    }
+}
+
+fn is_one_whole_token(amount: u64, decimals: u8) -> bool {
+    10u64
+        .checked_pow(u32::from(decimals))
+        .is_some_and(|unit| amount == unit)
+}
+
+fn summarize_token_costs(
+    contract_id: Identifier,
+    costs: &[DocumentTokenCostFact],
+    contracts: &BTreeMap<Identifier, Option<ContractFacts>>,
+    mutable: bool,
+) -> ConnectTokenCost {
+    let mut max_by_token: BTreeMap<(Identifier, u16), u64> = BTreeMap::new();
+    for cost in costs {
+        let target = cost.contract_id.unwrap_or(contract_id);
+        max_by_token
+            .entry((target, cost.token_position))
+            .and_modify(|max| *max = (*max).max(cost.amount))
+            .or_insert(cost.amount);
+    }
+    let mut charges = Vec::with_capacity(max_by_token.len());
+    for ((target_id, pos), max_amount) in max_by_token {
+        let Some(target) = contracts.get(&target_id).and_then(Option::as_ref) else {
+            return ConnectTokenCost::Unknown;
+        };
+        let Some(display) = target.token_display.get(&pos) else {
+            return ConnectTokenCost::Unknown;
+        };
+        let name = if is_one_whole_token(max_amount, display.decimals) {
+            display.singular.as_deref().or(display.plural.as_deref())
+        } else {
+            display.plural.as_deref().or(display.singular.as_deref())
+        };
+        let Some(token_name) = name else {
+            return ConnectTokenCost::Unknown;
+        };
+        charges.push(ConnectTokenCharge {
+            token_name: token_name.to_owned(),
+            max_amount,
+            decimals: display.decimals,
+        });
+    }
+    ConnectTokenCost::Known { charges, mutable }
+}
+
+/// Computes whether saving documents with a binding's key can spend tokens,
+/// failing safe to [`ConnectTokenCost::Unknown`] whenever the contract or its
+/// token-cost schema could not be fetched or parsed, or when a future update
+/// could add token costs to the binding's scope.
+///
+/// Protocol invariants relied on (Dash Platform / `rs-dpp`):
+/// - Existing document types' `tokenCost` entries are immutable once published
+///   (`DocumentType::validate_token_costs_unchanged`), so a `DocumentType`
+///   binding with no current token costs can never gain any, even on a
+///   non-read-only contract.
+/// - A non-read-only contract CAN gain new document types with token costs via
+///   `DataContractUpdateTransition`, so a whole-contract (`Bounds::Contract`)
+///   binding on a non-read-only contract fails safe (`Unknown` when no current
+///   costs exist, or `Known { mutable: true, .. }` when current costs exist).
+/// - A `Bounds::Group` binding's owner/admins can add contracts later (and
+///   member contracts are not fetched), so it fails safe to `Unknown`.
+pub(crate) fn binding_token_cost(
+    bounds: &Bounds,
+    contracts: &BTreeMap<Identifier, Option<ContractFacts>>,
+) -> ConnectTokenCost {
+    match bounds {
+        b if is_profile(b) => ConnectTokenCost::None,
+        Bounds::Group(_) => ConnectTokenCost::Unknown,
+        Bounds::DocumentType(c, name) => {
+            let cid = id(c);
+            let Some(contract) = contracts.get(&cid).and_then(Option::as_ref) else {
+                return ConnectTokenCost::Unknown;
+            };
+            match contract.document_type_token_costs.get(name) {
+                None | Some(DocumentTypeTokenCosts::Unknown) => ConnectTokenCost::Unknown,
+                Some(DocumentTypeTokenCosts::Parsed(costs)) if costs.is_empty() => {
+                    ConnectTokenCost::None
+                }
+                Some(DocumentTypeTokenCosts::Parsed(costs)) => {
+                    summarize_token_costs(cid, costs, contracts, false)
+                }
+            }
+        }
+        Bounds::Contract(c) => {
+            let cid = id(c);
+            let Some(contract) = contracts.get(&cid).and_then(Option::as_ref) else {
+                return ConnectTokenCost::Unknown;
+            };
+            if contract
+                .document_types
+                .iter()
+                .any(|name| !contract.document_type_token_costs.contains_key(name))
+            {
+                return ConnectTokenCost::Unknown;
+            }
+            let mut all_costs = Vec::new();
+            for dt_costs in contract.document_type_token_costs.values() {
+                match dt_costs {
+                    DocumentTypeTokenCosts::Unknown => return ConnectTokenCost::Unknown,
+                    DocumentTypeTokenCosts::Parsed(costs) => all_costs.extend_from_slice(costs),
+                }
+            }
+            if all_costs.is_empty() {
+                if contract.readonly {
+                    ConnectTokenCost::None
+                } else {
+                    ConnectTokenCost::Unknown
+                }
+            } else {
+                summarize_token_costs(cid, &all_costs, contracts, !contract.readonly)
+            }
+        }
+    }
 }

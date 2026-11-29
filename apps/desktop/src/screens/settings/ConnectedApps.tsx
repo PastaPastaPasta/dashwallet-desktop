@@ -3,7 +3,7 @@
 // disconnect an app after reviewing its Platform credit fee and entering their passphrase.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ConnectedApp } from "../../api/generated/ConnectedApp";
 import type { ConnectedAppKey } from "../../api/generated/ConnectedAppKey";
 import type { IdentitySummary } from "../../api/generated/IdentitySummary";
@@ -13,7 +13,6 @@ import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
-import { creditsDash } from "../../dashpay/connect";
 import {
   ConnectedAppsModel,
   connectedAppsKeys,
@@ -23,10 +22,12 @@ import {
   formatConnectDate,
   useConnectedApps,
 } from "../../dashpay/connectedApps";
-import { creditCount } from "../../dashpay/profile";
+import { platformAmount } from "../../dashpay/profile";
+import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GroupDetails } from "../dashpay/AppConnectSheet";
+import { ConnectAppSheet } from "../dashpay/ConnectAppSheet";
 import { GrantSheet } from "../tools/common";
 import { SettingsCard } from "./parts";
 
@@ -61,14 +62,14 @@ function KeyItem({ item, detailed }: { item: ConnectedAppKey; detailed: boolean 
 function AppRow({
   app,
   blockTimeMs,
-  unitName,
+  amount,
   locale,
   busy,
   onDisconnect,
 }: {
   app: ConnectedApp;
   blockTimeMs: number;
-  unitName: string;
+  amount: (duffs: number) => string;
   locale?: string;
   busy: boolean;
   onDisconnect: () => void;
@@ -77,7 +78,7 @@ function AppRow({
   const expiryDate = app.expiresAtMs !== null ? formatConnectDate(app.expiresAtMs, locale) : null;
   const expired = app.expiresAtMs !== null && blockTimeMs > 0 && app.expiresAtMs <= blockTimeMs;
   const approvedDate = formatConnectDate(app.approvedAtMs, locale);
-  const limitValue = `${creditsDash(BigInt(app.fundingLimit))} ${unitName}`;
+  const limitValue = platformAmount(app.fundingLimit, amount);
   return (
     <li className="connected-app-row" data-testid="connected-app-row" data-request={app.request}>
       <div className="connected-app-head">
@@ -138,7 +139,7 @@ function AppRow({
   );
 }
 
-function DisconnectSheet({ model, username }: { model: ConnectedAppsModel; username: string | null }) {
+function DisconnectSheet({ model, username, amount }: { model: ConnectedAppsModel; username: string | null; amount: (duffs: number) => string }) {
   const t = useT();
   const app = model.target;
   if (!app) return null;
@@ -227,13 +228,13 @@ function DisconnectSheet({ model, username }: { model: ConnectedAppsModel; usern
           <>
             {error !== null && (
               <p className="form-problem" role="alert" data-testid="disconnect-error">
-                {disconnectErrorText(error)}
+                {disconnectErrorText(error, amount)}
               </p>
             )}
             {!confirmationOnly && model.quote?.priorAttemptConflict && (
               <p className="form-problem" role="alert" data-testid="disconnect-prior-charge">
                 {model.quote.priorAttemptDebit !== null
-                  ? t("dashpay.connect.connected.priorChargeKnown", { amount: creditCount(model.quote.priorAttemptDebit) })
+                  ? t("dashpay.connect.connected.priorChargeKnown", { amount: platformAmount(model.quote.priorAttemptDebit, amount) })
                   : t("dashpay.connect.connected.priorChargePossible")}
               </p>
             )}
@@ -242,7 +243,7 @@ function DisconnectSheet({ model, username }: { model: ConnectedAppsModel; usern
                 {confirmationOnly ? (
                   t("dashpay.connect.connected.checkAttemptBody")
                 ) : model.quote !== null ? (
-                  t("dashpay.connect.connected.fee", { amount: creditCount(model.quote.fee) })
+                  t("dashpay.connect.connected.fee", { amount: platformAmount(model.quote.fee, amount) })
                 ) : (
                   model.quoting && <span className="spinner" aria-hidden="true" />
                 )}
@@ -296,10 +297,14 @@ export function ConnectedAppsCard({
       }),
   );
   useModel(model);
+  const [connectOpen, setConnectOpen] = useState(false);
+  const connectRef = useRef<HTMLButtonElement>(null);
   const username = identity.mainName ?? identity.names[0] ?? null;
   const done = model.lastDone;
   const partial = done !== null && (done.hasUnresolvedKeys || done.keysRemaining > 0);
   const needsAttention = done?.hasUnresolvedKeys || done?.responseMayHaveLanded;
+  const shown = useDisplay(network);
+  const amount = (duffs: number) => `${shown.compact(duffs)} ${shown.name}`;
 
   return (
     <SettingsCard title={t("dashpay.connect.connected.title")} testId="connected-apps-card">
@@ -309,6 +314,16 @@ export function ConnectedAppsCard({
           : t("dashpay.connect.connected.introSelf")}
       </p>
       <div className="identities-actions">
+        <DashButton
+          variant="tintedBlue"
+          size="small"
+          ref={connectRef}
+          data-testid="connected-apps-connect"
+          disabled={model.disconnecting}
+          onClick={() => setConnectOpen(true)}
+        >
+          {t("dashpay.connect.entry.open")}
+        </DashButton>
         <DashButton
           variant="tintedGray"
           size="small"
@@ -365,7 +380,7 @@ export function ConnectedAppsCard({
               key={app.request}
               app={app}
               blockTimeMs={query.data.blockTimeMs}
-              unitName={network.unitName}
+              amount={amount}
               locale={b.locale}
               busy={model.disconnecting}
               onDisconnect={() => void model.openDisconnect(app)}
@@ -373,7 +388,14 @@ export function ConnectedAppsCard({
           ))}
         </ul>
       )}
-      <DisconnectSheet model={model} username={username} />
+      <DisconnectSheet model={model} username={username} amount={amount} />
+      {connectOpen && (
+        <ConnectAppSheet
+          network={network.dirName}
+          returnFocus={() => connectRef.current}
+          onClose={() => setConnectOpen(false)}
+        />
+      )}
       <GrantSheet grants={model.grants} />
     </SettingsCard>
   );

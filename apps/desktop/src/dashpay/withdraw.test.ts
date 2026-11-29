@@ -193,7 +193,7 @@ describe("the withdraw sheet (DP6-02)", () => {
     );
     expect(withdrawErrorText(appError("credits.withdrawal_out_of_range"), credits)).toBe("Dash Platform does not take a withdrawal of this amount.");
     expect(withdrawErrorText(appError("platform.insufficient_credits", { kind: "credits", needed: "401190000", available: "4000000" }), credits)).toBe(
-      "Not enough credits: 0.0040119 tDASH needed with the fee, 0.00004 tDASH available.",
+      "Not enough Dash: 0.0040119 tDASH needed with the fee, 0.00004 tDASH available.",
     );
     expect(withdrawErrorText(appError("identity.keys_missing", { kind: "keysMissing", purpose: "transfer" }), credits)).toBe(
       "This identity has no transfer key in this wallet, so it cannot withdraw.",
@@ -218,7 +218,7 @@ describe("My Profile's recent withdrawals (D11)", () => {
   it("§3: Platform's statuses; an expired payout is re-signed, so it stays pending", () => {
     expect((["queued", "pooled", "broadcasted", "expired"] as const).map((s) => statusText(s))).toEqual(Array(4).fill({ text: "Pending", pending: true }));
     expect(statusText("complete")).toEqual({ text: "Sent", pending: false });
-    expect(statusText("failed")).toEqual({ text: "Failed: the credits were not returned", pending: false });
+    expect(statusText("failed")).toEqual({ text: "Failed: the Dash was not returned", pending: false });
     expect(statusText("unknown")).toEqual({ text: "Status unknown", pending: false });
   });
 
@@ -230,7 +230,7 @@ describe("My Profile's recent withdrawals (D11)", () => {
     expect(rows[0]).toEqual({ id: "w0", title: "Withdrawal of 0.4999981 tDASH", status: "Sent", pending: false, to: TO, at: 2000 });
     expect(withdrawalRows([doc("x", "queued", { expectedDuffs: null, updatedAt: null })], COSTS, amount)[0]).toMatchObject({ title: "Withdrawal of 0.5 tDASH", at: 1000 });
     expect(withdrawalRows([doc("x", "queued", { expectedDuffs: null, createdAt: null, updatedAt: null })], undefined, amount)[0]).toMatchObject({
-      title: "Withdrawal of 50,000,000,000 credits",
+      title: "Withdrawal of 0.5 tDASH",
       at: null,
     });
     // n5: an amount that does not read is unknown, not 0.

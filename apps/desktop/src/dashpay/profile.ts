@@ -5,6 +5,8 @@
 // profileQueries.ts and the page screens/dashpay/MyProfile.tsx. Copy follows the mobile wallets
 // (Android `strings-dashpay.xml`, the low-credit copy m4 item 44's), adapted (DP1-10 D-rows).
 
+import { hasCode } from "../api/backend";
+import { creditsToDuffsUp } from "../api/pending";
 import type { ContestStatus } from "../api/generated/ContestStatus";
 import type { CostTable } from "../api/generated/CostTable";
 import type { CreditLevelName } from "../api/generated/CreditLevelName";
@@ -24,13 +26,32 @@ const cr = <K extends string>(prefix: string, keys: readonly K[]) => messageTabl
 const at = (label: string) => `@${label}`;
 
 export const PROFILE_COPY = withTable(
-  pr("", ["loading", "noProfile", "editProfile", "share", "usernames", "identity", "copyIdentityId", "noUsername", "updating", "notLoaded", "chooseName"]),
+  pr("", [
+    "loading",
+    "noProfile",
+    "editProfile",
+    "share",
+    "usernames",
+    "identity",
+    "copyIdentityId",
+    "noUsername",
+    "updating",
+    "notLoaded",
+    "chooseName",
+    "addUsername",
+    "primaryName",
+    "setPrimary",
+    "primaryNotOwned",
+    "primaryFailed",
+  ]),
   {
+    /** Accessible button label naming which username becomes primary. */
+    setPrimaryFor: (label: string) => t("dashpay.profile.setPrimaryFor", { username: at(label) }),
     /** The requested name while its vote runs and no other name is held (as the chip says it). */
     contested: (label: string) => t("dashpay.profile.contested", { username: at(label) }),
     credits: withTable(cr("", ["title", "unknown", "unknownLine", "updating", "topUp", "toppingUp", "pendingFirst", "unseen", "showResult"]), {
       /** m3: the balance while the cost table, which turns it into Dash, is not read. */
-      creditsOnly: (credits: string) => t("dashpay.credits.only", { credits }),
+      creditsOnly: (amount: string) => t("dashpay.credits.only", { amount }),
       estimate: (requests: string, updates: string) => t("dashpay.credits.estimate", { requests, updates }),
       low: cr("low", ["title", "text"]),
       empty: cr("empty", ["title", "text"]),
@@ -142,11 +163,25 @@ export function headerModel(main: IdentitySummary, contest: string | null = null
   return { title, username, names, message: main.profile?.publicMessage?.trim() || null, initials, shareable };
 }
 
+/** Add username shows only for an identity that already owns at least one username. */
+export function canAddUsername(main: Pick<IdentitySummary, "names">): boolean {
+  return main.names.length > 0;
+}
+
+/** Why switching the primary username failed. */
+export function primaryErrorText(e: unknown): string {
+  return hasCode(e, "invalid_argument") ? PROFILE_COPY.primaryNotOwned : PROFILE_COPY.primaryFailed;
+}
+
 /** Credits as duffs (D6): what they would buy back, rounded down. */
 export const creditsToDuffs = (credits: string | bigint, costs: Pick<CostTable, "creditsPerDuff">) => Number(BigInt(credits) / BigInt(costs.creditsPerDuff));
 
 /** A count of credits, grouped as the formatting locale groups it. */
 export const creditCount = (credits: string | bigint) => new Intl.NumberFormat(formatLocale(undefined)).format(BigInt(credits));
+
+/** A Platform amount in the wallet's configured display unit. */
+export const platformAmount = (credits: string | bigint, amount: (duffs: number) => string) =>
+  amount(creditsToDuffsUp(credits));
 
 /** Android's `buy_credits_estimated_items` (D6): how many contact requests and profile updates
  * `credits` pay for. */
@@ -215,7 +250,7 @@ export const holdsTopUp = (main: IdentitySummary, pending: PendingTopUp[], stuck
 /** A credit balance as shown (D29, D30): the amount once the cost table is read, raw credits until then; masked only in Discreet Mode. */
 export function creditBalance(credits: string, costs: CostTable | undefined, discreet: boolean, amount: (duffs: number) => string, masked: string): string {
   if (discreet) return masked;
-  return costs ? amount(creditsToDuffs(credits, costs)) : PROFILE_COPY.credits.creditsOnly(creditCount(credits));
+  return costs ? amount(creditsToDuffs(credits, costs)) : platformAmount(credits, amount);
 }
 
 /** The credits block (C1–C8). */

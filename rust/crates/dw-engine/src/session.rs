@@ -660,16 +660,22 @@ impl NetworkSession {
         // Before the persister holds wallet.sqlite and once app.sqlite,
         // where its records go, is open: no other writer can touch the
         // store, and the load reads what was dropped (#739, Q112).
-        {
+        let spends = {
             let (dir, db) = (data_dir.clone(), Arc::clone(&appdb));
             let repaired =
                 tokio::task::spawn_blocking(move || crate::store_repair::repair(&dir, &db)).await;
             match repaired {
-                Ok(Ok(_)) => {}
-                Ok(Err(e)) => tracing::warn!(error = %e, "store repair: stopped"),
-                Err(e) => tracing::warn!(error = %e, "store repair: panicked"),
+                Ok(Ok(_)) => Default::default(),
+                failed => {
+                    tracing::warn!(?failed, "store repair: holding legacy inputs after failure");
+                    let dir = data_dir.clone();
+                    tokio::task::spawn_blocking(move || {
+                        crate::store_repair::hold_legacy_inputs(&dir)
+                    })
+                    .await??
+                }
             }
-        }
+        };
         {
             let (vault, db) = (vault.clone(), Arc::clone(&appdb));
             tokio::task::spawn_blocking(move || {
@@ -759,6 +765,28 @@ impl NetworkSession {
         })
         .await??;
         let persister_opened = Arc::new(persister_opened);
+        // Every wallet of the file, before any loads, so a closed one is
+        // checked too.
+        {
+            let persister = Arc::clone(&persister);
+            let db_path = data_dir.join(WALLET_DB_FILE);
+            let checked = tokio::task::spawn_blocking(move || {
+                let wallets: Vec<WalletId> = crate::store::registered_wallet_ids(&db_path)
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .map(WalletId)
+                    .collect();
+                Ok::<_, String>(crate::status_recheck::recheck(
+                    &persister, &db_path, &wallets,
+                ))
+            })
+            .await;
+            match checked {
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => tracing::warn!(error = %e, "stored status re-check: no wallet list"),
+                Err(e) => tracing::warn!(error = %e, "stored status re-check: panicked"),
+            }
+        }
         // dash-qt loads only the wallets of its settings list; a missing
         // list loads every wallet, and so does one that would load none of
         // them: with no wallet open, closed ones cannot be reached. Such a
@@ -822,6 +850,11 @@ impl NetworkSession {
         let hub = Arc::new(SessionHub::new(network.clone(), Arc::clone(&sink)));
         hub.restore.set_dir(&data_dir);
         hub.note_dropped_holds(dropped_holds);
+        {
+            let (hub, appdb) = (Arc::clone(&hub), Arc::clone(&appdb));
+            let closed: Vec<WalletId> = unloaded.iter().copied().map(WalletId).collect();
+            tokio::task::spawn_blocking(move || hub.retire_closed_invalid(&appdb, closed)).await?;
+        }
         let tap = Arc::new(crate::platform::journal::ChangesetTap::new(
             Arc::clone(&hub),
             Arc::clone(&appdb),
@@ -850,6 +883,7 @@ impl NetworkSession {
         };
         let store = Arc::new(crate::store::WalletStore::new(
             Arc::clone(&persister),
+            Arc::clone(&appdb),
             unloaded,
             Arc::clone(&tap),
             crate::fork_marks::ForkMarker::new(
@@ -1045,7 +1079,7 @@ impl NetworkSession {
                 replay,
             })),
             pump: Mutex::new(None),
-            spends: Default::default(),
+            spends,
             coin_fences: Default::default(),
             #[cfg(test)]
             psbt_broadcaster: Mutex::new(None),
@@ -1121,6 +1155,7 @@ impl NetworkSession {
         session.attach_sweep_resend();
         session.attach_rebroadcast_rebuild(rebuild_requests);
         session.attach_balance_reread();
+        session.attach_defeat_resweep();
         session.attach_held_refresh();
         session.attach_lock_rerun();
         let mut unstored_locks = Vec::new();
@@ -1274,9 +1309,8 @@ impl NetworkSession {
         if let Some(cl) = &core.metadata.last_applied_chain_lock {
             self.hub.note_chainlock(cl.block_height, cl.block_hash);
         }
-        self.hub.detect_truncation(id, core);
-        let synced = core.synced_height();
         let excluded = self.hub.excluded_share(id, core);
+        let synced = core.synced_height();
         let waiting = excluded.waiting();
         let read = WalletState {
             birth_height: core.birth_height(),
@@ -1911,12 +1945,11 @@ fn open_app_db(data_dir: &Path) -> Result<(AppDb, NamedWallets), EngineError> {
     record(data_dir, Step::AppDb);
     create_owned_file(data_dir, Path::new(APP_DB_FILE))?;
     create_owned_file(data_dir, Path::new(APP_DB_LOCK_FILE))?;
-    let open = || {
-        let db = AppDb::open(&data_dir.join(APP_DB_FILE))?;
-        let names = db.wallets()?;
-        Ok::<_, dw_appdb::AppDbError>((db, names))
-    };
-    open().map_err(|e| EngineError::Storage(format!("app database: {e}")))
+    let app_error = |e| EngineError::Storage(format!("app database: {e}"));
+    let db = AppDb::open(&data_dir.join(APP_DB_FILE)).map_err(app_error)?;
+    crate::platform::shielded_pool::check_store_presence(data_dir, &db)?;
+    let names = db.wallets().map_err(app_error)?;
+    Ok((db, names))
 }
 
 /// Reads and checks a PEM CA file the way the SDK will use it. The SDK parses

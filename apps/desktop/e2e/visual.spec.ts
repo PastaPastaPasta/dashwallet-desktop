@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { STATES as COINJOIN, pressStart } from "./coinjoin";
-import { CARDS, CHIPS, CHIP_TEXT, payFrom, payFromDashWallet, platformRunFails, privacyTip, setShielded, shieldedRunFails } from "./dashpay";
+import { CARDS, payFrom, payFromDashWallet, platformRunFails, privacyTip, setShielded, shieldedRunFails } from "./dashpay";
 import { openConnect, quoted } from "./connect";
 import { contrast } from "./contrast";
 import type { ConnectOutcome } from "../src/fixture/connect";
@@ -740,17 +740,56 @@ for (const theme of THEMES) {
       await expect(card).toHaveScreenshot(`${theme}-dashpay-card-${state}.png`, SHOT);
     });
   }
-  for (const [kind, scenario] of Object.entries(CHIPS)) {
-    test(`visual dashpay-chip-${kind} ${theme}`, async ({ page }) => {
-      await page.goto(fixtureUrl(scenario, theme));
-      const chip = page.getByTestId("toolbar-chip");
-      await chip.waitFor();
-      // The registration's username, the main name or the lack of one, once read.
-      if (CHIP_TEXT[kind]) await expect(chip).toContainText(CHIP_TEXT[kind]);
-      await fontsReady(page);
-      await expect(chip).toHaveScreenshot(`${theme}-dashpay-chip-${kind}.png`, SHOT);
+  test(`visual wallet-switcher-closed ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-two-wallets", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      const w = f.world;
+      const thirdId = "c3".repeat(32);
+      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1" };
+      w.wallets[1].summary = { ...w.wallets[1].summary, name: "Savings" };
+      w.wallets.push({
+        ...w.wallets[1],
+        summary: { ...w.wallets[1].summary, walletId: thirdId, name: "Wallet 3" },
+      });
+      w.dashpayOf = {
+        ...(w.dashpayOf ?? {}),
+        [thirdId]: { ...w.dashpay, status: { kind: "noIdentity", reason: null }, identities: [], contacts: [], journal: [] },
+      };
+      f.emit({ kind: "walletCreated", network: "testnet", walletId: thirdId });
     });
-  }
+    const picker = page.getByTestId("toolbar-wallet-picker");
+    await expect(picker).toContainText("@alice");
+    await fontsReady(page);
+    await expect(page.getByTestId("toolbar")).toHaveScreenshot(`${theme}-wallet-switcher-closed.png`, SHOT);
+  });
+  test(`visual wallet-switcher-open ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-two-wallets", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      const w = f.world;
+      const thirdId = "c3".repeat(32);
+      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1" };
+      w.wallets[1].summary = { ...w.wallets[1].summary, name: "Savings" };
+      w.wallets.push({
+        ...w.wallets[1],
+        summary: { ...w.wallets[1].summary, walletId: thirdId, name: "Wallet 3" },
+      });
+      w.dashpayOf = {
+        ...(w.dashpayOf ?? {}),
+        [thirdId]: { ...w.dashpay, status: { kind: "noIdentity", reason: null }, identities: [], contacts: [], journal: [] },
+      };
+      f.emit({ kind: "walletCreated", network: "testnet", walletId: thirdId });
+    });
+    const picker = page.getByTestId("toolbar-wallet-picker");
+    await expect(picker).toContainText("@alice");
+    await picker.click();
+    await page.getByTestId("toolbar-wallet-menu").waitFor();
+    await fontsReady(page);
+    await expect(page).toHaveScreenshot(`${theme}-wallet-switcher-open.png`, { ...SHOT, clip: { x: 0, y: 0, width: 1000, height: 340 } });
+  });
   for (const [name, { scenario, ready, shielded }] of Object.entries(JOIN)) {
     test(`visual dashpay-${name} ${theme}`, async ({ page }) => {
       await openJoin(page, scenario, theme);
@@ -1055,6 +1094,44 @@ for (const theme of THEMES) {
     await page.getByTestId("profile-share-sheet").getByTestId("add-contact-qr").waitFor();
     await page.mouse.move(0, 0);
     await shoot(page, "profile-share", theme);
+  });
+
+  // Add extra username flow and primary-name chooser on My Profile.
+  test(`visual profile-extra-username ${theme}`, async ({ page }) => {
+    await openProfile(page, "dashpay-one-username", theme);
+    await page.getByTestId("profile-add-username").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-extra-name-entry", theme);
+
+    await page.getByTestId("profile-add-username").click();
+    await page.getByTestId("registration-name-field").fill("alice2");
+    await expect(page.getByTestId("registration-availability")).toHaveText("Username available");
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-extra-name-step", theme);
+
+    await page.getByTestId("registration-next").click();
+    await expect(page.getByTestId("registration-cost")).toContainText("0.02 tDASH");
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-extra-name-confirm", theme);
+
+    await page.getByTestId("registration-pay").click();
+    await authorize(page);
+    await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "extraDone");
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-extra-name-done", theme);
+
+    await page.getByTestId("registration-profile").click();
+    await page.getByTestId("profile-set-primary").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-primary-chooser", theme);
+
+    await page.getByTestId("profile-add-username").click();
+    await page.getByTestId("registration-name-field").fill("diana");
+    await expect(page.getByTestId("registration-contested")).toBeVisible();
+    await page.getByTestId("registration-next").click();
+    await page.getByTestId("registration-confirm-contested").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-extra-name-confirm-contested", theme);
   });
 
   test(`visual profile-top-up ${theme}`, async ({ page }) => {
@@ -1421,6 +1498,32 @@ for (const theme of THEMES) {
       await expect(card).toHaveScreenshot(`${theme}-unfinished-card-${scenario}.png`, SHOT);
     });
   }
+  // The background check of restored transfers: still running (no count, no action), and after it
+  // the transfers the network gave no answer for.
+  for (const [scenario, kind] of [
+    ["recovery-auto-checking", "verifying"],
+    ["recovery-auto-unresolved", "checking"],
+  ] as const) {
+    test(`visual unfinished-card ${scenario} ${theme}`, async ({ page }) => {
+      await page.clock.setFixedTime(FIXTURE_NOW);
+      await page.goto(fixtureUrl(scenario, theme));
+      const card = page.getByTestId("unfinished-card");
+      await expect(card).toHaveAttribute("data-kind", kind);
+      await fontsReady(page);
+      await expect(card).toHaveScreenshot(`${theme}-unfinished-card-${scenario}.png`, SHOT);
+    });
+  }
+  test(`visual unfinished-card recovery-auto-finished ${theme}`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.goto(fixtureUrl("recovery-auto-ready", theme));
+    const card = page.getByTestId("unfinished-card");
+    await expect(card).toHaveAttribute("data-kind", "ready");
+    await card.getByTestId("unfinished-finish").click();
+    await authorize(page);
+    await expect(card).toHaveAttribute("data-kind", "done");
+    await fontsReady(page);
+    await expect(card).toHaveScreenshot(`${theme}-unfinished-card-recovery-auto-finished.png`, SHOT);
+  });
   test(`visual unfinished-sheet recovery-unsupported ${theme}`, async ({ page }) => {
     await page.clock.setFixedTime(FIXTURE_NOW);
     await page.goto(fixtureUrl("recovery-unsupported", theme));
@@ -1456,6 +1559,26 @@ const approveConnect = async (page: Page) => {
 const CONNECT: Record<string, { outcome: ConnectOutcome; returnsTo?: string | null; extra?: string; reach: (page: Page) => Promise<unknown> }> = {
   sheet: { outcome: "ok", reach: quoted },
   "sheet-end": { outcome: "ok", reach: async (page) => (await quoted(page), page.getByTestId("connect-approve").scrollIntoViewIfNeeded()) },
+  "expiry-custom": {
+    outcome: "ok",
+    reach: async (page) => {
+      await quoted(page);
+      await page.getByTestId("connect-expiry-preset-custom").click();
+      await page.getByTestId("connect-expiry-date").fill("2026-11-20");
+      await quoted(page);
+      await page.getByTestId("connect-approve").scrollIntoViewIfNeeded();
+    },
+  },
+  "expiry-error": {
+    outcome: "ok",
+    reach: async (page) => {
+      await quoted(page);
+      await page.getByTestId("connect-expiry-preset-custom").click();
+      await page.getByTestId("connect-expiry-date").fill("2027-10-07");
+      await page.getByTestId("connect-expiry-problem").waitFor();
+      await page.getByTestId("connect-approve").scrollIntoViewIfNeeded();
+    },
+  },
   done: { outcome: "ok", reach: async (page) => (await approveConnect(page), page.getByTestId("connect-done").waitFor()) },
   "sheet-mainnet": { outcome: "ok", extra: "&network=mainnet", reach: quoted },
   "sheet-end-mainnet": {
@@ -1521,14 +1644,14 @@ const CONNECTED_APPS: Record<string, { scenario: string; extra?: string; reach: 
     scenario: "dashpay-connected-apps",
     reach: async (page) => {
       await page.getByTestId("connected-app-row").first().getByTestId("connected-app-disconnect").click();
-      await page.getByTestId("disconnect-fee").filter({ hasText: "in credits." }).waitFor();
+      await page.getByTestId("disconnect-fee").filter({ hasText: "DASH." }).waitFor();
     },
   },
   passphrase: {
     scenario: "dashpay-connected-apps",
     reach: async (page) => {
       await page.getByTestId("connected-app-row").first().getByTestId("connected-app-disconnect").click();
-      await page.getByTestId("disconnect-fee").filter({ hasText: "in credits." }).waitFor();
+      await page.getByTestId("disconnect-fee").filter({ hasText: "DASH." }).waitFor();
       await page.getByTestId("disconnect-confirm").click();
       await page.getByTestId("grant-sheet-field").waitFor();
     },
@@ -1537,7 +1660,7 @@ const CONNECTED_APPS: Record<string, { scenario: string; extra?: string; reach: 
     scenario: "dashpay-connected-apps",
     reach: async (page) => {
       await page.getByTestId("connected-app-row").first().getByTestId("connected-app-disconnect").click();
-      await page.getByTestId("disconnect-fee").filter({ hasText: "in credits." }).waitFor();
+      await page.getByTestId("disconnect-fee").filter({ hasText: "DASH." }).waitFor();
       await page.evaluate(() => {
         window.__dwFixture!.world.disconnectOutcome = "notConfirmed";
       });
@@ -1550,7 +1673,7 @@ const CONNECTED_APPS: Record<string, { scenario: string; extra?: string; reach: 
     scenario: "dashpay-connected-apps",
     reach: async (page) => {
       await page.getByTestId("connected-app-row").first().getByTestId("connected-app-disconnect").click();
-      await page.getByTestId("disconnect-fee").filter({ hasText: "in credits." }).waitFor();
+      await page.getByTestId("disconnect-fee").filter({ hasText: "DASH." }).waitFor();
       await page.getByTestId("disconnect-confirm").click();
       await authorize(page);
       await page.getByTestId("connected-apps-done").waitFor();
@@ -1569,6 +1692,35 @@ for (const theme of THEMES) {
       await reach(page);
       await page.mouse.move(0, 0);
       await shoot(page, `connected-apps-${name}`, theme);
+    });
+  }
+}
+
+// "Connect an app" entry sheet: empty, pasted valid link, and invalid-link error.
+const CONNECT_ENTRY: Record<string, (page: Page) => Promise<unknown>> = {
+  empty: async (page) => {
+    await page.getByTestId("connect-app-no-return").waitFor();
+  },
+  pasted: async (page) => {
+    await page.getByTestId("connect-app-input").fill("dashpay://connect?v=2&fixture=1");
+    await expect(page.getByTestId("connect-app-submit")).toBeEnabled();
+  },
+  error: async (page) => {
+    await page.getByTestId("connect-app-input").fill("https://example.com/not-a-connect-link");
+    await page.getByTestId("connect-app-submit").click();
+    await page.getByTestId("connect-app-error").waitFor();
+  },
+};
+
+for (const theme of THEMES) {
+  for (const [name, reach] of Object.entries(CONNECT_ENTRY)) {
+    test(`visual connect-entry-${name} ${theme}`, async ({ page }) => {
+      await openIdentities(page, "dashpay-connected-apps", theme);
+      await page.getByTestId("connected-apps-connect").click();
+      await page.getByTestId("connect-app-sheet").waitFor();
+      await reach(page);
+      await page.mouse.move(0, 0);
+      await shoot(page, `connect-entry-${name}`, theme);
     });
   }
 }

@@ -2299,12 +2299,13 @@ fn test_a_mined_rival_of_a_participants_input_offers_no_resend() {
     assert_eq!(f.locked(0), held, "nothing released");
 }
 
-/// #954: a rival in a block above the ChainLock that the header chain has
-/// since replaced holds the resend only until a ChainLock covers that
-/// height; the abandon stays offered meanwhile.
-#[test]
-fn test_a_replaced_rival_block_holds_the_resend_until_a_chainlock_covers_it() {
-    let f = fx(3, true);
+/// #954, #967 (item 3): a rival in a block above the ChainLock that the
+/// header chain has since replaced shows no progress: the recovery lists
+/// its actions at once, as once a ChainLock covers that height, and the
+/// abandon stays offered. With `restart`, the history reloads the rival in
+/// that block after a restart. Nothing is released either way.
+fn assert_a_replaced_rival_block_above_the_chainlock_shows_no_progress(restart: bool) {
+    let mut f = fx(3, true);
     let id = three_approved(&f);
     f.both_signed(&id);
     f.net.reject_next();
@@ -2322,15 +2323,42 @@ fn test_a_replaced_rival_block_holds_the_resend_until_a_chainlock_covers_it() {
     f.chainlock(59);
     f.session.hub.tracker().set_chainlock_height(59);
     f.mine(foreign_spend(&[coin], 7), 60);
+    if restart {
+        let mined = f.seam.shared_mined.lock().unwrap().clone();
+        let list = f.seam.list.lock().unwrap().clone();
+        f.restart();
+        *f.seam.shared_mined.lock().unwrap() = mined;
+        *f.seam.list.lock().unwrap() = list;
+        f.session.hub.tracker().set_chainlock_height(59);
+        f.spv(true, 1);
+    }
     let replaced = dashcore::BlockHash::from_byte_array([0x60; 32]);
     f.forks.lock().unwrap().insert(60, replaced);
     f.tip(61);
     let s = f.session_of(0, &id);
-    assert_eq!((s.stage, s.next), (SharedStage::Sent, SharedNext::Nothing));
+    assert_eq!(
+        (s.stage, s.next, &s.recovery.settlement),
+        (SharedStage::Sent, SharedNext::Wait, &Settlement::None),
+        "no progress from a replaced block"
+    );
     assert!(s.abandonable, "the abandon stays offered");
-    assert_stage(f.send(0, &id, 400 * COIN + FEE).unwrap_err(), "conflicting");
+    f.follow();
+    assert_eq!(f.locked(0), held, "nothing released");
+    let sent = f.net.sent().len();
+    f.send(0, &id, 400 * COIN + FEE).unwrap();
+    assert_eq!(f.net.sent().len(), sent + 1, "the saved bytes resend");
     f.chainlock(61);
     let s = f.session_of(0, &id);
     assert_eq!((s.stage, s.next), (SharedStage::Sent, SharedNext::Wait));
     assert!(s.abandonable);
+}
+
+#[test]
+fn test_a_replaced_rival_block_above_the_chainlock_shows_no_progress() {
+    assert_a_replaced_rival_block_above_the_chainlock_shows_no_progress(false);
+}
+
+#[test]
+fn test_a_replaced_rival_block_above_the_chainlock_shows_no_progress_after_a_restart() {
+    assert_a_replaced_rival_block_above_the_chainlock_shows_no_progress(true);
 }

@@ -58,9 +58,38 @@ export interface RecoveryWorld {
   checks: number;
   /** The txids of listed locks Platform already took: their apply is answered already used. */
   consumed: string[];
+  /** The engine's background check of restored transfers (`unfinished_auto`), when set: the first
+   * complete list read starts it and says it runs (`checking`); `afterMs` later it ends. Then a
+   * restored checking lock in `consumed` leaves the list, one in `unreadable` stays checking (the
+   * network gave no answer), and any other reads ready. `afterMs: null`: it never ends. */
+  autoCheck: AutoCheck | null;
 }
 
-export const newRecoveryWorld = (): RecoveryWorld => ({ locks: [], complete: true, unread: [], failures: 0, checksBeforeApply: null, checks: 0, consumed: [] });
+export interface AutoCheck {
+  unreadable: string[];
+  afterMs: number | null;
+  started: boolean;
+}
+
+export const newRecoveryWorld = (): RecoveryWorld => ({ locks: [], complete: true, unread: [], failures: 0, checksBeforeApply: null, checks: 0, consumed: [], autoCheck: null });
+
+/** `n` locks a restore read back from the chain, each reading checking: every fifth one an "Add from
+ * Dash wallet" lock, the rest Core → Shielded. */
+export const restoredMany = (n: number): UnfinishedLock[] =>
+  Array.from({ length: n }, (_, i) => (i % 5 === 4 ? restoredFundLock(i + 1, 10_000_000 + i * 100_000, "checking") : restoredLock(i + 1, 10_000_000 + i * 100_000, "checking")));
+
+/** The background check ends: what Platform's proved state showed of each restored checking lock. */
+function endAutoCheck(ctx: Ctx, walletId: string) {
+  const r = ctx.world.pending.recovery;
+  const a = r.autoCheck;
+  if (!a) return;
+  r.autoCheck = null;
+  const checked = (l: UnfinishedLock) => l.origin === "restored" && l.state === "checking";
+  const answered = (l: UnfinishedLock) => checked(l) && !a.unreadable.includes(l.txid);
+  r.locks = r.locks.filter((l) => !(answered(l) && r.consumed.includes(l.txid))).map((l) => (answered(l) ? { ...l, state: "ready" as const } : l));
+  announce(ctx, walletId, "shielded");
+  announce(ctx, walletId, "platformAddress");
+}
 
 /** A restored Core → Shielded lock for a scenario. */
 export const restoredLock = (n: number, duffs: number, state: UnfinishedLock["state"] = "ready"): UnfinishedLock => ({
@@ -165,7 +194,12 @@ export const RECOVERY_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
   unfinished_transfers: ({ walletId }: { walletId: string }, ctx: Ctx): UnfinishedTransfers => {
     wallet(ctx.world, walletId);
     const r = ctx.world.pending.recovery;
-    return { locks: r.locks.filter((l) => !r.unread.includes(l.kind)), complete: r.complete, unread: r.unread };
+    const a = r.autoCheck;
+    if (a && r.complete && !a.started) {
+      a.started = true;
+      if (a.afterMs !== null) setTimeout(() => endAutoCheck(ctx, walletId), a.afterMs);
+    }
+    return { locks: r.locks.filter((l) => !r.unread.includes(l.kind)), complete: r.complete, unread: r.unread, checking: a?.started === true };
   },
   finish_transfer: ({ walletId, kind, txid, vout, grant }: { walletId: string; kind: LockKind; txid: string; vout: number; grant: string }, ctx: Ctx): LockFinish => {
     wallet(ctx.world, walletId);

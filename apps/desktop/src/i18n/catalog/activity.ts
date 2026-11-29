@@ -24,7 +24,7 @@ export const activity = {
     settledChild:
       "This transaction can't be abandoned because a later transaction that depends on it is already locked or confirmed.",
     platformFunding:
-      "This payment can't be abandoned, because it pays for a Platform transfer, credit top-up or username registration that hasn't finished. DashPay Desktop sends it again until that finishes.",
+      "This payment can't be abandoned, because it pays for a Platform transfer, Platform top-up or username registration that hasn't finished. DashPay Desktop sends it again until that finishes.",
     /** A saved transaction of {wallet} doesn't read; more than one wallet is open. */
     recordUnreadable:
       "DashPay Desktop can't read one of the transaction records in {wallet}, so Abandon and Remove Unconfirmed are unavailable in every wallet until it's fixed. To fix it, you'll remove {wallet} and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in {settings} ▸ {walletTab}, remove {wallet} and restore it with {addWallet} and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove Unconfirmed in any wallet.",
@@ -109,6 +109,8 @@ export const activity = {
     copyAddress: "Copy address",
     /** A Platform payment that may still go through: its way out moves the same funds to the Dash wallet. */
     moveToCore: "Move to Dash wallet",
+    /** A generic pending Shielded payment or move awaiting confirmation (not a held refusal). */
+    pendingShieldedSpend: "Don't send it again: Activity shows it until it's confirmed.",
     /** A Shielded payment Platform refused when it was sent. */
     refusal: {
       /** Its funds ({amount}) stay held until DashPay Desktop proves it can no longer go through. */

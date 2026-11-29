@@ -6,7 +6,7 @@ import type { LaunchInfo } from "../api/generated/LaunchInfo";
 import type { TxRow } from "../api/generated/TxRow";
 import type { WalletSummary } from "../api/generated/WalletSummary";
 import { closeWalletGate, forgetWalletContent, lockGeneration, useWalletGateClosed } from "../api/lockGate";
-import { useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useOpenNetwork, useRestoreStatus, useSyncStatus, useWallets } from "../api/queries";
+import { useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
 import { useSyncItems } from "../api/syncItems";
 import { DashButton, DashLogo } from "../components/basics";
 import { EMPTY, walletListGate, walletReadyToOpen } from "../components/emptyStates";
@@ -15,7 +15,7 @@ import { SwitchingCard } from "../components/networkPicker";
 import { SheetLayer, useLayeredSheet } from "../components/sheet";
 import { chipState, Sidebar, sidebarJoins, StatusBar, Toolbar } from "../components/shell";
 import { showShellToast, ToastHost } from "../components/toast";
-import { takeSwitchNote } from "../network/switch";
+import { bootAgain, takeSwitchNote } from "../network/switch";
 import { ForgotPassphraseSheet } from "../screens/ForgotPassphrase";
 import { LockScreen, UnlockSheet } from "../screens/LockScreen";
 import { Onboarding } from "../screens/Onboarding";
@@ -172,6 +172,7 @@ function WalletChrome({
   const sync = useSyncStatus();
   useHistoryGapReads(sync.raw?.running === true, (wallets.data ?? []).map((w) => `${w.walletId}:${w.birthHeight}`).join(","));
   const dashpay = useDashPayShell(wallet?.walletId);
+  const walletDashPay = useWalletDashPayInfoMap((wallets.data ?? []).map((w) => w.walletId));
   const registration = useStatusRegistration(wallet?.walletId, dashpay.status);
   const open = (row: TxRow) => ui.set({ detail: row.txid });
 
@@ -243,6 +244,7 @@ function WalletChrome({
             wallets={wallets.data ?? []}
             wallet={wallet}
             chip={chipState(dashpay.status, dashpay.main, registration)}
+            walletDashPay={walletDashPay}
             unread={unread}
             canLock={canLock}
             onLock={onLock}
@@ -425,7 +427,7 @@ function Shell() {
           walletId={connectWallet.walletId}
           linkId={connect.linkId}
           returnsTo={connect.returnsTo}
-          network={network.dirName}
+          network={network}
           onClose={closeConnect}
         />
       )}
@@ -473,10 +475,14 @@ export function App() {
   // A network switch covers every page, onboarding and the lock screen until the page boots again
   // or the switch is refused; what is under its card takes no input (row 74).
   const switching = useUi((s) => s.switching) !== null;
+  const switchRefusal = useUi((s) => s.switchRefusal);
   return (
     <div className="app" data-testid="app-shell">
       <div className="app-under-switch" inert={switching || restartRequired}>
-        {network.isSuccess ? (
+        {switchRefusal ? (
+          <StoreRefusalScreen refusal={switchRefusal.refusal} recoveryNetwork={switchRefusal.network} retrying={false}
+            onReopen={() => void bootAgain()} onBack={() => void bootAgain()} />
+        ) : network.isSuccess ? (
           <Shell />
         ) : (
           <Splash error={network.isError ? openFailure(network.error) : null} retrying={network.isFetching} onRetry={() => void network.refetch()} />

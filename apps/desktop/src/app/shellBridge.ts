@@ -171,10 +171,47 @@ export function applyLink(route: LinkRoute) {
 }
 
 /** Routes a typed or dropped link (File ▸ Open URI…, a drop on the window, QT-019) as a clicked one
- * is, and opens it: why it did not open, or `null` when it did. A refusal of the call is said too. */
-export async function openLinkText(backend: Pick<Backend, "routeLink">, network: string, text: string): Promise<string | null> {
+ * is, and opens it: why it did not open, or `null` when it did. A refusal of the call is said too.
+ * When `only` is `"appConnect"`, only an App Connect sign-in request opens; any other link returns
+ * an inline error without opening or stashing it. */
+function isInvitationLink(text: string, depth = 0): boolean {
+  const trimmed = text.trim();
+  if (/^dashpay:\/\/invite(?:[/?#]|$)/i.test(trimmed)) return true;
+  if (depth >= 2) return false;
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return false;
+  const host = url.hostname.toLowerCase();
+  if (host === "invitations.dashpay.io") return url.pathname.replace(/\/$/, "") === "/applink";
+  const onelink = ["onelink.me", "appsflyersdk.com", "appsflyer.com"].some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+  return onelink && [...url.searchParams.values()].some((value) => isInvitationLink(value, depth + 1));
+}
+
+export async function openLinkText(
+  backend: Pick<Backend, "routeLink">,
+  network: string,
+  text: string,
+  options?: { only?: "appConnect" },
+): Promise<string | null> {
+  if (options?.only === "appConnect" && isInvitationLink(text)) {
+    return t("dashpay.connect.entry.notConnectLink");
+  }
   try {
     const route = await backend.routeLink(network, text);
+    if (options?.only === "appConnect") {
+      if (route.kind === "appConnect") {
+        applyLink(route);
+        return null;
+      }
+      if (route.kind === "rejected" && (route.reason.kind === "connect" || route.reason.kind === "tooLong")) {
+        return linkProblem(route);
+      }
+      return t("dashpay.connect.entry.notConnectLink");
+    }
     const why = linkProblem(route);
     if (!why) applyLink(route);
     return why;

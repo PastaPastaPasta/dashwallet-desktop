@@ -56,7 +56,7 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
     await expect(page.getByTestId("source-detail-amount")).toContainText("0.1");
     await expect(page.getByTestId("source-detail-status")).toHaveText("Confirmed");
     await expect(page.getByTestId("source-detail-address")).toContainText("Platform address");
-    await expect(page.getByTestId("source-detail-address")).toContainText("tdash1q8u4e2c7y5v9nmp3dfz0ht6l2wrk8s4xj7ga5c9e3v0u6y2pnt4qk5m8zr");
+    await expect(page.getByTestId("source-detail-address").locator("bdi[title]")).toHaveAttribute("title", "tdash1q8u4e2c7y5v9nmp3dfz0ht6l2wrk8s4xj7ga5c9e3v0u6y2pnt4qk5m8zr");
     await expect(page.getByTestId("source-detail-block")).toHaveCount(0);
   });
 
@@ -91,7 +91,7 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
       for (const [id, shown] of [["pm-exit2", 1], ["pm-exit1", 0], ["pm-move", 1], ["pm-old", 0]] as const)
         await expect(page.locator(`button[data-txid="platform:moveToCore:${id}:unknown"] .tx-row-amount`)).toHaveCount(shown);
       // The top-up that did not land is not part of the doubt.
-      await expect(page.locator('button[data-txid="platform:toIdentity:pt-topup"]')).toContainText("Credit top-up from Platform");
+      await expect(page.locator('button[data-txid="platform:toIdentity:pt-topup"]')).toContainText("Platform top-up");
       await page.screenshot({ path: test.info().outputPath(`${theme}-activity-settled-unknown.png`), animations: "disabled", caret: "hide" });
 
       await page.locator('button[data-txid="platform:moveToCore:pm-old:unknown"]').click();

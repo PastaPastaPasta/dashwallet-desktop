@@ -9,6 +9,7 @@ use key_wallet::bip32::DerivationPath;
 
 use super::*;
 use crate::platform::lease::FlowOutcome;
+use crate::platform::unfinished_auto as auto;
 use crate::platform::unfinished_conformance::{self as conformance, End, Rig};
 use crate::platform::unfinished_locks::{
     self as locks, KindLock, LockFinish, LockKind, LockKindId, LockOrigin, Mark, Marks, Minimum,
@@ -1545,4 +1546,335 @@ fn an_earlier_versions_unproved_report_no_longer_hides_a_shield_lock() {
     rig.next(End::AlreadyConsumed);
     assert_eq!(rig.finish(at).0.unwrap(), LockFinish::ReportedUsed);
     assert!(rig.list().unwrap().is_empty(), "off the card once proved");
+}
+
+/// The background check over `lib`: every due lock read, one at a time.
+fn check_all(fx: &Fixture, lib: &Arc<FakeShielded>) -> Vec<(OutPoint, SpentRead)> {
+    let wallet = fx.wallet;
+    run(fx, lib, move |s, lib| async move {
+        let checks = s.platform.auto_checks.of(wallet, LockKindId::Shielded);
+        auto::check_all(&ShieldLocks::new(&s, wallet, &*lib), &checks).await
+    })
+}
+
+/// The restored locks the background check would read now.
+fn due(fx: &Fixture, lib: &Arc<FakeShielded>) -> Vec<OutPoint> {
+    let wallet = fx.wallet;
+    run(fx, lib, move |s, lib| async move {
+        let checks = s.platform.auto_checks.of(wallet, LockKindId::Shielded);
+        auto::due(&ShieldLocks::new(&s, wallet, &*lib), &checks).await
+    })
+}
+
+fn used_marks(fx: &Fixture, lib: &Arc<FakeShielded>) -> HashSet<OutPoint> {
+    let wallet = fx.wallet;
+    run(fx, lib, move |s, lib| async move {
+        ShieldLocks::new(&s, wallet, &*lib).reported_locks().await
+    })
+}
+
+fn restored(n: u8, lib: &FakeShielded, read: SpentRead) -> OutPoint {
+    let at = lock(n, LockStatus::RecoveredFromChain).outpoint;
+    lib.spent_reads.lock().unwrap().insert(at, read);
+    at
+}
+
+/// After a restore, every restored lock reads Checking until Platform's
+/// proved state is read. When it proves them all used, the background check
+/// drops every one, signing and applying nothing: nothing is left to list,
+/// so Home has no card.
+#[test]
+fn the_background_check_drops_every_restored_lock_platform_proves_used() {
+    let fx = Fixture::new(0);
+    let locks: Vec<_> = (1..=6)
+        .map(|n| lock(n, LockStatus::RecoveredFromChain))
+        .collect();
+    let lib = Arc::new(FakeShielded {
+        locks: locks.clone(),
+        ..FakeShielded::default()
+    });
+    for l in &locks {
+        (lib.spent_reads.lock().unwrap()).insert(l.outpoint, SpentRead::Consumed);
+    }
+    assert_eq!(
+        state_of(&fx, &lib),
+        vec![(LockOrigin::Restored, UnfinishedState::Checking); 6]
+    );
+    assert_eq!(due(&fx, &lib).len(), 6);
+
+    let read = check_all(&fx, &lib);
+    assert_eq!(read.len(), 6);
+    assert!(read.iter().all(|(_, r)| *r == SpentRead::Consumed));
+    assert!(listed(&fx, &lib).unwrap().is_empty(), "no card");
+    assert!(due(&fx, &lib).is_empty(), "nothing left to check");
+    assert!(lib.applied.lock().unwrap().is_empty(), "nothing applied");
+    assert!(lib.settles.lock().unwrap().is_empty(), "settled nowhere");
+    assert_eq!(
+        used_marks(&fx, &lib),
+        locks.iter().map(|l| l.outpoint).collect::<HashSet<_>>()
+    );
+    assert_eq!(lib.spent_asked.lock().unwrap().len(), 6, "one read each");
+
+    let checks =
+        fx.s.platform
+            .auto_checks
+            .of(fx.wallet, LockKindId::Shielded);
+    checks.age(auto::RECHECK_AFTER);
+    assert!(
+        checks.next_wakeup() >= auto::PACE,
+        "expired remembered answers must not schedule a zero-delay pass"
+    );
+}
+
+/// Used, unused and unchecked restored locks together: only the unresolved
+/// ones are listed (the proved unused one Ready, to finish; the one with no
+/// proved answer Checking, for Check again), and the used one never is.
+/// This device's own recovered lock is not the check's: it is never read.
+/// Both answers are read again once they are old.
+#[test]
+fn the_background_check_lists_only_what_is_unresolved() {
+    let fx = Fixture::new(0);
+    let own = lock(4, LockStatus::RecoveredFromChain);
+    let lib = Arc::new(FakeShielded {
+        locks: vec![
+            lock(1, LockStatus::RecoveredFromChain),
+            lock(2, LockStatus::RecoveredFromChain),
+            lock(3, LockStatus::RecoveredFromChain),
+            own.clone(),
+        ],
+        own: Some(HashSet::from([own.outpoint.txid])),
+        ..FakeShielded::default()
+    });
+    let used = restored(1, &lib, SpentRead::Consumed);
+    let unused = restored(2, &lib, SpentRead::Unspent);
+    let failed = restored(3, &lib, SpentRead::Unread);
+
+    let read = check_all(&fx, &lib);
+    assert_eq!(
+        read,
+        [
+            (used, SpentRead::Consumed),
+            (unused, SpentRead::Unspent),
+            (failed, SpentRead::Unread),
+        ]
+    );
+    let listed = listed(&fx, &lib).unwrap();
+    let at = |l: &UnfinishedLock| OutPoint::new(l.txid.parse().unwrap(), l.vout);
+    assert_eq!(
+        (listed.iter())
+            .map(|l| (at(l), l.origin, l.state))
+            .collect::<Vec<_>>(),
+        [
+            (unused, LockOrigin::Restored, UnfinishedState::Ready),
+            (failed, LockOrigin::Restored, UnfinishedState::Checking),
+            (
+                own.outpoint,
+                LockOrigin::ThisDevice,
+                UnfinishedState::Checking
+            ),
+        ]
+    );
+    assert!(!lib.spent_asked.lock().unwrap().contains(&own.outpoint));
+    assert!(due(&fx, &lib).is_empty(), "both answers are fresh");
+    assert_eq!(used_marks(&fx, &lib), HashSet::from([used]));
+
+    (fx.s.platform.auto_checks)
+        .of(fx.wallet, LockKindId::Shielded)
+        .age(auto::RECHECK_AFTER);
+    assert_eq!(
+        due(&fx, &lib),
+        [unused, failed],
+        "old answers are read again"
+    );
+    assert_eq!(
+        state_of(&fx, &lib)[0],
+        (LockOrigin::Restored, UnfinishedState::Checking),
+        "an old unused answer no longer reads Ready"
+    );
+}
+
+/// A check with no proved answer keeps the lock held as before: Checking,
+/// recorded nowhere, its value counted nowhere. Check again is its way out:
+/// it reads Platform again, before any lease, and once Platform proves the
+/// lock used it leaves the list.
+#[test]
+fn a_failed_check_keeps_the_lock_held_with_check_again() {
+    let fx = Fixture::new(0);
+    let lib = Arc::new(FakeShielded {
+        locks: vec![lock(1, LockStatus::RecoveredFromChain)],
+        ..FakeShielded::default()
+    });
+    let at = restored(1, &lib, SpentRead::Unread);
+    assert_eq!(check_all(&fx, &lib), [(at, SpentRead::Unread)]);
+    assert_eq!(
+        state_of(&fx, &lib),
+        [(LockOrigin::Restored, UnfinishedState::Checking)]
+    );
+    assert!(used_marks(&fx, &lib).is_empty());
+    assert!(lib.settles.lock().unwrap().is_empty());
+
+    let (again, begun) = finish(&fx, &lib, at);
+    assert_eq!(again.unwrap(), LockFinish::Checking);
+    assert!(!begun, "no lease while Platform gives no proved answer");
+    assert!(lib.applied.lock().unwrap().is_empty());
+
+    lib.spent_reads
+        .lock()
+        .unwrap()
+        .insert(at, SpentRead::Consumed);
+    let (again, begun) = finish(&fx, &lib, at);
+    assert_eq!(again.unwrap(), LockFinish::ReportedUsed);
+    assert!(!begun);
+    assert!(listed(&fx, &lib).unwrap().is_empty());
+}
+
+/// While Platform gives no proved answer, the background check stops after
+/// three reads in a row: the locks it did not read stay Checking with Check
+/// again at once, instead of waiting behind a read each.
+#[test]
+fn the_background_check_stops_after_three_unanswered_reads() {
+    let fx = Fixture::new(0);
+    let lib = Arc::new(FakeShielded {
+        locks: (1..=5)
+            .map(|n| lock(n, LockStatus::RecoveredFromChain))
+            .collect(),
+        ..FakeShielded::default()
+    });
+    for n in 1..=5 {
+        restored(n, &lib, SpentRead::Unread);
+    }
+    let read = check_all(&fx, &lib);
+    assert_eq!(read.len(), auto::UNREAD_IN_A_ROW as usize);
+    assert_eq!(lib.spent_asked.lock().unwrap().len(), 3, "two never read");
+    assert!(due(&fx, &lib).is_empty());
+    assert_eq!(
+        state_of(&fx, &lib),
+        vec![(LockOrigin::Restored, UnfinishedState::Checking); 5]
+    );
+    assert!(used_marks(&fx, &lib).is_empty());
+}
+
+/// A check stopped part way (the app closed) resumes after a restart with
+/// what it had not read: a lock it found used is not read again, and a lock
+/// finished after it is read by neither check nor applied twice.
+#[test]
+fn an_interrupted_check_resumes_after_a_restart_without_redoing_any() {
+    let mut fx = Fixture::new(0);
+    let lib = Arc::new(FakeShielded {
+        locks: (1..=3)
+            .map(|n| lock(n, LockStatus::RecoveredFromChain))
+            .collect(),
+        ..FakeShielded::default()
+    });
+    let a = restored(1, &lib, SpentRead::Consumed);
+    let b = restored(2, &lib, SpentRead::Consumed);
+    let c = restored(3, &lib, SpentRead::Unspent);
+    let wallet = fx.wallet;
+    let first = run(&fx, &lib, move |s, lib| async move {
+        let checks = s.platform.auto_checks.of(wallet, LockKindId::Shielded);
+        auto::check_next(&ShieldLocks::new(&s, wallet, &*lib), &checks).await
+    });
+    assert_eq!(first, Some((a, SpentRead::Consumed)));
+
+    reopen(&mut fx, &lib);
+    assert_eq!(due(&fx, &lib), [b, c], "the used lock is kept across it");
+    assert_eq!(
+        check_all(&fx, &lib),
+        [(b, SpentRead::Consumed), (c, SpentRead::Unspent)]
+    );
+    assert_eq!(*lib.spent_asked.lock().unwrap(), [a, b, c]);
+    assert_eq!(
+        state_of(&fx, &lib),
+        [(LockOrigin::Restored, UnfinishedState::Ready)]
+    );
+
+    answer(&lib, Ok(Applied::Done));
+    assert_eq!(finish(&fx, &lib, c).0.unwrap(), LockFinish::Applied);
+    reopen(&mut fx, &lib);
+    assert!(due(&fx, &lib).is_empty());
+    assert!(check_all(&fx, &lib).is_empty());
+    assert_eq!(*lib.applied.lock().unwrap(), [c], "applied once");
+    assert_eq!(*lib.settles.lock().unwrap(), [c.txid]);
+    assert!(listed(&fx, &lib).unwrap().is_empty());
+}
+
+/// A manual Check again racing the background check never finishes a lock
+/// twice, in either order: both run under the kind's wallet lock, the check
+/// reads the lock's standing again there and applies nothing, and the
+/// finish reads Platform before it applies. A lock Platform proves used is
+/// applied by neither.
+#[test]
+fn check_again_racing_the_background_check_finishes_each_lock_once() {
+    let fx = Fixture::new(0);
+    let rounds: Vec<_> = (1..=8)
+        .map(|n| lock(n, LockStatus::RecoveredFromChain))
+        .collect();
+    let lib = Arc::new(FakeShielded {
+        locks: rounds.clone(),
+        ..FakeShielded::default()
+    });
+    let wallet = fx.wallet;
+    for (i, l) in rounds.iter().enumerate() {
+        let at = l.outpoint;
+        let used = i % 4 == 3;
+        let read = if used {
+            SpentRead::Consumed
+        } else {
+            SpentRead::Unspent
+        };
+        lib.spent_reads.lock().unwrap().insert(at, read);
+        if !used {
+            answer(&lib, Ok(Applied::Done));
+        }
+        let grant = shield_grant(&fx, 1);
+        let begun = Arc::new(AtomicBool::new(false));
+        let asked = Arc::clone(&begun);
+        let first_check = i % 2 == 0;
+        let (finished, _) = run(&fx, &lib, move |s, lib| async move {
+            let checks = s.platform.auto_checks.of(wallet, LockKindId::Shielded);
+            let kind = ShieldLocks::new(&s, wallet, &*lib);
+            let manual = ShieldLocks::new(&s, wallet, &*lib);
+            let check = async {
+                if !first_check {
+                    tokio::task::yield_now().await;
+                }
+                auto::check_next(&kind, &checks).await
+            };
+            let again = async {
+                if first_check {
+                    tokio::task::yield_now().await;
+                }
+                locks::finish(&manual, at, lease_of(&s, wallet, grant, asked)).await
+            };
+            let (checked, finished) = tokio::join!(check, again);
+            (finished, checked)
+        });
+        let expected = if used {
+            LockFinish::ReportedUsed
+        } else {
+            LockFinish::Applied
+        };
+        assert_eq!(finished.unwrap(), expected, "round {i}");
+        let applied = lib.applied.lock().unwrap().clone();
+        assert_eq!(
+            applied.iter().filter(|x| **x == at).count(),
+            usize::from(!used),
+            "round {i}: applied at most once"
+        );
+        assert_eq!(begun.load(Ordering::SeqCst), !used, "round {i}");
+        assert!(
+            !listed(&fx, &lib)
+                .unwrap()
+                .iter()
+                .any(|x| x.txid == at.txid.to_string()),
+            "round {i}: finished"
+        );
+    }
+    assert!(due(&fx, &lib).is_empty());
+    assert!(check_all(&fx, &lib).is_empty(), "nothing left to read");
+    assert_eq!(
+        lib.applied.lock().unwrap().len(),
+        6,
+        "each unused lock once"
+    );
 }

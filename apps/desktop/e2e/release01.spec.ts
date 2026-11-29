@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { contrast } from "./contrast";
-import { authorize, fixtureUrl, fontsReady, moveFromPlatform, openTransfer, platformMoveWhy, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, moveFromPlatform, openTransfer, platformMoveWhy, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // The 0.1 release's renderer pieces on the fixture backend: the first-run notice, the network
 // choice, Export CSV, Show Masternodes, the Experimental label and Home's three-pool balance.
@@ -284,6 +284,34 @@ test.describe("network choice", () => {
   type Knobs = NonNullable<NonNullable<Window["__dwFixture"]>["world"]["networkSwitch"]>;
   const setKnobs = (page: Page, knobs: Knobs) => page.evaluate((k) => void (window.__dwFixture!.world.networkSwitch = k), knobs);
 
+  for (const theme of THEMES) {
+    test(`a damaged switch target offers recovery for that network (${theme})`, async ({ page }) => {
+      const errors = await open(page, "no-wallet-mainnet", theme);
+      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "true");
+      await setKnobs(page, { damaged: "testnet" });
+      const testnet = page.getByTestId("onboarding-network-testnet");
+      await testnet.click();
+      const refusal = page.getByTestId("store-refused");
+      await expect(refusal).toContainText("/home/user/.local/share/dashwallet/testnet");
+      await expect(page.getByTestId("onboarding-welcome")).toHaveCount(0);
+      expect(await activeNetwork(page)).toBe("mainnet");
+      await shot(page, `${theme}-damaged-switch`);
+
+      await refusal.getByRole("button", { name: "Back", exact: true }).click();
+      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "true");
+      await testnet.click();
+      await refusal.getByRole("button", { name: "Set up from recovery phrase" }).click();
+      await expect(page.getByTestId("recover-confirm")).toContainText("/home/user/.local/share/dashwallet/testnet");
+      await shot(page, `${theme}-damaged-switch-confirm`);
+      await page.getByTestId("recover-confirm-confirm").click();
+      await expect.poll(() => activeNetwork(page)).toBe("testnet");
+      await expect(page.getByTestId("onboarding-restore")).toBeVisible();
+      await expect(page.getByTestId("onboarding-create")).toHaveCount(0);
+      await shot(page, `${theme}-damaged-switch-recovery`);
+      expect(errors).toEqual([]);
+    });
+  }
+
   test("Welcome offers the choice, mainnet or testnet", async ({ page }) => {
     await open(page, "no-wallet");
     await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-pressed", "true");
@@ -396,7 +424,7 @@ test.describe("network choice", () => {
     await mainnet.click();
     await page.getByTestId("network-switch-confirm").click();
     await expect(page.getByTestId("settings-network-choice-problem")).toHaveText(
-      "Wait for the payment, username registration and credit top-up to finish, or stop mixing, before switching networks.",
+      "Wait for the payment, username registration and Platform top-up to finish, or stop mixing, before switching networks.",
     );
     expect(await across()).toEqual(before);
     await expect(page.getByTestId("network-switching")).toHaveCount(0);
@@ -696,7 +724,7 @@ test.describe("Export CSV", () => {
     await failSave(true);
     await page.getByTestId("tx-export-csv").click();
     await expect(alert).toContainText("The history could not be exported.");
-    await page.getByTestId("toolbar-wallet-picker").selectOption({ index: 1 });
+    await selectWallet(page, { index: 1 });
     await expect(alert).toHaveCount(0);
   });
 
@@ -903,13 +931,10 @@ test.describe("Move to Dash wallet", () => {
     await moveFromPlatform(page);
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("Not confirmed yet");
-    await expect(page.getByTestId("platform-move-outcome-text")).toContainText("Do not move again");
-    // Dismissed, it stays in Transfer: the warning, and "View in Activity" in place of "Move". Home has no card.
-    await page.getByTestId("platform-move-done").click();
+    await expect(page.locator(".toast")).toHaveText("Sending…");
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     await expect(page.getByTestId("platform-card")).toHaveCount(0);
-    expect(await platformMoveWhy(page)).toContain("Do not move again");
+    expect(await platformMoveWhy(page)).toContain("This transfer is already in progress.");
     await shot(page, "light-platform-move-pending-card");
     // After a restart the card follows Activity's record.
     await page.evaluate(() => window.__dwFixture!.relaunch());
@@ -917,7 +942,7 @@ test.describe("Move to Dash wallet", () => {
     await page.keyboard.press("Enter");
     await page.getByTestId("hero").waitFor();
     await expect(page.getByTestId("platform-card")).toHaveCount(0);
-    expect(await platformMoveWhy(page)).toContain("Do not move again");
+    expect(await platformMoveWhy(page)).toContain("This transfer is already in progress.");
     await openTransfer(page, "platformToCore");
     await page.getByTestId("platform-move-view").click();
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
@@ -943,8 +968,9 @@ test.describe("Move to Dash wallet", () => {
     await moveFromPlatform(page);
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("Not confirmed yet");
-    // Settled while the sheet is still open: it takes Activity's answer.
+    await expect(page.locator(".toast")).toHaveText("Sending…");
+    await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+    // Activity settles the move after the sheet closes.
     await page.evaluate(() => {
       const f = window.__dwFixture!;
       const p = f.world.pending.platform!;
@@ -952,8 +978,6 @@ test.describe("Move to Dash wallet", () => {
       p.addresses = [];
       f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "identities" } });
     });
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("Moved");
-    await page.getByTestId("platform-move-done").click();
     await expect(page.getByTestId("platform-card-amount")).toHaveCount(0);
     expect(await platformMoveWhy(page)).toBe("Nothing on your Platform addresses to move yet.");
     await expectFundOpens(page);
@@ -1062,7 +1086,7 @@ test.describe("Shielded", () => {
     await authorize(page);
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
     await page.getByTestId("shielded-done").click();
-    // 1.25 plus the lock less the pool's fee, in credits.
+    // 1.25 plus the lock less the pool's fee, DASH.
     await expect.poll(() => shielded(page, `(s) => s.balance`)).toBe("125090000000");
   });
 
@@ -1074,8 +1098,8 @@ test.describe("Shielded", () => {
     await page.getByTestId("transfer-continue").click();
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Locked, not applied yet");
-    await page.getByTestId("shielded-done").click();
+    await expect(page.locator(".toast")).toHaveText("Sending…");
+    await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     await expect(page.getByTestId("shielded-unfinished")).toContainText("not applied yet");
     await page.getByTestId("shielded-finish").click();
     await authorize(page);
@@ -1206,20 +1230,20 @@ test.describe("Shielded", () => {
     await page.getByTestId("transfer-continue").click();
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Not confirmed yet");
-    await expect(page.getByTestId("shielded-outcome-text")).toContainText("Do not try this move again while it is pending.");
-    await expect(page.getByTestId("shielded-refused-back")).toHaveCount(0);
-    await page.getByTestId("shielded-done").click();
+    await expect(page.locator(".toast")).toHaveText("Sending… Don't send it again: Activity shows it until it's confirmed.");
+    await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     // Home has no card for it while the engine lists the spend: Activity shows it pending.
     await expect(page.getByTestId("hero")).toBeVisible();
     await expect(page.getByTestId("shielded-unresolved")).toHaveCount(0);
     await expect(page.getByTestId("shielded-card")).toHaveCount(0);
     await page.getByTestId("sidebar-activity").click();
     const row = page.locator('[data-txid^="shielded:withdrawal:"]').first();
+    await expect(row).toContainText("Sending…");
     await expect(row).toContainText("Pending");
     await expect(row).not.toContainText("Not accepted");
     await row.click();
     await expect(page.getByTestId("source-detail-status")).toHaveText("Pending");
+    await expect(page.getByTestId("source-detail-pending-note")).toHaveText("Don't send it again: Activity shows it until it's confirmed.");
   });
 
   test("leaves an unavailable Shielded balance off Home, with no Home card", async ({ page }) => {

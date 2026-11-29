@@ -76,6 +76,9 @@ enum Script {
     Proved,
     /// A lock out, its proof not seen yet.
     Unproved,
+    /// Signed and tracked unproved, but the funding call returned an error
+    /// (uncertain delivery: no broadcast evidence yet).
+    UnprovedErr,
     /// Signed, nothing tracked: the outcome is unknown.
     LostUntracked,
     /// The input cap refused the build.
@@ -390,7 +393,8 @@ impl FundLib for FakeFund {
             gate.notified().await;
         }
         let n = self.funds.fetch_add(1, Ordering::SeqCst) as u8 + 0x70;
-        let (status, proof) = match *self.funding.lock().unwrap() {
+        let script = *self.funding.lock().unwrap();
+        let (status, proof) = match script {
             Script::LostUntracked => {
                 permit.note_signed([0xfe; 32]);
                 return Err(FundError::Failed(PlatformError::Unavailable));
@@ -414,7 +418,7 @@ impl FundLib for FakeFund {
                 }));
             }
             Script::Proved => (AssetLockStatus::InstantSendLocked, true),
-            Script::Unproved => (AssetLockStatus::Broadcast, false),
+            Script::Unproved | Script::UnprovedErr => (AssetLockStatus::Broadcast, false),
         };
         let row = self.lock(n, duffs, status, proof);
         let outpoint = row.out_point;
@@ -432,6 +436,9 @@ impl FundLib for FakeFund {
             }],
         );
         self.track(row);
+        if script == Script::UnprovedErr {
+            return Err(FundError::Refused(PlatformError::Unavailable));
+        }
         Ok(outpoint)
     }
 
@@ -904,6 +911,10 @@ fn a_lock_waiting_for_its_proof_pends_and_blocks_the_next_fund() {
     *lib.funding.lock().unwrap() = Script::Unproved;
     let out = fund_of(&fx, &lib).unwrap();
     assert_eq!(out.state, PlatformFundState::ProofWaiting);
+    assert_eq!(
+        serde_json::to_value(&out).unwrap()["pending_dispatch"],
+        "broadcast"
+    );
     assert_eq!(pending_of(&fx, &lib), [(out.txid.clone(), false, false)]);
     assert_eq!(
         quote_of(&fx, &lib, 1_000_000).unwrap_err(),
@@ -3440,4 +3451,161 @@ fn a_close_ends_a_resume_proof_wait_as_waiting_for_proof() {
     assert_eq!(resumed, Ok(PlatformFundState::ProofWaiting));
     assert!(lib.applied().is_empty(), "no apply");
     assert!(lib.signed.lock().unwrap().is_empty(), "no signature");
+}
+
+/// The background check of restored transfers over type 4: each restored
+/// lock is read once, with no lease and no apply. Proved used up leaves the
+/// list for good (kept used); proved unused reads Ready; no proved answer
+/// stays Checking, Check again its way out.
+#[test]
+fn the_background_check_reads_each_restored_fund_lock_once_and_applies_none() {
+    use super::unfinished_auto as auto;
+    let fx = Fixture::new(0);
+    let lib = Arc::new(FakeFund::new(&fx));
+    for n in 1..=3 {
+        lib.track(lib.lock(n, 1_000_000, AssetLockStatus::RecoveredFromChain, true));
+    }
+    let (used, unused, unread) = (lib.outpoint(0), lib.outpoint(1), lib.outpoint(2));
+    lib.proves(used, SpentRead::Consumed);
+    lib.proves(unused, SpentRead::Unspent);
+    lib.proves(unread, SpentRead::Unread);
+    let wallet = fx.wallet;
+    let read = run(&fx, &lib, move |s, lib| async move {
+        let checks = s
+            .platform
+            .auto_checks
+            .of(wallet, LockKindId::PlatformAddress);
+        auto::check_all(&FundLocks::new(&s, wallet, &*lib), &checks).await
+    });
+    assert_eq!(read.len(), 3, "each lock read once: {read:?}");
+    assert_eq!(lib.platform_reads.load(Ordering::SeqCst), 3);
+    assert!(lib.applied().is_empty(), "nothing applied");
+    assert_eq!(reported(&fx, &lib), HashSet::from([used]));
+    let mut states = state_of(&fx, &lib);
+    states.sort_by_key(|(at, _)| *at);
+    let mut want = vec![
+        (unused, UnfinishedState::Ready),
+        (unread, UnfinishedState::Checking),
+    ];
+    want.sort_by_key(|(at, _)| *at);
+    assert_eq!(states, want);
+    let again = run(&fx, &lib, move |s, lib| async move {
+        let checks = s
+            .platform
+            .auto_checks
+            .of(wallet, LockKindId::PlatformAddress);
+        auto::check_all(&FundLocks::new(&s, wallet, &*lib), &checks).await
+    });
+    assert!(again.is_empty(), "nothing due again yet: {again:?}");
+}
+
+/// A restored fund lock Platform proves partly used is no lock the kind
+/// keeps: it stays Checking with Check again, and the background check
+/// still ends, reading it once, not again and again.
+#[test]
+fn the_background_check_ends_on_a_partly_used_fund_lock() {
+    use super::unfinished_auto as auto;
+    let fx = Fixture::new(0);
+    let lib = Arc::new(FakeFund::new(&fx));
+    lib.track(lib.lock(1, 1_000_000, AssetLockStatus::RecoveredFromChain, true));
+    let at = lib.outpoint(0);
+    lib.proves(at, SpentRead::Remaining { credits: 5_000 });
+    let wallet = fx.wallet;
+    let check = move |s: Arc<NetworkSession>, lib: Arc<FakeFund>| async move {
+        let checks = s
+            .platform
+            .auto_checks
+            .of(wallet, LockKindId::PlatformAddress);
+        auto::check_all(&FundLocks::new(&s, wallet, &*lib), &checks).await
+    };
+    assert_eq!(
+        run(&fx, &lib, check),
+        [(at, SpentRead::Remaining { credits: 5_000 })]
+    );
+    assert!(run(&fx, &lib, check).is_empty(), "not read again");
+    assert_eq!(lib.platform_reads.load(Ordering::SeqCst), 1);
+    assert_eq!(state_of(&fx, &lib), [(at, UnfinishedState::Checking)]);
+    assert!(reported(&fx, &lib).is_empty());
+    assert!(lib.applied().is_empty());
+}
+
+/// A restored fund lock with an activity record (an earlier finish here
+/// armed it, and may have signed) is never listed Ready, whatever Platform
+/// proves of it: proved unused, it stays Checking with Check again.
+#[test]
+fn the_background_check_keeps_an_unused_fund_lock_with_a_record_checking() {
+    use super::unfinished_auto as auto;
+    let fx = Fixture::new(0);
+    let lib = Arc::new(FakeFund::new(&fx));
+    lib.track(lib.lock(1, 1_000_000, AssetLockStatus::RecoveredFromChain, true));
+    let at = lib.outpoint(0);
+    lib.proves(at, SpentRead::Unspent);
+    let wallet = fx.wallet;
+    let s = Arc::clone(&fx.s);
+    (fx.engine)
+        .block_on(async move {
+            platform_moves::arm_fund(&s, wallet, (at, 1_000_000), "a".into(), 1, None).await
+        })
+        .unwrap();
+    let read = run(&fx, &lib, move |s, lib| async move {
+        let checks = s
+            .platform
+            .auto_checks
+            .of(wallet, LockKindId::PlatformAddress);
+        auto::check_all(&FundLocks::new(&s, wallet, &*lib), &checks).await
+    });
+    assert_eq!(read, [(at, SpentRead::Unread)]);
+    assert_eq!(lib.platform_reads.load(Ordering::SeqCst), 1);
+    assert_eq!(state_of(&fx, &lib), [(at, UnfinishedState::Checking)]);
+    assert!(reported(&fx, &lib).is_empty());
+    assert!(lib.applied().is_empty());
+}
+
+#[test]
+fn fund_and_resume_report_queued_and_activity_upgrades_with_sent_evidence() {
+    use super::flows::PendingDispatch;
+    let w = World::new();
+    let lib = Arc::new(FakeFund::new(&w.f));
+    *lib.funding.lock().unwrap() = Script::UnprovedErr;
+
+    let out = fund_of(&w.f, &lib).unwrap();
+    assert_eq!(out.state, PlatformFundState::ProofWaiting);
+    assert_eq!(out.pending_dispatch, Some(PendingDispatch::Queued));
+
+    let row = lib.tracked.lock().unwrap()[0].clone();
+    let outpoint = row.out_point;
+    let (s, wallet) = (Arc::clone(&w.f.s), w.f.wallet);
+    w.f.engine.block_on(track_in_wallet(&s, wallet, row));
+
+    // Resume on an unproved confirming lock stays Queued when wait_proof does not prove it.
+    let g = grant(&w.f, 1, 0);
+    let txid = outpoint.txid.to_string();
+    let resumed = run(&w.f, &lib, move |s, lib| async move {
+        fund::resume(&s, wallet, &*lib, &txid, &g).await
+    })
+    .unwrap();
+    assert_eq!(resumed.state, PlatformFundState::ProofWaiting);
+    assert_eq!(resumed.pending_dispatch, Some(PendingDispatch::Queued));
+
+    // Activity shows Queued before Core lock proof is seen in ev.sent.
+    let before = w.activity();
+    let before_fund = before
+        .iter()
+        .find(|r| r.kind == PlatformActivityKind::FromCore)
+        .unwrap();
+    assert_eq!(before_fund.pending_dispatch, Some(PendingDispatch::Queued));
+
+    // Once the wallet tracks a proved lock for that exact outpoint, ev.sent upgrades it to Broadcast.
+    lib.prove(outpoint);
+    let proved_row = lib.tracked.lock().unwrap()[0].clone();
+    w.f.engine.block_on(track_in_wallet(&s, wallet, proved_row));
+    let after = w.activity();
+    let after_fund = after
+        .iter()
+        .find(|r| r.kind == PlatformActivityKind::FromCore)
+        .unwrap();
+    assert_eq!(
+        after_fund.pending_dispatch,
+        Some(PendingDispatch::Broadcast)
+    );
 }

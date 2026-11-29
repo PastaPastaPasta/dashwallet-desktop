@@ -521,6 +521,7 @@ impl ChainView {
         self.history()
             .get(txid)
             .and_then(|e| e.context.block_info())
+            .filter(|b| !self.beats.replaced(b))
             .map(|b| b.height())
     }
 

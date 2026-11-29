@@ -48,7 +48,7 @@ import { governanceHandlers } from "./governance";
 import { giftCardsHandlers } from "./giftCards";
 import { addedVoters, masternodesHandlers, staleAddedVoter } from "./masternodes";
 import { sharedHandlers } from "./shared";
-import { advance, checkTemporary, checkUsername, claimPlan, costs, failRun, fundable, invitationOf, NAME_CREDITS, platformQuote, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
+import { advance, checkTemporary, checkUsername, claimPlan, costs, failRun, fundable, invitationOf, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
 import { connectHandlers, connectRoute, takeConnect } from "./connect";
 import { intake, routeLink, stashRoute } from "./links";
 import { normalizePhrase } from "../onboarding/words";
@@ -61,7 +61,7 @@ import { identitiesHandlers } from "./identities";
 import { FIXTURE_DATA_DIR, isClosed, restoreOnly, settingsHandlers } from "./settings";
 import { offersEarlierRestore, storageInUseError, storeNotPrivateError, storeRefusedError, storeRestoreError, storeRetryError } from "./errors";
 import type { RestoredNetworkInfo } from "../api/storeOpen";
-import { AVATAR_PNG, emptyWallet, MAX_REPORT_WALLETS, startOverInNewFolder, type FixtureGrant, type World } from "./scenarios";
+import { AVATAR_PNG, emptyWallet, MAX_REPORT_WALLETS, type FixtureGrant, type World } from "./scenarios";
 import { checkPhrase, CREATED_12, CREATED_24, throttleWaitSecs, walletIdOf } from "./vault";
 import { BASE58, FIXTURE_NOW, historyCsv, historyPage, secs, txDetails } from "./wallet";
 
@@ -488,7 +488,8 @@ function eligibility(dp: DashPayWorld, identity: string, id: string): Eligibilit
   if (id === identity) return "isSelf";
   const relation = dp.contacts.find((c) => c.summary.contact === id)?.summary.relation;
   if (relation === "contact") return "alreadyContact";
-  if (relation === "pendingOutgoing" || relation === "pendingIncoming") return relation;
+  if (relation === "pendingOutgoing") return relation;
+  if (relation === "pendingIncoming") return dp.privateRequests?.includes(id) ? "privateRequest" : relation;
   if (!dp.identities.find((i) => i.identity === identity)!.hasDashpayKeys) return "noDashPayKeys";
   if (dp.searchOffline) throw fail("platform.unavailable", "DAPI did not answer");
   if (!dp.directory.some((u) => u.identity === id)) throw fail("identity.not_found", `identity not found: ${id}`);
@@ -641,6 +642,9 @@ function importWallet(ctx: Ctx, phrase: string, name: string | null): string {
 
 // Contact payments (DP3-01, DP3-02): what send.ts asks of the DashPay state and the leases.
 
+/** A request that came privately cannot be answered from this app (#1298, requests.rs). */
+const privateRequest = () => fail("contact.ineligible", "contact ineligible: PrivateRequest", { kind: "ineligible", reason: "privateRequest" });
+
 /** `TxDraft::set_contact_recipient`'s checks (DP3-01 D2) and `prepare`'s (D4), in the engine's
  * order. `prepare` needs the contact established: a request still waiting is
  * `contact.ineligible{pendingIncoming}` (accept first). */
@@ -650,6 +654,7 @@ const checkContact: SendDeps["checkContact"] = (w, walletId, r, stage, amount) =
   amount?.();
   const c = dashpay(w, walletId, r.identity).contacts.find((x) => x.summary.contact === r.contact);
   const relation = c?.summary.relation;
+  if (relation === "pendingIncoming" && dashpay(w, walletId, r.identity).privateRequests?.includes(r.contact)) throw privateRequest();
   if (stage === "prepare" && relation === "pendingIncoming")
     throw fail("contact.ineligible", "contact ineligible: PendingIncoming", { kind: "ineligible", reason: "pendingIncoming" });
   if (!c || (relation !== "contact" && relation !== "pendingIncoming")) throw fail("invalid_argument", "not a contact of this identity");
@@ -838,13 +843,6 @@ export const HANDLERS: Handlers = {
     return openedNetwork(world, restoredNetwork(world));
   },
   active_network: (_, { world }) => restoredNetwork(world),
-  // Engine::recover_in_fresh_folder: only after a refused open; the next open is the new folder's.
-  recover_in_fresh_folder: (_, { world }) => {
-    if (!world.openRefusal) throw fail("invalid_argument", "the last open of the network was not refused", { kind: "reason", reason: "not refused" });
-    (world.restoreCalls ??= []).push("recover");
-    startOverInNewFolder(world);
-    return null;
-  },
 
   // Vault, leases and the lock report (E0-04, E0-13 D3)
   // The vault's status counts its wait down (dw-vault `retry_after`) when a scenario sets one
@@ -1325,6 +1323,7 @@ export const HANDLERS: Handlers = {
     const c = dp.contacts.find((x) => x.summary.contact === from);
     if (c?.summary.relation === "contact") throw fail("contact.already_contact", "already a contact");
     if (c?.summary.relation !== "pendingIncoming") throw fail("invalid_argument", "no contact request from this identity");
+    if (dp.privateRequests?.includes(from)) throw privateRequest();
     if (!me.hasDashpayKeys) throw fail("contact.ineligible", "contact ineligible: NoDashPayKeys", { kind: "ineligible", reason: "noDashPayKeys" });
     // The engine reads the balance from Platform; the fixture's summary is its copy.
     const quote = CONTACT_REQUEST_CREDITS;
@@ -1429,10 +1428,10 @@ export const HANDLERS: Handlers = {
     return null;
   },
   // DashPay::grant_request (flows.rs): only an empty identity is refused; `registerName` is the
-  // name's credits (registration.ts).
+  // name's credits (registration.ts), including the contest fund for contested labels.
   grant_request: ({ identity, action }) => {
     if (!identity.trim()) throw fail("invalid_argument", "identity is empty");
-    return { maxDuffs: 0, maxCredits: String(action.kind === "registerName" ? NAME_CREDITS : GRANT_CREDITS[action.kind]) };
+    return { maxDuffs: 0, maxCredits: String(action.kind === "registerName" ? registerNameCredits(action.label) : GRANT_CREDITS[action.kind]) };
   },
   credits_cost_table: ({ walletId }, { world }) => {
     wallet(world, walletId);

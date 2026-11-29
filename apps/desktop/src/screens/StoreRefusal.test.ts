@@ -586,7 +586,7 @@ describe("the restore screens", () => {
     expect(heldNotStarted("shieldedSpendCarriedOver")).toContain(
       `Check that DashPay Desktop can read and write ${FOLDER} and that no other program is using it, then restart DashPay Desktop. If you see this again, choose Cancel restore. You can then choose Set up from recovery phrase instead. If something was in progress, choose Report a problem first.`,
     );
-    const next = `To use your wallets again, choose Set up from recovery phrase: you set up your wallets again in a new data folder, each from its own recovery phrase, and DashPay Desktop leaves ${FOLDER} as it is. If a payment, a username or identity registration, a credit top-up or a governance proposal was in progress, or you don't have a recovery phrase, choose Report a problem first.`;
+    const next = `To use your wallets again, choose Set up from recovery phrase: you set up your wallets again in a new data folder, each from its own recovery phrase, and DashPay Desktop leaves ${FOLDER} as it is. If a payment, a username or identity registration, a Platform top-up or a governance proposal was in progress, or you don't have a recovery phrase, choose Report a problem first.`;
     expect(HELD.inFlight).toBe(
       `Nothing was restored. DashPay Desktop doesn't know yet whether a Shielded payment from one of your wallets went through, and restoring earlier data would lose track of it. That payment was still in progress, and DashPay Desktop can check it only once it can open your current wallet data. ${next}`,
     );
@@ -1310,7 +1310,7 @@ describe("Set up from recovery phrase (Q107 C1)", () => {
   describe("the fixture", () => {
     type Ctx = Parameters<(typeof PENDING_HANDLERS)["restart_app"]>[1];
     const call = (handler: unknown) => handler as (args: object, ctx: Ctx) => unknown;
-    const [open, recover, restart] = [call(HANDLERS.open_network), call(HANDLERS.recover_in_fresh_folder), call(PENDING_HANDLERS.restart_app)];
+    const [open, recover, restart] = [call(HANDLERS.open_network), call(PENDING_HANDLERS.recover_in_fresh_folder), call(PENDING_HANDLERS.restart_app)];
 
     it("starts over only after a refused open, in an empty folder held as a restore", () => {
       const world = buildWorld("funded", null);

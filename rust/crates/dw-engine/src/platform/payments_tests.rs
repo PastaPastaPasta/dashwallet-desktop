@@ -166,6 +166,7 @@ impl Pure {
             network: NET,
             payees: &self.payees,
             drops: &crate::history::NO_DROPS,
+            lock_unverified: &crate::history::NO_UNVERIFIED,
         }
     }
 

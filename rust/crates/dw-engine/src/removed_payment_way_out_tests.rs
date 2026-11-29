@@ -212,6 +212,28 @@ impl Fx {
         fetched
     }
 
+    /// [`Self::scan`] with no wallet event reaching the hub: the hub's
+    /// scan state stays where it was.
+    fn scan_unheard(&self, height: u32, txs: &[Transaction]) {
+        let block = block_at(height, txs);
+        let fetched = self.matches(&block, &self.filter(&block, true));
+        let (id, manager) = (self.id, self.session.manager().unwrap());
+        self.engine.block_on(async move {
+            let wm = manager.wallet_manager_arc();
+            let mut wm = wm.write().await;
+            if fetched {
+                wm.process_block_for_wallets(
+                    &block,
+                    block.block_hash(),
+                    height,
+                    &BTreeSet::from([id.0]),
+                )
+                .await;
+            }
+            wm.update_wallet_synced_height(&id.0, height);
+        });
+    }
+
     /// The filter scan over [`Self::chain`]; which blocks it fetched.
     fn replay(&self) -> [bool; 3] {
         self.chain().map(|(height, txs)| self.scan(height, &txs))
@@ -686,6 +708,89 @@ fn a_payment_beaten_in_its_own_session_goes_with_the_block_and_its_coin_stays_sp
     assert!(!fx.held(), "A stays spent");
     assert!(!fx.listed());
     assert_eq!(fx.total(), (COINS as u64 - 1) * COIN);
+}
+
+/// #1307: the remove's rescan, resumed on the wallet's load, scans its
+/// blocks back past the height it had reached before the load shows it as
+/// a rescan. A counts and is offered then, with no later block.
+#[test]
+fn a_coin_only_the_removed_payment_spent_comes_back_at_the_end_of_its_rescan() {
+    for how in [Removal::Remove, Removal::Abandon] {
+        let fx = removed_alone(how);
+        start_spv(&fx);
+        eventually(&format!("{how:?}: the remove's batch is done"), || {
+            !fx.session.hub.abandon_batch_pending(&fx.id)
+        });
+        (fx.engine)
+            .block_on(fx.session.unload_wallet(fx.id))
+            .unwrap();
+        let pause = Arc::new(crate::coins::TestPause::default());
+        *fx.session.hub.pause_publish.lock().unwrap() = Some(Arc::clone(&pause));
+        let load = {
+            let (s, id) = (Arc::clone(&fx.session), fx.id);
+            fx.session.rt.spawn(async move { s.load_wallet(id).await })
+        };
+        eventually(&format!("{how:?}: the resume's pause"), || {
+            pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+        });
+        assert!(fx.synced() < FUNDED_AT, "{how:?}: the resume rewound");
+        assert_eq!(fx.replay(), [true, false, false], "{how:?}");
+        pause.release.notify_one();
+        fx.engine.block_on(load).unwrap().unwrap();
+        let all = COINS as u64 * COIN;
+        eventually(&format!("{how:?}: A counts with no later block"), || {
+            fx.total() == all
+        });
+        assert!(fx.listed(), "{how:?}: coin control lists A");
+        assert!(
+            spendable(&fx.engine, &fx.session, fx.id, fx.a),
+            "{how:?}: A is offered"
+        );
+    }
+}
+
+/// #1351: the resumed replay's scan reaches its target before the replay
+/// is published, and the hub hears none of its heights, so the resume
+/// itself settles nothing. The refresh that follows every resume (the
+/// load's here, the open's alike) reads key-wallet's synced height into
+/// the hub and settles the hold: A counts once the load is done, with no
+/// later event.
+#[test]
+fn a_resumed_replay_already_back_unheard_is_settled_by_the_refresh_after_the_resume() {
+    for how in [Removal::Remove, Removal::Abandon] {
+        let fx = removed_alone(how);
+        start_spv(&fx);
+        eventually(&format!("{how:?}: the remove's batch is done"), || {
+            !fx.session.hub.abandon_batch_pending(&fx.id)
+        });
+        (fx.engine)
+            .block_on(fx.session.unload_wallet(fx.id))
+            .unwrap();
+        let pause = Arc::new(crate::coins::TestPause::default());
+        *fx.session.hub.pause_publish.lock().unwrap() = Some(Arc::clone(&pause));
+        let load = {
+            let (s, id) = (Arc::clone(&fx.session), fx.id);
+            fx.session.rt.spawn(async move { s.load_wallet(id).await })
+        };
+        eventually(&format!("{how:?}: the resume's pause"), || {
+            pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+        });
+        assert!(fx.synced() < FUNDED_AT, "{how:?}: the resume rewound");
+        for (height, txs) in fx.chain() {
+            fx.scan_unheard(height, &txs);
+        }
+        pause.release.notify_one();
+        fx.engine.block_on(load).unwrap().unwrap();
+        let all = COINS as u64 * COIN;
+        eventually(&format!("{how:?}: A counts with no event"), || {
+            fx.total() == all
+        });
+        assert!(fx.listed(), "{how:?}: coin control lists A");
+        assert!(
+            spendable(&fx.engine, &fx.session, fx.id, fx.a),
+            "{how:?}: A is offered"
+        );
+    }
 }
 
 /// A coin whose only spender was the removed payment still comes back: no

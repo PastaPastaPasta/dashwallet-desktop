@@ -51,7 +51,9 @@ use super::lease::session::HeldKey;
 use super::lease::{Lease, SignatureCount};
 use super::requests::{leased, write_permit};
 use super::signers::VaultIdentitySigner;
-use crate::{DashNetwork, EngineError, NetworkSession, WalletId};
+use crate::{
+    ConnectStep, ConnectStepStatus, DashNetwork, EngineError, EngineEvent, NetworkSession, WalletId,
+};
 
 /// What the IdentityUpdate adding the keys may cost, in credits.
 pub(crate) const CONNECT_UPDATE_CREDITS: u64 = 300_000_000;
@@ -472,6 +474,39 @@ pub struct ConnectToken {
     pub position: u16,
 }
 
+/// One token a document write in a binding's scope can charge, with its
+/// highest per-action amount across all checked document types and actions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectTokenCharge {
+    pub token_name: String,
+    /// Maximum per-action amount in the token's base units.
+    pub max_amount: u64,
+    pub decimals: u8,
+}
+
+/// Whether saving documents with a binding's key can spend tokens the
+/// identity holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ConnectTokenCost {
+    /// Proved from the fetched contract(s): no document action in scope can
+    /// charge tokens, and no contract update can add one to this scope.
+    None,
+    /// At least one document action in scope charges tokens, and every charge
+    /// resolved to a named token from the fetched contract(s). `mutable` is
+    /// `true` when a non-read-only whole-contract binding can gain additional
+    /// document types with token costs via a future contract update.
+    Known {
+        charges: Vec<ConnectTokenCharge>,
+        mutable: bool,
+    },
+    /// Document writes may charge tokens, but the exact token name(s) or cap
+    /// could not be established from the fetched contract(s) (fetch or parse
+    /// failure, unfetched external token, mutable whole-contract binding with
+    /// no current costs, or a contract group).
+    Unknown,
+}
+
 /// One auth binding of the request, as the sheet lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectBinding {
@@ -480,6 +515,7 @@ pub struct ConnectBinding {
     pub primary: bool,
     pub level: ConnectLevel,
     pub scope: ConnectScope,
+    pub token_cost: ConnectTokenCost,
 }
 
 /// One of the wallet's identities on the sheet.
@@ -509,6 +545,9 @@ pub struct ConnectSheet {
     pub terms: ConnectTerms,
     /// The highest funding limit an approval may set, in credits.
     pub max_funding_limit: u64,
+    /// The highest expiry an approval may set, in UNIX milliseconds
+    /// (`block_time_ms + 365 days`).
+    pub max_expires_at_ms: u64,
     /// An approval of this request went to Platform from this wallet and
     /// no response to it is published: its keys may be on the identity.
     /// Approving it again with this choice reuses them.
@@ -1155,11 +1194,19 @@ fn scope(bounds: &Bounds, facts: &RequestFacts) -> ConnectScope {
     }
 }
 
-/// The request's age against the proved block time.
-fn check_age(request: &AppConnectRequest, block_time_ms: u64) -> Result<(), ConnectError> {
-    match request.age(block_time_ms) {
-        dw_uri::connect::Age::Fresh => Ok(()),
-        _ => Err(ConnectError::Stale),
+/// The request's age against the proved block time and the wallet clock
+/// (#887): it must be fresh by both, so a block time that lags lets no
+/// stale request through.
+fn check_age(
+    request: &AppConnectRequest,
+    block_time_ms: u64,
+    wallet_now_ms: Option<u64>,
+) -> Result<(), ConnectError> {
+    let fresh = |at| request.age(at) == dw_uri::connect::Age::Fresh;
+    if fresh(block_time_ms) && wallet_now_ms.is_none_or(fresh) {
+        Ok(())
+    } else {
+        Err(ConnectError::Stale)
     }
 }
 
@@ -1190,7 +1237,7 @@ pub(crate) async fn sheet(
         detail: "app connect groups".into(),
     })?;
     let (_, block_time_ms, _) = net.identity(first.id).await?;
-    check_age(request, block_time_ms)?;
+    check_age(request, block_time_ms, net.wallet_now_ms())?;
     let bindings = (request.auth_bindings.iter().enumerate())
         .map(|(i, b)| ConnectBinding {
             index: i as u8,
@@ -1200,6 +1247,7 @@ pub(crate) async fn sheet(
                 Level::High => ConnectLevel::High,
             },
             scope: scope(&b.bounds, &facts),
+            token_cost: plan::binding_token_cost(&b.bounds, &facts.contracts),
         })
         .collect();
     Ok(ConnectSheet {
@@ -1218,6 +1266,7 @@ pub(crate) async fn sheet(
         encryption: !request.enc_bindings.is_empty(),
         terms: plan::default_terms(request, block_time_ms),
         max_funding_limit: MAX_FUNDING,
+        max_expires_at_ms: block_time_ms.saturating_add(plan::MAX_LIFETIME_MS),
         earlier_approval,
         block_time_ms,
         groups,
@@ -1430,7 +1479,7 @@ async fn prepare(
     let facts = request_facts(net, request).await?;
     let (identity, block_time_ms, _) = net.identity(id).await?;
     let identity = identity.ok_or(ConnectError::NoIdentity)?;
-    check_age(request, block_time_ms)?;
+    check_age(request, block_time_ms, net.wallet_now_ms())?;
     if !plan::terms_allowed(&choice.terms, block_time_ms) {
         return Err(PlatformError::InvalidArgument {
             detail: "terms".into(),
@@ -1592,14 +1641,7 @@ fn key_plan(
         let data_hex = hex::encode(wanted.data().as_slice());
         match found {
             Some(k) => {
-                let same = !k.is_disabled()
-                    && k.purpose() == wanted.purpose()
-                    && k.security_level() == wanted.security_level()
-                    && k.key_type() == wanted.key_type()
-                    && k.contract_bounds() == wanted.contract_bounds()
-                    && k.total_budget() == wanted.total_budget()
-                    && k.expires_at() == wanted.expires_at();
-                if !same {
+                if !same_terms(k, &wanted) {
                     return Err(ConnectError::Failed {
                         failure: ConnectFailure::KeyConflict,
                     });
@@ -1942,14 +1984,27 @@ async fn put_record(
     Ok(())
 }
 
-/// Whether every key of `add` is on `identity` enabled, and every key of
-/// `disable` is present on `identity` with `disabled_at` set (never treating
-/// an absent key from a lagging read as disabled).
+/// Whether `on`, enabled, has the terms of `wanted`: purpose, level, type,
+/// bounds, budget and expiry.
+fn same_terms(on: &IdentityPublicKey, wanted: &IdentityPublicKey) -> bool {
+    !on.is_disabled()
+        && on.purpose() == wanted.purpose()
+        && on.security_level() == wanted.security_level()
+        && on.key_type() == wanted.key_type()
+        && on.contract_bounds() == wanted.contract_bounds()
+        && on.total_budget() == wanted.total_budget()
+        && on.expires_at() == wanted.expires_at()
+}
+
+/// Whether every key of `add` is on `identity` at its id, enabled, with its
+/// data and terms (#887), and every key of `disable` is present on
+/// `identity` with `disabled_at` set (never treating an absent key from a
+/// lagging read as disabled).
 fn landed(identity: &Identity, add: &[IdentityPublicKey], disable: &[KeyID]) -> bool {
     let keys = identity.public_keys();
     add.iter().all(|k| {
         keys.get(&k.id())
-            .is_some_and(|on| on.data() == k.data() && !on.is_disabled())
+            .is_some_and(|on| on.data() == k.data() && same_terms(on, k))
     }) && disable
         .iter()
         .all(|id| keys.get(id).is_some_and(|on| on.is_disabled()))
@@ -2013,6 +2068,22 @@ async fn same_encryption(
     Ok(())
 }
 
+fn emit_step(
+    session: &NetworkSession,
+    wallet_id: WalletId,
+    request: &str,
+    step: ConnectStep,
+    status: ConnectStepStatus,
+) {
+    session.sink.emit(EngineEvent::AppConnectProgress {
+        network: session.network.clone(),
+        wallet_id,
+        request: request.to_owned(),
+        step,
+        status,
+    });
+}
+
 pub(crate) async fn approve(
     net: &impl ConnectNet,
     session: &Arc<NetworkSession>,
@@ -2046,6 +2117,13 @@ pub(crate) async fn approve(
             failure: ConnectFailure::NotConfirmed,
         });
     }
+    emit_step(
+        session,
+        wallet_id,
+        &req_hex,
+        ConnectStep::Keys,
+        ConnectStepStatus::Active,
+    );
     // The update signs at `tip + 1` of this one read, so every check below
     // decides the nonce it signs at. It never takes a nonce an unresolved
     // transfer or withdrawal holds, a live pending Disconnect holds, or an
@@ -2187,6 +2265,27 @@ pub(crate) async fn approve(
     };
     if plan.add.is_empty() && disable.is_empty() {
         update.finish(false);
+        emit_step(
+            session,
+            wallet_id,
+            &req_hex,
+            ConnectStep::Keys,
+            ConnectStepStatus::Done,
+        );
+        emit_step(
+            session,
+            wallet_id,
+            &req_hex,
+            ConnectStep::Confirm,
+            ConnectStepStatus::Active,
+        );
+        emit_step(
+            session,
+            wallet_id,
+            &req_hex,
+            ConnectStep::Confirm,
+            ConnectStepStatus::Done,
+        );
     } else {
         if let Err(e) = same_groups(net, &p.groups).await {
             update.finish(false);
@@ -2221,6 +2320,20 @@ pub(crate) async fn approve(
         if let Err(e) = &written {
             tracing::info!("app connect update: {}", e.code());
         }
+        emit_step(
+            session,
+            wallet_id,
+            &req_hex,
+            ConnectStep::Keys,
+            ConnectStepStatus::Done,
+        );
+        emit_step(
+            session,
+            wallet_id,
+            &req_hex,
+            ConnectStep::Confirm,
+            ConnectStepStatus::Active,
+        );
         if !confirm(net, wallet, id, &plan.add, &disable).await {
             return Err(match written {
                 Err(e) if refused_unsent(&e) => e.into(),
@@ -2229,9 +2342,23 @@ pub(crate) async fn approve(
                 },
             });
         }
+        emit_step(
+            session,
+            wallet_id,
+            &req_hex,
+            ConnectStep::Confirm,
+            ConnectStepStatus::Done,
+        );
     }
     record.state = RecordState::Confirmed;
     put_record(session, wallet_id, record.clone()).await?;
+    emit_step(
+        session,
+        wallet_id,
+        &req_hex,
+        ConnectStep::Send,
+        ConnectStepStatus::Active,
+    );
     let response = {
         let seal = write_permit(&lease, "app_connect_seal", 0)?;
         let keys = seal.app_connect_keys().map_err(PlatformError::from)?;
@@ -2265,6 +2392,13 @@ pub(crate) async fn approve(
             if let Err(e) = put_record(session, wallet_id, record).await {
                 tracing::warn!("app connect record after publish: {}", e.code());
             }
+            emit_step(
+                session,
+                wallet_id,
+                &req_hex,
+                ConnectStep::Send,
+                ConnectStepStatus::Done,
+            );
             Ok(ConnectDone {
                 identity: b58(&id),
                 keys_added: plan.add.iter().map(|k| k.id()).collect(),
@@ -2438,6 +2572,14 @@ pub(crate) async fn retry_send(
                 return Err(nothing());
             }
         }
+        let req_hex = hex::encode(request.request_hash());
+        emit_step(
+            session,
+            wallet_id,
+            &req_hex,
+            ConnectStep::Send,
+            ConnectStepStatus::Active,
+        );
         if !net
             .response_exists(request.request_hash(), pending.identity)
             .await?
@@ -2460,11 +2602,19 @@ pub(crate) async fn retry_send(
     .await;
     match sent {
         Ok(mut record) => {
+            let req_hex = record.request.clone();
             record.state = RecordState::Published;
             record.response_delivery = ResponseDelivery::Delivered;
             if let Err(e) = put_record(session, wallet_id, record.clone()).await {
                 tracing::warn!("app connect record after publish: {}", e.code());
             }
+            emit_step(
+                session,
+                wallet_id,
+                &req_hex,
+                ConnectStep::Send,
+                ConnectStepStatus::Done,
+            );
             Ok(ConnectDone {
                 identity: record.identity,
                 keys_added: Vec::new(),

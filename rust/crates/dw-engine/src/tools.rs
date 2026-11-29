@@ -345,7 +345,9 @@ impl NetworkSession {
         floor: u32,
     ) -> Result<u32, EngineError> {
         self.refuse_while_restored()?;
-        self.replay_wait(wallet_id, floor).await
+        let replay = self.replay_wait(wallet_id, floor).await;
+        self.hub.check_fork_spend(wallet_id)?;
+        replay
     }
 
     /// [`Self::replay_guard`] without the money gate: what waits for a
@@ -359,7 +361,7 @@ impl NetworkSession {
         // The hub is written under the read lock, so a fork's truncation
         // (under the write lock) lowers the target after this raise.
         let state = crate::wallet_read::info_of(&wallet).await?;
-        self.hub.detect_truncation(wallet_id, &state.core_wallet);
+        self.hub.observe_coins(wallet_id, &state.core_wallet);
         let live = state.core_wallet.synced_height();
         let (refused, target, loading) = self.hub.update_wallet_state(wallet_id, |s| {
             let target = s.scan_target;
@@ -493,6 +495,9 @@ impl NetworkSession {
             .record_locked(&replay, wallet, info, checkpoint, how)
             .await?;
         if matches!(how, Rewind::Ahead) {
+            if lower {
+                replay.note_pending(wallet, checkpoint);
+            }
             return Ok(Some(target));
         }
         #[cfg(test)]
@@ -524,6 +529,7 @@ impl NetworkSession {
         // has reprocessed the funding block of each coin given back that
         // waits from there (`crate::rescan_hold`).
         let from = checkpoint.min(current);
+        replay.note_rewound(wallet, from);
         self.hub.history.with_wallet(wallet, |h| {
             for hold in h.rescan_holds.values_mut() {
                 hold.armed |= hold.checkpoint >= from;
@@ -704,7 +710,18 @@ impl NetworkSession {
                 self.pause_publish().await;
                 let upgrade =
                     self.upgrade_replay(wallet).await == Some(crate::keys::upgrade_mark(&record));
-                self.publish_replay(wallet, record.reached, target, upgrade);
+                // The scan may have passed heights, or reached the target,
+                // since the rewind: their events found no rescan to note.
+                let wm = manager.wallet_manager_arc();
+                let wm = wm.read().await;
+                let scanned = wm
+                    .get_wallet_info(&wallet.0)
+                    .map(|i| i.core_wallet.synced_height());
+                if scanned.is_none_or(|h| h < target) {
+                    self.publish_replay(wallet, record.reached, target, upgrade, scanned);
+                }
+                drop(wm);
+                let _ = self.hub.settle_rescan_holds(wallet, None);
             }
             Ok(None) => {
                 tracing::warn!(wallet = %wallet, "replay not resumed: the wallet is not loaded");
@@ -719,13 +736,15 @@ impl NetworkSession {
 
     /// Shows `wallet`'s replay from above `reached` to `target` as a
     /// rescan: spends wait for it, so it reports progress and can be
-    /// cancelled.
+    /// cancelled. `scanned` is key-wallet's synced height, read under the
+    /// manager's lock: the scan's progress since the rewind.
     pub(crate) fn publish_replay(
         &self,
         wallet: WalletId,
         reached: u32,
         target: u32,
         upgrade: bool,
+        scanned: Option<u32>,
     ) {
         self.hub.publish_rescan(|rescan| {
             if rescan.as_ref().is_some_and(RescanState::finished) {
@@ -741,7 +760,7 @@ impl NetworkSession {
                 wallet,
                 WalletRescan {
                     resume_height: target,
-                    reached: None,
+                    reached: scanned.filter(|h| *h > reached),
                     upgrade,
                 },
             );
@@ -840,6 +859,7 @@ impl NetworkSession {
             }
             for (id, current, resume_height) in cancels {
                 if let Some(info) = wm.get_wallet_info_mut(&id.0) {
+                    this.hub.history.with_wallet(id, |h| h.fork_restores.cancel_rescan());
                     info.core_wallet.update_synced_height(resume_height);
                     // Under the lock that moved the checkpoint, so no
                     // spend reads it without the hold; the lowest of
@@ -1004,6 +1024,7 @@ impl NetworkSession {
             let wm = wm.read().await;
             for id in &wallets {
                 if let Some(info) = wm.get_wallet_info(&id.0) {
+                    self.hub.detect_truncation(*id, &info.core_wallet);
                     let resume_height = info.core_wallet.synced_height();
                     // The checkpoint is the last scanned height.
                     let checkpoint = start(id).saturating_sub(1);
@@ -1019,11 +1040,16 @@ impl NetworkSession {
                 }
             }
         }
+        let mut fork_rescans = Vec::new();
         for id in wallets {
             if self.upgrade_replay(id).await.is_some() {
                 self.set_upgrade_replay(id, None).await;
             }
             let from = start(&id);
+            let revision = self
+                .hub
+                .history
+                .read_wallet(&id, |h| h.fork_restores.rescan_revision(from));
             // Its replay is stored before a lower birth is: a quit in
             // between leaves the rescan owed, not a birth below a checkpoint
             // that is trusted.
@@ -1031,18 +1057,46 @@ impl NetworkSession {
                 .await?;
             self.lower_birth_height(&manager, id, from).await?;
             let target = (self.rewind_recorded(&manager, id, from.saturating_sub(1))).await?;
-            match (target, state.wallets.get_mut(&id)) {
-                (Some(target), Some(w)) => w.resume_height = w.resume_height.min(target),
-                (None, Some(_)) => {
-                    state.wallets.remove(&id);
+            if let Some(target) = target {
+                let target = state.wallets.get_mut(&id).map_or(target, |w| {
+                    w.resume_height = w.resume_height.min(target);
+                    w.resume_height
+                });
+                if let Some(revision) = revision {
+                    fork_rescans.push((id, revision, target));
                 }
-                _ => {}
+            } else {
+                state.wallets.remove(&id);
             }
             self.hub.pump.mark_history(id, None);
         }
-        if !state.wallets.is_empty() {
+        if !state.wallets.is_empty() || !fork_rescans.is_empty() {
             self.pause_publish().await;
-            self.hub.publish_rescan(|rescan| *rescan = Some(state));
+            // The scan may have passed heights since the rewind: their
+            // events found no rescan to note.
+            let wm = manager.wallet_manager_arc();
+            let wm = wm.read().await;
+            for (id, w) in &mut state.wallets {
+                let checkpoint = start(id).saturating_sub(1);
+                w.reached = (wm.get_wallet_info(&id.0))
+                    .map(|i| i.core_wallet.synced_height())
+                    .filter(|h| *h > checkpoint);
+            }
+            let ids: Vec<WalletId> = state.wallets.keys().copied().collect();
+            self.hub.publish_rescan(|rescan| {
+                for (id, revision, target) in fork_rescans {
+                    self.hub
+                        .history
+                        .with_wallet(id, |h| h.fork_restores.start_rescan(revision, target));
+                }
+                if !state.wallets.is_empty() {
+                    *rescan = Some(state);
+                }
+            });
+            drop(wm);
+            for id in ids {
+                let _ = self.hub.settle_rescan_holds(id, None);
+            }
         }
         self.hub.pump.mark_sync();
         Ok(())
@@ -1166,6 +1220,7 @@ impl NetworkSession {
                 if this.rescan_running() {
                     return Err(EngineError::RescanInProgress);
                 }
+                (this.prepare_rescan(&live.manager, wallet_id, Some(checkpoint))).await?;
                 this.record_rewind(&live.manager, wallet_id, checkpoint)
                     .await?;
             }
