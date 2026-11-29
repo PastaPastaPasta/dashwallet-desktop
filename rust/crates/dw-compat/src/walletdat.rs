@@ -1223,7 +1223,9 @@ fn parse_record(
                 &mut g.purposes
             };
             if book.len() >= MAX_ADDRESS_BOOK_ENTRIES {
-                g.skipped_labels = g.skipped_labels.saturating_add(1);
+                if kind == b"name" {
+                    g.skipped_labels = g.skipped_labels.saturating_add(1);
+                }
                 return Ok(());
             }
             book.insert(address, text);
