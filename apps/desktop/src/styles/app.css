@@ -3229,6 +3229,17 @@ input[type="radio"]:disabled {
   min-width: 0;
 }
 
+.label-editor textarea {
+  width: 100%;
+  resize: vertical;
+  padding: var(--dw-space-xs) var(--dw-space-sm);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-role-field-fill);
+  color: var(--dw-role-text-primary);
+  font: inherit;
+}
+
 .tx-actions-question {
   margin: 0;
   font-size: var(--dw-type-footnote-size);
