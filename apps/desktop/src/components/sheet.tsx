@@ -31,6 +31,7 @@ export function useLayeredSheet(): boolean {
       return () => void watchers.delete(w);
     },
     () => layered > 0,
+    () => false,
   );
 }
 

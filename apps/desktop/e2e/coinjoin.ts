@@ -1,6 +1,7 @@
 // U-06 fixture states shared by coinjoin.spec.ts and visual.spec.ts.
 
 import type { Page } from "@playwright/test";
+import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
 
 /** Each CoinJoin state (docs/design/U-06-coinjoin.md S2–S14), its scenario, title, and whether the
  * Home card shows it (D1). `start`: pressed Start on the page, back on Home (`pressStart`). */
@@ -19,6 +20,11 @@ export const STATES: Record<string, { scenario: string; extra?: string; start?: 
   done: { scenario: "coinjoin-custom", title: "Fully Mixed", home: false },
   off: { scenario: "funded", title: "Not Started", home: false },
 };
+
+/** Tests of mixing itself start with the CoinJoin explainer already seen. */
+export async function seedExplainerDismissed(page: Page) {
+  await page.addInitScript((walletId) => localStorage.setItem(`dashpay.coinjoin.explainer.seen:${walletId}`, "1"), FIXTURE_WALLET_ID);
+}
 
 /** Start Mixing from the page, then back to Home: Starting… is only a start this window saw, from
  * the balances it read stopped (D16). The fixture's mixer then waits for a test to move it. */

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
-import { pressStart, STATES } from "./coinjoin";
+import { pressStart, seedExplainerDismissed, STATES } from "./coinjoin";
 import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // U-06: the CoinJoin Home card, the CoinJoin page and Settings ▸ CoinJoin on the fixture backend
@@ -9,6 +9,7 @@ import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./h
 // mixing, the settings form, failures; 0 serious axe issues in light and dark.
 
 async function open(page: Page, scenario: string, theme: Theme = "light", extra = "") {
+  await seedExplainerDismissed(page);
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl(scenario, theme, extra));
   await page.getByTestId("toolbar").waitFor();
@@ -399,4 +400,37 @@ test("D11: the engine's refusal shows its message", async ({ page }) => {
   await page.getByTestId("settings-coinjoin-multisession").click();
   await expect(page.getByTestId("settings-coinjoin-problem")).toBeVisible();
   await expect(page.getByTestId("settings-coinjoin-multisession")).not.toBeChecked();
+});
+
+test("the first Start Mixing press explains CoinJoin and remembers dismissal after reload", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await navigate(page, "coinJoin");
+  const start = page.getByTestId("coinjoin-action");
+  const explainer = page.getByTestId("coinjoin-explainer");
+  await expect(start).toBeEnabled();
+  await expect(explainer).toHaveCount(0);
+  await start.click();
+  await expect(explainer).toBeVisible();
+  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "start_mixing"))).toEqual([]);
+  await page.getByTestId("coinjoin-explainer-close").click();
+  await expect(start).toBeFocused();
+  await page.reload();
+  await page.getByTestId("toolbar").waitFor();
+  await navigate(page, "coinJoin");
+  await start.click();
+  await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
+  await expect(explainer).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("starting from the first-use explainer starts mixing once", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await navigate(page, "coinJoin");
+  await page.getByTestId("coinjoin-action").click();
+  await page.getByTestId("coinjoin-explainer-start").click();
+  await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
+  expect(await calls(page)).toEqual(["start_mixing"]);
 });
