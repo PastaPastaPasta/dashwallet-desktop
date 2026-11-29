@@ -3,6 +3,7 @@
 // lock screen's policy (`LockModel.attempt`): `authorize` counts a failure as `unlock` does.
 
 import type { Backend } from "../api/backend";
+import { walletDisplayName } from "../format/walletName";
 import { t } from "../i18n";
 import { LockModel } from "./lock";
 import { failureText, Model, type WalletChoice } from "./model";
@@ -58,7 +59,7 @@ export class RecoveryPhraseModel extends Model {
       this.encrypted = status.encrypted;
       this.wallets = summaries
         .filter((s) => s.hasMnemonic && !s.watchOnly && secrets.has(s.walletId))
-        .map((s) => ({ walletId: s.walletId, name: s.name }));
+        .map((s) => ({ walletId: s.walletId, name: walletDisplayName(s) }));
     } catch (e) {
       this.error = failureText(e);
       return this.#go("failed");

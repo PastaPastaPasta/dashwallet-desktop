@@ -276,6 +276,10 @@ impl From<BookEntryInfo> for AddressBookEntry {
 pub struct WalletLoadStatus {
     pub wallet_id: String,
     pub name: String,
+    /// User-set custom name, when explicitly chosen; `null` when unnamed or cleared.
+    pub custom_name: Option<String>,
+    /// Verified DPNS username label of the wallet's main identity, without `.dash`.
+    pub dpns_username: Option<String>,
     pub loaded: bool,
     /// Loaded when the network opens.
     pub load_on_startup: bool,
@@ -287,6 +291,8 @@ impl From<WalletLoadState> for WalletLoadStatus {
         let WalletLoadState {
             wallet_id,
             name,
+            custom_name,
+            dpns_username,
             loaded,
             load_on_startup,
             watch_only,
@@ -294,6 +300,8 @@ impl From<WalletLoadState> for WalletLoadStatus {
         WalletLoadStatus {
             wallet_id: wallet_id.to_string(),
             name,
+            custom_name,
+            dpns_username,
             loaded,
             load_on_startup,
             watch_only,
@@ -468,7 +476,8 @@ commands! {
         Ok(state.session().await?.remove_wallet(id, grant_id).await?)
     }
 
-    /// Sets the display name (1-64 characters after trimming).
+    /// Sets the display name (1-64 characters after trimming), or clears the
+    /// user-set name when empty/whitespace so the fallback applies.
     #[facade("NetworkSession::rename_wallet")]
     fn rename_wallet(state, wallet_id: String, name: String) -> () {
         let id = parse_wallet_id(&wallet_id)?;
@@ -798,11 +807,14 @@ mod tests {
         let s = WalletLoadStatus::from(WalletLoadState {
             wallet_id: dw_engine::WalletId([0x22; 32]),
             name: "W".into(),
+            custom_name: Some("W".into()),
+            dpns_username: None,
             loaded: false,
             load_on_startup: true,
             watch_only: true,
         });
         assert_eq!(s.wallet_id, "22".repeat(32));
+        assert_eq!(s.custom_name.as_deref(), Some("W"));
         assert!(!s.loaded && s.load_on_startup && s.watch_only);
     }
 }

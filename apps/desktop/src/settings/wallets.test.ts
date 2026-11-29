@@ -79,7 +79,7 @@ describe("wallets list", () => {
     const model = new WalletsModel(api);
     await model.load();
     expect(model.error).not.toBeNull(); // the failed read's own error
-    await model.rename(A, ""); // a guard message of the model's own
+    await model.rename(A, "x".repeat(65)); // a guard message of the model's own
     expect(model.error).toBe(WalletsText.nameRule);
     await model.load(); // a read that works, as every wallet event brings
     expect(model.error).toBe(WalletsText.nameRule);
@@ -150,13 +150,13 @@ describe("wallets list", () => {
     expect(model.canClose(model.rows[0])).toBe(false);
   });
 
-  it("IOS110_renameKeepsTheEnginesRule", async () => {
+  it("IOS110_renameTrimsAndClears", async () => {
     const model = new WalletsModel(b);
     await model.load();
-    expect(await model.rename(A, "   ")).toBe(false);
-    expect(model.error).toBe(WalletsText.nameRule);
+    expect(await model.rename(A, "   ")).toBe(true);
     expect(await model.rename(A, "  Everyday ")).toBe(true);
     expect(model.rows[0].name).toBe("Everyday");
+    expect(walletName("   ")).toBe("");
     expect(walletName("x".repeat(64))).toBe("x".repeat(64));
     expect(walletName("x".repeat(65))).toBeNull();
   });

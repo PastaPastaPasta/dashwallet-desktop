@@ -201,13 +201,22 @@ function backupFile(wallets: NonNullable<FixtureFile["wallets"]>, passphrase: st
   };
 }
 
-/** 1-64 characters after trimming, as `rename_wallet` and the imports check a name. */
+/** 1-64 characters after trimming, no control characters, as `import_*` checks a name. */
 function checkName(name: string | null): string | null {
   if (name === null) return null;
   const t = name.trim();
   const chars = [...t].length; // code points, as dw-app counts them
-  if (chars < 1 || chars > 64) throw fail("invalid_argument", "a wallet name is 1 to 64 characters");
+  if (chars < 1 || chars > 64 || /[\u0000-\u001f\u007f]/.test(t)) throw fail("invalid_argument", "a wallet name is 1 to 64 characters");
   return t;
+}
+
+/** First unused `"Wallet N"` among wallets other than `walletId`, matching `dw-engine::clear_default_name`. */
+function clearDefaultName(world: World, walletId: string): string {
+  const used = new Set(world.wallets.filter((x) => x.summary.walletId !== walletId).map((x) => x.summary.name));
+  for (let n = 1; ; n++) {
+    const candidate = `Wallet ${n}`;
+    if (!used.has(candidate)) return candidate;
+  }
 }
 
 /** A key the engine would derive: base58 digits drawn from `seed` (not a real key). */
@@ -227,9 +236,10 @@ export interface SettingsDeps {
   /** An unused grant of the wallet, of one of `kinds`, its key usable. */
   grant(w: World, id: string, walletId: string, kinds: ("wipe" | "revealSecret")[]): FixtureGrant | null;
   useGrant(w: World, id: string): void;
+  dpnsOf(w: World, walletId: string): string | null;
 }
 
-export function settingsHandlers({ wallet, grant, useGrant }: SettingsDeps): Handlers {
+export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDeps): Handlers {
   const network = (w: World) => w.launch.network.dirName;
   /** No data key: what the vault answers a call that needs it. */
   const needKey = (w: World) => {
@@ -241,7 +251,7 @@ export function settingsHandlers({ wallet, grant, useGrant }: SettingsDeps): Han
   const register = (ctx: Ctx, walletId: string, name: string | null, phrase: string | null) => {
     const { world } = ctx;
     if (world.wallets.some((x) => x.summary.walletId === walletId)) throw fail("wallet_already_exists", "wallet already exists");
-    const w = emptyWallet(walletId, name ?? `Wallet ${world.wallets.length + 1}`);
+    const w = emptyWallet(walletId, name ?? `Wallet ${world.wallets.length + 1}`, name);
     if (phrase === null) w.summary = { ...w.summary, watchOnly: true, hasMnemonic: false };
     else {
       world.phrases[walletId] = phrase;
@@ -279,13 +289,18 @@ export function settingsHandlers({ wallet, grant, useGrant }: SettingsDeps): Han
 
     // Wallets (QT-101, IOS-110)
     wallet_load_states: (_, { world }) =>
-      world.wallets.map(({ summary: s }) => ({
-        walletId: s.walletId,
-        name: s.name,
-        loaded: !world.settings.closed.includes(s.walletId),
-        loadOnStartup: !world.settings.notAtStartup.includes(s.walletId),
-        watchOnly: s.watchOnly,
-      })),
+      world.wallets.map(({ summary: s }) => {
+        const loaded = !world.settings.closed.includes(s.walletId);
+        return {
+          walletId: s.walletId,
+          name: s.name,
+          customName: s.customName,
+          dpnsUsername: loaded ? dpnsOf(world, s.walletId) : null,
+          loaded,
+          loadOnStartup: !world.settings.notAtStartup.includes(s.walletId),
+          watchOnly: s.watchOnly,
+        };
+      }),
     load_wallet: ({ walletId }, ctx) => {
       const s = ctx.world.settings;
       if (!ctx.world.wallets.some((x) => x.summary.walletId === walletId)) throw fail("wallet_not_found", `wallet not found: ${walletId}`);
@@ -315,7 +330,12 @@ export function settingsHandlers({ wallet, grant, useGrant }: SettingsDeps): Han
     },
     rename_wallet: ({ walletId, name }, { world }) => {
       const w = wallet(world, walletId);
-      w.summary = { ...w.summary, name: checkName(name)! };
+      if (name.trim() === "") {
+        w.summary = { ...w.summary, name: clearDefaultName(world, walletId), customName: null };
+        return null;
+      }
+      const valid = checkName(name)!;
+      w.summary = { ...w.summary, name: valid, customName: valid };
       return null;
     },
     remove_wallet: ({ walletId, grantId }, ctx) => {

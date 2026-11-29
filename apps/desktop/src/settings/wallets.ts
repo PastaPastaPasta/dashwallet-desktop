@@ -52,6 +52,8 @@ export const WalletsText = withTable(
 export interface WalletRow {
   walletId: string;
   name: string;
+  customName: string | null;
+  dpnsUsername: string | null;
   loaded: boolean;
   loadOnStartup: boolean;
   watchOnly: boolean;
@@ -61,10 +63,10 @@ export interface WalletRow {
 
 const MAX_NAME = 64;
 
-/** The trimmed name, or `null` when it breaks `rename_wallet`'s rule (1–64 characters). */
+/** The trimmed name, `""` when clearing, or `null` when it breaks the length rule. */
 export function walletName(text: string): string | null {
   const t = text.trim();
-  return t.length >= 1 && [...t].length <= MAX_NAME ? t : null;
+  return [...t].length <= MAX_NAME ? t : null;
 }
 
 /** An optional name field: `null` when blank, the trimmed name, `undefined` when it breaks the rule. */
@@ -103,7 +105,7 @@ export class WalletsModel extends Model {
             const summary = open.get(s.walletId);
             return { ...s, hasMnemonic: summary?.hasMnemonic ?? null, legacyIssued: summary?.legacyIssued ?? null };
           })
-        : summaries.map(({ walletId, name, watchOnly, hasMnemonic, legacyIssued }) => ({ walletId, name, loaded: true, loadOnStartup: true, watchOnly, hasMnemonic, legacyIssued }));
+        : summaries.map(({ walletId, name, customName, dpnsUsername, watchOnly, hasMnemonic, legacyIssued }) => ({ walletId, name, customName, dpnsUsername, loaded: true, loadOnStartup: true, watchOnly, hasMnemonic, legacyIssued }));
       if (this.#readFailed) this.error = null;
       this.#readFailed = false;
     } catch (e) {

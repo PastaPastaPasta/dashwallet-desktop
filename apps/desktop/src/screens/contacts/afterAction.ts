@@ -7,6 +7,7 @@ import { useWallets } from "../../api/queries";
 import { ui } from "../../app/ui";
 import { clearAlert, showAlert, showToast } from "../../components/toast";
 import type { ActionOutcome } from "../../contacts/actions";
+import { walletDisplayName } from "../../format/walletName";
 import { t } from "../../i18n";
 
 /** Says an outcome in a toast when the view it ran in cannot (D23): that view is gone (closed,
@@ -34,7 +35,8 @@ export function useActionToast(walletId: string): (outcome: ActionOutcome | null
       const key = `contacts:${walletId}:${o.kind}:${o.contact ?? ""}`;
       clearAlert(key);
       if (shownHere && !gone.current && !elsewhere) return;
-      const wallet = all.find((w) => w.walletId === walletId)?.name ?? t("contacts.toast.anotherWallet");
+      const summary = all.find((w) => w.walletId === walletId);
+      const wallet = summary ? walletDisplayName(summary) : t("contacts.toast.anotherWallet");
       const text = elsewhere ? t("contacts.toast.inWallet", { wallet, text: o.text }) : o.text;
       if (o.ok) showToast(text);
       else showAlert(text, key);

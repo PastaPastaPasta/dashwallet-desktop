@@ -5,7 +5,15 @@
  * its data but is absent from `listWallets`, and every wallet-scoped call
  * for it is `wallet_not_found`.
  */
-export type WalletLoadStatus = { walletId: string, name: string, loaded: boolean,
+export type WalletLoadStatus = { walletId: string, name: string,
+/**
+ * User-set custom name, when explicitly chosen; `null` when unnamed or cleared.
+ */
+customName: string | null,
+/**
+ * Verified DPNS username label of the wallet's main identity, without `.dash`.
+ */
+dpnsUsername: string | null, loaded: boolean,
 /**
  * Loaded when the network opens.
  */
