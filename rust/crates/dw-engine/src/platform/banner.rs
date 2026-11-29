@@ -103,6 +103,7 @@ pub(super) fn derive_status(i: &StatusInputs) -> DashPayStatus {
             identity: main.to_owned(),
             label,
             ends_at,
+            vote_poll_ms: None,
         };
     }
     DashPayStatus::Ready {
@@ -230,7 +231,7 @@ impl NetworkSession {
             (false, None)
         };
         let bring_up_said_none = startup.startup == StartupStatus::NoIdentity;
-        let status = derive_status(&StatusInputs {
+        let mut status = derive_status(&StatusInputs {
             read_only: startup.read_only,
             startup: startup.startup,
             startup_identity: startup.identity,
@@ -241,6 +242,12 @@ impl NetworkSession {
             absence_on_file: created_here || proven_until.is_some(),
             caught_up: self.hub.tracker().caught_up(),
         });
+        if let DashPayStatus::ContestPending { vote_poll_ms, .. } = &mut status {
+            *vote_poll_ms = self.manager().ok().map(|m| {
+                let v = super::protocol::platform_version(m.sdk_arc().protocol_version_number());
+                v.map(|pv| super::names::vote_poll_ms(self.network(), pv))
+            }).and_then(Result::ok);
+        }
         // Only an answer the proof alone gives turns at its expiry (D23).
         let relies_on_proof = !created_here
             && !bring_up_said_none

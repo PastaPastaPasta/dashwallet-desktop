@@ -159,7 +159,7 @@ function availability(dp: DashPayWorld, label: string): NameAvailability {
   if (known) return known;
   const owner = dp.directory.find((u) => homographSafe(u.username) === check.normalized);
   if (owner) return { kind: "taken", owner: owner.identity };
-  return { kind: "available", contested: check.contested };
+  return { kind: "available", contested: check.contested, votePollMs: check.contested ? 5_400_000 : null };
 }
 
 function rememberRegisteredName(dp: DashPayWorld, identity: string, username: string) {
@@ -851,7 +851,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       if (check.contested) {
         const endsAt = secs(FIXTURE_NOW) + CONTEST_SECS;
         dp.identities = dp.identities.map((i) => (i.identity === identity ? { ...i, balance: nextBalance } : i));
-        if (me.isMain) dp.status = { kind: "contestPending", identity, label, endsAt };
+        if (me.isMain) dp.status = { kind: "contestPending", identity, label, endsAt, votePollMs: 5_400_000 };
         ctx.emit({ kind: "platform", network, walletId, change: { domain: "names" } });
         ctx.emit({ kind: "platform", network, walletId, change: { domain: "identities" } });
         return { kind: "contestStarted", endsAt };
@@ -1008,7 +1008,7 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
       if (row.invitation?.inviter) row.invitation = { ...row.invitation, requestFailure: dp.requestRefusal ?? null };
       end(ctx, walletId, dp, row, d);
       dp.status = row.contestEndsAt !== null
-        ? { kind: "contestPending", identity: row.identity!, label: row.label, endsAt: row.contestEndsAt }
+        ? { kind: "contestPending", identity: row.identity!, label: row.label, endsAt: row.contestEndsAt, votePollMs: 5_400_000 }
         : { kind: "ready", main: row.identity! };
       break;
     default:

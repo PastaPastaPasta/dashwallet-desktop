@@ -27,6 +27,7 @@ pub enum DashPayStatus {
         identity: String,
         label: String,
         ends_at: Option<u64>,
+        vote_poll_ms: Option<u64>,
     },
     /// `main` is the main identity.
     Ready { main: String },

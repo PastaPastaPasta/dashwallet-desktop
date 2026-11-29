@@ -107,6 +107,7 @@ fn contest(label: &str, ends_at: Option<u64>) -> DashPayStatus {
         identity: ALICE.into(),
         label: label.into(),
         ends_at,
+        vote_poll_ms: None,
     }
 }
 
@@ -610,13 +611,17 @@ fn a_session_reads_the_status_from_what_is_on_file() {
     );
     db.set_dp_pref(&wallet, &alice, "temporary_name", Some("alice007"))
         .unwrap();
-    assert_eq!(
-        status(&s, restored),
-        DashPayStatus::ContestPending {
-            identity: alice.clone(),
-            label: "alice".into(),
-            ends_at: Some(1_900_000_000),
-        }
+    assert!(
+        matches!(
+            status(&s, restored),
+            DashPayStatus::ContestPending {
+                ref identity,
+                ref label,
+                ends_at: Some(1_900_000_000),
+                vote_poll_ms: Some(_),
+            } if identity == &alice && label == "alice"
+        ),
+        "expected ContestPending for alice"
     );
 
     // A watch-only wallet.
