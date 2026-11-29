@@ -73,12 +73,14 @@ pub fn single_instance<R: Runtime>(root: &Path) -> Option<TauriPlugin<R>> {
 /// menu with it when Windows destroys it, so the menu is set again after a
 /// retry.
 #[cfg(windows)]
-pub fn create_main_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
+pub(crate) fn create_main_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
     use std::time::{Duration, Instant};
-    let config = app
-        .config()
-        .app
-        .windows
+    let windows = &app.config().app.windows;
+    // The tests' mock context configures no window at all.
+    if windows.is_empty() {
+        return Ok(());
+    }
+    let config = windows
         .iter()
         .find(|w| w.label == "main")
         .cloned()
@@ -109,7 +111,10 @@ pub fn create_main_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> 
             .build()
         {
             Ok(_) => break,
-            Err(e) if e.to_string().contains("0x800700AA") && Instant::now() < deadline => {
+            Err(e)
+                if e.to_string().to_ascii_lowercase().contains("0x800700aa")
+                    && Instant::now() < deadline =>
+            {
                 eprintln!("dw-app: the window's webview profile is in use; retrying");
                 #[cfg(feature = "selftest")]
                 crate::selftest_trace("startup webview-retry");
