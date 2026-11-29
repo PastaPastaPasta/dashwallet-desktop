@@ -64,11 +64,11 @@ function BreakdownCell({ title, description, subtitle, detail, amount, unitName,
     <div
       className="breakdown-cell"
       data-testid={testId}
-      role="group"
+      role="button"
       aria-label={title}
       aria-description={description}
       aria-describedby={detail ? detailId : undefined}
-      tabIndex={detail ? 0 : undefined}
+      tabIndex={0}
       onClick={onOpen}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
