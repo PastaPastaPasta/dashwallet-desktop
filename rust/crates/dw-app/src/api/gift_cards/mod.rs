@@ -73,7 +73,7 @@ impl Token {
 }
 
 struct CtxToken {
-    access: String,
+    access: Zeroizing<String>,
     expires: tokio::time::Instant,
 }
 
@@ -153,7 +153,7 @@ impl GiftCards {
         self.ctx_tokens().insert(
             email,
             CtxToken {
-                access: (*pair.access_token).clone(),
+                access: Zeroizing::new((*pair.access_token).clone()),
                 expires: tokio::time::Instant::now() + lifetime,
             },
         );
@@ -162,11 +162,13 @@ impl GiftCards {
     pub(super) fn ctx_live_token(&self, email: &str) -> Option<String> {
         let tokens = self.ctx_tokens();
         let token = tokens.get(email)?;
-        (tokio::time::Instant::now() < token.expires).then(|| token.access.clone())
+        (tokio::time::Instant::now() < token.expires).then(|| (*token.access).clone())
     }
 
     pub(super) fn ctx_has_token(&self, email: &str) -> bool {
-        self.ctx_tokens().contains_key(email)
+        self.ctx_tokens()
+            .get(email)
+            .is_some_and(|t| tokio::time::Instant::now() < t.expires)
     }
 
     pub(super) fn ctx_forget_token(&self, email: &str) {
@@ -622,7 +624,7 @@ fn checked_id(id: &str) -> Result<(), AppError> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
     {
-        return Err(fail("PiggyCards returned an invalid identifier."));
+        return Err(fail("The provider returned an invalid identifier."));
     }
     Ok(())
 }

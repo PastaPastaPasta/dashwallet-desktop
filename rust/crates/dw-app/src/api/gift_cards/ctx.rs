@@ -253,14 +253,11 @@ mod tests {
             payment_urls: [("DASH.DASH".into(), "dash:XtestAddr?amount=1.5".into())]
                 .into_iter()
                 .collect(),
-            payment_crypto_amount: Some("1.5".into()),
             merchant_name: Some("Test".into()),
             card_number: None,
             card_pin: None,
-            barcode_url: None,
             redeem_url: None,
             payment_fiat_amount: Some(25.0),
-            payment_fiat_currency: Some("USD".into()),
         };
         assert_eq!(
             resp.dash_payment_uri(),

@@ -185,7 +185,7 @@ impl WalletStore {
     }
 
     pub fn seal_ctx<T: serde::Serialize>(&self, purpose: &str, value: &T) -> Result<String, AppError> {
-        let bytes = serde_json::to_vec(value).map_err(|_| storage_error())?;
+        let bytes = Zeroizing::new(serde_json::to_vec(value).map_err(|_| storage_error())?);
         self.seal(purpose, &bytes)
     }
 
