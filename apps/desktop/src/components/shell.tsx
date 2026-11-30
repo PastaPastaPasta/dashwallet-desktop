@@ -8,8 +8,8 @@ import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
 import type { SyncStatus } from "../api/generated/SyncStatus";
 import type { WalletSummary } from "../api/generated/WalletSummary";
 import { useBackend, type WalletDashPayInfo } from "../api/queries";
-import { useShownMainName } from "../dashpay/queries";
 import { navigate, switchWallet, ui, useUi, type Route } from "../app/ui";
+import { useShownMainName } from "../dashpay/queries";
 import { namesState, type NamesState } from "../dashpay/status";
 import { walletAvatarLetter, walletDisplayName } from "../format/walletName";
 import { useT, type Translate } from "../i18n";
@@ -217,23 +217,24 @@ function chipText(t: Translate, chip: Exclude<ChipState, { kind: "identity" } | 
 
 type MenuFocusTarget = "active" | "first" | "last";
 
-/** A wallet in the switcher's menu; the current one (`currentName`) as the trigger names it. */
+/** A wallet in the switcher's menu; the selected one keeps the trigger's `currentName`. */
 function WalletMenuItem({
   wallet,
   identity,
+  selected,
   currentName,
   liveName,
   onSelect,
 }: {
   wallet: WalletSummary;
   identity: string | null;
-  currentName: string | undefined;
+  selected: boolean;
+  currentName: string;
   liveName: string | null;
   onSelect: () => void;
 }) {
-  const shown = useShownMainName(currentName === undefined ? wallet.walletId : "", liveName);
-  const name = currentName ?? walletDisplayName(wallet, shown);
-  const selected = currentName !== undefined;
+  const shown = useShownMainName(selected ? null : wallet.walletId, liveName);
+  const name = selected ? currentName : walletDisplayName(wallet, shown);
   return (
     <button
       type="button"
@@ -282,7 +283,7 @@ function WalletSwitcher({
 
   const currentId = current?.walletId ?? null;
   const currentInfo = currentId ? walletDashPay?.get(currentId) : undefined;
-  const currentMainName = useShownMainName(currentId ?? "", currentInfo?.mainName ?? (chip?.kind === "identity" ? chip.username : null));
+  const currentMainName = useShownMainName(currentId, currentInfo?.mainName ?? (chip?.kind === "identity" ? chip.username : null));
   const prevWalletId = useRef<string | null>(currentId);
   useEffect(() => {
     if (prevWalletId.current !== currentId) {
@@ -401,7 +402,8 @@ function WalletSwitcher({
                 key={w.walletId}
                 wallet={w}
                 identity={selected ? currentIdentity : (info?.identity ?? null)}
-                currentName={selected ? displayName : undefined}
+                selected={selected}
+                currentName={displayName}
                 liveName={info?.mainName ?? null}
                 onSelect={() => {
                   close({ refocus: true });

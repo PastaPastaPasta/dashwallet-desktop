@@ -275,12 +275,13 @@ function useAskedTemporary(walletId: string, contest: Contest | null) {
   return { rows, row, outcome, asked };
 }
 
-/** `walletId`'s main identity name `name` as My Profile shows it (`useStatusInputs`). */
-export function useShownMainName(walletId: string, name: string | null): string | null {
+/** `walletId`'s main identity name `name` as My Profile shows it (`useStatusInputs`); `null`
+ * reads nothing and shows `name`. */
+export function useShownMainName(walletId: string | null, name: string | null): string | null {
   const b = useBackend();
-  const status = useQuery({ queryKey: keys.dashpayStatus(walletId), queryFn: () => b.dashpayStatus(walletId), enabled: walletId !== "" });
-  const contest = contestOf(status.data);
-  const { asked } = useAskedTemporary(walletId, contest);
+  const status = useQuery({ queryKey: keys.dashpayStatus(walletId ?? ""), queryFn: () => b.dashpayStatus(walletId!), enabled: walletId !== null });
+  const contest = walletId === null ? null : contestOf(status.data);
+  const { asked } = useAskedTemporary(walletId ?? "", contest);
   return shownName(name, contest ? { asked } : undefined);
 }
 

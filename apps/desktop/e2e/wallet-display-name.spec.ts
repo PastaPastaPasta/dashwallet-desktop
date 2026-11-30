@@ -83,3 +83,29 @@ test("the switcher shows the username My Profile shows, for every wallet, before
   await page.getByTestId("settings-rename-save").click();
   await expect(picker).toContainText("Spending");
 });
+
+test("the switcher hides another wallet's contested temporary name while My Profile would", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-instant-transferred", "light"));
+  const picker = page.getByTestId("toolbar-wallet-picker");
+  await expect(picker).toContainText("Main");
+  const identityReads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "identities").length);
+  const readsBefore = await identityReads();
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world;
+    const otherId = "c3".repeat(32);
+    // A second wallet in the same contest: its registration's temporary name "alice2" is now
+    // another identity's, so My Profile shows "@alice · Pending" and no "alice2".
+    w.wallets.push({ ...w.wallets[0], summary: { ...w.wallets[0].summary, walletId: otherId, name: "Wallet 2", customName: null } });
+    w.dashpayOf = { ...(w.dashpayOf ?? {}), [otherId]: structuredClone(w.dashpay) };
+    f.emit({ kind: "walletCreated", network: "testnet", walletId: otherId });
+  });
+  // The second wallet's identity has been read, so its live name is known to the switcher.
+  await expect.poll(identityReads).toBeGreaterThan(readsBefore);
+  await picker.click();
+  const options = page.getByTestId("toolbar-wallet-menu").getByRole("menuitemradio");
+  await expect(options).toHaveCount(2);
+  await page.waitForTimeout(1_000);
+  await expect(options.nth(1)).toContainText("Wallet 2");
+  await expect(options.nth(1)).not.toContainText("alice2");
+});
