@@ -32,6 +32,7 @@ import { PlatformFundFlow, type PlatformFundApi } from "../platform/fund";
 import { PlatformMoveFlow, type PlatformMoveApi } from "../platform/move";
 import { ShieldedFlow, type ShieldedApi } from "../shielded/flow";
 import { resetTransfers, transferFor, type TransferApi } from "../transfer/model";
+import { MoveProgress, PLATFORM_TO_CORE_STAGES, type MoveProgressEvent } from "../transfer/progress";
 import { MoveMixedSheet } from "./coinjoin/MoveMixedSheet";
 import { ReturnToCoreSheet } from "./coinjoin/ReturnToCoreSheet";
 import { TopUpSheet } from "./dashpay/TopUpSheet";
@@ -293,7 +294,13 @@ describe("Platform to Dash wallet", () => {
 
   it("a failed move's Close reads its title and the failure under the steps", () => {
     const failed = { id: "pm-1", kind: "moveToCore", state: "failed", credits: "40000000000", address: null, to: TO, expectedDuffs: 39_990_000, feeCredits: null, at: 0, mayLand: false, estimated: false } as PlatformActivity;
-    const html = render(inSheet(createElement(MoveBody, { flow: moveFlow(moveDone("done")), walletId: WALLET, network, block: null })), (c) => c.setQueryData(keys.platformActivity(WALLET), [failed]));
+    const flow = moveFlow(moveDone("done"));
+    // The move's steps reached Platform, so its failure shows under them.
+    const progressId = (flow as unknown as { progress: MoveProgress }).progress.start(PLATFORM_TO_CORE_STAGES);
+    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "running" } } as MoveProgressEvent);
+    const html = render(inSheet(createElement(MoveBody, { flow, walletId: WALLET, network, block: null })), (c) => c.setQueryData(keys.platformActivity(WALLET), [failed]));
+    expect(html).toContain('data-testid="platform-move-progress"');
+    expect(html).not.toContain('<p class="sheet-text" id=');
     const text = html.match(/data-testid="platform-move-outcome-text"[^>]*>([^<]+)</)?.[1];
     expect(text).toBeTruthy();
     expect(html.match(/data-testid="platform-move-outcome-text"/g)).toHaveLength(1);
