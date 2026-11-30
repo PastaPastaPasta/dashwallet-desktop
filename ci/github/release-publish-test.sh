@@ -703,6 +703,15 @@ check "decide: DW_SIGN_RC=1 leaves a candidate off main, a dry run, main and a d
   '[[ "$(DW_SIGN_RC=1 detached push refs/tags/v0.1.0-rc.1 "$side" "") $(DW_SIGN_RC=1 detached push refs/tags/v0.0.0-rel8 "$c2" "") $(DW_SIGN_RC=1 detached push refs/heads/main "$c2" "") $(DW_SIGN_RC=1 detached workflow_dispatch refs/tags/v0.1.0-rc.1 "$c2" "")" == "false false false false" ]]'
 check "decide: a stable tag is detached whatever DW_SIGN_RC says, and never signed_rc" \
   '[[ $(detached push refs/tags/v0.1.0 "$c2" "") == true && $(DW_SIGN_RC=1 signed_rc push refs/tags/v0.1.0 "$c2" "") == false && $(DW_ALLOW_UNSIGNED_STABLE=1 detached push refs/tags/v0.1.0 "$c2" "") == false ]]'
+sign_macos() { decide "$@" > /dev/null; sed -n 's/^sign_macos=//p' "$work/decide.out"; }
+check "decide: every candidate on main gets CI's macOS signing by default (sign_macos=true), and stays not detached" \
+  '[[ $(sign_macos push refs/tags/v0.1.0-rc.1 "$c2" "") == true && $(detached push refs/tags/v0.1.0-rc.1 "$c2" "") == false ]]'
+check "decide: DW_RC_MACOS_SIGNING=0 turns candidate macOS signing off; DW_SIGN_RC=1 (the detached path) replaces it" \
+  '[[ $(DW_RC_MACOS_SIGNING=0 sign_macos push refs/tags/v0.1.0-rc.1 "$c2" "") == false && $(DW_SIGN_RC=1 sign_macos push refs/tags/v0.1.0-rc.1 "$c2" "") == false && $(DW_RC_MACOS_SIGNING=1 sign_macos push refs/tags/v0.1.0-rc.1 "$c2" "") == true ]]'
+check "decide: no CI macOS signing for a candidate off main, a stable tag, a dry run, main, a schedule or a dispatch" \
+  '[[ "$(sign_macos push refs/tags/v0.1.0-rc.1 "$side" "") $(sign_macos push refs/tags/v0.1.0 "$c2" "") $(sign_macos push refs/tags/v0.0.0-rel8 "$c2" "") $(sign_macos push refs/heads/main "$c2" "") $(sign_macos schedule refs/heads/main "$c2" "") $(sign_macos workflow_dispatch refs/tags/v0.1.0-rc.1 "$c2" "")" == "false false false false false false" ]]'
+check "decide: a vX.Y.Z-signcheck.N tag rehearses CI macOS signing (also off main) and publishes nothing" \
+  '[[ $(sign_macos push refs/tags/v0.0.0-signcheck.1 "$side" "") == true && $(decide push refs/tags/v0.0.0-signcheck.1 "$c2" "") == "false true" && $(DW_RC_MACOS_SIGNING=0 sign_macos push refs/tags/v0.0.0-signcheck.1 "$c2" "") == false && $(sign_macos push refs/tags/v0.0.0-signcheck "$c2" "") == false ]]'
 check "decide: a docs-only pull request does not build" '[[ $(decide pull_request refs/pull/9/merge "$newer" "$c2") == "false false" ]]'
 check "decide: a code change builds" '[[ $(decide push refs/heads/dw/x "$code" "$c2") == "false true" ]]'
 check "decide: a docs-only push after a code push on the branch still builds (measured from main, not the last push)" '[[ $(decide push refs/heads/dw/x "$docsafter" "$code") == "false true" ]]'
@@ -2502,8 +2511,28 @@ gated = re.findall(r"if: \$\{\{ needs\.decide\.outputs\.(\w+) == 'true' \}\}", t
 assert gated and set(gated) == {"detached"} and len(gated) == 7, f"signing-input/wait steps must key on detached: {gated}"
 upd = re.findall(r"DW_ENABLE_UPDATER: \$\{\{ needs\.decide\.outputs\.(\w+) == 'true'", text)
 assert upd == ["signed_stable"] * 3, f"DW_ENABLE_UPDATER must follow signed_stable on all three builds: {upd}"
+# CI macOS signing of candidates: decide outputs sign_macos; macos-sign is the only job in release-signing, builds
+# nothing, and replaces dist-macos; checksums waits for it and stops when it fails.
+assert "DW_RC_MACOS_SIGNING: ${{ vars.DW_RC_MACOS_SIGNING }}" in d.group(1), "decide step does not pass DW_RC_MACOS_SIGNING"
+assert "sign_macos: ${{ steps.kind.outputs.sign_macos }}" in d.group(1), "decide does not output sign_macos"
+ms = re.search(r"(?m)^  macos-sign:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
+assert ms, "macos-sign job not found"
+job = ms.group(1)
+assert "    needs: [decide, macos]\n" in job, "macos-sign must need decide and macos"
+assert "    if: ${{ needs.decide.outputs.sign_macos == 'true' && github.event_name == 'push' }}\n" in job, "macos-sign must key on sign_macos"
+assert "    environment: release-signing\n" in job, "macos-sign must use the release-signing environment"
+assert re.findall(r"(?m)^    environment:\s*(\S+)", text) == ["release-signing"], "only macos-sign may use an environment in release.yml"
+for banned in ("tauri-build", "pnpm", "rustup", "cargo", "npm ", "setup-node", "rust-cache", "pinned-sources"):
+    assert banned not in job, f"macos-sign must build nothing and install nothing ({banned})"
+assert "ci/release/sign-macos-dmg.sh --dmg \"$RUNNER_TEMP/dist/dashpay-desktop-$VERSION-macos-universal.dmg\"" in job
+assert re.search(r"name: dist-macos\n\s+path: \$\{\{ runner\.temp \}\}/dist/\n\s+if-no-files-found: error\n\s+overwrite: true\n", job), "macos-sign must replace dist-macos"
+assert re.search(r"- name: Remove the keychain and the API key\n\s+if: always\(\)\n\s+run: ci/release/ci-signing-keys.sh cleanup\n", job), "macos-sign must always clean up its keys"
+ck = re.search(r"(?m)^  checksums:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
+assert ck and "    needs: [decide, macos, macos-sign, windows, linux, flatpak, sbom]\n" in ck.group(1), "checksums must need macos-sign"
+assert ("    if: ${{ !cancelled() && !failure() && needs.macos.result == 'success' && "
+        "(needs.decide.outputs.sign_macos != 'true' || needs.macos-sign.result == 'success') }}\n") in ck.group(1), "checksums must stop when macos-sign fails"
 PY
-check "r4688012522: release.yml maps DW_UPDATER_REQUIRED, DW_SIGNING_REQUIRED, DW_ALLOW_UNSIGNED_STABLE and DW_SIGN_RC on prepare and publish, passes DW_SIGN_RC to decide, gates signing inputs on detached and the updater on signed_stable" \
+check "r4688012522: release.yml maps DW_UPDATER_REQUIRED, DW_SIGNING_REQUIRED, DW_ALLOW_UNSIGNED_STABLE and DW_SIGN_RC on prepare and publish, passes DW_SIGN_RC to decide, gates signing inputs on detached and the updater on signed_stable; macos-sign is the only release-signing job and gates checksums" \
   '[[ $wiring_rc -eq 0 ]]'
 if [[ $wiring_rc -ne 0 ]]; then cat "$work/wiring.out" >&2; fi
 

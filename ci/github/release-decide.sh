@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # GitHub Actions (release.yml, `decide` job, read-only): what this run builds and whether it may publish.
-# Appends build=, publish=, stable_tag=, signed_stable=, signed_rc= and detached=true|false to $GITHUB_OUTPUT.
+# Appends build=, publish=, stable_tag=, signed_stable=, signed_rc=, detached= and sign_macos=true|false to $GITHUB_OUTPUT.
 #
 #   ci/github/release-decide.sh
 #
@@ -22,6 +22,11 @@
 #                unsigned signing inputs and waits for release-publish-signed.yml like a stable tag, but
 #                never embeds the updater feed URL. Unset, a candidate stays keyless and publishes at once.
 # detached       signed_stable or signed_rc: the run packs signing inputs and waits for detached signatures.
+# sign_macos     CI's own Developer ID signs, notarizes and staples the macOS .dmg in the run (release.yml macos-sign,
+#                docs/release/RC-SIGNING.md): on every release candidate tag vX.Y.Z-rc.N that publishes and is not
+#                signed_rc, unless the repository variable DW_RC_MACOS_SIGNING=0 turns it off; and on a rehearsal tag
+#                vX.Y.Z-signcheck.N, which builds and signs like a candidate and publishes nothing. Windows and Linux
+#                stay keyless, and the candidate publishes at once.
 # build       always, except a branch push or pull request that changes only documentation and files no
 #             release bundle is built from (docs, *.md, the Swift trees, the unrelated workflows). Main,
 #             tags and dispatch always build.
@@ -85,7 +90,15 @@ if [[ "$signed_stable" == true || "$signed_rc" == true ]]; then
   detached=true
 fi
 
-echo "decide: kind=$kind publish=$publish build=$build stable_tag=$stable_tag signed_stable=$signed_stable signed_rc=$signed_rc detached=$detached"
+sign_macos=false
+if [[ "$event" == push && "${DW_RC_MACOS_SIGNING:-}" != 0 ]]; then
+  if [[ "$publish" == true && "$signed_rc" == false && "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] ||
+    [[ "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-signcheck\.[0-9]+$ ]]; then
+    sign_macos=true
+  fi
+fi
+
+echo "decide: kind=$kind publish=$publish build=$build stable_tag=$stable_tag signed_stable=$signed_stable signed_rc=$signed_rc detached=$detached sign_macos=$sign_macos"
 {
   echo "publish=$publish"
   echo "build=$build"
@@ -93,4 +106,5 @@ echo "decide: kind=$kind publish=$publish build=$build stable_tag=$stable_tag si
   echo "signed_stable=$signed_stable"
   echo "signed_rc=$signed_rc"
   echo "detached=$detached"
+  echo "sign_macos=$sign_macos"
 } >> "${GITHUB_OUTPUT:?}"
