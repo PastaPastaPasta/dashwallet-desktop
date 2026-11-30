@@ -19,7 +19,7 @@ export const INSTANT_COPY = withTable(messageTable("dashpay.instant", ["title", 
   explainer: (requested: string) => t("dashpay.instant.explainer", { username: requested }),
   confirm: (instant: string) => t("dashpay.instant.confirm", { username: `@${instant}` }),
   success: (instant: string, requested: string) => t("dashpay.instant.success", { instant, requested }),
-  failure: (instant: string) => t("dashpay.instant.failure", { username: instant }),
+  failure: (instant: string, existing = false) => t(existing ? "dashpay.instant.failureExtra" : "dashpay.instant.failure", { username: instant }),
 });
 
 export const VOTE_COPY = withTable(messageTable("dashpay.vote", ["instantAction", "instantShort", "topUp"]), {

@@ -48,7 +48,7 @@ import { governanceHandlers } from "./governance";
 import { giftCardsHandlers } from "./giftCards";
 import { addedVoters, masternodesHandlers, staleAddedVoter } from "./masternodes";
 import { sharedHandlers } from "./shared";
-import { advance, checkTemporary, checkUsername, claimPlan, costs, failRun, fundable, invitationOf, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
+import { advance, checkTemporary, checkUsername, claimPlan, costs, existingNameQuote, failRun, fundable, invitationOf, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
 import { connectHandlers, connectRoute, takeConnect } from "./connect";
 import { intake, routeLink, stashRoute } from "./links";
 import { normalizePhrase } from "../onboarding/words";
@@ -1235,6 +1235,7 @@ export const HANDLERS: Handlers = {
       return shieldedQuote(label, world.pending.shielded, request.temporaryLabel);
     }
     checkTemporary(request);
+    if (funding.kind === "existingIdentity") return existingNameQuote(dashpay(world, walletId), request);
     if (funding.kind === "platformAddresses") return platformQuote(label, world.pending.platform, world.launch.network.kind === "mainnet", dashpay(world, walletId));
     const { contested, lockDuffs, feeDuffs, totalDuffs, credits } = costs(label, request.temporaryLabel);
     return {

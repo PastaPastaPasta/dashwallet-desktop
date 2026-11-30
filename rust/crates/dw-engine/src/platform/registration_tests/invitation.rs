@@ -281,6 +281,48 @@ fn a_wallet_without_coins_or_sync_claims() {
     assert_eq!(f.status(&lib, draft).waiting, Some(RegistrationWait::Sync));
 }
 
+#[test]
+fn a_contested_invitation_registration_registers_both_names() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().invitation = Some(worth(flow::contested_lock_duffs(pv13())));
+    let mut req = invite(&stash(&f));
+    req.label = CONTESTED.into();
+    req.temporary_label = Some(PLAIN.into());
+    let quote = f.engine.block_on(registration::quote(&*lib, &req)).unwrap();
+    let expected = flow::IDENTITY_CREATE_CREDITS + 2 * NAME_CREDITS + CONTACT_REQUEST_CREDITS;
+    assert_eq!(
+        (quote.grant.max_duffs, quote.grant.max_credits),
+        (0, expected)
+    );
+    let draft = f
+        .engine
+        .block_on(registration::start(
+            &f.session,
+            f.wallet,
+            Arc::clone(&lib),
+            req,
+            f.grant(0, expected, Credential::None),
+        ))
+        .unwrap()
+        .parse()
+        .unwrap();
+    f.settle(draft);
+    done(&f, draft);
+    assert_eq!(
+        f.row(draft).temporary_name_outcome.as_deref(),
+        Some("registered")
+    );
+    assert_eq!(
+        lib.w().names,
+        [
+            (claimed_id(), CONTESTED.to_owned()),
+            (claimed_id(), PLAIN.to_owned())
+        ]
+    );
+    assert_eq!(lib.w().funds, 0);
+}
+
 /// §3 start: what cannot be claimed is refused before a row exists.
 #[test]
 fn the_start_refuses_what_cannot_be_claimed() {
