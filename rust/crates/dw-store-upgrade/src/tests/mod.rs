@@ -4,6 +4,7 @@
 mod copy_table;
 mod crash;
 mod fixtures;
+mod log_race;
 mod meta;
 mod p9a;
 mod q107;

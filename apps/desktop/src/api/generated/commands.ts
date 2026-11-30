@@ -5649,6 +5649,8 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "platform.lease_expired",
   "platform.feature_off",
   "platform.not_implemented",
+  "platform.price_changed",
+  "platform.not_for_sale",
   "identity.not_found",
   "identity.keys_missing",
   "profile.too_long",

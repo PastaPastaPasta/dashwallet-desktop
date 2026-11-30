@@ -867,6 +867,7 @@ fn platform_params(e: &PlatformError) -> Value {
         | P::NetworkNotOpen
         | P::WalletNotFound
         | P::RescanInterrupted
+        | P::NotForSale
         | P::Identity(IdentityError::NotFound)
         | P::Profile(ProfileError::Empty | ProfileError::UnsupportedContract) => json!({}),
         P::InsufficientCredits { needed, available } => {
@@ -890,6 +891,7 @@ fn platform_params(e: &PlatformError) -> Value {
         P::FeatureOff { feature } => json!({"feature": feature}),
         P::SessionOff => json!({"feature": "platform"}),
         P::NotImplemented { call } => json!({"call": call}),
+        P::PriceChanged { expected, listed } => json!({"expected": expected, "listed": listed}),
         P::InvalidArgument { detail } | P::Storage { detail } | P::Internal { detail } => {
             json!({"detail": detail})
         }

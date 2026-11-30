@@ -42,12 +42,12 @@ case "$os" in
     uninstall='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall'
     MSYS2_ARG_CONV_EXCL='*' "$work/$old" /S
     test -f "$install_dir/Dash Wallet/dash-wallet.exe"
-    reg query "$uninstall\Dash Wallet" > /dev/null
+    MSYS2_ARG_CONV_EXCL='*' reg query "$uninstall\Dash Wallet" > /dev/null
     MSYS2_ARG_CONV_EXCL='*' "$bundle" /S /UPDATE
     test -f "$install_dir/DashPay Desktop/dashpay-desktop.exe"
     test ! -e "$install_dir/Dash Wallet/dash-wallet.exe"
-    reg query "$uninstall\DashPay Desktop" /v DisplayName
-    if reg query "$uninstall\Dash Wallet" > /dev/null 2>&1; then
+    MSYS2_ARG_CONV_EXCL='*' reg query "$uninstall\DashPay Desktop" /v DisplayName
+    if MSYS2_ARG_CONV_EXCL='*' reg query "$uninstall\Dash Wallet" > /dev/null 2>&1; then
       echo "the rc.4 uninstall entry is still present" >&2
       exit 1
     fi

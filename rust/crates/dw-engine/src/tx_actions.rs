@@ -164,6 +164,9 @@ const ABANDON_RELEASE_PREFIX: &str = "abandon_release:";
 /// block height and block hash. Intake sweeps the payment again while a
 /// header does not show that block replaced.
 const DEFEAT_PREFIX: &str = "abandon_defeat:";
+/// A defeat whose sweep the store holds: the abandon it belongs to ended,
+/// so its payment stays abandoned whatever lock comes back (#1561).
+const DEFEAT_SWEPT_PREFIX: &str = "abandon_defeat_swept:";
 /// An InstantSend-locked payment a sweep removed from key-wallet but left
 /// in the history, so a restart still shows it locked until Abandon (#1231).
 const BEATEN_LOCK_PREFIX: &str = "beaten_lock:";
@@ -668,6 +671,86 @@ fn drop_hold_notes_without(
         .map(|(k, v)| (k.as_str(), v.as_deref()))
         .collect();
     appdb.set_settings_durable(&wallet.to_string(), &writes)
+}
+
+/// Adds to `swept` the defeats of `wallet` whose sweep ran though no swept
+/// mark says so, as a build before #1561 left them: an input of the
+/// payment is stored spent and attributed to the payment or to its winner,
+/// which only a defeat's sweep writes (an abandon cut before its sweep
+/// leaves its inputs unattributed). Their marks are written for the next
+/// load.
+pub(crate) fn backfill_defeats_swept(
+    appdb: &AppDb,
+    path: &std::path::Path,
+    wallet: WalletId,
+    defeats: &HashMap<Txid, crate::history::Defeat>,
+    copies: &[(Txid, Transaction)],
+    swept: &mut HashSet<Txid>,
+) {
+    let found = match swept_by_their_defeat(path, wallet, defeats, copies, swept) {
+        Ok(found) => found,
+        Err(e) => {
+            tracing::warn!(%wallet, error = %e, "could not read the stored inputs of ChainLock defeats");
+            return;
+        }
+    };
+    if found.is_empty() {
+        return;
+    }
+    let keys: Vec<String> = (found.iter())
+        .map(|t| format!("{DEFEAT_SWEPT_PREFIX}{t}"))
+        .collect();
+    let writes: Vec<(&str, Option<&str>)> = keys.iter().map(|k| (k.as_str(), Some("1"))).collect();
+    if let Err(e) = appdb.set_settings_durable(&wallet.to_string(), &writes) {
+        tracing::warn!(%wallet, error = %e, "could not store the swept marks of ChainLock defeats");
+    }
+    swept.extend(found);
+}
+
+fn swept_by_their_defeat(
+    path: &std::path::Path,
+    wallet: WalletId,
+    defeats: &HashMap<Txid, crate::history::Defeat>,
+    copies: &[(Txid, Transaction)],
+    swept: &HashSet<Txid>,
+) -> Result<Vec<Txid>, rusqlite::Error> {
+    use rusqlite::OptionalExtension;
+    let pending: Vec<(&Txid, &Transaction, &crate::history::Defeat)> = (copies.iter())
+        .filter(|(t, _)| !swept.contains(t))
+        .filter_map(|(t, tx)| Some((t, tx, defeats.get(t)?)))
+        .collect();
+    if pending.is_empty() {
+        return Ok(Vec::new());
+    }
+    let conn = rusqlite::Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    let mut found = Vec::new();
+    for (txid, tx, defeat) in pending {
+        for input in &tx.input {
+            let by: Option<Option<Vec<u8>>> = conn
+                .query_row(
+                    "SELECT spent_in_txid FROM core_utxos \
+                     WHERE wallet_id = ?1 AND outpoint = ?2 AND spent = 1",
+                    rusqlite::params![
+                        wallet.0.as_slice(),
+                        crate::store_repair::encode_outpoint(&input.previous_output)
+                    ],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let by = by.flatten();
+            if by.as_deref().is_some_and(|by| {
+                by == txid.as_byte_array().as_slice()
+                    || by == defeat.winner.as_byte_array().as_slice()
+            }) {
+                found.push(*txid);
+                break;
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// The `coins` whose stored row is unspent (`spent = 0`). A missing row or
@@ -1782,8 +1865,13 @@ pub(crate) fn finish_marked_abandons(
         if !unmark.is_empty() {
             let keys: Vec<String> = (unmark.iter())
                 .flat_map(|t| {
-                    [ABANDONED_PREFIX, ABANDON_RELEASE_PREFIX, DEFEAT_PREFIX]
-                        .map(|prefix| format!("{prefix}{t}"))
+                    [
+                        ABANDONED_PREFIX,
+                        ABANDON_RELEASE_PREFIX,
+                        DEFEAT_PREFIX,
+                        DEFEAT_SWEPT_PREFIX,
+                    ]
+                    .map(|prefix| format!("{prefix}{t}"))
                 })
                 .collect();
             let writes: Vec<(&str, Option<&str>)> =
@@ -2020,6 +2108,20 @@ pub(crate) fn load_beaten_locks(appdb: &AppDb, wallet: WalletId) -> HashSet<Txid
     rows.into_iter()
         .filter_map(|(key, value)| {
             (value.is_some()).then_some(Txid::from_str(&key[BEATEN_LOCK_PREFIX.len()..]).ok())?
+        })
+        .collect()
+}
+
+/// The defeats of `wallet` whose sweep the store holds
+/// (`DEFEAT_SWEPT_PREFIX`).
+pub(crate) fn load_defeats_swept(appdb: &AppDb, wallet: WalletId) -> HashSet<Txid> {
+    let Ok(rows) = appdb.settings_with_prefix_lossy(&wallet.to_string(), DEFEAT_SWEPT_PREFIX)
+    else {
+        return HashSet::new();
+    };
+    rows.into_iter()
+        .filter_map(|(key, value)| {
+            (value.is_some()).then_some(Txid::from_str(&key[DEFEAT_SWEPT_PREFIX.len()..]).ok())?
         })
         .collect()
 }
@@ -3113,8 +3215,15 @@ impl NetworkSession {
                     });
                     let core = &i.core_wallet;
                     Some(
-                        self.plan_abandon(wallet, txid, &descendants, &proof, core, &settled)
-                            .await,
+                        Box::pin(self.plan_abandon(
+                            wallet,
+                            txid,
+                            &descendants,
+                            &proof,
+                            core,
+                            &settled,
+                        ))
+                        .await,
                     )
                 }
                 None => None,
@@ -3800,6 +3909,7 @@ impl NetworkSession {
                 let mut undo = crate::rescan_hold::undo_marks(&holds, &previous);
                 if defeat.is_some() {
                     undo.push((format!("{DEFEAT_PREFIX}{root}"), None));
+                    undo.push((format!("{DEFEAT_SWEPT_PREFIX}{root}"), None));
                 }
                 #[cfg(test)]
                 let failed =
@@ -3946,9 +4056,12 @@ impl NetworkSession {
         .map_err(|e| EngineError::Storage(format!("abandon: {e}")))?;
         self.stop_rebroadcasts(wallet, sent.intersection(&abandoned).copied())
             .await;
-        let clear_locks: Vec<(String, Option<String>)> = (abandoned.iter())
+        let mut clear_locks: Vec<(String, Option<String>)> = (abandoned.iter())
             .map(|t| (format!("{BEATEN_LOCK_PREFIX}{t}"), None))
             .collect();
+        if defeat.is_some() {
+            clear_locks.push((format!("{DEFEAT_SWEPT_PREFIX}{root}"), Some("1".into())));
+        }
         let _ = self.write_marks(wallet, clear_locks).await;
         #[cfg(test)]
         {
@@ -3992,6 +4105,7 @@ impl NetworkSession {
             h.abandoned_here.extend(abandoned.iter().copied());
             if let Some(defeat) = defeat {
                 h.defeats.insert(root, defeat);
+                h.defeats_swept.insert(root);
             }
             if let Some(d) = dead_drop {
                 for t in &abandoned {
@@ -6065,11 +6179,25 @@ impl NetworkSession {
             .await
             .is_some_and(|hash| hash != defeat.hash)
         {
+            let locked = match self.manager() {
+                Ok(manager) => {
+                    let wm = manager.wallet_manager_arc();
+                    let wm = wm.read().await;
+                    (wm.get_wallet_info(&wallet.0))
+                        .is_some_and(|i| i.core_wallet.instant_send_locks().contains(&txid))
+                }
+                Err(_) => false,
+            };
             self.hub.history.with_wallet(wallet, |h| {
                 h.defeats.remove(&txid);
+                h.defeats_swept.remove(&txid);
                 h.abandoned_here.remove(&txid);
                 if let Some(e) = h.txs.get_mut(&txid) {
                     e.abandoned = false;
+                }
+                // A hold took the lock key-wallet still has (#1561).
+                if locked {
+                    h.set_instant_locked(&txid);
                 }
             });
             // The defeat, the abandon marks, and the stored dismissal all
@@ -6078,10 +6206,15 @@ impl NetworkSession {
             let _ = self
                 .write_marks(
                     wallet,
-                    [DEFEAT_PREFIX, ABANDONED_PREFIX, ABANDON_RELEASE_PREFIX]
-                        .into_iter()
-                        .map(|prefix| (format!("{prefix}{txid}"), None))
-                        .collect(),
+                    [
+                        DEFEAT_PREFIX,
+                        DEFEAT_SWEPT_PREFIX,
+                        ABANDONED_PREFIX,
+                        ABANDON_RELEASE_PREFIX,
+                    ]
+                    .into_iter()
+                    .map(|prefix| (format!("{prefix}{txid}"), None))
+                    .collect(),
                 )
                 .await;
             if let Ok(live) = self.live() {
@@ -6136,6 +6269,7 @@ impl NetworkSession {
         let dismissals = taken_dismissals(&mut info.core_wallet);
         info.core_wallet.update_balance();
         drop(wm);
+        let swept = swept_ids.contains(&txid);
         self.hub.history.with_wallet(wallet, |h| {
             if let Some(e) = h.txs.get_mut(&txid) {
                 e.abandoned = true;
@@ -6146,6 +6280,9 @@ impl NetworkSession {
                 }
             }
             h.abandoned_here.insert(txid);
+            if swept {
+                h.defeats_swept.insert(txid);
+            }
         });
         if let Ok(live) = self.live() {
             let persister = Arc::clone(&live.persister);
@@ -6156,7 +6293,7 @@ impl NetworkSession {
                 released_outpoints: released,
             };
             let id = wallet.0;
-            let _ = tokio::task::spawn_blocking(move || {
+            let stored = tokio::task::spawn_blocking(move || {
                 let changeset = PlatformWalletChangeSet {
                     core: Some(CoreChangeSet {
                         sweeps: vec![sweep],
@@ -6169,6 +6306,12 @@ impl NetworkSession {
                 persister.flush(id)
             })
             .await;
+            if swept && matches!(stored, Ok(Ok(()))) {
+                let mark = format!("{DEFEAT_SWEPT_PREFIX}{txid}");
+                let _ = self
+                    .write_marks(wallet, vec![(mark, Some("1".into()))])
+                    .await;
+            }
         }
         self.reread_balances(wallet).await;
         // The resweep did not rewind. A hub target left above key-wallet's
