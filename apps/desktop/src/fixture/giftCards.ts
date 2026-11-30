@@ -1,5 +1,7 @@
 // dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
 import type { AppError } from "../api/generated/AppError";
+import type { CtxAccount } from "../api/generated/CtxAccount";
+import type { CtxOrder } from "../api/generated/CtxOrder";
 import type { GiftAccount } from "../api/generated/GiftAccount";
 import type { GiftOrder } from "../api/generated/GiftOrder";
 import type { GiftStoredAccount } from "../api/generated/GiftStoredAccount";
@@ -13,9 +15,12 @@ const BRANDS = [
   { id: "88", name: "Fixture Books", logoUrl: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Crect width='32' height='32' rx='4' fill='%2344508f'/%3E%3Cpath d='M10 9h12v14H10zM13 12h6m-6 4h6' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E" },
 ];
 const IN_STOCK = BRANDS[0];
+const CTX_MERCHANTS = [{ id: "ctx-1", name: "CTX Fixture Store" }];
 const fail = (message: string): AppError => ({ code: "invalid_argument", message, data: null });
 type Wallet = { account: GiftAccount; accounts: GiftStoredAccount[] };
+type CtxState = { account: CtxAccount; pendingEmail: string | null; orders: (CtxOrder & { walletId: string; paid: boolean })[]; drafts: Map<number, string> };
 const states = new WeakMap<World, { wallets: Map<string, Wallet>; orders: (GiftOrder & { walletId: string; paid: boolean })[]; drafts: Map<number, string> }>();
+const ctxStates = new WeakMap<World, CtxState>();
 
 function giftCards(world: World) {
   if (world.launch.network.kind !== "mainnet" || !world.settings.ui.giftCardsNetworks.includes("mainnet")) {
@@ -155,5 +160,105 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         throw e;
       }
     },
+    // --- CTX fixture handlers ---
+    ctx_gift_card_login: ({ email }, { world }) => {
+      const s = ctxState(world);
+      s.pendingEmail = email;
+      return null;
+    },
+    ctx_gift_card_verify: ({ email, code }, { world }) => {
+      const s = ctxState(world);
+      if (s.pendingEmail !== email || code !== "123456") throw fail("Check the email code.");
+      s.pendingEmail = null;
+      s.account = { kind: "signedIn", email };
+      return s.account;
+    },
+    ctx_gift_card_account: (_args, { world }) => ctxState(world).account,
+    ctx_gift_card_sign_in: (_args, { world }) => {
+      const s = ctxState(world);
+      if (s.account.kind === "canSignIn") s.account = { kind: "signedIn", email: s.account.email };
+      else if (s.account.kind !== "signedIn") throw fail("Sign in to CTX first.");
+      return s.account;
+    },
+    ctx_gift_card_sign_out: (_args, { world }) => {
+      const s = ctxState(world);
+      const email = s.account.kind === "signedIn" ? s.account.email : s.account.kind === "canSignIn" ? s.account.email : null;
+      s.account = email ? { kind: "canSignIn", email } : { kind: "signedOut" };
+      return s.account;
+    },
+    ctx_gift_card_merchant: ({ merchantId }, { world }) => {
+      ctxSignedIn(world);
+      const m = CTX_MERCHANTS.find((m) => m.id === merchantId);
+      if (!m) throw fail("CTX merchant unavailable.");
+      return { id: m.id, name: m.name, values: [2500, 5000, 10000], min: null, max: null, discount: 5.0 };
+    },
+    ctx_gift_card_purchase: ({ walletId, merchantId, cents }, { world }) => {
+      const s = ctxSignedIn(world);
+      const m = CTX_MERCHANTS.find((m) => m.id === merchantId);
+      if (!m || ![2500, 5000, 10000].includes(cents)) throw fail("This gift card value is unavailable.");
+      const order: CtxOrder & { walletId: string; paid: boolean } = {
+        id: `ctx-order-${s.orders.length + 1}`, merchantName: m.name, cents,
+        status: "unpaid", invoice: { address: ADDRESS, duffs: 12_345_678 },
+        txid: null, createdAt: Math.floor(Date.now() / 1000), walletId, paid: false,
+      };
+      s.orders.push(order);
+      return order;
+    },
+    ctx_gift_card_details: ({ orderId }, { world }) => {
+      const s = ctxSignedIn(world);
+      const order = s.orders.find((o) => o.id === orderId);
+      if (!order) throw fail("CTX order unavailable.");
+      return {
+        order, cardNumber: order.paid ? "FIXTURE-CTX-CODE" : null,
+        cardPin: order.paid ? "1234" : null, redeemUrl: null,
+      };
+    },
+    ctx_gift_card_orders: ({ walletId }, { world }) => ctxSignedIn(world).orders.filter((o) => o.walletId === walletId).slice().reverse(),
+    ctx_gift_card_draft: ({ walletId, orderId }, ctx) => {
+      const s = ctxSignedIn(ctx.world);
+      const order = s.orders.find((o) => o.id === orderId && o.walletId === walletId);
+      if (!order || !order.invoice || order.txid) throw fail("The CTX invoice is unavailable.");
+      const handle = send.new_tx_draft!({ walletId }, ctx);
+      s.drafts.set(handle, orderId);
+      return handle;
+    },
+    ctx_gift_card_broadcast: ({ orderId, draft, prepared }, ctx) => {
+      const { world } = ctx;
+      const tx = world.send.prepared[prepared];
+      const s = ctxSignedIn(world);
+      const order = s.orders.find((o) => o.id === orderId);
+      const invoice = order?.invoice;
+      const recipients = tx?.summary.outputs.filter((o) => !o.isChange);
+      if (!order || !invoice || !tx || s.drafts.get(draft) !== orderId || tx.draft !== draft || recipients?.length !== 1 ||
+        recipients[0].address !== invoice.address || recipients[0].amount !== invoice.duffs) throw fail("The payment differs from the CTX invoice.");
+      order.txid = tx.summary.txid;
+      try {
+        const result = send.draft_broadcast!({ draft, prepared }, ctx);
+        order.paid = true;
+        order.status = "paid";
+        return result;
+      } catch (e) {
+        if (!tx.handedOver) order.txid = null;
+        throw e;
+      }
+    },
   };
+}
+
+function ctxState(world: World): CtxState {
+  if (!world.settings.ui.ctxGiftCardsNetworks.includes(world.launch.network.dirName)) {
+    throw fail("Enable experimental CTX gift cards in Settings first.");
+  }
+  let state = ctxStates.get(world);
+  if (!state) {
+    state = { account: { kind: "signedOut" }, pendingEmail: null, orders: [], drafts: new Map() };
+    ctxStates.set(world, state);
+  }
+  return state;
+}
+
+function ctxSignedIn(world: World): CtxState {
+  const s = ctxState(world);
+  if (s.account.kind !== "signedIn") throw fail("Sign in to CTX first.");
+  return s;
 }

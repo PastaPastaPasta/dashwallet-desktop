@@ -6,6 +6,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { RegistrationQuote } from "../../api/generated/RegistrationQuote";
+import { hasCode } from "../../api/backend";
 import { myQr } from "../../contacts/add";
 import { useMyUserLink } from "../../contacts/queries";
 import { CLAIM_COPY, claimErrorText } from "../../dashpay/claim";
@@ -20,8 +21,7 @@ import { instantCheck, suggest } from "../../dashpay/instantName";
 import { INSTANT_COPY, voteDuration } from "../../dashpay/instantOffer";
 import type { NetworkKind } from "../../api/generated/NetworkKind";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import { hasCode } from "../../api/backend";
-import { identityShortfall } from "../../dashpay/topup";
+import { identityShortfall, TOPUP_COPY } from "../../dashpay/topup";
 import {
   availabilityLine,
   canChoose,
@@ -58,6 +58,12 @@ export function StepHeader({ n, step, title, id }: { n: 1 | 2; step: string; tit
       </h2>
     </header>
   );
+}
+
+export function InstantConfirmation({ label }: { label: string | null }) {
+  useT();
+  if (label === null) return null;
+  return <p className="registration-line" data-testid="registration-confirm-instant">{INSTANT_COPY.confirm(label)}</p>;
 }
 
 /** The last call's refusal; a claim's (`claim`, DP5-03 C12) in its own words, and one paid from
@@ -393,31 +399,36 @@ function CostLines({
   inputs: StatusInputs;
 }) {
   useT();
-  const quote = useLabelQuote(walletId, wiz.label, identity === null, wiz.source ?? "core", wiz.temporaryLabel);
-  const credits = useNameCredits(walletId, identity, wiz.label);
+  const pair = identity !== null && wiz.temporaryLabel !== null;
+  const quote = useLabelQuote(walletId, wiz.label, identity === null || pair, wiz.source ?? "core", wiz.temporaryLabel, identity);
+  const credits = useNameCredits(walletId, pair ? null : identity, wiz.label);
   const pools = usePoolBalances(walletId);
   const block = useShieldedBlock(wiz, quote.data, inputs);
   // Either read failing says so (review r2 L1); a balance quote's refusal says why.
-  const failed = identity !== null ? credits : quote;
+  const failed = identity !== null && !pair ? credits : quote;
   if (failed.isError) {
-    const why = ((wiz.fromPlatform || wiz.fromShielded) && platformRefusalText(failed.error, inputs.amount)) || REG_COPY.confirm.quoteFailed;
+    const why = pair && hasCode(failed.error, "platform.insufficient_credits")
+      ? startErrorText(failed.error, inputs.amount)
+      : ((wiz.fromPlatform || wiz.fromShielded) && platformRefusalText(failed.error, inputs.amount)) || REG_COPY.confirm.quoteFailed;
     return (
       <p className="registration-line registration-problem" data-testid="registration-quote-failed">
         {why}
       </p>
     );
   }
-  if (identity !== null)
+  if (identity !== null) {
+    const grant = pair ? (wiz.quoteStands(quote.dataUpdatedAt) ? quote.data?.grant : undefined) : credits.data;
     return (
       <>
-        <p className="registration-line">{credits.data ? REG_COPY.confirm.fromCredits(credits.data.maxCredits, inputs.amount) : REG_COPY.confirm.quoting}</p>
-        {credits.data && contested && (
+        <p className="registration-line">{grant ? REG_COPY.confirm.fromCredits(grant.maxCredits, inputs.amount) : REG_COPY.confirm.quoting}</p>
+        {grant && contested && (
           <p className="registration-line" data-testid="registration-confirm-contested">
             {REG_COPY.confirm.contestedCredits}
           </p>
         )}
       </>
     );
+  }
   if (!quote.data || !wiz.quoteStands(quote.dataUpdatedAt)) return <p className="registration-line">{REG_COPY.confirm.quoting}</p>;
   const model = confirmModel(quote.data, inputs.amount, wiz.fromShielded && known(pools.shielded) ? pools.shielded : null, inputs.discreet);
   return (
@@ -452,18 +463,21 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
   useT();
   const id = useId();
   const [accepted, setAccepted] = useState(false);
+  const [requestedTopUp, setRequestedTopUp] = useState<bigint | null>(null);
   const identity = wiz.mode.kind === "credits" ? wiz.mode.identity : null;
   const extra = wiz.mode.kind === "credits" && wiz.mode.extra === true;
+  const pair = identity !== null && wiz.temporaryLabel !== null;
   // The same reads as CostLines (shared through the query cache).
-  const quote = useLabelQuote(walletId, wiz.label, identity === null, wiz.source ?? "core", wiz.temporaryLabel);
+  const quote = useLabelQuote(walletId, wiz.label, identity === null || pair, wiz.source ?? "core", wiz.temporaryLabel, identity);
   // F4: a start refused for a changed cost shows the new one; F22: so does a run's.
   const stands = wiz.quoteStands(quote.dataUpdatedAt);
   const { refetch } = quote;
   useEffect(() => {
     if (!stands) void refetch();
   }, [stands, refetch]);
-  const credits = useNameCredits(walletId, identity, wiz.label);
-  const shortfall = identity !== null ? identityShortfall(wiz.error) : null;
+  const credits = useNameCredits(walletId, pair ? null : identity, wiz.label);
+  const quoteShortfall = pair && quote.isError ? identityShortfall(quote.error) : null;
+  const shortfall = identity === null ? null : requestedTopUp ?? identityShortfall(wiz.error);
   const check = useUsernameCheck(wiz.label);
   const contested = identity !== null ? (check.data?.contested ?? false) : (quote.data?.contested ?? false);
   const block = useShieldedBlock(wiz, quote.data, inputs);
@@ -471,29 +485,27 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
   // A refetch that fails keeps the last quote: Pay waits for one that stands, and a Shielded one
   // for every readiness check.
   const ready =
-    identity !== null
+    identity !== null && !pair
       ? credits.isSuccess && !credits.isFetching && check.data?.valid === true
-      : quote.data !== undefined && !quote.isError && stands && confirmModel(quote.data, inputs.amount).shortfall === null && block === null;
+      : quote.data !== undefined && !quote.isError && stands && (pair ? !quote.isFetching : confirmModel(quote.data, inputs.amount).shortfall === null && block === null);
   const disabled = waitingForSync || !ready || wiz.running !== null || shortfall !== null || (contested && !accepted);
   const pay = async () => {
     if (disabled) return;
-    if (identity !== null && credits.data) {
+    if (identity !== null && !pair && credits.data) {
       await wiz.registerName(identity, credits.data);
-      if (hasCode(wiz.error, "platform.grant_exceeded")) {
-        setAccepted(false);
-        void credits.refetch();
-      }
-    } else if (identity === null && quote.data) void wiz.confirm(quote.data);
+    } else if (quote.data) {
+      await wiz.confirm(quote.data);
+    }
+    if (identity !== null && hasCode(wiz.error, "platform.grant_exceeded")) {
+      setAccepted(false);
+      void (pair ? quote.refetch() : credits.refetch());
+    }
   };
   return (
     <section className="registration card-l1" data-testid="registration-confirm" aria-labelledby={`${id}-title`}>
       <StepHeader n={2} step={REG_COPY.confirm.step} title={extra ? REG_COPY.confirm.addTitle : REG_COPY.confirm.title} id={`${id}-title`} />
       <p className="registration-line">{REG_COPY.confirm.message(wiz.label)}</p>
-      {wiz.temporaryLabel !== null && (
-        <p className="registration-line" data-testid="registration-confirm-instant">
-          {INSTANT_COPY.confirm(wiz.temporaryLabel)}
-        </p>
-      )}
+      <InstantConfirmation label={wiz.temporaryLabel} />
       <div className="registration-cost" data-testid="registration-cost">
         <CostLines wiz={wiz} walletId={walletId} identity={identity} contested={contested} inputs={inputs} />
       </div>
@@ -513,6 +525,11 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
         <DashButton variant="tintedGray" data-testid="registration-back" disabled={wiz.running !== null} onClick={() => wiz.back()}>
           {REG_COPY.confirm.back}
         </DashButton>
+        {quoteShortfall !== null && (
+          <DashButton variant="tintedBlue" data-testid="registration-top-up" disabled={waitingForSync || wiz.running !== null} onClick={() => setRequestedTopUp(quoteShortfall)}>
+            {TOPUP_COPY.title}
+          </DashButton>
+        )}
         <DashButton
           variant="filledBlue"
           data-testid="registration-pay"
@@ -532,10 +549,11 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
           network={network}
           shortfall={shortfall}
           onClose={(applied) => {
+            setRequestedTopUp(null);
             wiz.clearError();
             if (applied) {
               setAccepted(false);
-              void credits.refetch();
+              void (pair ? quote.refetch() : credits.refetch());
             }
           }}
         />

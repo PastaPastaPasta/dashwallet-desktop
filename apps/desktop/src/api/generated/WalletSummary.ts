@@ -3,6 +3,14 @@ import type { Balances } from "./Balances";
 
 export type WalletSummary = { walletId: string, name: string,
 /**
+ * User-set custom name, when explicitly chosen; `null` when unnamed or cleared.
+ */
+customName: string | null,
+/**
+ * Verified DPNS username label of the wallet's main identity, without `.dash`.
+ */
+dpnsUsername: string | null,
+/**
  * No signing keys are available (the vault holds no seed for it).
  */
 watchOnly: boolean,

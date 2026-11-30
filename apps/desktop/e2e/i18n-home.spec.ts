@@ -57,6 +57,11 @@ async function focusCoreDetail(page: Page) {
 
 export const STATES: Record<string, State> = {
   funded: { scenario: "funded", roots: [...BAND, ...HISTORY, "see-all"], go: (page) => page.getByTestId("see-all").waitFor() },
+  "mixed-and-mixing": {
+    scenario: "coinjoin-mixing",
+    roots: BAND,
+    go: (page) => expect(page.getByTestId("breakdown-mixed").locator(".breakdown-subtitle")).not.toBeEmpty(),
+  },
   "core-only": { scenario: "pools-absent", roots: BAND, go: (page) => expect(page.getByTestId("breakdown-core").locator(".breakdown-subtitle")).toContainText("0.20") },
   "core-held": {
     scenario: "funded",

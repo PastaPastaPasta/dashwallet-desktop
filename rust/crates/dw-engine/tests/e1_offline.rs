@@ -112,6 +112,52 @@ fn address_at(phrase: &str, path: &str) -> String {
 }
 
 #[test]
+fn wallet_name_set_rename_and_clear_persist_across_reopen() {
+    let dir = dw_testutil::private_tempdir();
+    let root = dir.path().join("data");
+    let store = Arc::new(MemoryOsStore::new());
+    let start = || {
+        let engine = new_engine_with(&root, Arc::new(Recorder::default()), Arc::clone(&store));
+        let session = open(&engine);
+        (engine, session)
+    };
+    let (engine, session) = start();
+    unencrypted_vault(&engine, &session);
+    let wallet = import(
+        &engine,
+        &session,
+        ABANDON_12,
+        ImportOptions {
+            name: Some("  Savings ".into()),
+            ..genesis()
+        },
+    )
+    .unwrap();
+    engine.block_on(engine.shutdown()).unwrap();
+
+    for (expected, rename) in [
+        (Some("Savings"), " Wallet 1 "),
+        (Some("Wallet 1"), "  "),
+        (None, ""),
+    ] {
+        let (engine, session) = start();
+        let info = session.wallet_info(&wallet).unwrap();
+        assert_eq!(info.name, expected.unwrap_or("Wallet 1"));
+        assert_eq!(info.custom_name.as_deref(), expected);
+        assert_eq!(
+            session.wallet_load_states().unwrap()[0]
+                .custom_name
+                .as_deref(),
+            expected
+        );
+        engine
+            .block_on(session.rename_wallet(wallet, rename.into()))
+            .unwrap();
+        engine.block_on(engine.shutdown()).unwrap();
+    }
+}
+
+#[test]
 fn names_rename_and_remove() {
     let dir = dw_testutil::private_tempdir();
     let root = dir.path().join("data");

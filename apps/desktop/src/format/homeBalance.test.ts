@@ -30,24 +30,24 @@ const fmt = (duffs: number) => (duffs / COIN).toFixed(2);
 
 describe("Home's balance", () => {
   it("keeps Core pending out of both the hero total and the Core amount", () => {
-    const withPending = { ...core, withheld: COIN / 2 };
+    const withPending = { ...core, coinjoin: 0, withheld: COIN / 2 };
     const b = homeBalance(withPending, 5 * COIN, COIN / 2);
     expect(b.pools.core).toBe(3 * COIN);
     expect(b.total).toBe(8.5 * COIN);
     expect(coreSubtitle(withPending, fmt, "Dash wallet")).toBe("1.50 pending");
   });
 
-  it("is Core (mixed coins included) plus Shielded plus Platform", () => {
+  it("moves the CoinJoin pool out of Core without changing the hero total", () => {
     const b = homeBalance(core, 5 * COIN, COIN / 2);
     expect(b.total).toBe(8.5 * COIN);
-    expect(b.pools).toEqual({ core: 3 * COIN, shielded: 5 * COIN, platform: COIN / 2 });
+    expect(b.pools).toEqual({ core: COIN, mixed: 2 * COIN, shielded: 5 * COIN, platform: COIN / 2 });
   });
 
   it("counts only known pools in the hero, and keeps why the others have no number", () => {
     for (const [shielded, platform] of [["loading", "failed"], ["absent", "loading"], ["failed", "absent"]] as const) {
       const b = homeBalance(core, shielded, platform);
       expect(b.total).toBe(3 * COIN);
-      expect(b.pools).toEqual({ core: 3 * COIN, shielded, platform });
+      expect(b.pools).toEqual({ core: COIN, mixed: 2 * COIN, shielded, platform });
     }
     expect(homeBalance(core, 0, 0).pools).toMatchObject({ shielded: 0, platform: 0 });
     expect(homeBalance(core, 5 * COIN, "failed").total).toBe(8 * COIN);
@@ -84,13 +84,13 @@ describe("Home's balance", () => {
     expect(POOL_ROWS.find((row) => row.pool === "platform")?.subtitle).toBe("Platform addresses");
   });
 
-  it("always lists Core, Shielded and Platform, in that order", () => {
-    expect(POOL_ROWS.map((r) => r.pool)).toEqual(["core", "shielded", "platform"]);
+  it("orders Core, Mixed, Shielded and Platform", () => {
+    expect(POOL_ROWS.map((r) => r.pool)).toEqual(["core", "mixed", "shielded", "platform"]);
   });
 });
 
 describe("Home's breakdown rows", () => {
-  const rows = (shielded: PoolReading, platform: PoolReading) => breakdownRows(homeBalance(core, shielded, platform).pools).map((row) => row.pool);
+  const rows = (shielded: PoolReading, platform: PoolReading) => breakdownRows(homeBalance({ ...core, coinjoin: 0 }, shielded, platform).pools).map((row) => row.pool);
 
   it("reserves the same cells while a supported pool has zero spendable funds", () => {
     expect(rows(0, 0)).toEqual(rows(COIN, COIN));

@@ -18,6 +18,14 @@ denominated: number, normalizedAnonymized: number,
  */
 fullyMixed: number,
 /**
+ * The confirmed balance of CoinJoin accounts and denominations on ordinary accounts.
+ */
+poolBalance: number,
+/**
+ * The wallet has received funds into CoinJoin or holds denominations.
+ */
+used: boolean,
+/**
  * Denominated, not fully mixed, on the CoinJoin account: mixing here
  * can still finish them. Restored BIP44 denominations are not included.
  */

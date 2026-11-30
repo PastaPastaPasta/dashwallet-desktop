@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "gift_cards",
-  "description": "PiggyCards account, catalog and gift card orders, available only after opting in.",
+  "description": "PiggyCards and CTX gift card accounts, catalogs and orders, available only after opting in.",
   "windows": ["main"],
   "local": true,
   "permissions": [
@@ -20,6 +20,17 @@
     "allow-gift-card-resend",
     "allow-gift-card-open-claim",
     "allow-gift-card-draft",
-    "allow-gift-card-broadcast"
+    "allow-gift-card-broadcast",
+    "allow-ctx-gift-card-login",
+    "allow-ctx-gift-card-verify",
+    "allow-ctx-gift-card-account",
+    "allow-ctx-gift-card-sign-in",
+    "allow-ctx-gift-card-sign-out",
+    "allow-ctx-gift-card-merchant",
+    "allow-ctx-gift-card-purchase",
+    "allow-ctx-gift-card-details",
+    "allow-ctx-gift-card-orders",
+    "allow-ctx-gift-card-draft",
+    "allow-ctx-gift-card-broadcast"
   ]
 }

@@ -260,10 +260,13 @@ const unlocked = (walletIds: string[]): LockStatus => ({
 
 function wallet(variant: HistoryVariant, plainWords: boolean): FixtureWallet {
   const rows = buildRows(variant, plainWords);
+  const name = variant === "xss" ? XSS_PAYLOADS.walletName : "Main";
   return {
     summary: {
       walletId: FIXTURE_WALLET_ID,
-      name: variant === "xss" ? XSS_PAYLOADS.walletName : "Main",
+      name,
+      customName: name,
+      dpnsUsername: null,
       watchOnly: false,
       hasMnemonic: true,
       legacyIssued: false,
@@ -280,9 +283,9 @@ function wallet(variant: HistoryVariant, plainWords: boolean): FixtureWallet {
 }
 
 /** A wallet `import_wallet` adds: no history yet, and its birth height the tip's. */
-export function emptyWallet(walletId: string, name: string): FixtureWallet {
+export function emptyWallet(walletId: string, name: string, customName: string | null = null): FixtureWallet {
   const w = wallet("empty", false);
-  w.summary = { ...w.summary, walletId, name };
+  w.summary = { ...w.summary, walletId, name, customName, dpnsUsername: null };
   return w;
 }
 
@@ -694,7 +697,7 @@ function withFinish(w: World, finish: World["finishWithoutPlatform"]): World {
 }
 
 function twoWallets(w: World): World {
-  w.wallets.push(emptyWallet(SECOND_WALLET_ID, "Savings"));
+  w.wallets.push(emptyWallet(SECOND_WALLET_ID, "Savings", "Savings"));
   w.lock = unlocked([FIXTURE_WALLET_ID, SECOND_WALLET_ID]);
   w.phrases[SECOND_WALLET_ID] = SECOND_PHRASE;
   return w;
@@ -1002,6 +1005,17 @@ const SCENARIOS = {
     };
     wallet.rows = [row, ...wallet.rows];
     w.send.rescanFirst = [row.txid];
+    return w;
+  },
+  /** After a chain reorganization whose given-back coins the engine cannot check: every coin is held
+   * until a rescan and withheld, and the coin list, Max and every spend are refused with `rescanFirst`. */
+  "coins-held-for-rescan": (t) => {
+    const w = base(t);
+    const wallet = w.wallets[0];
+    const held = wallet.coins.reduce((n, c) => n + c.amount, 0);
+    const b = wallet.summary.balances ?? FUNDED_BALANCES;
+    wallet.summary = { ...wallet.summary, balances: { ...b, confirmed: 0, unconfirmed: 0, coinjoin: 0, total: b.immature + b.locked, withheld: held } };
+    w.send.rescanHold = true;
     return w;
   },
   /** Just after a chain fork, while the wallet catches up: an unconfirmed payment offers Abandon,
@@ -1784,6 +1798,13 @@ const SCENARIOS = {
   // DP5-03: an invitation in the stash (its status `World.invitations`, else valid from Bob).
   /** The funded wallet without an identity, an invitation opened: "Links you opened" offers it. */
   "invitation-valid": (t) => withInvitation(base(t)),
+  "invitation-contested": (t) => withInvitation(base(t), {
+    kind: "valid",
+    inviter: { identity: IDENTITY.bob, username: "bob", displayName: "Bob Builder", avatarUrl: null },
+    fundingDuffs: 30_000_000,
+    contestedAllowed: true,
+    expiresAt: null,
+  }),
   /** The same invitation, claimed by someone else. */
   "invitation-claimed": (t) => withInvitation(base(t), { kind: "claimed" }),
   /** The same invitation, not a valid one. */
@@ -1866,6 +1887,13 @@ const SCENARIOS = {
     w.dashpay = dp;
     return w;
   },
+  "dashpay-extra-instant": (t) => {
+    const w = base(t);
+    w.dashpay = registered();
+    w.dashpay.journal = [];
+    w.dashpay.identities[0].balance = "24000000000";
+    return w;
+  },
   /** `dashpay-registered` where this build cannot spend from Shielded: Pay a contact's Shielded row says so. */
   "dashpay-registered-spends-off": (t) => {
     const w = base(t);
@@ -1876,6 +1904,13 @@ const SCENARIOS = {
   },
   /** DP4-02: `dashpay-registered` with Alice's avatar published and verified. */
   "dashpay-avatar": (t) => withAvatar(t),
+  /** Two wallets: first unnamed with Alice's verified DPNS (`alice.dash`) and avatar; second named `Savings`. */
+  "dashpay-dpns-two-wallets": (t) => {
+    const w = twoWallets(withAvatar(t));
+    w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1", customName: null };
+    w.dashpayOf = { [SECOND_WALLET_ID]: noIdentity() };
+    return w;
+  },
   /** DP4-03: `dashpay-avatar` with a picture for nearly everyone the lists show (contacts,
    * requests, history counterparties, the frequent strip, the bell, the search): Carol has
    * none (her initials), and Erin's thumbnail is not a PNG (the initials after it fails). */

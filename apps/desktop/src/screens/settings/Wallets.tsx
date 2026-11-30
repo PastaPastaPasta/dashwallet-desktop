@@ -4,7 +4,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
-import { keys, useBackend, useQrMatrix, useRestored, useWalletDashPayInfoMap, useWallets } from "../../api/queries";
+import { keys, useBackend, useQrMatrix, useRestored, useWallets } from "../../api/queries";
 import { ui } from "../../app/ui";
 import { Chip, DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
@@ -29,8 +29,6 @@ export function WalletsTab() {
   // Every wallet event refreshes the list too: the shell's list and this one move together.
   const wallets = useWallets();
   useEffect(() => void model.load(), [model, wallets.dataUpdatedAt]);
-  const dashpayMap = useWalletDashPayInfoMap(model.rows.filter((r) => r.loaded).map((r) => r.walletId));
-  const displayNameOf = (row: WalletRow) => walletDisplayName(row.name, dashpayMap.get(row.walletId)?.mainName);
   const [sheet, setSheet] = useState<WalletSheet>(null);
   const restoreOnly = useRestored().data === true;
   const [notice, setNotice] = useState<string | null>(null);
@@ -69,7 +67,7 @@ export function WalletsTab() {
               <WalletItem
                 key={row.walletId}
                 row={row}
-                displayName={displayNameOf(row)}
+                displayName={walletDisplayName(row)}
                 model={model}
                 onSheet={(kind) => setSheet({ kind, row })}
                 onChanged={(message) => {
@@ -82,8 +80,8 @@ export function WalletsTab() {
         )}
       </SettingsCard>
       {sheet?.kind === "rename" && <RenameSheet row={sheet.row} model={model} onClose={closeSheet} />}
-      {sheet?.kind === "remove" && <RemoveSheet row={sheet.row} displayName={displayNameOf(sheet.row)} onClose={closeSheet} />}
-      {sheet?.kind === "xpub" && <XpubSheet row={sheet.row} displayName={displayNameOf(sheet.row)} onClose={() => setSheet(null)} />}
+      {sheet?.kind === "remove" && <RemoveSheet row={sheet.row} displayName={walletDisplayName(sheet.row)} onClose={closeSheet} />}
+      {sheet?.kind === "xpub" && <XpubSheet row={sheet.row} displayName={walletDisplayName(sheet.row)} onClose={() => setSheet(null)} />}
       {sheet?.kind === "watchOnly" && !restoreOnly && <WatchOnlySheet onClose={closeSheet} />}
     </>
   );
@@ -197,7 +195,7 @@ function WalletItem({
 
 function RenameSheet({ row, model, onClose }: { row: WalletRow; model: WalletsModel; onClose: (message?: string) => void }) {
   const t = useT();
-  const [name, setName] = useState(row.name);
+  const [name, setName] = useState(row.customName ?? "");
   const id = useId();
   return (
     <Sheet title={t("settings.wallets.renameTitle")} width="small" testId="settings-rename-sheet" onClose={() => onClose()}>
@@ -210,7 +208,8 @@ function RenameSheet({ row, model, onClose }: { row: WalletRow; model: WalletsMo
       >
         <div className="form-field">
           <label htmlFor={`${id}-name`}>{t("settings.wallets.name")}</label>
-          <input id={`${id}-name`} data-testid="settings-rename-field" data-autofocus autoComplete="off" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
+          <input id={`${id}-name`} aria-describedby={`${id}-hint`} data-testid="settings-rename-field" data-autofocus autoComplete="off" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
+          <Hint id={`${id}-hint`}>{t("settings.wallets.renameHint")}</Hint>
         </div>
         <Problem text={model.error} testId="settings-rename-error" />
         <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-rename-save" disabled={model.busy !== null}>

@@ -11,6 +11,7 @@ import type { ShieldedSpendQuote } from "../api/generated/ShieldedSpendQuote";
 import type { ShieldQuote } from "../api/generated/ShieldQuote";
 import type { Utxo } from "../api/generated/Utxo";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending";
+import { RESCAN_HOLD_TEXT } from "../app/rescanHold";
 import { messageTable, t } from "../i18n";
 import { Model } from "../onboarding/model";
 import { fundFor, type PlatformFundApi, type PlatformFundFlow } from "../platform/fund";
@@ -20,7 +21,7 @@ import { SHIELDED_COPY, shieldedFor, type ShieldedApi, type ShieldedFlow, type S
 import { SHIELDED_SPENDS_COPY } from "../shielded/spends";
 import { SHIELDED_SYNC_COPY, type ShieldedWait } from "../shielded/syncing";
 
-export type Pool = "core" | "shielded" | "platform";
+export type Pool = "core" | "mixed" | "shielded" | "platform";
 
 /** The routes with a desktop command. */
 export type RouteId = "coreToShielded" | "coreToPlatform" | "shieldedToCore" | "shieldedToPlatform" | "platformToCore" | "platformToShielded";
@@ -96,7 +97,7 @@ export const TRANSFER_COPY = {
   get swap() {
     return t("transfer.swap");
   },
-  pools: messageTable("transfer.pools", ["core", "shielded", "platform"]) satisfies Record<Pool, string>,
+  pools: messageTable("transfer.pools", ["core", "mixed", "shielded", "platform"]) satisfies Record<Pool, string>,
   /** After a pool card's title, it names the button that opens Transfer from that pool. */
   get unknownBalance() {
     return t("transfer.unknownBalance");
@@ -217,7 +218,8 @@ export interface Pools {
    * `null` while loading and `undefined` when the coin list can't be read and the balance decides. */
   coreCoins?: number | null;
   coreCoinRows?: readonly Utxo[];
-  mixing?: number;
+  coreBalance?: number;
+  mixed?: { duffs: number; movable: number; held: number; mixing: boolean };
   /** `null`: this dw-app has no Shielded commands; `undefined`: still being read. `duffs` is `null`
    * while it is no reading. `spendsOff`: this build cannot spend from it (shielded/spends.ts). */
   shielded: { active: boolean; syncing: boolean; wait?: ShieldedWait | null; duffs: number | null; spendsOff?: boolean } | null | undefined;
@@ -226,12 +228,15 @@ export interface Pools {
   platform: { duffs: number | null; dust: boolean; dustText: string; block: MoveBlock | null; waitingText: string; mainnet?: MainnetOff } | null | undefined;
   /** The wallet's Core sync is running and not caught up: a shield's funding waits for it. */
   coreSyncing?: boolean;
+  /** Every coin is held until a rescan (app/rescanHold.ts): the Dash wallet offers nothing until then. */
+  rescanHold?: boolean;
 }
 
 export function coreUnavailable(pools: Pools): string | null {
+  if (pools.rescanHold) return RESCAN_HOLD_TEXT.text;
   if (pools.core !== 0 || !pools.coreCoinRows) return null;
   const coins = pools.coreCoinRows;
-  if (pools.mixing || coins.some((c) => c.coinjoinDenominated)) return t("transfer.mixedCore");
+  if (pools.mixed?.duffs || pools.mixed?.mixing || coins.some((c) => c.coinjoinDenominated)) return t("transfer.mixedCore");
   if (coins.some((c) => c.reserved || c.userLocked || c.pendingUnproven || c.excluded !== null)) return t("transfer.heldCore");
   if (coins.some((c) => c.confirmations === 0 && !c.instantLocked)) return t("transfer.confirmingCore");
   return t(coins.length ? "transfer.noCoreAvailable" : "transfer.noCoreBalance");
@@ -261,8 +266,8 @@ export function heldExitRest(off: MainnetOff, exit: string, fmt: (duffs: number)
 }
 
 /** The pools the picker lists: the Dash wallet always, the others while this dw-app has them. */
-export function listedPools(pools: Pools): Pool[] {
-  return ["core", ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
+export function listedPools(pools: Pools, end: "from" | "to" = "from"): Pool[] {
+  return ["core", ...(end === "from" && pools.mixed ? (["mixed"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
 }
 
 /** The route the shortcut opens: to Shielded, or to Platform when Shielded is not active or this

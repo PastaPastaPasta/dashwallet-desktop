@@ -182,6 +182,11 @@ pub struct CoinJoinBalances {
     pub denominated: u64,
     pub normalized_anonymized: u64,
     pub fully_mixed: u64,
+    /// The share of the confirmed balance belonging to CoinJoin accounts
+    /// or denominations on ordinary accounts.
+    pub pool_balance: u64,
+    /// The wallet has received funds into CoinJoin or holds denominations.
+    pub used: bool,
     /// Denominated, not fully mixed, and on the CoinJoin account: mixing
     /// here can still finish them. A restored BIP44 denomination is not.
     pub mixable_unfinished: u64,
@@ -1124,9 +1129,10 @@ fn compute_balances(
     coins: &[MixViewCoin],
     network: dashcore::Network,
     rounds_target: u32,
+    height: u32,
 ) -> (CoinJoinBalances, f32) {
     let view = MixView {
-        height: u32::MAX,
+        height,
         coins: (coins.iter())
             .filter(|c| c.coin.excluded.is_none())
             .cloned()
@@ -1152,6 +1158,17 @@ fn compute_balances(
         .iter()
         .filter(|c| c.completed())
         .map(|c| c.value())
+        .sum();
+    let pool_balance = view
+        .coins
+        .iter()
+        .filter(|c| {
+            (c.coin.coinjoin_account || c.denominated())
+                && c.trusted()
+                && !c.coin.utxo.is_locked
+                && c.coin.utxo.is_mature(height)
+        })
+        .map(MixViewCoin::value)
         .sum();
     let mixable_unfinished = denoms
         .iter()
@@ -1190,6 +1207,11 @@ fn compute_balances(
             denominated,
             normalized_anonymized,
             fully_mixed,
+            pool_balance,
+            used: view
+                .coins
+                .iter()
+                .any(|c| c.coin.coinjoin_account || c.denominated()),
             mixable_unfinished,
             coinjoin_account,
             held_from_mixing,
@@ -1461,7 +1483,15 @@ impl NetworkSession {
                 }
             })
             .collect();
-        let (balances, average_rounds) = compute_balances(&coins, network, settings.rounds);
+        let (mut balances, average_rounds) =
+            compute_balances(&coins, network, settings.rounds, snapshot.height);
+        balances.used |= history.values().any(|entry| {
+            entry.tx.output.iter().any(|o| {
+                owned
+                    .get(&o.script_pubkey)
+                    .is_some_and(|address| address.coinjoin)
+            })
+        });
         let total = (coins.iter())
             .filter(|c| c.coin.excluded.is_none())
             .map(MixViewCoin::value)
@@ -5253,7 +5283,7 @@ mod tests {
             // A collateral is neither anonymizable nor denominated.
             coin(5, 40_000, true, rounds::ROUNDS_COLLATERAL, false, B),
         ];
-        let (b, average) = compute_balances(&coins, dashcore::Network::Testnet, 4);
+        let (b, average) = compute_balances(&coins, dashcore::Network::Testnet, 4, 200);
         assert_eq!(b.denominated, 3 * d);
         assert_eq!(b.fully_mixed, d);
         // value · min(rounds, 4) / 4: 0 + d/2 + d.
@@ -5263,6 +5293,8 @@ mod tests {
         assert_eq!(average, 2.0);
         // Every free coin of the CoinJoin account, the collateral too.
         assert_eq!(b.coinjoin_account, 3 * d + 40_000);
+        assert_eq!(b.pool_balance, 3 * d + 40_000);
+        assert!(b.used);
     }
 
     #[test]
@@ -5279,7 +5311,7 @@ mod tests {
         let mixed = coin(5, d, true, 4, true, A);
         let coins = vec![free, session_held, payment_held, user_locked, mixed];
 
-        let (b, _) = compute_balances(&coins, dashcore::Network::Testnet, 4);
+        let (b, _) = compute_balances(&coins, dashcore::Network::Testnet, 4, 200);
         assert_eq!(b.anonymizable, 2 * d);
         assert_eq!(b.fully_mixed, d);
         assert_eq!(
@@ -5287,6 +5319,7 @@ mod tests {
             3 * d
         );
         assert_eq!(b.coinjoin_account, 2 * d);
+        assert_eq!(b.pool_balance, 5 * d);
         assert_eq!(
             anonymizable_balance(&coins, dashcore::Network::Testnet, false),
             d
@@ -5318,7 +5351,7 @@ mod tests {
         };
         assert_eq!(view.denom_counts()[2], 3);
         assert_eq!(view.unconfirmed_denominated(), d);
-        let (b, _) = compute_balances(&view.coins, dashcore::Network::Testnet, 4);
+        let (b, _) = compute_balances(&view.coins, dashcore::Network::Testnet, 4, 200);
         assert_eq!(b.denominated, 4 * d);
         assert_eq!(b.fully_mixed, d);
         assert_eq!(b.mixable_unfinished, 2 * d);
@@ -5330,7 +5363,8 @@ mod tests {
 
         let mut bip44_only = coin(5, d, false, 0, false, A);
         bip44_only.coin.counted_denomination = true;
-        let (b_stalled, _) = compute_balances(&[bip44_only], dashcore::Network::Testnet, 4);
+        let (b_stalled, _) = compute_balances(&[bip44_only], dashcore::Network::Testnet, 4, 200);
+        assert_eq!(b_stalled.pool_balance, d);
         let target = d as i64 - 1_000;
         let (needs, to_denominate) = mixing_amounts(b_stalled, target);
         assert_eq!(to_denominate, target);
@@ -5343,7 +5377,7 @@ mod tests {
     #[test]
     fn the_account_balance_counts_collaterals_and_consolidated_coins() {
         let collateral = coin(1, 40_000, true, rounds::ROUNDS_COLLATERAL, false, B);
-        let (b, _) = compute_balances(&[collateral], dashcore::Network::Testnet, 4);
+        let (b, _) = compute_balances(&[collateral], dashcore::Network::Testnet, 4, 200);
         assert_eq!(
             (b.denominated, b.fully_mixed, b.coinjoin_account),
             (0, 0, 40_000)
@@ -5353,6 +5387,7 @@ mod tests {
             std::slice::from_ref(&consolidated),
             dashcore::Network::Testnet,
             4,
+            200,
         );
         assert_eq!(
             (b.denominated, b.fully_mixed, b.coinjoin_account),
@@ -5360,11 +5395,11 @@ mod tests {
         );
         let mut waiting = consolidated.clone();
         waiting.coin.utxo.is_confirmed = false;
-        let (b, _) = compute_balances(&[waiting], dashcore::Network::Testnet, 4);
+        let (b, _) = compute_balances(&[waiting], dashcore::Network::Testnet, 4, 200);
         assert_eq!(b.coinjoin_account, 0, "a move takes confirmed coins only");
         let mut held = consolidated;
         held.coin.reserved = true;
-        let (b, _) = compute_balances(&[held], dashcore::Network::Testnet, 4);
+        let (b, _) = compute_balances(&[held], dashcore::Network::Testnet, 4, 200);
         assert_eq!(b.coinjoin_account, 0);
     }
 

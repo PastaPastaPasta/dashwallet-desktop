@@ -4,6 +4,7 @@
 // (DP3-07), then the recent history in day-group cards.
 
 import { Fragment, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import type { CoinJoinStatus } from "../api/generated/CoinJoinStatus";
 import type { Balances } from "../api/generated/Balances";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import type { TxRow } from "../api/generated/TxRow";
@@ -29,6 +30,7 @@ import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispat
 import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { CoinJoinCard } from "./coinjoin/CoinJoinCard";
+import { useCoinJoinStatus } from "../coinjoin/queries";
 import { DashPayCard, defaultCardAction, moveToDashWallet } from "./dashpay/DashPayCard";
 import { identityCardAction } from "./dashpay/MyProfile";
 import { useFrequentContacts } from "./pay/contactQueries";
@@ -54,6 +56,7 @@ const RECENT_COUNT = 5;
 const RECENT_FILTER: HistoryFilter = { categories: [], text: null, sort: "newestFirst" };
 const POOL_INFO = {
   core: { get title() { return t("home.poolInfo.core.title"); }, get text() { return t("home.poolInfo.core.text"); } },
+  mixed: { get title() { return t("home.poolInfo.mixed.title"); }, get text() { return t("home.poolInfo.mixed.text"); } },
   shielded: { get title() { return t("home.poolInfo.shielded.title"); }, get text() { return t("home.poolInfo.shielded.text"); } },
   platform: { get title() { return t("home.poolInfo.platform.title"); }, get text() { return t("home.poolInfo.platform.text"); } },
 } as const;
@@ -135,7 +138,7 @@ function HeldLine({ text, walletId, awaiting }: { text: string; walletId: string
   );
 }
 
-function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shieldedHold, platform, platformHold, network, hero }: { walletId: string; balances: Balances | null; shielded: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; network: NetworkInfo; hero: HeroSync }) {
+function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shieldedHold, platform, platformHold, coinjoin, network, hero }: { walletId: string; balances: Balances | null; shielded: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync }) {
   const tr = useT();
   const discreet = useUi((s) => s.discreet);
   const shown = useDisplay(network);
@@ -143,11 +146,11 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   // dash-qt's `.withUnit` tooltip on amounts (UX-SPEC §5.1); none while masked.
   const full = (duffs: number) => (discreet ? undefined : shown.withUnit(duffs));
   const unit = shown.name;
-  const home = balances && homeBalance(balances, shielded, platform);
+  const home = balances && homeBalance(balances, shielded, platform, coinjoin);
   const held = balances ? heldLine(balances, fmt) : "";
   const digits = home ? heroDigits(fmt(home.total)) : null;
   const fiat = useFiat();
-  const [infoPool, setInfoPool] = useState<"core" | "shielded" | "platform" | null>(null);
+  const [infoPool, setInfoPool] = useState<"core" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
   return (
     <section className="hero" data-testid="hero" aria-label={tr("home.hero.label")}>
@@ -182,6 +185,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
               subtitle = corePending(balances, fmt);
               detail = coreDetails(balances, fmt);
             }
+            if (row.pool === "mixed" && coinjoin && coinjoin.state !== "idle") subtitle = tr("home.mixed.mixing");
             if (!discreet && row.pool === "shielded") detail = shieldedDetails(shieldedHold, (duffs) => `${fmt(duffs)} ${unit}`, shieldedPendingCredits);
             if (!discreet && row.pool === "platform" && known(reading)) {
               const status = platformHold.activity.isError ? "failed" : platformHold.block;
@@ -221,7 +225,8 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   );
 }
 
-function detailForPool(pool: "core" | "shielded" | "platform", balances: Balances | null, shieldedHold: ShieldedHold | null, shieldedPendingCredits: string, platformHold: ReturnType<typeof usePlatformHold>, fmt: (duffs: number) => string, unit: string): string {
+function detailForPool(pool: "core" | "mixed" | "shielded" | "platform", balances: Balances | null, shieldedHold: ShieldedHold | null, shieldedPendingCredits: string, platformHold: ReturnType<typeof usePlatformHold>, fmt: (duffs: number) => string, unit: string): string {
+  if (pool === "mixed") return "";
   if (pool === "core") return balances ? coreDetails(balances, fmt) : "";
   if (pool === "shielded") return shieldedDetails(shieldedHold, (duffs) => `${fmt(duffs)} ${unit}`, shieldedPendingCredits);
   return platformSubtitle(platformHold.activity.data, platformHold.block);
@@ -402,6 +407,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const tr = useT();
   const balance = useBalance(walletId);
   const pools = usePoolBalances(walletId);
+  const coinjoin = useCoinJoinStatus(walletId).data;
   const sync = useSyncStatus();
   const { arrival, recheck } = useWalletCatchUp(walletId);
   const hero = useHeroSync(walletId);
@@ -454,6 +460,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
           shieldedHold={pools.shieldedHold}
           platform={pools.platform}
           platformHold={platformHold}
+          coinjoin={coinjoin}
           network={network}
           hero={hero}
         />
