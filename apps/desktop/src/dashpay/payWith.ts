@@ -1,8 +1,7 @@
 // The registration's source step (C-funding F19, F16, F18), "Make your username private" as the
 // iOS and Android wallets show it: the sources a new identity can be paid from, each with its
 // balance and, when it cannot pay, the one reason; and the tip card shown instead while the
-// Shielded balance cannot pay. Nothing is selected when the step opens and the choice is never
-// kept. Plain TypeScript over the generated types; the screen is screens/dashpay/Registration.tsx.
+// Shielded balance cannot pay. The screen is screens/dashpay/Registration.tsx.
 
 import { hasCode } from "../api/backend";
 import type { RegistrationQuote } from "../api/generated/RegistrationQuote";
@@ -18,9 +17,7 @@ export type PaySource = "core" | "platform" | "shielded";
  * mainnet by the engine's flag, which refuses its quote). */
 export const LIVE_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core", "platform", "shielded"]);
 
-/** Whether the step opens with Shielded selected when it can pay. Off: nothing is selected, as on
- * iOS, and Continue waits for a pick. Never Dash wallet. */
-export const PRESELECT_SHIELDED = false;
+export const MAINNET_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core"]);
 
 const P = "dashpay.registration.privacy.tip";
 
@@ -150,7 +147,7 @@ export type PrivacyStep =
       kind: "sources";
       /** Shielded (only when it can pay), then Dash wallet (always). */
       rows: PaySourceRow[];
-      /** The source the step opens on: Shielded under `PRESELECT_SHIELDED`, else none. */
+      /** The source the step opens on. */
       preselect: PaySource | null;
       platform: PaySourceRow | null;
     }
@@ -199,7 +196,7 @@ export function privacyStep(i: PayWithInputs): PrivacyStep {
   if (tip) return { kind: "tip", tip, shieldFirst: tip.kind !== "resting" && tip.kind !== "pool", platform: advanced };
   const canPay = shielded.reason === null;
   const rows = canPay ? [shielded, core] : [core];
-  return { kind: "sources", rows, preselect: canPay && PRESELECT_SHIELDED ? "shielded" : null, platform: advanced };
+  return { kind: "sources", rows, preselect: canPay ? "shielded" : null, platform: advanced };
 }
 
 /** Heading and lead line for `PrivacyStep`: when Shielded is not offered at all, drop the privacy pitch. */

@@ -48,6 +48,12 @@ export const CHIP_TEXT: Record<string, string> = {
   namesUnknown: "Username not loaded",
 };
 
+export async function continueWithoutMixing(page: Page) {
+  const button = page.getByTestId("mix-dash-first-continue");
+  await expect(button.or(page.getByTestId("registration-name-field"))).toBeVisible();
+  if (await button.isVisible()) await button.click();
+}
+
 /** On "Make your username private": the Dash wallet, then the name step. With Shielded able to pay
  * that is the Dash wallet row and Continue; while it cannot, "Continue without privacy". */
 export async function payFromDashWallet(page: Page) {
@@ -58,6 +64,7 @@ export async function payFromDashWallet(page: Page) {
     await page.getByTestId("pay-with-core").getByRole("radio").check();
     await page.getByTestId("registration-next").click();
   }
+  await continueWithoutMixing(page);
   await page.getByTestId("registration-name-field").waitFor();
 }
 

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
-import { seedExplainerDismissed, STATES as COINJOIN, pressStart } from "./coinjoin";
+import { STATES as COINJOIN, pressStart, seedExplainerDismissed } from "./coinjoin";
 import { CARDS, payFrom, payFromDashWallet, platformRunFails, privacyTip, setShielded, shieldedRunFails } from "./dashpay";
 import { openConnect, quoted } from "./connect";
 import { contrast } from "./contrast";
@@ -257,6 +257,7 @@ for (const theme of THEMES) {
   for (const view of WALLET) {
     test(`visual ${view} ${theme}`, async ({ page }) => {
       await showWalletView(page, view, theme);
+      if (view === "payConfirm") await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
       await expect(page).toHaveScreenshot(`${theme}-${view}.png`, { animations: "disabled", caret: "hide" });
     });
   }
@@ -408,6 +409,7 @@ for (const theme of THEMES) {
         await page.getByTestId("pay-continue").and(page.locator(":enabled")).waitFor();
         await page.getByTestId("pay-continue").click();
         await page.getByTestId("pay-confirm-passphrase").waitFor();
+        await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
       } else if (where === "pay") {
         await page.getByTestId("pay-fee-line").waitFor();
       } else {
@@ -624,13 +626,14 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
       await page.mouse.move(0, 0);
     },
   },
-  // Dash wallet short of the cost: its reason; Continue off until Shielded is picked.
+  // Dash wallet short of the cost: its reason and the ready Shielded source selected.
   "pay-with-short": {
     scenario: "empty",
     reach: async (page) => {
       await page.getByTestId("join-create").click();
       await expect(page.getByTestId("pay-with-core-reason")).toBeVisible();
-      await expect(page.getByTestId("registration-next")).toBeDisabled();
+      await expect(page.getByTestId("pay-with-shielded").getByRole("radio")).toBeChecked();
+      await expect(page.getByTestId("registration-next")).toBeEnabled();
     },
   },
   // C-funding F16: the tip cards that replace the sources while Shielded cannot pay.
@@ -937,6 +940,7 @@ for (const theme of THEMES) {
     await payContactForm(page, "Grace Hopper");
     await page.getByTestId("pay-continue").click();
     await page.getByTestId("pay-confirm-passphrase").waitFor();
+    await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
     await shoot(page, "pay-contact-accept", theme);
   });
 }
@@ -982,7 +986,7 @@ for (const theme of THEMES) {
   for (const [state, { scenario, start, home }] of Object.entries(COINJOIN)) {
     if (!home) continue;
     test(`visual coinjoin-card-${state} ${theme}`, async ({ page }) => {
-      await seedExplainerDismissed(page);
+      if (start) await seedExplainerDismissed(page);
       await page.goto(fixtureUrl(scenario, theme));
       if (start) {
         await page.getByTestId("toolbar").waitFor();
@@ -996,7 +1000,6 @@ for (const theme of THEMES) {
   }
   for (const state of COINJOIN_PAGES) {
     test(`visual coinjoin-page-${state} ${theme}`, async ({ page }) => {
-      await seedExplainerDismissed(page);
       await page.goto(fixtureUrl(COINJOIN[state].scenario, theme));
       await page.getByTestId("toolbar").waitFor();
       await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
