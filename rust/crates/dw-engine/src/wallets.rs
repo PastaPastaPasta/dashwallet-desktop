@@ -100,7 +100,23 @@ pub(crate) fn infer_custom_name(
     (explicit || !is_default_wallet_name(stored_name, id)).then(|| stored_name.to_string())
 }
 
-/// Trims and checks a wallet name (1–64 characters).
+/// A bidi formatting character: the Arabic letter mark, the left-to-right and
+/// right-to-left marks, the embeddings and overrides, and the isolates. One in
+/// a name can reorder the text the name is shown in.
+pub(crate) fn is_bidi_control(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+/// `name` without its bidi formatting characters.
+pub(crate) fn without_bidi_controls(name: &str) -> String {
+    name.chars().filter(|c| !is_bidi_control(*c)).collect()
+}
+
+/// Trims and checks a wallet name (1–64 characters, no control or bidi
+/// formatting characters).
 pub(crate) fn validate_name(name: &str) -> Result<String, EngineError> {
     let trimmed = name.trim();
     let n = trimmed.chars().count();
@@ -109,9 +125,12 @@ pub(crate) fn validate_name(name: &str) -> Result<String, EngineError> {
             "name must be 1-{MAX_WALLET_NAME} characters after trimming, got {n}"
         )));
     }
-    if trimmed.chars().any(char::is_control) {
+    if trimmed
+        .chars()
+        .any(|c| c.is_control() || is_bidi_control(c))
+    {
         return Err(EngineError::NameRejected(
-            "name contains control characters".into(),
+            "name contains control or bidi formatting characters".into(),
         ));
     }
     Ok(trimmed.to_string())
@@ -539,6 +558,24 @@ mod tests {
         assert!(validate_name(&"x".repeat(65)).is_err());
         assert_eq!(validate_name(&"é".repeat(64)).unwrap().chars().count(), 64);
         assert!(validate_name("a\nb").is_err());
+    }
+
+    #[test]
+    fn bidi_formatting_characters_are_refused() {
+        for c in [
+            '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}',
+            '\u{2068}', '\u{2069}', '\u{200E}', '\u{200F}', '\u{061C}',
+        ] {
+            assert!(
+                matches!(
+                    validate_name(&format!("ab{c}cd")),
+                    Err(EngineError::NameRejected(_))
+                ),
+                "U+{:04X}",
+                c as u32
+            );
+        }
+        assert_eq!(validate_name("محفظة").unwrap(), "محفظة");
     }
 
     #[test]

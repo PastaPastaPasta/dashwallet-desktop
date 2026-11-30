@@ -168,6 +168,45 @@ fn wallet_name_setting_survives_backup_restore() {
     close(engine, session);
 }
 
+/// A backup made by a build that stored a name with bidi controls restores,
+/// with the controls dropped from the name.
+#[test]
+fn a_backed_up_name_with_bidi_controls_restores_without_them() {
+    let dir = dw_testutil::private_tempdir();
+    let backup = dir.path().join("bidi.dwbackup");
+    let source = dir.path().join("source");
+    let (engine, session) = launch(&source);
+    let id = import_phrase(&engine, &session, PHRASE);
+    let scope = id.to_string();
+    engine
+        .block_on(session.appdb_op(move |db| {
+            db.set_wallet_name_with_custom(
+                &scope,
+                "\u{202E}elbat\u{2069}",
+                1,
+                Some("\u{202E}elbat\u{2069}"),
+            )
+        }))
+        .unwrap();
+    close(engine, session);
+    let (engine, session) = launch(&source);
+    assert_eq!(
+        session.wallet_info(&id).unwrap().name,
+        "\u{202E}elbat\u{2069}"
+    );
+    engine
+        .block_on(session.backup_wallet(id, backup.clone(), None))
+        .unwrap();
+    close(engine, session);
+
+    let (engine, session) = launch(&dir.path().join("destination"));
+    assert_eq!(restore(&engine, &session, &backup).unwrap(), vec![id]);
+    let info = session.wallet_info(&id).unwrap();
+    assert_eq!(info.name, "elbat");
+    assert_eq!(info.custom_name.as_deref(), Some("elbat"));
+    close(engine, session);
+}
+
 /// The coin locks, salt, labels and address book of `id`.
 #[derive(Debug, Clone, PartialEq)]
 struct Rows {

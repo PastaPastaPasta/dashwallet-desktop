@@ -218,6 +218,32 @@ fn to_json(v: &SqlValue) -> serde_json::Value {
 pub(crate) static FAIL_STORED_WALLET_DELETE_IN: std::sync::Mutex<Vec<PathBuf>> =
     std::sync::Mutex::new(Vec::new());
 
+/// Drops the bidi formatting characters an older build let into a wallet name
+/// from a bundle's name rows (`wallets.name`, the custom-name setting), as
+/// the name check refuses them now.
+fn strip_name_bidi_controls(tables: &mut [TableRows]) {
+    for t in tables {
+        let at = |name: &str| t.columns.iter().position(|c| c == name);
+        let (value, key) = match t.table.as_str() {
+            "wallets" => (at("name"), None),
+            "settings_kv" => (at("value"), at("key")),
+            _ => continue,
+        };
+        let Some(value) = value else { continue };
+        for row in &mut t.rows {
+            let custom_name = match key {
+                None => true,
+                Some(k) => {
+                    matches!(row.get(k), Some(SqlValue::Text(k)) if k == dw_appdb::CUSTOM_WALLET_NAME)
+                }
+            };
+            if let (true, Some(SqlValue::Text(text))) = (custom_name, row.get_mut(value)) {
+                *text = crate::wallets::without_bidi_controls(text);
+            }
+        }
+    }
+}
+
 /// The legacy address range a bundle's `settings_kv` rows of `id` carry,
 /// checked before anything is registered.
 fn bundled_issued(tables: &[TableRows], id: WalletId) -> Result<Option<(u32, u32)>, EngineError> {
@@ -885,6 +911,7 @@ impl NetworkSession {
                 }
             }
         }
+        strip_name_bidi_controls(&mut tables);
         let issued = bundled_issued(&tables, id)?;
         let lookahead = bundled_lookahead(&tables, id)?;
         let existed = self.manager()?.get_wallet(&id.0).await.is_some();
@@ -909,7 +936,9 @@ impl NetworkSession {
         let options = ImportOptions {
             birth_height: Some(payload.birth_height.unwrap_or(0)),
             core_compat: false,
-            name: payload.name.clone(),
+            name: (payload.name.as_deref())
+                .map(crate::wallets::without_bidi_controls)
+                .filter(|n| !n.trim().is_empty()),
             // A wallet there before gets it with its rows, as on main: an
             // attach would rewind it before the restore commits.
             lookahead: lookahead.filter(|_| !existed),
