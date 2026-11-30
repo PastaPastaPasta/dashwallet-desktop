@@ -63,6 +63,7 @@ struct RoleTokenTests {
     func layoutConstants() {
         #expect(DashOpacity.heroCard == 0.12)
         #expect(DashOpacity.heroDivider == 0.18)
+        #expect(DashLayout.pageMaxWidth == 1440)
         #expect(DashLayout.contentMaxWidth == 760)
         #expect(DashLayout.formMaxWidth == 640)
         #expect(DashLayout.rowMinHeight == 56)

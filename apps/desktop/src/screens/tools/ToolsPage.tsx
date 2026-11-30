@@ -62,8 +62,7 @@ export function ToolsPage({ wallet, wallets, network, noWallet = null }: { walle
   else if (tab === "signVerify") content = <SignVerifyTab key={key} grants={grants} walletId={wallet.walletId} network={network} />;
   else if (coins) content = <CoinSelectionTab key={key} model={coins} walletId={wallet.walletId} network={network} />;
   return (
-    // Coin Selection's and Peers' tables have dash-qt's columns (D22).
-    <Page route="tools" wide={tab === "coinSelection" || tab === "peers"}>
+    <Page route="tools">
       <Tabs label={t("routes.tools")} tabs={tabs} current={tab} onSelect={(toolsTab) => navigate("tools", { toolsTab })} testId="tools-tabs">
         {content}
       </Tabs>

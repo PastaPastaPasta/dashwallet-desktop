@@ -40,7 +40,7 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
   const { step, plan, result } = flow;
   const outcome = step === "done" && result ? returnResultText(result, amount) : null;
   const close = (
-    <DashButton variant="filledBlue" size="large" data-testid="return-to-core-close" onClick={() => flow.close()}>
+    <DashButton variant="filledBlue" size="large" data-testid="return-to-core-close" data-result-action={outcome?.kind === "done" || (outcome?.kind === "unknown" && flow.resent === "resolved") ? "" : undefined} onClick={() => flow.close()}>
       {MOVE_COPY.close}
     </DashButton>
   );

@@ -566,12 +566,30 @@ recovery fact; it renders `next` and `recovery` (D2, D12).
 
 ### 2.1 Start, join or continue (sheet large, `sh-start`)
 
-**Entry points:** reg-type's Shared card, More ▸ Join a shared masternode…, and In progress rows. **Start one** →
-§2.2.
+**Entry points:** reg-type's Shared card, More ▸ Join a shared masternode…, and In progress rows.
 
-**Join or continue:**
-- a paste field ("Paste the message you received, or one transaction line from a standby file"), focused when the
-  sheet opens → `mn_shared_import(wallet, text, target)`;
+A wizard in the registration's shell (stepper, sticky footer, "Step N of 3"): **Start or join** asks one question,
+Start one or Join or continue, with Sessions in progress beneath. Join takes any shared-masternode message: an
+invitation, a reply, a signing request, a dissolve-together or key-change message, or a standby file.
+- Where starting is off, Start one is off and its reason names starting only; Join is the choice, and a second line
+  under it says what joining still can't do (the engine refuses Join there; on mainnet the session sheet's Join is
+  off too):
+  - mainnet: "This version can start a shared masternode on test networks only." / "On mainnet, this version reads
+    these messages but can't join a shared masternode yet.";
+  - v24 not yet seen (Q9): "Starting one waits until this wallet has seen evidence that v24 is active on {network}."
+    / "Joining waits until this wallet has seen evidence that v24 is active on {network}.".
+- A watch-only wallet can neither start nor join: both choices are off and Continue with them, and one notice above
+  them says "A watch-only wallet can't start or join a shared masternode. Open the wallet that holds its keys."
+  Sessions in progress still open.
+- Each radio is named by its title and described by its lines, so a reason is read once. When the capability read
+  turns Start off after the sheet opened on it, focus moves to Join.
+- A double click on Continue moves one step, here and in the setup: a repeat click within a second of a step
+  appearing is dropped. Single clicks and Enter always count.
+
+**Start one** → §2.2. **Join** → **Terms** (Shares, Your coins, Leaving) → **Message** ("Add the message", with a
+line naming the message kinds; the paste field's label names the standby file's line):
+- a paste field ("Paste the message you received, or one transaction line from a standby file"), focused when its
+  step opens; Continue → `mn_shared_import(wallet, text, target)`;
 - [Open file…] → `mn_shared_import_file(wallet, target)`. dw-app runs the open dialog (filters `.json` for messages
   and `.txt` for standby files). A standby file's transactions are extracted by the engine's
   `standby_file_transactions` (EP 8), which reads the transaction lines of this wallet's files and of Dash

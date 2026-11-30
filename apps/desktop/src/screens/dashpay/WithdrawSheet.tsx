@@ -228,7 +228,7 @@ export function WithdrawSheet({ flow, walletId, network, costs }: { flow: Withdr
                 {outcome.remainingCredits === null ? C.done.landed : C.done.balance(credits(outcome.remainingCredits))}
               </p>
               <div className="sheet-actions">
-                <DashButton variant="filledBlue" size="large" data-testid="withdraw-done" onClick={() => flow.close()}>
+                <DashButton variant="filledBlue" size="large" data-testid="withdraw-done" data-result-action onClick={() => flow.close()}>
                   {C.ok}
                 </DashButton>
               </div>

@@ -161,7 +161,7 @@ export const CHECKS: Check[] = [
   space("space.row.gap", "overview", ".tx-row", "column-gap", spacing.transactionRowSpacing),
   space("layout.txRowMinHeight", "overview", ".tx-row", "min-height", layout.txRowMinHeight),
   space("layout.dayHeaderHeight", "overview", ".tx-group-header", "height", layout.dayHeaderHeight),
-  space("layout.contentMaxWidth", "overview", ".page-column", "max-width", layout.contentMaxWidth),
+  space("layout.pageMaxWidth", "overview", ".page-column", "max-width", layout.pageMaxWidth),
   space("layout.pagePaddingH", "overview", ".page-column", "padding-left", layout.pagePaddingH),
   space("layout.stripMaxWidth", "overview", '[data-testid="hero-breakdown"]', "max-width", layout.heroStripMaxWidth),
   space("layout.shortcutMaxWidth", "overview", '[data-testid="shortcut-card"]', "max-width", layout.shortcutCardMaxWidth),

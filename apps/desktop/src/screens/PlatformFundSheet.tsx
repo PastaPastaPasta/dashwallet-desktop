@@ -142,7 +142,7 @@ function Outcome({ flow, fmt, pending }: { flow: PlatformFundFlow; fmt: Formats;
             {C.approvalEnded.finish}
           </DashButton>
         )}
-        <DashButton variant={ended ? "tintedGray" : "filledBlue"} size="large" data-testid="platform-fund-done" onClick={() => flow.close()}>
+        <DashButton variant={ended ? "tintedGray" : "filledBlue"} size="large" data-testid="platform-fund-done" data-result-action={!ended ? "" : undefined} onClick={() => flow.close()}>
           {C.close}
         </DashButton>
       </div>

@@ -12,18 +12,32 @@ import { Pay } from "./pay/Pay";
 import { ShieldedSendLink } from "./ShieldedSheet";
 import { UpgradeReplayNotice } from "./UpgradeReplayNotice";
 
-/** `wide`: the page's tables take the window's width, as Activity's table mode does. */
-export function Page({ route, wide = false, badge, children }: { route: Route; wide?: boolean; badge?: ReactNode; children?: ReactNode }) {
+export function Page({
+  route,
+  title,
+  badge,
+  actions,
+  actionsTestId,
+  children,
+}: {
+  route: Route;
+  title?: string;
+  badge?: ReactNode;
+  actions?: ReactNode;
+  actionsTestId?: string;
+  children?: ReactNode;
+}) {
   const t = useT();
   return (
-    <main className={wide ? "page page-wide" : "page"} data-testid={`page-${route}`}>
+    <main className={`page page-${route}`} data-testid={`page-${route}`}>
       <div className="page-column">
-        <header className="top-intro">
+        <header className="top-intro" data-testid="page-header">
           <h1 className="top-intro-title">
-            {t(`routes.${route}`)}
+            {title ?? t(`routes.${route}`)}
             {badge && " "}
             {badge}
           </h1>
+          {actions && <div className="top-intro-actions" data-testid={actionsTestId}>{actions}</div>}
         </header>
         {children}
       </div>
@@ -117,6 +131,3 @@ export function PayPage({ walletId, network }: { walletId: string; network: Netw
     </Page>
   );
 }
-
-// Contacts is DP2-07's (screens/contacts); the link card moved into its detail slot.
-export { ContactsPage } from "./contacts/ContactsPage";
