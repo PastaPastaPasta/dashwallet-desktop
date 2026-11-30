@@ -144,14 +144,15 @@ const LOG_COPY_ATTEMPTS: usize = 3;
 /// comes or goes while the set is copied means a connection on `from`
 /// checkpointed or committed into it meanwhile, so the copy of `from` may
 /// be older than its log or torn: the whole set is copied again, up to
-/// [`LOG_COPY_ATTEMPTS`] times, then `NotFound`. A missing `from` is never
-/// skipped.
+/// [`LOG_COPY_ATTEMPTS`] times, then an error. A log's copy failing while
+/// the log is still there is returned, as is any failure on `from`.
 pub(crate) fn copy_with_logs(
     from: &Path,
     to: &Path,
     copy: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
-    let present = || LOG_SUFFIXES.map(|s| suffixed(from, s).exists());
+    let there = |suffix| fs::symlink_metadata(suffixed(from, suffix)).is_ok();
+    let present = || LOG_SUFFIXES.map(there);
     for _ in 0..LOG_COPY_ATTEMPTS {
         let before = present();
         copy(from, to)?;
@@ -162,12 +163,12 @@ pub(crate) fn copy_with_logs(
             }
         });
         let mut stable = true;
-        for (suffix, there) in LOG_SUFFIXES.into_iter().zip(before) {
-            if !there {
+        for (suffix, was_there) in LOG_SUFFIXES.into_iter().zip(before) {
+            if !was_there {
                 continue;
             }
             match copy(&suffixed(from, suffix), &suffixed(to, suffix)) {
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                Err(_) if !there(suffix) => {
                     stable = false;
                     break;
                 }
@@ -184,20 +185,20 @@ pub(crate) fn copy_with_logs(
             }
         }
     }
-    Err(io::Error::new(
-        io::ErrorKind::NotFound,
-        format!(
-            "the log of {} kept changing while it was copied",
-            from.display()
-        ),
-    ))
+    Err(io::Error::other(format!(
+        "the log of {} kept changing while it was copied",
+        from.display()
+    )))
 }
+
+#[cfg(test)]
+type LogCopyHook = Box<dyn FnMut(&Path)>;
 
 #[cfg(test)]
 thread_local! {
     /// Runs with `from` once [`copy_with_logs`] has copied it, before its
     /// logs.
-    pub(crate) static AFTER_MAIN_COPY: std::cell::RefCell<Option<Box<dyn FnMut(&Path)>>> =
+    pub(crate) static AFTER_MAIN_COPY: std::cell::RefCell<Option<LogCopyHook>> =
         std::cell::RefCell::new(None);
 }
 
@@ -370,7 +371,7 @@ mod tests {
         });
         let err = copy_with_logs(&from, &to, plain_copy).unwrap_err();
         clear_hook();
-        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+        assert_eq!(err.kind(), io::ErrorKind::Other);
         assert_eq!(fired.get(), LOG_COPY_ATTEMPTS);
         assert!(!to.exists());
         assert!(!suffixed(&to, "-wal").exists());
@@ -384,6 +385,22 @@ mod tests {
         let err = copy_with_logs(&from, &to, plain_copy).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
         assert!(!suffixed(&to, "-wal").exists());
+    }
+
+    #[test]
+    fn a_log_copy_failing_while_the_log_is_there_is_returned() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("a"), dir.path().join("b"));
+        fs::write(&from, b"main").unwrap();
+        fs::write(suffixed(&from, "-wal"), b"log").unwrap();
+        let err = copy_with_logs(&from, &to, |from, to| {
+            if from.ends_with("a-wal") {
+                return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+            }
+            plain_copy(from, to)
+        })
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
     }
 
     #[test]

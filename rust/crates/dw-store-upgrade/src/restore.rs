@@ -1227,13 +1227,7 @@ fn live_pending_payments(root: &Path, wallet: &Path) -> io::Result<Payments> {
         .tempdir_in(root)?;
     let name = file_name_of(wallet);
     let copy = scratch.path().join(&name);
-    fs::copy(wallet, &copy)?;
-    for suffix in ["-wal", "-journal"] {
-        let side = side_path(wallet.parent().unwrap_or(root), &name, suffix);
-        if exists(&side) {
-            fs::copy(&side, side_path(scratch.path(), &name, suffix))?;
-        }
-    }
+    fsx::copy_with_logs(wallet, &copy, |from, to| fs::copy(from, to).map(drop))?;
     let db = rusqlite::Connection::open(&copy).map_err(io::Error::other)?;
     pending_payments_in(&db)
         .map_err(|e| io::Error::other(format!("read the live wallet's pending payments: {e}")))
