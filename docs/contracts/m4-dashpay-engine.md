@@ -3552,7 +3552,10 @@ The shapes are in §3. What they mean, where the name does not say:
   current. An identity's balance is not covered. Absence fails closed: data the library keeps in memory after
   a refused store, or that reached the store by any path, is unverified until a record exists. An `IdentitySummary`
   is unverified if its identity, its shown profile or any name in its `names` is (a hidden contested or pending name
-  does not count); a `ContactSummary` as §2.4 `contacts` lists. Before the latch is set nothing is unverified. Builds before E0-10b served the trusted service's
+  does not count); a `ContactSummary` as §2.4 `contacts` lists. In contact summaries an outgoing request from the
+  wallet's identity to the contact can use an exact legacy `contact_request` record when it has no
+  `contact_request_sent` record. Incoming requests use only their own `contact_request` record. Before the latch is set
+  nothing is unverified. Builds before E0-10b served the trusted service's
   keys without setting it, so an installation that already holds wallets starts latched (dw-appdb migration
   `trust_digest`): its data reads as unverified until re-fetched. "As of" times for offline data come from `sync_status().last_pass`. `Counterparty` and the inviter in
   `InvitationStatus::Valid` carry no flag: they are display data, and DP3-04's money-move gate (item 55) checks
