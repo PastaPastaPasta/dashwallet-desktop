@@ -1,0 +1,22 @@
+[test-groups]
+runtime-serial = { max-threads = 1 }
+
+[profile.default]
+fail-fast = false
+test-threads = 'num-cpus'
+
+# Keep SPV deadlines and scheduling-sensitive cleanup checks off busy runners.
+[[profile.default.overrides]]
+filter = '''
+package(=dw-engine) & (
+  binary(=e0_05_bringup) |
+  test(=restore_tests::a_wallet_born_below_the_stored_headers_is_reported_until_the_chain_data_is_reset) |
+  test(=send::flow_tests::grants_cap_what_leaves_the_wallet)
+)
+'''
+threads-required = 'num-test-threads'
+
+# Preserve this suite's in-process serialization under nextest.
+[[profile.default.overrides]]
+filter = 'package(=dw-engine) & test(/^platform::runtime_tests::/)'
+test-group = 'runtime-serial'

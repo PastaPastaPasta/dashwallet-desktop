@@ -127,6 +127,8 @@ export function coinjoinStatusOf(world: World, w: FixtureWallet): CoinJoinStatus
       denominated: dip9Denom + restoredDenom,
       normalizedAnonymized: fullyMixed,
       fullyMixed,
+      poolBalance: w.coins.filter((u) => (u.coinjoinRounds !== null || u.coinjoinDenominated) && (u.confirmations > 0 || u.instantLocked) && !u.userLocked && !u.excluded).reduce((sum, u) => sum + u.amount, 0),
+      used: w.coins.some((u) => u.coinjoinRounds !== null || u.coinjoinDenominated) || m.stopReason !== null,
       mixableUnfinished: Math.max(0, dip9Denom - dip9Mixed),
       coinjoinAccount: w.coins.filter((u) => isCoinJoinCoin(world, u) && u.confirmations > 0 && !u.reserved && !u.userLocked).reduce((n, u) => n + u.amount, 0),
       heldFromMixing: w.coins.filter((u) => isHeldCoinJoinCoin(world, u) && u.confirmations > 0).reduce((n, u) => n + u.amount, 0),

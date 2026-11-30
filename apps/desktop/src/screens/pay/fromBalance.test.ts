@@ -3,16 +3,32 @@ import type { ContactPayQuoteInfo } from "../../api/generated/ContactPayQuoteInf
 import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { fakeVault } from "../../tools/testApi";
 import type { PlatformActivity } from "../../api/generated/PlatformActivity";
-import { chosenReason, ContactPayFlow, fromErrorText, fromRows, liveSources, outcomeText, totalText, type FromInputs } from "./fromBalance";
+import { chosenReason, ContactPayFlow, coreRowDuffs, fromErrorText, fromRows, liveSources, outcomeText, totalText, type FromInputs } from "./fromBalance";
 
 const amount = (d: number) => `${d / 1e8} tDASH`;
 const credits = (c: string) => amount(Number(BigInt(c) / 1000n));
-const base: FromInputs = { coreDuffs: 5e8, shielded: 2e8, platform: 3e8, amount, discreet: false, acceptsToo: false };
+const base: FromInputs = { coreDuffs: 5e8, mixedDuffs: 0, mixedAvailable: 0, shielded: 2e8, platform: 3e8, amount, discreet: false, acceptsToo: false };
 
 describe("the From step (C-funding P16)", () => {
-  it("lists Dash wallet, Shielded and Platform, each with its balance", () => {
+  it("shows the hand-picked coins in the Dash wallet row under coin control, the plain pool otherwise", () => {
+    expect(fromRows({ ...base, coreDuffs: coreRowDuffs(true, 1e8, 5e8) })[0]).toMatchObject({ source: "core", balance: "1 tDASH" });
+    expect(fromRows({ ...base, coreDuffs: coreRowDuffs(false, 1e8, 5e8) })[0]).toMatchObject({ source: "core", balance: "5 tDASH" });
+    expect(coreRowDuffs(true, undefined, 5e8)).toBeUndefined();
+  });
+
+  it("lists Mixed separately and explains when none of it can pay", () => {
+    expect(fromRows({ ...base, mixedDuffs: 2e8, mixedAvailable: 1e8 })[1]).toMatchObject({
+      source: "mixed", balance: "2 tDASH", detail: "1 tDASH available to send", reason: null,
+    });
+    expect(fromRows({ ...base, mixedDuffs: 2e8, mixedAvailable: 0 })[1]).toMatchObject({
+      source: "mixed", reason: "No fully mixed funds available to send.",
+    });
+  });
+
+  it("lists the four sources in order", () => {
     expect(fromRows(base).map((r) => [r.source, r.label, r.balance])).toEqual([
       ["core", "Dash wallet", "5 tDASH"],
+      ["mixed", "Mixed", "0 tDASH"],
       ["shielded", "Shielded balance", "2 tDASH"],
       ["platform", "Platform balance", "3 tDASH"],
     ]);
@@ -23,7 +39,7 @@ describe("the From step (C-funding P16)", () => {
     expect(rows.find((r) => r.source === "shielded")?.reason).toBe("Not available in this version");
     expect(rows.find((r) => r.source === "platform")?.reason).toBe("No balance to pay with.");
     expect(rows.find((r) => r.source === "core")?.reason).toBeNull();
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
   });
 
   it("says Shielded is not in this version even when Shielded spends are on", () => {
@@ -34,7 +50,7 @@ describe("the From step (C-funding P16)", () => {
 
   it("keeps the balances off on mainnet", () => {
     const rows = fromRows({ ...base, live: liveSources("mainnet") });
-    expect(rows.map((r) => r.reason)).toEqual([null, "Not available in this version", "Not available on this network yet."]);
+    expect(rows.map((r) => r.reason)).toEqual([null, "No fully mixed funds available to send.", "Not available in this version", "Not available on this network yet."]);
     expect(chosenReason(rows, "platform")).toBe("Not available on this network yet.");
     expect(fromRows({ ...base, live: liveSources("testnet") }).find((r) => r.source === "platform")?.reason).toBeNull();
   });
@@ -49,7 +65,7 @@ describe("the From step (C-funding P16)", () => {
   });
 
   it("shows no balance in discreet mode or while unread", () => {
-    expect(fromRows({ ...base, discreet: true }).map((r) => r.balance)).toEqual([null, null, null]);
+    expect(fromRows({ ...base, discreet: true }).map((r) => r.balance)).toEqual([null, null, null, null]);
     expect(fromRows({ ...base, platform: "loading" }).find((r) => r.source === "platform")).toMatchObject({ balance: null, reason: null });
   });
 

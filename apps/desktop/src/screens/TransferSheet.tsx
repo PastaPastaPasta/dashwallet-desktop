@@ -8,13 +8,13 @@ import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
-import { assetLockBalance, shieldedDuffs, useBackend, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
+import { assetLockBalance, shieldedDuffs, useBackend, useBalance, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
 import { navigate, useUi } from "../app/ui";
 import { Chip, DashButton, Icon, VisuallyHidden } from "../components/basics";
 import { Sheet } from "../components/sheet";
 import { useDisplay } from "../format/display";
 import { useT } from "../i18n";
-import { known } from "../format/homeBalance";
+import { corePools, known } from "../format/homeBalance";
 import { isSyncing } from "../format/sync";
 import { useModel } from "../onboarding/model";
 import { FROM_PLATFORM_COPY } from "../dashpay/topupSource";
@@ -22,7 +22,7 @@ import { FUND_COPY, fundErrorText, fundRowView } from "../platform/fund";
 import { addressSendsOff, MAINNET_OFF_COPY } from "../platform/mainnetOff";
 import { heldExitOps, MOVE_COPY, moveErrorText, plannedWithdrawalCredits, type MoveBlock } from "../platform/move";
 import { SHIELDED_COPY, shieldedErrorText } from "../shielded/flow";
-import { shieldedSpendsOff } from "../shielded/spends";
+import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../shielded/spends";
 import { shieldedSyncing, shieldedWait } from "../shielded/syncing";
 import {
   canSwap,
@@ -49,7 +49,10 @@ import {
   type TransferModel,
   unsupportedText,
 } from "../transfer/model";
-import { useCoinJoinView, useMixingAction } from "../coinjoin/queries";
+import { useCoinJoinStatus, useMixingAction } from "../coinjoin/queries";
+import { moveMixedFor, moveShieldWait, returnToCoreFor } from "../coinjoin/move";
+import { MoveMixedSheet } from "./coinjoin/MoveMixedSheet";
+import { ReturnToCoreSheet } from "./coinjoin/ReturnToCoreSheet";
 import { FundBody } from "./PlatformFundSheet";
 import { MoveBody, usePlatformHold } from "./PlatformMoveSheet";
 import { ShieldedBody } from "./ShieldedSheet";
@@ -58,8 +61,9 @@ import { platformHoldText } from "../api/platformHold";
 
 /** The balances the sheet shows and checks, from the reads Home's cards use. */
 export function useTransferPools(walletId: string, network: NetworkInfo, hold: ReturnType<typeof usePlatformHold>): Pools {
+  const spendable = usePlainSpendable(walletId);
   const coins = useUtxos(walletId, true);
-  const { status: mixing } = useCoinJoinView(walletId, network);
+  const coinjoin = useCoinJoinStatus(walletId).data;
   const statusRead = useShieldedStatus(walletId);
   const status = statusRead.isError ? null : statusRead.data;
   const pools = usePoolBalances(walletId);
@@ -67,12 +71,19 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
   const fmt = useAmount(network);
   const sync = useSyncStatus().data;
   const coinRows = coins.isError ? undefined : coins.data;
-  const reserved = coins.data?.filter((c) => c.reserved && c.coinjoinDenominated).reduce((n, c) => n + c.amount, 0) ?? 0;
+  const balance = useBalance(walletId).data;
+  const split = balance ? corePools(balance, coinjoin, spendable.data) : null;
   return {
     core: assetLockBalance(coinRows) ?? null,
     coreCoins: coins.isError ? undefined : (coins.data?.filter((c) => !c.reserved && (!c.userLocked || (c.confirmations === 0 && !c.instantLocked && c.excluded === null))).reduce((n, c) => n + c.amount, 0) ?? null),
     coreCoinRows: coinRows,
-    mixing: (mixing?.balances.coinjoinAccount ?? 0) + (mixing && mixing.state !== "idle" ? reserved : 0),
+    coreBalance: split?.core,
+    mixed: typeof split?.mixed === "number" ? {
+      duffs: split.mixed,
+      movable: coinjoin?.balances.coinjoinAccount ?? 0,
+      held: coinjoin?.balances.heldFromMixing ?? 0,
+      mixing: !!coinjoin && coinjoin.state !== "idle",
+    } : undefined,
     shielded: status ? { active: status.active, syncing: shieldedSyncing(status), wait: shieldedWait(status), duffs: shieldedDuffs(status), spendsOff: shieldedSpendsOff(status) } : status,
     platform:
       !known(pools.platform)
@@ -98,7 +109,10 @@ function useAmount(network: NetworkInfo) {
   return (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
 }
 
-const balanceOf = (pool: Pool, pools: Pools): number | null => (pool === "core" ? pools.core : pool === "shielded" ? (pools.shielded?.duffs ?? null) : (pools.platform?.duffs ?? null));
+function balanceOf(pool: Pool, pools: Pools): number | null {
+  if (pool === "core") return pools.coreBalance ?? pools.core;
+  return pools[pool]?.duffs ?? null;
+}
 
 /** The Running lines: another route's call that runs, or whose result has not been seen. */
 function RunningLines({ t, here }: { t: TransferModel; here: RouteId | null }) {
@@ -131,7 +145,7 @@ function RunningLines({ t, here }: { t: TransferModel; here: RouteId | null }) {
 function End({ t, end, pools, fmt, pickerId, receive }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; pickerId: string; receive?: number | null }) {
   const tr = useT();
   const pool = t[end];
-  const balance = balanceOf(pool, pools);
+  const balance = pool === "core" ? pools.core : balanceOf(pool, pools);
   const shown = end === "to" ? `+${fmt(receive ?? 0)}` : balance === null ? T.unknownBalance : fmt(balance);
   return (
     <button
@@ -149,10 +163,8 @@ function End({ t, end, pools, fmt, pickerId, receive }: { t: TransferModel; end:
       <span className="transfer-end-balance">
         <bdi dir="ltr">{shown}</bdi>
       </span>
-      {end === "from" && pool === "core" && !!pools.mixing && (
-        <span className="field-hint" data-testid="transfer-mixing">
-          {tr("transfer.mixing", { amount: fmt(pools.mixing) })}
-        </span>
+      {end === "from" && pool === "mixed" && pools.mixed?.mixing && (
+        <span className="field-hint" data-testid="transfer-mixing">{tr("home.mixed.mixing")}</span>
       )}
     </button>
   );
@@ -161,7 +173,7 @@ function End({ t, end, pools, fmt, pickerId, receive }: { t: TransferModel; end:
 function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; id: string }) {
   return (
     <ul className="transfer-picker" id={id} data-testid="transfer-picker" aria-label={T.pick[end]}>
-      {listedPools(pools).map((pool) => {
+      {listedPools(pools, end).map((pool) => {
         const balance = balanceOf(pool, pools);
         return (
           <li key={pool}>
@@ -260,7 +272,8 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const hidden = discreet && text !== "" && t.maxText[route] === text;
   const amount = useParsed(text, network);
   const blocked = why !== null || flow.running;
-  const probe = balanceOf(ROUTES[route].from, pools);
+  const from = ROUTES[route].from;
+  const probe = from === "core" ? pools.core : balanceOf(from, pools);
   // A Core Max is offered while the Dash wallet holds any coin not locked or reserved: its refusal says why it
   // moves none.
   const coins = isCoreRoute(route) && pools.coreCoins !== undefined ? pools.coreCoins : probe;
@@ -275,7 +288,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   useEffect(() => line.clearWholeRefusal(), [line, coreCoinRows]);
   useEffect(() => () => line.set(null), [line]);
   const amountProblem = text.trim() !== "" && amount === null ? T.invalidAmount : route === "coreToPlatform" && amount != null && probe !== null && amount > probe ? tr("transfer.notEnoughSpendable", { amount: fmt(probe) }) : null;
-  const { status: mixing } = useCoinJoinView(walletId, network);
+  const mixing = useCoinJoinStatus(walletId).data;
   const pause = useMixingAction(walletId, network);
   // Max from the Dash wallet is the engine's Core Max while the field holds what it filled.
   const coreMax = isCoreRoute(route) && t.isMax(route);
@@ -504,7 +517,7 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
         </div>
       </>
     );
-  if (defaultRoute(pools) === null)
+  if (defaultRoute(pools) === null && !pools.mixed)
     return (
       <>
         <p className="sheet-text" role="status" data-testid="transfer-unavailable">
@@ -530,7 +543,9 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
         <End t={t} end="to" pools={pools} fmt={fmt} pickerId={pickerId} receive={receive} />
       </div>
       {t.picking && <Picker t={t} end={t.picking} pools={pools} fmt={fmt} id={pickerId} />}
-      {route === "unsupported" ? (
+      {t.from === "mixed" ? (
+        <MixedTransfer t={t} pools={pools} walletId={walletId} status={status} />
+      ) : route === "unsupported" ? (
         <>
           <p className="field-hint" role="status" data-testid="transfer-unavailable">
             {unsupportedText(t.from, t.to, t.mainnet, pools.shielded?.spendsOff)}
@@ -552,6 +567,32 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
       ) : route ? (
         <AmountForm key={route} t={t} route={route} pools={pools} why={why} network={network} walletId={walletId} status={status} />
       ) : null}
+    </>
+  );
+}
+
+function MixedTransfer({ t, pools, walletId, status }: { t: TransferModel; pools: Pools; walletId: string; status: ShieldedStatus | null }) {
+  const tr = useT();
+  const b = useBackend();
+  const mixed = pools.mixed;
+  const shielded = t.to === "shielded";
+  const shieldWait = shielded ? moveShieldWait(status) : null;
+  const reason = t.to === "platform" ? (t.mainnet ? MAINNET_OFF_COPY.add : tr("transfer.mixedToPlatform"))
+    : shielded && !pools.shielded?.active ? SHIELDED_COPY.card.inactive
+    : shielded && pools.shielded?.spendsOff ? SHIELDED_SPENDS_COPY.shieldIn
+    : shieldWait?.why ?? (!mixed || (!mixed.movable && (shielded || !mixed.held)) ? tr("transfer.mixedUnavailable") : null);
+  const proceed = () => {
+    t.close();
+    if (mixed?.movable) moveMixedFor(b, walletId).begin(shielded ? "shielded" : "wallet");
+    else returnToCoreFor(b, walletId).begin();
+  };
+  return (
+    <>
+      <p className="sheet-text" data-testid={reason ? "transfer-unavailable" : undefined}>{reason ?? tr("transfer.mixedIntro")}</p>
+      <div className="sheet-actions">
+        <DashButton variant="tintedGray" size="large" data-testid="transfer-cancel" onClick={() => t.close()}>{T.cancel}</DashButton>
+        <DashButton variant="filledBlue" size="large" data-testid="transfer-continue" disabled={reason !== null} onClick={proceed}>{T.continue}</DashButton>
+      </div>
     </>
   );
 }
@@ -616,7 +657,14 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
       <GrantSheet grants={move.grants} />
     </>
   );
-  if (!t.shown) return grants;
+  const mixedMove = (
+    <>
+      <MoveMixedSheet flow={moveMixedFor(b, walletId)} network={network} />
+      <ReturnToCoreSheet flow={returnToCoreFor(b, walletId)} network={network} />
+    </>
+  );
+  if (!t.shown) return <>{grants}{mixedMove}</>;
+
   const steps = t.stepFlow();
   const route = t.route;
   const here = steps ?? (route && route !== "unsupported" ? route : null);

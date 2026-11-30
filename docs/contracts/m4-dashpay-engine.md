@@ -963,6 +963,10 @@ again after a restart (the step's signed-lock record, the library's tracked row,
 | `unshield_to_platform(credits, to, grant, confirm_unrecorded, progress_id)` | async | Off on mainnet: `platform.feature_off{feature: "unshield_to_platform"}` first, before any read, grant or write. Shielded → Platform: the hook, journal and `confirm_unrecorded` gates as `unshield_to_core`'s, then the own-address rule above (before the quote and the grant: a refusal keeps the grant), then the quote's refusals, then under the `ShieldedSpend` lease the library's keyset unshield (`shielded_unshield_to_with_keyset` with the keyset the vault derives: the seed never leaves the vault, and the call never uses the seed-taking `shielded_unshield_to`) to that address, as `unshield_to_core` otherwise: the same pending outcomes (including `pending_reason: PoolTooSmall { notes, required }` when a pool-floor refusal stays held), `platform.broadcast_unknown{artifact: "shielded unshield"}` and `shielded.pool_too_small{notes, required}` when free. It takes the shielded wallet lock and no Platform-address lock: it spends no address nonce, so a held move does not refuse it. The outcome's `to` is the address paid, bech32m. The dispatch artifact's kind is `unshield`. Returns `UnshieldToPlatformOutcome{credits, balance, to, state, unresolved, pending_reason, record}`: `ShieldedSpendOutcome`'s fields, plus `record`, the `platform_activity` row id of the spend's `FromShielded` record when the hook armed one (version 79); a host offers a next step on those credits only once that row is `Done`. | `ShieldedError` |
 | `shielded_history(offset, limit)` | async | The account's activity rows (`ShieldedActivity`), pending first, then by block height, newest first: kind, direction, credits, fee, counterparty (a shielded, Platform or Core address), memo, block height, status, when this device recorded it, and for a withdrawal that paid a DashPay contact its `contact` (item 101). `limit` above 500 is `invalid_argument`. Since version 119 it restores a missing pending row for a local dispatch the store still holds and reads it as a held refusal. The refusal lookup uses the displayed activity IDs, and archived artifacts do not participate in row reconstruction. The gate. | `ShieldedError` |
 
+The desktop's Mixed pool uses the M3 `coinjoin_status` pool balance. A move quote still determines
+which coins can move into Shielded and which fee applies. The displayed pool can also include
+coins being mixed and denominations on restored ordinary accounts.
+
 **Restart protection (version 119).** The dispatch journal holds the selected nullifiers of a local
 spend before its first broadcast. Executed spends and notes proved spent stay excluded if a rescan
 after restart has yet to see their nullifiers. Open dispatches also hold their selected notes until
@@ -3552,7 +3556,10 @@ The shapes are in §3. What they mean, where the name does not say:
   current. An identity's balance is not covered. Absence fails closed: data the library keeps in memory after
   a refused store, or that reached the store by any path, is unverified until a record exists. An `IdentitySummary`
   is unverified if its identity, its shown profile or any name in its `names` is (a hidden contested or pending name
-  does not count); a `ContactSummary` as §2.4 `contacts` lists. Before the latch is set nothing is unverified. Builds before E0-10b served the trusted service's
+  does not count); a `ContactSummary` as §2.4 `contacts` lists. In contact summaries an outgoing request from the
+  wallet's identity to the contact can use an exact legacy `contact_request` record when it has no
+  `contact_request_sent` record. Incoming requests use only their own `contact_request` record. Before the latch is set
+  nothing is unverified. Builds before E0-10b served the trusted service's
   keys without setting it, so an installation that already holds wallets starts latched (dw-appdb migration
   `trust_digest`): its data reads as unverified until re-fetched. "As of" times for offline data come from `sync_status().last_pass`. `Counterparty` and the inviter in
   `InvitationStatus::Valid` carry no flag: they are display data, and DP3-04's money-move gate (item 55) checks

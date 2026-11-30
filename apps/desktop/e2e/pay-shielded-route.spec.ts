@@ -19,6 +19,9 @@ test.describe("a Shielded address in Pay to", () => {
     await expect(field.locator(".field-error")).toHaveCount(0);
     await expect(page.getByTestId("pay-address")).toHaveAttribute("aria-invalid", "false");
     await expect(page.getByText(/cannot pay shielded addresses/)).toHaveCount(0);
+    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
+    await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("1.25000000 tDASH");
+    await expect(page.getByTestId("pay-max")).toHaveCount(0);
     await page.getByTestId("pay-shielded-route").click();
     await expect(page.getByTestId("shielded-to")).toHaveValue(SHIELDED_ADDRESS);
     await expect(page.getByTestId("shielded-amount")).toHaveValue("0.2");
