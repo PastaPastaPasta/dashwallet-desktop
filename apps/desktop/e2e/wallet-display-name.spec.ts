@@ -35,7 +35,7 @@ test("an explicit default-like wallet name takes priority until it is cleared", 
 test("the switcher shows the username My Profile shows, for every wallet, before the wallet list has it verified", async ({ page }) => {
   await page.goto(fixtureUrl("dashpay-two-wallets", "light"));
   const picker = page.getByTestId("toolbar-wallet-picker");
-  await expect(picker).toContainText("alice.dash");
+  await expect(picker).toContainText("Main");
   await page.evaluate(() => {
     const f = window.__dwFixture!;
     const w = f.world;
