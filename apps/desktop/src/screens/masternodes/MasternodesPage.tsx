@@ -43,7 +43,7 @@ import { useT } from "../../i18n";
 import { MnText } from "../../masternodes/model";
 import { useMasternodeListState } from "../../masternodes/queries";
 import { savePrefs } from "../../settings/prefs";
-import { Tabs, type Tab } from "../Routes";
+import { Page, Tabs, type Tab } from "../Routes";
 import { MoreMenu, Notice, StatusChip, useNowSecs, VoteBar } from "./common";
 import { CreateProposalSheet } from "./CreateProposalSheet";
 import { MineList } from "./Mine";
@@ -160,86 +160,83 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
       </>
     );
 
+  let actions;
+  if (tab === "myMasternodes") {
+    actions = (
+      <>
+        <MoreMenu
+          testId="mn-page-more"
+          items={[
+            { id: "track", title: t("masternodes.myMasternodes.track.menu"), onSelect: () => setTracking(true) },
+            { id: "keys", title: t("masternodes.keys.open"), onSelect: () => ui.set({ dialog: "mnKeys", mnKeysRole: null }) },
+          ]}
+        />
+        <DashButton
+          variant="filledBlue"
+          size="small"
+          data-testid="mn-set-up"
+          disabled={wallet.watchOnly}
+          why={wallet.watchOnly ? t("masternodes.register.watchOnly") : undefined}
+          onClick={() => setRegister({})}
+        >
+          {t("masternodes.register.setUp")}
+        </DashButton>
+        {!wallet.watchOnly && (
+          <DashButton variant="tintedBlue" size="small" data-testid="mn-shared" onClick={() => setShared("start")}>
+            {t("masternodes.shared.headerButton")}
+          </DashButton>
+        )}
+      </>
+    );
+  } else if (tab === "governance") {
+    actions = (
+      <>
+        <MoreMenu
+          testId="governance-more"
+          items={[
+            { id: "ended", title: showEnded ? GovText.hideEnded : GovText.showEnded, onSelect: () => setShowEnded((s) => !s) },
+            ...(info.data ? [{ id: "numbers", title: GovText.numbers, onSelect: () => setSheet("numbers") }] : []),
+          ]}
+        />
+        <DashButton
+          variant="filledBlue"
+          size="small"
+          data-testid="governance-create"
+          disabled={wallet.watchOnly}
+          title={wallet.watchOnly ? GovText.createWatchOnly : undefined}
+          onClick={() => setSheet("create")}
+        >
+          {GovText.create}
+        </DashButton>
+      </>
+    );
+  }
+
   return (
-    <main className="page page-masternodes" data-testid="page-masternodes">
-      <div className="page-column">
-        <header className="top-intro mg-header">
-          <h1 className="top-intro-title">{GovText.title}</h1>
-          {tab === "myMasternodes" && (
-            <span className="mg-header-actions" data-testid="mn-actions">
-              <MoreMenu
-                testId="mn-page-more"
-                items={[
-                  { id: "track", title: t("masternodes.myMasternodes.track.menu"), onSelect: () => setTracking(true) },
-                  { id: "keys", title: t("masternodes.keys.open"), onSelect: () => ui.set({ dialog: "mnKeys", mnKeysRole: null }) },
-                ]}
-              />
-              <DashButton
-                variant="filledBlue"
-                size="small"
-                data-testid="mn-set-up"
-                disabled={wallet.watchOnly}
-                why={wallet.watchOnly ? t("masternodes.register.watchOnly") : undefined}
-                onClick={() => setRegister({})}
-              >
-                {t("masternodes.register.setUp")}
-              </DashButton>
-            </span>
-          )}
-          {/* Governance's actions; Username voting has none (MG-11 D2). */}
-          {tab === "governance" && (
-            <span className="mg-header-actions" data-testid="governance-actions">
-              <MoreMenu
-                testId="governance-more"
-                items={[
-                  { id: "ended", title: showEnded ? GovText.hideEnded : GovText.showEnded, onSelect: () => setShowEnded((s) => !s) },
-                  ...(info.data ? [{ id: "numbers", title: GovText.numbers, onSelect: () => setSheet("numbers") }] : []),
-                ]}
-              />
-              <DashButton
-                variant="filledBlue"
-                size="small"
-                data-testid="governance-create"
-                disabled={wallet.watchOnly}
-                title={wallet.watchOnly ? GovText.createWatchOnly : undefined}
-                onClick={() => setSheet("create")}
-              >
-                {GovText.create}
-              </DashButton>
-            </span>
-          )}
-          {tab === "myMasternodes" && !wallet.watchOnly && (
-            <span className="mg-header-actions" data-testid="mn-actions">
-              <DashButton variant="tintedBlue" size="small" data-testid="mn-shared" onClick={() => setShared("start")}>
-                {t("masternodes.shared.headerButton")}
-              </DashButton>
-            </span>
-          )}
-        </header>
-        <Tabs label={GovText.title} tabs={tabs} current={tab} onSelect={setTab} testId="masternodes-tabs">
-          <p className="mg-muted mg-small mg-list-height" data-testid="mn-list-slot">
-            {!mnList.isError && mnList.data?.synced && mnList.data.height !== null && <span data-testid="mn-list-height">{MnText.listHeight(mnList.data.height)}</span>}
-          </p>
-          {tab === "myMasternodes" ? (
-            <MyMasternodes
-              wallet={wallet}
-              network={network}
-              tracking={tracking}
-              onTrackClose={() => setTracking(false)}
-              onVote={() => {
-                setFilter("needsVote");
-                setTab("governance");
-              }}
-              onOpenSession={setShared}
-              onContinue={(op) => setRegister({ resume: op })}
-            />
-          ) : tab === "governance" ? (
-            body
-          ) : (
-            <NamesTab wallet={wallet} network={network} />
-          )}
-        </Tabs>
-      </div>
+    <Page route="masternodes" title={GovText.title} actions={actions} actionsTestId={tab === "governance" ? "governance-actions" : "mn-actions"}>
+      <Tabs label={GovText.title} tabs={tabs} current={tab} onSelect={setTab} testId="masternodes-tabs">
+        <p className="mg-muted mg-small mg-list-height" data-testid="mn-list-slot">
+          {!mnList.isError && mnList.data?.synced && mnList.data.height !== null && <span data-testid="mn-list-height">{MnText.listHeight(mnList.data.height)}</span>}
+        </p>
+        {tab === "myMasternodes" ? (
+          <MyMasternodes
+            wallet={wallet}
+            network={network}
+            tracking={tracking}
+            onTrackClose={() => setTracking(false)}
+            onVote={() => {
+              setFilter("needsVote");
+              setTab("governance");
+            }}
+            onOpenSession={setShared}
+            onContinue={(op) => setRegister({ resume: op })}
+          />
+        ) : tab === "governance" ? (
+          body
+        ) : (
+          <NamesTab wallet={wallet} network={network} />
+        )}
+      </Tabs>
       {sheet === "numbers" && info.data && <NumbersSheet info={info.data} network={network} onClose={() => setSheet(null)} />}
       {sheet === "create" && (
         <CreateProposalSheet
@@ -261,7 +258,7 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
       {voteOn && <VoteSheet row={voteOn} wallet={wallet} network={network} onClose={() => setVoteOn(null)} />}
       {shared === "start" && <SharedStartSheet wallet={wallet} network={network} onClose={() => setShared(null)} onOpen={setShared} />}
       {shared && shared !== "start" && <SharedSessionSheet key={shared.id} wallet={wallet} network={network} open={shared} onClose={() => setShared(null)} />}
-    </main>
+    </Page>
   );
 }
 

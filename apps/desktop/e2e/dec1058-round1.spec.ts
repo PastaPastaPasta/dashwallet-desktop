@@ -408,7 +408,7 @@ test.describe("disabled reasons are visible and described", () => {
     await expect(page.getByTestId("tx-export-why")).toHaveCount(0);
     await expect(page.getByTestId("tx-footer")).toHaveCount(0);
     await expect(page.getByTestId("tx-export-csv")).toBeDisabled();
-    await expect(page.locator(".tx-intro-actions .dash-button-why")).toHaveCount(0);
+    await expect(page.getByTestId("page-header").locator(".dash-button-why")).toHaveCount(0);
   });
 
   test("Pay's Review says why, beside the control", async ({ page }) => {

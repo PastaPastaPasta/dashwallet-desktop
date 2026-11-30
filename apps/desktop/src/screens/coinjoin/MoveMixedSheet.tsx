@@ -91,7 +91,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
     </div>
   );
   const close = (
-    <DashButton variant="filledBlue" size="large" data-testid="move-mixed-close" onClick={() => flow.close()}>
+    <DashButton variant="filledBlue" size="large" data-testid="move-mixed-close" data-result-action={outcome && outcome.kind !== "partial" && !(outcome.kind === "unknown" && flow.resent !== "resolved") && !("combined" in outcome) ? "" : undefined} onClick={() => flow.close()}>
       {MOVE_COPY.close}
     </DashButton>
   );

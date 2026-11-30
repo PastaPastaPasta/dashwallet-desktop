@@ -73,7 +73,7 @@ function CancelPanel({ flow, record, kind, activity, network, onMove }: { flow: 
       <div role="status" data-testid="platform-cancel-outcome" data-result={result}>
         <p className="sheet-text">{cancelResultText(result, kind, recipient)}</p>
         <div className="sheet-actions">
-          <DashButton variant="filledBlue" size="large" data-testid="platform-cancel-close" onClick={() => flow.close()}>
+          <DashButton variant="filledBlue" size="large" data-testid="platform-cancel-close" data-result-action onClick={() => flow.close()}>
             {MOVE_COPY.close}
           </DashButton>
         </div>

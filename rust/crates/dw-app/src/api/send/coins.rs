@@ -61,9 +61,13 @@ pub enum CoinExclusion {
     /// payment still spends it, until that payment is mined again. Such a
     /// coin is not listed, so no row carries it.
     ForkKeptLock,
+    /// Its payment, or one it was built on, lost to a ChainLocked block's
+    /// spend and can never confirm. Such a coin is not listed, so no row
+    /// carries it.
+    Defeated,
 }
 
-mirror_enum!(EngineExclusion => CoinExclusion { PendingUnproven, RescanHold, ForkKeptLock });
+mirror_enum!(EngineExclusion => CoinExclusion { PendingUnproven, RescanHold, ForkKeptLock, Defeated });
 
 impl From<CoinInfo> for Utxo {
     fn from(c: CoinInfo) -> Self {

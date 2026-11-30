@@ -19,8 +19,11 @@
 //! published vector.
 //!
 //! The library's dHash (9 × 8 Lanczos3 of luma) differs from those by 12 to
-//! 35 bits; reads compare neither (DP4-02 D32).
+//! 35 bits. Other clients publish it (iOS 9.x through platform-wallet), so a
+//! read whose bytes are not `avatarHash` compares both with the fingerprint
+//! (DP4-02 D42).
 
+use image::imageops::FilterType;
 use image::{DynamicImage, GenericImageView};
 
 /// The grid the picture is scaled to: 9 columns give 8 differences a row.
@@ -30,6 +33,25 @@ const GRID: u32 = 9;
 pub(super) fn mobile_dhash(image: &DynamicImage) -> [u8; 8] {
     let (w, h) = image.dimensions();
     dhash_of(w, h, |x, y| image.get_pixel(x, y).0)
+}
+
+/// platform-wallet's `calculate_dhash_fingerprint` of `image` as decoded
+/// (its `load_from_memory` applies no EXIF orientation either): grey, 9 × 8
+/// Lanczos3, bit `x + 8y` set where a cell is brighter than the next, little
+/// endian. Made from the engine's bounded decode, not the library's own.
+pub(super) fn library_dhash(image: &DynamicImage) -> [u8; 8] {
+    let grid = image
+        .grayscale()
+        .resize_exact(GRID, 8, FilterType::Lanczos3);
+    let mut hash = 0u64;
+    for y in 0..8 {
+        for x in 0..8 {
+            if grid.get_pixel(x, y).0[0] > grid.get_pixel(x + 1, y).0[0] {
+                hash |= 1 << (x + 8 * y);
+            }
+        }
+    }
+    hash.to_le_bytes()
 }
 
 /// [`mobile_dhash`] of a `w` × `h` picture whose straight (not

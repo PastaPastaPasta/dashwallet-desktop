@@ -137,7 +137,7 @@ for (const theme of THEMES) {
     await expect(add).toHaveAttribute("aria-expanded", "true");
     // The open pane's own title says why the button waits; the header adds no note.
     await expect(add).toHaveAccessibleDescription("Add a New Contact");
-    const header = page.getByTestId("page-contacts").locator(".top-intro-row");
+    const header = page.getByTestId("page-contacts").getByTestId("page-header");
     await expect(header.locator(".dash-button-why")).toHaveCount(0);
     expect((await add.boundingBox())!.height).toBe(closed.height);
     const label = await add.evaluate((el) => {

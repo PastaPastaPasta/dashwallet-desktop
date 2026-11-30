@@ -6,6 +6,8 @@ public enum DashLayout {
     public static let pagePaddingH: Double = 24
     /// Top inset under the toolbar.
     public static let pagePaddingTop: Double = 20
+    /// The renderer's page column (header, lists, tables): centred, at most this width.
+    public static let pageMaxWidth: Double = 1440
     /// Home, Receive and settings-style pages: a centred column of at most this width.
     public static let contentMaxWidth: Double = 760
     /// Send, Sign/Verify, forms and wizards.

@@ -121,6 +121,11 @@ input[type="radio"]:disabled {
   outline-offset: 2px;
 }
 
+.sheet [data-result-action]:focus {
+  outline: 2px solid var(--dw-role-accent);
+  outline-offset: 2px;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -896,12 +901,6 @@ input[type="radio"]:disabled {
 
 /* ------------------------------------------------------------------ contacts (DP2-07, screens/contacts) */
 
-/* The list and the detail slot side by side; stacked once both no longer fit 300 px. Groups and
-   rows are Activity's (.tx-group, .tx-row). */
-.page-contacts .page-column {
-  max-width: calc(var(--dw-layout-content-max-width) + var(--dw-layout-sheet-width-small));
-}
-
 .contacts-hint {
   display: flex;
   align-items: center;
@@ -1110,18 +1109,49 @@ input[type="radio"]:disabled {
 .page {
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   background: var(--dw-role-canvas);
 }
 
 .page-column {
   box-sizing: content-box;
-  max-width: var(--dw-layout-content-max-width);
-  margin: 0 auto;
+  max-width: var(--dw-layout-page-max-width);
+  margin-inline: auto;
   padding: 0 var(--dw-layout-page-padding-h) var(--dw-layout-section-gap);
 }
 
+.page-column :where(.placeholder-note, .settings-hint, .dashpay-card-note) {
+  max-width: var(--dw-layout-form-max-width);
+}
+
+/* Pages of label-and-control rows keep each control near its label: their content stops at the
+   content width, start-aligned under the header. No specificity, so a narrower cap of the
+   component's own (registration's form width) still wins. */
+:where(.page-settings, .page-coinJoin, .page-profile, .page-notifications, .page-joinDashPay)
+  :where(.page-column > :not(.top-intro)) {
+  max-width: var(--dw-layout-content-max-width);
+}
+
 .top-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--dw-space-s) var(--dw-space-m);
   padding: var(--dw-layout-page-padding-top) 0 var(--dw-layout-section-gap);
+}
+
+.top-intro-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--dw-space-s);
+  min-width: 0;
+  margin-inline-start: auto;
+}
+
+.top-intro-actions > .dash-button-why {
+  text-align: end;
 }
 
 .top-intro-title {
@@ -1994,6 +2024,7 @@ input[type="radio"]:disabled {
 }
 
 .empty-state-message {
+  max-width: var(--dw-layout-form-max-width);
   color: var(--dw-role-text-secondary);
 }
 
@@ -2033,8 +2064,8 @@ input[type="radio"]:disabled {
   margin-bottom: var(--dw-space-l);
 }
 
-.page-transactions .empty-state + [data-testid="tx-list"],
-.page-transactions .empty-state + .table-card {
+.page-activity .empty-state + [data-testid="tx-list"],
+.page-activity .empty-state + .table-card {
   margin-top: var(--dw-space-stack);
 }
 
@@ -3153,25 +3184,6 @@ input[type="radio"]:disabled {
 
 /* ------------------------------------------------------------------ activity table (§4.9, U-03 D13) */
 
-.top-intro-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--dw-space-m);
-}
-
-/* A header's action keeps its label on one line beside the title. */
-.top-intro-row > .dash-button {
-  flex: none;
-  white-space: nowrap;
-}
-
-.tx-intro-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--dw-space-s);
-}
-
 .segmented {
   display: flex;
   gap: var(--dw-space-xxxs);
@@ -3236,11 +3248,6 @@ input[type="radio"]:disabled {
 
 .filter-amount[aria-invalid="true"] {
   border-color: var(--dw-role-danger);
-}
-
-.page-wide .page-column,
-.page-transactions.is-table .page-column {
-  max-width: none;
 }
 
 .tx-table-status {
@@ -4249,6 +4256,10 @@ input[type="radio"]:disabled {
 
 .tool-card .placeholder-note {
   margin: 0;
+}
+
+.tool-card > form {
+  max-width: var(--dw-layout-form-max-width);
 }
 
 .tool-card .detail-list {
@@ -6484,32 +6495,6 @@ button.bell-row-open:focus-visible {
 /* The Masternodes screens' components, lifted from docs/design/ux/mg-00/mg-00.css part 2 (the parts
    Governance uses). */
 
-/* Page header: the title and its actions (§4.25.1). */
-.mg-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--dw-space-m);
-}
-
-.mg-header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--dw-space-s);
-  min-width: 0;
-}
-
-/* A disabled action's reason wraps under it, end-aligned, instead of widening the header. */
-.mg-header-actions > .dash-button-why {
-  text-align: end;
-}
-
-.page-masternodes .page-column {
-  max-width: calc(var(--dw-layout-content-max-width) + var(--dw-layout-sheet-width-small));
-}
-
 /* Status chips. Green text fails AA on white (UX-SPEC §2.1a), so a success chip is a dot in
    `success` (non-text, 3:1) and the label in the primary text colour (MG-00 D24). */
 .chip-success,
@@ -7325,6 +7310,7 @@ button.bell-row-open:focus-visible {
 }
 
 .mg-names-intro {
+  max-width: var(--dw-layout-form-max-width);
   margin: 0 0 var(--dw-space-m);
 }
 
@@ -7440,16 +7426,10 @@ button.bell-row-open:focus-visible {
   opacity: 0.55;
 }
 
-.sh-choice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-s);
-  padding: var(--dw-space-m);
-  margin-bottom: var(--dw-space-m);
-}
-
-.sh-choice h3 {
-  margin: 0;
+/* A choice that's off, with its reason: the radio and title dim; the reason stays readable. */
+.mg-choice.is-off > input,
+.mg-choice.is-off strong {
+  opacity: 0.55;
 }
 
 .sh-stages {
@@ -8144,10 +8124,26 @@ button.bell-row-open:focus-visible {
   gap: var(--dw-space-s);
 }
 
-/* Username marketplace: the names on the left, the chosen name's pane on the right. */
+/* Username marketplace: the names fill the page as cards, names with a price first. The chosen
+   name's pane sits beside the cards when both fit, and takes their place when not. */
 .marketplace-layout {
+  container: marketplace / inline-size;
+}
+
+.marketplace-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-m);
+  margin-bottom: var(--dw-space-l);
+}
+
+.marketplace-toolbar .search-field {
+  flex: 1;
+}
+
+.marketplace-body {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: var(--dw-space-l);
 }
@@ -8155,75 +8151,134 @@ button.bell-row-open:focus-visible {
 .marketplace-list {
   display: flex;
   flex-direction: column;
-  row-gap: var(--dw-space-stack);
+  row-gap: var(--dw-space-l);
   min-width: 0;
 }
 
-.marketplace-search-input {
-  box-sizing: border-box;
-  inline-size: 100%;
-  padding: var(--dw-space-sm) var(--dw-space-m);
-  border: 1px solid var(--dw-role-field-stroke);
-  border-radius: var(--dw-radius-text-field);
-  background: var(--dw-role-field-fill);
-  color: var(--dw-role-text-primary);
-  font-family: inherit;
-  font-size: var(--dw-type-body-size);
-  line-height: var(--dw-type-body-line);
-}
-
-.marketplace-names {
+.marketplace-section {
   display: flex;
   flex-direction: column;
+  row-gap: var(--dw-space-s);
+}
+
+.marketplace-section .history-title {
+  margin: 0;
+}
+
+.marketplace-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--dw-space-m);
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.marketplace-grid.is-compact {
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: var(--dw-space-s);
+}
+
+.marketplace-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+  inline-size: 100%;
+  block-size: 100%;
+  padding: var(--dw-space-m) var(--dw-space-l);
   border: var(--dw-border-card);
   border-radius: var(--dw-radius-card);
   background: var(--dw-role-card);
   box-shadow: var(--dw-shadow-card);
-  overflow: hidden;
-}
-
-.marketplace-names > li + li {
-  border-top: 1px solid var(--dw-role-separator);
-}
-
-.marketplace-name-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--dw-space-m);
-  inline-size: 100%;
-  padding: var(--dw-space-sm) var(--dw-space-l);
-  border: 0;
-  background: transparent;
   color: var(--dw-role-text-primary);
   font: inherit;
   text-align: start;
   cursor: pointer;
 }
 
-.marketplace-name-row.is-selected {
-  background: var(--dw-role-accent-tint);
+.marketplace-card.is-unpriced {
+  gap: var(--dw-space-xxxs);
+  padding: var(--dw-space-sm) var(--dw-space-m);
+  box-shadow: none;
 }
 
-.marketplace-name-label {
+/* A box shadow, so the focus ring still shows on the chosen card. */
+.marketplace-card.is-selected {
+  box-shadow: inset 0 0 0 2px var(--dw-role-accent);
+  background: color-mix(in srgb, var(--dw-role-accent) 6%, var(--dw-role-card));
+}
+
+.marketplace-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  inline-size: 100%;
+  min-width: 0;
+}
+
+.marketplace-card-label {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
-.marketplace-name-price,
-.marketplace-name-not-for-sale {
-  flex-shrink: 0;
+.marketplace-card-head .contact-avatar,
+.marketplace-card-yours {
+  flex: none;
+}
+
+.marketplace-card-price {
+  font-size: var(--dw-type-title3-medium-size);
+  font-weight: var(--dw-type-title3-weight);
+  line-height: var(--dw-type-title3-line);
+  font-variant-numeric: tabular-nums;
+}
+
+.marketplace-card-note {
+  color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
 }
 
-.marketplace-name-not-for-sale {
+.marketplace-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-xs) var(--dw-space-m);
+}
+
+.marketplace-check p {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  margin: 0;
   color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.marketplace-why {
+  max-width: 72ch;
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.marketplace-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+}
+
+.marketplace-back {
+  align-self: flex-start;
 }
 
 .marketplace-detail {
@@ -8243,6 +8298,15 @@ button.bell-row-open:focus-visible {
 .marketplace-detail-label,
 .marketplace-detail-history-title {
   margin: 0;
+}
+
+/* A long name wraps anywhere instead of pushing Close out of the header, on lines of its own size. */
+.marketplace-detail-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-title2-weight);
+  line-height: var(--dw-type-title2-line);
 }
 
 .marketplace-detail-fields {
@@ -8303,7 +8367,23 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-secondary);
 }
 
-@media (max-width: 900px) {
-  .marketplace-layout { grid-template-columns: minmax(0, 1fr); }
-  .marketplace-detail { position: static; }
+@container marketplace (inline-size >= 960px) {
+  .marketplace-body.has-detail {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+  }
+
+  .marketplace-back {
+    display: none;
+  }
+}
+
+@container marketplace (inline-size < 960px) {
+  .marketplace-body.has-detail .marketplace-list,
+  .marketplace-close {
+    display: none;
+  }
+
+  .marketplace-detail {
+    position: static;
+  }
 }

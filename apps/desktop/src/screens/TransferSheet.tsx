@@ -657,7 +657,8 @@ function Steps({ t, route, walletId, network, status, block }: { t: TransferMode
       return <MoveBody flow={t.flows.move} walletId={walletId} network={network} block={block} />;
     case "platformToShielded":
       if (t.compoundPhase === "shield") return <ShieldedBody flow={t.flows.shielded} walletId={walletId} network={network} status={status} />;
-      return <MoveBody flow={t.flows.move} walletId={walletId} network={network} block={block} />;
+      // A move done and not pending has Continue beside Close.
+      return <MoveBody flow={t.flows.move} walletId={walletId} network={network} block={block} soleClose={t.flows.move.pending} />;
     case "coreToMixing":
       return null;
   }
