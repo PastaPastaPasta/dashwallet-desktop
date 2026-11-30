@@ -571,10 +571,15 @@ impl Pipeline {
         received.await.unwrap_or(Err(AvatarError::Unsupported))
     }
 
-    /// Fetches and ingests `target`, with its dHashes (a candidate's
-    /// fingerprint, a read's verdict on other bytes: D42), its lookups under
-    /// `admission` (D39), and records the outcome in the index.
-    async fn fetch(&self, target: &Target, admission: Admission) -> Result<Ingested, AvatarError> {
+    /// Fetches and ingests `target`, with its dHashes for a candidate or a
+    /// read whose bytes differ from the published hash (D42), its lookups
+    /// under `admission` (D39), and records the outcome in the index.
+    async fn fetch(
+        &self,
+        target: &Target,
+        admission: Admission,
+        expected_hash: Option<String>,
+    ) -> Result<Ingested, AvatarError> {
         let fetched = {
             let _permit = self.fetches.acquire().await;
             self.fetcher.fetch(&target.fetch, admission).await
@@ -582,8 +587,10 @@ impl Pipeline {
         let crop = target.crop;
         let ingested = match fetched {
             Ok(bytes) => {
-                self.decoding(move || avatar_image::ingest(&bytes, crop, true))
-                    .await
+                self.decoding(move || {
+                    avatar_image::ingest_for_hash(&bytes, crop, expected_hash.as_deref())
+                })
+                .await
             }
             Err(e) => {
                 tracing::debug!(error = %e, "avatar fetch failed");
@@ -680,7 +687,7 @@ impl Pipeline {
                 return Err(refusal(&row.status));
             }
         }
-        let fetch = self.fetch(&target, ticket.admission());
+        let fetch = self.fetch(&target, ticket.admission(), profile.avatar_hash.clone());
         let Some(ingested) = ticket.unless_revoked("fetch", fetch).await else {
             return Ok(None);
         };
@@ -717,7 +724,7 @@ impl Pipeline {
         })?;
         let lock = self.url_lock(&target.url_sha);
         let _one = lock.lock().await;
-        let fetched = self.fetch(&target, Admission::any()).await?;
+        let fetched = self.fetch(&target, Admission::any(), None).await?;
         Ok((published, fetched))
     }
 }

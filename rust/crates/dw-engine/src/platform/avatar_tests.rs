@@ -1028,9 +1028,62 @@ fn hash_is_the_librarys_and_dhash_the_mobile_wallets() {
         // Without the flag (a seeded row) neither is made.
         let unflagged = avatar_image::ingest(bytes, None, false).unwrap();
         assert_eq!((unflagged.dhash, unflagged.library_dhash), (None, None));
+        // A fetched picture whose bytes already have the published hash also
+        // skips both fingerprints, while a mismatch still computes them.
+        let exact = avatar_image::ingest_for_hash(
+            bytes,
+            None,
+            Some(&hex::encode(calculate_avatar_hash(bytes))),
+        )
+        .unwrap();
+        assert_eq!((exact.dhash, exact.library_dhash), (None, None));
+        let mismatch = avatar_image::ingest_for_hash(bytes, None, Some(&"00".repeat(32))).unwrap();
+        assert!(mismatch.dhash.is_some());
+        assert!(mismatch.library_dhash.is_some());
         checked += 1;
     }
     assert!(checked >= 8, "{checked}");
+}
+
+#[test]
+fn avatar_fingerprint_limits_are_literal() {
+    let profile = |fingerprint: u64| Profile {
+        display_name: None,
+        public_message: None,
+        avatar_url: None,
+        avatar_hash: Some("00".repeat(32)),
+        avatar_fingerprint: Some(hex::encode(fingerprint.to_be_bytes())),
+        updated_at: None,
+    };
+    let published = 0x0000_0000_0000_ff00_u64;
+    let distance = |bits: u32| published ^ ((1_u64 << bits) - 1);
+    assert!(avatar_image::matches(
+        &"11".repeat(32),
+        Some(&hex::encode(distance(4).to_be_bytes())),
+        &profile(published),
+    ));
+    assert!(!avatar_image::matches(
+        &"11".repeat(32),
+        Some(&hex::encode(distance(5).to_be_bytes())),
+        &profile(published),
+    ));
+
+    for (set_bits, accepted) in [
+        (0x0000_0000_0000_007f_u64, false),
+        (0x0000_0000_0000_00ff_u64, true),
+        (0xffff_ffff_ffff_ff00_u64, true),
+        (0xffff_ffff_ffff_ff80_u64, false),
+    ] {
+        assert_eq!(
+            avatar_image::matches(
+                &"11".repeat(32),
+                Some(&hex::encode(set_bits.to_be_bytes())),
+                &profile(set_bits),
+            ),
+            accepted,
+            "{set_bits:016x}"
+        );
+    }
 }
 
 /// `BitmapFactory` does not apply EXIF orientation, so neither does the
