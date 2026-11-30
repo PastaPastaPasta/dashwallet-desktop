@@ -133,6 +133,10 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: rust
         run: DASHD_PATH="$DASHCORE_DIR/bin/dashd" cargo test -p dw-engine --test header_backfill_regtest -- --nocapture
+      - name: payout-change-mempool (ProUpRegTx fee sighting across installations against dashd)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        working-directory: rust
+        run: DASHD_PATH="$DASHCORE_DIR/bin/dashd" cargo test -p dw-engine --test payout_change_mempool_regtest --locked -- --nocapture
       - name: restore
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: regtest/harness
