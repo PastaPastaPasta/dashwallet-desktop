@@ -3113,8 +3113,15 @@ impl NetworkSession {
                     });
                     let core = &i.core_wallet;
                     Some(
-                        self.plan_abandon(wallet, txid, &descendants, &proof, core, &settled)
-                            .await,
+                        Box::pin(self.plan_abandon(
+                            wallet,
+                            txid,
+                            &descendants,
+                            &proof,
+                            core,
+                            &settled,
+                        ))
+                        .await,
                     )
                 }
                 None => None,
