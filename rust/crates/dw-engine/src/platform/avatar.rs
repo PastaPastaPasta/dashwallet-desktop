@@ -571,15 +571,10 @@ impl Pipeline {
         received.await.unwrap_or(Err(AvatarError::Unsupported))
     }
 
-    /// Fetches and ingests `target` (with the fingerprint for a candidate),
-    /// its lookups under `admission` (D39), and records the outcome in the
-    /// index.
-    async fn fetch(
-        &self,
-        target: &Target,
-        fingerprint: bool,
-        admission: Admission,
-    ) -> Result<Ingested, AvatarError> {
+    /// Fetches and ingests `target`, with its dHashes (a candidate's
+    /// fingerprint, a read's verdict on other bytes: D42), its lookups under
+    /// `admission` (D39), and records the outcome in the index.
+    async fn fetch(&self, target: &Target, admission: Admission) -> Result<Ingested, AvatarError> {
         let fetched = {
             let _permit = self.fetches.acquire().await;
             self.fetcher.fetch(&target.fetch, admission).await
@@ -587,7 +582,7 @@ impl Pipeline {
         let crop = target.crop;
         let ingested = match fetched {
             Ok(bytes) => {
-                self.decoding(move || avatar_image::ingest(&bytes, crop, fingerprint))
+                self.decoding(move || avatar_image::ingest(&bytes, crop, true))
                     .await
             }
             Err(e) => {
@@ -669,7 +664,11 @@ impl Pipeline {
         ticket.at("row").await;
         if let Some(row) = row {
             let verified = row.status == "ok"
-                && avatar_image::matches(row.content_sha.as_deref().unwrap_or(""), profile);
+                && avatar_image::matches(
+                    row.content_sha.as_deref().unwrap_or(""),
+                    row.dhash.as_deref(),
+                    profile,
+                );
             if verified {
                 if let Some(png) = self.blocking(move |s| s.thumbnail(&row, size)).await? {
                     ticket.at("thumbnail").await;
@@ -681,12 +680,13 @@ impl Pipeline {
                 return Err(refusal(&row.status));
             }
         }
-        let fetch = self.fetch(&target, false, ticket.admission());
+        let fetch = self.fetch(&target, ticket.admission());
         let Some(ingested) = ticket.unless_revoked("fetch", fetch).await else {
             return Ok(None);
         };
         let ingested = ingested?;
-        if !avatar_image::matches(&hex::encode(ingested.sha), profile) {
+        let dhashes = ingested.row_dhashes();
+        if !avatar_image::matches(&hex::encode(ingested.sha), dhashes.as_deref(), profile) {
             return Err(AvatarError::HashMismatch);
         }
         Ok(Some(ingested.thumbnail(size).to_vec()))
@@ -717,7 +717,7 @@ impl Pipeline {
         })?;
         let lock = self.url_lock(&target.url_sha);
         let _one = lock.lock().await;
-        let fetched = self.fetch(&target, true, Admission::any()).await?;
+        let fetched = self.fetch(&target, Admission::any()).await?;
         Ok((published, fetched))
     }
 }

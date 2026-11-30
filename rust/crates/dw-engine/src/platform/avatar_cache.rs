@@ -313,7 +313,7 @@ impl AvatarStore {
         self.put(&AvatarRow {
             url_sha: url_sha.to_owned(),
             content_sha: Some(hex::encode(ingested.sha)),
-            dhash: ingested.dhash.map(hex::encode),
+            dhash: ingested.row_dhashes(),
             status: "ok".into(),
             file,
             fetched_at: now,
