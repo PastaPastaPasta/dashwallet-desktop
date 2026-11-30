@@ -51,17 +51,17 @@ status=0
 if ! kill -0 "$pid" 2>/dev/null; then
   code=0
   wait "$pid" || code=$?
-  echo "::error::dash-wallet exited early with status $code"
+  echo "::error::dashpay-desktop exited early with status $code"
   status=1
 elif [[ -z "$window" ]]; then
-  echo "::error::dash-wallet shows no \"DashPay Desktop\" window after ${seconds}s"
+  echo "::error::dashpay-desktop shows no \"DashPay Desktop\" window after ${seconds}s"
   import -window root "$out/launch-linux.png" || true
   status=1
 else
   import -window root "$out/launch-linux.png"
   echo "screenshot: $out/launch-linux.png; rss $(ps -o rss= -p "$pid" | tr -d ' ') KB"
   # The screenshot must not be the last thing the app did: it is still running.
-  kill -0 "$pid" 2>/dev/null || { echo "::error::dash-wallet died while the screenshot was taken"; status=1; }
+  kill -0 "$pid" 2>/dev/null || { echo "::error::dashpay-desktop died while the screenshot was taken"; status=1; }
 fi
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true

@@ -83,14 +83,14 @@ pub struct TxStatusInfo {
     pub instant_locked: bool,
     pub chain_locked: bool,
     pub matures_in: Option<u32>,
-    /// Set on an `abandoned` row Dash Wallet dropped itself, as one that
+    /// Set on an `abandoned` row DashPay Desktop dropped itself, as one that
     /// can never confirm; absent when the user abandoned it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub dropped: Option<TxDropInfo>,
 }
 
-/// Why Dash Wallet dropped a transaction itself.
+/// Why DashPay Desktop dropped a transaction itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum DropCauseName {
@@ -133,7 +133,7 @@ impl From<DropState> for DropStateInfo {
     }
 }
 
-/// A transaction Dash Wallet dropped itself.
+/// A transaction DashPay Desktop dropped itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct TxDropInfo {

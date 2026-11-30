@@ -8,6 +8,14 @@ use std::time::Duration;
 
 use crate::error::{AppCode, AppError};
 
+pub fn app_data_root(
+    explicit: Option<&Path>,
+    data_dir: impl FnOnce() -> Option<PathBuf>,
+    identifier: &str,
+) -> io::Result<PathBuf> {
+    data_root(explicit, || data_dir().map(|dir| dir.join(identifier)))
+}
+
 /// The data root of this launch: `explicit` (`--datadir`), else `default`
 /// (the platform's app-data directory, where Tauri's `app_data_dir` finds
 /// it), created (0700 when new) and then canonicalized. The instance name,

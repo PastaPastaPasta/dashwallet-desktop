@@ -784,11 +784,11 @@ impl AppState {
         match self.engine.begin_shutdown() {
             ShutdownStep::Ready(engine) => engine.shutdown().await.map_err(AppError::from),
             ShutdownStep::PendingAbandoned => {
-                eprintln!("dash-wallet: quit while the engine was still starting");
+                eprintln!("dashpay-desktop: quit while the engine was still starting");
                 Ok(())
             }
             ShutdownStep::Failed(e) => {
-                eprintln!("dash-wallet: engine did not start: {e}");
+                eprintln!("dashpay-desktop: engine did not start: {e}");
                 Ok(())
             }
             ShutdownStep::AlreadyAbandoned => Ok(()),

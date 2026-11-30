@@ -6,7 +6,7 @@
   <name>DashPay Desktop</name>
   <summary>The Dash wallet with DashPay</summary>
   <developer id="org.dash">
-    <name>Dash Wallet Desktop contributors</name>
+    <name>DashPay Desktop contributors</name>
   </developer>
   <description>
     <p>
@@ -22,7 +22,7 @@
     <category>Finance</category>
   </categories>
   <provides>
-    <binary>dash-wallet</binary>
+    <binary>dashpay-desktop</binary>
   </provides>
   <content_rating type="oars-1.1">
     <content_attribute id="money-purchasing">intense</content_attribute>

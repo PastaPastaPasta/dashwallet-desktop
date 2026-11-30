@@ -37,7 +37,7 @@ use dw_vault::{LockState, UnlockScope, VaultConfig};
 use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Parser)]
-#[command(name = "dwcli", about = "dashwallet-desktop engine CLI")]
+#[command(name = "dwcli", about = "DashPay Desktop engine CLI")]
 struct Cli {
     /// Data root (each network gets a sub-directory).
     #[arg(long)]

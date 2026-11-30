@@ -280,7 +280,7 @@ impl Fetcher {
             .connect_timeout(CONNECT_TIME)
             .timeout(FETCH_TIME)
             .referer(false)
-            .user_agent("DashWallet-Desktop")
+            .user_agent("dashpay-desktop")
             .build()
             .inspect_err(|e| tracing::warn!(error = %e, "avatar HTTP client unavailable"))
             .ok();

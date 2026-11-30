@@ -159,11 +159,11 @@ export PATH="$bin:$PATH" LOG=$work/log FAKE_FS=$FS
 dist=$work/dist
 mkdir -p "$dist"
 ver=0.1.0-dev.7.g${c2:0:7}
-for s in macos-universal.dmg windows-x64-setup.exe linux-x86_64.AppImage linux-amd64.deb linux-x86_64.flatpak sbom-rust.cdx.json sbom-npm.cdx.json; do echo "$s" > "$dist/dash-wallet-$ver-$s"; done
-(cd "$dist" && sha256sum dash-wallet-* > SHA256SUMS)
+for s in macos-universal.dmg windows-x64-setup.exe linux-x86_64.AppImage linux-amd64.deb linux-x86_64.flatpak sbom-rust.cdx.json sbom-npm.cdx.json; do echo "$s" > "$dist/dashpay-desktop-$ver-$s"; done
+(cd "$dist" && sha256sum dashpay-desktop-* > SHA256SUMS)
 export DIST=$dist OUT=$work/publish GITHUB_REPOSITORY=o/r GITHUB_RUN_NUMBER=7 GITHUB_RUN_ID=99 GITHUB_SERVER_URL=https://github.com GH_TOKEN=x
-CN=(DashWallet-continuous-macos-universal.dmg DashWallet-continuous-windows-x64-setup.exe DashWallet-continuous-linux-x86_64.AppImage DashWallet-continuous-linux-amd64.deb
-  DashWallet-continuous-linux-x86_64.flatpak DashWallet-continuous-sbom-npm.cdx.json DashWallet-continuous-sbom-rust.cdx.json SHA256SUMS)
+CN=(dashpay-desktop-continuous-macos-universal.dmg dashpay-desktop-continuous-windows-x64-setup.exe dashpay-desktop-continuous-linux-x86_64.AppImage dashpay-desktop-continuous-linux-amd64.deb
+  dashpay-desktop-continuous-linux-x86_64.flatpak dashpay-desktop-continuous-sbom-npm.cdx.json dashpay-desktop-continuous-sbom-rust.cdx.json SHA256SUMS)
 
 fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
@@ -193,7 +193,7 @@ seed_old() {
   local names=("${CN[@]}")
   [[ -z "${SEED_NO_SBOM:-}" ]] || names=("${CN[@]/*sbom*/}") # a generation from before the SBOMs
   for n in "${names[@]}"; do [[ -z $n || $n == SHA256SUMS ]] || echo "old:$n" > "$t/$n"; done
-  (cd "$t" && sha256sum DashWallet-continuous-* > SHA256SUMS)
+  (cd "$t" && sha256sum dashpay-desktop-continuous-* > SHA256SUMS)
   for n in "${names[@]}"; do [[ -n $n ]] || continue; FS=$FS bash -c 'id=$(( $(cat "$FS/next") )); echo $((id+1)) > "$FS/next"; printf "%s\t%s\n" "$id" "$2" >> "$FS/ids"; cp "$1" "$FS/data/$id"' _ "$t/$n" "$n"; done
   echo "$c1" > "$FS/ref"; printf old-notes > "$FS/notes"
   export FAKE_CONT_RELEASE=1
@@ -244,7 +244,7 @@ fs_reset; unset FAKE_CONT_RELEASE
 run push refs/heads/main "$c2" "$ver"
 check "main: succeeds" '[[ $status -eq 0 ]]'
 check "main: attest dir holds 5 bundles, 2 SBOMs, SHA256SUMS, 7 continuous files, SHA256SUMS.continuous" '[[ $(ls "$OUT/attest" | wc -l) -eq 16 ]]'
-check "main: continuous SHA256SUMS lists stable names only" '[[ $(grep -c "DashWallet-continuous-" "$OUT/continuous/SHA256SUMS") -eq 7 && $(wc -l < "$OUT/continuous/SHA256SUMS") -eq 7 ]]'
+check "main: continuous SHA256SUMS lists stable names only" '[[ $(grep -c "dashpay-desktop-continuous-" "$OUT/continuous/SHA256SUMS") -eq 7 && $(wc -l < "$OUT/continuous/SHA256SUMS") -eq 7 ]]'
 tag="v0.1.0-dev.7+${c2:0:7}"
 check "main: immutable prerelease $tag, at the commit, a prerelease, not latest" \
   'log_has "release create $tag " && log_has "--target $c2" && log_has "--prerelease" && log_has "--latest=false"'
@@ -254,8 +254,8 @@ check "main: creates continuous" 'log_has "release create continuous "'
 # --- push of a release tag: a version is a full release, a release candidate a prerelease
 tag_bundles() { # the seven files under version $1, alone in their own dist
   rm -rf "$work/tagdist"; mkdir -p "$work/tagdist"
-  for f in "$dist"/dash-wallet-"$ver"-*; do cp "$f" "$work/tagdist/$(basename "${f/$ver/$1}")"; done
-  (cd "$work/tagdist" && sha256sum dash-wallet-* > SHA256SUMS); }
+  for f in "$dist"/dashpay-desktop-"$ver"-*; do cp "$f" "$work/tagdist/$(basename "${f/$ver/$1}")"; done
+  (cd "$work/tagdist" && sha256sum dashpay-desktop-* > SHA256SUMS); }
 tag_bundles 0.1.0; fs_reset
 DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
 check "tag v0.1.0 (DW_ALLOW_UNSIGNED_STABLE=1, no feed): full release, not prerelease, --latest=false so it never displaces a signed updater feed" \
@@ -278,15 +278,15 @@ seed_old
 FAKE_RELEASES="$tag" run push refs/heads/main "$c2" "$ver"
 check "main rerun: succeeds" '[[ $status -eq 0 ]]'
 check "main rerun: the immutable release is not created again" '! log_has "release create"'
-check "main rerun: assets uploaded as .new, then renamed" 'log_has "release upload continuous" && log_has "name=DashWallet-continuous-macos-universal.dmg.old" && log_has "name=DashWallet-continuous-macos-universal.dmg" '
-check "main rerun: SHA256SUMS is swapped last" '[[ $(line_of "name=SHA256SUMS.old") -gt $(line_of "name=DashWallet-continuous-linux-amd64.deb.old") ]]'
+check "main rerun: assets uploaded as .new, then renamed" 'log_has "release upload continuous" && log_has "name=dashpay-desktop-continuous-macos-universal.dmg.old" && log_has "name=dashpay-desktop-continuous-macos-universal.dmg" '
+check "main rerun: SHA256SUMS is swapped last" '[[ $(line_of "name=SHA256SUMS.old") -gt $(line_of "name=dashpay-desktop-continuous-linux-amd64.deb.old") ]]'
 check "main rerun: the tag moves after the assets, the .old copies go after the tag" \
   '[[ $(line_of "git/refs/tags/continuous") -gt $(line_of "name=SHA256SUMS.old") && $(line_of "DELETE") -gt $(line_of "git/refs/tags/continuous") ]] && log_has "-f sha=$c2"'
 check "main rerun: ends as the complete new generation, nothing left over" '[[ $(gen_of) == new && $(leftovers) -eq 0 && $(cat "$FS/ref") == "$c2" ]]'
 SEED_NO_SBOM=1 seed_old
 FAKE_RELEASES="$tag" run push refs/heads/main "$c2" "$ver"
 check "main after a generation without SBOMs: adds them, ends as the complete new generation" \
-  '[[ $status -eq 0 && $(gen_of) == new && $(leftovers) -eq 0 && -n "$(body DashWallet-continuous-sbom-rust.cdx.json)" ]]'
+  '[[ $status -eq 0 && $(gen_of) == new && $(leftovers) -eq 0 && -n "$(body dashpay-desktop-continuous-sbom-rust.cdx.json)" ]]'
 # a failed or cancelled update of that generation rolls back to it, without the SBOMs it never had
 if [[ "${DW_TEST_FAST:-}" != 1 ]]; then
 SEED_NO_SBOM=1 seed_old
@@ -383,7 +383,7 @@ seed_old
 FAKE_RELEASES="" FAKE_DRAFTS="$tag" publish_only
 check "a draft with the tag: fails, writes nothing" '[[ $status -ne 0 && $(writes) -eq 0 ]]'
 # leftovers + a failing asset listing: still nothing written
-seed_old; echo x > "$work/x"; FS=$FS bash -c 'echo 200 > "$FS/next"; printf "200\tDashWallet-continuous-linux-amd64.deb.new\n" >> "$FS/ids"; echo junk > "$FS/data/200"'
+seed_old; echo x > "$work/x"; FS=$FS bash -c 'echo 200 > "$FS/next"; printf "200\tdashpay-desktop-continuous-linux-amd64.deb.new\n" >> "$FS/ids"; echo junk > "$FS/data/200"'
 FAKE_RELEASES="$tag" FAKE_API_ERROR=assets publish_only
 check "leftovers and an unreadable asset list: fails before any write" '[[ $status -ne 0 && $(writes) -eq 0 ]]'
 
@@ -391,17 +391,17 @@ check "leftovers and an unreadable asset list: fails before any write" '[[ $stat
 feed_of() { # stage the updater files of version $1 (any of the four names after it), run `feed`; sets $fs
   local v=$1; shift
   rm -rf "$work/fin" "$work/fout"; mkdir -p "$work/fin"
-  for f in "$@"; do printf 'c2lnbmF0dXJlIG9mICVz\n' > "$work/fin/dash-wallet-$v-$f"; done
+  for f in "$@"; do printf 'c2lnbmF0dXJlIG9mICVz\n' > "$work/fin/dashpay-desktop-$v-$f"; done
   fs=0; "$here/release-feed.sh" feed "$work/fin" "$work/fout" "$v" o/r > /dev/null 2>&1 || fs=$?
 }
 ALL_UPDATER=(linux-x86_64.AppImage.sig windows-x64-setup.exe.sig macos-universal.app.tar.gz macos-universal.app.tar.gz.sig)
 feed_of 0.1.0 "${ALL_UPDATER[@]}"
 check "feed: latest.json with the AppImage, NSIS and macOS app entries, on the tag's download URLs" \
-  '[[ $fs -eq 0 ]] && jq -e ".version == \"0.1.0\" and (.platforms | keys) == [\"darwin-aarch64-app\",\"darwin-x86_64-app\",\"linux-x86_64-appimage\",\"windows-x86_64-nsis\"] and .platforms[\"linux-x86_64-appimage\"].url == \"https://github.com/o/r/releases/download/v0.1.0/dash-wallet-0.1.0-linux-x86_64.AppImage\" and .platforms[\"windows-x86_64-nsis\"].signature == \"c2lnbmF0dXJlIG9mICVz\"" "$work/fout/latest.json" > /dev/null && [[ $(ls "$work/fout" | wc -l) -eq 2 ]]'
+  '[[ $fs -eq 0 ]] && jq -e ".version == \"0.1.0\" and (.platforms | keys) == [\"darwin-aarch64-app\",\"darwin-x86_64-app\",\"linux-x86_64-appimage\",\"windows-x86_64-nsis\"] and .platforms[\"linux-x86_64-appimage\"].url == \"https://github.com/o/r/releases/download/v0.1.0/dashpay-desktop-0.1.0-linux-x86_64.AppImage\" and .platforms[\"windows-x86_64-nsis\"].signature == \"c2lnbmF0dXJlIG9mICVz\"" "$work/fout/latest.json" > /dev/null && [[ $(ls "$work/fout" | wc -l) -eq 2 ]]'
 tag_bundles 0.1.0; fs_reset
 FEED=$work/fout DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
 check "tag v0.1.0 with the feed: latest.json and the macOS archive are attested and published with the release" \
-  '[[ $status -eq 0 && -f "$OUT/attest/latest.json" && -f "$OUT/attest/dash-wallet-0.1.0-macos-universal.app.tar.gz" ]] && log_has "release create v0.1.0 " && log_has "/latest.json" && ! log_has "--prerelease"'
+  '[[ $status -eq 0 && -f "$OUT/attest/latest.json" && -f "$OUT/attest/dashpay-desktop-0.1.0-macos-universal.app.tar.gz" ]] && log_has "release create v0.1.0 " && log_has "/latest.json" && ! log_has "--prerelease"'
 FEED=$work/fout DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 FAKE_RELEASES=v0.1.0 FAKE_ASSET_COUNT=10 run push refs/tags/v0.1.0 "$c2" 0.1.0
 check "tag v0.1.0 with the feed, rerun: the complete release (10 assets) is left as it is" '[[ $status -eq 0 ]] && ! log_has "release create"'
 fs_reset
@@ -409,7 +409,7 @@ FEED=$work/empty-feed DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push ref
 check "tag v0.1.0 without a feed (DW_ALLOW_UNSIGNED_STABLE=1): the release as before" '[[ $status -eq 0 && ! -f "$OUT/attest/latest.json" ]] && ! log_has "latest.json"'
 # L6: misrouted updater URL (darwin pointing to .exe or ../) is refused by release-publish.sh
 cp -R "$work/fout" "$work/fout-badurl"
-jq '.platforms["darwin-aarch64-app"].url = "https://github.com/o/r/releases/download/v0.1.0/dash-wallet-0.1.0-windows-x64-setup.exe"' "$work/fout/latest.json" > "$work/fout-badurl/latest.json"
+jq '.platforms["darwin-aarch64-app"].url = "https://github.com/o/r/releases/download/v0.1.0/dashpay-desktop-0.1.0-windows-x64-setup.exe"' "$work/fout/latest.json" > "$work/fout-badurl/latest.json"
 fs_reset
 FEED=$work/fout-badurl DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
 refused "L6: updater feed with wrong platform filename in URL is refused"
@@ -420,14 +420,14 @@ check "feed: a build without updater sigs gets none" '[[ $fs -eq 0 && ! -e "$wor
 feed_of 0.1.0 linux-x86_64.AppImage.sig windows-x64-setup.exe.sig
 check "feed: an OS without its updater files fails" '[[ $fs -ne 0 ]]'
 # a feed that reaches the publish job anyway is refused anywhere but a stable tag
-feed_of 0.1.0-rc.1 "${ALL_UPDATER[@]}"; mkdir -p "$work/fout"; cp "$work/fin/dash-wallet-0.1.0-rc.1-macos-universal.app.tar.gz" "$work/fout/"
+feed_of 0.1.0-rc.1 "${ALL_UPDATER[@]}"; mkdir -p "$work/fout"; cp "$work/fin/dashpay-desktop-0.1.0-rc.1-macos-universal.app.tar.gz" "$work/fout/"
 jq -n '{version: "0.1.0-rc.1", platforms: {a: {url: "https://github.com/o/r/releases/download/v0.1.0-rc.1/x"}, b: {url: "https://github.com/o/r/releases/download/v0.1.0-rc.1/x"}, c: {url: "https://github.com/o/r/releases/download/v0.1.0-rc.1/x"}, d: {url: "https://github.com/o/r/releases/download/v0.1.0-rc.1/x"}}}' > "$work/fout/latest.json"
 tag_bundles 0.1.0-rc.1; fs_reset
 FEED=$work/fout DIST=$work/tagdist run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1; refused "a release candidate never publishes a feed"
 fs_reset; unset FAKE_CONT_RELEASE
 FEED=$work/fout run push refs/heads/main "$c2" "$ver";                              refused "main never publishes a feed"
 feed_of 0.0.9 "${ALL_UPDATER[@]}"
-mv "$work/fout/dash-wallet-0.0.9-macos-universal.app.tar.gz" "$work/fout/dash-wallet-0.1.0-macos-universal.app.tar.gz"
+mv "$work/fout/dashpay-desktop-0.0.9-macos-universal.app.tar.gz" "$work/fout/dashpay-desktop-0.1.0-macos-universal.app.tar.gz"
 tag_bundles 0.1.0; fs_reset
 FEED=$work/fout DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0; refused "another version's feed is refused"
 
@@ -439,16 +439,16 @@ from pathlib import Path
 v, d, f, m = sys.argv[1:]
 names = [
     "SHA256SUMS", "SHA256SUMS.asc",
-    f"dash-wallet-{v}-linux-amd64.deb",
-    f"dash-wallet-{v}-linux-x86_64.AppImage",
-    f"dash-wallet-{v}-linux-x86_64.flatpak",
-    f"dash-wallet-{v}-macos-universal.dmg",
-    f"dash-wallet-{v}-sbom-npm.cdx.json",
-    f"dash-wallet-{v}-sbom-rust.cdx.json",
-    f"dash-wallet-{v}-windows-x64-setup.exe",
+    f"dashpay-desktop-{v}-linux-amd64.deb",
+    f"dashpay-desktop-{v}-linux-x86_64.AppImage",
+    f"dashpay-desktop-{v}-linux-x86_64.flatpak",
+    f"dashpay-desktop-{v}-macos-universal.dmg",
+    f"dashpay-desktop-{v}-sbom-npm.cdx.json",
+    f"dashpay-desktop-{v}-sbom-rust.cdx.json",
+    f"dashpay-desktop-{v}-windows-x64-setup.exe",
 ]
 if "-rc." not in v:  # a signed candidate has no updater feed
-    names += ["latest.json", f"dash-wallet-{v}-macos-universal.app.tar.gz"]
+    names += ["latest.json", f"dashpay-desktop-{v}-macos-universal.app.tar.gz"]
 files = {}
 for n in sorted(names):
     p = Path(d) / n
@@ -512,7 +512,7 @@ refused "stable tag: final tag without signed-manifest.json fails closed by defa
 check "stable tag: missing-manifest refusal names attached signatures, not CI secrets" \
   'grep -qF "signed-manifest.json" "$work/prep.out" && ! grep -qF "PRIVATE_KEY" "$work/prep.out"'
 # L4: Tampering ANY of the 11 files (e.g., linux .deb, not just .exe) is refused
-echo "tampered" >> "$work/tagdist/dash-wallet-0.1.0-linux-amd64.deb"
+echo "tampered" >> "$work/tagdist/dashpay-desktop-0.1.0-linux-amd64.deb"
 fs_reset
 SIGNED_MANIFEST=$work/signed-manifest.json FEED=$work/fout DIST=$work/tagdist run push refs/tags/v0.1.0 "$c2" 0.1.0
 refused "L4: final tag with tampered Linux .deb (11-file manifest mismatch) is refused"
@@ -559,14 +559,14 @@ fs_reset
 SIGNED_MANIFEST=$work/rc-manifest-10.json DIST=$work/tagdist DW_SIGNED_DISPATCH=1 run workflow_dispatch refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 refused "signed RC: a manifest with other than 9 files (here an updater feed entry) is refused"
 rm -rf "$work/rc-feed"; mkdir -p "$work/rc-feed"
-echo '{}' > "$work/rc-feed/latest.json"; echo app > "$work/rc-feed/dash-wallet-0.1.0-rc.1-macos-universal.app.tar.gz"
+echo '{}' > "$work/rc-feed/latest.json"; echo app > "$work/rc-feed/dashpay-desktop-0.1.0-rc.1-macos-universal.app.tar.gz"
 fs_reset
 SIGNED_MANIFEST=$work/rc-manifest.json FEED=$work/rc-feed DIST=$work/tagdist DW_SIGNED_DISPATCH=1 run workflow_dispatch refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 refused "signed RC: an updater feed on a candidate is refused, even on the signed dispatch"
 rm -f "$work/tagdist/SHA256SUMS.asc"; fs_reset
 SIGNED_MANIFEST=$work/rc-manifest.json DIST=$work/tagdist DW_SIGNED_DISPATCH=1 run workflow_dispatch refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 refused "signed RC: the signed dispatch without SHA256SUMS.asc is refused"
-echo "tampered" >> "$work/tagdist/dash-wallet-0.1.0-rc.1-windows-x64-setup.exe"
+echo "tampered" >> "$work/tagdist/dashpay-desktop-0.1.0-rc.1-windows-x64-setup.exe"
 printf -- '-----BEGIN PGP SIGNATURE-----\nrc\n-----END PGP SIGNATURE-----\n' > "$work/tagdist/SHA256SUMS.asc"; fs_reset
 SIGNED_MANIFEST=$work/rc-manifest.json DIST=$work/tagdist DW_SIGNED_DISPATCH=1 run workflow_dispatch refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 refused "signed RC: an installer that differs from the manifest is refused"
@@ -738,7 +738,7 @@ wk = e2e / "work"
 
 # 1. Create unchanged Linux + SBOM CI files
 for suf in ("linux-x86_64.AppImage", "linux-amd64.deb", "linux-x86_64.flatpak", "sbom-rust.cdx.json", "sbom-npm.cdx.json"):
-    (unsigned / f"dash-wallet-{ver}-{suf}").write_bytes(f"ci-{suf}\n".encode())
+    (unsigned / f"dashpay-desktop-{ver}-{suf}").write_bytes(f"ci-{suf}\n".encode())
 
 # 2. Create minimal valid PE32+ Windows installer, sign with throwaway cert, extract detached PEM
 def make_minimal_pe() -> bytes:
@@ -762,7 +762,7 @@ def make_minimal_pe() -> bytes:
     hdrs = (bytes(dos) + b"PE\x00\x00" + coff + bytes(opt) + sec).ljust(0x200, b"\x00")
     return hdrs + b"\xC3" + b"\x90" * (0x200 - 1)
 
-win_name = f"dash-wallet-{ver}-windows-x64-setup.exe"
+win_name = f"dashpay-desktop-{ver}-windows-x64-setup.exe"
 (unsigned / win_name).write_bytes(make_minimal_pe())
 win_key = wk / "win.key"; win_cert = wk / "win.crt"; win_cnf = wk / "win.cnf"
 # Use a config file instead of -addext so macOS system LibreSSL 3.3.6 and OpenSSL 1.1/3/4 all work.
@@ -812,37 +812,37 @@ def make_fat(s1: bytes, s2: bytes) -> bytes:
     buf[off2:off2+len(s2)] = s2
     return bytes(buf)
 
-u_app = wk / "unsigned-app/Dash Wallet.app"
-s_app = wk / "signed-app/Dash Wallet.app"
+u_app = wk / "unsigned-app/DashPay Desktop.app"
+s_app = wk / "signed-app/DashPay Desktop.app"
 for d in (u_app, s_app):
     (d / "Contents/MacOS").mkdir(parents=True)
     (d / "Contents/Info.plist").write_text("<plist/>")
 adhoc = make_superblob(b"")
 cms = make_superblob(b"APPLE-DEV-ID-CMS-PAYLOAD" * 16)
-(u_app / "Contents/MacOS/dash-wallet").write_bytes(make_fat(make_slice(0x01000007, adhoc), make_slice(0x0100000C, adhoc)))
-(s_app / "Contents/MacOS/dash-wallet").write_bytes(make_fat(make_slice(0x01000007, cms), make_slice(0x0100000C, cms)))
+(u_app / "Contents/MacOS/dashpay-desktop").write_bytes(make_fat(make_slice(0x01000007, adhoc), make_slice(0x0100000C, adhoc)))
+(s_app / "Contents/MacOS/dashpay-desktop").write_bytes(make_fat(make_slice(0x01000007, cms), make_slice(0x0100000C, cms)))
 (s_app / "Contents/_CodeSignature").mkdir()
 (s_app / "Contents/_CodeSignature/CodeResources").write_text("<plist>codesig</plist>")
 (s_app / "Contents/CodeResources").write_bytes(b"APPLE-STAPLER-TICKET")
 
 subprocess.run(["python3", str(here / "macos-detached-sig.py"), "pack-app", str(u_app),
-                str(unsigned / f"dash-wallet-{ver}-macos-unsigned.tar.gz")], check=True, capture_output=True)
-(unsigned / f"dash-wallet-{ver}-macos-universal.dmg").write_bytes(b"unsigned-dmg")
+                str(unsigned / f"dashpay-desktop-{ver}-macos-unsigned.tar.gz")], check=True, capture_output=True)
+(unsigned / f"dashpay-desktop-{ver}-macos-universal.dmg").write_bytes(b"unsigned-dmg")
 subprocess.run(["python3", str(here / "macos-detached-sig.py"), "extract",
-                str(u_app), str(s_app), str(sigs / "osx/Dash Wallet.app")], check=True, capture_output=True)
+                str(u_app), str(s_app), str(sigs / "osx/DashPay Desktop.app")], check=True, capture_output=True)
 
 # Verify tampering 1 byte of __TEXT is refused by extract
-t_app = wk / "tampered-app/Dash Wallet.app"
+t_app = wk / "tampered-app/DashPay Desktop.app"
 shutil.copytree(s_app, t_app)
-(t_app / "Contents/MacOS/dash-wallet").write_bytes(make_fat(make_slice(0x01000007, cms, b"\x91"), make_slice(0x0100000C, cms)))
+(t_app / "Contents/MacOS/dashpay-desktop").write_bytes(make_fat(make_slice(0x01000007, cms, b"\x91"), make_slice(0x0100000C, cms)))
 tamper_res = subprocess.run(["python3", str(here / "macos-detached-sig.py"), "extract",
                              str(u_app), str(t_app), str(wk / "bad-sigs")], capture_output=True)
 assert tamper_res.returncode != 0, "extract must refuse modified __TEXT bytes"
 
 # Pack expected deterministic signed .app.tar.gz and synthetic signed .dmg
-signed_app_tar = wk / f"dash-wallet-{ver}-macos-universal.app.tar.gz"
+signed_app_tar = wk / f"dashpay-desktop-{ver}-macos-universal.app.tar.gz"
 subprocess.run(["python3", str(here / "macos-detached-sig.py"), "pack-app", str(s_app), str(signed_app_tar)], check=True, capture_output=True)
-signed_dmg = wk / f"dash-wallet-{ver}-macos-universal.dmg"
+signed_dmg = wk / f"dashpay-desktop-{ver}-macos-universal.dmg"
 signed_dmg.write_bytes(b"signed-notarized-dmg")
 
 # Write unsigned.SHA256SUMS in both unsigned/ (CI copy) and sigs/ (signer copy)
@@ -962,9 +962,9 @@ for trial in range(16):
 #
 # How this public fixture was generated (throwaway private key discarded immediately after signing):
 #   pnpm --dir apps/desktop tauri signer generate --ci -p '' -w /tmp/test.key
-#   printf 'tauri-real-fixture-appimage-v0.1.0\n' > /tmp/dash-wallet-0.1.0-linux-x86_64.AppImage
-#   printf 'tauri-real-fixture-windows-v0.1.0\n'  > /tmp/dash-wallet-0.1.0-windows-x64-setup.exe
-#   printf 'tauri-real-fixture-macos-v0.1.0\n'    > /tmp/dash-wallet-0.1.0-macos-universal.app.tar.gz
+#   printf 'tauri-real-fixture-appimage-v0.1.0\n' > /tmp/dashpay-desktop-0.1.0-linux-x86_64.AppImage
+#   printf 'tauri-real-fixture-windows-v0.1.0\n'  > /tmp/dashpay-desktop-0.1.0-windows-x64-setup.exe
+#   printf 'tauri-real-fixture-macos-v0.1.0\n'    > /tmp/dashpay-desktop-0.1.0-macos-universal.app.tar.gz
 #   pnpm --dir apps/desktop tauri signer sign --private-key-path /tmp/test.key --password '' --app-version 0.1.0 <each-file>
 tauri_real_dir = wk / "tauri-real-fixture"
 tauri_real_dir.mkdir()
@@ -973,15 +973,15 @@ tauri_real_pub = (
     "UldTK2hWOS9BQlBSUFVmS1dEdzQrTGFjWk91N1lPVk5ZQ3JORWFYdFh3b2d3cWZGcmVML096NjMK"
 )
 tauri_real_files = {
-    "dash-wallet-0.1.0-linux-x86_64.AppImage": (
+    "dashpay-desktop-0.1.0-linux-x86_64.AppImage": (
         b"tauri-real-fixture-appimage-v0.1.0\n",
         "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK2hWOS9BQlBSUFJxN1RtVTBSN2tOM2t0cmc0ZXYwMGVsdWNiMTVnWUdPQTlzWGtqUkNXRnltT1ZZb01jRkVJU1lJeGVxbGgzVSs1dVRxR01xLzl4TEhEK3YvekJmaHdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1NTU2Mjg2CWZpbGU6ZGFzaC13YWxsZXQtMC4xLjAtbGludXgteDg2XzY0LkFwcEltYWdlCXZlcnNpb246MC4xLjAKN1ZETUxOdHYwc01vUGVzMnptbENHa0xGY1RONWVqQm5zOVhPVUUvUGloOEgxQnhLT0N6SFliQXJEUW91NGp4eHE1MS91ZUhoUzdkbzdKQ3BkREVSQWc9PQo=",
     ),
-    "dash-wallet-0.1.0-windows-x64-setup.exe": (
+    "dashpay-desktop-0.1.0-windows-x64-setup.exe": (
         b"tauri-real-fixture-windows-v0.1.0\n",
         "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK2hWOS9BQlBSUGVtQkNCSUxxTjFtKy82WXFTMFBzMVhzTzJnOHNHWTBNeWthM2gwcXMrV2d2MmdNcTBQN2FTdlFYQWNyL0lSVjJ3SUpZYWlETUNsUWdadWZjdFlZaVF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1NTU2Mjg2CWZpbGU6ZGFzaC13YWxsZXQtMC4xLjAtd2luZG93cy14NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjAKSGl4SzdWUXU5WVRjUXVyK0x4eU1FRnVqeFg4ZXUvbXJLWjlmRUUwaHZabW5jRzdBdkx0VWZpRGtCN1dlN0tGUy9saFkwVTVGVHBHcnRucGJWbUVERFE9PQo=",
     ),
-    "dash-wallet-0.1.0-macos-universal.app.tar.gz": (
+    "dashpay-desktop-0.1.0-macos-universal.app.tar.gz": (
         b"tauri-real-fixture-macos-v0.1.0\n",
         "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK2hWOS9BQlBSUGNhQkJkdmxpY2orWXRub1NtSjlWRVA1SnBDajkzQVN1SG5KYW05eW9HS3lBUTNBQ2VHL3RwUXZialMvclQ4Vlg3YVNuaDFtSUVhaTF0c0VvODFPMmdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1NTU2Mjg3CWZpbGU6ZGFzaC13YWxsZXQtMC4xLjAtbWFjb3MtdW5pdmVyc2FsLmFwcC50YXIuZ3oJdmVyc2lvbjowLjEuMApCRTRIMVNkWFcrWEREbElpeEZ6MVp3SGhtNWc4S3JWM04xUlUvSWZ5RUZGUWF1aFE0eURjTDc4cGRwRVkxcE9DbTlFRHN1Yzc2bjFKWEFqVklCc3lBUT09Cg==",
     ),
@@ -992,15 +992,15 @@ real_base_url = f"https://github.com/o/r/releases/download/v{ver}"
 (tauri_real_dir / "latest.json").write_text(json.dumps({
     "version": ver,
     "platforms": {
-        "linux-x86_64-appimage": {"url": f"{real_base_url}/dash-wallet-{ver}-linux-x86_64.AppImage", "signature": tauri_real_files["dash-wallet-0.1.0-linux-x86_64.AppImage"][1]},
-        "windows-x86_64-nsis": {"url": f"{real_base_url}/dash-wallet-{ver}-windows-x64-setup.exe", "signature": tauri_real_files["dash-wallet-0.1.0-windows-x64-setup.exe"][1]},
-        "darwin-aarch64-app": {"url": f"{real_base_url}/dash-wallet-{ver}-macos-universal.app.tar.gz", "signature": tauri_real_files["dash-wallet-0.1.0-macos-universal.app.tar.gz"][1]},
-        "darwin-x86_64-app": {"url": f"{real_base_url}/dash-wallet-{ver}-macos-universal.app.tar.gz", "signature": tauri_real_files["dash-wallet-0.1.0-macos-universal.app.tar.gz"][1]},
+        "linux-x86_64-appimage": {"url": f"{real_base_url}/dashpay-desktop-{ver}-linux-x86_64.AppImage", "signature": tauri_real_files["dashpay-desktop-0.1.0-linux-x86_64.AppImage"][1]},
+        "windows-x86_64-nsis": {"url": f"{real_base_url}/dashpay-desktop-{ver}-windows-x64-setup.exe", "signature": tauri_real_files["dashpay-desktop-0.1.0-windows-x64-setup.exe"][1]},
+        "darwin-aarch64-app": {"url": f"{real_base_url}/dashpay-desktop-{ver}-macos-universal.app.tar.gz", "signature": tauri_real_files["dashpay-desktop-0.1.0-macos-universal.app.tar.gz"][1]},
+        "darwin-x86_64-app": {"url": f"{real_base_url}/dashpay-desktop-{ver}-macos-universal.app.tar.gz", "signature": tauri_real_files["dashpay-desktop-0.1.0-macos-universal.app.tar.gz"][1]},
     },
 }, indent=2) + "\n")
 (tauri_real_dir / "pubkey.b64").write_text(tauri_real_pub)
 # Also build a comment-tampered variant of latest.json (1-char change in trusted comment)
-tampered_box = base64.b64decode(tauri_real_files["dash-wallet-0.1.0-linux-x86_64.AppImage"][1]).decode()
+tampered_box = base64.b64decode(tauri_real_files["dashpay-desktop-0.1.0-linux-x86_64.AppImage"][1]).decode()
 tampered_box = tampered_box.replace("timestamp:1795556286", "timestamp:1795556287")
 tampered_latest = json.loads((tauri_real_dir / "latest.json").read_text())
 tampered_latest["platforms"]["linux-x86_64-appimage"]["signature"] = base64.b64encode(tampered_box.encode()).decode()
@@ -1020,16 +1020,16 @@ def minisign_file(p: Path, version: str) -> str:
     return minisign_with_kp(kp1, key_id, p, version)
 
 # Blocker #5: Verify fixed golden SHA-256 of pack-app across Python 3.12/3.14/3.15 (compresslevel=9)
-g_app = wk / "golden/Dash Wallet.app"
+g_app = wk / "golden/DashPay Desktop.app"
 (g_app / "Contents/MacOS").mkdir(parents=True)
 (g_app / "Contents/Info.plist").write_bytes(b"<plist>golden-v1</plist>\n")
-g_exe = g_app / "Contents/MacOS/dash-wallet"
+g_exe = g_app / "Contents/MacOS/dashpay-desktop"
 g_exe.write_bytes(b"\xcf\xfa\xed\xfeGOLDEN-PAYLOAD\n")
 g_exe.chmod(0o755)
 g_tar = wk / "golden.tar.gz"
 subprocess.run(["python3", str(here / "macos-detached-sig.py"), "pack-app", str(g_app), str(g_tar)], check=True, capture_output=True)
 got_golden = sha256_file(g_tar)
-want_golden = "13bffd244eb69f184e432936b06f90711f8d07606c43155f9df254f7e0686a04"
+want_golden = "1f3ade988cd77b7386e528fec497f306657515253c9416fc703e29134ddea34a"
 assert got_golden == want_golden, f"pack-app golden digest mismatch: got {got_golden}, want {want_golden}"
 
 (sigs / "updater").mkdir(parents=True)
@@ -1038,7 +1038,7 @@ base_url = f"https://github.com/o/r/releases/download/v{ver}"
 latest = {
     "version": ver,
     "platforms": {
-        "linux-x86_64-appimage": {"url": f"{base_url}/dash-wallet-{ver}-linux-x86_64.AppImage", "signature": minisign_file(unsigned / f"dash-wallet-{ver}-linux-x86_64.AppImage", ver)},
+        "linux-x86_64-appimage": {"url": f"{base_url}/dashpay-desktop-{ver}-linux-x86_64.AppImage", "signature": minisign_file(unsigned / f"dashpay-desktop-{ver}-linux-x86_64.AppImage", ver)},
         "windows-x86_64-nsis": {"url": f"{base_url}/{win_name}", "signature": minisign_file(win_signed, ver)},
         "darwin-aarch64-app": {"url": f"{base_url}/{signed_app_tar.name}", "signature": minisign_file(signed_app_tar, ver)},
         "darwin-x86_64-app": {"url": f"{base_url}/{signed_app_tar.name}", "signature": minisign_file(signed_app_tar, ver)},
@@ -1121,11 +1121,11 @@ subprocess.run(["osslsigncode", "sign", "-nest", "-certs", str(wk / "evil.crt"),
 
 # Wrong-version and wrong-key minisign latest.json fixtures
 latest_badver = json.loads(latest_path.read_text())
-latest_badver["platforms"]["linux-x86_64-appimage"]["signature"] = minisign_file(unsigned / f"dash-wallet-{ver}-linux-x86_64.AppImage", "0.0.9")
+latest_badver["platforms"]["linux-x86_64-appimage"]["signature"] = minisign_file(unsigned / f"dashpay-desktop-{ver}-linux-x86_64.AppImage", "0.0.9")
 (wk / "latest-badver.json").write_text(json.dumps(latest_badver, indent=2) + "\n")
 
 latest_badkey = json.loads(latest_path.read_text())
-latest_badkey["platforms"]["linux-x86_64-appimage"]["signature"] = minisign_with_kp(kp2, key_id, unsigned / f"dash-wallet-{ver}-linux-x86_64.AppImage", ver)
+latest_badkey["platforms"]["linux-x86_64-appimage"]["signature"] = minisign_with_kp(kp2, key_id, unsigned / f"dashpay-desktop-{ver}-linux-x86_64.AppImage", ver)
 (wk / "latest-badkey.json").write_text(json.dumps(latest_badkey, indent=2) + "\n")
 
 latest_badurl = json.loads(latest_path.read_text())
@@ -1134,13 +1134,13 @@ latest_badurl["platforms"]["darwin-aarch64-app"]["url"] = f"{base_url}/{win_name
 
 # 5. Write final SHA256SUMS over all 9 files and PGP-sign with throwaway key
 final_entries = [
-    unsigned / f"dash-wallet-{ver}-linux-amd64.deb",
-    unsigned / f"dash-wallet-{ver}-linux-x86_64.AppImage",
-    unsigned / f"dash-wallet-{ver}-linux-x86_64.flatpak",
+    unsigned / f"dashpay-desktop-{ver}-linux-amd64.deb",
+    unsigned / f"dashpay-desktop-{ver}-linux-x86_64.AppImage",
+    unsigned / f"dashpay-desktop-{ver}-linux-x86_64.flatpak",
     signed_app_tar,
     signed_dmg,
-    unsigned / f"dash-wallet-{ver}-sbom-npm.cdx.json",
-    unsigned / f"dash-wallet-{ver}-sbom-rust.cdx.json",
+    unsigned / f"dashpay-desktop-{ver}-sbom-npm.cdx.json",
+    unsigned / f"dashpay-desktop-{ver}-sbom-rust.cdx.json",
     win_signed,
     latest_path,
 ]
@@ -1177,7 +1177,7 @@ try:
     }, indent=2) + "\n")
 
     # Create a tampered SHA256SUMS (still validly PGP-signed) to verify SHA256SUMS mismatch detection
-    bad_sums = (sigs / "SHA256SUMS").read_text().replace(sha256_file(unsigned / f"dash-wallet-{ver}-linux-amd64.deb"), "0" * 64)
+    bad_sums = (sigs / "SHA256SUMS").read_text().replace(sha256_file(unsigned / f"dashpay-desktop-{ver}-linux-amd64.deb"), "0" * 64)
     (wk / "SHA256SUMS.bad").write_text(bad_sums)
     subprocess.run(["gpg", "--batch", "--yes", "--armor", "--detach-sign", "--digest-algo", "SHA256", "--local-user", primary_fpr,
                     "--output", str(wk / "SHA256SUMS.bad.asc"), str(wk / "SHA256SUMS.bad")], check=True, env=env, capture_output=True)
@@ -1223,7 +1223,7 @@ try:
     rc_sigs = e2e / "rc-sigs"
     rc_unsigned.mkdir()
     (rc_sigs / "win").mkdir(parents=True)
-    rc_name = lambda n: n.replace(f"dash-wallet-{ver}-", f"dash-wallet-{rcv}-")
+    rc_name = lambda n: n.replace(f"dashpay-desktop-{ver}-", f"dashpay-desktop-{rcv}-")
     for p in sorted(unsigned.iterdir(), key=lambda x: x.name):
         if p.name != "unsigned.SHA256SUMS":
             shutil.copy2(p, rc_unsigned / rc_name(p.name))
@@ -1233,7 +1233,7 @@ try:
     shutil.copytree(sigs / "osx", rc_sigs / "osx")
     shutil.copy2(sigs / "win" / f"{win_name}.pem", rc_sigs / "win" / f"{rc_name(win_name)}.pem")
     shutil.copy2(signed_dmg, wk / rc_name(signed_dmg.name))
-    rc_final = [(sha256_file(unsigned / f"dash-wallet-{ver}-{suf}"), f"dash-wallet-{rcv}-{suf}")
+    rc_final = [(sha256_file(unsigned / f"dashpay-desktop-{ver}-{suf}"), f"dashpay-desktop-{rcv}-{suf}")
                 for suf in ("linux-amd64.deb", "linux-x86_64.AppImage", "linux-x86_64.flatpak", "sbom-npm.cdx.json", "sbom-rust.cdx.json")]
     rc_final += [(sha256_file(signed_dmg), rc_name(signed_dmg.name)), (sha256_file(win_signed), rc_name(win_name))]
     (rc_sigs / "SHA256SUMS").write_text("".join(f"{h}  {n}\n" for h, n in sorted(rc_final, key=lambda t: t[1])))
@@ -1296,7 +1296,7 @@ if [[ "\$1" == attach ]]; then
     [[ "\$prev" == -mountpoint ]] && mnt=\$a
     prev=\$a
   done
-  cp -Rp "$e2e/work/signed-app/Dash Wallet.app" "\$mnt/"
+  cp -Rp "$e2e/work/signed-app/DashPay Desktop.app" "\$mnt/"
   ln -s /Applications "\$mnt/Applications"
 fi
 exit 0
@@ -1308,7 +1308,7 @@ HD
     --version 0.1.0
     --unsigned-dir "$e2e/unsigned"
     --sigs-dir "$e2e/sigs"
-    --signed-dmg "$e2e/work/dash-wallet-0.1.0-macos-universal.dmg"
+    --signed-dmg "$e2e/work/dashpay-desktop-0.1.0-macos-universal.dmg"
     --repo o/r
     --tauri-conf "$e2e/work/tauri.conf.json"
     --identities-file "$e2e/work/identities.json"
@@ -1352,7 +1352,7 @@ HD
     '[[ $real_ms_rc -eq 0 ]] && grep -q "3DD113007F5F85BE" "$e2e/real-ms-ok.out"'
 
   cp -R "$e2e/work/tauri-real-fixture" "$e2e/work/tauri-real-tampered"
-  python3 - "$e2e/work/tauri-real-tampered/dash-wallet-0.1.0-linux-x86_64.AppImage" <<'PY'
+  python3 - "$e2e/work/tauri-real-tampered/dashpay-desktop-0.1.0-linux-x86_64.AppImage" <<'PY'
 import sys
 from pathlib import Path
 p = Path(sys.argv[1]); b = bytearray(p.read_bytes()); b[0] ^= 0x01; p.write_bytes(bytes(b))
@@ -1431,7 +1431,7 @@ PY
 
   # Unsigned input tampering
   cp -R "$e2e/unsigned" "$e2e/unsigned-bad"
-  echo "mutated" >> "$e2e/unsigned-bad/dash-wallet-0.1.0-linux-amd64.deb"
+  echo "mutated" >> "$e2e/unsigned-bad/dashpay-desktop-0.1.0-linux-amd64.deb"
   expect_attach_fail \
     "release-attach: refuses to attach signatures when unsigned CI build does not match unsigned.SHA256SUMS" \
     "FAILED|unsigned\.SHA256SUMS" "$e2e/attach-bad.out" \
@@ -1449,7 +1449,7 @@ PY
       "N4: release-attach refuses non-Darwin host unless --allow-non-darwin is given" \
       "require macOS|--allow-non-darwin" "$e2e/attach-nondarwin.out" \
       --version 0.1.0 --unsigned-dir "$e2e/unsigned" --sigs-dir "$e2e/sigs" \
-      --out-dir "$e2e/attached-nondarwin" --signed-dmg "$e2e/work/dash-wallet-0.1.0-macos-universal.dmg" \
+      --out-dir "$e2e/attached-nondarwin" --signed-dmg "$e2e/work/dashpay-desktop-0.1.0-macos-universal.dmg" \
       --repo o/r --tauri-conf "$e2e/work/tauri.conf.json" \
       --identities-file "$e2e/work/identities.json" --pgp-pubkey "$e2e/work/release-key.asc" \
       --win-ca-file "$e2e/work/win.crt" --skip-win-chain-verify
@@ -1470,7 +1470,7 @@ PY
     "pinned PGP primary fingerprint" "$e2e/attach-nofpr.out" \
     --version 0.1.0 --unsigned-dir "$e2e/unsigned" --sigs-dir "$e2e/sigs" \
     --identities-file "$e2e/work/identities-placeholder.json" \
-    --out-dir "$e2e/attached-nofpr" --signed-dmg "$e2e/work/dash-wallet-0.1.0-macos-universal.dmg" \
+    --out-dir "$e2e/attached-nofpr" --signed-dmg "$e2e/work/dashpay-desktop-0.1.0-macos-universal.dmg" \
     --allow-non-darwin
   ids_ok='.schema == 1 and ((.pgp_fingerprint | startswith("REPLACE_")) or (.pgp_fingerprint | test("^[0-9a-fA-F]{40}$"))) and ((.apple_team_id | startswith("REPLACE_")) or (.apple_team_id | test("^[A-Z0-9]{10}$"))) and (if has("windows_signer") then ((.windows_leaf_sha256 // "REPLACE_") | contains("REPLACE_")) and (.windows_signer | (.organization | type == "string" and length > 0) and (.eku | test("^1[.]3[.]6[.]1[.]4[.]1[.]311[.]97[.][0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$"))) else ((.windows_leaf_sha256 | contains("REPLACE_")) or (.windows_leaf_sha256 | test("^sha256:[0-9a-fA-F]{64}$"))) end) and ((.ci_pgp_fingerprint // "REPLACE_") | (startswith("REPLACE_") or test("^[0-9a-fA-F]{40}$"))) and (((.ci_pgp_fingerprint // "") | ascii_upcase) != (.pgp_fingerprint | ascii_upcase))'
   check "signing-identities.json: production repo file is valid schema 1 (placeholder or properly formatted real identities)" \
@@ -1511,60 +1511,60 @@ PY
 
   # H1: symlink inside sigs dir refused by release-attach.sh AND macos-detached-sig.py apply
   cp -R "$e2e/sigs" "$e2e/sigs-sym"
-  ln -s /etc/hosts "$e2e/sigs-sym/osx/Dash Wallet.app/Contents/evil-link"
+  ln -s /etc/hosts "$e2e/sigs-sym/osx/DashPay Desktop.app/Contents/evil-link"
   expect_attach_fail \
     "H1: release-attach refuses sigs directory containing symlinks" \
     "refusing sigs directory containing symlinks" "$e2e/attach-sym.out" \
     "${attach_base[@]}" --sigs-dir "$e2e/sigs-sym" --out-dir "$e2e/attached-sym"
 
   sym_py_rc=0
-  python3 "$here/macos-detached-sig.py" apply "$e2e/work/unsigned-app/Dash Wallet.app" \
-    "$e2e/sigs-sym/osx/Dash Wallet.app" "$e2e/work/out-sym.app" > "$e2e/sym-py.out" 2>&1 || sym_py_rc=$?
+  python3 "$here/macos-detached-sig.py" apply "$e2e/work/unsigned-app/DashPay Desktop.app" \
+    "$e2e/sigs-sym/osx/DashPay Desktop.app" "$e2e/work/out-sym.app" > "$e2e/sym-py.out" 2>&1 || sym_py_rc=$?
   check "H1: macos-detached-sig.py apply refuses symlinks in sigs directory" \
     '[[ $sym_py_rc -ne 0 ]] && grep -qF "refusing symlink" "$e2e/sym-py.out"'
 
   # H1: path traversal in bundle_sig_files[].path AND L2 untrusted cs_file refused by macos-detached-sig.py apply
-  cp -R "$e2e/sigs/osx/Dash Wallet.app" "$e2e/work/sigs-trav"
-  jq '.bundle_sig_files[0].path = "Contents/L/../../escaped-victim.py"' "$e2e/sigs/osx/Dash Wallet.app/manifest.json" > "$e2e/work/sigs-trav/manifest.json"
+  cp -R "$e2e/sigs/osx/DashPay Desktop.app" "$e2e/work/sigs-trav"
+  jq '.bundle_sig_files[0].path = "Contents/L/../../escaped-victim.py"' "$e2e/sigs/osx/DashPay Desktop.app/manifest.json" > "$e2e/work/sigs-trav/manifest.json"
   trav_rc=0
-  python3 "$here/macos-detached-sig.py" apply "$e2e/work/unsigned-app/Dash Wallet.app" \
+  python3 "$here/macos-detached-sig.py" apply "$e2e/work/unsigned-app/DashPay Desktop.app" \
     "$e2e/work/sigs-trav" "$e2e/work/out-trav.app" > "$e2e/trav.out" 2>&1 || trav_rc=$?
   check "H1: macos-detached-sig.py apply refuses bundle_sig_files path traversal outside allowlist" \
     '[[ $trav_rc -ne 0 && ! -e "$e2e/work/escaped-victim.py" ]] && grep -qF "outside allowlist" "$e2e/trav.out"'
 
-  cp -R "$e2e/sigs/osx/Dash Wallet.app" "$e2e/work/sigs-cs"
-  jq '.macho_binaries[0].slices[0].cs_file = "../evil.cs"' "$e2e/sigs/osx/Dash Wallet.app/manifest.json" > "$e2e/work/sigs-cs/manifest.json"
+  cp -R "$e2e/sigs/osx/DashPay Desktop.app" "$e2e/work/sigs-cs"
+  jq '.macho_binaries[0].slices[0].cs_file = "../evil.cs"' "$e2e/sigs/osx/DashPay Desktop.app/manifest.json" > "$e2e/work/sigs-cs/manifest.json"
   cs_rc=0
-  python3 "$here/macos-detached-sig.py" apply "$e2e/work/unsigned-app/Dash Wallet.app" \
+  python3 "$here/macos-detached-sig.py" apply "$e2e/work/unsigned-app/DashPay Desktop.app" \
     "$e2e/work/sigs-cs" "$e2e/work/out-cs.app" > "$e2e/cs.out" 2>&1 || cs_rc=$?
   check "H1/L2: macos-detached-sig.py apply refuses non-canonical cs_file path" \
     '[[ $cs_rc -ne 0 ]] && grep -qF "Untrusted cs_file" "$e2e/cs.out"'
 
   # r4687084381: failed extract preserves previously valid sigs_dir intact (staged rename-aside swap)
-  cp -R "$e2e/sigs/osx/Dash Wallet.app" "$e2e/work/sigs-preserve"
+  cp -R "$e2e/sigs/osx/DashPay Desktop.app" "$e2e/work/sigs-preserve"
   printf 'keep-prior-sigs\n' > "$e2e/work/sigs-preserve/SENTINEL"
   ext_fail_rc=0
-  python3 "$here/macos-detached-sig.py" extract "$e2e/work/unsigned-app/Dash Wallet.app" \
-    "$e2e/work/tampered-app/Dash Wallet.app" "$e2e/work/sigs-preserve" > "$e2e/ext-preserve.out" 2>&1 || ext_fail_rc=$?
+  python3 "$here/macos-detached-sig.py" extract "$e2e/work/unsigned-app/DashPay Desktop.app" \
+    "$e2e/work/tampered-app/DashPay Desktop.app" "$e2e/work/sigs-preserve" > "$e2e/ext-preserve.out" 2>&1 || ext_fail_rc=$?
   check "r4687084381: failed macos-detached-sig.py extract preserves previous sigs_dir intact" \
     '[[ $ext_fail_rc -ne 0 && "$(cat "$e2e/work/sigs-preserve/SENTINEL")" == "keep-prior-sigs" ]]'
 
   # r4687084393: apply refuses overlapping out_app (same as or inside unsigned_app) and preserves prior out_app on error
-  cp -R "$e2e/work/unsigned-app/Dash Wallet.app" "$e2e/work/overlap-app.app"
+  cp -R "$e2e/work/unsigned-app/DashPay Desktop.app" "$e2e/work/overlap-app.app"
   ov_rc=0
   python3 "$here/macos-detached-sig.py" apply "$e2e/work/overlap-app.app" \
-    "$e2e/sigs/osx/Dash Wallet.app" "$e2e/work/overlap-app.app" > "$e2e/ov.out" 2>&1 || ov_rc=$?
+    "$e2e/sigs/osx/DashPay Desktop.app" "$e2e/work/overlap-app.app" > "$e2e/ov.out" 2>&1 || ov_rc=$?
   check "r4687084393: macos-detached-sig.py apply refuses out_app overlapping unsigned_app without deleting input" \
-    '[[ $ov_rc -ne 0 && -f "$e2e/work/overlap-app.app/Contents/MacOS/dash-wallet" ]] && grep -q "overlapping" "$e2e/ov.out"'
+    '[[ $ov_rc -ne 0 && -f "$e2e/work/overlap-app.app/Contents/MacOS/dashpay-desktop" ]] && grep -q "overlapping" "$e2e/ov.out"'
   ov_in_rc=0
   python3 "$here/macos-detached-sig.py" apply "$e2e/work/overlap-app.app" \
-    "$e2e/sigs/osx/Dash Wallet.app" "$e2e/work/overlap-app.app/sub.app" > "$e2e/ov-in.out" 2>&1 || ov_in_rc=$?
+    "$e2e/sigs/osx/DashPay Desktop.app" "$e2e/work/overlap-app.app/sub.app" > "$e2e/ov-in.out" 2>&1 || ov_in_rc=$?
   check "r4687084393: macos-detached-sig.py apply refuses out_app nested inside unsigned_app" \
     '[[ $ov_in_rc -ne 0 ]] && grep -q "overlapping" "$e2e/ov-in.out"'
   mkdir -p "$e2e/work/prior-out.app"
   printf 'keep-prior-app\n' > "$e2e/work/prior-out.app/SENTINEL"
   app_fail_rc=0
-  python3 "$here/macos-detached-sig.py" apply "$e2e/work/unsigned-app/Dash Wallet.app" \
+  python3 "$here/macos-detached-sig.py" apply "$e2e/work/unsigned-app/DashPay Desktop.app" \
     "$e2e/work/sigs-cs" "$e2e/work/prior-out.app" > "$e2e/app-preserve.out" 2>&1 || app_fail_rc=$?
   check "r4687084393: failed macos-detached-sig.py apply preserves prior out_app intact" \
     '[[ $app_fail_rc -ne 0 && "$(cat "$e2e/work/prior-out.app/SENTINEL")" == "keep-prior-app" ]]'
@@ -1575,11 +1575,11 @@ PY
   chmod 555 "$e2e/work/ro-cleanup/prior.app/locked"
   ro_rc=0
   if [[ $(id -u) -ne 0 ]]; then
-    python3 "$here/macos-detached-sig.py" apply "$e2e/work/unsigned-app/Dash Wallet.app" \
-      "$e2e/sigs/osx/Dash Wallet.app" "$e2e/work/ro-cleanup/prior.app" > "$e2e/ro-cleanup.stdout" 2> "$e2e/ro-cleanup.stderr" || ro_rc=$?
+    python3 "$here/macos-detached-sig.py" apply "$e2e/work/unsigned-app/DashPay Desktop.app" \
+      "$e2e/sigs/osx/DashPay Desktop.app" "$e2e/work/ro-cleanup/prior.app" > "$e2e/ro-cleanup.stdout" 2> "$e2e/ro-cleanup.stderr" || ro_rc=$?
   else
-    python3 - "$here/macos-detached-sig.py" "$e2e/work/unsigned-app/Dash Wallet.app" \
-      "$e2e/sigs/osx/Dash Wallet.app" "$e2e/work/ro-cleanup/prior.app" > "$e2e/ro-cleanup.stdout" 2> "$e2e/ro-cleanup.stderr" <<'PY' || ro_rc=$?
+    python3 - "$here/macos-detached-sig.py" "$e2e/work/unsigned-app/DashPay Desktop.app" \
+      "$e2e/sigs/osx/DashPay Desktop.app" "$e2e/work/ro-cleanup/prior.app" > "$e2e/ro-cleanup.stdout" 2> "$e2e/ro-cleanup.stderr" <<'PY' || ro_rc=$?
 import importlib.util, shutil, sys
 from pathlib import Path
 spec = importlib.util.spec_from_file_location("mds", sys.argv[1])
@@ -1604,38 +1604,38 @@ PY
   printf 'do-not-overwrite-me\n' > "$e2e/work/precious-file.txt"
   ln -s "$e2e/work/precious-file.txt" "$e2e/work/precious-link"
   ext_file_rc=0
-  python3 "$here/macos-detached-sig.py" extract "$e2e/work/unsigned-app/Dash Wallet.app" \
-    "$e2e/work/signed-app/Dash Wallet.app" "$e2e/work/precious-file.txt" > "$e2e/ext-file.out" 2>&1 || ext_file_rc=$?
+  python3 "$here/macos-detached-sig.py" extract "$e2e/work/unsigned-app/DashPay Desktop.app" \
+    "$e2e/work/signed-app/DashPay Desktop.app" "$e2e/work/precious-file.txt" > "$e2e/ext-file.out" 2>&1 || ext_file_rc=$?
   check "r4688012535: macos-detached-sig.py extract refuses existing regular file at sigs_dir and preserves its bytes" \
     '[[ $ext_file_rc -ne 0 && "$(cat "$e2e/work/precious-file.txt")" == "do-not-overwrite-me" ]] && grep -q "non-directory" "$e2e/ext-file.out"'
   app_file_rc=0
-  python3 "$here/macos-detached-sig.py" apply "$e2e/work/unsigned-app/Dash Wallet.app" \
-    "$e2e/sigs/osx/Dash Wallet.app" "$e2e/work/precious-file.txt" > "$e2e/app-file.out" 2>&1 || app_file_rc=$?
+  python3 "$here/macos-detached-sig.py" apply "$e2e/work/unsigned-app/DashPay Desktop.app" \
+    "$e2e/sigs/osx/DashPay Desktop.app" "$e2e/work/precious-file.txt" > "$e2e/app-file.out" 2>&1 || app_file_rc=$?
   check "r4688012535: macos-detached-sig.py apply refuses existing regular file at out_app and preserves its bytes" \
     '[[ $app_file_rc -ne 0 && "$(cat "$e2e/work/precious-file.txt")" == "do-not-overwrite-me" ]] && grep -q "non-directory" "$e2e/app-file.out"'
   app_sym_rc=0
-  python3 "$here/macos-detached-sig.py" apply "$e2e/work/unsigned-app/Dash Wallet.app" \
-    "$e2e/sigs/osx/Dash Wallet.app" "$e2e/work/precious-link" > "$e2e/app-sym.out" 2>&1 || app_sym_rc=$?
+  python3 "$here/macos-detached-sig.py" apply "$e2e/work/unsigned-app/DashPay Desktop.app" \
+    "$e2e/sigs/osx/DashPay Desktop.app" "$e2e/work/precious-link" > "$e2e/app-sym.out" 2>&1 || app_sym_rc=$?
   check "r4688012535: macos-detached-sig.py apply refuses symlink at out_app and preserves target bytes" \
     '[[ $app_sym_rc -ne 0 && -L "$e2e/work/precious-link" && "$(cat "$e2e/work/precious-file.txt")" == "do-not-overwrite-me" ]] && grep -q "symlink" "$e2e/app-sym.out"'
 
-  # H2/M4: verify-dmg-layout accepts exact {Dash Wallet.app, Applications -> /Applications} and refuses extras/mode tamper
+  # H2/M4: verify-dmg-layout accepts exact {DashPay Desktop.app, Applications -> /Applications} and refuses extras/mode tamper
   mkdir -p "$e2e/work/dmg-ok"
-  cp -R "$e2e/work/signed-app/Dash Wallet.app" "$e2e/work/dmg-ok/"
+  cp -R "$e2e/work/signed-app/DashPay Desktop.app" "$e2e/work/dmg-ok/"
   ln -s /Applications "$e2e/work/dmg-ok/Applications"
   dmg_ok_rc=0
-  python3 "$here/macos-detached-sig.py" verify-dmg-layout "$e2e/work/dmg-ok" "$e2e/work/signed-app/Dash Wallet.app" > "$e2e/dmg-ok.out" 2>&1 || dmg_ok_rc=$?
-  check "H2/M4: verify-dmg-layout accepts exact {Dash Wallet.app, Applications -> /Applications}" \
+  python3 "$here/macos-detached-sig.py" verify-dmg-layout "$e2e/work/dmg-ok" "$e2e/work/signed-app/DashPay Desktop.app" > "$e2e/dmg-ok.out" 2>&1 || dmg_ok_rc=$?
+  check "H2/M4: verify-dmg-layout accepts exact {DashPay Desktop.app, Applications -> /Applications}" \
     '[[ $dmg_ok_rc -eq 0 ]]'
   touch "$e2e/work/dmg-ok/evil.command"
   dmg_extra_rc=0
-  python3 "$here/macos-detached-sig.py" verify-dmg-layout "$e2e/work/dmg-ok" "$e2e/work/signed-app/Dash Wallet.app" > "$e2e/dmg-extra.out" 2>&1 || dmg_extra_rc=$?
+  python3 "$here/macos-detached-sig.py" verify-dmg-layout "$e2e/work/dmg-ok" "$e2e/work/signed-app/DashPay Desktop.app" > "$e2e/dmg-extra.out" 2>&1 || dmg_extra_rc=$?
   check "H2: verify-dmg-layout refuses extra top-level file in .dmg" \
     '[[ $dmg_extra_rc -ne 0 ]] && grep -qF "evil.command" "$e2e/dmg-extra.out"'
   rm -f "$e2e/work/dmg-ok/evil.command" "$e2e/work/dmg-ok/Applications"
   ln -s /tmp "$e2e/work/dmg-ok/Applications"
   dmg_link_rc=0
-  python3 "$here/macos-detached-sig.py" verify-dmg-layout "$e2e/work/dmg-ok" "$e2e/work/signed-app/Dash Wallet.app" > "$e2e/dmg-link.out" 2>&1 || dmg_link_rc=$?
+  python3 "$here/macos-detached-sig.py" verify-dmg-layout "$e2e/work/dmg-ok" "$e2e/work/signed-app/DashPay Desktop.app" > "$e2e/dmg-link.out" 2>&1 || dmg_link_rc=$?
   check "H2: verify-dmg-layout refuses Applications symlink not pointing to /Applications" \
     '[[ $dmg_link_rc -ne 0 ]] && grep -qF "/Applications" "$e2e/dmg-link.out"'
 
@@ -1646,7 +1646,7 @@ PY
     "${attach_base[@]}" --win-leaf-hash "sha256:0000000000000000000000000000000000000000000000000000000000000000" --out-dir "$e2e/attached-badleaf"
 
   cp -R "$e2e/sigs" "$e2e/sigs-otherwin"
-  cp "$e2e/work/other.exe.pem" "$e2e/sigs-otherwin/win/dash-wallet-0.1.0-windows-x64-setup.exe.pem"
+  cp "$e2e/work/other.exe.pem" "$e2e/sigs-otherwin/win/dashpay-desktop-0.1.0-windows-x64-setup.exe.pem"
   expect_attach_fail \
     "M4: release-attach refuses Windows .pem detached signature taken from another executable" \
     "Failed|mismatch|digest|invalid" "$e2e/attach-otherwin.out" \
@@ -1658,7 +1658,7 @@ PY
   signer_rc=0
   PATH="$attach_path" "$here/release-attach.sh" "${attach_base[@]}" "${signer_ids[@]}" --out-dir "$e2e/attached-signer" > "$e2e/attach-signer.out" 2>&1 || signer_rc=$?
   check "windows_signer: release-attach accepts the signer with the pinned organization and EKU, and records it with the leaf it used" \
-    '[[ $signer_rc -eq 0 ]] && jq -e --arg leaf "$e2e_leaf" ".windows_leaf_sha256 == \$leaf and .windows_signer == {organization: \"Dash Core Test Org, Inc.\", eku: \"1.3.6.1.4.1.311.97.11.22.33.44\"}" "$e2e/attached-signer/signed-manifest.json" >/dev/null && cmp -s "$e2e/attached/dist/dash-wallet-0.1.0-windows-x64-setup.exe" "$e2e/attached-signer/dist/dash-wallet-0.1.0-windows-x64-setup.exe"'
+    '[[ $signer_rc -eq 0 ]] && jq -e --arg leaf "$e2e_leaf" ".windows_leaf_sha256 == \$leaf and .windows_signer == {organization: \"Dash Core Test Org, Inc.\", eku: \"1.3.6.1.4.1.311.97.11.22.33.44\"}" "$e2e/attached-signer/signed-manifest.json" >/dev/null && cmp -s "$e2e/attached/dist/dashpay-desktop-0.1.0-windows-x64-setup.exe" "$e2e/attached-signer/dist/dashpay-desktop-0.1.0-windows-x64-setup.exe"'
   if [[ $signer_rc -ne 0 ]]; then cat "$e2e/attach-signer.out" >&2 || true; fi
   check "windows_signer: a manifest of the leaf-hash pin carries no windows_signer" \
     'jq -e "has(\"windows_signer\") | not" "$e2e/attached/signed-manifest.json" >/dev/null'
@@ -1686,7 +1686,7 @@ PY
       "${attach_base[@]}" "${signer_ids[@]}" --win-signer-eku "$shared_eku" --out-dir "$e2e/attached-signer-shared"
   done
   cp -R "$e2e/sigs" "$e2e/sigs-impostor"
-  cp "$e2e/work/impostor.exe.pem" "$e2e/sigs-impostor/win/dash-wallet-0.1.0-windows-x64-setup.exe.pem"
+  cp "$e2e/work/impostor.exe.pem" "$e2e/sigs-impostor/win/dashpay-desktop-0.1.0-windows-x64-setup.exe.pem"
   impostor_leaf=$(python3 "$here/windows-signer-leaf.py" "$e2e/work/impostor.exe.pem" "Dash Core Test Org, Inc." 1.3.6.1.4.1.311.97.11.22.33.44 2>/dev/null || true)
   check "windows_signer: an impostor's certificate carries the pinned organization and EKU (the case the next check refuses)" \
     '[[ "$impostor_leaf" =~ ^sha256:[0-9a-f]{64}$ && "$impostor_leaf" != "$e2e_leaf" ]]'
@@ -1706,7 +1706,7 @@ PY
     "${signer_prod[@]}" "${signer_ids[@]}" --out-dir "$e2e/attached-signer-nots"
   check "windows_signer: osslsigncode itself accepted that signature, so the timestamp check is what refused it" \
     'grep -qx "Timestamp is not available" "$e2e/attach-signer-nots.out" && grep -qx "Signature verification: ok" "$e2e/attach-signer-nots.out" && [[ ! -e "$e2e/attached-signer-nots/signed-manifest.json" ]]'
-  wv_exe="$e2e/attached/dist/dash-wallet-0.1.0-windows-x64-setup.exe"
+  wv_exe="$e2e/attached/dist/dashpay-desktop-0.1.0-windows-x64-setup.exe"
   wv() { # wv <args>: windows-verify-pinned.sh on the attached installer; sets $wv_rc, output in $e2e/wv.out
     wv_rc=0
     "$here/windows-verify-pinned.sh" --exe "$wv_exe" "$@" > "$e2e/wv.out" 2>&1 || wv_rc=$?
@@ -1741,7 +1741,7 @@ PY
   done
   check "windows-verify-pinned: the pinned signer's own second place is named as the reason" \
     'grep -q "carries more than one signature" "$e2e/wv.out"'
-  wv_exe="$e2e/attached/dist/dash-wallet-0.1.0-windows-x64-setup.exe"
+  wv_exe="$e2e/attached/dist/dashpay-desktop-0.1.0-windows-x64-setup.exe"
   wv --signer-org "Dash Core Test Org, Inc." --signer-eku 1.3.6.1.5.5.7.3.3 --ca-file "$e2e/work/win.crt" --skip-chain-verify
   check "windows-verify-pinned: refuses Code Signing itself as the identity EKU" \
     '[[ $wv_rc -ne 0 ]] && grep -q "must be the identity.s own EKU" "$e2e/wv.out"'
@@ -1770,7 +1770,7 @@ PY
   wv --leaf-hash "$e2e_leaf" --ca-file "$e2e/work/win.crt" --tsa-ca-file "$e2e/work/tsa.crt"
   check "windows-verify-pinned: under the leaf-hash pin, a timestamp from an authority outside the trusted roots is refused" \
     '[[ $wv_rc -ne 0 ]] && grep -qE "its timestamp does not verify under $e2e/work/tsa.crt|osslsigncode verify failed" "$e2e/wv.out" && ! grep -q "is signed by the pinned signer" "$e2e/wv.out"'
-  wv_exe="$e2e/attached/dist/dash-wallet-0.1.0-windows-x64-setup.exe"
+  wv_exe="$e2e/attached/dist/dashpay-desktop-0.1.0-windows-x64-setup.exe"
   yk_prod=()
   for a in "${attach_base[@]}"; do
     [[ "$a" == --skip-win-chain-verify ]] || yk_prod+=("$a")
@@ -1796,7 +1796,7 @@ PY
     "windows_signer needs --win-ca-file" "$e2e/attach-signer-noca.out" \
     "${signer_noca[@]}" "${signer_ids[@]}" --out-dir "$e2e/attached-signer-noca"
   cp -R "$e2e/sigs" "$e2e/sigs-planted"
-  cp "$e2e/work/planted.exe.pem" "$e2e/sigs-planted/win/dash-wallet-0.1.0-windows-x64-setup.exe.pem"
+  cp "$e2e/work/planted.exe.pem" "$e2e/sigs-planted/win/dashpay-desktop-0.1.0-windows-x64-setup.exe.pem"
   planted_leaf=$(python3 "$here/windows-signer-leaf.py" "$e2e/work/planted.exe.pem" "Dash Core Test Org, Inc." 1.3.6.1.4.1.311.97.11.22.33.44 2>/dev/null || true)
   check "windows_signer: the pinned publisher's certificate is found in another signer's signature (the case the next check refuses)" \
     '[[ "$planted_leaf" == "$e2e_leaf" ]]'
@@ -1809,9 +1809,9 @@ PY
 
   # unpack-signatures.py: what release-sign.yml's signing job hands to the publish job
   up=$e2e/unpack
-  mkdir -p "$up/src/sigs/osx/Dash Wallet.app" "$up/src/sigs/win" "$up/out-ok" "$up/out-link" "$up/out-outside" "$up/out-dotdot" "$up/src-outside/other"
+  mkdir -p "$up/src/sigs/osx/DashPay Desktop.app" "$up/src/sigs/win" "$up/out-ok" "$up/out-link" "$up/out-outside" "$up/out-dotdot" "$up/src-outside/other"
   echo sums > "$up/src/sigs/unsigned.SHA256SUMS"
-  echo m > "$up/src/sigs/osx/Dash Wallet.app/manifest.json"
+  echo m > "$up/src/sigs/osx/DashPay Desktop.app/manifest.json"
   echo p > "$up/src/sigs/win/setup.exe.pem"
   tar -cf "$up/ok.tar" -C "$up/src" sigs
   up_rc=0
@@ -1873,7 +1873,7 @@ PY
 
   # Signed release candidate (docs/release/RC-SIGNING.md): attach, verify and publish a candidate with no updater feed
   rc_attach_base=("${attach_base[@]}" --version 0.1.0-rc.1 --unsigned-dir "$e2e/rc-unsigned"
-    --sigs-dir "$e2e/rc-sigs" --signed-dmg "$e2e/work/dash-wallet-0.1.0-rc.1-macos-universal.dmg")
+    --sigs-dir "$e2e/rc-sigs" --signed-dmg "$e2e/work/dashpay-desktop-0.1.0-rc.1-macos-universal.dmg")
   rc_attach_rc=0
   PATH="$attach_path" "$here/release-attach.sh" "${rc_attach_base[@]}" --out-dir "$e2e/rc-attached" > "$e2e/rc-attach.out" 2>&1 || rc_attach_rc=$?
   check "signed RC: release-attach verifies the candidate's Windows+macOS sigs and PGP over 7 files; 9-file manifest, empty feed" \
@@ -1962,7 +1962,7 @@ PY
   # fetch-windows-signature.sh: release-sign.yml takes the YubiKey's signature from one commit on this
   # repository's branch detached-sigs/<tag>, as blobs, into a job that later holds keys
   fw=$e2e/fetch-win
-  fw_exe=dash-wallet-0.1.0-rc.1-windows-x64-setup.exe
+  fw_exe=dashpay-desktop-0.1.0-rc.1-windows-x64-setup.exe
   mkdir -p "$fw/repo"
   fw_git() { git -C "$fw/repo" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c init.defaultBranch=main "$@"; }
   fw_commit() { # fw_commit <branch>: commit the work tree on a fresh branch; prints its hash
@@ -2289,15 +2289,15 @@ FGH
     "$here/../release/fetch-unsigned.sh" --tag v0.1.0-rc.1 --tag-sha "$fu_sha" --run-id 555 --repo o/r \
     --unsigned-dir "$fu/rc-out" --sigs-dir "$fu/rc-sigs" > "$fu/rc.out" 2>&1 || fu_rc=$?
   check "signed RC: fetch-unsigned.sh fetches and verifies a candidate tag's unsigned build" \
-    '[[ $fu_rc -eq 0 && -f "$fu/rc-out/dash-wallet-0.1.0-rc.1-macos-unsigned.tar.gz" && -f "$fu/rc-sigs/unsigned.SHA256SUMS" ]]'
+    '[[ $fu_rc -eq 0 && -f "$fu/rc-out/dashpay-desktop-0.1.0-rc.1-macos-unsigned.tar.gz" && -f "$fu/rc-sigs/unsigned.SHA256SUMS" ]]'
   sc=$e2e/sign-checksums-rc
   mkdir -p "$sc/dist" "$sc/sigs"
   cp "$e2e/rc-unsigned/unsigned.SHA256SUMS" "$sc/sigs/"
   for s in linux-x86_64.AppImage linux-amd64.deb linux-x86_64.flatpak sbom-rust.cdx.json sbom-npm.cdx.json; do
-    cp "$e2e/rc-unsigned/dash-wallet-0.1.0-rc.1-$s" "$sc/dist/"
+    cp "$e2e/rc-unsigned/dashpay-desktop-0.1.0-rc.1-$s" "$sc/dist/"
   done
-  cp "$e2e/work/dash-wallet-0.1.0-rc.1-macos-universal.dmg" "$sc/dist/"
-  cp "$e2e/work/dash-wallet-0.1.0-windows-x64-setup.exe" "$sc/dist/dash-wallet-0.1.0-rc.1-windows-x64-setup.exe"
+  cp "$e2e/work/dashpay-desktop-0.1.0-rc.1-macos-universal.dmg" "$sc/dist/"
+  cp "$e2e/work/dashpay-desktop-0.1.0-windows-x64-setup.exe" "$sc/dist/dashpay-desktop-0.1.0-rc.1-windows-x64-setup.exe"
   sc_gpg=$(umask 077 && mktemp -d /tmp/dwsc.XXXXXX)
   sc_rc=0
   GNUPGHOME=$sc_gpg gpg --batch --passphrase '' --quick-generate-key "RC checksums test <rc@example.com>" ed25519 sign never > /dev/null 2>&1 &&
@@ -2380,9 +2380,9 @@ FGH
   cp "$e2e/unsigned"/* "$l3/unsigned/"
   cp "$e2e/unsigned/unsigned.SHA256SUMS" "$l3/sigs/unsigned.SHA256SUMS"
   cp "$e2e/unsigned"/* "$l3/dist/"
-  cp "$e2e/work/dash-wallet-0.1.0-macos-universal.app.tar.gz" "$l3/feed/"
-  printf 'tampered' >> "$l3/unsigned/dash-wallet-0.1.0-windows-x64-setup.exe"
-  printf 'tampered' >> "$l3/dist/dash-wallet-0.1.0-linux-x86_64.AppImage"
+  cp "$e2e/work/dashpay-desktop-0.1.0-macos-universal.app.tar.gz" "$l3/feed/"
+  printf 'tampered' >> "$l3/unsigned/dashpay-desktop-0.1.0-windows-x64-setup.exe"
+  printf 'tampered' >> "$l3/dist/dashpay-desktop-0.1.0-linux-x86_64.AppImage"
   touch "$l3/dummy-mod" "$l3/dummy-key"
   sw_rc=0
   "$here/../release/sign-windows.sh" --version 0.1.0 --unsigned-dir "$l3/unsigned" --sigs-dir "$l3/sigs" --out-dir "$l3/out" \
@@ -2392,7 +2392,7 @@ FGH
   # sign-windows.sh with a cloud-held key: a stand-in `java` signs as jsign would, with the test certificate
   js=$e2e/jsign
   mkdir -p "$js/bin" "$js/unsigned" "$js/sigs" "$js/out"
-  cp "$e2e/unsigned/dash-wallet-0.1.0-windows-x64-setup.exe" "$e2e/unsigned/unsigned.SHA256SUMS" "$js/unsigned/"
+  cp "$e2e/unsigned/dashpay-desktop-0.1.0-windows-x64-setup.exe" "$e2e/unsigned/unsigned.SHA256SUMS" "$js/unsigned/"
   : > "$js/jsign.jar"
   cat > "$js/bin/java" <<JV
 #!/usr/bin/env bash
@@ -2410,7 +2410,7 @@ JV
   js_rc=0
   PATH="$js/bin:$PATH" JS_TOKEN=test-token "$here/../release/sign-windows.sh" "${js_args[@]}" --ca-file "$e2e/work/win-and-tsa.pem" > "$js/out.log" 2>&1 || js_rc=$?
   check "sign-windows --jsign-jar: signs through jsign, detaches the signature and re-attaches it to the same bytes" \
-    '[[ $js_rc -eq 0 && -s "$js/sigs/win/dash-wallet-0.1.0-windows-x64-setup.exe.pem" && -s "$js/out/dist/dash-wallet-0.1.0-windows-x64-setup.exe" ]] && grep -q "sign-windows: done" "$js/out.log"'
+    '[[ $js_rc -eq 0 && -s "$js/sigs/win/dashpay-desktop-0.1.0-windows-x64-setup.exe.pem" && -s "$js/out/dist/dashpay-desktop-0.1.0-windows-x64-setup.exe" ]] && grep -q "sign-windows: done" "$js/out.log"'
   if [[ $js_rc -ne 0 ]]; then cat "$js/out.log" >&2 || true; fi
   js_rc=0
   rm -rf "$js/sigs/win" "$js/out"
@@ -2445,7 +2445,7 @@ JV
   check "L3: sign-checksums.sh refuses unchanged CI artifact modified since fetch before PGP signing" \
     '[[ $sc_rc -ne 0 ]] && grep -q "changed since fetch" "$l3/sc.out"'
   if [[ "$(uname -s)" == Darwin ]]; then
-    printf 'tampered' >> "$l3/unsigned/dash-wallet-0.1.0-macos-unsigned.tar.gz"
+    printf 'tampered' >> "$l3/unsigned/dashpay-desktop-0.1.0-macos-unsigned.tar.gz"
     sm_rc=0
     "$here/../release/sign-macos.sh" --version 0.1.0 --unsigned-dir "$l3/unsigned" --sigs-dir "$l3/sigs" --out-dir "$l3/out" \
       --identity "Developer ID Application: Test" --notary-profile "test" > "$l3/sm.out" 2>&1 || sm_rc=$?

@@ -22,7 +22,7 @@ use crate::{DashNetwork, EngineError, NetworkSession, WalletId};
 /// Version of this engine (`CARGO_PKG_VERSION`).
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The user agent the SPV client announces to peers.
-pub const USER_AGENT: &str = concat!("/dashwallet-desktop:", env!("CARGO_PKG_VERSION"), "/");
+pub const USER_AGENT: &str = concat!("/dashpay-desktop:", env!("CARGO_PKG_VERSION"), "/");
 /// File that exists while a session is open; found at open, it means the
 /// previous session did not close cleanly.
 pub(crate) const SESSION_MARKER: &str = ".session-open";
