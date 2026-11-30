@@ -1,20 +1,101 @@
 import { expect, test, type Page } from "@playwright/test";
 import { IDENTITY } from "../src/fixture/dashpay";
+import { marketplaceWorld } from "../src/fixture/marketplace";
 import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
-// The username marketplace's trade controls on the fixture: buy a listed name, list, reprice and
-// delist one of the wallet's own, and give one to another DashPay user, each under the passphrase
-// sheet; the refusals stay in their sheet in plain words.
+// The username marketplace on the fixture: names for sale lead, cheapest first, and the rest show
+// in a search or under All names; its trade controls buy a listed name, list, reprice and delist one
+// of the wallet's own, and give one to another DashPay user, each under the passphrase sheet; the
+// refusals stay in their sheet in plain words.
 
-async function openName(page: Page, label: string, theme: Theme = "light") {
+const FOR_SALE = ["moon", "bob-shop", "dash-dev", "alice-art", "coffee", "pizza", "vault", "satoshi"];
+
+const cardsIn = (page: Page, list: string) =>
+  page.getByTestId(list).getByRole("button").evaluateAll((cards) => cards.map((c) => c.getAttribute("data-testid")!.replace("marketplace-name-", "")));
+
+async function openMarketplace(page: Page, theme: Theme = "light") {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("dashpay-registered", theme));
   await page.getByTestId("sidebar-marketplace").click();
+  await expect(page.getByTestId("marketplace-check")).toHaveText("All 25 names checked.");
+  return errors;
+}
+
+/** Opens `label` under All names, where every name shows whether or not it has a price. */
+async function openName(page: Page, label: string, theme: Theme = "light") {
+  const errors = await openMarketplace(page, theme);
+  await page.getByTestId("marketplace-view-all").click();
   await page.getByTestId(`marketplace-name-${label}`).click();
   await expect(page.getByTestId("marketplace-detail")).toContainText(label);
   return errors;
 }
+
+for (const theme of THEMES) {
+  test(`marketplace ${theme}: names for sale lead, cheapest first; All names and a search add the rest; 0 serious axe issues`, async ({ page }) => {
+    const errors = await openMarketplace(page, theme);
+    expect(await cardsIn(page, "marketplace-for-sale")).toEqual(FOR_SALE);
+    await expect(page.getByTestId("marketplace-not-for-sale")).toHaveCount(0);
+    await expect(page.getByTestId("marketplace-name-moon")).toContainText("0.25 tDASH");
+    await expect(page.getByTestId("marketplace-name-alice-art")).toContainText("Yours");
+    await fontsReady(page);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+
+    await page.getByTestId("marketplace-view-all").click();
+    expect(await cardsIn(page, "marketplace-for-sale")).toEqual(FOR_SALE);
+    expect((await cardsIn(page, "marketplace-not-for-sale")).slice(0, 2)).toEqual(["000", "0000"]);
+    await expect(page.getByTestId("marketplace-not-for-sale").getByRole("button")).toHaveCount(17);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+
+    // A search lists every match, those for sale first; the view switch waits for it to clear.
+    await page.getByTestId("marketplace-view-forSale").click();
+    await page.getByTestId("marketplace-search").fill("da");
+    await expect(page.getByTestId("marketplace-view")).toHaveCount(0);
+    await expect(page.getByTestId("marketplace-not-for-sale").getByRole("button")).toHaveCount(1);
+    expect(await cardsIn(page, "marketplace-for-sale")).toEqual(["dash-dev"]);
+    expect(await cardsIn(page, "marketplace-not-for-sale")).toEqual(["dash-fan"]);
+    await page.getByTestId("marketplace-search").fill("zzq");
+    await expect(page.getByTestId("marketplace-no-match")).toContainText("No usernames match “zzq”");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await page.getByTestId("marketplace-search").press("Escape");
+    await expect(page.getByTestId("marketplace-view")).toBeVisible();
+    expect(await cardsIn(page, "marketplace-for-sale")).toEqual(FOR_SALE);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("with no name for sale, the marketplace says so and offers all names", async ({ page }) => {
+  const world = marketplaceWorld();
+  const unpriced = { ...world, names: world.names.map((n) => ({ ...n, price: null })) };
+  await page.goto(fixtureUrl("dashpay-registered", "light"));
+  await page.getByTestId("sidebar-marketplace").waitFor();
+  await page.evaluate((w) => void (window.__dwFixture!.world.marketplace = w), unpriced);
+  await page.getByTestId("sidebar-marketplace").click();
+  await expect(page.getByTestId("marketplace-none-for-sale")).toContainText("No username has a price right now.");
+  await fontsReady(page);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  await page.getByTestId("marketplace-show-all").click();
+  await expect(page.getByTestId("marketplace-not-for-sale").getByRole("button")).toHaveCount(25);
+  await expect(page.getByTestId("marketplace-for-sale")).toHaveCount(0);
+});
+
+test("a chosen name's pane sits beside the names in a wide window and takes their place in a small one", async ({ page }) => {
+  await openMarketplace(page);
+  await page.getByTestId("marketplace-name-bob-shop").click();
+  await expect(page.getByTestId("marketplace-name-moon")).toBeVisible();
+  await expect(page.getByTestId("marketplace-back")).toBeHidden();
+  await page.getByTestId("marketplace-close").click();
+  await expect(page.getByTestId("marketplace-detail")).toHaveCount(0);
+
+  await page.setViewportSize({ width: 900, height: 640 });
+  await page.getByTestId("marketplace-name-bob-shop").click();
+  await expect(page.getByTestId("marketplace-detail")).toContainText("bob-shop");
+  await expect(page.getByTestId("marketplace-names")).toBeHidden();
+  await expect(page.getByTestId("marketplace-close")).toBeHidden();
+  await page.getByTestId("marketplace-back").click();
+  await expect(page.getByTestId("marketplace-detail")).toHaveCount(0);
+  await expect(page.getByTestId("marketplace-name-bob-shop")).toBeVisible();
+});
 
 for (const theme of THEMES) {
   test(`marketplace ${theme}: another identity's listed name offers Buy, an own name List, Remove and Transfer; 0 serious axe issues`, async ({ page }) => {
