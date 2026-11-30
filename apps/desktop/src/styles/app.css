@@ -7420,16 +7420,10 @@ button.bell-row-open:focus-visible {
   opacity: 0.55;
 }
 
-.sh-choice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-s);
-  padding: var(--dw-space-m);
-  margin-bottom: var(--dw-space-m);
-}
-
-.sh-choice h3 {
-  margin: 0;
+/* A choice that's off, with its reason: the radio and title dim; the reason stays readable. */
+.mg-choice.is-off > input,
+.mg-choice.is-off strong {
+  opacity: 0.55;
 }
 
 .sh-stages {
@@ -8124,10 +8118,31 @@ button.bell-row-open:focus-visible {
   gap: var(--dw-space-s);
 }
 
-/* Username marketplace: the names on the left, the chosen name's pane on the right. */
+/* Username marketplace: the names fill the page as cards, names with a price first. The chosen
+   name's pane sits beside the cards when both fit, and takes their place when not. */
 .marketplace-layout {
+  container: marketplace / inline-size;
+}
+
+/* A scrollbar coming and going must not move the container across the pane's breakpoint. */
+.page:has(.marketplace-layout) {
+  scrollbar-gutter: stable;
+}
+
+.marketplace-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-m);
+  margin-bottom: var(--dw-space-l);
+}
+
+.marketplace-toolbar .search-field {
+  flex: 1;
+}
+
+.marketplace-body {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: var(--dw-space-l);
 }
@@ -8135,75 +8150,133 @@ button.bell-row-open:focus-visible {
 .marketplace-list {
   display: flex;
   flex-direction: column;
-  row-gap: var(--dw-space-stack);
+  row-gap: var(--dw-space-l);
   min-width: 0;
 }
 
-.marketplace-search-input {
-  box-sizing: border-box;
-  inline-size: 100%;
-  padding: var(--dw-space-sm) var(--dw-space-m);
-  border: 1px solid var(--dw-role-field-stroke);
-  border-radius: var(--dw-radius-text-field);
-  background: var(--dw-role-field-fill);
-  color: var(--dw-role-text-primary);
-  font-family: inherit;
-  font-size: var(--dw-type-body-size);
-  line-height: var(--dw-type-body-line);
-}
-
-.marketplace-names {
+.marketplace-section {
   display: flex;
   flex-direction: column;
+  row-gap: var(--dw-space-s);
+}
+
+.marketplace-section .history-title {
+  margin: 0;
+}
+
+.marketplace-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--dw-space-m);
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.marketplace-grid.is-compact {
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: var(--dw-space-s);
+}
+
+.marketplace-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+  inline-size: 100%;
+  block-size: 100%;
+  padding: var(--dw-space-m) var(--dw-space-l);
   border: var(--dw-border-card);
   border-radius: var(--dw-radius-card);
   background: var(--dw-role-card);
   box-shadow: var(--dw-shadow-card);
-  overflow: hidden;
-}
-
-.marketplace-names > li + li {
-  border-top: 1px solid var(--dw-role-separator);
-}
-
-.marketplace-name-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--dw-space-m);
-  inline-size: 100%;
-  padding: var(--dw-space-sm) var(--dw-space-l);
-  border: 0;
-  background: transparent;
   color: var(--dw-role-text-primary);
   font: inherit;
   text-align: start;
   cursor: pointer;
 }
 
-.marketplace-name-row.is-selected {
-  background: var(--dw-role-accent-tint);
+.marketplace-card.is-unpriced {
+  gap: var(--dw-space-xxxs);
+  padding: var(--dw-space-sm) var(--dw-space-m);
+  box-shadow: none;
 }
 
-.marketplace-name-label {
+/* A box shadow, so the focus ring still shows on the chosen card. */
+.marketplace-card.is-selected {
+  box-shadow: inset 0 0 0 2px var(--dw-role-accent);
+  background: color-mix(in srgb, var(--dw-role-accent) 6%, var(--dw-role-card));
+}
+
+.marketplace-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  inline-size: 100%;
+  min-width: 0;
+}
+
+.marketplace-card-label {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
-.marketplace-name-price,
-.marketplace-name-not-for-sale {
-  flex-shrink: 0;
+.marketplace-card-yours {
+  flex: none;
+}
+
+.marketplace-card-price {
+  font-size: var(--dw-type-title3-medium-size);
+  font-weight: var(--dw-type-title3-weight);
+  line-height: var(--dw-type-title3-line);
+  font-variant-numeric: tabular-nums;
+}
+
+.marketplace-card-note {
+  color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
 }
 
-.marketplace-name-not-for-sale {
+.marketplace-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-xs) var(--dw-space-m);
+}
+
+.marketplace-check p {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  margin: 0;
   color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.marketplace-why {
+  max-width: 72ch;
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.marketplace-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+}
+
+.marketplace-back {
+  align-self: flex-start;
 }
 
 .marketplace-detail {
@@ -8283,7 +8356,23 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-secondary);
 }
 
-@media (max-width: 900px) {
-  .marketplace-layout { grid-template-columns: minmax(0, 1fr); }
-  .marketplace-detail { position: static; }
+@container marketplace (inline-size >= 960px) {
+  .marketplace-body.has-detail {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+  }
+
+  .marketplace-back {
+    display: none;
+  }
+}
+
+@container marketplace (inline-size < 960px) {
+  .marketplace-body.has-detail .marketplace-list,
+  .marketplace-close {
+    display: none;
+  }
+
+  .marketplace-detail {
+    position: static;
+  }
 }

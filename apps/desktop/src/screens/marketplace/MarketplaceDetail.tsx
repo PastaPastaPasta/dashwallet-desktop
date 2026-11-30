@@ -150,6 +150,7 @@ export function MarketplaceDetail({
   identity,
   identityPending,
   trade,
+  onClose,
 }: {
   walletId: string;
   network: NetworkInfo;
@@ -157,6 +158,8 @@ export function MarketplaceDetail({
   identity: string | null;
   identityPending: boolean;
   trade: MarketplaceTrade | null;
+  /** Back to the names: the pane closes. */
+  onClose: () => void;
 }) {
   const t = useT();
   const fmt = useDisplay(network);
@@ -165,7 +168,15 @@ export function MarketplaceDetail({
 
   return (
     <aside className="marketplace-detail" data-testid="marketplace-detail">
-      <h2 className="marketplace-detail-label">{name.label}</h2>
+      <DashButton variant="plainBlue" size="small" className="marketplace-back" onClick={onClose} data-testid="marketplace-back">
+        {t("marketplace.back")}
+      </DashButton>
+      <div className="marketplace-detail-head">
+        <h2 className="marketplace-detail-label">{name.label}</h2>
+        <DashButton variant="plainBlue" size="small" className="marketplace-close" onClick={onClose} data-testid="marketplace-close">
+          {t("marketplace.close")}
+        </DashButton>
+      </div>
       <dl className="marketplace-detail-fields">
         <dt>{t("marketplace.detail.owner")}</dt>
         <dd className="mono">{name.ownerId}</dd>

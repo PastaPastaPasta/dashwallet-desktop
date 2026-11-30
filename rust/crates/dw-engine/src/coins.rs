@@ -267,7 +267,7 @@ pub(crate) struct CoinSnapshot {
     pub height: u32,
     pub coins: Vec<WalletCoin>,
     /// Full exclusion map before unlisted reasons (`ForkKeptLock`,
-    /// `RescanHold`) are pruned from `coins`.
+    /// `RescanHold`, `Defeated`) are pruned from `coins`.
     pub excluded: crate::withhold::Exclusions,
 }
 
@@ -1071,13 +1071,18 @@ impl NetworkSession {
         fence: &CoinFence,
         snapshot: &CoinSnapshot,
     ) -> Result<(), EngineError> {
-        // A coin waiting for its rescan is not in the snapshot at all.
+        // A coin waiting for its rescan, or of a payment a ChainLock beat,
+        // is not in the snapshot at all.
+        let defeated = (snapshot.excluded.iter())
+            .filter(|(_, r)| **r == crate::withhold::ExclusionReason::Defeated)
+            .map(|(o, _)| *o);
         let denoms: Vec<OutPoint> = snapshot
             .coins
             .iter()
             .filter(|c| c.send_account && (c.counted_denomination || c.excluded.is_some()))
             .map(|c| c.utxo.outpoint)
             .chain(self.hub.rescan_held(&fence.wallet))
+            .chain(defeated)
             .collect();
         let wm = self.manager()?.wallet_manager_arc();
         let locked: Vec<OutPoint> = {
