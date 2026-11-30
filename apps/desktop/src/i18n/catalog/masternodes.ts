@@ -1142,14 +1142,31 @@ export const masternodes = {
   /** Shared masternodes (MG-10 §2, MG-10b S5). Coins, debit and fee lines are funds copy. */
   shared: {
     title: "Shared masternode",
-    intro:
-      "Two to eight people fund one masternode together and split its payouts by share. One person coordinates; everyone else pastes what they receive and copies back a reply. Nothing reaches the network until the coordinator sends the registration.",
-    startTitle: "Start one",
-    startText: "You enter who takes part, each share and the masternode's settings, then send everyone the same invitation.",
-    startButton: "Start a shared masternode",
     headerButton: "Shared masternode…",
-    joinTitle: "Join or continue",
-    joinText: "Paste an invitation, locked terms, a signing request or a reply you received, or open the file someone sent you.",
+    /** The Start or join wizard (`sh-start`): one question per step. */
+    landing: {
+      steps: { choose: "Start or join", terms: "Terms", invitation: "Message" },
+      headings: { choose: "What would you like to do?", terms: "How sharing works", invitation: "Add the message" },
+      start: "Start one",
+      startText: "Set the shares and invite the others.",
+      /** Why Start one is off. It names starting only: Join's own lines say what Join still does. */
+      startOff: {
+        mainnet: "This version can start a shared masternode on test networks only.",
+        v24: "Starting one waits until this wallet has seen evidence that v24 is active on {network}.",
+      },
+      join: "Join or continue",
+      joinText: "Paste any shared-masternode message someone sent you: an invitation, a reply, a signing request, a dissolve-together or key-change message, or a standby file.",
+      /** Under Join where joining is refused (the engine refuses it on mainnet and before v24; on mainnet the
+       * session sheet's Join is off too): the message is still read and saved. */
+      joinOff: {
+        mainnet: "On mainnet, this version reads these messages but can't join a shared masternode yet.",
+        v24: "Joining waits until this wallet has seen evidence that v24 is active on {network}.",
+      },
+      /** A watch-only wallet: both choices are off, said once above them. */
+      watchOnly: "A watch-only wallet can't start or join a shared masternode. Open the wallet that holds its keys.",
+      /** The last step, above the paste box, whose label names the standby file's line. */
+      messageText: "Any shared-masternode message goes here: an invitation, a reply, a signing request, or a dissolve-together or key-change message.",
+    },
     pasteLabel: "Paste the message you received, or one transaction line from a standby file",
     readPasted: "Read message",
     openFile: "Open file…",
@@ -1176,7 +1193,7 @@ export const masternodes = {
     },
     /** On mainnet, where a sign or send row would be. */
     mainnetSignNote: "This version can't sign or send a shared masternode registration on mainnet yet.",
-    /** On mainnet, beside a disabled Start, Join, Lock, Approve, Change fee or Unlock. */
+    /** On mainnet, in a session sheet beside a disabled Join, Lock, Approve, Change fee or Unlock. */
     mainnetOff: "This version can set up and join shared masternodes on test networks only.",
     /** A session's row: its code, then what it is waiting for. */
     sessionRow: "Session {code}",
@@ -1189,10 +1206,7 @@ export const masternodes = {
       discard: "Discard",
     },
     role: { coordinator: "you coordinate", participant: "you take part" },
-    /** Q9: v24 not yet seen on this network. */
-    capabilityUnknown: "This wallet hasn't yet seen evidence that v24 is active on {network}. Shared masternodes become available once it has.",
     evonodeOff: "Shared evonodes need a later network upgrade, not active on this network yet.",
-    watchOnly: "A watch-only wallet can't take part in a shared masternode.",
     /** A maintenance or standby import this version can't open yet (D14). */
     savedReadOnly: "Saved in this wallet. This version can't open key changes or dissolutions yet.",
     standbySaved: "Saved in this wallet.",

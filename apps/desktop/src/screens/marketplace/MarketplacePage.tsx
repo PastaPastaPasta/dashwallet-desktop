@@ -1,103 +1,277 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { MarketplaceName } from "../../api/generated/MarketplaceName";
 import { creditsToDuffs } from "../../api/pending";
 import { errorMessage } from "../../api/backend";
 import { keys, mainIdentityOf, useBackend } from "../../api/queries";
-import { DashButton } from "../../components/basics";
+import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
+import { initials } from "../../contacts/model";
 import { useMarketplaceSearch, useMarketplaceTrade } from "../../dashpay/marketplace";
+import { CHECK_STEP, checkState, isSearch, marketplaceList, readsOn, type CheckState, type MarketplaceView } from "../../dashpay/marketplaceList";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
+import { Avatar } from "../contacts/Avatar";
 import { Page } from "../Routes";
 import { MarketplaceDetail } from "./MarketplaceDetail";
 
-function PriceLabel({ credits, network }: { credits: string; network: NetworkInfo }) {
+function NameCard({ name, network, selected, yours, onSelect }: { name: MarketplaceName; network: NetworkInfo; selected: boolean; yours: boolean; onSelect: () => void }) {
+  const t = useT();
   const fmt = useDisplay(network);
-  return <>{fmt.compact(creditsToDuffs(credits))} {fmt.name}</>;
+  const priced = name.price !== null;
+  return (
+    <li>
+      <button
+        type="button"
+        className={`marketplace-card${priced ? "" : " is-unpriced"}${selected ? " is-selected" : ""}`}
+        aria-current={selected || undefined}
+        data-testid={`marketplace-name-${name.normalizedLabel}`}
+        onClick={onSelect}
+      >
+        <span className="marketplace-card-head">
+          {priced && <Avatar letters={initials(name.label)} />}
+          <span className="marketplace-card-label">{name.label}</span>
+          {yours && <span className="chip chip-neutral marketplace-card-yours">{t("marketplace.yours")}</span>}
+        </span>
+        {priced ? (
+          <span className="marketplace-card-price">
+            {fmt.compact(creditsToDuffs(name.price!))} {fmt.name}
+          </span>
+        ) : (
+          <span className="marketplace-card-note">{t("marketplace.notForSale")}</span>
+        )}
+      </button>
+    </li>
+  );
+}
+
+/** How far the reads are. The live region stays put and is busy while reading, so a screen reader
+ * hears where the reads stopped, not every page. */
+function CheckLine({ state, checked, reached, quiet, onMore }: { state: CheckState; checked: number; reached: string | null; quiet: boolean; onMore: () => void }) {
+  const t = useT();
+  return (
+    <div className="marketplace-check" data-testid="marketplace-check">
+      <p role="status" aria-busy={state === "checking"} data-state={state}>
+        {state === "checking" && <span className="spinner" aria-hidden="true" />}
+        {quiet
+          ? null
+          : state === "checking"
+            ? t("marketplace.check.checking", { count: checked })
+            : state === "paused"
+              ? t("marketplace.check.paused", { count: checked, reached: reached ?? "" })
+              : t("marketplace.check.done", { count: checked })}
+      </p>
+      {state === "paused" && (
+        <DashButton variant="plainBlue" size="small" onClick={onMore} data-testid="marketplace-check-more">
+          {t("marketplace.check.more")}
+        </DashButton>
+      )}
+    </div>
+  );
 }
 
 export function MarketplacePage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const t = useT();
   const b = useBackend();
   const [prefix, setPrefix] = useState("");
+  const [view, setView] = useState<MarketplaceView>("forSale");
+  const [more, setMore] = useState({ query: "", steps: 1 });
   const [selected, setSelected] = useState<MarketplaceName | null>(null);
-  const search = useMarketplaceSearch(walletId, prefix);
-  const names = search.data?.pages.flat() ?? [];
+  const { read, query } = useMarketplaceSearch(walletId, prefix);
+  const pages = read.data?.pages ?? [];
+  const list = useMemo(() => marketplaceList(pages, query, view), [pages, query, view]);
+  const budget = (more.query === query ? more.steps : 1) * CHECK_STEP;
+  const hasMore = read.hasNextPage;
+  const state = checkState(list.checked, budget, hasMore);
   const status = useQuery({ queryKey: keys.dashpayStatus(walletId), queryFn: () => b.dashpayStatus(walletId) });
   const identity = mainIdentityOf(status.data);
   const trade = useMarketplaceTrade(walletId, identity, (name) => setSelected((s) => (s?.documentId === name.documentId ? name : s)));
   // The detail follows the list's latest read of the name: a write patches it, a refusal re-reads it.
-  const shown = (selected && names.find((n) => n.documentId === selected.documentId)) ?? selected;
+  const shown = (selected && pages.flat().find((n) => n.documentId === selected.documentId)) ?? selected;
+  const searching = isSearch(prefix);
+  const withUnpriced = isSearch(query) || view === "all";
+  const nextFailed = read.isFetchNextPageError;
+  const failed = read.isError && !read.isFetching;
+  const shownId = shown?.documentId ?? null;
+  const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const refocus = useRef<string | null>(null);
+  // In a small window the pane takes the names' place.
+  const listHidden = () => listRef.current?.getClientRects().length === 0;
+
+  useEffect(() => {
+    if (!nextFailed && readsOn(list.checked, budget, hasMore, read.isFetching)) void read.fetchNextPage();
+  }, [list.checked, budget, hasMore, read.isFetching, nextFailed, read.fetchNextPage]);
+
+  // Focus follows the pane when it covers the names, and goes back to the name's card when it closes.
+  useEffect(() => {
+    if (shownId !== null) {
+      if (listHidden()) document.querySelector<HTMLElement>('[data-testid="marketplace-back"]')?.focus();
+      return;
+    }
+    const label = refocus.current;
+    refocus.current = null;
+    if (label !== null) (document.querySelector<HTMLElement>(`[data-testid="marketplace-name-${CSS.escape(label)}"]`) ?? searchRef.current)?.focus();
+  }, [shownId]);
+
+  const close = () => {
+    refocus.current = shown?.normalizedLabel ?? null;
+    setSelected(null);
+  };
+  // A search or a view the pane would hide closes it.
+  const closeIfCovering = () => {
+    if (listHidden()) setSelected(null);
+  };
+  const checkMore = () => setMore({ query, steps: (more.query === query ? more.steps : 1) + 1 });
+  const card = (name: MarketplaceName) => (
+    <NameCard
+      key={name.documentId}
+      name={name}
+      network={network}
+      selected={shown?.documentId === name.documentId}
+      yours={identity !== null && name.ownerId === identity}
+      onSelect={() => setSelected(name)}
+    />
+  );
+  const showAll = (
+    <DashButton variant="plainBlue" size="small" onClick={() => setView("all")} data-testid="marketplace-show-all">
+      {t("marketplace.empty.showAll")}
+    </DashButton>
+  );
+
+  let body;
+  if (read.isLoading) body = <LoadingState text={t("marketplace.loading")} testId="marketplace-loading" />;
+  else if (!read.data)
+    body = (
+      <EmptyState
+        title={t("marketplace.error")}
+        message={errorMessage(read.error)}
+        testId="marketplace-error"
+        action={
+          <DashButton variant="plainBlue" size="small" onClick={() => read.refetch()}>
+            {t("marketplace.retry")}
+          </DashButton>
+        }
+      />
+    );
+  else if (list.empty === "noMatch") body = <EmptyState art="search" title={t("marketplace.empty.noMatch", { query })} message={t("marketplace.empty.noMatchText")} testId="marketplace-no-match" />;
+  else if (list.empty === "noNames") body = <EmptyState art="username" title={t("marketplace.empty.noNames")} testId="marketplace-empty" />;
+  else
+    body = (
+      <>
+        {list.forSale.length > 0 && (
+          <section className="marketplace-section" aria-labelledby={withUnpriced ? "marketplace-for-sale-title" : undefined}>
+            {withUnpriced && (
+              <h2 className="history-title" id="marketplace-for-sale-title">
+                {t("marketplace.section.forSale")}
+              </h2>
+            )}
+            <ul className="marketplace-grid" data-testid="marketplace-for-sale">
+              {list.forSale.map(card)}
+            </ul>
+          </section>
+        )}
+        {list.empty === "noneForSale" && state !== "checking" && (
+          <EmptyState
+            art="username"
+            title={t("marketplace.empty.noneForSale")}
+            message={t(state === "done" ? "marketplace.empty.noneForSaleAll" : "marketplace.empty.noneForSaleYet")}
+            testId="marketplace-none-for-sale"
+            action={showAll}
+          />
+        )}
+        {list.notForSale.length > 0 && (
+          <section className="marketplace-section" aria-labelledby="marketplace-not-for-sale-title">
+            <h2 className="history-title" id="marketplace-not-for-sale-title">
+              {t("marketplace.section.notForSale")}
+            </h2>
+            <ul className="marketplace-grid is-compact" data-testid="marketplace-not-for-sale">
+              {list.notForSale.map(card)}
+            </ul>
+          </section>
+        )}
+        {failed ? (
+          <EmptyState
+            plain
+            title={t("marketplace.error")}
+            message={errorMessage(read.error)}
+            testId="marketplace-error"
+            action={
+              <DashButton variant="plainBlue" size="small" onClick={() => (nextFailed ? read.fetchNextPage() : read.refetch())}>
+                {t("marketplace.retry")}
+              </DashButton>
+            }
+          />
+        ) : (
+          <CheckLine state={state} checked={list.checked} reached={list.reached} quiet={state === "done" && withUnpriced} onMore={checkMore} />
+        )}
+        {!withUnpriced && <p className="marketplace-why">{t("marketplace.check.why")}</p>}
+      </>
+    );
 
   return (
     <Page route="marketplace">
       <div className="marketplace-layout" data-testid="marketplace">
-        <div className="marketplace-list">
-          <div className="marketplace-search">
+        <div className="marketplace-toolbar">
+          <label className="search-field">
+            <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
             <input
+              ref={searchRef}
               type="search"
-              className="input marketplace-search-input"
               placeholder={t("marketplace.searchPlaceholder")}
+              aria-label={t("marketplace.searchPlaceholder")}
               value={prefix}
-              onChange={(e) => setPrefix(e.target.value)}
+              onChange={(e) => {
+                setPrefix(e.target.value);
+                closeIfCovering();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && prefix !== "") {
+                  e.preventDefault();
+                  setPrefix("");
+                  closeIfCovering();
+                }
+              }}
               data-testid="marketplace-search"
             />
-          </div>
-          {search.isLoading ? (
-            <LoadingState text={t("marketplace.loading")} testId="marketplace-loading" />
-          ) : search.isError ? (
-            <EmptyState title={t("marketplace.error")} message={errorMessage(search.error)} testId="marketplace-error" action={<DashButton variant="plainBlue" size="small" onClick={() => search.refetch()}>{t("marketplace.retry")}</DashButton>} />
-          ) : names.length === 0 ? (
-            <EmptyState title={t("marketplace.empty")} testId="marketplace-empty" />
-          ) : (
-            <ul className="marketplace-names" data-testid="marketplace-names">
-              {names.map((name) => (
-                <li key={name.documentId}>
-                  <button
-                    type="button"
-                    className={`marketplace-name-row ${selected?.documentId === name.documentId ? "is-selected" : ""}`}
-                    data-testid={`marketplace-name-${name.normalizedLabel}`}
-                    onClick={() => setSelected(name)}
-                  >
-                    <span className="marketplace-name-label">{name.label}</span>
-                    {name.price != null ? (
-                      <span className="marketplace-name-price">
-                        <PriceLabel credits={name.price} network={network} />
-                      </span>
-                    ) : (
-                      <span className="marketplace-name-not-for-sale">{t("marketplace.notForSale")}</span>
-                    )}
-                  </button>
-                </li>
+          </label>
+          {!searching && (
+            <div className="segmented" role="group" aria-label={t("marketplace.view.label")} data-testid="marketplace-view">
+              {(["forSale", "all"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  className="segment"
+                  aria-pressed={view === v}
+                  data-testid={`marketplace-view-${v}`}
+                  onClick={() => {
+                    setView(v);
+                    closeIfCovering();
+                  }}
+                >
+                  {t(`marketplace.view.${v}`)}
+                </button>
               ))}
-              {search.hasNextPage && (
-                <li>
-                  <DashButton
-                    variant="plainBlue"
-                    size="small"
-                    onClick={() => search.fetchNextPage()}
-                    disabled={search.isFetchingNextPage}
-                    data-testid="marketplace-load-more"
-                  >
-                    {search.isFetchingNextPage ? t("marketplace.loading") : t("marketplace.loadMore")}
-                  </DashButton>
-                </li>
-              )}
-            </ul>
+            </div>
           )}
         </div>
-        {shown && (
-          <MarketplaceDetail
-            walletId={walletId}
-            network={network}
-            name={shown}
-            identity={identity}
-            identityPending={status.isPending}
-            trade={trade}
-          />
-        )}
+        <div className={`marketplace-body${shown ? " has-detail" : ""}`}>
+          <div className="marketplace-list" ref={listRef} data-testid="marketplace-names">
+            {body}
+          </div>
+          {shown && (
+            <MarketplaceDetail
+              walletId={walletId}
+              network={network}
+              name={shown}
+              identity={identity}
+              identityPending={status.isPending}
+              trade={trade}
+              onClose={close}
+            />
+          )}
+        </div>
       </div>
     </Page>
   );

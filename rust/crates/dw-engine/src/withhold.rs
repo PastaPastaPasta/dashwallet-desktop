@@ -19,6 +19,10 @@
 //! InstantSend lock still holds them, or while a lock may have been evicted
 //! from the session's buffer ([`fork_kept_inputs`]), and the coins a
 //! verified lock stored with no record spends ([`recordless_lock_inputs`]).
+//!
+//! [`ExclusionReason::Defeated`]: the outputs of an unmined payment a
+//! ChainLocked block's spend beat, and of what is built on them
+//! ([`defeated_outputs`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -46,6 +50,10 @@ pub enum ExclusionReason {
     /// A coin a fork gave back that may still be spent by an InstantSend
     /// payment. Left out of the coin list.
     ForkKeptLock,
+    /// An output of a payment a ChainLocked block's spend beat, or of a
+    /// transaction built on one: it can never confirm. Left out of the coin
+    /// list.
+    Defeated,
 }
 
 impl ExclusionReason {
@@ -54,7 +62,7 @@ impl ExclusionReason {
     pub(crate) fn listed(self) -> bool {
         match self {
             Self::PendingUnproven => true,
-            Self::RescanHold | Self::ForkKeptLock => false,
+            Self::RescanHold | Self::ForkKeptLock | Self::Defeated => false,
         }
     }
 }
@@ -232,19 +240,26 @@ impl SessionHub {
         let skip = (self.skip_withhold).load(std::sync::atomic::Ordering::SeqCst);
         #[cfg(not(test))]
         let skip = false;
-        let (withheld, kept, unknown) = self.history.read_wallets_with_locks(|histories, locks| {
-            let retired = self.retired_invalid(histories);
-            let mut withheld = pending_invalid_outputs(core, histories, retired);
-            let Some(h) = histories.get(&wallet) else {
-                return (withheld, BTreeSet::new(), None);
-            };
-            if !skip {
-                withheld.extend(pending_unproven(core, h));
-            }
-            let mut kept = fork_kept_inputs(core, h, locks);
-            kept.extend(recordless_lock_inputs(core, h));
-            (withheld, kept, h.fork_restores.rescan_start_for_unknown())
-        });
+        let (withheld, kept, defeated, unknown) =
+            self.history.read_wallets_with_locks(|histories, locks| {
+                let retired = self.retired_invalid(histories);
+                let mut withheld = pending_invalid_outputs(core, histories, retired);
+                let Some(h) = histories.get(&wallet) else {
+                    return (withheld, BTreeSet::new(), BTreeSet::new(), None);
+                };
+                if !skip {
+                    withheld.extend(pending_unproven(core, h));
+                }
+                let mut kept = fork_kept_inputs(core, h, locks);
+                kept.extend(recordless_lock_inputs(core, h));
+                let unknown = h.fork_restores.rescan_start_for_unknown();
+                (
+                    withheld,
+                    kept,
+                    defeated_outputs(core, h, histories),
+                    unknown,
+                )
+            });
         let mut out: Exclusions = (withheld.into_iter())
             .map(|o| (o, ExclusionReason::PendingUnproven))
             .collect();
@@ -252,6 +267,7 @@ impl SessionHub {
             (self.rescan_held(&wallet).into_iter()).map(|o| (o, ExclusionReason::RescanHold)),
         );
         out.extend(kept.into_iter().map(|o| (o, ExclusionReason::ForkKeptLock)));
+        out.extend(defeated.into_iter().map(|o| (o, ExclusionReason::Defeated)));
         if unknown.is_some() {
             out.extend(
                 core.accounts
@@ -302,6 +318,13 @@ impl SessionHub {
                             || !h.restored_fork_inputs.is_empty()
                             || h.fork_restores.holding()
                             || !h.lock_inputs.is_empty()
+                            || (histories.values())
+                                .flat_map(|o| o.defeats.keys())
+                                .any(|t| {
+                                    (h.txs.get(t)).is_some_and(|e| {
+                                        e.context.block_info().is_none() && !e.is_abandoned()
+                                    })
+                                })
                             || (h.txs.iter()).any(|(t, e)| {
                                 withholding_candidate(e) && spends_known_coin(h, t, e)
                             })
@@ -600,6 +623,64 @@ fn recordless_lock_inputs(core: &ManagedWalletInfo, h: &WalletHistory) -> BTreeS
         .filter(|&(t, _)| !recorded(t) && h.txs.get(t).is_none_or(|e| !e.is_abandoned()))
         .flat_map(|(_, inputs)| inputs.iter().copied())
         .filter(unspent)
+        .collect()
+}
+
+/// The coins of `core` that an unmined payment of a loaded wallet's
+/// [`WalletHistory::defeats`] pays, and those of every unmined transaction
+/// of `h` or `core` built on one: a ChainLocked block spends the payment's
+/// input, so no lock makes it confirm (DIP-10, #1567). key-wallet can hold
+/// such a payment again whether or not its abandon's sweep ended (a cut
+/// abandon, or a store that gave back what an older build's sweep took).
+/// Nothing is swept, marked or freed here: the payment in a block, or its
+/// defeat voided or cleared, brings them back at the next read.
+fn defeated_outputs(
+    core: &ManagedWalletInfo,
+    h: &WalletHistory,
+    histories: &HashMap<WalletId, WalletHistory>,
+) -> BTreeSet<OutPoint> {
+    let accounts = core.accounts.all_accounts();
+    let mined = |t: &Txid| {
+        (histories.values())
+            .any(|h| (h.txs.get(t)).is_some_and(|e| e.context.block_info().is_some()))
+            || (accounts.iter()).any(|a| {
+                (a.transactions().get(t)).is_some_and(|r| r.context.block_info().is_some())
+            })
+    };
+    let mut dead: HashSet<Txid> = (histories.values())
+        .flat_map(|h| h.defeats.keys())
+        .filter(|t| !mined(t))
+        .copied()
+        .collect();
+    if dead.is_empty() {
+        return BTreeSet::new();
+    }
+    let records = (accounts.iter())
+        .flat_map(|a| a.transactions().iter())
+        .map(|(t, r)| (t, &r.transaction));
+    let mut children: HashMap<Txid, HashSet<Txid>> = HashMap::new();
+    for (t, tx) in records.chain(h.txs.iter().map(|(t, e)| (t, &e.tx))) {
+        if !mined(t) {
+            for i in &tx.input {
+                children
+                    .entry(i.previous_output.txid)
+                    .or_default()
+                    .insert(*t);
+            }
+        }
+    }
+    let mut todo: Vec<Txid> = dead.iter().copied().collect();
+    while let Some(t) = todo.pop() {
+        for c in children.get(&t).into_iter().flatten() {
+            if dead.insert(*c) {
+                todo.push(*c);
+            }
+        }
+    }
+    (core.accounts.all_funding_accounts().into_iter())
+        .flat_map(|a| a.utxos.keys())
+        .filter(|o| dead.contains(&o.txid))
+        .copied()
         .collect()
 }
 
