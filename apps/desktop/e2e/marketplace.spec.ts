@@ -1,0 +1,134 @@
+import { expect, test, type Page } from "@playwright/test";
+import { IDENTITY } from "../src/fixture/dashpay";
+import { seriousAxeViolations } from "./axe";
+import { authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+
+// The username marketplace's trade controls on the fixture: buy a listed name, list, reprice and
+// delist one of the wallet's own, and give one to another DashPay user, each under the passphrase
+// sheet; the refusals stay in their sheet in plain words.
+
+async function openName(page: Page, label: string, theme: Theme = "light") {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("dashpay-registered", theme));
+  await page.getByTestId("sidebar-marketplace").click();
+  await page.getByTestId(`marketplace-name-${label}`).click();
+  await expect(page.getByTestId("marketplace-detail")).toContainText(label);
+  return errors;
+}
+
+for (const theme of THEMES) {
+  test(`marketplace ${theme}: another identity's listed name offers Buy, an own name List, Remove and Transfer; 0 serious axe issues`, async ({ page }) => {
+    const errors = await openName(page, "bob-shop", theme);
+    const actions = page.getByTestId("marketplace-actions");
+    await expect(actions.getByRole("button")).toHaveText(["Buy for 0.50 tDASH"]);
+    await fontsReady(page);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+
+    await page.getByTestId("marketplace-name-alice-art").click();
+    await expect(page.getByTestId("marketplace-owned")).toBeVisible();
+    await expect(actions.getByRole("button")).toHaveText(["Change price", "Remove listing", "Transfer"]);
+    await page.getByTestId("marketplace-name-alice").click();
+    await expect(actions.getByRole("button")).toHaveText(["List for sale", "Transfer"]);
+    // Not for sale and not the wallet's: nothing to do.
+    await page.getByTestId("marketplace-name-dash-fan").click();
+    await expect(actions).toHaveCount(0);
+
+    for (const [open, sheet] of [
+      ["marketplace-name-bob-shop", "buy"],
+      ["marketplace-name-alice-art", "list"],
+      ["marketplace-name-alice-art", "delist"],
+      ["marketplace-name-alice-art", "transfer"],
+    ] as const) {
+      await page.getByTestId(open).click();
+      await page.getByTestId(`marketplace-${sheet}`).click();
+      await expect(page.getByTestId(`marketplace-${sheet}-sheet`)).toBeVisible();
+      await fontsReady(page);
+      expect(await seriousAxeViolations(page)).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId(`marketplace-${sheet}-sheet`)).toHaveCount(0);
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
+test("buying a listed name asks for the passphrase, then the name is the wallet's", async ({ page }) => {
+  await openName(page, "bob-shop");
+  await page.getByTestId("marketplace-buy").click();
+  await expect(page.getByTestId("marketplace-buy-sheet")).toContainText("Buy bob-shop for 0.50 tDASH.");
+  await page.getByTestId("marketplace-buy-confirm").click();
+  await authorize(page);
+  await expect(page.getByTestId("marketplace-buy-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("marketplace-outcome")).toHaveText("bob-shop is yours now.");
+  await expect(page.getByTestId("marketplace-owned")).toBeVisible();
+  await expect(page.getByTestId("marketplace-detail")).toContainText(IDENTITY.alice);
+  await expect(page.getByTestId("marketplace-history").locator("li").first()).toContainText("Purchased");
+  await expect(page.getByTestId("marketplace-name-bob-shop")).toContainText("Not for sale");
+});
+
+test("a purchase the identity's credits can't cover stays in its sheet and says so", async ({ page }) => {
+  await openName(page, "coffee");
+  await page.getByTestId("marketplace-buy").click();
+  await page.getByTestId("marketplace-buy-confirm").click();
+  await authorize(page);
+  await expect(page.getByTestId("marketplace-trade-problem")).toHaveText("Your identity's Platform balance is too low. Top it up and try again.");
+  await expect(page.getByTestId("marketplace-buy-sheet")).toBeVisible();
+  await expect(page.getByTestId("marketplace-outcome")).toHaveText("");
+});
+
+test("listing an own name at a price, then removing the listing", async ({ page }) => {
+  await openName(page, "alice");
+  await page.getByTestId("marketplace-list").click();
+  await expect(page.getByTestId("marketplace-list-confirm")).toBeDisabled();
+  await page.getByTestId("marketplace-list-price").fill("0");
+  await page.getByTestId("marketplace-list-confirm").click();
+  await expect(page.getByTestId("marketplace-list-invalid")).toHaveText("Enter a price above zero.");
+  await page.getByTestId("marketplace-list-price").fill("3");
+  await page.getByTestId("marketplace-list-confirm").click();
+  await authorize(page);
+  await expect(page.getByTestId("marketplace-outcome")).toHaveText("alice is listed for sale.");
+  await expect(page.getByTestId("marketplace-detail")).toContainText("3.00 tDASH");
+  await expect(page.getByTestId("marketplace-name-alice")).toContainText("3.00 tDASH");
+
+  await page.getByTestId("marketplace-delist").click();
+  await page.getByTestId("marketplace-delist-confirm").click();
+  await authorize(page);
+  await expect(page.getByTestId("marketplace-outcome")).toHaveText("alice is no longer for sale.");
+  await expect(page.getByTestId("marketplace-delist")).toHaveCount(0);
+  await expect(page.getByTestId("marketplace-name-alice")).toContainText("Not for sale");
+});
+
+test("transferring an own name finds the user, confirms, then the name is theirs", async ({ page }) => {
+  await openName(page, "alice-art");
+  await page.getByTestId("marketplace-transfer").click();
+  await page.getByTestId("marketplace-transfer-recipient").fill("@nobody");
+  await page.getByTestId("marketplace-transfer-next").click();
+  await expect(page.getByTestId("marketplace-transfer-not-found")).toHaveText("No DashPay user is named @nobody.");
+  // A mistyped identity ID still looks like one; Platform has no such identity.
+  await page.getByTestId("marketplace-transfer-recipient").fill(`${IDENTITY.marta.slice(0, -1)}X`);
+  await page.getByTestId("marketplace-transfer-next").click();
+  await expect(page.getByTestId("marketplace-transfer-not-found")).toHaveText("Platform has no identity with this ID. Check it and try again.");
+  await page.getByTestId("marketplace-transfer-recipient").fill(IDENTITY.alice);
+  await page.getByTestId("marketplace-transfer-next").click();
+  await expect(page.getByTestId("marketplace-transfer-not-found")).toHaveText("That identity already owns this username.");
+  await page.getByTestId("marketplace-transfer-recipient").fill("@marta");
+  await page.getByTestId("marketplace-transfer-next").click();
+  await expect(page.getByTestId("marketplace-transfer-sheet")).toContainText("Give alice-art to @marta?");
+  await expect(page.getByTestId("marketplace-transfer-recipient-id")).toHaveText(IDENTITY.marta);
+  await page.getByTestId("marketplace-transfer-confirm").click();
+  await authorize(page);
+  await expect(page.getByTestId("marketplace-outcome")).toHaveText("alice-art was transferred.");
+  await expect(page.getByTestId("marketplace-detail")).toContainText(IDENTITY.marta);
+  await expect(page.getByTestId("marketplace-owned")).toHaveCount(0);
+  await expect(page.getByTestId("marketplace-actions")).toHaveCount(0);
+});
+
+// The sidebar offers the marketplace only once the wallet has joined; the route still opens it.
+test("a wallet without a DashPay identity browses but is told to join to buy", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-no-identity", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await expect(page.getByTestId("sidebar-marketplace")).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "marketplace" }));
+  await page.getByTestId("marketplace-name-bob-shop").click();
+  await expect(page.getByTestId("marketplace-needs-identity")).toHaveText("Join DashPay to buy usernames.");
+  await expect(page.getByTestId("marketplace-actions")).toHaveCount(0);
+});
