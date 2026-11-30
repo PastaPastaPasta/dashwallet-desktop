@@ -16,8 +16,14 @@ import { profileKeys } from "../dashpay/profileQueries";
 import { TopUpFlow, type TopUpApi } from "../dashpay/topup";
 import { WithdrawFlow, type WithdrawApi } from "../dashpay/withdraw";
 import { withdrawKeys } from "../dashpay/withdrawQueries";
+import { MoveMixedFlow, type MoveMixedApi } from "../coinjoin/move";
+import { PlatformFundFlow, type PlatformFundApi } from "../platform/fund";
+import { PlatformMoveFlow, type PlatformMoveApi } from "../platform/move";
+import { MoveMixedSheet } from "./coinjoin/MoveMixedSheet";
 import { TopUpSheet } from "./dashpay/TopUpSheet";
 import { WithdrawSheet } from "./dashpay/WithdrawSheet";
+import { FundBody } from "./PlatformFundSheet";
+import { MoveBody } from "./PlatformMoveSheet";
 
 const WALLET = "w";
 const IDENTITY = "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF";
@@ -147,5 +153,49 @@ describe("focusTarget", () => {
     expect(id(focusTarget(panel({ [AUTOFOCUS]: "field", [FOCUSABLE]: "close" })))).toBe("field");
     expect(id(focusTarget(panel({ [FOCUSABLE]: "close" })))).toBe("close");
     expect(id(focusTarget(panel({})))).toBe("dialog");
+  });
+});
+
+describe("a result with another action beside its Close marks nothing", () => {
+  const TXID = "cd".repeat(32);
+
+  it("Dash wallet to Platform: Close is marked alone, not beside Finish once the approval ended", () => {
+    const fund = (state: object) => {
+      const flow = new PlatformFundFlow(backend as unknown as PlatformFundApi, WALLET);
+      flow.open = true;
+      flow.step = "done";
+      flow.outcome = { txid: TXID, state } as PlatformFundFlow["outcome"];
+      return render(createElement(FundBody, { flow, walletId: WALLET, network }));
+    };
+    expect(marked(fund({ kind: "applied", credits: "50000000000" }))).toEqual(["platform-fund-done"]);
+    const ended = fund({ kind: "notApplied", error: "platform.cancelled" });
+    expect(button(ended, "platform-fund-outcome-finish")).toBeDefined();
+    expect(marked(ended)).toEqual([]);
+  });
+
+  it("Platform to Dash wallet: Close is marked, except where Transfer's Continue is beside it", () => {
+    const move = (soleClose?: boolean) => {
+      const flow = new PlatformMoveFlow(backend as unknown as PlatformMoveApi, WALLET);
+      flow.open = true;
+      flow.step = "done";
+      flow.outcome = { id: "pm-1", state: "done", credits: "40000000000", expectedDuffs: 39_990_000, feeCredits: "10000000", winnerKnown: true } as unknown as PlatformMoveFlow["outcome"];
+      return render(createElement(MoveBody, { flow, walletId: WALLET, network, block: null, soleClose }));
+    };
+    expect(marked(move())).toEqual(["platform-move-done"]);
+    expect(marked(move(false))).toEqual([]);
+  });
+
+  it("Move mixed coins: Close is marked on a move done, not beside Resend after an unknown outcome", () => {
+    const mixed = (failureCode: string | null, unknownTxid: string | null) => {
+      const flow = new MoveMixedFlow(backend as unknown as MoveMixedApi, WALLET);
+      flow.open = true;
+      flow.step = "done";
+      flow.result = { txids: [TXID], moved: 30_000_300, received: 29_999_812, fee: 488, remaining: 0, failureCode, unknownTxid };
+      return render(createElement(MoveMixedSheet, { flow, network }));
+    };
+    expect(marked(mixed(null, null))).toEqual(["move-mixed-close"]);
+    const unknown = mixed("coinjoin.broadcast_unknown", TXID);
+    expect(button(unknown, "move-mixed-resend")).toBeDefined();
+    expect(marked(unknown)).toEqual([]);
   });
 });

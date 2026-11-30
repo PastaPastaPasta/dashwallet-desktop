@@ -1,11 +1,12 @@
 // SheetScaffold (UX-SPEC C23): a modal dialog with the 64 pt header (title, close), Escape to
-// close, focus kept inside while open and returned to the opener on close. Focus starts on the
-// element marked `data-autofocus` (when enabled), else on the first focusable one (the close button), and again
-// whenever `focusKey` changes (a sheet with steps). `closable={false}` holds the sheet open while
-// something it must report back is running.
+// close, focus kept inside while open and returned to the opener on close. Focus starts on a
+// finished result's marked action, else the element marked `data-autofocus` (when enabled), else on
+// the first focusable one (the close button), and again whenever `focusKey` changes (a sheet with
+// steps). `closable={false}` holds the sheet open while something it must report back is running.
 //
 // A finished result's only action (Done, Close) is marked `data-result-action`: it takes focus when it
-// shows, so Enter or Return presses it. Only a result step marks it, never a step that confirms.
+// shows, so Enter or Return presses it. Only a result step marks it, never a step that confirms. The
+// Enter that presses it is held to one press: its auto-repeat presses nothing that gets focus next.
 //
 // A sheet opened from inside the shell (Pay, Receive) renders into App's sheet layer, above the
 // shell and below the lock screen, and the shell goes inert while it is open (U-03 D22).
@@ -53,14 +54,32 @@ function tabbable(el: HTMLElement): boolean {
   return el.checkVisibility ? el.checkVisibility({ checkVisibilityCSS: true }) : el.getClientRects().length > 0;
 }
 
-/** Where focus starts in `panel`. A disabled field takes no focus: the first control that can does,
- * else the dialog itself, so a screen reader says its title (a payment being sent has nothing to press). */
+/** Where focus starts in `panel`: a finished result's marked action, else `data-autofocus`, else the
+ * first control. A disabled field takes no focus: the first control that can does, else the dialog
+ * itself, so a screen reader says its title (a payment being sent has nothing to press). */
 export function focusTarget(panel: HTMLElement): HTMLElement {
   return panel.querySelector<HTMLElement>(RESULT_ACTION) ?? panel.querySelector<HTMLElement>(AUTOFOCUS) ?? panel.querySelector<HTMLElement>(FOCUSABLE) ?? panel;
 }
 
 function focusStart(panel: HTMLElement | null) {
   if (panel) focusTarget(panel).focus();
+}
+
+/** Until Enter is released, its auto-repeat presses nothing: the sheet it dismissed gives focus back
+ * to its opener, which can be a confirm button. */
+function holdEnterRepeat() {
+  const repeat = (k: KeyboardEvent) => {
+    if (k.key !== "Enter" || !k.repeat) return;
+    k.preventDefault();
+    k.stopPropagation();
+  };
+  const release = (k: KeyboardEvent) => {
+    if (k.key !== "Enter") return;
+    window.removeEventListener("keydown", repeat, true);
+    window.removeEventListener("keyup", release, true);
+  };
+  window.addEventListener("keydown", repeat, true);
+  window.addEventListener("keyup", release, true);
 }
 
 export function Sheet({
@@ -119,7 +138,10 @@ export function Sheet({
     let shown = el.querySelector(RESULT_ACTION);
     const watch = new MutationObserver(() => {
       const now = el.querySelector<HTMLElement>(RESULT_ACTION);
-      if (now && now !== shown) now.focus();
+      const at = document.activeElement;
+      // Not while another sheet has focus.
+      const ours = !at || at === document.body || at.closest('[aria-modal="true"]') === el;
+      if (now && now !== shown && ours) now.focus();
       shown = now;
     });
     watch.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-result-action", "disabled"] });
@@ -132,13 +154,14 @@ export function Sheet({
       if (closable) onClose();
       return;
     }
-    // A held Enter (the passphrase's, say) does not dismiss the result that takes focus after it.
-    if (e.key === "Enter" && e.repeat && (e.target as Element).matches(RESULT_ACTION)) {
-      e.preventDefault();
-      return;
+    const own = (e.target as Element).closest('[aria-modal="true"]') === panel.current;
+    if (e.key === "Enter" && own && (e.target as Element).matches(RESULT_ACTION)) {
+      // A held Enter (the passphrase's, say) does not dismiss the result that takes focus after it.
+      if (e.repeat) return void e.preventDefault();
+      holdEnterRepeat();
     }
     // A sheet opened from inside this one handles its own Tab: React bubbles it here through the portal.
-    if (e.key !== "Tab" || e.defaultPrevented || !panel.current || (e.target as Element).closest('[aria-modal="true"]') !== panel.current) return;
+    if (e.key !== "Tab" || e.defaultPrevented || !panel.current || !own) return;
     const items = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(tabbable);
     const active = document.activeElement;
     const at = items.indexOf(active as HTMLElement);

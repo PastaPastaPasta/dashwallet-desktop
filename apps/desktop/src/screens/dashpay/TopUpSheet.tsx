@@ -421,6 +421,8 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
   // A top-up from Platform answered `pending` may since have failed by height: Activity says.
   const fromPlatform = step === "done" && flow.platformOutcome ? platformOutcomeText(liveOutcome(flow.platformOutcome, activity.data), balance, (d) => amount(d), maxMasked(discreet, flow.duffs === null, shown.masked())) : null;
   const done = fromPlatform ?? (step === "done" && outcome ? outcomeText(outcome, balance, amount) : null);
+  // Done is the only action once nothing still loading can add Finish or Move to Dash wallet beside it.
+  const soleDone = !row && !fromPlatform?.move && !(finishable && pending.isPending) && !(flow.platformOutcome && activity.data === undefined);
   const errorText = flow.source === "platform" || flow.shieldedPhase === "platformTopUp" ? fromPlatformErrorText : flow.source === "shielded" ? (e: unknown, a: (d: number) => string, _discreet?: boolean) => shieldedErrorText(e, (c: string) => a(creditsToDuffs(c)), a, "toPlatform") : topUpErrorText;
   const shieldedUnshield = flow.source === "shielded" && flow.shieldedPhase !== "platformTopUp";
   const shieldedPlatform = flow.source === "shielded" && flow.shieldedPhase === "platformTopUp";
@@ -473,7 +475,7 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
                     {t("dashpay.topUp.shortfall.finish")}
                   </DashButton>
                 )}
-                <DashButton variant={row ? "tintedGray" : "filledBlue"} size="large" data-testid="topup-done" data-result-action={!row && !fromPlatform?.move ? "" : undefined} disabled={flow.rowRunning !== null} onClick={() => close(applied)}>
+                <DashButton variant={row ? "tintedGray" : "filledBlue"} size="large" data-testid="topup-done" data-result-action={soleDone ? "" : undefined} disabled={flow.rowRunning !== null} onClick={() => close(applied)}>
                   {inline && applied ? t("dashpay.topUp.shortfall.continue") : TOPUP_COPY.done}
                 </DashButton>
               </div>
