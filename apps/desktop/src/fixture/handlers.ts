@@ -46,6 +46,7 @@ import { scanHandlers } from "./scan";
 import { coinjoinHandlers, haltAll } from "./coinjoin";
 import { governanceHandlers } from "./governance";
 import { giftCardsHandlers } from "./giftCards";
+import { marketplaceHandlers } from "./marketplace";
 import { addedVoters, masternodesHandlers, staleAddedVoter } from "./masternodes";
 import { sharedHandlers } from "./shared";
 import { advance, checkTemporary, checkUsername, claimPlan, costs, existingNameQuote, failRun, fundable, invitationOf, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
@@ -166,12 +167,13 @@ const DOCUMENT_10K_CREDITS = 300_000_000n;
 const KEY_UPDATE_CREDITS = 100_000_000n;
 
 /** `grant_request`'s bounds (flows.rs): no duffs, the action's credits. */
-const GRANT_CREDITS: Record<Exclude<GrantAction["kind"], "registerName">, bigint> = {
+const GRANT_CREDITS: Record<Exclude<GrantAction["kind"], "registerName" | "marketplacePurchase">, bigint> = {
   sendRequest: CONTACT_REQUEST_CREDITS,
   acceptRequest: CONTACT_REQUEST_CREDITS,
   updateProfile: DOCUMENT_10K_CREDITS,
   publishPrivateDetails: DOCUMENT_10K_CREDITS,
   enableDashPayKeys: KEY_UPDATE_CREDITS,
+  marketplaceWrite: DOCUMENT_10K_CREDITS,
 };
 
 /** A testnet cost table (DP1-06's shape): the T2 charges measured on 2026-10-11 (m4 item 41). */
@@ -798,6 +800,17 @@ export const HANDLERS: Handlers = {
   // Pay and Receive (U-03): send.ts.
   ...send,
   ...giftCardsHandlers(send),
+  ...marketplaceHandlers({
+    fail,
+    wallet,
+    identityOf: (w, walletId, identity) => {
+      const me = dashpay(w, walletId, identity).identities.find((i) => i.identity === identity);
+      if (!me) throw fail("identity.not_found", "not one of this wallet's identities");
+      return me;
+    },
+    writeLease,
+    isIdentityId,
+  }),
   // Tools (U-05): tools.ts.
   ...toolsHandlers({ wallet, grant: checkGrant, useGrant }),
   // Settings (U-04): settings.ts.
@@ -1451,7 +1464,9 @@ export const HANDLERS: Handlers = {
   // name's credits (registration.ts), including the contest fund for contested labels.
   grant_request: ({ identity, action }) => {
     if (!identity.trim()) throw fail("invalid_argument", "identity is empty");
-    return { maxDuffs: 0, maxCredits: String(action.kind === "registerName" ? registerNameCredits(action.label) : GRANT_CREDITS[action.kind]) };
+    const credits =
+      action.kind === "registerName" ? registerNameCredits(action.label) : action.kind === "marketplacePurchase" ? BigInt(action.price) + DOCUMENT_10K_CREDITS : GRANT_CREDITS[action.kind];
+    return { maxDuffs: 0, maxCredits: String(credits) };
   },
   credits_cost_table: ({ walletId }, { world }) => {
     wallet(world, walletId);
