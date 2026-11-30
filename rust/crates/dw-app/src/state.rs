@@ -1066,9 +1066,7 @@ impl SendHandles {
             .ok_or_else(|| unknown(id))
     }
 
-    /// Whether an open draft is bound to `invoice`: a send of it may be
-    /// pending or its broadcast unknown (closing a draft drops its
-    /// prepared transactions).
+    /// Whether an open draft is bound to `invoice`.
     pub(crate) fn has_invoice_draft(&self, invoice: &[u8; 32]) -> bool {
         self.lock()
             .drafts

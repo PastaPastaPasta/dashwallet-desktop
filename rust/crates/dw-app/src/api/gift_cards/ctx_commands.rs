@@ -530,12 +530,13 @@ pub(super) async fn ctx_draft(
     let draft = context
         .session
         .new_tx_draft(context.store.wallet())?;
+    let id = state
+        .sends
+        .insert_send_draft(context.epoch, draft, Some(key))?;
     state
         .gift_cards
         .mark_ctx_key(key, |k| state.sends.has_invoice_draft(k));
-    state
-        .sends
-        .insert_send_draft(context.epoch, draft, Some(key))
+    Ok(id)
 }
 
 pub(super) async fn ctx_broadcast(
@@ -910,7 +911,7 @@ mod tests {
         state
             .gift_cards
             .mark_ctx_key(later, |k| state.sends.has_invoice_draft(k));
-        assert!(state.gift_cards.is_ctx_key(&key), "a held or maybe-sent draft keeps its key");
+        assert!(state.gift_cards.is_ctx_key(&key), "an open draft keeps its key");
         assert!(state.sends.close_draft(draft));
         state
             .gift_cards

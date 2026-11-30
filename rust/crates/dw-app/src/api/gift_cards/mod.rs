@@ -148,7 +148,8 @@ impl GiftCards {
     }
 
     /// Remembers a CTX draft's key, and forgets keys whose quote closed
-    /// unless `in_use` says a draft still holds them.
+    /// unless `in_use` says an open draft still holds them. Keys are read
+    /// only to prepare an open draft, so no other key is ever needed.
     pub(super) fn mark_ctx_key(&self, key: [u8; 32], in_use: impl Fn(&[u8; 32]) -> bool) {
         let now = tokio::time::Instant::now();
         let open: HashSet<[u8; 32]> = self
