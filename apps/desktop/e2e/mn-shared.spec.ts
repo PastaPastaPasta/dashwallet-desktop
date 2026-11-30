@@ -600,6 +600,16 @@ test("Start or join: a double click on Continue moves one step, so Terms still s
   expect(errors).toEqual([]);
 });
 
+test("Start one: a double click on Continue opens the setup on its first step", async ({ page }) => {
+  const errors = await open(page, "sh-capability-active", "light");
+  await page.getByTestId("mn-shared").click();
+  await expect(page.getByTestId("sh-start-continue")).toBeEnabled();
+  await page.getByTestId("sh-start-continue").dblclick();
+  await expect(page.getByTestId("sh-setup")).toContainText("Step 1 of 5");
+  await expect(page.getByTestId("sh-setup-rows")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("Start or join: a message that can't be read shows its error on the last step and keeps the pasted text", async ({ page }) => {
   const errors = await open(page, "sh-capability-active", "light");
   await page.getByTestId("mn-shared").click();

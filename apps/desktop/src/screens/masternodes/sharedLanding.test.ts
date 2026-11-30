@@ -163,7 +163,9 @@ describe("the last step: the message", () => {
     const html = message(false);
     const text = t(`${P}.landing.messageText`);
     expect(html).toContain(esc(text));
-    for (const kind of ["invitation", "reply", "signing request", "dissolve-together", "key-change", "standby file"]) expect(text).toContain(kind);
+    for (const kind of ["invitation", "reply", "signing request", "dissolve-together", "key-change"]) expect(text).toContain(kind);
+    expect(html, "the paste box's label names the standby file's line").toContain(esc(t(`${P}.pasteLabel`)));
+    expect(t(`${P}.pasteLabel`)).toContain("standby file");
     expect(t(`${P}.landing.headings.invitation`)).not.toMatch(/invitation/i);
     expect(tag(html, "sh-paste")).not.toContain("disabled");
     expect(tag(html, "sh-open-file")).not.toContain("disabled");
@@ -188,6 +190,7 @@ describe("the last step: the message", () => {
 describe("Continue moves one step per click", () => {
   const STEPS = ["choose", "terms", "invitation"] as const;
   let root: Root;
+  let now: number;
   let seen: { step: string; click: (detail: number) => void } | null;
 
   /** A wizard: a click that isn't prevented submits, and the submit moves one step on. */
@@ -204,20 +207,29 @@ describe("Continue moves one step per click", () => {
     };
     return null;
   }
-  const click = (detail: number) => act(async () => seen!.click(detail));
+  /** A click `ms` after the last one, with the browser's click count `detail`. */
+  const click = (detail: number, ms = 150) =>
+    act(async () => {
+      now += ms;
+      seen!.click(detail);
+    });
 
   beforeEach(async () => {
     const noop = () => {};
     seen = null;
+    now = 10_000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
     vi.stubGlobal("window", { HTMLIFrameElement: class {} });
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const doc = { addEventListener: noop, removeEventListener: noop };
     root = createRoot({ nodeType: 1, tagName: "DIV", textContent: "", ownerDocument: doc, addEventListener: noop, removeEventListener: noop } as unknown as Element);
     await act(async () => root.render(createElement(Wizard)));
+    now += 5_000;
   });
   afterEach(async () => {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("a double click on step 1's Continue opens Terms, not the step after it", async () => {
@@ -233,7 +245,7 @@ describe("Continue moves one step per click", () => {
     expect(seen!.step).toBe("terms");
   });
 
-  it("two separate clicks, or Enter twice, move two steps", async () => {
+  it("two clicks the browser counts separately move two steps", async () => {
     await click(1);
     await click(1);
     expect(seen!.step).toBe("invitation");
@@ -243,5 +255,17 @@ describe("Continue moves one step per click", () => {
     await click(0);
     await click(0);
     expect(seen!.step).toBe("invitation");
+  });
+
+  it("a repeat click on a step that was already showing counts: its first click hit a disabled Continue, which sends no click", async () => {
+    await click(2);
+    expect(seen!.step).toBe("terms");
+  });
+
+  it("a repeat click right after the wizard opens is the tail of the click that opened it", async () => {
+    await act(async () => root.render(null));
+    await act(async () => root.render(createElement(Wizard)));
+    await click(2, 100);
+    expect(seen!.step).toBe("choose");
   });
 });

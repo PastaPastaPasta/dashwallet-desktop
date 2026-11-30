@@ -348,7 +348,7 @@ export function LandingMessage({ id, wallet, text, onText, busy, error, notes, o
           {t(`${P}.landing.watchOnly`)}
         </Notice>
       ) : (
-        <p className="mg-muted" data-testid="sh-message-text">
+        <p className="mg-small mg-muted" data-testid="sh-message-text">
           {t(`${P}.landing.messageText`)}
         </p>
       )}

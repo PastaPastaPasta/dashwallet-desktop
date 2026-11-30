@@ -1156,16 +1156,16 @@ export const masternodes = {
       },
       join: "Join or continue",
       joinText: "Paste any shared-masternode message someone sent you: an invitation, a reply, a signing request, a dissolve-together or key-change message, or a standby file.",
-      /** Under Join where the session sheet's Join is off: the message is still read and saved. */
+      /** Under Join where joining is refused (the engine refuses it on mainnet and before v24; on mainnet the
+       * session sheet's Join is off too): the message is still read and saved. */
       joinOff: {
         mainnet: "On mainnet, this version reads these messages but can't join a shared masternode yet.",
         v24: "Joining waits until this wallet has seen evidence that v24 is active on {network}.",
       },
       /** A watch-only wallet: both choices are off, said once above them. */
       watchOnly: "A watch-only wallet can't start or join a shared masternode. Open the wallet that holds its keys.",
-      /** The last step, above the paste box. */
-      messageText:
-        "Any shared-masternode message goes here: an invitation, a reply, a signing request, a dissolve-together or key-change message, or one transaction line from a standby file.",
+      /** The last step, above the paste box, whose label names the standby file's line. */
+      messageText: "Any shared-masternode message goes here: an invitation, a reply, a signing request, or a dissolve-together or key-change message.",
     },
     pasteLabel: "Paste the message you received, or one transaction line from a standby file",
     readPasted: "Read message",
