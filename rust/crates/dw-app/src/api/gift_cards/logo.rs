@@ -4,6 +4,7 @@
 //! host, decodes it and hands the renderer a re-encoded PNG `data:` URL.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::io::Cursor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
@@ -22,6 +23,7 @@ const MAX_ALLOC: u64 = 32 << 20;
 const SIDE: u32 = 96;
 const MAX_CACHED: usize = 2048;
 const PARALLEL: usize = 4;
+const SOURCES_RETRY: Duration = Duration::from_secs(60);
 const PREFIX: &str = "data:image/png;base64,";
 
 /// Where a provider serves its logos.
@@ -141,10 +143,18 @@ pub(crate) fn reencode(bytes: &[u8]) -> Result<String, LogoError> {
     Ok(format!("{PREFIX}{}", STANDARD.encode(png)))
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Sources {
+    Stale,
+    Loaded,
+    Failed(tokio::time::Instant),
+}
+
 /// The logos of one provider's catalog: the source of each brand's logo,
 /// kept from the last catalog, and the re-encoded logos of this process.
 pub(crate) struct Logos {
     host: LogoHost,
+    loaded: tokio::sync::Mutex<Sources>,
     sources: Mutex<HashMap<String, Url>>,
     cache: Mutex<HashMap<Url, Option<String>>>,
     parallel: tokio::sync::Semaphore,
@@ -154,10 +164,42 @@ impl Logos {
     pub(crate) fn new(host: LogoHost) -> Self {
         Self {
             host,
+            loaded: tokio::sync::Mutex::new(Sources::Stale),
             sources: Mutex::new(HashMap::new()),
             cache: Mutex::new(HashMap::new()),
             parallel: tokio::sync::Semaphore::new(PARALLEL),
         }
+    }
+
+    /// The merchant list was loaded again: the next logo reloads the sources.
+    pub(crate) fn catalog_changed(&self) {
+        if let Ok(mut loaded) = self.loaded.try_lock() {
+            *loaded = Sources::Stale;
+        }
+    }
+
+    /// Loads the logo sources with `load` unless they are loaded, or their
+    /// last load failed less than a minute ago. One load runs at a time;
+    /// the logos asked for meanwhile wait for it.
+    pub(crate) async fn load_sources<F, Fut>(&self, load: F)
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Option<HashMap<String, Url>>>,
+    {
+        let mut loaded = self.loaded.lock().await;
+        let now = tokio::time::Instant::now();
+        match *loaded {
+            Sources::Loaded => return,
+            Sources::Failed(at) if now < at + SOURCES_RETRY => return,
+            _ => {}
+        }
+        *loaded = match load().await {
+            Some(sources) => {
+                self.remember(sources);
+                Sources::Loaded
+            }
+            None => Sources::Failed(now),
+        };
     }
 
     /// Replaces the brands' logo sources with a new catalog's.

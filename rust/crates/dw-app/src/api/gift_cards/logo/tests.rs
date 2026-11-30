@@ -251,3 +251,25 @@ fn a_new_catalog_replaces_the_logo_sources() {
     assert_eq!(sources.len(), 1);
     assert_eq!(sources["45"], url("c"));
 }
+
+#[tokio::test]
+async fn logo_sources_load_once_until_the_catalog_changes() {
+    let logos = Logos::new(PIGGY);
+    let loads = AtomicUsize::new(0);
+    let url = Url::parse("https://piggy.cards/image/45.png").unwrap();
+    let load = || async {
+        loads.fetch_add(1, Ordering::SeqCst);
+        Some(HashMap::from([("45".to_owned(), url.clone())]))
+    };
+    logos.load_sources(load).await;
+    logos.load_sources(load).await;
+    assert_eq!(loads.load(Ordering::SeqCst), 1);
+    assert_eq!(logos.sources.lock().unwrap()["45"], url);
+    logos.catalog_changed();
+    logos.load_sources(load).await;
+    assert_eq!(loads.load(Ordering::SeqCst), 2);
+    logos.catalog_changed();
+    logos.load_sources(|| async { None }).await;
+    logos.load_sources(load).await;
+    assert_eq!(loads.load(Ordering::SeqCst), 2, "a failed load waits before it is tried again");
+}

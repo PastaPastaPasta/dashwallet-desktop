@@ -3808,10 +3808,11 @@ export function giftCardBrands(walletId: string): Promise<Array<GiftBrand>> {
 /**
  * A PiggyCards merchant's logo as a PNG `data:` URL, fetched and
  * re-encoded here so the webview loads no remote content; `null` when
- * the merchant has none that loads.
+ * the merchant has none that loads. The catalog's logo sources load
+ * on the first call after `giftCardBrands`, with the wallet's token.
  */
-export function giftCardLogo(brand: string): Promise<string | null> {
-  return invoke<string | null>("gift_card_logo", { brand });
+export function giftCardLogo(walletId: string, brand: string): Promise<string | null> {
+  return invoke<string | null>("gift_card_logo", { walletId, brand });
 }
 
 /**
@@ -4485,7 +4486,7 @@ export type CommandArgs = {
   gift_card_sign_in: { walletId: string; account: string | null };
   gift_card_sign_out: { walletId: string };
   gift_card_brands: { walletId: string };
-  gift_card_logo: { brand: string };
+  gift_card_logo: { walletId: string; brand: string };
   gift_card_products: { walletId: string; brand: string };
   gift_card_orders: { walletId: string };
   gift_card_create_order: { walletId: string; brand: string; productId: number; cents: number };

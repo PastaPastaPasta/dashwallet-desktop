@@ -210,7 +210,7 @@ function Catalog({ wallet, network }: { wallet: WalletSummary; network: NetworkI
               <li key={m.id}>
                 <DashButton variant={brand?.id === m.id ? "tintedBlue" : "tintedGray"} aria-pressed={brand?.id === m.id}
                   onClick={() => { setBrand(m); setOrderId(null); }}>
-                  {m.hasLogo ? <MerchantLogo brand={m.id} /> : <span className="gift-logo" aria-hidden="true" />}
+                  <MerchantLogo walletId={wallet.walletId} brand={m.id} />
                   <span>{m.name}</span>
                 </DashButton>
               </li>
@@ -240,7 +240,7 @@ function Catalog({ wallet, network }: { wallet: WalletSummary; network: NetworkI
 
 const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 
-function MerchantLogo({ brand }: { brand: string }) {
+function MerchantLogo({ walletId, brand }: { walletId: string; brand: string }) {
   const b = useBackend();
   const ref = useRef<HTMLSpanElement>(null);
   const [seen, setSeen] = useState(typeof IntersectionObserver === "undefined");
@@ -254,12 +254,12 @@ function MerchantLogo({ brand }: { brand: string }) {
     return () => observer.disconnect();
   }, [seen]);
   const logo = useQuery({
-    queryKey: ["giftCards", "logo", brand],
-    queryFn: () => b.giftCardLogo(brand), enabled: seen, staleTime: Infinity, retry: false,
+    queryKey: ["giftCards", walletId, "logo", brand],
+    queryFn: () => b.giftCardLogo(walletId, brand), enabled: seen, staleTime: Infinity, retry: false,
   });
   const src = logo.data && PNG_DATA_URL.test(logo.data) ? logo.data : null;
   return (
-    <span ref={ref} className="gift-logo" aria-hidden="true">
+    <span ref={ref} className={src ? "gift-logo" : "gift-logo-slot"} aria-hidden="true">
       {src && <img src={src} alt="" width={24} height={24} />}
     </span>
   );

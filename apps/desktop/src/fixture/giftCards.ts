@@ -10,7 +10,7 @@ import type { World } from "./scenarios";
 
 const ADDRESS = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
 const VALUES = [2500, 5000, 10000];
-const BRANDS = [{ id: "45", name: "Fixture Groceries", hasLogo: true }, { id: "88", name: "Fixture Books", hasLogo: false }];
+const BRANDS = [{ id: "45", name: "Fixture Groceries" }, { id: "88", name: "Fixture Books" }];
 const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAALUlEQVR42mNg6JlKWzRqwagFoxYMoAX/SQSjFoxaMGrBqAWjFoxWOKMWjHALANdRJNsWg4E4AAAAAElFTkSuQmCC";
 const IN_STOCK = BRANDS[0];
 const CTX_MERCHANTS = [{ id: "ctx-1", name: "CTX Fixture Store" }];
@@ -82,9 +82,9 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       signedIn(world, walletId);
       return BRANDS;
     },
-    gift_card_logo: ({ brand }, { world }) => {
-      giftCards(world);
-      return BRANDS.find((b) => b.id === brand)?.hasLogo ? LOGO : null;
+    gift_card_logo: ({ walletId, brand }, { world }) => {
+      signedIn(world, walletId);
+      return brand === IN_STOCK.id ? LOGO : null;
     },
     gift_card_products: ({ walletId, brand }, { world }) => {
       signedIn(world, walletId);

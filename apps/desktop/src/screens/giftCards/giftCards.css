@@ -85,6 +85,12 @@
   height: 24px;
 }
 
+.gift-logo-slot {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+}
+
 .gift-logo img {
   width: 100%;
   height: 100%;

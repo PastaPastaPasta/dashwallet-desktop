@@ -94,7 +94,7 @@ struct Product {
     min_denomination: f64,
     max_denomination: f64,
     denomination: String,
-    quantity: i32,
+    quantity: i64,
 }
 
 fn dollar_cents(value: f64) -> Option<u32> {
@@ -290,35 +290,28 @@ impl Piggy {
         &self.client
     }
 
-    /// The US merchants, and the logo source of each merchant that has one.
-    pub async fn brands(
-        &self,
-        token: &str,
-    ) -> Result<(Vec<GiftBrand>, HashMap<String, Url>), AppError> {
+    pub async fn brands(&self, token: &str) -> Result<Vec<GiftBrand>, AppError> {
         let brands: Vec<Brand> = self.get(&["brands", "US"], &[], token).await?;
-        let mut images = HashMap::new();
-        if brands.is_empty() {
-            return Ok((Vec::new(), images));
-        }
-        let catalog: Result<Data<Option<Vec<CatalogImage>>>, _> =
-            self.get(&["giftcards", "US"], &[], token).await;
-        if let Ok(Some(catalog)) = catalog.and_then(Data::result) {
-            for product in catalog {
-                if let Some(url) = product.url() {
-                    images.entry(product.brand_id.to_string()).or_insert(url);
-                }
-            }
-        }
-        images.retain(|id, _| brands.iter().any(|b| &b.id == id));
-        let brands = brands
+        Ok(brands
             .into_iter()
             .map(|brand| GiftBrand {
-                has_logo: images.contains_key(&brand.id),
                 id: brand.id,
                 name: brand.name,
             })
-            .collect();
-        Ok((brands, images))
+            .collect())
+    }
+
+    /// The logo source of each merchant in the US catalog that has one.
+    pub async fn logo_sources(&self, token: &str) -> Result<HashMap<String, Url>, AppError> {
+        let catalog: Data<Option<Vec<CatalogImage>>> =
+            self.get(&["giftcards", "US"], &[], token).await?;
+        let mut sources = HashMap::new();
+        for product in catalog.result()?.unwrap_or_default() {
+            if let Some(url) = product.url() {
+                sources.entry(product.brand_id.to_string()).or_insert(url);
+            }
+        }
+        Ok(sources)
     }
 
     pub async fn products(

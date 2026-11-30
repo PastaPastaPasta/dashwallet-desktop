@@ -133,6 +133,14 @@ impl GiftCards {
         (tokio::time::Instant::now() < token.expires).then(|| token.access.clone())
     }
 
+    /// A live access token of any of the wallet's accounts.
+    fn wallet_token(&self, wallet: WalletId) -> Option<Zeroizing<String>> {
+        let now = tokio::time::Instant::now();
+        (self.tokens().iter())
+            .find(|((w, _), token)| *w == wallet && now < token.expires)
+            .map(|(_, token)| token.access.clone())
+    }
+
     /// Keeps `token`; a renewal keeps the account signed in.
     fn keep_token(&self, wallet: WalletId, account: String, mut token: Token) {
         let mut tokens = self.tokens();
@@ -263,8 +271,6 @@ pub struct GiftStoredAccount {
 pub struct GiftBrand {
     id: String,
     name: String,
-    /// Whether `giftCardLogo` can give the merchant's logo.
-    has_logo: bool,
 }
 
 #[derive(Serialize, TS)]
@@ -753,20 +759,24 @@ commands! {
     fn gift_card_brands(state, wallet_id: String) -> Vec<GiftBrand> {
         let ctx = Context::open(&state, &wallet_id).await?;
         let (_, access) = ctx.active_session().await?;
-        let (brands, logos) = ctx.piggy.brands(&access).await?;
-        ctx.cards.logos.remember(logos);
+        let brands = ctx.piggy.brands(&access).await?;
+        ctx.cards.logos.catalog_changed();
         Ok(brands)
     }
 
     /// A PiggyCards merchant's logo as a PNG `data:` URL, fetched and
     /// re-encoded here so the webview loads no remote content; `null` when
-    /// the merchant has none that loads.
+    /// the merchant has none that loads. The catalog's logo sources load
+    /// on the first call after `giftCardBrands`, with the wallet's token.
     #[facade("NetworkSession::vault", "Vault::status")]
-    fn gift_card_logo(state, brand: String) -> Option<String> {
+    fn gift_card_logo(state, wallet_id: String, brand: String) -> Option<String> {
         checked_id(&brand)?;
+        let wallet = parse_wallet_id(&wallet_id)?;
         let (session, _) = active(&state).await?;
         let cards = &state.gift_cards;
         let piggy = cards.piggy.get_or_init(Piggy::new).as_ref().map_err(Clone::clone)?;
+        let Some(access) = cards.wallet_token(wallet) else { return Ok(None) };
+        cards.logos.load_sources(|| async { piggy.logo_sources(&access).await.ok() }).await;
         let still_allowed = || check_active(&state, &session).is_ok();
         Ok(cards.logos.logo(piggy.client(), &brand, still_allowed).await)
     }
