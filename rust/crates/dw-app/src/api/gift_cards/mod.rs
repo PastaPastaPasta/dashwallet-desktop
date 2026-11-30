@@ -1,9 +1,11 @@
 mod account;
+pub(crate) mod ctx;
+mod ctx_commands;
 mod legacy;
 mod piggy;
 mod store;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -43,6 +45,12 @@ pub(crate) struct GiftCards {
     tokens: Mutex<HashMap<(WalletId, String), Token>>,
     /// Earlier builds' account and orders were moved into the wallets.
     migrated: AtomicBool,
+    // --- CTX ---
+    pub(super) ctx: OnceLock<Result<ctx::Ctx, AppError>>,
+    pub(super) ctx_serial: tokio::sync::Mutex<()>,
+    ctx_tokens: Mutex<HashMap<String, CtxToken>>,
+    /// Invoice keys of CTX drafts, so a prepare is checked against CTX.
+    ctx_keys: Mutex<HashSet<[u8; 32]>>,
 }
 
 struct Token {
@@ -66,6 +74,11 @@ impl Token {
     }
 }
 
+struct CtxToken {
+    access: Zeroizing<String>,
+    expires: tokio::time::Instant,
+}
+
 impl Default for GiftCards {
     fn default() -> Self {
         Self {
@@ -75,6 +88,10 @@ impl Default for GiftCards {
             quotes: Mutex::new(HashMap::new()),
             tokens: Mutex::new(HashMap::new()),
             migrated: AtomicBool::new(false),
+            ctx: OnceLock::new(),
+            ctx_serial: tokio::sync::Mutex::new(()),
+            ctx_tokens: Mutex::new(HashMap::new()),
+            ctx_keys: Mutex::new(HashSet::new()),
         }
     }
 }
@@ -128,6 +145,45 @@ impl GiftCards {
     fn open_quote(&self, key: &[u8; 32]) -> Result<tokio::time::Instant, AppError> {
         self.quote_deadline(key)
             .ok_or_else(|| fail("The gift card quote expired. Get a new quote before paying."))
+    }
+
+    pub(super) fn mark_ctx_key(&self, key: [u8; 32]) {
+        self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner()).insert(key);
+    }
+
+    fn is_ctx_key(&self, key: &[u8; 32]) -> bool {
+        self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner()).contains(key)
+    }
+
+    fn ctx_tokens(&self) -> std::sync::MutexGuard<'_, HashMap<String, CtxToken>> {
+        self.ctx_tokens.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    pub(super) fn ctx_keep_token(&self, email: String, pair: &ctx::TokenPair) {
+        let lifetime = Duration::from_secs(3600);
+        self.ctx_tokens().insert(
+            email,
+            CtxToken {
+                access: Zeroizing::new((*pair.access_token).clone()),
+                expires: tokio::time::Instant::now() + lifetime,
+            },
+        );
+    }
+
+    pub(super) fn ctx_live_token(&self, email: &str) -> Option<String> {
+        let tokens = self.ctx_tokens();
+        let token = tokens.get(email)?;
+        (tokio::time::Instant::now() < token.expires).then(|| (*token.access).clone())
+    }
+
+    pub(super) fn ctx_has_token(&self, email: &str) -> bool {
+        self.ctx_tokens()
+            .get(email)
+            .is_some_and(|t| tokio::time::Instant::now() < t.expires)
+    }
+
+    pub(super) fn ctx_forget_token(&self, email: &str) {
+        self.ctx_tokens().remove(email);
     }
 }
 
@@ -219,8 +275,16 @@ pub struct GiftInvoice {
 }
 
 impl GiftInvoice {
+    pub(super) fn address(&self) -> &str {
+        &self.address
+    }
+
+    pub(super) fn duffs(&self) -> u64 {
+        self.duffs
+    }
+
     fn parse(uri: &str, network: Network) -> Result<Self, AppError> {
-        let invalid = || fail("PiggyCards did not return a valid DASH payment invoice.");
+        let invalid = || fail("The provider did not return a valid DASH payment invoice.");
         let (_, query) = uri
             .strip_prefix("dash:")
             .and_then(|uri| uri.split_once('?'))
@@ -326,6 +390,58 @@ pub struct GiftOrderDetails {
     order: GiftOrder,
     status: GiftOrderStatus,
     cards: Vec<GiftCardSecret>,
+}
+
+// --- CTX types ---
+
+#[derive(Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum CtxAccount {
+    SignedOut,
+    CanSignIn { email: String },
+    SignedIn { email: String },
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CtxMerchant {
+    id: String,
+    name: String,
+    values: Vec<u32>,
+    min: Option<u32>,
+    max: Option<u32>,
+    discount: Option<f64>,
+}
+
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CtxOrder {
+    pub(crate) id: String,
+    pub(crate) merchant_name: String,
+    pub(crate) cents: u32,
+    pub(crate) status: CtxOrderStatus,
+    pub(crate) invoice: Option<GiftInvoice>,
+    pub(crate) txid: Option<String>,
+    pub(crate) created_at: u64,
+}
+
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum CtxOrderStatus {
+    Unpaid,
+    Paid,
+    Fulfilled,
+    Rejected,
+    Unknown,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CtxOrderDetails {
+    order: CtxOrder,
+    card_number: Option<String>,
+    card_pin: Option<String>,
+    redeem_url: Option<String>,
 }
 
 fn fail(message: &'static str) -> AppError {
@@ -500,6 +616,11 @@ pub(super) async fn check_before_prepare(
         return Ok(None);
     };
     let wallet = state.sends.for_payment(draft, Some(key))?.wallet_id();
+    if state.gift_cards.is_ctx_key(&key) {
+        return ctx_commands::ctx_check_before_prepare(state, key, wallet)
+            .await
+            .map(Some);
+    }
     let ctx = Context::open_wallet(state, wallet).await?;
     let book = ctx.store.read().await?;
     let id = book
@@ -527,7 +648,7 @@ fn checked_id(id: &str) -> Result<(), AppError> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
     {
-        return Err(fail("PiggyCards returned an invalid identifier."));
+        return Err(fail("The provider returned an invalid identifier."));
     }
     Ok(())
 }
@@ -773,5 +894,73 @@ commands! {
         let tx = send::prepared_of(&state, draft, prepared)?;
         invoice.verify(&tx.summary().outputs)?;
         Ok(send::broadcast(&state, d, tx, prepared, Some(key)).await?.into())
+    }
+
+    // --- CTX gift card commands ---
+
+    /// Sends a login code to the email for CTX authentication.
+    #[facade("NetworkSession::vault", "Vault::status")]
+    fn ctx_gift_card_login(state, email: String) -> () {
+        ctx_commands::ctx_login(&state, email).await
+    }
+
+    /// Verifies the email code and stores CTX tokens.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    fn ctx_gift_card_verify(state, wallet_id: String, email: String, code: String) -> CtxAccount {
+        ctx_commands::ctx_verify(&state, &wallet_id, email, code).await
+    }
+
+    /// The CTX sign-in state for the wallet.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    fn ctx_gift_card_account(state, wallet_id: String) -> CtxAccount {
+        ctx_commands::ctx_account_status(&state, &wallet_id).await
+    }
+
+    /// Signs in with stored CTX refresh token.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    fn ctx_gift_card_sign_in(state, wallet_id: String) -> CtxAccount {
+        ctx_commands::ctx_sign_in(&state, &wallet_id).await
+    }
+
+    /// Signs out of CTX.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::write_gift_card_rows")]
+    fn ctx_gift_card_sign_out(state, wallet_id: String) -> CtxAccount {
+        ctx_commands::ctx_sign_out(&state, &wallet_id).await
+    }
+
+    /// Fetches a CTX merchant's denomination details.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    fn ctx_gift_card_merchant(state, wallet_id: String, merchant_id: String) -> CtxMerchant {
+        ctx_commands::ctx_merchant_details(&state, &wallet_id, merchant_id).await
+    }
+
+    /// Purchases a CTX gift card, creating an order.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    fn ctx_gift_card_purchase(state, wallet_id: String, merchant_id: String, cents: u32) -> CtxOrder {
+        ctx_commands::ctx_purchase(&state, &wallet_id, merchant_id, cents).await
+    }
+
+    /// Checks the status and fulfillment of a CTX order.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment")]
+    fn ctx_gift_card_details(state, wallet_id: String, order_id: String) -> CtxOrderDetails {
+        ctx_commands::ctx_order_details(&state, &wallet_id, order_id).await
+    }
+
+    /// The wallet's CTX gift card orders, newest first.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    fn ctx_gift_card_orders(state, wallet_id: String) -> Vec<CtxOrder> {
+        ctx_commands::ctx_orders(&state, &wallet_id).await
+    }
+
+    /// Opens a Pay draft bound to a CTX order.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft")]
+    fn ctx_gift_card_draft(state, wallet_id: String, order_id: String) -> u64 {
+        ctx_commands::ctx_draft(&state, &wallet_id, order_id).await
+    }
+
+    /// Broadcasts a Pay draft bound to a CTX order.
+    #[facade("NetworkSession::vault", "Vault::status", "TxDraft::wallet_id", "PreparedTx::summary", "NetworkSession::invoice_payment", "TxDraft::broadcast_invoice", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    fn ctx_gift_card_broadcast(state, order_id: String, draft: u64, prepared: u64) -> BroadcastOutcome {
+        ctx_commands::ctx_broadcast(&state, order_id, draft, prepared).await
     }
 }

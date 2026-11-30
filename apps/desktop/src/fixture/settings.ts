@@ -37,6 +37,7 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
   language: null,
   checkUpdatesAutomatically: false,
   giftCardsNetworks: [],
+  ctxGiftCardsNetworks: [],
 };
 const MAX_AUTO_LOCK_SECS = 86_400;
 /** The language tags `settings.rs` accepts: narrower than BCP 47. A 2–3 letter language, subtags of

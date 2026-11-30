@@ -55,7 +55,7 @@ export interface DraftApi {
 
 const CLOSED: AppError = { code: "send.cancelled", message: "The payment form was closed.", data: null };
 
-export function useDraft(walletId: string, locked: boolean, giftOrderId?: string): DraftApi {
+export function useDraft(walletId: string, locked: boolean, giftOrderId?: string, giftProvider?: "piggy" | "ctx"): DraftApi {
   const b = useBackend();
   const draft = useRef<Promise<number> | null>(null);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
@@ -98,7 +98,9 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
     async <T,>(gen: number, spec: DraftSpec, then: (d: number) => Promise<T>, replace: boolean): Promise<T> => {
       for (let attempt = 0; ; attempt++) {
         if (generation.current !== gen || lockedNow.current) throw CLOSED;
-        if (!draft.current) draft.current = giftOrderId ? b.giftCardDraft(walletId, giftOrderId) : b.newTxDraft(walletId);
+        if (!draft.current) draft.current = giftOrderId
+          ? (giftProvider === "ctx" ? b.ctxGiftCardDraft(walletId, giftOrderId) : b.giftCardDraft(walletId, giftOrderId))
+          : b.newTxDraft(walletId);
         const made = draft.current;
         let d: number;
         try {
@@ -123,7 +125,7 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
         }
       }
     },
-    [b, giftOrderId, walletId],
+    [b, giftOrderId, giftProvider, walletId],
   );
 
   // An estimate cancelled by a close while the page lives on (a lock, a wallet change, StrictMode's
@@ -159,12 +161,14 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
 
   const broadcast = useCallback(
     (d: number, prepared: number) => {
-      const run = giftOrderId ? b.giftCardBroadcast(giftOrderId, d, prepared) : b.draftBroadcast(d, prepared);
+      const run = giftOrderId
+        ? (giftProvider === "ctx" ? b.ctxGiftCardBroadcast(giftOrderId, d, prepared) : b.giftCardBroadcast(giftOrderId, d, prepared))
+        : b.draftBroadcast(d, prepared);
       broadcasts.current.add(run);
       void run.catch(() => undefined).finally(() => broadcasts.current.delete(run));
       return run;
     },
-    [b, giftOrderId],
+    [b, giftOrderId, giftProvider],
   );
 
   const abandon = useCallback(async (d: number, prepared: number) => void (await b.draftAbandon(d, prepared).catch(() => null)), [b]);

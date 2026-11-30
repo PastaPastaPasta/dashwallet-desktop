@@ -38,8 +38,8 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByTestId("hero").waitFor();
     await openTransfer(page, "coreToPlatform");
     const from = page.getByTestId("transfer-from");
-    const mixingLine = page.getByTestId("transfer-mixing");
-    await expect(mixingLine).toContainText("mixing");
+    const mixingLine = page.getByTestId("breakdown-mixed");
+    await expect(mixingLine).toContainText("Mixing");
     const before = await from.textContent();
     const mixingBefore = await mixingLine.textContent();
     await page.evaluate(() => {

@@ -141,6 +141,7 @@ export const DEFAULT_PREFS: UiSettings = {
   language: null,
   checkUpdatesAutomatically: false,
   giftCardsNetworks: [],
+  ctxGiftCardsNetworks: [],
 };
 
 let state: UiState = {
