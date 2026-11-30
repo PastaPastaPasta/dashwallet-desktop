@@ -12,7 +12,7 @@
 // → one block: the wallet submits (Confirming) → five more: fully valid. Screenshots, the app's
 // log and result.json (the evidence) go to $DW_E2E_OUT.
 //
-//   DW_APP=…/dash-wallet DWCLI=…/dwcli TAURI_DRIVER=…/tauri-driver DW_E2E_DATADIR=… \
+//   DW_APP=…/dashpay-desktop DWCLI=…/dwcli TAURI_DRIVER=…/tauri-driver DW_E2E_DATADIR=… \
 //   DW_E2E_PASSPHRASE=… DW_E2E_WALLET=… DW_E2E_SPV_PEER=127.0.0.1:… DW_E2E_RPC=http://u:p@127.0.0.1:… \
 //   DW_E2E_MINER=<address> DW_E2E_PROPOSAL=<name> DW_E2E_VOTER=<proTxHash> node e2e-tauri/regtest-governance.ts
 // `scripts/e2e-regtest-governance.sh` builds the binaries and runs the suite. Not in CI: it needs

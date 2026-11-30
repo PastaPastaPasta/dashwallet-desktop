@@ -1,4 +1,4 @@
-# Dash Wallet on Tauri 2
+# DashPay Desktop on Tauri 2
 
 The desktop app. G-04 chose Tauri ([ADR 0003](../../docs/adr/0003-ui-stack.md)); this tree starts from
 the gate G-UI candidate (tasks G-01 and G-02, branch `dw/g-02-tauri-measure`). It shows
@@ -55,10 +55,10 @@ WebKitGTK development packages above, so on Linux `cargo build --workspace` now 
 | `pnpm tokens` | regenerates `src/styles/tokens.generated.*` (`pnpm build` fails when they are stale) |
 | `cd rust && DW_UPDATE_BINDINGS=1 cargo test -p dw-app bindings` | regenerates `src/api/generated/` (`cargo test` fails when it is stale) |
 
-The app (`rust/target/release/dash-wallet`):
+The app (`rust/target/release/dashpay-desktop`):
 
 ```
-dash-wallet [--datadir DIR] [--network mainnet|testnet|regtest|devnet-NAME] [--sync]
+dashpay-desktop [--datadir DIR] [--network mainnet|testnet|regtest|devnet-NAME] [--sync]
             [--spv-peer IP:PORT]… [--dapi URL]… [--no-platform] [--theme light|dark]
             [--window-size WxH]
             [--selftest FILE [--selftest-pause MS] [--selftest-passphrase-file FILE]]

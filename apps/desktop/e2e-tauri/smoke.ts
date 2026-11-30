@@ -13,7 +13,7 @@
 //
 // Run on Linux under a private X display (CI: xvfb-run; agentbox: `agent-gui start N`), never
 // a developer's display:
-//   DW_APP=…/dash-wallet DWCLI=…/dwcli TAURI_DRIVER=…/tauri-driver node e2e-tauri/smoke.ts
+//   DW_APP=…/dashpay-desktop DWCLI=…/dwcli TAURI_DRIVER=…/tauri-driver node e2e-tauri/smoke.ts
 // `scripts/e2e-tauri.sh` builds the binaries and runs it. Node 24 runs this file as is (type
 // stripping); it uses W3C WebDriver over fetch and no other dependency.
 

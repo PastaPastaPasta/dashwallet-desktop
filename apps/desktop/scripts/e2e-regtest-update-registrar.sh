@@ -10,7 +10,7 @@
 #
 #   DASHCORE_DIR=<dir>    the unpacked release (bin/dashd, bin/dash-cli, …)
 #   DWD_PYTHON=<python>   a Python with dash_hash installed
-#   DW_E2E_SKIP_BUILD=1   reuse <target>/debug/{dash-wallet,dwcli}
+#   DW_E2E_SKIP_BUILD=1   reuse <target>/debug/{dashpay-desktop,dwcli}
 #   DW_E2E_OUT=<dir>      screenshots, logs and result.json (default test-results/tauri-regtest-update-registrar)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -38,5 +38,5 @@ fi
 
 target=${CARGO_TARGET_DIR:-$repo/rust/target}
 DW_E2E_OUT=$(realpath -m "${DW_E2E_OUT:-test-results/tauri-regtest-update-registrar}") \
-DW_APP="$target/debug/dash-wallet" DWCLI="$target/debug/dwcli" TAURI_DRIVER="$driver" \
+DW_APP="$target/debug/dashpay-desktop" DWCLI="$target/debug/dwcli" TAURI_DRIVER="$driver" \
   "$repo/regtest/functional/run.sh" dwd_update_registrar_ui.py "$@"

@@ -152,7 +152,7 @@ impl From<TxNotice> for TxNoticeRow {
     }
 }
 
-/// A payment Dash Wallet dropped because the Dash it spent came from an
+/// A payment DashPay Desktop dropped because the Dash it spent came from an
 /// incoming transaction that was never valid, once the wallet's own coins
 /// it used are back, until dismissed: one per payee.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -312,7 +312,7 @@ commands! {
         Ok(notices.into_iter().map(Into::into).collect())
     }
 
-    /// The notices of payments Dash Wallet dropped because what they spent
+    /// The notices of payments DashPay Desktop dropped because what they spent
     /// came from a transaction that was never valid, not yet dismissed.
     #[facade("NetworkSession::dropped_notices")]
     fn dropped_notices(state, wallet_id: String) -> Vec<DroppedNoticeRow> {

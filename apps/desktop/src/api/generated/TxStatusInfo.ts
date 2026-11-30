@@ -4,7 +4,7 @@ import type { TxStatusKindName } from "./TxStatusKindName";
 
 export type TxStatusInfo = { kind: TxStatusKindName, confirmations: number, instantLocked: boolean, chainLocked: boolean, maturesIn: number | null,
 /**
- * Set on an `abandoned` row Dash Wallet dropped itself, as one that
+ * Set on an `abandoned` row DashPay Desktop dropped itself, as one that
  * can never confirm; absent when the user abandoned it.
  */
 dropped?: TxDropInfo, };

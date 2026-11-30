@@ -38,7 +38,7 @@
 #                                  in a git work tree it must be git-ignored; not in the fixture
 #   DW_SUITE_FLOWS="a b …"         a subset, in the order given (default all seven)
 #   DW_SUITE_FLOW_TIMEOUT=<s>      per flow, then SIGTERM (default 7200)
-#   DW_E2E_SKIP_BUILD=1            reuse <target>/debug/{dash-wallet,dwcli}
+#   DW_E2E_SKIP_BUILD=1            reuse <target>/debug/{dashpay-desktop,dwcli}
 #   DW_PROFILE_WRITE_AGAIN=1       run profile-write although BL-162.json says it already wrote
 #   DW_SECRET_STORE=<dir>          where the store's links point (default ~/.secrets)
 #   DW_FIXTURE_SECRET_PREFIX       store names for E (default dwd-qa-testnet-<basename of the fixture>,
@@ -112,7 +112,7 @@ if [[ "${DW_E2E_SKIP_BUILD:-}" != 1 ]]; then
   (cd "$repo/rust" && cargo build -p dwcli --locked)
 fi
 target=${CARGO_TARGET_DIR:-$repo/rust/target}
-for bin in dash-wallet dwcli; do
+for bin in dashpay-desktop dwcli; do
   [[ -x "$target/debug/$bin" ]] || { echo "e2e-tauri-dashpay-testnet: no $target/debug/$bin" >&2; exit 2; }
 done
 mkdir -p "$root"

@@ -17,8 +17,8 @@ app_id=org.dash.wallet.desktop
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../packaging/flatpak" && pwd)
 
 mkdir -p "$work" "$(dirname "$out")"
-cp "$deb" "$dir/dash-wallet.deb"
-trap 'rm -f "$dir/dash-wallet.deb"' EXIT
+cp "$deb" "$dir/dashpay-desktop.deb"
+trap 'rm -f "$dir/dashpay-desktop.deb"' EXIT
 
 build() {
   flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo

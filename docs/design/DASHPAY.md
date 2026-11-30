@@ -48,7 +48,7 @@ Path shorthands: `PW/` = `packages/rs-platform-wallet/src/`, `PWS/` = `packages/
 | R8 | UI | One UI codebase from now on; `MacUI` and `CrossUI` are frozen. The stack is chosen at gate G-UI, a head-to-head measured on agentbox and on CI's macOS and Windows runners. Recommendation: Tauri 2 + TypeScript/React. | the manager decides from the gate data (DEC-12) |
 | R9 | Releases | **1.0**: the DashPay core (identity, username with own-contest status and a temporary name, contacts, contact payments, notifications, profile and avatars, invitation claim), plus a read-only Platform-address balance (X1a). **1.1**: wallet-holder masternodes and governance (MG, DEC-01), invitation creation (X3), Platform-address transfers (X1b) and the shielded pool (X2). **1.2**: the username marketplace (X4). | locked (§2.10, §5a) |
 | R10 | Testing | Tiers T0–T4: unit, regtest, a dashmate devnet on agentbox, testnet nightly, mainnet canary. GitHub Actions runs Linux, macOS and Windows (DEC-13). A KVM Windows VM on agentbox only if the hosted runners fall short. | locked |
-| R11 | Shell | Mobile information architecture in a sidebar, window title "Dash Wallet", dash-qt tools under Tools and Settings ▸ Advanced. | locked |
+| R11 | Shell | Mobile information architecture in a sidebar, window title "DashPay Desktop", dash-qt tools under Tools and Settings ▸ Advanced. | locked |
 | R12 | Smaller answers | Explore without the Firebase SDK. Emit the plain `dashpay://user` QR; scan both plain and `dapk`. Claim invitations in 1.0, create them in 1.1. Integrations ship disabled until DCG supplies credentials. | locked (DEC-15) |
 | R13 | Masternodes and governance | Wallet-holder flows (voting, proposals, "my masternodes", the registration wizard, v24 shared masternodes) with mobile-inspired UX, salvaged from the parked branches, in milestone MG after the DashPay core. Operator and server work stays with the node and its CLI. | locked (DEC-01, §5a) |
 
@@ -178,7 +178,7 @@ as a fail.
 - A TypeScript fixture backend for screenshot tests, and a `--selftest` mode that renders the four screens and writes
   the box of every `data-testid` element to a JSON file.
 
-**What the SwiftCrossUI side uses (G-03).** It starts from the existing `dash-wallet` app, which already has Overview,
+**What the SwiftCrossUI side uses (G-03).** It starts from the existing `dashpay-desktop` app, which already has Overview,
 Transactions, the transaction detail and unlock.
 
 - Built on `macos-latest` with AppKitBackend.
@@ -594,7 +594,7 @@ IDs and waves are in `ROADMAP.md`.
 | Avatar fetch | HTTPS only | http(s) | HTTPS only, plus Opus's check of hash and dHash against the profile |
 | Username length | 3–23 | 23-character UI cap (DPNS allows 63) | 23 in the UI |
 | About text | the engine's limit | 140 (contract) | 140, read from the contract through the engine |
-| Shell information architecture | keep the shell, add Contacts | mobile IA, title "Dash Wallet" | Opus (R11) |
+| Shell information architecture | keep the shell, add Contacts | mobile IA, title "DashPay Desktop" | Opus (R11) |
 | CI | not proposed | GitHub Actions on three OSes | enabled (DEC-13) |
 | Windows testing | GitHub runners or a clean VM | KVM VM on agentbox | GitHub runners; a KVM VM on agentbox only if they fall short (T-04) |
 | Receiving accounts while locked, from a cached `15'/0'` xpub | — | optional | optional, after 1.0 (DP2-10) |
@@ -1088,7 +1088,7 @@ parity IDs, so `parity.md` keeps its references.
   Masternodes (§5a).
 - The toolbar holds the identity chip (avatar and @username, which opens My Profile), the bell, the wallet picker, the
   discreet-mode toggle and lock.
-- The window title is "Dash Wallet", with " — Testnet" (or another network name) off mainnet.
+- The window title is "DashPay Desktop", with " — Testnet" (or another network name) off mainnet.
 - The dash-qt tools (Console, Peers, PSBT, Coin Selection, Sign/Verify, the address book, Repair) stay available
   under Tools, the menus and Settings ▸ Advanced.
 - The registration wizard can be closed while it runs; Home and the chip then show its progress.
@@ -1275,7 +1275,7 @@ the node and its CLI. `CLAUDE.md` "Product scope" changes accordingly (task S-01
 | UX-SPEC §4.22–4.24 | dash-qt-style masternode and governance tables | mobile-inspired screens specified by MG-00 |
 | DESIGN.md R3 | Mac paths and `swift build` rules | agentbox layout (D1) and GitHub Actions (DEC-13); the Mac rules apply only in pasta's sessions |
 | DESIGN-opus WS-07 / M4 "Platform parity" | one M4 milestone | the DashPay milestones in `ROADMAP.md` |
-| QT-011 | window title "Dash Core - …" | "Dash Wallet" (R11) |
+| QT-011 | window title "Dash Core - …" | "DashPay Desktop" (R11) |
 
 ---
 

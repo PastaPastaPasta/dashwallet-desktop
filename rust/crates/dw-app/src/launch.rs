@@ -94,7 +94,7 @@ impl Default for LaunchOptions {
 }
 
 pub const USAGE: &str = "\
-usage: dash-wallet [options] [link]
+usage: dashpay-desktop [options] [link]
   an option's value follows it as the next argument or after =: --datadir=<dir>
   link                   a dash:, pay:, dashwallet: or dashpay: link to open
   --datadir <dir>        data root (default: the platform app-data directory)

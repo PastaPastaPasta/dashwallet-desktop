@@ -258,10 +258,14 @@ fn trace_panics() {
 /// quotes a value (D30), in case one ever does: the OS may pass a link
 /// after an option or inside one.
 pub fn launch_error(e: &str) -> String {
-    format!("dash-wallet: {}", dw_uri::redact::redact_links(e))
+    format!("dashpay-desktop: {}", dw_uri::redact::redact_links(e))
 }
 
-/// Entry point of the `dash-wallet` binary.
+fn app_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
+/// Entry point of the `dashpay-desktop` binary.
 pub fn run() {
     let started = Instant::now();
     // A panic message may quote a link: printed redacted (DP5-01 D14).
@@ -308,13 +312,14 @@ pub fn run() {
         }
     }
     startup_phase(started, "args");
-    let context = tauri::generate_context!();
+    let context = app_context();
     // The data root first, created and canonical: the instance name, its
     // lock, the window-state file and the engine all take this one path.
-    let identifier = context.config().identifier.clone();
-    let root = instance::data_root(launch.data_dir.as_deref(), || {
-        dirs::data_dir().map(|dir| dir.join(identifier))
-    })
+    let root = instance::app_data_root(
+        launch.data_dir.as_deref(),
+        dirs::data_dir,
+        &context.config().identifier,
+    )
     .unwrap_or_else(|e| {
         let dir = launch
             .data_dir
@@ -340,7 +345,7 @@ pub fn run() {
     let take_lock = |release: &dyn Fn()| {
         instance::InstanceLock::acquire(&root, instance::InstanceLock::LAUNCH_WAIT).unwrap_or_else(
             |e| {
-                eprintln!("dash-wallet: {e}");
+                eprintln!("dashpay-desktop: {e}");
                 instance::refuse(&e, release, shell::native::show_refusal);
                 exit_launch(e.code_str(), 1);
             },
@@ -376,7 +381,7 @@ pub fn run() {
         .on_menu_event(shell::menu::handle)
         .build(context)
         .unwrap_or_else(|e| {
-            eprintln!("dash-wallet: could not start: {e}");
+            eprintln!("dashpay-desktop: could not start: {e}");
             exit_launch("build", 1);
         });
     startup_phase(started, "built");
@@ -422,7 +427,7 @@ pub fn run() {
             shell::quit::hide_for_exit(handle);
             // Flush and release every wallet database before the process ends.
             if let Err(e) = tauri::async_runtime::block_on(state.shutdown_engine()) {
-                eprintln!("dash-wallet: engine shutdown: {e}");
+                eprintln!("dashpay-desktop: engine shutdown: {e}");
             }
         }
     });
@@ -873,41 +878,57 @@ mod tests {
         );
     }
 
-    /// Installer identity keys must stay identical to the rc.1/rc.2 releases so
-    /// Windows NSIS (`UNINSTKEY`, `MANUPRODUCTKEY`, `$INSTDIR`), Linux `.deb`
-    /// (`Package: dash-wallet`, `.desktop` filename), Flatpak, and macOS bundle
-    /// upgrades replace the previous install in place, while user-visible
-    /// display surfaces show "DashPay Desktop".
     #[test]
-    fn installer_identities_stay_pinned_for_in_place_upgrades() {
+    fn rc4_default_data_root_and_settings_survive_rebrand() {
+        let profile = tempfile::tempdir().unwrap();
+        let rc4_root = profile.path().join("org.dash.wallet.desktop");
+        dw_fs::create_private_dir(&rc4_root).unwrap();
+        let rc4_settings = r#"{
+            "theme": "dark", "unit": "dash", "decimalDigits": 7,
+            "autohideBalance": true, "autoLockSecs": 120, "language": "en"
+        }"#;
+        std::fs::write(rc4_root.join(settings::FILE), rc4_settings).unwrap();
+
+        let conf = app_context();
+        let root = instance::app_data_root(
+            None,
+            || Some(profile.path().to_path_buf()),
+            &conf.config().identifier,
+        )
+        .unwrap();
+        assert_eq!(root, dunce::canonicalize(&rc4_root).unwrap());
+        let ui = settings::read(&root);
+        assert_eq!(ui.theme, Some(crate::dto::ThemeName::Dark));
+        assert_eq!(ui.decimal_digits, 7);
+        assert!(ui.autohide_balance);
+        assert_eq!(ui.auto_lock_secs, Some(120));
+        assert_eq!(ui.language.as_deref(), Some("en"));
+        assert_eq!(
+            std::fs::read_to_string(root.join(settings::FILE)).unwrap(),
+            rc4_settings
+        );
+    }
+
+    #[test]
+    fn bundle_names_and_package_upgrade_metadata() {
         let conf: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-
-        // Installer identities (unchanged from rc.1/rc.2).
-        assert_eq!(conf["productName"], "Dash Wallet");
-        assert_eq!(conf["mainBinaryName"], "dash-wallet");
-        assert_eq!(conf["identifier"], "org.dash.wallet.desktop");
-        assert_eq!(
-            conf["bundle"]["publisher"],
-            "Dash Wallet Desktop contributors"
-        );
-        assert_eq!(
-            conf["bundle"]["windows"]["nsis"]["installMode"],
-            "currentUser"
-        );
-        assert_eq!(
-            conf["bundle"]["linux"]["deb"]["desktopTemplate"],
-            "linux/dash-wallet.desktop"
-        );
-        assert_eq!(
-            conf["bundle"]["linux"]["rpm"]["desktopTemplate"],
-            "linux/dash-wallet.desktop"
-        );
-
-        // User-visible display surfaces show "DashPay Desktop".
+        let linux: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.linux.conf.json")).unwrap();
+        assert_eq!(conf["productName"], "DashPay Desktop");
+        assert_eq!(conf["mainBinaryName"], "dashpay-desktop");
+        assert_eq!(linux["productName"], "dashpay-desktop");
         assert_eq!(conf["app"]["windows"][0]["title"], "DashPay Desktop");
-        assert_eq!(conf["bundle"]["macOS"]["bundleName"], "DashPay Desktop");
-        assert_eq!(conf["bundle"]["macOS"]["infoPlist"], "Info.plist");
+        let deb = &conf["bundle"]["linux"]["deb"];
+        let rpm = &conf["bundle"]["linux"]["rpm"];
+        for relation in ["provides", "conflicts", "replaces"] {
+            assert_eq!(deb[relation], serde_json::json!(["dash-wallet"]));
+        }
+        for relation in ["provides", "obsoletes"] {
+            assert_eq!(rpm[relation], serde_json::json!(["dash-wallet"]));
+        }
+        assert_eq!(deb["desktopTemplate"], "linux/dashpay-desktop.desktop");
+        assert_eq!(rpm["desktopTemplate"], "linux/dashpay-desktop.desktop");
 
         let plist = include_str!("../Info.plist");
         assert!(plist.contains("<key>CFBundleName</key>\n  <string>DashPay Desktop</string>"));
@@ -915,7 +936,7 @@ mod tests {
             plist.contains("<key>CFBundleDisplayName</key>\n  <string>DashPay Desktop</string>")
         );
 
-        let desktop = include_str!("../linux/dash-wallet.desktop");
+        let desktop = include_str!("../linux/dashpay-desktop.desktop");
         assert!(desktop.lines().any(|line| line == "Name=DashPay Desktop"));
         assert!(!desktop.contains("Name={{name}}"));
         assert!(desktop.lines().any(|line| line == "Exec={{exec}} %u"));
@@ -944,6 +965,6 @@ mod tests {
             .join("../../../packaging/flatpak/org.dash.wallet.desktop.yml");
         let flatpak = std::fs::read_to_string(&flatpak_path).unwrap();
         assert!(flatpak.contains("id: org.dash.wallet.desktop"));
-        assert!(flatpak.contains("\"usr/share/applications/Dash Wallet.desktop\""));
+        assert!(flatpak.contains("usr/share/applications/dashpay-desktop.desktop"));
     }
 }

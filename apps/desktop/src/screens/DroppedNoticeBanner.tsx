@@ -9,7 +9,7 @@ import { useDisplay } from "../format/display";
 import { recipientOf } from "../history/dropped";
 import { useT } from "../i18n";
 
-/** Home's notice of payments Dash Wallet dropped because the Dash they used came from an incoming
+/** Home's notice of payments DashPay Desktop dropped because the Dash they used came from an incoming
  * transaction that was never valid. The engine lists only those whose coins are back; Dismiss hides
  * them for good. Details opens the payment, or Activity when there are several. */
 export function DroppedNoticeBanner({ walletId, network }: { walletId: string; network: NetworkInfo }) {

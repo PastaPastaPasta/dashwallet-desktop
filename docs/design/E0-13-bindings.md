@@ -7,7 +7,7 @@ generated files: `apps/desktop/src/api/generated/`; coverage table: [E0-13-facad
 
 | Catalog data | Desktop IPC | dwcli |
 |---|---|---|
-| PiggyCards merchant logo | `gift_card_brands` returns `GiftBrand.logoUrl` as an optional provider image URL | No PiggyCards catalog command |
+| PiggyCards merchant logo | `gift_card_logo` returns a merchant's logo as a PNG `data:` URL, or `null`. dw-app fetches it from piggy.cards and re-encodes it, so the webview loads no remote content | No PiggyCards catalog command |
 
 | # | Decision | Why |
 |---|---|---|

@@ -383,7 +383,7 @@ export interface Backend {
   exportHistoryCsv(walletId: string, filter: HistoryFilterRequest, sort: HistorySortName, unit: CsvUnitName, typeNames: string[], utcOffsetSecs: number): Promise<string>;
   /** Notification rows for the transactions a `newTransactions` event names (unknown txids are skipped). */
   txNotices(walletId: string, txids: string[]): Promise<TxNoticeRow[]>;
-  /** The notices of payments Dash Wallet dropped because the Dash they used came from a transaction
+  /** The notices of payments DashPay Desktop dropped because the Dash they used came from a transaction
    * that was never valid: once their coins are back, until dismissed. */
   droppedNotices(walletId: string): Promise<DroppedNoticeRow[]>;
   dismissDroppedNotices(walletId: string, txids: string[]): Promise<null>;
@@ -439,6 +439,7 @@ export interface Backend {
   giftCardSignIn(walletId: string, account: string | null): Promise<GiftAccount>;
   giftCardSignOut(walletId: string): Promise<GiftAccount>;
   giftCardBrands(walletId: string): Promise<GiftBrand[]>;
+  giftCardLogo(walletId: string, brand: string): Promise<string | null>;
   giftCardProducts(walletId: string, brand: string): Promise<GiftCardProduct[]>;
   giftCardOrders(walletId: string): Promise<GiftOrder[]>;
   giftCardCreateOrder(walletId: string, brand: string, productId: number, cents: number): Promise<GiftOrder>;

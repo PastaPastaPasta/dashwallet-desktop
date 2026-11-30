@@ -2,7 +2,7 @@
 import type { TxCounterparty } from "./TxCounterparty";
 
 /**
- * A payment Dash Wallet dropped because the Dash it spent came from an
+ * A payment DashPay Desktop dropped because the Dash it spent came from an
  * incoming transaction that was never valid, once the wallet's own coins
  * it used are back, until dismissed: one per payee.
  */

@@ -1,4 +1,4 @@
-# Dash Wallet for desktop: product brief
+# DashPay Desktop for desktop: product brief
 
 This page says who the app is for, what it must do well, and the order in which we improve it. Scope rules
 live in `CLAUDE.md` and `docs/design/DASHPAY.md`; the version plan lives in

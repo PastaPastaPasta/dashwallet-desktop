@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isAppError } from "../../api/backend";
 import type { GiftAccount } from "../../api/generated/GiftAccount";
 import type { GiftBrand } from "../../api/generated/GiftBrand";
@@ -210,6 +210,7 @@ function Catalog({ wallet, network }: { wallet: WalletSummary; network: NetworkI
               <li key={m.id}>
                 <DashButton variant={brand?.id === m.id ? "tintedBlue" : "tintedGray"} aria-pressed={brand?.id === m.id}
                   onClick={() => { setBrand(m); setOrderId(null); }}>
+                  <MerchantLogo walletId={wallet.walletId} brand={m.id} />
                   <span>{m.name}</span>
                 </DashButton>
               </li>
@@ -234,6 +235,33 @@ function Catalog({ wallet, network }: { wallet: WalletSummary; network: NetworkI
       </section>
       {orderId && <OrderDetails key={orderId} walletId={walletId} orderId={orderId} network={network} />}
     </>
+  );
+}
+
+const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+
+function MerchantLogo({ walletId, brand }: { walletId: string; brand: string }) {
+  const b = useBackend();
+  const ref = useRef<HTMLSpanElement>(null);
+  const [seen, setSeen] = useState(typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    const node = ref.current;
+    if (seen || !node) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setSeen(true);
+    }, { rootMargin: "64px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [seen]);
+  const logo = useQuery({
+    queryKey: ["giftCards", walletId, "logo", brand],
+    queryFn: () => b.giftCardLogo(walletId, brand), enabled: seen, staleTime: Infinity, retry: false,
+  });
+  const src = logo.data && PNG_DATA_URL.test(logo.data) ? logo.data : null;
+  return (
+    <span ref={ref} className={src ? "gift-logo" : "gift-logo-slot"} aria-hidden="true">
+      {src && <img src={src} alt="" width={20} height={20} />}
+    </span>
   );
 }
 
