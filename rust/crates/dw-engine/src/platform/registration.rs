@@ -622,6 +622,13 @@ async fn plan<L: RegistrationLib>(
                 return Err(PlatformError::Identity(IdentityError::NotFound).into());
             }
             let credits_held = lib.credit_balance(&identity).await?.unwrap_or(0);
+            if base.temp_label.is_some() && credits_held < base.credits {
+                return Err(PlatformError::InsufficientCredits {
+                    needed: base.credits,
+                    available: credits_held,
+                }
+                .into());
+            }
             Ok(Plan {
                 identity: Some(identity),
                 credits_held,
@@ -953,7 +960,7 @@ pub(crate) async fn quote<L: RegistrationLib>(
     })
 }
 
-/// A claim row's, a Platform-funded or a Shielded-funded row's resume grant
+/// A claim row's, an existing identity's, a Platform- or Shielded-funded row's resume grant
 /// (DP5-03 D20; C-funding F5), from the row alone, never a quote: no duffs,
 /// and the credits of the steps it has left. A claim's identity create is
 /// its fee; a Platform row's is the funding and the fee reserve it stored;
@@ -995,9 +1002,10 @@ pub(crate) async fn resume_grant<L: RegistrationLib>(
         // A Shielded row's create is the denomination its quote took
         // (C-funding F5).
         Ok((phase, Funding::Shielded { denomination, .. })) => (phase, denomination, None),
+        Ok((phase, Funding::ExistingIdentity)) => (phase, 0, None),
         _ => {
             return Err(invalid(
-                "not an invitation's claim or a Platform- or Shielded-funded row",
+                "not an invitation, existing identity, Platform or Shielded registration",
             ));
         }
     };
@@ -1314,10 +1322,25 @@ pub(crate) async fn start_past<L: RegistrationLib + 'static>(
     // D8: a claim's grant carries no duffs, so its lease has no funding
     // signer; nor does a Platform- or Shielded-funded row's (C-funding F5).
     let paid = PaidFrom::of(&plan.funding);
-    if (paid != PaidFrom::Other || matches!(plan.funding, Funding::Invitation { .. }))
+    let existing_pair =
+        matches!(plan.funding, Funding::ExistingIdentity) && plan.temp_label.is_some();
+    if (paid != PaidFrom::Other
+        || matches!(plan.funding, Funding::Invitation { .. })
+        || existing_pair)
         && grant_funds(session, wallet, &grant).await?
     {
         return Err(PlatformError::GrantInvalid.into());
+    }
+    if existing_pair {
+        let remaining = grant_cap(session, wallet, &grant, BudgetPurpose::Credits).await?;
+        if remaining < plan.credits {
+            return Err(PlatformError::GrantExceeded {
+                purpose: BudgetPurpose::Credits,
+                needed: plan.credits,
+                remaining,
+            }
+            .into());
+        }
     }
     let lease = authority(session, wallet, &grant, paid).await?;
     // F13: the fallback is the wallet's own Platform address, fixed at Draft
@@ -1521,7 +1544,15 @@ pub(crate) async fn statuses<L: RegistrationLib>(
             running: state.running(),
             funds_committed: ledger.funds_committed(row),
             contest_ends_at: match (&failure, phase, &row.identity) {
-                (None, Some(Phase::Contested), Some(identity)) => {
+                (None, Some(phase), Some(identity))
+                    if phase == Phase::Contested
+                        || (phase == Phase::Done
+                            && row.temporary_name_outcome.is_some()
+                            && matches!(
+                                Funding::decode(&row.funding),
+                                Decoded::Known(Funding::ExistingIdentity)
+                            )) =>
+                {
                     if watches.is_none() {
                         watches = Some(contest_watches(session, wallet).await);
                     }
@@ -1693,11 +1724,8 @@ pub(crate) async fn resume<L: RegistrationLib + 'static>(
     grant: Option<String>,
 ) -> Result<(), RegistrationError> {
     let row = registration_row(session, wallet, draft).await?;
-    if let Err(code) = flow::interpret(&row) {
-        return Err(invalid(format!(
-            "registration {draft} failed for good ({code})"
-        )));
-    }
+    let (phase, funding) = flow::interpret(&row)
+        .map_err(|code| invalid(format!("registration {draft} failed for good ({code})")))?;
     if row.phase == Phase::Done.as_str() && row.error.is_none() {
         return Ok(());
     }
@@ -1705,24 +1733,22 @@ pub(crate) async fn resume<L: RegistrationLib + 'static>(
     // Platform- or Shielded-funded row's. A Platform-funded row, and a
     // Shielded-funded one not yet funded nor named, are off on mainnet
     // before any grant is redeemed; a named one still settles by evidence.
-    let paid = paid_from(&row);
+    let paid = PaidFrom::of(&funding);
     if paid == PaidFrom::Platform {
         registration_platform::refuse_on_mainnet(&lib.network())?;
     }
-    if let Ok((phase, Funding::Shielded { identity: None, .. })) = flow::interpret(&row)
+    if let Funding::Shielded { identity: None, .. } = funding
         && phase.unfunded()
     {
         registration_shielded::refuse_on_mainnet(&lib.network())?;
     }
-    if let (
-        Ok((
-            _,
-            Funding::Invitation { .. }
-            | Funding::PlatformAddresses { .. }
-            | Funding::Shielded { .. },
-        )),
-        Some(grant),
-    ) = (flow::interpret(&row), &grant)
+    let credits_only = matches!(
+        funding,
+        Funding::Invitation { .. } | Funding::PlatformAddresses { .. } | Funding::Shielded { .. }
+    ) || (matches!(funding, Funding::ExistingIdentity)
+        && row.temp_label.is_some());
+    if credits_only
+        && let Some(grant) = &grant
         && grant_funds(session, wallet, grant).await?
     {
         return Err(PlatformError::GrantInvalid.into());

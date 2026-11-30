@@ -130,6 +130,15 @@ describe("IOS-067 Confirm & pay", () => {
     expect(calls).toEqual(["start alice-77 grant-1"]);
   });
 
+  it("resumes an extra-name pair with its own grant and no Core funding authority", async () => {
+    const { wiz, api, vault } = setup();
+    await wiz.resume(row({ phase: "nameRequested", identity: "ID", txid: null, temporaryLabel: "alice2", fundsCommitted: false }));
+    expect(api.registrationResumeGrant).toHaveBeenCalledWith(WALLET_A, "reg-1");
+    expect(api.registrationQuote).not.toHaveBeenCalled();
+    expect(vault.calls.authorize[0]?.purpose).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "3500000000" });
+    expect(api.resumeRegistration).toHaveBeenCalledWith(WALLET_A, "reg-1", "grant-1");
+  });
+
   it("a cancelled passphrase starts nothing and stays on step 2", async () => {
     const { wiz, calls } = setup({ encrypted: true });
     atConfirm(wiz, "alice-77");
@@ -682,17 +691,26 @@ describe("the instant username beside a contested one (D4 reversed)", () => {
     expect(wiz.request().temporaryLabel).toBeNull();
   });
 
-  it("skipped where the identity may own a name or one name is paid for: credits and a claim", () => {
+  it("skips the offer when choosing one name for an existing identity", () => {
     const { wiz } = setup();
     wiz.begin({ kind: "credits", identity: "ID" });
     wiz.setLabel("alice");
     wiz.next(true);
     expect(wiz).toMatchObject({ step: "confirm", offer: false, temporaryLabel: null });
-    wiz.begin({ kind: "invitation", linkId: "l", contestedAllowed: true, inviter: null });
+  });
+
+  it.each([
+    [{ kind: "invitation", linkId: "l", contestedAllowed: true, inviter: null } as const, { kind: "invitation", linkId: "l", requestInviter: false }],
+    [{ kind: "credits", identity: "ID", extra: true } as const, { kind: "existingIdentity", identity: "ID" }],
+  ])("quotes and starts both names when the offer is accepted in %j", (mode, funding) => {
+    const { wiz } = setup();
+    wiz.begin(mode);
     wiz.setLabel("alice");
     wiz.next(true);
-    expect(wiz).toMatchObject({ step: "confirm", offer: false });
-    expect(wiz.request().temporaryLabel).toBeNull();
+    expect(wiz).toMatchObject({ step: "name", offer: true });
+    wiz.createInstant("alice2");
+    wiz.confirmInstant();
+    expect(wiz.request()).toEqual({ label: "alice", temporaryLabel: "alice2", funding, initialProfile: null });
   });
 
   it("a new wizard forgets the last one's temporary name", () => {
