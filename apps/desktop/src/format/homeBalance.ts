@@ -3,13 +3,14 @@
 
 import type { PlatformActivity } from "../api/generated/PlatformActivity";
 import type { Balances } from "../api/generated/Balances";
+import type { CoinJoinStatus } from "../api/generated/CoinJoinStatus";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import type { ShieldedHold } from "../api/queries";
 import type { ListArrival } from "../components/emptyStates";
 import { messageTable, t } from "../i18n";
 import { hasPendingMove, isPendingPlatformCredit, type MoveBlock } from "../platform/move";
 
-export type Pool = "core" | "shielded" | "platform";
+export type Pool = "core" | "mixed" | "shielded" | "platform";
 
 /**
  * What Home knows of a Shielded or Platform balance: its duffs, or why there is no number.
@@ -21,7 +22,7 @@ export type PoolReading = number | "absent" | "loading" | "failed";
 export interface HomeBalance {
   /** The hero: Core plus the pools whose balance is known, in duffs. */
   total: number;
-  pools: { core: number; shielded: PoolReading; platform: PoolReading };
+  pools: { core: number; mixed: number | "absent"; shielded: PoolReading; platform: PoolReading };
 }
 
 export const known = (r: PoolReading): r is number => typeof r === "number";
@@ -138,9 +139,15 @@ export function heroSyncLine(balances: Balances | null, s: HeroSync): string {
   return s.arrival === "starting" ? HERO_SYNC.notStarted : HERO_SYNC.stopped;
 }
 
-export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading): HomeBalance {
-  const pools = { core: core.confirmed, shielded, platform };
-  return { total: pools.core + (known(shielded) ? shielded : 0) + (known(platform) ? platform : 0), pools };
+export function corePools(balance: Balances, status?: CoinJoinStatus, plainSpendable?: number) {
+  const mixed = Math.min(balance.confirmed, status?.balances.poolBalance ?? balance.coinjoin);
+  const used = mixed > 0 || !!status && (status.balances.used || status.state !== "idle");
+  return { core: Math.min(balance.confirmed - mixed, plainSpendable ?? balance.confirmed), mixed: used ? mixed : "absent" as const };
+}
+
+export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus): HomeBalance {
+  const pools = { ...corePools(core, status), shielded, platform };
+  return { total: pools.core + [pools.mixed, shielded, platform].filter(known).reduce((sum, amount) => sum + amount, 0), pools };
 }
 
 export function corePending(core: Balances, fmt: (duffs: number) => string): string {
@@ -200,7 +207,7 @@ const poolRow = (pool: Pool) => ({
   },
 });
 
-export const POOL_ROWS: readonly { pool: Pool; readonly title: string; readonly subtitle: string }[] = [poolRow("core"), poolRow("shielded"), poolRow("platform")];
+export const POOL_ROWS: readonly { pool: Pool; readonly title: string; readonly subtitle: string }[] = [poolRow("core"), poolRow("mixed"), poolRow("shielded"), poolRow("platform")];
 
 export function breakdownRows(pools: HomeBalance["pools"]) {
   return POOL_ROWS.filter(({ pool }) => pools[pool] !== "absent");

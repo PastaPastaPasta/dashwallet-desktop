@@ -300,6 +300,10 @@ pub struct CoinJoinBalances {
     /// Fully mixed by the QT-043 rule: the panel's "CoinJoin Balance" and
     /// what the CoinJoin send page may spend.
     pub fully_mixed: u64,
+    /// The confirmed balance of CoinJoin accounts and denominations on ordinary accounts.
+    pub pool_balance: u64,
+    /// The wallet has received funds into CoinJoin or holds denominations.
+    pub used: bool,
     /// Denominated, not fully mixed, on the CoinJoin account: mixing here
     /// can still finish them. Restored BIP44 denominations are not included.
     pub mixable_unfinished: u64,
@@ -319,6 +323,8 @@ impl From<EngineBalances> for CoinJoinBalances {
             denominated,
             normalized_anonymized,
             fully_mixed,
+            pool_balance,
+            used,
             mixable_unfinished,
             coinjoin_account,
             held_from_mixing,
@@ -328,6 +334,8 @@ impl From<EngineBalances> for CoinJoinBalances {
             denominated,
             normalized_anonymized,
             fully_mixed,
+            pool_balance,
+            used,
             mixable_unfinished,
             coinjoin_account,
             held_from_mixing,
