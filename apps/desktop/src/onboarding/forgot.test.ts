@@ -49,6 +49,11 @@ describe("forgot passphrase view model", () => {
     expect(ForgotText.walletsWithoutSecrets(model.walletsWithoutSecrets)).toContain("Savings");
   });
 
+  it("isolates each name of the list, so a bidi override in one cannot reorder the next", () => {
+    expect(ForgotText.consequences(["\u202Eelbat", "Savings"])).toMatch(/\u2068\u202Eelbat\u2069 \S+ Savings/);
+    expect(ForgotText.walletsWithoutSecrets(["Main", "Savings"])).toMatch(/: Main \S+ Savings\./);
+  });
+
   it("IOS014_aPhraseOfAnotherWalletIsAMismatch", async () => {
     const w = world([WALLET_A]);
     const model = await loaded(w);

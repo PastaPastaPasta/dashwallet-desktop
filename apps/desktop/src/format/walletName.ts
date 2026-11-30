@@ -16,6 +16,9 @@ const REFUSED_IN_NAME = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u2
 
 export const hasRefusedNameCharacter = (text: string) => REFUSED_IN_NAME.test(text);
 
+/** `text` without the characters the engine refuses in a name. */
+export const withoutRefusedNameCharacters = (text: string) => text.replace(new RegExp(REFUSED_IN_NAME.source, "g"), "");
+
 /** Single-character fallback avatar label derived from a wallet's display name. */
 export function walletAvatarLetter(displayName: string): string {
   const clean = displayName.trim().replace(/^@+/, "");

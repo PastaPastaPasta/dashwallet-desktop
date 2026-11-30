@@ -13,6 +13,7 @@ import { namesState, type NamesState } from "../dashpay/status";
 import { walletAvatarLetter, walletDisplayName } from "../format/walletName";
 import { useT, type Translate } from "../i18n";
 import { ExperimentalBadge } from "./basics";
+import { WalletName } from "./walletName";
 import { barSync, type SyncItem } from "../format/syncItems";
 import { Avatar } from "../screens/contacts/Avatar";
 
@@ -343,7 +344,7 @@ function WalletSwitcher({
         onKeyDown={onTriggerKeyDown}
       >
         <Avatar letters={walletAvatarLetter(displayName)} size="chip" identity={currentIdentity} own walletId={current.walletId} />
-        <bdi className="toolbar-wallet-name">{displayName}</bdi>
+        <WalletName className="toolbar-wallet-name" name={displayName} />
         <ChevronIcon open={open} />
       </button>
       {open && (
@@ -376,7 +377,7 @@ function WalletSwitcher({
                 }}
               >
                 <Avatar letters={walletAvatarLetter(name)} size="chip" identity={identity} own walletId={w.walletId} />
-                <bdi className="wallet-menu-name">{name}</bdi>
+                <WalletName className="wallet-menu-name" name={name} />
                 {selected && <CheckIcon />}
               </button>
             );

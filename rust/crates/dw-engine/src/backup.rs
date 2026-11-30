@@ -224,20 +224,20 @@ pub(crate) static FAIL_STORED_WALLET_DELETE_IN: std::sync::Mutex<Vec<PathBuf>> =
 fn strip_name_bidi_controls(tables: &mut [TableRows]) {
     for t in tables {
         let at = |name: &str| t.columns.iter().position(|c| c == name);
-        let (value, key) = match t.table.as_str() {
+        let (value_col, key_col) = match t.table.as_str() {
             "wallets" => (at("name"), None),
             "settings_kv" => (at("value"), at("key")),
             _ => continue,
         };
-        let Some(value) = value else { continue };
+        let Some(value_col) = value_col else { continue };
         for row in &mut t.rows {
-            let custom_name = match key {
+            let is_name_row = match key_col {
                 None => true,
-                Some(k) => {
-                    matches!(row.get(k), Some(SqlValue::Text(k)) if k == dw_appdb::CUSTOM_WALLET_NAME)
+                Some(i) => {
+                    matches!(row.get(i), Some(SqlValue::Text(key)) if key == dw_appdb::CUSTOM_WALLET_NAME)
                 }
             };
-            if let (true, Some(SqlValue::Text(text))) = (custom_name, row.get_mut(value)) {
+            if let (true, Some(SqlValue::Text(text))) = (is_name_row, row.get_mut(value_col)) {
                 *text = crate::wallets::without_bidi_controls(text);
             }
         }

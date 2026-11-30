@@ -204,6 +204,11 @@ fn a_backed_up_name_with_bidi_controls_restores_without_them() {
     let info = session.wallet_info(&id).unwrap();
     assert_eq!(info.name, "elbat");
     assert_eq!(info.custom_name.as_deref(), Some("elbat"));
+    let scope = id.to_string();
+    let stored = engine
+        .block_on(session.appdb_op(move |db| db.setting(&scope, dw_appdb::CUSTOM_WALLET_NAME)))
+        .unwrap();
+    assert_eq!(stored.as_deref(), Some("elbat"));
     close(engine, session);
 }
 

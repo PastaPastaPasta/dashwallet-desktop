@@ -12,7 +12,7 @@ import { PassphrasePrompt } from "../../components/passphrase";
 import { QrCode } from "../../components/qr";
 import { Sheet } from "../../components/sheet";
 import { WalletName, walletNamePart } from "../../components/walletName";
-import { walletDisplayName } from "../../format/walletName";
+import { walletDisplayName, withoutRefusedNameCharacters } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
 import { RemoveWalletModel, removeQuestionKey, WalletsModel, WalletsText, WatchOnlyModel, type WalletRow } from "../../settings/wallets";
@@ -196,7 +196,8 @@ function WalletItem({
 
 function RenameSheet({ row, model, onClose }: { row: WalletRow; model: WalletsModel; onClose: (message?: string) => void }) {
   const t = useT();
-  const [name, setName] = useState(row.customName ?? "");
+  // A name an older build stored with refused characters is offered without them, so saving it works.
+  const [name, setName] = useState(() => withoutRefusedNameCharacters(row.customName ?? ""));
   const id = useId();
   return (
     <Sheet title={t("settings.wallets.renameTitle")} width="small" testId="settings-rename-sheet" onClose={() => onClose()}>

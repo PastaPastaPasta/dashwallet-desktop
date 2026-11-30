@@ -10,7 +10,7 @@ import { BackendContext } from "../api/queries";
 import { RecoveryPhraseSheet } from "./RecoveryPhrase";
 import { RemoveSheet } from "./settings/Wallets";
 
-const SPOOF = "‮elbat";
+const SPOOF = "\u202Eelbat";
 
 vi.mock("react", async (importOriginal) => {
   const real = await importOriginal<typeof import("react")>();
@@ -28,7 +28,7 @@ vi.mock("../onboarding/recovery", async (importOriginal) => {
       this.step = "confirm";
       this.encrypted = false;
       this.wallets = [
-        { walletId: "a".repeat(64), name: "‮elbat" },
+        { walletId: "a".repeat(64), name: "\u202Eelbat" },
         { walletId: "b".repeat(64), name: "Savings" },
       ];
       this.walletId = "a".repeat(64);
