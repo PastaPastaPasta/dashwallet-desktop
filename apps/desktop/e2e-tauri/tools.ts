@@ -16,7 +16,7 @@
 // them on the fixture (D2). Screenshots, the app's log, dashd's log and result.json go to
 // $DW_E2E_OUT.
 //
-//   DW_APP=…/dash-wallet DWCLI=…/dwcli TAURI_DRIVER=…/tauri-driver DASHD=…/dashd node e2e-tauri/tools.ts
+//   DW_APP=…/dashpay-desktop DWCLI=…/dwcli TAURI_DRIVER=…/tauri-driver DASHD=…/dashd node e2e-tauri/tools.ts
 // `scripts/e2e-tauri-tools.sh` builds the binaries and runs it under a private session bus.
 
 import { spawnSync, type ChildProcess } from "node:child_process";

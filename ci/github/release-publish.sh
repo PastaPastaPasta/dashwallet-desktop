@@ -137,10 +137,10 @@ git rev-parse --verify -q refs/remotes/origin/main >/dev/null || die "origin/mai
 git merge-base --is-ancestor "$sha" refs/remotes/origin/main || die "$sha is not on origin/main: refusing to publish"
 
 short=${sha:0:7}
-files=("$DIST"/dash-wallet-"$VERSION"-*)
+files=("$DIST"/dashpay-desktop-"$VERSION"-*)
 [[ -e "${files[0]}" && -f "$DIST/SHA256SUMS" ]] || die "no bundles or no SHA256SUMS in $DIST"
 [[ ${#files[@]} -eq 7 ]] || die "expected 5 bundles and 2 SBOMs in $DIST, found ${#files[@]}"
-cont_prefix=DashWallet-continuous
+cont_prefix=dashpay-desktop-continuous
 
 if [[ "$kind" == main ]]; then
   base=${VERSION%%-dev.*}
@@ -161,15 +161,15 @@ if [[ -n "${FEED:-}" && -d "$FEED" ]]; then
 fi
 if ((${#feed[@]})); then
   [[ "$kind" == tag && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "an update feed on $ref: only a stable release tag publishes one"
-  [[ ${#feed[@]} -eq 2 && -f "$FEED/latest.json" && -f "$FEED/dash-wallet-$VERSION-macos-universal.app.tar.gz" ]] ||
-    die "the feed must be latest.json and dash-wallet-$VERSION-macos-universal.app.tar.gz"
+  [[ ${#feed[@]} -eq 2 && -f "$FEED/latest.json" && -f "$FEED/dashpay-desktop-$VERSION-macos-universal.app.tar.gz" ]] ||
+    die "the feed must be latest.json and dashpay-desktop-$VERSION-macos-universal.app.tar.gz"
   jq -e --arg v "$VERSION" --arg p "https://github.com/$repo/releases/download/$tag/" \
     '.version == $v
      and (.platforms | keys | sort) == ["darwin-aarch64-app","darwin-x86_64-app","linux-x86_64-appimage","windows-x86_64-nsis"]
-     and .platforms["linux-x86_64-appimage"].url == ($p + "dash-wallet-" + $v + "-linux-x86_64.AppImage")
-     and .platforms["windows-x86_64-nsis"].url == ($p + "dash-wallet-" + $v + "-windows-x64-setup.exe")
-     and .platforms["darwin-aarch64-app"].url == ($p + "dash-wallet-" + $v + "-macos-universal.app.tar.gz")
-     and .platforms["darwin-x86_64-app"].url == ($p + "dash-wallet-" + $v + "-macos-universal.app.tar.gz")' \
+     and .platforms["linux-x86_64-appimage"].url == ($p + "dashpay-desktop-" + $v + "-linux-x86_64.AppImage")
+     and .platforms["windows-x86_64-nsis"].url == ($p + "dashpay-desktop-" + $v + "-windows-x64-setup.exe")
+     and .platforms["darwin-aarch64-app"].url == ($p + "dashpay-desktop-" + $v + "-macos-universal.app.tar.gz")
+     and .platforms["darwin-x86_64-app"].url == ($p + "dashpay-desktop-" + $v + "-macos-universal.app.tar.gz")' \
     "$FEED/latest.json" > /dev/null ||
     die "$FEED/latest.json does not pin exact release URLs for $tag"
 fi
@@ -213,15 +213,15 @@ verify_signed_manifest() {
   local expected_all=(
     "SHA256SUMS"
     "SHA256SUMS.asc"
-    "dash-wallet-$VERSION-linux-amd64.deb"
-    "dash-wallet-$VERSION-linux-x86_64.AppImage"
-    "dash-wallet-$VERSION-linux-x86_64.flatpak"
-    "dash-wallet-$VERSION-macos-universal.dmg"
-    "dash-wallet-$VERSION-sbom-npm.cdx.json"
-    "dash-wallet-$VERSION-sbom-rust.cdx.json"
-    "dash-wallet-$VERSION-windows-x64-setup.exe"
+    "dashpay-desktop-$VERSION-linux-amd64.deb"
+    "dashpay-desktop-$VERSION-linux-x86_64.AppImage"
+    "dashpay-desktop-$VERSION-linux-x86_64.flatpak"
+    "dashpay-desktop-$VERSION-macos-universal.dmg"
+    "dashpay-desktop-$VERSION-sbom-npm.cdx.json"
+    "dashpay-desktop-$VERSION-sbom-rust.cdx.json"
+    "dashpay-desktop-$VERSION-windows-x64-setup.exe"
   )
-  ((rc_tag)) || expected_all+=("dash-wallet-$VERSION-macos-universal.app.tar.gz" "latest.json")
+  ((rc_tag)) || expected_all+=("dashpay-desktop-$VERSION-macos-universal.app.tar.gz" "latest.json")
   local fname want_h src got_h
   for fname in "${expected_all[@]}"; do
     want_h=$(jq -r --arg k "$fname" '.files[$k] // empty' "$manifest")
@@ -270,7 +270,7 @@ prepare)
   if [[ "$kind" == main ]]; then
     for f in "${files[@]}"; do
       n=${f##*/}
-      cp "$f" "$out/continuous/$cont_prefix-${n#dash-wallet-"$VERSION"-}"
+      cp "$f" "$out/continuous/$cont_prefix-${n#dashpay-desktop-"$VERSION"-}"
     done
     (cd "$out/continuous" && sha256sum "$cont_prefix"-* > SHA256SUMS && sha256sum -c SHA256SUMS)
     cp "$out/continuous"/"$cont_prefix"-* "$out/attest/"
@@ -507,7 +507,7 @@ publish)
     echo "release-publish: release $tag exists and is complete; immutable, leaving it as it is"
   else
     w gh release create "$tag" "${files[@]}" "$DIST/SHA256SUMS" --repo "$repo" --target "$sha" \
-      --prerelease --latest=false --title "Preview build $VERSION" \
+      --prerelease --latest=false --title "DashPay Desktop preview $VERSION" \
       --notes "Automated preview build of commit $sha ([run ${GITHUB_RUN_NUMBER}]($run_url)). Ad-hoc signed on macOS, unsigned on Windows and Linux; not for real funds. $verify_note"
   fi
 
@@ -525,7 +525,7 @@ publish)
     # No release yet; a tag may still be there from an earlier one.
     [[ -z "$cur" || "$cur" == "$sha" ]] || w gh api -X PATCH "repos/$repo/git/refs/tags/continuous" -f sha="$sha" -F force=true --silent
     w gh release create continuous "${cont_files[@]}" --repo "$repo" --target "$sha" \
-      --prerelease --latest=false --title "Latest build of main" --notes "$cont_notes"
+      --prerelease --latest=false --title "DashPay Desktop continuous" --notes "$cont_notes"
     exit 0
   fi
 
@@ -595,6 +595,12 @@ publish)
   for n in "${names[@]}"; do
     oid=$(aid "$n.old")
     if [[ -n "$oid" ]]; then delete_asset "$oid" || echo "release-publish: warning: could not delete $n.old; the next run removes it" >&2; fi
+  done
+  # The first successful renamed generation supersedes the legacy assets.
+  for n in "${names[@]}"; do
+    [[ "$n" == "$cont_prefix-"* ]] || continue
+    id=$(aid "DashWallet-continuous-${n#"$cont_prefix"-}")
+    if [[ -n "$id" ]]; then delete_asset "$id" || echo "release-publish: warning: could not remove the legacy asset for $n" >&2; fi
   done
   drop_marker || echo "release-publish: warning: could not delete $marker; the next run removes it" >&2
   ;;

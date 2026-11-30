@@ -152,7 +152,7 @@ function isolated(text: string): string {
 
 /** `text` with its isolates paired, so a stray U+2069 cannot close the isolate around it and an
  * unclosed U+2066–U+2068 cannot carry on past it. */
-function balanced(text: string): string {
+export function balanced(text: string): string {
   let open = 0;
   let unopened = 0;
   for (const c of text) {

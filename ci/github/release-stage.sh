@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # GitHub Actions (release.yml): copy the one bundle a glob matches to OUT_DIR under its stable
-# release name, dash-wallet-<version>-<suffix>, and echo its path. Tauri's own names carry a space
+# release name, dashpay-desktop-<version>-<suffix>, and echo its path. Tauri's own names carry a space
 # ("Dash Wallet_0.1.0_x64-setup.exe") and vary by OS.
 #
 #   ci/github/release-stage.sh OUT_DIR VERSION SUFFIX GLOB
@@ -23,7 +23,7 @@ if [[ ${#matches[@]} -ne 1 ]]; then
   exit 1
 fi
 mkdir -p "$out"
-dest="$out/dash-wallet-$version-$suffix"
+dest="$out/dashpay-desktop-$version-$suffix"
 cp "${matches[0]}" "$dest"
 case "$suffix" in
   *.deb) "$(dirname "${BASH_SOURCE[0]}")/linux-package-version.sh" deb "$version" "$dest" ;;

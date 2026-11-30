@@ -203,9 +203,9 @@ pub enum SendFailure {
     #[error("not sent; its coins stay reserved until a restart")]
     HeldUntilRestart,
     /// A stored payment's record could not be read, or the sent marks could
-    /// not. Its coins stay set aside until Dash Wallet is opened again (#1221).
+    /// not. Its coins stay set aside until DashPay Desktop is opened again (#1221).
     #[error(
-        "Quit Dash Wallet and open it again. A payment's record could not be read, so its coins stay set aside."
+        "Quit DashPay Desktop and open it again. A payment's record could not be read, so its coins stay set aside."
     )]
     RecordUnreadable,
 }

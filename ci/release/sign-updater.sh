@@ -48,9 +48,9 @@ die() { echo "sign-updater: $*" >&2; exit 1; }
 [[ -n "$sigs_dir" ]] || die "--sigs-dir is required"
 [[ -n "$key_file" && -f "$key_file" ]] || die "--key-file not found: ${key_file:-<unset>}"
 
-linux_name="dash-wallet-$version-linux-x86_64.AppImage"
-win_name="dash-wallet-$version-windows-x64-setup.exe"
-mac_name="dash-wallet-$version-macos-universal.app.tar.gz"
+linux_name="dashpay-desktop-$version-linux-x86_64.AppImage"
+win_name="dashpay-desktop-$version-windows-x64-setup.exe"
+mac_name="dashpay-desktop-$version-macos-universal.app.tar.gz"
 
 for f in "$dist_dir/$linux_name" "$dist_dir/$win_name" "$feed_dir/$mac_name"; do
   [[ -f "$f" && ! -L "$f" ]] || die "missing or symlink artifact to sign: $f"

@@ -1678,7 +1678,19 @@ input[type="radio"]:disabled {
   line-height: var(--dw-type-caption2-line);
 }
 
+/* Home scrolls inside the page so its notices can sit below it, in view, without moving it. */
 .page-overview {
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+}
+
+/* Relative, so absolutely placed helpers inside (screen-reader text) clip with it and never make the document scroll. */
+.home-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   scrollbar-gutter: stable;
 }
 
@@ -1688,15 +1700,23 @@ input[type="radio"]:disabled {
 }
 
 .home-notices:not(:empty) {
-  margin-block-start: var(--dw-layout-section-gap);
+  flex: none;
+  max-block-size: 60%;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: var(--dw-space-l) var(--dw-layout-page-padding-h);
+  border-block-start: 1px solid var(--dw-role-separator);
+  background: var(--dw-role-canvas);
 }
 
 .page-overview .home-notices > * {
+  max-width: var(--dw-layout-content-max-width);
+  margin-inline: auto;
   margin-block-end: 0;
 }
 
 .home-notices > * + * {
-  margin-block-start: var(--dw-layout-section-gap);
+  margin-block-start: var(--dw-space-l);
 }
 
 .home-invitation-card,
@@ -2221,7 +2241,7 @@ input[type="radio"]:disabled {
   line-height: var(--dw-type-footnote-line);
 }
 
-/* Why Dash Wallet dropped the transaction itself, and where its coins are. */
+/* Why DashPay Desktop dropped the transaction itself, and where its coins are. */
 .tx-detail-dropped {
   max-width: 34rem;
   margin: 0;
@@ -2588,6 +2608,12 @@ input[type="radio"]:disabled {
   border-radius: var(--dw-radius-text-field);
   background: var(--dw-role-accent-tint);
   padding-inline-end: var(--dw-space-xs);
+}
+
+/* The picked recipient's tint under a warning chip drops its text below AA (axe); the chip sits on
+   the card's own colour, as on contact rows. */
+.pay-recipient-control .chip-warning {
+  background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card);
 }
 
 .pay-recipient-control.is-picked > input {
@@ -7700,7 +7726,7 @@ button.bell-row-open:focus-visible {
     margin-top: var(--dw-space-l);
     transform: none;
   }
-  .page-overview > .page-column { padding-top: var(--dw-space-l); }
+  .page-overview .page-column { padding-top: var(--dw-space-l); }
 }
 
 /* My masternodes (MG-10 §1.2), from MG-00's frames. */

@@ -26,9 +26,10 @@ One dispatch, two jobs:
   signatures and the signed `.dmg` (the run artifact `ci-signed-v<version>`). `publish` re-attaches them to CI's own
   unsigned bytes and verifies each one against the identities pinned in this repository at the tag, exactly as it
   does for signatures made on a Mac.
-- **A person approves every use of the keys.** The `release-signing` environment has a required reviewer and
-  accepts `v*` tags only, so a signing run waits for that approval, and no branch or pull request can reach the
-  secrets.
+- **Only the owner's tags reach the keys.** The `release-signing` environment accepts `v*` tags only, so no branch
+  or pull request can reach the secrets, and the `release-tags` ruleset lets only the repository owner create, move
+  or delete a `v*` tag. It has no required reviewer: every candidate's macOS dmg is signed in `release.yml` with no
+  click ([`RC-SIGNING.md`](RC-SIGNING.md), first section; decision of 11-30).
 
 | Signature | Key | Where the key lives |
 |---|---|---|
@@ -50,15 +51,14 @@ included.
 ```sh
 R=PastaPastaPasta/dashwallet-desktop
 gh api -X PUT "repos/$R/environments/release-signing" --input - <<JSON
-{"reviewers": [{"type": "User", "id": $(gh api user --jq .id)}],
- "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
 JSON
 gh api -X POST "repos/$R/environments/release-signing/deployment-branch-policies" -f name='v*' -f type=tag
 ```
 
-Or on github.com: **Settings ▸ Environments ▸ New environment**, name `release-signing`; tick **Required
-reviewers** and add yourself; under **Deployment branches and tags** choose **Selected branches and tags** and add
-the tag rule `v*`. The existing `release` environment gets nothing new, and no workflow reads a secret from it.
+Or on github.com: **Settings ▸ Environments ▸ New environment**, name `release-signing`; leave **Required
+reviewers** off (a reviewer would hold every candidate's macOS signing for a click); under **Deployment branches and
+tags** choose **Selected branches and tags** and add the tag rule `v*`. The existing `release` environment gets nothing new, and no workflow reads a secret from it.
 It still holds two secrets from the old updater setup, `TAURI_SIGNING_PRIVATE_KEY` and
 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: delete them there, and do not move them here
 ([`RC-SIGNING.md`](RC-SIGNING.md#the-signers-checklist)).
@@ -70,19 +70,14 @@ gh api "repos/$R/environments/release-signing" --jq '[.protection_rules[].type] 
 gh api "repos/$R/environments/release-signing/deployment-branch-policies" --jq '[.branch_policies[] | "\(.type) \(.name)"] | join(", ")'
 ```
 
-The first line must print `branch_policy required_reviewers` and the second exactly `tag v*`. Without
-`required_reviewers` nobody is asked before the keys are used. `branch v*` is the same pattern added as a branch
+The first line must print `branch_policy` and the second exactly `tag v*`. `branch v*` is the same pattern added as a branch
 rule: any pushed branch whose name starts with `v` could then use the secrets, and a tag could not. Delete that
 rule and add the tag rule.
 
 The checks inside `release-sign.yml` (a candidate tag, on `main`) are read from the tagged commit, so they bind
 only a tag made from `main`. Whoever can push a `v*` tag can push one with another workflow that names this
-environment, and the reviewer's approval is then the only gate. Two things close that:
-
-- a tag ruleset that lets only you create, move or delete `v*` tags: **Settings ▸ Rules ▸ Rulesets ▸ New tag
-  ruleset**, target `v*`, restrict creations, updates and deletions, bypass list: yourself;
-- before each **Approve and deploy**, check that the run is `Sign release in CI` on the tag you pushed, at the
-  commit you tagged.
+environment. The tag ruleset closes that: only you create, move or delete `v*` tags (**Settings ▸ Rules ▸ Rulesets**,
+`release-tags`: target `v*`, creations, updates and deletions restricted, bypass list: yourself).
 
 ### 2. Apple: the certificate and the notary key (15 minutes)
 
@@ -92,7 +87,7 @@ export the identity that signs Dash Core and the stable releases: that key stays
 the other. A team can hold five.
 
 1. **Keychain Access ▸ Certificate Assistant ▸ Request a Certificate From a Certificate Authority**, common name
-   `Dash Wallet Desktop CI`, **Saved to disk**. The private key is made in your Keychain and never leaves it.
+   `DashPay Desktop CI`, **Saved to disk**. The private key is made in your Keychain and never leaves it.
 2. The team's Account Holder (only that role can) uploads the request at
    <https://developer.apple.com/account/resources/certificates/add>, **Developer ID Application**, and downloads
    the `.cer`.
@@ -129,7 +124,7 @@ signing the tag ([`RC-SIGNING.md`](RC-SIGNING.md) section 3) and every stable re
 
 ```sh
 export GNUPGHOME=$(mktemp -d)
-gpg --quick-generate-key "Dash Wallet Desktop candidate signing (CI) <you@example.org>" ed25519 sign 2y   # asks for a new passphrase
+gpg --quick-generate-key "DashPay Desktop candidate signing (CI) <you@example.org>" ed25519 sign 2y   # asks for a new passphrase
 CI_FPR=$(gpg --list-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')
 gpg --armor --export "$CI_FPR" > ci-release-key.asc && echo "$CI_FPR"          # both are public: step 5
 
@@ -211,7 +206,7 @@ branch `detached-sigs/<tag>`. Two things from that file, each done once:
    `sign-windows.sh` prints `Timestamp Server Signature verification: ok`, `Signature verification: ok` and
    `Succeeded`, then `sign-windows: done`; it stops, writes no signature, and nothing after it runs, if the
    timestamp did not verify, because the workflow would refuse that signature. What is pushed is two small files, `unsigned.SHA256SUMS` and
-   `win/dash-wallet-1.0.0-rc.2-windows-x64-setup.exe.pem`; no binary and no key, on this repository's branch
+   `win/dashpay-desktop-1.0.0-rc.2-windows-x64-setup.exe.pem`; no binary and no key, on this repository's branch
    `detached-sigs/<tag>`. `SIGS_COMMIT` is the full commit hash the workflow asks for. It must be the tip of that branch when the
    job runs, so signing again for the same tag (which adds a commit there) means dispatching with the new hash.
 3. Rehearse. This signs for real and verifies everything, then stops before attesting and publishing:

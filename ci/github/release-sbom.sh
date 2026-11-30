@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # GitHub Actions (release.yml, `sbom` job): CycloneDX JSON SBOMs of what the release bundles are built from,
 # named like the bundles so the checksums and publish steps treat them the same, and echo their paths:
-#   dash-wallet-<version>-sbom-rust.cdx.json  the app (crate dw-app, binary dash-wallet), default features,
+#   dashpay-desktop-<version>-sbom-rust.cdx.json  the app (crate dw-app, binary dashpay-desktop), default features,
 #                                             dependencies for every target (cargo-cyclonedx, CycloneDX 1.5);
-#   dash-wallet-<version>-sbom-npm.cdx.json   the renderer's declared production dependencies (package.json
+#   dashpay-desktop-<version>-sbom-npm.cdx.json   the renderer's declared production dependencies (package.json
 #                                             `dependencies` and what they pull in, from apps/desktop/pnpm-lock.yaml;
 #                                             pnpm sbom, CycloneDX 1.6). Build tools are not listed, even where
 #                                             they add code to the bundle (Vite's module-preload polyfill).
@@ -23,8 +23,8 @@ version=${2:?}
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-rust_sbom="$out/dash-wallet-$version-sbom-rust.cdx.json"
-npm_sbom="$out/dash-wallet-$version-sbom-npm.cdx.json"
+rust_sbom="$out/dashpay-desktop-$version-sbom-rust.cdx.json"
+npm_sbom="$out/dashpay-desktop-$version-sbom-npm.cdx.json"
 
 # cargo-cyclonedx writes one file next to every workspace member's Cargo.toml.
 name="release-sbom-$$"

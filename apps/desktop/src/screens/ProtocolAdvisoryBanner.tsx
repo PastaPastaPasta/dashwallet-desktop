@@ -13,18 +13,18 @@ function focusHomeAfterDismiss() {
   if (document.activeElement !== document.body) return;
   const hero = document.querySelector<HTMLElement>('[data-testid="hero-amount"]');
   if (hero && hero.tabIndex >= 0) {
-    hero.focus();
+    hero.focus({ preventScroll: true });
     return;
   }
   const shortcut = document.querySelector<HTMLElement>('[data-testid="shortcut-receive"]');
   if (shortcut && shortcut.tabIndex >= 0) {
-    shortcut.focus();
+    shortcut.focus({ preventScroll: true });
     return;
   }
   const page = document.querySelector<HTMLElement>('[data-testid="page-home"]');
   if (!page) return;
   page.tabIndex = -1;
-  page.focus();
+  page.focus({ preventScroll: true });
 }
 
 export function ProtocolAdvisoryBanner({ network }: { network: NetworkInfo }) {

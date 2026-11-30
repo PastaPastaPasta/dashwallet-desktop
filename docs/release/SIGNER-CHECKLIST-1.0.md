@@ -168,16 +168,18 @@ a private-key file. Post the PR link in the PM thread; review and merge are hand
 
 ### A4. GitHub settings (2 min)
 
-Your account is the required reviewer of both signing environments. `release-signing` deploys from **tags** `v*`;
-today it has a branch rule, which refuses every tag dispatch.
+Your account is the required reviewer of the `release` environment. `release-signing` has none, so every
+candidate's macOS dmg signs with no click (RC-SIGNING.md, first section), and deploys from **tags** `v*` only (set
+11-30; the block below is idempotent).
 
 ```sh
 me=$(gh api user --jq .id)
-for env in release release-signing; do
-  gh api -X PUT "repos/$R/environments/$env" --input - <<EOF
+gh api -X PUT "repos/$R/environments/release" --input - <<EOF
 {"reviewers":[{"type":"User","id":$me}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
 EOF
-done
+gh api -X PUT "repos/$R/environments/release-signing" --input - <<EOF
+{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+EOF
 gh api -X POST "repos/$R/environments/release-signing/deployment-branch-policies" -f name='v*' -f type=tag
 for id in $(gh api "repos/$R/environments/release-signing/deployment-branch-policies" --jq '.branch_policies[] | select(.type == "branch") | .id'); do
   gh api -X DELETE "repos/$R/environments/release-signing/deployment-branch-policies/$id"

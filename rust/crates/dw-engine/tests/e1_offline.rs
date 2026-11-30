@@ -158,6 +158,41 @@ fn wallet_name_set_rename_and_clear_persist_across_reopen() {
 }
 
 #[test]
+fn bidi_override_names_are_refused() {
+    let dir = dw_testutil::private_tempdir();
+    let engine = new_engine(&dir.path().join("data"), Arc::new(Recorder::default()));
+    let s = open(&engine);
+    unencrypted_vault(&engine, &s);
+    let spoof = "\u{202E}elbat";
+
+    let created = import(
+        &engine,
+        &s,
+        LEGAL_12,
+        ImportOptions {
+            name: Some(spoof.into()),
+            ..genesis()
+        },
+    );
+    assert!(
+        matches!(created, Err(EngineError::NameRejected(_))),
+        "{created:?}"
+    );
+    assert!(s.wallet_infos().unwrap().is_empty());
+
+    let a = import(&engine, &s, ABANDON_12, genesis()).unwrap();
+    let renamed = engine.block_on(s.rename_wallet(a, spoof.into()));
+    assert!(
+        matches!(renamed, Err(EngineError::NameRejected(_))),
+        "{renamed:?}"
+    );
+    let info = s.wallet_info(&a).unwrap();
+    assert_eq!(info.name, "Wallet 1");
+    assert_eq!(info.custom_name, None);
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+#[test]
 fn names_rename_and_remove() {
     let dir = dw_testutil::private_tempdir();
     let root = dir.path().join("data");

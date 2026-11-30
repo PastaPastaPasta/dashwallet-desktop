@@ -70,7 +70,7 @@ R1, R1 with the instant offer, R3–R5 and the sheet's T1, T2, T4 (D26).
 | C1 | balance known, `ok` | "Credit balance" in Dash (D6) + "≈ N contact requests · M profile updates" | enabled | `dashpay-registered` |
 | C2 | `low` | C1 + warning "Your credit balance is low" / "Top-up your credits to continue making changes to your profile and adding contacts" | enabled, primary | `dashpay-credits-low` |
 | C3 | `empty` | C1 + "Your credit balance is fully depleted" / "You can continue to use DashPay for payments but you cannot update your profile or add more contacts until you top up your credit balance" | enabled, primary | `dashpay-low-credits` |
-| C4 | balance `null` | "Credit balance unknown" + "Dash Wallet reads it from the network." | enabled | `dashpay-credits-unknown` |
+| C4 | balance `null` | "Credit balance unknown" + "DashPay Desktop reads it from the network." | enabled | `dashpay-credits-unknown` |
 | C5 | `balanceStale` | C1 + "Updating…" beside the figure | enabled | `dashpay-credits-stale` |
 | C6 | a pending top-up of the identity | row "Top-up of N Dash pending" + its line (D15) + Finish (or "Credits arrived" / Finish when `consumptionUnknown`) | disabled: "Finish the pending top-up first." | `dashpay-top-up-pending`, `dashpay-top-up-unknown` |
 | C7 | a stuck top-up funding of the identity | row "The payment may have been sent" (`maybeSent`) or "The payment is being sent" (`willBeSent`) + recovery copy + Open Repair (D16) | disabled: the row's line | `dashpay-top-up-stuck` |

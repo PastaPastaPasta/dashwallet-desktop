@@ -1,20 +1,20 @@
 [package]
 name = "dw-app"
-description = "dashwallet-desktop on Tauri 2: commands, generated TypeScript types and the event bridge over dw-engine, linked in-process (DASHPAY §2.1, E0-13)"
+description = "DashPay Desktop on Tauri 2: commands, generated TypeScript types and the event bridge over dw-engine, linked in-process (DASHPAY §2.1, E0-13)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 # `tauri build` reads this for the bundle; the binary name matches tauri.conf.json `mainBinaryName`.
-default-run = "dash-wallet"
+default-run = "dashpay-desktop"
 
 [lib]
 name = "dw_app"
 path = "src/lib.rs"
 
 [[bin]]
-name = "dash-wallet"
+name = "dashpay-desktop"
 path = "src/main.rs"
 
 [features]
@@ -46,6 +46,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 semver = "1"
 # Byte payloads (avatars, raw transactions) cross IPC as base64 strings.
 base64 = "0.22"
+# Gift card merchant logos, decoded and re-encoded to PNG (api/gift_cards/logo.rs).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
 # The default data root, as Tauri's `app_data_dir` finds it, before the app is built.
 dirs = "7"
 # `open_tx_in_explorer`: the system browser, from Rust only. The renderer has
@@ -111,8 +113,6 @@ tauri-plugin-single-instance = "2.5"
 # PK-03: a throwaway key pair made at test time signs the test feed entries.
 minisign = "0.10"
 tauri = { version = "2.12", features = ["test", "tray-icon"] }
-# QR images for api/scan.rs's tests (as dw-desktop's).
-image = { version = "0.25", default-features = false, features = ["png"] }
 qrcode = { version = "0.14", default-features = false }
 # Cheap Argon2id parameters for test vaults (debug builds only, never mainnet/testnet).
 dw-vault = { workspace = true, features = ["insecure-test-kdf"] }

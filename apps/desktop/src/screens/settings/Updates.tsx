@@ -128,7 +128,7 @@ function UpdateState({ view, model }: { view: UpdatesView; model: UpdatesModel }
 }
 
 /** Over the whole app once a failed Windows install has closed the engine: the wallet screens
- * cannot work until Dash Wallet restarts, so they say only that. */
+ * cannot work until DashPay Desktop restarts, so they say only that. */
 export function UpdateRestartNotice() {
   const t = useT();
   const model = useModel(updatesModel(useBackend()));

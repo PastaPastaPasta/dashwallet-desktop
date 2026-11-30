@@ -625,9 +625,15 @@ impl NetworkSession {
         let ctx = self.read_context(can_send);
         for session in sessions {
             if let Some(row) = rows.get(&session.id)
-                && let Ok(r) = self
-                    .recovery_of(wallet, row, session, inputs.get(&session.id), chain, &ctx)
-                    .await
+                && let Ok(r) = Box::pin(self.recovery_of(
+                    wallet,
+                    row,
+                    session,
+                    inputs.get(&session.id),
+                    chain,
+                    &ctx,
+                ))
+                .await
             {
                 session.recovery = r;
             }

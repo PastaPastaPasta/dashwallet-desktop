@@ -85,7 +85,8 @@ test("D23 (Sol r1 #1): names that take more than 10 s to load never read as miss
   await open(page, "dashpay-names-pending");
   await page.evaluate(() => {
     const f = window.__dwFixture!;
-    f.world.wallets[0].summary = { ...f.world.wallets[0].summary, name: "Wallet 1" };
+    // No custom name: the default name shows until the DPNS username is known.
+    f.world.wallets[0].summary = { ...f.world.wallets[0].summary, name: "Wallet 1", customName: null };
     f.emit({ kind: "walletLoadChanged", network: "testnet", walletId: f.world.wallets[0].summary.walletId, loaded: true });
   });
   await expect(page.getByTestId("toolbar-wallet-picker")).toContainText("Wallet 1");
@@ -93,7 +94,7 @@ test("D23 (Sol r1 #1): names that take more than 10 s to load never read as miss
   await page.waitForTimeout(11_000);
   await expect(card(page)).toHaveCount(0);
   await namesPassEnds(page, ["alice"]);
-  await expect(page.getByTestId("toolbar-wallet-picker")).toContainText("@alice");
+  await expect(page.getByTestId("toolbar-wallet-picker")).toContainText("alice.dash");
   const seen = await page.evaluate(() => (window as Recorded).__seen);
   expect(seen.length).toBeGreaterThan(1);
   expect(seen.filter((s) => s.startsWith("noUsername|") || s.includes("No username"))).toEqual([]);

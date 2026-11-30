@@ -1,5 +1,32 @@
 # Signing a release candidate
 
+## Every candidate: the macOS .dmg is signed in CI
+
+Nobody does anything per candidate. Every tag `vX.Y.Z-rc.N` on `main` ships a `.dmg` that is signed with CI's own
+Developer ID Application certificate (team `apple_team_id` in `signing-identities.json`), notarized by Apple and
+stapled, so it opens like any other Mac app. `release.yml`'s `macos-sign` job does it in the run: it takes the dmg
+the `macos` job built (artifact `macos-unsigned-dmg`), signs the app (hardened runtime) and the dmg with
+`ci/release/sign-macos-dmg.sh`, checks that Gatekeeper assesses the app as `Notarized Developer ID`, launches it, and
+uploads it as `dist-macos` for `checksums`.
+`SHA256SUMS` and the attestations cover the signed dmg. The Windows installer and the Linux bundles stay unsigned,
+there is no `SHA256SUMS.asc`, and the candidate publishes its 8 assets at once.
+
+- The credentials are the `release-signing` environment's `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD` and
+  `APPLE_API_KEY_P8` secrets and its `APPLE_API_KEY_ID` and `APPLE_API_ISSUER_ID` variables
+  ([`CI-SIGNING.md`](CI-SIGNING.md)). The environment admits tags `v*` only and has no required reviewer, so no
+  candidate waits for a click; the `release-tags` ruleset lets only the repository owner create, move or delete a
+  `v*` tag. `macos-sign` builds nothing and installs no dependency, so no build script runs beside the credentials.
+- If signing or notarization fails, the run stops before `checksums` and nothing is published. Fix it and run the
+  tag's failed jobs again, or cut the next candidate.
+- `gh variable set DW_RC_MACOS_SIGNING --body 0 --repo PastaPastaPasta/dashwallet-desktop` turns it off (keyless
+  candidates, as rc.1 to rc.5). `DW_SIGN_RC=1` replaces it with the detached path below.
+- A tag `vX.Y.Z-signcheck.N` on a commit of `main` builds and signs the same way and publishes nothing: a rehearsal.
+  The signed dmg is the run's `dist-macos` artifact. Delete the tag afterwards.
+- Check a download: `spctl -a -vv --type execute "/Applications/DashPay Desktop.app"` says
+  `source=Notarized Developer ID`, and its `origin=` names the Developer ID Application identity of team `44RJ69WHFF`.
+
+The rest of this file is the detached path, which also signs the Windows installer and `SHA256SUMS`.
+
 ## The signer's checklist
 
 Only the release signer can do these four things, because each one needs their keys or admin rights on their
@@ -56,9 +83,9 @@ YubiKey, and their PGP key, then commits the small detached signatures to this r
 identities pinned in this repository, attests the result and publishes the candidate. No key, certificate, PIN or
 password goes into GitHub Actions, and no agent handles any of them.
 
-Candidates stay keyless by default. A candidate takes the signed path only when the repository variable
-`DW_SIGN_RC` is set to exactly `1` **before its tag is pushed** (`true` or `yes` mean keyless). Without it, the tag publishes the 8 keyless assets at once, as
-before.
+By default a candidate gets only the CI macOS signing above. A candidate takes the detached path only when the
+repository variable `DW_SIGN_RC` is set to exactly `1` **before its tag is pushed** (`true` or `yes` do not count).
+Without it, the tag publishes its 8 assets at once.
 
 The examples use `v1.0.0-rc.1`. Substitute the real tag everywhere.
 
@@ -73,10 +100,10 @@ A signed candidate is a prerelease, never Latest, with 9 assets, all attested by
 
 | Asset | Signed how | Credential (role) |
 |---|---|---|
-| `dash-wallet-1.0.0-rc.1-macos-universal.dmg` and the `.app` inside it | Developer ID Application codesign, hardened runtime, notarized and stapled | Dash Core Developer ID identity in the signer's login Keychain; notarization Keychain profile |
-| `dash-wallet-1.0.0-rc.1-windows-x64-setup.exe` | Authenticode, SHA-256, RFC 3161 timestamp | Dash Core Windows code-signing certificate and key in a YubiKey PIV slot; PIV PIN |
-| `dash-wallet-1.0.0-rc.1-linux-x86_64.AppImage`, `-linux-amd64.deb`, `-linux-x86_64.flatpak` | Unchanged CI bytes, listed in `SHA256SUMS` | (covered by `SHA256SUMS.asc`) |
-| `dash-wallet-1.0.0-rc.1-sbom-rust.cdx.json`, `-sbom-npm.cdx.json` | Unchanged CI bytes, listed in `SHA256SUMS` | (covered by `SHA256SUMS.asc`) |
+| `dashpay-desktop-1.0.0-rc.1-macos-universal.dmg` and the `.app` inside it | Developer ID Application codesign, hardened runtime, notarized and stapled | Dash Core Developer ID identity in the signer's login Keychain; notarization Keychain profile |
+| `dashpay-desktop-1.0.0-rc.1-windows-x64-setup.exe` | Authenticode, SHA-256, RFC 3161 timestamp | Dash Core Windows code-signing certificate and key in a YubiKey PIV slot; PIV PIN |
+| `dashpay-desktop-1.0.0-rc.1-linux-x86_64.AppImage`, `-linux-amd64.deb`, `-linux-x86_64.flatpak` | Unchanged CI bytes, listed in `SHA256SUMS` | (covered by `SHA256SUMS.asc`) |
+| `dashpay-desktop-1.0.0-rc.1-sbom-rust.cdx.json`, `-sbom-npm.cdx.json` | Unchanged CI bytes, listed in `SHA256SUMS` | (covered by `SHA256SUMS.asc`) |
 | `SHA256SUMS` | Lists the 7 files above | — |
 | `SHA256SUMS.asc` | Detached armored PGP signature over `SHA256SUMS` | Signer's release PGP key (signing subkey, e.g. on a YubiKey OpenPGP applet) |
 
@@ -238,7 +265,7 @@ export REPO=PastaPastaPasta/dashwallet-desktop TAG=v1.0.0-rc.1 VERSION=1.0.0-rc.
 export RC_SHA=<full 40-hex commit on main>
 git fetch origin && git merge-base --is-ancestor "$RC_SHA" origin/main && echo "on main"
 gh variable list --repo "$REPO" | grep -w DW_SIGN_RC           # expect: DW_SIGN_RC  1
-git tag -s -u "$PGP_FPR" "$TAG" "$RC_SHA" -m "Dash Wallet Desktop $VERSION" && git tag -v "$TAG" && git push origin "$TAG"
+git tag -s -u "$PGP_FPR" "$TAG" "$RC_SHA" -m "DashPay Desktop $VERSION" && git tag -v "$TAG" && git push origin "$TAG"
 ```
 
 The tag push is the whole rebuild recipe. `git tag -v` should print `gpg: Good signature` and the
@@ -263,7 +290,7 @@ found`). The run has two artifacts, and every file in them is attested by `relea
 
 - `release-v1.0.0-rc.1`: the 7 unsigned files (universal `.dmg`, NSIS `.exe`, AppImage, `.deb`, Flatpak, two SBOMs)
   and the unsigned `SHA256SUMS`;
-- `unsigned-signing-inputs-v1.0.0-rc.1`: `dash-wallet-1.0.0-rc.1-macos-unsigned.tar.gz` (the unsigned `.app`) and
+- `unsigned-signing-inputs-v1.0.0-rc.1`: `dashpay-desktop-1.0.0-rc.1-macos-unsigned.tar.gz` (the unsigned `.app`) and
   `unsigned.SHA256SUMS` (all 8 build files).
 
 If the release appeared at once with 8 keyless assets, `DW_SIGN_RC` was not `1` when the run started. That
@@ -326,21 +353,21 @@ Expected output, in order:
   prints `notarytool log <id>` with Apple's reasons and stops;
 - `The staple and validate action worked!` / `The validate action worked!`;
 - `spctl --assess`: `accepted` and `source=Notarized Developer ID`;
-- `sign-macos: done`, with the detached signatures in `$SIGS/osx/Dash Wallet.app` and the signed
-  `$OUT/dist/dash-wallet-1.0.0-rc.1-macos-universal.dmg`. The updater archive line reads
+- `sign-macos: done`, with the detached signatures in `$SIGS/osx/DashPay Desktop.app` and the signed
+  `$OUT/dist/dashpay-desktop-1.0.0-rc.1-macos-universal.dmg`. The updater archive line reads
   `(none: release candidate, no updater feed)`.
 
 Verification anyone can run on a Mac (after download; the same commands work on the published file):
 
 ```sh
-dmg="$OUT/dist/dash-wallet-$VERSION-macos-universal.dmg"
+dmg="$OUT/dist/dashpay-desktop-$VERSION-macos-universal.dmg"
 codesign --verify --verbose=2 "$dmg"                                   # valid on disk
 xcrun stapler validate "$dmg"                                          # The validate action worked!
 spctl -a -t open --context context:primary-signature -vv "$dmg"       # accepted, source=Notarized Developer ID
 hdiutil attach "$dmg" -nobrowse -readonly -mountpoint /Volumes/dw-rc
-codesign --verify --deep --strict --verbose=2 "/Volumes/dw-rc/Dash Wallet.app"
-codesign -dv --verbose=4 "/Volumes/dw-rc/Dash Wallet.app" 2>&1 | grep -E '^(Authority|TeamIdentifier|Runtime)'
-spctl -a -t execute -vv "/Volumes/dw-rc/Dash Wallet.app"              # accepted, source=Notarized Developer ID
+codesign --verify --deep --strict --verbose=2 "/Volumes/dw-rc/DashPay Desktop.app"
+codesign -dv --verbose=4 "/Volumes/dw-rc/DashPay Desktop.app" 2>&1 | grep -E '^(Authority|TeamIdentifier|Runtime)'
+spctl -a -t execute -vv "/Volumes/dw-rc/DashPay Desktop.app"              # accepted, source=Notarized Developer ID
 hdiutil detach /Volumes/dw-rc
 ```
 
@@ -359,8 +386,8 @@ ci/release/sign-windows.sh --version "$VERSION" --unsigned-dir "$UNSIGNED" --sig
 (Use the slot's ID from section 2 in both URIs.) Expected output: `Succeeded` after signing, then
 `sign-windows: extracting detached PEM signature …`, the byte-identical round-trip check (silent on success),
 `Signature verification: ok` and `Succeeded` from `osslsigncode verify`, then `sign-windows: done`. The signed
-installer is `$OUT/dist/dash-wallet-1.0.0-rc.1-windows-x64-setup.exe`, and the detached signature is
-`$SIGS/win/dash-wallet-1.0.0-rc.1-windows-x64-setup.exe.pem`.
+installer is `$OUT/dist/dashpay-desktop-1.0.0-rc.1-windows-x64-setup.exe`, and the detached signature is
+`$SIGS/win/dashpay-desktop-1.0.0-rc.1-windows-x64-setup.exe.pem`.
 
 If signing fails with `CKR_USER_NOT_LOGGED_IN` or `PKCS11_get_private_key returned NULL`, check the object ID with
 `pkcs11-tool --list-objects`. Then retry with OpenSC's module: `--pkcs11-module "$(brew --prefix opensc)/lib/opensc-pkcs11.so"`.
@@ -369,13 +396,13 @@ In OpenSC, slot 9c is also `id=%02`.
 Verification anyone can run (Linux or macOS with osslsigncode; Windows with PowerShell):
 
 ```sh
-osslsigncode verify -in "$OUT/dist/dash-wallet-$VERSION-windows-x64-setup.exe"
+osslsigncode verify -in "$OUT/dist/dashpay-desktop-$VERSION-windows-x64-setup.exe"
 # expect "Signature verification: ok", the signer's subject, a "Timestamp:" line, "Succeeded"
-osslsigncode verify -in dash-wallet-1.0.0-rc.1-windows-x64-setup.exe -require-leaf-hash "<windows_leaf_sha256 from signing-identities.json>"
+osslsigncode verify -in dashpay-desktop-1.0.0-rc.1-windows-x64-setup.exe -require-leaf-hash "<windows_leaf_sha256 from signing-identities.json>"
 ```
 
 ```powershell
-Get-AuthenticodeSignature .\dash-wallet-1.0.0-rc.1-windows-x64-setup.exe | Format-List Status, SignerCertificate, TimeStamperCertificate
+Get-AuthenticodeSignature .\dashpay-desktop-1.0.0-rc.1-windows-x64-setup.exe | Format-List Status, SignerCertificate, TimeStamperCertificate
 # Status : Valid
 ```
 
@@ -385,7 +412,7 @@ Credential: the release PGP key (its signing subkey; on a YubiKey, enter the Ope
 
 ```sh
 for s in linux-x86_64.AppImage linux-amd64.deb linux-x86_64.flatpak sbom-rust.cdx.json sbom-npm.cdx.json; do
-  cp "$UNSIGNED/dash-wallet-$VERSION-$s" "$OUT/dist/"
+  cp "$UNSIGNED/dashpay-desktop-$VERSION-$s" "$OUT/dist/"
 done
 ci/release/sign-checksums.sh --version "$VERSION" --dist-dir "$OUT/dist" --sigs-dir "$SIGS" --gpg-key "$PGP_FPR"
 ```
@@ -417,12 +444,12 @@ Credential: push access to this repository (the branch `detached-sigs/<tag>`).
 
 ```text
 unsigned.SHA256SUMS
-osx/Dash Wallet.app/manifest.json
-osx/Dash Wallet.app/Contents/MacOS/dash-wallet.arm64.cs
-osx/Dash Wallet.app/Contents/MacOS/dash-wallet.x86_64.cs
-osx/Dash Wallet.app/Contents/_CodeSignature/CodeResources
-osx/Dash Wallet.app/Contents/CodeResources
-win/dash-wallet-1.0.0-rc.1-windows-x64-setup.exe.pem
+osx/DashPay Desktop.app/manifest.json
+osx/DashPay Desktop.app/Contents/MacOS/dashpay-desktop.arm64.cs
+osx/DashPay Desktop.app/Contents/MacOS/dashpay-desktop.x86_64.cs
+osx/DashPay Desktop.app/Contents/_CodeSignature/CodeResources
+osx/DashPay Desktop.app/Contents/CodeResources
+win/dashpay-desktop-1.0.0-rc.1-windows-x64-setup.exe.pem
 SHA256SUMS
 SHA256SUMS.asc
 ```
@@ -443,7 +470,7 @@ Credential: `gh` login with Actions write on the repository, and approval of the
 Stage the signed `.dmg` in a draft release, which the workflow downloads and deletes only after a successful publish:
 
 ```sh
-gh release create "staging-dmg-$TAG" "$OUT/dist/dash-wallet-$VERSION-macos-universal.dmg" \
+gh release create "staging-dmg-$TAG" "$OUT/dist/dashpay-desktop-$VERSION-macos-universal.dmg" \
   --repo "$REPO" --draft --title "Staging signed dmg for $TAG"
 ```
 
