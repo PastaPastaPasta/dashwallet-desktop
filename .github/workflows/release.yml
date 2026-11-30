@@ -1,10 +1,12 @@
 # Release artifacts and continuous delivery (0.1: RELEASE-PLAN §1, PK-01/PK-02, DEC-1058;
 # 1.0 detached-sigs model: docs/release/SIGNING.md).
 #
-# Zero signing secrets live in this workflow. Every trigger but a pull request builds the unsigned
-# Tauri app in release mode, without the `selftest` feature, one job per OS:
+# The build jobs hold no signing secret. Only macos-sign, on release candidates, reaches CI's Apple
+# credentials (the `release-signing` environment) and builds nothing. Every trigger but a pull request builds
+# the unsigned Tauri app in release mode, without the `selftest` feature, one job per OS:
 #   macos    a universal .dmg (aarch64 + x86_64), ad-hoc signed ("-"); on stable vX.Y.Z tags also
 #            packs dashpay-desktop-<version>-macos-unsigned.tar.gz for local detached signing;
+#            on a candidate, macos-sign then signs, notarizes and staples it with CI's Developer ID;
 #   windows  an unsigned NSIS .exe installer;
 #   linux    an x86_64 AppImage and .deb;
 #   flatpak  a Flatpak bundle (GNOME runtime) repackaging the linux job's .deb.
@@ -42,7 +44,7 @@
 #
 # On stable vX.Y.Z tags only, the build jobs pass DW_ENABLE_UPDATER=1 to ci/github/tauri-build.sh so
 # the compiled app embeds the stable updater feed URL (public config only; no private keys in CI).
-# The stable updater feed (latest.json), macOS Developer ID + notarization, Windows Authenticode,
+# For a stable tag, the updater feed (latest.json), macOS Developer ID + notarization, Windows Authenticode,
 # and PGP SHA256SUMS.asc are all signed locally by the release signer and re-attached via
 # ci/github/release-attach.sh / .github/workflows/release-publish-signed.yml.
 #
@@ -52,10 +54,10 @@
 # candidate as a prerelease with signed macOS and Windows bundles and SHA256SUMS.asc, and no updater feed.
 #
 # Every other candidate gets a Developer ID-signed, notarized and stapled .dmg in the run itself (decide:
-# sign_macos; DW_RC_MACOS_SIGNING=0 turns it off): the macos-sign job, in the `release-signing` environment,
-# signs the dmg the macos job built and replaces dist-macos before checksums. It builds nothing, so no
-# dependency's build code runs beside the Apple credentials. A tag vX.Y.Z-signcheck.N rehearses it and
-# publishes nothing.
+# sign_macos; DW_RC_MACOS_SIGNING=0 turns it off): the macos job uploads its dmg as macos-unsigned-dmg, and the
+# macos-sign job, in the `release-signing` environment, signs it and uploads dist-macos for checksums. It builds
+# nothing, so no dependency's build code runs beside the Apple credentials. A tag vX.Y.Z-signcheck.N on a commit
+# of main rehearses it and publishes nothing.
 #
 # Permissions: the workflow has `contents: read`. Only the `publish` job has write permissions
 # (contents, id-token, attestations). It runs only when a read-only `decide` job says so (a push to
@@ -219,7 +221,7 @@ jobs:
       - name: pnpm install
         working-directory: apps/desktop
         run: pnpm install --frozen-lockfile
-      # signingIdentity "-" in tauri.conf.json: ad-hoc signed, no notarization (no secrets in CI).
+      # signingIdentity "-" in tauri.conf.json: ad-hoc signed, no notarization (no secrets in this job).
       # Stable vX.Y.Z tags embed the public updater feed URL (DW_ENABLE_UPDATER=1); signing happens locally.
       - name: pnpm tauri build (universal-apple-darwin, dmg)
         working-directory: apps/desktop
@@ -263,9 +265,10 @@ jobs:
           data=$(mktemp -d)
           read -ra args <<<"$LAUNCH_ARGS"
           ci/github/macos-launch-screenshot.sh launch-macos "$RUNNER_TEMP/launch" 30 "$APP" --datadir "$data" "${args[@]}"
+      # A candidate's dmg goes to macos-sign under a name checksums never collects; macos-sign uploads dist-macos.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist-macos
+          name: ${{ needs.decide.outputs.sign_macos == 'true' && 'macos-unsigned-dmg' || 'dist-macos' }}
           path: ${{ runner.temp }}/dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -284,7 +287,7 @@ jobs:
     if: ${{ needs.decide.outputs.sign_macos == 'true' && github.event_name == 'push' }}
     environment: release-signing
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -292,7 +295,7 @@ jobs:
       - run: ci/github/release-version.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dist-macos
+          name: macos-unsigned-dmg
           path: ${{ runner.temp }}/dist
       - name: Import CI's Developer ID certificate and notary API key
         env:
@@ -334,7 +337,6 @@ jobs:
           name: dist-macos
           path: ${{ runner.temp }}/dist/
           if-no-files-found: error
-          overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -660,8 +662,10 @@ jobs:
   publish:
     name: Publish (releases, continuous, attestations)
     needs: [decide, checksums, script-tests]
-    # Two independent conditions: the trigger, and the decide job's verdict.
-    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && needs.decide.outputs.publish == 'true' }}
+    # Two independent conditions: the trigger, and the decide job's verdict. The status checks are explicit
+    # because macos-sign, an ancestor, is skipped on every run but a signed candidate, and a skipped ancestor
+    # skips a job whose `if` has no status function.
+    if: ${{ !cancelled() && !failure() && needs.checksums.result == 'success' && needs.script-tests.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && needs.decide.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

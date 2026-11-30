@@ -134,7 +134,8 @@ The workflow screenshots only Linux: on the hosted macOS and Windows runners the
 
 ## 6. What the workflow publishes
 
-The Release run on the tag (`.github/workflows/release.yml`, zero signing secrets):
+The Release run on the tag (`.github/workflows/release.yml`; only a candidate's `macos-sign` job reaches signing
+secrets, CI's Apple credentials):
 
 1. `decide` checks the commit is on `main` and outputs `stable_tag=true` for a pushed final tag `vX.Y.Z` on `main`.
    `macos`, `windows`, `linux` and `flatpak` build and launch-check the unsigned bundles (`macos` also packs

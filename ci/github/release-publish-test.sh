@@ -710,8 +710,8 @@ check "decide: DW_RC_MACOS_SIGNING=0 turns candidate macOS signing off; DW_SIGN_
   '[[ $(DW_RC_MACOS_SIGNING=0 sign_macos push refs/tags/v0.1.0-rc.1 "$c2" "") == false && $(DW_SIGN_RC=1 sign_macos push refs/tags/v0.1.0-rc.1 "$c2" "") == false && $(DW_RC_MACOS_SIGNING=1 sign_macos push refs/tags/v0.1.0-rc.1 "$c2" "") == true ]]'
 check "decide: no CI macOS signing for a candidate off main, a stable tag, a dry run, main, a schedule or a dispatch" \
   '[[ "$(sign_macos push refs/tags/v0.1.0-rc.1 "$side" "") $(sign_macos push refs/tags/v0.1.0 "$c2" "") $(sign_macos push refs/tags/v0.0.0-rel8 "$c2" "") $(sign_macos push refs/heads/main "$c2" "") $(sign_macos schedule refs/heads/main "$c2" "") $(sign_macos workflow_dispatch refs/tags/v0.1.0-rc.1 "$c2" "")" == "false false false false false false" ]]'
-check "decide: a vX.Y.Z-signcheck.N tag rehearses CI macOS signing (also off main) and publishes nothing" \
-  '[[ $(sign_macos push refs/tags/v0.0.0-signcheck.1 "$side" "") == true && $(decide push refs/tags/v0.0.0-signcheck.1 "$c2" "") == "false true" && $(DW_RC_MACOS_SIGNING=0 sign_macos push refs/tags/v0.0.0-signcheck.1 "$c2" "") == false && $(sign_macos push refs/tags/v0.0.0-signcheck "$c2" "") == false ]]'
+check "decide: a vX.Y.Z-signcheck.N tag on main rehearses CI macOS signing and publishes nothing; off main or in another repository it signs nothing" \
+  '[[ $(sign_macos push refs/tags/v0.0.0-signcheck.1 "$c2" "") == true && $(decide push refs/tags/v0.0.0-signcheck.1 "$c2" "") == "false true" && $(sign_macos push refs/tags/v0.0.0-signcheck.1 "$side" "") == false && $(sign_macos push refs/tags/v0.0.0-signcheck.1 "$c2" "" someone/dashwallet-desktop) == false && $(DW_RC_MACOS_SIGNING=0 sign_macos push refs/tags/v0.0.0-signcheck.1 "$c2" "") == false && $(sign_macos push refs/tags/v0.0.0-signcheck "$c2" "") == false ]]'
 check "decide: a docs-only pull request does not build" '[[ $(decide pull_request refs/pull/9/merge "$newer" "$c2") == "false false" ]]'
 check "decide: a code change builds" '[[ $(decide push refs/heads/dw/x "$code" "$c2") == "false true" ]]'
 check "decide: a docs-only push after a code push on the branch still builds (measured from main, not the last push)" '[[ $(decide push refs/heads/dw/x "$docsafter" "$code") == "false true" ]]'
@@ -2525,12 +2525,19 @@ assert re.findall(r"(?m)^    environment:\s*(\S+)", text) == ["release-signing"]
 for banned in ("tauri-build", "pnpm", "rustup", "cargo", "npm ", "setup-node", "rust-cache", "pinned-sources"):
     assert banned not in job, f"macos-sign must build nothing and install nothing ({banned})"
 assert "ci/release/sign-macos-dmg.sh --dmg \"$RUNNER_TEMP/dist/dashpay-desktop-$VERSION-macos-universal.dmg\"" in job
-assert re.search(r"name: dist-macos\n\s+path: \$\{\{ runner\.temp \}\}/dist/\n\s+if-no-files-found: error\n\s+overwrite: true\n", job), "macos-sign must replace dist-macos"
+assert re.search(r"name: macos-unsigned-dmg\n\s+path: \$\{\{ runner\.temp \}\}/dist\n", job), "macos-sign must download macos-unsigned-dmg"
+assert re.search(r"name: dist-macos\n\s+path: \$\{\{ runner\.temp \}\}/dist/\n\s+if-no-files-found: error\n", job), "macos-sign must upload dist-macos"
+mj = re.search(r"(?m)^  macos:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
+assert mj and "name: ${{ needs.decide.outputs.sign_macos == 'true' && 'macos-unsigned-dmg' || 'dist-macos' }}" in mj.group(1), \
+    "the macos job must keep a candidate's unsigned dmg out of dist-*"
 assert re.search(r"- name: Remove the keychain and the API key\n\s+if: always\(\)\n\s+run: ci/release/ci-signing-keys.sh cleanup\n", job), "macos-sign must always clean up its keys"
 ck = re.search(r"(?m)^  checksums:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
 assert ck and "    needs: [decide, macos, macos-sign, windows, linux, flatpak, sbom]\n" in ck.group(1), "checksums must need macos-sign"
 assert ("    if: ${{ !cancelled() && !failure() && needs.macos.result == 'success' && "
         "(needs.decide.outputs.sign_macos != 'true' || needs.macos-sign.result == 'success') }}\n") in ck.group(1), "checksums must stop when macos-sign fails"
+# A skipped ancestor (macos-sign) skips a job whose `if` has no status function: publish states its own.
+assert ("    if: ${{ !cancelled() && !failure() && needs.checksums.result == 'success' && needs.script-tests.result == 'success' && "
+        "github.event_name == 'push'") in m.group(1), "publish must not be skipped when macos-sign is skipped"
 PY
 check "r4688012522: release.yml maps DW_UPDATER_REQUIRED, DW_SIGNING_REQUIRED, DW_ALLOW_UNSIGNED_STABLE and DW_SIGN_RC on prepare and publish, passes DW_SIGN_RC to decide, gates signing inputs on detached and the updater on signed_stable; macos-sign is the only release-signing job and gates checksums" \
   '[[ $wiring_rc -eq 0 ]]'

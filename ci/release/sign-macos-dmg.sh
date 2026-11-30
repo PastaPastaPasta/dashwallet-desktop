@@ -80,7 +80,7 @@ xattr -crs "$app"
 
 echo "sign-macos-dmg: codesigning DashPay Desktop.app with $identity"
 while IFS= read -r -d '' f; do
-  if file -b "$f" | grep -q 'Mach-O'; then
+  if [[ "$(file -b "$f")" == *Mach-O* ]]; then
     codesign --force --options runtime --timestamp --sign "$identity" "$f"
   fi
 done < <(find "$app/Contents" -type f ! -path "$main_exe" -print0)
@@ -105,7 +105,9 @@ spctl --assess --type open --context context:primary-signature -vv "$signed_dmg"
 echo "sign-macos-dmg: checking the app inside the signed .dmg"
 hdiutil attach "$signed_dmg" -mountpoint "$mnt" -nobrowse -readonly -quiet
 assess_app "$mnt/DashPay Desktop.app"
-lipo -archs "$mnt/DashPay Desktop.app/Contents/MacOS/dashpay-desktop"
+archs=$(lipo -archs "$mnt/DashPay Desktop.app/Contents/MacOS/dashpay-desktop")
+echo "sign-macos-dmg: architectures: $archs"
+[[ " $archs " == *" x86_64 "* && " $archs " == *" arm64 "* ]] || die "the signed app is not universal (x86_64 and arm64): $archs"
 hdiutil detach "$mnt" -quiet
 
 mv -f "$signed_dmg" "$dmg"

@@ -25,8 +25,8 @@
 # sign_macos     CI's own Developer ID signs, notarizes and staples the macOS .dmg in the run (release.yml macos-sign,
 #                docs/release/RC-SIGNING.md): on every release candidate tag vX.Y.Z-rc.N that publishes and is not
 #                signed_rc, unless the repository variable DW_RC_MACOS_SIGNING=0 turns it off; and on a rehearsal tag
-#                vX.Y.Z-signcheck.N, which builds and signs like a candidate and publishes nothing. Windows and Linux
-#                stay keyless, and the candidate publishes at once.
+#                vX.Y.Z-signcheck.N, in this repository, on a commit of origin/main, which builds and signs like a
+#                candidate and publishes nothing. Windows and Linux stay keyless, and the candidate publishes at once.
 # build       always, except a branch push or pull request that changes only documentation and files no
 #             release bundle is built from (docs, *.md, the Swift trees, the unrelated workflows). Main,
 #             tags and dispatch always build.
@@ -93,7 +93,8 @@ fi
 sign_macos=false
 if [[ "$event" == push && "${DW_RC_MACOS_SIGNING:-}" != 0 ]]; then
   if [[ "$publish" == true && "$signed_rc" == false && "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] ||
-    [[ "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-signcheck\.[0-9]+$ ]]; then
+    { [[ "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+-signcheck\.[0-9]+$ && "$repo" == PastaPastaPasta/dashwallet-desktop ]] &&
+      [[ "$(git rev-parse --is-shallow-repository)" == false ]] && git merge-base --is-ancestor "$sha" refs/remotes/origin/main; }; then
     sign_macos=true
   fi
 fi
