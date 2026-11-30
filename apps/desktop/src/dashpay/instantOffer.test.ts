@@ -7,7 +7,7 @@ import type { IdentitySummary } from "../api/generated/IdentitySummary";
 import type { NameAvailability } from "../api/generated/NameAvailability";
 import type { NetworkKind } from "../api/generated/NetworkKind";
 import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
-import { contestRow, INSTANT_COPY, instantOffer, needsTemporaryLookup, registrationOffered, temporaryOutcome, VOTE_COPY, VOTE_POLL_MS, voteDuration, type InstantInputs, type NamesRead } from "./instantOffer";
+import { contestRow, INSTANT_COPY, instantOffer, needsTemporaryLookup, registrationOffered, shownName, temporaryOutcome, VOTE_COPY, VOTE_POLL_MS, voteDuration, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
 
 const ROW_AT = 1_800_000_000;
 
@@ -235,5 +235,26 @@ describe("instantOffer: the card's and the request's offer while the contest is 
     );
     expect(VOTE_COPY.wonMain("alice", "alice2")).toBe("“alice” is now your main username. Your instant username “alice2” stays yours too.");
     expect(INSTANT_COPY.confirm("alice2")).toBe("You chose @alice2 as an instant username. It can't be changed once it's registered.");
+  });
+});
+
+describe("shownName: the main identity's name as My Profile shows it", () => {
+  const asked = (outcome: AskedTemporary["outcome"]): Pick<InstantInputs, "asked"> => ({ asked: { label: "alice2", outcome } });
+  it("shows any name with no open contest, or when the registration asked for no temporary name", () => {
+    expect(shownName("alice2", undefined)).toBe("alice2");
+    expect(shownName("alice007", { asked: null })).toBe("alice007");
+  });
+  it("hides every name while the registrations are unread", () => {
+    expect(shownName("alice007", { asked: undefined })).toBeNull();
+  });
+  it("hides the temporary name until it is owned, and shows another name", () => {
+    expect(shownName("alice2", asked(null))).toBeNull();
+    expect(shownName("ALICE2", asked("failed"))).toBeNull();
+    expect(shownName("alice2", asked("owned"))).toBe("alice2");
+    expect(shownName("bob", asked(null))).toBe("bob");
+  });
+  it("keeps no name as no name", () => {
+    expect(shownName(null, undefined)).toBeNull();
+    expect(shownName("", { asked: null })).toBeNull();
   });
 });
