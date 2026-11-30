@@ -67,18 +67,23 @@ export function useMarketplaceHistory(
   });
 }
 
-/** The caches after a trade. A write patches its row into every list read so far and marks the
- * lists stale without reading them again (thousands of names, a page at a time); the name's own
- * state and history read again. A refusal (`null`) has no row to patch, so the lists read again to
- * show what Platform holds now. The identity's balance reads again either way. */
-export function settleTrade(client: QueryClient, walletId: string, name: MarketplaceName | null) {
-  const lists = { queryKey: ["marketplace", "search", walletId] };
+/** The caches after a trade. A write patches its row into every name list read so far, in every
+ * wallet (a document id is the same name everywhere; "Yours" is worked out per wallet), and marks
+ * the lists stale without reading them again (thousands of names, a page at a time). A list read
+ * in flight is cancelled first: it would land on the pages it started from and drop the patch; the
+ * page reads on from the patched pages, and a list cancelled before its first page reads again. The
+ * name's own state and history read again. A refusal (`null`) has no row
+ * to patch, so the lists read again to show what Platform holds now. The identity's balance reads
+ * again either way. */
+export async function settleTrade(client: QueryClient, walletId: string, name: MarketplaceName | null) {
+  const lists = { queryKey: ["marketplace", "search"] };
   if (name) {
+    await client.cancelQueries(lists);
     client.setQueriesData<InfiniteData<MarketplaceName[]>>(lists, (data) =>
       data && { ...data, pages: data.pages.map((page) => page.map((n) => (n.documentId === name.documentId ? name : n))) },
     );
-    void client.invalidateQueries({ ...lists, refetchType: "none" });
-    void client.invalidateQueries({ queryKey: marketplaceKeys.all, predicate: (q) => q.queryKey[1] !== "search" });
+    void client.invalidateQueries({ ...lists, predicate: (q) => q.state.data !== undefined, refetchType: "none" });
+    void client.invalidateQueries({ queryKey: marketplaceKeys.all, predicate: (q) => q.queryKey[1] !== "search" || q.state.data === undefined });
   } else {
     void client.invalidateQueries({ queryKey: marketplaceKeys.all });
   }
@@ -97,8 +102,9 @@ export function useMarketplaceTrade(walletId: string, identity: string | null, o
       identity === null
         ? null
         : new MarketplaceTrade(b, new GrantModel(b), walletId, identity, (name) => {
-            settleTrade(client, walletId, name);
-            if (name) done.current(name);
+            void settleTrade(client, walletId, name).then(() => {
+              if (name) done.current(name);
+            });
           }),
     [b, client, walletId, identity],
   );

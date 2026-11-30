@@ -233,4 +233,14 @@ test("a name as long as DPNS allows wraps in its pane, and a price in the thousa
   const label = (await page.locator(".marketplace-detail-label").boundingBox())!;
   expect(close.x + close.width).toBeLessThanOrEqual(pane.x + pane.width);
   expect(label.x + label.width).toBeLessThanOrEqual(close.x);
+
+  // In a small window the pane takes the names' place, and the name still wraps inside it.
+  await page.setViewportSize({ width: 900, height: 640 });
+  await expect(page.getByTestId("marketplace-names")).toBeHidden();
+  await expect(page.getByTestId("marketplace-back")).toBeVisible();
+  const narrowPane = (await page.getByTestId("marketplace-detail").boundingBox())!;
+  const narrowLabel = (await page.locator(".marketplace-detail-label").boundingBox())!;
+  expect(narrowLabel.x).toBeGreaterThanOrEqual(narrowPane.x);
+  expect(narrowLabel.x + narrowLabel.width).toBeLessThanOrEqual(narrowPane.x + narrowPane.width);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
