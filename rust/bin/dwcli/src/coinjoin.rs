@@ -131,7 +131,7 @@ impl CoinJoinCommand {
 
 fn status_line(s: &CoinJoinStatus) -> String {
     format!(
-        "cjstatus state={:?} status={:?} sessions={} queue={} progress={:.2} anonymizable={} denominated={} normalized={} fully_mixed={} pool_balance={} used={} mixable_unfinished={} avg_rounds={:.2} unavailable={:?} stop_reason={:?} denoms={:?}",
+        "cjstatus state={:?} status={:?} sessions={} queue={} progress={:.2} anonymizable={} denominated={} normalized={} fully_mixed={} pool_balance={} mixed_balance={} mixing_balance={} used={} mixable_unfinished={} avg_rounds={:.2} unavailable={:?} stop_reason={:?} denoms={:?}",
         s.state,
         s.status,
         s.sessions.len(),
@@ -142,6 +142,8 @@ fn status_line(s: &CoinJoinStatus) -> String {
         s.balances.normalized_anonymized,
         s.balances.fully_mixed,
         s.balances.pool_balance,
+        s.balances.mixed_balance,
+        s.balances.mixing_balance,
         s.balances.used,
         s.balances.mixable_unfinished,
         s.progress.average_rounds,

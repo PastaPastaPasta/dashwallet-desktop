@@ -1242,21 +1242,39 @@ fn compute_balances(
 }
 
 /// The Mixing figure for a status: the pool's not-fully-mixed part,
-/// plus, while the mixer runs, the plain funds it will take up to the
-/// target (`max_to_anonymize` above the fully mixed balance, less the
-/// unfinished denominations already in the pool part, so no coin is
-/// counted twice). Stopped, only the pool part remains: the earmarked
-/// plain funds count as Core again. Any slack in the earmark can only
-/// overstate Mixing, never Mixed or Core.
-fn mixing_balance(b: &CoinJoinBalances, target_dash: u32, running: bool) -> u64 {
+/// plus, while the mixer runs, the confirmed plain coins it will take
+/// up to the target. The target's room above the fully mixed balance
+/// goes first to what the pool's own unfinished coins (denominations
+/// and CoinJoin-account change) give the mixer, and only the rest to
+/// plain coins, so no coin is counted twice; unconfirmed or locked
+/// plain coins are not counted. Stopped, only the pool part remains: the
+/// earmarked plain coins count as Core again.
+fn mixing_balance(
+    view: &MixView,
+    network: dashcore::Network,
+    target_duffs: u64,
+    running: bool,
+) -> u64 {
+    let b = &view.balances;
     let pool_rest = b.pool_balance.saturating_sub(b.mixed_balance);
     if !running {
         return pool_rest;
     }
-    let earmark = progress::max_to_anonymize(b.anonymizable, b.fully_mixed, target_dash)
-        .saturating_sub(b.fully_mixed);
-    let unfinished_denoms = b.denominated.saturating_sub(b.fully_mixed);
-    pool_rest + earmark.saturating_sub(unfinished_denoms)
+    let (pool, plain): (Vec<MixViewCoin>, Vec<MixViewCoin>) = (view.coins.iter())
+        .filter(|c| c.coin.excluded.is_none())
+        .cloned()
+        .partition(|c| c.coin.coinjoin_account || c.denominated());
+    let plain: Vec<MixViewCoin> = plain
+        .into_iter()
+        .filter(|c| {
+            let u = &c.coin.utxo;
+            u.is_confirmed && !u.is_locked && u.is_mature(view.height)
+        })
+        .collect();
+    let room = target_duffs
+        .saturating_sub(b.fully_mixed)
+        .saturating_sub(anonymizable_balance(&pool, network, true));
+    pool_rest + anonymizable_balance(&plain, network, true).min(room)
 }
 
 /// The full derivation path of `address` in the wallet; a DashPay
@@ -1675,8 +1693,12 @@ impl NetworkSession {
             Some(m) if m.mixing => MixingState::Mixing,
             _ => MixingState::Idle,
         };
-        b.mixing_balance =
-            mixing_balance(&b, settings.target_amount_dash, state != MixingState::Idle);
+        b.mixing_balance = mixing_balance(
+            view,
+            self.network.core_network(),
+            target,
+            state != MixingState::Idle,
+        );
         let sessions: Vec<SessionInfo> = m
             .map(|m| {
                 m.sessions
@@ -5363,15 +5385,15 @@ mod tests {
         let (b, _) = compute_balances(&coins, dashcore::Network::Testnet, 4, 200);
         // Running with a target above everything anonymizable: the
         // plain coin is earmarked on top of the pool's unfinished part.
-        let running = mixing_balance(&b, 1000, true);
+        let running = split(&coins, 1000, true);
         assert_eq!(running, 500_000_000 + 2 * d + 40_000);
         assert_eq!(b.mixed_balance + running, 500_000_000 + 3 * d + 40_000);
         // A 2 DASH target caps the earmark: Mixed plus Mixing is the
         // target plus the collateral the formula leaves out.
-        assert_eq!(mixing_balance(&b, 2, true), 200_000_000 - d + 40_000);
+        assert_eq!(split(&coins, 2, true), 200_000_000 - d + 40_000);
         // Stopped: the earmarked plain coin is Core again; the
         // unfinished denominations stay Mixing, never Mixed.
-        assert_eq!(mixing_balance(&b, 1000, false), 2 * d + 40_000);
+        assert_eq!(split(&coins, 1000, false), 2 * d + 40_000);
         assert_eq!(b.mixed_balance, d);
     }
 
@@ -5381,7 +5403,48 @@ mod tests {
         let coins = vec![coin(1, d, true, 4, true, A), coin(2, d, true, 7, true, B)];
         let (b, _) = compute_balances(&coins, dashcore::Network::Testnet, 4, 200);
         assert_eq!((b.mixed_balance, b.mixing_balance), (2 * d, 0));
-        assert_eq!(mixing_balance(&b, 1000, true), 0);
+        assert_eq!(split(&coins, 1000, true), 0);
+    }
+
+    const DASH: u64 = 100_000_000;
+
+    /// The status's Mixing figure over `coins` at a `target_dash` target.
+    fn split(coins: &[MixViewCoin], target_dash: u64, running: bool) -> u64 {
+        let net = dashcore::Network::Testnet;
+        let (balances, _) = compute_balances(coins, net, 4, 200);
+        let view = MixView {
+            height: 200,
+            coins: coins.to_vec(),
+            balances,
+            total: 0,
+            average_rounds: 0.0,
+        };
+        mixing_balance(&view, net, target_dash * DASH, running)
+    }
+
+    fn running_mixing(coins: &[MixViewCoin], target_dash: u64) -> u64 {
+        split(coins, target_dash, true)
+    }
+
+    #[test]
+    fn mixing_split_counts_coinjoin_account_change_once() {
+        let coins = vec![
+            coin(1, 5 * DASH, false, rounds::ROUNDS_NOT_DENOMINATED, false, A),
+            coin(2, DASH / 2, true, rounds::ROUNDS_NOT_DENOMINATED, false, B),
+        ];
+        assert_eq!(running_mixing(&coins, 1000), 5 * DASH + DASH / 2);
+        assert_eq!(running_mixing(&coins, 3), 3 * DASH);
+    }
+
+    #[test]
+    fn mixing_split_leaves_unconfirmed_plain_coins_out() {
+        let mut unconfirmed = coin(2, DASH, false, rounds::ROUNDS_NOT_DENOMINATED, false, B);
+        unconfirmed.coin.utxo.is_confirmed = false;
+        let coins = vec![
+            coin(1, 5 * DASH, false, rounds::ROUNDS_NOT_DENOMINATED, false, A),
+            unconfirmed,
+        ];
+        assert_eq!(running_mixing(&coins, 1000), 5 * DASH);
     }
 
     #[test]

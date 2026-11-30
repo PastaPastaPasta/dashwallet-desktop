@@ -132,6 +132,10 @@ Status of every call: **works** unless marked otherwise. "In-memory read" calls 
   coins reserved by mixing and omits coins outside the confirmed bucket. The desktop facade's
   `used` flag also sees past payments to CoinJoin accounts, so a wallet that spent its last coin
   in the pool can still show the pool.
+  Both also split `pool_balance` for Home: `mixed_balance` is its fully mixed denominations (Mixed), and
+  `mixing_balance` is the rest of the pool plus, while the mixer runs, the confirmed plain coins it will
+  take up to the target, after what the pool's own unfinished coins already take of it (Mixing). Stopping
+  drops that plain part; denominations already made stay in `mixing_balance` until they are fully mixed.
 - `progress { overall_percent, denominated_percent, partially_mixed_percent, mixed_percent, average_rounds }` with
   dash-qt's formula (research 02 §9.2): `max = min(anonymizable + fully_mixed, target)`; parts are
   `min(1, x/max)·100` for denominated (weight 1), normalized (weight rounds) and fully mixed (weight 2);
