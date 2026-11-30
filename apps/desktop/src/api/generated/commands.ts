@@ -58,6 +58,10 @@ import type { CostTable } from "./CostTable";
 import type { CreatedWallet } from "./CreatedWallet";
 import type { CredentialSpec } from "./CredentialSpec";
 import type { CsvUnitName } from "./CsvUnitName";
+import type { CtxAccount } from "./CtxAccount";
+import type { CtxMerchant } from "./CtxMerchant";
+import type { CtxOrder } from "./CtxOrder";
+import type { CtxOrderDetails } from "./CtxOrderDetails";
 import type { CurrencyRate } from "./CurrencyRate";
 import type { CurrentVoteRow } from "./CurrentVoteRow";
 import type { DashPayEventPage } from "./DashPayEventPage";
@@ -3857,6 +3861,83 @@ export function giftCardBroadcast(orderId: string, draft: number, prepared: numb
 }
 
 /**
+ * Sends a login code to the email for CTX authentication.
+ */
+export function ctxGiftCardLogin(email: string): Promise<null> {
+  return invoke<null>("ctx_gift_card_login", { email });
+}
+
+/**
+ * Verifies the email code and stores CTX tokens.
+ */
+export function ctxGiftCardVerify(walletId: string, email: string, code: string): Promise<CtxAccount> {
+  return invoke<CtxAccount>("ctx_gift_card_verify", { walletId, email, code });
+}
+
+/**
+ * The CTX sign-in state for the wallet.
+ */
+export function ctxGiftCardAccount(walletId: string): Promise<CtxAccount> {
+  return invoke<CtxAccount>("ctx_gift_card_account", { walletId });
+}
+
+/**
+ * Signs in with stored CTX refresh token.
+ */
+export function ctxGiftCardSignIn(walletId: string): Promise<CtxAccount> {
+  return invoke<CtxAccount>("ctx_gift_card_sign_in", { walletId });
+}
+
+/**
+ * Signs out of CTX.
+ */
+export function ctxGiftCardSignOut(walletId: string): Promise<CtxAccount> {
+  return invoke<CtxAccount>("ctx_gift_card_sign_out", { walletId });
+}
+
+/**
+ * Fetches a CTX merchant's denomination details.
+ */
+export function ctxGiftCardMerchant(walletId: string, merchantId: string): Promise<CtxMerchant> {
+  return invoke<CtxMerchant>("ctx_gift_card_merchant", { walletId, merchantId });
+}
+
+/**
+ * Purchases a CTX gift card, creating an order.
+ */
+export function ctxGiftCardPurchase(walletId: string, merchantId: string, cents: number): Promise<CtxOrder> {
+  return invoke<CtxOrder>("ctx_gift_card_purchase", { walletId, merchantId, cents });
+}
+
+/**
+ * Checks the status and fulfillment of a CTX order.
+ */
+export function ctxGiftCardDetails(walletId: string, orderId: string): Promise<CtxOrderDetails> {
+  return invoke<CtxOrderDetails>("ctx_gift_card_details", { walletId, orderId });
+}
+
+/**
+ * The wallet's CTX gift card orders, newest first.
+ */
+export function ctxGiftCardOrders(walletId: string): Promise<Array<CtxOrder>> {
+  return invoke<Array<CtxOrder>>("ctx_gift_card_orders", { walletId });
+}
+
+/**
+ * Opens a Pay draft bound to a CTX order.
+ */
+export function ctxGiftCardDraft(walletId: string, orderId: string): Promise<number> {
+  return invoke<number>("ctx_gift_card_draft", { walletId, orderId });
+}
+
+/**
+ * Broadcasts a Pay draft bound to a CTX order.
+ */
+export function ctxGiftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome> {
+  return invoke<BroadcastOutcome>("ctx_gift_card_broadcast", { orderId, draft, prepared });
+}
+
+/**
  * Whether this copy can update itself, and where this run is in
  * finding and installing an update. Fetches nothing.
  */
@@ -4402,6 +4483,17 @@ export type CommandArgs = {
   gift_card_open_claim: { walletId: string; orderId: string; card: number; host: string };
   gift_card_draft: { walletId: string; orderId: string };
   gift_card_broadcast: { orderId: string; draft: number; prepared: number };
+  ctx_gift_card_login: { email: string };
+  ctx_gift_card_verify: { walletId: string; email: string; code: string };
+  ctx_gift_card_account: { walletId: string };
+  ctx_gift_card_sign_in: { walletId: string };
+  ctx_gift_card_sign_out: { walletId: string };
+  ctx_gift_card_merchant: { walletId: string; merchantId: string };
+  ctx_gift_card_purchase: { walletId: string; merchantId: string; cents: number };
+  ctx_gift_card_details: { walletId: string; orderId: string };
+  ctx_gift_card_orders: { walletId: string };
+  ctx_gift_card_draft: { walletId: string; orderId: string };
+  ctx_gift_card_broadcast: { orderId: string; draft: number; prepared: number };
   update_status: {  };
   check_for_update: {  };
   install_update: { version: string };
@@ -4846,6 +4938,17 @@ export type CommandResults = {
   gift_card_open_claim: null;
   gift_card_draft: number;
   gift_card_broadcast: BroadcastOutcome;
+  ctx_gift_card_login: null;
+  ctx_gift_card_verify: CtxAccount;
+  ctx_gift_card_account: CtxAccount;
+  ctx_gift_card_sign_in: CtxAccount;
+  ctx_gift_card_sign_out: CtxAccount;
+  ctx_gift_card_merchant: CtxMerchant;
+  ctx_gift_card_purchase: CtxOrder;
+  ctx_gift_card_details: CtxOrderDetails;
+  ctx_gift_card_orders: Array<CtxOrder>;
+  ctx_gift_card_draft: number;
+  ctx_gift_card_broadcast: BroadcastOutcome;
   update_status: UpdateStatus;
   check_for_update: UpdateStatus;
   install_update: UpdateStatus;
@@ -5292,6 +5395,17 @@ export const COMMANDS: Record<CommandName, string> = {
   gift_card_open_claim: "gift_cards",
   gift_card_draft: "gift_cards",
   gift_card_broadcast: "gift_cards",
+  ctx_gift_card_login: "gift_cards",
+  ctx_gift_card_verify: "gift_cards",
+  ctx_gift_card_account: "gift_cards",
+  ctx_gift_card_sign_in: "gift_cards",
+  ctx_gift_card_sign_out: "gift_cards",
+  ctx_gift_card_merchant: "gift_cards",
+  ctx_gift_card_purchase: "gift_cards",
+  ctx_gift_card_details: "gift_cards",
+  ctx_gift_card_orders: "gift_cards",
+  ctx_gift_card_draft: "gift_cards",
+  ctx_gift_card_broadcast: "gift_cards",
   update_status: "updates",
   check_for_update: "updates",
   install_update: "updates",
