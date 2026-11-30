@@ -241,9 +241,12 @@ impl NetworkSession {
     ) -> Result<Update, MasternodesError> {
         let network = self.network.core_network();
         let hash = parse_pro_tx_hash(&req.pro_tx_hash)?;
-        let entry = (ctx.entries.iter())
-            .find(|e| e.pro_tx_hash == hash)
-            .ok_or(MasternodesError::NotFound)?;
+        // A masternode the list doesn't have yet whose registration this
+        // wallet sent: refused naming that registration, not as unknown.
+        let Some(entry) = ctx.entries.iter().find(|e| e.pro_tx_hash == hash) else {
+            return Err((self.update_hold(hash, ctx.list_height, false).await?)
+                .unwrap_or(MasternodesError::NotFound));
+        };
         // MG-04b D30: consensus refuses any ProUpRegTx on a shared
         // masternode (rc.3 `specialtxman.cpp:1444-1448`); at the pin, one
         // is shared when a registration session of this wallet holds it.
