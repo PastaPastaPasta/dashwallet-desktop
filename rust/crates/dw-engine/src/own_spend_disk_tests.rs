@@ -5024,7 +5024,9 @@ fn locked_in_history_only(engine: &Engine, session: &NetworkSession, id: WalletI
 }
 
 /// The history learns that `txid` is in a block at `height`; key-wallet
-/// does not (its record stays pending).
+/// does not (its record stays pending). The reconciles earlier block events
+/// started run first: one running later takes `txid` out of its block again
+/// as a fork (`SessionHub::detect_truncation`).
 fn mined_in_history_only(
     engine: &Engine,
     session: &NetworkSession,
@@ -5047,6 +5049,7 @@ fn mined_in_history_only(
     });
     record.context =
         TransactionContext::InBlock(BlockInfo::new(height, dashcore::BlockHash::all_zeros(), 0));
+    super::own_spend_balance_tests::reconciles_done(engine, session);
     (session.hub).apply_wallet_event(
         &platform_wallet::key_wallet_manager::WalletEvent::TransactionDetected {
             locked_outpoints: Vec::new(),
