@@ -3806,6 +3806,16 @@ export function giftCardBrands(walletId: string): Promise<Array<GiftBrand>> {
 }
 
 /**
+ * A PiggyCards merchant's logo as a PNG `data:` URL, fetched and
+ * re-encoded here so the webview loads no remote content; `null` when
+ * the merchant has none that loads. The catalog's logo sources load
+ * on the first call after `giftCardBrands`, with the wallet's token.
+ */
+export function giftCardLogo(walletId: string, brand: string): Promise<string | null> {
+  return invoke<string | null>("gift_card_logo", { walletId, brand });
+}
+
+/**
  * In-stock USD products and denominations for a PiggyCards merchant.
  */
 export function giftCardProducts(walletId: string, brand: string): Promise<Array<GiftCardProduct>> {
@@ -4476,6 +4486,7 @@ export type CommandArgs = {
   gift_card_sign_in: { walletId: string; account: string | null };
   gift_card_sign_out: { walletId: string };
   gift_card_brands: { walletId: string };
+  gift_card_logo: { walletId: string; brand: string };
   gift_card_products: { walletId: string; brand: string };
   gift_card_orders: { walletId: string };
   gift_card_create_order: { walletId: string; brand: string; productId: number; cents: number };
@@ -4931,6 +4942,7 @@ export type CommandResults = {
   gift_card_sign_in: GiftAccount;
   gift_card_sign_out: GiftAccount;
   gift_card_brands: Array<GiftBrand>;
+  gift_card_logo: string | null;
   gift_card_products: Array<GiftCardProduct>;
   gift_card_orders: Array<GiftOrder>;
   gift_card_create_order: GiftOrder;
@@ -5388,6 +5400,7 @@ export const COMMANDS: Record<CommandName, string> = {
   gift_card_sign_in: "gift_cards",
   gift_card_sign_out: "gift_cards",
   gift_card_brands: "gift_cards",
+  gift_card_logo: "gift_cards",
   gift_card_products: "gift_cards",
   gift_card_orders: "gift_cards",
   gift_card_create_order: "gift_cards",
