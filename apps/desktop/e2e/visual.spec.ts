@@ -1134,6 +1134,7 @@ for (const theme of THEMES) {
     await page.getByTestId("registration-name-field").fill("diana");
     await expect(page.getByTestId("registration-contested")).toBeVisible();
     await page.getByTestId("registration-next").click();
+    await page.getByTestId("instant-offer-decline").click();
     await page.getByTestId("registration-confirm-contested").waitFor();
     await page.mouse.move(0, 0);
     await shoot(page, "profile-extra-name-confirm-contested", theme);
