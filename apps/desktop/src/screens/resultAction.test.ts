@@ -14,6 +14,8 @@ import type { PlatformActivity } from "../api/generated/PlatformActivity";
 import type { PlatformCancelQuote } from "../api/generated/PlatformCancelQuote";
 import type { PlatformFundQuote } from "../api/generated/PlatformFundQuote";
 import type { ShieldQuote } from "../api/generated/ShieldQuote";
+import type { ShieldedSpendQuote } from "../api/generated/ShieldedSpendQuote";
+import type { TopUpFromPlatformQuote } from "../api/generated/TopUpFromPlatformQuote";
 import type { TopUpFromPlatformOutcome } from "../api/generated/TopUpFromPlatformOutcome";
 import type { TopUpQuote } from "../api/generated/TopUpQuote";
 import type { WithdrawQuote } from "../api/generated/WithdrawQuote";
@@ -22,7 +24,7 @@ import { keys } from "../api/queries";
 import { AUTOFOCUS, FOCUSABLE, focusTarget, RESULT_ACTION } from "../components/sheet";
 import { MoveMixedFlow, ReturnToCoreFlow, type MoveMixedApi, type ReturnToCoreApi } from "../coinjoin/move";
 import { profileKeys } from "../dashpay/profileQueries";
-import { TopUpFlow, type TopUpApi } from "../dashpay/topup";
+import { platformAmount, TopUpFlow, unshieldCreditsFor, type TopUpApi } from "../dashpay/topup";
 import { WithdrawFlow, type WithdrawApi } from "../dashpay/withdraw";
 import { withdrawKeys } from "../dashpay/withdrawQueries";
 import { PlatformCancelFlow, type PlatformCancelApi } from "../platform/cancel";
@@ -89,12 +91,42 @@ function withdraw(state: (flow: WithdrawFlow) => void) {
   return render(createElement(WithdrawSheet, { flow, walletId: WALLET, network, costs: undefined }), (c) => c.setQueryData(withdrawKeys.quote(WALLET, IDENTITY, { kind: "all" }), quote));
 }
 
+/** A quote read with `staleTime: 0` that pays only when current: seeded as read, not read again. */
+const current = (key: readonly unknown[], data: unknown) => (c: QueryClient) => {
+  c.setQueryDefaults(key, { refetchOnMount: false });
+  c.setQueryData(key, data);
+};
+
 describe("Enter on a top-up", () => {
   it("does not press Confirm & pay on the confirm step: nothing is marked, focus starts on the close button", () => {
     const html = topUp((f) => {
       f.step = "confirm";
       f.duffs = 5_000_000;
     });
+    confirmStep(html, "topup-pay");
+    expect(startsOn(html)).toBe("close");
+  });
+
+  it("does not press Confirm & pay on the confirm step of a top-up from Platform", () => {
+    const quote: TopUpFromPlatformQuote = { credits: "500000000000", feeCredits: "10000000", debitCredits: "500010000000", inputs: [], grant };
+    const html = topUp((f) => {
+      f.source = "platform";
+      f.step = "confirm";
+      f.duffs = 5_000_000;
+    }, { seed: current(["dashpay", "topUpFromPlatformQuote", WALLET, IDENTITY, platformAmount(5_000_000)], quote) });
+    expect(button(html, "topup-platform-message")).toBeDefined();
+    confirmStep(html, "topup-pay");
+    expect(startsOn(html)).toBe("close");
+  });
+
+  it("does not press Confirm & pay on the confirm step of a top-up from Shielded", () => {
+    const quote: ShieldedSpendQuote = { credits: "500000000000", feeCredits: "10000000", totalCredits: "500010000000", expectedDuffs: null, grant };
+    const html = topUp((f) => {
+      f.source = "shielded";
+      f.step = "confirm";
+      f.duffs = 5_000_000;
+    }, { seed: current(["dashpay", "unshieldToPlatformQuote", WALLET, unshieldCreditsFor(5_000_000)], quote) });
+    expect(button(html, "topup-shielded-message")).toBeDefined();
     confirmStep(html, "topup-pay");
     expect(startsOn(html)).toBe("close");
   });
