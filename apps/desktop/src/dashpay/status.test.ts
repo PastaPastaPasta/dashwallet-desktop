@@ -371,6 +371,30 @@ describe("IOS-065 Join page readiness (J1–J7)", () => {
     expect(short(ready({ balance: false }), null)).toBe(JOIN_COPY.shortfallBothDiscreet("0.031 tDASH"));
   });
 
+  it("mainnet (no Shielded readiness): shows the plain shortfall when short and not syncing, including in discreet mode", () => {
+    const mainnetNotOffered = { offered: false, enough: false, duffs: null };
+    const mainAmount = (duffs: number) => `${duffs / 1e8} DASH`;
+    // Short balance, not syncing: plain shortfall is shown.
+    expect(joinModel(inputs(noIdentity(), { amount: mainAmount }), 3_002_260, 1_000_000, mainnetNotOffered)).toMatchObject({
+      kind: "join",
+      cost: JOIN_COPY.cost("0.031 DASH"),
+      shortfall: JOIN_COPY.shortfall("0.031 DASH"),
+      waiting: false,
+    });
+    // Still syncing: no shortfall from a partial balance.
+    expect(joinModel(inputs(noIdentity("waitingForSync"), { amount: mainAmount }), 3_002_260, 1_000_000, mainnetNotOffered)).toMatchObject({
+      kind: "join",
+      shortfall: null,
+      waiting: true,
+    });
+    // Discreet mode: shows the plain shortfall with the cost only (no balance).
+    expect(joinModel(inputs(noIdentity(), { amount: mainAmount, discreet: true }), 3_002_260, 1_000_000, mainnetNotOffered)).toMatchObject({
+      kind: "join",
+      shortfall: JOIN_COPY.shortfall("0.031 DASH"),
+      waiting: false,
+    });
+  });
+
   it("J2: Create username waits for sync, with no shortfall from a partial balance; J7: an unread or failed quote says only that votes cost more", () => {
     expect(joinModel(inputs(noIdentity("waitingForSync")), 3_002_260, 10e8)).toMatchObject({ waiting: true });
     expect(joinModel(inputs(noIdentity("waitingForSync")), 3_002_260, 0)).toMatchObject({ waiting: true, shortfall: null });

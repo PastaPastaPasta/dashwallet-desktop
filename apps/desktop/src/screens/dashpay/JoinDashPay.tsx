@@ -101,7 +101,8 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const quote = useUsernameQuote(walletId, joining);
   const readiness = useShieldedReadiness(walletId, joining && network.kind !== "mainnet");
   const pools = usePoolBalances(walletId);
-  const model = joinModel(inputs, quote?.totalDuffs ?? null, quote?.availableDuffs ?? null, shieldedFunds(readiness, known(pools.shielded) ? pools.shielded : null));
+  const shielded = network.kind === "mainnet" ? { offered: false, enough: false, duffs: null } : shieldedFunds(readiness, known(pools.shielded) ? pools.shielded : null);
+  const model = joinModel(inputs, quote?.totalDuffs ?? null, quote?.availableDuffs ?? null, shielded);
   const [sheet, setSheet] = useState<"voting" | "faq" | "invitation" | null>(null);
   const [mixPrompt, setMixPrompt] = useState(false);
   const continueFromCore = () => {
