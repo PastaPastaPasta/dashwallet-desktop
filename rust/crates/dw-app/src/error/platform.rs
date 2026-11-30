@@ -29,6 +29,8 @@ codes! {
         LeaseExpired = "platform.lease_expired",
         FeatureOff = "platform.feature_off",
         NotImplemented = "platform.not_implemented",
+        PriceChanged = "platform.price_changed",
+        NotForSale = "platform.not_for_sale",
     }
 }
 
@@ -292,6 +294,8 @@ impl From<PlatformError> for AppError {
             ),
             P::Cancelled => (PlatformCode::Cancelled.into(), None),
             P::Restored => (PlatformCode::Restored.into(), None),
+            P::PriceChanged { .. } => (PlatformCode::PriceChanged.into(), None),
+            P::NotForSale => (PlatformCode::NotForSale.into(), None),
             P::NeedsGrant { purpose } => (
                 PlatformCode::NeedsGrant.into(),
                 Some(ErrorData::NeedsGrant {
@@ -738,6 +742,11 @@ mod tests {
             PlatformError::LeaseExpired,
             PlatformError::FeatureOff { feature: s() },
             PlatformError::NotImplemented { call: s() },
+            PlatformError::PriceChanged {
+                expected: 2,
+                listed: 3,
+            },
+            PlatformError::NotForSale,
             PlatformError::Identity(IdentityError::NotFound),
             PlatformError::Identity(IdentityError::KeysMissing {
                 purpose: KeyPurpose::Encryption,

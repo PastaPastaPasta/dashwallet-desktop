@@ -85,6 +85,14 @@ pub enum PlatformError {
     /// free function's name.
     #[error("not implemented: {call}")]
     NotImplemented { call: String },
+    /// A DPNS name's listing is not at the price the purchase was confirmed
+    /// at (DPP 40109, or the library's pre-flight read): nothing executed.
+    #[error("the name's price changed: confirmed at {expected} credits, listed at {listed}")]
+    PriceChanged { expected: u64, listed: u64 },
+    /// The DPNS name is not listed for sale (DPP 40108): a purchase or a
+    /// delist of an unlisted name.
+    #[error("the name is not for sale")]
+    NotForSale,
     #[error("identity: {0}")]
     Identity(IdentityError),
     #[error("profile: {0}")]
@@ -126,6 +134,8 @@ impl PlatformError {
             Self::LeaseExpired => "platform.lease_expired",
             Self::FeatureOff { .. } => "platform.feature_off",
             Self::NotImplemented { .. } => "platform.not_implemented",
+            Self::PriceChanged { .. } => "platform.price_changed",
+            Self::NotForSale => "platform.not_for_sale",
             Self::Identity(e) => e.code(),
             Self::Profile(e) => e.code(),
             Self::InvalidArgument { .. } => "invalid_argument",
@@ -1063,6 +1073,13 @@ fn wallet_leaf(e: platform_wallet::PlatformWalletError) -> PlatformError {
         Pw::IdentityNotFound(_) => PlatformError::Identity(IdentityError::NotFound),
         Pw::ContactSyncUnreachable { .. } => PlatformError::Unavailable,
         Pw::InvalidParameter(detail) => PlatformError::InvalidArgument { detail },
+        Pw::DocumentPriceChanged {
+            expected, actual, ..
+        } => PlatformError::PriceChanged {
+            expected,
+            listed: actual,
+        },
+        Pw::DocumentNotForSale { .. } => PlatformError::NotForSale,
         // The library's own "may have been delivered" verdicts: never a
         // refusal nor leave to resend.
         e @ (Pw::PublicContactRequestUnconfirmed(_)
@@ -1270,6 +1287,18 @@ mod mapping_tests {
                     available: 1,
                 },
                 "platform.insufficient_credits",
+            ),
+            (
+                PlatformWalletError::DocumentPriceChanged {
+                    document_id: id,
+                    expected: 2,
+                    actual: 3,
+                },
+                "platform.price_changed",
+            ),
+            (
+                PlatformWalletError::DocumentNotForSale { document_id: id },
+                "platform.not_for_sale",
             ),
             (PlatformWalletError::NoPrimaryIdentity, "internal"),
         ];

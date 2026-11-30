@@ -152,7 +152,7 @@ export function marketplaceHandlers(d: Deps): Handlers {
       identityArg(identity);
       const n = find(ctx.world, name);
       owned(n, identity);
-      if (n.price === null) throw d.fail("internal", "DocumentNotForSale");
+      if (n.price === null) throw d.fail("platform.not_for_sale", "the name is not for sale");
       charge(ctx, walletId, identity, grant, DOCUMENT_10K_CREDITS)();
       return update(ctx.world, n, { price: null });
     },
@@ -160,9 +160,8 @@ export function marketplaceHandlers(d: Deps): Handlers {
       identityArg(identity);
       const n = find(ctx.world, name);
       if (n.ownerId === identity) throw d.fail("invalid_argument", "the identity already owns this name");
-      // The engine passes these library refusals through unmapped (errors.rs).
-      if (n.price === null) throw d.fail("internal", "DocumentNotForSale");
-      if (n.price !== expectedPrice) throw d.fail("internal", "DocumentPriceChanged");
+      if (n.price === null) throw d.fail("platform.not_for_sale", "the name is not for sale");
+      if (n.price !== expectedPrice) throw d.fail("platform.price_changed", `the name's price changed: confirmed at ${expectedPrice} credits, listed at ${n.price}`);
       charge(ctx, walletId, identity, grant, BigInt(expectedPrice) + DOCUMENT_10K_CREDITS)();
       record(ctx.world, n, event("purchased", 0, { price: expectedPrice, seller: n.ownerId, buyer: identity }));
       return update(ctx.world, n, { ownerId: identity, price: null, transferredAtMs: NOW_MS });
