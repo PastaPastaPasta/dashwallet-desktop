@@ -15,7 +15,9 @@ import {
   chipDollars,
   combineOrders,
   dollars,
+  findMerchantForOrder,
   formatDiscountBps,
+  merchantInitials,
   mergeMerchants,
   type ProviderId,
   type UnifiedMerchant,
@@ -277,6 +279,35 @@ function UnifiedGiftCards({
   return (
     <div className="gift-layout" data-testid="gift-cards">
       <div className="gift-toolbar">
+        <div className="segmented" role="group" aria-label={t("giftCards.title")} data-testid="gift-tabs">
+          <button
+            type="button"
+            className="segment"
+            aria-pressed={tab === "shop"}
+            data-testid="gift-tab-shop"
+            onClick={() => {
+              setTab("shop");
+              setActiveOrder(null);
+            }}
+          >
+            {t("giftCards.shopTab")}
+          </button>
+          <button
+            type="button"
+            className="segment"
+            aria-pressed={tab === "orders"}
+            data-testid="gift-tab-orders"
+            onClick={() => {
+              setTab("orders");
+              setSelectedKey(null);
+            }}
+          >
+            {allOrders.length > 0
+              ? t("giftCards.ordersTabCount", { count: allOrders.length })
+              : t("giftCards.ordersTab")}
+          </button>
+        </div>
+
         {tab === "shop" && (
           <label className="search-field">
             <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
@@ -298,35 +329,6 @@ function UnifiedGiftCards({
         )}
 
         <div className="gift-toolbar-controls">
-          <div className="segmented" role="group" aria-label={t("giftCards.title")} data-testid="gift-tabs">
-            <button
-              type="button"
-              className="segment"
-              aria-pressed={tab === "shop"}
-              data-testid="gift-tab-shop"
-              onClick={() => {
-                setTab("shop");
-                setActiveOrder(null);
-              }}
-            >
-              {t("giftCards.shopTab")}
-            </button>
-            <button
-              type="button"
-              className="segment"
-              aria-pressed={tab === "orders"}
-              data-testid="gift-tab-orders"
-              onClick={() => {
-                setTab("orders");
-                setSelectedKey(null);
-              }}
-            >
-              {allOrders.length > 0
-                ? t("giftCards.ordersTabCount", { count: allOrders.length })
-                : t("giftCards.ordersTab")}
-            </button>
-          </div>
-
           {tab === "shop" && (
             <div className="segmented" role="group" aria-label={t("giftCards.sortBestDiscount")} data-testid="gift-sort">
               <button
@@ -501,6 +503,8 @@ function UnifiedGiftCards({
                     <ul className="gift-orders-list" data-testid="gift-orders-list">
                       {allOrders.map((order) => {
                         const selected = activeOrder?.provider === order.provider && activeOrder.id === order.id;
+                        const matched = findMerchantForOrder(order.merchantName, allMerchants);
+                        const expired = !order.hasTxid && order.statusHint !== "complete" && order.statusHint !== "processing" && order.expiresAt === 0;
                         return (
                           <li key={order.key}>
                             <button
@@ -510,14 +514,36 @@ function UnifiedGiftCards({
                               data-testid={`gift-order-${order.id}`}
                               onClick={() => setActiveOrder({ provider: order.provider, id: order.id })}
                             >
+                              {matched ? (
+                                <MerchantLogo
+                                  walletId={walletId}
+                                  networkDir={network.dirName}
+                                  merchant={matched}
+                                  piggySignedIn={piggySignedIn}
+                                  piggyCatalogReady={piggyCatalogReady}
+                                />
+                              ) : (
+                                <span className="gift-logo-tile is-fallback" aria-hidden="true">
+                                  {merchantInitials(order.merchantName)}
+                                </span>
+                              )}
                               <span className="gift-order-row-main">
                                 <span className="gift-order-row-title">{order.merchantName}</span>
                                 <span className="gift-order-row-sub">
-                                  {order.statusHint ? `${t(`giftCards.status.${order.statusHint}`)} · ` : ""}
-                                  {order.id}
+                                  {order.statusHint
+                                    ? `${t(`giftCards.status.${order.statusHint}`)} · `
+                                    : expired
+                                      ? `${t("giftCards.expiredStatus")} · `
+                                      : ""}
+                                  <span className="mono">{order.id}</span>
                                 </span>
                               </span>
-                              <span className="gift-order-row-amount">${dollars(order.cents)} USD</span>
+                              <span className="gift-order-row-end">
+                                <span className="gift-order-row-amount">
+                                  ${dollars(order.cents)} <span className="gift-order-row-currency">USD</span>
+                                </span>
+                                <span className="gift-order-row-chevron" aria-hidden="true">›</span>
+                              </span>
                             </button>
                           </li>
                         );
@@ -537,7 +563,15 @@ function UnifiedGiftCards({
             provider={activeOrder.provider}
             orderId={activeOrder.id}
             network={network}
+            merchants={allMerchants}
+            piggySignedIn={piggySignedIn}
+            piggyCatalogReady={piggyCatalogReady}
             onClose={() => setActiveOrder(null)}
+            onBuyAgain={(merchantKey) => {
+              setActiveOrder(null);
+              setTab("shop");
+              setSelectedKey(merchantKey);
+            }}
           />
         ) : tab === "shop" && selectedMerchant ? (
           <PurchasePane

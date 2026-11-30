@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   chipDollars,
   cleanMerchantName,
+  cleanOrderMerchantName,
   computeDiscountBreakdown,
   discountedCents,
+  findMerchantForOrder,
   formatDiscountBps,
   merchantMatchKey,
   mergeMerchants,
@@ -53,6 +55,20 @@ describe("gift card merchant normalization & merging", () => {
     expect(apple.name).toBe("Apple");
     expect(apple.ctx).toBeNull();
     expect(apple.piggy?.brand.id).toBe("20");
+  });
+
+  it("cleans PiggyCards product names and matches them back to merchants", () => {
+    expect(cleanOrderMerchantName("Amazon digital gift card 5 USD (Instant Delivery)")).toBe("Amazon");
+    expect(cleanOrderMerchantName("Target eGift Card $25")).toBe("Target");
+    expect(cleanOrderMerchantName("Uber Digital Gift Card 15-500")).toBe("Uber");
+    expect(cleanOrderMerchantName("Fixture Groceries")).toBe("Fixture Groceries");
+
+    const merged = mergeMerchants(
+      [{ id: "ctx-amz", name: "Amazon", values: [], min: 500, max: 200_000, wholeDollarsOnly: false, discountBps: 100, hasLogo: true }],
+      [],
+      [],
+    );
+    expect(findMerchantForOrder("Amazon digital gift card 5 USD (Instant Delivery)", merged)?.key).toBe("amazon");
   });
 });
 

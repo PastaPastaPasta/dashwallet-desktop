@@ -88,6 +88,38 @@ export function cleanMerchantName(raw: string): string {
   return name || raw.trim();
 }
 
+export function cleanOrderMerchantName(raw: string): string {
+  let name = cleanMerchantName(raw);
+  for (;;) {
+    const next = name
+      .replace(/\s+(?:e-?gift|digital\s+gift|gift)\s+cards?(?:\s+\$?\d+(?:\.\d{1,2})?(?:\s*[-–]\s*\$?\d+(?:\.\d{1,2})?)?)?$/i, "")
+      .replace(/\s+\$?\d+(?:\.\d{1,2})?\s*[-–]\s*\$?\d+(?:\.\d{1,2})?$/i, "")
+      .replace(/\s+\$\d+(?:\.\d{1,2})?$/i, "")
+      .trim();
+    if (next === name) break;
+    name = next;
+  }
+  return name || cleanMerchantName(raw);
+}
+
+export function findMerchantForOrder(
+  orderName: string,
+  merchants: readonly UnifiedMerchant[],
+): UnifiedMerchant | null {
+  const cleaned = cleanOrderMerchantName(orderName);
+  const key = merchantMatchKey(cleaned);
+  if (!key) return null;
+  const exact = merchants.find((m) => m.key === key);
+  if (exact) return exact;
+  let best: UnifiedMerchant | null = null;
+  for (const m of merchants) {
+    if (key.startsWith(`${m.key} `) && (!best || m.key.length > best.key.length)) {
+      best = m;
+    }
+  }
+  return best;
+}
+
 export function merchantMatchKey(raw: string): string {
   const cleaned = cleanMerchantName(raw)
     .toLowerCase()
@@ -410,7 +442,7 @@ export function combineOrders(
       key: `piggy:${o.id}`,
       provider: "piggy",
       id: o.id,
-      merchantName: cleanMerchantName(o.name),
+      merchantName: cleanOrderMerchantName(o.name),
       cents: o.cents,
       expiresAt: o.expiresAt,
       createdAt: o.expiresAt > 0 ? Math.max(0, o.expiresAt - 120) : 0,
@@ -433,7 +465,7 @@ export function combineOrders(
       key: `ctx:${o.id}`,
       provider: "ctx",
       id: o.id,
-      merchantName: cleanMerchantName(o.merchantName || o.id),
+      merchantName: cleanOrderMerchantName(o.merchantName || o.id),
       cents: o.cents,
       expiresAt: o.expiresAt,
       createdAt: o.createdAt,

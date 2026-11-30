@@ -220,9 +220,14 @@ export function PurchasePane({
             </span>
           )}
         </div>
-        <DashButton variant="tintedGray" size="small" className="gift-close" onClick={onClose} aria-label={t("giftCards.closeDetail")}>
+        <button
+          type="button"
+          className="gift-icon-close gift-close"
+          onClick={onClose}
+          aria-label={t("giftCards.closeDetail")}
+        >
           ✕
-        </DashButton>
+        </button>
       </div>
 
       {loading && <LoadingState testId="gift-products-loading" text={t("giftCards.loadingProducts")} />}
@@ -380,6 +385,7 @@ export function PurchasePane({
 
               {offers.length > 1 && (
                 <div className="gift-provider-note" data-testid="gift-provider-note" data-provider={chosen.provider}>
+                  <span className="gift-provider-dot" aria-hidden="true" />
                   <p>{t("giftCards.bestRateSelected")}</p>
                 </div>
               )}
@@ -392,6 +398,7 @@ export function PurchasePane({
           <DashButton
             type="submit"
             variant="filledBlue"
+            size="large"
             className="gift-cta-full"
             disabled={busy || !chosen || wallet.watchOnly}
             data-testid="gift-quote-submit"

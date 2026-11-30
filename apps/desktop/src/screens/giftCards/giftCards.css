@@ -26,6 +26,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--dw-space-s);
+  margin-inline-start: auto;
 }
 
 .gift-accounts-btn {
@@ -105,8 +106,8 @@
 
 .gift-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: var(--dw-space-m);
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  gap: var(--dw-space-sm);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -119,7 +120,7 @@
   gap: var(--dw-space-m);
   inline-size: 100%;
   block-size: 100%;
-  min-height: 76px;
+  min-height: 82px;
   padding: var(--dw-space-m);
   border: var(--dw-border-card);
   border-radius: var(--dw-radius-card);
@@ -129,29 +130,34 @@
   font: inherit;
   text-align: start;
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
 }
 
 .gift-merchant-card:hover {
   background: var(--dw-role-card-raised);
+  box-shadow: var(--dw-shadow-card), inset 0 0 0 1px color-mix(in srgb, var(--dw-role-text-primary) 12%, transparent);
+  transform: translateY(-1px);
 }
 
 .gift-merchant-card.is-selected {
-  box-shadow: inset 0 0 0 2px var(--dw-role-accent);
-  background: color-mix(in srgb, var(--dw-role-accent) 7%, var(--dw-role-card));
+  box-shadow: inset 0 0 0 2px var(--dw-role-accent), 0 0 0 3px color-mix(in srgb, var(--dw-role-accent) 12%, transparent);
+  background: color-mix(in srgb, var(--dw-role-accent) 8%, var(--dw-role-card));
+  transform: none;
 }
 
 .gift-merchant-info {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--dw-space-xxs);
+  gap: 5px;
   flex: 1 1 auto;
   min-width: 0;
 }
 
 .gift-merchant-name {
-  font-weight: var(--dw-type-subhead-medium-weight);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   line-height: 1.25;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -182,6 +188,7 @@
   padding: 2px 8px;
   border-radius: var(--dw-radius-capsule);
   background: var(--dw-role-success-tint);
+  border: 1px solid color-mix(in srgb, var(--dw-role-success) 24%, transparent);
   color: var(--dw-role-success-text);
   font-size: var(--dw-type-caption1-size, 12px);
   font-weight: 600;
@@ -196,29 +203,29 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 40px;
-  height: 40px;
-  padding: 4px;
+  width: 44px;
+  height: 44px;
+  padding: 5px;
   box-sizing: border-box;
-  border-radius: var(--dw-radius-small);
+  border-radius: var(--dw-radius-standard);
   background: var(--dw-c-button-filled-white-background);
-  border: 1px solid var(--dw-role-field-stroke);
+  border: 1px solid color-mix(in srgb, var(--dw-role-field-stroke) 70%, transparent);
   overflow: hidden;
 }
 
 .gift-logo-tile.is-large {
-  width: 48px;
-  height: 48px;
-  padding: 5px;
-  border-radius: var(--dw-radius-standard);
+  width: 52px;
+  height: 52px;
+  padding: 6px;
+  border-radius: 12px;
 }
 
 .gift-logo-tile.is-fallback {
   background: var(--dw-role-accent-tint);
-  border-color: transparent;
+  border-color: color-mix(in srgb, var(--dw-role-accent) 22%, transparent);
   color: var(--dw-role-text-link);
-  font-weight: 600;
-  font-size: 13px;
+  font-weight: 700;
+  font-size: 14px;
   letter-spacing: 0.02em;
 }
 
@@ -245,7 +252,7 @@
 
 .gift-detail-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--dw-space-m);
   min-width: 0;
 }
@@ -254,16 +261,252 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--dw-space-xxs);
+  gap: 6px;
   flex: 1 1 auto;
   min-width: 0;
+  padding-top: 2px;
 }
 
 .gift-detail-title-group h2 {
   margin: 0;
-  font-size: var(--dw-type-title3-medium-size);
-  line-height: 1.25;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
   overflow-wrap: anywhere;
+}
+
+.gift-icon-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
+  color: var(--dw-role-text-secondary);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.gift-icon-close:hover {
+  background: color-mix(in srgb, var(--dw-role-text-primary) 13%, transparent);
+  color: var(--dw-role-text-primary);
+}
+
+/* Voucher hero & ticket presentation for OrderPane */
+.gift-voucher-hero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+.gift-voucher-amount {
+  display: flex;
+  align-items: baseline;
+  gap: var(--dw-space-xs);
+  padding: var(--dw-space-m) var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--dw-role-accent) 7%, var(--dw-role-card-raised, var(--dw-role-card))),
+    color-mix(in srgb, var(--dw-role-text-primary) 3%, transparent)
+  );
+  border: 1px solid color-mix(in srgb, var(--dw-role-separator) 65%, transparent);
+}
+
+.gift-voucher-price {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: var(--dw-role-text-primary);
+}
+
+.gift-voucher-currency {
+  font-size: var(--dw-type-footnote-size);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--dw-role-text-secondary);
+}
+
+.gift-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: var(--dw-radius-capsule);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.gift-status-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.gift-status-badge.is-ready {
+  background: var(--dw-role-success-tint);
+  border: 1px solid color-mix(in srgb, var(--dw-role-success) 25%, transparent);
+  color: var(--dw-role-success-text);
+}
+
+.gift-status-badge.is-processing {
+  background: var(--dw-role-accent-tint);
+  border: 1px solid color-mix(in srgb, var(--dw-role-accent) 25%, transparent);
+  color: var(--dw-role-text-link);
+}
+
+.gift-status-badge.is-pending {
+  background: color-mix(in srgb, var(--dw-role-warning) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dw-role-warning) 28%, transparent);
+  color: var(--dw-role-warning);
+}
+
+.gift-status-badge.is-danger {
+  background: var(--dw-role-danger-tint);
+  border: 1px solid color-mix(in srgb, var(--dw-role-danger) 28%, transparent);
+  color: var(--dw-role-danger);
+}
+
+.gift-status-badge.is-muted {
+  background: color-mix(in srgb, var(--dw-role-text-primary) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dw-role-separator) 65%, transparent);
+  color: var(--dw-role-text-secondary);
+}
+
+.gift-voucher-ticket {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+.gift-voucher-divider {
+  position: relative;
+  border-top: 1px dashed color-mix(in srgb, var(--dw-role-separator) 85%, transparent);
+  margin: 0 calc(var(--dw-layout-card-padding) * -1);
+}
+
+.gift-voucher-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+}
+
+.gift-code-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+}
+
+.gift-code-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dw-role-text-secondary);
+}
+
+.gift-code-well {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px 16px;
+  border-radius: var(--dw-radius-standard);
+  background: color-mix(in srgb, var(--dw-role-text-primary) 5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dw-role-separator) 75%, transparent);
+  text-align: center;
+}
+
+.gift-code-value {
+  font-family: var(--dw-font-mono);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  color: var(--dw-role-text-primary);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+.gift-pin-block {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  padding: var(--dw-space-sm) var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: color-mix(in srgb, var(--dw-role-text-primary) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dw-role-separator) 65%, transparent);
+}
+
+.gift-pin-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.gift-pin-value {
+  font-family: var(--dw-font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--dw-role-text-primary);
+  user-select: all;
+}
+
+.gift-state-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+  padding: var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: color-mix(in srgb, var(--dw-role-text-primary) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dw-role-separator) 60%, transparent);
+}
+
+.gift-state-card.is-inline {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--dw-space-sm);
+}
+
+.gift-state-card p {
+  margin: 0;
+}
+
+.gift-order-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  padding-top: var(--dw-space-xs);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+}
+
+.gift-order-meta-label {
+  color: var(--dw-role-text-tertiary);
+}
+
+.gift-detail-footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  padding-top: var(--dw-space-sm);
+  border-top: 1px solid color-mix(in srgb, var(--dw-role-separator) 65%, transparent);
 }
 
 .gift-detail-pane .segmented {
@@ -298,7 +541,7 @@
 
 .gift-chips {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
   gap: var(--dw-space-xs);
 }
 
@@ -309,20 +552,21 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  min-height: 38px;
+  min-height: 40px;
   padding: var(--dw-space-xs) var(--dw-space-s);
   border: 1px solid var(--dw-role-field-stroke);
   border-radius: var(--dw-radius-small);
-  background: transparent;
+  background: color-mix(in srgb, var(--dw-role-text-primary) 2%, transparent);
   color: var(--dw-role-text-primary);
   font: inherit;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .gift-chip-btn.has-sub {
-  min-height: 52px;
+  min-height: 54px;
   padding: 6px var(--dw-space-xs);
 }
 
@@ -356,7 +600,7 @@
 
 .gift-amount-currency {
   color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-title3-medium-size);
+  font-size: 20px;
   font-weight: 600;
   user-select: none;
 }
@@ -367,7 +611,7 @@
   border: 0;
   background: transparent;
   padding: var(--dw-space-sm) 0;
-  font-size: var(--dw-type-title3-medium-size);
+  font-size: 20px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--dw-role-text-primary);
@@ -393,6 +637,7 @@
   font-size: var(--dw-type-footnote-size);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
 }
 
 .gift-preset-btn:hover,
@@ -406,9 +651,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-xs);
+  margin: 0;
   padding: var(--dw-space-m);
   border-radius: var(--dw-radius-standard);
   background: color-mix(in srgb, var(--dw-role-text-primary) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dw-role-separator) 60%, transparent);
 }
 
 .gift-summary-row {
@@ -417,7 +664,7 @@
   justify-content: space-between;
   gap: var(--dw-space-m);
   font-size: var(--dw-type-footnote-size);
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .gift-summary-row dt {
@@ -436,8 +683,9 @@
 }
 
 .gift-summary-row.is-total {
+  margin-top: 2px;
   padding-top: var(--dw-space-xs);
-  border-top: 1px solid var(--dw-role-separator);
+  border-top: 1px solid color-mix(in srgb, var(--dw-role-separator) 70%, transparent);
   font-size: var(--dw-type-body-size, 14px);
 }
 
@@ -449,12 +697,18 @@
 
 .gift-provider-note {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--dw-space-xs);
+  gap: 6px;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-caption1-size, 12px);
+}
+
+.gift-provider-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dw-role-success);
+  flex: none;
 }
 
 .gift-provider-note p {
@@ -488,10 +742,9 @@
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--dw-space-m);
   inline-size: 100%;
-  padding: var(--dw-space-m) var(--dw-space-l);
+  padding: var(--dw-space-sm) var(--dw-space-m);
   border: var(--dw-border-card);
   border-radius: var(--dw-radius-card);
   background: var(--dw-role-card);
@@ -500,26 +753,29 @@
   font: inherit;
   text-align: start;
   cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
 }
 
 .gift-order-row:hover {
   background: var(--dw-role-card-raised);
+  box-shadow: var(--dw-shadow-card), inset 0 0 0 1px color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
 }
 
 .gift-order-row.is-selected {
-  box-shadow: inset 0 0 0 2px var(--dw-role-accent);
-  background: color-mix(in srgb, var(--dw-role-accent) 7%, var(--dw-role-card));
+  box-shadow: inset 0 0 0 2px var(--dw-role-accent), 0 0 0 3px color-mix(in srgb, var(--dw-role-accent) 12%, transparent);
+  background: color-mix(in srgb, var(--dw-role-accent) 8%, var(--dw-role-card));
 }
 
 .gift-order-row-main {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .gift-order-row-title {
-  font-weight: var(--dw-type-subhead-medium-weight);
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -531,10 +787,29 @@
   font-variant-numeric: tabular-nums;
 }
 
+.gift-order-row-end {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  flex: none;
+}
+
 .gift-order-row-amount {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.gift-order-row-currency {
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  font-weight: 500;
+}
+
+.gift-order-row-chevron {
+  color: var(--dw-role-text-tertiary);
+  font-size: 18px;
+  line-height: 1;
 }
 
 .gift-panel {
@@ -617,6 +892,7 @@
   padding: var(--dw-space-m);
   border-radius: var(--dw-radius-standard);
   background: color-mix(in srgb, var(--dw-role-text-primary) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dw-role-separator) 60%, transparent);
 }
 
 .gift-quote {
@@ -635,15 +911,6 @@
   font-weight: 600;
 }
 
-.gift-redemption {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-s);
-  padding: var(--dw-space-m);
-  border-radius: var(--dw-radius-standard);
-  border: 1px solid var(--dw-role-separator);
-}
-
 .gift-cta-full {
   width: 100%;
   justify-content: center;
@@ -651,7 +918,7 @@
 
 @container giftcards (inline-size >= 960px) {
   .gift-body.has-detail {
-    grid-template-columns: minmax(0, 1fr) minmax(350px, 420px);
+    grid-template-columns: minmax(0, 1fr) minmax(380px, 440px);
   }
 
   .gift-back {

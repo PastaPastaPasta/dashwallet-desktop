@@ -60,7 +60,13 @@ export const giftCards = {
   deleteConfirmHint: "Remove this order from this wallet?",
   loadingOrder: "Checking your order…",
   claimCode: "Card code",
+  copyCode: "Copy code",
   pin: "PIN",
+  copyPin: "Copy PIN",
+  orderId: "Order ID",
+  buyAgain: "Buy again",
+  processingHint: "Payment received. Waiting for your gift card code…",
+  expiredStatus: "Expired",
   redeem: "Redeem at {host}",
   noCodes: "Check your order email for redemption details.",
   status: {
