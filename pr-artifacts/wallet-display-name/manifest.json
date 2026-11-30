@@ -1,0 +1,7 @@
+{
+  "repository": "PastaPastaPasta/dashwallet-desktop",
+  "base": "bd619e2723b7f3eda96bacd35e517f2a1fdd84d2",
+  "head": "f060ee1504d94c0afa2a8aa98e7e1c1c232b933e",
+  "fixture": "dashpay-two-wallets, headless pinned Playwright Chromium, light and dark themes",
+  "states": ["header", "switcher", "dpns-wallet", "settings-wallets", "rename-dialog", "backup-dialog", "export-dialog"]
+}
