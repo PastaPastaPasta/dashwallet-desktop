@@ -31,3 +31,39 @@ test("an explicit default-like wallet name takes priority until it is cleared", 
   await picker.click();
   await expect(page.getByTestId("toolbar-wallet-menu").getByRole("menuitemradio").first()).toContainText("alice.dash");
 });
+
+test("the switcher shows the username My Profile shows, for every wallet, before the wallet list has it verified", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-two-wallets", "light"));
+  const picker = page.getByTestId("toolbar-wallet-picker");
+  await expect(picker).toContainText("alice.dash");
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world;
+    const second = w.wallets[1].summary.walletId;
+    w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1", customName: null };
+    w.wallets[1].summary = { ...w.wallets[1].summary, name: "Wallet 2", customName: null };
+    // The active wallet's identity is known only through the trusted fallback, so the wallet list
+    // carries no verified username for it; the second wallet's is verified.
+    w.dashpay.identities = w.dashpay.identities.map((i) => ({ ...i, names: ["testuser"], mainName: "testuser", unverified: true }));
+    const other = w.dashpayOf![second];
+    other.identities = other.identities.map((i) => ({ ...i, names: ["carol"], mainName: "carol" }));
+    for (const walletId of [w.wallets[0].summary.walletId, second]) {
+      f.emit({ kind: "platform", network: "testnet", walletId, change: { domain: "identities" } });
+    }
+  });
+  await expect(picker).toContainText("testuser.dash");
+  await picker.click();
+  const options = page.getByTestId("toolbar-wallet-menu").getByRole("menuitemradio");
+  await expect(options).toHaveCount(2);
+  await expect(options.nth(0)).toContainText("testuser.dash");
+  await expect(options.nth(1)).toContainText("carol.dash");
+  await page.keyboard.press("Escape");
+
+  await page.getByTestId("sidebar-settings").click();
+  await page.getByTestId("settings-tabs-wallets").click();
+  const rename = page.getByTestId("settings-wallet-list").getByRole("listitem").first().getByRole("button", { name: /Rename/ });
+  await rename.click();
+  await page.getByTestId("settings-rename-field").fill("Spending");
+  await page.getByTestId("settings-rename-save").click();
+  await expect(picker).toContainText("Spending");
+});
