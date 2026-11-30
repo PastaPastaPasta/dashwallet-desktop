@@ -7,7 +7,7 @@ export const transfer = {
   to: "To",
   pick: { from: "Transfer from", to: "Transfer to" },
   swap: "Swap From and To",
-  pools: { core: "Dash wallet", mixed: "Mixed", shielded: "Shielded", platform: "Platform" },
+  pools: { core: "Dash wallet", mixing: "Mixing", mixed: "Mixed", shielded: "Shielded", platform: "Platform" },
   unknownBalance: "—",
   /** An end's button: which end, its pool, its balance (or what it receives), and what the button does. */
   endLabel: "{end}: {pool}, {balance}. {pick}",
@@ -106,6 +106,7 @@ export const transfer = {
   pauseMixing: "Pause mixing",
   another: "Another transfer",
   routeNames: {
+    coreToMixing: "Mix an amount",
     coreToPlatform: "Add to Platform",
     shieldedToCore: "Move from Shielded to Dash wallet",
     shieldedToPlatform: "Move from Shielded to Platform",

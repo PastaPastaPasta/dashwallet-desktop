@@ -589,3 +589,20 @@ test("Transfer lists CoinJoin as a separate source and reviews its move to Core"
   await page.getByTestId("transfer-continue").click();
   await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-step", "confirm");
 });
+
+test("Transfer mixes an amount: Dash wallet to Mixing raises the target and starts mixing", async ({ page }) => {
+  const errors = await open(page, "funded");
+  await page.evaluate(() => void (window.__dwFixture!.world.coinjoin.settings = { ...window.__dwFixture!.world.coinjoin.settings, targetAmountDash: 2 }));
+  await openTransfer(page, "coreToMixing");
+  await expect(page.getByTestId("transfer-to")).toHaveAttribute("data-pool", "mixing");
+  await page.getByTestId("transfer-from").click();
+  await expect(page.getByTestId("transfer-picker-mixing")).toHaveCount(0);
+  await page.getByTestId("transfer-from").click();
+  await page.getByTestId("mix-amount-amount").fill("1.5");
+  await expect(page.getByTestId("mix-amount-line")).toContainText("Mixing runs until 2.00000000 tDASH is fully mixed.");
+  await page.getByTestId("mix-amount-start").click();
+  await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "start_mixing"))).toEqual(["start_mixing"]);
+  await expect(page.getByTestId("breakdown-mixing")).toBeVisible();
+  expect(errors).toEqual([]);
+});

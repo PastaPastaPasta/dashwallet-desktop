@@ -23,7 +23,7 @@ async function openHome(page: Page, scenario: string, theme: Theme, lang: string
 }
 
 /** The route's form with `amount` typed and its fee line read. */
-async function typed(page: Page, route: TransferRoute, amount: string) {
+async function typed(page: Page, route: Exclude<TransferRoute, "coreToMixing">, amount: string) {
   await openTransfer(page, route);
   await page.getByTestId("transfer-amount").fill(amount);
   await expect(page.getByTestId("transfer-continue")).toBeEnabled();
@@ -35,7 +35,7 @@ const GO = { coreToShielded: "shielded-go", shieldedToCore: "shielded-go", shiel
 const BODY = { coreToShielded: "shielded-body", shieldedToCore: "shielded-body", shieldedToPlatform: "shielded-body", coreToPlatform: "platform-fund-body", platformToCore: "platform-move-body" } as const;
 
 /** Through Continue to the route's own confirmation, its quote read. */
-async function confirm(page: Page, route: TransferRoute) {
+async function confirm(page: Page, route: Exclude<TransferRoute, "coreToMixing">) {
   if (route === "platformToCore") await openTransfer(page, route);
   else {
     await openTransfer(page, route);
@@ -71,7 +71,7 @@ async function maxBelow(page: Page, route: "coreToShielded" | "coreToPlatform", 
 }
 
 /** Confirm, the passphrase, and the route's result. */
-async function run(page: Page, route: TransferRoute, toast = false) {
+async function run(page: Page, route: Exclude<TransferRoute, "coreToMixing">, toast = false) {
   await confirm(page, route);
   await page.getByTestId(GO[route]).click();
   await authorize(page);

@@ -6,7 +6,9 @@
 import { useId, useRef, useState } from "react";
 import type { CoinJoinStatus } from "../../api/generated/CoinJoinStatus";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import { useBackend, useLockStatus, useShieldedStatus } from "../../api/queries";
+import { useBackend, useBalance, useLockStatus, usePlainSpendable, useShieldedStatus } from "../../api/queries";
+import { MIX_AMOUNT_COPY } from "../../coinjoin/mixAmount";
+import { corePools } from "../../format/homeBalance";
 import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, showsMoveCard } from "../../coinjoin/move";
 import { navigate, ui, useUi } from "../../app/ui";
 import { DashButton, ExperimentalBadge, Icon } from "../../components/basics";
@@ -20,6 +22,7 @@ import { AUTO_LOCK_CHOICES, SecurityText } from "../../settings/security";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../../shielded/spends";
 import { Page } from "../Routes";
 import { useViewAction, ViewFacts } from "./CoinJoinCard";
+import { MixAmountForm } from "./MixAmountForm";
 import { MoveMixedSheet } from "./MoveMixedSheet";
 import { ReturnToCoreSheet } from "./ReturnToCoreSheet";
 
@@ -109,6 +112,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
         {lockText && <p data-testid="coinjoin-lock-line">{lockText}</p>}
         {autoLockSecs !== null && <p data-testid="coinjoin-auto-lock">{CoinJoinText.autoLock(autoLockText(autoLockSecs))}</p>}
       </section>
+      <MixAmountCard walletId={walletId} network={network} />
       <LevelCard mixing={status?.state === "mixing"} />
       {status && <MoveMixedCard walletId={walletId} network={network} status={status} />}
       {status && <SessionDetails status={status} network={network} />}
@@ -140,6 +144,23 @@ function CoinJoinExplainer({ onClose, onStart, returnFocus }: { onClose: () => v
         )}
       </div>
     </Sheet>
+  );
+}
+
+/** Mix an amount from the Dash wallet: the same move Transfer offers as Dash wallet → Mixing. */
+function MixAmountCard({ walletId, network }: { walletId: string; network: NetworkInfo }) {
+  const balance = useBalance(walletId).data;
+  const { status } = useCoinJoinView(walletId, network);
+  const spendable = usePlainSpendable(walletId).data;
+  const core = balance ? corePools(balance, status, spendable).core : null;
+  const id = useId();
+  return (
+    <section className="coinjoin-mix-amount card-l1" data-testid="coinjoin-mix-amount" aria-labelledby={`${id}-title`}>
+      <h2 className="card-title" id={`${id}-title`}>
+        {MIX_AMOUNT_COPY.title}
+      </h2>
+      <MixAmountForm walletId={walletId} network={network} coreDuffs={core} intro={MIX_AMOUNT_COPY.intro} />
+    </section>
   );
 }
 

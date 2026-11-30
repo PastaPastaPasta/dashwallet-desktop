@@ -5909,6 +5909,7 @@ button.bell-row-open:focus-visible {
 
 .coinjoin-notes,
 .coinjoin-levels,
+.coinjoin-mix-amount,
 .coinjoin-move {
   display: flex;
   flex-direction: column;

@@ -50,8 +50,10 @@ import {
   type TransferModel,
   unsupportedText,
 } from "../transfer/model";
+import { MIX_AMOUNT_COPY, mixAmountFor } from "../coinjoin/mixAmount";
 import { useCoinJoinStatus, useMixingAction } from "../coinjoin/queries";
 import { moveMixedFor, moveShieldWait, returnToCoreFor } from "../coinjoin/move";
+import { MixAmountForm } from "./coinjoin/MixAmountForm";
 import { MoveMixedSheet } from "./coinjoin/MoveMixedSheet";
 import { ReturnToCoreSheet } from "./coinjoin/ReturnToCoreSheet";
 import { FundBody } from "./PlatformFundSheet";
@@ -82,11 +84,13 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
     coreCoinRows: coinRows,
     coreBalance: split?.core,
     mixed: typeof split?.mixed === "number" ? {
-      duffs: split.mixed,
+      // The Mixed source moves the whole CoinJoin account, so its figure is what that move can take.
+      duffs: coinjoin?.balances.coinjoinAccount ?? split.mixed,
       movable: coinjoin?.balances.coinjoinAccount ?? 0,
       held: coinjoin?.balances.heldFromMixing ?? 0,
       mixing: !!coinjoin && coinjoin.state !== "idle",
     } : undefined,
+    mixing: { duffs: typeof split?.mixing === "number" ? split.mixing : 0 },
     shielded: status ? { active: status.active, syncing: shieldedSyncing(status), wait: shieldedWait(status), duffs: shieldedDuffs(status), spendsOff: shieldedSpendsOff(status) } : status,
     platform:
       !known(pools.platform)
@@ -225,6 +229,11 @@ function useParsed(walletText: string, network: NetworkInfo): number | null | un
 }
 
 const INTRO: Record<RouteId, { readonly text: string; testId?: string }> = {
+  coreToMixing: {
+    get text() {
+      return MIX_AMOUNT_COPY.introTransfer;
+    },
+  },
   coreToShielded: {
     get text() {
       return SHIELDED_COPY.form.add;
@@ -259,7 +268,7 @@ const INTRO: Record<RouteId, { readonly text: string; testId?: string }> = {
 };
 
 /** The form of a route funded by an amount (every route but Platform → Dash wallet and the compound). */
-function AmountForm({ t, route, pools, why, network, walletId, status }: { t: TransferModel; route: Exclude<RouteId, "platformToCore" | "platformToShielded">; pools: Pools; why: string | null; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
+function AmountForm({ t, route, pools, why, network, walletId, status }: { t: TransferModel; route: Exclude<RouteId, "platformToCore" | "platformToShielded" | "coreToMixing">; pools: Pools; why: string | null; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
   const tr = useT();
   const id = useId();
   const shown = useDisplay(network);
@@ -486,7 +495,9 @@ function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | n
   const move = usePlatformMoveQuote(walletId, false);
   useModel(t.flows.shielded);
   useModel(t.flows.fund);
-  const parsed = useParsed(route === "coreToPlatform" ? t.flows.fund.text : t.flows.shielded.text, network);
+  const mix = useModel(mixAmountFor(useBackend(), walletId));
+  const parsed = useParsed(route === "coreToPlatform" ? t.flows.fund.text : route === "coreToMixing" ? mix.text : t.flows.shielded.text, network);
+  if (route === "coreToMixing") return parsed ?? null;
   if (route === "platformToCore" || route === "platformToShielded") return move.data?.expectedDuffs ?? null;
   const line = route === "coreToShielded" ? add : route === "coreToPlatform" ? fund : route === "shieldedToPlatform" ? toPlatform : out;
   if (line.state.kind !== "quoted") return parsed ?? null;
@@ -569,6 +580,8 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
         </p>
       ) : route === "platformToShielded" ? (
         <CompoundForm t={t} pools={pools} why={why} network={network} walletId={walletId} status={status} />
+      ) : route === "coreToMixing" ? (
+        <MixAmountForm walletId={walletId} network={network} coreDuffs={pools.coreBalance ?? pools.core} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={() => t.close()} onCancel={() => t.close()} />
       ) : route ? (
         <AmountForm key={route} t={t} route={route} pools={pools} why={why} network={network} walletId={walletId} status={status} />
       ) : null}
@@ -627,6 +640,8 @@ function Steps({ t, route, walletId, network, status, block }: { t: TransferMode
     case "platformToShielded":
       if (t.compoundPhase === "shield") return <ShieldedBody flow={t.flows.shielded} walletId={walletId} network={network} status={status} />;
       return <MoveBody flow={t.flows.move} walletId={walletId} network={network} block={block} />;
+    case "coreToMixing":
+      return null;
   }
 }
 

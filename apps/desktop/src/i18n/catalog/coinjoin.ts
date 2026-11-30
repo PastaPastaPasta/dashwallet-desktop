@@ -166,6 +166,19 @@ export const coinjoin = {
     signing: "Signing",
     error: "Error",
   },
+  mixAmount: {
+    title: "Mix an amount",
+    intro: "Mix this amount from your Dash wallet. It shows as Mixing until its coins are fully mixed, then as Mixed.",
+    introTransfer: "This amount leaves your Dash wallet balance and shows as Mixing until its coins are fully mixed, then as Mixed. Stopping mixing returns the part that is not in denominations yet to your Dash wallet.",
+    start: "Start mixing",
+    started: "Mixing started. The amount shows as Mixing until its coins are fully mixed.",
+    targetLine: "Mixing runs until {target} is fully mixed.",
+    wholeDash: "The mixing target is set in whole Dash, so up to {amount} may mix.",
+    aboveCore: "Not enough in your Dash wallet: {amount} available to mix.",
+    belowMinimum: "CoinJoin requires at least {amount} to use.",
+    aboveMaximum: "CoinJoin can mix at most {amount} more. Enter that much or less.",
+    noCore: "Nothing in your Dash wallet to mix yet.",
+  },
   move: {
     card: {
       title: "Move mixed coins",

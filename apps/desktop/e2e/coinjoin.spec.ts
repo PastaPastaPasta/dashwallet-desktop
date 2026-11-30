@@ -434,3 +434,36 @@ test("starting from the first-use explainer starts mixing once", async ({ page }
   await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
   expect(await calls(page)).toEqual(["start_mixing"]);
 });
+
+for (const theme of THEMES) {
+  test(`mix an amount from the CoinJoin page ${theme}: the target is raised, mixing starts, Home shows Mixing`, async ({ page }) => {
+    const errors = await open(page, "funded", theme);
+    // A small target first, so the move's raise is what the settings keep.
+    await page.evaluate(() => void (window.__dwFixture!.world.coinjoin.settings = { ...window.__dwFixture!.world.coinjoin.settings, targetAmountDash: 2 }));
+    await navigate(page, "coinJoin");
+    await expect(page.getByTestId("coinjoin-mix-amount")).toBeVisible();
+    await page.getByTestId("mix-amount-amount").fill("2.5");
+    await expect(page.getByTestId("mix-amount-line")).toContainText("Mixing runs until 3.00000000 tDASH is fully mixed.");
+    await expect(page.getByTestId("mix-amount-line")).toContainText("whole Dash");
+    await page.getByTestId("mix-amount-start").click();
+    await expect(page.getByTestId("mix-amount-line")).toContainText("Mixing started");
+    expect(await page.evaluate(() => window.__dwFixture!.world.coinjoin.settings.targetAmountDash)).toBe(3);
+    expect(await calls(page)).toEqual(["start_mixing"]);
+    await navigate(page, "home");
+    await expect(page.getByTestId("breakdown-mixing")).toBeVisible();
+    await fontsReady(page);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("mix an amount says plainly what the mixer cannot take, and starts nothing", async ({ page }) => {
+  const errors = await openPage(page, "funded");
+  await page.getByTestId("mix-amount-amount").fill("0.001");
+  await expect(page.getByTestId("mix-amount-line")).toContainText("CoinJoin requires at least");
+  await expect(page.getByTestId("mix-amount-start")).toBeDisabled();
+  await page.getByTestId("mix-amount-amount").fill("100000");
+  await expect(page.getByTestId("mix-amount-line")).toContainText("available to mix");
+  expect(await calls(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});

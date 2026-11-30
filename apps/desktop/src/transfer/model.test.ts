@@ -213,7 +213,10 @@ describe("pending transfers", () => {
 });
 
 describe("routes", () => {
-  it("are the six with a command; Platform → Shielded is a compound route", () => {
+  it("are the seven with a command; Platform → Shielded is a compound route", () => {
+    expect(routeOf("core", "mixing")).toBe("coreToMixing");
+    expect(routeOf("mixing", "core")).toBe("unsupported");
+    expect(canSwap("core", "mixing")).toBe(false);
     expect(routeOf("core", "shielded")).toBe("coreToShielded");
     expect(routeOf("core", "platform")).toBe("coreToPlatform");
     expect(routeOf("shielded", "core")).toBe("shieldedToCore");
@@ -222,7 +225,7 @@ describe("routes", () => {
     expect(routeOf("platform", "shielded")).toBe("platformToShielded");
     expect(routeOf("platform", "shielded", true)).toBe("unsupported");
     expect(routeOf("core", "core")).toBeNull();
-    expect(Object.keys(ROUTES).sort()).toEqual(["coreToPlatform", "coreToShielded", "platformToCore", "platformToShielded", "shieldedToCore", "shieldedToPlatform"]);
+    expect(Object.keys(ROUTES).sort()).toEqual(["coreToMixing", "coreToPlatform", "coreToShielded", "platformToCore", "platformToShielded", "shieldedToCore", "shieldedToPlatform"]);
     expect(MAX_DERIVE.shieldedToPlatform).toBe(shieldedSpendMax);
     expect(unsupportedText("platform", "shielded", true)).toBe(TRANSFER_COPY.offOnMainnet.platformToShielded);
     for (const mainnet of [false, true]) {
