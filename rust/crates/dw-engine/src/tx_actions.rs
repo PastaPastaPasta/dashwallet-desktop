@@ -673,6 +673,86 @@ fn drop_hold_notes_without(
     appdb.set_settings_durable(&wallet.to_string(), &writes)
 }
 
+/// Adds to `swept` the defeats of `wallet` whose sweep ran though no swept
+/// mark says so, as a build before #1561 left them: an input of the
+/// payment is stored spent and attributed to the payment or to its winner,
+/// which only a defeat's sweep writes (an abandon cut before its sweep
+/// leaves its inputs unattributed). Their marks are written for the next
+/// load.
+pub(crate) fn backfill_defeats_swept(
+    appdb: &AppDb,
+    path: &std::path::Path,
+    wallet: WalletId,
+    defeats: &HashMap<Txid, crate::history::Defeat>,
+    copies: &[(Txid, Transaction)],
+    swept: &mut HashSet<Txid>,
+) {
+    let found = match swept_by_their_defeat(path, wallet, defeats, copies, swept) {
+        Ok(found) => found,
+        Err(e) => {
+            tracing::warn!(%wallet, error = %e, "could not read the stored inputs of ChainLock defeats");
+            return;
+        }
+    };
+    if found.is_empty() {
+        return;
+    }
+    let keys: Vec<String> = (found.iter())
+        .map(|t| format!("{DEFEAT_SWEPT_PREFIX}{t}"))
+        .collect();
+    let writes: Vec<(&str, Option<&str>)> = keys.iter().map(|k| (k.as_str(), Some("1"))).collect();
+    if let Err(e) = appdb.set_settings_durable(&wallet.to_string(), &writes) {
+        tracing::warn!(%wallet, error = %e, "could not store the swept marks of ChainLock defeats");
+    }
+    swept.extend(found);
+}
+
+fn swept_by_their_defeat(
+    path: &std::path::Path,
+    wallet: WalletId,
+    defeats: &HashMap<Txid, crate::history::Defeat>,
+    copies: &[(Txid, Transaction)],
+    swept: &HashSet<Txid>,
+) -> Result<Vec<Txid>, rusqlite::Error> {
+    use rusqlite::OptionalExtension;
+    let pending: Vec<(&Txid, &Transaction, &crate::history::Defeat)> = (copies.iter())
+        .filter(|(t, _)| !swept.contains(t))
+        .filter_map(|(t, tx)| Some((t, tx, defeats.get(t)?)))
+        .collect();
+    if pending.is_empty() {
+        return Ok(Vec::new());
+    }
+    let conn = rusqlite::Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    let mut found = Vec::new();
+    for (txid, tx, defeat) in pending {
+        for input in &tx.input {
+            let by: Option<Option<Vec<u8>>> = conn
+                .query_row(
+                    "SELECT spent_in_txid FROM core_utxos \
+                     WHERE wallet_id = ?1 AND outpoint = ?2 AND spent = 1",
+                    rusqlite::params![
+                        wallet.0.as_slice(),
+                        crate::store_repair::encode_outpoint(&input.previous_output)
+                    ],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let by = by.flatten();
+            if by.as_deref().is_some_and(|by| {
+                by == txid.as_byte_array().as_slice()
+                    || by == defeat.winner.as_byte_array().as_slice()
+            }) {
+                found.push(*txid);
+                break;
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// The `coins` whose stored row is unspent (`spent = 0`). A missing row or
 /// a row still spent is left out: the hold stays.
 fn utxos_unspent(

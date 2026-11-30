@@ -6652,6 +6652,54 @@ fn an_abandoned_payment_a_chainlock_beat_stays_abandoned_when_redelivered() {
     change_stays_out_after_a_restart(&engine, &session, id, (change, total), "a restart after");
 }
 
+/// #1561 with a store a build before it left: the beaten payment's
+/// abandon and its resweeps swept it, and no swept mark says so. A peer
+/// re-sends it with its lock between two restarts. After the second the
+/// payment stays abandoned and its change stays out.
+#[test]
+fn an_abandoned_payment_a_chainlock_beat_stays_abandoned_after_a_restart_when_an_older_build_swept_it()
+ {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let (a, b) = (OutPoint::new(paid.txid(), 0), OutPoint::new(paid.txid(), 1));
+    let payment = send(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![a, b]),
+        COIN * 3 / 2,
+        false,
+    );
+    mempool(&engine, &session, id, &payment);
+    instant_lock(&engine, &session, id, &payment);
+    wait_stored(&session, id, &[payment.txid()]);
+    let change = change_of(&payment, &own_scripts(&engine, &session, id));
+    let unmark = |session: &Arc<NetworkSession>| {
+        let key = format!("abandon_defeat_swept:{}", payment.txid());
+        (session.live().unwrap().appdb)
+            .set_settings_durable(&id.to_string(), &[(key.as_str(), None)])
+            .unwrap();
+    };
+
+    let session = reopen(&engine, session);
+    let (session, _) = beaten_on_b(&engine, session, id, &paid);
+    engine
+        .block_on(session.abandon_transaction(id, payment.txid()))
+        .unwrap();
+    unmark(&session);
+
+    let session = reopen(&engine, session);
+    let total = balances(&session, id).total;
+    mempool(&engine, &session, id, &payment);
+    instant_lock(&engine, &session, id, &payment);
+    super::own_spend_balance_tests::reconciles_done(&engine, &session);
+    session.hub.settle_rereads();
+    unmark(&session);
+
+    let session = reopen(&engine, session);
+    assert!(abandoned(&engine, &session, id, payment.txid()));
+    change_stays_out_after_a_restart(&engine, &session, id, (change, total), "a restart after");
+}
+
 /// #170 case 14: the beaten payment, abandoned, comes back from a peer
 /// after a restart and its resweep ends; then the network's verified
 /// InstantSend lock of it arrives. The lock does not count it again: it

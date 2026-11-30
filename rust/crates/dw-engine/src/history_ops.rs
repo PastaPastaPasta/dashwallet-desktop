@@ -863,7 +863,15 @@ impl NetworkSession {
                     });
                     let (abandoned, marks_read) = crate::tx_actions::load_abandoned(&appdb, wallet);
                     let defeats = crate::tx_actions::load_defeats(&appdb, wallet);
-                    let defeats_swept = crate::tx_actions::load_defeats_swept(&appdb, wallet);
+                    let mut defeats_swept = crate::tx_actions::load_defeats_swept(&appdb, wallet);
+                    crate::tx_actions::backfill_defeats_swept(
+                        &appdb,
+                        &db_path,
+                        wallet,
+                        &defeats,
+                        &abandoned.copies,
+                        &mut defeats_swept,
+                    );
                     let beaten_locks = crate::tx_actions::load_beaten_locks(&appdb, wallet);
                     let drop_inputs = crate::tx_actions::load_drop_inputs(&appdb, wallet, network);
                     let (rescan_holds, holds_read) =
@@ -1927,6 +1935,14 @@ impl NetworkSession {
             history.mark_abandoned(&abandoned.copies);
             history.defeats = crate::tx_actions::load_defeats(&appdb, wallet);
             history.defeats_swept = crate::tx_actions::load_defeats_swept(&appdb, wallet);
+            crate::tx_actions::backfill_defeats_swept(
+                &appdb,
+                &db_path,
+                wallet,
+                &history.defeats,
+                &abandoned.copies,
+                &mut history.defeats_swept,
+            );
             history.hold_defeats();
             let (mut sent, sent_read) = crate::tx_actions::read_sent(&appdb, wallet);
             let (dropped_here, dropped_read) = crate::tx_actions::load_dropped(&appdb, wallet);
