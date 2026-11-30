@@ -319,6 +319,7 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
               </DashButton>
             )}
             <DashButton
+              key={step}
               type="submit"
               variant="filledBlue"
               size="medium"
