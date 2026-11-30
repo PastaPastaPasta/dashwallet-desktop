@@ -41,7 +41,7 @@ test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the r
   await expect(group(page, "pending").locator(".contact-row-note")).toHaveText(["Request sent"]);
   await expect(row(page, "Carol").getByTestId("contact-chip-settingUp")).toHaveText("Setting up");
   await expect(row(page, "dave").getByTestId("contact-chip-unavailable")).toHaveText("Payments unavailable");
-  await expect(row(page, "Erin").getByTestId("contact-chip-unverified")).toHaveText("Unverified");
+  await expect(row(page, "Erin").getByTestId("contact-chip-unverified")).toHaveCount(0);
   await expect(row(page, "Bob Builder").locator(".contact-row-username")).toHaveText("@bob");
   await expect(row(page, "Bob Builder").locator(".contact-avatar")).toHaveText("BB");
 
@@ -354,6 +354,15 @@ const STATES: Record<string, { scenario: string; go: (page: Page) => Promise<voi
   },
   // Each chip tone on a selected row's tint.
   "selected-info": { scenario: "dashpay-registered", go: (page) => row(page, "Carol").click() },
+  "selected-warning": {
+    scenario: "dashpay-contact-unchecked",
+    go: async (page) => {
+      const erin = row(page, "Erin");
+      await expect(erin.getByTestId("contact-chip-unverified")).toHaveText("Unverified");
+      await erin.click();
+      await expect(page.getByTestId("contact-detail").getByText("Unverified", { exact: true })).toBeVisible();
+    },
+  },
   // DP2-09: a request's pane with its row actions, a contact's details and activity, the banner.
   "pane-request": { scenario: "dashpay-registered", go: (page) => row(page, "heidi").click() },
   "pane-contact": {

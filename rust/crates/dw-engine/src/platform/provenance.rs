@@ -220,15 +220,33 @@ impl Provenance {
     /// used and no verification of this content is on record (DEC-183: a
     /// record of other content does not count). In memory.
     pub(crate) fn is_unverified(&self, entity: &Entity) -> bool {
-        self.fallback_used.load(Ordering::SeqCst) && self.lacks_record(entity)
+        self.is_unverified_with_legacy(entity, None)
+    }
+
+    /// Only a missing current record can fall back to a legacy one.
+    pub(super) fn is_unverified_with_legacy(
+        &self,
+        entity: &Entity,
+        legacy: Option<&Entity>,
+    ) -> bool {
+        self.fallback_used() && self.lacks_record_with_legacy(entity, legacy)
     }
 
     /// No verification of this content is on record, whether or not the
     /// fallback was used: H-09's strict gate needs a record, since a wallet
     /// store may come from an installation that used it. In memory.
     pub(crate) fn lacks_record(&self, entity: &Entity) -> bool {
-        let key = (entity.kind.to_string(), entity.key.clone());
-        entity.digest.is_none() || guard(&self.verified).get(&key) != entity.digest.as_ref()
+        self.lacks_record_with_legacy(entity, None)
+    }
+
+    fn lacks_record_with_legacy(&self, entity: &Entity, legacy: Option<&Entity>) -> bool {
+        let verified = guard(&self.verified);
+        let lookup = |e: &Entity| verified.get(&(e.kind.to_string(), e.key.clone()));
+        let (entity, recorded) = match (lookup(entity), legacy) {
+            (None, Some(legacy)) => (legacy, lookup(legacy)),
+            (recorded, _) => (entity, recorded),
+        };
+        recorded.is_none() || recorded != entity.digest.as_ref()
     }
 }
 
