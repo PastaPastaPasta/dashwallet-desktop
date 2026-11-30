@@ -23,6 +23,7 @@ import { platformAmount as formatPlatformAmount } from "./profile";
 import { COPY, withTable } from "./status";
 import { platformHoldText } from "../api/platformHold";
 import { shieldedSettled } from "../shielded/flow";
+import { isRescanFirst, RESCAN_HOLD_TEXT } from "../app/rescanHold";
 
 export type TopUpApi = Pick<
   Backend,
@@ -144,6 +145,7 @@ export function outcomeText(o: TopUpOutcome, balance: (credits: string) => strin
 export function topUpErrorText(e: unknown, amount: (duffs: number) => string, discreet = false): string {
   const held = platformHoldText(e);
   if (held) return held;
+  if (isRescanFirst(e)) return RESCAN_HOLD_TEXT.text;
   if (!isAppError(e)) return failureText(e);
   switch (e.code) {
     case "credits.funding_insufficient": {
@@ -191,7 +193,7 @@ export const amountCanChange = (e: unknown) =>
   hasCode(e, "credits.funding_insufficient") || hasCode(e, "credits.below_minimum") || hasCode(e, "platform.grant_exceeded") || hasCode(e, "credits.quote_changed");
 
 /** T8: the refusal routes to Tools ▸ Repair (D16). */
-export const routesToRepair = (e: unknown) => hasCode(e, "platform.broadcast_unknown");
+export const routesToRepair = (e: unknown) => hasCode(e, "platform.broadcast_unknown") || isRescanFirst(e);
 
 export const platformOp = (g: GrantRequest) => ({ kind: "platformOp" as const, maxDuffs: g.maxDuffs, maxCredits: g.maxCredits });
 

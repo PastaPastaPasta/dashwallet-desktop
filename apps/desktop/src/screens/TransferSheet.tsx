@@ -9,6 +9,7 @@ import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
 import { assetLockBalance, shieldedDuffs, useBackend, useBalance, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
+import { heldForRescan } from "../app/rescanHold";
 import { navigate, useUi } from "../app/ui";
 import { Chip, DashButton, Icon, VisuallyHidden } from "../components/basics";
 import { Sheet } from "../components/sheet";
@@ -58,6 +59,7 @@ import { MoveBody, usePlatformHold } from "./PlatformMoveSheet";
 import { ShieldedBody } from "./ShieldedSheet";
 import { GrantSheet } from "./tools/common";
 import { platformHoldText } from "../api/platformHold";
+import { RescanHoldAction } from "./RescanHoldAction";
 
 /** The balances the sheet shows and checks, from the reads Home's cards use. */
 export function useTransferPools(walletId: string, network: NetworkInfo, hold: ReturnType<typeof usePlatformHold>): Pools {
@@ -73,8 +75,9 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
   const coinRows = coins.isError ? undefined : coins.data;
   const balance = useBalance(walletId).data;
   const split = balance ? corePools(balance, coinjoin, spendable.data) : null;
+  const rescanHold = heldForRescan(coins.error, spendable.error);
   return {
-    core: assetLockBalance(coinRows) ?? null,
+    core: rescanHold ? 0 : (assetLockBalance(coinRows) ?? null),
     coreCoins: coins.isError ? undefined : (coins.data?.filter((c) => !c.reserved && (!c.userLocked || (c.confirmations === 0 && !c.instantLocked && c.excluded === null))).reduce((n, c) => n + c.amount, 0) ?? null),
     coreCoinRows: coinRows,
     coreBalance: split?.core,
@@ -99,6 +102,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
             mainnet: addressSendsOff(network, addresses) ? mainnetOff(addresses?.credits ?? "0", heldExitOps(hold.activity.data).length, fmt) : undefined,
           },
     coreSyncing: sync !== undefined && isSyncing(sync),
+    rescanHold,
   };
 }
 
@@ -365,6 +369,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
       <p className={problem ? "form-problem" : "field-hint"} id={`${id}-fee`} role="status" data-testid="transfer-fee">
         {problem ?? unavailable ?? fee ?? ""}
       </p>
+      {pools.rescanHold && isCoreRoute(route) && <RescanHoldAction before={() => t.close()} />}
       {route === "coreToPlatform" && mixing && mixing.state !== "idle" && <div className="card-actions"><DashButton variant="plainBlue" data-testid="transfer-pause-mixing" disabled={pause.busy} onClick={() => void pause.run("stop")}>{tr("transfer.pauseMixing")}</DashButton></div>}
       {pause.problem && <p className="form-problem" role="alert">{pause.problem}</p>}
       <div className="sheet-actions">

@@ -22,6 +22,7 @@ import { isAddressSendsOff, MAINNET_OFF_COPY } from "./mainnetOff";
 import { moveErrorText, onMoveSettledNotify } from "./move";
 import { platformHoldText } from "../api/platformHold";
 import { CORE_TO_PLATFORM_STAGES, RESUME_PLATFORM_FUND_STAGES, MoveProgress, type MoveProgressEvent } from "../transfer/progress";
+import { isRescanFirst, RESCAN_HOLD_TEXT } from "../app/rescanHold";
 
 export type PlatformFundApi = Pick<Backend, "platformFund" | "resumePlatformFund" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly">;
 
@@ -228,6 +229,7 @@ export function endedBeforeApply(error: string, amount: string | null): string |
 export function fundErrorText(e: unknown, credits: (c: string) => string, duffs: (d: number) => string, ctx: FundContext = { request: null }): string {
   const held = platformHoldText(e);
   if (held) return held;
+  if (isRescanFirst(e)) return RESCAN_HOLD_TEXT.text;
   if (!isAppError(e)) return failureText(e);
   const d = e.data;
   const maxText = coreMaxRefusal(e, ctx.request?.kind === "add" && !!ctx.request.all, duffs);

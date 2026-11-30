@@ -1007,6 +1007,17 @@ const SCENARIOS = {
     w.send.rescanFirst = [row.txid];
     return w;
   },
+  /** After a chain reorganization whose given-back coins the engine cannot check: every coin is held
+   * until a rescan and withheld, and the coin list, Max and every spend are refused with `rescanFirst`. */
+  "coins-held-for-rescan": (t) => {
+    const w = base(t);
+    const wallet = w.wallets[0];
+    const held = wallet.coins.reduce((n, c) => n + c.amount, 0);
+    const b = wallet.summary.balances ?? FUNDED_BALANCES;
+    wallet.summary = { ...wallet.summary, balances: { ...b, confirmed: 0, unconfirmed: 0, coinjoin: 0, total: b.immature + b.locked, withheld: held } };
+    w.send.rescanHold = true;
+    return w;
+  },
   /** Just after a chain fork, while the wallet catches up: an unconfirmed payment offers Abandon,
    * and Abandon and Remove Unconfirmed are refused with `rescan_in_progress`. */
   "abandon-catching-up": (t) => {
