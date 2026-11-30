@@ -439,6 +439,7 @@ export interface Backend {
   giftCardSignIn(walletId: string, account: string | null): Promise<GiftAccount>;
   giftCardSignOut(walletId: string): Promise<GiftAccount>;
   giftCardBrands(walletId: string): Promise<GiftBrand[]>;
+  giftCardLogo(walletId: string, brand: string): Promise<string | null>;
   giftCardProducts(walletId: string, brand: string): Promise<GiftCardProduct[]>;
   giftCardOrders(walletId: string): Promise<GiftOrder[]>;
   giftCardCreateOrder(walletId: string, brand: string, productId: number, cents: number): Promise<GiftOrder>;

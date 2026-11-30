@@ -78,6 +78,26 @@
   text-align: start;
 }
 
+.gift-logo {
+  display: inline-flex;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.gift-logo-slot {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+}
+
+.gift-logo img {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--dw-radius-small);
+  object-fit: contain;
+}
+
 .gift-quote {
   display: grid;
   gap: var(--dw-space-xxs);
