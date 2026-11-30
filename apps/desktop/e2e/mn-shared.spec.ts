@@ -5,6 +5,7 @@ import { abandonFee, SH_TEXT } from "../src/fixture/shared";
 /** `sh-close-out`'s listed Abandon charge: its one reserved coin spent whole. */
 const CHARGE = abandonFee(1);
 import { FIXTURE_NOW } from "../src/fixture/wallet";
+import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Shared masternodes (MG-10b S5, S5b) on the fixture: Start or join, the coordinator's setup to its
@@ -48,9 +49,10 @@ for (const theme of THEMES) {
     const errors = await open(page, "sh-capability-active", theme);
     await page.getByTestId("mn-shared").click();
     await expect(page.getByTestId("sh-start")).toBeVisible();
-    await expect(page.getByTestId("sh-start-button"), "the capability read has landed").toBeEnabled();
+    await expect(page.getByTestId("sh-start-one").getByRole("radio"), "Start one is the first choice").toBeChecked();
+    await expect(page.getByTestId("sh-start-continue"), "the capability read has landed").toBeEnabled();
     if (info.project.name === "chromium") await shot(page, "sh-start", theme);
-    await page.getByTestId("sh-start-button").click();
+    await page.getByTestId("sh-start-continue").click();
     await expect(page.getByTestId("sh-setup-step-shares")).toBeVisible();
     await page.getByTestId("sh-setup-add").click();
     await page.getByTestId("sh-setup-label-1").fill("Bob");
@@ -91,7 +93,7 @@ for (const theme of THEMES) {
       test.setTimeout(60_000);
       const errors = await open(page, "sh-capability-active", theme, delay);
       await page.getByTestId("mn-shared").click();
-      await page.getByTestId("sh-start-button").click();
+      await page.getByTestId("sh-start-continue").click();
       await page.getByTestId("sh-setup-label-1").fill("Bob");
       await page.getByTestId("sh-setup-amount-0").fill("600");
       await page.getByTestId("sh-setup-amount-1").fill("400");
@@ -136,8 +138,19 @@ for (const theme of THEMES) {
   test(`shared masternode ${theme}: a pasted invitation is joined; Close offers Discard`, async ({ page }, info) => {
     const errors = await open(page, "sh-capability-active", theme);
     await page.getByTestId("mn-shared").click();
+    await page.getByTestId("sh-join").click();
+    await page.getByTestId("sh-start-continue").click();
+    await expect(page.getByTestId("sh-start-step-invitation")).toBeVisible();
+    await expect(page.getByTestId("sh-paste")).toBeFocused();
+    await expect(page.getByTestId("sh-read"), "nothing pasted yet").toBeDisabled();
+    if (info.project.name === "chromium") await shot(page, "sh-start-invitation", theme);
     await page.getByTestId("sh-paste").fill(SH_TEXT.invitation);
     await page.getByTestId("sh-read").click();
+    await expect(page.getByTestId("sh-start-step-terms")).toBeVisible();
+    await expect(page.getByTestId("sh-facts")).toBeVisible();
+    await expect(page.getByTestId("sh-session"), "the terms come before the session").toHaveCount(0);
+    if (info.project.name === "chromium") await shot(page, "sh-start-terms", theme);
+    await page.getByTestId("sh-start-open").click();
     await expect(page.getByTestId("sh-session")).toBeVisible();
     await expect(page.getByTestId("sh-join-button")).toBeVisible();
     await expect(page.getByTestId("sh-reservation-note")).toContainText("every coin chosen for it stays unavailable for other payments");
@@ -404,8 +417,9 @@ for (const theme of THEMES) {
     const errors = await open(page, "sh-capability-active", theme, mainnet);
     await page.getByTestId("mn-shared").click();
     await expect(page.getByTestId("sh-start-off")).toHaveText(reason);
-    await expect(page.getByTestId("sh-start-button")).toBeDisabled();
-    await expect(page.getByTestId("sh-start-button")).toHaveAccessibleDescription(reason);
+    await expect(page.getByTestId("sh-start-one").getByRole("radio")).toBeDisabled();
+    await expect(page.getByTestId("sh-start-one").getByRole("radio")).toHaveAccessibleDescription(reason);
+    await expect(page.getByTestId("sh-join").getByRole("radio"), "Join stays open where Start is off").toBeChecked();
     if (info.project.name === "chromium") await shot(page, "sh-start-mainnet", theme);
     await openSession(page, "sh-participant-invited", theme, mainnet);
     await expect(page.getByTestId("sh-setup-off")).toHaveText(reason);
@@ -532,6 +546,34 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 }
+
+test("Start or join: one step at a time, Back returns, sessions in progress on the first step, no serious axe violations", async ({ page }) => {
+  const errors = await open(page, "sh-participant-approve", "light");
+  await page.getByTestId("mn-shared").click();
+  await expect(page.getByTestId("sh-start-step-choose")).toBeVisible();
+  await expect(page.getByTestId("sh-in-progress").getByRole("button")).not.toHaveCount(0);
+  await expect(page.getByTestId("sh-paste")).toHaveCount(0);
+  await expect(page.getByTestId("sh-facts")).toHaveCount(0);
+  await expect(page.getByTestId("sh-start")).toContainText("Step 1 of 3");
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  await page.getByTestId("sh-join").click();
+  await page.getByTestId("sh-start-continue").click();
+  await expect(page.getByTestId("sh-start-step-invitation")).toBeVisible();
+  await expect(page.getByTestId("sh-start")).toContainText("Step 2 of 3");
+  await expect(page.getByTestId("sh-in-progress")).toHaveCount(0);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  await page.getByTestId("sh-start-back").click();
+  await expect(page.getByTestId("sh-join").getByRole("radio"), "the choice survives Back").toBeChecked();
+  await page.getByTestId("sh-start-continue").click();
+  await page.getByTestId("sh-paste").fill(SH_TEXT.invitation);
+  await page.getByTestId("sh-read").click();
+  await expect(page.getByTestId("sh-start-step-terms")).toBeVisible();
+  await expect(page.getByTestId("sh-start")).toContainText("Step 3 of 3");
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  await page.getByTestId("sh-start-back").click();
+  await expect(page.getByTestId("sh-start-step-invitation")).toBeVisible();
+  expect(errors).toEqual([]);
+});
 
 test("a scrim press soon after a sheet opens keeps it; one later than 600 ms closes it", async ({ page }) => {
   const errors = await open(page, "sh-capability-active", "light");
