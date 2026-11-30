@@ -7277,6 +7277,7 @@ button.bell-row-open:focus-visible {
 }
 
 .mg-names-intro {
+  max-width: var(--dw-layout-form-max-width);
   margin: 0 0 var(--dw-space-m);
 }
 
