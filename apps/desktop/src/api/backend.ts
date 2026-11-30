@@ -1,3 +1,7 @@
+import type { CtxAccount } from "./generated/CtxAccount";
+import type { CtxMerchant } from "./generated/CtxMerchant";
+import type { CtxOrder } from "./generated/CtxOrder";
+import type { CtxOrderDetails } from "./generated/CtxOrderDetails";
 import type { GiftAccount } from "./generated/GiftAccount";
 import type { GiftBrand } from "./generated/GiftBrand";
 import type { GiftCardProduct } from "./generated/GiftCardProduct";
@@ -443,6 +447,17 @@ export interface Backend {
   giftCardOpenClaim(walletId: string, orderId: string, card: number, host: string): Promise<null>;
   giftCardDraft(walletId: string, orderId: string): Promise<number>;
   giftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome>;
+  ctxGiftCardLogin(email: string): Promise<null>;
+  ctxGiftCardVerify(walletId: string, email: string, code: string): Promise<CtxAccount>;
+  ctxGiftCardAccount(walletId: string): Promise<CtxAccount>;
+  ctxGiftCardSignIn(walletId: string): Promise<CtxAccount>;
+  ctxGiftCardSignOut(walletId: string): Promise<CtxAccount>;
+  ctxGiftCardMerchant(walletId: string, merchantId: string): Promise<CtxMerchant>;
+  ctxGiftCardPurchase(walletId: string, merchantId: string, cents: number): Promise<CtxOrder>;
+  ctxGiftCardDetails(walletId: string, orderId: string): Promise<CtxOrderDetails>;
+  ctxGiftCardOrders(walletId: string): Promise<CtxOrder[]>;
+  ctxGiftCardDraft(walletId: string, orderId: string): Promise<number>;
+  ctxGiftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome>;
   draftBroadcast(draft: number, prepared: number): Promise<BroadcastOutcome>;
   draftAbandon(draft: number, prepared: number): Promise<null>;
   maxSpendable(walletId: string, source: CoinSource, fee: FeeMode): Promise<number>;

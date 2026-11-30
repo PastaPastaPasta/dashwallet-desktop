@@ -164,7 +164,7 @@ The Release run on the tag (`.github/workflows/release.yml`, zero signing secret
    `vX.Y.Z` tags, CI embeds only the public updater feed URL (`DW_ENABLE_UPDATER=1`, `tauri.conf.json` already
    holds the public key). The release signer signs locally on macOS (Dash Core Developer ID + `notarytool`/`stapler`,
    YubiKey Authenticode via `osslsigncode`, local stable updater key, and real PGP key), stores the detached
-   signatures in `dashwallet-detached-sigs`, and runs `.github/workflows/release-publish-signed.yml` (on
+   signatures on this repository's branch `detached-sigs/<tag>`, and runs `.github/workflows/release-publish-signed.yml` (on
    `--ref vX.Y.Z` in the secret-less `release` environment). That attaches and verifies every signature against
    the exact attested unsigned build and publishes all **11** final assets (all attested):
    - the 8 base assets above (with signed/notarized macOS `.dmg` and signed Windows `.exe`);
@@ -177,19 +177,21 @@ The Release run on the tag (`.github/workflows/release.yml`, zero signing secret
 | Location | Kind | Used by | Purpose | Without it |
 |---|---|---|---|---|
 | `docs/release/signing-identities.json` | repo file (at tag) | `release-attach.sh`, `release-publish-signed.yml` | Pins 40-hex `pgp_fingerprint`, 10-char `apple_team_id`, and `windows_leaf_sha256` (`sha256:<64-hex>`) via reviewed PR | Fails closed (placeholders rejected) |
-| `docs/release/release-key.asc` | repo file (at tag) | `release-attach.sh`, `release-publish-signed.yml` | Pinned armored PGP release public key (never loaded from the detached-sigs repo). A candidate signed in CI is checked against `ci_pgp_fingerprint` and `docs/release/ci-release-key.asc` instead, a separate key that never verifies a stable release ([`CI-SIGNING.md`](CI-SIGNING.md)) | Fails closed |
+| `docs/release/release-key.asc` | repo file (at tag) | `release-attach.sh`, `release-publish-signed.yml` | Pinned armored PGP release public key (never loaded from `detached-sigs/<tag>`). A candidate signed in CI is checked against `ci_pgp_fingerprint` and `docs/release/ci-release-key.asc` instead, a separate key that never verifies a stable release ([`CI-SIGNING.md`](CI-SIGNING.md)) | Fails closed |
 | `environment: release` | GitHub environment (0 secrets) | `release-publish-signed.yml` | Restricts signed-publish runs to `v*` tags + required reviewers | Manual workflow protection only |
 | `DW_ALLOW_UNSIGNED_STABLE` | repo variable (escape hatch) | `release.yml`, `release-publish.sh` | Set to `1` only when intentionally publishing an unsigned pre-1.0 `vX.Y.Z` tag | Final `vX.Y.Z` tags fail closed and wait for signatures |
 
 Rollout steps before 1.0 (full commands in [`SIGNING.md`](SIGNING.md)):
 
+The signer's copy-paste version of the first three is [`SIGNER-CHECKLIST-1.0.md`](SIGNER-CHECKLIST-1.0.md).
+
 - [ ] **Rotate the stable updater key off CI (1.0 BLOCKER):** delete `TAURI_SIGNING_*` and all #769 secrets from
       the GitHub `release` environment (`ED322B963B527B21` must never sign a stable feed), generate a local-only
-      stable updater key pair, and commit its public key to `rust/crates/dw-app/tauri.conf.json`.
-- [ ] **Populate pinned identities in the main repo (1.0 BLOCKER):** commit the real values in
-      `docs/release/signing-identities.json` and `docs/release/release-key.asc` via a reviewed PR.
-- [ ] **Set up `dashwallet-detached-sigs`** (mirroring `dashpay/dash-detached-sigs`) and add required reviewers
-      on the secret-less `release` environment.
+      stable updater key pair, and pin its public key with `ci/release/pin-release-keys.sh --updater-pub`.
+- [ ] **Populate pinned identities in the main repo (1.0 BLOCKER):** `pgp_fingerprint` and
+      `docs/release/release-key.asc` via `ci/release/pin-release-keys.sh --pgp-fpr` in a reviewed PR.
+- [ ] **Add required reviewers** on the secret-less `release` environment. The detached signatures need no setup:
+      they go to this repository's branch `detached-sigs/<tag>` (`ci/release/push-detached-sigs.sh`).
 - [ ] **Keyless release candidates:** ordinary `-rc.N` tags continue to ship the 8 keyless assets with the keyless
       Install notes (ad-hoc macOS Gatekeeper right-click ▸ Open, unsigned Windows SmartScreen More info ▸ Run anyway).
       With `DW_SIGN_RC=1` a candidate is signed instead ([`RC-SIGNING.md`](RC-SIGNING.md)), and its notes get the

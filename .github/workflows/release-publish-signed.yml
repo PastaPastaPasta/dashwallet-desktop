@@ -4,13 +4,14 @@
 # DW_SIGN_RC=1 publishes the same way as a prerelease, without an updater feed (docs/release/RC-SIGNING.md).
 #
 # Zero signing secrets live in this workflow or in the `release` environment: all signatures are
-# created locally by the release signer and stored in the detached-sigs repository (mirroring
-# dashpay/dash-detached-sigs). The `release` environment holds NO secrets; it exists solely for
-# v* tag deployment restrictions and optional required reviewers configured by the release owner.
+# created locally by the release signer and stored in this repository, on the branch detached-sigs/<tag>
+# (ci/release/push-detached-sigs.sh; the layout mirrors dashpay/dash-detached-sigs). The `release`
+# environment holds NO secrets; it exists solely for v* tag deployment restrictions and optional required
+# reviewers configured by the release owner.
 #
 # release-sign.yml calls this workflow too (workflow_call). Its signing job made the signatures in CI
 # and left them, with the signed .dmg, in the run artifact named by `signed_artifact`; they are read from
-# there instead of the detached-sigs repository and the staging draft. Every verification is the same.
+# there instead of detached-sigs/<tag> and the staging draft. Every verification is the same.
 name: Publish signed release
 
 on:
@@ -24,13 +25,8 @@ on:
         description: "Actions run ID of the Release workflow run that built the unsigned artifacts"
         required: true
         type: string
-      sigs_repo:
-        description: "Detached-signatures repository (owner/name)"
-        required: true
-        default: PastaPastaPasta/dashwallet-detached-sigs
-        type: string
       sigs_ref:
-        description: "Branch, tag, or full commit SHA in sigs_repo holding the detached signatures (defaults to tag)"
+        description: "Full 40-hex commit on detached-sigs/<tag> holding the detached signatures (empty: that branch's tip)"
         required: false
         default: ""
         type: string
@@ -55,10 +51,6 @@ on:
       signed_artifact:
         description: "Artifact of the calling run holding signatures.tar and the signed .dmg"
         required: true
-        type: string
-      sigs_repo:
-        required: false
-        default: PastaPastaPasta/dashwallet-detached-sigs
         type: string
       sigs_ref:
         required: false
@@ -102,7 +94,6 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_RUN_ID: ${{ inputs.release_run_id }}
-          INPUT_SIGS_REPO: ${{ inputs.sigs_repo }}
           INPUT_SIGS_REF: ${{ inputs.sigs_ref }}
           INPUT_DMG_TAG: ${{ inputs.dmg_draft_tag }}
           SIGNED_ARTIFACT: ${{ inputs.signed_artifact }}
@@ -124,18 +115,18 @@ jobs:
             echo "::error::release_run_id must be numeric (got '$INPUT_RUN_ID')" >&2
             exit 1
           }
-          [[ "$INPUT_SIGS_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || {
-            echo "::error::invalid sigs_repo '$INPUT_SIGS_REPO'" >&2
+          # The tip of detached-sigs/<tag> by its full ref name, or one commit by its full hash: never the
+          # release tag itself, whose short name a branch-or-tag lookup would also match.
+          sigs_ref=${INPUT_SIGS_REF:-refs/heads/detached-sigs/$INPUT_TAG}
+          [[ "$sigs_ref" =~ ^[0-9a-f]{40}$ || "$sigs_ref" == "refs/heads/detached-sigs/$INPUT_TAG" ]] || {
+            echo "::error::sigs_ref must be a full 40-hex commit on detached-sigs/$INPUT_TAG, or empty for that branch's tip (got '$sigs_ref')" >&2
             exit 1
           }
-          sigs_ref=${INPUT_SIGS_REF:-$INPUT_TAG}
           dmg_tag=${INPUT_DMG_TAG:-staging-dmg-$INPUT_TAG}
-          for val in "$sigs_ref" "$dmg_tag"; do
-            if [[ ! "$val" =~ ^[A-Za-z0-9._/-]+$ || "$val" == *..* || "$val" == -* ]]; then
-              echo "::error::invalid ref/tag input '$val'" >&2
-              exit 1
-            fi
-          done
+          if [[ ! "$dmg_tag" =~ ^[A-Za-z0-9._/-]+$ || "$dmg_tag" == *..* || "$dmg_tag" == -* ]]; then
+            echo "::error::invalid dmg_draft_tag input '$dmg_tag'" >&2
+            exit 1
+          fi
           # L7: Refuse sharing dmg_draft_tag with the final release tag so the staged .dmg is never
           # deleted before release-publish.sh publish succeeds.
           [[ "$dmg_tag" != "$INPUT_TAG" ]] || {
@@ -236,15 +227,26 @@ jobs:
             echo "::error::expected at least 9 attested unsigned files, verified $count" >&2
             exit 1
           }
-      - name: Fetch detached signatures repository
+      - name: Fetch the detached signatures from detached-sigs/${{ inputs.tag }}
         if: ${{ !inputs.signed_artifact }}
-        env:
-          SIGS_REPO: ${{ inputs.sigs_repo }}
         run: |
-          # Supports branch, tag, or full 40-char commit SHA.
-          git init "$RUNNER_TEMP/sigs-repo"
-          git -C "$RUNNER_TEMP/sigs-repo" fetch --depth 1 "https://github.com/$SIGS_REPO.git" "$SIGS_REF"
-          git -C "$RUNNER_TEMP/sigs-repo" checkout --detach FETCH_HEAD
+          # The whole branch (a few small commits), so a named commit must be on it: GitHub also serves
+          # commits of forks through this repository's URL.
+          sigs_git() { git -C "$RUNNER_TEMP/sigs-repo" "$@"; }
+          git init --quiet "$RUNNER_TEMP/sigs-repo"
+          sigs_git fetch --quiet "https://github.com/$GITHUB_REPOSITORY.git" \
+            "+refs/heads/detached-sigs/$TAG:refs/remotes/sigs/$TAG" || {
+            echo "::error::no branch detached-sigs/$TAG in $GITHUB_REPOSITORY (ci/release/push-detached-sigs.sh pushes it)" >&2
+            exit 1
+          }
+          commit=$(sigs_git rev-parse --verify "refs/remotes/sigs/$TAG^{commit}")
+          [[ "$SIGS_REF" == refs/heads/* ]] || commit=$SIGS_REF
+          sigs_git merge-base --is-ancestor "$commit" "refs/remotes/sigs/$TAG" || {
+            echo "::error::sigs_ref $commit is not on detached-sigs/$TAG" >&2
+            exit 1
+          }
+          sigs_git checkout --quiet --detach "$commit"
+          echo "Detached signatures: detached-sigs/$TAG at $commit"
           if [[ -d "$RUNNER_TEMP/sigs-repo/$TAG" ]]; then
             echo "SIGS_DIR=$RUNNER_TEMP/sigs-repo/$TAG" >> "$GITHUB_ENV"
           else
@@ -282,8 +284,8 @@ jobs:
           SIGNED_ARTIFACT: ${{ inputs.signed_artifact }}
         run: |
           # H2 / M4 / Decision 5: Pinned identities (docs/release/signing-identities.json and
-          # docs/release/release-key.asc) are read exclusively from the main repo checkout at $TAG
-          # (never from sigs_repo and never from mutable variables). Fails closed on placeholders.
+          # docs/release/release-key.asc) are read exclusively from the checkout at $TAG (never from
+          # detached-sigs/<tag> and never from mutable variables). Fails closed on placeholders.
           args=(
             --version "$VERSION"
             --unsigned-dir "$RUNNER_TEMP/unsigned"

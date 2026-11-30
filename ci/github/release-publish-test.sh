@@ -1959,8 +1959,8 @@ PY
   check "release-publish-signed.yml passes --ci-signed only for signatures from the signing job, and refuses those for a stable tag" \
     '[[ $(grep -c -- "--ci-signed" "$here/../../.github/workflows/release-publish-signed.yml") -eq 1 ]] && grep -qF -- "[[ -z \"\$SIGNED_ARTIFACT\" ]] || args+=(--ci-signed)" "$here/../../.github/workflows/release-publish-signed.yml" && grep -qF "signed_artifact is for a release candidate" "$here/../../.github/workflows/release-publish-signed.yml"'
 
-  # fetch-windows-signature.sh: release-sign.yml takes the YubiKey's signature from one commit of another
-  # repository, as blobs, into a job that later holds keys
+  # fetch-windows-signature.sh: release-sign.yml takes the YubiKey's signature from one commit on this
+  # repository's branch detached-sigs/<tag>, as blobs, into a job that later holds keys
   fw=$e2e/fetch-win
   fw_exe=dashpay-desktop-0.1.0-rc.1-windows-x64-setup.exe
   mkdir -p "$fw/repo"
@@ -1993,10 +1993,10 @@ PY
   fw_empty=$(fw_commit empty)
   printf -- '-----BEGIN PKCS7-----\nAAAA\n-----END PKCS7-----\n' > "$fw/repo/win/$fw_exe.pem"
   fw_garbage=$(fw_commit garbage)
-  fw_run() { # fw_run <name> <commit> [<tip of the tag's branch>|-]: as release-sign.yml runs it; sets $fw_rc; output in $fw/<name>.out
+  fw_run() { # fw_run <name> <commit> [<tip of detached-sigs/<tag>>|-]: as release-sign.yml runs it; sets $fw_rc; output in $fw/<name>.out
     fw_rc=0
-    fw_git branch --quiet -D v0.1.0-rc.1 2>/dev/null || true
-    [[ "${3:-$2}" == - ]] || fw_git branch --quiet -f v0.1.0-rc.1 "${3:-$2}"
+    fw_git branch --quiet -D detached-sigs/v0.1.0-rc.1 2>/dev/null || true
+    [[ "${3:-$2}" == - ]] || fw_git branch --quiet -f detached-sigs/v0.1.0-rc.1 "${3:-$2}"
     rm -rf "${fw:?}/$1" && mkdir -p "$fw/$1/sigs" "$fw/$1/out"
     cp "$e2e/rc-sigs/unsigned.SHA256SUMS" "$fw/$1/sigs/"
     "$here/../release/fetch-windows-signature.sh" --repo-url "$fw/repo" --commit "$2" --tag v0.1.0-rc.1 \
@@ -2020,16 +2020,21 @@ PY
   check "fetch-windows-signature: refuses a signature file that is a link in the commit, writing no installer" \
     '[[ $fw_rc -ne 0 && ! -e "$fw/link/out/dist" && ! -e "$fw/link/sigs/win" ]] && grep -q "is not a regular file" "$fw/link.out"'
   fw_run not-tip "$fw_root" "$fw_good"
-  check "fetch-windows-signature: refuses a commit that is not the tip of the branch named after the tag, though the repository serves it" \
-    '[[ $fw_rc -ne 0 && ! -e "$fw/not-tip/out/dist" && ! -e "$fw/not-tip/sigs/win" ]] && grep -q "is not the tip of branch v0.1.0-rc.1" "$fw/not-tip.out" && grep -q "which is at $fw_good" "$fw/not-tip.out"'
+  check "fetch-windows-signature: refuses a commit that is not the tip of detached-sigs/<tag>, though the repository serves it" \
+    '[[ $fw_rc -ne 0 && ! -e "$fw/not-tip/out/dist" && ! -e "$fw/not-tip/sigs/win" ]] && grep -q "is not the tip of branch detached-sigs/v0.1.0-rc.1" "$fw/not-tip.out" && grep -q "which is at $fw_good" "$fw/not-tip.out"'
   fw_run no-branch "$fw_good" -
-  check "fetch-windows-signature: refuses a commit when the repository has no branch named after the tag" \
-    '[[ $fw_rc -ne 0 && ! -e "$fw/no-branch/out/dist" && ! -e "$fw/no-branch/sigs/win" ]] && grep -q "could not fetch branch v0.1.0-rc.1" "$fw/no-branch.out"'
-  fw_git branch --quiet -f x/refs/heads/v0.1.0-rc.1 "$fw_good"
+  check "fetch-windows-signature: refuses a commit when the repository has no branch detached-sigs/<tag>" \
+    '[[ $fw_rc -ne 0 && ! -e "$fw/no-branch/out/dist" && ! -e "$fw/no-branch/sigs/win" ]] && grep -q "could not fetch branch detached-sigs/v0.1.0-rc.1" "$fw/no-branch.out"'
+  fw_git branch --quiet -f v0.1.0-rc.1 "$fw_good"
+  fw_run bare-tag-branch "$fw_good" -
+  check "fetch-windows-signature: a branch named only after the tag (the old layout) is not detached-sigs/<tag>" \
+    '[[ $fw_rc -ne 0 && ! -e "$fw/bare-tag-branch/out/dist" && ! -e "$fw/bare-tag-branch/sigs/win" ]] && grep -q "could not fetch branch detached-sigs/v0.1.0-rc.1" "$fw/bare-tag-branch.out"'
+  fw_git branch --quiet -D v0.1.0-rc.1
+  fw_git branch --quiet -f x/refs/heads/detached-sigs/v0.1.0-rc.1 "$fw_good"
   fw_run suffix "$fw_good" -
-  check "fetch-windows-signature: a branch whose name only ends in refs/heads/<tag> is not the tag's branch" \
-    '[[ $fw_rc -ne 0 && ! -e "$fw/suffix/out/dist" && ! -e "$fw/suffix/sigs/win" ]] && grep -q "could not fetch branch v0.1.0-rc.1" "$fw/suffix.out"'
-  fw_git branch --quiet -D x/refs/heads/v0.1.0-rc.1
+  check "fetch-windows-signature: a branch whose name only ends in refs/heads/detached-sigs/<tag> is not the tag's branch" \
+    '[[ $fw_rc -ne 0 && ! -e "$fw/suffix/out/dist" && ! -e "$fw/suffix/sigs/win" ]] && grep -q "could not fetch branch detached-sigs/v0.1.0-rc.1" "$fw/suffix.out"'
+  fw_git branch --quiet -D x/refs/heads/detached-sigs/v0.1.0-rc.1
   fw_run tagfile "$fw_tagfile"
   check "fetch-windows-signature: refuses a commit whose entry for the tag is not a directory, and does not fall back to its root" \
     '[[ $fw_rc -ne 0 && ! -e "$fw/tagfile/out/dist" && ! -e "$fw/tagfile/sigs/win" ]] && grep -q "is not a directory" "$fw/tagfile.out"'
@@ -2042,6 +2047,124 @@ PY
   fw_run garbage "$fw_garbage"
   check "fetch-windows-signature: a signature that does not attach leaves nothing where the next steps read" \
     '[[ $fw_rc -ne 0 && ! -e "$fw/garbage/out/dist" && ! -e "$fw/garbage/sigs/win" ]] && grep -q "does not attach" "$fw/garbage.out"'
+
+  # push-detached-sigs.sh: the signer stores the signatures on detached-sigs/<tag> of this repository; what it
+  # pushes is what fetch-windows-signature.sh and release-publish-signed.yml read
+  pd=$e2e/push-sigs
+  mkdir -p "$pd"
+  git init --quiet --bare "$pd/remote.git"
+  git init --quiet "$pd/clone"
+  pd_git() { git -C "$pd/clone" "$@"; }
+  pd_git config user.name t && pd_git config user.email t@example.com && pd_git config commit.gpgsign false
+  pd_git remote add origin "$pd/remote.git"
+  cp -R "$e2e/rc-sigs" "$pd/sigs"
+  pd_run() { # pd_run <name> <sigs dir>: sets $pd_rc and $pd_commit (the last line); output in $pd/<name>.out
+    pd_rc=0
+    (cd "$pd/clone" && "$here/../release/push-detached-sigs.sh" --tag v0.1.0-rc.1 --sigs-dir "$2") > "$pd/$1.out" 2>&1 || pd_rc=$?
+    pd_commit=$(tail -n 1 "$pd/$1.out")
+  }
+  pd_tip() { git -C "$pd/remote.git" rev-parse --verify --quiet refs/heads/detached-sigs/v0.1.0-rc.1 || true; }
+  pd_run first "$pd/sigs"
+  pd_first=$pd_commit
+  pd_want=$(cd "$pd/sigs" && find . -type f | sed 's|^\./|v0.1.0-rc.1/|' | LC_ALL=C sort)
+  check "push-detached-sigs: pushes every file of the signatures directory, under <tag>/ only, as a first commit with no parent" \
+    '[[ $pd_rc -eq 0 && "$pd_first" =~ ^[0-9a-f]{40}$ && "$(pd_tip)" == "$pd_first" ]] && [[ "$(git -C "$pd/remote.git" ls-tree -r --name-only "$pd_first")" == "$pd_want" ]] && [[ "$(git -C "$pd/remote.git" rev-list --parents -n 1 "$pd_first")" == "$pd_first" ]] && git -C "$pd/remote.git" cat-file blob "$pd_first:v0.1.0-rc.1/win/$fw_exe.pem" | cmp -s - "$pd/sigs/win/$fw_exe.pem"'
+  if [[ $pd_rc -ne 0 ]]; then cat "$pd/first.out" >&2 || true; fi
+  rm -rf "$fw/pushed-ok" && mkdir -p "$fw/pushed-ok/sigs" "$fw/pushed-ok/out" && cp "$e2e/rc-sigs/unsigned.SHA256SUMS" "$fw/pushed-ok/sigs/"
+  pd_fw_rc=0
+  "$here/../release/fetch-windows-signature.sh" --repo-url "$pd/remote.git" --commit "$pd_first" --tag v0.1.0-rc.1 \
+    --unsigned-dir "$e2e/rc-unsigned" --sigs-dir "$fw/pushed-ok/sigs" --out-dir "$fw/pushed-ok/out" --ca-file "$e2e/work/win.crt" \
+    > "$fw/pushed-ok.out" 2>&1 || pd_fw_rc=$?
+  check "push-detached-sigs: release-sign.yml's fetch-windows-signature.sh attaches what it pushed" \
+    '[[ $pd_fw_rc -eq 0 ]] && cmp -s "$fw/pushed-ok/out/dist/$fw_exe" "$e2e/rc-attached/dist/$fw_exe"'
+  pd_run again "$pd/sigs"
+  check "push-detached-sigs: pushing the same files again adds no commit" \
+    '[[ $pd_rc -eq 0 && "$pd_commit" == "$pd_first" && "$(pd_tip)" == "$pd_first" ]] && grep -q "already holds exactly these" "$pd/again.out"'
+  printf 'resigned\n' >> "$pd/sigs/SHA256SUMS"
+  pd_run resign "$pd/sigs"
+  check "push-detached-sigs: signing again for the tag adds a commit on top of the branch, never a forced one" \
+    '[[ $pd_rc -eq 0 && "$pd_commit" != "$pd_first" && "$(pd_tip)" == "$pd_commit" && "$(git -C "$pd/remote.git" rev-parse "$pd_commit^")" == "$pd_first" ]]'
+  pd_second=$(pd_tip)
+  cp -R "$e2e/rc-sigs" "$pd/extra" && printf 'x\n' > "$pd/extra/dash-wallet-0.1.0-rc.1-windows-x64-setup.exe"
+  pd_run extra "$pd/extra"
+  check "push-detached-sigs: refuses a file that is not a detached signature, and pushes nothing" \
+    '[[ $pd_rc -ne 0 && "$(pd_tip)" == "$pd_second" ]] && grep -q "unexpected file dash-wallet-0.1.0-rc.1-windows-x64-setup.exe" "$pd/extra.out"'
+  cp -R "$e2e/rc-sigs" "$pd/key" && printf -- '-----BEGIN PGP PRIVATE KEY BLOCK-----\n' >> "$pd/key/SHA256SUMS.asc"
+  pd_run key "$pd/key"
+  check "push-detached-sigs: refuses a file that looks like a private key, and pushes nothing" \
+    '[[ $pd_rc -ne 0 && "$(pd_tip)" == "$pd_second" ]] && grep -q "looks like it holds a private key" "$pd/key.out"'
+  cp -R "$e2e/rc-sigs" "$pd/link" && rm "$pd/link/SHA256SUMS" && ln -s unsigned.SHA256SUMS "$pd/link/SHA256SUMS"
+  pd_run link "$pd/link"
+  check "push-detached-sigs: refuses a link in the signatures directory, and pushes nothing" \
+    '[[ $pd_rc -ne 0 && "$(pd_tip)" == "$pd_second" ]] && grep -q "neither a file nor a directory" "$pd/link.out"'
+  pd_cs=$(cd "$pd/sigs" && find osx -name '*.cs' | head -n 1)
+  cp -R "$e2e/rc-sigs" "$pd/bigcs" && head -c 1400000 /dev/urandom > "$pd/bigcs/$pd_cs"
+  pd_run bigcs "$pd/bigcs"
+  check "push-detached-sigs: takes a code signature the size of the real x86_64 slice's (1.4 MB)" \
+    '[[ $pd_rc -eq 0 && "$(pd_tip)" == "$pd_commit" && "$pd_commit" != "$pd_second" ]]'
+  pd_third=$(pd_tip)
+  cp -R "$e2e/rc-sigs" "$pd/hugecs" && head -c 16777217 /dev/zero > "$pd/hugecs/$pd_cs"
+  pd_run hugecs "$pd/hugecs"
+  check "push-detached-sigs: refuses a code signature larger than 16 MiB" \
+    '[[ $pd_rc -ne 0 && "$(pd_tip)" == "$pd_third" ]] && grep -q "larger than 16777216 bytes" "$pd/hugecs.out"'
+  cp -R "$e2e/rc-sigs" "$pd/osxextra" && printf 'x\n' > "$pd/osxextra/osx/stable-updater.key"
+  pd_run osxextra "$pd/osxextra"
+  check "push-detached-sigs: refuses a file under osx/ that is not a macOS detached signature" \
+    '[[ $pd_rc -ne 0 && "$(pd_tip)" == "$pd_third" ]] && grep -q "unexpected file osx/stable-updater.key" "$pd/osxextra.out"'
+
+  # pin-release-keys.sh: the signer pins his public keys in one pull request; nothing is written unless every
+  # check passes
+  pk=$e2e/pin-keys
+  pk_tree() { # pk_tree <dir>: the files the script reads and writes, as at the tag
+    rm -rf "$1" && mkdir -p "$1/docs/release" "$1/rust/crates/dw-app/src" "$1/ci/github" "$1/ci/release"
+    cp "$here/../../docs/release/signing-identities.json" "$here/../../docs/release/release-key.asc" "$here/../../docs/release/ci-release-key.asc" "$1/docs/release/"
+    cp "$here/../../rust/crates/dw-app/tauri.conf.json" "$1/rust/crates/dw-app/"
+    cp "$here/../../rust/crates/dw-app/src/updates_tests.rs" "$1/rust/crates/dw-app/src/"
+    cp "$here/verify-minisign.py" "$1/ci/github/"
+    cp "$here/../release/pin-release-keys.sh" "$1/ci/release/"
+  }
+  pk_pub() { # pk_pub <key id hex> <ed25519 hex> <file>: a .pub as tauri signer generate writes it
+    python3 -c 'import base64,sys; k=bytes.fromhex(sys.argv[1]); pub=base64.b64encode(b"Ed"+k[::-1]+bytes.fromhex(sys.argv[2])).decode(); print(base64.b64encode(f"untrusted comment: minisign public key: {sys.argv[1]}\n{pub}\n".encode()).decode())' "$1" "$2" > "$3"
+  }
+  mkdir -p "$pk"
+  pk_pub 1122334455667788 d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a "$pk/new.pub"
+  pk_pub ED322B963B527B21 5482c426fb97af310e6cccdb492b20e0fa2fa94dc9bc0424066ecd7e1a144152 "$pk/retired.pub"
+  cp "$pk/new.pub" "$pk/stable-updater.key"
+  pk_gnupg=$(mktemp -d /tmp/dwpk.XXXXXX) && chmod 700 "$pk_gnupg"
+  GNUPGHOME=$pk_gnupg gpg --batch --passphrase '' --quick-generate-key "DashPay Desktop Release Signing (test) <t@example.com>" ed25519 cert never > /dev/null 2>&1
+  pk_fpr=$(GNUPGHOME=$pk_gnupg gpg --batch --with-colons --list-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+  GNUPGHOME=$pk_gnupg gpg --batch --passphrase '' --quick-add-key "$pk_fpr" ed25519 sign 3y > /dev/null 2>&1
+  pk_run() { # pk_run <name> <args...>: in a fresh tree $pk/<name>; sets $pk_rc; output in $pk/<name>.out
+    local name=$1; shift
+    pk_tree "$pk/$name"
+    pk_rc=0
+    GNUPGHOME=$pk_gnupg "$pk/$name/ci/release/pin-release-keys.sh" "$@" > "$pk/$name.out" 2>&1 || pk_rc=$?
+  }
+  pk_same() { # pk_same <name>: nothing in the tree changed
+    cmp -s "$pk/$1/docs/release/signing-identities.json" "$here/../../docs/release/signing-identities.json" &&
+      cmp -s "$pk/$1/docs/release/release-key.asc" "$here/../../docs/release/release-key.asc" &&
+      cmp -s "$pk/$1/rust/crates/dw-app/tauri.conf.json" "$here/../../rust/crates/dw-app/tauri.conf.json" &&
+      cmp -s "$pk/$1/rust/crates/dw-app/src/updates_tests.rs" "$here/../../rust/crates/dw-app/src/updates_tests.rs"
+  }
+  pk_run good --pgp-fpr "$pk_fpr" --updater-pub "$pk/new.pub"
+  check "pin-release-keys: pins the release PGP key and the stable updater key, in the form the pins and the Rust test read" \
+    '[[ $pk_rc -eq 0 ]] && [[ "$(jq -r .pgp_fingerprint "$pk/good/docs/release/signing-identities.json")" == "$pk_fpr" ]] && gpg --show-keys --with-colons "$pk/good/docs/release/release-key.asc" 2>/dev/null | grep -q "^fpr:*$pk_fpr:" && [[ "$(jq -r .plugins.updater.pubkey "$pk/good/rust/crates/dw-app/tauri.conf.json")" == "$(cat "$pk/new.pub")" ]] && grep -qx "const RELEASE_KEY_ID: &str = \"1122334455667788\";" "$pk/good/rust/crates/dw-app/src/updates_tests.rs" && grep -qx "const RELEASE_KEY: &str = \"$(base64 -d < "$pk/new.pub" | tail -n 1)\";" "$pk/good/rust/crates/dw-app/src/updates_tests.rs" && python3 "$here/verify-minisign.py" --pubkey-from-tauri "$pk/good/rust/crates/dw-app/tauri.conf.json" --check-key-only > /dev/null'
+  if [[ $pk_rc -ne 0 ]]; then cat "$pk/good.out" >&2 || true; fi
+  pk_run retired --pgp-fpr "$pk_fpr" --updater-pub "$pk/retired.pub"
+  check "pin-release-keys: refuses the retired updater key ED322B963B527B21, and writes nothing, the PGP pin included" \
+    '[[ $pk_rc -ne 0 ]] && pk_same retired && grep -q "refusing retired updater key" "$pk/retired.out"'
+  pk_run ci --pgp-fpr "$(jq -r .ci_pgp_fingerprint "$here/../../docs/release/signing-identities.json")"
+  check "pin-release-keys: refuses CI's candidate PGP key as the release key" \
+    '[[ $pk_rc -ne 0 ]] && pk_same ci && grep -q "is CI.s candidate key" "$pk/ci.out"'
+  python3 -c 'import base64,sys; t=base64.b64decode(open(sys.argv[1]).read()); print(base64.b64encode(t.rstrip(b"\n")).decode())' "$pk/new.pub" > "$pk/nonl.pub"
+  pk_run nonl --updater-pub "$pk/nonl.pub"
+  check "pin-release-keys: refuses a .pub whose key text has no final newline, which the Rust test would reject" \
+    '[[ $pk_rc -ne 0 ]] && pk_same nonl && grep -q "is not a minisign public key" "$pk/nonl.out"'
+  pk_run private --updater-pub "$pk/stable-updater.key"
+  check "pin-release-keys: refuses a file that is not the .pub, so a private key never reaches the tree" \
+    '[[ $pk_rc -ne 0 ]] && pk_same private && grep -q "must be the .pub file" "$pk/private.out"'
+  GNUPGHOME=$pk_gnupg gpgconf --kill all 2>/dev/null || true
+  rm -rf "$pk_gnupg"
 
   # Blocker #7: ci/release/fetch-unsigned.sh pins locally verified --tag-sha, verifies run + attestations + checksums before exposing files
   fu=$e2e/fetch-unsigned-test

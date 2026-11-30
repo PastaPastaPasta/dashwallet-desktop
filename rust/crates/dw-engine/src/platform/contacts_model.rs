@@ -28,9 +28,10 @@
 //!   now, has no verification record of that content once the trusted
 //!   fallback was used. The classes are the contact's profile and username
 //!   as shown (the label's digest binds the spelling and the contact), and
-//!   each contact request the relation rests on. A contact's identity has no
-//!   class: its verified request binds the keys and the xpub the channel
-//!   uses (m4 §5). E0-10b's re-fetch writes the records; the library keeps
+//!   each contact request the relation rests on. For our own sent request,
+//!   an exact legacy record counts when no sent record exists. A contact's
+//!   identity has no class: its verified request binds the keys and the xpub
+//!   the channel uses (m4 §5). E0-10b's re-fetch writes the records; the library keeps
 //!   no contact usernames, so each one shown is reported to it
 //!   (`Provenance::show_label`).
 //! - **Rotation.** A contact's `since` is the later of its two requests, and
@@ -65,7 +66,7 @@ use super::errors::{ContactError, IdentityError, PlatformError};
 use super::payment_locks::Pair;
 use super::private_details;
 use super::profile::Profile;
-use super::provenance::Entity;
+use super::provenance::{Entity, Provenance};
 use super::recovery::profile_of;
 use super::reverify::{Held, ShownProfile};
 use super::runtime::guard;
@@ -113,6 +114,12 @@ impl From<&ContactRequest> for Request {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SentProvenance {
+    current: Entity,
+    legacy: Option<Entity>,
+}
+
 /// One contact of one owned identity, before the joins of a read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Entry {
@@ -126,10 +133,9 @@ pub(super) struct Entry {
     pub(super) incoming: Option<Request>,
     pub(super) private: PrivateDetails,
     pub(super) profile: Option<Profile>,
-    /// What the row shows or rests on besides the username, as provenance
-    /// sees it: the shown profile, and each contact request the relation
-    /// rests on (none for an ignored sender).
-    pub(super) entities: Vec<Entity>,
+    profile_entity: Option<Entity>,
+    received_entity: Option<Entity>,
+    sent_provenance: Option<SentProvenance>,
     /// Its DashPay payments (not failed), either way; none for an ignored
     /// sender.
     pub(super) payments: Vec<Txid>,
@@ -207,35 +213,38 @@ pub(super) fn owner_contacts(
     has_external: &dyn Fn(&Identifier) -> bool,
 ) -> OwnerContacts {
     let dp = m.dashpay();
+    let owner = m.identity.id();
     let queued = |contact: &Identifier, kinds: &[PendingContactCryptoKind]| {
         (dp.pending_contact_crypto.iter())
             .any(|p| p.contact_id == *contact && kinds.contains(&p.op.kind()))
     };
     let entry = |contact: Identifier,
                  relation: Relation,
-                 sent: &[&ContactRequest],
-                 received: &[&ContactRequest]| {
+                 sent: Option<&ContactRequest>,
+                 received: Option<&ContactRequest>| {
         let cached = (dp.contact_profiles.get(&contact)).and_then(|e| e.profile.as_ref());
-        let profile = cached.map(|p| Held::Profile {
-            id: contact,
-            shown: ShownProfile::of(p),
-        });
-        let requests = (sent.iter().map(|r| Held::SentRequest((*r).clone())))
-            .chain(received.iter().map(|r| Held::ContactRequest((*r).clone())));
         Entry {
             contact,
             relation,
             channel: ChannelState::NotEstablished,
             setup_pending: false,
-            outgoing: None,
-            incoming: None,
+            outgoing: sent.map(Request::from),
+            incoming: received.map(Request::from),
             private: PrivateDetails::default(),
             profile: cached.map(profile_of),
-            entities: profile
-                .into_iter()
-                .chain(requests)
-                .map(|h| h.entity())
-                .collect(),
+            profile_entity: cached.map(|p| {
+                Held::Profile {
+                    id: contact,
+                    shown: ShownProfile::of(p),
+                }
+                .entity()
+            }),
+            received_entity: received.map(|r| Held::ContactRequest(r.clone()).entity()),
+            sent_provenance: sent.map(|r| SentProvenance {
+                current: Held::SentRequest(r.clone()).entity(),
+                legacy: (r.sender_id == owner && r.recipient_id == contact)
+                    .then(|| Held::ContactRequest(r.clone()).entity()),
+            }),
             payments: Vec::new(),
         }
     };
@@ -243,22 +252,18 @@ pub(super) fn owner_contacts(
     // Lowest precedence first: a later state of the same contact replaces it.
     let mut entries: BTreeMap<Identifier, Entry> = BTreeMap::new();
     for (recipient, request) in dp.sent_contact_requests() {
-        let e = Entry {
-            outgoing: Some(request.into()),
-            ..entry(*recipient, Relation::PendingOutgoing, &[request], &[])
-        };
+        let e = entry(*recipient, Relation::PendingOutgoing, Some(request), None);
         entries.insert(*recipient, e);
     }
     for (sender, request) in dp.incoming_contact_requests() {
         let e = Entry {
-            incoming: Some(request.into()),
             setup_pending: queued(sender, &[PendingContactCryptoKind::AutoAccept]),
-            ..entry(*sender, Relation::PendingIncoming, &[], &[request])
+            ..entry(*sender, Relation::PendingIncoming, None, Some(request))
         };
         entries.insert(*sender, e);
     }
     for sender in dp.ignored_senders() {
-        entries.insert(*sender, entry(*sender, Relation::Ignored, &[], &[]));
+        entries.insert(*sender, entry(*sender, Relation::Ignored, None, None));
     }
     for (contact, c) in dp.established_contacts() {
         // As the library sees it: it builds the paying account when it is
@@ -277,14 +282,12 @@ pub(super) fn owner_contacts(
         let e = Entry {
             channel,
             setup_pending: channel == ChannelState::SetupPending,
-            outgoing: Some((&c.outgoing_request).into()),
-            incoming: Some((&c.incoming_request).into()),
             private: PrivateDetails::from(c),
             ..entry(
                 *contact,
                 Relation::Contact,
-                &[&c.outgoing_request],
-                &[&c.incoming_request],
+                Some(&c.outgoing_request),
+                Some(&c.incoming_request),
             )
         };
         entries.insert(*contact, e);
@@ -310,8 +313,7 @@ pub(super) fn owner_contacts(
 pub(super) struct Join<'a> {
     /// The contact's username, when fetched.
     pub(super) username: &'a dyn Fn(&Identifier) -> Option<String>,
-    /// `Provenance::is_unverified`.
-    pub(super) unverified: &'a dyn Fn(&Entity) -> bool,
+    pub(super) provenance: Option<&'a Provenance>,
     /// When a transaction happened, UNIX seconds.
     pub(super) tx_time: &'a dyn Fn(&Txid) -> Option<u64>,
     /// What `dp_contact_info` records of the owner's details of a contact
@@ -338,10 +340,18 @@ impl Entry {
     /// Whether anything the row shows (`username` included) or rests on is
     /// unverified.
     fn unverified(&self, username: Option<&str>, join: &Join) -> bool {
+        let Some(provenance) = join.provenance else {
+            return false;
+        };
         let label = username.map(|name| Held::label(name, self.contact).entity());
-        (self.entities.iter())
+        self.profile_entity
+            .iter()
+            .chain(&self.received_entity)
             .chain(&label)
-            .any(|e| (join.unverified)(e))
+            .any(|e| provenance.is_unverified(e))
+            || self.sent_provenance.as_ref().is_some_and(|sent| {
+                provenance.is_unverified_with_legacy(&sent.current, sent.legacy.as_ref())
+            })
     }
 
     pub(super) fn summary(&self, join: &Join) -> ContactSummary {
@@ -679,7 +689,6 @@ impl NetworkSession {
         }
         let provenance = self.live().map_err(PlatformError::from)?.provenance;
         let names = &self.platform.contacts.names;
-        let unverified = |e: &Entity| provenance.is_unverified(e);
         // Block times only (DEC-114): an unconfirmed payment has none yet.
         let tx_time = |txid: &Txid| match self.hub.history.get(&id, txid)?.context {
             TransactionContext::InBlock(b) | TransactionContext::InChainLockedBlock(b) => {
@@ -695,7 +704,7 @@ impl NetworkSession {
         let published = |contact: &Identifier| digests.get(id, &owner, contact);
         let join = Join {
             username: &username,
-            unverified: &unverified,
+            provenance: Some(&provenance),
             tx_time: &tx_time,
             published: &published,
         };

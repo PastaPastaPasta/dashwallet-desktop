@@ -155,15 +155,11 @@ trusts yours, and only the fingerprint would then tell a candidate's signature f
 ### 4. Windows: the YubiKey stays where it is (10 minutes, once)
 
 CI holds nothing for Windows. A code-signing key issued today must live in certified hardware, so the installer is
-signed on the YubiKey as in [`RC-SIGNING.md`](RC-SIGNING.md), and CI takes that signature from the
-detached-signatures repository. Three things from that file, each done once:
+signed on the YubiKey as in [`RC-SIGNING.md`](RC-SIGNING.md), and CI takes that signature from this repository's
+branch `detached-sigs/<tag>`. Two things from that file, each done once:
 
 - the tools and the YubiKey's PKCS#11 details ([section 2](RC-SIGNING.md#2-one-time-setup-on-the-signers-mac),
   "Tools" and "YubiKey PIV");
-- the public repository `PastaPastaPasta/dashwallet-detached-sigs`
-  ([the signer's checklist](RC-SIGNING.md#the-signers-checklist), item b). It must be public, because the signing
-  job fetches it with no token, and it needs a `main` branch:
-  `gh repo create PastaPastaPasta/dashwallet-detached-sigs --public --add-readme --description "Detached release signatures for DashPay Desktop"`;
 - the certificate's SHA-256 for step 5, the `WIN_LEAF` line of that checklist's item a.
 
 ### 5. Pin the public identities (one pull request to `main`, before the tag)
@@ -197,7 +193,7 @@ detached-signatures repository. Three things from that file, each done once:
    PIV PIN:
 
    ```sh
-   export REPO=PastaPastaPasta/dashwallet-desktop TAG=v1.0.0-rc.2 VERSION=1.0.0-rc.2
+   export REPO=PastaPastaPasta/dashwallet-desktop TAG=v1.0.0-rc.2 VERSION=1.0.0-rc.2 PGP_FPR=<release key's 40-hex fingerprint>
    export YKCS11="$(brew --prefix yubico-piv-tool)/lib/libykcs11.dylib"
    cd ~/src/dashwallet-desktop && git fetch origin --tags && git checkout --detach "$TAG"
    export TAG_SHA=$(git rev-parse "$TAG^{commit}")
@@ -207,20 +203,16 @@ detached-signatures repository. Three things from that file, each done once:
      --unsigned-dir "$WORK/unsigned" --sigs-dir "$WORK/sigs" &&
    ci/release/sign-windows.sh --version "$VERSION" --unsigned-dir "$WORK/unsigned" --sigs-dir "$WORK/sigs" --out-dir "$WORK/out" \
      --pkcs11-module "$YKCS11" --pkcs11-cert "pkcs11:id=%02;type=cert" --pkcs11-key "pkcs11:id=%02;type=private" \
-     --chain "$HOME/certs/dashcore-win-chain.pem" --tsa "http://timestamp.digicert.com" &&
-   { [ -d ~/src/dashwallet-detached-sigs ] || git clone https://github.com/PastaPastaPasta/dashwallet-detached-sigs ~/src/dashwallet-detached-sigs; } &&
-   cd ~/src/dashwallet-detached-sigs && git fetch origin &&
-     { git checkout -B "$TAG" "origin/$TAG" 2>/dev/null || git checkout -B "$TAG" origin/main; } &&
-     rm -rf "./$TAG" && mkdir "$TAG" && cp -R "$WORK/sigs/." "$TAG/" &&
-     git add "$TAG" && git commit -S -m "Add the Windows signature for $TAG" && git push origin "refs/heads/$TAG" &&
-     export SIGS_COMMIT=$(git rev-parse HEAD) && echo "$SIGS_COMMIT"
+     --chain docs/release/windows-chain.pem --tsa "http://timestamp.digicert.com" &&
+   SIGS_COMMIT=$(ci/release/push-detached-sigs.sh --tag "$TAG" --sigs-dir "$WORK/sigs" --gpg-key "$PGP_FPR") &&
+     export SIGS_COMMIT && echo "$SIGS_COMMIT"
    ```
 
    `sign-windows.sh` prints `Timestamp Server Signature verification: ok`, `Signature verification: ok` and
    `Succeeded`, then `sign-windows: done`; it stops, writes no signature, and nothing after it runs, if the
    timestamp did not verify, because the workflow would refuse that signature. What is pushed is two small files, `unsigned.SHA256SUMS` and
-   `win/dashpay-desktop-1.0.0-rc.2-windows-x64-setup.exe.pem`; no binary and no key, on the branch named after the
-   tag. `SIGS_COMMIT` is the full commit hash the workflow asks for. It must be the tip of that branch when the
+   `win/dashpay-desktop-1.0.0-rc.2-windows-x64-setup.exe.pem`; no binary and no key, on this repository's branch
+   `detached-sigs/<tag>`. `SIGS_COMMIT` is the full commit hash the workflow asks for. It must be the tip of that branch when the
    job runs, so signing again for the same tag (which adds a commit there) means dispatching with the new hash.
 3. Rehearse. This signs for real and verifies everything, then stops before attesting and publishing:
 

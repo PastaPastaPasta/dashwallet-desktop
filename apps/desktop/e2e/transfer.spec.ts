@@ -576,3 +576,16 @@ test.describe("Transfer quotes", () => {
     await expect(page.getByTestId("shielded-send")).toBeEnabled();
   });
 });
+
+
+test("Transfer lists CoinJoin as a separate source and reviews its move to Core", async ({ page }) => {
+  await open(page, "coinjoin-move");
+  await openTransfer(page, "shieldedToCore");
+  await page.getByTestId("transfer-from").click();
+  await expect(page.getByTestId("transfer-picker-core")).toContainText("30.19698287 tDASH");
+  await expect(page.getByTestId("transfer-picker-mixed")).toContainText("0.30000300 tDASH");
+  await page.getByTestId("transfer-picker-mixed").click();
+  await expect(page.getByTestId("transfer-from")).toHaveAttribute("data-pool", "mixed");
+  await page.getByTestId("transfer-continue").click();
+  await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-step", "confirm");
+});

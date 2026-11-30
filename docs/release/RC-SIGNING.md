@@ -27,18 +27,9 @@ account. Do (a) to (c) before the candidate's tag; (d) is the cut itself. The re
   ```
 
   The jq checks in [Public identity values](#public-identity-values-the-signer-fills-in) each print `true`.
-- [ ] **b. Create the detached-signatures repository** `PastaPastaPasta/dashwallet-detached-sigs`. It must be public,
-  because `release-publish-signed.yml` fetches it anonymously, and it needs a `main` branch:
-
-  ```sh
-  gh repo create PastaPastaPasta/dashwallet-detached-sigs --public --add-readme \
-    --description "Detached release signatures for DashPay Desktop"
-  gh repo edit PastaPastaPasta/dashwallet-detached-sigs --enable-issues=false --enable-wiki=false --enable-projects=false
-  gh api repos/PastaPastaPasta/dashwallet-detached-sigs --jq .default_branch    # expect: main
-  ```
-
-  Or on github.com: **+ ▸ New repository**, name `dashwallet-detached-sigs`, **Public**, tick **Add a README**,
-  **Create repository**; then **Settings ▸ General ▸ Features**, untick Issues, Wikis and Projects.
+- [ ] **b. Nothing to create for the detached signatures.** They are stored in this repository, on the branch
+  `detached-sigs/<tag>`, by `ci/release/push-detached-sigs.sh` (section 5). Optionally protect those branches
+  against deletion and rewrites ([`SIGNER-CHECKLIST-1.0.md`](SIGNER-CHECKLIST-1.0.md) A4).
 - [ ] **c. Opt candidates in to signing** before the tag is pushed:
   `gh variable set DW_SIGN_RC --body 1 --repo PastaPastaPasta/dashwallet-desktop`. Or on github.com:
   **dashwallet-desktop ▸ Settings ▸ Secrets and variables ▸ Actions ▸ Variables ▸ New repository variable**, name
@@ -59,7 +50,8 @@ GitHub: delete both, and add yourself under **Required reviewers**. The candidat
 The release signer signs a release candidate `vX.Y.Z-rc.N` on their own Mac, the same way as a stable release
 ([`SIGNING.md`](SIGNING.md), the Dash Core detached-signatures model). CI builds and attests the unsigned files. The
 signer signs them locally with Dash Core's Apple Developer ID, the Windows code-signing certificate on their
-YubiKey, and their PGP key, then commits the small detached signatures to the detached-signatures repository.
+YubiKey, and their PGP key, then commits the small detached signatures to this repository's branch
+`detached-sigs/<tag>`.
 `release-publish-signed.yml` re-attaches them to CI's exact bytes, verifies every signature against the
 identities pinned in this repository, attests the result and publishes the candidate. No key, certificate, PIN or
 password goes into GitHub Actions, and no agent handles any of them.
@@ -127,10 +119,6 @@ lands by pull request before the tag.
 
 Once, in GitHub (the signer, with admin rights on the repository):
 
-- [ ] Create the public detached-signatures repository (`release-publish-signed.yml` fetches it anonymously over
-      HTTPS):
-      `gh repo create PastaPastaPasta/dashwallet-detached-sigs --public --add-readme --description "Detached release signatures for DashPay Desktop"`
-      (the [signer's checklist](#the-signers-checklist), item b, has the settings)
 - [ ] Environment `release` (Settings ▸ Environments): **zero secrets**, deployment rule limited to tags `v*` (this
       covers `-rc.N`), the signer as required reviewer. If `TAURI_SIGNING_*`, `APPLE_*`, `AZURE_*` or `RELEASE_PGP_*`
       secrets are still there from before #780, delete them ([`SIGNING.md`](SIGNING.md) item 6). Neither workflow
@@ -423,7 +411,7 @@ one.
 
 ## 5. Store the detached signatures
 
-Credential: push access to `PastaPastaPasta/dashwallet-detached-sigs`.
+Credential: push access to this repository (the branch `detached-sigs/<tag>`).
 
 `$SIGS` now holds only small files, and no binaries:
 
@@ -440,13 +428,13 @@ SHA256SUMS.asc
 ```
 
 ```sh
-git clone https://github.com/PastaPastaPasta/dashwallet-detached-sigs ~/src/dashwallet-detached-sigs 2>/dev/null || true
-cd ~/src/dashwallet-detached-sigs && git fetch origin && git checkout -B "$TAG" origin/main
-rm -rf "./$TAG" && mkdir "$TAG" && cp -R "$SIGS/." "$TAG/"
-git add "$TAG" && git commit -S -m "Add detached signatures for $TAG" && git push origin "$TAG"
-export SIGS_COMMIT=$(git rev-parse HEAD) && echo "$SIGS_COMMIT"
-cd ~/src/dashwallet-desktop
+SIGS_COMMIT=$(ci/release/push-detached-sigs.sh --tag "$TAG" --sigs-dir "$SIGS" --gpg-key "$PGP_FPR") &&
+  export SIGS_COMMIT && echo "$SIGS_COMMIT"
 ```
+
+The script refuses anything but these signature files. It commits them under `$TAG/` on `detached-sigs/$TAG`; the
+first commit has no parent and no `.github/`, so the push starts no workflow. It pushes without force and prints
+only the commit's hash.
 
 ## 6. Publish: verify, attach, attest (`release-publish-signed.yml`)
 
@@ -463,8 +451,7 @@ Rehearse first (`dry_run=true`). It runs every verification on `macos-15` and st
 
 ```sh
 gh workflow run release-publish-signed.yml --repo "$REPO" --ref "$TAG" \
-  -f tag="$TAG" -f release_run_id="$RUN_ID" \
-  -f sigs_repo=PastaPastaPasta/dashwallet-detached-sigs -f sigs_ref="$SIGS_COMMIT" -f dry_run=true
+  -f tag="$TAG" -f release_run_id="$RUN_ID" -f sigs_ref="$SIGS_COMMIT" -f dry_run=true
 sleep 15; gh run list --repo "$REPO" --workflow release-publish-signed.yml --event workflow_dispatch --limit 3
 gh run watch "<the newest run's ID from the list above>" --repo "$REPO" --exit-status
 ```
@@ -478,8 +465,7 @@ Then publish (the same command without `dry_run`):
 
 ```sh
 gh workflow run release-publish-signed.yml --repo "$REPO" --ref "$TAG" \
-  -f tag="$TAG" -f release_run_id="$RUN_ID" \
-  -f sigs_repo=PastaPastaPasta/dashwallet-detached-sigs -f sigs_ref="$SIGS_COMMIT"
+  -f tag="$TAG" -f release_run_id="$RUN_ID" -f sigs_ref="$SIGS_COMMIT"
 ```
 
 The workflow checks that the tag is on `main` and that the run built it. It verifies every unsigned input's

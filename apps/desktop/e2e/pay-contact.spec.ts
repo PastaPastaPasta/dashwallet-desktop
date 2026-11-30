@@ -65,10 +65,11 @@ test("PAY-MIX Available and the over-balance refusal follow the coin source here
   await expect(page.getByTestId("pay-problem")).toHaveText(reason);
   await expect(page.getByTestId("pay-continue")).toBeDisabled();
   expect(await seriousAxeViolations(page)).toEqual([]);
-  await page.getByTestId("pay-advanced").locator("summary").click();
-  await page.getByTestId("coin-choice-mixed").check();
+  await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.10000100 tDASH");
+  await page.getByTestId("pay-from-mixed").getByRole("radio").check();
   await page.getByTestId("pay-amount").fill("0.05");
   await expect(page.getByText("Available (fully mixed): 0.10000100 tDASH")).toBeVisible();
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
   expect(errors).toEqual([]);
 });
 

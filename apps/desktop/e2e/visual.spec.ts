@@ -1861,3 +1861,30 @@ for (const theme of THEMES) {
     });
   }
 }
+
+for (const theme of THEMES) {
+  test(`visual home mixed and mixing ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("coinjoin-mixing", theme));
+    await expect(page.getByTestId("breakdown-mixed")).toContainText("Mixing");
+    await shoot(page, "home-mixed-mixing", theme);
+    await page.getByTestId("coinjoin-card-action").click();
+    await page.getByTestId("coinjoin-stop-confirm").click();
+    await expect(page.getByTestId("breakdown-mixed")).not.toContainText("Mixing");
+    await shoot(page, "home-mixed-stopped", theme);
+  });
+
+  test(`visual pay and transfer mixed sources ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("coinjoin-move", theme));
+    await page.getByTestId("shortcut-send").click();
+    const from = page.getByTestId("pay-from");
+    await expect(from.getByTestId("pay-from-mixed-balance")).toHaveText("0.30000300 tDASH");
+    await from.getByTestId("pay-from-mixed").getByRole("radio").check();
+    await fontsReady(page);
+    await expect(from).toHaveScreenshot(`${theme}-pay-mixed-sources.png`, SHOT);
+    await page.getByTestId("sidebar-home").click();
+    await openTransfer(page, "shieldedToCore");
+    await page.getByTestId("transfer-from").click();
+    await expect(page.getByTestId("transfer-picker-mixed")).toBeVisible();
+    await shoot(page, "transfer-mixed-sources", theme);
+  });
+}
