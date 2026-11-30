@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { seedExplainerDismissed } from "./coinjoin";
 import { authorize, fixtureUrl, openToolsTab, THEMES, trackPageErrors, type Theme } from "./helpers";
 import { checkArea, PSEUDO } from "./pseudo";
 
@@ -10,6 +11,7 @@ import { checkArea, PSEUDO } from "./pseudo";
 // reach them.
 
 async function openHome(page: Page, scenario: string, theme: Theme, lang: string) {
+  await seedExplainerDismissed(page);
   await page.goto(fixtureUrl(scenario, theme, `&lang=${lang}`));
   await page.getByTestId("toolbar").waitFor();
 }

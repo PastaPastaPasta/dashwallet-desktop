@@ -31,6 +31,8 @@ import { Avatar } from "../contacts/Avatar";
 import { useActionToast } from "../contacts/afterAction";
 import { targetTitle } from "./CoinControl";
 import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText, type Payee } from "./contact";
+import { identityShortfall } from "../../dashpay/topup";
+import { IdentityTopUp } from "../dashpay/TopUpSheet";
 import {
   acceptAndPayValue,
   authRefusal,
@@ -104,6 +106,7 @@ export function ConfirmSheet({
 }) {
   const t = useT();
   const b = useBackend();
+  const [shortfall, setShortfall] = useState<bigint | null>(null);
   const shown = useDisplay(network);
   const { chain, amountUnit } = shown;
   const lock = useLockStatus();
@@ -121,8 +124,12 @@ export function ConfirmSheet({
   const [passphrase, setPassphrase] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  /** A contact payment's prepare is out: it waits, up to a minute, for the contact's data to be
-   * checked (H-09). */
+  const [countdown, setCountdown] = useState(3);
+  useEffect(() => {
+    if (countdown <= 0) return;
+    const id = window.setTimeout(() => setCountdown((n) => n - 1), 1000);
+    return () => window.clearTimeout(id);
+  }, [countdown]);
   const [checkingContact, setCheckingContact] = useState(false);
   /** When the vault takes the next attempt (ms since epoch), as on the lock screen; null: now. */
   const [retryAt, setRetryAt] = useState<number | null>(null);
@@ -232,7 +239,7 @@ export function ConfirmSheet({
     }
   };
   const sendOnce = async () => {
-    if (!actions.send || busy || !policyKnown || !waitKnown || retryAt !== null) return;
+    if (!actions.send || busy || shortfall !== null || !policyKnown || !waitKnown || retryAt !== null || countdown > 0) return;
     if (prompt === "passphrase" && passphrase === "") {
       setError(t("pay.confirm.needPassphrase"));
       return;
@@ -277,6 +284,13 @@ export function ConfirmSheet({
         });
       } catch (e) {
         if (e instanceof AcceptFailed && e.stage === "authorize") return refused(e.cause);
+        const missing = e instanceof AcceptFailed && e.stage === "accept" ? identityShortfall(e.cause) : null;
+        if (missing !== null && mounted.current) {
+          attempt.release();
+          setBusy(false);
+          setShortfall(missing);
+          return;
+        }
         const text = acceptFailedText(e instanceof AcceptFailed ? e.cause : e);
         toast({ kind: "accept", contact: contact.payee.contact, ok: false, text }, true);
         attempt.outcome({ kind: "failed", text });
@@ -588,12 +602,28 @@ export function ConfirmSheet({
             </DashButton>
           )}
           {actions.send && (
-            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" disabled={busy || !policyKnown || !waitKnown || retryAt !== null} why={busy ? null : retryAt !== null ? t("pay.confirm.waitMoment") : t("pay.confirm.checkingNetwork")}>
-              {busy ? (checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending")) : contact?.acceptsToo ? t("pay.confirm.acceptAndPay") : t("pay.confirm.send")}
+            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" disabled={busy || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
+              {busy
+                ? (checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending"))
+                : contact?.acceptsToo
+                  ? countdown > 0 ? t("pay.confirm.acceptAndPayCountdown", { secs: String(countdown) }) : t("pay.confirm.acceptAndPay")
+                  : countdown > 0 ? t("pay.confirm.sendCountdown", { secs: String(countdown) }) : t("pay.confirm.send")}
             </DashButton>
           )}
         </div>
       </form>
+      {contact?.acceptsToo && shortfall !== null && (
+        <IdentityTopUp
+          walletId={walletId}
+          identity={contact.identity}
+          network={network}
+          shortfall={shortfall}
+          onClose={(applied) => {
+            setShortfall(null);
+            if (applied) onCancel();
+          }}
+        />
+      )}
     </Sheet>
   );
 }

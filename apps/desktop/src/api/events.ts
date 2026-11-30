@@ -18,7 +18,8 @@ import { onTopUpSettled } from "../dashpay/topup";
 import { onWithdrawSettled } from "../dashpay/withdraw";
 import { HeldNews } from "../payments/heldNews";
 import { announceReceived, forgetReceived, LOOKUP_TIMEOUT_MS, sealReceived } from "../payments/received";
-import { onMoveSettled } from "../platform/move";
+import { recordPlatformFundProgress } from "../platform/fund";
+import { onMoveSettled, recordPlatformWithdrawalProgress } from "../platform/move";
 import { onRecoverySettled } from "../recovery/model";
 import { moveEventsOverflowed, onShieldedSettled, recordMoveProgress } from "../shielded/flow";
 import { closeWalletGate, confirmLockState, disposeConfirm, followLockStatus, lockStateChanged, subscribeWalletGate, walletGateClosed } from "./lockGate";
@@ -226,6 +227,8 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     if (ofOtherNetwork(event, network)) return;
     if (event.kind === "moveProgress") {
       recordMoveProgress(event);
+      recordPlatformFundProgress(event);
+      recordPlatformWithdrawalProgress(event);
       return;
     }
     if (event.kind === "appConnectProgress") {

@@ -195,6 +195,15 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.app_connect_list",
     "DashPay.app_connect_disconnect_quote",
     "DashPay.app_connect_disconnect",
+    // #1386: marketplace browse.
+    "DashPay.search_marketplace_names",
+    "DashPay.marketplace_name_state",
+    "DashPay.marketplace_name_history",
+    // #1386: marketplace trade.
+    "DashPay.set_name_price",
+    "DashPay.delist_name",
+    "DashPay.purchase_name",
+    "DashPay.transfer_name",
 ];
 
 /// The facade's files in `src/platform/` (m4-dashpay-engine.md §0). A new
@@ -208,6 +217,7 @@ const FACADE: &[&str] = &[
     "flows.rs",
     "identity.rs",
     "invitations.rs",
+    "marketplace.rs",
     "names.rs",
     "notifications.rs",
     "payments.rs",
@@ -1569,6 +1579,24 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             assert_eq!(found.unwrap_err().code(), "wallet_not_found");
         }
 
+        // #1386 marketplace browse: an unknown wallet is refused.
+        for refused in [
+            dp.search_marketplace_names(s(), 10, None).await.map(drop),
+            dp.marketplace_name_state(s()).await.map(drop),
+            dp.marketplace_name_history(s()).await.map(drop),
+        ] {
+            assert_eq!(refused.unwrap_err().code(), "wallet_not_found");
+        }
+        // #1386 marketplace trade: a bad identity is refused before the wallet.
+        for refused in [
+            dp.set_name_price(s(), s(), 1, s()).await.map(drop),
+            dp.delist_name(s(), s(), s()).await.map(drop),
+            dp.purchase_name(s(), s(), 1, s()).await.map(drop),
+            dp.transfer_name(s(), s(), s(), s()).await.map(drop),
+        ] {
+            assert_eq!(refused.unwrap_err().code(), "invalid_argument");
+        }
+
         // DP2-02's calls are implemented: an unknown wallet is refused.
         for refused in [
             dp.eligibility(s(), s()).await.map(drop),
@@ -1700,7 +1728,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.platform_activity().await.map(drop),
             dp.sync_platform_addresses().await.map(drop),
             dp.move_to_core_quote(WithdrawAmount::All).await.map(drop),
-            dp.move_to_core(WithdrawAmount::All, s(), None, s())
+            dp.move_to_core(WithdrawAmount::All, s(), None, s(), None)
                 .await
                 .map(drop),
             dp.platform_cancel_quote(s()).await.map(drop),

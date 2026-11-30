@@ -249,6 +249,8 @@ import type { IdentityRefresh } from "./generated/IdentityRefresh";
 import type { ProjectLinkName } from "./generated/ProjectLinkName";
 import type { ProtocolCompatibility } from "./generated/ProtocolCompatibility";
 import type { RecentNotice } from "./generated/RecentNotice";
+import type { MarketplaceName } from "./generated/MarketplaceName";
+import type { MarketplaceHistoryEvent } from "./generated/MarketplaceHistoryEvent";
 
 export interface Backend {
   readonly kind: "tauri" | "fixture";
@@ -344,7 +346,7 @@ export interface Backend {
   platformMoveToCoreQuote(walletId: string, amount: WithdrawAmount): Promise<MoveToCoreQuote>;
   /** Moves the Platform addresses' credits to `to`, one of the wallet's own receive addresses (the
    * quote's), under `grant`; `exitOf` is the quote's, the held record this move is the exit of. */
-  platformMoveToCore(walletId: string, amount: WithdrawAmount, to: string, exitOf: string | null, grant: string): Promise<MoveToCoreOutcome>;
+  platformMoveToCore(walletId: string, amount: WithdrawAmount, to: string, exitOf: string | null, grant: string, progressId?: number): Promise<MoveToCoreOutcome>;
   /** Reads the Platform addresses from the network now (`platform_addresses_sync`). */
   platformAddressesSync(walletId: string): Promise<PlatformAddressBalance>;
   /** The payment account's lowest unused Platform address (`platform_receive_address`), bech32m. */
@@ -363,11 +365,11 @@ export interface Backend {
   /** What "Add from Dash wallet" of `duffs` costs and adds (`platform_fund_quote`). */
   platformFundQuote(walletId: string, amount: FundAmount): Promise<PlatformFundQuote>;
   /** Locks `duffs` of the Dash wallet and funds the wallet's Platform receive address under `grant` (`platform_fund`). */
-  platformFund(walletId: string, amount: FundAmount, grant: string): Promise<PlatformFundOutcome>;
+  platformFund(walletId: string, amount: FundAmount, grant: string, progressId?: number): Promise<PlatformFundOutcome>;
   /** The locks not yet applied (`pending_platform_funds`); `null` while dw-app has no such command. */
   pendingPlatformFunds(walletId: string): Promise<PendingPlatformFund[] | null>;
   /** Applies a pending lock (`resume_platform_fund`). */
-  resumePlatformFund(walletId: string, txid: string, grant: string): Promise<PlatformFundOutcome>;
+  resumePlatformFund(walletId: string, txid: string, grant: string, progressId?: number): Promise<PlatformFundOutcome>;
   syncStatus(): Promise<SyncStatus>;
   /** Height up to which this wallet's compact filters were scanned; `null` when it has no scan state. */
   walletScanHeight(walletId: string): Promise<number | null>;
@@ -588,6 +590,22 @@ export interface Backend {
   trustedQuorumsOnly(): Promise<boolean>;
   /** DPNS usernames starting with `prefix` (DP2-03). */
   searchUsers(walletId: string, prefix: string, limit: number): Promise<UserHit[]>;
+  // Username marketplace (browse).
+  /** DPNS names with sale state, ordered by normalized label. Empty prefix browses alphabetically. */
+  searchMarketplaceNames(walletId: string, prefix: string, limit: number, startAfter: string | null): Promise<MarketplaceName[]>;
+  /** The marketplace state of a single DPNS name. */
+  marketplaceNameState(walletId: string, name: string): Promise<MarketplaceName | null>;
+  /** The trade history of a DPNS name. */
+  marketplaceNameHistory(walletId: string, name: string): Promise<MarketplaceHistoryEvent[]>;
+  // Username marketplace (write).
+  /** List a DPNS name for sale at `price` credits (decimal string). */
+  marketplaceSetPrice(walletId: string, identity: string, name: string, price: string, grant: string): Promise<MarketplaceName>;
+  /** Remove a DPNS name from sale. */
+  marketplaceDelist(walletId: string, identity: string, name: string, grant: string): Promise<MarketplaceName>;
+  /** Purchase a DPNS name at `expectedPrice` credits (decimal string). */
+  marketplacePurchase(walletId: string, identity: string, name: string, expectedPrice: string, grant: string): Promise<MarketplaceName>;
+  /** Transfer a DPNS name to another identity. */
+  marketplaceTransfer(walletId: string, identity: string, name: string, recipient: string, grant: string): Promise<MarketplaceName>;
   // The contact pane and the bell (DP2-09).
   dashpayContact(walletId: string, identity: string, contact: string): Promise<ContactDetailInfo | null>;
   contactActivity(walletId: string, identity: string, contact: string, cursor: string | null, filter: ActivityFilterName): Promise<ContactActivityPage>;

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, trackPageErrors } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
 
 // DP2-09: the selected contact's pane on the fixture backend, whose DashPay writes check their
 // grant as the engine does (src/fixture/pane.test.ts). Tests are named by parity ID: IOS-074 (a
@@ -123,7 +123,7 @@ test("IOS-074 saves an alias and a note under a grant; Hide saves at once and mo
   expect(errors).toEqual([]);
 });
 
-test("D7 Hide keeps an alias being typed, and a refused Hide shows the saved value again", async ({ page }) => {
+test("D7 Hide keeps an alias being typed, and a short balance keeps the saved value", async ({ page }) => {
   await openContacts(page);
   await row(page, "Bob Builder").click();
   await page.getByTestId("contact-alias").fill("Bobby");
@@ -139,7 +139,8 @@ test("D7 Hide keeps an alias being typed, and a refused Hide shows the saved val
   await row(page, "Bob Builder").click();
   await page.getByTestId("contact-hide").check();
   await authorize(page);
-  await expect(page.getByTestId("toast-alert-text")).toHaveText("Your Platform balance is too low. Top it up and try again.");
+  await expect(page.getByTestId("topup-quote")).toBeVisible();
+  await page.getByTestId("topup-back").click();
   await expect(page.getByTestId("contact-hide")).not.toBeChecked();
 });
 
@@ -178,20 +179,33 @@ test("AND-093 a contact without payments says so", async ({ page }) => {
 });
 
 test("IOS-072 D10 without DashPay keys the banner offers Enable with its fee, and Accept waits for it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
   const errors = await openContacts(page, "dashpay-no-keys");
   const banner = page.getByTestId("contacts-enable-banner");
   await expect(banner).toContainText("Enable DashPay");
   await expect(page.getByTestId("contacts-enable-fee")).toHaveText("0.00061331 tDASH");
   await expect(rowItem(page, "heidi").getByTestId("contact-row-accept")).toBeDisabled();
   await row(page, "heidi").click();
-  await expect(page.getByTestId("contact-accept")).toBeDisabled();
+  const accept = page.getByTestId("contact-accept");
+  await expect(accept).toBeDisabled();
   await expect(page.getByTestId("contact-pane-note")).toHaveText("Enable DashPay first.");
+  await fontsReady(page);
+  const contacts = page.getByTestId("page-contacts");
+  await contacts.evaluate((el) => { el.scrollTop = 72; });
+  await expect.poll(() => contacts.evaluate((el) => el.scrollTop)).toBe(72);
+  const search = page.getByTestId("contacts-search").getByRole("searchbox");
+  const controls = [search, page.getByTestId("contacts-sort"), row(page, "heidi"), accept];
+  const boxes = () => Promise.all(controls.map((control) => control.boundingBox()));
+  const before = await boxes();
+  for (const box of before) expect(box).not.toBeNull();
 
   await page.getByTestId("contacts-enable").click();
   await authorize(page);
   await expect(page.locator(".toast")).toHaveText("DashPay is enabled.");
   await expect(banner).toHaveCount(0);
-  await expect(page.getByTestId("contact-accept")).toBeEnabled();
+  await expect(accept).toBeEnabled();
+  await expect(search).toBeFocused();
+  expect(await boxes()).toEqual(before);
   expect(errors).toEqual([]);
 });
 
@@ -199,12 +213,13 @@ test("D4 a refused accept stays in an alert until dismissed; a toast shows under
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => undefined } });
   });
-  await openContacts(page, "dashpay-low-credits");
+  await openContacts(page);
+  await page.evaluate(() => window.__dwFixture!.fail("dashpay_accept_request", "artifact"));
   await row(page, "heidi").click();
   await page.getByTestId("contact-accept").click();
   await authorize(page);
   const alert = page.getByTestId("toast-alert");
-  const why = "Your Platform balance is too low. Top it up and try again.";
+  const why = "Dash Platform did not confirm this change. It may already have gone through, so check before trying again.";
   await expect(page.getByTestId("toast-alert-text")).toHaveText(why);
   await expect(alert).toHaveAttribute("role", "alert");
   await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);

@@ -165,9 +165,31 @@ export const dashpay = {
     /** As `shortfallBoth` in discreet mode, which shows the price but no balance. */
     shortfallBothDiscreet: "You need at least {amount} to create a username. Neither your Dash wallet nor your Shielded balance has enough.",
     create: "Create username",
+    mixFirst: {
+      title: "Mix Dash First",
+      message: "CoinJoin makes your wallet activity harder to trace. You can start mixing now and come back later. Paying from your Dash wallet links the registration payment to your username.",
+      continue: "Continue without mixing",
+      start: "Start mixing",
+    },
     watchOnly: "A watch-only wallet cannot join DashPay. Restore the wallet from its recovery phrase to join.",
     joinedAs: "You have joined DashPay as {username}.",
     joined: "You have joined DashPay.",
+    shieldedReadiness: {
+      title: "Private funding readiness",
+      ready: "Shielded funds are ready to pay for this identity.",
+      waiting: "Shielded funds need a little more preparation before they can pay for this identity.",
+      poolNotes: "{notes} / {required} Shielded notes",
+      checks: {
+        poolActive: { title: "Shielded pool", ready: "Available", notReady: "Unavailable on this network" },
+        featureOn: { title: "Private registration", ready: "Supported", notReady: "Not supported on this network" },
+        denomination: { title: "Registration amount", ready: "A matching denomination is available", notReady: "Waiting for a matching denomination" },
+        balance: { title: "Shielded balance", ready: "Enough funds", notReady: "Add more Shielded funds" },
+        noUnsettledSpend: { title: "Pending spends", ready: "None pending", notReady: "Wait for the pending spend to finish" },
+        synced: { title: "Shielded sync", ready: "Up to date", notReady: "Wait for Shielded to sync" },
+        rested: { title: "Funds settled", ready: "Ready to spend", notReady: "Let the funds settle before registering" },
+        poolSize: { title: "Privacy set", ready: "Enough notes", notReady: "Wait for more Shielded notes" },
+      },
+    },
     votingLink: "What is username voting?",
     faqLink: "About DashPay",
   },
@@ -401,6 +423,7 @@ export const dashpay = {
       /** `why` is a sentence. */
       message: "{username} could not be registered. {why}",
       another: "Choose another username",
+      review: "Review username",
     },
     /** Why a name was refused for good. */
     nameFailure: {
@@ -626,6 +649,15 @@ export const dashpay = {
   /** The top-up sheet. `amount` and `min` are amounts with their unit. */
   topUp: {
     title: "Top up Platform balance",
+    shortfall: {
+      confirm: "Add funds from your Dash wallet to continue. The amount covers what your identity is short and the Platform fee.",
+      running: "Dash Platform is confirming the payment.",
+      receive: "Receive Dash",
+      continue: "Continue",
+      refresh: "Refresh quote",
+      costUnavailable: "Could not read the cost of topping up.",
+      finish: "Finish top-up",
+    },
     amount: {
       intro: "Your Platform balance pays for contact requests and profile changes.",
       custom: "Other amount",

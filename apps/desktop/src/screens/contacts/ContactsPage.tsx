@@ -37,6 +37,7 @@ import { AddContact } from "./AddContact";
 import { ContactPane } from "./ContactPane";
 import { dropDetailFocusUnless, useActionToast, useRefocus } from "./afterAction";
 import { RequestButtons } from "./RequestButtons";
+import { ContactActionTopUp } from "./RequestButton";
 import { useDisplay } from "../../format/display";
 
 /** Opens Add contact's slot (D12), in place of a selection or a link's card. */
@@ -214,7 +215,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
     toast(o, false);
     if (o?.ok) arm(c.contact, requests.indexOf(c));
   };
-  const armEnable = useRefocus(() => banner !== null, pageHeading);
+  const armEnable = useRefocus(() => banner !== null, () => searchRef.current ?? pageHeading(), { preventScroll: true });
   const enableDone = (o: ActionOutcome | null) => {
     toast(o, false);
     if (o?.ok) armEnable("enable");
@@ -376,6 +377,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
         </span>
       </VisuallyHidden>
       <GrantSheet grants={actions.grants} />
+      <ContactActionTopUp actions={actions} network={network} />
     </>
   );
 }

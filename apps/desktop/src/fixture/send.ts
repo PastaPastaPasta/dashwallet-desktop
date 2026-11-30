@@ -198,6 +198,7 @@ export function buildCoins(variant: HistoryVariant, pendingTxid?: string): Utxo[
     coinjoinDenominated: false,
     coinjoinRounds: null,
     spendable: confirmations > 0,
+    assetLockSpendable: confirmations > 0,
     excluded: null,
     pendingUnproven: false,
     ...extra,
@@ -338,6 +339,10 @@ function sourceCoins(world: World, wallet: FixtureWallet, source: CoinSource): U
 /** A coin of a funding account (BIP44, BIP32, DashPay), as against the CoinJoin account's. */
 const isSendAccount = (u: Utxo) => !u.coinjoinDenominated && u.coinjoinRounds === null;
 
+export function isAssetLockSpendable(coin: Utxo): boolean {
+  return isSendAccount(coin) && coin.spendable && !coin.userLocked && !coin.reserved && !coin.pendingUnproven && coin.excluded === null && (coin.confirmations > 0 || coin.instantLocked);
+}
+
 const isRestoredDenom = (world: World, u: Utxo) => !!world.coinjoin.restoredOutpoints?.includes(`${u.outpoint.txid}:${u.outpoint.vout}`);
 
 /** The CoinJoin rounds that make a denomination fully mixed (the engine's default target). */
@@ -389,8 +394,6 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
     if (r.amount <= 0 || r.amount > MAX_MONEY) throw fail("send.invalid_amount", "invalid amount", { kind: "recipient", index });
     if (r.amount < DUST) throw fail("send.dust_amount", "dust amount", { kind: "recipient", index });
   });
-  const duplicate = d.recipients.findIndex((r, i) => d.recipients.findIndex((o) => o.address === r.address) !== i);
-  if (duplicate >= 0) throw fail("send.duplicate_address", "duplicate address", { kind: "recipient", index: duplicate });
   if (d.change.kind === "address" && classifyAddress(network, d.change.address).kind !== "core")
     throw fail("send.invalid_change_address", "invalid change address");
   checkRate(d.fee);
@@ -644,6 +647,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
         label: null,
         isChange: true,
         spendable: true,
+        assetLockSpendable: true,
         pendingUnproven: false,
       });
     const row: TxRow = {
@@ -683,12 +687,14 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
     payment_authentication: (_, { world }) => world.paymentAuth,
 
     utxos: ({ walletId, filter }, { world }) =>
-      wallet(world, walletId).coins.filter(
-        (u) =>
-          (filter.includeLocked || !u.userLocked) &&
-          (!filter.fullyMixedOnly || isFullyMixed(u)) &&
-          (filter.minConfirmations === null || u.confirmations >= filter.minConfirmations),
-      ),
+      wallet(world, walletId).coins
+        .filter(
+          (u) =>
+            (filter.includeLocked || !u.userLocked) &&
+            (!filter.fullyMixedOnly || isFullyMixed(u)) &&
+            (filter.minConfirmations === null || u.confirmations >= filter.minConfirmations),
+        )
+        .map((coin) => ({ ...coin, assetLockSpendable: isAssetLockSpendable(coin) })),
     coin_selection_summary: ({ walletId, outpoints, payAmounts, fee, allChangeToFee }, { world }) => {
       checkRate(fee);
       const coins = wallet(world, walletId).coins;

@@ -418,6 +418,7 @@ test("keyboard only: pay a contact", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(passphrase).toBeFocused();
   await page.keyboard.type("demo");
+  await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
   await page.keyboard.press("Enter");
 
   // The result: a modal named for what happened, focus on its Close; Escape closes it and focus
@@ -668,18 +669,22 @@ test("keyboard only: while the wedge's OK runs after its passphrase, focus stays
   expect(errors).toEqual([]);
 });
 
-/** "Make your username private" by keyboard: the Dash wallet row checked with Space, Continue with
- * Enter; nothing is chosen until then. */
+/** "Make your username private" by keyboard: choose the Dash wallet and continue. */
 async function dashWalletByKeyboard(page: Page) {
   const core = page.getByTestId("pay-with-core").getByRole("radio");
-  await expect(page.getByTestId("registration-next")).toBeDisabled();
-  // One Tab stop for the group, its first row (Shielded when it can pay); the arrows choose.
   const radios = page.getByTestId("registration-pay-with").getByRole("radio");
   await tabTo(page, radios.first());
   await page.keyboard.press((await radios.count()) > 1 ? "ArrowDown" : "Space");
   await expect(core).toBeChecked();
   await expect(core).toBeFocused();
   await page.keyboard.press("Enter");
+  const proceed = page.getByTestId("mix-dash-first-continue");
+  await expect(proceed.or(page.getByTestId("registration-name-field"))).toBeVisible();
+  if (await proceed.isVisible()) {
+    await checkModal(page, page.getByTestId("mix-dash-first"), "Mix Dash First");
+    await tabTo(page, proceed);
+    await page.keyboard.press("Enter");
+  }
 }
 
 /** Registers "alice-77" with the keyboard from `dashpay-no-identity`: the progress screen, its
@@ -923,6 +928,7 @@ test("keyboard only: while a contact payment is sent, Confirm payment keeps focu
   // The network holds the broadcast, as a slow one would. Enter disables the passphrase field
   // while the payment is authorized, prepared and broadcast: the dialog itself keeps the focus.
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("draft_broadcast"));
+  await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
   await page.keyboard.press("Enter");
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("draft_broadcast"))).toBe(true);
   const confirm = page.getByTestId("pay-confirm");

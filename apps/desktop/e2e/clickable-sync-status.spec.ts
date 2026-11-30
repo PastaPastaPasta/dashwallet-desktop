@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
+import { continueWithoutMixing } from "./dashpay";
 import { fixtureUrl, THEMES, trackPageErrors } from "./helpers";
 
 for (const theme of THEMES) {
@@ -160,8 +161,7 @@ for (const theme of THEMES) {
     await expect(payWith).toBeVisible();
     await expect(payWith).not.toHaveAttribute("data-kind", "loading");
     await expect(page.getByTestId("registration-confirm")).toHaveCount(0);
-    // Nothing is preselected on the source step.
-    await expect(payWith.locator('input[type="radio"]:checked')).toHaveCount(0);
+    await expect(payWith.locator('[data-testid="pay-with-core"] input:checked')).toHaveCount(0);
     expect(await seriousAxeViolations(page)).toEqual([]);
 
     // Back returns to the name step with the typed name preserved.
@@ -180,6 +180,7 @@ for (const theme of THEMES) {
       await page.getByTestId("pay-with-core").locator('input[type="radio"]').check();
       await page.getByTestId("registration-next").click();
     }
+    await continueWithoutMixing(page);
     await expect(page.getByTestId("registration-name")).toBeVisible();
     await expect(field).toHaveValue("alice-77");
     await expect(page.getByTestId("registration-back")).toBeVisible();
@@ -192,6 +193,7 @@ for (const theme of THEMES) {
     } else {
       await page.getByTestId("registration-next").click();
     }
+    await continueWithoutMixing(page);
     await expect(page.getByTestId("registration-name")).toBeVisible();
     await next.click();
     await expect(page.getByTestId("registration-confirm")).toBeVisible();

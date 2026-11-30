@@ -10,15 +10,18 @@ import { myQr } from "../../contacts/add";
 import { useMyUserLink } from "../../contacts/queries";
 import { CLAIM_COPY, claimErrorText } from "../../dashpay/claim";
 import { DashButton } from "../../components/basics";
-import { Sheet } from "../../components/sheet";
+import { Sheet, useLayeredSheet } from "../../components/sheet";
 import { useBackend, usePoolBalances } from "../../api/queries";
-import { PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow } from "../../dashpay/payWith";
+import { MAINNET_SOURCES, PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow } from "../../dashpay/payWith";
 import { timeText } from "../../fiat/rates";
 import { known } from "../../format/homeBalance";
 import { useInstantChecks, useLabelQuote, useNameChecks, useNameCredits, usePlatformSource, useShieldedReadiness, useUsernameCheck, useUsernameQuote } from "../../dashpay/queries";
 import { instantCheck, suggest } from "../../dashpay/instantName";
 import { INSTANT_COPY, voteDuration } from "../../dashpay/instantOffer";
 import type { NetworkKind } from "../../api/generated/NetworkKind";
+import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import { hasCode } from "../../api/backend";
+import { identityShortfall } from "../../dashpay/topup";
 import {
   availabilityLine,
   canChoose,
@@ -40,6 +43,7 @@ import { navigate } from "../../app/ui";
 import { transferFor } from "../../transfer/model";
 import { VotingInfoSheet } from "./AboutDashPay";
 import { ShareSheet } from "./ShareSheet";
+import { IdentityTopUp } from "./TopUpSheet";
 import { WelcomeSteps } from "./Welcome";
 
 export function StepHeader({ n, step, title, id }: { n: 1 | 2; step: string; title: string; id: string }) {
@@ -155,6 +159,14 @@ function InstantStep({ wiz, walletId }: { wiz: RegistrationWizard; walletId: str
 function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkKind }) {
   useT();
   const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const focusedOnEntry = useRef(false);
+  const layered = useLayeredSheet();
+  useEffect(() => {
+    if (layered || focusedOnEntry.current) return;
+    focusedOnEntry.current = true;
+    if (lost()) field.current?.focus();
+  }, [layered]);
   const [votingInfo, setVotingInfo] = useState(false);
   const waitingForSync = isWaitingForSync(inputs.status);
   // The engine checks the label as given; the host trims it.
@@ -190,6 +202,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
         <label className="form-field">
           {REG_COPY.name.field}
           <input
+            ref={field}
             data-testid="registration-name-field"
             value={wiz.label}
             maxLength={MAX_LABEL}
@@ -435,7 +448,7 @@ function CostLines({
 }
 
 /** Step 2 (IOS-067): the cost in Dash (D2) from the wallet's coins, or the identity's credits (D6). */
-function ConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs }) {
+function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkInfo }) {
   useT();
   const id = useId();
   const [accepted, setAccepted] = useState(false);
@@ -450,6 +463,7 @@ function ConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
     if (!stands) void refetch();
   }, [stands, refetch]);
   const credits = useNameCredits(walletId, identity, wiz.label);
+  const shortfall = identity !== null ? identityShortfall(wiz.error) : null;
   const check = useUsernameCheck(wiz.label);
   const contested = identity !== null ? (check.data?.contested ?? false) : (quote.data?.contested ?? false);
   const block = useShieldedBlock(wiz, quote.data, inputs);
@@ -458,13 +472,18 @@ function ConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
   // for every readiness check.
   const ready =
     identity !== null
-      ? credits.data !== undefined
+      ? credits.isSuccess && !credits.isFetching && check.data?.valid === true
       : quote.data !== undefined && !quote.isError && stands && confirmModel(quote.data, inputs.amount).shortfall === null && block === null;
-  const disabled = waitingForSync || !ready || wiz.running !== null || (contested && !accepted);
-  const pay = () => {
-    if (waitingForSync) return;
-    if (identity !== null) void wiz.registerName(identity);
-    else if (quote.data) void wiz.confirm(quote.data);
+  const disabled = waitingForSync || !ready || wiz.running !== null || shortfall !== null || (contested && !accepted);
+  const pay = async () => {
+    if (disabled) return;
+    if (identity !== null && credits.data) {
+      await wiz.registerName(identity, credits.data);
+      if (hasCode(wiz.error, "platform.grant_exceeded")) {
+        setAccepted(false);
+        void credits.refetch();
+      }
+    } else if (identity === null && quote.data) void wiz.confirm(quote.data);
   };
   return (
     <section className="registration card-l1" data-testid="registration-confirm" aria-labelledby={`${id}-title`}>
@@ -489,7 +508,7 @@ function ConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
           {REG_COPY.confirm.syncWait}
         </p>
       )}
-      <ErrorLine wiz={wiz} inputs={inputs} />
+      {shortfall === null && <ErrorLine wiz={wiz} inputs={inputs} />}
       <div className="registration-actions">
         <DashButton variant="tintedGray" data-testid="registration-back" disabled={wiz.running !== null} onClick={() => wiz.back()}>
           {REG_COPY.confirm.back}
@@ -506,18 +525,33 @@ function ConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
         </DashButton>
       </div>
       {wiz.wedge !== null && quote.data && <WedgeSheet wiz={wiz} quote={quote.data} inputs={inputs} />}
+      {identity !== null && shortfall !== null && (
+        <IdentityTopUp
+          walletId={walletId}
+          identity={identity}
+          network={network}
+          shortfall={shortfall}
+          onClose={(applied) => {
+            wiz.clearError();
+            if (applied) {
+              setAccepted(false);
+              void credits.refetch();
+            }
+          }}
+        />
+      )}
     </section>
   );
 }
 
 /** One source to pick: its label, its note or balance, and why it cannot pay. */
-function SourceChoice({ id, row, note, wiz }: { id: string; row: PaySourceRow; note: string | null; wiz: RegistrationWizard }) {
+function SourceChoice({ id, row, note, selected, wiz }: { id: string; row: PaySourceRow; note: string | null; selected: boolean; wiz: RegistrationWizard }) {
   return (
     <label className="topup-choice pay-with-source" data-testid={`pay-with-${row.source}`} data-disabled={row.reason !== null || undefined}>
       <input
         type="radio"
         name={`${id}-source`}
-        checked={wiz.source === row.source}
+        checked={selected}
         disabled={row.reason !== null}
         aria-describedby={`${id}-${row.source}-note`}
         onChange={() => wiz.setSource(row.source)}
@@ -543,18 +577,18 @@ function SourceChoice({ id, row, note, wiz }: { id: string; row: PaySourceRow; n
 const SOURCE_NOTE: Partial<Record<PaySource, () => string>> = { shielded: () => PRIVACY_COPY.shieldedNote, core: () => PRIVACY_COPY.coreNote };
 
 /** "Make your username private" (C-funding F19; the iOS and Android wallets' step): Shielded first
- * when it can pay, Dash wallet always, Platform behind Advanced when it can pay; nothing chosen
- * until a tap. While Shielded cannot pay, a tip card replaces the sources, with "Shield your funds
+ * when it can pay, Dash wallet always, Platform behind Advanced when it can pay.
+ * While Shielded cannot pay, a tip card replaces the sources, with "Shield your funds
  * first" (Transfer to Shielded) and "Continue without privacy". */
-function PrivacyStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs }) {
+function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkKind; onCore: () => void }) {
   useT();
   const id = useId();
   const b = useBackend();
   const [advanced, setAdvanced] = useState(false);
   const core = useUsernameQuote(walletId, true) ?? null;
   const pools = usePoolBalances(walletId);
-  const readiness = useShieldedReadiness(walletId);
-  const platform = usePlatformSource(walletId);
+  const readiness = useShieldedReadiness(walletId, network !== "mainnet");
+  const platform = usePlatformSource(walletId, network !== "mainnet");
   const step = privacyStep({
     core,
     platformDuffs: known(pools.platform) ? pools.platform : null,
@@ -565,14 +599,12 @@ function PrivacyStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
     amount: inputs.amount,
     clock: (secs) => timeText(secs, b.locale),
     discreet: inputs.discreet,
+    live: network === "mainnet" ? MAINNET_SOURCES : undefined,
   });
   const waitingForSync = isWaitingForSync(inputs.status);
   const preselect = step.kind === "sources" ? step.preselect : null;
-  useEffect(() => {
-    if (preselect !== null && wiz.source === null) wiz.setSource(preselect);
-  }, [preselect, wiz]);
   const offered = step.kind === "sources" ? [...step.rows, ...(advanced && step.platform ? [step.platform] : [])] : advanced && step.platform ? [step.platform] : [];
-  const chosen = offered.find((r) => r.source === wiz.source);
+  const chosen = offered.find((r) => r.source === (wiz.source ?? preselect));
   const shieldFirst = () => {
     if (waitingForSync) return;
     wiz.close();
@@ -596,7 +628,12 @@ function PrivacyStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
         className="registration-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!waitingForSync && chosen?.reason === null) wiz.pickSource();
+          if (waitingForSync || chosen?.reason !== null) return;
+          if (chosen.source === "core") onCore();
+          else {
+            wiz.setSource(chosen.source);
+            wiz.pickSource();
+          }
         }}
       >
         {step.kind === "loading" && <p className="registration-line">{t("transfer.loading")}</p>}
@@ -609,7 +646,7 @@ function PrivacyStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
         {offered.length > 0 && (
           <fieldset className="topup-choices pay-with-sources" aria-labelledby={`${id}-title`}>
             {offered.map((r) => (
-              <SourceChoice key={r.source} id={id} row={r} note={SOURCE_NOTE[r.source]?.() ?? null} wiz={wiz} />
+              <SourceChoice key={r.source} id={id} row={r} note={SOURCE_NOTE[r.source]?.() ?? null} selected={chosen === r} wiz={wiz} />
             ))}
           </fieldset>
         )}
@@ -630,7 +667,7 @@ function PrivacyStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
           )}
           {step.kind === "tip" ? (
             <>
-              <DashButton variant="tintedGray" data-testid="privacy-without" disabled={waitingForSync} onClick={() => wiz.withoutPrivacy()}>
+              <DashButton variant="tintedGray" data-testid="privacy-without" disabled={waitingForSync} onClick={onCore}>
                 {PRIVACY_COPY.withoutPrivacy}
               </DashButton>
               {chosen && (
@@ -655,15 +692,15 @@ function PrivacyStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walle
 
 /** Steps 1 and 2 (after the source step when it was opened), and the passphrase prompt their grants
  * ask for. */
-export function WizardSteps({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkKind }) {
+export function WizardSteps({ wiz, walletId, inputs, network, onCore }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkInfo; onCore: () => void }) {
   useT();
   useModel(wiz);
   return (
     <>
-      {wiz.step === "source" && <PrivacyStep wiz={wiz} walletId={walletId} inputs={inputs} />}
-      {wiz.step === "name" && <NameStep wiz={wiz} walletId={walletId} inputs={inputs} network={network} />}
+      {wiz.step === "source" && <PrivacyStep wiz={wiz} walletId={walletId} inputs={inputs} network={network.kind} onCore={onCore} />}
+      {wiz.step === "name" && <NameStep wiz={wiz} walletId={walletId} inputs={inputs} network={network.kind} />}
       {wiz.step === "instant" && <InstantStep wiz={wiz} walletId={walletId} />}
-      {wiz.step === "confirm" && <ConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} />}
+      {wiz.step === "confirm" && <ConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} network={network} />}
       <GrantSheet grants={wiz.grants} />
     </>
   );

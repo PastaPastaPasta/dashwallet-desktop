@@ -7,11 +7,15 @@
 // claim screen (Claim.tsx) in place of the intro; its claim is the wizard's invitation mode.
 // Routes.tsx re-exports the other pages; this one is imported directly, as it uses Routes' `Page`.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { ShieldedCheckName } from "../../api/generated/ShieldedCheckName";
+import type { ShieldedReadiness } from "../../api/generated/ShieldedReadiness";
 import { useBackend, usePoolBalances } from "../../api/queries";
 import { navigate, ui, useUi } from "../../app/ui";
+import { useCoinJoinStatus, useMixingAction } from "../../coinjoin/queries";
 import { DashButton } from "../../components/basics";
+import { Sheet } from "../../components/sheet";
 import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
 import { useNamesRead, useRegistrations, useShieldedReadiness, useStatusInputs, useUsernameQuote } from "../../dashpay/queries";
 import { temporaryOutcome } from "../../dashpay/instantOffer";
@@ -20,7 +24,7 @@ import { COPY, isWaitingForSync, JOIN_COPY, joinModel, shieldedFunds, type CardA
 import { findFriends, openEditProfile } from "../../dashpay/welcome";
 import { wizardFor } from "../../dashpay/wizard";
 import { known } from "../../format/homeBalance";
-import { useT } from "../../i18n";
+import { t, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { Page } from "../Routes";
 import { DashPayFaqSheet, VotingInfoSheet } from "./AboutDashPay";
@@ -47,6 +51,43 @@ function Intro() {
   );
 }
 
+const READINESS_COPY = {
+  poolActive: { get title() { return t("dashpay.join.shieldedReadiness.checks.poolActive.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.poolActive.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.poolActive.notReady"); } },
+  featureOn: { get title() { return t("dashpay.join.shieldedReadiness.checks.featureOn.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.featureOn.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.featureOn.notReady"); } },
+  denomination: { get title() { return t("dashpay.join.shieldedReadiness.checks.denomination.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.denomination.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.denomination.notReady"); } },
+  balance: { get title() { return t("dashpay.join.shieldedReadiness.checks.balance.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.balance.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.balance.notReady"); } },
+  noUnsettledSpend: { get title() { return t("dashpay.join.shieldedReadiness.checks.noUnsettledSpend.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.noUnsettledSpend.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.noUnsettledSpend.notReady"); } },
+  synced: { get title() { return t("dashpay.join.shieldedReadiness.checks.synced.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.synced.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.synced.notReady"); } },
+  rested: { get title() { return t("dashpay.join.shieldedReadiness.checks.rested.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.rested.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.rested.notReady"); } },
+  poolSize: { get title() { return t("dashpay.join.shieldedReadiness.checks.poolSize.title"); }, get ready() { return t("dashpay.join.shieldedReadiness.checks.poolSize.ready"); }, get notReady() { return t("dashpay.join.shieldedReadiness.checks.poolSize.notReady"); } },
+} satisfies Record<ShieldedCheckName, { title: string; ready: string; notReady: string }>;
+
+function ShieldedReadinessCard({ readiness }: { readiness: ShieldedReadiness }) {
+  const tr = useT();
+  const ready = readiness.denomination !== null && readiness.checks.every((check) => check.ready);
+  const checkState = (name: ShieldedCheckName) => readiness.checks.find((check) => check.check === name)?.ready === true;
+  return (
+    <section className="join-shielded-readiness card-l1" data-testid="join-shielded-readiness" data-ready={ready}>
+      <h2 className="join-shielded-readiness-title">{tr("dashpay.join.shieldedReadiness.title")}</h2>
+      <p className="join-line" data-testid="join-shielded-readiness-summary">
+        {ready ? tr("dashpay.join.shieldedReadiness.ready") : tr("dashpay.join.shieldedReadiness.waiting")}
+      </p>
+      <ul className="join-shielded-checks" role="list">
+        {readiness.checks.map(({ check: name }) => {
+          const ok = checkState(name);
+          const copy = READINESS_COPY[name];
+          return (
+            <li key={name} className="join-shielded-check" data-testid={`join-shielded-check-${name}`} data-ready={ok}>
+              <span className="join-shielded-check-title">{copy.title}</span>{" "}
+              <span className="join-shielded-check-state">{ok ? copy.ready : copy.notReady}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {readiness.poolNotes !== null && <p className="field-hint" data-testid="join-shielded-pool-notes">{tr("dashpay.join.shieldedReadiness.poolNotes", { notes: readiness.poolNotes, required: readiness.poolRequired })}</p>}
+    </section>
+  );
+}
 export function JoinDashPayPage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const tr = useT();
   const invitation = useUi((s) => s.invitation);
@@ -56,11 +97,18 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const { status } = inputs;
   const waitingForSync = isWaitingForSync(status);
   const joining = status?.kind === "noIdentity" && status.reason !== "watchOnly";
+  const coinJoin = useCoinJoinStatus(walletId, joining);
   const quote = useUsernameQuote(walletId, joining);
-  const readiness = useShieldedReadiness(walletId, joining);
+  const readiness = useShieldedReadiness(walletId, joining && network.kind !== "mainnet");
   const pools = usePoolBalances(walletId);
   const model = joinModel(inputs, quote?.totalDuffs ?? null, quote?.availableDuffs ?? null, shieldedFunds(readiness, known(pools.shielded) ? pools.shielded : null));
   const [sheet, setSheet] = useState<"voting" | "faq" | "invitation" | null>(null);
+  const [mixPrompt, setMixPrompt] = useState(false);
+  const continueFromCore = () => {
+    const mixer = coinJoin.isSuccess ? coinJoin.data : undefined;
+    if (mixer?.state === "idle" && mixer.unavailable === null && mixer.balances.anonymizable > 0) setMixPrompt(true);
+    else wiz.withoutPrivacy();
+  };
   // The row shown: this session's (until Done), else the one the status says goes on (D12), else
   // one that stopped for good with its funds committed, which the status no longer names but
   // which still blocks a start (D22).
@@ -120,6 +168,11 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         return void wiz.finish();
       case "another":
         return void wiz.another(row ?? null);
+      case "reviewName":
+        if (!row?.identity) return;
+        wiz.begin({ kind: "credits", identity: row.identity });
+        wiz.setLabel(row.label);
+        return wiz.next();
       case "instantRetry":
         if (!row?.identity || !row.temporaryLabel) return;
         wiz.close();
@@ -163,7 +216,18 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         {wiz.step === "confirm" && wiz.mode.kind === "invitation" ? (
           <ClaimConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} />
         ) : (
-          <WizardSteps wiz={wiz} walletId={walletId} inputs={inputs} network={network.kind} />
+          <WizardSteps wiz={wiz} walletId={walletId} inputs={inputs} network={network} onCore={continueFromCore} />
+        )}
+        {wiz.step === "source" && mixPrompt && (
+          <MixDashFirstSheet
+            walletId={walletId}
+            network={network}
+            onClose={() => setMixPrompt(false)}
+            onContinue={() => {
+              setMixPrompt(false);
+              if (!waitingForSync) wiz.withoutPrivacy();
+            }}
+          />
         )}
       </Page>
     );
@@ -213,6 +277,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   return (
     <Page route="joinDashPay">
       <Intro />
+      {model.kind === "join" && readiness && <ShieldedReadinessCard readiness={readiness} />}
       <div className="join-readiness" data-testid="join-readiness" data-kind={model.kind}>
         {model.kind === "join" && (
           <>
@@ -275,5 +340,36 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
       {sheet === "faq" && <DashPayFaqSheet onClose={() => setSheet(null)} />}
       {sheet === "invitation" && <InvitationPasteSheet onClose={() => setSheet(null)} />}
     </Page>
+  );
+}
+
+function MixDashFirstSheet({ walletId, network, onClose, onContinue }: { walletId: string; network: NetworkInfo; onClose: () => void; onContinue: () => void }) {
+  const mixing = useMixingAction(walletId, network);
+  const live = useRef(false);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const start = async () => {
+    if ((await mixing.run("start")) && live.current) {
+      onClose();
+      navigate("coinJoin");
+    }
+  };
+  return (
+    <Sheet title={JOIN_COPY.mixFirst.title} width="small" testId="mix-dash-first" onClose={onClose} closable={!mixing.busy}>
+      <p className="sheet-text">{JOIN_COPY.mixFirst.message}</p>
+      {mixing.problem && <p className="form-problem" role="alert">{mixing.problem}</p>}
+      <div className="sheet-actions">
+        <DashButton variant="tintedGray" data-testid="mix-dash-first-continue" onClick={onContinue} disabled={mixing.busy}>
+          {JOIN_COPY.mixFirst.continue}
+        </DashButton>
+        <DashButton variant="filledBlue" data-testid="mix-dash-first-start" onClick={() => void start()} disabled={mixing.busy}>
+          {JOIN_COPY.mixFirst.start}
+        </DashButton>
+      </div>
+    </Sheet>
   );
 }

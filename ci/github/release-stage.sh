@@ -25,5 +25,8 @@ fi
 mkdir -p "$out"
 dest="$out/dash-wallet-$version-$suffix"
 cp "${matches[0]}" "$dest"
+case "$suffix" in
+  *.deb) "$(dirname "${BASH_SOURCE[0]}")/linux-package-version.sh" deb "$version" "$dest" ;;
+esac
 echo "release-stage: ${matches[0]} -> $dest ($(wc -c <"$dest") bytes)" >&2
 echo "$dest"

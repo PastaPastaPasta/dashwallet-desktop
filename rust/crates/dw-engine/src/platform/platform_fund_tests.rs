@@ -830,6 +830,97 @@ fn a_fund_applies_its_own_lock_to_the_receive_address() {
     );
 }
 
+#[test]
+fn platform_fund_move_progress_follows_the_lock_and_apply() {
+    use super::shielded::move_progress;
+    use crate::{EngineEvent, MoveProgressStatus as Status, MoveStage as Stage};
+
+    for (funding, apply) in [
+        (Script::Proved, Some(true)),
+        (Script::Proved, Some(false)),
+        (Script::Unproved, None),
+        (Script::LostUntracked, None),
+    ] {
+        let fx = Fixture::new(0);
+        let lib = Arc::new(FakeFund::new(&fx));
+        *lib.funding.lock().unwrap() = funding;
+        match apply {
+            Some(true) => lib.answer(Answer::Done(Some(944_000_000))),
+            Some(false) => lib.refuse(Answer::Failed),
+            None => {}
+        }
+        let wallet = fx.wallet;
+        let grant = grant(&fx, exact_grant(&fx, 1_000_000), 0);
+        let out = run(&fx, &lib, move |s, lib| async move {
+            move_progress::report_credits(
+                &s,
+                wallet,
+                Some(1505),
+                fund::fund(
+                    &s,
+                    wallet,
+                    &*lib,
+                    FundAmount::Duffs { duffs: 1_000_000 },
+                    &grant,
+                ),
+                fund::progress_outcome,
+            )
+            .await
+        });
+        let mut expected = vec![
+            (Stage::CheckTransfer, Status::Running),
+            (Stage::CoreAssetLock, Status::Running),
+        ];
+        match apply {
+            Some(true) => {
+                assert!(matches!(
+                    out.unwrap().state,
+                    PlatformFundState::Applied { .. }
+                ));
+                expected.extend([
+                    (Stage::PlatformSubmission, Status::Running),
+                    (Stage::CreditPlatform, Status::Running),
+                    (Stage::CreditPlatform, Status::Done),
+                ]);
+            }
+            Some(false) => {
+                let PlatformFundState::NotApplied { error } = out.unwrap().state else {
+                    panic!("an unsigned apply must be refused");
+                };
+                expected.extend([
+                    (Stage::PlatformSubmission, Status::Running),
+                    (Stage::PlatformSubmission, Status::Failed { code: error }),
+                ]);
+            }
+            None => {
+                if funding == Script::Unproved {
+                    assert_eq!(out.unwrap().state, PlatformFundState::ProofWaiting);
+                } else {
+                    assert_eq!(code(out), "platform.broadcast_unknown");
+                }
+                expected.push((Stage::CoreAssetLock, Status::Pending));
+            }
+        }
+        let events = (fx.events.0.lock().unwrap().iter())
+            .filter_map(|event| match event {
+                EngineEvent::MoveProgress {
+                    network,
+                    wallet_id,
+                    progress_id,
+                    stage,
+                    status,
+                } => {
+                    assert_eq!(network, fx.s.network());
+                    assert_eq!((*wallet_id, *progress_id), (wallet, 1505));
+                    Some((*stage, status.clone()))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(events, expected);
+    }
+}
+
 /// The step holds a fund's lock at most once: a funding whose outcome is
 /// unknown (signed, nothing tracked) is never funded again, and every later
 /// fund is refused on it.

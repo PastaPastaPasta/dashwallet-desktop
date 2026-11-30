@@ -13,7 +13,7 @@ import { newShieldedWorld, type ShieldedWorld } from "../fixture/shielded";
 import { FIXTURE_NOW, secs } from "../fixture/wallet";
 import { dashpayKeys, platformSourceOf } from "./queries";
 import { READINESS_FAILED } from "./status";
-import { LIVE_SOURCES, PAY_WITH_COPY, PRESELECT_SHIELDED, PRIVACY_COPY, payWithRows, platformReason, privacyHeading, privacyStep, shieldedReason, type PayWithInputs, type PaySource } from "./payWith";
+import { LIVE_SOURCES, MAINNET_SOURCES, PAY_WITH_COPY, PRIVACY_COPY, payWithRows, platformReason, privacyHeading, privacyStep, shieldedReason, type PayWithInputs, type PaySource } from "./payWith";
 
 const amount = (duffs: number) => `${duffs / 1e8} Dash`;
 const clock = (secs: number) => `T${secs}`;
@@ -215,11 +215,17 @@ describe("Make your username private (F19, mobile parity)", () => {
     return s;
   };
 
-  it("lists Shielded first when it can pay, then Dash wallet, with nothing chosen", () => {
+  it("selects Shielded when it can pay", () => {
     const s = sources();
     expect(s.rows.map((r) => r.source)).toEqual(["shielded", "core"]);
-    expect(PRESELECT_SHIELDED).toBe(false);
+    expect(s.preselect).toBe("shielded");
+  });
+
+  it("offers only the Dash wallet on mainnet, even with an available private quote", () => {
+    const s = sources({ live: MAINNET_SOURCES });
+    expect(s.rows.map((r) => r.source)).toEqual(["core"]);
     expect(s.preselect).toBeNull();
+    expect(s.platform).toBeNull();
   });
 
   it("a failed readiness quote offers the Dash wallet alone, never a step stuck loading", () => {

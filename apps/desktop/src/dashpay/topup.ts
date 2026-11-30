@@ -48,6 +48,19 @@ const MIN_TOP_UP = 1_000_000;
 /** The custom amount's floor: 0.01 Dash, or the engine's if higher (D5). */
 export const minTopUp = (costs: Pick<CostTable, "topUpMinDuffs"> | undefined) => Math.max(MIN_TOP_UP, costs?.topUpMinDuffs ?? 0);
 
+export function identityShortfall(error: unknown): bigint | null {
+  if ((!hasCode(error, "platform.insufficient_credits") && !hasCode(error, "connect.credits")) || error.data?.kind !== "credits") return null;
+  const { needed, available } = error.data;
+  const shortfall = BigInt(needed) - BigInt(available);
+  return shortfall > 0n ? shortfall : null;
+}
+
+export function topUpDuffs(shortfall: bigint, costs: Pick<CostTable, "creditsPerDuff" | "topUpFee" | "topUpMinDuffs">): number {
+  const perDuff = BigInt(costs.creditsPerDuff);
+  const duffs = (shortfall + BigInt(costs.topUpFee) + perDuff - 1n) / perDuff;
+  return Math.max(minTopUp(costs), Number(duffs));
+}
+
 /** Credits to unshield to Platform for a Shielded top-up of `duffs`: the top-up amount in credits
  * plus overhead for the Platform top-up's fee band. */
 export const unshieldCreditsFor = (duffs: number): string => String(BigInt(duffs) * CREDITS_PER_DUFF + PLATFORM_TOPUP_OVERHEAD);

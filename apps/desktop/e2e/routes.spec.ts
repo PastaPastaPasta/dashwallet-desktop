@@ -6,6 +6,7 @@ import type { Route } from "../src/api/generated/Route";
 import type { ShellCommand } from "../src/api/generated/ShellCommand";
 import { FIXTURE_WALLET_ID, SECOND_WALLET_ID } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
+import { seedExplainerDismissed } from "./coinjoin";
 import { artifactPath, fixtureUrl, fontsReady, lateFrames, openProfileFromHeader, selectWallet, THEMES, trackPageErrors } from "./helpers";
 
 // U-01: every route of the shell (DASHPAY §4) renders in light and dark with 0 serious axe
@@ -20,6 +21,7 @@ const ROUTES: Route[] = [
   "activity",
   "coinJoin",
   "explore",
+  "marketplace",
   "masternodes",
   "notifications",
   "profile",
@@ -32,6 +34,7 @@ const ROUTES: Route[] = [
 const SHOTS = process.env.DW_ROUTE_SHOTS;
 
 async function open(page: Page, scenario: string, theme: "light" | "dark" = "light", extra = "") {
+  await seedExplainerDismissed(page);
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl(scenario, theme, extra));
   // A locked window shows the lock screen in place of the shell.
@@ -78,7 +81,7 @@ test("the sidebar opens the DASHPAY sections in order, Explore hidden, Settings 
   await expect(page.getByTestId("sidebar-home")).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("page-explore")).toHaveCount(0);
   const ids = await page.getByTestId("sidebar").locator("button").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
-  expect(ids).toEqual(["sidebar-home", "sidebar-pay", "sidebar-receive", "sidebar-contacts", "sidebar-activity", "sidebar-coinJoin", "sidebar-settings"]);
+  expect(ids).toEqual(["sidebar-home", "sidebar-pay", "sidebar-receive", "sidebar-contacts", "sidebar-activity", "sidebar-coinJoin", "sidebar-marketplace", "sidebar-settings"]);
   for (const id of ids) {
     await page.getByTestId(id!).click();
     await expect(page.getByTestId(id!)).toHaveAttribute("aria-current", "page");

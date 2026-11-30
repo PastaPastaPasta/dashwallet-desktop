@@ -104,7 +104,7 @@ async function sendWithPassphrase(page: Page, passphrase = "demo") {
 }
 
 test.describe("Home", () => {
-  test("the shortcuts open Receive and Pay; Back up says why it is off", async ({ page }) => {
+  test("the shortcuts open Receive, Pay and Back up", async ({ page }) => {
     await open(page);
     await page.getByTestId("shortcut-receive").click();
     await expect(page.getByTestId("page-receive")).toBeVisible();
@@ -114,17 +114,24 @@ test.describe("Home", () => {
     await page.getByTestId("sidebar-home").click();
     await expect(page.getByTestId("shortcut-card").locator(".shortcut-item")).toHaveText(["Receive", "Send", "Transfer", "Back up"]);
     const backup = page.getByTestId("shortcut-backup");
-    await expect(backup).toHaveAttribute("aria-disabled", "true");
-    await expect(backup).toHaveAttribute("title", /not available yet/);
-    // Playwright waits for an aria-disabled button to enable; the click is the user's anyway.
-    await backup.click({ force: true });
-    await expect(page.getByTestId("page-home")).toBeVisible();
+    await expect(backup).not.toHaveAttribute("aria-disabled");
+    await backup.click();
+    await expect(page.getByTestId("settings-tabs-backups")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("settings-backup")).toBeVisible();
   });
 
   test("an empty wallet offers Receive", async ({ page }) => {
-    await open(page, "empty");
+    await open(page, "empty-activity");
     await page.getByTestId("history-empty-receive").click();
     await expect(page.getByTestId("page-receive")).toBeVisible();
+  });
+
+  test("shows Shielded and Platform history when Core has no transactions", async ({ page }) => {
+    await open(page, "empty");
+    const home = page.getByTestId("page-home");
+    await expect(home.getByRole("button", { name: /Received in Shielded/ })).toBeVisible();
+    await expect(home.getByRole("button", { name: /Received on Platform/ })).toHaveCount(2);
+    await expect(home.getByTestId("history-empty")).toHaveCount(0);
   });
 });
 
