@@ -147,8 +147,19 @@ impl GiftCards {
             .ok_or_else(|| fail("The gift card quote expired. Get a new quote before paying."))
     }
 
-    pub(super) fn mark_ctx_key(&self, key: [u8; 32]) {
-        self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner()).insert(key);
+    /// Remembers a CTX draft's key, and forgets keys whose quote closed
+    /// unless `in_use` says a draft still holds them.
+    pub(super) fn mark_ctx_key(&self, key: [u8; 32], in_use: impl Fn(&[u8; 32]) -> bool) {
+        let now = tokio::time::Instant::now();
+        let open: HashSet<[u8; 32]> = self
+            .quotes()
+            .iter()
+            .filter(|(_, deadline)| **deadline > now)
+            .map(|(k, _)| *k)
+            .collect();
+        let mut keys = self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner());
+        keys.retain(|k| open.contains(k) || in_use(k));
+        keys.insert(key);
     }
 
     fn is_ctx_key(&self, key: &[u8; 32]) -> bool {

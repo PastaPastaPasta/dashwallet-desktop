@@ -208,7 +208,7 @@ impl GiftCardResponse {
         invoice: &GiftInvoice,
         network: dashcore::Network,
     ) -> Result<(), AppError> {
-        if self.status != "unpaid" {
+        if !matches!(ctx_order_status(&self.status), CtxOrderStatus::Unpaid) {
             return Err(fail(
                 "This CTX order is no longer awaiting payment. Refresh its status.",
             ));
@@ -261,7 +261,7 @@ fn email_key(email: &str) -> String {
 }
 
 fn ctx_order_status(s: &str) -> CtxOrderStatus {
-    match s {
+    match s.trim().to_ascii_lowercase().as_str() {
         "unpaid" => CtxOrderStatus::Unpaid,
         "paid" => CtxOrderStatus::Paid,
         "fulfilled" => CtxOrderStatus::Fulfilled,
@@ -530,7 +530,9 @@ pub(super) async fn ctx_draft(
     let draft = context
         .session
         .new_tx_draft(context.store.wallet())?;
-    state.gift_cards.mark_ctx_key(key);
+    state
+        .gift_cards
+        .mark_ctx_key(key, |k| state.sends.has_invoice_draft(k));
     state
         .sends
         .insert_send_draft(context.epoch, draft, Some(key))
@@ -593,8 +595,21 @@ pub(super) async fn ctx_broadcast(
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+
+    use reqwest::Url;
+    use serde_json::json;
+    use zeroize::Zeroizing;
 
     use super::*;
+    use crate::ipc_tests::Demo;
+
+    const EMAIL: &str = "buyer@example.com";
+    /// A regtest address, for the demo session's network.
+    const REGTEST_ADDR: &str = "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV";
+    const ORDER: &str = "order-1";
 
     const ADDR: &str = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
     const URI: &str = "dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.12345678";
@@ -693,9 +708,214 @@ mod tests {
         let cards = super::super::GiftCards::default();
         let key = ctx_invoice_key("order-1");
         assert!(!cards.is_ctx_key(&key));
-        cards.mark_ctx_key(key);
+        cards.mark_ctx_key(key, |_| false);
         assert!(cards.is_ctx_key(&key));
         assert!(!cards.is_ctx_key(&ctx_invoice_key("order-2")));
+    }
+
+    #[test]
+    fn verify_ctx_quote_reads_the_status_regardless_of_case_and_spacing() {
+        let invoice = make_invoice();
+        for status in ["Unpaid", " UNPAID ", "unpaid\n"] {
+            let resp = make_response(status, Some(URI));
+            assert!(
+                resp.verify_ctx_quote(&invoice, dashcore::Network::Mainnet)
+                    .is_ok(),
+                "{status:?}"
+            );
+        }
+        for status in ["Paid", " paid", "unpaid-later", ""] {
+            let resp = make_response(status, Some(URI));
+            assert!(
+                resp.verify_ctx_quote(&invoice, dashcore::Network::Mainnet)
+                    .is_err(),
+                "{status:?}"
+            );
+        }
+        assert!(matches!(ctx_order_status(" Fulfilled"), CtxOrderStatus::Fulfilled));
+    }
+
+    #[test]
+    fn marking_a_ctx_key_forgets_keys_whose_quote_closed() {
+        let cards = super::super::GiftCards::default();
+        let (closed, open) = (ctx_invoice_key("old"), ctx_invoice_key("new"));
+        cards.quotes().insert(closed, tokio::time::Instant::now());
+        cards.mark_ctx_key(closed, |_| false);
+        cards.start_quote(open);
+        cards.mark_ctx_key(open, |_| false);
+        assert!(!cards.is_ctx_key(&closed));
+        assert!(cards.is_ctx_key(&open));
+        cards.mark_ctx_key(closed, |_| false);
+        cards.mark_ctx_key(open, |k| *k == closed);
+        assert!(cards.is_ctx_key(&closed), "a key still in use is kept");
+    }
+
+    /// Serves `responses` in order, one connection each, and returns the
+    /// request lines it saw.
+    fn mock_ctx(responses: Vec<&'static str>) -> (Url, thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let server = thread::spawn(move || {
+            let mut seen = Vec::new();
+            for body in responses {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                seen.push(line.trim_end().to_owned());
+                let mut length = 0;
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    if header.trim().is_empty() {
+                        break;
+                    }
+                    if let Some(v) = header.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                }
+                let mut request_body = vec![0; length];
+                reader.read_exact(&mut request_body).unwrap();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+            seen
+        });
+        (url, server)
+    }
+
+    fn order_json(status: &str, uri: &str) -> String {
+        json!({ "id": ORDER, "status": status, "paymentUrls": { "DASH.DASH": uri } }).to_string()
+    }
+
+    /// A wallet with CTX enabled on its network, signed in to CTX and
+    /// holding one unpaid order with an open quote.
+    fn ctx_wallet(base: Url) -> (Demo, WalletId, [u8; 32]) {
+        let demo = Demo::new();
+        demo.open();
+        demo.ok("create_vault", json!({ "passphrase": null }));
+        let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        let wallet: WalletId = created["walletId"].as_str().unwrap().parse().unwrap();
+        let state = demo.state();
+        assert!(state.gift_cards.ctx.set(Ctx::at(base)).is_ok());
+        let key = tauri::async_runtime::block_on(async {
+            let (session, _) = state.session_and_epoch().await.unwrap();
+            let mut ui = settings::read(&state.data_root);
+            ui.ctx_gift_cards_networks.push(session.network().dir_name());
+            settings::write(&state.data_root, &ui).unwrap();
+            let context = CtxContext::open_wallet(&state, wallet).await.unwrap();
+            let pair = TokenPair {
+                access_token: Zeroizing::new("access".into()),
+                refresh_token: Zeroizing::new("refresh".into()),
+            };
+            state.gift_cards.ctx_keep_token(EMAIL.into(), &pair);
+            context.save_tokens(EMAIL, &pair).await.unwrap();
+            let network = session.network().core_network();
+            let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+            let stored = CtxStoredOrder {
+                view: CtxOrder {
+                    id: ORDER.into(),
+                    merchant_name: "Fixture".into(),
+                    cents: 2500,
+                    status: CtxOrderStatus::Unpaid,
+                    invoice: Some(GiftInvoice::parse(&uri, network).unwrap()),
+                    txid: None,
+                    created_at: 1,
+                },
+                email: EMAIL.into(),
+                created_at: 1,
+            };
+            context.save_ctx_order(&stored).await.unwrap();
+            stored.invoice_key()
+        });
+        state.gift_cards.start_quote(key);
+        (demo, wallet, key)
+    }
+
+    #[test]
+    fn a_ctx_prepare_rereads_the_order_and_refuses_unless_ctx_awaits_that_payment() {
+        let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        let bodies: Vec<&'static str> = vec![
+            order_json("unpaid", &uri).leak(),
+            order_json("paid", &uri).leak(),
+            order_json("unpaid", &format!("dash:{REGTEST_ADDR}?amount=0.2")).leak(),
+            order_json("unpaid", &uri).leak(),
+        ];
+        let (base, server) = mock_ctx(bodies);
+        let (demo, wallet, key) = ctx_wallet(base);
+        let state = demo.state();
+        let prepare = || {
+            let draft = tauri::async_runtime::block_on(ctx_draft(
+                &state,
+                &wallet.to_string(),
+                ORDER.into(),
+            ))
+            .unwrap();
+            tauri::async_runtime::block_on(super::super::check_before_prepare(&state, draft))
+        };
+        let (address, duffs, _) = prepare().unwrap().expect("a CTX draft is checked");
+        assert_eq!((address.as_str(), duffs), (REGTEST_ADDR, 12_345_678));
+        let paid = prepare().err().unwrap();
+        assert!(paid.message.contains("no longer awaiting"), "{}", paid.message);
+        let changed = prepare().err().unwrap();
+        assert!(changed.message.contains("invoice changed"), "{}", changed.message);
+        let draft = tauri::async_runtime::block_on(ctx_draft(&state, &wallet.to_string(), ORDER.into()))
+            .unwrap();
+        state.gift_cards.quotes().insert(key, tokio::time::Instant::now());
+        let expired = tauri::async_runtime::block_on(super::super::check_before_prepare(&state, draft))
+            .err()
+            .unwrap();
+        assert!(expired.message.contains("quote expired"), "{}", expired.message);
+        let seen = server.join().unwrap();
+        assert_eq!(seen, vec![format!("GET /gift-cards/{ORDER} HTTP/1.1"); 4]);
+    }
+
+    #[test]
+    fn only_a_ctx_draft_key_reaches_the_ctx_check() {
+        let (base, _server) = mock_ctx(Vec::new());
+        let (demo, wallet, _) = ctx_wallet(base);
+        let state = demo.state();
+        let (session, epoch) =
+            tauri::async_runtime::block_on(state.session_and_epoch()).unwrap();
+        let untagged = ctx_invoice_key("not-a-ctx-draft");
+        let draft = state
+            .sends
+            .insert_send_draft(epoch, session.new_tx_draft(wallet).unwrap(), Some(untagged))
+            .unwrap();
+        let err = tauri::async_runtime::block_on(super::super::check_before_prepare(&state, draft))
+            .err()
+            .unwrap();
+        assert!(!err.message.contains("CTX"), "reached the CTX check: {}", err.message);
+        state.gift_cards.mark_ctx_key(untagged, |_| false);
+        let err = tauri::async_runtime::block_on(super::super::check_before_prepare(&state, draft))
+            .err()
+            .unwrap();
+        assert!(err.message.contains("CTX"), "skipped the CTX check: {}", err.message);
+    }
+
+    #[test]
+    fn an_open_ctx_draft_keeps_its_key_after_the_quote_closes() {
+        let (base, _server) = mock_ctx(Vec::new());
+        let (demo, wallet, key) = ctx_wallet(base);
+        let state = demo.state();
+        let draft = tauri::async_runtime::block_on(ctx_draft(&state, &wallet.to_string(), ORDER.into()))
+            .unwrap();
+        state.gift_cards.quotes().insert(key, tokio::time::Instant::now());
+        let later = ctx_invoice_key("order-2");
+        state.gift_cards.start_quote(later);
+        state
+            .gift_cards
+            .mark_ctx_key(later, |k| state.sends.has_invoice_draft(k));
+        assert!(state.gift_cards.is_ctx_key(&key), "a held or maybe-sent draft keeps its key");
+        assert!(state.sends.close_draft(draft));
+        state
+            .gift_cards
+            .mark_ctx_key(later, |k| state.sends.has_invoice_draft(k));
+        assert!(!state.gift_cards.is_ctx_key(&key));
     }
 
     #[test]
