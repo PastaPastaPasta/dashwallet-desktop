@@ -23,6 +23,8 @@ import { useViewAction, ViewFacts } from "./CoinJoinCard";
 import { MoveMixedSheet } from "./MoveMixedSheet";
 import { ReturnToCoreSheet } from "./ReturnToCoreSheet";
 
+const COINJOIN_EXPLAINER_SEEN = "dashpay.coinjoin.explainer.seen";
+
 const autoLockText = (secs: number) => AUTO_LOCK_CHOICES.find((c) => c.secs === secs)?.label ?? SecurityText.autoLockSeconds(secs);
 
 export function CoinJoinPage({ walletId, network }: { walletId: string; network: NetworkInfo }) {
@@ -34,16 +36,44 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
   const id = useId();
   const { action } = view;
   const lockText = lockLine(lock.data?.state);
-  const [explainer, setExplainer] = useState(false);
+  const [explainer, setExplainer] = useState<"help" | "start" | null>(null);
+  const [seenExplainer, setSeenExplainer] = useState(() => {
+    try {
+      return localStorage.getItem(`${COINJOIN_EXPLAINER_SEEN}:${walletId}`) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const closeExplainer = () => {
+    setSeenExplainer(true);
+    try {
+      localStorage.setItem(`${COINJOIN_EXPLAINER_SEEN}:${walletId}`, "1");
+    } catch {
+      // The current page still remembers dismissal.
+    }
+    setExplainer(null);
+  };
   // WebKit can press a button without focusing it: focus goes back to the opener by ref.
   const explainerOpener = useRef<HTMLButtonElement>(null);
+  const actionButton = useRef<HTMLButtonElement>(null);
+  const canStartFromExplainer = explainer === "start" && action?.kind === "start" && !action.disabled;
+  const startFromExplainer = () => {
+    closeExplainer();
+    act.press("start");
+  };
   return (
     <Page route="coinJoin" badge={<ExperimentalBadge testId="coinjoin-experimental" />}>
       <p className="coinjoin-subtitle">{CoinJoinText.subtitle}</p>
-      <DashButton ref={explainerOpener} variant="plainBlue" className="coinjoin-explainer-link" data-testid="coinjoin-explainer-open" onClick={() => setExplainer(true)}>
+      <DashButton ref={explainerOpener} variant="plainBlue" className="coinjoin-explainer-link" data-testid="coinjoin-explainer-open" onClick={() => setExplainer("help")}>
         {t("coinjoin.explainer.link")}
       </DashButton>
-      {explainer && <CoinJoinExplainer returnFocus={() => explainerOpener.current} onClose={() => setExplainer(false)} />}
+      {explainer && (
+        <CoinJoinExplainer
+          returnFocus={() => (explainer === "start" ? actionButton.current : explainerOpener.current)}
+          onClose={closeExplainer}
+          onStart={canStartFromExplainer ? startFromExplainer : undefined}
+        />
+      )}
       <section className="coinjoin-status card-l1" data-testid="coinjoin-status" data-state={view.state} aria-labelledby={`${id}-title`}>
         <Icon id="coinjoin" size={56} className="coinjoin-status-icon" />
         <div className="coinjoin-card-body">
@@ -62,11 +92,12 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
         </div>
         {action && (
           <DashButton
+            ref={actionButton}
             variant={action.kind === "stop" ? "tintedBlue" : "filledBlue"}
             className="coinjoin-status-action"
             data-testid="coinjoin-action"
             disabled={action.disabled || act.busy}
-            onClick={() => act.press(action.kind)}
+            onClick={() => action.kind === "start" && !seenExplainer ? setExplainer("start") : act.press(action.kind)}
           >
             {action.label}
           </DashButton>
@@ -89,7 +120,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
 }
 
 /** dash-qt's CoinJoin information (QT-018, QT-153): what mixing does, in a few lines. */
-function CoinJoinExplainer({ onClose, returnFocus }: { onClose: () => void; returnFocus: () => HTMLElement | null }) {
+function CoinJoinExplainer({ onClose, onStart, returnFocus }: { onClose: () => void; onStart?: () => void; returnFocus: () => HTMLElement | null }) {
   const t = useT();
   return (
     <Sheet title={t("coinjoin.explainer.title")} width="small" testId="coinjoin-explainer" onClose={onClose} returnFocus={returnFocus}>
@@ -99,9 +130,14 @@ function CoinJoinExplainer({ onClose, returnFocus }: { onClose: () => void; retu
         ))}
       </div>
       <div className="sheet-actions">
-        <DashButton variant="filledBlue" size="large" data-testid="coinjoin-explainer-close" onClick={onClose}>
+        <DashButton variant={onStart ? "tintedGray" : "filledBlue"} size="large" data-testid="coinjoin-explainer-close" onClick={onClose}>
           {t("coinjoin.explainer.close")}
         </DashButton>
+        {onStart && (
+          <DashButton variant="filledBlue" size="large" data-testid="coinjoin-explainer-start" onClick={onStart}>
+            {CoinJoinText.start}
+          </DashButton>
+        )}
       </div>
     </Sheet>
   );
