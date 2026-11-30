@@ -1074,6 +1074,29 @@ impl SendHandles {
             .any(|handle| handle.invoice.as_ref() == Some(invoice))
     }
 
+    /// Drops any open drafts bound to `invoice` unless one has a prepared
+    /// transaction or an in-flight prepare. Returns `false` when busy.
+    pub(crate) fn close_idle_invoice_drafts(&self, invoice: &[u8; 32]) -> bool {
+        let mut s = self.lock();
+        let matching: Vec<u64> = s
+            .drafts
+            .iter()
+            .filter_map(|(&id, handle)| (handle.invoice.as_ref() == Some(invoice)).then_some(id))
+            .collect();
+        if matching.is_empty() {
+            return true;
+        }
+        let busy = s.prepared.values().any(|p| matching.contains(&p.draft))
+            || s.reserved.values().any(|d| matching.contains(d));
+        if busy {
+            return false;
+        }
+        for id in matching {
+            s.drafts.remove(&id);
+        }
+        true
+    }
+
     pub(crate) fn for_payment(
         &self,
         id: u64,

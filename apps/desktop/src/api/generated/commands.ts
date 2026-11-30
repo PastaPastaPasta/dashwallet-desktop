@@ -3845,6 +3845,13 @@ export function giftCardCreateOrder(walletId: string, brand: string, productId: 
 }
 
 /**
+ * Removes a saved PiggyCards order from this wallet.
+ */
+export function giftCardDeleteOrder(walletId: string, orderId: string): Promise<null> {
+  return invoke<null>("gift_card_delete_order", { walletId, orderId });
+}
+
+/**
  * Reads fulfillment for a known order. Codes and PINs are fetched on demand.
  */
 export function giftCardDetails(walletId: string, orderId: string): Promise<GiftOrderDetails> {
@@ -3947,6 +3954,13 @@ export function ctxGiftCardOpenClaim(walletId: string, orderId: string, host: st
  */
 export function ctxGiftCardPurchase(walletId: string, merchantId: string, cents: number): Promise<CtxOrder> {
   return invoke<CtxOrder>("ctx_gift_card_purchase", { walletId, merchantId, cents });
+}
+
+/**
+ * Removes a saved CTX order from this wallet.
+ */
+export function ctxGiftCardDeleteOrder(walletId: string, orderId: string): Promise<null> {
+  return invoke<null>("ctx_gift_card_delete_order", { walletId, orderId });
 }
 
 /**
@@ -4525,6 +4539,7 @@ export type CommandArgs = {
   gift_card_products: { walletId: string; brand: string };
   gift_card_orders: { walletId: string };
   gift_card_create_order: { walletId: string; brand: string; productId: number; cents: number };
+  gift_card_delete_order: { walletId: string; orderId: string };
   gift_card_details: { walletId: string; orderId: string };
   gift_card_resend: { walletId: string; orderId: string };
   gift_card_open_claim: { walletId: string; orderId: string; card: number; host: string };
@@ -4540,6 +4555,7 @@ export type CommandArgs = {
   ctx_gift_card_merchant: { walletId: string; merchantId: string };
   ctx_gift_card_open_claim: { walletId: string; orderId: string; host: string };
   ctx_gift_card_purchase: { walletId: string; merchantId: string; cents: number };
+  ctx_gift_card_delete_order: { walletId: string; orderId: string };
   ctx_gift_card_details: { walletId: string; orderId: string };
   ctx_gift_card_orders: { walletId: string };
   ctx_gift_card_draft: { walletId: string; orderId: string };
@@ -4985,6 +5001,7 @@ export type CommandResults = {
   gift_card_products: Array<GiftCardProduct>;
   gift_card_orders: Array<GiftOrder>;
   gift_card_create_order: GiftOrder;
+  gift_card_delete_order: null;
   gift_card_details: GiftOrderDetails;
   gift_card_resend: null;
   gift_card_open_claim: null;
@@ -5000,6 +5017,7 @@ export type CommandResults = {
   ctx_gift_card_merchant: CtxMerchant;
   ctx_gift_card_open_claim: null;
   ctx_gift_card_purchase: CtxOrder;
+  ctx_gift_card_delete_order: null;
   ctx_gift_card_details: CtxOrderDetails;
   ctx_gift_card_orders: Array<CtxOrder>;
   ctx_gift_card_draft: number;
@@ -5447,6 +5465,7 @@ export const COMMANDS: Record<CommandName, string> = {
   gift_card_products: "gift_cards",
   gift_card_orders: "gift_cards",
   gift_card_create_order: "gift_cards",
+  gift_card_delete_order: "gift_cards",
   gift_card_details: "gift_cards",
   gift_card_resend: "gift_cards",
   gift_card_open_claim: "gift_cards",
@@ -5462,6 +5481,7 @@ export const COMMANDS: Record<CommandName, string> = {
   ctx_gift_card_merchant: "gift_cards",
   ctx_gift_card_open_claim: "gift_cards",
   ctx_gift_card_purchase: "gift_cards",
+  ctx_gift_card_delete_order: "gift_cards",
   ctx_gift_card_details: "gift_cards",
   ctx_gift_card_orders: "gift_cards",
   ctx_gift_card_draft: "gift_cards",

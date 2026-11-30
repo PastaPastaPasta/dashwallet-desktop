@@ -586,6 +586,24 @@
   gap: var(--dw-space-s);
 }
 
+.gift-actions-spread {
+  justify-content: space-between;
+}
+
+.gift-delete-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  padding: var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-danger-tint);
+  border: 1px solid color-mix(in srgb, var(--dw-role-danger) 28%, transparent);
+}
+
+.gift-delete-confirm p {
+  margin: 0;
+}
+
 .gift-fields-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));

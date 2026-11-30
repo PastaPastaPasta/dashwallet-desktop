@@ -445,6 +445,7 @@ export interface Backend {
   giftCardProducts(walletId: string, brand: string): Promise<GiftCardProduct[]>;
   giftCardOrders(walletId: string): Promise<GiftOrder[]>;
   giftCardCreateOrder(walletId: string, brand: string, productId: number, cents: number): Promise<GiftOrder>;
+  giftCardDeleteOrder(walletId: string, orderId: string): Promise<null>;
   giftCardDetails(walletId: string, orderId: string): Promise<GiftOrderDetails>;
   giftCardResend(walletId: string, orderId: string): Promise<null>;
   giftCardOpenClaim(walletId: string, orderId: string, card: number, host: string): Promise<null>;
@@ -460,6 +461,7 @@ export interface Backend {
   ctxGiftCardMerchant(walletId: string, merchantId: string): Promise<CtxMerchant>;
   ctxGiftCardOpenClaim(walletId: string, orderId: string, host: string): Promise<null>;
   ctxGiftCardPurchase(walletId: string, merchantId: string, cents: number): Promise<CtxOrder>;
+  ctxGiftCardDeleteOrder(walletId: string, orderId: string): Promise<null>;
   ctxGiftCardDetails(walletId: string, orderId: string): Promise<CtxOrderDetails>;
   ctxGiftCardOrders(walletId: string): Promise<CtxOrder[]>;
   ctxGiftCardDraft(walletId: string, orderId: string): Promise<number>;

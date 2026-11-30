@@ -112,6 +112,16 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       state.orders.push(order);
       return order;
     },
+    gift_card_delete_order: ({ walletId, orderId }, { world }) => {
+      const state = giftCards(world);
+      const idx = state.orders.findIndex((o) => o.id === orderId && o.walletId === walletId);
+      if (idx === -1) throw fail("This gift card order is unavailable for this wallet.");
+      state.orders.splice(idx, 1);
+      for (const [handle, id] of state.drafts) {
+        if (id === orderId) state.drafts.delete(handle);
+      }
+      return null;
+    },
     gift_card_details: ({ walletId, orderId }, { world }) => {
       const order = signedIn(world, walletId).orders.find((o) => o.id === orderId && o.walletId === walletId);
       if (!order) throw fail("Gift card order unavailable.");
@@ -241,6 +251,16 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       };
       s.orders.push(order);
       return order;
+    },
+    ctx_gift_card_delete_order: ({ walletId, orderId }, { world }) => {
+      const s = ctxState(world);
+      const idx = s.orders.findIndex((o) => o.id === orderId && o.walletId === walletId);
+      if (idx === -1) throw fail("This CTX order is unavailable.");
+      s.orders.splice(idx, 1);
+      for (const [handle, id] of s.drafts) {
+        if (id === orderId) s.drafts.delete(handle);
+      }
+      return null;
     },
     ctx_gift_card_details: ({ orderId }, { world }) => {
       const s = ctxSignedIn(world);

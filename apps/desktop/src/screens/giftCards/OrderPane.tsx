@@ -1,6 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { isAppError } from "../../api/backend";
+import type { CtxOrder } from "../../api/generated/CtxOrder";
+import type { GiftOrder } from "../../api/generated/GiftOrder";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
@@ -13,6 +15,93 @@ import { cleanMerchantName, dollars, type ProviderId } from "./model";
 
 function problem(error: unknown, fallback: string): string {
   return isAppError(error) ? error.message : fallback;
+}
+
+function OrderFooter({
+  refreshing,
+  onRefresh,
+  requiresConfirm,
+  paidWarning,
+  fallbackError,
+  onDelete,
+}: {
+  refreshing: boolean;
+  onRefresh: () => void;
+  requiresConfirm: () => boolean;
+  paidWarning: boolean;
+  fallbackError: string;
+  onDelete: () => Promise<void>;
+}) {
+  const t = useT();
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const performDelete = async () => {
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await onDelete();
+    } catch (e: unknown) {
+      setDeleteError(problem(e, fallbackError));
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <>
+      {deleteError && <p className="form-problem" role="alert">{deleteError}</p>}
+      {confirming ? (
+        <div className="gift-delete-confirm" data-testid="gift-order-delete-confirm-box">
+          <p className="field-hint">
+            {t(paidWarning ? "giftCards.deletePaidWarning" : "giftCards.deleteConfirmHint")}
+          </p>
+          <div className="gift-actions">
+            <DashButton
+              variant="plainRed"
+              disabled={deleting}
+              data-testid="gift-order-delete-confirm"
+              onClick={() => void performDelete()}
+            >
+              {deleting ? t("giftCards.deletingOrder") : t("giftCards.confirmDeleteOrder")}
+            </DashButton>
+            <DashButton
+              variant="tintedGray"
+              disabled={deleting}
+              data-testid="gift-order-delete-cancel"
+              onClick={() => {
+                setConfirming(false);
+                setDeleteError(null);
+              }}
+            >
+              {t("giftCards.cancelDeleteOrder")}
+            </DashButton>
+          </div>
+        </div>
+      ) : (
+        <div className="gift-actions gift-actions-spread">
+          <DashButton variant="tintedGray" disabled={refreshing || deleting} onClick={onRefresh}>
+            {t("giftCards.refresh")}
+          </DashButton>
+          <DashButton
+            variant="plainRed"
+            disabled={deleting}
+            data-testid="gift-order-delete"
+            onClick={() => {
+              if (requiresConfirm()) {
+                setDeleteError(null);
+                setConfirming(true);
+              } else {
+                void performDelete();
+              }
+            }}
+          >
+            {deleting ? t("giftCards.deletingOrder") : t("giftCards.deleteOrder")}
+          </DashButton>
+        </div>
+      )}
+    </>
+  );
 }
 
 export function OrderPane({
@@ -47,6 +136,7 @@ function PiggyOrderPane({
 }) {
   const t = useT();
   const b = useBackend();
+  const client = useQueryClient();
   const info = useQuery({
     queryKey: ["giftCards", walletId, "detail", orderId],
     queryFn: () => b.giftCardDetails(walletId, orderId),
@@ -69,6 +159,24 @@ function PiggyOrderPane({
     setClaimError(null);
     void b.giftCardOpenClaim(walletId, orderId, card, host)
       .catch((e: unknown) => setClaimError(problem(e, t("giftCards.providerError"))));
+  };
+  const paidWarning =
+    details !== undefined &&
+    (details.order.txid !== null || details.status === "processing" || details.status === "complete");
+  const isSafeOneClick = () =>
+    details !== undefined &&
+    details.order.txid === null &&
+    (details.status === "cancelled" ||
+      (details.status === "awaitingPayment" && Date.now() >= details.order.expiresAt * 1000));
+  const deleteOrder = async () => {
+    await b.giftCardDeleteOrder(walletId, orderId);
+    client.setQueryData<GiftOrder[]>(
+      ["giftCards", walletId, "orders"],
+      (prev) => prev?.filter((o) => o.id !== orderId),
+    );
+    void client.invalidateQueries({ queryKey: ["giftCards", walletId, "orders"] });
+    client.removeQueries({ queryKey: ["giftCards", walletId, "detail", orderId] });
+    onClose();
   };
 
   return (
@@ -134,11 +242,14 @@ function PiggyOrderPane({
         </>
       )}
 
-      <div className="gift-actions">
-        <DashButton variant="tintedGray" disabled={info.isFetching} onClick={() => void info.refetch()}>
-          {t("giftCards.refresh")}
-        </DashButton>
-      </div>
+      <OrderFooter
+        refreshing={info.isFetching}
+        onRefresh={() => void info.refetch()}
+        requiresConfirm={() => !isSafeOneClick()}
+        paidWarning={paidWarning}
+        fallbackError={t("giftCards.providerError")}
+        onDelete={deleteOrder}
+      />
     </aside>
   );
 }
@@ -156,6 +267,7 @@ function CtxOrderPane({
 }) {
   const t = useT();
   const b = useBackend();
+  const client = useQueryClient();
   const info = useQuery({
     queryKey: ["ctxGiftCards", walletId, "detail", orderId],
     queryFn: () => b.ctxGiftCardDetails(walletId, orderId),
@@ -176,6 +288,25 @@ function CtxOrderPane({
     setClaimError(null);
     void b.ctxGiftCardOpenClaim(walletId, orderId, host)
       .catch((e: unknown) => setClaimError(problem(e, t("giftCards.ctx.providerError"))));
+  };
+  const paidWarning =
+    details !== undefined &&
+    (details.order.txid !== null || details.order.status === "paid" || details.order.status === "fulfilled");
+  const isSafeOneClick = () =>
+    details !== undefined &&
+    details.order.txid === null &&
+    (details.order.status === "rejected" ||
+      (details.order.status === "unpaid" &&
+        (details.order.invoice === null || Date.now() >= details.order.expiresAt * 1000)));
+  const deleteOrder = async () => {
+    await b.ctxGiftCardDeleteOrder(walletId, orderId);
+    client.setQueryData<CtxOrder[]>(
+      ["ctxGiftCards", walletId, "orders"],
+      (prev) => prev?.filter((o) => o.id !== orderId),
+    );
+    void client.invalidateQueries({ queryKey: ["ctxGiftCards", walletId, "orders"] });
+    client.removeQueries({ queryKey: ["ctxGiftCards", walletId, "detail", orderId] });
+    onClose();
   };
 
   return (
@@ -238,11 +369,14 @@ function CtxOrderPane({
         </>
       )}
 
-      <div className="gift-actions">
-        <DashButton variant="tintedGray" disabled={info.isFetching} onClick={() => void info.refetch()}>
-          {t("giftCards.refresh")}
-        </DashButton>
-      </div>
+      <OrderFooter
+        refreshing={info.isFetching}
+        onRefresh={() => void info.refetch()}
+        requiresConfirm={() => !isSafeOneClick()}
+        paidWarning={paidWarning}
+        fallbackError={t("giftCards.ctx.providerError")}
+        onDelete={deleteOrder}
+      />
     </aside>
   );
 }

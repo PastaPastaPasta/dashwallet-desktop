@@ -177,6 +177,7 @@ export class IpcBackend implements Backend {
   giftCardProducts = cmd.giftCardProducts;
   giftCardOrders = cmd.giftCardOrders;
   giftCardCreateOrder = cmd.giftCardCreateOrder;
+  giftCardDeleteOrder = cmd.giftCardDeleteOrder;
   giftCardDetails = cmd.giftCardDetails;
   giftCardResend = cmd.giftCardResend;
   giftCardOpenClaim = cmd.giftCardOpenClaim;
@@ -192,6 +193,7 @@ export class IpcBackend implements Backend {
   ctxGiftCardMerchant = cmd.ctxGiftCardMerchant;
   ctxGiftCardOpenClaim = cmd.ctxGiftCardOpenClaim;
   ctxGiftCardPurchase = cmd.ctxGiftCardPurchase;
+  ctxGiftCardDeleteOrder = cmd.ctxGiftCardDeleteOrder;
   ctxGiftCardDetails = cmd.ctxGiftCardDetails;
   ctxGiftCardOrders = cmd.ctxGiftCardOrders;
   ctxGiftCardDraft = cmd.ctxGiftCardDraft;

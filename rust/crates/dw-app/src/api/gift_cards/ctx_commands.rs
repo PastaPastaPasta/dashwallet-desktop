@@ -461,6 +461,36 @@ pub(super) async fn ctx_purchase(
     Ok(view)
 }
 
+pub(super) async fn ctx_delete_order(
+    state: &AppState,
+    wallet_id: &str,
+    order_id: String,
+) -> Result<(), AppError> {
+    checked_id(&order_id)?;
+    let context = CtxContext::open(state, wallet_id).await?;
+    let orders = context.read_ctx_orders().await?;
+    let stored = orders
+        .iter()
+        .find(|o| o.view.id == order_id)
+        .ok_or_else(|| fail("This CTX order is unavailable."))?;
+    let key = stored.invoice_key();
+    check_ctx_enabled(state, &context.session)?;
+    if !state.sends.close_idle_invoice_drafts(&key) {
+        return Err(fail(
+            "Finish or cancel the active payment before deleting this order.",
+        ));
+    }
+    let writes = vec![(context.store.wallet(), format!("{CTX_ORDER}{order_id}"), None)];
+    context
+        .session
+        .write_gift_card_rows(writes)
+        .await
+        .map_err(|_| fail("Could not delete the CTX order."))?;
+    state.gift_cards.forget_quote(&key);
+    state.gift_cards.forget_ctx_key(&key);
+    Ok(())
+}
+
 pub(super) async fn ctx_order_details(
     state: &AppState,
     wallet_id: &str,
@@ -1008,5 +1038,45 @@ mod tests {
         assert_eq!(k1, k2);
         let k3 = ctx_invoice_key("order-xyz");
         assert_ne!(k1, k3);
+    }
+
+    #[test]
+    fn deleting_a_ctx_order_removes_it_and_respects_active_prepares() {
+        let (base, _server) = mock_ctx(Vec::new());
+        let (demo, wallet, key) = ctx_wallet(base);
+        let state = demo.state();
+        let draft = tauri::async_runtime::block_on(ctx_draft(
+            &state,
+            &wallet.to_string(),
+            ORDER.into(),
+        ))
+        .unwrap();
+        let slot = state.sends.reserve_prepared(draft).unwrap();
+        let busy = tauri::async_runtime::block_on(ctx_delete_order(
+            &state,
+            &wallet.to_string(),
+            ORDER.into(),
+        ))
+        .unwrap_err();
+        assert!(busy.message.contains("active payment"), "{}", busy.message);
+        drop(slot);
+        tauri::async_runtime::block_on(ctx_delete_order(
+            &state,
+            &wallet.to_string(),
+            ORDER.into(),
+        ))
+        .unwrap();
+        assert!(!state.sends.has_invoice_draft(&key));
+        assert!(state.gift_cards.quote_deadline(&key).is_none());
+        assert!(!state.gift_cards.is_ctx_key(&key));
+        let remaining = tauri::async_runtime::block_on(ctx_orders(&state, &wallet.to_string())).unwrap();
+        assert!(remaining.is_empty());
+        let missing = tauri::async_runtime::block_on(ctx_delete_order(
+            &state,
+            &wallet.to_string(),
+            ORDER.into(),
+        ))
+        .unwrap_err();
+        assert!(missing.message.contains("unavailable"), "{}", missing.message);
     }
 }

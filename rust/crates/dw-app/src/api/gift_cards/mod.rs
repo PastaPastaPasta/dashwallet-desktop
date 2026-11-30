@@ -129,6 +129,10 @@ impl GiftCards {
         (tokio::time::Instant::now() < deadline).then_some(deadline)
     }
 
+    pub(super) fn forget_quote(&self, key: &[u8; 32]) {
+        self.quotes().remove(key);
+    }
+
     fn tokens(&self) -> std::sync::MutexGuard<'_, HashMap<(WalletId, String), Token>> {
         self.tokens.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -188,6 +192,10 @@ impl GiftCards {
 
     fn is_ctx_key(&self, key: &[u8; 32]) -> bool {
         self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner()).contains(key)
+    }
+
+    pub(super) fn forget_ctx_key(&self, key: &[u8; 32]) {
+        self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner()).remove(key);
     }
 
     fn ctx_tokens(&self) -> std::sync::MutexGuard<'_, HashMap<(bool, WalletId, String), CtxToken>> {
@@ -889,6 +897,22 @@ commands! {
         Ok(view)
     }
 
+    /// Removes a saved PiggyCards order from this wallet.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "NetworkSession::write_gift_card_rows")]
+    fn gift_card_delete_order(state, wallet_id: String, order_id: String) -> () {
+        checked_id(&order_id)?;
+        let ctx = Context::open(&state, &wallet_id).await?;
+        let book = ctx.store.read().await?;
+        let key = book.order(&order_id)?.key();
+        check_active(&state, &ctx.session)?;
+        if !state.sends.close_idle_invoice_drafts(&key) {
+            return Err(fail("Finish or cancel the active payment before deleting this order."));
+        }
+        ctx.store.write(&[Change::DeleteOrder(key)]).await?;
+        state.gift_cards.forget_quote(&key);
+        Ok(())
+    }
+
     /// Reads fulfillment for a known order. Codes and PINs are fetched on demand.
     #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::invoice_payment")]
     fn gift_card_details(state, wallet_id: String, order_id: String) -> GiftOrderDetails {
@@ -1063,6 +1087,12 @@ commands! {
     #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
     fn ctx_gift_card_purchase(state, wallet_id: String, merchant_id: String, cents: u32) -> CtxOrder {
         ctx_commands::ctx_purchase(&state, &wallet_id, merchant_id, cents).await
+    }
+
+    /// Removes a saved CTX order from this wallet.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows")]
+    fn ctx_gift_card_delete_order(state, wallet_id: String, order_id: String) -> () {
+        ctx_commands::ctx_delete_order(&state, &wallet_id, order_id).await
     }
 
     /// Checks the status and fulfillment of a CTX order.

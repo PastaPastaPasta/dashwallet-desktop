@@ -85,6 +85,7 @@ pub(super) enum Change<'a> {
     Pending(Option<&'a Account>),
     Active(Option<String>),
     Order(&'a Order),
+    DeleteOrder([u8; 32]),
 }
 
 pub(super) fn storage_error() -> AppError {
@@ -148,6 +149,7 @@ impl WalletStore {
                     Some((ORDER_PURPOSE, encode(o)?)),
                     None,
                 ),
+                Change::DeleteOrder(key) => (format!("{ORDER}{}", hex::encode(key)), None, None),
             });
         }
         let this = self.clone();
@@ -210,4 +212,51 @@ pub(super) async fn blocking<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(job)
         .await
         .map_err(|_| storage_error())?
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::ipc_tests::Demo;
+
+    #[test]
+    fn delete_order_removes_only_the_target_order() {
+        let demo = Demo::new();
+        demo.open();
+        demo.ok("create_vault", json!({ "passphrase": null }));
+        let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        let wallet: WalletId = created["walletId"].as_str().unwrap().parse().unwrap();
+        let state = demo.state();
+        tauri::async_runtime::block_on(async {
+            let (session, _) = state.session_and_epoch().await.unwrap();
+            let store = WalletStore::new(session, wallet);
+            let make = |id: &str, created_at: u64| Order {
+                view: GiftOrder {
+                    id: id.into(),
+                    name: format!("Card {id}"),
+                    cents: 500,
+                    expires_at: 0,
+                    invoice: None,
+                    txid: None,
+                },
+                account: "acct-1".into(),
+                created_at,
+            };
+            let first = make("ord-1", 10);
+            let second = make("ord-2", 20);
+            store
+                .write(&[Change::Order(&first), Change::Order(&second)])
+                .await
+                .unwrap();
+            assert_eq!(store.read().await.unwrap().orders.len(), 2);
+
+            store.write(&[Change::DeleteOrder(first.key())]).await.unwrap();
+            let book = store.read().await.unwrap();
+            assert_eq!(book.orders.len(), 1);
+            assert_eq!(book.orders[0].view.id, "ord-2");
+            assert!(book.order("ord-1").is_err());
+        });
+    }
 }

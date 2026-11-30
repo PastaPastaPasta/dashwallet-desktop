@@ -248,3 +248,65 @@ test("a second account keeps the first one selectable, and each signup accepts t
   await page.getByTestId("gift-accounts-toggle").click();
   await expect(page.getByText("Signed in as first@example.invalid")).toBeVisible();
 });
+
+test("expired unpaid orders delete in one click while paid orders ask for confirmation", async ({ page }) => {
+  await page.clock.install();
+  await quote(page, "light");
+  // Let the unpaid quote expire, then delete it from My gift cards in one click.
+  await page.clock.fastForward(125_000);
+  await page.getByTestId("gift-tab-orders").click();
+  await expect(page.getByTestId("gift-order-fixture-order-1")).toBeVisible();
+  await page.getByTestId("gift-order-fixture-order-1").click();
+  await expect(page.getByText(/This payment quote expired/)).toBeVisible();
+  await page.getByTestId("gift-order-delete").click();
+  await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
+  await expect(page.getByTestId("gift-order-fixture-order-1")).toHaveCount(0);
+  await expect(page.getByTestId("gift-orders-empty")).toBeVisible();
+
+  // Create and pay a new order, then verify deletion requires confirmation with a warning.
+  await page.getByTestId("gift-tab-shop").click();
+  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-amount-2500").click();
+  await page.getByTestId("gift-quote-submit").click();
+  await openConfirmation(page);
+  await send(page);
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+  await page.getByTestId("pay-result-close").click();
+  await expect(page.getByText("FIXTURE-GIFT-CODE")).toBeVisible();
+
+  await page.getByTestId("gift-order-delete").click();
+  await expect(page.getByTestId("gift-order-delete-confirm-box")).toContainText("Save any card code or PIN first.");
+  await page.getByTestId("gift-order-delete-cancel").click();
+  await expect(page.getByTestId("gift-order-delete-confirm-box")).toHaveCount(0);
+
+  await page.getByTestId("gift-order-delete").click();
+  await page.getByTestId("gift-order-delete-confirm").click();
+  await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
+  await page.getByTestId("gift-tab-orders").click();
+  await expect(page.getByTestId("gift-orders-empty")).toBeVisible();
+});
+
+test("CTX orders can be deleted from My gift cards", async ({ page }) => {
+  await signIn(page, "dark");
+  await page.getByTestId("sidebar-settings").click();
+  await ctxToggle(page).check({ timeout: 3000 });
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-mode-custom").click();
+  await page.getByTestId("gift-custom-input").fill("25");
+  await page.getByTestId("gift-quote-submit").click();
+  await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).click();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).click();
+  await page.getByTestId("gift-quote-submit").click();
+  await expect(page.getByTestId("gift-order-pane")).toBeVisible();
+
+  await page.getByTestId("gift-tab-orders").click();
+  await expect(page.getByTestId("gift-order-ctx-order-1")).toBeVisible();
+  await page.getByTestId("gift-order-delete").click();
+  await page.getByTestId("gift-order-delete-confirm").click();
+  await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
+  await expect(page.getByTestId("gift-order-ctx-order-1")).toHaveCount(0);
+  await expect(page.getByTestId("gift-orders-empty")).toBeVisible();
+});
