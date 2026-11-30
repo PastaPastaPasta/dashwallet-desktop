@@ -3,6 +3,7 @@
 // handlers read and change. Pick one with `?scenario=<name>` (dev server, Playwright) or
 // `installFixture({ scenario })` (vitest).
 
+import type { MarketplaceWorld } from "./marketplace";
 import type { AuthGrant } from "../api/generated/AuthGrant";
 import type { ChosenNetwork } from "../api/generated/ChosenNetwork";
 import type { ContestStatus } from "../api/generated/ContestStatus";
@@ -83,6 +84,8 @@ export const AVATAR_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQ
 
 /** What the fixture's engine knows. Handlers mutate it, like the engine's own state. */
 export interface World {
+  /** The username marketplace; seeded on first read when a scenario leaves it unset. */
+  marketplace?: MarketplaceWorld;
   networkForced?: boolean;
   /** Row 74: what the next `switch_network` to the other network does instead of switching: refuse
    * (`busy`, or close's own refusal `closeRefused`), or fail after the close (`fail`; when it did

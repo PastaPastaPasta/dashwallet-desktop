@@ -4,4 +4,4 @@
  * A write whose grant `grantRequest` sizes. Registration, top-up and
  * withdraw carry theirs in their quotes.
  */
-export type GrantAction = { "kind": "sendRequest" } | { "kind": "acceptRequest" } | { "kind": "registerName", label: string, } | { "kind": "updateProfile" } | { "kind": "publishPrivateDetails" } | { "kind": "enableDashPayKeys" };
+export type GrantAction = { "kind": "sendRequest" } | { "kind": "acceptRequest" } | { "kind": "registerName", label: string, } | { "kind": "updateProfile" } | { "kind": "publishPrivateDetails" } | { "kind": "enableDashPayKeys" } | { "kind": "marketplaceWrite" } | { "kind": "marketplacePurchase", price: string, };
