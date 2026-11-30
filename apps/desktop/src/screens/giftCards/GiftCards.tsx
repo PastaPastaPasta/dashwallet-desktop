@@ -260,7 +260,7 @@ function MerchantLogo({ walletId, brand }: { walletId: string; brand: string }) 
   const src = logo.data && PNG_DATA_URL.test(logo.data) ? logo.data : null;
   return (
     <span ref={ref} className={src ? "gift-logo" : "gift-logo-slot"} aria-hidden="true">
-      {src && <img src={src} alt="" width={24} height={24} />}
+      {src && <img src={src} alt="" width={20} height={20} />}
     </span>
   );
 }
