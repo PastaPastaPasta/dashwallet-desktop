@@ -190,7 +190,9 @@ jobs:
     runs-on: macos-latest
     needs: decide
     if: ${{ needs.decide.outputs.build == 'true' && github.event_name != 'pull_request' }}
-    timeout-minutes: 120
+    # A universal release build compiles both architectures one after the other; on a cold cache
+    # each takes about an hour (v1.0.0-rc.5 was cut off at 120 minutes mid-link of the second).
+    timeout-minutes: 210
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
