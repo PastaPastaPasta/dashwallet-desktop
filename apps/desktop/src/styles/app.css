@@ -1119,6 +1119,14 @@ input[type="radio"]:disabled {
   max-width: var(--dw-layout-form-max-width);
 }
 
+/* Pages of label-and-control rows keep each control near its label: their content stops at the
+   content width, start-aligned under the header. */
+:is(.page-settings, .page-coinJoin, .page-profile, .page-notifications, .page-joinDashPay)
+  .page-column
+  > :not(.top-intro) {
+  max-width: var(--dw-layout-content-max-width);
+}
+
 .top-intro {
   display: flex;
   flex-wrap: wrap;
