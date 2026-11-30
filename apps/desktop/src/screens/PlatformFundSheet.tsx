@@ -2,6 +2,7 @@
 // Transfer shows after its form (TransferSheet.tsx). Home's Unfinished transfers card
 // (UnfinishedTransfersCard.tsx) lists the locks that were not applied yet.
 
+import { useId } from "react";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import type { PendingPlatformFund } from "../api/generated/PendingPlatformFund";
 import { CREDITS_PER_DUFF, creditsToDuffs, fundAmount } from "../api/pending";
@@ -113,6 +114,7 @@ function ConfirmStep({ flow, walletId, fmt }: { flow: PlatformFundFlow; walletId
 }
 
 function Outcome({ flow, fmt, pending }: { flow: PlatformFundFlow; fmt: Formats; pending: readonly PendingPlatformFund[] | null | undefined }) {
+  const outcomeId = useId();
   const o = flow.outcome;
   if (!o) return null;
   const s = o.state;
@@ -132,8 +134,8 @@ function Outcome({ flow, fmt, pending }: { flow: PlatformFundFlow; fmt: Formats;
   return (
     <div>
       <div role="status">
-        <p className="topup-title" data-testid="platform-fund-outcome-title">{title}</p>
-        {!failed && <p className="sheet-text" data-testid="platform-fund-outcome-text">{text}</p>}
+        <p className="topup-title" id={`${outcomeId}-title`} data-testid="platform-fund-outcome-title">{title}</p>
+        {!failed && <p className="sheet-text" id={`${outcomeId}-text`} data-testid="platform-fund-outcome-text">{text}</p>}
       </div>
       <MoveSteps steps={steps} testId="platform-fund-progress" refusal={failed ? { text, testId: "platform-fund-outcome-text" } : undefined} />
       <div className="sheet-actions">
@@ -142,7 +144,7 @@ function Outcome({ flow, fmt, pending }: { flow: PlatformFundFlow; fmt: Formats;
             {C.approvalEnded.finish}
           </DashButton>
         )}
-        <DashButton variant={ended ? "tintedGray" : "filledBlue"} size="large" data-testid="platform-fund-done" data-result-action={!ended ? "" : undefined} onClick={() => flow.close()}>
+        <DashButton variant={ended ? "tintedGray" : "filledBlue"} size="large" data-testid="platform-fund-done" data-result-action={!ended ? "" : undefined} aria-describedby={failed ? `${outcomeId}-title` : `${outcomeId}-title ${outcomeId}-text`} onClick={() => flow.close()}>
           {C.close}
         </DashButton>
       </div>

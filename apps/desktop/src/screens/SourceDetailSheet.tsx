@@ -1,6 +1,7 @@
 // The details of a Shielded or Platform-address row in Activity. Such a row has no Core transaction,
 // so the sheet shows its own activity record, from the reads Activity already holds.
 
+import { useId } from "react";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import type { PlatformActivity } from "../api/generated/PlatformActivity";
 import { errorMessage, hasCode } from "../api/backend";
@@ -45,8 +46,9 @@ const movesInstead = (e: unknown) => hasCode(e, "credits.send_out_of_range") || 
 /** The cancel of a held move or contact payment, in place of the details' actions: its confirmation,
  * progress and outcome. The outcome follows Activity's row of the cancel. `onMove`: Move to Dash wallet,
  * offered where the cancel is refused. */
-function CancelPanel({ flow, record, kind, activity, network, onMove }: { flow: PlatformCancelFlow; record: PlatformActivity; kind: CancelKind; activity: readonly PlatformActivity[] | null | undefined; network: NetworkInfo; onMove: () => void }) {
+export function CancelPanel({ flow, record, kind, activity, network, onMove }: { flow: PlatformCancelFlow; record: PlatformActivity; kind: CancelKind; activity: readonly PlatformActivity[] | null | undefined; network: NetworkInfo; onMove: () => void }) {
   useModel(flow);
+  const outcomeId = useId();
   const display = useDisplay(network);
   const credits = (c: string) => display.withUnit(creditsToDuffs(c));
   const recipient = recipientOf(record);
@@ -71,9 +73,9 @@ function CancelPanel({ flow, record, kind, activity, network, onMove }: { flow: 
     const result = cancelResult(flow.outcome, activity, record.id);
     return (
       <div role="status" data-testid="platform-cancel-outcome" data-result={result}>
-        <p className="sheet-text">{cancelResultText(result, kind, recipient)}</p>
+        <p className="sheet-text" id={`${outcomeId}-text`}>{cancelResultText(result, kind, recipient)}</p>
         <div className="sheet-actions">
-          <DashButton variant="filledBlue" size="large" data-testid="platform-cancel-close" data-result-action onClick={() => flow.close()}>
+          <DashButton variant="filledBlue" size="large" data-testid="platform-cancel-close" data-result-action aria-describedby={`${outcomeId}-text`} onClick={() => flow.close()}>
             {MOVE_COPY.close}
           </DashButton>
         </div>
