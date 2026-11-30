@@ -194,6 +194,9 @@ fn held_input_reason(
             crate::ExclusionReason::PendingUnproven => {
                 "it comes from an unconfirmed payment that may not confirm (wait for it to confirm or receive an InstantSend lock)"
             }
+            crate::ExclusionReason::Defeated => {
+                "it comes from a payment a ChainLocked block beat, which can never confirm (abandon that payment)"
+            }
         };
         return Some(format!("input {outpoint} is held: {why}"));
     }
