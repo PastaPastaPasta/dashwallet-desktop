@@ -1120,10 +1120,10 @@ input[type="radio"]:disabled {
 }
 
 /* Pages of label-and-control rows keep each control near its label: their content stops at the
-   content width, start-aligned under the header. */
-:is(.page-settings, .page-coinJoin, .page-profile, .page-notifications, .page-joinDashPay)
-  .page-column
-  > :not(.top-intro) {
+   content width, start-aligned under the header. No specificity, so a narrower cap of the
+   component's own (registration's form width) still wins. */
+:where(.page-settings, .page-coinJoin, .page-profile, .page-notifications, .page-joinDashPay)
+  :where(.page-column > :not(.top-intro)) {
   max-width: var(--dw-layout-content-max-width);
 }
 

@@ -197,7 +197,7 @@ Add `Sources/DesignTokens/Layout.swift` (`DashLayout`):
 | `pagePaddingH` | 24 | horizontal page inset inside the detail column |
 | `pagePaddingTop` | 20 | top inset under the toolbar |
 | `pageMaxWidth` | 1440 | every page's column (header, lists, tables): centred, grows with the window up to this width |
-| `contentMaxWidth` | 760 | pages of label-and-control rows (Settings, CoinJoin, Profile, Notifications, Join DashPay): content start-aligned under the header, at most this width |
+| `contentMaxWidth` | 760 | pages of label-and-control rows (Settings, CoinJoin, Profile, Notifications, Join DashPay): content start-aligned under the header, at most this width; Home's hero and notices |
 | `formMaxWidth` | 640 | Send, Sign/Verify, forms, wizards |
 | `tableMaxWidth` | ∞ | technical tables fill the column |
 | `sectionGap` | 24 | between cards/sections |
@@ -543,7 +543,8 @@ background; we use the hero blue instead of iOS's photo background `image_bg`).
   under the hero.
 - Errors / stalled: `SystemMessage` above History ("No connection to the Dash network" + [Change peers]
   after 45 s stall, IOS-023 strings).
-- Width: the page column (`pageMaxWidth` 1440) centred; the hero band spans the column's full width; at window widths
+- Width: History in the page column (`pageMaxWidth` 1440) centred; the hero band spans the pane, its hero at
+  most `contentMaxWidth` centred; at window widths
   < 980 the breakdown strip stacks its cells vertically (iOS layout).
 
 ### 4.6 Sync overlay and sync details
