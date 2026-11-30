@@ -112,6 +112,16 @@ impl From<DpnsNameHistoryEvent> for MarketplaceHistoryEvent {
     }
 }
 
+/// What a purchase at `price` may charge: the price plus one document
+/// transition's fee reserve. `grant_request` sizes the grant with it.
+pub(super) fn purchase_credits(price: Credits) -> Result<Credits, PlatformError> {
+    price
+        .checked_add(DOCUMENT_10K_CREDITS)
+        .ok_or(PlatformError::InvalidArgument {
+            detail: "price overflow".into(),
+        })
+}
+
 impl DashPay {
     /// Browse DPNS names by prefix, returning marketplace state.
     /// An empty prefix browses alphabetically. `start_after` is the last
@@ -280,11 +290,7 @@ impl DashPay {
             let (index, _) = super::withdrawal::own(&wallet, identity_id)
                 .await
                 .map_err(NameError::from)?;
-            let total = expected_price.checked_add(DOCUMENT_10K_CREDITS).ok_or(
-                PlatformError::InvalidArgument {
-                    detail: "price overflow".into(),
-                },
-            )?;
+            let total = purchase_credits(expected_price)?;
             let lease = session
                 .begin_lease(
                     wallet_id,
@@ -359,5 +365,23 @@ impl DashPay {
             Ok(MarketplaceName::from(result.map_err(pw)?))
         })
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_purchase_charges_the_price_plus_one_document_reserve() {
+        assert_eq!(purchase_credits(0), Ok(DOCUMENT_10K_CREDITS));
+        assert_eq!(
+            purchase_credits(5_000_000_000),
+            Ok(5_000_000_000 + DOCUMENT_10K_CREDITS)
+        );
+        assert!(matches!(
+            purchase_credits(Credits::MAX),
+            Err(PlatformError::InvalidArgument { .. })
+        ));
     }
 }
