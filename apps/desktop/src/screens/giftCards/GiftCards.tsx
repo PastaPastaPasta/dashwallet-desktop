@@ -7,6 +7,7 @@ import { useBackend } from "../../api/queries";
 import { useUi } from "../../app/ui";
 import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
+import { Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
 import { Page } from "../Routes";
 import { CtxAccountPanel, PiggyAccountPanel, signedOutProviders } from "./AccountForms";
@@ -185,6 +186,7 @@ function UnifiedGiftCards({
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<SortBy>("discount");
   const [showAccounts, setShowAccounts] = useState(false);
+  const accountsButton = useRef<HTMLButtonElement>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [activeOrder, setActiveOrder] = useState<ActiveOrder | null>(null);
 
@@ -353,12 +355,14 @@ function UnifiedGiftCards({
           )}
 
           <DashButton
+            ref={accountsButton}
             variant={showAccounts ? "tintedBlue" : "tintedGray"}
             size="small"
             className="gift-accounts-btn"
             aria-expanded={showAccounts}
+            aria-haspopup="dialog"
             data-testid="gift-accounts-toggle"
-            onClick={() => setShowAccounts((v) => !v)}
+            onClick={() => setShowAccounts(true)}
           >
             <span className={`gift-status-dot${anySignedIn ? " is-active" : ""}`} aria-hidden="true" />
             {t("giftCards.accounts")}
@@ -367,26 +371,34 @@ function UnifiedGiftCards({
       </div>
 
       {showAccounts && (
-        <section className="gift-accounts-drawer" aria-label={t("giftCards.accounts")} data-testid="gift-accounts-drawer">
-          {piggySupported && piggyAccount.data && (
-            <PiggyAccountPanel walletId={walletId} status={piggyAccount.data} stored={piggyStored.data ?? []} />
-          )}
-          {piggySupported && piggyAccount.isError && (
-            <div className="card-l1 gift-panel">
-              <h3>{t("giftCards.piggyName")}</h3>
-              <p className="form-problem" role="alert">{problem(piggyAccount.error, t("giftCards.providerError"))}</p>
-            </div>
-          )}
-          {ctxEnabled && ctxAccount.data && (
-            <CtxAccountPanel walletId={walletId} status={ctxAccount.data} />
-          )}
-          {ctxEnabled && ctxAccount.isError && (
-            <div className="card-l1 gift-panel">
-              <h3>{t("giftCards.ctxName")}</h3>
-              <p className="form-problem" role="alert">{problem(ctxAccount.error, t("giftCards.ctx.providerError"))}</p>
-            </div>
-          )}
-        </section>
+        <Sheet
+          title={t("giftCards.accounts")}
+          width="medium"
+          testId="gift-accounts-drawer"
+          returnFocus={() => accountsButton.current}
+          onClose={() => setShowAccounts(false)}
+        >
+          <div className="gift-accounts-sheet">
+            {piggySupported && piggyAccount.data && (
+              <PiggyAccountPanel walletId={walletId} status={piggyAccount.data} stored={piggyStored.data ?? []} />
+            )}
+            {piggySupported && piggyAccount.isError && (
+              <div className="card-l1 gift-panel">
+                <h3>{t("giftCards.piggyName")}</h3>
+                <p className="form-problem" role="alert">{problem(piggyAccount.error, t("giftCards.providerError"))}</p>
+              </div>
+            )}
+            {ctxEnabled && ctxAccount.data && (
+              <CtxAccountPanel walletId={walletId} status={ctxAccount.data} />
+            )}
+            {ctxEnabled && ctxAccount.isError && (
+              <div className="card-l1 gift-panel">
+                <h3>{t("giftCards.ctxName")}</h3>
+                <p className="form-problem" role="alert">{problem(ctxAccount.error, t("giftCards.ctx.providerError"))}</p>
+              </div>
+            )}
+          </div>
+        </Sheet>
       )}
 
       {piggySupported && ctxEnabled && !piggySignedIn && !piggyResuming && !showAccounts && tab === "shop" && (
