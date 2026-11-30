@@ -1,9 +1,9 @@
 // Overview (Home), UX-SPEC §4.5: hero band with the balance, its fiat value (MP-01) and breakdown
-// strip, the shortcut card straddling its edge, the one-time price disclosure, the DashPay and
-// CoinJoin cards (DP1-08, U-06), the frequent contacts
-// (DP3-07), then the recent history in day-group cards.
+// strip, the shortcut card straddling its edge, the DashPay card (DP1-08), the frequent contacts
+// (DP3-07), the recent history in day-group cards, then the notices, the one-time price
+// disclosure and the CoinJoin card (U-06) at the foot of the page.
 
-import { Fragment, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type WheelEvent } from "react";
 import type { CoinJoinStatus } from "../api/generated/CoinJoinStatus";
 import type { Balances } from "../api/generated/Balances";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
@@ -443,6 +443,14 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const platformHold = usePlatformHold(walletId, transfer.flows.move);
   const transferPools = useTransferPools(walletId, network, platformHold);
 
+  const scroller = useRef<HTMLDivElement>(null);
+  // The page does not scroll, so a wheel over notices that cannot scroll further scrolls the history.
+  const wheelPastNotices = (e: WheelEvent<HTMLDivElement>) => {
+    const tray = e.currentTarget;
+    const room = e.deltaY > 0 ? tray.scrollHeight - tray.clientHeight - tray.scrollTop : tray.scrollTop;
+    if (room < 1) scroller.current?.scrollBy({ top: e.deltaY, left: e.deltaX });
+  };
+
   // Cold start (U5): the first frame that shows the balance and history (`mark` is idempotent).
   useEffect(() => {
     if (!balance.isPending && !recent.isPending) mark("first-paint");
@@ -451,80 +459,82 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   return (
     <main className="page page-overview" data-testid="page-home">
       <h1 className="sr-only">{tr("home.title")}</h1>
-      <div className="hero-band" data-testid="hero-band">
-        <BalanceHero
-          walletId={walletId}
-          balances={balance.data ?? null}
-          shielded={pools.shielded}
-          shieldedPendingCredits={pools.shieldedPendingCredits}
-          shieldedHold={pools.shieldedHold}
-          platform={pools.platform}
-          platformHold={platformHold}
-          coinjoin={coinjoin}
-          network={network}
-          hero={hero}
-        />
-        <ShortcutCard onTransfer={() => transfer.start(defaultRoute(transferPools))} />
-      </div>
-      <div className="page-column">
-        <HomeDashPayCard walletId={walletId} network={network} />
-        <UnfinishedTransfersCard walletId={walletId} network={network} />
-        <TransferSheet walletId={walletId} network={network} />
-        <CoinJoinCard walletId={walletId} network={network} />
-        {/* Who the wallet pays most is payment history: discreet mode hides it too (D8). */}
-        {!discreet && <HomeFrequent walletId={walletId} />}
-        <div className="history-header" data-testid="history-header">
-          <h2 className="history-title">{tr("home.history.title")}</h2>
-          <span className="history-actions">
-            {syncing && percent !== null && <span className="history-syncing">{tr("home.history.syncing", { percent: oneDecimal(percent) })}</span>}
-            <DashButton variant="plainBlue" size="small" onClick={() => navigate("activity")}>
-              {tr("home.history.filter")}
-            </DashButton>
-          </span>
-        </div>
-        {discreet ? (
-          <EmptyState testId="history-hidden" title={tr("home.history.hidden")} />
-        ) : historyList.kind === "failed" ? (
-          <EmptyState
-            testId="history-error"
-            title={tr("home.history.failed")}
-            message={errorMessage(recent.error)}
-            action={
-              <DashButton variant="plainBlue" data-testid="history-retry" onClick={() => void recent.refetch()}>
-                {tr("home.history.tryAgain")}
-              </DashButton>
-            }
+      <div className="home-scroll" data-testid="home-scroll" ref={scroller}>
+        <div className="hero-band" data-testid="hero-band">
+          <BalanceHero
+            walletId={walletId}
+            balances={balance.data ?? null}
+            shielded={pools.shielded}
+            shieldedPendingCredits={pools.shieldedPendingCredits}
+            shieldedHold={pools.shieldedHold}
+            platform={pools.platform}
+            platformHold={platformHold}
+            coinjoin={coinjoin}
+            network={network}
+            hero={hero}
           />
-        ) : historyList.kind === "arriving" && historyList.why === "pending" ? (
-          <LoadingState testId="history-loading" text={tr("home.history.loading")} />
-        ) : historyList.kind === "arriving" && historyList.why !== "pending" ? (
-          <HistoryEmpty arrival={historyList.why} recheck={recheck} />
-        ) : historyList.kind === "empty" ? (
-          <HistoryEmpty arrival="settled" recheck={recheck} />
-        ) : (
-          <>
-            <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" decorate={decorate} />
-            <div className="see-all" data-testid="see-all">
-              <DashButton variant="plainBlue" size="medium" onClick={() => navigate("activity")}>
-                {tr("home.history.seeAll")}
-              </DashButton>
-            </div>
-          </>
-        )}
-        <div className="home-notices">
-          <RestoredBanner />
-          <RestoredStatePanel />
-          <UpgradeNoticeBanner />
-          <HistoryGapNotice />
-          <ShieldedClosedNotice walletId={walletId} />
-          <UpgradeReplayNotice walletId={walletId} />
-          <ProtocolAdvisoryBanner network={network} />
-          <HomeInvitationCard />
-          <DroppedNoticeBanner walletId={walletId} network={network} />
-          <ExportStagingBanner />
-          <RatesConsentCard network={network} />
-          <BackupReminder walletId={walletId} />
+          <ShortcutCard onTransfer={() => transfer.start(defaultRoute(transferPools))} />
         </div>
+        <div className="page-column">
+          <HomeDashPayCard walletId={walletId} network={network} />
+          <TransferSheet walletId={walletId} network={network} />
+          {/* Who the wallet pays most is payment history: discreet mode hides it too (D8). */}
+          {!discreet && <HomeFrequent walletId={walletId} />}
+          <div className="history-header" data-testid="history-header">
+            <h2 className="history-title">{tr("home.history.title")}</h2>
+            <span className="history-actions">
+              {syncing && percent !== null && <span className="history-syncing">{tr("home.history.syncing", { percent: oneDecimal(percent) })}</span>}
+              <DashButton variant="plainBlue" size="small" onClick={() => navigate("activity")}>
+                {tr("home.history.filter")}
+              </DashButton>
+            </span>
+          </div>
+          {discreet ? (
+            <EmptyState testId="history-hidden" title={tr("home.history.hidden")} />
+          ) : historyList.kind === "failed" ? (
+            <EmptyState
+              testId="history-error"
+              title={tr("home.history.failed")}
+              message={errorMessage(recent.error)}
+              action={
+                <DashButton variant="plainBlue" data-testid="history-retry" onClick={() => void recent.refetch()}>
+                  {tr("home.history.tryAgain")}
+                </DashButton>
+              }
+            />
+          ) : historyList.kind === "arriving" && historyList.why === "pending" ? (
+            <LoadingState testId="history-loading" text={tr("home.history.loading")} />
+          ) : historyList.kind === "arriving" && historyList.why !== "pending" ? (
+            <HistoryEmpty arrival={historyList.why} recheck={recheck} />
+          ) : historyList.kind === "empty" ? (
+            <HistoryEmpty arrival="settled" recheck={recheck} />
+          ) : (
+            <>
+              <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" decorate={decorate} />
+              <div className="see-all" data-testid="see-all">
+                <DashButton variant="plainBlue" size="medium" onClick={() => navigate("activity")}>
+                  {tr("home.history.seeAll")}
+                </DashButton>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="home-notices" data-testid="home-notices" onWheel={wheelPastNotices}>
+        <RestoredBanner />
+        <RestoredStatePanel />
+        <UpgradeNoticeBanner />
+        <HistoryGapNotice />
+        <ShieldedClosedNotice walletId={walletId} />
+        <UpgradeReplayNotice walletId={walletId} />
+        <ProtocolAdvisoryBanner network={network} />
+        <HomeInvitationCard />
+        <DroppedNoticeBanner walletId={walletId} network={network} />
+        <UnfinishedTransfersCard walletId={walletId} network={network} />
+        <ExportStagingBanner />
+        <RatesConsentCard network={network} />
+        <BackupReminder walletId={walletId} />
+        <CoinJoinCard walletId={walletId} network={network} />
       </div>
     </main>
   );

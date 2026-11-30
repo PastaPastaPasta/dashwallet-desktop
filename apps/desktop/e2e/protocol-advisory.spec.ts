@@ -1,5 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
+import { seedExplainerDismissed } from "./coinjoin";
 import { fixtureUrl, fontsReady, THEMES, trackPageErrors } from "./helpers";
 
 for (const theme of THEMES) {
@@ -88,7 +90,162 @@ test("banner appears live when Platform status learns an upgraded version, and s
   await expect(page.getByTestId("protocol-advisory-error")).toHaveText("Could not open the releases page.");
   await page.getByTestId("protocol-advisory-dismiss").click();
   await expect(banner).toHaveCount(0);
-  await page.getByTestId("page-home").evaluate((el) => { el.scrollTop = 0; });
   expect(await boxes()).toEqual(before);
+  expect(errors).toEqual([]);
+});
+
+const SIZES = [{ width: 1280, height: 820 }, { width: 920, height: 600 }];
+
+/** A backup reminder that is due: the wallet was funded long before the fixture's clock. */
+const seedBackupDue = (page: Page) =>
+  page.addInitScript((walletId) => localStorage.setItem("dashwallet.backup-reminders", JSON.stringify({ [walletId]: { fundedAt: 1 } })), FIXTURE_WALLET_ID);
+
+const upgradeNetwork = (page: Page) =>
+  page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.protocolCompatibility = { networkVersion: 16, supportedVersion: 15 };
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "startup" } });
+  });
+
+/** Home's scroll offset, then History, its Filter and the first payment row. */
+const historyBoxes = (page: Page) =>
+  Promise.all([
+    page.getByTestId("home-scroll").evaluate((el) => el.scrollTop),
+    ...[
+      page.getByTestId("history-header"),
+      page.getByTestId("history-header").getByRole("button"),
+      page.getByTestId("overview-group-0").getByRole("button").first(),
+    ].map((control) => control.boundingBox()),
+  ]);
+
+for (const size of SIZES) {
+  test.describe(`Home notices at ${size.width}x${size.height}`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.setViewportSize(size);
+    });
+
+    test("the protocol advisory, a dropped payment and the backup reminder show without scrolling", async ({ page }) => {
+      const errors = trackPageErrors(page);
+      await seedBackupDue(page);
+      await page.goto(fixtureUrl("dropped-one", "light"));
+      await expect(page.getByTestId("dropped-notice")).toBeVisible();
+      await upgradeNetwork(page);
+      const advisory = page.getByTestId("protocol-advisory-banner");
+      const dropped = page.getByTestId("dropped-notice");
+      const backup = page.getByTestId("home-backup-reminder");
+      for (const notice of [advisory, dropped, backup]) await expect(notice).toBeVisible();
+      await fontsReady(page);
+      expect(await page.getByTestId("home-scroll").evaluate((el) => el.scrollTop)).toBe(0);
+      await expect(advisory).toBeInViewport({ ratio: 1 });
+      await expect(dropped).toBeInViewport({ ratio: 1 });
+      await expect(backup.getByRole("heading")).toBeInViewport({ ratio: 1 });
+      await expect(backup).toHaveCSS("border-top-left-radius", "20px");
+      await expect(backup).toHaveCSS("padding-top", "16px");
+      expect(errors).toEqual([]);
+    });
+
+    test("History, Filter and the first payment row stay put as notices come and go", async ({ page }) => {
+      const errors = trackPageErrors(page);
+      await seedBackupDue(page);
+      await page.goto(fixtureUrl("dropped-one", "light"));
+      await expect(page.getByTestId("dropped-notice")).toBeVisible();
+      await expect(page.getByTestId("home-backup-reminder")).toBeVisible();
+      await fontsReady(page);
+      const before = await historyBoxes(page);
+      expect(before).toEqual([0, expect.anything(), expect.anything(), expect.anything()]);
+
+      await upgradeNetwork(page);
+      await expect(page.getByTestId("protocol-advisory-banner")).toBeVisible();
+      expect(await historyBoxes(page)).toEqual(before);
+      for (const [dismiss, notice] of [
+        ["protocol-advisory-dismiss", "protocol-advisory-banner"],
+        ["dropped-notice-dismiss", "dropped-notice"],
+        ["home-backup-reminder-dismiss", "home-backup-reminder"],
+      ]) {
+        await page.getByTestId(dismiss).click();
+        await expect(page.getByTestId(notice)).toHaveCount(0);
+        expect(await historyBoxes(page)).toEqual(before);
+      }
+      expect(errors).toEqual([]);
+    });
+
+    test("a payment row focused under the notices scrolls clear of them", async ({ page }) => {
+      const errors = trackPageErrors(page);
+      await seedBackupDue(page);
+      await page.goto(fixtureUrl("dropped-one", "light"));
+      await expect(page.getByTestId("home-backup-reminder")).toBeVisible();
+      await upgradeNetwork(page);
+      await expect(page.getByTestId("protocol-advisory-banner")).toBeVisible();
+      await fontsReady(page);
+      const row = page.getByTestId("overview-group-1").getByRole("button").first();
+      await row.focus();
+      await expect(row).toBeFocused();
+      const [rowBox, trayBox] = await Promise.all([row.boundingBox(), page.getByTestId("home-notices").boundingBox()]);
+      expect(rowBox!.y + rowBox!.height).toBeLessThanOrEqual(trayBox!.y);
+      expect(errors).toEqual([]);
+    });
+  });
+}
+
+test("dismissing the advisory with History scrolled leaves it where it is", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("protocol-upgraded", "light"));
+  await expect(page.getByTestId("protocol-advisory-banner")).toBeVisible();
+  await fontsReady(page);
+  await page.getByTestId("home-scroll").evaluate((el) => { el.scrollTop = 120; });
+  const scrolled = await historyBoxes(page);
+  expect(scrolled[0]).toBe(120);
+  await page.getByTestId("protocol-advisory-dismiss").click();
+  await expect(page.getByTestId("protocol-advisory-banner")).toHaveCount(0);
+  await expect(page.getByTestId("hero-amount")).toBeFocused();
+  expect(await historyBoxes(page)).toEqual(scrolled);
+  expect(errors).toEqual([]);
+});
+
+test("the wheel over notices that cannot scroll scrolls the history", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("protocol-upgraded", "light"));
+  const banner = page.getByTestId("protocol-advisory-banner");
+  await expect(banner).toBeVisible();
+  const box = (await banner.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(() => page.getByTestId("home-scroll").evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(banner).toBeInViewport({ ratio: 1 });
+  expect(errors).toEqual([]);
+});
+
+test("the CoinJoin and unfinished-transfer cards sit with the notices, so History stays put as they change", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await seedExplainerDismissed(page);
+  await page.goto(fixtureUrl("coinjoin-mixing", "light"));
+  const coinjoin = page.getByTestId("coinjoin-card");
+  await expect(coinjoin).toHaveAttribute("data-state", "mixing");
+  await fontsReady(page);
+  const mixing = await historyBoxes(page);
+  const stop = page.getByTestId("coinjoin-card-action");
+  await stop.click();
+  await expect(page.getByTestId("coinjoin-stop-sheet")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("coinjoin-stop-sheet")).toHaveCount(0);
+  await expect(stop).toBeFocused();
+  expect(await historyBoxes(page)).toEqual(mixing);
+  await stop.click();
+  await page.getByTestId("coinjoin-stop-confirm").click();
+  await expect(coinjoin).toHaveCount(0);
+  expect(await historyBoxes(page)).toEqual(mixing);
+
+  await page.goto(fixtureUrl("paddr-fund-proof-waiting", "light"));
+  const unfinished = page.getByTestId("unfinished-card");
+  await expect(unfinished.getByTestId("platform-fund-unfinished")).toBeVisible();
+  await fontsReady(page);
+  const one = await historyBoxes(page);
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.pending.shielded!.pendingShields = [{ txid: "c0ffee00".repeat(8), duffs: 50_000_000, proved: false, consumptionUnknown: false }];
+    f.emit({ kind: "eventsOverflowed" });
+  });
+  await expect(unfinished.getByTestId("shielded-unfinished")).toBeVisible();
+  expect(await historyBoxes(page)).toEqual(one);
   expect(errors).toEqual([]);
 });
