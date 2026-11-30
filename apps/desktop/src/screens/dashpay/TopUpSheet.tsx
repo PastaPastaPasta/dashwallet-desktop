@@ -415,6 +415,7 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
   const pending = usePendingTopUps(walletId, finishable);
   const row = finishable && pending.isSuccess ? pending.data.find((r) => r.txid === outcome?.txid) : undefined;
   const close = (completed = false) => inline ? inline.close(completed) : flow.close();
+  const outcomeId = useId();
   if (!flow.open) return <GrantSheet grants={flow.grants} />;
   const { step } = flow;
   const balance = (credits: string) => creditBalance(credits, costs, discreet, amount, shown.masked());
@@ -452,10 +453,10 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
           )}
           {done && (
             <div role="status">
-              <p className="topup-title" data-testid="topup-outcome-title">
+              <p className="topup-title" id={`${outcomeId}-title`} data-testid="topup-outcome-title">
                 {done.title}
               </p>
-              <p className="sheet-text" data-testid="topup-outcome-text">
+              <p className="sheet-text" id={`${outcomeId}-text`} data-testid="topup-outcome-text">
                 {done.text}
               </p>
               {inline && resumed?.error != null && <p className="form-problem" role="alert">{errorText(resumed.error, amount, discreet)}</p>}
@@ -475,7 +476,7 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
                     {t("dashpay.topUp.shortfall.finish")}
                   </DashButton>
                 )}
-                <DashButton variant={row ? "tintedGray" : "filledBlue"} size="large" data-testid="topup-done" data-result-action={soleDone ? "" : undefined} disabled={flow.rowRunning !== null} onClick={() => close(applied)}>
+                <DashButton variant={row ? "tintedGray" : "filledBlue"} size="large" data-testid="topup-done" data-result-action={soleDone ? "" : undefined} aria-describedby={`${outcomeId}-title ${outcomeId}-text`} disabled={flow.rowRunning !== null} onClick={() => close(applied)}>
                   {inline && applied ? t("dashpay.topUp.shortfall.continue") : TOPUP_COPY.done}
                 </DashButton>
               </div>

@@ -615,6 +615,7 @@ export function RegisterSheet({
   else if (step === "done" && op)
     body = (
       <Done
+        id={id}
         op={op}
         self={d.runner === "self"}
         nodeSecret={d.runner === "self" && d.kind === "evonode" && d.nodeFromWallet}
@@ -668,7 +669,7 @@ export function RegisterSheet({
             </ol>
           )}
           <div className="mg-step" data-testid={`reg-step-${step}`}>
-            <h3 className="mg-step-title">{stepHeading(step, d.kind, d.runner === "self", t)}</h3>
+            <h3 className="mg-step-title" id={doneIds(id).title}>{stepHeading(step, d.kind, d.runner === "self", t)}</h3>
             {body}
             {sendOff && (
               <p className="mg-notice mg-notice-warning" data-testid="reg-send-off">
@@ -711,21 +712,7 @@ export function RegisterSheet({
             </span>
             <span className="mg-actions">
               {step === "done" ? (
-                <>
-                  {op?.proTxHash && (
-                    <DashButton variant="tintedBlue" size="medium" data-testid="reg-copy-hash" onClick={() => void copyWithToast(op.proTxHash!)}>
-                      {t(`${R}.doneScreen.copyHash`)}
-                    </DashButton>
-                  )}
-                  {notSent && (
-                    <DashButton type="submit" variant="tintedBlue" size="medium" data-testid="reg-try-again" disabled={busy || !credential.ready}>
-                      {t(`${R}.doneScreen.tryAgain`)}
-                    </DashButton>
-                  )}
-                  <DashButton variant="filledBlue" size="medium" data-testid="reg-done" data-result-action={!op?.proTxHash && !notSent ? "" : undefined} onClick={onClose}>
-                    {t(`${R}.done`)}
-                  </DashButton>
-                </>
+                <DoneActions proTxHash={op?.proTxHash ?? null} notSent={notSent} retryOff={busy || !credential.ready} id={id} onClose={onClose} />
               ) : (
                 <>
                   {step === "type" || (proving && resume) ? (
@@ -830,17 +817,45 @@ function Review({ d, p, amount }: { d: RegDraft; p: MnRegistrationPreview; amoun
   );
 }
 
-function Done({ op, self, nodeSecret, onOpenKeys }: { op: ProTxOperation; self: boolean; nodeSecret: boolean; onOpenKeys: (() => void) | null }) {
+/** The ids Done reads: the step's heading and the outcome under it. */
+export const doneIds = (id: string) => ({ title: `${id}-step-title`, outcome: `${id}-done` });
+
+/** The done step's actions. Done is the result's only action unless Copy hash or Try again is beside it;
+ * `id` is the sheet's own (`doneIds`). */
+export function DoneActions({ proTxHash, notSent, retryOff, id, onClose }: { proTxHash: string | null; notSent: boolean; retryOff: boolean; id: string; onClose: () => void }) {
   const t = useT();
+  const ids = doneIds(id);
+  return (
+    <>
+      {proTxHash && (
+        <DashButton variant="tintedBlue" size="medium" data-testid="reg-copy-hash" onClick={() => void copyWithToast(proTxHash)}>
+          {t(`${R}.doneScreen.copyHash`)}
+        </DashButton>
+      )}
+      {notSent && (
+        <DashButton type="submit" variant="tintedBlue" size="medium" data-testid="reg-try-again" disabled={retryOff}>
+          {t(`${R}.doneScreen.tryAgain`)}
+        </DashButton>
+      )}
+      <DashButton variant="filledBlue" size="medium" data-testid="reg-done" data-result-action={!proTxHash && !notSent ? "" : undefined} aria-describedby={`${ids.title} ${ids.outcome}`} onClick={onClose}>
+        {t(`${R}.done`)}
+      </DashButton>
+    </>
+  );
+}
+
+export function Done({ id, op, self, nodeSecret, onOpenKeys }: { id: string; op: ProTxOperation; self: boolean; nodeSecret: boolean; onOpenKeys: (() => void) | null }) {
+  const t = useT();
+  const outcome = doneIds(id).outcome;
   if (op.state.kind === "not_sent")
     return (
-      <p className="mg-notice mg-notice-warning" role="alert" data-testid="reg-not-sent">
+      <p className="mg-notice mg-notice-warning" role="alert" id={outcome} data-testid="reg-not-sent">
         {t(`${R}.doneScreen.notSent`, { reason: lastErrorText(op.lastError) ?? "" })}
       </p>
     );
   return (
     <div data-testid="reg-done-body">
-      <p className="chip-row">
+      <p className="chip-row" id={outcome}>
         <span className="chip chip-info">{t("masternodes.myMasternodes.chip.unconfirmed")}</span> <span className="mg-small mg-muted">{t(`${R}.doneScreen.waiting`)}</span>
       </p>
       {op.proTxHash && (

@@ -1,6 +1,7 @@
 // "Return to Core": an explicit, fee-confirmed self-payment that returns CoinJoin-account coins
 // held after a mixing session (legacy or hand-off) to fresh Core receive addresses of this wallet.
 
+import { useId } from "react";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
@@ -36,11 +37,12 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
   const plain = useCoinJoinAmount(network);
   const masked = useMaskedAmount(network);
   const amount = (duffs: number) => masked ?? plain(duffs);
+  const outcomeId = useId();
   if (!flow.open) return <GrantSheet grants={flow.grants} />;
   const { step, plan, result } = flow;
   const outcome = step === "done" && result ? returnResultText(result, amount) : null;
   const close = (
-    <DashButton variant="filledBlue" size="large" data-testid="return-to-core-close" data-result-action={outcome?.kind === "done" || (outcome?.kind === "unknown" && flow.resent === "resolved") ? "" : undefined} onClick={() => flow.close()}>
+    <DashButton variant="filledBlue" size="large" data-testid="return-to-core-close" data-result-action={outcome?.kind === "done" || (outcome?.kind === "unknown" && flow.resent === "resolved") ? "" : undefined} aria-describedby={outcome ? `${outcomeId}-title ${outcomeId}-text` : undefined} onClick={() => flow.close()}>
       {MOVE_COPY.close}
     </DashButton>
   );
@@ -117,10 +119,10 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
           )}
           {outcome && (
             <div role="status">
-              <p className="topup-title" data-testid="return-to-core-outcome-title">
+              <p className="topup-title" id={`${outcomeId}-title`} data-testid="return-to-core-outcome-title">
                 {outcome.title}
               </p>
-              <p className="sheet-text" data-testid="return-to-core-outcome-text">
+              <p className="sheet-text" id={`${outcomeId}-text`} data-testid="return-to-core-outcome-text">
                 {outcome.text}
               </p>
               {outcome.kind === "unknown" && flow.resent && (

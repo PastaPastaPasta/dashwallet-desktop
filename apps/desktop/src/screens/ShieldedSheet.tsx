@@ -321,6 +321,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
 
 function Outcome({ flow, fmt, steps }: { flow: ShieldedFlow; fmt: ReturnType<typeof useFormats>; steps: ShieldedFlow["moveSteps"] }) {
   const tr = useT();
+  const outcomeId = useId();
   const r = flow.result;
   if (!r) return null;
   let title: string;
@@ -351,16 +352,16 @@ function Outcome({ flow, fmt, steps }: { flow: ShieldedFlow; fmt: ReturnType<typ
   return (
     <div>
       <div role="status">
-        <p className="topup-title" data-testid="shielded-outcome-title">
+        <p className="topup-title" id={`${outcomeId}-title`} data-testid="shielded-outcome-title">
           {title}
         </p>
-        <p className="sheet-text shielded-outcome-text" data-testid="shielded-outcome-text">
+        <p className="sheet-text shielded-outcome-text" id={`${outcomeId}-text`} data-testid="shielded-outcome-text">
           {text}
         </p>
       </div>
       <MoveSteps steps={steps} testId="shielded-progress" />
       <div className="sheet-actions">
-        <DashButton variant="filledBlue" size="large" data-testid="shielded-done" data-result-action onClick={() => flow.close()}>
+        <DashButton variant="filledBlue" size="large" data-testid="shielded-done" data-result-action aria-describedby={`${outcomeId}-title ${outcomeId}-text`} onClick={() => flow.close()}>
           {C.close}
         </DashButton>
       </div>

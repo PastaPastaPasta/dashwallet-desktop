@@ -4,7 +4,7 @@ import { VisuallyHidden } from "./basics";
 
 const marks = { done: "✓", current: "●", upcoming: "○", waiting: "…", failed: "×" };
 
-export function MoveSteps({ steps, testId, refusal }: { steps: readonly MoveStep[]; testId: string; refusal?: { text: string; testId: string } }) {
+export function MoveSteps({ steps, testId, refusal }: { steps: readonly MoveStep[]; testId: string; refusal?: { text: string; testId: string; id?: string } }) {
   const tr = useT();
   if (!steps.length) return null;
   return (
@@ -16,7 +16,7 @@ export function MoveSteps({ steps, testId, refusal }: { steps: readonly MoveStep
             <span>{tr(`transfer.shielded.progress.stage.${step.stage}`)}</span>
             <VisuallyHidden>{tr(`transfer.shielded.progress.state.${step.state}`)}</VisuallyHidden>
             {step.state === "failed" && (refusal || step.code) && (
-              <p className="form-problem" role="alert" data-testid={refusal?.testId}>
+              <p className="form-problem" role="alert" id={refusal?.id} data-testid={refusal?.testId}>
                 {refusal?.text ?? tr("transfer.shielded.progress.errorCode", { code: step.code ?? "" })}
               </p>
             )}

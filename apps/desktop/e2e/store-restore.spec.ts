@@ -271,7 +271,9 @@ test.describe("what RESTORED waits for", () => {
       await expect(page.getByTestId("restored-finish-meaning")).toHaveText(
         "DashPay Desktop reopens without Dash Platform, so your Dash wallet funds can be used again. Dash Platform features and Shielded syncing are off until you next start DashPay Desktop, and your Platform and Shielded funds stay paused until DashPay Desktop has checked them with Dash Platform.",
       );
+      const reloaded = page.waitForEvent("load");
       await page.getByTestId("restored-finish-without-platform").click();
+      await reloaded;
       await unlockIfLocked(page);
       await expect(page.getByTestId("restored-banner")).toHaveCount(0);
       await expect(page.getByTestId("restored-platform-only")).toBeVisible();
