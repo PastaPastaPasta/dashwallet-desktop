@@ -7,24 +7,28 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::io::Cursor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use dashcore::hashes::sha256;
 use image::imageops::FilterType;
 use image::{ImageFormat, ImageReader, Limits};
 use reqwest::{Client, StatusCode, Url, header};
 
-pub(crate) const MAX_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_BYTES: usize = 512 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_SIDE: u32 = 1024;
 const MAX_ALLOC: u64 = 32 << 20;
 const SIDE: u32 = 96;
 const MAX_CACHED: usize = 2048;
-const PARALLEL: usize = 4;
+const MAX_DISK_PNG_BYTES: u64 = 64 * 1024;
+const PARALLEL: usize = 6;
 const SOURCES_RETRY: Duration = Duration::from_secs(60);
 const PREFIX: &str = "data:image/png;base64,";
+const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// Where a provider serves its logos.
 #[derive(Clone, Copy, Debug)]
@@ -40,6 +44,13 @@ pub(crate) const PIGGY: LogoHost = LogoHost {
     host: "piggy.cards",
     port: None,
     path: "/image/",
+};
+
+pub(crate) const CTX: LogoHost = LogoHost {
+    scheme: "https",
+    host: "ctx-spend.s3.us-west-2.amazonaws.com",
+    port: None,
+    path: "/",
 };
 
 impl LogoHost {
@@ -69,10 +80,14 @@ pub(crate) enum LogoError {
     NotImage,
 }
 
-/// Fetches `url` with `client` and re-encodes it. `client` must not follow
-/// redirects; a redirected answer is refused, but a following client would
-/// still have requested its target.
-pub(crate) async fn fetch(client: &Client, host: &LogoHost, url: &Url) -> Result<String, LogoError> {
+/// Fetches `url` with `client` and re-encodes it as PNG bytes. `client` must
+/// not follow redirects; a redirected answer is refused, but a following
+/// client would still have requested its target.
+pub(crate) async fn fetch_png(
+    client: &Client,
+    host: &LogoHost,
+    url: &Url,
+) -> Result<Vec<u8>, LogoError> {
     if !host.allows(url) {
         return Err(LogoError::Refused);
     }
@@ -100,13 +115,22 @@ pub(crate) async fn fetch(client: &Client, host: &LogoHost, url: &Url) -> Result
         }
         bytes.extend_from_slice(&chunk);
     }
-    tauri::async_runtime::spawn_blocking(move || reencode(&bytes))
+    tauri::async_runtime::spawn_blocking(move || reencode_png(&bytes))
         .await
         .map_err(|_| LogoError::NotImage)?
 }
 
+#[cfg(test)]
+pub(crate) async fn fetch(client: &Client, host: &LogoHost, url: &Url) -> Result<String, LogoError> {
+    fetch_png(client, host, url).await.map(|png| to_data_url(&png))
+}
+
+fn to_data_url(png: &[u8]) -> String {
+    format!("{PREFIX}{}", STANDARD.encode(png))
+}
+
 fn sniff(bytes: &[u8]) -> Option<ImageFormat> {
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+    if bytes.starts_with(PNG_MAGIC) {
         Some(ImageFormat::Png)
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         Some(ImageFormat::Jpeg)
@@ -119,7 +143,7 @@ fn sniff(bytes: &[u8]) -> Option<ImageFormat> {
 
 /// Decodes a PNG, JPEG or GIF (its first frame) and writes it again as a
 /// PNG of at most `SIDE` pixels a side.
-pub(crate) fn reencode(bytes: &[u8]) -> Result<String, LogoError> {
+pub(crate) fn reencode_png(bytes: &[u8]) -> Result<Vec<u8>, LogoError> {
     let format = sniff(bytes).ok_or(LogoError::NotImage)?;
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
@@ -140,7 +164,79 @@ pub(crate) fn reencode(bytes: &[u8]) -> Result<String, LogoError> {
         .to_rgba8()
         .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
         .map_err(|_| LogoError::NotImage)?;
-    Ok(format!("{PREFIX}{}", STANDARD.encode(png)))
+    Ok(png)
+}
+
+#[cfg(test)]
+pub(crate) fn reencode(bytes: &[u8]) -> Result<String, LogoError> {
+    reencode_png(bytes).map(|png| to_data_url(&png))
+}
+
+fn disk_path(dir: &Path, url: &Url) -> PathBuf {
+    let digest = sha256::Hash::hash(url.as_str().as_bytes());
+    dir.join(format!("{digest}.png"))
+}
+
+fn read_disk_cache(dir: &Path, url: &Url) -> Option<String> {
+    use std::io::Read;
+    let path = disk_path(dir, url);
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    if !meta.file_type().is_file() || meta.len() == 0 || meta.len() > MAX_DISK_PNG_BYTES {
+        return None;
+    }
+    let file = std::fs::File::open(&path).ok()?;
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.take(MAX_DISK_PNG_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.is_empty()
+        || bytes.len() as u64 > MAX_DISK_PNG_BYTES
+        || !bytes.starts_with(PNG_MAGIC)
+    {
+        return None;
+    }
+    Some(to_data_url(&bytes))
+}
+
+fn prune_disk_cache(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("png"))
+        .filter_map(|e| {
+            let meta = e.metadata().ok()?;
+            let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+            Some((mtime, e.path()))
+        })
+        .collect();
+    if files.len() <= MAX_CACHED {
+        return;
+    }
+    files.sort_by_key(|(mtime, _)| *mtime);
+    for (_, path) in files.iter().take(files.len() - MAX_CACHED) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+fn write_disk_cache(dir: &Path, url: &Url, png: &[u8]) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+    if png.is_empty() || png.len() as u64 > MAX_DISK_PNG_BYTES || !png.starts_with(PNG_MAGIC) {
+        return;
+    }
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let target = disk_path(dir, url);
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = target.with_extension(format!("tmp.{}.{seq}", std::process::id()));
+    if std::fs::write(&tmp, png).is_err() || std::fs::rename(&tmp, &target).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    } else if seq.is_multiple_of(64) {
+        prune_disk_cache(dir);
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -151,7 +247,8 @@ enum Sources {
 }
 
 /// The logos of one provider's catalog: the source of each brand's logo,
-/// kept from the last catalog, and the re-encoded logos of this process.
+/// kept from the last catalog, with an in-memory and persistent disk cache
+/// of re-encoded PNGs so icons survive restarts without re-downloading.
 pub(crate) struct Logos {
     host: LogoHost,
     loaded: tokio::sync::Mutex<Sources>,
@@ -176,6 +273,14 @@ impl Logos {
         if let Ok(mut loaded) = self.loaded.try_lock() {
             *loaded = Sources::Stale;
         }
+    }
+
+    /// Marks sources loaded with `sources` directly (e.g. when a catalog call
+    /// already returned them).
+    pub(crate) async fn set_sources(&self, sources: HashMap<String, Url>) {
+        let mut loaded = self.loaded.lock().await;
+        self.remember(sources);
+        *loaded = Sources::Loaded;
     }
 
     /// Loads the logo sources with `load` unless they are loaded, or their
@@ -209,12 +314,13 @@ impl Logos {
     }
 
     /// The brand's logo as a PNG `data:` URL, or `None` when it has none
-    /// that loads and decodes. `still_allowed` is asked again once the
-    /// fetch may start, since waiting for a turn can take a while.
-    pub(crate) async fn logo(
+    /// that loads and decodes. Checks memory cache, then optional persistent
+    /// `cache_dir` on disk, before fetching over the network.
+    pub(crate) async fn logo_cached(
         &self,
         client: &Client,
         brand: &str,
+        cache_dir: Option<&Path>,
         still_allowed: impl Fn() -> bool,
     ) -> Option<String> {
         let url = (self.sources.lock().unwrap_or_else(|p| p.into_inner()))
@@ -223,6 +329,17 @@ impl Logos {
         if let Some(cached) = self.cached(&url) {
             return cached;
         }
+        if let Some(dir) = cache_dir {
+            let dir_owned = dir.to_path_buf();
+            let url_owned = url.clone();
+            if let Ok(Some(from_disk)) =
+                tauri::async_runtime::spawn_blocking(move || read_disk_cache(&dir_owned, &url_owned))
+                    .await
+            {
+                self.insert_cache(url, Some(from_disk.clone()));
+                return Some(from_disk);
+            }
+        }
         let _permit = self.parallel.acquire().await.ok()?;
         if let Some(cached) = self.cached(&url) {
             return cached;
@@ -230,16 +347,44 @@ impl Logos {
         if !still_allowed() {
             return None;
         }
-        let result = fetch(client, &self.host, &url).await;
-        let logo = result.as_ref().ok().cloned();
-        if !matches!(result, Err(LogoError::Unreachable | LogoError::Busy)) {
-            let mut cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
-            if cache.len() >= MAX_CACHED {
-                cache.clear();
+        let result = fetch_png(client, &self.host, &url).await;
+        let logo = match &result {
+            Ok(png) => {
+                if let Some(dir) = cache_dir {
+                    let dir_owned = dir.to_path_buf();
+                    let url_owned = url.clone();
+                    let png_owned = png.clone();
+                    let _ = tauri::async_runtime::spawn_blocking(move || {
+                        write_disk_cache(&dir_owned, &url_owned, &png_owned);
+                    })
+                    .await;
+                }
+                Some(to_data_url(png))
             }
-            cache.insert(url, logo.clone());
+            Err(_) => None,
+        };
+        if !matches!(result, Err(LogoError::Unreachable | LogoError::Busy)) {
+            self.insert_cache(url, logo.clone());
         }
         logo
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn logo(
+        &self,
+        client: &Client,
+        brand: &str,
+        still_allowed: impl Fn() -> bool,
+    ) -> Option<String> {
+        self.logo_cached(client, brand, None, still_allowed).await
+    }
+
+    fn insert_cache(&self, url: Url, value: Option<String>) {
+        let mut cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
+        if cache.len() >= MAX_CACHED {
+            cache.clear();
+        }
+        cache.insert(url, value);
     }
 
     fn cached(&self, url: &Url) -> Option<Option<String>> {

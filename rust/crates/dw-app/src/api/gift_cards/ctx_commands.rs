@@ -2,17 +2,18 @@
 //! order tracking.  Separated from the PiggyCards flow; both share the
 //! `gift_cards` domain and IPC namespace.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use dashcore::hashes::sha256;
-use dw_engine::{NetworkSession, WalletId};
+use dw_engine::{DashNetwork, NetworkSession, WalletId};
 use dw_vault::LockState;
 
 use super::ctx::{Ctx, GiftCardResponse, TokenPair};
 use super::store::WalletStore;
 use super::{
     CtxAccount, CtxMerchant, CtxOrder, CtxOrderDetails, CtxOrderStatus, GiftInvoice,
-    checked_id, fail, now,
+    INVOICE_WINDOW_SECS, checked_id, fail, logo_cache_dir, now,
 };
 use crate::error::AppError;
 use crate::settings;
@@ -57,13 +58,30 @@ async fn ctx_session(
     Ok((session, epoch))
 }
 
-fn ctx_client(state: &AppState) -> Result<&Ctx, AppError> {
-    state
-        .gift_cards
-        .ctx
-        .get_or_init(|| Ctx::new(false))
-        .as_ref()
-        .map_err(Clone::clone)
+fn is_staging(session: &NetworkSession) -> bool {
+    !matches!(session.network(), DashNetwork::Mainnet)
+}
+
+fn ctx_client<'a>(state: &'a AppState, session: &NetworkSession) -> Result<&'a Ctx, AppError> {
+    #[cfg(test)]
+    if let Some(injected) = state.gift_cards.ctx_test.get() {
+        return injected.as_ref().map_err(Clone::clone);
+    }
+    if !is_staging(session) {
+        state
+            .gift_cards
+            .ctx
+            .get_or_init(|| Ctx::new(false))
+            .as_ref()
+            .map_err(Clone::clone)
+    } else {
+        state
+            .gift_cards
+            .ctx_staging
+            .get_or_init(|| Ctx::new(true))
+            .as_ref()
+            .map_err(Clone::clone)
+    }
 }
 
 fn ctx_invoice_key(order_id: &str) -> [u8; 32] {
@@ -106,13 +124,15 @@ impl<'a> CtxContext<'a> {
     pub async fn live_access(&self) -> Result<String, AppError> {
         let email = self.active_email().await?;
         let cards = &self.state.gift_cards;
-        if let Some(access) = cards.ctx_live_token(&email) {
+        let staging = is_staging(&self.session);
+        let wallet = self.store.wallet();
+        if let Some(access) = cards.ctx_live_token(staging, wallet, &email) {
             return Ok(access);
         }
         let refresh = self.stored_refresh(&email).await?;
-        let ctx = ctx_client(self.state)?;
+        let ctx = ctx_client(self.state, &self.session)?;
         let pair = ctx.refresh_token(&refresh).await?;
-        cards.ctx_keep_token(email.clone(), &pair);
+        cards.ctx_keep_token(staging, wallet, email.clone(), &pair);
         self.save_tokens(&email, &pair).await?;
         Ok((*pair.access_token).clone())
     }
@@ -248,7 +268,7 @@ pub(super) async fn ctx_check_before_prepare(
         ));
     }
     let access = context.live_access().await?;
-    let ctx = ctx_client(state)?;
+    let ctx = ctx_client(state, &context.session)?;
     let data = ctx.order_status(&stored.view.id, &access).await?;
     data.verify_ctx_quote(invoice, context.session.network().core_network())?;
     let deadline = state.gift_cards.open_quote(&key)?;
@@ -265,14 +285,14 @@ fn ctx_order_status(s: &str) -> CtxOrderStatus {
         "unpaid" => CtxOrderStatus::Unpaid,
         "paid" => CtxOrderStatus::Paid,
         "fulfilled" => CtxOrderStatus::Fulfilled,
-        "rejected" => CtxOrderStatus::Rejected,
+        "rejected" | "expired" => CtxOrderStatus::Rejected,
         _ => CtxOrderStatus::Unknown,
     }
 }
 
 pub(super) async fn ctx_login(state: &AppState, email: String) -> Result<(), AppError> {
-    let _ = ctx_session(state).await?;
-    let ctx = ctx_client(state)?;
+    let (session, _) = ctx_session(state).await?;
+    let ctx = ctx_client(state, &session)?;
     ctx.login(&email).await
 }
 
@@ -283,9 +303,11 @@ pub(super) async fn ctx_verify(
     code: String,
 ) -> Result<CtxAccount, AppError> {
     let context = CtxContext::open(state, wallet_id).await?;
-    let ctx = ctx_client(state)?;
+    let ctx = ctx_client(state, &context.session)?;
     let pair = ctx.verify_email(&email, &code).await?;
-    state.gift_cards.ctx_keep_token(email.clone(), &pair);
+    state
+        .gift_cards
+        .ctx_keep_token(is_staging(&context.session), context.store.wallet(), email.clone(), &pair);
     context.save_tokens(&email, &pair).await?;
     Ok(CtxAccount::SignedIn {
         email,
@@ -299,7 +321,10 @@ pub(super) async fn ctx_account_status(
     let context = CtxContext::open(state, wallet_id).await?;
     match context.active_email().await {
         Ok(email) => {
-            if state.gift_cards.ctx_has_token(&email) {
+            if state
+                .gift_cards
+                .ctx_has_token(is_staging(&context.session), context.store.wallet(), &email)
+            {
                 Ok(CtxAccount::SignedIn { email })
             } else {
                 Ok(CtxAccount::CanSignIn { email })
@@ -315,7 +340,9 @@ pub(super) async fn ctx_sign_out(
 ) -> Result<CtxAccount, AppError> {
     let context = CtxContext::open(state, wallet_id).await?;
     if let Ok(email) = context.active_email().await {
-        state.gift_cards.ctx_forget_token(&email);
+        state
+            .gift_cards
+            .ctx_forget_token(is_staging(&context.session), context.store.wallet(), &email);
     }
     let writes = vec![(context.store.wallet(), CTX_ACTIVE.to_owned(), None)];
     let _ = context.session.write_gift_card_rows(writes).await;
@@ -329,11 +356,46 @@ pub(super) async fn ctx_sign_in(
     let context = CtxContext::open(state, wallet_id).await?;
     let email = context.active_email().await?;
     let refresh = context.stored_refresh(&email).await?;
-    let ctx = ctx_client(state)?;
+    let ctx = ctx_client(state, &context.session)?;
     let pair = ctx.refresh_token(&refresh).await?;
-    state.gift_cards.ctx_keep_token(email.clone(), &pair);
+    state
+        .gift_cards
+        .ctx_keep_token(is_staging(&context.session), context.store.wallet(), email.clone(), &pair);
     context.save_tokens(&email, &pair).await?;
     Ok(CtxAccount::SignedIn { email })
+}
+
+pub(super) async fn ctx_merchants(state: &AppState) -> Result<Vec<CtxMerchant>, AppError> {
+    let (session, _) = ctx_session(state).await?;
+    let ctx = ctx_client(state, &session)?;
+    let raw = ctx.merchants().await?;
+    let mut merchants = Vec::with_capacity(raw.len());
+    let mut logo_sources = HashMap::new();
+    for details in raw {
+        let (merchant, logo_url) = details.into_ctx_merchant();
+        if let Some(url) = logo_url {
+            logo_sources.insert(merchant.id.clone(), url);
+        }
+        merchants.push(merchant);
+    }
+    state.gift_cards.ctx_logos.set_sources(logo_sources).await;
+    Ok(merchants)
+}
+
+pub(super) async fn ctx_logo(
+    state: &AppState,
+    merchant_id: String,
+) -> Result<Option<String>, AppError> {
+    checked_id(&merchant_id)?;
+    let (session, _) = ctx_session(state).await?;
+    let ctx = ctx_client(state, &session)?;
+    let cache_dir = logo_cache_dir(&state.data_root);
+    let still_allowed = || check_ctx_enabled(state, &session).is_ok();
+    Ok(state
+        .gift_cards
+        .ctx_logos
+        .logo_cached(ctx.client(), &merchant_id, Some(&cache_dir), still_allowed)
+        .await)
 }
 
 pub(super) async fn ctx_merchant_details(
@@ -344,35 +406,13 @@ pub(super) async fn ctx_merchant_details(
     checked_id(&merchant_id)?;
     let context = CtxContext::open(state, wallet_id).await?;
     let access = context.live_access().await?;
-    let ctx = ctx_client(state)?;
+    let ctx = ctx_client(state, &context.session)?;
     let details = ctx.merchant(&merchant_id, &access).await?;
     if !details.enabled {
         return Err(fail("This CTX merchant is currently unavailable."));
     }
-    let values: Vec<u32> = details
-        .denominations
-        .iter()
-        .filter_map(|&v| {
-            let cents = (v * 100.0).round() as u32;
-            (cents > 0 && cents <= 250_000).then_some(cents)
-        })
-        .collect();
-    let min = details
-        .min_cardvalue
-        .map(|v| (v * 100.0).round() as u32)
-        .filter(|&v| v > 0);
-    let max = details
-        .max_cardvalue
-        .map(|v| (v * 100.0).round() as u32)
-        .filter(|&v| v > 0);
-    Ok(CtxMerchant {
-        id: details.id,
-        name: details.name,
-        values,
-        min,
-        max,
-        discount: details.percent_discount,
-    })
+    let (merchant, _) = details.into_ctx_merchant();
+    Ok(merchant)
 }
 
 pub(super) async fn ctx_purchase(
@@ -388,7 +428,7 @@ pub(super) async fn ctx_purchase(
     let context = CtxContext::open(state, wallet_id).await?;
     let access = context.live_access().await?;
     let email = context.active_email().await?;
-    let ctx = ctx_client(state)?;
+    let ctx = ctx_client(state, &context.session)?;
     let fiat_amount = f64::from(cents) / 100.0;
     let created = ctx
         .purchase(&access, &merchant_id, fiat_amount, "USD")
@@ -408,6 +448,7 @@ pub(super) async fn ctx_purchase(
         invoice: invoice.clone(),
         txid: None,
         created_at,
+        expires_at: created_at + INVOICE_WINDOW_SECS,
     };
     let stored = CtxStoredOrder {
         view: view.clone(),
@@ -428,7 +469,7 @@ pub(super) async fn ctx_order_details(
     checked_id(&order_id)?;
     let context = CtxContext::open(state, wallet_id).await?;
     let access = context.live_access().await?;
-    let ctx = ctx_client(state)?;
+    let ctx = ctx_client(state, &context.session)?;
     let data = ctx.order_status(&order_id, &access).await?;
     let status = ctx_order_status(&data.status);
     let orders = context.read_ctx_orders().await?;
@@ -448,10 +489,14 @@ pub(super) async fn ctx_order_details(
             invoice: None,
             txid: None,
             created_at: 0,
+            expires_at: 0,
         });
     view.status = status.clone();
     view.txid = payment;
-    if view.invoice.is_none() && matches!(status, CtxOrderStatus::Unpaid) {
+    if state.gift_cards.quote_deadline(&key).is_none() {
+        view.expires_at = 0;
+    }
+    if view.invoice.is_none() && matches!(status, CtxOrderStatus::Unpaid) && view.expires_at > 0 {
         let network = context.session.network().core_network();
         view.invoice = data
             .dash_payment_uri()
@@ -490,6 +535,36 @@ pub(super) async fn ctx_order_details(
     })
 }
 
+pub(super) async fn ctx_open_claim(
+    state: &AppState,
+    wallet_id: &str,
+    order_id: String,
+    host: String,
+) -> Result<(), AppError> {
+    checked_id(&order_id)?;
+    let context = CtxContext::open(state, wallet_id).await?;
+    let access = context.live_access().await?;
+    let ctx = ctx_client(state, &context.session)?;
+    let data = ctx.order_status(&order_id, &access).await?;
+    if !matches!(ctx_order_status(&data.status), CtxOrderStatus::Fulfilled) {
+        return Err(fail("CTX has not completed this gift card."));
+    }
+    let url = data
+        .redeem_url
+        .as_deref()
+        .and_then(super::claim_url)
+        .filter(|url| url.domain() == Some(host.as_str()))
+        .ok_or_else(|| {
+            fail("The redemption link changed or is unavailable. Refresh the order.")
+        })?;
+    check_ctx_enabled(state, &context.session)?;
+    let open_failed = || fail("Could not open the gift card redemption link.");
+    tauri::async_runtime::spawn_blocking(move || open::that_detached(url.as_str()))
+        .await
+        .map_err(|_| open_failed())?
+        .map_err(|_| open_failed())
+}
+
 pub(super) async fn ctx_orders(
     state: &AppState,
     wallet_id: &str,
@@ -497,13 +572,17 @@ pub(super) async fn ctx_orders(
     let context = CtxContext::open(state, wallet_id).await?;
     let _ = context.live_access().await?;
     let orders = context.read_ctx_orders().await?;
-    Ok(orders.iter().map(|o| {
-        let mut view = o.view.clone();
-        if state.gift_cards.quote_deadline(&o.invoice_key()).is_none() {
-            view.invoice = None;
-        }
-        view
-    }).collect())
+    Ok(orders
+        .iter()
+        .map(|o| {
+            let mut view = o.view.clone();
+            if state.gift_cards.quote_deadline(&o.invoice_key()).is_none() {
+                view.invoice = None;
+                view.expires_at = 0;
+            }
+            view
+        })
+        .collect())
 }
 
 pub(super) async fn ctx_draft(
@@ -577,7 +656,7 @@ pub(super) async fn ctx_broadcast(
     // A retry of the transaction already handed over spends nothing new.
     if previous.is_none() {
         let access = context.live_access().await?;
-        let ctx = ctx_client(state)?;
+        let ctx = ctx_client(state, &context.session)?;
         let data = ctx.order_status(&order_id, &access).await?;
         data.verify_ctx_quote(invoice, context.session.network().core_network())?;
         state.gift_cards.open_quote(&key)?;
@@ -802,7 +881,7 @@ mod tests {
         let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
         let wallet: WalletId = created["walletId"].as_str().unwrap().parse().unwrap();
         let state = demo.state();
-        assert!(state.gift_cards.ctx.set(Ctx::at(base)).is_ok());
+        assert!(state.gift_cards.ctx_test.set(Ctx::at(base)).is_ok());
         let key = tauri::async_runtime::block_on(async {
             let (session, _) = state.session_and_epoch().await.unwrap();
             let mut ui = settings::read(&state.data_root);
@@ -813,7 +892,9 @@ mod tests {
                 access_token: Zeroizing::new("access".into()),
                 refresh_token: Zeroizing::new("refresh".into()),
             };
-            state.gift_cards.ctx_keep_token(EMAIL.into(), &pair);
+            state
+                .gift_cards
+                .ctx_keep_token(is_staging(&session), wallet, EMAIL.into(), &pair);
             context.save_tokens(EMAIL, &pair).await.unwrap();
             let network = session.network().core_network();
             let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
@@ -826,6 +907,7 @@ mod tests {
                     invoice: Some(GiftInvoice::parse(&uri, network).unwrap()),
                     txid: None,
                     created_at: 1,
+                    expires_at: 121,
                 },
                 email: EMAIL.into(),
                 created_at: 1,

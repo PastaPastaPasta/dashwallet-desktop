@@ -4,6 +4,7 @@ import type { CtxOrder } from "./generated/CtxOrder";
 import type { CtxOrderDetails } from "./generated/CtxOrderDetails";
 import type { GiftAccount } from "./generated/GiftAccount";
 import type { GiftBrand } from "./generated/GiftBrand";
+import type { GiftBrandSummary } from "./generated/GiftBrandSummary";
 import type { GiftCardProduct } from "./generated/GiftCardProduct";
 import type { GiftOrder } from "./generated/GiftOrder";
 import type { GiftOrderDetails } from "./generated/GiftOrderDetails";
@@ -439,6 +440,7 @@ export interface Backend {
   giftCardSignIn(walletId: string, account: string | null): Promise<GiftAccount>;
   giftCardSignOut(walletId: string): Promise<GiftAccount>;
   giftCardBrands(walletId: string): Promise<GiftBrand[]>;
+  giftCardCatalog(walletId: string): Promise<GiftBrandSummary[]>;
   giftCardLogo(walletId: string, brand: string): Promise<string | null>;
   giftCardProducts(walletId: string, brand: string): Promise<GiftCardProduct[]>;
   giftCardOrders(walletId: string): Promise<GiftOrder[]>;
@@ -453,7 +455,10 @@ export interface Backend {
   ctxGiftCardAccount(walletId: string): Promise<CtxAccount>;
   ctxGiftCardSignIn(walletId: string): Promise<CtxAccount>;
   ctxGiftCardSignOut(walletId: string): Promise<CtxAccount>;
+  ctxGiftCardMerchants(): Promise<CtxMerchant[]>;
+  ctxGiftCardLogo(merchantId: string): Promise<string | null>;
   ctxGiftCardMerchant(walletId: string, merchantId: string): Promise<CtxMerchant>;
+  ctxGiftCardOpenClaim(walletId: string, orderId: string, host: string): Promise<null>;
   ctxGiftCardPurchase(walletId: string, merchantId: string, cents: number): Promise<CtxOrder>;
   ctxGiftCardDetails(walletId: string, orderId: string): Promise<CtxOrderDetails>;
   ctxGiftCardOrders(walletId: string): Promise<CtxOrder[]>;

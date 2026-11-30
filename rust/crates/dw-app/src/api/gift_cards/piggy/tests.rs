@@ -497,14 +497,28 @@ fn refreshed_order_must_still_authorize_the_confirmed_payment() {
         order.verify_quote(expected).is_ok()
     };
     assert!(check("Payment pending", Some(INVOICE), &confirmed));
+    assert!(check("Payment pending", None, &confirmed));
+    assert!(check("Payment pending", Some(""), &confirmed));
+    assert!(check("Payment pending", Some("Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T"), &confirmed));
+    assert!(!check("Payment pending", Some("XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg"), &confirmed));
     assert!(!check("Paid", Some(INVOICE), &confirmed));
     assert!(!check("Cancelled", Some(INVOICE), &confirmed));
-    assert!(!check("Payment pending", None, &confirmed));
+    assert!(!check("Cancelled", None, &confirmed));
     confirmed.duffs += 1;
     assert!(!check("Payment pending", Some(INVOICE), &confirmed));
     confirmed.duffs -= 1;
     confirmed.address = "previous-address".into();
     assert!(!check("Payment pending", Some(INVOICE), &confirmed));
+    assert!(!check("Payment pending", Some("Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T"), &confirmed));
+}
+
+#[test]
+fn piggy_discount_subtracts_service_fee_in_basis_points() {
+    assert_eq!(effective_discount_bps(0.0), 0);
+    assert_eq!(effective_discount_bps(1.5), 0);
+    assert_eq!(effective_discount_bps(1.0), 0);
+    assert_eq!(effective_discount_bps(5.0), 350);
+    assert_eq!(effective_discount_bps(6.75), 525);
 }
 
 /// The orders of a closed wallet, and the account they need, stay in the

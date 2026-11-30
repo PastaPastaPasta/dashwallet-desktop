@@ -90,6 +90,7 @@ import type { FoundIdentity } from "./FoundIdentity";
 import type { FundAmount } from "./FundAmount";
 import type { GiftAccount } from "./GiftAccount";
 import type { GiftBrand } from "./GiftBrand";
+import type { GiftBrandSummary } from "./GiftBrandSummary";
 import type { GiftCardProduct } from "./GiftCardProduct";
 import type { GiftOrder } from "./GiftOrder";
 import type { GiftOrderDetails } from "./GiftOrderDetails";
@@ -3806,10 +3807,17 @@ export function giftCardBrands(walletId: string): Promise<Array<GiftBrand>> {
 }
 
 /**
- * A PiggyCards merchant's logo as a PNG `data:` URL, fetched and
- * re-encoded here so the webview loads no remote content; `null` when
- * the merchant has none that loads. The catalog's logo sources load
- * on the first call after `giftCardBrands`, with the wallet's token.
+ * Per-brand discount and denomination summary for the PiggyCards US catalog,
+ * also populating logo sources from the same request.
+ */
+export function giftCardCatalog(walletId: string): Promise<Array<GiftBrandSummary>> {
+  return invoke<Array<GiftBrandSummary>>("gift_card_catalog", { walletId });
+}
+
+/**
+ * A PiggyCards merchant's logo as a PNG `data:` URL, cached locally on
+ * disk after first download so the webview loads no remote content; `null`
+ * when the merchant has none that loads.
  */
 export function giftCardLogo(walletId: string, brand: string): Promise<string | null> {
   return invoke<string | null>("gift_card_logo", { walletId, brand });
@@ -3907,10 +3915,31 @@ export function ctxGiftCardSignOut(walletId: string): Promise<CtxAccount> {
 }
 
 /**
+ * Lists enabled US CTX gift card merchants (no sign-in required).
+ */
+export function ctxGiftCardMerchants(): Promise<Array<CtxMerchant>> {
+  return invoke<Array<CtxMerchant>>("ctx_gift_card_merchants");
+}
+
+/**
+ * A CTX merchant's logo as a PNG `data:` URL, cached locally on disk.
+ */
+export function ctxGiftCardLogo(merchantId: string): Promise<string | null> {
+  return invoke<string | null>("ctx_gift_card_logo", { merchantId });
+}
+
+/**
  * Fetches a CTX merchant's denomination details.
  */
 export function ctxGiftCardMerchant(walletId: string, merchantId: string): Promise<CtxMerchant> {
   return invoke<CtxMerchant>("ctx_gift_card_merchant", { walletId, merchantId });
+}
+
+/**
+ * Opens a completed CTX gift card's provider-issued HTTPS redemption link.
+ */
+export function ctxGiftCardOpenClaim(walletId: string, orderId: string, host: string): Promise<null> {
+  return invoke<null>("ctx_gift_card_open_claim", { walletId, orderId, host });
 }
 
 /**
@@ -4491,6 +4520,7 @@ export type CommandArgs = {
   gift_card_sign_in: { walletId: string; account: string | null };
   gift_card_sign_out: { walletId: string };
   gift_card_brands: { walletId: string };
+  gift_card_catalog: { walletId: string };
   gift_card_logo: { walletId: string; brand: string };
   gift_card_products: { walletId: string; brand: string };
   gift_card_orders: { walletId: string };
@@ -4505,7 +4535,10 @@ export type CommandArgs = {
   ctx_gift_card_account: { walletId: string };
   ctx_gift_card_sign_in: { walletId: string };
   ctx_gift_card_sign_out: { walletId: string };
+  ctx_gift_card_merchants: {  };
+  ctx_gift_card_logo: { merchantId: string };
   ctx_gift_card_merchant: { walletId: string; merchantId: string };
+  ctx_gift_card_open_claim: { walletId: string; orderId: string; host: string };
   ctx_gift_card_purchase: { walletId: string; merchantId: string; cents: number };
   ctx_gift_card_details: { walletId: string; orderId: string };
   ctx_gift_card_orders: { walletId: string };
@@ -4947,6 +4980,7 @@ export type CommandResults = {
   gift_card_sign_in: GiftAccount;
   gift_card_sign_out: GiftAccount;
   gift_card_brands: Array<GiftBrand>;
+  gift_card_catalog: Array<GiftBrandSummary>;
   gift_card_logo: string | null;
   gift_card_products: Array<GiftCardProduct>;
   gift_card_orders: Array<GiftOrder>;
@@ -4961,7 +4995,10 @@ export type CommandResults = {
   ctx_gift_card_account: CtxAccount;
   ctx_gift_card_sign_in: CtxAccount;
   ctx_gift_card_sign_out: CtxAccount;
+  ctx_gift_card_merchants: Array<CtxMerchant>;
+  ctx_gift_card_logo: string | null;
   ctx_gift_card_merchant: CtxMerchant;
+  ctx_gift_card_open_claim: null;
   ctx_gift_card_purchase: CtxOrder;
   ctx_gift_card_details: CtxOrderDetails;
   ctx_gift_card_orders: Array<CtxOrder>;
@@ -5405,6 +5442,7 @@ export const COMMANDS: Record<CommandName, string> = {
   gift_card_sign_in: "gift_cards",
   gift_card_sign_out: "gift_cards",
   gift_card_brands: "gift_cards",
+  gift_card_catalog: "gift_cards",
   gift_card_logo: "gift_cards",
   gift_card_products: "gift_cards",
   gift_card_orders: "gift_cards",
@@ -5419,7 +5457,10 @@ export const COMMANDS: Record<CommandName, string> = {
   ctx_gift_card_account: "gift_cards",
   ctx_gift_card_sign_in: "gift_cards",
   ctx_gift_card_sign_out: "gift_cards",
+  ctx_gift_card_merchants: "gift_cards",
+  ctx_gift_card_logo: "gift_cards",
   ctx_gift_card_merchant: "gift_cards",
+  ctx_gift_card_open_claim: "gift_cards",
   ctx_gift_card_purchase: "gift_cards",
   ctx_gift_card_details: "gift_cards",
   ctx_gift_card_orders: "gift_cards",

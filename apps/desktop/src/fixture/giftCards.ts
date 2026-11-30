@@ -1,6 +1,7 @@
 // dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
 import type { AppError } from "../api/generated/AppError";
 import type { CtxAccount } from "../api/generated/CtxAccount";
+import type { CtxMerchant } from "../api/generated/CtxMerchant";
 import type { CtxOrder } from "../api/generated/CtxOrder";
 import type { GiftAccount } from "../api/generated/GiftAccount";
 import type { GiftOrder } from "../api/generated/GiftOrder";
@@ -13,7 +14,10 @@ const VALUES = [2500, 5000, 10000];
 const BRANDS = [{ id: "45", name: "Fixture Groceries" }, { id: "88", name: "Fixture Books" }];
 const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAALUlEQVR42mNg6JlKWzRqwagFoxYMoAX/SQSjFoxaMGrBqAWjFoxWOKMWjHALANdRJNsWg4E4AAAAAElFTkSuQmCC";
 const IN_STOCK = BRANDS[0];
-const CTX_MERCHANTS = [{ id: "ctx-1", name: "CTX Fixture Store" }];
+const CTX_MERCHANTS: CtxMerchant[] = [
+  { id: "ctx-1", name: "Fixture Groceries", values: [], min: 500, max: 25_000, wholeDollarsOnly: false, discountBps: 500, hasLogo: true },
+  { id: "ctx-2", name: "Fixture Coffee", values: [1000, 2500, 5000], min: null, max: null, wholeDollarsOnly: false, discountBps: 650, hasLogo: true },
+];
 const fail = (message: string): AppError => ({ code: "invalid_argument", message, data: null });
 type Wallet = { account: GiftAccount; accounts: GiftStoredAccount[] };
 type CtxState = { account: CtxAccount; pendingEmail: string | null; orders: (CtxOrder & { walletId: string; paid: boolean })[]; drafts: Map<number, string> };
@@ -82,13 +86,19 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       signedIn(world, walletId);
       return BRANDS;
     },
+    gift_card_catalog: ({ walletId }, { world }) => {
+      signedIn(world, walletId);
+      return [{ brandId: IN_STOCK.id, discountBps: 350, hasFixed: true, hasRange: false, minCents: 2500, maxCents: 10000 }];
+    },
     gift_card_logo: ({ walletId, brand }, { world }) => {
       signedIn(world, walletId);
       return brand === IN_STOCK.id ? LOGO : null;
     },
     gift_card_products: ({ walletId, brand }, { world }) => {
       signedIn(world, walletId);
-      return brand === IN_STOCK.id ? [{ id: 21, name: IN_STOCK.name, values: VALUES, min: null, max: null }] : [];
+      return brand === IN_STOCK.id
+        ? [{ id: 21, name: IN_STOCK.name, values: VALUES, min: null, max: null, discountBps: 350, instantDelivery: true }]
+        : [];
     },
     gift_card_orders: ({ walletId }, { world }) => signedIn(world, walletId).orders.filter((o) => o.walletId === walletId).slice().reverse(),
     gift_card_create_order: ({ walletId, brand, productId, cents }, { world }) => {
@@ -184,24 +194,50 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     ctx_gift_card_sign_out: (_args, { world }) => {
       const s = ctxState(world);
-      const email = s.account.kind === "signedIn" ? s.account.email : s.account.kind === "canSignIn" ? s.account.email : null;
-      s.account = email ? { kind: "canSignIn", email } : { kind: "signedOut" };
+      s.account = { kind: "signedOut" };
       return s.account;
+    },
+    ctx_gift_card_merchants: (_args, { world }) => {
+      ctxState(world);
+      return CTX_MERCHANTS;
+    },
+    ctx_gift_card_logo: ({ merchantId }, { world }) => {
+      ctxState(world);
+      const m = CTX_MERCHANTS.find((x) => x.id === merchantId);
+      return m?.hasLogo ? LOGO : null;
     },
     ctx_gift_card_merchant: ({ merchantId }, { world }) => {
       ctxSignedIn(world);
       const m = CTX_MERCHANTS.find((m) => m.id === merchantId);
       if (!m) throw fail("CTX merchant unavailable.");
-      return { id: m.id, name: m.name, values: [2500, 5000, 10000], min: null, max: null, discount: 5.0 };
+      return m;
+    },
+    ctx_gift_card_open_claim: ({ orderId, host }, { world }) => {
+      const s = ctxSignedIn(world);
+      const order = s.orders.find((o) => o.id === orderId);
+      if (!order?.paid) throw fail("The redemption link is unavailable.");
+      world.giftClaimOpened = host;
+      return null;
     },
     ctx_gift_card_purchase: ({ walletId, merchantId, cents }, { world }) => {
       const s = ctxSignedIn(world);
       const m = CTX_MERCHANTS.find((m) => m.id === merchantId);
-      if (!m || ![2500, 5000, 10000].includes(cents)) throw fail("This gift card value is unavailable.");
+      const valid =
+        m !== undefined &&
+        (m.values.includes(cents) || (m.min !== null && m.max !== null && cents >= m.min && cents <= m.max));
+      if (!m || !valid) throw fail("This gift card value is unavailable.");
+      const createdAt = Math.floor(Date.now() / 1000);
       const order: CtxOrder & { walletId: string; paid: boolean } = {
-        id: `ctx-order-${s.orders.length + 1}`, merchantName: m.name, cents,
-        status: "unpaid", invoice: { address: ADDRESS, duffs: 12_345_678 },
-        txid: null, createdAt: Math.floor(Date.now() / 1000), walletId, paid: false,
+        id: `ctx-order-${s.orders.length + 1}`,
+        merchantName: m.name,
+        cents,
+        status: "unpaid",
+        invoice: { address: ADDRESS, duffs: 12_345_678 },
+        txid: null,
+        createdAt,
+        expiresAt: createdAt + 120,
+        walletId,
+        paid: false,
       };
       s.orders.push(order);
       return order;

@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import {
+  chipDollars,
+  cleanMerchantName,
+  discountedCents,
+  formatDiscountBps,
+  merchantMatchKey,
+  mergeMerchants,
+  parseCents,
+  pickOffersForAmount,
+  resolveAmountOptions,
+  savingsCents,
+} from "./model";
+
+describe("gift card merchant normalization & merging", () => {
+  it("strips USD/USA/US and delivery suffixes so PiggyCards and CTX merge cleanly", () => {
+    expect(cleanMerchantName("Amazon USD")).toBe("Amazon");
+    expect(cleanMerchantName("Abercrombie &amp; Fitch USD")).toBe("Abercrombie & Fitch");
+    expect(cleanMerchantName("Domino’s Pizza")).toBe("Domino's Pizza");
+    expect(merchantMatchKey("Amazon USD")).toBe(merchantMatchKey("Amazon"));
+    expect(merchantMatchKey("adidas USD")).toBe(merchantMatchKey("Adidas"));
+    expect(merchantMatchKey("The Home Depot")).toBe(merchantMatchKey("Home Depot USD"));
+    expect(merchantMatchKey("Domino's Pizza")).toBe(merchantMatchKey("Domino's USD"));
+  });
+
+  it("merges CTX and PiggyCards merchants and keeps the higher discount", () => {
+    const merged = mergeMerchants(
+      [
+        { id: "ctx-amz", name: "Amazon", values: [], min: 500, max: 200_000, wholeDollarsOnly: false, discountBps: 100, hasLogo: true },
+        { id: "ctx-only", name: "Target", values: [2500, 5000], min: null, max: null, wholeDollarsOnly: false, discountBps: 350, hasLogo: true },
+      ],
+      [
+        { id: "10", name: "Amazon USD" },
+        { id: "20", name: "Apple USD" },
+      ],
+      [
+        { brandId: "10", discountBps: 250, hasFixed: true, hasRange: false, minCents: 500, maxCents: 50_000 },
+        { brandId: "20", discountBps: 150, hasFixed: true, hasRange: true, minCents: 1000, maxCents: 50_000 },
+      ],
+    );
+    expect(merged).toHaveLength(3);
+    const amazon = merged.find((m) => m.key === "amazon")!;
+    expect(amazon.name).toBe("Amazon");
+    expect(amazon.bestDiscountBps).toBe(250);
+    expect(amazon.hasFixed).toBe(true);
+    expect(amazon.hasRange).toBe(true);
+    expect(amazon.ctx?.id).toBe("ctx-amz");
+    expect(amazon.piggy?.brand.id).toBe("10");
+
+    const apple = merged.find((m) => m.key === "apple")!;
+    expect(apple.name).toBe("Apple");
+    expect(apple.ctx).toBeNull();
+    expect(apple.piggy?.brand.id).toBe("20");
+  });
+});
+
+describe("automatic best-discount provider selection", () => {
+  const ctx = {
+    id: "ctx-amz",
+    name: "Amazon",
+    values: [],
+    min: 500,
+    max: 50_000,
+    wholeDollarsOnly: false,
+    discountBps: 200,
+    hasLogo: true,
+  };
+  const piggyProducts = [
+    { id: 1, name: "Amazon 25 USD (Instant Delivery)", values: [2500], min: null, max: null, discountBps: 450, instantDelivery: true },
+    { id: 2, name: "Amazon 50 USD", values: [5000], min: null, max: null, discountBps: 100, instantDelivery: false },
+  ];
+
+  it("picks PiggyCards for $25 (4.5% > 2%) and CTX for $50 (2% > 1%) and CTX for $37.50 (range)", () => {
+    const at25 = pickOffersForAmount(2500, ctx, "10", piggyProducts, { ctx: true, piggy: true });
+    expect(at25[0].provider).toBe("piggy");
+    expect(at25[0].discountBps).toBe(450);
+
+    const at50 = pickOffersForAmount(5000, ctx, "10", piggyProducts, { ctx: true, piggy: true });
+    expect(at50[0].provider).toBe("ctx");
+    expect(at50[0].discountBps).toBe(200);
+
+    const at3750 = pickOffersForAmount(3750, ctx, "10", piggyProducts, { ctx: true, piggy: true });
+    expect(at3750).toHaveLength(1);
+    expect(at3750[0].provider).toBe("ctx");
+  });
+
+  it("breaks equal-discount ties in favor of an already signed-in provider", () => {
+    const tied = pickOffersForAmount(
+      2500,
+      { ...ctx, discountBps: 450 },
+      "10",
+      piggyProducts,
+      { ctx: false, piggy: true },
+    );
+    expect(tied[0].provider).toBe("piggy");
+  });
+
+  it("aggregates fixed and variable modes cleanly", () => {
+    const opts = resolveAmountOptions(ctx, piggyProducts);
+    expect(opts.fixedValues).toEqual([2500, 5000]);
+    expect(opts.range).toEqual({ min: 500, max: 50_000, wholeDollarsOnly: false });
+    expect(opts.bestDiscountBps).toBe(450);
+  });
+
+  it("formats discounts and calculates savings", () => {
+    expect(formatDiscountBps(500)).toBe("5%");
+    expect(formatDiscountBps(350)).toBe("3.5%");
+    expect(formatDiscountBps(678)).toBe("6.78%");
+    expect(discountedCents(5000, 500)).toBe(4750);
+    expect(savingsCents(5000, 500)).toBe(250);
+    expect(chipDollars(2500)).toBe("$25");
+    expect(chipDollars(1525)).toBe("$15.25");
+    expect(parseCents("$25.50")).toBe(2550);
+  });
+});

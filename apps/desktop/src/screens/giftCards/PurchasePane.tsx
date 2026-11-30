@@ -1,0 +1,370 @@
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { isAppError } from "../../api/backend";
+import type { CtxAccount } from "../../api/generated/CtxAccount";
+import type { GiftAccount } from "../../api/generated/GiftAccount";
+import type { GiftStoredAccount } from "../../api/generated/GiftStoredAccount";
+import type { WalletSummary } from "../../api/generated/WalletSummary";
+import { useBackend } from "../../api/queries";
+import { DashButton } from "../../components/basics";
+import { LoadingState } from "../../components/history";
+import { useT } from "../../i18n";
+import { FormField } from "../pay/form";
+import { CtxAccountPanel, PiggyAccountPanel } from "./AccountForms";
+import { MerchantLogo } from "./MerchantLogo";
+import {
+  chipDollars,
+  discountedCents,
+  dollars,
+  formatDiscountBps,
+  parseCents,
+  pickOffersForAmount,
+  presetAmountsForRange,
+  resolveAmountOptions,
+  savingsCents,
+  type ProviderId,
+  type UnifiedMerchant,
+} from "./model";
+
+function problem(error: unknown, fallback: string): string {
+  return isAppError(error) ? error.message : fallback;
+}
+
+export function PurchasePane({
+  merchant,
+  wallet,
+  networkDir,
+  piggyCatalogReady,
+  ctxAccount,
+  piggyAccount,
+  piggyStored,
+  onClose,
+  onOrderCreated,
+}: {
+  merchant: UnifiedMerchant;
+  wallet: WalletSummary;
+  networkDir: string;
+  piggyCatalogReady: boolean;
+  ctxAccount: CtxAccount | null;
+  piggyAccount: GiftAccount | null;
+  piggyStored: readonly GiftStoredAccount[];
+  onClose: () => void;
+  onOrderCreated: (provider: ProviderId, orderId: string) => void;
+}) {
+  const t = useT();
+  const b = useBackend();
+  const ctxSignedIn = ctxAccount?.kind === "signedIn";
+  const piggySignedIn = piggyAccount?.kind === "signedIn";
+
+  const ctxDetail = useQuery({
+    queryKey: ["ctxGiftCards", wallet.walletId, "merchant", merchant.ctx?.id],
+    queryFn: () => b.ctxGiftCardMerchant(wallet.walletId, merchant.ctx!.id),
+    enabled: merchant.ctx !== null && ctxSignedIn,
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const piggyProducts = useQuery({
+    queryKey: ["giftCards", wallet.walletId, "products", merchant.piggy?.brand.id],
+    queryFn: () => b.giftCardProducts(wallet.walletId, merchant.piggy!.brand.id),
+    enabled: merchant.piggy !== null && piggySignedIn,
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const effectiveCtx = ctxDetail.data ?? merchant.ctx;
+  const products = piggyProducts.data ?? null;
+  const loading =
+    (merchant.piggy !== null && piggySignedIn && piggyProducts.isPending && effectiveCtx === null) ||
+    (merchant.ctx !== null && ctxSignedIn && ctxDetail.isPending && merchant.ctx.values.length === 0 && merchant.ctx.min === null);
+
+  const options = useMemo(
+    () => resolveAmountOptions(effectiveCtx, products),
+    [effectiveCtx, products],
+  );
+
+  const hasFixed = options.fixedValues.length > 0;
+  const hasRange = options.range !== null;
+  const [mode, setMode] = useState<"fixed" | "custom">(() => (hasFixed ? "fixed" : "custom"));
+  const [fixedCents, setFixedCents] = useState<number | null>(null);
+  const [customInput, setCustomInput] = useState("");
+  const [authNeeded, setAuthNeeded] = useState<ProviderId | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const working = useRef(false);
+
+  // Sync mode when options load for a merchant.
+  useEffect(() => {
+    if (mode === "fixed" && !hasFixed && hasRange) setMode("custom");
+    else if (mode === "custom" && !hasRange && hasFixed) setMode("fixed");
+  }, [mode, hasFixed, hasRange]);
+
+  // Auto-select if there is exactly one fixed denomination.
+  useEffect(() => {
+    if (mode === "fixed" && options.fixedValues.length === 1) {
+      setFixedCents(options.fixedValues[0]);
+    } else if (mode === "fixed" && fixedCents !== null && !options.fixedValues.includes(fixedCents)) {
+      setFixedCents(null);
+    }
+  }, [mode, options.fixedValues, fixedCents]);
+
+  const activeMode = hasFixed && hasRange ? mode : hasFixed ? "fixed" : "custom";
+  const cents = activeMode === "fixed" ? fixedCents : parseCents(customInput);
+
+  const offers = useMemo(() => {
+    if (cents === null || cents <= 0) return [];
+    return pickOffersForAmount(
+      cents,
+      effectiveCtx,
+      merchant.piggy?.brand.id ?? null,
+      products,
+      { ctx: ctxSignedIn, piggy: piggySignedIn },
+    );
+  }, [cents, effectiveCtx, merchant.piggy?.brand.id, products, ctxSignedIn, piggySignedIn]);
+
+  const chosen = offers[0] ?? null;
+
+  // Clear inline auth prompt once the user signs in or switches to an amount handled by another provider.
+  useEffect(() => {
+    if (authNeeded === "ctx" && (ctxSignedIn || chosen?.provider !== "ctx")) setAuthNeeded(null);
+    if (authNeeded === "piggy" && (piggySignedIn || chosen?.provider !== "piggy")) setAuthNeeded(null);
+  }, [authNeeded, ctxSignedIn, piggySignedIn, chosen?.provider]);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!chosen || cents === null || working.current || wallet.watchOnly) return;
+    if (!chosen.signedIn) {
+      setAuthNeeded(chosen.provider);
+      return;
+    }
+    working.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      if (chosen.provider === "ctx") {
+        const order = await b.ctxGiftCardPurchase(wallet.walletId, chosen.merchantId, cents);
+        onOrderCreated("ctx", order.id);
+      } else {
+        const order = await b.giftCardCreateOrder(wallet.walletId, chosen.brandId, chosen.productId, cents);
+        onOrderCreated("piggy", order.id);
+      }
+    } catch (err) {
+      setError(problem(err, t(chosen.provider === "ctx" ? "giftCards.ctx.providerError" : "giftCards.providerError")));
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  };
+
+  const displayDiscountBps = chosen?.discountBps ?? Math.max(options.bestDiscountBps, merchant.bestDiscountBps);
+  const presets = options.range ? presetAmountsForRange(options.range.min, options.range.max) : [];
+  const loadError =
+    piggyProducts.isError && effectiveCtx === null
+      ? problem(piggyProducts.error, t("giftCards.providerError"))
+      : null;
+  const noStock =
+    !loading &&
+    !loadError &&
+    !hasFixed &&
+    !hasRange &&
+    (merchant.piggy === null || piggySignedIn);
+  const needsPiggyOnlySignIn =
+    !loading && !hasFixed && !hasRange && merchant.ctx === null && merchant.piggy !== null && !piggySignedIn;
+
+  return (
+    <aside className="gift-detail-pane" aria-label={merchant.name} data-testid="gift-purchase-pane">
+      <DashButton variant="plainBlue" size="small" className="gift-back" onClick={onClose} data-testid="gift-back">
+        ← {t("giftCards.backToMerchants")}
+      </DashButton>
+      <div className="gift-detail-head">
+        <MerchantLogo
+          walletId={wallet.walletId}
+          networkDir={networkDir}
+          merchant={merchant}
+          piggySignedIn={piggySignedIn}
+          piggyCatalogReady={piggyCatalogReady}
+          large
+        />
+        <div className="gift-detail-title-group">
+          <h2>{merchant.name}</h2>
+          {displayDiscountBps > 0 && (
+            <span className="gift-discount-pill" data-testid="gift-detail-discount">
+              {t(chosen ? "giftCards.saveBadge" : "giftCards.saveUpTo", { percent: formatDiscountBps(displayDiscountBps) })}
+            </span>
+          )}
+        </div>
+        <DashButton variant="tintedGray" size="small" className="gift-close" onClick={onClose} aria-label={t("giftCards.closeDetail")}>
+          ✕
+        </DashButton>
+      </div>
+
+      {loading && <LoadingState testId="gift-products-loading" text={t("giftCards.loadingProducts")} />}
+      {loadError && <p className="form-problem" role="alert">{loadError}</p>}
+      {noStock && <p className="field-hint">{t("giftCards.noProducts")}</p>}
+
+      {needsPiggyOnlySignIn && piggyAccount && (
+        <PiggyAccountPanel walletId={wallet.walletId} status={piggyAccount} stored={piggyStored} compact />
+      )}
+
+      {!loading && (hasFixed || hasRange) && (
+        <form className="gift-panel" style={{ padding: 0 }} onSubmit={(e) => void submit(e)}>
+          {hasFixed && hasRange && (
+            <div className="segmented" role="group" aria-label={t("giftCards.value")} data-testid="gift-amount-mode">
+              <button
+                type="button"
+                className="segment"
+                aria-pressed={activeMode === "fixed"}
+                data-testid="gift-mode-fixed"
+                onClick={() => { setMode("fixed"); setError(null); }}
+              >
+                {t("giftCards.fixedAmount")}
+              </button>
+              <button
+                type="button"
+                className="segment"
+                aria-pressed={activeMode === "custom"}
+                data-testid="gift-mode-custom"
+                onClick={() => { setMode("custom"); setError(null); }}
+              >
+                {t("giftCards.customAmount")}
+              </button>
+            </div>
+          )}
+
+          {activeMode === "fixed" && hasFixed && (
+            <FormField label={t("giftCards.value")}>
+              {() => (
+                <div className="gift-chips" role="group" aria-label={t("giftCards.value")} data-testid="gift-fixed-chips">
+                  {options.fixedValues.map((c) => {
+                    const selected = fixedCents === c;
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        className={`gift-chip-btn${selected ? " is-selected" : ""}`}
+                        aria-pressed={selected}
+                        data-testid={`gift-amount-${c}`}
+                        onClick={() => {
+                          setFixedCents(c);
+                          setError(null);
+                        }}
+                      >
+                        {chipDollars(c)}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </FormField>
+          )}
+
+          {activeMode === "custom" && options.range && (
+            <FormField
+              label={t("giftCards.value")}
+              hint={t(options.range.wholeDollarsOnly ? "giftCards.wholeDollarsOnly" : "giftCards.range", {
+                min: dollars(options.range.min),
+                max: dollars(options.range.max),
+              })}
+            >
+              {(p) => (
+                <>
+                  <div className="gift-amount-input-wrap">
+                    <span className="gift-amount-currency" aria-hidden="true">$</span>
+                    <input
+                      {...p}
+                      inputMode={options.range!.wholeDollarsOnly ? "numeric" : "decimal"}
+                      placeholder={t("giftCards.amountPlaceholder")}
+                      value={customInput}
+                      maxLength={8}
+                      data-testid="gift-custom-input"
+                      onChange={(e) => {
+                        setCustomInput(e.target.value);
+                        setError(null);
+                      }}
+                    />
+                  </div>
+                  {presets.length > 0 && (
+                    <div className="gift-presets">
+                      {presets.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          className={`gift-preset-btn${cents === c ? " is-selected" : ""}`}
+                          onClick={() => {
+                            setCustomInput(options.range!.wholeDollarsOnly ? String(c / 100) : dollars(c));
+                            setError(null);
+                          }}
+                        >
+                          {chipDollars(c)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </FormField>
+          )}
+
+          {chosen && cents !== null && (
+            <>
+              <dl className="gift-summary" data-testid="gift-summary">
+                <div className="gift-summary-row">
+                  <dt>{t("giftCards.cardValue")}</dt>
+                  <dd>${dollars(cents)}</dd>
+                </div>
+                {chosen.discountBps > 0 && (
+                  <div className="gift-summary-row is-discount">
+                    <dt>{t("giftCards.discountRow", { percent: formatDiscountBps(chosen.discountBps) })}</dt>
+                    <dd>-${dollars(savingsCents(cents, chosen.discountBps))}</dd>
+                  </div>
+                )}
+                <div className="gift-summary-row is-total">
+                  <dt>{t("giftCards.youPayApprox")}</dt>
+                  <dd>${dollars(discountedCents(cents, chosen.discountBps))} USD</dd>
+                </div>
+              </dl>
+
+              {offers.length > 1 && (
+                <div className="gift-provider-note" data-testid="gift-provider-note" data-provider={chosen.provider}>
+                  <p>{t("giftCards.bestRateSelected")}</p>
+                </div>
+              )}
+            </>
+          )}
+
+          {wallet.watchOnly && <p className="field-hint">{t("giftCards.watchOnly")}</p>}
+          {error && <p className="form-problem" role="alert">{error}</p>}
+
+          <DashButton
+            type="submit"
+            variant="filledBlue"
+            className="gift-cta-full"
+            disabled={busy || !chosen || wallet.watchOnly}
+            data-testid="gift-quote-submit"
+          >
+            {t("giftCards.quote")}
+          </DashButton>
+        </form>
+      )}
+
+      {authNeeded === "ctx" && ctxAccount && !ctxSignedIn && (
+        <CtxAccountPanel
+          walletId={wallet.walletId}
+          status={ctxAccount}
+          compact
+          onSignedIn={() => setAuthNeeded(null)}
+        />
+      )}
+
+      {authNeeded === "piggy" && piggyAccount && !piggySignedIn && (
+        <PiggyAccountPanel
+          walletId={wallet.walletId}
+          status={piggyAccount}
+          stored={piggyStored}
+          compact
+          onSignedIn={() => setAuthNeeded(null)}
+        />
+      )}
+    </aside>
+  );
+}

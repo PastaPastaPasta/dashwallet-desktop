@@ -273,3 +273,35 @@ async fn logo_sources_load_once_until_the_catalog_changes() {
     logos.load_sources(load).await;
     assert_eq!(loads.load(Ordering::SeqCst), 2, "a failed load waits before it is tried again");
 }
+
+#[tokio::test]
+async fn disk_cache_reuses_downloaded_logos_across_restarts() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = picture(48, 48, ImageFormat::Png);
+    let server = serve(png_head(body.len()), body);
+    let url = Url::parse(&format!("{}/image/45.png", server.base)).unwrap();
+
+    let first_run = Logos::new(server.host);
+    first_run.remember(HashMap::from([("45".to_owned(), url.clone())]));
+    let logo1 = first_run
+        .logo_cached(&client(), "45", Some(dir.path()), || true)
+        .await
+        .unwrap();
+    assert_eq!(server.hits.load(Ordering::SeqCst), 1);
+
+    let after_restart = Logos::new(server.host);
+    after_restart.remember(HashMap::from([("45".to_owned(), url)]));
+    let logo2 = after_restart
+        .logo_cached(&client(), "45", Some(dir.path()), || true)
+        .await
+        .unwrap();
+    assert_eq!(logo1, logo2);
+    assert_eq!(server.hits.load(Ordering::SeqCst), 1, "served from local disk cache without network");
+}
+
+#[test]
+fn ctx_logo_host_allows_only_https_s3_bucket() {
+    assert!(CTX.parse("https://ctx-spend.s3.us-west-2.amazonaws.com/0/abc123").is_some());
+    assert!(CTX.parse("http://ctx-spend.s3.us-west-2.amazonaws.com/0/abc123").is_none());
+    assert!(CTX.parse("https://evil.example/0/abc123").is_none());
+}

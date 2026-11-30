@@ -1,0 +1,384 @@
+import type { CtxMerchant } from "../../api/generated/CtxMerchant";
+import type { CtxOrder } from "../../api/generated/CtxOrder";
+import type { GiftBrand } from "../../api/generated/GiftBrand";
+import type { GiftBrandSummary } from "../../api/generated/GiftBrandSummary";
+import type { GiftCardProduct } from "../../api/generated/GiftCardProduct";
+import type { GiftOrder } from "../../api/generated/GiftOrder";
+
+export type ProviderId = "ctx" | "piggy";
+
+export interface UnifiedMerchant {
+  key: string;
+  name: string;
+  bestDiscountBps: number;
+  minCents: number | null;
+  maxCents: number | null;
+  hasFixed: boolean;
+  hasRange: boolean;
+  ctx: CtxMerchant | null;
+  piggy: {
+    brand: GiftBrand;
+    summary: GiftBrandSummary | null;
+  } | null;
+}
+
+export interface MerchantAmountOptions {
+  fixedValues: number[];
+  range: {
+    min: number;
+    max: number;
+    wholeDollarsOnly: boolean;
+  } | null;
+  bestDiscountBps: number;
+}
+
+export type ProviderOffer =
+  | {
+      provider: "ctx";
+      merchantId: string;
+      discountBps: number;
+      instantDelivery: boolean;
+      signedIn: boolean;
+    }
+  | {
+      provider: "piggy";
+      brandId: string;
+      productId: number;
+      productName: string;
+      discountBps: number;
+      instantDelivery: boolean;
+      signedIn: boolean;
+    };
+
+export interface UnifiedOrder {
+  key: string;
+  provider: ProviderId;
+  id: string;
+  merchantName: string;
+  cents: number;
+  expiresAt: number;
+  createdAt: number;
+  hasTxid: boolean;
+  statusHint: "awaitingPayment" | "processing" | "complete" | "cancelled" | "unknown" | null;
+}
+
+const MANUAL_ALIASES: Record<string, string> = {
+  "dominos pizza": "dominos",
+  "the home depot": "home depot",
+  tjx: "tj maxx",
+  "t j maxx": "tj maxx",
+  "tj maxx": "tj maxx",
+};
+
+export function cleanMerchantName(raw: string): string {
+  let name = raw
+    .replace(/&amp;/gi, "&")
+    .replace(/[\u2018\u2019]/g, "'")
+    .trim();
+  for (;;) {
+    const next = name
+      .replace(/\s*\((?:same day|instant) delivery\)\s*$/i, "")
+      .replace(/\s*(?:\busd\b|\busa\b|\bus\b)\s*$/i, "")
+      .replace(/-usa$/i, "")
+      .replace(/[®™]+$/g, "")
+      .trim();
+    if (next === name) break;
+    name = next;
+  }
+  return name || raw.trim();
+}
+
+export function merchantMatchKey(raw: string): string {
+  const cleaned = cleanMerchantName(raw)
+    .toLowerCase()
+    .replace(/'/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  return MANUAL_ALIASES[cleaned] ?? cleaned;
+}
+
+export function merchantInitials(name: string): string {
+  const words = name
+    .replace(/[^A-Za-z0-9\s]/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return "?";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+
+function minOpt(a: number | null, b: number | null): number | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return Math.min(a, b);
+}
+
+function maxOpt(a: number | null, b: number | null): number | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return Math.max(a, b);
+}
+
+export function mergeMerchants(
+  ctxMerchants: readonly CtxMerchant[],
+  piggyBrands: readonly GiftBrand[],
+  piggySummaries: readonly GiftBrandSummary[],
+): UnifiedMerchant[] {
+  const summaryByBrand = new Map<string, GiftBrandSummary>();
+  for (const s of piggySummaries) {
+    summaryByBrand.set(s.brandId, s);
+  }
+
+  const byKey = new Map<string, UnifiedMerchant>();
+
+  for (const m of ctxMerchants) {
+    const cleaned = cleanMerchantName(m.name);
+    const key = merchantMatchKey(cleaned);
+    if (!key) continue;
+    const hasRange = m.min !== null && m.max !== null;
+    const hasFixed = m.values.length > 0;
+    const minCents = hasRange ? m.min : m.values.length > 0 ? m.values[0] : null;
+    const maxCents = hasRange ? m.max : m.values.length > 0 ? m.values[m.values.length - 1] : null;
+    const existing = byKey.get(key);
+    if (!existing || m.discountBps > existing.bestDiscountBps) {
+      byKey.set(key, {
+        key,
+        name: cleaned,
+        bestDiscountBps: m.discountBps,
+        minCents,
+        maxCents,
+        hasFixed,
+        hasRange,
+        ctx: m,
+        piggy: existing?.piggy ?? null,
+      });
+    }
+  }
+
+  for (const brand of piggyBrands) {
+    const cleaned = cleanMerchantName(brand.name);
+    const key = merchantMatchKey(cleaned);
+    if (!key) continue;
+    const summary = summaryByBrand.get(brand.id) ?? null;
+    const existing = byKey.get(key);
+    if (existing) {
+      const replacePiggy =
+        !existing.piggy ||
+        (summary !== null && existing.piggy.summary === null) ||
+        (summary?.discountBps ?? 0) > (existing.piggy.summary?.discountBps ?? 0);
+      if (replacePiggy) {
+        existing.piggy = { brand, summary };
+      }
+      existing.bestDiscountBps = Math.max(existing.bestDiscountBps, summary?.discountBps ?? 0);
+      existing.hasFixed = existing.hasFixed || (summary?.hasFixed ?? false);
+      existing.hasRange = existing.hasRange || (summary?.hasRange ?? false);
+      existing.minCents = minOpt(existing.minCents, summary?.minCents ?? null);
+      existing.maxCents = maxOpt(existing.maxCents, summary?.maxCents ?? null);
+    } else {
+      byKey.set(key, {
+        key,
+        name: cleaned,
+        bestDiscountBps: summary?.discountBps ?? 0,
+        minCents: summary?.minCents ?? null,
+        maxCents: summary?.maxCents ?? null,
+        hasFixed: summary?.hasFixed ?? false,
+        hasRange: summary?.hasRange ?? false,
+        ctx: null,
+        piggy: { brand, summary },
+      });
+    }
+  }
+
+  return Array.from(byKey.values());
+}
+
+export function resolveAmountOptions(
+  ctx: CtxMerchant | null,
+  piggyProducts: readonly GiftCardProduct[] | null,
+): MerchantAmountOptions {
+  const fixedSet = new Set<number>();
+  let rangeMin: number | null = null;
+  let rangeMax: number | null = null;
+  let anyFractionalRange = false;
+  let anyWholeRange = false;
+  let bestDiscountBps = 0;
+
+  if (ctx) {
+    bestDiscountBps = Math.max(bestDiscountBps, ctx.discountBps);
+    for (const v of ctx.values) fixedSet.add(v);
+    if (ctx.min !== null && ctx.max !== null) {
+      rangeMin = minOpt(rangeMin, ctx.min);
+      rangeMax = maxOpt(rangeMax, ctx.max);
+      if (ctx.wholeDollarsOnly) anyWholeRange = true;
+      else anyFractionalRange = true;
+    }
+  }
+
+  for (const p of piggyProducts ?? []) {
+    bestDiscountBps = Math.max(bestDiscountBps, p.discountBps);
+    for (const v of p.values) fixedSet.add(v);
+    if (p.min !== null && p.max !== null) {
+      rangeMin = minOpt(rangeMin, p.min);
+      rangeMax = maxOpt(rangeMax, p.max);
+      anyFractionalRange = true;
+    }
+  }
+
+  const fixedValues = Array.from(fixedSet).sort((a, b) => a - b);
+  const range =
+    rangeMin !== null && rangeMax !== null
+      ? { min: rangeMin, max: rangeMax, wholeDollarsOnly: anyWholeRange && !anyFractionalRange }
+      : null;
+
+  return { fixedValues, range, bestDiscountBps };
+}
+
+function piggyProductPriority(p: GiftCardProduct): number {
+  const isRange = p.min !== null && p.max !== null;
+  if (!isRange && p.values.length === 1 && p.instantDelivery) return 4;
+  if (!isRange && p.values.length === 1) return 3;
+  if (isRange) return 2;
+  return 1;
+}
+
+export function pickOffersForAmount(
+  cents: number,
+  ctx: CtxMerchant | null,
+  piggyBrandId: string | null,
+  piggyProducts: readonly GiftCardProduct[] | null,
+  signedIn: { ctx: boolean; piggy: boolean },
+): ProviderOffer[] {
+  const offers: ProviderOffer[] = [];
+
+  if (ctx) {
+    const fixedMatch = ctx.values.includes(cents);
+    const rangeMatch =
+      ctx.min !== null &&
+      ctx.max !== null &&
+      cents >= ctx.min &&
+      cents <= ctx.max &&
+      (!ctx.wholeDollarsOnly || cents % 100 === 0);
+    if (fixedMatch || rangeMatch) {
+      offers.push({
+        provider: "ctx",
+        merchantId: ctx.id,
+        discountBps: ctx.discountBps,
+        instantDelivery: true,
+        signedIn: signedIn.ctx,
+      });
+    }
+  }
+
+  if (piggyBrandId && piggyProducts && piggyProducts.length > 0) {
+    const matching = piggyProducts.filter((p) => {
+      if (p.min !== null && p.max !== null) return cents >= p.min && cents <= p.max;
+      return p.values.includes(cents);
+    });
+    if (matching.length > 0) {
+      matching.sort((a, b) => {
+        if (b.discountBps !== a.discountBps) return b.discountBps - a.discountBps;
+        return piggyProductPriority(b) - piggyProductPriority(a);
+      });
+      const best = matching[0];
+      offers.push({
+        provider: "piggy",
+        brandId: piggyBrandId,
+        productId: best.id,
+        productName: best.name,
+        discountBps: best.discountBps,
+        instantDelivery: best.instantDelivery,
+        signedIn: signedIn.piggy,
+      });
+    }
+  }
+
+  offers.sort((a, b) => {
+    if (b.discountBps !== a.discountBps) return b.discountBps - a.discountBps;
+    if (a.signedIn !== b.signedIn) return a.signedIn ? -1 : 1;
+    if (a.instantDelivery !== b.instantDelivery) return a.instantDelivery ? -1 : 1;
+    if (a.provider !== b.provider) return a.provider === "ctx" ? -1 : 1;
+    return 0;
+  });
+
+  return offers;
+}
+
+export function formatDiscountBps(bps: number): string {
+  const pct = bps / 100;
+  if (Number.isInteger(pct)) return `${pct}%`;
+  return `${pct.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")}%`;
+}
+
+export function dollars(cents: number): string {
+  return (cents / 100).toFixed(2);
+}
+
+export function chipDollars(cents: number): string {
+  return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
+}
+
+export function parseCents(text: string): number | null {
+  const trimmed = text.trim().replace(/^\$/, "");
+  return /^\d{1,4}(\.\d{1,2})?$/.test(trimmed) ? Math.round(Number(trimmed) * 100) : null;
+}
+
+export function discountedCents(cents: number, discountBps: number): number {
+  const clamped = Math.max(0, Math.min(9_999, Math.round(discountBps)));
+  if (clamped <= 0) return cents;
+  return Math.round((cents * (10_000 - clamped)) / 10_000);
+}
+
+export function savingsCents(cents: number, discountBps: number): number {
+  return Math.max(0, cents - discountedCents(cents, discountBps));
+}
+
+export function presetAmountsForRange(min: number, max: number): number[] {
+  const candidates = [1000, 2500, 5000, 10000, 20000, 50000];
+  return candidates.filter((c) => c >= min && c <= max).slice(0, 5);
+}
+
+export function combineOrders(
+  piggyOrders: readonly GiftOrder[],
+  ctxOrders: readonly CtxOrder[],
+): UnifiedOrder[] {
+  const out: UnifiedOrder[] = [];
+  for (const o of piggyOrders) {
+    out.push({
+      key: `piggy:${o.id}`,
+      provider: "piggy",
+      id: o.id,
+      merchantName: cleanMerchantName(o.name),
+      cents: o.cents,
+      expiresAt: o.expiresAt,
+      createdAt: o.expiresAt > 0 ? Math.max(0, o.expiresAt - 120) : 0,
+      hasTxid: o.txid !== null,
+      statusHint: null,
+    });
+  }
+  for (const o of ctxOrders) {
+    const statusHint =
+      o.status === "unpaid"
+        ? "awaitingPayment"
+        : o.status === "paid"
+          ? "processing"
+          : o.status === "fulfilled"
+            ? "complete"
+            : o.status === "rejected"
+              ? "cancelled"
+              : "unknown";
+    out.push({
+      key: `ctx:${o.id}`,
+      provider: "ctx",
+      id: o.id,
+      merchantName: cleanMerchantName(o.merchantName || o.id),
+      cents: o.cents,
+      expiresAt: o.expiresAt,
+      createdAt: o.createdAt,
+      hasTxid: o.txid !== null,
+      statusHint,
+    });
+  }
+  out.sort((a, b) => b.createdAt - a.createdAt);
+  return out;
+}
