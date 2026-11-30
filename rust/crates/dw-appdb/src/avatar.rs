@@ -17,7 +17,9 @@ pub struct AvatarRow {
     pub url_sha: String,
     /// SHA-256 of the bytes fetched, hex (`ok` rows).
     pub content_sha: Option<String>,
-    /// The dHash of the bytes fetched, 16 hex digits (`ok` rows).
+    /// The dHashes of the bytes fetched (`ok` rows): the mobile wallets',
+    /// then the library's, 32 hex digits; 16 (the mobile one) or none in
+    /// rows written before DP4-02 D42.
     pub dhash: Option<String>,
     /// `ok`, or the failure's code (`fetch_failed`, `too_large`,
     /// `unsupported`).

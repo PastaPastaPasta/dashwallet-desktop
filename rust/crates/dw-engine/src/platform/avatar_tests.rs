@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 
 use dw_appdb::AppDb;
 use image::codecs::gif::GifEncoder;
+use image::codecs::jpeg::JpegEncoder;
+use image::imageops::FilterType;
 use image::{DynamicImage, Frame, ImageFormat, Rgba, RgbaImage};
 use platform_wallet::wallet::identity::{calculate_avatar_hash, calculate_dhash_fingerprint};
 use reqwest::Url;
@@ -29,7 +31,7 @@ use super::avatar::{
 use super::avatar_cache::ThumbDir;
 use super::avatar_dhash::mobile_dhash;
 use super::avatar_fetch::{FetchError, FetchPolicy, Fetcher, MAX_BYTES, NameResolver};
-use super::avatar_image::{self, Crop, MAX_SIDE};
+use super::avatar_image::{self, Crop, INFORMATIVE_BITS, MAX_SIDE, NEAR_BITS};
 use super::errors::{AvatarError, PlatformError};
 use super::profile::{AvatarSize, CropRect, Profile};
 
@@ -51,6 +53,72 @@ fn picture(w: u32, h: u32) -> RgbaImage {
         let g = (((x * 255) / w.max(1)) / 3) as u8;
         Rgba([q[0] / 2 + g, q[1] / 2 + g, q[2] / 2 + g, 255])
     })
+}
+
+/// A photograph-like picture: two triangle waves across and down, so its
+/// dHash has bits of both kinds; `seed` moves the waves. Integer-only, so
+/// every platform draws the same pixels.
+fn photo(w: u32, h: u32, seed: u32) -> RgbaImage {
+    let tri = |t: u32, period: u32| {
+        let (p, half) = (t % period, period / 2);
+        if p < half {
+            p * 255 / half
+        } else {
+            (period - p) * 255 / half
+        }
+    };
+    RgbaImage::from_fn(w, h, |x, y| {
+        let level = |k: u32| {
+            let across = tri(x * (3 + k + seed) + y * (1 + seed), w);
+            let down = tri(x * (1 + seed) + y * (4 + k) + seed * 37, h);
+            ((across * 6 + down * 5) / 11) as u8
+        };
+        Rgba([level(0), level(1), level(2), 255])
+    })
+}
+
+/// `image` as a baseline JPEG at `quality`, as a host re-encodes.
+fn jpeg(image: &DynamicImage, quality: u8) -> Vec<u8> {
+    let mut out = Vec::new();
+    (JpegEncoder::new_with_quality(&mut out, quality))
+        .encode_image(&image.to_rgb8())
+        .unwrap();
+    out
+}
+
+/// The engine's mobile dHash of `bytes`, as it publishes it (DP4-03 D27).
+fn dhash(bytes: &[u8]) -> [u8; 8] {
+    avatar_image::ingest(bytes, None, true)
+        .unwrap()
+        .dhash
+        .unwrap()
+}
+
+fn bits_apart(a: [u8; 8], b: [u8; 8]) -> u32 {
+    (u64::from_be_bytes(a) ^ u64::from_be_bytes(b)).count_ones()
+}
+
+/// The library's dHash of `bytes`, as other clients publish it.
+fn library(bytes: &[u8]) -> [u8; 8] {
+    calculate_dhash_fingerprint(bytes).unwrap()
+}
+
+/// A 90 × 90 picture whose mobile dHash is `bits`: 9 bands a row of 10 px
+/// cells, each band 12 levels darker than the last where its bit is set.
+fn banded(bits: u64) -> Vec<u8> {
+    let bytes = bits.to_be_bytes();
+    let image = image::RgbImage::from_fn(90, 90, |x, y| {
+        let (column, row) = ((x / 10) as usize, ((y / 10) as usize).min(7));
+        let level = (0..column).fold(128i32, |level, c| {
+            level + if bytes[row] >> c & 1 == 1 { -12 } else { 12 }
+        });
+        image::Rgb([level as u8; 3])
+    });
+    let mut out = Vec::new();
+    (DynamicImage::ImageRgb8(image))
+        .write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
+        .unwrap();
+    out
 }
 
 fn encode(image: &RgbaImage, format: ImageFormat) -> Vec<u8> {
@@ -80,14 +148,19 @@ fn animated_gif() -> Vec<u8> {
     out
 }
 
-/// The profile that publishes `bytes` at `url`, as the library would.
+/// The profile that publishes `bytes` at `url`, as this wallet would: the
+/// library's hash and the mobile wallets' dHash (DP4-03 D27). Bytes the
+/// engine does not decode publish a well-formed fingerprint all the same.
 pub(super) fn profile_for(url: &str, bytes: &[u8]) -> Profile {
+    let fingerprint = (avatar_image::ingest(bytes, None, true).ok())
+        .and_then(|i| i.dhash)
+        .unwrap_or([0x5a; 8]);
     Profile {
         display_name: None,
         public_message: None,
         avatar_url: Some(url.to_owned()),
         avatar_hash: Some(hex::encode(calculate_avatar_hash(bytes))),
-        avatar_fingerprint: Some(hex::encode(calculate_dhash_fingerprint(bytes).unwrap())),
+        avatar_fingerprint: Some(hex::encode(fingerprint)),
         updated_at: None,
     }
 }
@@ -389,16 +462,18 @@ async fn a_matching_avatar_is_shown_and_cached() {
 }
 
 /// Wrong hash: the picture is fetched, but the profile's hash is not its
-/// hash, so the read is `avatar.hash_mismatch` (initials) and the URL is
-/// not fetched again within the recheck time.
+/// hash nor its fingerprint near the picture's dHash, so the read is
+/// `avatar.hash_mismatch` (initials) and the URL is not fetched again
+/// within the recheck time.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wrong_hash_shows_initials() {
     let rig = Rig::new().await;
-    let bytes = png(64, 64);
+    let bytes = jpeg(&photo(64, 64, 1).into(), 90);
     rig.server.route("/a.png", Route::ok(bytes.clone()));
     let url = rig.server.url("good.test", "/a.png");
     let mut profile = profile_for(&url, &bytes);
     profile.avatar_hash = Some("00".repeat(32));
+    profile.avatar_fingerprint = Some(hex::encode(dhash(&bytes).map(|b| !b)));
     assert_eq!(rig.read(&profile).await, Err(AvatarError::HashMismatch));
     assert_eq!(rig.read(&profile).await, Err(AvatarError::HashMismatch));
     assert_eq!(rig.server.hits().len(), 1);
@@ -413,24 +488,222 @@ async fn a_wrong_hash_shows_initials() {
     assert_eq!(rig.server.hits().len(), 1);
 }
 
-/// The fingerprint does not veto an exact hash (D6, D32): the mobile
-/// wallets' dHash is another algorithm, so even one with every bit off
-/// verifies when the SHA-256 is the profile's; a malformed one still does
-/// not (D26), nor does a near fingerprint with another hash.
+/// The fingerprint does not veto an exact hash (D6, D32): publishers use
+/// two algorithms, so even one with every bit off verifies when the
+/// SHA-256 is the profile's; a malformed one still does not (D26).
 #[tokio::test(flavor = "multi_thread")]
 async fn the_fingerprint_does_not_veto_an_exact_hash() {
     let rig = Rig::new().await;
     let bytes = png(64, 64);
     rig.server.route("/f.png", Route::ok(bytes.clone()));
     let mut profile = profile_for(&rig.server.url("good.test", "/f.png"), &bytes);
-    let fp = calculate_dhash_fingerprint(&bytes).unwrap();
-    profile.avatar_fingerprint = Some(hex::encode(fp.map(|b| !b)));
+    profile.avatar_fingerprint = Some(hex::encode(dhash(&bytes).map(|b| !b)));
     assert!(rig.read(&profile).await.unwrap().is_some());
     profile.avatar_fingerprint = Some("zz".repeat(8));
     assert_eq!(rig.read(&profile).await, Err(AvatarError::HashMismatch));
-    profile.avatar_fingerprint = Some(hex::encode(fp));
-    profile.avatar_hash = Some(hex::encode([7u8; 32]));
+}
+
+/// The published photo, and two copies a host could serve for it: the
+/// same pixels re-encoded at another quality, and shrunk and re-encoded.
+fn reserved_copies() -> (Vec<u8>, [Vec<u8>; 2]) {
+    let original = jpeg(&photo(640, 480, 1).into(), 95);
+    let decoded = image::load_from_memory(&original).unwrap();
+    let requality = jpeg(&decoded, 60);
+    let shrunk = jpeg(&decoded.resize(480, 360, FilterType::Triangle), 75);
+    (original, [requality, shrunk])
+}
+
+/// A copy the host re-encoded is the published picture (DIP-15's
+/// fingerprint case, D42): its SHA-256 is not `avatarHash`, its mobile
+/// dHash is within N bits of `avatarFingerprint`, so it is shown, and
+/// from the cache next time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_the_host_re_encoded_is_shown() {
+    let rig = Rig::new().await;
+    let (original, copies) = reserved_copies();
+    for (path, served) in ["/q60.jpg", "/shrunk.jpg"].into_iter().zip(copies) {
+        assert_ne!(
+            calculate_avatar_hash(&served),
+            calculate_avatar_hash(&original)
+        );
+        assert!(bits_apart(dhash(&served), dhash(&original)) <= NEAR_BITS);
+        rig.server.route(path, Route::ok(served));
+        let profile = profile_for(&rig.server.url("good.test", path), &original);
+        let thumb = rig.read(&profile).await.unwrap().unwrap();
+        assert!(avatar_image::is_thumbnail(&thumb, 128));
+        assert_eq!(rig.read(&profile).await.unwrap().unwrap(), thumb);
+    }
+    assert_eq!(rig.server.hits().len(), 2);
+}
+
+/// What a host serves that is not the published picture keeps the
+/// initials (D42): another photo, and a placeholder such as a host's
+/// "removed" image (flat grey), are far from the fingerprint.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unrelated_picture_shows_initials() {
+    let rig = Rig::new().await;
+    let (original, _) = reserved_copies();
+    let mut placeholder = solid(161, 81, [0xd0, 0xd0, 0xd0, 255]);
+    for x in 40..120 {
+        placeholder.put_pixel(x, 40, Rgba([0x40, 0x40, 0x40, 255]));
+    }
+    let unrelated = [
+        jpeg(&photo(640, 480, 2).into(), 80),
+        encode(&placeholder, ImageFormat::Png),
+    ];
+    for (i, served) in unrelated.into_iter().enumerate() {
+        assert!(bits_apart(dhash(&served), dhash(&original)) > 2 * NEAR_BITS);
+        assert!(bits_apart(library(&served), dhash(&original)) > 2 * NEAR_BITS);
+        let path = format!("/other{i}.jpg");
+        rig.server.route(&path, Route::ok(served));
+        let profile = profile_for(&rig.server.url("good.test", &path), &original);
+        assert_eq!(rig.read(&profile).await, Err(AvatarError::HashMismatch));
+        assert_eq!(rig.read(&profile).await, Err(AvatarError::HashMismatch));
+    }
+    assert_eq!(rig.server.hits().len(), 2);
+}
+
+/// N is the bound (D42): a fingerprint N bits from the served picture's
+/// dHash, with another hash, is shown; N + 1 bits is not, fetched or from
+/// the URL's cached row.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fingerprint_n_bits_away_is_the_bound() {
+    let rig = Rig::new().await;
+    let served = jpeg(&photo(320, 240, 3).into(), 80);
+    let ours = u64::from_be_bytes(dhash(&served));
+    let fingerprint = |k: u32| (ours ^ ((1u64 << k) - 1)).to_be_bytes();
+    for k in [0, NEAR_BITS, NEAR_BITS + 1] {
+        let set = u64::from_be_bytes(fingerprint(k)).count_ones();
+        assert!(set.min(64 - set) >= INFORMATIVE_BITS);
+        // Only the mobile dHash is that near: the library's is far.
+        assert!(bits_apart(library(&served), fingerprint(k)) > NEAR_BITS + 1);
+    }
+    let away = |path: &str, k: u32| Profile {
+        avatar_hash: Some(hex::encode([7u8; 32])),
+        avatar_fingerprint: Some(hex::encode(fingerprint(k))),
+        ..profile_for(&rig.server.url("good.test", path), &served)
+    };
+    for path in ["/n.jpg", "/n1.jpg"] {
+        rig.server.route(path, Route::ok(served.clone()));
+    }
+    assert!(
+        rig.read(&away("/n.jpg", NEAR_BITS))
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(
+        rig.read(&away("/n.jpg", NEAR_BITS + 1)).await,
+        Err(AvatarError::HashMismatch)
+    );
+    assert_eq!(
+        rig.read(&away("/n1.jpg", NEAR_BITS + 1)).await,
+        Err(AvatarError::HashMismatch)
+    );
+    assert!(rig.read(&away("/n1.jpg", 0)).await.unwrap().is_some());
+    assert_eq!(
+        rig.server.hits(),
+        vec!["/n.jpg".to_string(), "/n1.jpg".into()]
+    );
+}
+
+/// A publisher that wrote the library's dHash (iOS 9.x through
+/// platform-wallet; the Imgur profile of issue #1576) vouches for a host's
+/// copy too: the library's dHash of the copy is within N bits of it, the
+/// mobile one is not (D42).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_library_fingerprint_vouches_for_a_re_encoded_copy() {
+    let rig = Rig::new().await;
+    let (original, [served, _]) = reserved_copies();
+    assert!(bits_apart(library(&served), library(&original)) <= NEAR_BITS);
+    assert!(bits_apart(dhash(&served), library(&original)) > NEAR_BITS);
+    rig.server.route("/lib.jpg", Route::ok(served));
+    let profile = Profile {
+        avatar_fingerprint: Some(hex::encode(library(&original))),
+        ..profile_for(&rig.server.url("good.test", "/lib.jpg"), &original)
+    };
+    assert!(rig.read(&profile).await.unwrap().is_some());
+    // And from the URL's cached row.
+    assert!(rig.read(&profile).await.unwrap().is_some());
+    assert_eq!(rig.server.hits().len(), 1);
+}
+
+/// A fingerprint with fewer than 8 bits set, or clear, vouches for no
+/// other bytes (D42): a near-flat picture's, a few bits from any other
+/// near-flat picture such as a host's placeholder. At 8 it does. An exact
+/// hash still verifies whatever the fingerprint.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_uninformative_fingerprint_vouches_for_nothing() {
+    let rig = Rig::new().await;
+    let set = |n: u32| if n == 0 { 0 } else { u64::MAX >> (64 - n) };
+    let cases = [
+        (set(INFORMATIVE_BITS - 1), false),
+        (set(INFORMATIVE_BITS), true),
+        (!set(INFORMATIVE_BITS), true),
+        (!set(INFORMATIVE_BITS - 1), false),
+        (0, false),
+    ];
+    for (i, (bits, shown)) in cases.into_iter().enumerate() {
+        let served = banded(bits);
+        assert_eq!(u64::from_be_bytes(dhash(&served)), bits, "{bits:016x}");
+        let path = format!("/flat{i}.png");
+        rig.server.route(&path, Route::ok(served.clone()));
+        let url = rig.server.url("good.test", &path);
+        let near = Profile {
+            avatar_hash: Some(hex::encode([7u8; 32])),
+            ..profile_for(&url, &served)
+        };
+        let read = rig.read(&near).await;
+        if shown {
+            assert!(read.unwrap().is_some(), "{bits:016x}");
+        } else {
+            assert_eq!(read, Err(AvatarError::HashMismatch), "{bits:016x}");
+        }
+        assert!(
+            rig.read(&profile_for(&url, &served))
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+}
+
+/// A fingerprint that is not 16 hex digits gives a re-encoded copy no
+/// second chance: a mismatch without a fetch (D26). A cached row without a
+/// dHash (written before D42) verifies by its hash alone until it is
+/// fetched again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_near_picture_needs_a_well_formed_fingerprint_and_a_dhash() {
+    let rig = Rig::new().await;
+    let (original, [served, _]) = reserved_copies();
+    rig.server.route("/m.jpg", Route::ok(served.clone()));
+    let good = profile_for(&rig.server.url("good.test", "/m.jpg"), &original);
+    let fingerprint = good.avatar_fingerprint.clone().unwrap();
+    for broken in [
+        format!("+{}", &fingerprint[1..]),
+        fingerprint[..14].to_owned(),
+        format!("{fingerprint}00"),
+        "zz".repeat(8),
+    ] {
+        let profile = Profile {
+            avatar_fingerprint: Some(broken),
+            ..good.clone()
+        };
+        assert_eq!(rig.read(&profile).await, Err(AvatarError::HashMismatch));
+    }
+    assert!(rig.server.hits().is_empty());
+    let upper = Profile {
+        avatar_fingerprint: Some(fingerprint.to_uppercase()),
+        ..good.clone()
+    };
+    assert!(rig.read(&upper).await.unwrap().is_some());
+
+    let old = rig.server.url("good.test", "/old.jpg");
+    rig.server.route("/old.jpg", Route::ok(served.clone()));
+    rig.pipeline.seed(&old, &served);
+    let profile = profile_for(&old, &original);
     assert_eq!(rig.read(&profile).await, Err(AvatarError::HashMismatch));
+    assert_eq!(rig.server.hits(), vec!["/m.jpg".to_string()]);
 }
 
 /// Oversize: a declared length over 5 MiB is refused before reading, and
@@ -686,6 +959,49 @@ async fn androids_zoom_parameter_crops_the_picture() {
     assert!(Crop::from_zoom("0, 0.1, 1, 0.9").is_some());
 }
 
+/// The verdict on a row's text as it is stored (D42): the mobile dHash,
+/// then the library's; a row of another length, or a half that is not hex,
+/// vouches for nothing it does not hold; an exact hash needs no fingerprint.
+#[test]
+fn the_verdict_reads_each_dhash_a_row_holds() {
+    let fingerprint = "0f0f0f0f0f0f0f0f";
+    let near = "0f0f0f0f0f0f0f00";
+    let far = "f0f0f0f0f0f0f0f0";
+    let profile = Profile {
+        avatar_hash: Some("ab".repeat(32)),
+        avatar_fingerprint: Some(fingerprint.into()),
+        ..profile_for("https://example.org/a.png", b"")
+    };
+    let other = "cd".repeat(32);
+    let verdict = |dhashes: Option<&str>| avatar_image::matches(&other, dhashes, &profile);
+    assert!(verdict(Some(near)));
+    assert!(verdict(Some(&near.to_uppercase())));
+    assert!(verdict(Some(&format!("{near}{far}"))));
+    assert!(verdict(Some(&format!("{far}{near}"))));
+    assert!(verdict(Some(&format!("{near}zzzzzzzzzzzzzzzz"))));
+    assert!(verdict(Some(&format!("zzzzzzzzzzzzzzzz{near}"))));
+    assert!(!verdict(Some(far)));
+    assert!(!verdict(Some(&format!("{far}{far}"))));
+    assert!(!verdict(Some(&near[..12])));
+    assert!(!verdict(Some(&format!("{near}{}", &far[..8]))));
+    assert!(!verdict(Some(&format!("{near}{far}{near}"))));
+    assert!(!verdict(None));
+    let uninformative = Profile {
+        avatar_fingerprint: Some("0".repeat(16)),
+        ..profile.clone()
+    };
+    assert!(!avatar_image::matches(
+        &other,
+        Some(&"0".repeat(32)),
+        &uninformative
+    ));
+    assert!(avatar_image::matches(
+        &"AB".repeat(32),
+        None,
+        &uninformative
+    ));
+}
+
 // ---- the hash is the library's, the dHash the mobile wallets' (BL-190) ----
 
 #[test]
@@ -707,11 +1023,11 @@ fn hash_is_the_librarys_and_dhash_the_mobile_wallets() {
         // The whole picture as decoded (a GIF's first frame), as Android does.
         let decoded = image::load_from_memory(bytes).unwrap();
         assert_eq!(ingested.dhash, Some(mobile_dhash(&decoded)));
-        // A read makes none (D32).
-        assert_eq!(
-            avatar_image::ingest(bytes, None, false).unwrap().dhash,
-            None
-        );
+        // The library's own dHash, from the engine's bounded decode (D42).
+        assert_eq!(ingested.library_dhash, Some(library(bytes)));
+        // Without the flag (a seeded row) neither is made.
+        let unflagged = avatar_image::ingest(bytes, None, false).unwrap();
+        assert_eq!((unflagged.dhash, unflagged.library_dhash), (None, None));
         checked += 1;
     }
     assert!(checked >= 8, "{checked}");

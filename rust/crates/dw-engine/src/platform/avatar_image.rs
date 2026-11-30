@@ -13,7 +13,7 @@ use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Limits};
 use platform_wallet::wallet::identity::calculate_avatar_hash;
 
-use super::avatar_dhash::mobile_dhash;
+use super::avatar_dhash::{library_dhash, mobile_dhash};
 use super::errors::AvatarError;
 use super::profile::{AvatarSize, CropRect, Profile};
 
@@ -185,13 +185,24 @@ pub(super) struct Ingested {
     /// SHA-256 of the bytes, as the library computes `avatarHash`.
     pub(super) sha: [u8; 32],
     /// The mobile wallets' dHash of the bytes (`avatarFingerprint`,
-    /// BL-190), made only for a candidate: a read does not compare it (D32).
+    /// BL-190): published for a candidate, compared by a read whose hash
+    /// differs (D42).
     pub(super) dhash: Option<[u8; 8]>,
+    /// The library's dHash of the bytes, the other algorithm publishers use,
+    /// made with [`Self::dhash`] and compared with it (D42).
+    pub(super) library_dhash: Option<[u8; 8]>,
     pub(super) small: Vec<u8>,
     pub(super) large: Vec<u8>,
 }
 
 impl Ingested {
+    /// The dHashes a cache row keeps (`dp_avatar.dhash`), hex: the mobile
+    /// wallets', then the library's (D42).
+    pub(super) fn row_dhashes(&self) -> Option<String> {
+        let library = self.library_dhash.map(hex::encode).unwrap_or_default();
+        self.dhash.map(|mobile| hex::encode(mobile) + &library)
+    }
+
     pub(super) fn thumbnail(&self, size: AvatarSize) -> &[u8] {
         match size {
             AvatarSize::Small => &self.small,
@@ -201,10 +212,11 @@ impl Ingested {
 }
 
 /// Fetched (or file) bytes to their hash, thumbnails and, with
-/// `fingerprint` (a candidate's), the mobile wallets' dHash of the whole
-/// picture as decoded, before its EXIF orientation and any crop (as Android
-/// computes it, BL-190). The bytes are decoded once, within the limits. A
-/// panic anywhere is `avatar.unsupported`.
+/// `fingerprint` (every fetch and file; only tests seed rows without), the
+/// mobile wallets' and the library's dHash of the whole picture as decoded,
+/// before its EXIF orientation and any crop (as Android computes it,
+/// BL-190; D42). The bytes are decoded once, within the limits. A panic
+/// anywhere is `avatar.unsupported`.
 pub(super) fn ingest(
     bytes: &[u8],
     crop: Option<Crop>,
@@ -216,12 +228,13 @@ pub(super) fn ingest(
             panic!("test: the avatar decode panicked");
         }
         let (mut image, orientation) = decode_unoriented(bytes)?;
-        let dhash = fingerprint.then(|| mobile_dhash(&image));
+        let dhashes = fingerprint.then(|| (mobile_dhash(&image), library_dhash(&image)));
         image.apply_orientation(orientation);
         let image = preshrunk(cropped(image, crop)?);
         Ok(Ingested {
             sha: calculate_avatar_hash(bytes),
-            dhash,
+            dhash: dhashes.map(|(mobile, _)| mobile),
+            library_dhash: dhashes.map(|(_, library)| library),
             small: thumbnail(&image, AvatarSize::Small.px())?,
             large: thumbnail(&image, AvatarSize::Large.px())?,
         })
@@ -278,15 +291,48 @@ pub(super) fn verifiable(profile: &Profile) -> bool {
     hex(&profile.avatar_hash, 64) && hex(&profile.avatar_fingerprint, 16)
 }
 
+/// The most bits a dHash of a picture whose SHA-256 is not `avatarHash` may
+/// differ from `avatarFingerprint` by and still be the published picture,
+/// re-encoded or resized by its host (D42).
+pub(super) const NEAR_BITS: u32 = 4;
+
+/// The fewest bits set, and clear, in an `avatarFingerprint` that can vouch
+/// for other bytes (D42): one of a near-flat picture is a few bits from any
+/// other near-flat picture, a host's "removed" placeholder among them.
+pub(super) const INFORMATIVE_BITS: u32 = 8;
+
 /// The verdict on content fetched for `profile` (design step 5): its
-/// SHA-256 must be the profile's `avatarHash`. The fingerprint is not
-/// compared (D6, D32: publishers use two algorithms, Android's dHash and the
-/// library's, up to 35 bits apart for the very bytes `avatarHash` names, and
-/// no wallet compares it), only required to be well formed ([`verifiable`],
-/// D26).
-pub(super) fn matches(content_sha: &str, profile: &Profile) -> bool {
-    profile
-        .avatar_hash
-        .as_ref()
-        .is_some_and(|hash| hash.len() == 64 && hash.eq_ignore_ascii_case(content_sha))
+/// SHA-256 is the profile's `avatarHash` (the fingerprint not compared:
+/// D6, D32), or else one of its dHashes `dhashes` (a row's, as
+/// [`Ingested::row_dhashes`] writes them) is within [`NEAR_BITS`] of an
+/// informative `avatarFingerprint`: the host's copy of the picture
+/// published (D42). A row without dHashes verifies by its hash alone.
+pub(super) fn matches(content_sha: &str, dhashes: Option<&str>, profile: &Profile) -> bool {
+    let exact = (profile.avatar_hash.as_ref())
+        .is_some_and(|hash| hash.len() == 64 && hash.eq_ignore_ascii_case(content_sha));
+    exact || dhashes.is_some_and(|d| near(d, profile))
+}
+
+/// 16 hex digits as a number, or `None`.
+fn bits(s: &str) -> Option<u64> {
+    (s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| u64::from_str_radix(s, 16).ok())
+        .flatten()
+}
+
+/// Whether the mobile or the library dHash in `dhashes` is within
+/// [`NEAR_BITS`] of the profile's `avatarFingerprint`, which has at least
+/// [`INFORMATIVE_BITS`] bits of each kind.
+fn near(dhashes: &str, profile: &Profile) -> bool {
+    let Some(published) = profile.avatar_fingerprint.as_deref().and_then(bits) else {
+        return false;
+    };
+    let set = published.count_ones();
+    if set.min(64 - set) < INFORMATIVE_BITS || !matches!(dhashes.len(), 16 | 32) {
+        return false;
+    }
+    [0, 16]
+        .into_iter()
+        .filter_map(|at| dhashes.get(at..at + 16).and_then(bits))
+        .any(|ours| (ours ^ published).count_ones() <= NEAR_BITS)
 }
