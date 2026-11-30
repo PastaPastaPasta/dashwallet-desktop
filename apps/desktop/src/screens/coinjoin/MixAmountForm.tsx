@@ -69,13 +69,13 @@ export function MixAmountForm({
     (flow.started
       ? MIX_AMOUNT_COPY.started
       : plan
-        ? [MIX_AMOUNT_COPY.targetLine(fmt(plan.targetDash * DUFFS_PER_DASH)), ...(plan.roundedUpDuffs > 0 ? [MIX_AMOUNT_COPY.wholeDash(fmt(plan.targetDash * DUFFS_PER_DASH))] : [])].join(" ")
+        ? `${MIX_AMOUNT_COPY.targetLine(fmt(plan.targetDash * DUFFS_PER_DASH))} ${MIX_AMOUNT_COPY.maxCore(fmt(plan.maxCoreDuffs))}`
         : "");
   const start = () => {
     if (!ready || amount == null || coreDuffs === null) return;
     void flow.start(amount, coreDuffs, fmt).then(async (ok) => {
       await client.invalidateQueries({ queryKey: keys.coinjoinAll });
-      if (ok) onStarted?.();
+      if (ok && flow.started) onStarted?.();
     });
   };
   return (

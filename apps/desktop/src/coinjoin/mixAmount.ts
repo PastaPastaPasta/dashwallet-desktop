@@ -1,7 +1,7 @@
 // "Mix an amount": an internal move from the Dash wallet (Core) to
 // Mixing for an amount the user enters. It sets the network's CoinJoin
-// target balance to cover what is already Mixed and Mixing plus this
-// amount, then starts the mixer if it is off. With the mixer off the
+// target balance to cover the fully mixed balance, unfinished mixable
+// denominations and the entered amount, then starts the mixer if it is off. With the mixer off the
 // target is set to that cover even when a higher one is stored, so the
 // move mixes the amount and not the whole wallet; only a running mix
 // keeps a higher target, whose earmark Mixing already counts. The
@@ -29,10 +29,10 @@ const DUFFS_PER_DASH = 100_000_000;
 export interface MixAmountPlan {
   /** The target balance to set (whole Dash): the cover, or a running mix's higher one. */
   targetDash: number;
-  /** Mixed plus Mixing plus the entered amount, in duffs: what the target covers. */
+  /** Fully mixed plus unfinished mixable denominations plus the entered amount, in duffs. */
   coverDuffs: number;
-  /** Whole-Dash rounding above the cover, in duffs; 0 while a running mix keeps a higher target. */
-  roundedUpDuffs: number;
+  /** Upper bound on the amount moved from Core when creating denominations and collateral. */
+  maxCoreDuffs: number;
 }
 
 /** The entered amount checked plainly before the move starts. `othersMixing`: another wallet on
@@ -52,16 +52,20 @@ export function mixAmountCheck(
   if (coreDuffs <= 0) return { text: t("coinjoin.mixAmount.noCore") };
   if (amountDuffs > coreDuffs) return { text: t("coinjoin.mixAmount.aboveCore", { amount: fmt(coreDuffs) }) };
   if (amountDuffs < limits.minMixingBalance) return { text: t("coinjoin.mixAmount.belowMinimum", { amount: fmt(limits.minMixingBalance) }) };
-  const coverDuffs = status.balances.mixedBalance + status.balances.mixingBalance + amountDuffs;
+  const stock = status.balances.fullyMixed + status.balances.mixableUnfinished;
+  const coverDuffs = stock + amountDuffs;
   const coverDash = Math.ceil(coverDuffs / DUFFS_PER_DASH);
   if (coverDash > limits.maxAmountDash) {
-    const most = limits.maxAmountDash * DUFFS_PER_DASH - status.balances.mixedBalance - status.balances.mixingBalance;
+    const most = limits.maxAmountDash * DUFFS_PER_DASH - stock;
     return { text: t("coinjoin.mixAmount.aboveMaximum", { amount: fmt(Math.max(0, most)) }) };
   }
   const fitted = Math.max(limits.minAmountDash, coverDash);
   const targetDash = status.state === "mixing" ? Math.max(settings.targetAmountDash, fitted) : fitted;
   if (othersMixing && targetDash !== settings.targetAmountDash) return { text: t("coinjoin.mixAmount.otherWalletMixing", { target: fmt(settings.targetAmountDash * DUFFS_PER_DASH) }) };
-  return { ok: { targetDash, coverDuffs, roundedUpDuffs: targetDash === fitted ? targetDash * DUFFS_PER_DASH - coverDuffs : 0 } };
+  const toDenominate = targetDash * DUFFS_PER_DASH - stock;
+  const largestDenomination = Math.max(...limits.denominations);
+  const maxCoreDuffs = Math.min(coreDuffs, toDenominate + largestDenomination + limits.maxCollateralAmount);
+  return { ok: { targetDash, coverDuffs, maxCoreDuffs } };
 }
 
 /** Whether another open wallet on the network mixes (the target is shared by them all). */
@@ -88,7 +92,7 @@ export const MIX_AMOUNT_COPY = {
     return t("coinjoin.mixAmount.started");
   },
   targetLine: (target: string) => t("coinjoin.mixAmount.targetLine", { target }),
-  wholeDash: (amount: string) => t("coinjoin.mixAmount.wholeDash", { amount }),
+  maxCore: (amount: string) => t("coinjoin.mixAmount.maxCore", { amount }),
 };
 
 /** One wallet's mix-an-amount move in one place: the typed amount, and Start mixing. */

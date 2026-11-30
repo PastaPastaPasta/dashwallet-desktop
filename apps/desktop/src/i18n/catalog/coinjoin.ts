@@ -173,7 +173,7 @@ export const coinjoin = {
     start: "Start mixing",
     started: "Mixing started. The amount shows as Mixing until its coins are fully mixed.",
     targetLine: "Mixing runs until {target} is fully mixed.",
-    wholeDash: "The mixing target is set in whole Dash, so up to {amount} may mix.",
+    maxCore: "CoinJoin may create an extra denomination. Up to {amount} may move from your Dash wallet to Mixing when denominations are created.",
     aboveCore: "Not enough in your Dash wallet: {amount} available to mix.",
     belowMinimum: "CoinJoin requires at least {amount} to use.",
     aboveMaximum: "CoinJoin can mix at most {amount} more. Enter that much or less.",

@@ -1244,11 +1244,9 @@ fn compute_balances(
 /// The Mixing figure for a status: the pool's not-fully-mixed part,
 /// plus, while the mixer runs, the confirmed plain coins it will take
 /// up to the target. The target's room above the fully mixed balance
-/// goes first to what the pool's own unfinished coins (denominations
-/// and CoinJoin-account change) give the mixer, and only the rest to
-/// plain coins, so no coin is counted twice; unconfirmed or locked
-/// plain coins are not counted. Stopped, only the pool part remains: the
-/// earmarked plain coins count as Core again.
+/// goes first to unfinished denominations the mixer can use. The rest
+/// goes to confirmed, unlocked plain coins. Stopping mixing returns the
+/// earmarked plain coins to Core.
 fn mixing_balance(
     view: &MixView,
     network: dashcore::Network,
@@ -1260,20 +1258,23 @@ fn mixing_balance(
     if !running {
         return pool_rest;
     }
-    let (pool, plain): (Vec<MixViewCoin>, Vec<MixViewCoin>) = (view.coins.iter())
-        .filter(|c| c.coin.excluded.is_none())
-        .cloned()
-        .partition(|c| c.coin.coinjoin_account || c.denominated());
-    let plain: Vec<MixViewCoin> = plain
-        .into_iter()
+    let plain: Vec<MixViewCoin> = view
+        .coins
+        .iter()
         .filter(|c| {
             let u = &c.coin.utxo;
-            u.is_confirmed && !u.is_locked && u.is_mature(view.height)
+            c.coin.excluded.is_none()
+                && !c.coin.coinjoin_account
+                && !c.denominated()
+                && u.is_confirmed
+                && !u.is_locked
+                && u.is_mature(view.height)
         })
+        .cloned()
         .collect();
     let room = target_duffs
         .saturating_sub(b.fully_mixed)
-        .saturating_sub(anonymizable_balance(&pool, network, true));
+        .saturating_sub(b.mixable_unfinished);
     pool_rest + anonymizable_balance(&plain, network, true).min(room)
 }
 
@@ -5433,7 +5434,7 @@ mod tests {
             coin(2, DASH / 2, true, rounds::ROUNDS_NOT_DENOMINATED, false, B),
         ];
         assert_eq!(running_mixing(&coins, 1000), 5 * DASH + DASH / 2);
-        assert_eq!(running_mixing(&coins, 3), 3 * DASH);
+        assert_eq!(running_mixing(&coins, 3), 3 * DASH + DASH / 2);
     }
 
     #[test]
@@ -5519,6 +5520,17 @@ mod tests {
         let (needs, to_denominate) = mixing_amounts(b_stalled, target);
         assert_eq!(to_denominate, target);
         assert_eq!(needs, target);
+    }
+
+    #[test]
+    fn mixing_split_keeps_unfinished_bip44_denominations_out_of_target_stock() {
+        let d = DENOMINATIONS[2];
+        let mut restored = coin(1, d, false, 2, false, A);
+        restored.coin.counted_denomination = true;
+        let plain = coin(2, 5 * DASH, false, rounds::ROUNDS_NOT_DENOMINATED, false, B);
+        let coins = [restored, plain];
+        assert_eq!(split(&coins, 3, false), d);
+        assert_eq!(running_mixing(&coins, 3), d + 3 * DASH);
     }
 
     /// The move card's balance counts what the plan
