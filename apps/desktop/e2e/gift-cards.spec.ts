@@ -36,8 +36,12 @@ for (const theme of THEMES) {
     await signIn(page, theme);
     const groceries = page.getByRole("button", { name: "Fixture Groceries" });
     const books = page.getByRole("button", { name: "Fixture Books" });
-    await expect(groceries.locator("img")).toHaveCount(0);
+    const logo = groceries.locator("img");
+    await expect(logo).toHaveAttribute("src", /^data:image\/png;base64,/);
+    await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBeGreaterThan(0);
     await expect(books.locator("img")).toHaveCount(0);
+    const calls = await page.evaluate(() => window.__dwFixture!.calls);
+    expect(calls.filter((c) => c === "gift_card_logo")).toHaveLength(1);
     const noStock = page.getByText("This merchant has no US gift cards in stock.");
     await groceries.click();
     await expect(page.getByLabel("Card value (USD)").locator("option[value]:not([disabled])")).toHaveText(["25.00", "50.00", "100.00"]);

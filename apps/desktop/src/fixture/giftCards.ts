@@ -10,10 +10,8 @@ import type { World } from "./scenarios";
 
 const ADDRESS = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
 const VALUES = [2500, 5000, 10000];
-const BRANDS = [
-  { id: "45", name: "Fixture Groceries", logoUrl: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Crect width='32' height='32' rx='4' fill='%23008c95'/%3E%3Cpath d='M7 14h18l-2 10H9zm4 0 3-5m7 5-3-5' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E" },
-  { id: "88", name: "Fixture Books", logoUrl: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Crect width='32' height='32' rx='4' fill='%2344508f'/%3E%3Cpath d='M10 9h12v14H10zM13 12h6m-6 4h6' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E" },
-];
+const BRANDS = [{ id: "45", name: "Fixture Groceries", hasLogo: true }, { id: "88", name: "Fixture Books", hasLogo: false }];
+const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAALUlEQVR42mNg6JlKWzRqwagFoxYMoAX/SQSjFoxaMGrBqAWjFoxWOKMWjHALANdRJNsWg4E4AAAAAElFTkSuQmCC";
 const IN_STOCK = BRANDS[0];
 const CTX_MERCHANTS = [{ id: "ctx-1", name: "CTX Fixture Store" }];
 const fail = (message: string): AppError => ({ code: "invalid_argument", message, data: null });
@@ -83,6 +81,10 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     gift_card_brands: ({ walletId }, { world }) => {
       signedIn(world, walletId);
       return BRANDS;
+    },
+    gift_card_logo: ({ brand }, { world }) => {
+      giftCards(world);
+      return BRANDS.find((b) => b.id === brand)?.hasLogo ? LOGO : null;
     },
     gift_card_products: ({ walletId, brand }, { world }) => {
       signedIn(world, walletId);

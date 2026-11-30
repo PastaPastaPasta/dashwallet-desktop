@@ -151,8 +151,9 @@ async fn catalog_keeps_in_stock_denominations_and_rejects_remote_merchant_images
         ]
     );
     assert!(piggy.products("88", "fixture-token").await.unwrap().is_empty());
-    let brands = piggy.brands("fixture-token").await.unwrap();
-    assert!(brands.iter().all(|brand| brand.logo_url.is_none()));
+    let (brands, logos) = piggy.brands("fixture-token").await.unwrap();
+    assert!(brands.iter().all(|brand| !brand.has_logo));
+    assert!(logos.is_empty());
     server.join().unwrap();
 }
 
@@ -227,7 +228,7 @@ fn otp_sign_in_catalog_invoice_and_claim_follow_the_provider_contract() {
             GiftAccount::SignedIn { .. }
         ));
         let (account, access) = ctx.active_session().await.unwrap();
-        let brands = piggy.brands(&access).await.unwrap();
+        let (brands, _) = piggy.brands(&access).await.unwrap();
         let brand = &brands[0];
         assert_eq!(brand.name, "Fixture Groceries");
         let products = piggy.products(&brand.id, &access).await.unwrap();
@@ -637,4 +638,26 @@ fn a_quote_window_runs_on_the_monotonic_clock_and_ends_at_restart() {
     cards.quotes().insert(key, tokio::time::Instant::now());
     assert!(cards.open_quote(&key).is_err(), "a passed deadline stays passed");
     assert!(GiftCards::default().open_quote(&key).is_err(), "a restart forgets the quote");
+}
+
+#[tokio::test]
+async fn merchant_logo_sources_come_only_from_piggycards_image_urls() {
+    let catalog = r#"{"code":200,"data":[
+        {"brand_id":45,"image":"https://piggy.cards/image/catalog/groceries.png"},
+        {"brand_id":45,"image":"https://piggy.cards/image/catalog/second.png"},
+        {"brand_id":88,"image":"http://piggy.cards/image/catalog/books.png"},
+        {"brand_id":99,"image":"https://piggy.cards/image/catalog/unlisted.png"}
+    ]}"#;
+    let (piggy, server) = mock_piggy(vec![
+        get("GET /dash/v1/brands/US HTTP/1.1", include_str!("fixtures/brands.json")),
+        get("GET /dash/v1/giftcards/US HTTP/1.1", catalog),
+    ]);
+    let (brands, logos) = piggy.brands("fixture-token").await.unwrap();
+    let shown: Vec<_> = brands.iter().map(|b| (b.id.as_str(), b.has_logo)).collect();
+    assert_eq!(shown, [("45", true), ("88", false)]);
+    assert_eq!(
+        logos.into_iter().collect::<Vec<_>>(),
+        [("45".to_owned(), Url::parse("https://piggy.cards/image/catalog/groceries.png").unwrap())]
+    );
+    server.join().unwrap();
 }

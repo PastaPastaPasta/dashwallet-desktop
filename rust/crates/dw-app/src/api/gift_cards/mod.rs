@@ -2,6 +2,7 @@ mod account;
 pub(crate) mod ctx;
 mod ctx_commands;
 mod legacy;
+pub(crate) mod logo;
 mod piggy;
 mod store;
 
@@ -45,6 +46,7 @@ pub(crate) struct GiftCards {
     tokens: Mutex<HashMap<(WalletId, String), Token>>,
     /// Earlier builds' account and orders were moved into the wallets.
     migrated: AtomicBool,
+    logos: logo::Logos,
     // --- CTX ---
     pub(super) ctx: OnceLock<Result<ctx::Ctx, AppError>>,
     pub(super) ctx_serial: tokio::sync::Mutex<()>,
@@ -88,6 +90,7 @@ impl Default for GiftCards {
             quotes: Mutex::new(HashMap::new()),
             tokens: Mutex::new(HashMap::new()),
             migrated: AtomicBool::new(false),
+            logos: logo::Logos::new(logo::PIGGY),
             ctx: OnceLock::new(),
             ctx_serial: tokio::sync::Mutex::new(()),
             ctx_tokens: Mutex::new(HashMap::new()),
@@ -260,7 +263,8 @@ pub struct GiftStoredAccount {
 pub struct GiftBrand {
     id: String,
     name: String,
-    logo_url: Option<String>,
+    /// Whether `giftCardLogo` can give the merchant's logo.
+    has_logo: bool,
 }
 
 #[derive(Serialize, TS)]
@@ -749,7 +753,21 @@ commands! {
     fn gift_card_brands(state, wallet_id: String) -> Vec<GiftBrand> {
         let ctx = Context::open(&state, &wallet_id).await?;
         let (_, access) = ctx.active_session().await?;
-        ctx.piggy.brands(&access).await
+        let (brands, logos) = ctx.piggy.brands(&access).await?;
+        ctx.cards.logos.remember(logos);
+        Ok(brands)
+    }
+
+    /// A PiggyCards merchant's logo as a PNG `data:` URL, fetched and
+    /// re-encoded here so the webview loads no remote content; `null` when
+    /// the merchant has none that loads.
+    #[facade("NetworkSession::vault", "Vault::status")]
+    fn gift_card_logo(state, brand: String) -> Option<String> {
+        checked_id(&brand)?;
+        active(&state).await?;
+        let cards = &state.gift_cards;
+        let piggy = cards.piggy.get_or_init(Piggy::new).as_ref().map_err(Clone::clone)?;
+        Ok(cards.logos.logo(piggy.client(), &brand).await)
     }
 
     /// In-stock USD products and denominations for a PiggyCards merchant.

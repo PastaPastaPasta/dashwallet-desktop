@@ -7,7 +7,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
-use super::{GiftBrand, GiftCardProduct, GiftSignup, fail};
+use super::{GiftBrand, GiftCardProduct, GiftSignup, fail, logo};
 use crate::error::AppError;
 
 const BASE: &str = "https://api.piggy.cards/dash/v1/";
@@ -80,15 +80,8 @@ struct CatalogImage {
 }
 
 impl CatalogImage {
-    fn url(&self) -> Option<String> {
-        let url = Url::parse(self.image.as_deref()?).ok()?;
-        (url.scheme() == "https"
-            && url.host_str() == Some("piggy.cards")
-            && url.port().is_none()
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.path().starts_with("/image/"))
-        .then(|| url.into())
+    fn url(&self) -> Option<Url> {
+        logo::PIGGY.parse(self.image.as_deref()?)
     }
 }
 
@@ -293,12 +286,20 @@ impl Piggy {
         Ok((response.access_token, response.expires_in))
     }
 
-    pub async fn brands(&self, token: &str) -> Result<Vec<GiftBrand>, AppError> {
+    pub fn client(&self) -> &Client {
+        &self.client
+    }
+
+    /// The US merchants, and the logo source of each merchant that has one.
+    pub async fn brands(
+        &self,
+        token: &str,
+    ) -> Result<(Vec<GiftBrand>, HashMap<String, Url>), AppError> {
         let brands: Vec<Brand> = self.get(&["brands", "US"], &[], token).await?;
-        if brands.is_empty() {
-            return Ok(Vec::new());
-        }
         let mut images = HashMap::new();
+        if brands.is_empty() {
+            return Ok((Vec::new(), images));
+        }
         let catalog: Result<Data<Option<Vec<CatalogImage>>>, _> =
             self.get(&["giftcards", "US"], &[], token).await;
         if let Ok(Some(catalog)) = catalog.and_then(Data::result) {
@@ -308,14 +309,16 @@ impl Piggy {
                 }
             }
         }
-        Ok(brands
+        images.retain(|id, _| brands.iter().any(|b| &b.id == id));
+        let brands = brands
             .into_iter()
             .map(|brand| GiftBrand {
-                logo_url: images.remove(&brand.id),
+                has_logo: images.contains_key(&brand.id),
                 id: brand.id,
                 name: brand.name,
             })
-            .collect())
+            .collect();
+        Ok((brands, images))
     }
 
     pub async fn products(

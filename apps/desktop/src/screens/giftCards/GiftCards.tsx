@@ -210,6 +210,7 @@ function Catalog({ wallet, network }: { wallet: WalletSummary; network: NetworkI
               <li key={m.id}>
                 <DashButton variant={brand?.id === m.id ? "tintedBlue" : "tintedGray"} aria-pressed={brand?.id === m.id}
                   onClick={() => { setBrand(m); setOrderId(null); }}>
+                  {m.hasLogo && <MerchantLogo brand={m.id} />}
                   <span>{m.name}</span>
                 </DashButton>
               </li>
@@ -235,6 +236,18 @@ function Catalog({ wallet, network }: { wallet: WalletSummary; network: NetworkI
       {orderId && <OrderDetails key={orderId} walletId={walletId} orderId={orderId} network={network} />}
     </>
   );
+}
+
+const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+
+function MerchantLogo({ brand }: { brand: string }) {
+  const b = useBackend();
+  const logo = useQuery({
+    queryKey: ["giftCards", "logo", brand],
+    queryFn: () => b.giftCardLogo(brand), staleTime: Infinity, retry: false,
+  });
+  const src = logo.data && PNG_DATA_URL.test(logo.data) ? logo.data : null;
+  return src ? <img className="gift-logo" src={src} alt="" width={24} height={24} /> : <span className="gift-logo" aria-hidden="true" />;
 }
 
 function Products({ brand, wallet, onOrder }: { brand: GiftBrand; wallet: WalletSummary; onOrder: (id: string) => void }) {

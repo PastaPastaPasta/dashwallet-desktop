@@ -78,6 +78,14 @@
   text-align: start;
 }
 
+.gift-logo {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--dw-radius-small);
+  object-fit: contain;
+}
+
 .gift-quote {
   display: grid;
   gap: var(--dw-space-xxs);

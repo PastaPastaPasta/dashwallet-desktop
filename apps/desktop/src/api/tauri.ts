@@ -172,6 +172,7 @@ export class IpcBackend implements Backend {
   giftCardSignIn = cmd.giftCardSignIn;
   giftCardSignOut = cmd.giftCardSignOut;
   giftCardBrands = cmd.giftCardBrands;
+  giftCardLogo = cmd.giftCardLogo;
   giftCardProducts = cmd.giftCardProducts;
   giftCardOrders = cmd.giftCardOrders;
   giftCardCreateOrder = cmd.giftCardCreateOrder;
