@@ -118,13 +118,14 @@ describe("MarketplaceTrade", () => {
   });
 
   it("IOS-084 a refused purchase says what changed: a new price, a sale, or that it landed after all", async () => {
-    const refused = vi.fn(async () => Promise.reject(appError("internal", undefined, "DocumentPriceChanged")));
+    const refused = vi.fn(async () => Promise.reject(appError("platform.price_changed")));
     for (const [now, text] of [
       [name({ price: "300000000000" }), "The price of Coffee changed. Check the new price before you buy."],
       [name({ price: null }), "Coffee is no longer for sale at this price."],
       [name({ ownerId: "9xyz", price: "200000000000" }), "Coffee is no longer for sale at this price."],
       [name({ ownerId: ME, price: null }), "Coffee is yours now."],
-      [name(), "DocumentPriceChanged"],
+      // The re-read still shows the price the user saw (a lagging node): the typed refusal's words.
+      [name(), "The price changed. Check the new price before you buy."],
     ] as const) {
       const { trade, done, authorize } = setup({ marketplacePurchase: refused, marketplaceNameState: vi.fn(async () => now) });
       const r = trade.buy(name());
@@ -139,6 +140,8 @@ describe("MarketplaceTrade", () => {
     expect(tradeError(appError("platform.unavailable"))).toBe("Dash Platform didn't answer. Try again in a moment.");
     expect(tradeError(appError("platform.timeout"))).toBe("This may have gone through. Check the username again before trying again.");
     expect(tradeError(appError("platform.cancelled"))).toBe("The approval ended before this finished. Try again.");
+    expect(tradeError(appError("platform.price_changed"))).toBe("The price changed. Check the new price before you buy.");
+    expect(tradeError(appError("platform.not_for_sale"))).toBe("This username is not for sale.");
     expect(tradeError(appError("platform.broadcast_unknown"))).toBe("This may have gone through. Check the username again before trying again.");
     expect(tradeError(appError("vault.locked"))).toBe("Unlock the wallet and try again.");
     expect(tradeError(appError("invalid_argument"))).toBe("Platform refused this. Check the username and try again.");
