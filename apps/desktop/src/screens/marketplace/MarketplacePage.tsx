@@ -28,8 +28,8 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
   const status = useQuery({ queryKey: keys.dashpayStatus(walletId), queryFn: () => b.dashpayStatus(walletId) });
   const identity = mainIdentityOf(status.data);
   const trade = useMarketplaceTrade(walletId, identity, (name) => setSelected((s) => (s?.documentId === name.documentId ? name : s)));
-  // The detail follows the list's latest read of the name, which every write and refusal refreshes.
-  const shown = (selected && names.find((n) => n.documentId === selected.documentId && (n.updatedAtMs ?? 0) >= (selected.updatedAtMs ?? 0))) ?? selected;
+  // The detail follows the list's latest read of the name: a write patches it, a refusal re-reads it.
+  const shown = (selected && names.find((n) => n.documentId === selected.documentId)) ?? selected;
 
   return (
     <Page route="marketplace">

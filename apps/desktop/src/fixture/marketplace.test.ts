@@ -34,6 +34,9 @@ describe("fixture marketplace", () => {
     const page = await cmd.searchMarketplaceNames(W, "", 2, all[1].documentId);
     expect(page.map((n) => n.label)).toEqual(["bob-shop", "coffee"]);
     expect((await cmd.marketplaceNameHistory(W, "coffee")).map((e) => e.kind)).toEqual(["priceSet", "purchased", "registered"]);
+    // A DashPay user's own name, never listed: its owner, as the transfer sheet checks.
+    expect(await cmd.marketplaceNameState(W, "marta")).toMatchObject({ ownerId: IDENTITY.marta, price: null });
+    expect(await cmd.marketplaceNameState(W, "nobody")).toBeNull();
   });
 
   it("sizes the grant as the engine does: the price plus one document's reserve", async () => {

@@ -4,7 +4,7 @@
 // when the vault needs it. One action runs at a time. After a refusal the name is read again, so
 // the screen shows what Platform holds now.
 
-import { hasCode, isAppError, type Backend } from "../api/backend";
+import { errorMessage, hasCode, type Backend } from "../api/backend";
 import type { AuthGrant } from "../api/generated/AuthGrant";
 import type { ErrorCode } from "../api/generated/commands";
 import type { GrantAction } from "../api/generated/GrantAction";
@@ -37,7 +37,7 @@ export function tradeError(e: unknown): string {
   if (APPROVAL_ENDED.some((c) => hasCode(e, c))) return t("marketplace.errors.askAgain");
   if (hasCode(e, "vault.locked") || hasCode(e, "platform.signer_unavailable")) return t("marketplace.errors.locked");
   if (hasCode(e, "invalid_argument")) return t("marketplace.errors.invalid");
-  return isAppError(e) || e instanceof Error ? e.message : String(e);
+  return errorMessage(e);
 }
 
 const DONE: Record<TradeKind, (label: string) => string> = {
@@ -77,9 +77,11 @@ export class MarketplaceTrade extends Model {
       (g) => this.api.marketplacePurchase(this.walletId, this.identity, name.label, price, g.id),
       async () => {
         const now = await this.api.marketplaceNameState(this.walletId, name.label).catch(() => undefined);
-        if (now === undefined || (now !== null && now.ownerId === name.ownerId && now.price === price)) return null;
-        if (now?.ownerId === this.identity) return DONE.buy(name.label);
-        return now?.price == null || now.ownerId !== name.ownerId ? t("marketplace.errors.sold", { name: name.label }) : t("marketplace.errors.priceChanged", { name: name.label });
+        if (now === undefined) return null;
+        if (now?.ownerId === this.identity) return { landed: now };
+        if (now !== null && now.ownerId === name.ownerId && now.price === price) return null;
+        if (now !== null && now.ownerId === name.ownerId && now.price !== null) return { text: t("marketplace.errors.priceChanged", { name: name.label }) };
+        return { text: t("marketplace.errors.sold", { name: name.label }) };
       },
     );
   }
@@ -119,7 +121,8 @@ export class MarketplaceTrade extends Model {
     label: string,
     action: GrantAction,
     write: (grant: AuthGrant) => Promise<MarketplaceName>,
-    explain: () => Promise<string | null> = async () => null,
+    /** After a refusal: the name's state says the write landed after all, or what changed. */
+    explain: () => Promise<{ landed: MarketplaceName } | { text: string } | null> = async () => null,
   ): Promise<TradeOutcome | null> {
     if (this.busy) return null;
     this.running = kind;
@@ -137,8 +140,14 @@ export class MarketplaceTrade extends Model {
         this.done(got.value);
       }
     } catch (e) {
-      outcome = { kind, ok: false, text: (await explain()) ?? tradeError(e) };
-      this.done(null);
+      const why = await explain();
+      if (why && "landed" in why) {
+        outcome = { kind, ok: true, text: DONE[kind](label) };
+        this.done(why.landed);
+      } else {
+        outcome = { kind, ok: false, text: why?.text ?? tradeError(e) };
+        this.done(null);
+      }
     } finally {
       this.running = null;
       this.outcome = outcome;

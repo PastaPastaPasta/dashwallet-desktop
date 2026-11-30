@@ -31,6 +31,8 @@ interface Deps {
   identityOf: (w: World, walletId: string, identity: string) => { balance: string | null };
   writeLease: (ctx: Ctx, walletId: string, grant: string, flows: FlowKindName[], quote: bigint) => () => void;
   isIdentityId: (s: string) => boolean;
+  /** The owner of a DPNS name outside the marketplace world (the DashPay directory's), if any. */
+  domainOwner: (w: World, walletId: string, label: string) => string | null;
 }
 
 const event = (kind: MarketplaceHistoryEvent["kind"], daysAgo: number, extra: Partial<MarketplaceHistoryEvent> = {}): MarketplaceHistoryEvent => ({
@@ -127,7 +129,11 @@ export function marketplaceHandlers(d: Deps): Handlers {
     },
     marketplace_name_state: ({ walletId, name }, { world }) => {
       d.wallet(world, walletId);
-      return market(world).names.find((n) => n.normalizedLabel === name.trim().toLowerCase()) ?? null;
+      const label = name.trim().toLowerCase();
+      const listed = market(world).names.find((n) => n.normalizedLabel === label);
+      if (listed) return listed;
+      const owner = d.domainOwner(world, walletId, label);
+      return owner === null ? null : entry(label, owner, null, 90);
     },
     marketplace_name_history: ({ walletId, name }, { world }) => {
       d.wallet(world, walletId);

@@ -126,10 +126,12 @@ describe("MarketplaceTrade", () => {
       [name({ ownerId: ME, price: null }), "Coffee is yours now."],
       [name(), "DocumentPriceChanged"],
     ] as const) {
-      const { trade, authorize } = setup({ marketplacePurchase: refused, marketplaceNameState: vi.fn(async () => now) });
+      const { trade, done, authorize } = setup({ marketplacePurchase: refused, marketplaceNameState: vi.fn(async () => now) });
       const r = trade.buy(name());
       await authorize();
-      expect((await r)?.text).toBe(text);
+      const landed = now.ownerId === ME;
+      expect(await r).toEqual({ kind: "buy", ok: landed, text });
+      expect(done).toEqual([landed ? now : null]);
     }
   });
 

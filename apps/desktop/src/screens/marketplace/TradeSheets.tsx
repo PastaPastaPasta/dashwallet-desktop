@@ -178,7 +178,7 @@ export function TransferSheet({ trade, name, onClose, walletId, identity }: Shee
       const label = found.foundBy.kind === "name" ? found.foundBy.label : null;
       if (label !== null) {
         const owner = (await b.marketplaceNameState(walletId, label))?.ownerId;
-        if (owner !== undefined && owner !== found.identity) return setNotFound(t("marketplace.transfer.changedHands", { name: label }));
+        if (owner !== found.identity) return setNotFound(t("marketplace.transfer.changedHands", { name: label }));
       }
       setRecipient({ identity: found.identity, username: label });
     } catch (err) {

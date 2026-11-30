@@ -1,7 +1,7 @@
 // Username marketplace: browse, name details and trade history queries.
 
 import { useEffect, useMemo, useRef } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import type { MarketplaceName } from "../api/generated/MarketplaceName";
 import { keys, useBackend } from "../api/queries";
 import { useDebounced } from "../app/useDebounced";
@@ -79,6 +79,11 @@ export function useMarketplaceTrade(walletId: string, identity: string | null, o
       identity === null
         ? null
         : new MarketplaceTrade(b, new GrantModel(b), walletId, identity, (name) => {
+            // The written row at once, so the list and the open name agree before the re-read.
+            if (name)
+              client.setQueriesData<InfiniteData<MarketplaceName[]>>({ queryKey: ["marketplace", "search", walletId] }, (data) =>
+                data && { ...data, pages: data.pages.map((page) => page.map((n) => (n.documentId === name.documentId ? name : n))) },
+              );
             void client.invalidateQueries({ queryKey: marketplaceKeys.all });
             void client.invalidateQueries({ queryKey: keys.identities(walletId) });
             if (name) done.current(name);

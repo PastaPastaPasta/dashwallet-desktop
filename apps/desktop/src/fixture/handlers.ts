@@ -810,6 +810,7 @@ export const HANDLERS: Handlers = {
     },
     writeLease,
     isIdentityId,
+    domainOwner: (w, walletId, label) => dashpay(w, walletId).directory.find((u) => u.username === label)?.identity ?? null,
   }),
   // Tools (U-05): tools.ts.
   ...toolsHandlers({ wallet, grant: checkGrant, useGrant }),
