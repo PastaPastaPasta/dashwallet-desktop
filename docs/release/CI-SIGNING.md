@@ -92,7 +92,7 @@ export the identity that signs Dash Core and the stable releases: that key stays
 the other. A team can hold five.
 
 1. **Keychain Access ▸ Certificate Assistant ▸ Request a Certificate From a Certificate Authority**, common name
-   `Dash Wallet Desktop CI`, **Saved to disk**. The private key is made in your Keychain and never leaves it.
+   `DashPay Desktop CI`, **Saved to disk**. The private key is made in your Keychain and never leaves it.
 2. The team's Account Holder (only that role can) uploads the request at
    <https://developer.apple.com/account/resources/certificates/add>, **Developer ID Application**, and downloads
    the `.cer`.
@@ -129,7 +129,7 @@ signing the tag ([`RC-SIGNING.md`](RC-SIGNING.md) section 3) and every stable re
 
 ```sh
 export GNUPGHOME=$(mktemp -d)
-gpg --quick-generate-key "Dash Wallet Desktop candidate signing (CI) <you@example.org>" ed25519 sign 2y   # asks for a new passphrase
+gpg --quick-generate-key "DashPay Desktop candidate signing (CI) <you@example.org>" ed25519 sign 2y   # asks for a new passphrase
 CI_FPR=$(gpg --list-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')
 gpg --armor --export "$CI_FPR" > ci-release-key.asc && echo "$CI_FPR"          # both are public: step 5
 
@@ -211,7 +211,7 @@ branch `detached-sigs/<tag>`. Two things from that file, each done once:
    `sign-windows.sh` prints `Timestamp Server Signature verification: ok`, `Signature verification: ok` and
    `Succeeded`, then `sign-windows: done`; it stops, writes no signature, and nothing after it runs, if the
    timestamp did not verify, because the workflow would refuse that signature. What is pushed is two small files, `unsigned.SHA256SUMS` and
-   `win/dash-wallet-1.0.0-rc.2-windows-x64-setup.exe.pem`; no binary and no key, on this repository's branch
+   `win/dashpay-desktop-1.0.0-rc.2-windows-x64-setup.exe.pem`; no binary and no key, on this repository's branch
    `detached-sigs/<tag>`. `SIGS_COMMIT` is the full commit hash the workflow asks for. It must be the tip of that branch when the
    job runs, so signing again for the same tag (which adds a commit there) means dispatching with the new hash.
 3. Rehearse. This signs for real and verifies everything, then stops before attesting and publishing:

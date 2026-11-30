@@ -226,7 +226,7 @@ gh run download <run-id> -n screenshots-macos -D /path/to/out    # or -n screens
 
 The launch screenshots come from these helpers:
 
-- `ci/github/linux-launch-screenshot.sh`: Xvfb and `xwd` of the largest "Dash Wallet" window, taken
+- `ci/github/linux-launch-screenshot.sh`: Xvfb and `xwd` of the largest "DashPay Desktop" window, taken
   `DWD_SHOT_SETTLE` seconds after it appears (60 in CI, because the demo shows "Loading wallet…" for 10–45 s
   on agentbox before the Overview);
 - `ci/github/macos-launch-screenshot.sh`: `screencapture -l` of the process's largest on-screen window, found
@@ -551,7 +551,7 @@ On a tag `v*`, the 02:47 UTC schedule and a dispatch; a push to `main` no longer
 `selftest` feature (each job restores CI's `ci-<os>` Rust cache and saves nothing; Node 24, pnpm; the Windows `unistd` shim as in
 `ci.yml`):
 
-| Job | Runner | Output (staged by `ci/github/release-stage.sh` as `dash-wallet-<version>-<suffix>`) | Measured (cold cache, rel6) |
+| Job | Runner | Output (staged by `ci/github/release-stage.sh` as `dashpay-desktop-<version>-<suffix>`) | Measured (cold cache, rel6) |
 |---|---|---|---|
 | macOS | `macos-latest` | `pnpm tauri build --target universal-apple-darwin --bundles dmg`: `macos-universal.dmg`, ad-hoc signed (`signingIdentity "-"` in `tauri.conf.json`), not notarized | 45 min (build 42) |
 | Windows | `windows-latest` | `pnpm tauri build --bundles nsis`: `windows-x64-setup.exe`, unsigned | 33 min (build 28) |
@@ -608,7 +608,7 @@ out the full history, runs `ci/github/release-publish.sh` and publishes:
 
 - push to `main` (historical: no `main` push starts Release now, so `continuous` stays at the last merge built
   before 11-25 and is no longer repaired automatically): an immutable prerelease `v<version>-dev.<run>+<short sha>` (never edited; skipped if it exists)
-  and the rolling prerelease `continuous` with stable names `DashWallet-continuous-<os-arch>.<ext>` and its own
+  and the rolling prerelease `continuous` with stable names `dashpay-desktop-continuous-<os-arch>.<ext>` and its own
   `SHA256SUMS`. `continuous` is replaced as one generation, with a transaction record (the asset `txn.json`: old and
   new commit, old and new notes, the hash of the new `SHA256SUMS`): recover from an interrupted earlier run (in every
   run, an older one too, which then leaves `continuous` alone), upload the record and every new file as `<name>.new`,
@@ -664,7 +664,7 @@ gh workflow run tauri-selftest.yml --ref <branch> -f os=windows -f theme=dark \
 
 Per OS (`macos-latest`, `windows-latest`): Node 24 and pnpm from `apps/desktop/package.json`,
 `pnpm install --frozen-lockfile`, `pnpm tauri build --no-bundle --features selftest` (the renderer and a
-dedicated self-test binary `rust/target/release/dash-wallet`: release profile with dw-app's `selftest`
+dedicated self-test binary `rust/target/release/dashpay-desktop`: release profile with dw-app's `selftest`
 feature, which every release and packaged build leaves off, so they have no self-test options,
 commands or grants; E0-13 D17). Without `selftest_args` the job builds `dwcli`, which makes an
 encrypted vault and a wallet in a fresh regtest data root (`--no-platform`). `ci/github/regtest-fund.py`
@@ -677,7 +677,7 @@ passphrase file goes to the self-test only (`--selftest-passphrase-file`); the j
 because `selftest_unlock` refuses a file others can read (E0-13 D16). (Until U-07 the default was
 `--fixture`, an in-app TypeScript wallet; the fixture backend now runs in browsers only.) Then:
 
-1. `dash-wallet <app args> --selftest-passphrase-file <file> --selftest selftest-<os>.json` within 10
+1. `dashpay-desktop <app args> --selftest-passphrase-file <file> --selftest selftest-<os>.json` within 10
    minutes. dw-app unlocks the vault with the file's first line (`selftest_unlock`, refused without
    `--selftest`; the renderer never holds the passphrase). The app renders Overview, Transactions and the
    detail sheet of the newest transaction, then locks to render the lock screen and unlocks again, in light
@@ -694,7 +694,7 @@ because `selftest_unlock` refuses a file others can read (E0-13 D16). (Until U-0
    (a file only its owner can read) and a wallet with history yourself, or the judge fails the run. The populated fixture screens are
    also checked by Playwright in `ci.yml`, in Chromium and WebKit. The screens, counts, paint times and
    probes go to the run's step summary.
-2. `dash-wallet <app args> --theme <theme>` launched again, with a screenshot (the helpers above). The window
+2. `dashpay-desktop <app args> --theme <theme>` launched again, with a screenshot (the helpers above). The window
    is 1280×820, and the Windows helper captures the primary screen, which may be smaller.
 
 On Windows a step first logs the WebView2 runtime version, or warns that none is registered.

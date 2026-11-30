@@ -188,7 +188,7 @@ same file.
       fixture, and after 30 s idle on the wallet, after browsing.
     - The raw data is in KiB; the table gives MiB.
     - The fixture run is the UI's own cost.
-    - On the 40k wallet, the engine's share is the `dash-wallet` process's PSS in engine mode minus
+    - On the 40k wallet, the engine's share is the `dashpay-desktop` process's PSS in engine mode minus
       its PSS in fixture mode.
 - **U6.** The self-test probes run inside the real app on every OS:
   - an unlisted command;
@@ -271,8 +271,8 @@ same file.
     scroll bar (`::-webkit-scrollbar`) in every engine. Then every engine reserves the same gutter.
     That is a design change (UX-SPEC), so G-02 did not make it.
 - **Accessibility gaps outside the pass criteria.**
-  - AT-SPI reports the application as `dash-wallet`, not "Dash Wallet". GTK 3 takes the program name.
-  - On Windows the window title is "Dash Wallet — Testnet"; the network is in the title by design.
+  - AT-SPI reports the application as `dashpay-desktop`, not "DashPay Desktop". GTK 3 takes the program name.
+  - On Windows the window title is "DashPay Desktop — Testnet"; the network is in the title by design.
   - WebKitGTK refuses `EditableText` on the password field. Keystrokes work, and Orca types normally.
 - **Fidelity.** WebKitGTK sets Inter's weight-700 text wider than Chromium, WebKit and WKWebView,
   which agree with each other within 1 px:
@@ -292,7 +292,7 @@ same file.
 ## SwiftCrossUI: method and raw data (G-03)
 
 Measured by G-03 on branch `dw/g-03-crossui-measure`, from main 85ab16e. The app is the existing
-`dash-wallet` (SwiftCrossUI 0.10.0, vendored at `Vendor/swift-cross-ui`): GtkBackend on Linux,
+`dashpay-desktop` (SwiftCrossUI 0.10.0, vendored at `Vendor/swift-cross-ui`): GtkBackend on Linux,
 AppKitBackend on macOS and WinUIBackend on Windows. Raw data is in
 [`docs/research/g-03-data/`](../research/g-03-data/).
 
@@ -494,7 +494,7 @@ Each change is a commit on this branch. The measured builds include all of them.
 ### Windows
 
 - **Harness.** `ci/gate/crossui/windows.sh` and `windows-run.ps1` on `windows-latest`:
-  - They build the release `dash-wallet`, pack a zip (the exe, its resource bundles, the Swift
+  - They build the release `dashpay-desktop`, pack a zip (the exe, its resource bundles, the Swift
     runtime's DLLs; with GtkBackend also GTK's DLLs and GSettings schemas), unpack it with
     `Expand-Archive`, and launch it with the toolchain's runtime and GTK's `bin` dropped from PATH.
   - GateProbe's hooks unlock the vault and open a row's details; there is no AT-SPI here.
@@ -509,7 +509,7 @@ Each change is a commit on this branch. The measured builds include all of them.
   - The `cdb` stack ([`overview-cdb.txt`](../research/g-03-data/windows-1mb-stack/overview-cdb.txt))
     is SwiftCrossUI's nested view updates through `withObservationTracking`: 172 `swiftObservation`
     frames. Linux and macOS give the main thread 8 MB.
-  - `Package.swift` now links `dash-wallet` with `/STACK:8388608` on Windows. The harness reads the
+  - `Package.swift` now links `dashpay-desktop` with `/STACK:8388608` on Windows. The harness reads the
     reserve back from the PE header (`stack reserve: 8388608 bytes`).
 - **WinUIBackend with the 8 MB stack** (run 38119740971,
   [`windows/`](../research/g-03-data/windows/)):

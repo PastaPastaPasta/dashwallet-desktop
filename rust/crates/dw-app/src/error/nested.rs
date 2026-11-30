@@ -71,7 +71,7 @@ codes! {
         /// reserved until a restart.
         HeldUntilRestart = "send.held_until_restart",
         /// A stored payment's record or the sent marks could not be read.
-        /// Its coins stay set aside until Dash Wallet is opened again.
+        /// Its coins stay set aside until DashPay Desktop is opened again.
         RecordUnreadable = "send.record_unreadable",
     }
 }

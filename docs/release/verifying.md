@@ -28,7 +28,7 @@ gh attestation verify dash-wallet-0.1.0-macos-universal.dmg --repo PastaPastaPas
 
 That alone accepts an attestation from any workflow run of the repository, including a branch build. To require
 the release workflow **and** the ref it ran from, add both filters. For a build of `main` (every
-`DashWallet-continuous-…` file and every `v<version>-dev.<run>+<sha>` release):
+`dashpay-desktop-continuous-…` file and every `v<version>-dev.<run>+<sha>` release):
 
 ```sh
 gh attestation verify <file> --repo PastaPastaPasta/dashwallet-desktop \
@@ -44,7 +44,7 @@ for the final published assets (while the unsigned CI inputs carry attestations 
 It prints the workflow, the commit and the run that built the file, and exits non-zero when the file's digest has
 no attestation from this repository (or none that satisfies the filters). The same works for every other file (`.exe`, `.AppImage`, `.deb`, `.flatpak`, the two SBOMs) and for
 `SHA256SUMS`. Verification goes by the file's contents, so a renamed copy verifies too, and so does
-`DashWallet-continuous-macos-universal.dmg` from the rolling `continuous` release: it is the same file as the
+`dashpay-desktop-continuous-macos-universal.dmg` from the rolling `continuous` release: it is the same file as the
 per-build one.
 
 To see exactly what was attested: `gh attestation verify <file> --repo PastaPastaPasta/dashwallet-desktop --format json`.
@@ -62,7 +62,7 @@ grep <file name> SHA256SUMS | shasum -a 256 -c  # macOS, one file
 ```
 
 `--ignore-missing` skips the downloads you did not fetch. The `continuous` release has its own `SHA256SUMS`, which
-lists its `DashWallet-continuous-…` names.
+lists its `dashpay-desktop-continuous-…` names.
 
 Signed releases (1.0 and later, and release candidates signed the same way) also publish a detached armored PGP signature,
 `SHA256SUMS.asc`, which is attested alongside `SHA256SUMS`. Import the release public key named in the release
@@ -102,21 +102,21 @@ The other fingerprint is not a pass: the publish workflow refuses it too. `docs/
 
 ## Check the macOS signature and notarization
 
-On signed releases (1.0 and later) and signed candidates, both the `.dmg` and `Dash Wallet.app` inside it are
-signed with a Developer ID Application certificate and notarized by Apple. After copying `Dash Wallet.app` to
+On signed releases (1.0 and later) and signed candidates, both the `.dmg` and `DashPay Desktop.app` inside it are
+signed with a Developer ID Application certificate and notarized by Apple. After copying `DashPay Desktop.app` to
 `/Applications`:
 
 ```sh
-codesign --verify --deep --strict --verbose=2 "/Applications/Dash Wallet.app"
-spctl -a -vv --type execute "/Applications/Dash Wallet.app"
-xcrun stapler validate "/Applications/Dash Wallet.app"
+codesign --verify --deep --strict --verbose=2 "/Applications/DashPay Desktop.app"
+spctl -a -vv --type execute "/Applications/DashPay Desktop.app"
+xcrun stapler validate "/Applications/DashPay Desktop.app"
 ```
 
 You can also check the disk image before opening it:
 
 ```sh
-codesign --verify --verbose=2 dash-wallet-<version>-macos-universal.dmg
-xcrun stapler validate dash-wallet-<version>-macos-universal.dmg
+codesign --verify --verbose=2 dashpay-desktop-<version>-macos-universal.dmg
+xcrun stapler validate dashpay-desktop-<version>-macos-universal.dmg
 ```
 
 `codesign` should report `valid on disk` and `satisfies its Designated Requirement`, `spctl` should report
@@ -129,7 +129,7 @@ Gatekeeper blocks the app until you allow it explicitly (right-click the app ▸
 
 ## Check the Windows signature
 
-On signed releases (1.0 and later), the NSIS installer (`dash-wallet-<version>-windows-x64-setup.exe`) carries
+On signed releases (1.0 and later), the NSIS installer (`dashpay-desktop-<version>-windows-x64-setup.exe`) carries
 an Authenticode signature with an RFC 3161 timestamp made with Dash Core's code-signing certificate (following
 Dash Core's detached-signatures model, [`SIGNING.md`](SIGNING.md)).
 
@@ -138,7 +138,7 @@ Dash Core's detached-signatures model, [`SIGNING.md`](SIGNING.md)).
 - **In PowerShell:**
 
 ```powershell
-Get-AuthenticodeSignature .\dash-wallet-<version>-windows-x64-setup.exe |
+Get-AuthenticodeSignature .\dashpay-desktop-<version>-windows-x64-setup.exe |
   Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
 ```
 
@@ -153,11 +153,11 @@ section).
 ## Check an SBOM
 
 Each release also carries two software bills of materials in CycloneDX JSON:
-`dash-wallet-<version>-sbom-rust.cdx.json` lists the Rust crates the app is built from (every platform's
-dependencies), and `dash-wallet-<version>-sbom-npm.cdx.json` the renderer's declared production npm dependencies
+`dashpay-desktop-<version>-sbom-rust.cdx.json` lists the Rust crates the app is built from (every platform's
+dependencies), and `dashpay-desktop-<version>-sbom-npm.cdx.json` the renderer's declared production npm dependencies
 (`package.json` `dependencies` and the packages they pull in). The npm one does not list build tools such as Vite,
 even where they add a little code to the bundle (Vite's module-preload polyfill). The `continuous` release has
-them as `DashWallet-continuous-sbom-rust.cdx.json` and `DashWallet-continuous-sbom-npm.cdx.json`.
+them as `dashpay-desktop-continuous-sbom-rust.cdx.json` and `dashpay-desktop-continuous-sbom-npm.cdx.json`.
 They are made by the same workflow run as the bundles
 (`ci/github/release-sbom.sh`), listed in `SHA256SUMS` and attested like every other file, so they are checked the
 same way:

@@ -16,6 +16,7 @@ import { CopyValue, DetailRow } from "../../components/detail";
 import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
 import { CaptureUnavailableNotice, ProtectionPending, ProtectionText } from "../../components/phrase";
 import { Sheet } from "../../components/sheet";
+import { WalletName, walletNamePart } from "../../components/walletName";
 import { detailDate } from "../../format/tx";
 import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
@@ -190,7 +191,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
           {backups.data.map((b) => (
             <li key={b.path} className="settings-backup">
               <span>
-                {names.get(b.walletId) ?? `${b.walletId.slice(0, 8)}…`} · {detailDate(new Date(b.createdAt * 1000), backend.locale)}
+                <WalletName name={names.get(b.walletId) ?? `${b.walletId.slice(0, 8)}…`} /> · {detailDate(new Date(b.createdAt * 1000), backend.locale)}
               </span>
               <CopyValue value={b.path} label="backup path" mono />
             </li>
@@ -214,7 +215,7 @@ function AutomaticBackupFailures({ own, onBackUp }: { own: WalletSummary[]; onBa
     return (
       <div key={walletId} className="settings-backup-failed" data-testid="settings-backup-failed">
         <p className="settings-backup-failed-title">{t("settings.backups.automaticFailed.title")}</p>
-        <p>{t("settings.backups.automaticFailed.body", { wallet: walletDisplayName(wallet), date })}</p>
+        <p>{t.rich("settings.backups.automaticFailed.body", { wallet: walletNamePart(walletDisplayName(wallet)), date })}</p>
         <DashButton variant="plainBlue" data-testid="settings-backup-failed-back-up" onClick={() => onBackUp(wallet)}>
           {t("settings.backups.backUp")}
         </DashButton>
@@ -235,7 +236,18 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
     if (model.done) void client.invalidateQueries({ queryKey: keys.backupsAll });
   }, [model.done, client]);
   return (
-    <Sheet title={`Back up ${displayName}`} width="medium" testId="settings-backup-sheet" focusKey={String(!!model.done)} closable={!model.working} onClose={onClose}>
+    <Sheet
+      title={
+        <>
+          Back up <WalletName name={displayName} />
+        </>
+      }
+      width="medium"
+      testId="settings-backup-sheet"
+      focusKey={String(!!model.done)}
+      closable={!model.working}
+      onClose={onClose}
+    >
       {model.done ? (
         <>
           <Done text={FilesText.backedUp(model.done.path)} testId="settings-backup-done" />
@@ -483,7 +495,18 @@ function ExportSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
   }, [model]);
   const [format, setFormat] = useState<CoreExportFormatName>("dumpWallet");
   return (
-    <Sheet title={`Export ${displayName} for Dash Core`} width="medium" testId="settings-export-sheet" focusKey={model.step} closable={!model.busy} onClose={onClose}>
+    <Sheet
+      title={
+        <>
+          Export <WalletName name={displayName} /> for Dash Core
+        </>
+      }
+      width="medium"
+      testId="settings-export-sheet"
+      focusKey={model.step}
+      closable={!model.busy}
+      onClose={onClose}
+    >
       {model.step === "loading" && (
         <p className="sheet-text" role="status">
           Checking…

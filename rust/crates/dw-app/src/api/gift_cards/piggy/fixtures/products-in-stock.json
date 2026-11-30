@@ -1,0 +1,74 @@
+{
+  "code": 200,
+  "message": "OK",
+  "data": [
+    {
+      "id": 21,
+      "name": "Fixture Groceries",
+      "brand_id": 45,
+      "image": "https://images.example.invalid/fixture-groceries.png",
+      "currency": "usd",
+      "price_type": " Option ",
+      "min_denomination": 0,
+      "max_denomination": 0,
+      "denomination": "25.0000, 50, 100,",
+      "quantity": 5
+    },
+    {
+      "id": 23,
+      "name": "Fixture Groceries $15",
+      "brand_id": 45,
+      "currency": "USD",
+      "price_type": "Fixed",
+      "min_denomination": 0,
+      "max_denomination": 0,
+      "denomination": "15.2500",
+      "quantity": 5
+    },
+    {
+      "id": 24,
+      "name": "Fixture Groceries $20",
+      "brand_id": 45,
+      "currency": "USD",
+      "price_type": " fixed ",
+      "min_denomination": 0,
+      "max_denomination": 0,
+      "denomination": " 20 ",
+      "quantity": 5
+    },
+    {
+      "id": 25,
+      "name": "Fixture Groceries flexible",
+      "brand_id": 45,
+      "currency": "USD",
+      "price_type": "RANGE",
+      "min_denomination": 12.5,
+      "max_denomination": 50,
+      "denomination": "",
+      "quantity": 5
+    },
+    {
+      "id": 26,
+      "name": "Fixture Groceries flexible large",
+      "brand_id": 45,
+      "currency": "USD",
+      "price_type": "range",
+      "min_denomination": 50,
+      "max_denomination": 250,
+      "denomination": "",
+      "quantity": 5
+    },
+    {
+      "id": 22,
+      "name": "Fixture Books",
+      "brand_id": 88,
+      "image": "https://images.example.invalid/fixture-books.png",
+      "currency": "USD",
+      "price_type": "fixed",
+      "min_denomination": 0,
+      "max_denomination": 0,
+      "denomination": "25",
+      "quantity": 0
+    }
+  ]
+}

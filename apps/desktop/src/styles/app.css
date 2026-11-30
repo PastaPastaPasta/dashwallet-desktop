@@ -2221,7 +2221,7 @@ input[type="radio"]:disabled {
   line-height: var(--dw-type-footnote-line);
 }
 
-/* Why Dash Wallet dropped the transaction itself, and where its coins are. */
+/* Why DashPay Desktop dropped the transaction itself, and where its coins are. */
 .tx-detail-dropped {
   max-width: 34rem;
   margin: 0;
@@ -8096,4 +8096,168 @@ button.bell-row-open:focus-visible {
   display: flex;
   flex-wrap: wrap;
   gap: var(--dw-space-s);
+}
+
+/* Username marketplace: the names on the left, the chosen name's pane on the right. */
+.marketplace-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--dw-space-l);
+}
+
+.marketplace-list {
+  display: flex;
+  flex-direction: column;
+  row-gap: var(--dw-space-stack);
+  min-width: 0;
+}
+
+.marketplace-search-input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding: var(--dw-space-sm) var(--dw-space-m);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-role-field-fill);
+  color: var(--dw-role-text-primary);
+  font-family: inherit;
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line);
+}
+
+.marketplace-names {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: var(--dw-border-card);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+  box-shadow: var(--dw-shadow-card);
+  overflow: hidden;
+}
+
+.marketplace-names > li + li {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.marketplace-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  inline-size: 100%;
+  padding: var(--dw-space-sm) var(--dw-space-l);
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.marketplace-name-row.is-selected {
+  background: var(--dw-role-accent-tint);
+}
+
+.marketplace-name-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+.marketplace-name-price,
+.marketplace-name-not-for-sale {
+  flex-shrink: 0;
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.marketplace-name-not-for-sale {
+  color: var(--dw-role-text-secondary);
+}
+
+.marketplace-detail {
+  position: sticky;
+  top: var(--dw-space-l);
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  min-width: 0;
+  padding: var(--dw-layout-card-padding);
+  border: var(--dw-border-card);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+  box-shadow: var(--dw-shadow-card);
+}
+
+.marketplace-detail-label,
+.marketplace-detail-history-title {
+  margin: 0;
+}
+
+.marketplace-detail-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--dw-space-xs) var(--dw-space-m);
+  margin: 0;
+}
+
+.marketplace-detail-fields dt {
+  color: var(--dw-role-text-secondary);
+}
+
+.marketplace-detail-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.marketplace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space-xs);
+}
+
+.marketplace-owned,
+.marketplace-outcome {
+  margin: 0;
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.marketplace-owned {
+  color: var(--dw-role-text-secondary);
+}
+
+.marketplace-outcome:empty {
+  display: none;
+}
+
+.marketplace-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.marketplace-history-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space-xs) var(--dw-space-m);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.marketplace-history-date {
+  color: var(--dw-role-text-secondary);
+}
+
+@media (max-width: 900px) {
+  .marketplace-layout { grid-template-columns: minmax(0, 1fr); }
+  .marketplace-detail { position: static; }
 }

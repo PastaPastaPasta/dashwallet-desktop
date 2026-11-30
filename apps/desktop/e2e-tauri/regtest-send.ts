@@ -11,7 +11,7 @@
 // shows the transaction in a block → dashd sees it confirmed and the wallet's change.
 // Screenshots, the app's log, dashd's log and result.json (the evidence) go to $DW_E2E_OUT.
 //
-//   DW_APP=…/dash-wallet DWCLI=…/dwcli TAURI_DRIVER=…/tauri-driver DASHD=…/dashd \
+//   DW_APP=…/dashpay-desktop DWCLI=…/dwcli TAURI_DRIVER=…/tauri-driver DASHD=…/dashd \
 //     node e2e-tauri/regtest-send.ts
 // `scripts/e2e-regtest-send.sh` builds the binaries, finds dashd and runs it under a private
 // session bus. Like smoke.ts it needs a private X display. Not in CI: it needs dashd.

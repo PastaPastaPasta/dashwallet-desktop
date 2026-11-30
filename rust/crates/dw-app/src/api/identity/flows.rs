@@ -41,10 +41,18 @@ impl From<engine::GrantRequest> for GrantRequest {
 pub enum GrantAction {
     SendRequest,
     AcceptRequest,
-    RegisterName { label: String },
+    RegisterName {
+        label: String,
+    },
     UpdateProfile,
     PublishPrivateDetails,
     EnableDashPayKeys,
+    MarketplaceWrite,
+    MarketplacePurchase {
+        #[ts(type = "string")]
+        #[serde(with = "crate::dto::credits")]
+        price: u64,
+    },
 }
 
 impl From<GrantAction> for engine::GrantAction {
@@ -56,6 +64,10 @@ impl From<GrantAction> for engine::GrantAction {
             GrantAction::UpdateProfile => engine::GrantAction::UpdateProfile,
             GrantAction::PublishPrivateDetails => engine::GrantAction::PublishPrivateDetails,
             GrantAction::EnableDashPayKeys => engine::GrantAction::EnableDashPayKeys,
+            GrantAction::MarketplaceWrite => engine::GrantAction::MarketplaceWrite,
+            GrantAction::MarketplacePurchase { price } => {
+                engine::GrantAction::MarketplacePurchase { price }
+            }
         }
     }
 }
@@ -90,6 +102,19 @@ mod tests {
         assert_eq!(
             engine::GrantAction::from(a),
             engine::GrantAction::EnableDashPayKeys
+        );
+        let a: GrantAction = serde_json::from_str(
+            r#"{"kind":"marketplacePurchase","price":"18446744073709551615"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            engine::GrantAction::from(a),
+            engine::GrantAction::MarketplacePurchase { price: u64::MAX }
+        );
+        let a: GrantAction = serde_json::from_str(r#"{"kind":"marketplaceWrite"}"#).unwrap();
+        assert_eq!(
+            engine::GrantAction::from(a),
+            engine::GrantAction::MarketplaceWrite
         );
         assert!(serde_json::from_str::<GrantAction>(r#"{"kind":"nope"}"#).is_err());
     }

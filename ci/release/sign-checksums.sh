@@ -61,11 +61,11 @@ sha256_line() {
 unsigned_sums="$sigs_dir/unsigned.SHA256SUMS"
 [[ -f "$unsigned_sums" && ! -L "$unsigned_sums" ]] || die "missing $unsigned_sums (run ci/release/fetch-unsigned.sh first)"
 unchanged_ci=(
-  "dash-wallet-$version-linux-amd64.deb"
-  "dash-wallet-$version-linux-x86_64.AppImage"
-  "dash-wallet-$version-linux-x86_64.flatpak"
-  "dash-wallet-$version-sbom-npm.cdx.json"
-  "dash-wallet-$version-sbom-rust.cdx.json"
+  "dashpay-desktop-$version-linux-amd64.deb"
+  "dashpay-desktop-$version-linux-x86_64.AppImage"
+  "dashpay-desktop-$version-linux-x86_64.flatpak"
+  "dashpay-desktop-$version-sbom-npm.cdx.json"
+  "dashpay-desktop-$version-sbom-rust.cdx.json"
 )
 for name in "${unchanged_ci[@]}"; do
   [[ -f "$dist_dir/$name" && ! -L "$dist_dir/$name" ]] || die "missing or symlink $dist_dir/$name"
@@ -82,16 +82,16 @@ asc="$sigs_dir/SHA256SUMS.asc"
 : > "$sums"
 
 dist_names=(
-  "dash-wallet-$version-linux-amd64.deb"
-  "dash-wallet-$version-linux-x86_64.AppImage"
-  "dash-wallet-$version-linux-x86_64.flatpak"
-  "dash-wallet-$version-macos-universal.dmg"
-  "dash-wallet-$version-sbom-npm.cdx.json"
-  "dash-wallet-$version-sbom-rust.cdx.json"
-  "dash-wallet-$version-windows-x64-setup.exe"
+  "dashpay-desktop-$version-linux-amd64.deb"
+  "dashpay-desktop-$version-linux-x86_64.AppImage"
+  "dashpay-desktop-$version-linux-x86_64.flatpak"
+  "dashpay-desktop-$version-macos-universal.dmg"
+  "dashpay-desktop-$version-sbom-npm.cdx.json"
+  "dashpay-desktop-$version-sbom-rust.cdx.json"
+  "dashpay-desktop-$version-windows-x64-setup.exe"
 )
 feed_names=(
-  "dash-wallet-$version-macos-universal.app.tar.gz"
+  "dashpay-desktop-$version-macos-universal.app.tar.gz"
   "latest.json"
 )
 

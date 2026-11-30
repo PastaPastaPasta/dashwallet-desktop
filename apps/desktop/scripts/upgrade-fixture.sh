@@ -37,7 +37,11 @@ dashd=${DASHD:-${DASHD_PATH:-$(command -v dashd || true)}}
 [[ -x "$dashd" && -x "$(dirname "$dashd")/dash-cli" ]] || { echo "upgrade-fixture: set DASHD to a dashd with dash-cli next to it" >&2; exit 2; }
 
 version=${tag#v}
-deb="dash-wallet-${version}-linux-amd64.deb"
+binary=dashpay-desktop
+if [[ $tag == v0.* || $tag == v1.0.0-rc.[1-4] ]]; then
+  binary=dash-wallet
+fi
+deb="$binary-${version}-linux-amd64.deb"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/assets" "$work/release"
@@ -54,8 +58,8 @@ gh attestation verify "$work/assets/$deb" -R PastaPastaPasta/dashwallet-desktop 
   --signer-workflow PastaPastaPasta/dashwallet-desktop/.github/workflows/release.yml --source-ref "refs/tags/$tag" >&2 ||
   { echo "upgrade-fixture: $deb has no build attestation from the release workflow at $tag" >&2; exit 1; }
 dpkg-deb -x "$work/assets/$deb" "$work/release"
-app="$work/release/usr/bin/dash-wallet"
-[[ -x "$app" ]] || { echo "upgrade-fixture: $deb has no usr/bin/dash-wallet" >&2; exit 1; }
+app="$work/release/usr/bin/$binary"
+[[ -x "$app" ]] || { echo "upgrade-fixture: $deb has no usr/bin/$binary" >&2; exit 1; }
 echo "upgrade-fixture: $deb sha256 $got (pinned, SHA256SUMS and attestation of $tag)"
 
 env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY -u DBUS_SESSION_BUS_ADDRESS \

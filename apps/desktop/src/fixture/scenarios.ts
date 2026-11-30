@@ -3,6 +3,7 @@
 // handlers read and change. Pick one with `?scenario=<name>` (dev server, Playwright) or
 // `installFixture({ scenario })` (vitest).
 
+import type { MarketplaceWorld } from "./marketplace";
 import type { AuthGrant } from "../api/generated/AuthGrant";
 import type { ChosenNetwork } from "../api/generated/ChosenNetwork";
 import type { ContestStatus } from "../api/generated/ContestStatus";
@@ -83,6 +84,8 @@ export const AVATAR_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQ
 
 /** What the fixture's engine knows. Handlers mutate it, like the engine's own state. */
 export interface World {
+  /** The username marketplace; seeded on first read when a scenario leaves it unset. */
+  marketplace?: MarketplaceWorld;
   networkForced?: boolean;
   /** Row 74: what the next `switch_network` to the other network does instead of switching: refuse
    * (`busy`, or close's own refusal `closeRefused`), or fail after the close (`fail`; when it did
@@ -296,7 +299,7 @@ function lockedAfter(w: World, failedAttempts: number): World {
   return w;
 }
 
-/** Adds a payment Dash Wallet dropped itself for each of `drops`, newest first, an hour apart, to the
+/** Adds a payment DashPay Desktop dropped itself for each of `drops`, newest first, an hour apart, to the
  * first wallet: an abandoned send, not counted (the never-valid transaction itself is a receive). */
 function withDropped(w: World, drops: TxDropInfo[]): World {
   const wallet = w.wallets[0];
@@ -962,7 +965,7 @@ const SCENARIOS = {
     w.pending.platform = null;
     return w;
   },
-  /** One payment Dash Wallet dropped because the Dash it used came from an incoming transaction that
+  /** One payment DashPay Desktop dropped because the Dash it used came from an incoming transaction that
    * was never valid, its coins back: Home's notice names it. */
   "dropped-one": (t) => withDropped(base(t), [{ cause: "invalidSource", state: { kind: "released" } }]),
   /** Two such payments: the notice counts them, and Details opens Activity. */

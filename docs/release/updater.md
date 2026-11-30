@@ -1,6 +1,6 @@
 # Updates (PK-03)
 
-Dash Wallet can update itself from a signed feed on this repository's GitHub Releases. It is off unless all three of
+DashPay Desktop can update itself from a signed feed on this repository's GitHub Releases. It is off unless all three of
 these allow it:
 
 1. **The build.** Only a stable release build has the feed enabled. `rust/crates/dw-app/tauri.conf.json`
@@ -26,13 +26,13 @@ A found update is only shown, with its version and **Release notes**, which open
 (`…/releases/tag/vX.Y.Z` on this repository). It is downloaded, its signature checked and installed when the user
 clicks **Download and install**, and the app restarts when the user clicks **Restart now**, through the normal quit
 path: the engine locks and flushes the wallets first. Only the steps that close the engine wait while a payment is
-being sent, a wallet mixes, a Dash Platform step runs or Dash Wallet is still starting: Restart everywhere, and on
+being sent, a wallet mixes, a Dash Platform step runs or DashPay Desktop is still starting: Restart everywhere, and on
 Windows Install. On macOS and Linux the download and install run alongside mixing.
 
 On Windows the installer must replace the running app, so the one button is **Install and restart**; the engine is
 shut down the same way before the installer starts. The busy check runs at the click and again once the download is
 done, just before the engine closes. If something started meanwhile, the download is kept and the card says the
-update is ready to install, with why it waits. If the installer then fails to start, Dash Wallet shows its window
+update is ready to install, with why it waits. If the installer then fails to start, DashPay Desktop shows its window
 again (Tauri hid it, and removed the tray icon, before the installer ran) and asks for a restart, over every screen.
 
 What is checked (`rust/crates/dw-app/src/updates.rs`):
@@ -68,7 +68,7 @@ What is checked (`rust/crates/dw-app/src/updates.rs`):
 - If the private key is lost or has to be rotated, the app must be re-keyed: a new key pair, its public key in
   `tauri.conf.json`, and a new signed release. Copies installed before the re-keyed release trust only the old key,
   so their users install that release by hand once.
-- A signed stable release gains `latest.json` and `dash-wallet-X.Y.Z-macos-universal.app.tar.gz` (plus
+- A signed stable release gains `latest.json` and `dashpay-desktop-X.Y.Z-macos-universal.app.tar.gz` (plus
   `SHA256SUMS.asc`), and `latest.json` + `.app.tar.gz` are listed in `SHA256SUMS`. The AppImage and the Windows
   installer are their own updates, so their minisign signatures live only in `latest.json`.
 - Final stable tags (`vX.Y.Z`) fail closed automatically: `release.yml` holds back unsigned binaries and

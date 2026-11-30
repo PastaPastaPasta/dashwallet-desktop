@@ -111,12 +111,14 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
         case "contacts":
         case "payments":
           return [keys.dashpayAll, keys.historyAll(event.walletId), keys.txDetailAll(event.walletId)];
-        // Contacts' cached profiles (display names, D4) change with the identities.
+        // Contacts' cached profiles (display names, D4) change with the identities. The wallet
+        // list's DPNS username, which names a wallet with no custom name, follows the main
+        // identity's names and verification.
         case "identities":
-          return [keys.dashpayAll, keys.historyAll(event.walletId), keys.txDetailAll(event.walletId), keys.receiveAll(event.walletId)];
+          return [keys.dashpayAll, keys.wallets, keys.historyAll(event.walletId), keys.txDetailAll(event.walletId), keys.receiveAll(event.walletId)];
         // A registration's lock is titled by its username once the name step lands.
         case "names":
-          return [keys.dashpayAll, keys.historyAll(event.walletId), keys.txDetailAll(event.walletId), keys.receiveAll(event.walletId)];
+          return [keys.dashpayAll, keys.wallets, keys.historyAll(event.walletId), keys.txDetailAll(event.walletId), keys.receiveAll(event.walletId)];
         case "registration":
           return [keys.dashpayAll, keys.historyAll(event.walletId), keys.txDetailAll(event.walletId)];
         default:

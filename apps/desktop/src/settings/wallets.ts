@@ -7,6 +7,7 @@
 import { hasCode, type Backend } from "../api/backend";
 import type { ShieldedHoldReason } from "../api/generated/ShieldedHoldReason";
 import { withTable } from "../dashpay/status";
+import { hasRefusedNameCharacter } from "../format/walletName";
 import { messageTable, t } from "../i18n";
 import { LockModel } from "../onboarding/lock";
 import { failureText, Model } from "../onboarding/model";
@@ -20,6 +21,7 @@ export const WalletsText = withTable(
     "openAnotherToCloseOrRemove",
     "noLoadStates",
     "nameRule",
+    "nameCharacters",
     "watchOnlyHint",
     "xpubTitle",
     "xpubHint",
@@ -34,13 +36,8 @@ export const WalletsText = withTable(
     get oneOpensAtStart() {
       return t("onboarding.failure.last_startup_wallet");
     },
-    removeQuestion: ({ name, watchOnly, hasMnemonic, legacyIssued }: Pick<WalletRow, "name" | "watchOnly" | "hasMnemonic" | "legacyIssued">) => {
-      if (watchOnly) return t("settings.wallets.removeWatchOnlyQuestion", { name });
-      if (hasMnemonic && legacyIssued === false) return t("settings.wallets.removeQuestion", { name });
-      return t("settings.wallets.removeBackupQuestion", { name });
-    },
+    removeQuestion: (row: Pick<WalletRow, "name" | "watchOnly" | "hasMnemonic" | "legacyIssued">) => t(removeQuestionKey(row), { name: row.name }),
     removed: (name: string) => t("settings.wallets.removed", { name }),
-    removeAwaiting: (name: string) => t("settings.wallets.removeAwaiting", { name }),
     /** Why `remove_wallet` refused (`shielded_spend_unresolved`, its `shieldedHold` reason). One
      * without a reason is the removal's last check, after the wallet's keys were deleted. */
     removeHeld: (reason: ShieldedHoldReason | null) =>
@@ -48,6 +45,13 @@ export const WalletsText = withTable(
     watchOnlyAdded: (name: string) => t("settings.wallets.watchOnlyAdded", { name }),
   },
 );
+
+/** The Remove wallet question that fits the wallet: watch-only, restorable from its phrase, or only from a backup. */
+export function removeQuestionKey({ watchOnly, hasMnemonic, legacyIssued }: Pick<WalletRow, "watchOnly" | "hasMnemonic" | "legacyIssued">) {
+  if (watchOnly) return "settings.wallets.removeWatchOnlyQuestion" as const;
+  if (hasMnemonic && legacyIssued === false) return "settings.wallets.removeQuestion" as const;
+  return "settings.wallets.removeBackupQuestion" as const;
+}
 
 export interface WalletRow {
   walletId: string;
@@ -63,11 +67,15 @@ export interface WalletRow {
 
 const MAX_NAME = 64;
 
-/** The trimmed name, `""` when clearing, or `null` when it breaks the length rule. */
+/** The trimmed name, `""` when clearing, or `null` when it breaks the engine's rule (length,
+ * control and bidi formatting characters). */
 export function walletName(text: string): string | null {
   const t = text.trim();
-  return [...t].length <= MAX_NAME ? t : null;
+  return [...t].length <= MAX_NAME && !hasRefusedNameCharacter(t) ? t : null;
 }
+
+/** Why `walletName` refused `text`. */
+export const nameRuleBroken = (text: string) => (hasRefusedNameCharacter(text.trim()) ? WalletsText.nameCharacters : WalletsText.nameRule);
 
 /** An optional name field: `null` when blank, the trimmed name, `undefined` when it breaks the rule. */
 export function optionalName(text: string): string | null | undefined {
@@ -169,7 +177,7 @@ export class WalletsModel extends Model {
   async rename(walletId: string, text: string): Promise<boolean> {
     const name = walletName(text);
     if (name === null) {
-      this.error = WalletsText.nameRule;
+      this.error = nameRuleBroken(text);
       this.#readFailed = false;
       this.changed();
       return false;
@@ -349,7 +357,7 @@ export class WatchOnlyModel extends Model {
   async add(xpub: string, nameText: string) {
     if (this.working) return;
     const name = optionalName(nameText);
-    if (name === undefined) return this.#fail(WalletsText.nameRule);
+    if (name === undefined) return this.#fail(nameRuleBroken(nameText));
     if (xpub.trim() === "") return this.#fail(WalletsText.watchOnlyEmpty);
     this.working = true;
     this.error = null;

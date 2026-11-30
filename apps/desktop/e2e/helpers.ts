@@ -37,7 +37,7 @@ export function fixtureUrl(scenario: string, theme: Theme, extra = ""): string {
 export const EXPLORE_NETWORK = "&network=mainnet";
 export async function openExplore(page: Page) {
   await page.getByTestId("sidebar-settings").click();
-  await page.getByTestId("settings-gift-cards").getByRole("checkbox").check();
+  await page.getByTestId("settings-gift-cards-piggycards").check();
   await page.getByTestId("sidebar-explore").click();
   await expect(page.getByTestId("page-explore").locator(".gift-panel").first()).toBeVisible();
 }

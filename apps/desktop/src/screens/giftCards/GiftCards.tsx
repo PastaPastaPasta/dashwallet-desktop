@@ -209,7 +209,9 @@ function Catalog({ wallet, network }: { wallet: WalletSummary; network: NetworkI
             {merchants.map((m) => (
               <li key={m.id}>
                 <DashButton variant={brand?.id === m.id ? "tintedBlue" : "tintedGray"} aria-pressed={brand?.id === m.id}
-                  onClick={() => { setBrand(m); setOrderId(null); }}>{m.name}</DashButton>
+                  onClick={() => { setBrand(m); setOrderId(null); }}>
+                  <span>{m.name}</span>
+                </DashButton>
               </li>
             ))}
           </ul>

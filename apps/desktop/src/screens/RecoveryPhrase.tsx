@@ -8,6 +8,7 @@ import { DashButton } from "../components/basics";
 import { PassphrasePrompt } from "../components/passphrase";
 import { CaptureUnavailableNotice, PhraseGrid, ProtectionPending, WalletChoiceList } from "../components/phrase";
 import { Sheet } from "../components/sheet";
+import { WalletName } from "../components/walletName";
 import { useModel } from "../onboarding/model";
 import { useT } from "../i18n";
 import { RecoveryPhraseModel, RecoveryText } from "../onboarding/recovery";
@@ -52,7 +53,11 @@ export function RecoveryPhraseSheet({ walletId, onClose }: { walletId: string | 
           )}
           {model.step === "confirm" && (
             <>
-              {name && model.wallets.length > 1 && <p className="sheet-text">{name}</p>}
+              {name && model.wallets.length > 1 && (
+                <p className="sheet-text">
+                  <WalletName name={name} />
+                </p>
+              )}
               <p className="sheet-warning" role="note">
                 {RecoveryText.warning}
               </p>
