@@ -1706,6 +1706,10 @@ pub(crate) struct WalletHistory {
     /// ChainLock defeats kept with the abandoned marks (#1225), from those
     /// marks at load and as an override abandon records one.
     pub defeats: HashMap<Txid, Defeat>,
+    /// Of `defeats`, those whose sweep the store holds: their abandon
+    /// ended, so they stay abandoned whatever lock comes back (#1561). An
+    /// abandon cut before its sweep leaves its defeat out.
+    pub(crate) defeats_swept: HashSet<Txid>,
     /// Payments whose first hand-off this session was definitely not sent
     /// but whose sent marks could not be dropped (`Held`): in memory only,
     /// like the hold itself.
@@ -2089,6 +2093,9 @@ impl WalletHistory {
         {
             self.collateral_pending = true;
         }
+        if self.held_defeat(&record.txid) {
+            self.hold_defeats();
+        }
         new
     }
 
@@ -2191,6 +2198,9 @@ impl WalletHistory {
     }
 
     pub fn set_instant_locked(&mut self, txid: &Txid) -> bool {
+        if self.held_defeat(txid) {
+            return false;
+        }
         match self.txs.get_mut(txid) {
             Some(e) if !e.instant_locked => {
                 e.instant_locked = true;
@@ -2198,6 +2208,36 @@ impl WalletHistory {
             }
             _ => false,
         }
+    }
+
+    /// A payment a ChainLock beat stays abandoned and unlocked out of a
+    /// block while its defeat stands: no lock can make it confirm (DIP-10),
+    /// so no lock a writer copies or hears counts it again (#1561).
+    pub(crate) fn hold_defeats(&mut self) {
+        let Self {
+            defeats,
+            defeats_swept,
+            txs,
+            fork_kept_locks,
+            ..
+        } = self;
+        for txid in defeats.keys().filter(|t| defeats_swept.contains(*t)) {
+            if let Some(e) = txs.get_mut(txid)
+                && e.context.block_info().is_none()
+            {
+                e.abandoned = true;
+                e.instant_locked = false;
+                if matches!(e.context, TransactionContext::InstantSend(_)) {
+                    e.context = TransactionContext::Mempool;
+                }
+                fork_kept_locks.remove(txid);
+            }
+        }
+    }
+
+    /// Whether `txid`'s ChainLock defeat stands and its sweep ended.
+    pub(crate) fn held_defeat(&self, txid: &Txid) -> bool {
+        self.defeats.contains_key(txid) && self.defeats_swept.contains(txid)
     }
 
     fn restore_fork_removed_spend(&mut self, txid: Txid) -> bool {
@@ -2579,6 +2619,7 @@ impl HistoryStore {
         let h = map.entry(wallet).or_default();
         let pending = h.collateral_pending;
         let r = f(h);
+        h.hold_defeats();
         if !pending && h.collateral_pending {
             self.collateral_wake.notify_one();
         }
@@ -2653,6 +2694,7 @@ impl HistoryStore {
                 history.detected_fork_coins.extend(unspent);
             }
         }
+        history.hold_defeats();
         changed
     }
 
@@ -2877,6 +2919,7 @@ impl HistoryStore {
         let wants_lock = |id: &WalletId, h: &WalletHistory| {
             !skip(id)
                 && h.loaded
+                && !h.held_defeat(txid)
                 && h.txs
                     .get(txid)
                     .is_some_and(|e| e.context.block_info().is_none() && !instant_locked(e))
@@ -2950,6 +2993,7 @@ impl HistoryStore {
             if restored || (wants_lock(id, h) && h.set_instant_locked(txid)) {
                 marked.push(*id);
             }
+            h.hold_defeats();
         }
         (marked, withheld)
     }
