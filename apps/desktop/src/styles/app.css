@@ -2221,7 +2221,7 @@ input[type="radio"]:disabled {
   line-height: var(--dw-type-footnote-line);
 }
 
-/* Why Dash Wallet dropped the transaction itself, and where its coins are. */
+/* Why DashPay Desktop dropped the transaction itself, and where its coins are. */
 .tx-detail-dropped {
   max-width: 34rem;
   margin: 0;
@@ -2588,6 +2588,12 @@ input[type="radio"]:disabled {
   border-radius: var(--dw-radius-text-field);
   background: var(--dw-role-accent-tint);
   padding-inline-end: var(--dw-space-xs);
+}
+
+/* The picked recipient's tint under a warning chip drops its text below AA (axe); the chip sits on
+   the card's own colour, as on contact rows. */
+.pay-recipient-control .chip-warning {
+  background: linear-gradient(var(--dw-role-warning-tint), var(--dw-role-warning-tint)), var(--dw-role-card);
 }
 
 .pay-recipient-control.is-picked > input {

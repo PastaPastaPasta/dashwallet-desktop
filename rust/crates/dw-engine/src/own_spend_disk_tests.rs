@@ -5024,7 +5024,11 @@ fn locked_in_history_only(engine: &Engine, session: &NetworkSession, id: WalletI
 }
 
 /// The history learns that `txid` is in a block at `height`; key-wallet
-/// does not (its record stays pending).
+/// does not (its record stays pending). A fork check
+/// (`SessionHub::detect_truncation`), as in the balance reread the event
+/// starts, takes `txid` out of its block again. Each check reads key-wallet
+/// under the manager's lock, held here from the event to the read; the
+/// reread has ended when this returns.
 fn mined_in_history_only(
     engine: &Engine,
     session: &NetworkSession,
@@ -5035,29 +5039,33 @@ fn mined_in_history_only(
     use key_wallet::transaction_checking::{BlockInfo, TransactionContext};
     use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
     let manager = session.manager().unwrap();
-    let (mut record, balance, account_balances) = engine.block_on(async move {
+    let hub = Arc::clone(&session.hub);
+    let entry = engine.block_on(async move {
         let wm = manager.wallet_manager_arc();
-        let wm = wm.read().await;
+        let wm = wm.write().await;
         let info = &wm.get_wallet_info(&id.0).unwrap().core_wallet;
-        let record = (info.accounts.all_accounts().into_iter())
+        let mut record = (info.accounts.all_accounts().into_iter())
             .filter(|a| !a.managed_account_type().is_contact_owned())
             .find_map(|a| a.transactions().get(&txid).cloned())
             .expect("key-wallet records the transaction");
-        (record, info.balance(), info.account_balances())
+        record.context = TransactionContext::InBlock(BlockInfo::new(
+            height,
+            dashcore::BlockHash::all_zeros(),
+            0,
+        ));
+        hub.apply_wallet_event(
+            &platform_wallet::key_wallet_manager::WalletEvent::TransactionDetected {
+                locked_outpoints: Vec::new(),
+                wallet_id: id.0,
+                record: Box::new(record),
+                balance: info.balance(),
+                account_balances: info.account_balances(),
+                addresses_derived: Vec::new(),
+            },
+        );
+        hub.history.get(&id, &txid).unwrap()
     });
-    record.context =
-        TransactionContext::InBlock(BlockInfo::new(height, dashcore::BlockHash::all_zeros(), 0));
-    (session.hub).apply_wallet_event(
-        &platform_wallet::key_wallet_manager::WalletEvent::TransactionDetected {
-            locked_outpoints: Vec::new(),
-            wallet_id: id.0,
-            record: Box::new(record),
-            balance,
-            account_balances,
-            addresses_derived: Vec::new(),
-        },
-    );
-    let entry = session.hub.history.get(&id, &txid).unwrap();
+    session.hub.settle_rereads();
     assert!(entry.context.block_info().is_some());
 }
 

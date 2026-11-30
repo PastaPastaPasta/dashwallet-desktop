@@ -13,6 +13,7 @@
     "allow-gift-card-sign-in",
     "allow-gift-card-sign-out",
     "allow-gift-card-brands",
+    "allow-gift-card-logo",
     "allow-gift-card-products",
     "allow-gift-card-orders",
     "allow-gift-card-create-order",

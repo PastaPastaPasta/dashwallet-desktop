@@ -107,9 +107,10 @@ export const STATES: Record<string, State> = {
   "W-list": tab("wallets", "two-wallets", ["settings-wallet", "settings-wallets"], async (p) => {
     await expect(p.getByTestId(`${B}-state`)).toBeVisible();
   }),
+  // A blank name clears the custom name; a control character is still refused.
   "W-rename": tab("wallets", "two-wallets", ["settings-rename-sheet"], async (p) => {
     await p.getByTestId(`${B}-rename`).click();
-    await p.getByTestId("settings-rename-field").fill("  ");
+    await p.getByTestId("settings-rename-field").fill("Savings\tcopy");
     await p.getByTestId("settings-rename-save").click();
     await expect(p.getByTestId("settings-rename-error")).toBeVisible();
   }),
@@ -156,6 +157,19 @@ for (const theme of THEMES)
         });
         expect(errors).toEqual([]);
       });
+
+test("Settings W-rename: a blank name clears the custom name and the default name shows", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("two-wallets", "light"));
+  await toTab(page, "wallets");
+  await expect(page.getByTestId(B).locator(".settings-wallet-name")).toHaveText("Savings");
+  await page.getByTestId(`${B}-rename`).click();
+  await page.getByTestId("settings-rename-field").fill("  ");
+  await page.getByTestId("settings-rename-save").click();
+  await expect(page.getByTestId("settings-rename-sheet")).toBeHidden();
+  await expect(page.getByTestId(B).locator(".settings-wallet-name")).toHaveText(/^Wallet \d+$/);
+  expect(errors).toEqual([]);
+});
 
 test("Identities, Wallets, CoinJoin and About follow a language change with no reload", async ({ page }) => {
   const errors = trackPageErrors(page);
@@ -273,9 +287,10 @@ test.describe("usernames and amounts keep their order under ar-XB", () => {
     await open(page, "dashpay-registered");
     await page.evaluate(() => {
       const f = window.__dwFixture!;
-      f.world.wallets[0].summary = { ...f.world.wallets[0].summary, name: "Wallet 1" };
+      // No custom name, so the DPNS username shows.
+      f.world.wallets[0].summary = { ...f.world.wallets[0].summary, name: "Wallet 1", customName: null };
       f.emit({ kind: "walletLoadChanged", network: "testnet", walletId: f.world.wallets[0].summary.walletId, loaded: true });
     });
-    await expect(page.getByTestId("toolbar-wallet-picker")).toHaveAttribute("aria-label", /⁨@alice⁩/);
+    await expect(page.getByTestId("toolbar-wallet-picker")).toHaveAttribute("aria-label", /\u2068alice\.dash\u2069/);
   });
 });

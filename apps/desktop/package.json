@@ -1,9 +1,9 @@
 {
-  "name": "dashwallet-desktop",
+  "name": "dashpay-desktop",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Dash Wallet on Tauri 2 + React",
+  "description": "DashPay Desktop on Tauri 2 + React",
   "scripts": {
     "dev": "vite",
     "build": "pnpm tokens:check && tsc --noEmit && vite build && node scripts/check-bundle.mjs dist --production",

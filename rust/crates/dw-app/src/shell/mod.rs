@@ -370,7 +370,7 @@ mod tests {
     fn a_forwarded_launch_acts_on_its_links_only() {
         let shell = Shell::new(None);
         let args = [
-            "C:\\dw\\dash-wallet.exe",
+            "C:\\dw\\dashpay-desktop.exe",
             "--datadir=C:\\elsewhere",
             "--network=mainnet",
             "--datadir",
@@ -455,7 +455,7 @@ mod tests {
         let trace = dir.path().join("trace");
         let shell = Shell::new(Some(trace.clone()));
         let args = [
-            "/usr/bin/dash-wallet",
+            "/usr/bin/dashpay-desktop",
             "--datadir",
             "/x",
             "dashpay://user?id=secretish&username=bob",

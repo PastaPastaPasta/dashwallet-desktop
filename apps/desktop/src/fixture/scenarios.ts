@@ -299,7 +299,7 @@ function lockedAfter(w: World, failedAttempts: number): World {
   return w;
 }
 
-/** Adds a payment Dash Wallet dropped itself for each of `drops`, newest first, an hour apart, to the
+/** Adds a payment DashPay Desktop dropped itself for each of `drops`, newest first, an hour apart, to the
  * first wallet: an abandoned send, not counted (the never-valid transaction itself is a receive). */
 function withDropped(w: World, drops: TxDropInfo[]): World {
   const wallet = w.wallets[0];
@@ -965,7 +965,7 @@ const SCENARIOS = {
     w.pending.platform = null;
     return w;
   },
-  /** One payment Dash Wallet dropped because the Dash it used came from an incoming transaction that
+  /** One payment DashPay Desktop dropped because the Dash it used came from an incoming transaction that
    * was never valid, its coins back: Home's notice names it. */
   "dropped-one": (t) => withDropped(base(t), [{ cause: "invalidSource", state: { kind: "released" } }]),
   /** Two such payments: the notice counts them, and Details opens Activity. */

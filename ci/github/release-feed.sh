@@ -8,7 +8,7 @@
 #
 # stage: copies this OS's updater artifacts to OUT_DIR under the release names: the signature of the
 # staged bundle (<bundle>.sig) for linux (the AppImage) and windows (the NSIS installer), and the
-# macOS app archive with its signature (dash-wallet-<version>-macos-universal.app.tar.gz[.sig]). The
+# macOS app archive with its signature (dashpay-desktop-<version>-macos-universal.app.tar.gz[.sig]). The
 # signature must be of the very bytes the release publishes, so the staged bundle is compared with
 # the one Tauri signed.
 #
@@ -36,7 +36,7 @@ stage)
   if [[ $os == macos ]]; then
     "$here/release-stage.sh" "$out" "$version" "$suffix" "$glob" > /dev/null
   else
-    staged=${DIST_DIR:-$RUNNER_TEMP/dist}/dash-wallet-$version-$suffix
+    staged=${DIST_DIR:-$RUNNER_TEMP/dist}/dashpay-desktop-$version-$suffix
     signed=$("$here/release-stage.sh" "$(mktemp -d)" "$version" "$suffix" "$glob")
     cmp -s "$signed" "$staged" || die "$staged is not the bundle Tauri signed"
   fi
@@ -57,9 +57,9 @@ feed)
     exit 0
   fi
   base=https://github.com/$repo/releases/download/v$version
-  linux=dash-wallet-$version-linux-x86_64.AppImage
-  windows=dash-wallet-$version-windows-x64-setup.exe
-  macos=dash-wallet-$version-macos-universal.app.tar.gz
+  linux=dashpay-desktop-$version-linux-x86_64.AppImage
+  windows=dashpay-desktop-$version-windows-x64-setup.exe
+  macos=dashpay-desktop-$version-macos-universal.app.tar.gz
   for f in "$linux.sig" "$windows.sig" "$macos" "$macos.sig"; do
     [[ -s "$in/$f" ]] || die "$f is missing: every OS's build must carry the updater artifacts, or none"
   done
