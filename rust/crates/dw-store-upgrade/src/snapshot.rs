@@ -730,17 +730,8 @@ fn open_copy_with_flags(path: &Path, flags: OpenFlags) -> rusqlite::Result<CopyR
     }
     let name = path.file_name().unwrap_or_default();
     let copy = scratch.path().join(name);
-    copy_for_inspection(path, &copy, flags).map_err(ioerr)?;
-    for suffix in ["-wal", "-journal"] {
-        let mut side = path.as_os_str().to_owned();
-        side.push(suffix);
-        let side = PathBuf::from(side);
-        if side.exists() {
-            let mut to = copy.as_os_str().to_owned();
-            to.push(suffix);
-            copy_for_inspection(&side, Path::new(&to), flags).map_err(ioerr)?;
-        }
-    }
+    fsx::copy_with_logs(path, &copy, |from, to| copy_for_inspection(from, to, flags))
+        .map_err(ioerr)?;
     Ok(CopyRead {
         conn: Connection::open(&copy)?,
         _scratch: Some(scratch),
@@ -1134,11 +1125,9 @@ fn open_source(path: &Path, busy: std::time::Duration) -> rusqlite::Result<Conne
 
 /// A non-empty `-wal` or `-journal` beside `path`.
 fn logged(path: &Path) -> bool {
-    ["-wal", "-journal"].iter().any(|suffix| {
-        let mut side = path.as_os_str().to_owned();
-        side.push(suffix);
-        fs::metadata(PathBuf::from(side)).is_ok_and(|m| m.len() > 0)
-    })
+    fsx::LOG_SUFFIXES
+        .iter()
+        .any(|suffix| fs::metadata(fsx::suffixed(path, suffix)).is_ok_and(|m| m.len() > 0))
 }
 
 fn open_live(path: &Path) -> rusqlite::Result<Connection> {

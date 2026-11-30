@@ -289,14 +289,10 @@ impl ScratchCopy {
                 .map_err(io("chmod precheck scratch dir"))?;
         }
         let wallet = dir.path().join(STORE_FILES[0]);
-        fs::copy(wallet_path(network_dir), &wallet).map_err(io("copy wallet.sqlite"))?;
-        for suffix in ["-wal", "-journal"] {
-            let src = side(network_dir, suffix);
-            if src.exists() {
-                fs::copy(&src, dir.path().join(format!("{}{suffix}", STORE_FILES[0])))
-                    .map_err(io("copy wallet.sqlite log"))?;
-            }
-        }
+        crate::fsx::copy_with_logs(&wallet_path(network_dir), &wallet, |from, to| {
+            fs::copy(from, to).map(drop)
+        })
+        .map_err(io("copy wallet.sqlite and its log"))?;
         Ok(Self { dir, wallet })
     }
 

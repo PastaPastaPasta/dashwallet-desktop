@@ -3,7 +3,7 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
@@ -127,6 +127,81 @@ pub(crate) fn remove_durable(path: &Path) -> io::Result<()> {
     fsync_dir(path.parent().unwrap_or(Path::new(".")))
 }
 
+/// The logs SQLite keeps beside a store.
+pub(crate) const LOG_SUFFIXES: [&str; 2] = ["-wal", "-journal"];
+
+/// `path` with `suffix` appended to its file name.
+pub(crate) fn suffixed(path: &Path, suffix: &str) -> PathBuf {
+    let mut p = path.as_os_str().to_owned();
+    p.push(suffix);
+    PathBuf::from(p)
+}
+
+/// Copies [`copy_with_logs`] tries before it gives up.
+const LOG_COPY_ATTEMPTS: usize = 3;
+
+/// `from` and its logs copied to `to` with `copy`, as one set. A log that
+/// comes or goes while the set is copied means a connection on `from`
+/// checkpointed or committed into it meanwhile, so the copy of `from` may
+/// be older than its log or torn: the whole set is copied again, up to
+/// [`LOG_COPY_ATTEMPTS`] times, then an error. A log's copy failing while
+/// the log is still there is returned, as is any failure on `from`.
+pub(crate) fn copy_with_logs(
+    from: &Path,
+    to: &Path,
+    copy: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    let there = |suffix| fs::symlink_metadata(suffixed(from, suffix)).is_ok();
+    let present = || LOG_SUFFIXES.map(there);
+    for _ in 0..LOG_COPY_ATTEMPTS {
+        let before = present();
+        copy(from, to)?;
+        #[cfg(test)]
+        AFTER_MAIN_COPY.with(|hook| {
+            if let Some(hook) = hook.borrow_mut().as_mut() {
+                hook(from);
+            }
+        });
+        let mut stable = true;
+        for (suffix, was_there) in LOG_SUFFIXES.into_iter().zip(before) {
+            if !was_there {
+                continue;
+            }
+            match copy(&suffixed(from, suffix), &suffixed(to, suffix)) {
+                Err(_) if !there(suffix) => {
+                    stable = false;
+                    break;
+                }
+                other => other?,
+            }
+        }
+        if stable && present() == before {
+            return Ok(());
+        }
+        for path in std::iter::once(to.to_path_buf()).chain(LOG_SUFFIXES.map(|s| suffixed(to, s))) {
+            match fs::remove_file(&path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+    }
+    Err(io::Error::other(format!(
+        "the log of {} kept changing while it was copied",
+        from.display()
+    )))
+}
+
+#[cfg(test)]
+type LogCopyHook = Box<dyn FnMut(&Path)>;
+
+#[cfg(test)]
+thread_local! {
+    /// Runs with `from` once [`copy_with_logs`] has copied it, before its
+    /// logs.
+    pub(crate) static AFTER_MAIN_COPY: std::cell::RefCell<Option<LogCopyHook>> =
+        std::cell::RefCell::new(None);
+}
+
 /// `YYYYMMDDTHHMMSSZ` for `now`, in UTC.
 pub(crate) fn utc_stamp(now: SystemTime) -> String {
     let secs = now
@@ -222,6 +297,110 @@ mod tests {
         assert_eq!(utc_stamp(t), "20261125T005000Z");
         let leap = UNIX_EPOCH + Duration::from_secs(951_782_400);
         assert_eq!(utc_stamp(leap), "20000229T000000Z");
+    }
+
+    fn plain_copy(from: &Path, to: &Path) -> io::Result<()> {
+        fs::copy(from, to).map(drop)
+    }
+
+    fn after_main_copy(hook: impl FnMut(&Path) + 'static) {
+        AFTER_MAIN_COPY.with(|h| *h.borrow_mut() = Some(Box::new(hook)));
+    }
+
+    fn clear_hook() {
+        AFTER_MAIN_COPY.with(|h| *h.borrow_mut() = None);
+    }
+
+    #[test]
+    fn a_log_that_goes_mid_copy_recopies_the_main_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("a"), dir.path().join("b"));
+        fs::write(&from, b"old").unwrap();
+        fs::write(suffixed(&from, "-wal"), b"log").unwrap();
+        let mut fired = 0;
+        after_main_copy(move |from| {
+            fired += 1;
+            if fired == 1 {
+                fs::write(from, b"checkpointed").unwrap();
+                fs::remove_file(suffixed(from, "-wal")).unwrap();
+            }
+        });
+        let copied = copy_with_logs(&from, &to, plain_copy);
+        clear_hook();
+        copied.unwrap();
+        assert_eq!(fs::read(&to).unwrap(), b"checkpointed");
+        assert!(!suffixed(&to, "-wal").exists());
+    }
+
+    #[test]
+    fn a_log_that_appears_mid_copy_is_copied_with_its_main_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("a"), dir.path().join("b"));
+        fs::write(&from, b"old").unwrap();
+        let mut fired = 0;
+        after_main_copy(move |from| {
+            fired += 1;
+            if fired == 1 {
+                fs::write(from, b"new").unwrap();
+                fs::write(suffixed(from, "-journal"), b"hot").unwrap();
+            }
+        });
+        let copied = copy_with_logs(&from, &to, plain_copy);
+        clear_hook();
+        copied.unwrap();
+        assert_eq!(fs::read(&to).unwrap(), b"new");
+        assert_eq!(fs::read(suffixed(&to, "-journal")).unwrap(), b"hot");
+    }
+
+    #[test]
+    fn a_log_that_keeps_changing_fails_after_three_copies_and_leaves_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("a"), dir.path().join("b"));
+        fs::write(&from, b"main").unwrap();
+        fs::write(suffixed(&from, "-wal"), b"log").unwrap();
+        let fired = std::rc::Rc::new(std::cell::Cell::new(0));
+        let count = std::rc::Rc::clone(&fired);
+        after_main_copy(move |from| {
+            count.set(count.get() + 1);
+            let wal = suffixed(from, "-wal");
+            if wal.exists() {
+                fs::remove_file(wal).unwrap();
+            } else {
+                fs::write(wal, b"log").unwrap();
+            }
+        });
+        let err = copy_with_logs(&from, &to, plain_copy).unwrap_err();
+        clear_hook();
+        assert_eq!(err.kind(), io::ErrorKind::Other);
+        assert_eq!(fired.get(), LOG_COPY_ATTEMPTS);
+        assert!(!to.exists());
+        assert!(!suffixed(&to, "-wal").exists());
+    }
+
+    #[test]
+    fn a_missing_main_file_is_not_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("a"), dir.path().join("b"));
+        fs::write(suffixed(&from, "-wal"), b"log").unwrap();
+        let err = copy_with_logs(&from, &to, plain_copy).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+        assert!(!suffixed(&to, "-wal").exists());
+    }
+
+    #[test]
+    fn a_log_copy_failing_while_the_log_is_there_is_returned() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("a"), dir.path().join("b"));
+        fs::write(&from, b"main").unwrap();
+        fs::write(suffixed(&from, "-wal"), b"log").unwrap();
+        let err = copy_with_logs(&from, &to, |from, to| {
+            if from.ends_with("a-wal") {
+                return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+            }
+            plain_copy(from, to)
+        })
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
     }
 
     #[test]
