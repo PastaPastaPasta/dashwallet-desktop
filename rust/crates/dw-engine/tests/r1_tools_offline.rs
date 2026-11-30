@@ -623,7 +623,7 @@ fn test_qt_143_qt_148_information_warnings_and_repair() {
     let s = open(&engine);
     let info = s.node_info().unwrap();
     assert_eq!(info.network, DashNetwork::Regtest);
-    assert!(info.user_agent.starts_with("/dashwallet-desktop:"));
+    assert!(info.user_agent.starts_with("/dashpay-desktop:"));
     assert_eq!(info.connections_in, 0);
     assert!(info.local_addresses.is_empty());
     assert_eq!(

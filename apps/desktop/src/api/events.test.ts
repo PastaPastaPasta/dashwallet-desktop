@@ -93,7 +93,7 @@ describe("event bridge", () => {
     expect(invalidationsFor({ kind: "eventsOverflowed" })).toBe("all");
     expect(invalidationsFor({ kind: "lockProgress", network: "testnet", progress: { kind: "draining", inFlight: 1, deadlineInMs: 500 } })).toEqual([]);
     expect(invalidationsFor({ kind: "appConnectProgress", network: "testnet", walletId: "w", request: "5e".repeat(20), step: "confirm", status: "active" })).toEqual([]);
-    expect(invalidationsFor({ kind: "platform", network: "testnet", walletId: "w", change: { domain: "names" } })).toEqual([keys.dashpayAll, keys.historyAll("w"), keys.txDetailAll("w"), keys.receiveAll("w")]);
+    expect(invalidationsFor({ kind: "platform", network: "testnet", walletId: "w", change: { domain: "names" } })).toEqual([keys.dashpayAll, keys.wallets, keys.historyAll("w"), keys.txDetailAll("w"), keys.receiveAll("w")]);
     // The lock's "Username @name" title follows the registration (PRODUCT #2).
     expect(invalidationsFor({ kind: "platform", network: "testnet", walletId: "w", change: { domain: "registration", draft: "d" } })).toEqual([
       keys.dashpayAll,
@@ -102,6 +102,7 @@ describe("event bridge", () => {
     ]);
     expect(invalidationsFor({ kind: "platform", network: "testnet", walletId: "w", change: { domain: "identities" } })).toEqual([
       keys.dashpayAll,
+      keys.wallets,
       keys.historyAll("w"),
       keys.txDetailAll("w"),
       keys.receiveAll("w"),
@@ -230,6 +231,18 @@ describe("event bridge", () => {
     emit({ kind: "walletCreated", network: "testnet", walletId: "a" });
     expect(client.getQueryState(keys.dashpayStatus("a"))?.isInvalidated).toBe(true);
     expect(client.getQueryState(keys.dashpayStatus("b"))?.isInvalidated).toBe(false);
+  });
+
+  it("a names or identities change rereads the wallet list, whose DPNS username names the wallet", async () => {
+    for (const change of [{ domain: "names" }, { domain: "identities" }] as const) {
+      const client = new QueryClient();
+      client.setQueryData(keys.wallets, []);
+      let emit: (e: AppEvent) => void = () => undefined;
+      const fake = { onEvent: async (l: (e: AppEvent) => void) => ((emit = l), () => undefined) } as unknown as Backend;
+      await bridged(fake, client, "testnet");
+      emit({ kind: "platform", network: "testnet", walletId: "a", change });
+      expect(client.getQueryState(keys.wallets)?.isInvalidated, change.domain).toBe(true);
+    }
   });
 
   it("drops a wallet's scan height when that wallet comes, goes, or the network changes, without a sync event", async () => {

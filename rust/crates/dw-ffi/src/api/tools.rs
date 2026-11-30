@@ -27,7 +27,7 @@ pub struct ChainLockInfo {
 pub struct NodeInfo {
     /// `core_version()`.
     pub client_version: String,
-    /// The user agent sent to peers, e.g. `/dashwallet-desktop:0.1.0/`.
+    /// The user agent sent to peers, e.g. `/dashpay-desktop:0.1.0/`.
     pub user_agent: String,
     pub data_dir: String,
     /// When this session opened, UNIX seconds ("Startup time").

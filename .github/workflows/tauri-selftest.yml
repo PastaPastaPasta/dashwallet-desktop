@@ -5,10 +5,10 @@
 #
 # Per OS: `pnpm tauri build --no-bundle --features selftest` (a release-profile binary with the
 # self-test, which release and packaged builds lack: E0-13 D17) and dwcli, then
-#   1. `dash-wallet <app args> --selftest selftest-<os>.json`: the app renders the four screens in
+#   1. `dashpay-desktop <app args> --selftest selftest-<os>.json`: the app renders the four screens in
 #      light and dark, writes the data-testid boxes, style checks, IPC timings and security probes,
 #      and exits (apps/desktop/README.md);
-#   2. `dash-wallet <app args> --theme <theme>` launched again, with a screenshot.
+#   2. `dashpay-desktop <app args> --theme <theme>` launched again, with a screenshot.
 # <app args> default to a fresh regtest data root where dwcli made an encrypted vault and a wallet,
 # so the app opens on the real engine, locked (U-07 removed the in-app `--fixture` wallet; the
 # fixture backend runs in the browser only). A local regtest dashd (the verified Dash Core
@@ -110,7 +110,7 @@ jobs:
         working-directory: apps/desktop
         run: |
           pnpm tauri build --no-bundle --features selftest
-          exe=dash-wallet; [[ "$MATRIX_OS" != windows ]] || exe=dash-wallet.exe
+          exe=dashpay-desktop; [[ "$MATRIX_OS" != windows ]] || exe=dashpay-desktop.exe
           echo "APP=$GITHUB_WORKSPACE/rust/target/release/$exe" >> "$GITHUB_ENV"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ inputs.selftest_args == '' }}

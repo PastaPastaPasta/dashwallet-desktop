@@ -505,3 +505,17 @@ test("ROW73 a payment of all the normal funds shows no refusal behind its result
   await expect(page.getByTestId("pay-continue")).toBeDisabled();
   expect((await calls()).filter((c) => c === "draft_prepare" || c === "draft_broadcast")).toEqual(["draft_prepare", "draft_broadcast"]);
 });
+
+for (const theme of THEMES) {
+  test(`private request cannot be paid (${theme})`, async ({ page }, info) => {
+    await openPay(page, "dashpay-private-request", theme);
+    await pickerRow(page, GRACE).click();
+    await page.getByTestId("pay-amount").fill("0.02");
+    const refusal = page.getByText("They sent you a private contact request. DashPay Desktop can't reply to private requests yet, so it can't pay them. You can ignore the request in Contacts.");
+    await expect(refusal).toBeVisible();
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    await refusal.scrollIntoViewIfNeeded();
+    await fontsReady(page);
+    await page.screenshot({ path: artifactPath(info, `private-request-pay-${theme}.png`) });
+  });
+}

@@ -5,7 +5,7 @@
 # A), harmless and repeatable. Needs network access to testnet DAPI and peers.
 #
 # It writes only under its scratch root, never into the checkout: it does not build by default
-# and runs <target>/debug/{dash-wallet,dwcli} (<target>: $CARGO_TARGET_DIR, else rust/target).
+# and runs <target>/debug/{dashpay-desktop,dwcli} (<target>: $CARGO_TARGET_DIR, else rust/target).
 # DW_E2E_SKIP_BUILD=0 builds first, as scripts/e2e-tauri.sh does (that writes dist/, and
 # rust/target unless CARGO_TARGET_DIR is set).
 #
@@ -25,7 +25,7 @@ skip=1
 [[ "${DW_E2E_SKIP_BUILD:-1}" == 0 ]] && skip=0
 if [[ "$skip" == 1 ]]; then
   target=${CARGO_TARGET_DIR:-$(cd ../.. && pwd)/rust/target}
-  for bin in dash-wallet dwcli; do
+  for bin in dashpay-desktop dwcli; do
     [[ -x "$target/debug/$bin" ]] || {
       echo "e2e-tauri-profile-write: no $target/debug/$bin; build it, or set DW_E2E_SKIP_BUILD=0" >&2
       exit 2

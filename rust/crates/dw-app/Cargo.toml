@@ -1,20 +1,20 @@
 [package]
 name = "dw-app"
-description = "dashwallet-desktop on Tauri 2: commands, generated TypeScript types and the event bridge over dw-engine, linked in-process (DASHPAY §2.1, E0-13)"
+description = "DashPay Desktop on Tauri 2: commands, generated TypeScript types and the event bridge over dw-engine, linked in-process (DASHPAY §2.1, E0-13)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 # `tauri build` reads this for the bundle; the binary name matches tauri.conf.json `mainBinaryName`.
-default-run = "dash-wallet"
+default-run = "dashpay-desktop"
 
 [lib]
 name = "dw_app"
 path = "src/lib.rs"
 
 [[bin]]
-name = "dash-wallet"
+name = "dashpay-desktop"
 path = "src/main.rs"
 
 [features]

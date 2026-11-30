@@ -65,7 +65,7 @@ function button(html: string, testId: string): { tag: string; label: string } | 
   const m = new RegExp(`(<button[^>]*data-testid="${testId}"[^>]*>)([^<]*)</button>`).exec(html);
   return m ? { tag: m[1], label: m[2] } : null;
 }
-const lines = (html: string) => [...html.matchAll(/<p class="protocol-advisory-text" data-testid="([^"]+)">([^<]*)<\/p>/g)].map((m) => [m[1], m[2]]);
+const lines = (html: string) => [...html.matchAll(/<p class="protocol-advisory-text" data-testid="([^"]+)">((?:[^<]|<\/?bdi>)*)<\/p>/g)].map((m) => [m[1], m[2]]);
 
 function expectStyledClasses(html: string) {
   const classes = new Set([...html.matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)).filter(Boolean));
@@ -140,7 +140,7 @@ describe("the restored state panel", () => {
 
   it("names a wallet whose history failed to load, and offers Report a problem only", () => {
     const html = view(status({ historyWallets: [W] }), {}, (id) => (id === W ? "Main" : id));
-    expect(lines(html)).toEqual([["restored-history-failed", escaped(COPY.historyFailed("Main"))]]);
+    expect(lines(html)).toEqual([["restored-history-failed", escaped(COPY.historyFailed("Main")).replace("Main", "<bdi>Main</bdi>")]]);
     expect(button(html, "restored-report")?.label).toBe(COPY.report);
     expect(button(html, "restored-retry")).toBeNull();
     expect(button(html, "restored-finish-without-platform")).toBeNull();
@@ -165,8 +165,8 @@ describe("the restored state panel", () => {
     const other = "ab".repeat(32);
     const html = panel(true, status({ historyWallets: [W, other] }));
     expect(lines(html)).toEqual([
-      ["restored-history-failed", escaped(COPY.historyFailed("Main"))],
-      ["restored-history-failed", escaped(COPY.historyFailed("abababab…"))],
+      ["restored-history-failed", escaped(COPY.historyFailed("Main")).replace("Main", "<bdi>Main</bdi>")],
+      ["restored-history-failed", escaped(COPY.historyFailed("abababab…")).replace("abababab…", "<bdi>abababab…</bdi>")],
     ]);
   });
 

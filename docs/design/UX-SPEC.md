@@ -384,7 +384,7 @@ element comes from iOS; new strings only where neither has one (mark them in L10
 ### 4.1 Shell: main window, sidebar, toolbar, status bar, title, menus
 
 ```
-┌● ● ●  Dash Wallet - Main - [testnet]                       [wallet ▾] [👁] [🔒]┐
+┌● ● ●  DashPay Desktop - Main - [testnet]                       [wallet ▾] [👁] [🔒]┐
 ├────────────┬───────────────────────────────────────────────────────────────────┤
 │ ⌂ Overview │                                                                   │
 │ ↗ Send     │                     page (canvas, centred column)                 │
@@ -432,7 +432,7 @@ element comes from iOS; new strings only where neither has one (mark them in L10
 ### 4.2 Splash, data directory, startup error, shutdown
 
 ```
-            [Dash wordmark, blue, 32 h]   (no separate "Dash Wallet" title; the wordmark carries it)
+            [Dash wordmark, blue, 32 h]   (no separate "DashPay Desktop" title; the wordmark carries it)
         ▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬ (accent bar, 240 w)
               Loading wallet…  (subhead secondary)
               Press Q to quit  (footnote tertiary)
@@ -451,7 +451,7 @@ element comes from iOS; new strings only where neither has one (mark them in L10
 Canvas background, centred column 560 wide, top-aligned at 15 % of the window height.
 ```
 Welcome:            [Dash wordmark]                               
-                    Welcome to Dash Wallet (title1)
+                    Welcome to DashPay Desktop (title1)
                     A wallet for Dash on your desktop. (subhead secondary)
                     [ Create a new wallet ]   filledBlue L fillsWidth
                     [ Restore wallet      ]   tintedGray L fillsWidth
@@ -759,7 +759,7 @@ Technical views, restyled not redesigned:
 ### 4.19 Menu bar companion (macOS `MenuBarExtra`, IOS-117)
 
 ```
- Dash Wallet                       TESTNET
+ DashPay Desktop                       TESTNET
  30.39698287 Ð        (title3 bold, AmountText; masked in discreet)
  Up to date           (footnote secondary)
  Last transaction  (↓) Received  +0.20 Ð   (TransactionRow compact)
@@ -768,7 +768,7 @@ Technical views, restyled not redesigned:
  (Request amount)  [Copy Request]
  ─────
  Send…  Transactions…  Sign message…  Options…  Information   (menu rows with SF Symbols)
- Open Dash Wallet   Quit Dash Wallet
+ Open DashPay Desktop   Quit DashPay Desktop
 ```
 Today: monospaced balance (`MenuBar/MenuBarContentView.swift:36`), raw address as the last-transaction
 title, green amount, two separate Testnet/Demo badges.
@@ -1340,8 +1340,8 @@ pane shows "Collateral released: spending it ends this masternode." with [Lock i
 
 Mock `mn-operator`. More ▸ **Service update or revoke…** (menu note "Done by the operator on the node") opens
 an explanation sheet "Service update and revocation", not a form (D24): "Your operator signs these with the
-operator key, which stays on the server. Dash Wallet doesn't hold that key, so it can't send them."
-(self-run: "This wallet derives your operator key, but Dash Wallet doesn't use it to sign service updates or
+operator key, which stays on the server. DashPay Desktop doesn't hold that key, so it can't send them."
+(self-run: "This wallet derives your operator key, but DashPay Desktop doesn't use it to sign service updates or
 revocations. Send those from your node; the secret is in Masternode keys.") Three rows:
 **Bring a banned masternode back** "The operator fixes the server, then sends a service update (`protx
 update_service`) from the node." · **Stop the operator** "The operator can revoke its key (`protx revoke`).

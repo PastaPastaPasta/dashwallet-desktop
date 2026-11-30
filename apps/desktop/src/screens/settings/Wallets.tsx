@@ -11,10 +11,11 @@ import { CopyValue, DetailRow } from "../../components/detail";
 import { PassphrasePrompt } from "../../components/passphrase";
 import { QrCode } from "../../components/qr";
 import { Sheet } from "../../components/sheet";
-import { walletDisplayName } from "../../format/walletName";
+import { WalletName, walletNamePart } from "../../components/walletName";
+import { walletDisplayName, withoutRefusedNameCharacters } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
-import { RemoveWalletModel, WalletsModel, WalletsText, WatchOnlyModel, type WalletRow } from "../../settings/wallets";
+import { RemoveWalletModel, removeQuestionKey, WalletsModel, WalletsText, WatchOnlyModel, type WalletRow } from "../../settings/wallets";
 import { useLockTimer } from "../LockScreen";
 import { Done, Hint, Problem, SettingsCard } from "./parts";
 
@@ -120,7 +121,7 @@ function WalletItem({
     <li className="settings-wallet" data-testid={testId} aria-labelledby={`${id}-name`}>
       <div className="settings-wallet-head">
         <span id={`${id}-name`} className="settings-wallet-name">
-          <bdi>{displayName}</bdi>
+          <WalletName name={displayName} />
         </span>
         <span className="field-hint" data-testid={`${testId}-state`}>
           {row.loaded ? t("settings.wallets.open") : t("settings.wallets.closed")}
@@ -195,7 +196,8 @@ function WalletItem({
 
 function RenameSheet({ row, model, onClose }: { row: WalletRow; model: WalletsModel; onClose: (message?: string) => void }) {
   const t = useT();
-  const [name, setName] = useState(row.customName ?? "");
+  // A name an older build stored with refused characters is offered without them, so saving it works.
+  const [name, setName] = useState(() => withoutRefusedNameCharacters(row.customName ?? ""));
   const id = useId();
   return (
     <Sheet title={t("settings.wallets.renameTitle")} width="small" testId="settings-rename-sheet" onClose={() => onClose()}>
@@ -220,7 +222,7 @@ function RenameSheet({ row, model, onClose }: { row: WalletRow; model: WalletsMo
   );
 }
 
-function RemoveSheet({ row, displayName, onClose }: { row: WalletRow; displayName: string; onClose: (message?: string) => void }) {
+export function RemoveSheet({ row, displayName, onClose }: { row: WalletRow; displayName: string; onClose: (message?: string) => void }) {
   const t = useT();
   const backend = useBackend();
   const [model] = useState(() => new RemoveWalletModel(backend, row.walletId, row.loaded));
@@ -240,7 +242,7 @@ function RemoveSheet({ row, displayName, onClose }: { row: WalletRow; displayNam
     return (
       <Sheet title={WalletsText.removeAwaitingTitle} width="medium" testId="settings-remove-sheet" focusKey="awaiting" closable={!model.busy} onClose={() => onClose()}>
         <p className="sheet-warning" role="alert" data-testid="settings-remove-awaiting">
-          {WalletsText.removeAwaiting(displayName)}
+          {t.rich("settings.wallets.removeAwaiting", { name: walletNamePart(displayName) })}
         </p>
         <div className="sheet-actions">
           <DashButton variant="tintedGray" size="large" data-testid="settings-remove-awaiting-cancel" disabled={model.busy} onClick={() => onClose()}>
@@ -266,7 +268,7 @@ function RemoveSheet({ row, displayName, onClose }: { row: WalletRow; displayNam
   return (
     <Sheet title={t("settings.wallets.removeTitle")} width="medium" testId="settings-remove-sheet" focusKey={String(model.encrypted)} closable={!model.busy} onClose={() => onClose()}>
       <p className="sheet-warning" role="note">
-        {WalletsText.removeQuestion({ ...row, name: displayName })}
+        {t.rich(removeQuestionKey(row), { name: walletNamePart(displayName) })}
       </p>
       {model.encrypted ? (
         <PassphrasePrompt

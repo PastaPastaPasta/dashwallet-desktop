@@ -334,8 +334,8 @@ mod tests {
     fn a_split_link_is_rejoined_and_never_becomes_two() {
         const A: &str = "XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg";
         const B: &str = "Xr8vG1hSKgCjSD3zcEKGDzWmW5tVJsbQvr";
-        let exe = r"C:\Program Files\Dash Wallet\dash-wallet.exe".to_string();
-        // What the primary gets for `dash-wallet.exe "<link>"`: the plugin
+        let exe = r"C:\Program Files\DashPay Desktop\dashpay-desktop.exe".to_string();
+        // What the primary gets for `dashpay-desktop.exe "<link>"`: the plugin
         // joined the arguments with `|` and split them there.
         let split = |link: &str| -> Vec<String> {
             std::iter::once(exe.clone())
@@ -359,7 +359,7 @@ mod tests {
     }
 
     /// CI's Windows deep-link leg (`ci/github/deep-links.sh`), as the
-    /// running app receives it. The OS starts `"dash-wallet.exe" "%1"` with
+    /// running app receives it. The OS starts `"dashpay-desktop.exe" "%1"` with
     /// the link after the Windows shell gave it a `/`; that launch's plugin
     /// sends `{cwd}|{argv joined with |}` (tauri-plugin-single-instance
     /// 2.5.3, windows.rs), and the running app's plugin splits it at every
@@ -370,7 +370,7 @@ mod tests {
         use super::super::links::{LinkRoute, LinkSource};
         const ADDRESS: &str = "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV";
         const IDENTITY: &str = "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx";
-        let exe = r"C:\Users\runneradmin\AppData\Local\Dash Wallet\dash-wallet.exe";
+        let exe = r"C:\Users\runneradmin\AppData\Local\DashPay Desktop\dashpay-desktop.exe";
         let forwarded = |link: &str| -> Vec<String> {
             let data = format!(r"C:\Windows\system32|{exe}|{link}");
             let mut pieces = data.split('|');

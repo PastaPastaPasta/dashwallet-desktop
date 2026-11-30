@@ -537,7 +537,7 @@ impl<R: Runtime> PluginFeed<R> {
                 if let Some(state) = app.try_state::<crate::state::AppState>() {
                     state.updates.engine_closed();
                     if let Err(e) = tauri::async_runtime::block_on(state.shutdown_engine()) {
-                        eprintln!("dash-wallet: engine shutdown before the update: {e}");
+                        eprintln!("dashpay-desktop: engine shutdown before the update: {e}");
                     }
                 }
                 app.cleanup_before_exit();

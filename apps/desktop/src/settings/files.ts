@@ -18,7 +18,7 @@ import { passphraseProblem } from "../onboarding/passphrase";
 import { t } from "../i18n";
 import { completeBackupReminder } from "../app/backupReminder";
 import { vaultCredential } from "./security";
-import { optionalName, WalletsText } from "./wallets";
+import { nameRuleBroken, optionalName } from "./wallets";
 
 export const FilesText = {
   backedUp: (path: string) => `The backup was written to ${path}.`,
@@ -282,7 +282,7 @@ export class ImportFileModel extends Model {
     const plan = this.plan;
     if (!plan || plan.refusal) return plan?.refusal ?? null;
     if (plan.passphrase && !passphrase) return `Enter the ${plan.passphrase.toLowerCase()}.`;
-    if (plan.named && optionalName(nameText) === undefined) return WalletsText.nameRule;
+    if (plan.named && optionalName(nameText) === undefined) return nameRuleBroken(nameText);
     return null;
   }
 
@@ -392,7 +392,7 @@ export class ImportKeysModel extends Model {
     const material = keyMaterial(kind, text);
     if (typeof material === "string") return this.#fail(material);
     const name = optionalName(nameText);
-    if (name === undefined) return this.#fail(WalletsText.nameRule);
+    if (name === undefined) return this.#fail(nameRuleBroken(nameText));
     this.working = true;
     this.error = null;
     this.changed();
