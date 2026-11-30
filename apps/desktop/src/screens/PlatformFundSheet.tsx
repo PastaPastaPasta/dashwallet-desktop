@@ -137,14 +137,14 @@ function Outcome({ flow, fmt, pending }: { flow: PlatformFundFlow; fmt: Formats;
         <p className="topup-title" id={`${outcomeId}-title`} data-testid="platform-fund-outcome-title">{title}</p>
         {!failed && <p className="sheet-text" id={`${outcomeId}-text`} data-testid="platform-fund-outcome-text">{text}</p>}
       </div>
-      <MoveSteps steps={steps} testId="platform-fund-progress" refusal={failed ? { text, testId: "platform-fund-outcome-text" } : undefined} />
+      <MoveSteps steps={steps} testId="platform-fund-progress" refusal={failed ? { text, testId: "platform-fund-outcome-text", id: `${outcomeId}-text` } : undefined} />
       <div className="sheet-actions">
         {ended && (
           <DashButton variant="filledBlue" size="large" data-testid="platform-fund-outcome-finish" onClick={() => void flow.resume(o.txid)}>
             {C.approvalEnded.finish}
           </DashButton>
         )}
-        <DashButton variant={ended ? "tintedGray" : "filledBlue"} size="large" data-testid="platform-fund-done" data-result-action={!ended ? "" : undefined} aria-describedby={failed ? `${outcomeId}-title` : `${outcomeId}-title ${outcomeId}-text`} onClick={() => flow.close()}>
+        <DashButton variant={ended ? "tintedGray" : "filledBlue"} size="large" data-testid="platform-fund-done" data-result-action={!ended ? "" : undefined} aria-describedby={`${outcomeId}-title ${outcomeId}-text`} onClick={() => flow.close()}>
           {C.close}
         </DashButton>
       </div>

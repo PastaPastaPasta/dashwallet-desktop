@@ -4,9 +4,9 @@
 // the first focusable one (the close button), and again whenever `focusKey` changes (a sheet with
 // steps). `closable={false}` holds the sheet open while something it must report back is running.
 //
-// A finished result's only action (Done, Close) is marked `data-result-action`: it takes focus when it
-// shows, so Enter or Return presses it, unless the user has moved focus elsewhere in the sheet. Only a
-// result step marks it, never a step that confirms. The Enter that presses it is held to one press:
+// A finished result's only action (Done, Close) is marked `data-result-action`: it takes focus on open
+// and on a `focusKey` change, and when it shows inside a step unless the user has moved focus elsewhere
+// in the sheet, so Enter or Return presses it. Only a result step marks it, never a step that confirms. The Enter that presses it is held to one press:
 // its auto-repeat presses nothing that gets focus next.
 //
 // A sheet opened from inside the shell (Pay, Receive) renders into App's sheet layer, above the
@@ -98,6 +98,17 @@ export function resultTakesFocus(at: Element | null, panel: Element, placed: Ele
   return !at || at === at.ownerDocument.body || at === panel || !at.isConnected || at === placed;
 }
 
+/** Focuses where the sheet starts (`focusTarget`) and remembers it as the sheet's own placement. */
+export function placeFocus(panel: HTMLElement, placed: { current: Element | null }) {
+  placed.current = focusTarget(panel);
+  (placed.current as HTMLElement).focus();
+}
+
+/** Focus moved to `target`: anywhere else in this sheet than where the sheet put it, the user moved it. */
+export function focusMoved(target: Element, panel: Element | null, placed: { current: Element | null }) {
+  if (target !== placed.current && target.closest('[aria-modal="true"]') === panel) placed.current = null;
+}
+
 /** Moves focus to a result action when one shows in `panel` (`resultTakesFocus`); `placed` is where
  * the sheet last put focus. Returns the disconnect. */
 export function watchResultAction(panel: HTMLElement, placed: { current: Element | null }, Observer: typeof MutationObserver = MutationObserver): () => void {
@@ -165,9 +176,7 @@ export function Sheet({
   // Where the sheet last put focus; cleared once the user moves it within the sheet.
   const placed = useRef<Element | null>(null);
   useEffect(() => {
-    if (!panel.current) return;
-    placed.current = focusTarget(panel.current);
-    (placed.current as HTMLElement).focus();
+    if (panel.current) placeFocus(panel.current, placed);
   }, [focusKey]);
   // A step inside the sheet that shows a result moves focus to its marked action.
   useEffect(() => (panel.current ? watchResultAction(panel.current, placed) : undefined), []);
@@ -204,9 +213,7 @@ export function Sheet({
         tabIndex={-1}
         data-testid={testId}
         onKeyDown={onKeyDown}
-        onFocus={(e) => {
-          if (e.target !== placed.current && e.target.closest('[aria-modal="true"]') === panel.current) placed.current = null;
-        }}
+        onFocus={(e) => focusMoved(e.target, panel.current, placed)}
       >
         <header className="sheet-header" data-testid={`${testId}-header`}>
           <span className="sheet-header-side" />

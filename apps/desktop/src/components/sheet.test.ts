@@ -2,7 +2,7 @@
 // EventTarget, and the result focus move with a stand-in MutationObserver and elements.
 
 import { describe, expect, it, vi } from "vitest";
-import { enterOnResult, holdEnterRepeat, RESULT_ACTION, resultTakesFocus, watchResultAction } from "./sheet";
+import { AUTOFOCUS, enterOnResult, FOCUSABLE, focusMoved, holdEnterRepeat, placeFocus, RESULT_ACTION, resultTakesFocus, watchResultAction } from "./sheet";
 
 const key = (type: "keydown" | "keyup", k: string, repeat = false) => Object.assign(new Event(type, { cancelable: true }), { key: k, repeat });
 
@@ -124,8 +124,9 @@ describe("a result that shows takes focus only from focus the user did not move"
     expect(s.doc.activeElement).toBe(s.close);
   });
 
-  it("leaves it in another sheet", () => {
+  it("leaves it in another sheet, even while this one still holds its own placement", () => {
     const s = sheet();
+    s.placed.current = s.close;
     s.doc.activeElement = s.otherSheet;
     s.show(s.result);
     expect(s.result.focus).not.toHaveBeenCalled();
@@ -165,5 +166,30 @@ describe("resultTakesFocus", () => {
     expect(resultTakesFocus(placed, panel, placed)).toBe(true);
     expect(resultTakesFocus(at(), panel, placed)).toBe(false);
     expect(resultTakesFocus(at(), panel, null)).toBe(false);
+  });
+});
+
+describe("where the sheet put focus", () => {
+  const fake = (sheet: object | null) => ({ focus: vi.fn(), closest: (s: string) => (s === '[aria-modal="true"]' ? sheet : null) }) as unknown as HTMLElement & { focus: ReturnType<typeof vi.fn> };
+
+  it("placeFocus focuses the start and remembers it", () => {
+    const close = fake(null);
+    const panel = { querySelector: (s: string) => (s === FOCUSABLE ? close : s === RESULT_ACTION || s === AUTOFOCUS ? null : null) } as unknown as HTMLElement;
+    const placed = { current: null as Element | null };
+    placeFocus(panel, placed);
+    expect(close.focus).toHaveBeenCalledTimes(1);
+    expect(placed.current).toBe(close);
+  });
+
+  it("focusMoved forgets it once focus goes elsewhere in this sheet, not for its own placement or another sheet", () => {
+    const panel = {} as Element;
+    const close = fake(panel);
+    const placed = { current: close as Element | null };
+    focusMoved(close, panel, placed);
+    expect(placed.current).toBe(close);
+    focusMoved(fake({}), panel, placed);
+    expect(placed.current).toBe(close);
+    focusMoved(fake(panel), panel, placed);
+    expect(placed.current).toBe(null);
   });
 });

@@ -290,6 +290,15 @@ describe("Platform to Dash wallet", () => {
     soleResult(move(), "platform-move-done", "Moved About 0.39990000 tDASH is on its way to your Dash wallet.");
     expect(marked(move(false))).toEqual([]);
   });
+
+  it("a failed move's Close reads its title and the failure under the steps", () => {
+    const failed = { id: "pm-1", kind: "moveToCore", state: "failed", credits: "40000000000", address: null, to: TO, expectedDuffs: 39_990_000, feeCredits: null, at: 0, mayLand: false, estimated: false } as PlatformActivity;
+    const html = render(inSheet(createElement(MoveBody, { flow: moveFlow(moveDone("done")), walletId: WALLET, network, block: null })), (c) => c.setQueryData(keys.platformActivity(WALLET), [failed]));
+    const text = html.match(/data-testid="platform-move-outcome-text"[^>]*>([^<]+)</)?.[1];
+    expect(text).toBeTruthy();
+    expect(html.match(/data-testid="platform-move-outcome-text"/g)).toHaveLength(1);
+    expect(description(html, "platform-move-done")).toMatch(new RegExp(`${text!.slice(0, 20).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  });
 });
 
 describe("Transfer, Platform to Shielded: the move's Close", () => {
