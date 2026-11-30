@@ -1,17 +1,17 @@
 # Established contact verification
 
-Base revision `71bc2077a062d6079370883705a3758bb20cfdf0`  
-Head revision `ee299a0798cda57dd21778493ee529154105b3db`
+Base revision `bd619e2723b7f3eda96bacd35e517f2a1fdd84d2`  
+Head revision `247eda511dec466aef44cb9851292d36e51708b0`
 
-Each pair shows the same synthetic contact, Erin (`@erin`, EZB2GDXK…zqPnDPZ), in pinned Chromium at 1280×820. The `dashpay-registered` and `dashpay-avatars` scenarios model the same contact before and after the corrected classification. The engine's Rust regressions exercise the matched and missing provenance records.
+Each pair uses the same synthetic fixture contact, Erin (`@erin`, `EZB2GDXK…zqPnDPZ`), at 1280×820 in the pinned Chromium image. The base is `main` before this branch, and the after captures are from the merged branch head.
 
 | Capture | State |
 | --- | --- |
-| `contacts-list` | Contacts list and Erin's detail pane |
-| `avatars-contacts` | The Contacts list with contact pictures enabled |
-| `add-contact` | The Contacts list alongside Add a New Contact search |
-| `add-contact-my-qr` | The Contacts list alongside My QR |
-| `pay-picker` | The Pay contact picker scrolled to Erin |
-| `pay-selected` | Erin selected in Pay |
+| `contacts-list` | Contacts list and Erin's details |
+| `avatars-contacts` | Contacts with pictures enabled |
+| `add-contact` | Contacts with Add a New Contact search |
+| `add-contact-my-qr` | Contacts with My QR open |
+| `pay-picker` | Pay contact picker |
+| `pay-selected` | Pay with Erin selected |
 
-The false Unverified badge disappears from Erin's row or recipient label and from her detail pane. Both revisions use fixture data.
+The **Unverified** badge appears in the base for the established contact and is absent at the merged head. The unchecked-contact e2e states continue to show the warning. All captures use fixture data.
