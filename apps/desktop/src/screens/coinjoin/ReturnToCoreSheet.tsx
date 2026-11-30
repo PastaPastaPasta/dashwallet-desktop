@@ -46,7 +46,7 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
   );
   return (
     <>
-      <Sheet title={RETURN_COPY.title} width="small" testId="return-to-core-sheet" focusKey={`${step}:${outcome?.kind ?? ""}:${flow.resent ?? ""}`} onClose={() => flow.close()}>
+      <Sheet title={RETURN_COPY.title} width="small" testId="return-to-core-sheet" onClose={() => flow.close()}>
         <div data-testid="return-to-core-body" data-step={step} data-outcome={outcome?.kind}>
           {step === "plan" && (
             <p className="sheet-text" role="status">

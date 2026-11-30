@@ -434,7 +434,7 @@ export function ShieldedSheet({ flow, walletId, network, status }: { flow: Shiel
   if (!flow.open || flow.kind !== "send") return <GrantSheet grants={flow.grants} />;
   return (
     <>
-      <Sheet title={C.titles.send} width="small" testId="shielded-sheet" focusKey={flow.displayStep} onClose={() => flow.close()}>
+      <Sheet title={C.titles.send} width="small" testId="shielded-sheet" onClose={() => flow.close()}>
         <ShieldedBody flow={flow} walletId={walletId} network={network} status={status} />
       </Sheet>
       <GrantSheet grants={flow.grants} />

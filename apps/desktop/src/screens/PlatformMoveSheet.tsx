@@ -120,7 +120,7 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
 
 /** The steps of a move: the quote's confirmation, progress and outcome (Transfer shows them,
  * TransferSheet.tsx). */
-export function MoveBody({ flow, walletId, network, block }: { flow: PlatformMoveFlow; walletId: string; network: NetworkInfo; block: MoveBlock | null }) {
+export function MoveBody({ flow, walletId, network, block, soleClose = true }: { flow: PlatformMoveFlow; walletId: string; network: NetworkInfo; block: MoveBlock | null; soleClose?: boolean }) {
   useModel(flow);
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
@@ -167,7 +167,7 @@ export function MoveBody({ flow, walletId, network, block }: { flow: PlatformMov
           </div>
           <MoveSteps steps={steps} testId="platform-move-progress" refusal={failedStage ? { text: copy.text, testId: "platform-move-outcome-text" } : undefined} />
           <div className="sheet-actions">
-            <DashButton variant="filledBlue" size="large" data-testid="platform-move-done" data-result-action onClick={() => flow.close()}>
+            <DashButton variant="filledBlue" size="large" data-testid="platform-move-done" data-result-action={soleClose ? "" : undefined} onClick={() => flow.close()}>
               {C.close}
             </DashButton>
           </div>

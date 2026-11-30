@@ -431,7 +431,7 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
         width="small"
         testId="topup-sheet"
         closable={!inline || (!flow.running && flow.rowRunning === null)}
-        focusKey={`${step}:${outcome?.state.kind ?? ""}`}
+        focusKey={inline ? `${step}:${outcome?.state.kind ?? ""}` : undefined}
         onClose={() => close(applied)}
       >
         <div data-testid="topup-body" data-step={step} data-source={flow.source} data-phase={flow.shieldedPhase ?? undefined} data-outcome={flow.platformOutcome?.state ?? outcome?.state.kind}>
