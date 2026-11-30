@@ -360,7 +360,7 @@ function Outcome({ flow, fmt, steps }: { flow: ShieldedFlow; fmt: ReturnType<typ
       </div>
       <MoveSteps steps={steps} testId="shielded-progress" />
       <div className="sheet-actions">
-        <DashButton variant="filledBlue" size="large" data-testid="shielded-done" onClick={() => flow.close()}>
+        <DashButton variant="filledBlue" size="large" data-testid="shielded-done" data-result-action onClick={() => flow.close()}>
           {C.close}
         </DashButton>
       </div>

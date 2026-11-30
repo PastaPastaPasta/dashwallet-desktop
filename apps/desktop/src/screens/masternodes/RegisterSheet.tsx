@@ -722,7 +722,7 @@ export function RegisterSheet({
                       {t(`${R}.doneScreen.tryAgain`)}
                     </DashButton>
                   )}
-                  <DashButton variant="filledBlue" size="medium" data-testid="reg-done" onClick={onClose}>
+                  <DashButton variant="filledBlue" size="medium" data-testid="reg-done" data-result-action={!op?.proTxHash && !notSent ? "" : undefined} onClick={onClose}>
                     {t(`${R}.done`)}
                   </DashButton>
                 </>

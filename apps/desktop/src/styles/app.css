@@ -121,6 +121,11 @@ input[type="radio"]:disabled {
   outline-offset: 2px;
 }
 
+.sheet [data-result-action]:focus {
+  outline: 2px solid var(--dw-role-accent);
+  outline-offset: 2px;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
