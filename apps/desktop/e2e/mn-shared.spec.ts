@@ -412,13 +412,19 @@ for (const theme of THEMES) {
 
   test(`shared masternode ${theme}: mainnet turns off setting up and joining, and keeps Discard and Abandon`, async ({ page }, info) => {
     const reason = "This version can set up and join shared masternodes on test networks only.";
+    const startOff = "This version can start a shared masternode on test networks only.";
+    const joinOff = "On mainnet, this version reads these messages but can't join a shared masternode yet.";
     const mainnet = "&network=mainnet";
     const errors = await open(page, "sh-capability-active", theme, mainnet);
     await page.getByTestId("mn-shared").click();
-    await expect(page.getByTestId("sh-start-off")).toHaveText(reason);
+    await expect(page.getByTestId("sh-start-off")).toHaveText(startOff);
     await expect(page.getByTestId("sh-start-one").getByRole("radio")).toBeDisabled();
-    await expect(page.getByTestId("sh-start-one").getByRole("radio")).toHaveAccessibleDescription(reason);
+    await expect(page.getByTestId("sh-start-one").getByRole("radio"), "named by its title alone").toHaveAccessibleName("Start one");
+    await expect(page.getByTestId("sh-start-one").getByRole("radio")).toHaveAccessibleDescription(startOff);
     await expect(page.getByTestId("sh-join").getByRole("radio"), "Join stays open where Start is off").toBeChecked();
+    await expect(page.getByTestId("sh-join").getByRole("radio")).toBeEnabled();
+    await expect(page.getByTestId("sh-join-off")).toHaveText(joinOff);
+    await expect(page.getByTestId("sh-join").getByRole("radio")).toHaveAccessibleDescription(new RegExp(`${joinOff}$`));
     expect(await seriousAxeViolations(page)).toEqual([]);
     if (info.project.name === "chromium") await shot(page, "sh-start-mainnet", theme);
     await openSession(page, "sh-participant-invited", theme, mainnet);
@@ -572,10 +578,69 @@ test("Start or join: one step at a time, Back returns, sessions in progress on t
   await expect(page.getByTestId("sh-join").getByRole("radio"), "the choice survives Back, and has focus").toBeFocused();
   await expect(page.getByTestId("sh-join").getByRole("radio")).toBeChecked();
   await page.getByTestId("sh-start-continue").click();
+  await expect(page.getByTestId("sh-start-step-terms")).toBeVisible();
   await page.getByTestId("sh-start-continue").click();
+  await expect(page.getByTestId("sh-start-step-invitation")).toBeVisible();
   await page.getByTestId("sh-paste").fill(SH_TEXT.invitation);
   await page.getByTestId("sh-read").click();
   await expect(page.getByTestId("sh-session")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("Start or join: a double click on Continue moves one step, so Terms still shows", async ({ page }) => {
+  const errors = await open(page, "sh-participant-approve", "light");
+  await page.getByTestId("mn-shared").click();
+  await page.getByTestId("sh-join").click();
+  await page.getByTestId("sh-start-continue").dblclick();
+  await expect(page.getByTestId("sh-start-step-terms")).toBeVisible();
+  await expect(page.getByTestId("sh-start")).toContainText("Step 2 of 3");
+  await page.getByTestId("sh-start-continue").dblclick();
+  await expect(page.getByTestId("sh-start-step-invitation")).toBeVisible();
+  await expect(page.getByTestId("sh-paste")).toHaveValue("");
+  expect(errors).toEqual([]);
+});
+
+test("Start or join: a message that can't be read shows its error on the last step and keeps the pasted text", async ({ page }) => {
+  const errors = await open(page, "sh-capability-active", "light");
+  await page.getByTestId("mn-shared").click();
+  await page.getByTestId("sh-join").click();
+  await page.getByTestId("sh-start-continue").click();
+  await page.getByTestId("sh-start-continue").click();
+  await expect(page.getByTestId("sh-message-text")).toContainText("dissolve-together or key-change message");
+  await page.getByTestId("sh-paste").fill(SH_TEXT.damaged);
+  await page.getByTestId("sh-read").click();
+  await expect(page.getByTestId("sh-import-error")).not.toBeEmpty();
+  await expect(page.getByTestId("sh-start-step-invitation")).toBeVisible();
+  await expect(page.getByTestId("sh-paste")).toHaveValue(SH_TEXT.damaged);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("Start or join: until v24 is seen, Start says it waits, and Join still reads a message and says joining waits too", async ({ page }) => {
+  const errors = await open(page, "sh-capability-unknown", "light");
+  await page.getByTestId("mn-shared").click();
+  await expect(page.getByTestId("sh-start-one").getByRole("radio")).toBeDisabled();
+  await expect(page.getByTestId("sh-start-off")).toHaveText(/^Starting one waits until this wallet has seen evidence that v24 is active on /);
+  await expect(page.getByTestId("sh-join").getByRole("radio")).toBeChecked();
+  await expect(page.getByTestId("sh-join").getByRole("radio"), "focus stays on the checked choice").toBeFocused();
+  await expect(page.getByTestId("sh-join-off")).toHaveText(/^Joining waits until this wallet has seen evidence that v24 is active on /);
+  await page.getByTestId("sh-start-continue").click();
+  await expect(page.getByTestId("sh-start-step-terms")).toBeVisible();
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("Start or join: Continue waits for the capability read, and focus moves to Join when it says v24 isn't seen", async ({ page }) => {
+  const errors = await open(page, "sh-capability-unknown", "light", "&hold=mn_shared_capability");
+  await page.getByTestId("mn-shared").click();
+  await expect(page.getByTestId("sh-start-one").getByRole("radio")).toBeChecked();
+  await expect(page.getByTestId("sh-start-one").getByRole("radio")).toBeFocused();
+  await expect(page.getByTestId("sh-start-continue"), "Start waits for the read").toBeDisabled();
+  await page.evaluate(() => window.__dwFixture!.release("mn_shared_capability"));
+  await expect(page.getByTestId("sh-start-one").getByRole("radio")).toBeDisabled();
+  await expect(page.getByTestId("sh-join").getByRole("radio")).toBeChecked();
+  await expect(page.getByTestId("sh-join").getByRole("radio"), "focus isn't dropped to the page").toBeFocused();
+  await expect(page.getByTestId("sh-start-continue")).toBeEnabled();
   expect(errors).toEqual([]);
 });
 

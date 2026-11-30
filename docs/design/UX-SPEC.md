@@ -1371,9 +1371,12 @@ network yet." until the engine reports `evo_shares` active (D33). Amounts below 
 (1,000 Dash); an evonode's shares add up to 4,000.
 
 **Start or continue** (sheet large, `sh-start`): a three-step wizard in the registration's shell. Step 1 asks
-"What would you like to do?": **Start one** ("Set the shares and invite the others.") or **Join with an
-invitation** ("Use the message someone sent you."), with "Sessions in progress" beneath. Join goes to step 2,
-"How sharing works", then step 3 ([Paste] [Open file…]). Step 2's facts: Shares ("2 to 8. Each is
+"What would you like to do?": **Start one** ("Set the shares and invite the others.") or **Join or continue**
+("Paste any shared-masternode message someone sent you: an invitation, a reply, a signing request, a
+dissolve-together or key-change message, or a standby file."), with "Sessions in progress" beneath. Where Start
+one is off, its reason names starting only, and Join says what it still can't do (MG-10 §2.1); a watch-only wallet
+can do neither, and one notice says so. Join goes to step 2, "How sharing works", then step 3, "Add the message"
+([Paste] [Open file…]). Step 2's facts: Shares ("2 to 8. Each is
 at least 100 Dash, and together they make exactly 1,000 Dash."), Your coins ("Stay in this wallet, reserved
 for the session (your share plus your part of the network fee), until the registration is sent."), Leaving ("Anyone can dissolve the masternode alone at
 any time and everyone gets their share back. In the early period, whoever leaves alone pays a penalty to the

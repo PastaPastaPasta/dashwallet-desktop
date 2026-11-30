@@ -569,9 +569,24 @@ recovery fact; it renders `next` and `recovery` (D2, D12).
 **Entry points:** reg-type's Shared card, More ▸ Join a shared masternode…, and In progress rows.
 
 A wizard in the registration's shell (stepper, sticky footer, "Step N of 3"): **Start or join** asks one question,
-Start one or Join with an invitation, with Sessions in progress beneath; Start one is off with its reason on
-mainnet, on a watch-only wallet and until v24 is seen. **Start one** → §2.2. **Join** → **Terms** (Shares, Your
-coins, Leaving) → **Invitation**:
+Start one or Join or continue, with Sessions in progress beneath. Join takes any shared-masternode message: an
+invitation, a reply, a signing request, a dissolve-together or key-change message, or a standby file.
+- Where starting is off, Start one is off and its reason names starting only; Join is the choice, and a second line
+  under it says what joining still can't do, as the session sheet's Join is off there too:
+  - mainnet: "This version can start a shared masternode on test networks only." / "On mainnet, this version reads
+    these messages but can't join a shared masternode yet.";
+  - v24 not yet seen (Q9): "Starting one waits until this wallet has seen evidence that v24 is active on {network}."
+    / "Joining waits until this wallet has seen evidence that v24 is active on {network}.".
+- A watch-only wallet can neither start nor join: both choices are off and Continue with them, and one notice above
+  them says "A watch-only wallet can't start or join a shared masternode. Open the wallet that holds its keys."
+  Sessions in progress still open.
+- Each radio is named by its title and described by its lines, so a reason is read once. When the capability read
+  turns Start off after the sheet opened on it, focus moves to Join.
+- A double click on Continue moves one step: the second click of it is dropped unless the step it started on still
+  shows.
+
+**Start one** → §2.2. **Join** → **Terms** (Shares, Your coins, Leaving) → **Message** ("Add the message", with a
+line naming the kinds above):
 - a paste field ("Paste the message you received, or one transaction line from a standby file"), focused when its
   step opens; Continue → `mn_shared_import(wallet, text, target)`;
 - [Open file…] → `mn_shared_import_file(wallet, target)`. dw-app runs the open dialog (filters `.json` for messages

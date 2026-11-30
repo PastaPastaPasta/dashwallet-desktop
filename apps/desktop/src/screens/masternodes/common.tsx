@@ -19,6 +19,17 @@ export function useNowSecs(): number {
   return now;
 }
 
+/** A wizard's Continue: the second click of a double click lands on the next step's Continue, so a
+ * repeat click (`detail` > 1) is dropped unless the step it started on is still showing. Enter
+ * (`detail` 0) and separate clicks each count. */
+export function useOneStepPerClick(step: string) {
+  const startedOn = useRef<string | null>(null);
+  return (e: { detail: number; preventDefault: () => void }) => {
+    if (e.detail <= 1) startedOn.current = step;
+    else if (startedOn.current !== step) e.preventDefault();
+  };
+}
+
 export function StatusChip({ chip, testId }: { chip: ChipView; testId?: string }) {
   useT();
   return (
