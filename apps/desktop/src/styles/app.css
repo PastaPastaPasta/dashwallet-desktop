@@ -5401,7 +5401,7 @@ button.bell-row-open:focus-visible {
 }
 
 .shielded-pool-fee-note {
-  margin-block-end: var(--dw-space-s);
+  margin-block-end: var(--dw-space-l);
 }
 
 .transfer-ends {

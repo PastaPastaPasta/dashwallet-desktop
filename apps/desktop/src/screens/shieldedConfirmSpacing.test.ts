@@ -20,7 +20,7 @@ describe("the Shielded confirmation's pool fee note", () => {
     expect(note?.[1].split(/\s+/)).toEqual(expect.arrayContaining(["field-hint", "shielded-pool-fee-note"]));
   });
 
-  it("keeps a shared spacing token between it and Back and Confirm, as a logical property", () => {
-    expect(declarations(".shielded-pool-fee-note")).toContain("margin-block-end: var(--dw-space-s)");
+  it("keeps the Transfer body's gap between it and Back and Confirm, as a logical property", () => {
+    expect(declarations(".shielded-pool-fee-note")).toContain("margin-block-end: var(--dw-space-l)");
   });
 });
