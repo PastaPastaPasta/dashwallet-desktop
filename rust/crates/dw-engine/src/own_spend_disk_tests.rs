@@ -6653,9 +6653,12 @@ fn an_abandoned_payment_a_chainlock_beat_stays_abandoned_when_redelivered() {
 }
 
 /// #1561 with a store a build before it left: the beaten payment's
-/// abandon and its resweeps swept it, and no swept mark says so. A peer
-/// re-sends it with its lock between two restarts. After the second the
-/// payment stays abandoned and its change stays out.
+/// abandon swept it, and no swept mark says so. After a restart a peer
+/// re-sends it with its lock: key-wallet records it and the store writes
+/// its record, change and lock back, which the hub does not hear (an older
+/// build's resweep could lose that race), so nothing sweeps it again.
+/// After the next restart the payment stays abandoned and its change stays
+/// out.
 #[test]
 fn an_abandoned_payment_a_chainlock_beat_stays_abandoned_after_a_restart_when_an_older_build_swept_it()
  {
@@ -6689,10 +6692,31 @@ fn an_abandoned_payment_a_chainlock_beat_stays_abandoned_after_a_restart_when_an
 
     let session = reopen(&engine, session);
     let total = balances(&session, id).total;
-    mempool(&engine, &session, id, &payment);
-    instant_lock(&engine, &session, id, &payment);
-    super::own_spend_balance_tests::reconciles_done(&engine, &session);
-    session.hub.settle_rereads();
+    {
+        use platform_wallet::key_wallet_manager::WalletInterface;
+        let manager = session.manager().unwrap();
+        let tx = payment.clone();
+        engine.block_on(async move {
+            let wm = manager.wallet_manager_arc();
+            let mut wm = wm.write().await;
+            let lock = InstantLock {
+                txid: tx.txid(),
+                ..InstantLock::default()
+            };
+            assert!(
+                wm.process_mempool_transaction(&tx, Some(lock))
+                    .await
+                    .is_relevant
+            );
+        });
+    }
+    wait_stored(&session, id, &[payment.txid()]);
+    assert!(
+        coins(&engine, &session, id)
+            .iter()
+            .any(|(o, _)| *o == change),
+        "key-wallet holds the change again"
+    );
     unmark(&session);
 
     let session = reopen(&engine, session);
@@ -6804,25 +6828,25 @@ fn lock_fans_out_after_a_resweep(
         std::iter::from_fn(|| rx.try_recv().ok()).collect()
     });
     assert!(events.iter().any(keep), "{events:?}");
-    let (reached, release) = (
-        Arc::new(std::sync::Barrier::new(2)),
-        Arc::new(std::sync::Barrier::new(2)),
-    );
-    *session.hub.pause_fan_out.lock().unwrap() = Some((Arc::clone(&reached), Arc::clone(&release)));
-    struct Release(Arc<std::sync::Barrier>);
+    let (reached, at_fan_out) = std::sync::mpsc::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    *session.hub.pause_fan_out.lock().unwrap() = Some((reached, resume));
+    struct Release(std::sync::mpsc::Sender<()>);
     impl Drop for Release {
         fn drop(&mut self) {
-            self.0.wait();
+            let _ = self.0.send(());
         }
     }
     std::thread::scope(|scope| {
+        let release = Release(release);
         let heard = scope.spawn(|| {
             for event in events.iter().filter(|e| keep(e)) {
                 session.hub.on_wallet_event(event);
             }
         });
-        reached.wait();
-        let release = Release(release);
+        at_fan_out
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the event reaches its lock's fan-out");
         eventually(
             "a resweep started before the fan-out unlocks the payment",
             || {

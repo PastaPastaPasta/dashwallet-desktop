@@ -973,7 +973,8 @@ pub(crate) struct SessionHub {
     pub(crate) pause_event: Mutex<Option<(Arc<std::sync::Barrier>, Arc<std::sync::Barrier>)>>,
     /// Tests: holds the next lock's fan-out before it reads the histories.
     #[cfg(test)]
-    pub(crate) pause_fan_out: Mutex<Option<(Arc<std::sync::Barrier>, Arc<std::sync::Barrier>)>>,
+    pub(crate) pause_fan_out:
+        Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
 }
 
 #[cfg(test)]
@@ -1682,8 +1683,8 @@ impl SessionHub {
     fn fan_out_lock(&self, lock: &InstantLock, unloaded: &HashSet<WalletId>, verified: bool) {
         #[cfg(test)]
         if let Some((reached, release)) = self.pause_fan_out.lock().unwrap().take() {
-            reached.wait();
-            release.wait();
+            let _ = reached.send(());
+            let _ = release.recv_timeout(std::time::Duration::from_secs(20));
         }
         let mut events = self.lock_events.lock().unwrap_or_else(|p| p.into_inner());
         if events.sealed {

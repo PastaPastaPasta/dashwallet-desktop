@@ -2019,6 +2019,7 @@ impl WalletHistory {
         self.txs.remove(txid);
         self.drops.remove(txid);
         self.defeats.remove(txid);
+        self.defeats_swept.remove(txid);
         self.drop_inputs.remove(txid);
         self.own_outputs.remove(txid);
         self.hidden_registrations.remove(txid);
