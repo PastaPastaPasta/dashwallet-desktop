@@ -32,14 +32,12 @@ async function quote(page: Page, theme: Theme, value = "25.00") {
 }
 
 for (const theme of THEMES) {
-  test(`catalog shows logos and distinguishes an empty merchant from stock (${theme})`, async ({ page }) => {
+  test(`catalog distinguishes an empty merchant from stock (${theme})`, async ({ page }) => {
     await signIn(page, theme);
     const groceries = page.getByRole("button", { name: "Fixture Groceries" });
     const books = page.getByRole("button", { name: "Fixture Books" });
-    for (const merchant of [groceries, books]) {
-      await expect(merchant.locator("img")).toHaveJSProperty("complete", true);
-      await expect.poll(() => merchant.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
-    }
+    await expect(groceries.locator("img")).toHaveCount(0);
+    await expect(books.locator("img")).toHaveCount(0);
     const noStock = page.getByText("This merchant has no US gift cards in stock.");
     await groceries.click();
     await expect(page.getByLabel("Card value (USD)").locator("option[value]:not([disabled])")).toHaveText(["25.00", "50.00", "100.00"]);
