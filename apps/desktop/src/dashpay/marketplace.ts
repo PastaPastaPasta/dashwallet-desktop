@@ -69,21 +69,26 @@ export function useMarketplaceHistory(
 
 /** The caches after a trade. A write patches its row into every name list read so far, in every
  * wallet (a document id is the same name everywhere; "Yours" is worked out per wallet), and marks
- * the lists stale without reading them again (thousands of names, a page at a time). A list read
- * in flight is cancelled first: it would land on the pages it started from and drop the patch; the
- * page reads on from the patched pages, and a list cancelled before its first page reads again. The
- * name's own state and history read again. A refusal (`null`) has no row
- * to patch, so the lists read again to show what Platform holds now. The identity's balance reads
- * again either way. */
+ * the lists stale without reading them again (thousands of names, a page at a time). Reads in
+ * flight are cancelled first, since one would land on the pages it started from and drop the patch:
+ * a page read on from the patched pages, and a list cancelled while reading every page again, or
+ * before its first page (or after it failed), reads again. The name's own state and history read
+ * again. A refusal (`null`) has no row to patch, so the lists read again to show what Platform holds
+ * now. The identity's balance reads again either way. */
 export async function settleTrade(client: QueryClient, walletId: string, name: MarketplaceName | null) {
   const lists = { queryKey: ["marketplace", "search"] };
   if (name) {
+    const rereading = client
+      .getQueryCache()
+      .findAll(lists)
+      .filter((q) => q.state.fetchStatus === "fetching" && q.state.data !== undefined && !q.state.fetchMeta?.fetchMore);
     await client.cancelQueries(lists);
     client.setQueriesData<InfiniteData<MarketplaceName[]>>(lists, (data) =>
       data && { ...data, pages: data.pages.map((page) => page.map((n) => (n.documentId === name.documentId ? name : n))) },
     );
     void client.invalidateQueries({ ...lists, predicate: (q) => q.state.data !== undefined, refetchType: "none" });
     void client.invalidateQueries({ queryKey: marketplaceKeys.all, predicate: (q) => q.queryKey[1] !== "search" || q.state.data === undefined });
+    if (rereading.length > 0) void client.refetchQueries({ ...lists, predicate: (q) => rereading.includes(q) });
   } else {
     void client.invalidateQueries({ queryKey: marketplaceKeys.all });
   }

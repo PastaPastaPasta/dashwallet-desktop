@@ -35,12 +35,13 @@ const PAGES = [
  * list on screen. Counts the reads of each; `hold(page)` keeps the next read of that page waiting. */
 async function world(pagesRead = PAGES.length) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const reads = { list: 0, search: 0, other: 0, history: 0, identities: 0 };
+  const reads = { list: 0, firstPage: 0, search: 0, other: 0, history: 0, identities: 0 };
   const held = new Map<number, Promise<void>>();
   const list = new InfiniteQueryObserver<MarketplaceName[], Error, InfiniteData<MarketplaceName[]>, readonly unknown[], number>(client, {
     queryKey: marketplaceKeys.search(W, ""),
     queryFn: async ({ pageParam }) => {
       reads.list++;
+      if (pageParam === 0) reads.firstPage++;
       await held.get(pageParam);
       return PAGES[pageParam];
     },
@@ -164,6 +165,20 @@ describe("settleTrade", () => {
     expect(w.rows("pi")).toEqual([name("pizza", "4000", ME)]);
     expect(w.reads.list).toBe(w.before.list);
     off();
+    w.close();
+  });
+
+  it("reads every page again when a full re-read was in flight during the trade", async () => {
+    const w = await world();
+    const release = w.hold(0);
+    void w.list.refetch();
+    await until(() => w.reads.list === w.before.list + 1);
+    await settleTrade(w.client, W, name("coffee", null, ME));
+    release();
+    // The cancelled read was dropped; the list starts its re-read over rather than keep its old pages.
+    await until(() => w.reads.firstPage === w.before.firstPage + 2 && !w.list.getCurrentResult().isFetching);
+    expect(w.list.getCurrentResult().isSuccess).toBe(true);
+    expect(w.rows("").length).toBe(6);
     w.close();
   });
 
