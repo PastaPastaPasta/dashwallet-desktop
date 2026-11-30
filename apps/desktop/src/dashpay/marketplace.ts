@@ -6,9 +6,8 @@ import type { MarketplaceName } from "../api/generated/MarketplaceName";
 import { keys, useBackend } from "../api/queries";
 import { useDebounced } from "../app/useDebounced";
 import { GrantModel } from "../tools/grant";
+import { PAGE_SIZE } from "./marketplaceList";
 import { MarketplaceTrade } from "./marketplaceTrade";
-
-const PAGE_SIZE = 25;
 
 export const marketplaceKeys = {
   all: ["marketplace"] as const,
@@ -22,10 +21,11 @@ export const marketplaceKeys = {
 
 const STALE_MS = 20_000;
 
+/** Names in label order that start with `prefix`, read a page at a time, and the settled prefix they are for. */
 export function useMarketplaceSearch(walletId: string, prefix: string) {
   const b = useBackend();
-  const settled = useDebounced(prefix, 300);
-  return useInfiniteQuery({
+  const settled = useDebounced(prefix.trim(), 300);
+  const read = useInfiniteQuery({
     queryKey: marketplaceKeys.search(walletId, settled),
     queryFn: ({ pageParam }) =>
       b.searchMarketplaceNames(walletId, settled, PAGE_SIZE, pageParam ?? null),
@@ -36,6 +36,7 @@ export function useMarketplaceSearch(walletId: string, prefix: string) {
         : undefined,
     staleTime: STALE_MS,
   });
+  return { read, query: settled };
 }
 
 export function useMarketplaceNameState(
