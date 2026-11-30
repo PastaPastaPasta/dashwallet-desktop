@@ -11,8 +11,10 @@ these allow it:
    The stable updater private key lives **only** with the release signer locally (never in CI); `ci/release/sign-updater.sh`
    signs the final Linux AppImage, signed Windows installer, and signed macOS `.app.tar.gz` with
    `pnpm tauri signer sign --app-version <VERSION>` to produce `latest.json` ([`SIGNING.md`](SIGNING.md)).
-   Every other build (main, pull requests, rc, dry runs, dev, local) has no feed: no updater plugin at all, and
-   Settings ▸ About says that this build does not update itself and links to the releases page.
+   A release candidate (`vX.Y.Z-rc.N`, and its rehearsal `vX.Y.Z-signcheck.N`) built by `release.yml` embeds the
+   candidate feed instead ([the release-candidate track](#the-release-candidate-track)). Every other build (main,
+   pull requests, dry runs, dev, local) has no feed: no updater plugin at all, and Settings ▸ About says that this
+   build does not update itself and links to the releases page.
 2. **The install.** A Flatpak is updated by Flatpak, and a .deb or .rpm by the system's package manager. A macOS app
    run from the disk image or from a translocated path cannot replace itself: Settings asks the user to move it to
    Applications first. Any app under `/Volumes/` counts as the disk image, so one installed on a writable external
@@ -20,7 +22,8 @@ these allow it:
    macOS app in a writable folder update themselves.
 3. **The user.** Settings ▸ About ▸ Updates has "Check for updates automatically", off by default, and a "Check for
    updates" button. Nothing is fetched until the user turns the setting on (which checks once then) or presses the
-   button.
+   button. On a release candidate it also has "Get release candidates", off by default, and the card always says
+   which track checks read.
 
 A found update is only shown, with its version and **Release notes**, which opens that release's page
 (`…/releases/tag/vX.Y.Z` on this repository). It is downloaded, its signature checked and installed when the user
@@ -40,8 +43,11 @@ What is checked (`rust/crates/dw-app/src/updates.rs`):
 - The signature, against the public key built into the app. Each artifact is signed by the Tauri CLI, and the
   signature names the version it was signed for (`requireSignedVersion`). A feed that pairs a newer version number
   with an older signed build is refused, and so is a signature that names no version.
-- Only a stable version newer than the running one is offered. A pre-release or an older version is not, and nothing
-  can downgrade the app.
+- Only a stable version newer than the running one is offered; on the release-candidate track, a release candidate
+  `X.Y.Z-rc.N` newer than the running one too. Any other pre-release, a version with build metadata, or an older or
+  equal version is not, and nothing can downgrade the app. The running version is the version `release.yml` stamped
+  into the build (`1.0.0-rc.6`) when it has the app's `X.Y.Z`: a candidate's bundles all say `X.Y.Z`, so comparing
+  with the bundle's version would never offer it the next candidate, nor `X.Y.Z` itself.
 - The feed is `https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/latest.json`. GitHub's
   "latest" is the newest full release, never a pre-release. `ci/github/release-feed.sh` writes `latest.json` for
   `vX.Y.Z` tags only, and `release-publish.sh` refuses one anywhere else. When the feed answers 404 (the Latest release
@@ -74,10 +80,55 @@ What is checked (`rust/crates/dw-app/src/updates.rs`):
 - Final stable tags (`vX.Y.Z`) fail closed automatically: `release.yml` holds back unsigned binaries and
   `release-publish.sh` refuses any final `vX.Y.Z` release missing verified attached signatures (`SHA256SUMS.asc`,
   `latest.json` + `.app.tar.gz`, and `signed-manifest.json` with all 11 hashes and pinned identities) unless
-  `DW_ALLOW_UNSIGNED_STABLE=1` is explicitly set. Release candidates (`vX.Y.Z-rc.N`) never require signing and
-  never publish `latest.json`.
+  `DW_ALLOW_UNSIGNED_STABLE=1` is explicitly set. Release candidates (`vX.Y.Z-rc.N`) never require the stable
+  signing and never touch the stable feed; their own feed is signed by a different key, below.
 
 Copies installed before the first signed release have no updater: their users install that release by hand once.
+
+## The release-candidate track
+
+Testers can follow the release candidates from inside the app. The track has its own feed and its own key, so
+nothing signed for a candidate can reach a copy that did not ask for candidates, and the stable key never leaves
+the release signer.
+
+- **The key.** A minisign key pair of its own, key ID `62E35E5FD661FA21`. Its public key is pinned in
+  `rust/crates/dw-app/dashpay-desktop-rc-updater.pub`; it is not the stable key (`ED322B963B527B21` in
+  `tauri.conf.json`) nor the dead `7A4629E8E5438F3C`. `tauri-build.sh`, `sign-rc-feed.sh` and `release-publish.sh`
+  each refuse a pinned candidate key that is the stable one (`verify-minisign.py --distinct-from-tauri`), and the app
+  turns every feed off if the stable key it was built with equals the candidate key. The private key and its password
+  are the `release-signing` environment's secrets `DASHPAY_DESKTOP_RC_UPDATER_KEY` and
+  `DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD`, and are kept in the owner's secret store
+  (`dashpay-desktop-rc-updater-key`, `dashpay-desktop-rc-updater-key-password`). Nowhere else.
+- **The build.** On a candidate tag whose macOS dmg CI signs (`decide`'s `rc_feed`), `release.yml` passes
+  `DW_RC_UPDATER=1` to `tauri-build.sh`, which merges `rust/crates/dw-app/tauri.candidate.conf.json`: the candidate
+  feed as the only endpoint, with no private key in the build. The app sees from that endpoint that it is a
+  candidate, and verifies whatever the track serves with the pinned candidate key, never with the stable one.
+  `gh variable set DW_RC_UPDATER --body 0 --repo PastaPastaPasta/dashwallet-desktop` turns this off: candidates are
+  built without a feed again.
+- **The choice.** A candidate's Settings ▸ About ▸ Updates has "Get release candidates", off by default and saved
+  in the UI settings (`updateChannel`, `stable` unless set). While it is off the candidate checks nothing: its build
+  has no stable feed, so the card says so and links to the releases page. Turned on, checks read the candidate feed.
+  Turned off again, the found candidate is dropped and nothing older is offered: the copy stays on its candidate
+  until the user installs the stable release by hand. A stable build ignores the choice: it reads only the stable
+  feed, with only the stable key. The choice can't change while an update downloads or installs.
+- **The feed.** `https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/dashpay-desktop-rc-feed/latest.json`
+  (`CANDIDATE_FEED_URL` in `updates.rs`): the only asset of the prerelease `dashpay-desktop-rc-feed`, which is never
+  Latest, so the stable feed (`/releases/latest/`) can never serve it. Its `latest.json` names the newest candidate,
+  and its URLs are that candidate's own release assets: the AppImage, the NSIS installer and the notarized macOS
+  app archive (`dashpay-desktop-X.Y.Z-rc.N-macos-universal.app.tar.gz`, packed by `ci/release/pack-notarized-app.sh`
+  from the signed, stapled dmg). The Flatpak and the .deb don't update themselves on any track.
+- **The signing job.** `release.yml`'s `dashpay-desktop-rc-feed` job, in the `release-signing` environment, builds
+  nothing and installs nothing, like `macos-sign`: it downloads the Linux and Windows `dist` artifacts and the
+  notarized app archive, and `ci/release/sign-rc-feed.sh` signs each with the candidate key (Python 3 standard
+  library only, `ci/release/minisign-sign.py`; each signature names the version, `requireSignedVersion`), writes
+  `latest.json` and verifies it against the pinned public key. The key is in the environment of that one step only.
+- **Publishing.** `release-publish.sh` verifies the feed again against the pinned candidate key and the candidate's
+  exact asset URLs, adds `latest.json` and the app archive to the candidate's release (10 assets), then points the
+  rolling `dashpay-desktop-rc-feed` release at it: only when its version is newer than the one there, so a re-run of
+  an older tag never moves the track back. A candidate signed on the detached path (`DW_SIGN_RC=1`), a signed
+  dispatch and a rehearsal publish no feed.
+- **Later.** Moving testers from the candidate track to the stable release automatically needs the stable feed in
+  1.0; until then a candidate installs 1.0 by hand.
 
 ## Trying it locally
 

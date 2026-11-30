@@ -3949,18 +3949,22 @@ export function ctxGiftCardBroadcast(orderId: string, draft: number, prepared: n
 }
 
 /**
- * Whether this copy can update itself, and where this run is in
- * finding and installing an update. Fetches nothing.
+ * Whether this copy can update itself, on which track, and where this
+ * run is in finding and installing an update. Fetches nothing.
  */
 export function updateStatus(): Promise<UpdateStatus> {
   return invoke<UpdateStatus>("update_status");
 }
 
 /**
- * Asks the stable feed for a newer release, for at most 30 s: the
- * user's "Check for updates", or the automatic check they turned on.
- * The request carries no wallet data and no identifier.
- * `app.updates_unavailable` when this copy cannot update itself,
+ * Asks the feed of the user's track for a newer release, for at most
+ * 30 s: the user's "Check for updates", or the automatic check they
+ * turned on. The stable track reads the stable feed with the stable
+ * key; the candidate track, which the user opted in to, the candidate
+ * feed with the candidate key. The request carries no wallet data and
+ * no identifier.
+ * `app.updates_unavailable` when this copy cannot update itself from
+ * that track,
  * `app.update_not_published` when the Latest release has no feed,
  * `app.update_check` when the feed cannot be reached or read (the
  * status stays as it was). While an install is under way it fetches
@@ -3980,7 +3984,8 @@ export function checkForUpdate(): Promise<UpdateStatus> {
  * `app.update_busy` while something runs that it would cut
  * ([`refuse_while_busy`]), at the click and again once the download is
  * done: then the download is kept and the phase is `downloaded`.
- * `app.update_state` when `version` is not the one on offer;
+ * `app.update_state` when `version` is not the one on offer on the
+ * user's track;
  * `app.update_signature` when the signature does not verify (nothing
  * is installed); `app.update_download` or `app.update_install`
  * otherwise.

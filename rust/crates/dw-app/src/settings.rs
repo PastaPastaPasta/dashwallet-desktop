@@ -14,6 +14,12 @@ use ts_rs::TS;
 use crate::api::units::DisplayUnit;
 use crate::dto::ThemeName;
 use crate::error::{AppError, EngineCode};
+use crate::updates::UpdateChannel;
+
+fn lenient_channel<'de, D: serde::Deserializer<'de>>(d: D) -> Result<UpdateChannel, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(UpdateChannel::deserialize(value).unwrap_or_default())
+}
 
 /// The settings file's name in the data root.
 pub const FILE: &str = "settings.json";
@@ -65,6 +71,12 @@ pub struct UiSettings {
     /// Settings ▸ About ▸ Check for updates automatically (PK-03): off until
     /// the user turns it on; only a copy that can update itself checks.
     pub check_updates_automatically: bool,
+    /// Settings ▸ About ▸ Get release candidates: the candidate update track,
+    /// off (stable) until the user turns it on. A build that does not read
+    /// the candidate feed stays on the stable track whatever this says; a
+    /// value this build doesn't know reads as stable.
+    #[serde(deserialize_with = "lenient_channel")]
+    pub update_channel: UpdateChannel,
     /// Networks on which the user enabled experimental gift cards.
     pub gift_cards_networks: Vec<String>,
     /// Networks on which the user enabled experimental CTX gift cards.
@@ -87,6 +99,7 @@ impl Default for UiSettings {
             pre_release_notice_dismissed: false,
             language: None,
             check_updates_automatically: false,
+            update_channel: UpdateChannel::Stable,
             gift_cards_networks: Vec::new(),
             ctx_gift_cards_networks: Vec::new(),
         }
@@ -288,6 +301,7 @@ mod tests {
             pre_release_notice_dismissed: true,
             language: Some("pt-BR".into()),
             check_updates_automatically: true,
+            update_channel: UpdateChannel::Candidate,
             gift_cards_networks: vec!["mainnet".into()],
             ctx_gift_cards_networks: vec!["mainnet".into()],
         };
@@ -373,6 +387,28 @@ mod tests {
         assert!(!UiSettings::default().check_updates_automatically);
         std::fs::write(path(dir.path()), r#"{"unit":"duffs"}"#).unwrap();
         assert!(!read(dir.path()).check_updates_automatically);
+    }
+
+    #[test]
+    fn release_candidates_are_off_until_turned_on() {
+        let dir = root();
+        assert_eq!(UiSettings::default().update_channel, UpdateChannel::Stable);
+        std::fs::write(path(dir.path()), r#"{"unit":"duffs"}"#).unwrap();
+        assert_eq!(read(dir.path()).update_channel, UpdateChannel::Stable);
+        for (text, channel) in [
+            (r#"{"updateChannel":"candidate"}"#, UpdateChannel::Candidate),
+            (r#"{"updateChannel":"stable"}"#, UpdateChannel::Stable),
+            (r#"{"updateChannel":"nightly"}"#, UpdateChannel::Stable),
+            (
+                r#"{"updateChannel":7,"unit":"duffs"}"#,
+                UpdateChannel::Stable,
+            ),
+        ] {
+            std::fs::write(path(dir.path()), text).unwrap();
+            assert_eq!(read(dir.path()).update_channel, channel, "{text}");
+        }
+        std::fs::write(path(dir.path()), r#"{"updateChannel":7,"unit":"duffs"}"#).unwrap();
+        assert_eq!(read(dir.path()).unit, DisplayUnit::Duffs);
     }
 
     #[test]

@@ -24,6 +24,13 @@ there is no `SHA256SUMS.asc`, and the candidate publishes its 8 assets at once.
   The signed dmg is the run's `dist-macos` artifact. Delete the tag afterwards.
 - Check a download: `spctl -a -vv --type execute "/Applications/DashPay Desktop.app"` says
   `source=Notarized Developer ID`, and its `origin=` names the Developer ID Application identity of team `44RJ69WHFF`.
+- The candidate is also an update for testers who turned on "Get release candidates": `macos-sign` packs the notarized
+  app into `dashpay-desktop-X.Y.Z-rc.N-macos-universal.app.tar.gz`, the `dashpay-desktop-rc-feed` job signs it, the
+  AppImage and the NSIS installer with CI's candidate updater key (`release-signing` secrets
+  `DASHPAY_DESKTOP_RC_UPDATER_KEY` and `DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD`, key ID `62E35E5FD661FA21`, never the
+  stable key), and the release gets `latest.json` and the app archive too: 10 assets. The rolling
+  `dashpay-desktop-rc-feed` prerelease then serves the newest candidate. `gh variable set DW_RC_UPDATER --body 0` turns
+  it off. See [`updater.md`](updater.md#the-release-candidate-track).
 
 The rest of this file is the detached path, which also signs the Windows installer and `SHA256SUMS`.
 
@@ -110,12 +117,13 @@ A signed candidate is a prerelease, never Latest, with 9 assets, all attested by
 The Linux bundles get no signature file of their own, as in Dash Core: one `SHA256SUMS.asc` covers them through
 their hashes in `SHA256SUMS`. The publish flow accepts exactly these 9 files and refuses any other.
 
-**No updater feed (`latest.json`) for a candidate, and no minisign step.** `ci/release/sign-updater.sh` refuses a
-candidate version. There are three reasons:
+**No updater feed (`latest.json`) for a candidate signed on this path, and no minisign step.**
+`ci/release/sign-updater.sh` refuses a candidate version, and `release-publish.sh` refuses a candidate feed with
+`DW_SIGN_RC=1` (the candidate track is fed only by CI's candidate key, first section). There are three reasons:
 
-1. A candidate is a prerelease and never Latest. The app reads the feed from `/releases/latest/download/latest.json`,
-   so a candidate's feed would never be served.
-2. Candidate builds embed no updater endpoint: `DW_ENABLE_UPDATER=1` is passed only for a signed stable tag, and
+1. A candidate is a prerelease and never Latest. The stable app reads the feed from
+   `/releases/latest/download/latest.json`, so a candidate's feed would never be served there.
+2. The stable feed's endpoint is passed only for a signed stable tag (`DW_ENABLE_UPDATER=1`), and
    `plugins.updater.endpoints` is `[]` in `tauri.conf.json`.
 3. `plugins.updater.pubkey` in `tauri.conf.json` is still the retired CI key `ED322B963B527B21`, which must never
    sign a feed. Rotating it to the offline stable updater key is a 1.0 blocker ([`SIGNING.md`](SIGNING.md) item 6),

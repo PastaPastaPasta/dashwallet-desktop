@@ -1,8 +1,8 @@
 # Release artifacts and continuous delivery (0.1: RELEASE-PLAN §1, PK-01/PK-02, DEC-1058;
 # 1.0 detached-sigs model: docs/release/SIGNING.md).
 #
-# The build jobs hold no signing secret. Only macos-sign, on release candidates, reaches CI's Apple
-# credentials (the `release-signing` environment) and builds nothing. Every trigger but a pull request builds
+# The build jobs hold no signing secret. Only macos-sign and dashpay-desktop-rc-feed, on release candidates,
+# reach CI's keys (the `release-signing` environment): Apple's, and the candidate updater key. Both build nothing. Every trigger but a pull request builds
 # the unsigned Tauri app in release mode, without the `selftest` feature, one job per OS:
 #   macos    a universal .dmg (aarch64 + x86_64), ad-hoc signed ("-"); on stable vX.Y.Z tags also
 #            packs dashpay-desktop-<version>-macos-unsigned.tar.gz for local detached signing;
@@ -32,9 +32,10 @@
 # ci/github/release-publish-test.sh tests it on every run):
 #   push to main              no longer starts a run (tags, the schedule and dispatches only), so the
 #                             per-merge dev prereleases and `continuous` stop; the publish logic for them stays;
-#   push of a tag vX.Y.Z-rc.N that candidate's prerelease (8 assets, never Latest, no .asc): the macOS .dmg is
-#                             signed with CI's Developer ID, notarized and stapled (macos-sign); Windows and
-#                             Linux stay keyless;
+#   push of a tag vX.Y.Z-rc.N that candidate's prerelease (never Latest, no .asc): the macOS .dmg is signed with
+#                             CI's Developer ID, notarized and stapled (macos-sign); Windows and Linux stay
+#                             keyless. 8 assets, plus latest.json and the notarized .app.tar.gz (10) with the
+#                             candidate update feed, which also moves dashpay-desktop-rc-feed;
 #   push of a tag vX.Y.Z      fails closed by default: attests the unsigned build artifacts and waits
 #                             for local detached signing + release-publish-signed.yml (docs/release/SIGNING.md);
 #                             publishes the 8 unsigned assets only when DW_ALLOW_UNSIGNED_STABLE=1 is set
@@ -58,6 +59,14 @@
 # macos-sign job, in the `release-signing` environment, signs it and uploads dist-macos for checksums. It builds
 # nothing, so no dependency's build code runs beside the Apple credentials. A tag vX.Y.Z-signcheck.N on a commit
 # of main rehearses it and publishes nothing.
+#
+# Those candidates also get the candidate update feed (decide: rc_feed; DW_RC_UPDATER=0 turns it off;
+# docs/release/updater.md): the build jobs pass DW_RC_UPDATER=1 to ci/github/tauri-build.sh, which embeds the
+# candidate feed URL (the app pins the candidate public key); macos-sign packs the notarized app into
+# dashpay-desktop-<version>-macos-universal.app.tar.gz; and dashpay-desktop-rc-feed, in `release-signing`, signs it,
+# the AppImage and the NSIS installer with CI's candidate updater key into latest.json. The candidate's release
+# then carries those two files as well (10 assets), and latest.json also becomes the asset of the rolling prerelease
+# dashpay-desktop-rc-feed, the URL the app reads once the user turns on "Get release candidates".
 #
 # Permissions: the workflow has `contents: read`. Only the `publish` job has write permissions
 # (contents, id-token, attestations). It runs only when a read-only `decide` job says so (a push to
@@ -171,6 +180,7 @@ jobs:
       signed_stable: ${{ steps.kind.outputs.signed_stable }}
       detached: ${{ steps.kind.outputs.detached }}
       sign_macos: ${{ steps.kind.outputs.sign_macos }}
+      rc_feed: ${{ steps.kind.outputs.rc_feed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -183,6 +193,7 @@ jobs:
           DW_SIGNING_REQUIRED: ${{ vars.DW_SIGNING_REQUIRED }}
           DW_SIGN_RC: ${{ vars.DW_SIGN_RC }}
           DW_RC_MACOS_SIGNING: ${{ vars.DW_RC_MACOS_SIGNING }}
+          DW_RC_UPDATER: ${{ vars.DW_RC_UPDATER }}
         run: ci/github/release-decide.sh
 
   macos:
@@ -228,6 +239,7 @@ jobs:
         env:
           DW_BUILD_VERSION: ${{ env.VERSION }}
           DW_ENABLE_UPDATER: ${{ needs.decide.outputs.signed_stable == 'true' && '1' || '0' }}
+          DW_RC_UPDATER: ${{ needs.decide.outputs.rc_feed == 'true' && '1' || '0' }}
         run: ../../ci/github/tauri-build.sh --target universal-apple-darwin --bundles dmg
       - name: Stage the dmg
         run: |
@@ -319,6 +331,18 @@ jobs:
       - name: Remove the keychain and the API key
         if: always()
         run: ci/release/ci-signing-keys.sh cleanup
+      # The candidate update feed's macOS archive: the notarized, stapled app out of the signed dmg.
+      - name: Pack the notarized app for the candidate update feed
+        if: ${{ needs.decide.outputs.rc_feed == 'true' }}
+        run: |
+          ci/release/pack-notarized-app.sh "$RUNNER_TEMP/dist/dashpay-desktop-$VERSION-macos-universal.dmg" \
+            "$RUNNER_TEMP/rc-feed-macos/dashpay-desktop-$VERSION-macos-universal.app.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ needs.decide.outputs.rc_feed == 'true' }}
+        with:
+          name: dashpay-desktop-rc-feed-macos
+          path: ${{ runner.temp }}/rc-feed-macos/
+          if-no-files-found: error
       # The hardened runtime is new to this app: launch the signed app as a user gets it, out of the signed dmg.
       - name: Launch the signed app and take a screenshot
         env:
@@ -343,6 +367,48 @@ jobs:
           name: launch-macos-signed
           path: ${{ runner.temp }}/launch/
           if-no-files-found: warn
+
+  # Release candidates (decide: rc_feed): writes the candidate's update feed and signs it with CI's candidate updater
+  # key (docs/release/updater.md). The only job that sees that key; like macos-sign it builds nothing and installs no
+  # dependency (Bash, jq and the Python 3 standard library). The AppImage and the installer are the very files the
+  # candidate's release publishes; the macOS archive is macos-sign's notarized app.
+  dashpay-desktop-rc-feed:
+    name: DashPay Desktop candidate update feed (signed with CI's candidate updater key)
+    needs: [decide, macos-sign, windows, linux]
+    if: ${{ needs.decide.outputs.rc_feed == 'true' && github.event_name == 'push' }}
+    environment: release-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/github/release-version.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-linux
+          path: ${{ runner.temp }}/dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-windows
+          path: ${{ runner.temp }}/dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dashpay-desktop-rc-feed-macos
+          path: ${{ runner.temp }}/rc-feed-macos
+      - name: Write latest.json and sign it with the candidate updater key
+        env:
+          DASHPAY_DESKTOP_RC_UPDATER_KEY: ${{ secrets.DASHPAY_DESKTOP_RC_UPDATER_KEY }}
+          DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD: ${{ secrets.DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD }}
+        run: |
+          ci/release/sign-rc-feed.sh --version "$VERSION" --dist-dir "$RUNNER_TEMP/dist" \
+            --mac-archive "$RUNNER_TEMP/rc-feed-macos/dashpay-desktop-$VERSION-macos-universal.app.tar.gz" \
+            --out-dir "$RUNNER_TEMP/rc-feed" --repo "$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dashpay-desktop-rc-feed-v${{ env.VERSION }}
+          path: ${{ runner.temp }}/rc-feed/
+          if-no-files-found: error
 
   windows:
     name: Windows NSIS .exe
@@ -387,6 +453,7 @@ jobs:
         env:
           DW_BUILD_VERSION: ${{ env.VERSION }}
           DW_ENABLE_UPDATER: ${{ needs.decide.outputs.signed_stable == 'true' && '1' || '0' }}
+          DW_RC_UPDATER: ${{ needs.decide.outputs.rc_feed == 'true' && '1' || '0' }}
         run: ../../ci/github/tauri-build.sh --bundles nsis
       - name: Stage the installer
         run: |
@@ -477,6 +544,7 @@ jobs:
         env:
           DW_BUILD_VERSION: ${{ env.VERSION }}
           DW_ENABLE_UPDATER: ${{ needs.decide.outputs.signed_stable == 'true' && '1' || '0' }}
+          DW_RC_UPDATER: ${{ needs.decide.outputs.rc_feed == 'true' && '1' || '0' }}
         run: ../../ci/github/tauri-build.sh --bundles appimage,deb
       # The engine reads DW_BUILD_VERSION at compile time to decide the test-build warning; a lost
       # stamp would make every release warn. A dev or rc VERSION is unique to the run, so this
@@ -661,11 +729,11 @@ jobs:
   # The only job with write permissions. Reached by a push to main or to a v* tag only.
   publish:
     name: Publish (releases, continuous, attestations)
-    needs: [decide, checksums, script-tests]
+    needs: [decide, checksums, script-tests, dashpay-desktop-rc-feed]
     # Two independent conditions: the trigger, and the decide job's verdict. The status checks are explicit
-    # because macos-sign, an ancestor, is skipped on every run but a signed candidate, and a skipped ancestor
-    # skips a job whose `if` has no status function.
-    if: ${{ !cancelled() && !failure() && needs.checksums.result == 'success' && needs.script-tests.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && needs.decide.outputs.publish == 'true' }}
+    # because macos-sign and dashpay-desktop-rc-feed are skipped on every run but a signed candidate, and a skipped
+    # ancestor skips a job whose `if` has no status function.
+    if: ${{ !cancelled() && !failure() && needs.checksums.result == 'success' && needs.script-tests.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && needs.decide.outputs.publish == 'true' && (needs.decide.outputs.rc_feed != 'true' || needs.dashpay-desktop-rc-feed.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -690,6 +758,13 @@ jobs:
         with:
           name: unsigned-signing-inputs-v${{ env.VERSION }}
           path: ${{ runner.temp }}/unsigned-macos
+      # The candidate's update feed: release-publish.sh verifies it against the pinned candidate key, adds it to the
+      # candidate's release and moves dashpay-desktop-rc-feed to it.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ needs.decide.outputs.rc_feed == 'true' }}
+        with:
+          name: dashpay-desktop-rc-feed-v${{ env.VERSION }}
+          path: ${{ runner.temp }}/feed
       # Decision 1 (fail closed): final stable tags vX.Y.Z always attest unsigned build inputs and
       # wait for detached signatures unless repository variable DW_ALLOW_UNSIGNED_STABLE=1 is
       # explicitly set (and DW_SIGNING_REQUIRED=1 is not set). That signed-vs-unsigned decision is
@@ -713,6 +788,7 @@ jobs:
         if: ${{ env.WAIT_FOR_SIGS != '1' }}
         env:
           DIST: ${{ runner.temp }}/release
+          FEED: ${{ runner.temp }}/feed
           DW_ALLOW_UNSIGNED_STABLE: ${{ vars.DW_ALLOW_UNSIGNED_STABLE }}
           DW_SIGNING_REQUIRED: ${{ vars.DW_SIGNING_REQUIRED }}
           DW_UPDATER_REQUIRED: ${{ vars.DW_UPDATER_REQUIRED }}
@@ -730,6 +806,7 @@ jobs:
         if: ${{ env.WAIT_FOR_SIGS != '1' && env.SKIP != '1' }}
         env:
           DIST: ${{ runner.temp }}/release
+          FEED: ${{ runner.temp }}/feed
           DW_ALLOW_UNSIGNED_STABLE: ${{ vars.DW_ALLOW_UNSIGNED_STABLE }}
           DW_SIGNING_REQUIRED: ${{ vars.DW_SIGNING_REQUIRED }}
           DW_UPDATER_REQUIRED: ${{ vars.DW_UPDATER_REQUIRED }}

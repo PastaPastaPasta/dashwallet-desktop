@@ -37,6 +37,7 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
   preReleaseNoticeDismissed: true,
   language: null,
   checkUpdatesAutomatically: false,
+  updateChannel: "stable",
   giftCardsNetworks: [],
   ctxGiftCardsNetworks: [],
 };

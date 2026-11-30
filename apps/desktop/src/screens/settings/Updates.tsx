@@ -3,7 +3,7 @@ import { useBackend } from "../../api/queries";
 import { DashButton, DashLogo } from "../../components/basics";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { installClosesApp, unavailableText, updatesModel, type UpdatesModel, type UpdatesView } from "../../settings/updates";
+import { channelLocked, channelText, installClosesApp, unavailableText, updatesModel, type UpdatesModel, type UpdatesView } from "../../settings/updates";
 import { useSavePrefs } from "./General";
 import { Hint, Problem, SettingsCard } from "./parts";
 
@@ -12,17 +12,58 @@ export function UpdatesCard() {
   const model = useModel(updatesModel(useBackend()));
   const { prefs, save, problem: notSaved } = useSavePrefs();
   const hint = useId();
+  const candidatesHint = useId();
   useEffect(() => void model.load(), [model]);
   const view = model.view;
+  const status = model.status;
 
   const turn = async (on: boolean) => {
     if ((await save({ checkUpdatesAutomatically: on })) && on) await model.check();
   };
+  // The track decides the feed and the key: dw-app reads the saved choice, so the status is read again.
+  const choose = async (candidates: boolean) => {
+    if (await save({ updateChannel: candidates ? "candidate" : "stable" })) await model.load();
+  };
+
+  const track = status && (view.kind !== "unavailable" || view.reason === "noStableFeed") && (
+    <>
+      {status.candidates && (
+        <>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              data-testid="settings-updates-candidates"
+              checked={prefs.updateChannel === "candidate"}
+              disabled={channelLocked(view, model.busy)}
+              aria-describedby={candidatesHint}
+              onChange={(e) => void choose(e.target.checked)}
+            />
+            {t("settings.updates.candidates")}
+          </label>
+          <Hint id={candidatesHint}>{t("settings.updates.candidatesHint")}</Hint>
+        </>
+      )}
+      <p className="field-hint" data-testid={`settings-updates-channel-${status.channel}`}>
+        {channelText(status.channel)}
+      </p>
+    </>
+  );
 
   const problem = model.problem ?? notSaved;
   return (
     <SettingsCard title={t("settings.updates.title")} testId="settings-updates">
-      {view.kind === "unavailable" ? (
+      {view.kind === "unavailable" && view.reason === "noStableFeed" ? (
+        <>
+          {track}
+          <div className="settings-row" data-testid="settings-updates-unavailable-noStableFeed">
+            <Hint>{unavailableText(view.reason)}</Hint>
+            <DashButton variant="plainBlue" size="small" data-testid="settings-updates-releases" onClick={() => void model.openReleases()}>
+              {t("settings.updates.releasesPage")}
+            </DashButton>
+          </div>
+          <Problem text={problem} testId="settings-updates-problem" />
+        </>
+      ) : view.kind === "unavailable" ? (
         <div className="settings-row" data-testid={`settings-updates-unavailable-${view.reason}`}>
           <Hint>{unavailableText(view.reason)}</Hint>
           {view.reason !== "flatpak" && (
@@ -44,6 +85,7 @@ export function UpdatesCard() {
             {t("settings.updates.auto")}
           </label>
           <Hint id={hint}>{t("settings.updates.autoHint")}</Hint>
+          {track}
           {(view.kind === "idle" || view.kind === "checking" || view.kind === "upToDate" || view.kind === "found") && (
             <div className="settings-row">
               <DashButton variant="tintedBlue" size="small" data-testid="settings-updates-check" disabled={model.busy} onClick={() => void model.check()}>

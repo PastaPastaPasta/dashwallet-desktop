@@ -22,10 +22,9 @@ import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome
 import type { ShellCommand } from "../api/generated/ShellCommand";
 import type { ThemeName } from "../api/generated/ThemeName";
 import type { NetworkKind } from "../api/generated/NetworkKind";
-import type { UpdateAvailability } from "../api/generated/UpdateAvailability";
 import type { UpdatePhase } from "../api/generated/UpdatePhase";
 import { NOT_PRIVATE_REASONS, type NotPrivateReason } from "../api/storeOpen";
-import { startingPhase, UPDATE_FAULTS, type UpdateFault } from "./updates";
+import { startingPhase, UPDATE_FAULTS, type UpdateFault, type UpdatesWorld } from "./updates";
 import {
   isErrorClass,
   notPrivateFailure,
@@ -74,9 +73,13 @@ export interface FixtureOptions {
   savedLanguage?: string;
   /** This copy's update availability (`updates=<availability>`, PK-03); with `update=<version>`, the
    * version the stable feed serves, `updatePhase=<kind>` the phase it starts in and
-   * `updateFault=<fault>` what goes wrong next. */
-  updates?: UpdateAvailability;
+   * `updateFault=<fault>` what goes wrong next. `updateCandidate=<version>` makes the build a release
+   * candidate (`<appVersion>-rc.1`) that reads the candidate feed only, which serves `<version>`;
+   * `updateTrack=candidate` saves the choice of release candidates. */
+  updates?: UpdatesWorld["availability"];
   updateServes?: string;
+  updateCandidate?: string;
+  updateTrack?: "stable" | "candidate";
   updatePhase?: UpdatePhase["kind"];
   updateFault?: UpdateFault;
   /** `openRefused=<screen>`: `open_network` refuses the wallet data with one of `screen_for`'s screens
@@ -151,7 +154,7 @@ const notImplemented = (call: string): AppError => ({
   data: { kind: "call", call },
 });
 
-const UPDATE_AVAILABILITIES: UpdateAvailability[] = ["available", "notInThisBuild", "flatpak", "packageManager", "notInstalled", "moveToApplications"];
+const UPDATE_AVAILABILITIES: UpdatesWorld["availability"][] = ["available", "notInThisBuild", "flatpak", "packageManager", "notInstalled", "moveToApplications"];
 const UPDATE_PHASES: UpdatePhase["kind"][] = ["idle", "checking", "upToDate", "found", "downloaded", "downloading", "installing", "installed", "restartRequired"];
 
 function oneOf<T extends string>(p: URLSearchParams, name: string, allowed: readonly T[]): T | undefined {
@@ -198,7 +201,17 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   if (opts.language) world.settings.ui = { ...world.settings.ui, language: opts.language };
   if (opts.updates) world.updates.availability = opts.updates;
   if (opts.updateServes) world.updates.serves = opts.updateServes;
-  if (opts.updatePhase) world.updates.phase = startingPhase(opts.updatePhase, world.updates.serves ?? "0.0.0");
+  if (opts.updateCandidate) {
+    world.updates.feeds = { stable: false, candidate: true };
+    world.updates.servesCandidate = opts.updateCandidate;
+    world.launch.buildVersion = `${world.launch.appVersion}-rc.1`;
+  }
+  if (opts.updateTrack) world.settings.ui = { ...world.settings.ui, updateChannel: opts.updateTrack };
+  if (opts.updatePhase) {
+    const onCandidates = world.updates.feeds.candidate && world.settings.ui.updateChannel === "candidate";
+    world.updates.phaseChannel = onCandidates ? "candidate" : "stable";
+    world.updates.phase = startingPhase(opts.updatePhase, (onCandidates ? world.updates.servesCandidate : world.updates.serves) ?? "0.0.0");
+  }
   if (opts.updateFault) world.updates.fault = opts.updateFault;
   if (opts.network) {
     world.launch.network = { kind: opts.network, dirName: opts.network, unitName: opts.network === "mainnet" ? "DASH" : "tDASH" };
@@ -384,6 +397,8 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
   if (language !== undefined && !isLanguage(language)) throw new Error(`unknown language ${language}`);
   const updates = oneOf(p, "updates", UPDATE_AVAILABILITIES);
   const updateServes = p.get("update") ?? undefined;
+  const updateCandidate = p.get("updateCandidate") ?? undefined;
+  const updateTrack = oneOf(p, "updateTrack", ["stable", "candidate"] as const);
   const updatePhase = oneOf(p, "updatePhase", UPDATE_PHASES);
   const updateFault = oneOf(p, "updateFault", UPDATE_FAULTS);
   const delay = Number(p.get("delay") ?? 0);
@@ -405,6 +420,8 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     savedLanguage,
     updates,
     updateServes,
+    updateCandidate,
+    updateTrack,
     updatePhase,
     updateFault,
     delayMs: Number.isFinite(delay) && delay > 0 ? delay : undefined,

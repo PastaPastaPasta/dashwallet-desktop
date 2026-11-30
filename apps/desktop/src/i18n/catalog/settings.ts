@@ -89,6 +89,11 @@ export const settings = {
     auto: "Check for updates automatically",
     autoHint:
       "Shortly after DashPay Desktop starts, and once a day while it runs, it asks GitHub whether a newer version of DashPay Desktop has been released. The request carries no wallet data, address or identifier: GitHub sees your IP address, the time and that an update check was made. Nothing is downloaded or installed until you choose to. Off by default; turning it on also checks once now.",
+    candidates: "Get release candidates",
+    candidatesHint:
+      "Release candidates are test builds of the next version of DashPay Desktop, published before its stable release so it can be tried out. They are signed with a key of their own, held by this project's build service, and DashPay Desktop checks that signature before it installs one. Turned off, this copy looks for no updates: install the stable release from the releases page when it is out. DashPay Desktop never goes back to an older version. Off by default.",
+    channelStable: "Update track: stable releases.",
+    channelCandidate: "Update track: release candidates.",
     check: "Check for updates",
     checking: "Checking for updates…",
     upToDate: "DashPay Desktop is up to date.",
@@ -114,6 +119,7 @@ export const settings = {
       packageManager: "This copy of DashPay Desktop was installed from a package. Install the new package from the releases page to update it.",
       notInstalled: "This copy of DashPay Desktop is not run from an installed app, so it cannot update itself. New versions are published on the releases page.",
       moveToApplications: "DashPay Desktop is running from the disk image or a temporary location, so it cannot update itself. Move it to the Applications folder and open it from there.",
+      noStableFeed: "This release candidate does not update itself to stable releases. Turn on Get release candidates to update it to newer release candidates, or install stable releases from the releases page.",
     },
     failed: {
       check: "DashPay Desktop could not reach the update server. Check your connection and try again.",
