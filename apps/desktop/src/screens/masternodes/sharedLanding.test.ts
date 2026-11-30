@@ -1,5 +1,5 @@
 // The shared masternode's Start or join sheet (`sh-start`) opens on one question: two choices, with
-// sessions in progress beneath. The paste box and the terms wait for their own steps, and where
+// sessions in progress beneath. The terms and the paste box wait for their own steps, and where
 // starting is off the reason stands under Start one and Join is the choice.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -49,6 +49,7 @@ describe("shared masternode Start or join", () => {
     expect(html).toContain(t(`${P}.landing.join`));
     expect(html).toContain(t(`${P}.setup.stepOf`, { step: "1", total: "3" }));
     expect(radio(html, "sh-start-one")).toContain("checked");
+    expect(radio(html, "sh-start-one"), "the sheet opens on the chosen radio").toContain("data-autofocus");
     expect(radio(html, "sh-start-one")).not.toContain("disabled");
     expect(radio(html, "sh-join")).not.toContain("checked");
     expect(html).toMatch(/data-testid="sh-start-continue"(?![^>]*disabled)/);

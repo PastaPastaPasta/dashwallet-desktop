@@ -1145,14 +1145,14 @@ export const masternodes = {
     headerButton: "Shared masternode…",
     /** The Start or join wizard (`sh-start`): one question per step. */
     landing: {
-      steps: { choose: "Start or join", invitation: "Invitation", terms: "Terms" },
-      headings: { choose: "What would you like to do?", invitation: "Add the invitation", terms: "How sharing works" },
+      steps: { choose: "Start or join", terms: "Terms", invitation: "Invitation" },
+      headings: { choose: "What would you like to do?", terms: "How sharing works", invitation: "Add the invitation" },
       start: "Start one",
       startText: "Set the shares and invite the others.",
       join: "Join with an invitation",
       joinText: "Use the message someone sent you.",
     },
-    pasteLabel: "Paste the message you received",
+    pasteLabel: "Paste the message you received, or one transaction line from a standby file",
     readPasted: "Read message",
     openFile: "Open file…",
     joinMenu: "Join a shared masternode…",

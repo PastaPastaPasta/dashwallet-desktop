@@ -85,11 +85,11 @@ export function useSharedText(network: NetworkInfo) {
   return { shown, dash, networkName: network.kind === "devnet" ? network.dirName : t(`network.${network.kind}`) };
 }
 
-const LANDING = ["choose", "invitation", "terms"] as const;
+const LANDING = ["choose", "terms", "invitation"] as const;
 type LandingStep = (typeof LANDING)[number];
 
 /** `sh-start`: a wizard (§2.1). Choose start or join, with sessions in progress beneath; Start opens
- * the setup; Join reads a pasted or opened message, then shows the terms before its session opens. */
+ * the setup; Join shows the terms, then reads a pasted or opened message and opens its session. */
 export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet: WalletSummary; network: NetworkInfo; onClose: () => void; onOpen: (s: OpenSession) => void }) {
   const t = useT();
   const b = useBackend();
@@ -102,7 +102,6 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
   const [abandoning, setAbandoning] = useState<UnreadableSession | null>(null);
   const [step, setStep] = useState<LandingStep>("choose");
   const [picked, setPicked] = useState<"start" | "join" | null>(null);
-  const [opened, setOpened] = useState<OpenSession | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -114,16 +113,13 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
   const choice = startOff ? "join" : (picked ?? "start");
 
   const slice = sliceFor(network);
-  /** Routes each import by slice (D14): a session shows the terms, then opens its sheet; a standby reads "saved". */
+  /** Routes each import by slice (D14): a session opens its sheet; a standby reads "saved". */
   const route = (results: SharedImport[]) => {
     const lines: string[] = [];
     for (const r of results) {
       if (r.kind === "standby") lines.push(r.stored ? t(`${P}.standbySaved`) : t(`${P}.standbyHeld`));
       else if (r.session.kind !== "registration" && !slice.maintenance) lines.push(t(`${P}.savedReadOnly`));
-      else {
-        setOpened({ id: r.session.id, imported: r });
-        return setStep("terms");
-      }
+      else return onOpen({ id: r.session.id, imported: r });
     }
     setNotes(lines);
   };
@@ -174,24 +170,19 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
   const next = () => {
     if (step === "choose") {
       if (startBlocked) return;
-      if (choice === "start") return setSetup(true);
-      return setStep("invitation");
+      return choice === "start" ? setSetup(true) : setStep("terms");
     }
-    if (step === "invitation") {
-      if (!readBlocked) void run(async () => [await b.mnSharedImport(wallet.walletId, text, null)]);
-      return;
-    }
-    if (opened) onOpen(opened);
+    if (step === "terms") return setStep("invitation");
+    if (!readBlocked) void run(async () => [await b.mnSharedImport(wallet.walletId, text, null)]);
   };
   const back = () => {
     setError(null);
     setNotes([]);
-    if (step === "terms") setOpened(null);
     setStep(LANDING[index - 1]);
   };
   const option = (value: "start" | "join", testId: string, title: string, line: string, disabled = false, lineId?: string) => (
-    <label className={disabled ? "mg-choice is-disabled" : "mg-choice"} data-testid={testId}>
-      <input type="radio" name={`${id}-choice`} value={value} checked={choice === value} disabled={disabled} aria-describedby={lineId} onChange={() => setPicked(value)} />
+    <label className={disabled ? "mg-choice is-off" : "mg-choice"} data-testid={testId}>
+      <input type="radio" name={`${id}-choice`} value={value} checked={choice === value} disabled={disabled} aria-describedby={lineId} data-autofocus={choice === value || undefined} onChange={() => setPicked(value)} />
       <span className="mg-choice-text">
         <strong>{title}</strong>
         <span className="mg-small mg-muted" id={lineId} data-testid={lineId ? "sh-start-off" : undefined}>
@@ -301,7 +292,7 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
         }}
       >
         <div className="mg-wizard">
-          <ol className="mg-steps" aria-label={t("masternodes.shared.stages.label")}>
+          <ol className="mg-steps" aria-label={t(`${P}.stages.label`)}>
             {LANDING.map((s, i) => (
               <li key={s} data-n={i + 1} className={i < index ? "is-done" : undefined} aria-current={s === step ? "step" : undefined}>
                 {t(`${P}.landing.steps.${s}`)}
@@ -331,8 +322,8 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
               type="submit"
               variant="filledBlue"
               size="medium"
-              data-testid={step === "choose" ? "sh-start-continue" : step === "invitation" ? "sh-read" : "sh-start-open"}
-              disabled={step === "choose" ? startBlocked : step === "invitation" ? readBlocked : !opened}
+              data-testid={step === "invitation" ? "sh-read" : "sh-start-continue"}
+              disabled={step === "choose" ? startBlocked : step === "invitation" && readBlocked}
             >
               {t(`${P}.setup.next`)}
             </DashButton>
