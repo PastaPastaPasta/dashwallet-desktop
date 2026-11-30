@@ -242,3 +242,98 @@ test("keyboard only: a control that handles Tab itself keeps it", async ({ page 
   await expect(own).toBeFocused();
   expect(errors).toEqual([]);
 });
+
+/** The passphrase sheet, typed into with the keyboard and sent with Enter. */
+async function passphrase(page: Page) {
+  const field = page.getByTestId("grant-sheet").locator("input[type=password]");
+  await tabTo(page, field);
+  await page.keyboard.type(FIXTURE_PASSPHRASE);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
+}
+
+test("keyboard: a top-up's result focuses Done, Enter closes it, and the held Enter does not press Top up again", async ({ page }) => {
+  const errors = await open(page, "dashpay-registered");
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
+  const topUp = page.getByTestId("profile-top-up");
+  await expect(topUp).toBeEnabled();
+  await topUp.focus();
+  await page.keyboard.press("Enter");
+  const body = page.getByTestId("topup-body");
+  await expect(body).toHaveAttribute("data-step", "amount");
+  await tabTo(page, page.getByTestId("topup-next"));
+  await page.keyboard.press("Enter");
+  const pay = page.getByTestId("topup-pay");
+  await expect(pay).toBeEnabled();
+  await tabTo(page, pay);
+  await page.keyboard.press("Enter");
+  await passphrase(page);
+  await expect(body).toHaveAttribute("data-step", "done");
+
+  // The regular top-up has no focusKey: the sheet's watch of its steps moves focus to Done.
+  const done = page.getByTestId("topup-done");
+  await expect(done).toHaveAttribute("data-result-action", "");
+  await expect(done).toBeFocused();
+
+  // Enter held down: its first press closes the result and focus goes back to Top up; the repeats press nothing.
+  await page.keyboard.down("Enter");
+  await expect(page.getByTestId("topup-sheet")).toHaveCount(0);
+  await expect(topUp).toBeFocused();
+  for (let i = 0; i < 5; i++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await frames(page);
+  await expect(page.getByTestId("topup-sheet")).toHaveCount(0);
+  await expect(topUp).toBeFocused();
+
+  // A fresh press does.
+  await page.keyboard.press("Enter");
+  await expect(body).toHaveAttribute("data-step", "amount");
+  expect(errors).toEqual([]);
+});
+
+/** Move mixed coins or Return to Core to an unknown outcome, with the keyboard; the resend that
+ * follows finds the transaction (resolved), held until the returned release. */
+async function unknownOutcome(page: Page, scenario: string, prefix: "move-mixed" | "return-to-core", opener: string) {
+  const errors = await open(page, scenario);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
+  await page.getByTestId(opener).focus();
+  await page.keyboard.press("Enter");
+  const body = page.getByTestId(`${prefix}-body`);
+  await expect(body).toHaveAttribute("data-step", "confirm");
+  await tabTo(page, page.getByTestId(`${prefix}-confirm`));
+  await page.keyboard.press("Enter");
+  await passphrase(page);
+  await expect(body).toHaveAttribute("data-outcome", "unknown");
+  await expect(page.getByTestId(`${prefix}-close`)).not.toHaveAttribute("data-result-action");
+  await world(page, (w) => void (w.coinjoin.sweepUnknown = {}));
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("resend_mixed_coins"));
+  const resend = page.getByTestId(`${prefix}-resend`);
+  await resend.focus();
+  await page.keyboard.press("Enter");
+  await expect(resend).toBeDisabled();
+  return { errors, release: () => release.evaluate((r) => r()), sheet: page.getByTestId(`${prefix}-sheet`), close: page.getByTestId(`${prefix}-close`) };
+}
+
+test("keyboard: Close that becomes a result's only action leaves focus where the user moved it", async ({ page }) => {
+  const { errors, release, sheet, close } = await unknownOutcome(page, "coinjoin-move-unknown", "move-mixed", "coinjoin-move-open");
+  // The user moves to the header's close button while the resend runs.
+  const x = sheet.locator(".sheet-close");
+  await x.focus();
+  await expect(x).toBeFocused();
+  await release();
+  await expect(close).toHaveAttribute("data-result-action", "");
+  await frames(page);
+  await expect(x).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test("keyboard: Close that becomes a result's only action takes the focus its pressed Resend lost", async ({ page }) => {
+  const { errors, release, close } = await unknownOutcome(page, "coinjoin-held-unknown", "return-to-core", "coinjoin-return-open");
+  await release();
+  await expect(close).toHaveAttribute("data-result-action", "");
+  await expect(close).toBeFocused();
+  // Enter closes it.
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("return-to-core-sheet")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

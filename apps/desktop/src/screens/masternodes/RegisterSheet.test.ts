@@ -8,7 +8,9 @@ import type { ProTxOperation } from "../../api/generated/ProTxOperation";
 import type { WalletSummary } from "../../api/generated/WalletSummary";
 import { BackendContext } from "../../api/queries";
 import { HELD_CALLS, SENDING_CALLS } from "../../masternodes/registration";
-import { RegisterSheet } from "./RegisterSheet";
+import { button, marked } from "../testMarkup";
+import { description } from "../testMarkup";
+import { Done, DoneActions, doneIds, RegisterSheet } from "./RegisterSheet";
 
 vi.mock("../../masternodes/queries", () => ({
   useMasternodes: () => ({ data: { collateralCoins: [] } }),
@@ -58,5 +60,50 @@ describe("Register on Prove follows the network", () => {
     expect(html).toContain('data-testid="reg-submit"');
     expect(html).toContain('data-testid="reg-passphrase"');
     expect(html).not.toContain("reg-send-off");
+  });
+});
+
+describe("Enter on Register (issue 1585)", () => {
+  const done = (proTxHash: string | null, notSent: boolean) =>
+    renderToStaticMarkup(createElement(DoneActions, { proTxHash, notSent, retryOff: false, id: "r0", onClose: () => undefined }));
+
+  it("does not press Register on Prove: nothing is marked and Register takes no focus", () => {
+    const html = render("testnet");
+    expect(button(html, "reg-submit")).toBeDefined();
+    expect(marked(html)).toEqual([]);
+    expect(button(html, "reg-submit")!.attrs.has("data-autofocus")).toBe(false);
+  });
+
+  it("marks Done when it is the done step's only action", () => {
+    expect(marked(done(null, false))).toEqual(["reg-done"]);
+  });
+
+  it("Done reads the step's heading and its outcome, by the ids the sheet gives them", () => {
+    const id = "r1";
+    const page = (op: ProTxOperation) =>
+      renderToStaticMarkup(
+        createElement("div", null,
+          createElement("h3", { id: doneIds(id).title }, "Registration sent"),
+          createElement(Done, { id, op, self: false, nodeSecret: false, onOpenKeys: null }),
+          createElement(DoneActions, { proTxHash: null, notSent: op.state.kind === "not_sent", retryOff: false, id, onClose: () => undefined }),
+        ),
+      );
+    const sent = page({ ...resume, state: { kind: "broadcast" } } as unknown as ProTxOperation);
+    expect(description(sent, "reg-done")).toMatch(/^Registration sent \S/);
+    const notSent = page({ ...resume, state: { kind: "not_sent" }, lastError: null } as unknown as ProTxOperation);
+    expect(description(notSent, "reg-done")).toMatch(/^Registration sent \S/);
+    expect(description(notSent, "reg-done")).not.toBe(description(sent, "reg-done"));
+  });
+
+  it("does not mark Done beside Copy hash", () => {
+    const html = done("ab".repeat(32), false);
+    expect(button(html, "reg-copy-hash")).toBeDefined();
+    expect(marked(html)).toEqual([]);
+  });
+
+  it("does not mark Done beside Try again", () => {
+    const html = done(null, true);
+    expect(button(html, "reg-try-again")).toBeDefined();
+    expect(marked(html)).toEqual([]);
   });
 });

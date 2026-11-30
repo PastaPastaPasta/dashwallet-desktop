@@ -4,6 +4,7 @@
 // progress, and the outcome. The flow is coinjoin/move.ts; the sheet can close while the move runs
 // and reopen to its result.
 
+import { useId } from "react";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
@@ -45,6 +46,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
   const masked = useMaskedAmount(network);
   const amount = (duffs: number) => masked ?? plain(duffs);
   const credits = (c: string) => amount(creditsToDuffs(c));
+  const outcomeId = useId();
   if (!flow.open) return <GrantSheet grants={flow.grants} />;
   const { step, plan, result, shieldQuote: quote, consolidation } = flow;
   const outcome =
@@ -90,8 +92,10 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
       </DashButton>
     </div>
   );
+  // Close is the only action on an outcome that offers no Again, Resend or Shield next.
+  const soleClose = !!outcome && outcome.kind !== "partial" && !(outcome.kind === "unknown" && flow.resent !== "resolved") && !("combined" in outcome);
   const close = (
-    <DashButton variant="filledBlue" size="large" data-testid="move-mixed-close" data-result-action={outcome && outcome.kind !== "partial" && !(outcome.kind === "unknown" && flow.resent !== "resolved") && !("combined" in outcome) ? "" : undefined} onClick={() => flow.close()}>
+    <DashButton variant="filledBlue" size="large" data-testid="move-mixed-close" data-result-action={soleClose ? "" : undefined} aria-describedby={outcome ? `${outcomeId}-title ${outcomeId}-text` : undefined} onClick={() => flow.close()}>
       {MOVE_COPY.close}
     </DashButton>
   );
@@ -173,10 +177,10 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
           )}
           {outcome && (
             <div role="status">
-              <p className="topup-title" data-testid="move-mixed-outcome-title">
+              <p className="topup-title" id={`${outcomeId}-title`} data-testid="move-mixed-outcome-title">
                 {outcome.title}
               </p>
-              <p className="sheet-text" data-testid="move-mixed-outcome-text">
+              <p className="sheet-text" id={`${outcomeId}-text`} data-testid="move-mixed-outcome-text">
                 {outcome.text}
               </p>
               {outcome.kind === "unknown" && flow.resent && (

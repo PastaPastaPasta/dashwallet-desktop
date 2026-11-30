@@ -144,6 +144,7 @@ export function MoveBody({ flow, walletId, network, block, soleClose = true }: {
   const steps = flow.moveSteps(settledStage);
   const failedStage = steps.some((stage) => stage.state === "failed");
   const refusal = step === "refused" ? moveErrorText(flow.error, credits, activity.data, flow.exitOf) : "";
+  const outcomeId = useId();
   return (
     <div data-testid="platform-move-body" data-step={step}>
       {step === "confirm" && <ConfirmStep flow={flow} walletId={walletId} credits={credits} amount={amount} block={block} />}
@@ -162,12 +163,12 @@ export function MoveBody({ flow, walletId, network, block, soleClose = true }: {
       {step === "done" && copy && (
         <div>
           <div role="status">
-            <p className="topup-title" data-testid="platform-move-outcome-title">{copy.title}</p>
-            {!failedStage && <p className="sheet-text" data-testid="platform-move-outcome-text">{copy.text}</p>}
+            <p className="topup-title" id={`${outcomeId}-title`} data-testid="platform-move-outcome-title">{copy.title}</p>
+            {!failedStage && <p className="sheet-text" id={`${outcomeId}-text`} data-testid="platform-move-outcome-text">{copy.text}</p>}
           </div>
-          <MoveSteps steps={steps} testId="platform-move-progress" refusal={failedStage ? { text: copy.text, testId: "platform-move-outcome-text" } : undefined} />
+          <MoveSteps steps={steps} testId="platform-move-progress" refusal={failedStage ? { text: copy.text, testId: "platform-move-outcome-text", id: `${outcomeId}-text` } : undefined} />
           <div className="sheet-actions">
-            <DashButton variant="filledBlue" size="large" data-testid="platform-move-done" data-result-action={soleClose ? "" : undefined} onClick={() => flow.close()}>
+            <DashButton variant="filledBlue" size="large" data-testid="platform-move-done" data-result-action={soleClose ? "" : undefined} aria-describedby={`${outcomeId}-title ${outcomeId}-text`} onClick={() => flow.close()}>
               {C.close}
             </DashButton>
           </div>

@@ -4,9 +4,10 @@
 // the first focusable one (the close button), and again whenever `focusKey` changes (a sheet with
 // steps). `closable={false}` holds the sheet open while something it must report back is running.
 //
-// A finished result's only action (Done, Close) is marked `data-result-action`: it takes focus when it
-// shows, so Enter or Return presses it. Only a result step marks it, never a step that confirms. The
-// Enter that presses it is held to one press: its auto-repeat presses nothing that gets focus next.
+// A finished result's only action (Done, Close) is marked `data-result-action`: it takes focus on open
+// and on a `focusKey` change, and when it shows inside a step unless the user has moved focus elsewhere
+// in the sheet, so Enter or Return presses it. Only a result step marks it, never a step that confirms. The Enter that presses it is held to one press:
+// its auto-repeat presses nothing that gets focus next.
 //
 // A sheet opened from inside the shell (Pay, Receive) renders into App's sheet layer, above the
 // shell and below the lock screen, and the shell goes inert while it is open (U-03 D22).
@@ -61,25 +62,67 @@ export function focusTarget(panel: HTMLElement): HTMLElement {
   return panel.querySelector<HTMLElement>(RESULT_ACTION) ?? panel.querySelector<HTMLElement>(AUTOFOCUS) ?? panel.querySelector<HTMLElement>(FOCUSABLE) ?? panel;
 }
 
-function focusStart(panel: HTMLElement | null) {
-  if (panel) focusTarget(panel).focus();
-}
+const CAPTURE = { capture: true };
 
 /** Until Enter is released, its auto-repeat presses nothing: the sheet it dismissed gives focus back
  * to its opener, which can be a confirm button. */
-function holdEnterRepeat() {
-  const repeat = (k: KeyboardEvent) => {
+export function holdEnterRepeat(on: EventTarget = window) {
+  const repeat = (e: Event) => {
+    const k = e as KeyboardEvent;
     if (k.key !== "Enter" || !k.repeat) return;
     k.preventDefault();
     k.stopPropagation();
   };
-  const release = (k: KeyboardEvent) => {
-    if (k.key !== "Enter") return;
-    window.removeEventListener("keydown", repeat, true);
-    window.removeEventListener("keyup", release, true);
+  const release = (e: Event) => {
+    if ((e as KeyboardEvent).key !== "Enter") return;
+    on.removeEventListener("keydown", repeat, CAPTURE);
+    on.removeEventListener("keyup", release, CAPTURE);
   };
-  window.addEventListener("keydown", repeat, true);
-  window.addEventListener("keyup", release, true);
+  on.addEventListener("keydown", repeat, CAPTURE);
+  on.addEventListener("keyup", release, CAPTURE);
+}
+
+/** Enter on this sheet's marked result action: a held Enter (the passphrase's, say) does not press it,
+ * and a fresh one holds its own repeats until it is released. */
+export function enterOnResult(e: Pick<KeyboardEvent, "key" | "repeat" | "target" | "preventDefault">, panel: Element | null, on?: EventTarget) {
+  const target = e.target as Element;
+  if (e.key !== "Enter" || target.closest('[aria-modal="true"]') !== panel || !target.matches(RESULT_ACTION)) return;
+  if (e.repeat) return e.preventDefault();
+  holdEnterRepeat(on);
+}
+
+/** Whether a result action that just showed takes focus from `at`: only from focus the sheet lost (on
+ * nothing, the page, the dialog itself or a removed node) or still holds where it put it. Never from
+ * what the user moved to, and never from another sheet. */
+export function resultTakesFocus(at: Element | null, panel: Element, placed: Element | null): boolean {
+  return !at || at === at.ownerDocument.body || at === panel || !at.isConnected || at === placed;
+}
+
+/** Focuses where the sheet starts (`focusTarget`) and remembers it as the sheet's own placement. */
+export function placeFocus(panel: HTMLElement, placed: { current: Element | null }) {
+  placed.current = focusTarget(panel);
+  (placed.current as HTMLElement).focus();
+}
+
+/** Focus moved to `target`: anywhere else in this sheet than where the sheet put it, the user moved it. */
+export function focusMoved(target: Element, panel: Element | null, placed: { current: Element | null }) {
+  if (target !== placed.current && target.closest('[aria-modal="true"]') === panel) placed.current = null;
+}
+
+/** Moves focus to a result action when one shows in `panel` (`resultTakesFocus`); `placed` is where
+ * the sheet last put focus. Returns the disconnect. */
+export function watchResultAction(panel: HTMLElement, placed: { current: Element | null }, Observer: typeof MutationObserver = MutationObserver): () => void {
+  let shown = panel.querySelector(RESULT_ACTION);
+  const watch = new Observer(() => {
+    const now = panel.querySelector<HTMLElement>(RESULT_ACTION);
+    if (now && now !== shown && resultTakesFocus(panel.ownerDocument.activeElement, panel, placed.current)) {
+      placed.current = now;
+      now.focus();
+    }
+    shown = now;
+  });
+  watch.observe(panel, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-result-action", "disabled"] });
+  return () => watch.disconnect();
 }
 
 export function Sheet({
@@ -130,23 +173,13 @@ export function Sheet({
     };
     // The opener and the return target are read when the sheet opens and closes.
   }, []);
-  useEffect(() => focusStart(panel.current), [focusKey]);
-  // A step inside the sheet that shows a result moves focus to its marked action.
+  // Where the sheet last put focus; cleared once the user moves it within the sheet.
+  const placed = useRef<Element | null>(null);
   useEffect(() => {
-    const el = panel.current;
-    if (!el) return;
-    let shown = el.querySelector(RESULT_ACTION);
-    const watch = new MutationObserver(() => {
-      const now = el.querySelector<HTMLElement>(RESULT_ACTION);
-      const at = document.activeElement;
-      // Not while another sheet has focus.
-      const ours = !at || at === document.body || at.closest('[aria-modal="true"]') === el;
-      if (now && now !== shown && ours) now.focus();
-      shown = now;
-    });
-    watch.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-result-action", "disabled"] });
-    return () => watch.disconnect();
-  }, []);
+    if (panel.current) placeFocus(panel.current, placed);
+  }, [focusKey]);
+  // A step inside the sheet that shows a result moves focus to its marked action.
+  useEffect(() => (panel.current ? watchResultAction(panel.current, placed) : undefined), []);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -154,12 +187,8 @@ export function Sheet({
       if (closable) onClose();
       return;
     }
+    enterOnResult(e, panel.current);
     const own = (e.target as Element).closest('[aria-modal="true"]') === panel.current;
-    if (e.key === "Enter" && own && (e.target as Element).matches(RESULT_ACTION)) {
-      // A held Enter (the passphrase's, say) does not dismiss the result that takes focus after it.
-      if (e.repeat) return void e.preventDefault();
-      holdEnterRepeat();
-    }
     // A sheet opened from inside this one handles its own Tab: React bubbles it here through the portal.
     if (e.key !== "Tab" || e.defaultPrevented || !panel.current || !own) return;
     const items = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(tabbable);
@@ -184,6 +213,7 @@ export function Sheet({
         tabIndex={-1}
         data-testid={testId}
         onKeyDown={onKeyDown}
+        onFocus={(e) => focusMoved(e.target, panel.current, placed)}
       >
         <header className="sheet-header" data-testid={`${testId}-header`}>
           <span className="sheet-header-side" />
