@@ -35,6 +35,9 @@ const CORE_ONLY: ReadonlySet<PaySource> = new Set<PaySource>(["core"]);
  * engine refuses them there as `platform.feature_off`). */
 export const liveSources = (network: NetworkInfo["kind"]): ReadonlySet<PaySource> => (network === "mainnet" ? CORE_ONLY : LIVE_SOURCES);
 
+/** The Dash wallet row's amount: the hand-picked coins' `available` under coin control, else the plain pool. */
+export const coreRowDuffs = (handPicked: boolean, available: number | undefined, pool: number | undefined): number | undefined => (handPicked ? available : pool);
+
 export interface FromInputs {
   /** What the Dash wallet can spend, in duffs; `undefined` while unread. */
   coreDuffs: number | undefined;

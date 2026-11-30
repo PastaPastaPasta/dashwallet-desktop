@@ -32,7 +32,7 @@ import { UnsignedPsbt } from "./UnsignedPsbt";
 import { acceptsToo, blocks, payBanner, payeeOf, resolveText, type Banner, type Payee } from "./contact";
 import { useResolveLock } from "./contactQueries";
 import { AmountFields, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
-import { chosenReason, fromRows, liveSources, type PaySource } from "./fromBalance";
+import { chosenReason, coreRowDuffs, fromRows, liveSources, type PaySource } from "./fromBalance";
 import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, recipientOf, reviewBlockedReason, type Advanced } from "./model";
 import { editRecipient, type RecipientEntry, type FoundHit } from "./recipient";
 import { PayScanModel, type Scanned } from "./scan";
@@ -303,7 +303,7 @@ export function Pay({
   const mixedAvailable = useAvailable(walletId, { ...DEFAULT_ADVANCED, coins: "mixed" }, sheets.held || typeof mixedDuffs !== "number");
   const live = liveSources(network.kind);
   const rows = fromRows({
-    coreDuffs: core?.core, mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
+    coreDuffs: coreRowDuffs(advanced.coins === "selected", available, core?.core), mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
     coreReason: recipientPool ? t("pay.contact.from.transparentSource") : undefined,
     directAddress: contact === null, recipientPool, shielded: pools.shielded, platform: pools.platform,
     amount: (d) => shown.withUnit(d), discreet, acceptsToo: accepts, shieldedHold: pools.shieldedHold,
