@@ -1,9 +1,12 @@
 // Username marketplace: browse, name details and trade history queries.
 
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef } from "react";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MarketplaceName } from "../api/generated/MarketplaceName";
-import { useBackend } from "../api/queries";
+import { keys, useBackend } from "../api/queries";
 import { useDebounced } from "../app/useDebounced";
+import { GrantModel } from "../tools/grant";
+import { MarketplaceTrade } from "./marketplaceTrade";
 
 const PAGE_SIZE = 25;
 
@@ -61,4 +64,27 @@ export function useMarketplaceHistory(
     enabled: enabled && name.length > 0,
     staleTime: STALE_MS,
   });
+}
+
+/** One trade model and grant prompt per wallet and identity, cancelled when the page goes. After a
+ * write the name's new state goes to `onDone`; after a write or a refusal the lists and the
+ * identity's balance read again. */
+export function useMarketplaceTrade(walletId: string, identity: string | null, onDone: (name: MarketplaceName) => void): MarketplaceTrade | null {
+  const b = useBackend();
+  const client = useQueryClient();
+  const done = useRef(onDone);
+  done.current = onDone;
+  const trade = useMemo(
+    () =>
+      identity === null
+        ? null
+        : new MarketplaceTrade(b, new GrantModel(b), walletId, identity, (name) => {
+            void client.invalidateQueries({ queryKey: marketplaceKeys.all });
+            void client.invalidateQueries({ queryKey: keys.identities(walletId) });
+            if (name) done.current(name);
+          }),
+    [b, client, walletId, identity],
+  );
+  useEffect(() => () => trade?.cancel(), [trade]);
+  return trade;
 }
