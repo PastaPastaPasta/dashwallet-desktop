@@ -165,11 +165,12 @@ test("a username keeps its direction in a right-to-left window", async ({ page }
   await openSettings(page, "light", "ar-XB");
   await page.evaluate(() => {
     const f = window.__dwFixture!;
-    f.world.wallets[0].summary = { ...f.world.wallets[0].summary, name: "Wallet 1" };
+    // No custom name, so the DPNS username shows.
+    f.world.wallets[0].summary = { ...f.world.wallets[0].summary, name: "Wallet 1", customName: null };
     f.emit({ kind: "walletLoadChanged", network: "testnet", walletId: f.world.wallets[0].summary.walletId, loaded: true });
   });
   const name = page.getByTestId("toolbar-wallet-picker").locator("bdi");
-  await expect(name).toHaveText("@alice");
+  await expect(name).toHaveText("alice.dash");
 });
 
 test("an unknown ?lang= fails loudly", async ({ page }) => {
