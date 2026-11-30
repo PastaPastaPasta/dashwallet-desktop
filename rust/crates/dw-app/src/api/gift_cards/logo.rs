@@ -17,7 +17,7 @@ use reqwest::{Client, StatusCode, Url, header};
 
 pub(crate) const MAX_BYTES: usize = 256 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_SIDE: u32 = 2048;
+const MAX_SIDE: u32 = 1024;
 const MAX_ALLOC: u64 = 32 << 20;
 const SIDE: u32 = 96;
 const MAX_CACHED: usize = 2048;
@@ -61,12 +61,15 @@ pub(crate) enum LogoError {
     Refused,
     Unreachable,
     Status,
+    /// A rate limit or a server error: worth asking again later.
+    Busy,
     Oversize,
     NotImage,
 }
 
-/// Fetches `url` with `client` and re-encodes it. A redirect is refused,
-/// whatever the client's redirect policy.
+/// Fetches `url` with `client` and re-encodes it. `client` must not follow
+/// redirects; a redirected answer is refused, but a following client would
+/// still have requested its target.
 pub(crate) async fn fetch(client: &Client, host: &LogoHost, url: &Url) -> Result<String, LogoError> {
     if !host.allows(url) {
         return Err(LogoError::Refused);
@@ -78,7 +81,11 @@ pub(crate) async fn fetch(client: &Client, host: &LogoHost, url: &Url) -> Result
         .send()
         .await
         .map_err(|_| LogoError::Unreachable)?;
-    if response.status() != StatusCode::OK || response.url() != url {
+    let status = response.status();
+    if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
+        return Err(LogoError::Busy);
+    }
+    if status != StatusCode::OK || response.url() != url {
         return Err(LogoError::Status);
     }
     if response.content_length().is_some_and(|n| n > MAX_BYTES as u64) {
@@ -153,15 +160,21 @@ impl Logos {
         }
     }
 
-    /// Keeps the brands' logo sources from a new catalog.
-    pub(crate) fn remember(&self, sources: HashMap<String, Url>) {
-        let mut kept = self.sources.lock().unwrap_or_else(|p| p.into_inner());
-        kept.extend(sources.into_iter().filter(|(_, url)| self.host.allows(url)));
+    /// Replaces the brands' logo sources with a new catalog's.
+    pub(crate) fn remember(&self, mut sources: HashMap<String, Url>) {
+        sources.retain(|_, url| self.host.allows(url));
+        *self.sources.lock().unwrap_or_else(|p| p.into_inner()) = sources;
     }
 
     /// The brand's logo as a PNG `data:` URL, or `None` when it has none
-    /// that loads and decodes.
-    pub(crate) async fn logo(&self, client: &Client, brand: &str) -> Option<String> {
+    /// that loads and decodes. `still_allowed` is asked again once the
+    /// fetch may start, since waiting for a turn can take a while.
+    pub(crate) async fn logo(
+        &self,
+        client: &Client,
+        brand: &str,
+        still_allowed: impl Fn() -> bool,
+    ) -> Option<String> {
         let url = (self.sources.lock().unwrap_or_else(|p| p.into_inner()))
             .get(brand)
             .cloned()?;
@@ -172,9 +185,12 @@ impl Logos {
         if let Some(cached) = self.cached(&url) {
             return cached;
         }
+        if !still_allowed() {
+            return None;
+        }
         let result = fetch(client, &self.host, &url).await;
         let logo = result.as_ref().ok().cloned();
-        if result != Err(LogoError::Unreachable) {
+        if !matches!(result, Err(LogoError::Unreachable | LogoError::Busy)) {
             let mut cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
             if cache.len() >= MAX_CACHED {
                 cache.clear();

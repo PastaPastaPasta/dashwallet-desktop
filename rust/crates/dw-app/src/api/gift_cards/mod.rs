@@ -764,10 +764,11 @@ commands! {
     #[facade("NetworkSession::vault", "Vault::status")]
     fn gift_card_logo(state, brand: String) -> Option<String> {
         checked_id(&brand)?;
-        active(&state).await?;
+        let (session, _) = active(&state).await?;
         let cards = &state.gift_cards;
         let piggy = cards.piggy.get_or_init(Piggy::new).as_ref().map_err(Clone::clone)?;
-        Ok(cards.logos.logo(piggy.client(), &brand).await)
+        let still_allowed = || check_active(&state, &session).is_ok();
+        Ok(cards.logos.logo(piggy.client(), &brand, still_allowed).await)
     }
 
     /// In-stock USD products and denominations for a PiggyCards merchant.

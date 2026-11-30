@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isAppError } from "../../api/backend";
 import type { GiftAccount } from "../../api/generated/GiftAccount";
 import type { GiftBrand } from "../../api/generated/GiftBrand";
@@ -210,7 +210,7 @@ function Catalog({ wallet, network }: { wallet: WalletSummary; network: NetworkI
               <li key={m.id}>
                 <DashButton variant={brand?.id === m.id ? "tintedBlue" : "tintedGray"} aria-pressed={brand?.id === m.id}
                   onClick={() => { setBrand(m); setOrderId(null); }}>
-                  {m.hasLogo && <MerchantLogo brand={m.id} />}
+                  {m.hasLogo ? <MerchantLogo brand={m.id} /> : <span className="gift-logo" aria-hidden="true" />}
                   <span>{m.name}</span>
                 </DashButton>
               </li>
@@ -242,12 +242,27 @@ const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 
 function MerchantLogo({ brand }: { brand: string }) {
   const b = useBackend();
+  const ref = useRef<HTMLSpanElement>(null);
+  const [seen, setSeen] = useState(typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    const node = ref.current;
+    if (seen || !node) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setSeen(true);
+    }, { rootMargin: "64px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [seen]);
   const logo = useQuery({
     queryKey: ["giftCards", "logo", brand],
-    queryFn: () => b.giftCardLogo(brand), staleTime: Infinity, retry: false,
+    queryFn: () => b.giftCardLogo(brand), enabled: seen, staleTime: Infinity, retry: false,
   });
   const src = logo.data && PNG_DATA_URL.test(logo.data) ? logo.data : null;
-  return src ? <img className="gift-logo" src={src} alt="" width={24} height={24} /> : <span className="gift-logo" aria-hidden="true" />;
+  return (
+    <span ref={ref} className="gift-logo" aria-hidden="true">
+      {src && <img src={src} alt="" width={24} height={24} />}
+    </span>
+  );
 }
 
 function Products({ brand, wallet, onOrder }: { brand: GiftBrand; wallet: WalletSummary; onOrder: (id: string) => void }) {

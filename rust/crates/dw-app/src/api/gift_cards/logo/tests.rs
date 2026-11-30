@@ -53,8 +53,12 @@ fn serve_with(answer: impl Fn(&str) -> (&'static str, Vec<u8>) + Send + 'static)
     }
 }
 
-fn client() -> Client {
+fn install_tls() {
     let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
+fn client() -> Client {
+    install_tls();
     Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -162,9 +166,10 @@ async fn a_redirect_is_not_followed() {
     let url = Url::parse(&format!("{}/image/moved.png", server.base)).unwrap();
     assert_eq!(fetch(&client(), &server.host, &url).await, Err(LogoError::Status));
     assert_eq!(server.hits.load(Ordering::SeqCst), 1);
-    client();
+    install_tls();
     let following = Client::builder().build().unwrap();
     assert_eq!(fetch(&following, &server.host, &url).await, Err(LogoError::Status));
+    assert_eq!(server.hits.load(Ordering::SeqCst), 3);
     let target = Url::parse(&format!("{}/image/target.png", server.base)).unwrap();
     assert!(fetch(&client(), &server.host, &target).await.is_ok());
 }
@@ -182,8 +187,8 @@ async fn content_that_is_not_an_image_is_refused() {
     }
 }
 
-#[tokio::test]
-async fn a_huge_picture_in_a_small_file_is_refused() {
+#[test]
+fn a_huge_picture_in_a_small_file_is_refused() {
     let image = image::GrayImage::new(MAX_SIDE + 1, 1);
     let mut body = Vec::new();
     image::DynamicImage::ImageLuma8(image)
@@ -198,14 +203,51 @@ async fn a_brand_logo_is_fetched_once_and_only_from_its_catalog_source() {
     let body = picture(32, 32, ImageFormat::Png);
     let server = serve(png_head(body.len()), body);
     let logos = Logos::new(server.host);
-    assert_eq!(logos.logo(&client(), "45").await, None);
+    assert_eq!(logos.logo(&client(), "45", || true).await, None);
     logos.remember(HashMap::from([
         ("45".to_owned(), Url::parse(&format!("{}/image/45.png", server.base)).unwrap()),
         ("46".to_owned(), Url::parse("https://example.invalid/image/46.png").unwrap()),
     ]));
-    let first = logos.logo(&client(), "45").await.unwrap();
-    assert_eq!(logos.logo(&client(), "45").await.as_deref(), Some(first.as_str()));
+    let first = logos.logo(&client(), "45", || true).await.unwrap();
+    assert_eq!(logos.logo(&client(), "45", || true).await.as_deref(), Some(first.as_str()));
     assert_eq!(server.hits.load(Ordering::SeqCst), 1);
-    assert_eq!(logos.logo(&client(), "46").await, None);
+    assert_eq!(logos.logo(&client(), "46", || true).await, None);
     assert_eq!(server.hits.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn only_decisive_answers_are_cached() {
+    let missing = serve("HTTP/1.1 404 Not Found\r\nContent-Length: 0", Vec::new());
+    let busy = serve("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0", Vec::new());
+    for (server, hits) in [(missing, 1), (busy, 2)] {
+        let logos = Logos::new(server.host);
+        let url = Url::parse(&format!("{}/image/45.png", server.base)).unwrap();
+        logos.remember(HashMap::from([("45".to_owned(), url)]));
+        assert_eq!(logos.logo(&client(), "45", || true).await, None);
+        assert_eq!(logos.logo(&client(), "45", || true).await, None);
+        assert_eq!(server.hits.load(Ordering::SeqCst), hits);
+    }
+}
+
+#[tokio::test]
+async fn a_logo_is_not_fetched_once_gift_cards_are_no_longer_allowed() {
+    let body = picture(16, 16, ImageFormat::Png);
+    let server = serve(png_head(body.len()), body);
+    let logos = Logos::new(server.host);
+    let url = Url::parse(&format!("{}/image/45.png", server.base)).unwrap();
+    logos.remember(HashMap::from([("45".to_owned(), url)]));
+    assert_eq!(logos.logo(&client(), "45", || false).await, None);
+    assert_eq!(server.hits.load(Ordering::SeqCst), 0);
+    assert!(logos.logo(&client(), "45", || true).await.is_some());
+}
+
+#[test]
+fn a_new_catalog_replaces_the_logo_sources() {
+    let logos = Logos::new(PIGGY);
+    let url = |name: &str| Url::parse(&format!("https://piggy.cards/image/{name}.png")).unwrap();
+    logos.remember(HashMap::from([("45".to_owned(), url("a")), ("88".to_owned(), url("b"))]));
+    logos.remember(HashMap::from([("45".to_owned(), url("c"))]));
+    let sources = logos.sources.lock().unwrap();
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources["45"], url("c"));
 }
