@@ -57,7 +57,9 @@ test("the switcher shows the username My Profile shows, for every wallet, before
   await expect(options).toHaveCount(2);
   await expect(options.nth(0)).toContainText("testuser.dash");
   await expect(options.nth(1)).toContainText("carol.dash");
-  await page.keyboard.press("Escape");
+  await page.getByTestId("toolbar-menu-profile").click();
+  await expect(page.getByTestId("profile-username")).toHaveAttribute("data-names", "named");
+  await expect(page.getByTestId("profile-username")).toContainText("testuser");
 
   // The other wallet's identity becomes known only through the trusted fallback too.
   await page.evaluate(() => {
@@ -73,8 +75,10 @@ test("the switcher shows the username My Profile shows, for every wallet, before
 
   await page.getByTestId("sidebar-settings").click();
   await page.getByTestId("settings-tabs-wallets").click();
-  const rename = page.getByTestId("settings-wallet-list").getByRole("listitem").first().getByRole("button", { name: /Rename/ });
-  await rename.click();
+  // Settings still names wallets from the wallet list alone.
+  const row = page.getByTestId("settings-wallet-list").getByRole("listitem").first();
+  await expect(row.locator(".settings-wallet-name")).toHaveText("Wallet 1");
+  await row.getByRole("button", { name: /Rename/ }).click();
   await page.getByTestId("settings-rename-field").fill("Spending");
   await page.getByTestId("settings-rename-save").click();
   await expect(picker).toContainText("Spending");
