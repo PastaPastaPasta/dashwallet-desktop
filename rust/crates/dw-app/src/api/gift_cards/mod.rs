@@ -255,10 +255,12 @@ pub struct GiftStoredAccount {
     active: bool,
 }
 
-#[derive(Deserialize, Serialize, TS)]
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct GiftBrand {
     id: String,
     name: String,
+    logo_url: Option<String>,
 }
 
 #[derive(Serialize, TS)]
