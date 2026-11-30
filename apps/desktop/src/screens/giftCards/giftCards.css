@@ -78,14 +78,6 @@
   text-align: start;
 }
 
-.gift-brand-logo {
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
-  object-fit: contain;
-  border-radius: 4px;
-}
-
 .gift-quote {
   display: grid;
   gap: 5px;

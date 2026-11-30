@@ -127,7 +127,7 @@ fn get(request_line: &'static str, response: &'static str) -> Mock {
 }
 
 #[tokio::test]
-async fn catalog_keeps_in_stock_denominations_and_merchant_images() {
+async fn catalog_keeps_in_stock_denominations_and_rejects_remote_merchant_images() {
     let fixture = include_str!("fixtures/products-in-stock.json");
     let (piggy, server) = mock_piggy(vec![
         get("GET /dash/v1/giftcards/US?brandId=45 HTTP/1.1", fixture),
@@ -152,14 +152,7 @@ async fn catalog_keeps_in_stock_denominations_and_merchant_images() {
     );
     assert!(piggy.products("88", "fixture-token").await.unwrap().is_empty());
     let brands = piggy.brands("fixture-token").await.unwrap();
-    assert_eq!(
-        json!(brands[0])["logoUrl"],
-        "https://piggy.cards/image/catalog/fixture-groceries.png"
-    );
-    assert_eq!(
-        json!(brands[1])["logoUrl"],
-        "https://piggy.cards/image/catalog/fixture-books.png"
-    );
+    assert!(brands.iter().all(|brand| brand.logo_url.is_none()));
     server.join().unwrap();
 }
 
