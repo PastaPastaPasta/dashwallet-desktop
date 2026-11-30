@@ -5,6 +5,10 @@ TypeScript types and the event bridge. UniFFI `dw-ffi` stays frozen and gains no
 and Masternodes are bound later (MG). Code: `rust/crates/dw-app/src/{ipc,api,dto,error,bridge,codegen,coverage}.rs`;
 generated files: `apps/desktop/src/api/generated/`; coverage table: [E0-13-facade-coverage.md](E0-13-facade-coverage.md).
 
+| Catalog data | Desktop IPC | dwcli |
+|---|---|---|
+| PiggyCards merchant logo | `gift_card_brands` returns `GiftBrand.logoUrl` as an optional provider image URL | No PiggyCards catalog command |
+
 | # | Decision | Why |
 |---|---|---|
 | D1 types | ts-rs 12 writes one `.ts` per record. A command manifest (`ipc::commands!`) declares each command once and also emits its spec (arguments, result, docs, facade claims); `codegen` turns the specs into `generated/commands.ts`: a typed wrapper per command (camelCase name and arguments; every argument required, `null` written out), `CommandArgs` / `CommandResults` maps, `COMMANDS`, `ERROR_CODES`, `ENGINE_EVENT`. The generated files are committed; `codegen::tests::bindings_are_current` fails when they are stale, and CI regenerates them (`DW_UPDATE_BINDINGS=1`) and runs `git diff --exit-code`. | One source per command, so a Rust signature change cannot leave the TS side behind. tauri-specta is still 2.0.0-rc.25 on a pinned rc of specta; ts-rs is what G-01 chose and G-02 used. No argument is optional because a left-out one would mean "none" silently: `createVault()` would make an unencrypted vault, `dropUnconfirmed()` act on every wallet, `setMainName(w, id)` clear the name. `write_bindings` also refuses two Rust records of one TypeScript name (D14). Committed files let the renderer build without Rust and make every binding change visible in review. |

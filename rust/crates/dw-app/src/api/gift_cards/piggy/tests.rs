@@ -126,6 +126,36 @@ fn get(request_line: &'static str, response: &'static str) -> Mock {
     }
 }
 
+#[tokio::test]
+async fn catalog_keeps_in_stock_denominations_and_rejects_remote_merchant_images() {
+    let fixture = include_str!("fixtures/products-in-stock.json");
+    let (piggy, server) = mock_piggy(vec![
+        get("GET /dash/v1/giftcards/US?brandId=45 HTTP/1.1", fixture),
+        get("GET /dash/v1/giftcards/US?brandId=88 HTTP/1.1", r#"{"code":200,"data":null}"#),
+        get("GET /dash/v1/brands/US HTTP/1.1", include_str!("fixtures/brands.json")),
+        get("GET /dash/v1/giftcards/US HTTP/1.1", fixture),
+    ]);
+    let products = piggy.products("45", "fixture-token").await.unwrap();
+    let denominations: Vec<_> = products
+        .iter()
+        .map(|p| (p.id, p.values.as_slice(), p.min.zip(p.max)))
+        .collect();
+    assert_eq!(
+        denominations,
+        [
+            (21, &[2500, 5000, 10000][..], None),
+            (23, &[1525][..], None),
+            (24, &[2000][..], None),
+            (25, &[][..], Some((1250, 5000))),
+            (26, &[][..], Some((5000, 25000))),
+        ]
+    );
+    assert!(piggy.products("88", "fixture-token").await.unwrap().is_empty());
+    let brands = piggy.brands("fixture-token").await.unwrap();
+    assert!(brands.iter().all(|brand| brand.logo_url.is_none()));
+    server.join().unwrap();
+}
+
 #[test]
 fn otp_sign_in_catalog_invoice_and_claim_follow_the_provider_contract() {
     let login = || Mock {
@@ -153,6 +183,10 @@ fn otp_sign_in_catalog_invoice_and_claim_follow_the_provider_contract() {
         get(
             "GET /dash/v1/brands/US HTTP/1.1",
             r#"[{"id":"45","name":"Fixture Groceries"}]"#,
+        ),
+        get(
+            "GET /dash/v1/giftcards/US HTTP/1.1",
+            r#"{"code":200,"data":[]}"#,
         ),
         get(
             "GET /dash/v1/giftcards/US?brandId=45 HTTP/1.1",
