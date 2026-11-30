@@ -208,7 +208,7 @@ fn registering(row: &RegistrationRow) -> DashPayStatus {
 impl NetworkSession {
     /// `DashPay::status`: the inputs of [`derive_status`], from memory and
     /// app.sqlite. A read that fails fails the call.
-    pub(super) fn dashpay_status_of(&self, id: WalletId) -> Result<DashPayStatus, EngineError> {
+    pub(crate) fn dashpay_status_of(&self, id: WalletId) -> Result<DashPayStatus, EngineError> {
         // Admitted like the reads below, so no timer is scheduled after the
         // session's close cancelled them (D23).
         let _op = self.try_enter()?;

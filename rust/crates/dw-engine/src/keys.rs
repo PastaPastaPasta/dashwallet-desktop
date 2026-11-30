@@ -1495,8 +1495,25 @@ impl NetworkSession {
         self.refresh_wallet_state(&manager, wallet_id).await;
         // The wallet is registered; a failed name write leaves it with
         // the computed default name and is reported in the log only.
+        let is_backup_restore = state.rows.is_some();
+        let (stored_name, custom_name) = match name {
+            Some(given) if is_backup_restore => {
+                let inferred = self.live().ok().and_then(|live| {
+                    crate::wallets::infer_custom_name(&live.appdb, &wallet_id, &given)
+                });
+                (given, inferred)
+            }
+            Some(given) => (given.clone(), Some(given)),
+            None => (default_name, None),
+        };
         if let Err(e) = self
-            .store_name(wallet_id, name.unwrap_or(default_name), None)
+            .store_name(
+                wallet_id,
+                stored_name,
+                custom_name,
+                None,
+                !is_backup_restore,
+            )
             .await
         {
             tracing::warn!(%wallet_id, error = %e, "could not store the wallet name");

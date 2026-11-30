@@ -6,6 +6,7 @@
 import { hasCode, type Backend } from "../api/backend";
 import type { CredentialSpec } from "../api/generated/CredentialSpec";
 import type { LockStatus } from "../api/generated/LockStatus";
+import { walletDisplayName } from "../format/walletName";
 import { LockModel } from "../onboarding/lock";
 import { withTable } from "../dashpay/status";
 import { formatLocale, messageTable, t } from "../i18n";
@@ -421,7 +422,7 @@ export class WipeModel extends Model {
     try {
       // Every registered wallet, closed ones too. `listWallets` holds only the open ones, so a
       // wipe built on it would delete some wallets and keep the rest (D32).
-      wallets = (await this.api.walletLoadStates()).map((s) => ({ walletId: s.walletId, name: s.name, loaded: s.loaded }));
+      wallets = (await this.api.walletLoadStates()).map((s) => ({ walletId: s.walletId, name: walletDisplayName(s), loaded: s.loaded }));
     } catch (e) {
       return this.#stop(SecurityText.wipeNoList(failureText(e)));
     }

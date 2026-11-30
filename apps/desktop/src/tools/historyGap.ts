@@ -5,6 +5,7 @@
 
 import type { WalletHistoryGap } from "../api/generated/WalletHistoryGap";
 import type { WalletSummary } from "../api/generated/WalletSummary";
+import { walletDisplayName } from "../format/walletName";
 import { t } from "../i18n";
 import { Model } from "../onboarding/model";
 import { repairErrorText, RepairText, resetChainAndResync, type ResyncApi } from "./repair";
@@ -18,7 +19,8 @@ export const HistoryGapText = {
     const height = String(gap.startHeight);
     if (gap.walletIds.length !== 1) return t("home.historyGap.wallets", { count: gap.walletIds.length, height });
     const id = gap.walletIds[0];
-    return t("home.historyGap.oneWallet", { wallet: wallets.find((w) => w.walletId === id)?.name || id, height });
+    const wallet = wallets.find((w) => w.walletId === id);
+    return t("home.historyGap.oneWallet", { wallet: wallet ? walletDisplayName(wallet) : id, height });
   },
   get action() {
     return t("home.historyGap.action");

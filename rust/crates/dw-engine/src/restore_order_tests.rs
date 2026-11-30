@@ -134,6 +134,40 @@ fn restore(
     ))
 }
 
+#[test]
+fn wallet_name_setting_survives_backup_restore() {
+    let dir = dw_testutil::private_tempdir();
+    let backup = dir.path().join("named.dwbackup");
+    let (engine, session) = launch(&dir.path().join("source"));
+    let id = import_phrase(&engine, &session, PHRASE);
+    let name = session.wallet_info(&id).unwrap().name;
+    engine
+        .block_on(session.rename_wallet(id, name.clone()))
+        .unwrap();
+    engine
+        .block_on(session.backup_wallet(id, backup.clone(), None))
+        .unwrap();
+    close(engine, session);
+
+    let root = dir.path().join("destination");
+    let (engine, session) = launch(&root);
+    assert_eq!(restore(&engine, &session, &backup).unwrap(), vec![id]);
+    assert_eq!(
+        session.wallet_info(&id).unwrap().custom_name,
+        Some(name.clone())
+    );
+    let scope = id.to_string();
+    let stored = engine
+        .block_on(session.appdb_op(move |db| db.setting(&scope, dw_appdb::CUSTOM_WALLET_NAME)))
+        .unwrap();
+    assert_eq!(stored.as_deref(), Some(name.as_str()));
+    close(engine, session);
+
+    let (engine, session) = launch(&root);
+    assert_eq!(session.wallet_info(&id).unwrap().custom_name, Some(name));
+    close(engine, session);
+}
+
 /// The coin locks, salt, labels and address book of `id`.
 #[derive(Debug, Clone, PartialEq)]
 struct Rows {

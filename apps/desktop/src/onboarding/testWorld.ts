@@ -39,6 +39,8 @@ export const status = (patch: Partial<LockStatus> = {}): LockStatus => ({
 export const summary = (walletId: string, name: string, patch: Partial<WalletSummary> = {}): WalletSummary => ({
   walletId,
   name,
+  customName: name,
+  dpnsUsername: null,
   watchOnly: false,
   hasMnemonic: true,
   legacyIssued: false,

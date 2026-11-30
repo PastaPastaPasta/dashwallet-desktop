@@ -541,7 +541,7 @@ impl NetworkSession {
     /// `DashPay::identities`: in memory, but for one database read of the
     /// main-name rows, which decide the names shown (DEC-124); without that
     /// read the call fails rather than show a name it cannot vouch for.
-    pub(super) fn identity_summaries(
+    pub(crate) fn identity_summaries(
         &self,
         id: WalletId,
     ) -> Result<Vec<IdentitySummary>, EngineError> {

@@ -89,6 +89,7 @@ pub const APP_DB_LOCK_FILE: &str = "app.sqlite.lock";
 
 /// Settings scope for network-wide values (`settings_kv.scope`).
 pub const GLOBAL_SCOPE: &str = "";
+pub const CUSTOM_WALLET_NAME: &str = "wallet.custom_name";
 
 /// Settings scope for a wallet's values that describe this installation
 /// rather than the wallet (for example "created here"): deleted with the
@@ -792,7 +793,26 @@ impl AppDb {
 
     /// Sets the display name of a wallet, creating the row on first use.
     pub fn set_wallet_name(&self, wallet_id: &str, name: &str, now: u64) -> Result<()> {
-        self.conn().execute(
+        Self::put_wallet_name(&self.conn(), wallet_id, name, now)
+    }
+
+    pub fn set_wallet_name_with_custom(
+        &self,
+        wallet_id: &str,
+        name: &str,
+        now: u64,
+        custom_name: Option<&str>,
+    ) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        Self::put_wallet_name(&tx, wallet_id, name, now)?;
+        Self::put_setting(&tx, wallet_id, CUSTOM_WALLET_NAME, custom_name)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn put_wallet_name(conn: &Connection, wallet_id: &str, name: &str, now: u64) -> Result<()> {
+        conn.execute(
             "INSERT INTO wallets (wallet_id, name, created_at) VALUES (?1, ?2, ?3)
              ON CONFLICT (wallet_id) DO UPDATE SET name = excluded.name",
             params![wallet_id, name, now as i64],

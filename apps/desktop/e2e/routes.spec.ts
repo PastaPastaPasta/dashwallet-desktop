@@ -370,11 +370,11 @@ for (const theme of THEMES) {
       const f = window.__dwFixture!;
       const w = f.world;
       const thirdId = "c3".repeat(32);
-      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1" };
+      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1", customName: null };
       w.wallets[1].summary = { ...w.wallets[1].summary, name: "Savings" };
       w.wallets.push({
         ...w.wallets[1],
-        summary: { ...w.wallets[1].summary, walletId: thirdId, name: "Wallet 3" },
+        summary: { ...w.wallets[1].summary, walletId: thirdId, name: "Wallet 3", customName: null },
       });
       w.dashpayOf = {
         ...(w.dashpayOf ?? {}),
@@ -384,15 +384,15 @@ for (const theme of THEMES) {
     });
 
     const picker = page.getByTestId("toolbar-wallet-picker");
-    await expect(picker).toContainText("@alice");
-    await expect(picker).toHaveAttribute("aria-label", /Wallet.*@alice/);
+    await expect(picker).toContainText("alice.dash");
+    await expect(picker).toHaveAttribute("aria-label", /Wallet.*alice\.dash/);
 
     await picker.click();
     const menu = page.getByTestId("toolbar-wallet-menu");
     await expect(menu).toBeVisible();
     const options = menu.getByRole("menuitemradio");
     await expect(options).toHaveCount(3);
-    await expect(options.nth(0)).toContainText("@alice");
+    await expect(options.nth(0)).toContainText("alice.dash");
     await expect(options.nth(0)).toHaveAttribute("aria-checked", "true");
     await expect(options.nth(1)).toContainText("Savings");
     await expect(options.nth(2)).toContainText("Wallet 3");
