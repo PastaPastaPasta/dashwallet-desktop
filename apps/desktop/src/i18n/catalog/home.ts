@@ -25,10 +25,13 @@ export const home = {
   /** The breakdown under the hero: each pool's name and what it is. */
   pools: {
     core: { title: "Core", subtitle: "Dash wallet" },
+    mixed: { title: "Mixed", subtitle: "CoinJoin funds" },
     shielded: { title: "Shielded", subtitle: "Private balance" },
     platform: { title: "Platform", subtitle: "Platform addresses" },
   },
+  mixed: { mixing: "Mixing" },
   poolInfo: {
+    mixed: { title: "Mixed balance", text: "This balance includes funds still mixing. Choose Mixed in Pay to spend fully mixed coins." },
     core: {
       title: "Dash wallet",
       text: "Transparent Dash funds live on the Core chain. They can be sent to any Dash address and moved into Shielded or Platform when those pools are available.",

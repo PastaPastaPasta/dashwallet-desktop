@@ -328,10 +328,14 @@ export function nameFailureText(code: string): string {
   }
 }
 
+export const isExistingNamePair = (row: RegistrationStatus): boolean =>
+  row.temporaryLabel !== null && row.identity !== null && row.txid === null && !row.invitation && !row.fromPlatform && !row.fromShielded;
+
 /** The screen for `row` (the design's R1–R11). */
 export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenModel {
   const { label } = row;
-  const step = stepOf(row.phase, row.failure, row.invitation !== null);
+  const existing = isExistingNamePair(row);
+  const step = existing ? null : stepOf(row.phase, row.failure, row.invitation !== null);
   const progressTitle = REG_COPY.progress.title;
   const base = (kind: ScreenKind, title: string, lines: string[], actions: ScreenAction[], rest: Partial<ScreenModel> = {}): ScreenModel => ({
     kind,
@@ -351,14 +355,12 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
         step: null,
       });
     }
-    // A contested label ends `done` too; its contest is the status's (D4).
-    if (i.contestPending) return votingScreen(label, i.contestEndsAt, i.date, instantOf(row, i));
-    const done = doneScreen(label);
-    // A claim's request to its inviter (DP5-03 C2).
+    const voting = i.contestPending || (existing && row.temporaryNameOutcome != null);
+    const done = voting ? votingScreen(label, row.contestEndsAt ?? i.contestEndsAt, i.date, instantOf(row, i), existing) : doneScreen(label);
     const note = requestNote(row);
     return note ? { ...done, lines: [...done.lines, note] } : done;
   }
-  if (row.phase === "contested") return votingScreen(label, row.contestEndsAt ?? i.contestEndsAt, i.date, instantOf(row, i));
+  if (row.phase === "contested") return votingScreen(label, row.contestEndsAt ?? i.contestEndsAt, i.date, instantOf(row, i), existing);
 
   // Unknown funding first: a failed row may still wait on it (m4 §2.2 `waiting`).
   if (row.waiting === "fundingUnknown")
@@ -396,7 +398,7 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
   if (row.waiting === "unlock") return base("unlock", progressTitle, [REG_COPY.progress.unlock(label)], [act("unlock", REG_COPY.progress.unlockAction)]);
 
   const wait = waitLine(row);
-  return base("progress", progressTitle, [REG_COPY.progress.message(label), ...(wait ? [wait] : []), REG_COPY.progress.close], [act("home", REG_COPY.progress.home)], {
+  return base("progress", progressTitle, [REG_COPY.progress.message(label), ...(wait ? [wait] : []), ...(existing ? [] : [REG_COPY.progress.close])], [act("home", REG_COPY.progress.home)], {
     busy: true,
   });
 }
@@ -440,12 +442,12 @@ const instantOf = (row: RegistrationStatus, i: ScreenInputs) =>
 
 /** R11: the vote on `label` began. With a temporary name beside it, iOS's success line, or its
  * failure line with Try again. */
-function votingScreen(label: string, endsAt: number | null, date: (secs: number) => string, instant: { label: string; outcome: NonNullable<TemporaryOutcome> } | null = null): ScreenModel {
+function votingScreen(label: string, endsAt: number | null, date: (secs: number) => string, instant: { label: string; outcome: NonNullable<TemporaryOutcome> } | null = null, existing = false): ScreenModel {
   const lines = [REG_COPY.voting.message(label), endsAt === null ? COPY.voting.notify : COPY.voting.endsOn(date(endsAt))];
   const actions = [act("done", REG_COPY.voting.action), act("votingInfo", REG_COPY.voting.info)];
   if (instant?.outcome === "owned") lines.push(INSTANT_COPY.success(instant.label, label));
   if (instant?.outcome === "failed") {
-    lines.push(INSTANT_COPY.failure(instant.label));
+    lines.push(INSTANT_COPY.failure(instant.label, existing));
     actions.unshift(act("instantRetry", INSTANT_COPY.retry));
   }
   return { kind: "voting", label, title: REG_COPY.voting.title, lines, step: null, busy: false, actions };

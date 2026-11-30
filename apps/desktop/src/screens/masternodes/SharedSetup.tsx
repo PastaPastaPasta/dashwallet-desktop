@@ -16,6 +16,7 @@ import { saveText } from "../../app/files";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
+import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { useMasternodesRefresh } from "../../masternodes/queries";
 import {
@@ -58,7 +59,7 @@ export function SharedSetup({ wallet, network, onClose, onCreated }: { wallet: W
   const id = useId();
   const [step, setStep] = useState<Step>("shares");
   const [rows, setRows] = useState<Row[]>([
-    { label: wallet.name, amount: "500" },
+    { label: walletDisplayName(wallet), amount: "500" },
     { label: "", amount: "500" },
   ]);
   const [service, setService] = useState("");

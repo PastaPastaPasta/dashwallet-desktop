@@ -846,7 +846,8 @@ export function removeWallet(walletId: string, grantId: string): Promise<null> {
 }
 
 /**
- * Sets the display name (1-64 characters after trimming).
+ * Sets the display name (1-64 characters after trimming), or clears the
+ * user-set name when empty/whitespace so the fallback applies.
  */
 export function renameWallet(walletId: string, name: string): Promise<null> {
   return invoke<null>("rename_wallet", { walletId, name });

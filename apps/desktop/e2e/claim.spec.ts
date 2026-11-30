@@ -122,6 +122,59 @@ test("Join entry: valid → name → recipient → Claim → progress → Done, 
   expect(errors).toEqual([]);
 });
 
+async function toContestedOffer(page: Page) {
+  await openSaved(page);
+  await page.getByTestId("claim-accept").click();
+  await page.getByTestId("registration-name-field").fill("diana");
+  await page.getByTestId("registration-next").click();
+}
+
+test("contested invitation offers an instant username by default and pays for both", async ({ page }) => {
+  await open(page, "invitation-contested");
+  await toContestedOffer(page);
+  await expect(page.getByTestId("instant-offer-create")).toBeFocused();
+  await page.keyboard.press("Enter");
+  const field = page.getByTestId("registration-instant-field");
+  const check = page.getByTestId("registration-instant-check");
+  await expect(field).toHaveValue("diana2");
+  await field.fill("alice3");
+  await expect(check).toHaveText("Username taken");
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+  await field.fill("diana2");
+  await expect(check).toHaveText("Username available");
+  await page.getByTestId("registration-next").click();
+
+  await expect(page.getByTestId("claim-paid")).toBeVisible();
+  await expect(page.getByTestId("registration-confirm-instant")).toContainText("@diana2");
+  await expect(page.getByTestId("registration-pay")).toBeDisabled();
+  await page.getByTestId("registration-accept").check();
+  await page.getByTestId("registration-pay").click();
+  await authorize(page);
+  const row = await lastRow(page);
+  expect(row).toMatchObject({ label: "diana", temporaryLabel: "diana2", invitation: { inviter: IDENTITY.bob } });
+  await complete(page, row.draft);
+  await expect(screen(page)).toHaveAttribute("data-kind", "voting");
+  await expect(page.getByTestId("registration-lines")).toContainText("you are reachable at “diana2”");
+  expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.assetLocks)).toBe(0);
+});
+
+test("a contested invitation with insufficient funding for both names cannot start the claim", async ({ page }) => {
+  await open(page, "invitation-contested");
+  await page.evaluate(() => {
+    const world = window.__dwFixture!.world;
+    const status = world.invitations?.[world.stash[0].info.id];
+    if (status?.kind !== "valid") throw new Error("expected a funded fixture invitation");
+    status.fundingDuffs = 25_000_000;
+  });
+  await toContestedOffer(page);
+  await page.getByTestId("instant-offer-create").click();
+  await page.getByTestId("registration-next").click();
+  await expect(page.getByTestId("registration-confirm")).toContainText("This invitation does not cover this username.");
+  await page.getByTestId("registration-accept").check();
+  await expect(page.getByTestId("registration-pay")).toBeDisabled();
+  expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations)).toEqual([]);
+});
+
 test("F2 (D7): the opt-out asks no one; a request refused for good says so on Done", async ({ page }) => {
   await open(page, "invitation-valid");
   await openSaved(page);

@@ -750,11 +750,11 @@ for (const theme of THEMES) {
       const f = window.__dwFixture!;
       const w = f.world;
       const thirdId = "c3".repeat(32);
-      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1" };
+      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1", customName: null };
       w.wallets[1].summary = { ...w.wallets[1].summary, name: "Savings" };
       w.wallets.push({
         ...w.wallets[1],
-        summary: { ...w.wallets[1].summary, walletId: thirdId, name: "Wallet 3" },
+        summary: { ...w.wallets[1].summary, walletId: thirdId, name: "Wallet 3", customName: null },
       });
       w.dashpayOf = {
         ...(w.dashpayOf ?? {}),
@@ -763,7 +763,7 @@ for (const theme of THEMES) {
       f.emit({ kind: "walletCreated", network: "testnet", walletId: thirdId });
     });
     const picker = page.getByTestId("toolbar-wallet-picker");
-    await expect(picker).toContainText("@alice");
+    await expect(picker).toContainText("alice.dash");
     await fontsReady(page);
     await expect(page.getByTestId("toolbar")).toHaveScreenshot(`${theme}-wallet-switcher-closed.png`, SHOT);
   });
@@ -774,11 +774,11 @@ for (const theme of THEMES) {
       const f = window.__dwFixture!;
       const w = f.world;
       const thirdId = "c3".repeat(32);
-      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1" };
+      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1", customName: null };
       w.wallets[1].summary = { ...w.wallets[1].summary, name: "Savings" };
       w.wallets.push({
         ...w.wallets[1],
-        summary: { ...w.wallets[1].summary, walletId: thirdId, name: "Wallet 3" },
+        summary: { ...w.wallets[1].summary, walletId: thirdId, name: "Wallet 3", customName: null },
       });
       w.dashpayOf = {
         ...(w.dashpayOf ?? {}),
@@ -787,7 +787,7 @@ for (const theme of THEMES) {
       f.emit({ kind: "walletCreated", network: "testnet", walletId: thirdId });
     });
     const picker = page.getByTestId("toolbar-wallet-picker");
-    await expect(picker).toContainText("@alice");
+    await expect(picker).toContainText("alice.dash");
     await picker.click();
     await page.getByTestId("toolbar-wallet-menu").waitFor();
     await fontsReady(page);
@@ -1860,4 +1860,31 @@ for (const theme of THEMES) {
       await shoot(page, `held-exit-${name}`, theme);
     });
   }
+}
+
+for (const theme of THEMES) {
+  test(`visual home mixed and mixing ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("coinjoin-mixing", theme));
+    await expect(page.getByTestId("breakdown-mixed")).toContainText("Mixing");
+    await shoot(page, "home-mixed-mixing", theme);
+    await page.getByTestId("coinjoin-card-action").click();
+    await page.getByTestId("coinjoin-stop-confirm").click();
+    await expect(page.getByTestId("breakdown-mixed")).not.toContainText("Mixing");
+    await shoot(page, "home-mixed-stopped", theme);
+  });
+
+  test(`visual pay and transfer mixed sources ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("coinjoin-move", theme));
+    await page.getByTestId("shortcut-send").click();
+    const from = page.getByTestId("pay-from");
+    await expect(from.getByTestId("pay-from-mixed-balance")).toHaveText("0.30000300 tDASH");
+    await from.getByTestId("pay-from-mixed").getByRole("radio").check();
+    await fontsReady(page);
+    await expect(from).toHaveScreenshot(`${theme}-pay-mixed-sources.png`, SHOT);
+    await page.getByTestId("sidebar-home").click();
+    await openTransfer(page, "shieldedToCore");
+    await page.getByTestId("transfer-from").click();
+    await expect(page.getByTestId("transfer-picker-mixed")).toBeVisible();
+    await shoot(page, "transfer-mixed-sources", theme);
+  });
 }

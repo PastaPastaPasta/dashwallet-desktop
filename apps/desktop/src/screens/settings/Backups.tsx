@@ -17,6 +17,7 @@ import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase
 import { CaptureUnavailableNotice, ProtectionPending, ProtectionText } from "../../components/phrase";
 import { Sheet } from "../../components/sheet";
 import { detailDate } from "../../format/tx";
+import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
 import { BackupModel, deletedByKeep, ExportModel, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, keepAsks, KEY_KINDS, type ImportDone, type KeyKind } from "../../settings/files";
@@ -60,7 +61,7 @@ export function BackupsTab() {
                 <select id={`${id}-wallet`} className="settings-select" data-testid="settings-backup-wallet" value={chosen?.walletId} onChange={(e) => setWalletId(e.target.value)}>
                   {own.map((w) => (
                     <option key={w.walletId} value={w.walletId}>
-                      {w.name}
+                      {walletDisplayName(w)}
                     </option>
                   ))}
                 </select>
@@ -75,7 +76,7 @@ export function BackupsTab() {
           </>
         )}
       </SettingsCard>
-      <AutomaticBackupsCard names={new Map((wallets.data ?? []).map((w) => [w.walletId, w.name]))} own={own} onBackUp={(wallet) => setSheet({ kind: "backup", wallet })} />
+      <AutomaticBackupsCard names={new Map((wallets.data ?? []).map((w) => [w.walletId, walletDisplayName(w)]))} own={own} onBackUp={(wallet) => setSheet({ kind: "backup", wallet })} />
       {!restoreOnly && (
         <SettingsCard title="Import" testId="settings-import-card">
           <Hint>A DashPay Desktop backup, a Dash Core dumpwallet file or wallet.dat, or raw keys.</Hint>
@@ -213,7 +214,7 @@ function AutomaticBackupFailures({ own, onBackUp }: { own: WalletSummary[]; onBa
     return (
       <div key={walletId} className="settings-backup-failed" data-testid="settings-backup-failed">
         <p className="settings-backup-failed-title">{t("settings.backups.automaticFailed.title")}</p>
-        <p>{t("settings.backups.automaticFailed.body", { wallet: wallet.name, date })}</p>
+        <p>{t("settings.backups.automaticFailed.body", { wallet: walletDisplayName(wallet), date })}</p>
         <DashButton variant="plainBlue" data-testid="settings-backup-failed-back-up" onClick={() => onBackUp(wallet)}>
           {t("settings.backups.backUp")}
         </DashButton>
@@ -226,6 +227,7 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
   const backend = useBackend();
   const client = useQueryClient();
   const lock = useLockStatus();
+  const displayName = walletDisplayName(wallet);
   const model = useKeptSheet({ kind: "backup", wallet }, () => new BackupModel(backend, () => backend.now()), (m) => m.working || m.done !== null);
   useModel(model);
   const encrypted = lock.data?.encrypted !== false;
@@ -233,7 +235,7 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
     if (model.done) void client.invalidateQueries({ queryKey: keys.backupsAll });
   }, [model.done, client]);
   return (
-    <Sheet title={`Back up ${wallet.name}`} width="medium" testId="settings-backup-sheet" focusKey={String(!!model.done)} closable={!model.working} onClose={onClose}>
+    <Sheet title={`Back up ${displayName}`} width="medium" testId="settings-backup-sheet" focusKey={String(!!model.done)} closable={!model.working} onClose={onClose}>
       {model.done ? (
         <>
           <Done text={FilesText.backedUp(model.done.path)} testId="settings-backup-done" />
@@ -467,6 +469,7 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
 
 function ExportSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () => void }) {
   const backend = useBackend();
+  const displayName = walletDisplayName(wallet);
   const model = useKeptSheet(
     { kind: "export", wallet },
     () => new ExportModel(backend, () => backend.now(), wallet.walletId, wallet.name),
@@ -480,7 +483,7 @@ function ExportSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
   }, [model]);
   const [format, setFormat] = useState<CoreExportFormatName>("dumpWallet");
   return (
-    <Sheet title={`Export ${wallet.name} for Dash Core`} width="medium" testId="settings-export-sheet" focusKey={model.step} closable={!model.busy} onClose={onClose}>
+    <Sheet title={`Export ${displayName} for Dash Core`} width="medium" testId="settings-export-sheet" focusKey={model.step} closable={!model.busy} onClose={onClose}>
       {model.step === "loading" && (
         <p className="sheet-text" role="status">
           Checking…

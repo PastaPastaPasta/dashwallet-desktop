@@ -558,6 +558,8 @@ pub(crate) struct Truncated<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WalletName {
     pub name: String,
+    /// User-set custom name, when explicitly chosen; `None` when unnamed or cleared.
+    pub custom_name: Option<String>,
     pub created_at: Option<u64>,
     /// Position in the order wallets were added (ties within a second).
     pub order: u64,
