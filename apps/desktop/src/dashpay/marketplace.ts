@@ -1,7 +1,7 @@
 // Username marketplace: browse, name details and trade history queries.
 
 import { useEffect, useMemo, useRef } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import type { MarketplaceName } from "../api/generated/MarketplaceName";
 import { keys, useBackend } from "../api/queries";
 import { useDebounced } from "../app/useDebounced";
@@ -67,9 +67,26 @@ export function useMarketplaceHistory(
   });
 }
 
+/** The caches after a trade. A write patches its row into every list read so far and marks the
+ * lists stale without reading them again (thousands of names, a page at a time); the name's own
+ * state and history read again. A refusal (`null`) has no row to patch, so the lists read again to
+ * show what Platform holds now. The identity's balance reads again either way. */
+export function settleTrade(client: QueryClient, walletId: string, name: MarketplaceName | null) {
+  const lists = { queryKey: ["marketplace", "search", walletId] };
+  if (name) {
+    client.setQueriesData<InfiniteData<MarketplaceName[]>>(lists, (data) =>
+      data && { ...data, pages: data.pages.map((page) => page.map((n) => (n.documentId === name.documentId ? name : n))) },
+    );
+    void client.invalidateQueries({ ...lists, refetchType: "none" });
+    void client.invalidateQueries({ queryKey: marketplaceKeys.all, predicate: (q) => q.queryKey[1] !== "search" });
+  } else {
+    void client.invalidateQueries({ queryKey: marketplaceKeys.all });
+  }
+  void client.invalidateQueries({ queryKey: keys.identities(walletId) });
+}
+
 /** One trade model and grant prompt per wallet and identity, cancelled when the page goes. After a
- * write the name's new state goes to `onDone`; after a write or a refusal the lists and the
- * identity's balance read again. */
+ * write the name's new state goes to `onDone`; the caches settle as `settleTrade` says. */
 export function useMarketplaceTrade(walletId: string, identity: string | null, onDone: (name: MarketplaceName) => void): MarketplaceTrade | null {
   const b = useBackend();
   const client = useQueryClient();
@@ -80,13 +97,7 @@ export function useMarketplaceTrade(walletId: string, identity: string | null, o
       identity === null
         ? null
         : new MarketplaceTrade(b, new GrantModel(b), walletId, identity, (name) => {
-            // The written row at once, so the list and the open name agree before the re-read.
-            if (name)
-              client.setQueriesData<InfiniteData<MarketplaceName[]>>({ queryKey: ["marketplace", "search", walletId] }, (data) =>
-                data && { ...data, pages: data.pages.map((page) => page.map((n) => (n.documentId === name.documentId ? name : n))) },
-              );
-            void client.invalidateQueries({ queryKey: marketplaceKeys.all });
-            void client.invalidateQueries({ queryKey: keys.identities(walletId) });
+            settleTrade(client, walletId, name);
             if (name) done.current(name);
           }),
     [b, client, walletId, identity],

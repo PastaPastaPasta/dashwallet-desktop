@@ -9,7 +9,7 @@ import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
 import { initials } from "../../contacts/model";
 import { useMarketplaceSearch, useMarketplaceTrade } from "../../dashpay/marketplace";
-import { CHECK_STEP, checkState, isSearch, marketplaceList, readsOn, type CheckState, type MarketplaceView } from "../../dashpay/marketplaceList";
+import { budgetOf, CHECK_STEP, checkMore, checkState, isSearch, marketplaceList, readsOn, type CheckState, type CheckTarget, type MarketplaceView } from "../../dashpay/marketplaceList";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { Avatar } from "../contacts/Avatar";
@@ -76,12 +76,12 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
   const b = useBackend();
   const [prefix, setPrefix] = useState("");
   const [view, setView] = useState<MarketplaceView>("forSale");
-  const [more, setMore] = useState({ query: "", steps: 1 });
+  const [target, setTarget] = useState<CheckTarget>({ query: "", names: CHECK_STEP });
   const [selected, setSelected] = useState<MarketplaceName | null>(null);
   const { read, query } = useMarketplaceSearch(walletId, prefix);
   const pages = read.data?.pages ?? [];
   const list = useMemo(() => marketplaceList(pages, query, view), [pages, query, view]);
-  const budget = (more.query === query ? more.steps : 1) * CHECK_STEP;
+  const budget = budgetOf(target, query);
   const hasMore = read.hasNextPage;
   const state = checkState(list.checked, budget, hasMore);
   const status = useQuery({ queryKey: keys.dashpayStatus(walletId), queryFn: () => b.dashpayStatus(walletId) });
@@ -123,7 +123,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
   const closeIfCovering = () => {
     if (listHidden()) setSelected(null);
   };
-  const checkMore = () => setMore({ query, steps: (more.query === query ? more.steps : 1) + 1 });
+  const readMore = () => setTarget(checkMore(target, query, list.checked));
   const card = (name: MarketplaceName) => (
     <NameCard
       key={name.documentId}
@@ -204,7 +204,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
             }
           />
         ) : (
-          <CheckLine state={state} checked={list.checked} reached={list.reached} quiet={state === "done" && withUnpriced} onMore={checkMore} />
+          <CheckLine state={state} checked={list.checked} reached={list.reached} quiet={state === "done" && withUnpriced} onMore={readMore} />
         )}
         {!withUnpriced && <p className="marketplace-why">{t("marketplace.check.why")}</p>}
       </>

@@ -9,7 +9,8 @@ import { authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme 
 // of the wallet's own, and give one to another DashPay user, each under the passphrase sheet; the
 // refusals stay in their sheet in plain words.
 
-const FOR_SALE = ["moon", "bob-shop", "dash-dev", "alice-art", "coffee", "pizza", "vault", "satoshi"];
+const LONG = "averylongusernamewithoutanyplacetobreakit0123456789abcdefghijkm";
+const FOR_SALE = ["moon", "bob-shop", "dash-dev", "alice-art", LONG, "coffee", "pizza", "vault", "satoshi", "whale"];
 
 /** The names in `list` as shown, polled until they equal `expected` (the search settles after 300 ms). */
 const expectCards = (page: Page, list: string, expected: string[]) =>
@@ -21,7 +22,7 @@ async function openMarketplace(page: Page, theme: Theme = "light") {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("dashpay-registered", theme));
   await page.getByTestId("sidebar-marketplace").click();
-  await expect(page.getByTestId("marketplace-check")).toHaveText("All 25 names checked.");
+  await expect(page.getByTestId("marketplace-check")).toHaveText("All 27 names checked.");
   return errors;
 }
 
@@ -77,7 +78,7 @@ test("with no name for sale, the marketplace says so and offers all names", asyn
   await fontsReady(page);
   expect(await seriousAxeViolations(page)).toEqual([]);
   await page.getByTestId("marketplace-show-all").click();
-  await expect(page.getByTestId("marketplace-not-for-sale").getByRole("button")).toHaveCount(25);
+  await expect(page.getByTestId("marketplace-not-for-sale").getByRole("button")).toHaveCount(27);
   await expect(page.getByTestId("marketplace-for-sale")).toHaveCount(0);
 });
 
@@ -215,4 +216,21 @@ test("a wallet without a DashPay identity browses but is told to join to buy", a
   await page.getByTestId("marketplace-name-bob-shop").click();
   await expect(page.getByTestId("marketplace-needs-identity")).toHaveText("Join DashPay to buy usernames.");
   await expect(page.getByTestId("marketplace-actions")).toHaveCount(0);
+});
+
+test("a name as long as DPNS allows wraps in its pane, and a price in the thousands fits its card", async ({ page }) => {
+  await openMarketplace(page);
+  const whale = page.getByTestId("marketplace-name-whale");
+  await expect(whale).toContainText("2500.00 tDASH");
+  const card = (await whale.boundingBox())!;
+  const price = (await whale.locator(".marketplace-card-price").boundingBox())!;
+  expect(price.x + price.width).toBeLessThanOrEqual(card.x + card.width);
+
+  await page.getByTestId(`marketplace-name-${LONG}`).click();
+  await expect(page.getByTestId("marketplace-detail")).toContainText(LONG);
+  const pane = (await page.getByTestId("marketplace-detail").boundingBox())!;
+  const close = (await page.getByTestId("marketplace-close").boundingBox())!;
+  const label = (await page.locator(".marketplace-detail-label").boundingBox())!;
+  expect(close.x + close.width).toBeLessThanOrEqual(pane.x + pane.width);
+  expect(label.x + label.width).toBeLessThanOrEqual(close.x);
 });

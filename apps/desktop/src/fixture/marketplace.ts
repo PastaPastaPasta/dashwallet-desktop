@@ -76,6 +76,9 @@ export function marketplaceWorld(): MarketplaceWorld {
     entry("pizza", IDENTITY.grace, 3n * DASH, 75),
     entry("vault", IDENTITY.heidi, (25n * DASH) / 2n, 110),
     entry("dash-dev", IDENTITY.ivan, (3n * DASH) / 4n, 22),
+    // A label as long as DPNS allows, with nowhere to break, and a price in the thousands.
+    entry("averylongusernamewithoutanyplacetobreakit0123456789abcdefghijkm", IDENTITY.judy, (3n * DASH) / 2n, 18),
+    entry("whale", IDENTITY.mallory, 2500n * DASH, 5),
     ...UNLISTED.map((label, i) => entry(label, owners[i % owners.length], null, 10 + i * 7)),
   ].sort((a, b) => a.normalizedLabel.localeCompare(b.normalizedLabel));
   const history: Record<string, MarketplaceHistoryEvent[]> = {};
