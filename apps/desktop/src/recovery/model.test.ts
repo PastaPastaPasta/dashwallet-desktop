@@ -185,13 +185,13 @@ describe("unfinished transfers card: refused transfers to Shielded (#402)", () =
     const one = partly(1, "recoverable", "30000000000");
     expect(cardView(list([one]), IDLE, duffs, errorText, true)).toMatchObject({
       kind: "recoverable",
-      text: "30000000 duffs is left on a transfer to Shielded that Platform refused. It's still yours. This version can recover it on test networks only.",
+      text: "30000000 duffs is left on a transfer to Shielded that Platform refused. It's still yours. Recovery is unavailable on this network.",
       actions: [],
       lock: null,
     });
     const two = cardView(list([one, partly(2, "recoverable", "20000000000")]), IDLE, duffs, errorText, true);
     expect(two).toMatchObject({
-      text: "2 transfers to Shielded that Platform refused have 50000000 duffs left. They're still yours. This version can recover them on test networks only.",
+      text: "2 transfers to Shielded that Platform refused have 50000000 duffs left. They're still yours. Recovery is unavailable on this network.",
       actions: ["details"],
     });
     expect(C.sheet.testNetworksOnly).toBe("Test networks only");

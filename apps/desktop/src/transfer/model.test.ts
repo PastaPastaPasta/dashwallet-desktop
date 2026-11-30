@@ -235,7 +235,7 @@ describe("routes", () => {
   });
 
   it("on mainnet the off routes name no detour through the Dash wallet, whose move to Platform is off there too", () => {
-    expect(unsupportedText("shielded", "platform", true)).toBe("This version can move from Shielded to Platform on test networks only.");
+    expect(unsupportedText("shielded", "platform", true)).toBe("This version can't move from Shielded to a Platform address on this network.");
     expect(unsupportedText("platform", "shielded", true)).toBe("Moving from Platform to Shielded isn't available in this version.");
     expect(unsupportedText("core", "platform", true)).toBe("This version can add Dash to Platform on test networks only.");
     for (const [from, to] of [["shielded", "platform"], ["platform", "shielded"], ["core", "platform"]] as const) expect(unsupportedText(from, to, true)).not.toMatch(/Dash wallet first/);

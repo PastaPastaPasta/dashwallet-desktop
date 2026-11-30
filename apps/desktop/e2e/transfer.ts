@@ -624,7 +624,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await page.getByTestId("transfer-to").click();
       await page.getByTestId("transfer-picker-platform").click();
       await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "unsupported");
-      await expect(page.getByTestId("transfer-unavailable")).toHaveText("This version can move from Shielded to Platform on test networks only.");
+      await expect(page.getByTestId("transfer-unavailable")).toHaveText("This version can't move from Shielded to a Platform address on this network.");
       await expect(page.getByTestId("transfer-unavailable")).toHaveClass("field-hint");
       await expect(page.getByTestId("transfer-continue")).toHaveCount(0);
       expect(await callsOf(page, "unshield_to_platform_quote")).toBe(0);
