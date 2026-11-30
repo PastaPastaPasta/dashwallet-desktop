@@ -43,9 +43,11 @@ export function UpdatesCard() {
           <Hint id={candidatesHint}>{t("settings.updates.candidatesHint")}</Hint>
         </>
       )}
-      <p className="field-hint" data-testid={`settings-updates-channel-${status.channel}`}>
-        {channelText(status.channel)}
-      </p>
+      {view.kind !== "unavailable" && (
+        <p className="field-hint" data-testid={`settings-updates-channel-${status.channel}`}>
+          {channelText(status.channel)}
+        </p>
+      )}
     </>
   );
 

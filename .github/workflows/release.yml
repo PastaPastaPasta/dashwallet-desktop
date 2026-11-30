@@ -740,8 +740,10 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+    # Candidates with a feed share one group: each moves the rolling dashpay-desktop-rc-feed release, whose
+    # read-compare-upload must not interleave with another candidate's.
     concurrency:
-      group: release-publish-${{ github.ref == 'refs/heads/main' && 'main' || github.ref }}
+      group: release-publish-${{ needs.decide.outputs.rc_feed == 'true' && 'dashpay-desktop-rc-feed' || (github.ref == 'refs/heads/main' && 'main' || github.ref) }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -113,8 +113,11 @@ case "$1 $2" in
         [[ "${FAKE_API_ERROR:-}" != assets ]] || e503
         cat "$FS/ids"; exit 0 ;;
       "GET releases/42") cat "$FS/notes" 2>/dev/null; exit 0 ;;
+      "GET releases/43") echo "${FAKE_RCFEED_PRERELEASE:-true}"; exit 0 ;;
       "GET releases/1/assets")
         [[ "${FAKE_API_ERROR:-}" != assets ]] || e503
+        # The candidate's own latest.json (asset 201, under FS/data), as the --jq select prints its id.
+        if [[ -n "${FAKE_RC_PUBLISHED:-}" ]]; then echo 201; exit 0; fi
         if [[ -n "${FAKE_TAG_MANIFEST:-}" && -f "${FAKE_TAG_MANIFEST}" ]]; then
           python3 - "$FAKE_TAG_MANIFEST" "${FAKE_TAG_DIGEST_MISMATCH:-}" <<'PY'
 import json, sys
@@ -544,9 +547,25 @@ seed_rc_feed 0.1.0-rc.2
 FAKE_RCFEED_RELEASE=1 FAKE_RCFEED_DRAFT=true rc_run "$work/rcfeed"
 check "rc feed: a draft rolling feed release fails the publish instead of being guessed at" '[[ $status -ne 0 ]] && ! log_has "release upload dashpay-desktop-rc-feed"'
 seed_rc_feed 0.1.0-rc.2
+FAKE_RCFEED_RELEASE=1 FAKE_RCFEED_PRERELEASE=false rc_run "$work/rcfeed"
+check "rc feed: a rolling feed release that is not a prerelease fails the publish (it could become Latest)" \
+  '[[ $status -ne 0 ]] && ! log_has "release upload dashpay-desktop-rc-feed" && grep -q "not a prerelease" "$work/pub.out"'
+# A re-run rebuilds and re-signs: the rolling feed must take the published release's own latest.json, whose
+# signatures match the files that release kept, never the re-run's.
+seed_rc_feed 0.1.0-rc.2
+jq '.notes = "first run"' "$work/rcfeed/latest.json" > "$FS/data/201"
+FAKE_RCFEED_RELEASE=1 FAKE_RC_PUBLISHED=1 FAKE_RELEASES=v$rcv FAKE_ASSET_COUNT=10 rc_run "$work/rcfeed"
+check "rc feed: a rerun leaves the complete candidate release and moves the rolling feed to that release's own latest.json" \
+  '[[ $status -eq 0 ]] && ! log_has "release create" && log_has "release upload dashpay-desktop-rc-feed $OUT/published/latest.json" && [[ "$(body latest.json | jq -r .notes)" == "first run" ]]'
+seed_rc_feed 0.1.0-rc.2
 FAKE_RCFEED_RELEASE=1 FAKE_RELEASES=v$rcv FAKE_ASSET_COUNT=10 rc_run "$work/rcfeed"
-check "rc feed: a rerun leaves the complete candidate release and still moves the rolling feed" \
-  '[[ $status -eq 0 ]] && ! log_has "release create" && log_has "release upload dashpay-desktop-rc-feed"'
+check "rc feed: a rerun over a candidate release without its own latest.json moves nothing" \
+  '[[ $status -ne 0 ]] && ! log_has "release upload dashpay-desktop-rc-feed" && grep -q "no single latest.json" "$work/pub.out"'
+seed_rc_feed 0.1.0-rc.2
+jq '.platforms["linux-x86_64-appimage"].url = "https://example.invalid/x.AppImage"' "$work/rcfeed/latest.json" > "$FS/data/201"
+FAKE_RCFEED_RELEASE=1 FAKE_RC_PUBLISHED=1 FAKE_RELEASES=v$rcv FAKE_ASSET_COUNT=10 rc_run "$work/rcfeed"
+check "rc feed: a rerun over a release whose latest.json points elsewhere moves nothing" \
+  '[[ $status -ne 0 ]] && ! log_has "release upload dashpay-desktop-rc-feed"'
 # what release-publish.sh refuses before any write
 fs_reset
 rm -rf "$work/rcfeed-x"; cp -R "$work/rcfeed" "$work/rcfeed-x"
@@ -2753,6 +2772,8 @@ assert "    needs: [decide, checksums, script-tests, dashpay-desktop-rc-feed]\n"
 assert "(needs.decide.outputs.rc_feed != 'true' || needs.dashpay-desktop-rc-feed.result == 'success')" in m.group(1), \
     "publish must stop when the candidate feed fails"
 assert m.group(1).count("FEED: ${{ runner.temp }}/feed\n") == 2, "prepare and publish must both get the feed"
+assert "group: release-publish-${{ needs.decide.outputs.rc_feed == 'true' && 'dashpay-desktop-rc-feed' || " in m.group(1), \
+    "candidates with a feed must publish one at a time"
 # A skipped ancestor (macos-sign) skips a job whose `if` has no status function: publish states its own.
 assert ("    if: ${{ !cancelled() && !failure() && needs.checksums.result == 'success' && needs.script-tests.result == 'success' && "
         "github.event_name == 'push'") in m.group(1), "publish must not be skipped when macos-sign is skipped"

@@ -110,7 +110,8 @@ the release signer.
   has no stable feed, so the card says so and links to the releases page. Turned on, checks read the candidate feed.
   Turned off again, the found candidate is dropped and nothing older is offered: the copy stays on its candidate
   until the user installs the stable release by hand. A stable build ignores the choice: it reads only the stable
-  feed, with only the stable key. The choice can't change while an update downloads or installs.
+  feed, with only the stable key. The card doesn't let the choice change while an update downloads or installs; dw-app
+  installs only an update found on the track that is chosen at the click.
 - **The feed.** `https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/dashpay-desktop-rc-feed/latest.json`
   (`CANDIDATE_FEED_URL` in `updates.rs`): the only asset of the prerelease `dashpay-desktop-rc-feed`, which is never
   Latest, so the stable feed (`/releases/latest/`) can never serve it. Its `latest.json` names the newest candidate,
@@ -125,8 +126,11 @@ the release signer.
 - **Publishing.** `release-publish.sh` verifies the feed again against the pinned candidate key and the candidate's
   exact asset URLs, adds `latest.json` and the app archive to the candidate's release (10 assets), then points the
   rolling `dashpay-desktop-rc-feed` release at it: only when its version is newer than the one there, so a re-run of
-  an older tag never moves the track back. A candidate signed on the detached path (`DW_SIGN_RC=1`), a signed
-  dispatch and a rehearsal publish no feed.
+  an older tag never moves the track back. A re-run over a candidate release that is already complete re-signs
+  rebuilt files, so the rolling feed then takes that release's own `latest.json`, whose signatures match the files it
+  kept. Candidates with a feed publish one at a time (one concurrency group), and the rolling release must still be
+  a prerelease. A candidate signed on the detached path (`DW_SIGN_RC=1`), a signed dispatch and a rehearsal publish
+  no feed; a rehearsal still signs with the candidate key, and no copy is ever offered a `-signcheck.N` version.
 - **Later.** Moving testers from the candidate track to the stable release automatically needs the stable feed in
   1.0; until then a candidate installs 1.0 by hand.
 
