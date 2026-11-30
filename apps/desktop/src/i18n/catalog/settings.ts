@@ -186,6 +186,7 @@ export const settings = {
     noLoadStates: "Closed wallets are not shown: this engine does not list them yet.",
     nameRule: "A wallet name is 1 to 64 characters.",
     renameTitle: "Rename wallet",
+    renameHint: "Leave blank to use your DashPay username or the default wallet name.",
     name: "Name",
     removeTitle: "Remove wallet",
     removeConfirm: "Remove wallet",

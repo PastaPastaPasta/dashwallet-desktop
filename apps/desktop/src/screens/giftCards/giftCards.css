@@ -1,9 +1,9 @@
 .gift-panel {
   display: grid;
-  gap: 14px;
+  gap: var(--dw-space-m);
   padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
-  margin-bottom: 16px;
+  margin-bottom: var(--dw-layout-section-gap);
   justify-items: start;
 }
 
@@ -18,27 +18,27 @@
 }
 
 .gift-account p {
-  margin-top: 5px;
+  margin-top: var(--dw-space-xxs);
 }
 
 .gift-terms {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--dw-space-m);
 }
 
 .gift-terms label {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--dw-space-s);
 }
 
 .gift-stored {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--dw-space-s);
 }
 
 .gift-actions,
@@ -47,7 +47,7 @@
   display: flex;
   align-items: end;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--dw-space-m);
 }
 
 .gift-fields input,
@@ -64,11 +64,11 @@
   grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
   align-self: stretch;
   justify-self: stretch;
-  gap: 8px;
+  gap: var(--dw-space-s);
   max-height: 224px;
   overflow: auto;
   margin: 0;
-  padding: 4px;
+  padding: var(--dw-space-xxs);
   list-style: none;
 }
 
@@ -80,7 +80,7 @@
 
 .gift-quote {
   display: grid;
-  gap: 5px;
+  gap: var(--dw-space-xxs);
 }
 
 .gift-status {

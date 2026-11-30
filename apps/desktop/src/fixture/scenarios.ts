@@ -260,10 +260,13 @@ const unlocked = (walletIds: string[]): LockStatus => ({
 
 function wallet(variant: HistoryVariant, plainWords: boolean): FixtureWallet {
   const rows = buildRows(variant, plainWords);
+  const name = variant === "xss" ? XSS_PAYLOADS.walletName : "Main";
   return {
     summary: {
       walletId: FIXTURE_WALLET_ID,
-      name: variant === "xss" ? XSS_PAYLOADS.walletName : "Main",
+      name,
+      customName: name,
+      dpnsUsername: null,
       watchOnly: false,
       hasMnemonic: true,
       legacyIssued: false,
@@ -280,9 +283,9 @@ function wallet(variant: HistoryVariant, plainWords: boolean): FixtureWallet {
 }
 
 /** A wallet `import_wallet` adds: no history yet, and its birth height the tip's. */
-export function emptyWallet(walletId: string, name: string): FixtureWallet {
+export function emptyWallet(walletId: string, name: string, customName: string | null = null): FixtureWallet {
   const w = wallet("empty", false);
-  w.summary = { ...w.summary, walletId, name };
+  w.summary = { ...w.summary, walletId, name, customName, dpnsUsername: null };
   return w;
 }
 
@@ -694,7 +697,7 @@ function withFinish(w: World, finish: World["finishWithoutPlatform"]): World {
 }
 
 function twoWallets(w: World): World {
-  w.wallets.push(emptyWallet(SECOND_WALLET_ID, "Savings"));
+  w.wallets.push(emptyWallet(SECOND_WALLET_ID, "Savings", "Savings"));
   w.lock = unlocked([FIXTURE_WALLET_ID, SECOND_WALLET_ID]);
   w.phrases[SECOND_WALLET_ID] = SECOND_PHRASE;
   return w;
@@ -1901,6 +1904,13 @@ const SCENARIOS = {
   },
   /** DP4-02: `dashpay-registered` with Alice's avatar published and verified. */
   "dashpay-avatar": (t) => withAvatar(t),
+  /** Two wallets: first unnamed with Alice's verified DPNS (`alice.dash`) and avatar; second named `Savings`. */
+  "dashpay-dpns-two-wallets": (t) => {
+    const w = twoWallets(withAvatar(t));
+    w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1", customName: null };
+    w.dashpayOf = { [SECOND_WALLET_ID]: noIdentity() };
+    return w;
+  },
   /** DP4-03: `dashpay-avatar` with a picture for nearly everyone the lists show (contacts,
    * requests, history counterparties, the frequent strip, the bell, the search): Carol has
    * none (her initials), and Erin's thumbnail is not a PNG (the initials after it fails). */

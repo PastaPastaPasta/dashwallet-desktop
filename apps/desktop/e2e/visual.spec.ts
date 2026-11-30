@@ -750,11 +750,11 @@ for (const theme of THEMES) {
       const f = window.__dwFixture!;
       const w = f.world;
       const thirdId = "c3".repeat(32);
-      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1" };
+      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1", customName: null };
       w.wallets[1].summary = { ...w.wallets[1].summary, name: "Savings" };
       w.wallets.push({
         ...w.wallets[1],
-        summary: { ...w.wallets[1].summary, walletId: thirdId, name: "Wallet 3" },
+        summary: { ...w.wallets[1].summary, walletId: thirdId, name: "Wallet 3", customName: null },
       });
       w.dashpayOf = {
         ...(w.dashpayOf ?? {}),
@@ -763,7 +763,7 @@ for (const theme of THEMES) {
       f.emit({ kind: "walletCreated", network: "testnet", walletId: thirdId });
     });
     const picker = page.getByTestId("toolbar-wallet-picker");
-    await expect(picker).toContainText("@alice");
+    await expect(picker).toContainText("alice.dash");
     await fontsReady(page);
     await expect(page.getByTestId("toolbar")).toHaveScreenshot(`${theme}-wallet-switcher-closed.png`, SHOT);
   });
@@ -774,11 +774,11 @@ for (const theme of THEMES) {
       const f = window.__dwFixture!;
       const w = f.world;
       const thirdId = "c3".repeat(32);
-      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1" };
+      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1", customName: null };
       w.wallets[1].summary = { ...w.wallets[1].summary, name: "Savings" };
       w.wallets.push({
         ...w.wallets[1],
-        summary: { ...w.wallets[1].summary, walletId: thirdId, name: "Wallet 3" },
+        summary: { ...w.wallets[1].summary, walletId: thirdId, name: "Wallet 3", customName: null },
       });
       w.dashpayOf = {
         ...(w.dashpayOf ?? {}),
@@ -787,7 +787,7 @@ for (const theme of THEMES) {
       f.emit({ kind: "walletCreated", network: "testnet", walletId: thirdId });
     });
     const picker = page.getByTestId("toolbar-wallet-picker");
-    await expect(picker).toContainText("@alice");
+    await expect(picker).toContainText("alice.dash");
     await picker.click();
     await page.getByTestId("toolbar-wallet-menu").waitFor();
     await fontsReady(page);
