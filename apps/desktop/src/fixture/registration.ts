@@ -36,6 +36,7 @@ import type { RegistrationWaitName } from "../api/generated/RegistrationWaitName
 import type { ShieldedCheckName } from "../api/generated/ShieldedCheckName";
 import type { ShieldedReadiness } from "../api/generated/ShieldedReadiness";
 import type { UsernameCheck } from "../api/generated/UsernameCheck";
+import { isExistingNamePair } from "../dashpay/registration";
 import type { UsernameRuleName } from "../api/generated/UsernameRuleName";
 import { IDENTITY, type DashPayWorld } from "./dashpay";
 import type { Ctx, Handlers } from "./handlers";
@@ -99,8 +100,39 @@ export function claimPlan(world: World, dp: DashPayWorld, request: RegistrationR
   const check = validLabel(request.label);
   if (check.contested && !status.contestedAllowed) throw fail("name.unavailable_for_invite", "the invitation cannot pay for a contested name");
   const inviter = request.funding.requestInviter ? (status.inviter?.identity ?? null) : null;
-  const credits = NAME_CREDITS + IDENTITY_CREDITS + (inviter ? REQUEST_CREDITS : 0n);
+  const credits = registrationNameCredits(request) + IDENTITY_CREDITS + (inviter ? REQUEST_CREDITS : 0n);
+  const needed = Number((credits + 999n) / 1000n);
+  if (status.fundingDuffs < needed)
+    throw fail("registration.funding_insufficient", "invitation funding insufficient", { kind: "duffs", needed, available: status.fundingDuffs });
   return { status, inviter, credits, linkId: request.funding.linkId };
+}
+
+function registrationNameCredits(request: RegistrationRequest): bigint {
+  checkTemporary(request);
+  const temp = request.temporaryLabel;
+  return registerNameCredits(request.label) + (temp !== null && checkUsername(request.label).contested ? registerNameCredits(temp) : 0n);
+}
+
+export function existingNameQuote(dp: DashPayWorld, request: RegistrationRequest): RegistrationQuote {
+  if (request.funding.kind !== "existingIdentity") throw invalid("not an existing identity");
+  const { identity } = request.funding;
+  const owner = dp.identities.find((i) => i.identity === identity);
+  if (!owner) throw fail("identity.not_found", "identity not found");
+  const credits = registrationNameCredits(request);
+  const balance = BigInt(owner.balance ?? "0");
+  if (request.temporaryLabel !== null && balance < credits)
+    throw fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(credits), available: String(balance) });
+  return {
+    contested: checkUsername(request.label).contested,
+    lockDuffs: 0,
+    feeDuffs: 0,
+    totalDuffs: 0,
+    availableDuffs: 0,
+    remainingCredits: String(balance > credits ? balance - credits : 0n),
+    grant: { maxDuffs: 0, maxCredits: String(credits) },
+    readiness: null,
+    platform: null,
+  };
 }
 
 /** Names the fixture network already knows, by their homograph-safe form: taken, contested
@@ -518,7 +550,7 @@ const blocks = (r: RegistrationStatus) => inProgress(r) || (r.phase === "failed"
 /** The status the banner shows once `rows` changed (m4 §2.1): a finished row's identity, else
  * the row in progress. */
 function settleStatus(dp: DashPayWorld) {
-  const open = dp.registrations.findLast(inProgress);
+  const open = dp.registrations.findLast((r) => inProgress(r) && !isExistingNamePair(r));
   if (open) dp.status = { kind: "registering", draft: open.draft };
   else if (dp.identities.length === 0) dp.status = { kind: "noIdentity", reason: null };
 }
@@ -534,6 +566,10 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     if (request.funding.kind === "faucetAssetLock") throw fail("platform.feature_off", "faucet", { kind: "feature", feature: "faucet" });
     validLabel(request.label);
     checkTemporary(request);
+    if (request.funding.kind === "existingIdentity") {
+      const quote = existingNameQuote(dp, request);
+      return startWithoutCoins(ctx, walletId, request, grantId, BigInt(quote.grant.maxCredits), request.funding.identity, null);
+    }
     if (request.funding.kind === "shielded") return startFromShielded(ctx, walletId, request, grantId, request.funding.denomination);
     let plan: PlatformRegisterPlan | null = null;
     if (request.funding.kind === "platformAddresses") {
@@ -698,17 +734,29 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
   /** registration.rs `start` of a claim: its plan, a grant with no duffs (D8 of DP5-02), and a
    * row at `draft` that commits nothing. */
   function startClaim(ctx: Ctx, walletId: string, request: RegistrationRequest, grantId: string): string {
+    const plan = claimPlan(ctx.world, d.dashpay(ctx.world, walletId), request);
+    return startWithoutCoins(ctx, walletId, request, grantId, plan.credits, null, { linkId: plan.linkId, inviter: plan.inviter, requestFailure: null });
+  }
+
+  function startWithoutCoins(
+    ctx: Ctx,
+    walletId: string,
+    request: RegistrationRequest,
+    grantId: string,
+    credits: bigint,
+    identity: string | null,
+    invitation: RegistrationStatus["invitation"],
+  ): string {
     const { world } = ctx;
     const dp = d.dashpay(world, walletId);
     const blocker = dp.registrations.find(blocks);
     if (blocker) throw fail("registration.in_progress", "a registration is in progress", { kind: "draft", draft: blocker.draft });
-    const plan = claimPlan(world, dp, request);
     const g = d.grant(world, grantId, walletId, ["platformOp"]);
     if (g?.grant.purpose.kind !== "platformOp" || g.grant.purpose.maxDuffs !== 0) throw fail("platform.grant_invalid", "grant invalid");
-    if (BigInt(g.grant.purpose.maxCredits) < plan.credits)
-      throw fail("platform.grant_exceeded", "grant exceeded", { kind: "budget", purpose: "credits", needed: String(plan.credits), remaining: g.grant.purpose.maxCredits });
+    if (BigInt(g.grant.purpose.maxCredits) < credits)
+      throw fail("platform.grant_exceeded", "grant exceeded", { kind: "budget", purpose: "credits", needed: String(credits), remaining: g.grant.purpose.maxCredits });
     d.newLease(ctx, walletId, "registration", [g]);
-    const draft = `claim-${dp.registrations.length + 1}`;
+    const draft = `${invitation ? "claim" : "reg"}-${dp.registrations.length + 1}`;
     const now = secs(FIXTURE_NOW);
     dp.registrations = [
       ...dp.registrations,
@@ -716,8 +764,8 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
         draft,
         phase: "draft",
         label: request.label,
-        temporaryLabel: null,
-        identity: null,
+        temporaryLabel: checkUsername(request.label).contested ? request.temporaryLabel : null,
+        identity,
         txid: null,
         waiting: null,
         holdsKey: g.ownKey,
@@ -727,7 +775,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
         failure: null,
         nameFailure: null,
         profileFailure: null,
-        invitation: { linkId: plan.linkId, inviter: plan.inviter, requestFailure: null },
+        invitation,
         fromPlatform: false,
         fromShielded: false,
         createdAt: now,
@@ -780,7 +828,8 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       // F5: a Platform-funded row's grant carries no duffs.
       const g = d.grant(world, grant, walletId, ["platformOp"]);
       if (!g) throw fail("platform.grant_invalid", "grant invalid");
-      if (row.fromPlatform && (g.grant.purpose.kind !== "platformOp" || g.grant.purpose.maxDuffs !== 0)) throw fail("platform.grant_invalid", "grant invalid");
+      if ((row.fromPlatform || row.invitation || isExistingNamePair(row)) && (g.grant.purpose.kind !== "platformOp" || g.grant.purpose.maxDuffs !== 0))
+        throw fail("platform.grant_invalid", "grant invalid");
       // A parked run takes the grant (a new lease); an idle row runs again.
       d.newLease(ctx, walletId, "registration", [g]);
       const phase = row.phase === "failed" ? row.failure!.phase : row.phase;
@@ -795,11 +844,14 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     registration_resume_grant: ({ walletId, draft }, { world }) => {
       const row = d.dashpay(world, walletId).registrations.find((r) => r.draft === draft);
       if (!row) throw invalid("unknown draft");
-      if (!row.invitation && !row.fromPlatform) throw invalid("not an invitation's claim or a Platform-funded row");
+      if (!row.invitation && !row.fromPlatform && !isExistingNamePair(row)) throw invalid("not an invitation, existing identity or Platform registration");
       if (row.fromPlatform && world.launch.network.kind === "mainnet") throw platformOff();
       const at = PHASE_ORDER.indexOf(row.phase === "failed" ? row.failure!.phase : row.phase);
       let credits = row.identity ? 0n : row.fromPlatform ? platformDebit(d.dashpay(world, walletId), row).debit : IDENTITY_CREDITS;
-      if (at < PHASE_ORDER.indexOf("nameRegistered")) credits += NAME_CREDITS;
+      if (at < PHASE_ORDER.indexOf("nameRegistered")) {
+        credits += row.fromPlatform ? NAME_CREDITS : registerNameCredits(row.label);
+        if (row.temporaryLabel !== null) credits += registerNameCredits(row.temporaryLabel);
+      }
       if (row.invitation?.inviter && at < PHASE_ORDER.indexOf("done")) credits += REQUEST_CREDITS;
       return { maxDuffs: 0, maxCredits: String(credits) };
     },
@@ -888,11 +940,13 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
   const network = world.launch.network.dirName;
   // A claim checks its invitation (draft), then claims it (keysPrepared): no lock, no proof.
   const claim = row.invitation !== null;
+  const existing = isExistingNamePair(row);
   // A Platform-funded row's funding step is its identity create (C-funding F9, F10).
   const step = row.phase === "keysPrepared" ? (claim ? "proofWaiting" : row.fromPlatform ? "platformCreate" : row.fromShielded ? "shieldedCreate" : row.phase) : row.phase;
   switch (step) {
     case "draft":
-      if (claim || row.fromPlatform || row.fromShielded) row.phase = "keysPrepared";
+      if (existing) row.phase = "identityRegistered";
+      else if (claim || row.fromPlatform || row.fromShielded) row.phase = "keysPrepared";
       else Object.assign(row, { phase: "proofWaiting", waiting: runningWait("proofWaiting") });
       break;
     case "platformCreate": {
@@ -990,6 +1044,11 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
         Object.assign(row, { phase: "contested", contestEndsAt: now + CONTEST_SECS });
         const temp = row.temporaryLabel;
         if (temp !== null) row.temporaryNameOutcome = dp.temporaryRefused ? "name.taken" : "registered";
+        if (existing) {
+          const paid = registerNameCredits(row.label) + (temp !== null && !dp.temporaryRefused ? registerNameCredits(temp) : 0n);
+          dp.identities = dp.identities.map((i) => i.identity === row.identity ? { ...i, balance: String(BigInt(i.balance ?? "0") - paid) } : i);
+          ctx.emit({ kind: "platform", network, walletId, change: { domain: "identities" } });
+        }
         if (temp !== null && !dp.temporaryRefused && row.identity !== null) {
           dp.identities = dp.identities.map((i) => (i.identity === row.identity ? { ...i, names: [...i.names, temp], mainName: temp } : i));
           rememberRegisteredName(dp, row.identity, temp);
@@ -1007,9 +1066,10 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
       // DP5-02 D15: the request to the inviter, last; refused for good, the row is done anyway.
       if (row.invitation?.inviter) row.invitation = { ...row.invitation, requestFailure: dp.requestRefusal ?? null };
       end(ctx, walletId, dp, row, d);
-      dp.status = row.contestEndsAt !== null
-        ? { kind: "contestPending", identity: row.identity!, label: row.label, endsAt: row.contestEndsAt, votePollMs: ctx.world.launch.network.kind === "mainnet" ? 1_209_600_000 : 5_400_000 }
-        : { kind: "ready", main: row.identity! };
+      if (!existing)
+        dp.status = row.contestEndsAt !== null
+          ? { kind: "contestPending", identity: row.identity!, label: row.label, endsAt: row.contestEndsAt, votePollMs: ctx.world.launch.network.kind === "mainnet" ? 1_209_600_000 : 5_400_000 }
+          : { kind: "ready", main: row.identity! };
       break;
     default:
       return false;
