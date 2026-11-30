@@ -6,6 +6,7 @@
 import { errorMessage, hasCode, isAppError, retryAfterSecs } from "../../api/backend";
 import { CREDITS_PER_DUFF } from "../../api/pending";
 import { RESCAN_TEXT } from "../../app/rescan";
+import { isRescanFirst, RESCAN_HOLD_TEXT } from "../../app/rescanHold";
 import type { AddressClass } from "../../api/generated/AddressClass";
 import type { AppError } from "../../api/generated/AppError";
 import type { ChangePolicy } from "../../api/generated/ChangePolicy";
@@ -244,6 +245,7 @@ function ineligibleText(reason: EligibilityName | null): string {
 
 export function sendErrorText(e: unknown, chain: Chain, unit: Unit = "DASH", mix?: MixHints): { text: string; field: Field } | null {
   if (!isAppError(e)) return null;
+  if (isRescanFirst(e)) return { text: RESCAN_HOLD_TEXT.text, field: null };
   const amount = (duffs: number) => formatWithUnit(unit, duffs, false, "standard", chain);
   switch (e.code) {
     case "send.no_recipients":

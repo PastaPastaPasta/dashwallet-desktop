@@ -122,6 +122,9 @@ export interface SendWorld {
   catchingUp: boolean;
   /** Payments that still hold their `restore_hold` from before a restore (Q92 H2), until abandoned. */
   restoreHeld: string[];
+  /** Every coin is held until a rescan covers a chain reorganization: spends are refused with
+   * `rescanFirst` (the engine's spend exclusions). */
+  rescanHold: boolean;
 }
 
 /** The coins of `txid` the engine withholds (`coins.pendingUnproven`). */
@@ -147,6 +150,7 @@ export const newSendWorld = (): SendWorld => ({
   checkingSpentCoins: [],
   catchingUp: false,
   restoreHeld: [],
+  rescanHold: false,
 });
 
 /** A (wallet, identity, contact) triple: the key of a contact's reservation and lock. */
@@ -331,7 +335,15 @@ function checkRate(fee: FeeMode) {
 }
 
 /** The coins `source` may spend, largest first. */
+/** The engine's coin reads and spends while every coin is held until a rescan. */
+function rescanHeld(world: World): undefined {
+  if (world.send.rescanHold)
+    throw fail("tx_action_refused", "[fixture engine] Run Rescan from block 100 or earlier before spending.", { kind: "txAction", refusal: "rescanFirst", walletId: null });
+  return undefined;
+}
+
 function sourceCoins(world: World, wallet: FixtureWallet, source: CoinSource): Utxo[] {
+  rescanHeld(world);
   const coins = wallet.coins.filter((u) => u.spendable && !u.reserved && !u.userLocked);
   return pickCoins(world, coins, source).toSorted((a, b) => b.amount - a.amount);
 }
@@ -687,6 +699,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
     payment_authentication: (_, { world }) => world.paymentAuth,
 
     utxos: ({ walletId, filter }, { world }) =>
+      rescanHeld(world) ??
       wallet(world, walletId).coins
         .filter(
           (u) =>
