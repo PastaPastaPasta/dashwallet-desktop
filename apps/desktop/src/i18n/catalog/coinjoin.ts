@@ -6,8 +6,8 @@ export const coinjoin = {
   mixingProgress: "Mixing progress",
   whileMixing: "While mixing",
   settingsButton: "CoinJoin settings",
-  start: "Start Mixing",
-  stop: "Stop Mixing",
+  start: "Start mixing",
+  stop: "Stop mixing",
   retry: "Try again",
   openSettings: "Open Settings",
   dismiss: "Dismiss",
@@ -178,6 +178,9 @@ export const coinjoin = {
     belowMinimum: "CoinJoin requires at least {amount} to use.",
     aboveMaximum: "CoinJoin can mix at most {amount} more. Enter that much or less.",
     noCore: "Nothing in your Dash wallet to mix yet.",
+    stopping: "Mixing is stopping. Try again once it has stopped.",
+    otherWalletMixing: "Another wallet is mixing to the current target of {target}. The target is shared by every wallet, so this amount would change it for that wallet too. Stop mixing in that wallet first.",
+    targetKept: "The mixing target is now {target}. You can change it in Settings ▸ CoinJoin.",
   },
   move: {
     card: {
@@ -205,7 +208,7 @@ export const coinjoin = {
     },
     mixing: {
       text: "Stop mixing first. Moving coins while they mix would take coins a mixing session holds.",
-      stop: "Stop Mixing",
+      stop: "Stop mixing",
     },
     running: {
       title: "Moving coins…",

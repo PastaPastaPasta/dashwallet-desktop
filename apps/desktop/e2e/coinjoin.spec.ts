@@ -127,10 +127,10 @@ for (const theme of THEMES) {
 test("acceptance: mixing starts and stops from the page", async ({ page }) => {
   const errors = await openPage(page, "funded");
   await expect(status(page)).toHaveAttribute("data-state", "off");
-  await expect(page.getByTestId("coinjoin-action")).toHaveText("Start Mixing");
+  await expect(page.getByTestId("coinjoin-action")).toHaveText("Start mixing");
   await page.getByTestId("coinjoin-action").click();
   await expect(status(page)).toHaveAttribute("data-state", "starting");
-  await expect(page.getByTestId("coinjoin-action")).toHaveText("Stop Mixing");
+  await expect(page.getByTestId("coinjoin-action")).toHaveText("Stop mixing");
   // The first step makes denominations and leaves the status idle (then waits a block): it has
   // begun, so not Starting… any more (D16, review Sol r1 #1).
   await mixerMoves(page, FUNDING_STEP);
@@ -154,7 +154,7 @@ test("acceptance: mixing starts and stops from the page", async ({ page }) => {
   // 0.1.x row 25: the user's own Stop reads "Mixing stopped", not "Not Started".
   await expect(page.getByTestId("coinjoin-status-title")).toHaveText("Mixing stopped");
   await expect(page.getByTestId("coinjoin-status-line")).toHaveCount(0);
-  await expect(page.getByTestId("coinjoin-action")).toHaveText("Start Mixing");
+  await expect(page.getByTestId("coinjoin-action")).toHaveText("Start mixing");
   expect(await calls(page)).toEqual(["start_mixing", "stop_mixing"]);
   expect(await page.evaluate((w) => window.__dwFixture!.world.coinjoin.mixers[w].stopReason, FIXTURE_WALLET_ID)).toBe("userRequested");
   expect(errors).toEqual([]);
@@ -436,10 +436,9 @@ test("starting from the first-use explainer starts mixing once", async ({ page }
 });
 
 for (const theme of THEMES) {
-  test(`mix an amount from the CoinJoin page ${theme}: the target is raised, mixing starts, Home shows Mixing`, async ({ page }) => {
+  test(`mix an amount from the CoinJoin page ${theme}: the default target comes down to the amount, mixing starts, the form clears, Home shows Mixing`, async ({ page }) => {
     const errors = await open(page, "funded", theme);
-    // A small target first, so the move's raise is what the settings keep.
-    await page.evaluate(() => void (window.__dwFixture!.world.coinjoin.settings = { ...window.__dwFixture!.world.coinjoin.settings, targetAmountDash: 2 }));
+    expect(await page.evaluate(() => window.__dwFixture!.world.coinjoin.settings.targetAmountDash)).toBe(1000);
     await navigate(page, "coinJoin");
     await expect(page.getByTestId("coinjoin-mix-amount")).toBeVisible();
     await page.getByTestId("mix-amount-amount").fill("2.5");
@@ -449,6 +448,8 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("mix-amount-line")).toContainText("Mixing started");
     expect(await page.evaluate(() => window.__dwFixture!.world.coinjoin.settings.targetAmountDash)).toBe(3);
     expect(await calls(page)).toEqual(["start_mixing"]);
+    await expect(page.getByTestId("mix-amount-amount")).toHaveValue("");
+    await expect(page.getByTestId("mix-amount-start")).toBeDisabled();
     await navigate(page, "home");
     await expect(page.getByTestId("breakdown-mixing")).toBeVisible();
     await fontsReady(page);
@@ -456,6 +457,21 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 }
+
+test("the first mix-an-amount start explains CoinJoin, then starts from the explainer", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await navigate(page, "coinJoin");
+  await page.getByTestId("mix-amount-amount").fill("2.5");
+  await page.getByTestId("mix-amount-start").click();
+  await expect(page.getByTestId("coinjoin-explainer")).toBeVisible();
+  expect(await calls(page)).toEqual([]);
+  await page.getByTestId("coinjoin-explainer-start").click();
+  await expect(page.getByTestId("mix-amount-line")).toContainText("Mixing started");
+  expect(await calls(page)).toEqual(["start_mixing"]);
+  await page.getByTestId("mix-amount-amount").fill("1");
+  await expect(page.getByTestId("mix-amount-line")).not.toContainText("Mixing started");
+});
 
 test("mix an amount says plainly what the mixer cannot take, and starts nothing", async ({ page }) => {
   const errors = await openPage(page, "funded");

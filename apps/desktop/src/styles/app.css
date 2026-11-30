@@ -1540,6 +1540,25 @@ input[type="radio"]:disabled {
   .hero-breakdown:has(> :nth-child(7)) .breakdown-subtitle {
     min-block-size: var(--dw-type-caption2-line);
   }
+
+  /* Five pools: the strip takes the hero's width and the cells less padding, so a Core of
+     thousands of Dash keeps inside its cell. */
+  .hero-breakdown:has(> :nth-child(9)) {
+    max-width: none;
+  }
+
+  .hero-breakdown:has(> :nth-child(9)) .breakdown-cell {
+    padding-inline: var(--dw-space-m);
+  }
+
+  .hero-breakdown:has(> :nth-child(9)) .breakdown-amounts {
+    max-width: 100%;
+  }
+
+  .hero-breakdown:has(> :nth-child(9)) .breakdown-amount {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .breakdown-title {

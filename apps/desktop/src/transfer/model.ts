@@ -14,6 +14,7 @@ import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending
 import { RESCAN_HOLD_TEXT } from "../app/rescanHold";
 import { messageTable, t } from "../i18n";
 import { Model } from "../onboarding/model";
+import { mixAmountFor, type MixAmountApi, type MixAmountFlow } from "../coinjoin/mixAmount";
 import { fundFor, type PlatformFundApi, type PlatformFundFlow } from "../platform/fund";
 import { MAINNET_OFF_COPY } from "../platform/mainnetOff";
 import { MOVE_COPY, moveFor, type MoveBlock, type PlatformMoveApi, type PlatformMoveFlow } from "../platform/move";
@@ -242,7 +243,7 @@ export function coreUnavailable(pools: Pools): string | null {
   if (pools.rescanHold) return RESCAN_HOLD_TEXT.text;
   if (pools.core !== 0 || !pools.coreCoinRows) return null;
   const coins = pools.coreCoinRows;
-  if (pools.mixed?.duffs || pools.mixed?.mixing || coins.some((c) => c.coinjoinDenominated)) return t("transfer.mixedCore");
+  if (pools.mixed?.duffs || pools.mixed?.movable || pools.mixed?.mixing || coins.some((c) => c.coinjoinDenominated)) return t("transfer.mixedCore");
   if (coins.some((c) => c.reserved || c.userLocked || c.pendingUnproven || c.excluded !== null)) return t("transfer.heldCore");
   if (coins.some((c) => c.confirmations === 0 && !c.instantLocked)) return t("transfer.confirmingCore");
   return t(coins.length ? "transfer.noCoreAvailable" : "transfer.noCoreBalance");
@@ -271,9 +272,10 @@ export function heldExitRest(off: MainnetOff, exit: string, fmt: (duffs: number)
   return rest > 0 ? MAINNET_OFF_COPY.heldExitRest(fmt(rest)) : null;
 }
 
-/** The pools the picker lists: the Dash wallet always, the others while this dw-app has them. */
-export function listedPools(pools: Pools, end: "from" | "to" = "from"): Pool[] {
-  return ["core", ...(end === "from" && pools.mixed ? (["mixed"] as const) : []), ...(end === "to" ? (["mixing"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
+/** The pools the picker lists: the Dash wallet always, the others while this dw-app has them.
+ * Mixing is a destination of the Dash wallet only. */
+export function listedPools(pools: Pools, end: "from" | "to" = "from", from: Pool = "core"): Pool[] {
+  return ["core", ...(end === "from" && pools.mixed ? (["mixed"] as const) : []), ...(end === "to" && from === "core" ? (["mixing"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
 }
 
 /** The route the shortcut opens: to Shielded, or to Platform when Shielded is not active or this
@@ -318,10 +320,12 @@ export interface Flows {
   shielded: ShieldedFlow;
   fund: PlatformFundFlow;
   move: PlatformMoveFlow;
+  /** Dash wallet → Mixing: the mix-an-amount form, cleared when the sheet closes or leaves it. */
+  mix: MixAmountFlow;
 }
 
 /** The route's flow is running or holds a result not seen yet: the sheet opens at its step. */
-export function routeActive(route: RouteId, flows: Flows): boolean {
+export function routeActive(route: RouteId, flows: Omit<Flows, "mix">): boolean {
   switch (route) {
     case "coreToShielded":
     case "shieldedToCore":
@@ -342,7 +346,7 @@ export function routeActive(route: RouteId, flows: Flows): boolean {
 
 /** Why `route` can't start now (the reason the Home card's button gave), or `null`. A route that is
  * running or has an unseen result is never held back: the sheet shows its step. */
-export function routeWhy(route: RouteId, pools: Pools, flows: Flows): string | null {
+export function routeWhy(route: RouteId, pools: Pools, flows: Omit<Flows, "mix">): string | null {
   if (routeActive(route, flows)) return null;
   switch (route) {
     case "coreToShielded":
@@ -654,7 +658,7 @@ export function feeText(route: Exclude<RouteId, "platformToCore" | "platformToSh
   }
 }
 
-export type TransferApi = ShieldedApi & PlatformFundApi & PlatformMoveApi & Pick<Backend, "shieldQuote" | "unshieldQuote" | "unshieldToPlatformQuote" | "platformFundQuote">;
+export type TransferApi = ShieldedApi & PlatformFundApi & PlatformMoveApi & MixAmountApi & Pick<Backend, "shieldQuote" | "unshieldQuote" | "unshieldToPlatformQuote" | "platformFundQuote">;
 
 export interface Lines {
   coreToShielded: QuoteLine<ShieldQuote>;
@@ -805,7 +809,7 @@ export class TransferModel extends Model {
   pick(end: "from" | "to", pool: Pool, pools: Pools) {
     this.picking = null;
     this.picked = { end, n: (this.picked?.n ?? 0) + 1 };
-    if (end === "from") this.select(pool, this.to === pool ? defaultEnd(pool, pools) : this.to);
+    if (end === "from") this.select(pool, this.to === pool || (this.to === "mixing" && pool !== "core") ? defaultEnd(pool, pools) : this.to);
     else this.select(this.from === pool ? defaultEnd(pool, pools) : this.from, pool);
   }
 
@@ -829,7 +833,9 @@ export class TransferModel extends Model {
     if (r === "platformToShielded" && this.compoundPhase) {
       if (this.compoundPhase === "move") this.flows.move.close();
       else this.flows.shielded.close();
-    } else if (r && r !== "coreToMixing") {
+    } else if (r === "coreToMixing") {
+      this.flows.mix.reset();
+    } else if (r) {
       this.flowOf(r).close();
     }
     this.begun = null;
@@ -855,7 +861,8 @@ export class TransferModel extends Model {
     const route = this.route;
     if (before && before === route) this.begun = before;
     else {
-      if (before && before !== "coreToMixing") this.flowOf(before).close();
+      if (before === "coreToMixing") this.flows.mix.reset();
+      else if (before) this.flowOf(before).close();
       if (route && route !== "unsupported") this.beginRoute(route);
     }
     this.changed();
@@ -995,7 +1002,7 @@ const models = new Map<string, TransferModel>();
 export function transferFor(api: TransferApi, walletId: string): TransferModel {
   let m = models.get(walletId);
   if (!m) {
-    m = new TransferModel({ shielded: shieldedFor(api, walletId), fund: fundFor(api, walletId), move: moveFor(api, walletId) }, api, walletId);
+    m = new TransferModel({ shielded: shieldedFor(api, walletId), fund: fundFor(api, walletId), move: moveFor(api, walletId), mix: mixAmountFor(api, walletId, "transfer") }, api, walletId);
     models.set(walletId, m);
   }
   return m;

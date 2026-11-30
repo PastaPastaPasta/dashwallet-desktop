@@ -7,13 +7,12 @@ import { useId, useRef, useState } from "react";
 import type { CoinJoinStatus } from "../../api/generated/CoinJoinStatus";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { useBackend, useBalance, useLockStatus, usePlainSpendable, useShieldedStatus } from "../../api/queries";
-import { MIX_AMOUNT_COPY } from "../../coinjoin/mixAmount";
+import { MIX_AMOUNT_COPY, mixAmountFor } from "../../coinjoin/mixAmount";
 import { corePools } from "../../format/homeBalance";
 import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, showsMoveCard } from "../../coinjoin/move";
 import { navigate, ui, useUi } from "../../app/ui";
 import { DashButton, ExperimentalBadge, Icon } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
-import { Sheet } from "../../components/sheet";
 import { CoinJoinText, LEVELS, levelOf, lockLine, poolMessageText, POOL_STATE_TEXT, settingsFailureText } from "../../coinjoin/model";
 import { useCoinJoinAmount, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useSaveCoinJoinSettings } from "../../coinjoin/queries";
 import { useT } from "../../i18n";
@@ -25,8 +24,7 @@ import { useViewAction, ViewFacts } from "./CoinJoinCard";
 import { MixAmountForm } from "./MixAmountForm";
 import { MoveMixedSheet } from "./MoveMixedSheet";
 import { ReturnToCoreSheet } from "./ReturnToCoreSheet";
-
-const COINJOIN_EXPLAINER_SEEN = "dashpay.coinjoin.explainer.seen";
+import { CoinJoinExplainer, markExplainerSeen, useExplainerSeen } from "./CoinJoinExplainer";
 
 const autoLockText = (secs: number) => AUTO_LOCK_CHOICES.find((c) => c.secs === secs)?.label ?? SecurityText.autoLockSeconds(secs);
 
@@ -40,20 +38,9 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
   const { action } = view;
   const lockText = lockLine(lock.data?.state);
   const [explainer, setExplainer] = useState<"help" | "start" | null>(null);
-  const [seenExplainer, setSeenExplainer] = useState(() => {
-    try {
-      return localStorage.getItem(`${COINJOIN_EXPLAINER_SEEN}:${walletId}`) === "1";
-    } catch {
-      return false;
-    }
-  });
+  const seenExplainer = useExplainerSeen(walletId);
   const closeExplainer = () => {
-    setSeenExplainer(true);
-    try {
-      localStorage.setItem(`${COINJOIN_EXPLAINER_SEEN}:${walletId}`, "1");
-    } catch {
-      // The current page still remembers dismissal.
-    }
+    markExplainerSeen(walletId);
     setExplainer(null);
   };
   // WebKit can press a button without focusing it: focus goes back to the opener by ref.
@@ -123,43 +110,21 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
   );
 }
 
-/** dash-qt's CoinJoin information (QT-018, QT-153): what mixing does, in a few lines. */
-function CoinJoinExplainer({ onClose, onStart, returnFocus }: { onClose: () => void; onStart?: () => void; returnFocus: () => HTMLElement | null }) {
-  const t = useT();
-  return (
-    <Sheet title={t("coinjoin.explainer.title")} width="small" testId="coinjoin-explainer" onClose={onClose} returnFocus={returnFocus}>
-      <div className="coinjoin-explainer">
-        {(["what", "rounds", "control", "cost", "pay"] as const).map((k) => (
-          <p key={k}>{t(`coinjoin.explainer.${k}`)}</p>
-        ))}
-      </div>
-      <div className="sheet-actions">
-        <DashButton variant={onStart ? "tintedGray" : "filledBlue"} size="large" data-testid="coinjoin-explainer-close" onClick={onClose}>
-          {t("coinjoin.explainer.close")}
-        </DashButton>
-        {onStart && (
-          <DashButton variant="filledBlue" size="large" data-testid="coinjoin-explainer-start" onClick={onStart}>
-            {CoinJoinText.start}
-          </DashButton>
-        )}
-      </div>
-    </Sheet>
-  );
-}
-
 /** Mix an amount from the Dash wallet: the same move Transfer offers as Dash wallet → Mixing. */
 function MixAmountCard({ walletId, network }: { walletId: string; network: NetworkInfo }) {
   const balance = useBalance(walletId).data;
   const { status } = useCoinJoinView(walletId, network);
   const spendable = usePlainSpendable(walletId).data;
-  const core = balance ? corePools(balance, status, spendable).core : null;
+  const b = useBackend();
+  // The bound waits for every read it rests on: a missing one would leave Core overstated.
+  const core = balance && status && spendable !== undefined ? corePools(balance, status, spendable).core : null;
   const id = useId();
   return (
     <section className="coinjoin-mix-amount card-l1" data-testid="coinjoin-mix-amount" aria-labelledby={`${id}-title`}>
       <h2 className="card-title" id={`${id}-title`}>
         {MIX_AMOUNT_COPY.title}
       </h2>
-      <MixAmountForm walletId={walletId} network={network} coreDuffs={core} intro={MIX_AMOUNT_COPY.intro} />
+      <MixAmountForm flow={mixAmountFor(b, walletId, "coinjoin")} walletId={walletId} network={network} coreDuffs={core} intro={MIX_AMOUNT_COPY.intro} />
     </section>
   );
 }
