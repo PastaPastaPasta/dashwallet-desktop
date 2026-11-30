@@ -7,6 +7,7 @@ import { setRestoreFinishing } from "../api/restoreGate";
 import type { RestoreStatus } from "../api/generated/RestoreStatus";
 import type { RestoreWait } from "../api/generated/RestoreWait";
 import { DashButton } from "../components/basics";
+import { walletNamePart } from "../components/walletName";
 import { walletDisplayName } from "../format/walletName";
 import { t, useT } from "../i18n";
 import { busyLine, type BusyLines } from "../network/choice";
@@ -205,7 +206,7 @@ export function RestoredStateView({
         ))}
         {status.historyWallets.map((walletId) => (
           <p key={walletId} className="protocol-advisory-text" data-testid="restored-history-failed">
-            {tr("storeUpgrade.restore.historyFailed", { wallet: nameOf(walletId) })}
+            {tr.rich("storeUpgrade.restore.historyFailed", { wallet: walletNamePart(nameOf(walletId)) })}
           </p>
         ))}
         {status.clearFailed && (
