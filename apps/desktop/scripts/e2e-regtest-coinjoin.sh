@@ -8,7 +8,7 @@
 #
 #   DASHD=<dir>/dashd     else $DASHD_PATH, else dashd on PATH (rust-dashcore's
 #                         contrib/setup-dashd.py caches one in ~/.rust-dashcore-test/)
-#   DW_E2E_SKIP_BUILD=1   reuse <target>/debug/{dash-wallet,dwcli}
+#   DW_E2E_SKIP_BUILD=1   reuse <target>/debug/{dashpay-desktop,dwcli}
 #   DW_E2E_OUT=<dir>      screenshots, logs and result.json (default test-results/tauri-regtest-coinjoin)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -36,5 +36,5 @@ if [[ "${DW_E2E_SKIP_BUILD:-}" != 1 ]]; then
 fi
 
 target=${CARGO_TARGET_DIR:-$repo/rust/target}
-DW_APP="$target/debug/dash-wallet" DWCLI="$target/debug/dwcli" TAURI_DRIVER="$driver" DASHD="$dashd" \
+DW_APP="$target/debug/dashpay-desktop" DWCLI="$target/debug/dwcli" TAURI_DRIVER="$driver" DASHD="$dashd" \
   node e2e-tauri/regtest-coinjoin.ts

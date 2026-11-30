@@ -13,14 +13,15 @@ use std::process::{Command, Stdio};
 
 use super::links::SCHEMES;
 
-/// The entry's file name: without the space of the bundle's
-/// `Dash Wallet.desktop`, which xdg-utils' generic lookup splits (D21).
-pub const ENTRY: &str = "dash-wallet-appimage.desktop";
+/// The per-user launcher is distinct from the bundled desktop entry.
+pub const ENTRY: &str = "dashpay-desktop-appimage.desktop";
+const LEGACY_ENTRY: &str = "dash-wallet-appimage.desktop";
+const LEGACY_LINK: &str = ".dash-wallet.AppImage";
 
 /// The link to the AppImage that the entry runs when the AppImage's own
 /// path needs quoting: xdg-utils without a desktop environment takes a
 /// quoted Exec's first word with the quote and finds no program.
-const LINK: &str = ".dash-wallet.AppImage";
+const LINK: &str = ".dashpay-desktop.AppImage";
 
 /// A path the entry can run unquoted.
 fn plain(path: &str) -> bool {
@@ -61,13 +62,13 @@ pub fn entry(program: &Path, schemes: &[&str]) -> Option<String> {
         .map(|s| format!("x-scheme-handler/{s};"))
         .collect();
     Some(format!(
-        "[Desktop Entry]\nType=Application\nName=Dash Wallet\nExec={exec} %u\n\
+        "[Desktop Entry]\nType=Application\nName=DashPay Desktop\nExec={exec} %u\n\
          Terminal=false\nNoDisplay=true\nMimeType={mime}\n"
     ))
 }
 
 /// `XDG_DATA_DIRS` without the AppImage's own directories: its GTK hook
-/// puts `$APPDIR/usr/share` first, whose bundled `Dash Wallet.desktop`
+/// puts `$APPDIR/usr/share` first, whose bundled `dashpay-desktop.desktop`
 /// declares every scheme, so each would look handled already. `appdir` is
 /// dropped as given and canonical. The specification's default directories
 /// are kept: the hook drops `/usr/local/share` when the variable was unset.
@@ -89,10 +90,10 @@ pub fn data_dirs(dirs: Option<&std::ffi::OsStr>, appdir: &Path) -> std::ffi::OsS
     std::env::join_paths(kept).unwrap_or_else(|_| "/usr/local/share:/usr/share".into())
 }
 
-/// No handler, or this entry. An installed .deb's `Dash Wallet.desktop` is
+/// No handler, or this entry. An installed .deb's `dashpay-desktop.desktop` is
 /// left alone: it outlives an AppImage the user deletes.
 fn ours(handler: &str) -> bool {
-    matches!(handler, "" | ENTRY)
+    matches!(handler, "" | ENTRY | LEGACY_ENTRY)
 }
 
 /// Registers `appimage` in `applications` (the user's
@@ -153,10 +154,20 @@ pub fn register(appimage: &Path, applications: &Path, dirs: &std::ffi::OsStr) ->
         }
         let _ = quiet(tool("update-desktop-database").arg(applications));
     }
-    for scheme in claimed {
+    for &scheme in &claimed {
         let mime = format!("x-scheme-handler/{scheme}");
-        quiet(tool("xdg-mime").args(["default", ENTRY, &mime]))?;
+        if !tool("xdg-mime")
+            .args(["default", ENTRY, &mime])
+            .status()?
+            .success()
+        {
+            return Err(io::Error::other(
+                "could not set the default AppImage handler",
+            ));
+        }
     }
+    let _ = std::fs::remove_file(applications.join(LEGACY_ENTRY));
+    let _ = std::fs::remove_file(applications.join(LEGACY_LINK));
     Ok(())
 }
 
@@ -224,6 +235,7 @@ mod tests {
         .unwrap();
         assert!(e.contains("\nExec=/home/a/Apps/dash-wallet_1.0.AppImage %u\n"));
         assert!(e.contains("\nNoDisplay=true\n"));
+        assert!(e.contains("\nName=DashPay Desktop\n"));
         assert!(e.contains("\nMimeType=x-scheme-handler/dash;x-scheme-handler/dashpay;\n"));
     }
 
@@ -253,7 +265,7 @@ mod tests {
         let file = dir.path().join("Dash.AppImage");
         std::fs::write(&file, "").unwrap();
         let mount = PathBuf::from("/tmp/.mount_DashAB12");
-        let inside = Some(mount.join("usr/bin/dash-wallet"));
+        let inside = Some(mount.join("usr/bin/dashpay-desktop"));
         let c = |appimage: Option<&Path>, appdir: Option<&Path>, exe: Option<PathBuf>| {
             current(appimage.map(Into::into), appdir.map(Into::into), exe)
         };
@@ -266,7 +278,7 @@ mod tests {
             c(
                 Some(&file),
                 Some(&mount),
-                Some("/usr/bin/dash-wallet".into())
+                Some("/usr/bin/dashpay-desktop".into())
             ),
             None
         );
@@ -308,7 +320,7 @@ mod tests {
     /// other handler stays.
     #[test]
     fn only_no_handler_or_this_entry_is_claimed() {
-        assert!(ours("") && ours(ENTRY));
+        assert!(ours("") && ours(ENTRY) && ours(LEGACY_ENTRY));
         for h in ["dash-qt.desktop", "Dash Wallet.desktop", "Dash"] {
             assert!(!ours(h), "{h}");
         }

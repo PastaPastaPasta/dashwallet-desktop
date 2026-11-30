@@ -616,7 +616,7 @@ export function useHistory(walletId: string, filter: HistoryFilter, limit: numbe
   });
 }
 
-/** The notices of payments Dash Wallet dropped because what they spent was never valid. */
+/** The notices of payments DashPay Desktop dropped because what they spent was never valid. */
 export function useDroppedNotices(walletId: string) {
   const b = useBackend();
   return useQuery({ queryKey: keys.droppedNotices(walletId), queryFn: () => b.droppedNotices(walletId) });

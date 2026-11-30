@@ -9563,7 +9563,7 @@ public struct NodeInfo: Equatable, Hashable {
      */
     public let clientVersion: String
     /**
-     * The user agent sent to peers, e.g. `/dashwallet-desktop:0.1.0/`.
+     * The user agent sent to peers, e.g. `/dashpay-desktop:0.1.0/`.
      */
     public let userAgent: String
     public let dataDir: String
@@ -9601,7 +9601,7 @@ public struct NodeInfo: Equatable, Hashable {
          * `core_version()`.
          */clientVersion: String, 
         /**
-         * The user agent sent to peers, e.g. `/dashwallet-desktop:0.1.0/`.
+         * The user agent sent to peers, e.g. `/dashpay-desktop:0.1.0/`.
          */userAgent: String, dataDir: String, 
         /**
          * When this session opened, UNIX seconds ("Startup time").

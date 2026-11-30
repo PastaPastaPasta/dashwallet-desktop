@@ -536,7 +536,7 @@ let package = Package(
   name: "DashWalletDesktop",
   defaultLocalization: "en",
   platforms: [.macOS(.v14)],
-  products: [.library(name: "MacUI", targets: ["MacUI"]), .executable(name: "dash-wallet", targets: ["DashWalletCross"])],
+  products: [.library(name: "MacUI", targets: ["MacUI"]), .executable(name: "dashpay-desktop", targets: ["DashWalletCross"])],
   dependencies: [
     .package(url: "https://github.com/dashpay/swift-cross-ui", branch: "dwd-0.10"),   // our fork, pinned by revision in Package.resolved
     .package(url: "https://github.com/dashpay/DashUIKit", branch: "macos-support"),   // until upstream merges macOS
@@ -589,7 +589,7 @@ let package = Package(
 | | macOS | Windows | Linux |
 |---|---|---|---|
 | Toolchain | Xcode 26.6 / Swift 6.3.3, Rust 1.98.1; targets `aarch64-apple-darwin` + `x86_64-apple-darwin` | Swift 6.3.3 (`winget Swift.Toolchain`, VS 2022 + Win11 SDK), Rust MSVC `x86_64-pc-windows-msvc` (arm64 later), LLVM (libclang for `rs-x11-hash` bindgen), protoc | swift:6.3.3-noble image, libgtk-4-dev, clang, protoc; `x86_64`/`aarch64-unknown-linux-gnu` |
-| Build | `xcodegen` → `xcodebuild -scheme DashWallet` (Release) | `swift build -c release --product dash-wallet` | `swift build -c release --static-swift-stdlib --product dash-wallet` |
+| Build | `xcodegen` → `xcodebuild -scheme DashWallet` (Release) | `swift build -c release --product dashpay-desktop` | `swift build -c release --static-swift-stdlib --product dashpay-desktop` |
 | App bundle | Universal `.app` (lipo the two Rust slices into one variant `supportedTriples: [arm64-apple-macosx, x86_64-apple-macosx]`) | exe + Swift runtime DLLs + resources | binary + resources |
 | Package | Developer ID sign, hardened runtime, entitlements (`keychain-access-groups`, `network.client`, optional camera/location) → `notarytool` → staple → DMG. **Sparkle 2** auto-update (EdDSA appcast). | **MSIX** (makeappx + signtool; Azure Trusted Signing or OV cert). Declares a framework dependency on **Windows App Runtime 1.5**, the protocol handlers and the startup task. `.appinstaller` handles auto-update. | **Flatpak** on Flathub (GNOME runtime with GTK4 + `org.freedesktop.Sdk.Extension.swift6`; finish-args: network, wayland/x11 fallback, `--talk-name=org.freedesktop.secrets`, `--talk-name=org.kde.StatusNotifierWatcher`, notification/background/screenshot portals). Also a `tar.gz` portable build (static stdlib + bundled resources). AppImage is not offered: GTK4 AppImages are brittle. |
 

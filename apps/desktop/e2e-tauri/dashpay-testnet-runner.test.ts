@@ -49,7 +49,7 @@ echo "registration: ok"`,
 echo edit >>"${t}/profile-writes"; echo "profile-write: ok"`,
     );
     script(join(app, "scripts/e2e-tauri-dashpay-status.sh"), `echo "dashpay-status: ok"`);
-    for (const bin of ["dash-wallet", "dwcli"]) script(join(t, "target/debug", bin), "exit 0");
+    for (const bin of ["dashpay-desktop", "dwcli"]) script(join(t, "target/debug", bin), "exit 0");
     // The store: `secret adopt` moves the file in and leaves a link, `set`, `get` and `rm` keep, read
     // and delete a value (`get` and `rm` of a missing name answer as the real one does); all fail
     // with FAKE_SECRET_FAIL=1, `rm` alone with FAKE_SECRET_RM_FAIL=1.

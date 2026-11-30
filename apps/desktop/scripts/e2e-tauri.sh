@@ -5,7 +5,7 @@
 # agentbox), WebKitWebDriver (Ubuntu: webkit2gtk-driver) and tauri-driver on PATH or in
 # $TAURI_DRIVER (`cargo install tauri-driver --version 2.1.0 --locked`).
 #
-#   DW_E2E_SKIP_BUILD=1   reuse <target>/debug/{dash-wallet,dwcli} (<target>: $CARGO_TARGET_DIR,
+#   DW_E2E_SKIP_BUILD=1   reuse <target>/debug/{dashpay-desktop,dwcli} (<target>: $CARGO_TARGET_DIR,
 #                         else rust/target)
 #   DW_E2E_OUT=<dir>      screenshots, logs and result.json (default test-results/tauri-e2e)
 #   DW_E2E_SCRIPT=<file>  the script to run instead of e2e-tauri/smoke.ts
@@ -37,5 +37,5 @@ if [[ "${DW_E2E_SKIP_BUILD:-}" != 1 ]]; then
 fi
 
 target=${CARGO_TARGET_DIR:-$repo/rust/target}
-DW_APP="$target/debug/dash-wallet" DWCLI="$target/debug/dwcli" TAURI_DRIVER="$driver" \
+DW_APP="$target/debug/dashpay-desktop" DWCLI="$target/debug/dwcli" TAURI_DRIVER="$driver" \
   node "${DW_E2E_SCRIPT:-e2e-tauri/smoke.ts}"

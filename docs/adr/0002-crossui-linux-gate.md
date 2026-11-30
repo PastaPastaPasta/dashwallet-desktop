@@ -48,7 +48,7 @@ CrossUI screen with a list ships):
 | A4 List rows have no own name | `list item ""` → `panel` → `label "…"` | AT-SPI clients that read the row's name get nothing. Orca usually flattens descendant text for focused rows (unverified). Tests must look at descendants. |
 | A5 `GtkCheckButton` exposes no AT-SPI action (GTK 4.14.5) | `check box` from `.checkbox` has `actions=[]`; `GtkSwitch` has `toggle` | It cannot be toggled by an AT client through `Action`. Keyboard Space should still work (unverified). This is a GTK behaviour, not SwiftCrossUI. |
 | A6 Deep anonymous containers | Every layout `GtkFixed` → `panel ""`; controls sit 10–20 levels deep | Noise for screen-reader object navigation; slower tree walks. Not blocking. |
-| A7 Application name = executable name | AT-SPI app name `CrossUILinuxProbe` (and `"."` under Rosetta) | Orca's app announcement shows the binary name. Set `g_set_application_name("Dash Wallet")`. |
+| A7 Application name = executable name | AT-SPI app name `CrossUILinuxProbe` (and `"."` under Rosetta) | Orca's app announcement shows the binary name. Set `g_set_application_name("DashPay Desktop")`. |
 | A8 GTK 4.14 `GtkText` `getText(0,-1)` returns `""` | `characterCount` is right; an explicit end offset works | A harness quirk only (handled in `atspi_smoke.py`). Check whether Orca reads entry contents. |
 
 Layout issues found on the way (no a11y impact): sidebar and page content are centred vertically

@@ -806,6 +806,10 @@ jobs:
           bundle=$(compgen -G "$dir/$glob" | head -n 1)
           [[ -n "$bundle" ]] || { echo "::error::no $kind bundle"; exit 1; }
           echo "BUNDLE=$bundle" >> "$GITHUB_ENV"
+      - name: Upgrade the installed rc.4 package
+        if: matrix.os != 'macos'
+        timeout-minutes: 5
+        run: ci/github/rebrand-upgrade.sh "$MATRIX_OS" "$BUNDLE"
       - name: Links through the OS
         # It takes under a minute; a hang fails here, and the upload below still keeps its trace.
         timeout-minutes: 10
