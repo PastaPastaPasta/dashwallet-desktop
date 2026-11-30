@@ -1027,6 +1027,11 @@ fn error_codes_match_the_contract() {
             PlatformError::LeaseExpired,
             PlatformError::FeatureOff { feature: s() },
             PlatformError::NotImplemented { call: s() },
+            PlatformError::PriceChanged {
+                expected: 2,
+                listed: 3,
+            },
+            PlatformError::NotForSale,
             PlatformError::InvalidArgument { detail: s() },
             PlatformError::NetworkNotOpen,
             PlatformError::WalletNotFound,

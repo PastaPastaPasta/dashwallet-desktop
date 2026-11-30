@@ -72,6 +72,8 @@ export const marketplace = {
     askAgain: "The approval ended before this finished. Try again.",
     priceChanged: "The price of {name} changed. Check the new price before you buy.",
     sold: "{name} is no longer for sale at this price.",
+    priceMoved: "The price changed. Check the new price before you buy.",
+    notForSale: "This username is not for sale.",
   },
   history: {
     registered: "Registered",

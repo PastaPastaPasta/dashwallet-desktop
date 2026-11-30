@@ -1118,8 +1118,8 @@ every network: mainnet, testnet, devnet and regtest.
 | `marketplace_name_state(name)` | async | The marketplace state of a single DPNS name: its document id, label, owner, sale price (if listed) and timestamps. **Implemented (#1386).** | `NameError` |
 | `marketplace_name_history(name)` | async | The trade history of a DPNS name: registrations, price changes, purchases and transfers, ordered by block time. **Implemented (#1386).** | `NameError` |
 | `set_name_price(identity, name, price, grant)` | async | List a DPNS name for sale at `price` credits. Resolves the identity via the wallet's managed identities (watched-only refused). Charges `DOCUMENT_10K_CREDITS` against the grant's credit cap. **Implemented (#1386).** | `NameError` |
-| `delist_name(identity, name, grant)` | async | Remove a DPNS name from sale. Resolves the identity via the wallet's managed identities. Charges `DOCUMENT_10K_CREDITS` against the grant's credit cap. **Implemented (#1386).** | `NameError` |
-| `purchase_name(identity, name, expected_price, grant)` | async | Purchase a DPNS name at `expected_price` credits. Resolves the identity. Charges `expected_price + DOCUMENT_10K_CREDITS` (overflow refused) against the grant's credit cap. Consensus rejects a price mismatch. **Implemented (#1386).** | `NameError` |
+| `delist_name(identity, name, grant)` | async | Remove a DPNS name from sale. Resolves the identity via the wallet's managed identities. Charges `DOCUMENT_10K_CREDITS` against the grant's credit cap. An unlisted name is `platform.not_for_sale`. **Implemented (#1386).** | `NameError` |
+| `purchase_name(identity, name, expected_price, grant)` | async | Purchase a DPNS name at `expected_price` credits. Resolves the identity. Charges `expected_price + DOCUMENT_10K_CREDITS` (overflow refused) against the grant's credit cap. A listing at another price is `platform.price_changed` and an unlisted one `platform.not_for_sale`, from the library's pre-flight read or Platform's consensus refusal (DPP 40109, 40108); neither executed. **Implemented (#1386).** | `NameError` |
 | `transfer_name(identity, name, recipient, grant)` | async | Transfer a DPNS name to another identity. Resolves both identities. Charges `DOCUMENT_10K_CREDITS` against the grant's credit cap. **Implemented (#1386).** | `NameError` |
 
 ## 3. Surface (generated)
@@ -1664,6 +1664,8 @@ pub enum PlatformError {
     LeaseExpired,
     FeatureOff { feature: String },
     NotImplemented { call: String },
+    PriceChanged { expected: u64, listed: u64 },
+    NotForSale,
     Identity(IdentityError),
     Profile(ProfileError),
     InvalidArgument { detail: String },
@@ -3266,7 +3268,7 @@ available}` and so on); a binding forwards them as parameters, as m1's review ru
 
 | Error enum | Codes |
 |---|---|
-| `PlatformError` | `platform.unavailable`, `platform.timeout`, `platform.proof_invalid`, `platform.trust_mismatch`, `platform.context_unavailable`, `platform.signer_unavailable`, `platform.seed_mismatch`, `platform.insufficient_credits`, `platform.grant_invalid`, `platform.grant_exceeded`, `platform.broadcast_unknown`, `platform.will_be_sent`, `platform.cancelled`, `platform.restored`, `platform.needs_grant`, `platform.lease_revoked`, `platform.lease_expired`, `platform.feature_off`, `platform.not_implemented`, `invalid_argument`, `network_not_open`, `wallet_not_found`, `rescan_interrupted`, `storage`, `internal` |
+| `PlatformError` | `platform.unavailable`, `platform.timeout`, `platform.proof_invalid`, `platform.trust_mismatch`, `platform.context_unavailable`, `platform.signer_unavailable`, `platform.seed_mismatch`, `platform.insufficient_credits`, `platform.grant_invalid`, `platform.grant_exceeded`, `platform.broadcast_unknown`, `platform.will_be_sent`, `platform.cancelled`, `platform.restored`, `platform.needs_grant`, `platform.lease_revoked`, `platform.lease_expired`, `platform.feature_off`, `platform.not_implemented`, `platform.price_changed`, `platform.not_for_sale`, `invalid_argument`, `network_not_open`, `wallet_not_found`, `rescan_interrupted`, `storage`, `internal` |
 | `IdentityError` | `identity.not_found`, `identity.keys_missing` |
 | `ProfileError` | `profile.conflict`, `profile.empty`, `profile.too_long`, `profile.unsupported_contract` |
 | `RegistrationError` | `registration.in_progress`, `registration.funding_insufficient`, `registration.coins_locked`, `registration.islock_timeout`, `registration.recoverable`, `registration.already_has_username`, `registration.unsupported`, `registration.funded_elsewhere`, `registration.funding_cancelled`, `registration.not_synced`, `registration.funding_unknown_recent`, `registration.shielded_not_ready`, `registration.quote_changed`, `registration.refunded`, `registration.payment_consumed` |
