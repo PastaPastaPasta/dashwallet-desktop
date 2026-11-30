@@ -64,7 +64,7 @@ export function Sheet({
   returnFocus,
   children,
 }: {
-  title: string;
+  title: ReactNode;
   onClose: () => void;
   width: "small" | "medium" | "large";
   testId: string;

@@ -5,6 +5,7 @@
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
 import { t } from "../i18n";
+import { show } from "../i18n/core";
 import { failureText, listed, Model, type WalletChoice } from "./model";
 import { passphraseProblem } from "./passphrase";
 import { PhraseEntry } from "./phraseEntry";
@@ -31,9 +32,13 @@ export const ForgotText = {
     return t("onboarding.forgot.reset");
   },
   consequences: (names: string[]) =>
-    t("onboarding.forgot.consequences", { names: listed(names), count: names.length }),
-  walletsWithoutSecrets: (names: string[]) => t("onboarding.forgot.walletsWithoutSecrets", { names: listed(names) }),
+    t("onboarding.forgot.consequences", { names: listedNames(names), count: names.length }),
+  walletsWithoutSecrets: (names: string[]) => t("onboarding.forgot.walletsWithoutSecrets", { names: listedNames(names) }),
 };
+
+/** The names joined, each isolated on its own when it needs it, so a bidi control in one cannot
+ * reorder the names after it. */
+const listedNames = (names: string[]) => listed(names.map((n) => show(n, { locale: undefined, isolate: t.language.dir === "rtl" })));
 
 /** `listWallets`: the wallets' ids and names, all a locked window may read of them. */
 type Api = Pick<Backend, "lockStatus" | "checkMnemonic" | "recoverWithMnemonic"> & { listWallets(): Promise<{ walletId: string; name: string }[]> };
