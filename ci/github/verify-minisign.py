@@ -302,6 +302,11 @@ def main() -> None:
         help="Optional extra Tauri --config file path or JSON string to check for pubkey overrides",
     )
     parser.add_argument(
+        "--distinct-from-tauri",
+        help="Path to tauri.conf.json whose stable plugins.updater.pubkey the checked key must not be "
+        "(the candidate updater key, docs/release/updater.md)",
+    )
+    parser.add_argument(
         "--check-key-only",
         action="store_true",
         help="Validate the updater public key (format, prime-order subgroup, non-retired, no overlay overrides) and exit",
@@ -325,6 +330,13 @@ def main() -> None:
         pubkey_b64 = args.pubkey
 
     pub_key_id, pub_ed25519 = validate_updater_pubkey(pubkey_b64, source)
+    if args.distinct_from_tauri:
+        stable_id, stable_ed25519 = decode_minisign_pubkey(load_pubkey_from_tauri(Path(args.distinct_from_tauri)))
+        if stable_id == pub_key_id or stable_ed25519 == pub_ed25519:
+            raise SystemExit(
+                f"verify-minisign: refusing {source}: it is the stable updater key of {args.distinct_from_tauri} "
+                f"(key ID {stable_id[::-1].hex().upper()}); the candidate feed needs a key of its own"
+            )
     if args.check_key_only:
         print(f"verify-minisign: validated updater public key (key ID {pub_key_id[::-1].hex().upper()})")
         return

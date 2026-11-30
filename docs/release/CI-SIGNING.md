@@ -36,6 +36,7 @@ One dispatch, two jobs:
 | macOS `.app` and `.dmg`: Developer ID, hardened runtime, notarized, stapled | Developer ID Application certificate; App Store Connect API key for the notary service | secrets `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_API_KEY_P8` |
 | Windows installer: Authenticode, SHA-256, RFC 3161 timestamp | the code-signing certificate's key | on the release signer's YubiKey, never in GitHub: the signer signs, CI attaches the signature and checks it against the pinned certificate |
 | `SHA256SUMS.asc` | a PGP key of CI's own, accepted for candidates only | secrets `RELEASE_PGP_PRIVATE_KEY`, `RELEASE_PGP_PASSPHRASE` |
+| Release-candidate update feed (`latest.json`, minisign) | CI's candidate updater key `62E35E5FD661FA21`, never the stable key ([`updater.md`](updater.md#the-release-candidate-track)) | secrets `DASHPAY_DESKTOP_RC_UPDATER_KEY`, `DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD` |
 
 ## One-time setup
 

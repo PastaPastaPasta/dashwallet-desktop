@@ -8,6 +8,9 @@ use tauri_plugin_updater::UpdaterExt;
 
 use super::*;
 
+const STABLE: UpdateChannel = UpdateChannel::Stable;
+const CANDIDATE: UpdateChannel = UpdateChannel::Candidate;
+
 fn conf(value: &serde_json::Value) -> tauri::Config {
     serde_json::from_value(value.clone()).unwrap()
 }
@@ -18,6 +21,32 @@ fn shipped() -> serde_json::Value {
 
 fn overlay() -> serde_json::Value {
     serde_json::from_str(include_str!("../tauri.updater.conf.json")).unwrap()
+}
+
+fn candidate_overlay() -> serde_json::Value {
+    serde_json::from_str(include_str!("../tauri.candidate.conf.json")).unwrap()
+}
+
+/// The shipped config as a release candidate is built: the candidate
+/// overlay merged, `pubkey` in place of the stable key.
+fn candidate_build(pubkey: &str) -> serde_json::Value {
+    let mut merged = shipped();
+    merge(&mut merged, &candidate_overlay());
+    merged["plugins"]["updater"]["pubkey"] = json!(pubkey);
+    merged
+}
+
+/// The minisign key ID of a public key as Tauri stores it.
+fn key_id(pubkey: &str) -> String {
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let text = String::from_utf8(b64.decode(pubkey).unwrap()).unwrap();
+    let key = b64.decode(text.lines().nth(1).unwrap()).unwrap();
+    assert_eq!((key.len(), &key[..2]), (42, &b"Ed"[..]));
+    key[2..10]
+        .iter()
+        .rev()
+        .map(|b| format!("{b:02X}"))
+        .collect()
 }
 
 /// JSON merge patch (RFC 7396), as `tauri build --config` merges a file.
@@ -138,7 +167,7 @@ fn the_shipped_build_has_no_updater() {
         assert!(!build_has_updater(&config));
         for bundle in EVERY_BUNDLE {
             assert_eq!(
-                availability(&config, &installed(bundle)),
+                availability(&config, &installed(bundle), STABLE),
                 UpdateAvailability::NotInThisBuild
             );
         }
@@ -210,7 +239,7 @@ fn only_the_official_feed_with_signed_versions_counts() {
 #[test]
 fn the_install_decides_in_a_build_with_the_updater() {
     let config = conf(&keyed(&TestKey::new().pubkey()));
-    let of = |install: Install| availability(&config, &install);
+    let of = |install: Install| availability(&config, &install, STABLE);
     use UpdateAvailability as A;
     assert_eq!(of(installed(Some(BundleType::AppImage))), A::Available);
     assert_eq!(of(installed(Some(BundleType::Nsis))), A::Available);
@@ -259,7 +288,10 @@ fn a_flatpak_never_updates_itself() {
                 flatpak: true,
                 ..installed(bundle)
             };
-            assert_eq!(availability(&config, &install), UpdateAvailability::Flatpak);
+            assert_eq!(
+                availability(&config, &install, STABLE),
+                UpdateAvailability::Flatpak
+            );
         }
     }
 }
@@ -276,6 +308,232 @@ fn only_newer_stable_releases_are_offered() {
     assert!(!is_offered(&current, &v("0.7.0-dev.3")));
     assert!(!is_offered(&current, &v("0.7.0+build.1")));
     assert!(is_offered(&v("0.7.0-rc.1"), &v("0.7.0")));
+}
+
+/// The candidate public key is pinned, is CI's candidate key, and is
+/// neither the stable key nor a retired one.
+#[test]
+fn the_candidate_key_is_its_own() {
+    let raw = include_str!("../dashpay-desktop-rc-updater.pub");
+    assert_eq!(raw, raw.trim(), "no whitespace around the pinned key");
+    assert_eq!(candidate_pubkey(), raw);
+    assert_eq!(key_id(candidate_pubkey()), "62E35E5FD661FA21");
+    let stable = shipped()["plugins"]["updater"]["pubkey"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(ed25519_of(&stable), ed25519_of(candidate_pubkey()));
+    assert!(ed25519_of(candidate_pubkey()).is_some());
+    for retired in ["ED322B963B527B21", "7A4629E8E5438F3C", RELEASE_KEY_ID] {
+        assert_ne!(key_id(candidate_pubkey()), retired);
+    }
+}
+
+/// A release candidate's overlay adds the candidate feed and nothing else:
+/// no key, no signed artifacts (CI signs them in a job that builds
+/// nothing), and the stable feed stays out.
+#[test]
+fn the_candidate_overlay_reads_only_the_candidate_feed() {
+    let overlay = candidate_overlay();
+    assert_eq!(
+        overlay,
+        json!({ "plugins": { "updater": { "endpoints": [CANDIDATE_FEED_URL] } } })
+    );
+    assert_eq!(feed_url(CANDIDATE), CANDIDATE_FEED_URL);
+    assert_eq!(feed_url(STABLE), FEED_URL);
+    assert_ne!(CANDIDATE_FEED_URL, FEED_URL);
+    let stable = shipped()["plugins"]["updater"]["pubkey"].clone();
+    let build = conf(&candidate_build(stable.as_str().unwrap()));
+    assert_eq!(
+        build_channels(&build),
+        Channels {
+            stable: false,
+            candidate: true
+        }
+    );
+    assert!(build_has_updater(&build));
+    let config: tauri_plugin_updater::Config =
+        serde_json::from_value(candidate_build("k")["plugins"]["updater"].clone()).unwrap();
+    assert!(config.require_signed_version);
+    assert_eq!(
+        build_channels(&conf(&keyed(stable.as_str().unwrap()))),
+        Channels {
+            stable: true,
+            candidate: false
+        }
+    );
+    let mut both = keyed(stable.as_str().unwrap());
+    both["plugins"]["updater"]["endpoints"] = json!([FEED_URL, CANDIDATE_FEED_URL]);
+    assert_eq!(
+        build_channels(&conf(&both)),
+        Channels {
+            stable: true,
+            candidate: true
+        }
+    );
+    both["plugins"]["updater"]["endpoints"] =
+        json!([CANDIDATE_FEED_URL, "https://example.com/latest.json"]);
+    assert_eq!(build_channels(&conf(&both)), Channels::default());
+    let mut unversioned = candidate_build(stable.as_str().unwrap());
+    unversioned["plugins"]["updater"]["requireSignedVersion"] = json!(false);
+    assert_eq!(build_channels(&conf(&unversioned)), Channels::default());
+}
+
+/// The stable feed must never trust what CI signs: a stable key that is
+/// the candidate key, however it is labelled, turns every feed off.
+#[test]
+fn a_stable_key_that_is_the_candidate_key_turns_every_feed_off() {
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let text = String::from_utf8(b64.decode(candidate_pubkey()).unwrap()).unwrap();
+    let relabelled = b64.encode(text.replace(
+        "untrusted comment: minisign public key: 62E35E5FD661FA21",
+        "untrusted comment: the stable key",
+    ));
+    for pubkey in [candidate_pubkey().to_owned(), relabelled] {
+        for mut c in [keyed(&pubkey), candidate_build(&pubkey)] {
+            assert_eq!(build_channels(&conf(&c)), Channels::default());
+            c["plugins"]["updater"]["endpoints"] = json!([FEED_URL, CANDIDATE_FEED_URL]);
+            assert_eq!(build_channels(&conf(&c)), Channels::default());
+            for bundle in EVERY_BUNDLE {
+                for preferred in [STABLE, CANDIDATE] {
+                    assert!(matches!(
+                        availability(&conf(&c), &installed(bundle.clone()), preferred),
+                        UpdateAvailability::NotInThisBuild | UpdateAvailability::NotInstalled
+                    ));
+                }
+            }
+        }
+    }
+}
+
+/// A release candidate updates itself only on the track the user opted in
+/// to; a build that reads only the stable feed ignores the choice.
+#[test]
+fn availability_follows_the_chosen_track() {
+    use UpdateAvailability as A;
+    let candidate = conf(&candidate_build(&TestKey::new().pubkey()));
+    let stable = conf(&keyed(&TestKey::new().pubkey()));
+    let of = |c: &tauri::Config, bundle, preferred| availability(c, &installed(bundle), preferred);
+    for bundle in [BundleType::AppImage, BundleType::Nsis, BundleType::App] {
+        assert_eq!(
+            of(&candidate, Some(bundle.clone()), STABLE),
+            A::NoStableFeed
+        );
+        assert_eq!(
+            of(&candidate, Some(bundle.clone()), CANDIDATE),
+            A::Available
+        );
+        assert_eq!(of(&stable, Some(bundle.clone()), STABLE), A::Available);
+        assert_eq!(of(&stable, Some(bundle), CANDIDATE), A::Available);
+    }
+    for preferred in [STABLE, CANDIDATE] {
+        assert_eq!(
+            of(&candidate, Some(BundleType::Deb), preferred),
+            A::PackageManager
+        );
+        assert_eq!(of(&candidate, None, preferred), A::NotInstalled);
+        let flatpak = Install {
+            flatpak: true,
+            ..installed(Some(BundleType::AppImage))
+        };
+        assert_eq!(availability(&candidate, &flatpak, preferred), A::Flatpak);
+        assert_eq!(
+            of(&conf(&shipped()), Some(BundleType::AppImage), preferred),
+            A::NotInThisBuild
+        );
+    }
+}
+
+#[test]
+fn release_candidates_are_offered_only_on_the_candidate_track() {
+    let v = |s: &str| Version::parse(s).unwrap();
+    let rc6 = v("1.0.0-rc.6");
+    for newer in ["1.0.0-rc.7", "1.0.0-rc.10", "1.0.0", "1.0.1-rc.1", "1.1.0"] {
+        assert!(is_offered_on(CANDIDATE, &rc6, &v(newer)), "{newer}");
+    }
+    for not in [
+        "1.0.0-rc.6",
+        "1.0.0-rc.5",
+        "0.9.0",
+        "1.0.0-rc.7+build.1",
+        "1.0.0-dev.9",
+        "1.0.0-signcheck.1",
+        "1.0.0-rc.x",
+        "1.0.0-rc.7.1",
+        "1.0.1-beta.1",
+    ] {
+        assert!(!is_offered_on(CANDIDATE, &rc6, &v(not)), "{not}");
+    }
+    assert!(is_offered_on(STABLE, &rc6, &v("1.0.0")));
+    assert!(!is_offered_on(STABLE, &rc6, &v("1.0.0-rc.7")));
+    assert!(!is_offered_on(STABLE, &rc6, &v("1.0.1-rc.1")));
+    assert!(!is_offered_on(CANDIDATE, &v("1.0.0"), &v("1.0.0-rc.9")));
+    assert!(!is_offered_on(CANDIDATE, &v("1.0.0"), &v("1.0.0")));
+    assert!(is_offered_on(CANDIDATE, &v("1.0.0"), &v("1.0.1-rc.1")));
+}
+
+/// A candidate's bundles say `X.Y.Z`; the release workflow's stamp says
+/// which candidate it is.
+#[test]
+fn updates_compare_with_the_stamped_version() {
+    let v = |s: &str| Version::parse(s).unwrap();
+    let package = v("1.0.0");
+    assert_eq!(running_version(&package, "1.0.0-rc.6"), v("1.0.0-rc.6"));
+    assert_eq!(running_version(&package, "1.0.0"), v("1.0.0"));
+    assert_eq!(running_version(&package, "1.0.0-dev"), v("1.0.0-dev"));
+    assert_eq!(running_version(&package, "1.0.1-rc.1"), package);
+    assert_eq!(running_version(&package, "0.0.0-rel8"), package);
+    assert_eq!(running_version(&package, "not a version"), package);
+}
+
+/// Through the plugin, as each track configures it: the candidate track
+/// verifies with the candidate key only and offers candidates; the stable
+/// track keeps the stable key and offers stable releases only. Both
+/// compare with the stamped version, not the bundle's.
+#[test]
+fn each_track_verifies_with_its_own_key() {
+    let stable_key = TestKey::new();
+    let candidate_key = TestKey::new();
+    let app = app_with_updater(&stable_key.pubkey());
+    assert_eq!(app.package_info().version.to_string(), "0.1.0");
+    let running = Version::parse("0.2.0-rc.1").unwrap();
+    let track = |channel| {
+        channel_builder(
+            app.updater_builder(),
+            channel,
+            running.clone(),
+            &candidate_key.pubkey(),
+        )
+        .unwrap()
+        .configure_client(|_| panic!("no request in tests"))
+        .build()
+        .unwrap()
+    };
+    let restore = |channel, version: &str, key: &TestKey| {
+        track(channel)
+            .restore_update(feed(version, &key.sign(PAYLOAD, version)))
+            .unwrap()
+    };
+    let code = |e| plugin_error(e, AppCode::UpdateDownload).code_str();
+
+    let rc = restore(CANDIDATE, "0.2.0-rc.2", &candidate_key).expect("rc.2 is offered");
+    rc.verify(PAYLOAD).expect("the candidate key verifies");
+    let forged = restore(CANDIDATE, "0.2.0-rc.2", &stable_key).unwrap();
+    assert_eq!(
+        code(forged.verify(PAYLOAD).unwrap_err()),
+        "app.update_signature"
+    );
+    assert!(restore(CANDIDATE, "0.2.0-rc.1", &candidate_key).is_none());
+    assert!(restore(CANDIDATE, "0.1.5", &candidate_key).is_none());
+
+    assert!(restore(STABLE, "0.2.0-rc.2", &stable_key).is_none());
+    let stable = restore(STABLE, "0.2.0", &stable_key).expect("0.2.0 is offered");
+    stable.verify(PAYLOAD).expect("the stable key verifies");
+    let ci_signed = restore(STABLE, "0.2.0", &candidate_key).unwrap();
+    assert_eq!(
+        code(ci_signed.verify(PAYLOAD).unwrap_err()),
+        "app.update_signature"
+    );
 }
 
 /// The app with the updater plugin, configured as the shipped config with
@@ -498,13 +756,16 @@ type Answer = Result<Option<Arc<dyn Release>>, AppError>;
 struct FakeFeed {
     answers: Mutex<Vec<Answer>>,
     checks: AtomicUsize,
+    /// The track of each check.
+    channels: Mutex<Vec<UpdateChannel>>,
     restarts: Arc<AtomicUsize>,
     reveals: AtomicUsize,
 }
 
 impl Feed for Arc<FakeFeed> {
-    fn check(&self) -> BoxFuture<'_, Answer> {
+    fn check(&self, channel: UpdateChannel) -> BoxFuture<'_, Answer> {
         self.checks.fetch_add(1, Ordering::SeqCst);
+        self.channels.lock().unwrap().push(channel);
         let mut answers = self.answers.lock().unwrap();
         if answers.is_empty() {
             return Box::pin(std::future::pending());
@@ -577,6 +838,17 @@ impl Release for FakeRelease {
 }
 
 fn session(answers: Vec<Answer>) -> (Updates, Arc<FakeFeed>) {
+    session_on(
+        Channels {
+            stable: true,
+            candidate: false,
+        },
+        answers,
+    )
+}
+
+/// [`session`] for a build that reads `channels`.
+fn session_on(channels: Channels, answers: Vec<Answer>) -> (Updates, Arc<FakeFeed>) {
     let fake = Arc::new(FakeFeed {
         answers: Mutex::new(answers),
         ..Default::default()
@@ -586,9 +858,20 @@ fn session(answers: Vec<Answer>) -> (Updates, Arc<FakeFeed>) {
         "0.1.0".into(),
         Some(Box::new(Arc::clone(&fake))),
     )
+    .with_channels(channels)
     .with_timeouts(Duration::from_millis(200), Duration::from_millis(200));
     (updates, fake)
 }
+
+const BOTH: Channels = Channels {
+    stable: true,
+    candidate: true,
+};
+
+const CANDIDATE_ONLY: Channels = Channels {
+    stable: false,
+    candidate: true,
+};
 
 /// Updates whose next check offers `release`.
 fn offering_later(release: &Arc<FakeRelease>) -> (Updates, Arc<FakeFeed>) {
@@ -597,7 +880,7 @@ fn offering_later(release: &Arc<FakeRelease>) -> (Updates, Arc<FakeFeed>) {
 
 fn offering(release: &Arc<FakeRelease>) -> (Updates, Arc<FakeFeed>) {
     let (updates, fake) = session(vec![Ok(Some(release.clone() as Arc<dyn Release>))]);
-    run(updates.check()).unwrap();
+    run(updates.check(STABLE)).unwrap();
     (updates, fake)
 }
 
@@ -631,11 +914,11 @@ fn an_unavailable_copy_fetches_nothing() {
             "0.1.0".into(),
             Some(Box::new(Arc::clone(&fake))),
         );
-        assert_eq!(updates.status().availability, availability);
-        assert_eq!(updates.status().phase, UpdatePhase::Idle);
+        assert_eq!(updates.status(STABLE).availability, availability);
+        assert_eq!(updates.status(STABLE).phase, UpdatePhase::Idle);
         for e in [
-            run(updates.check()).unwrap_err(),
-            run(updates.install("0.2.0", ready)).unwrap_err(),
+            run(updates.check(STABLE)).unwrap_err(),
+            run(updates.install("0.2.0", STABLE, ready)).unwrap_err(),
             updates.restart().unwrap_err(),
         ] {
             assert_eq!(e.code_str(), "app.updates_unavailable");
@@ -653,7 +936,7 @@ fn a_found_update_waits_for_install_then_for_restart() {
         updates.restart().unwrap_err().code_str(),
         "app.update_state"
     );
-    assert_eq!(run(updates.check()).unwrap().phase, found("0.2.0"));
+    assert_eq!(run(updates.check(STABLE)).unwrap().phase, found("0.2.0"));
     assert_eq!(release.installs.load(Ordering::SeqCst), 0);
     assert_eq!(
         updates.restart().unwrap_err().code_str(),
@@ -661,7 +944,9 @@ fn a_found_update_waits_for_install_then_for_restart() {
     );
     // Not the version the user saw.
     assert_eq!(
-        run(updates.install("0.3.0", ready)).unwrap_err().code_str(),
+        run(updates.install("0.3.0", STABLE, ready))
+            .unwrap_err()
+            .code_str(),
         "app.update_state"
     );
     // Installing does not close the engine here (macOS, Linux): nothing is
@@ -671,7 +956,7 @@ fn a_found_update_waits_for_install_then_for_restart() {
         asked.fetch_add(1, Ordering::SeqCst);
         std::future::ready(Err(AppError::app(AppCode::UpdateBusy, "Mixing")))
     };
-    let status = run(updates.install("0.2.0", busy)).unwrap();
+    let status = run(updates.install("0.2.0", STABLE, busy)).unwrap();
     assert_eq!(asked.load(Ordering::SeqCst), 0);
     assert_eq!(
         status.phase,
@@ -682,10 +967,12 @@ fn a_found_update_waits_for_install_then_for_restart() {
     assert_eq!(release.installs.load(Ordering::SeqCst), 1);
     assert_eq!(fake.restarts.load(Ordering::SeqCst), 0);
     // Installed: no second check, no second install.
-    assert_eq!(run(updates.check()).unwrap().phase, status.phase);
+    assert_eq!(run(updates.check(STABLE)).unwrap().phase, status.phase);
     assert_eq!(fake.checks.load(Ordering::SeqCst), 1);
     assert_eq!(
-        run(updates.install("0.2.0", ready)).unwrap_err().code_str(),
+        run(updates.install("0.2.0", STABLE, ready))
+            .unwrap_err()
+            .code_str(),
         "app.update_state"
     );
     updates.restart().unwrap();
@@ -700,10 +987,10 @@ fn a_refused_signature_installs_nothing_and_keeps_the_offer() {
         ..Default::default()
     });
     let (updates, _) = offering(&release);
-    let e = run(updates.install("0.2.0", ready)).unwrap_err();
+    let e = run(updates.install("0.2.0", STABLE, ready)).unwrap_err();
     assert_eq!(e.code_str(), "app.update_signature");
     assert_eq!(release.installs.load(Ordering::SeqCst), 0);
-    assert_eq!(updates.status().phase, found("0.2.0"));
+    assert_eq!(updates.status(STABLE).phase, found("0.2.0"));
 }
 
 #[test]
@@ -713,12 +1000,15 @@ fn up_to_date_and_a_failed_check_keep_what_was_known() {
         Ok(Some(FakeRelease::new("0.2.0") as Arc<dyn Release>)),
         Err(AppError::app(AppCode::UpdateCheck, "offline")),
     ]);
-    assert_eq!(run(updates.check()).unwrap().phase, UpdatePhase::UpToDate);
-    run(updates.check()).unwrap();
-    let e = run(updates.check()).unwrap_err();
+    assert_eq!(
+        run(updates.check(STABLE)).unwrap().phase,
+        UpdatePhase::UpToDate
+    );
+    run(updates.check(STABLE)).unwrap();
+    let e = run(updates.check(STABLE)).unwrap_err();
     assert_eq!(e.code_str(), "app.update_check");
-    assert_eq!(updates.status().phase, found("0.2.0"));
-    run(updates.install("0.2.0", ready)).unwrap();
+    assert_eq!(updates.status(STABLE).phase, found("0.2.0"));
+    run(updates.install("0.2.0", STABLE, ready)).unwrap();
 }
 
 /// A stalled check or download gives up, and the next check and the
@@ -731,17 +1021,17 @@ fn a_stalled_check_or_download_gives_up() {
         ..Default::default()
     });
     let (updates, fake) = session(vec![]);
-    let e = run(updates.check()).unwrap_err();
+    let e = run(updates.check(STABLE)).unwrap_err();
     assert_eq!(e.code_str(), "app.update_check");
-    assert_eq!(updates.status().phase, UpdatePhase::Idle);
+    assert_eq!(updates.status(STABLE).phase, UpdatePhase::Idle);
     fake.answers
         .lock()
         .unwrap()
         .push(Ok(Some(stalls.clone() as Arc<dyn Release>)));
-    assert_eq!(run(updates.check()).unwrap().phase, found("0.2.0"));
-    let e = run(updates.install("0.2.0", ready)).unwrap_err();
+    assert_eq!(run(updates.check(STABLE)).unwrap().phase, found("0.2.0"));
+    let e = run(updates.install("0.2.0", STABLE, ready)).unwrap_err();
     assert_eq!(e.code_str(), "app.update_download");
-    assert_eq!(updates.status().phase, found("0.2.0"));
+    assert_eq!(updates.status(STABLE).phase, found("0.2.0"));
     assert_eq!(stalls.installs.load(Ordering::SeqCst), 0);
 }
 
@@ -757,24 +1047,26 @@ fn a_failed_install_after_the_engine_closed_asks_for_a_restart() {
         })
     };
     let (updates, fake) = offering(&fails());
-    let e = run(updates.install("0.2.0", ready)).unwrap_err();
+    let e = run(updates.install("0.2.0", STABLE, ready)).unwrap_err();
     assert_eq!(e.code_str(), "app.update_install");
-    assert_eq!(updates.status().phase, found("0.2.0"));
+    assert_eq!(updates.status(STABLE).phase, found("0.2.0"));
     assert_eq!(fake.reveals.load(Ordering::SeqCst), 0);
 
     let (updates, fake) = offering(&fails());
     updates.engine_closed();
-    let e = run(updates.install("0.2.0", ready)).unwrap_err();
+    let e = run(updates.install("0.2.0", STABLE, ready)).unwrap_err();
     assert_eq!(e.code_str(), "app.update_install");
     // The hook hid the window before the installer ran: it is shown again.
     assert_eq!(fake.reveals.load(Ordering::SeqCst), 1);
     let restart = UpdatePhase::RestartRequired {
         version: "0.2.0".into(),
     };
-    assert_eq!(updates.status().phase, restart);
-    assert_eq!(run(updates.check()).unwrap().phase, restart);
+    assert_eq!(updates.status(STABLE).phase, restart);
+    assert_eq!(run(updates.check(STABLE)).unwrap().phase, restart);
     assert_eq!(
-        run(updates.install("0.2.0", ready)).unwrap_err().code_str(),
+        run(updates.install("0.2.0", STABLE, ready))
+            .unwrap_err()
+            .code_str(),
         "app.update_state"
     );
     updates.restart().unwrap();
@@ -789,22 +1081,24 @@ fn a_busy_engine_after_the_download_keeps_it_ready_to_install() {
     let release = FakeRelease::new("0.2.0");
     let (updates, fake) = session(vec![Ok(Some(release.clone() as Arc<dyn Release>))]);
     let updates = updates.closing_engine();
-    run(updates.check()).unwrap();
+    run(updates.check(STABLE)).unwrap();
     let busy = || std::future::ready(Err(AppError::app(AppCode::UpdateBusy, "Payment")));
-    let e = run(updates.install("0.2.0", busy)).unwrap_err();
+    let e = run(updates.install("0.2.0", STABLE, busy)).unwrap_err();
     assert_eq!(e.code_str(), "app.update_busy");
     let downloaded = UpdatePhase::Downloaded {
         version: "0.2.0".into(),
     };
-    assert_eq!(updates.status().phase, downloaded);
+    assert_eq!(updates.status(STABLE).phase, downloaded);
     assert_eq!(release.installs.load(Ordering::SeqCst), 0);
-    assert_eq!(run(updates.check()).unwrap().phase, downloaded);
+    assert_eq!(run(updates.check(STABLE)).unwrap().phase, downloaded);
     assert_eq!(fake.checks.load(Ordering::SeqCst), 1);
     assert_eq!(
-        run(updates.install("0.3.0", ready)).unwrap_err().code_str(),
+        run(updates.install("0.3.0", STABLE, ready))
+            .unwrap_err()
+            .code_str(),
         "app.update_state"
     );
-    run(updates.install("0.2.0", ready)).unwrap();
+    run(updates.install("0.2.0", STABLE, ready)).unwrap();
     assert_eq!(release.downloads.load(Ordering::SeqCst), 1);
     assert_eq!(release.installs.load(Ordering::SeqCst), 1);
 }
@@ -829,7 +1123,12 @@ fn the_app_without_the_updater_reports_it_over_ipc() {
     let status = demo.ok("update_status", json!({}));
     assert_eq!(
         status,
-        json!({ "availability": "notInThisBuild", "phase": { "kind": "idle" } })
+        json!({
+            "availability": "notInThisBuild",
+            "phase": { "kind": "idle" },
+            "channel": "stable",
+            "candidates": false,
+        })
     );
     demo.err("check_for_update", json!({}), "app.updates_unavailable");
     demo.err(
@@ -979,4 +1278,157 @@ fn install_and_restart_wait_for_the_engine_to_start() {
     drop(go);
     run(state.engine.wait()).expect("the engine starts");
     run(crate::api::updates::refuse_while_busy(&state)).unwrap();
+}
+
+/// A release candidate on the stable track (the user has not opted in)
+/// reads no feed: it says why and offers the candidate track.
+#[test]
+fn a_candidate_build_on_the_stable_track_fetches_nothing() {
+    let (updates, fake) = session_on(CANDIDATE_ONLY, vec![]);
+    let status = updates.status(STABLE);
+    assert_eq!(status.availability, UpdateAvailability::NoStableFeed);
+    assert_eq!((status.channel, status.candidates), (STABLE, true));
+    let e = run(updates.check(STABLE)).unwrap_err();
+    assert_eq!(e.code_str(), "app.updates_unavailable");
+    assert_eq!(fake.checks.load(Ordering::SeqCst), 0);
+    let status = updates.status(CANDIDATE);
+    assert_eq!(status.availability, UpdateAvailability::Available);
+    assert_eq!((status.channel, status.candidates), (CANDIDATE, true));
+}
+
+/// A build that reads only the stable feed stays on it, whatever the
+/// settings say, and offers no candidate track.
+#[test]
+fn a_stable_build_ignores_the_candidate_choice() {
+    let (updates, fake) = session(vec![Ok(None)]);
+    let status = updates.status(CANDIDATE);
+    assert_eq!((status.channel, status.candidates), (STABLE, false));
+    assert_eq!(status.availability, UpdateAvailability::Available);
+    assert_eq!(
+        run(updates.check(CANDIDATE)).unwrap().phase,
+        UpdatePhase::UpToDate
+    );
+    assert_eq!(*fake.channels.lock().unwrap(), vec![STABLE]);
+}
+
+/// An install the copy cannot do offers no candidate track either.
+#[test]
+fn no_candidate_track_where_the_copy_cannot_update_itself() {
+    let updates = Updates::new(UpdateAvailability::PackageManager, "0.1.0".into(), None)
+        .with_channels(CANDIDATE_ONLY);
+    for preferred in [STABLE, CANDIDATE] {
+        let status = updates.status(preferred);
+        assert_eq!(status.availability, UpdateAvailability::PackageManager);
+        assert!(!status.candidates);
+    }
+}
+
+/// A release found on one track is never offered, nor installed, on the
+/// other: turning release candidates off drops a found candidate, and the
+/// next check reads the stable feed.
+#[test]
+fn a_found_update_belongs_to_its_track() {
+    let release = FakeRelease::new("0.2.0-rc.1");
+    let (updates, fake) = session_on(
+        BOTH,
+        vec![Ok(Some(release.clone() as Arc<dyn Release>)), Ok(None)],
+    );
+    assert_eq!(
+        run(updates.check(CANDIDATE)).unwrap().phase,
+        found("0.2.0-rc.1")
+    );
+    assert_eq!(updates.status(CANDIDATE).phase, found("0.2.0-rc.1"));
+    assert_eq!(updates.status(STABLE).phase, UpdatePhase::Idle);
+    let e = run(updates.install("0.2.0-rc.1", STABLE, ready)).unwrap_err();
+    assert_eq!(e.code_str(), "app.update_state");
+    assert_eq!(release.downloads.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        run(updates.check(STABLE)).unwrap().phase,
+        UpdatePhase::UpToDate
+    );
+    assert_eq!(updates.status(CANDIDATE).phase, UpdatePhase::Idle);
+    let e = run(updates.install("0.2.0-rc.1", CANDIDATE, ready)).unwrap_err();
+    assert_eq!(e.code_str(), "app.update_state");
+    assert_eq!(*fake.channels.lock().unwrap(), vec![CANDIDATE, STABLE]);
+}
+
+#[test]
+fn a_found_candidate_installs_on_the_candidate_track() {
+    let release = FakeRelease::new("0.2.0-rc.1");
+    let (updates, _) = session_on(BOTH, vec![Ok(Some(release.clone() as Arc<dyn Release>))]);
+    run(updates.check(CANDIDATE)).unwrap();
+    let status = run(updates.install("0.2.0-rc.1", CANDIDATE, ready)).unwrap();
+    assert_eq!(
+        status.phase,
+        UpdatePhase::Installed {
+            version: "0.2.0-rc.1".into()
+        }
+    );
+    assert_eq!(updates.status(STABLE).phase, status.phase);
+}
+
+/// A failed check on the other track leaves what the first one found.
+#[test]
+fn a_failed_check_on_the_other_track_keeps_the_found_update() {
+    let release = FakeRelease::new("0.2.0-rc.1");
+    let (updates, _) = session_on(
+        BOTH,
+        vec![
+            Ok(Some(release.clone() as Arc<dyn Release>)),
+            Err(AppError::app(AppCode::UpdateCheck, "offline")),
+        ],
+    );
+    run(updates.check(CANDIDATE)).unwrap();
+    run(updates.check(STABLE)).unwrap_err();
+    assert_eq!(updates.status(CANDIDATE).phase, found("0.2.0-rc.1"));
+    run(updates.install("0.2.0-rc.1", CANDIDATE, ready)).unwrap();
+}
+
+/// Over IPC the track is the one saved in Settings: the candidate feed is
+/// read only once the user turned release candidates on.
+#[test]
+fn the_saved_choice_picks_the_track_over_ipc() {
+    let release = FakeRelease::new("0.2.0-rc.1");
+    let (updates, fake) = session_on(
+        CANDIDATE_ONLY,
+        vec![Ok(Some(release.clone() as Arc<dyn Release>))],
+    );
+    crate::state::set_updates(updates);
+    let demo = crate::ipc_tests::Demo::new();
+    demo.open();
+    let status = demo.ok("update_status", json!({}));
+    assert_eq!(
+        (
+            &status["availability"],
+            &status["channel"],
+            &status["candidates"]
+        ),
+        (&json!("noStableFeed"), &json!("stable"), &json!(true))
+    );
+    demo.err("check_for_update", json!({}), "app.updates_unavailable");
+    assert_eq!(fake.checks.load(Ordering::SeqCst), 0);
+    let mut settings = demo.ok("ui_settings", json!({}));
+    assert_eq!(settings["updateChannel"], "stable");
+    settings["updateChannel"] = json!("candidate");
+    demo.ok("set_ui_settings", json!({ "settings": settings }));
+    let status = demo.ok("check_for_update", json!({}));
+    assert_eq!(
+        status["phase"],
+        json!({ "kind": "found", "version": "0.2.0-rc.1" })
+    );
+    assert_eq!(
+        (&status["availability"], &status["channel"]),
+        (&json!("available"), &json!("candidate"))
+    );
+    assert_eq!(*fake.channels.lock().unwrap(), vec![CANDIDATE]);
+    settings["updateChannel"] = json!("stable");
+    demo.ok("set_ui_settings", json!({ "settings": settings }));
+    let status = demo.ok("update_status", json!({}));
+    assert_eq!(status["phase"], json!({ "kind": "idle" }));
+    demo.err(
+        "install_update",
+        json!({ "version": "0.2.0-rc.1" }),
+        "app.update_state",
+    );
+    assert_eq!(release.downloads.load(Ordering::SeqCst), 0);
 }

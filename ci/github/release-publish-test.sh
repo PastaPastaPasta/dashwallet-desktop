@@ -81,6 +81,9 @@ case "$1 $2" in
     [[ -z "${FAKE_UPLOAD_FAIL:-}" ]] || { echo "gh: upload failed (HTTP 500)" >&2; exit 1; }
     mutate
     f=$4; n=${f##*/}
+    if [[ " $* " == *" --clobber "* && -n "$(id_of "$n")" ]]; then
+      old=$(id_of "$n"); awk -F'\t' -v id="$old" '$1!=id' "$FS/ids" > "$FS/ids.t" && mv "$FS/ids.t" "$FS/ids"; rm -f "$FS/data/$old"
+    fi
     [[ -z "$(id_of "$n")" ]] || { echo "gh: asset under the same name already exists (HTTP 422)" >&2; exit 1; }
     add_asset "$n" "$f"; finish ;;
   "release create") mutate; finish ;;
@@ -104,10 +107,17 @@ case "$1 $2" in
         for t in ${FAKE_RELEASES:-}; do printf '%s\t1\tfalse\t%s\n' "$t" "${FAKE_ASSET_COUNT:-8}"; done
         for t in ${FAKE_DRAFTS:-}; do printf '%s\t2\ttrue\t0\n' "$t"; done
         [[ -z "${FAKE_CONT_RELEASE:-}" ]] || printf 'continuous\t42\tfalse\t%s\n' "$(wc -l < "$FS/ids")"
+        [[ -z "${FAKE_RCFEED_RELEASE:-}" ]] || printf 'dashpay-desktop-rc-feed\t43\t%s\t%s\n' "${FAKE_RCFEED_DRAFT:-false}" "$(wc -l < "$FS/ids")"
         exit 0 ;;
+      "GET releases/43/assets")
+        [[ "${FAKE_API_ERROR:-}" != assets ]] || e503
+        cat "$FS/ids"; exit 0 ;;
       "GET releases/42") cat "$FS/notes" 2>/dev/null; exit 0 ;;
+      "GET releases/43") echo "${FAKE_RCFEED_PRERELEASE:-true}"; exit 0 ;;
       "GET releases/1/assets")
         [[ "${FAKE_API_ERROR:-}" != assets ]] || e503
+        # The candidate's own latest.json (asset 201, under FS/data), as the --jq select prints its id.
+        if [[ -n "${FAKE_RC_PUBLISHED:-}" ]]; then echo 201; exit 0; fi
         if [[ -n "${FAKE_TAG_MANIFEST:-}" && -f "${FAKE_TAG_MANIFEST}" ]]; then
           python3 - "$FAKE_TAG_MANIFEST" "${FAKE_TAG_DIGEST_MISMATCH:-}" <<'PY'
 import json, sys
@@ -423,13 +433,165 @@ check "feed: an OS without its updater files fails" '[[ $fs -ne 0 ]]'
 feed_of 0.1.0-rc.1 "${ALL_UPDATER[@]}"; mkdir -p "$work/fout"; cp "$work/fin/dashpay-desktop-0.1.0-rc.1-macos-universal.app.tar.gz" "$work/fout/"
 jq -n '{version: "0.1.0-rc.1", platforms: {a: {url: "https://github.com/o/r/releases/download/v0.1.0-rc.1/x"}, b: {url: "https://github.com/o/r/releases/download/v0.1.0-rc.1/x"}, c: {url: "https://github.com/o/r/releases/download/v0.1.0-rc.1/x"}, d: {url: "https://github.com/o/r/releases/download/v0.1.0-rc.1/x"}}}' > "$work/fout/latest.json"
 tag_bundles 0.1.0-rc.1; fs_reset
-FEED=$work/fout DIST=$work/tagdist run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1; refused "a release candidate never publishes a feed"
+FEED=$work/fout DIST=$work/tagdist run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1; refused "a release candidate's feed that does not pin the exact platforms and URLs is refused"
 fs_reset; unset FAKE_CONT_RELEASE
 FEED=$work/fout run push refs/heads/main "$c2" "$ver";                              refused "main never publishes a feed"
 feed_of 0.0.9 "${ALL_UPDATER[@]}"
 mv "$work/fout/dashpay-desktop-0.0.9-macos-universal.app.tar.gz" "$work/fout/dashpay-desktop-0.1.0-macos-universal.app.tar.gz"
 tag_bundles 0.1.0; fs_reset
 FEED=$work/fout DIST=$work/tagdist DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0; refused "another version's feed is refused"
+
+# --- the candidate update feed: sign-rc-feed.sh (minisign-sign.py) signs it with a throwaway candidate key in a copy
+# of the tree (the scripts pin rust/crates/dw-app/dashpay-desktop-rc-updater.pub next to them), and release-publish.sh
+# adds it to the candidate's release and moves the rolling dashpay-desktop-rc-feed prerelease to it, never back.
+rcroot=$work/rcroot
+mkdir -p "$rcroot/ci/github" "$rcroot/ci/release" "$rcroot/rust/crates/dw-app"
+cp "$here/release-publish.sh" "$here/verify-minisign.py" "$rcroot/ci/github/"
+cp "$here/../release/sign-rc-feed.sh" "$here/../release/minisign-sign.py" "$rcroot/ci/release/"
+cp "$here/../../rust/crates/dw-app/tauri.conf.json" "$rcroot/rust/crates/dw-app/"
+python3 -I - "$work/rckeys" "$here" <<'PY'
+# Throwaway keys in the Tauri CLI's format (scrypt-encrypted minisign secret key boxes, the CLI's opslimit and
+# memlimit), made for this run only.
+import base64, hashlib, importlib.util, os, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+out, here = Path(sys.argv[1]), Path(sys.argv[2])
+out.mkdir(parents=True)
+spec = importlib.util.spec_from_file_location("ms", here.parent / "release" / "minisign-sign.py")
+ms = importlib.util.module_from_spec(spec); spec.loader.exec_module(ms)
+def tauri_key(name, password, seed, key_id):
+    a = int.from_bytes(hashlib.sha512(seed).digest()[:32], "little")
+    a &= (1 << 254) - 8
+    a |= 1 << 254
+    pub = ms.encode_point(ms.vm._ed_scalar_mul(ms.vm._B, a))
+    sk = seed + pub
+    salt, ops, mem = os.urandom(32), 1048576, 33554432
+    n, r, p = ms.scrypt_params(ops, mem)
+    stream = hashlib.scrypt(password.encode(), salt=salt, n=n, r=r, p=p, maxmem=256 * 1024 * 1024, dklen=104)
+    keynum = key_id + sk + hashlib.blake2b(b"Ed" + key_id + sk, digest_size=32).digest()
+    raw = b"EdScB2" + salt + ops.to_bytes(8, "little") + mem.to_bytes(8, "little") + bytes(x ^ y for x, y in zip(keynum, stream))
+    box = f"untrusted comment: rsign encrypted secret key\n{base64.b64encode(raw).decode()}\n"
+    (out / f"{name}.key").write_text(base64.b64encode(box.encode()).decode())
+    kid = key_id[::-1].hex().upper()
+    pub_box = f"untrusted comment: minisign public key: {kid}\n{base64.b64encode(b'Ed' + key_id + pub).decode()}\n"
+    (out / f"{name}.pub").write_text(base64.b64encode(pub_box.encode()).decode())
+tauri_key("candidate", "test-password", bytes(range(100, 132)), bytes.fromhex("0102030405060708"))
+tauri_key("stranger", "test-password", bytes(range(140, 172)), bytes.fromhex("1112131415161718"))
+PY
+cp "$work/rckeys/candidate.pub" "$rcroot/rust/crates/dw-app/dashpay-desktop-rc-updater.pub"
+rcv=0.1.0-rc.3
+tag_bundles "$rcv"
+printf 'the notarized app archive of %s\n' "$rcv" > "$work/rc-mac.app.tar.gz"
+mkdir -p "$work/rc-mac"; cp "$work/rc-mac.app.tar.gz" "$work/rc-mac/dashpay-desktop-$rcv-macos-universal.app.tar.gz"
+sign_rc() { # sign_rc KEY PASSWORD VERSION OUT [extra env...]: sets $srs
+  local key=$1 pw=$2 v=$3 o=$4; shift 4
+  rm -rf "$o"; srs=0
+  env "$@" DASHPAY_DESKTOP_RC_UPDATER_KEY="$(cat "$work/rckeys/$key.key")" DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD="$pw" \
+    "$rcroot/ci/release/sign-rc-feed.sh" --version "$v" --dist-dir "$work/tagdist" \
+    --mac-archive "$work/rc-mac/dashpay-desktop-$v-macos-universal.app.tar.gz" --out-dir "$o" --repo o/r > "$work/sign-rc.out" 2>&1 || srs=$?
+}
+sign_rc candidate test-password "$rcv" "$work/rcfeed"
+check "sign-rc-feed: signs the AppImage, the installer and the notarized app archive into a verified latest.json on the candidate's own URLs" \
+  '[[ $srs -eq 0 && $(ls "$work/rcfeed" | wc -l) -eq 2 ]] && cmp -s "$work/rc-mac.app.tar.gz" "$work/rcfeed/dashpay-desktop-$rcv-macos-universal.app.tar.gz" && jq -e --arg v "$rcv" ".version == \$v and .platforms[\"linux-x86_64-appimage\"].url == (\"https://github.com/o/r/releases/download/v\" + \$v + \"/dashpay-desktop-\" + \$v + \"-linux-x86_64.AppImage\") and .platforms[\"darwin-aarch64-app\"].signature == .platforms[\"darwin-x86_64-app\"].signature" "$work/rcfeed/latest.json" > /dev/null && grep -q "verified all 4 platform signatures" "$work/sign-rc.out" && ! ls "$work/tagdist" | grep -q "\.sig$"'
+check "sign-rc-feed: each signature's trusted comment names the candidate version (requireSignedVersion)" \
+  '[[ $(jq -r ".platforms[].signature" "$work/rcfeed/latest.json" | while read -r sg; do base64 -d <<<"$sg" | sed -n 3p; done | grep -cE "[[:space:]]version:$rcv\$") -eq 4 ]]'
+check "sign-rc-feed: the key never reaches the output" '! grep -rqF "$(cat "$work/rckeys/candidate.key")" "$work/rcfeed" "$work/sign-rc.out"'
+sign_rc candidate wrong-password "$rcv" "$work/rcfeed-bad"
+check "sign-rc-feed: a wrong password signs nothing" '[[ $srs -ne 0 && ! -e "$work/rcfeed-bad/latest.json" ]] && grep -q "does not decrypt" "$work/sign-rc.out"'
+sign_rc stranger test-password "$rcv" "$work/rcfeed-bad"
+check "sign-rc-feed: a key that is not the pinned candidate key signs nothing" '[[ $srs -ne 0 && ! -e "$work/rcfeed-bad/latest.json" ]] && grep -q "is not the pinned key 0807060504030201" "$work/sign-rc.out"'
+srs=0; env -u DASHPAY_DESKTOP_RC_UPDATER_KEY "$rcroot/ci/release/sign-rc-feed.sh" --version "$rcv" --dist-dir "$work/tagdist" \
+  --mac-archive "$work/rc-mac/dashpay-desktop-$rcv-macos-universal.app.tar.gz" --out-dir "$work/rcfeed-bad" > "$work/sign-rc.out" 2>&1 || srs=$?
+check "sign-rc-feed: no key, no feed" '[[ $srs -ne 0 && ! -e "$work/rcfeed-bad/latest.json" ]] && grep -q "is not set" "$work/sign-rc.out"'
+tag_bundles 0.1.0; cp "$work/rc-mac.app.tar.gz" "$work/rc-mac/dashpay-desktop-0.1.0-macos-universal.app.tar.gz"
+sign_rc candidate test-password 0.1.0 "$work/rcfeed-bad"
+check "sign-rc-feed: a stable version gets no candidate feed" '[[ $srs -ne 0 && ! -e "$work/rcfeed-bad/latest.json" ]]'
+tag_bundles "$rcv"
+cp "$rcroot/rust/crates/dw-app/tauri.conf.json" "$work/rc-tauri.conf.json"
+jq --arg k "$(cat "$work/rckeys/candidate.pub")" '.plugins.updater.pubkey = $k' "$work/rc-tauri.conf.json" > "$rcroot/rust/crates/dw-app/tauri.conf.json"
+sign_rc candidate test-password "$rcv" "$work/rcfeed-bad"
+check "sign-rc-feed: refuses a candidate key that is the stable key of tauri.conf.json" \
+  '[[ $srs -ne 0 && ! -e "$work/rcfeed-bad/latest.json" ]] && grep -q "needs a key of its own" "$work/sign-rc.out"'
+cp "$work/rc-tauri.conf.json" "$rcroot/rust/crates/dw-app/tauri.conf.json"
+
+# release-publish.sh (the copy that pins the throwaway candidate key)
+rc_run() { # rc_run FEED_DIR [env...]: prepare + publish v$rcv from the copied tree
+  local fd=$1; shift
+  export VERSION=$rcv GITHUB_EVENT_NAME=push GITHUB_REF=refs/tags/v$rcv GITHUB_SHA=$c2
+  : > "$LOG"; status=0
+  env "$@" FEED="$fd" DIST="$work/tagdist" "$rcroot/ci/github/release-publish.sh" prepare > "$work/prep.out" 2>&1 || status=$?
+  [[ $status -ne 0 ]] || { env "$@" FEED="$fd" DIST="$work/tagdist" "$rcroot/ci/github/release-publish.sh" publish > "$work/pub.out" 2>&1 || status=$?; }
+}
+seed_rc_feed() { # seed_rc_feed VERSION: the rolling feed release exists and offers VERSION
+  fs_reset
+  jq -n --arg v "$1" '{version: $v}' > "$work/seed-latest.json"
+  FS=$FS bash -c 'id=$(( $(cat "$FS/next") )); echo $((id+1)) > "$FS/next"; printf "%s\tlatest.json\n" "$id" >> "$FS/ids"; cp "$1" "$FS/data/$id"' _ "$work/seed-latest.json"
+}
+fs_reset; unset FAKE_CONT_RELEASE FAKE_RCFEED_RELEASE
+rc_run "$work/rcfeed"
+check "rc feed: the candidate's release carries latest.json and the notarized app archive (10 files), a prerelease, never Latest" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 10 && -f "$OUT/attest/latest.json" && -f "$OUT/attest/dashpay-desktop-$rcv-macos-universal.app.tar.gz" ]] && log_has "release create v$rcv " && log_has "--prerelease" && log_has "--latest=false"'
+check "rc feed: then creates the rolling dashpay-desktop-rc-feed prerelease with latest.json, never Latest, after the candidate's release" \
+  'log_has "release create dashpay-desktop-rc-feed $OUT/attest/latest.json" && [[ $(line_of "release create dashpay-desktop-rc-feed") -gt $(line_of "release create v$rcv ") ]] && grep "release create dashpay-desktop-rc-feed" "$LOG" | grep -q -- "--prerelease --latest=false"'
+seed_rc_feed 0.1.0-rc.2
+FAKE_RCFEED_RELEASE=1 rc_run "$work/rcfeed"
+check "rc feed: an older candidate on the rolling feed is replaced in place (--clobber)" \
+  '[[ $status -eq 0 ]] && log_has "release upload dashpay-desktop-rc-feed $OUT/attest/latest.json --repo o/r --clobber" && [[ "$(body latest.json | jq -r .version)" == "$rcv" && $(wc -l < "$FS/ids") -eq 1 ]]'
+for offered in 0.1.0-rc.10 0.1.0-rc.3 0.1.0 0.2.0-rc.1; do
+  seed_rc_feed "$offered"
+  FAKE_RCFEED_RELEASE=1 rc_run "$work/rcfeed"
+  check "rc feed: never moves the rolling feed back from $offered to $rcv" \
+    '[[ $status -eq 0 ]] && log_has "release create v$rcv " && ! log_has "release upload dashpay-desktop-rc-feed" && [[ "$(body latest.json | jq -r .version)" == "$offered" ]]'
+done
+seed_rc_feed 0.1.0-rc.2
+FAKE_RCFEED_RELEASE=1 FAKE_RCFEED_DRAFT=true rc_run "$work/rcfeed"
+check "rc feed: a draft rolling feed release fails the publish instead of being guessed at" '[[ $status -ne 0 ]] && ! log_has "release upload dashpay-desktop-rc-feed"'
+seed_rc_feed 0.1.0-rc.2
+FAKE_RCFEED_RELEASE=1 FAKE_RCFEED_PRERELEASE=false rc_run "$work/rcfeed"
+check "rc feed: a rolling feed release that is not a prerelease fails the publish (it could become Latest)" \
+  '[[ $status -ne 0 ]] && ! log_has "release upload dashpay-desktop-rc-feed" && grep -q "not a prerelease" "$work/pub.out"'
+# A re-run rebuilds and re-signs: the rolling feed must take the published release's own latest.json, whose
+# signatures match the files that release kept, never the re-run's.
+seed_rc_feed 0.1.0-rc.2
+jq '.notes = "first run"' "$work/rcfeed/latest.json" > "$FS/data/201"
+FAKE_RCFEED_RELEASE=1 FAKE_RC_PUBLISHED=1 FAKE_RELEASES=v$rcv FAKE_ASSET_COUNT=10 rc_run "$work/rcfeed"
+check "rc feed: a rerun leaves the complete candidate release and moves the rolling feed to that release's own latest.json" \
+  '[[ $status -eq 0 ]] && ! log_has "release create" && log_has "release upload dashpay-desktop-rc-feed $OUT/published/latest.json" && [[ "$(body latest.json | jq -r .notes)" == "first run" ]]'
+seed_rc_feed 0.1.0-rc.2
+FAKE_RCFEED_RELEASE=1 FAKE_RELEASES=v$rcv FAKE_ASSET_COUNT=10 rc_run "$work/rcfeed"
+check "rc feed: a rerun over a candidate release without its own latest.json moves nothing" \
+  '[[ $status -ne 0 ]] && ! log_has "release upload dashpay-desktop-rc-feed" && grep -q "no single latest.json" "$work/pub.out"'
+seed_rc_feed 0.1.0-rc.2
+jq '.platforms["linux-x86_64-appimage"].url = "https://example.invalid/x.AppImage"' "$work/rcfeed/latest.json" > "$FS/data/201"
+FAKE_RCFEED_RELEASE=1 FAKE_RC_PUBLISHED=1 FAKE_RELEASES=v$rcv FAKE_ASSET_COUNT=10 rc_run "$work/rcfeed"
+check "rc feed: a rerun over a release whose latest.json points elsewhere moves nothing" \
+  '[[ $status -ne 0 ]] && ! log_has "release upload dashpay-desktop-rc-feed" && grep -q "does not pin exact release URLs" "$work/pub.out"'
+# what release-publish.sh refuses before any write
+fs_reset
+rm -rf "$work/rcfeed-x"; cp -R "$work/rcfeed" "$work/rcfeed-x"
+printf 'tampered' >> "$work/rcfeed-x/dashpay-desktop-$rcv-macos-universal.app.tar.gz"
+rc_run "$work/rcfeed-x"
+check "rc feed: an app archive that is not the signed one is refused before any write" '[[ $status -ne 0 && $(writes) -eq 0 ]] && ! log_has "release create"'
+rm -rf "$work/rcfeed-x"; cp -R "$work/rcfeed" "$work/rcfeed-x"; cp "$work/tagdist/dashpay-desktop-$rcv-linux-x86_64.AppImage" "$work/appimage.keep"
+printf 'tampered' >> "$work/tagdist/dashpay-desktop-$rcv-linux-x86_64.AppImage"
+fs_reset; rc_run "$work/rcfeed-x"
+check "rc feed: an AppImage that is not the signed one is refused before any write" '[[ $status -ne 0 && $(writes) -eq 0 ]]'
+cp "$work/appimage.keep" "$work/tagdist/dashpay-desktop-$rcv-linux-x86_64.AppImage"
+cp "$work/rckeys/stranger.pub" "$rcroot/rust/crates/dw-app/dashpay-desktop-rc-updater.pub"
+fs_reset; rc_run "$work/rcfeed"
+check "rc feed: a feed not signed by the pinned candidate key is refused before any write" \
+  '[[ $status -ne 0 && $(writes) -eq 0 ]] && grep -q "does not verify against the pinned candidate updater key" "$work/prep.out"'
+cp "$work/rckeys/candidate.pub" "$rcroot/rust/crates/dw-app/dashpay-desktop-rc-updater.pub"
+jq '.version = "0.1.0-rc.4"' "$work/rcfeed/latest.json" > "$work/rcfeed-x/latest.json"; cp "$work/rcfeed/dashpay-desktop-$rcv-macos-universal.app.tar.gz" "$work/rcfeed-x/"
+fs_reset; rc_run "$work/rcfeed-x"
+check "rc feed: a feed announcing another version is refused" '[[ $status -ne 0 && $(writes) -eq 0 ]]'
+fs_reset; rc_run "$work/rcfeed" DW_SIGN_RC=1
+check "rc feed: a candidate that waits for the release signer (DW_SIGN_RC=1) publishes no CI-signed feed" \
+  '[[ $status -ne 0 && $(writes) -eq 0 ]] && grep -q "signed by the release signer publishes none" "$work/prep.out"'
+fs_reset; status=0
+VERSION=$ver GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main GITHUB_SHA=$c2 FEED="$work/rcfeed" DIST="$dist" \
+  "$rcroot/ci/github/release-publish.sh" prepare > "$work/prep.out" 2>&1 || status=$?
+check "rc feed: main never publishes a candidate feed" '[[ $status -ne 0 && $(writes) -eq 0 ]]'
 
 # --- Detached signing, fail-closed default (Decision 1), pinned manifest (H2/L4), keyless RC unchanged
 write_manifest() { # write_manifest VERSION DIST FEED OUT_MANIFEST
@@ -658,6 +820,43 @@ check "tauri-build: plain build without DW_ENABLE_UPDATER adds no updater config
 tb 0 local-key
 check "tauri-build: local developer build with TAURI_SIGNING_PRIVATE_KEY still enables UPDATER=1" \
   '[[ $tbs -eq 0 && "$TB" == *"--config ../../rust/crates/dw-app/tauri.updater.conf.json"* && "$TB" != *"createUpdaterArtifacts\":false"* ]] && grep -qx UPDATER=1 "$work/tb-env"'
+# DW_RC_UPDATER=1: the candidate feed URL only, no key, the pinned candidate key checked against the stable one.
+tbrc() { # tbrc RC ENABLE_UPDATER TAURI_CONF: runs tauri-build.sh with DW_RC_UPDATER; sets $tbs, $TB
+  : > "$work/tb-env"
+  tbs=0
+  TB=$(cd "$work" && PATH="$work/tb-bin:$PATH" DW_RC_UPDATER=$1 DW_ENABLE_UPDATER=$2 TAURI_SIGNING_PRIVATE_KEY= \
+    TAURI_CONF=$3 GITHUB_ENV=$work/tb-env "$here/tauri-build.sh" --bundles appimage 2>&1) || tbs=$?
+}
+for d in tb-rc tb-rc-same tb-rc-retired; do mkdir -p "$work/$d"; done
+cp "$here/../../rust/crates/dw-app/tauri.conf.json" "$here/../../rust/crates/dw-app/dashpay-desktop-rc-updater.pub" "$work/tb-rc/"
+cp "$work/tb-ok/tauri.conf.json" "$work/tb-rc-same/"
+jq -r .plugins.updater.pubkey "$work/tb-ok/tauri.conf.json" > "$work/tb-rc-same/dashpay-desktop-rc-updater.pub"
+cp "$work/tb-ok/tauri.conf.json" "$work/tb-rc-retired/"
+jq -r .plugins.updater.pubkey "$work/tb-retired/tauri.conf.json" > "$work/tb-rc-retired/dashpay-desktop-rc-updater.pub"
+tbrc 1 0 "$work/tb-rc/tauri.conf.json"
+check "tauri-build: DW_RC_UPDATER=1 merges the candidate feed URL with createUpdaterArtifacts=false, no secret, no stable feed" \
+  '[[ $tbs -eq 0 && "$TB" == *"--config ../../rust/crates/dw-app/tauri.candidate.conf.json"* && "$TB" == *"createUpdaterArtifacts\":false"* && "$TB" != *"tauri.updater.conf.json"* && "$TB" == *"62E35E5FD661FA21"* && ! -s "$work/tb-env" ]]'
+tbrc 1 1 "$work/tb-rc/tauri.conf.json"
+check "tauri-build: DW_RC_UPDATER=1 with DW_ENABLE_UPDATER=1 is refused (one feed per build)" '[[ $tbs -ne 0 && "$TB" != *"pnpm tauri build"* ]]'
+tbrc 1 0 "$work/tb-rc-same/tauri.conf.json"
+check "tauri-build: DW_RC_UPDATER=1 refuses a candidate key that is the stable key" \
+  '[[ $tbs -ne 0 && "$TB" == *"the candidate feed needs a key of its own"* && "$TB" != *"pnpm tauri build"* ]]'
+tbrc 1 0 "$work/tb-rc-retired/tauri.conf.json"
+check "tauri-build: DW_RC_UPDATER=1 refuses a retired key as the candidate key" '[[ $tbs -ne 0 && "$TB" == *"ED322B963B527B21"* ]]'
+tbrc 0 0 "$work/tb-rc/tauri.conf.json"
+check "tauri-build: DW_RC_UPDATER=0 is the plain build" '[[ $tbs -eq 0 && "$TB" == *"pnpm tauri build --bundles appimage"* && "$TB" != *config* ]]'
+python3 -I - "$here/../../rust/crates/dw-app" <<'PY' > "$work/rc-conf.out" 2>&1 && rc_conf=0 || rc_conf=$?
+import json, sys
+from pathlib import Path
+d = Path(sys.argv[1])
+cand = json.loads((d / "tauri.candidate.conf.json").read_text())
+assert cand == {"plugins": {"updater": {"endpoints": [
+    "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/dashpay-desktop-rc-feed/latest.json"]}}}, cand
+src = (d / "src/updates.rs").read_text()
+assert '"https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/dashpay-desktop-rc-feed/latest.json"' in src
+PY
+check "the candidate overlay carries only the pinned candidate feed URL of updates.rs" '[[ $rc_conf -eq 0 ]]'
+if [[ $rc_conf -ne 0 ]]; then cat "$work/rc-conf.out" >&2; fi
 export GITHUB_SHA=$c2
 
 # --- classify and decide
@@ -712,6 +911,13 @@ check "decide: no CI macOS signing for a candidate off main, a stable tag, a dry
   '[[ "$(sign_macos push refs/tags/v0.1.0-rc.1 "$side" "") $(sign_macos push refs/tags/v0.1.0 "$c2" "") $(sign_macos push refs/tags/v0.0.0-rel8 "$c2" "") $(sign_macos push refs/heads/main "$c2" "") $(sign_macos schedule refs/heads/main "$c2" "") $(sign_macos workflow_dispatch refs/tags/v0.1.0-rc.1 "$c2" "")" == "false false false false false false" ]]'
 check "decide: a vX.Y.Z-signcheck.N tag on main rehearses CI macOS signing and publishes nothing; off main or in another repository it signs nothing" \
   '[[ $(sign_macos push refs/tags/v0.0.0-signcheck.1 "$c2" "") == true && $(decide push refs/tags/v0.0.0-signcheck.1 "$c2" "") == "false true" && $(sign_macos push refs/tags/v0.0.0-signcheck.1 "$side" "") == false && $(sign_macos push refs/tags/v0.0.0-signcheck.1 "$c2" "" someone/dashwallet-desktop) == false && $(DW_RC_MACOS_SIGNING=0 sign_macos push refs/tags/v0.0.0-signcheck.1 "$c2" "") == false && $(sign_macos push refs/tags/v0.0.0-signcheck "$c2" "") == false ]]'
+rc_feed() { decide "$@" > /dev/null; sed -n 's/^rc_feed=//p' "$work/decide.out"; }
+check "decide: every candidate CI signs on main gets the candidate update feed (rc_feed=true); DW_RC_UPDATER=0 turns it off" \
+  '[[ $(rc_feed push refs/tags/v0.1.0-rc.1 "$c2" "") == true && $(DW_RC_UPDATER=0 rc_feed push refs/tags/v0.1.0-rc.1 "$c2" "") == false && $(DW_RC_UPDATER=1 rc_feed push refs/tags/v0.1.0-rc.1 "$c2" "") == true ]]'
+check "decide: no candidate feed without CI macOS signing (DW_RC_MACOS_SIGNING=0, DW_SIGN_RC=1), off main, on a stable tag, a dry run, main, a schedule or a dispatch" \
+  '[[ "$(DW_RC_MACOS_SIGNING=0 rc_feed push refs/tags/v0.1.0-rc.1 "$c2" "") $(DW_SIGN_RC=1 rc_feed push refs/tags/v0.1.0-rc.1 "$c2" "") $(rc_feed push refs/tags/v0.1.0-rc.1 "$side" "") $(rc_feed push refs/tags/v0.1.0 "$c2" "") $(rc_feed push refs/tags/v0.0.0-rel8 "$c2" "") $(rc_feed push refs/heads/main "$c2" "") $(rc_feed schedule refs/heads/main "$c2" "") $(rc_feed workflow_dispatch refs/tags/v0.1.0-rc.1 "$c2" "")" == "false false false false false false false false" ]]'
+check "decide: a signcheck rehearsal signs the candidate feed too and publishes nothing" \
+  '[[ $(rc_feed push refs/tags/v0.0.0-signcheck.1 "$c2" "") == true && $(decide push refs/tags/v0.0.0-signcheck.1 "$c2" "") == "false true" && $(DW_RC_UPDATER=0 rc_feed push refs/tags/v0.0.0-signcheck.1 "$c2" "") == false ]]'
 check "decide: a docs-only pull request does not build" '[[ $(decide pull_request refs/pull/9/merge "$newer" "$c2") == "false false" ]]'
 check "decide: a code change builds" '[[ $(decide push refs/heads/dw/x "$code" "$c2") == "false true" ]]'
 check "decide: a docs-only push after a code push on the branch still builds (measured from main, not the last push)" '[[ $(decide push refs/heads/dw/x "$docsafter" "$code") == "false true" ]]'
@@ -2508,7 +2714,8 @@ d = re.search(r"(?m)^  decide:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
 assert d and "DW_SIGN_RC: ${{ vars.DW_SIGN_RC }}" in d.group(1), "decide step does not pass DW_SIGN_RC"
 assert "detached: ${{ steps.kind.outputs.detached }}" in d.group(1), "decide does not output detached"
 gated = re.findall(r"if: \$\{\{ needs\.decide\.outputs\.(\w+) == 'true' \}\}", text)
-assert gated and set(gated) == {"detached"} and len(gated) == 7, f"signing-input/wait steps must key on detached: {gated}"
+assert gated and gated.count("detached") == 7 and gated.count("rc_feed") == 3 and set(gated) == {"detached", "rc_feed"}, \
+    f"signing-input/wait steps must key on detached, the candidate feed's on rc_feed: {gated}"
 upd = re.findall(r"DW_ENABLE_UPDATER: \$\{\{ needs\.decide\.outputs\.(\w+) == 'true'", text)
 assert upd == ["signed_stable"] * 3, f"DW_ENABLE_UPDATER must follow signed_stable on all three builds: {upd}"
 # CI macOS signing of candidates: decide outputs sign_macos; macos-sign is the only job in release-signing, builds
@@ -2521,7 +2728,8 @@ job = ms.group(1)
 assert "    needs: [decide, macos]\n" in job, "macos-sign must need decide and macos"
 assert "    if: ${{ needs.decide.outputs.sign_macos == 'true' && github.event_name == 'push' }}\n" in job, "macos-sign must key on sign_macos"
 assert "    environment: release-signing\n" in job, "macos-sign must use the release-signing environment"
-assert re.findall(r"(?m)^    environment:\s*(\S+)", text) == ["release-signing"], "only macos-sign may use an environment in release.yml"
+assert re.findall(r"(?m)^    environment:\s*(\S+)", text) == ["release-signing", "release-signing"], \
+    "only macos-sign and dashpay-desktop-rc-feed may use an environment in release.yml"
 for banned in ("tauri-build", "pnpm", "rustup", "cargo", "npm ", "setup-node", "rust-cache", "pinned-sources"):
     assert banned not in job, f"macos-sign must build nothing and install nothing ({banned})"
 assert "ci/release/sign-macos-dmg.sh --dmg \"$RUNNER_TEMP/dist/dashpay-desktop-$VERSION-macos-universal.dmg\"" in job
@@ -2535,6 +2743,37 @@ ck = re.search(r"(?m)^  checksums:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text
 assert ck and "    needs: [decide, macos, macos-sign, windows, linux, flatpak, sbom]\n" in ck.group(1), "checksums must need macos-sign"
 assert ("    if: ${{ !cancelled() && !failure() && needs.macos.result == 'success' && "
         "(needs.decide.outputs.sign_macos != 'true' || needs.macos-sign.result == 'success') }}\n") in ck.group(1), "checksums must stop when macos-sign fails"
+# The candidate update feed: decide reads DW_RC_UPDATER and outputs rc_feed; every build embeds the candidate feed on
+# it; macos-sign packs the notarized app; dashpay-desktop-rc-feed alone holds the candidate key, in release-signing,
+# builds nothing, and gates publish, which hands its feed to release-publish.sh.
+assert "DW_RC_UPDATER: ${{ vars.DW_RC_UPDATER }}" in d.group(1), "decide step does not pass DW_RC_UPDATER"
+assert "rc_feed: ${{ steps.kind.outputs.rc_feed }}" in d.group(1), "decide does not output rc_feed"
+rcu = re.findall(r"DW_RC_UPDATER: \$\{\{ needs\.decide\.outputs\.(\w+) == 'true' && '1' \|\| '0' \}\}", text)
+assert rcu == ["rc_feed"] * 3, f"DW_RC_UPDATER must follow rc_feed on all three builds: {rcu}"
+assert "ci/release/pack-notarized-app.sh \"$RUNNER_TEMP/dist/dashpay-desktop-$VERSION-macos-universal.dmg\"" in job, "macos-sign must pack the notarized app"
+assert re.search(r"name: dashpay-desktop-rc-feed-macos\n\s+path: \$\{\{ runner\.temp \}\}/rc-feed-macos/\n\s+if-no-files-found: error\n", job)
+rf = re.search(r"(?m)^  dashpay-desktop-rc-feed:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
+assert rf, "dashpay-desktop-rc-feed job not found"
+feed_job = rf.group(1)
+assert "    needs: [decide, macos-sign, windows, linux]\n" in feed_job
+assert "    if: ${{ needs.decide.outputs.rc_feed == 'true' && github.event_name == 'push' }}\n" in feed_job
+assert "    environment: release-signing\n" in feed_job
+for banned in ("tauri-build", "pnpm", "rustup", "cargo", "npm ", "setup-node", "rust-cache", "pinned-sources", "apt-get", "pip", "brew"):
+    assert banned not in feed_job, f"dashpay-desktop-rc-feed must build nothing and install nothing ({banned})"
+feed_steps = re.split(r"(?m)^      - ", feed_job)[1:]
+secret_steps = [st for st in feed_steps if "secrets." in st]
+assert len(secret_steps) == 1 and "ci/release/sign-rc-feed.sh" in secret_steps[0], "only the signing step may see the candidate key"
+assert sorted(re.findall(r"secrets\.(\w+)", feed_job)) == ["DASHPAY_DESKTOP_RC_UPDATER_KEY", "DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD"]
+assert [m for m in re.findall(r"secrets\.(\w+)", text) if "RC_UPDATER" in m] == ["DASHPAY_DESKTOP_RC_UPDATER_KEY", "DASHPAY_DESKTOP_RC_UPDATER_KEY_PASSWORD"], \
+    "no other job may see the candidate key"
+assert "persist-credentials: false" in feed_job
+assert re.search(r"name: dashpay-desktop-rc-feed-v\$\{\{ env\.VERSION \}\}\n\s+path: \$\{\{ runner\.temp \}\}/rc-feed/\n\s+if-no-files-found: error\n", feed_job)
+assert "    needs: [decide, checksums, script-tests, dashpay-desktop-rc-feed]\n" in m.group(1), "publish must wait for the candidate feed"
+assert "(needs.decide.outputs.rc_feed != 'true' || needs.dashpay-desktop-rc-feed.result == 'success')" in m.group(1), \
+    "publish must stop when the candidate feed fails"
+assert m.group(1).count("FEED: ${{ runner.temp }}/feed\n") == 2, "prepare and publish must both get the feed"
+assert "group: release-publish-${{ needs.decide.outputs.rc_feed == 'true' && 'dashpay-desktop-rc-feed' || " in m.group(1), \
+    "candidates with a feed must publish one at a time"
 # A skipped ancestor (macos-sign) skips a job whose `if` has no status function: publish states its own.
 assert ("    if: ${{ !cancelled() && !failure() && needs.checksums.result == 'success' && needs.script-tests.result == 'success' && "
         "github.event_name == 'push'") in m.group(1), "publish must not be skipped when macos-sign is skipped"

@@ -4,7 +4,7 @@
 use crate::error::{AppCode, AppError, ErrorData, UpdateBusyReason};
 use crate::ipc::commands;
 use crate::state::{AppState, EngineBuildView};
-use crate::updates::{UpdatePhase, UpdateStatus};
+use crate::updates::{UpdateChannel, UpdatePhase, UpdateStatus};
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
 
@@ -28,25 +28,34 @@ pub(crate) async fn refuse_while_busy(state: &AppState) -> Result<(), AppError> 
     }
 }
 
+/// The track the user chose in Settings ▸ About (`settings.json`).
+fn preferred(state: &AppState) -> UpdateChannel {
+    crate::settings::read(&state.data_root).update_channel
+}
+
 commands! {
-    /// Whether this copy can update itself, and where this run is in
-    /// finding and installing an update. Fetches nothing.
+    /// Whether this copy can update itself, on which track, and where this
+    /// run is in finding and installing an update. Fetches nothing.
     #[facade()]
     fn update_status(state) -> UpdateStatus {
-        Ok(state.updates.status())
+        Ok(state.updates.status(preferred(&state)))
     }
 
-    /// Asks the stable feed for a newer release, for at most 30 s: the
-    /// user's "Check for updates", or the automatic check they turned on.
-    /// The request carries no wallet data and no identifier.
-    /// `app.updates_unavailable` when this copy cannot update itself,
+    /// Asks the feed of the user's track for a newer release, for at most
+    /// 30 s: the user's "Check for updates", or the automatic check they
+    /// turned on. The stable track reads the stable feed with the stable
+    /// key; the candidate track, which the user opted in to, the candidate
+    /// feed with the candidate key. The request carries no wallet data and
+    /// no identifier.
+    /// `app.updates_unavailable` when this copy cannot update itself from
+    /// that track,
     /// `app.update_not_published` when the Latest release has no feed,
     /// `app.update_check` when the feed cannot be reached or read (the
     /// status stays as it was). While an install is under way it fetches
     /// nothing.
     #[facade()]
     fn check_for_update(state) -> UpdateStatus {
-        state.updates.check().await
+        state.updates.check(preferred(&state)).await
     }
 
     /// Downloads the offered `version`, checks its signature and puts it in
@@ -58,7 +67,8 @@ commands! {
     /// `app.update_busy` while something runs that it would cut
     /// ([`refuse_while_busy`]), at the click and again once the download is
     /// done: then the download is kept and the phase is `downloaded`.
-    /// `app.update_state` when `version` is not the one on offer;
+    /// `app.update_state` when `version` is not the one on offer on the
+    /// user's track;
     /// `app.update_signature` when the signature does not verify (nothing
     /// is installed); `app.update_download` or `app.update_install`
     /// otherwise.
@@ -68,7 +78,10 @@ commands! {
         if state.updates.install_closes_engine() {
             refuse_while_busy(&state).await?;
         }
-        state.updates.install(&version, || refuse_while_busy(&state)).await
+        state
+            .updates
+            .install(&version, preferred(&state), || refuse_while_busy(&state))
+            .await
     }
 
     /// Quits through the normal exit path (the engine flushes and closes)
@@ -79,7 +92,7 @@ commands! {
     #[facade()]
     fn restart_to_update(state) -> () {
         state.updates.feed()?;
-        if !matches!(state.updates.status().phase, UpdatePhase::RestartRequired { .. }) {
+        if !matches!(state.updates.status(preferred(&state)).phase, UpdatePhase::RestartRequired { .. }) {
             refuse_while_busy(&state).await?;
         }
         state.updates.restart()

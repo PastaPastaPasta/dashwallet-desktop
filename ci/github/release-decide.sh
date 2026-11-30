@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # GitHub Actions (release.yml, `decide` job, read-only): what this run builds and whether it may publish.
-# Appends build=, publish=, stable_tag=, signed_stable=, signed_rc=, detached= and sign_macos=true|false to $GITHUB_OUTPUT.
+# Appends build=, publish=, stable_tag=, signed_stable=, signed_rc=, detached=, sign_macos= and rc_feed=true|false to
+# $GITHUB_OUTPUT.
 #
 #   ci/github/release-decide.sh
 #
@@ -27,6 +28,10 @@
 #                signed_rc, unless the repository variable DW_RC_MACOS_SIGNING=0 turns it off; and on a rehearsal tag
 #                vX.Y.Z-signcheck.N, in this repository, on a commit of origin/main, which builds and signs like a
 #                candidate and publishes nothing. Windows and Linux stay keyless, and the candidate publishes at once.
+# rc_feed        sign_macos, unless the repository variable DW_RC_UPDATER=0 turns it off: the candidate embeds the
+#                candidate update feed (tauri-build.sh DW_RC_UPDATER=1), macos-sign packs its notarized app archive, and
+#                the dashpay-desktop-rc-feed job, in the `release-signing` environment, signs the candidate's latest.json
+#                with CI's candidate updater key (docs/release/updater.md). A rehearsal tag signs it and publishes nothing.
 # build       always, except a branch push or pull request that changes only documentation and files no
 #             release bundle is built from (docs, *.md, the Swift trees, the unrelated workflows). Main,
 #             tags and dispatch always build.
@@ -99,7 +104,12 @@ if [[ "$event" == push && "${DW_RC_MACOS_SIGNING:-}" != 0 ]]; then
   fi
 fi
 
-echo "decide: kind=$kind publish=$publish build=$build stable_tag=$stable_tag signed_stable=$signed_stable signed_rc=$signed_rc detached=$detached sign_macos=$sign_macos"
+rc_feed=false
+if [[ "$sign_macos" == true && "${DW_RC_UPDATER:-}" != 0 ]]; then
+  rc_feed=true
+fi
+
+echo "decide: kind=$kind publish=$publish build=$build stable_tag=$stable_tag signed_stable=$signed_stable signed_rc=$signed_rc detached=$detached sign_macos=$sign_macos rc_feed=$rc_feed"
 {
   echo "publish=$publish"
   echo "build=$build"
@@ -108,4 +118,5 @@ echo "decide: kind=$kind publish=$publish build=$build stable_tag=$stable_tag si
   echo "signed_rc=$signed_rc"
   echo "detached=$detached"
   echo "sign_macos=$sign_macos"
+  echo "rc_feed=$rc_feed"
 } >> "${GITHUB_OUTPUT:?}"

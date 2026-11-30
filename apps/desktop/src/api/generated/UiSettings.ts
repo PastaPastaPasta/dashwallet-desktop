@@ -3,6 +3,7 @@ import type { DisplayUnit } from "./DisplayUnit";
 import type { MasternodesItem } from "./MasternodesItem";
 import type { MasternodesTab } from "./MasternodesTab";
 import type { ThemeName } from "./ThemeName";
+import type { UpdateChannel } from "./UpdateChannel";
 
 /**
  * What Settings ▸ General and Security keep for the renderer.
@@ -62,6 +63,13 @@ language: string | null,
  * the user turns it on; only a copy that can update itself checks.
  */
 checkUpdatesAutomatically: boolean,
+/**
+ * Settings ▸ About ▸ Get release candidates: the candidate update track,
+ * off (stable) until the user turns it on. A build that does not read
+ * the candidate feed stays on the stable track whatever this says; a
+ * value this build doesn't know reads as stable.
+ */
+updateChannel: UpdateChannel,
 /**
  * Networks on which the user enabled experimental gift cards.
  */
