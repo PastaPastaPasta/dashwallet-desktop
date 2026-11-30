@@ -49,8 +49,8 @@ describe("fixture settings engine", () => {
     await expect(cmd.balance(W2)).rejects.toMatchObject({ code: "wallet_not_found" });
     await cmd.setLoadOnStartup(W2, false);
     expect(await cmd.walletLoadStates()).toEqual([
-      { walletId: W, name: "Main", loaded: true, loadOnStartup: true, watchOnly: false },
-      { walletId: W2, name: "Savings", loaded: false, loadOnStartup: false, watchOnly: false },
+      { walletId: W, name: "Main", customName: "Main", dpnsUsername: null, loaded: true, loadOnStartup: true, watchOnly: false },
+      { walletId: W2, name: "Savings", customName: "Savings", dpnsUsername: null, loaded: false, loadOnStartup: false, watchOnly: false },
     ]);
     await cmd.loadWallet(W2);
     await cmd.loadWallet(W2);
@@ -80,12 +80,14 @@ describe("fixture settings engine", () => {
     await cmd.removeWallet(W2, wipe.id);
   });
 
-  it("renames within 1 to 64 characters", async () => {
+  it("renames within 1 to 64 characters and clears on empty or whitespace", async () => {
     await cmd.renameWallet(W, "  Everyday  ");
-    expect((await cmd.walletInfo(W)).name).toBe("Everyday");
-    await expect(cmd.renameWallet(W, "   ")).rejects.toMatchObject({ code: "invalid_argument" });
+    expect(await cmd.walletInfo(W)).toMatchObject({ name: "Everyday", customName: "Everyday" });
+    await cmd.renameWallet(W, "   ");
+    expect(await cmd.walletInfo(W)).toMatchObject({ name: "Wallet 1", customName: null });
     await expect(cmd.renameWallet(W, "x".repeat(65))).rejects.toMatchObject({ code: "invalid_argument" });
     await cmd.renameWallet(W, "💰".repeat(64)); // code points, not UTF-16 units
+    expect((await cmd.walletInfo(W)).customName).toBe("💰".repeat(64));
   });
 
   it("adds a watch-only wallet from an account xpub", async () => {

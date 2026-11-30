@@ -395,13 +395,14 @@ function planUpdate(world: World, walletId: string, request: UpdateRegistrarRequ
   if (!m.listState.synced) throw fail("masternodes.list_unavailable", "the masternode list is not synced");
   const r = withAttached(world, rowOf(world, walletId, hash));
   const listed = listedOf(m, hash);
-  if (!listed) throw fail("masternodes.not_found", "masternode not found");
+  const pending = m.operations.find((u) => u.proTxHash === hash && (u.state.kind === "sent" || u.state.kind === "signed" || u.state.kind === "not_sent"));
+  const pendingError = (o: ProTxOperation) => fail("masternodes.update_pending", `operation ${o.id} on this masternode is not in the list yet`, { kind: "operation", operation: o.id });
+  if (!listed) throw pending ? pendingError(pending) : fail("masternodes.not_found", "masternode not found");
   const cap = registrar(world, r);
   if (cap.kind === "shared") throw fail("masternodes.unsupported", "shared masternodes are not supported", { kind: "unsupported", feature: "shared_masternodes", field: null });
   if (cap.kind === "vault_locked") throw fail("vault.locked", "vault locked");
   if (cap.kind !== "available") throw fail("masternodes.no_owner_key", "this wallet holds no owner key of this masternode");
-  const pending = m.operations.find((u) => u.proTxHash === hash && (u.state.kind === "sent" || u.state.kind === "signed" || u.state.kind === "not_sent"));
-  if (pending) throw fail("masternodes.update_pending", `operation ${pending.id} on this masternode is not in the list yet`, { kind: "operation", operation: pending.id });
+  if (pending) throw pendingError(pending);
   const abandoned = commit && m.operations.find((u) => u.kind === "update_registrar" && u.proTxHash === hash && u.state.kind === "abandoned");
   if (abandoned) throw fail("masternodes.update_abandoned_pending", `operation ${abandoned.id} on this masternode was abandoned and may still confirm`, { kind: "operation", operation: abandoned.id });
   const listedOperator = basicKey(listed.facts.operatorPublicKey);

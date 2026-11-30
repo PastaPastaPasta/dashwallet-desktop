@@ -22,6 +22,7 @@
 import { useSyncExternalStore } from "react";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { holdWalletToasts } from "../components/toast";
+import { walletDisplayName } from "../format/walletName";
 import type { Backend } from "./backend";
 import type { AppError } from "./generated/AppError";
 import type { LockStatus } from "./generated/LockStatus";
@@ -287,7 +288,7 @@ export function startSpvPastLock(backend: Pick<Backend, "startSpv">): Promise<nu
 /** The wallets Forgot passphrase can name while locked: their ids and names, nothing else. */
 export async function walletNamesForRecovery(backend: Backend): Promise<{ walletId: string; name: string }[]> {
   const unguarded = ((backend as unknown as Record<symbol, Backend | undefined>)[UNGUARDED] ?? backend) as Backend;
-  return (await unguarded.listWallets()).map(({ walletId, name }) => ({ walletId, name }));
+  return (await unguarded.listWallets()).map((w) => ({ walletId: w.walletId, name: walletDisplayName(w) }));
 }
 
 /** Tests: the gate as at start, or open (`closedNow` false). */

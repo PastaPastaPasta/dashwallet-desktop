@@ -54,6 +54,10 @@ const WATCH_ONLY_DEFAULT_LOOKAHEAD: u32 = 30;
 pub struct WalletLoadState {
     pub wallet_id: WalletId,
     pub name: String,
+    /// User-set custom name, when explicitly chosen; `None` when unnamed or cleared.
+    pub custom_name: Option<String>,
+    /// Verified DPNS username label of the wallet's main identity, without `.dash`.
+    pub dpns_username: Option<String>,
     pub loaded: bool,
     pub load_on_startup: bool,
     pub watch_only: bool,
@@ -290,16 +294,23 @@ impl NetworkSession {
         ids.sort_by_key(|w| (order(w).is_none(), order(w), *w));
         Ok(ids
             .into_iter()
-            .map(|id| WalletLoadState {
-                name: self
-                    .hub
-                    .name_of(&id)
-                    .map(|n| n.name)
-                    .unwrap_or_else(|| format!("Wallet {}", &id.to_string()[..8])),
-                loaded: loaded.contains(&id.0),
-                load_on_startup: startup.as_ref().is_none_or(|l| l.contains(&id)),
-                watch_only: !self.vault.has_wallet_secret(&id.0),
-                wallet_id: id,
+            .map(|id| {
+                let stored = self.hub.name_of(&id);
+                let is_loaded = loaded.contains(&id.0);
+                WalletLoadState {
+                    name: stored
+                        .as_ref()
+                        .map(|n| n.name.clone())
+                        .unwrap_or_else(|| format!("Wallet {}", &id.to_string()[..8])),
+                    custom_name: stored.and_then(|n| n.custom_name),
+                    dpns_username: is_loaded
+                        .then(|| self.verified_dpns_username(&id))
+                        .flatten(),
+                    loaded: is_loaded,
+                    load_on_startup: startup.as_ref().is_none_or(|l| l.contains(&id)),
+                    watch_only: !self.vault.has_wallet_secret(&id.0),
+                    wallet_id: id,
+                }
             })
             .collect())
     }
@@ -886,8 +897,9 @@ impl NetworkSession {
             }
             this.refresh_wallet_state(&live.manager, id).await;
             let default_name = this.next_default_name();
+            let custom_name = name.clone();
             if let Err(e) = this
-                .store_name(id, name.unwrap_or(default_name), None)
+                .store_name(id, name.unwrap_or(default_name), custom_name, None, true)
                 .await
             {
                 tracing::warn!(wallet_id = %id, error = %e, "could not store the wallet name");

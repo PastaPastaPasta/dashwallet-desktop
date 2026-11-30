@@ -615,6 +615,21 @@ function unlock(ctx: Ctx, passphrase: string, state: "unlocked" | "unlockedMixin
   return world.lock;
 }
 
+/** Verified DPNS username label for `walletId`, matching `dw-engine`'s `verified_dpns_username`. */
+function dpnsOf(world: World, walletId: string): string | null {
+  const dp = dashpay(world, walletId);
+  const status = dp.status;
+  if (status.kind !== "ready") return null;
+  const main = dp.identities.find((i) => i.identity === status.main);
+  if (!main || main.unverified || main.namesUpdating) return null;
+  const label = main.mainName?.trim();
+  return label ? label : null;
+}
+
+function walletSummaryOf(world: World, w: World["wallets"][number]) {
+  return { ...w.summary, dpnsUsername: dpnsOf(world, w.summary.walletId) };
+}
+
 /** Adds the wallet of `phrase` (`NetworkSession::import_wallet`): a phrase of a watch-only wallet
  * gives it its keys back; one of a wallet with keys is `wallet_already_exists`. */
 function importWallet(ctx: Ctx, phrase: string, name: string | null): string {
@@ -623,6 +638,10 @@ function importWallet(ctx: Ctx, phrase: string, name: string | null): string {
   if (world.lock.state === "locked") throw fail("vault.locked", "vault locked");
   if (world.lock.state === "unlockedMixingOnly") throw fail("vault.mixing_only", "vault unlocked for mixing only");
   if (checkPhrase(phrase).checksum === "invalid") throw fail("invalid_mnemonic", "invalid mnemonic");
+  const trimmed = name === null ? null : name.trim();
+  if (trimmed !== null && ([...trimmed].length < 1 || [...trimmed].length > 64 || /[\u0000-\u001f\u007f]/.test(trimmed))) {
+    throw fail("invalid_argument", "a wallet name is 1 to 64 characters");
+  }
   const normalized = normalizePhrase(phrase);
   const known = Object.entries(world.phrases).find(([, p]) => p === normalized)?.[0];
   const walletId = known ?? walletIdOf(normalized);
@@ -631,7 +650,7 @@ function importWallet(ctx: Ctx, phrase: string, name: string | null): string {
   const network = world.launch.network.dirName;
   if (existing) existing.summary = { ...existing.summary, watchOnly: false, hasMnemonic: true };
   else {
-    const wallet = emptyWallet(walletId, name ?? `Wallet ${world.wallets.length + 1}`);
+    const wallet = emptyWallet(walletId, trimmed ?? `Wallet ${world.wallets.length + 1}`, trimmed);
     world.wallets.push(wallet);
   }
   world.phrases[walletId] = normalized;
@@ -782,7 +801,7 @@ export const HANDLERS: Handlers = {
   // Tools (U-05): tools.ts.
   ...toolsHandlers({ wallet, grant: checkGrant, useGrant }),
   // Settings (U-04): settings.ts.
-  ...settingsHandlers({ wallet, grant: checkGrant, useGrant }),
+  ...settingsHandlers({ wallet, grant: checkGrant, useGrant, dpnsOf }),
   ...scanHandlers(),
   // CoinJoin (U-06): coinjoin.ts.
   ...coinjoinHandlers({ wallet, grant: checkGrant, useGrant }),
@@ -1096,8 +1115,8 @@ export const HANDLERS: Handlers = {
   },
 
   // Wallets and chain
-  list_wallets: (_, { world }) => world.wallets.filter((x) => !isClosed(world, x.summary.walletId)).map((x) => x.summary),
-  wallet_info: ({ walletId }, { world }) => wallet(world, walletId).summary,
+  list_wallets: (_, { world }) => world.wallets.filter((x) => !isClosed(world, x.summary.walletId)).map((x) => walletSummaryOf(world, x)),
+  wallet_info: ({ walletId }, { world }) => walletSummaryOf(world, wallet(world, walletId)),
   balance: ({ walletId }, { world }) => wallet(world, walletId).summary.balances,
   wallet_scan_height: ({ walletId }, { world }) => {
     const w = wallet(world, walletId);

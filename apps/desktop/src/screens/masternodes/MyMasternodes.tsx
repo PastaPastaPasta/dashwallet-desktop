@@ -276,13 +276,13 @@ function MyMasternodesBody({
           ])}
           {all.every((g) => g.id === "attention") && progress}
         </div>
-        {current && <Pane key={current.proTxHash} row={current} rows={o.masternodes} wallet={wallet} network={network} shown={shown} onVote={onVote} onAddKey={() => onAddKey(current.proTxHash)} onOpenSession={onOpenSession} />}
+        {current && <MasternodePane key={current.proTxHash} row={current} rows={o.masternodes} wallet={wallet} network={network} shown={shown} onVote={onVote} onAddKey={() => onAddKey(current.proTxHash)} onOpenSession={onOpenSession} />}
       </div>
     </>
   );
 }
 
-function Pane({
+export function MasternodePane({
   row,
   rows,
   wallet,
@@ -327,7 +327,10 @@ function Pane({
   const blocked = voteBlocked(row, wallet.watchOnly);
   const outpoint = row.collateral.kind === "known" ? row.collateral.outpoint : null;
   const line = d ? registrarLine(d) : null;
-  const canChange = d?.registrar.kind === "available" && !wallet.watchOnly && row.status !== "removed";
+  const offersChange = d?.registrar.kind === "available" && !wallet.watchOnly && row.status !== "removed";
+  const changeBlocked =
+    row.status === "unconfirmed" ? t("masternodes.myMasternodes.changeKeys.registering") : d?.list === null ? t("masternodes.myMasternodes.changeKeys.unlisted") : null;
+  const canChange = offersChange && changeBlocked === null;
   const mayChange = detail.isPending && !wallet.watchOnly && row.status !== "removed";
   return (
     <aside className="contacts-pane" aria-label={t("masternodes.myMasternodes.pane")} aria-busy={detail.isLoading || payouts.isLoading || undefined} data-testid="mn-pane">
@@ -355,6 +358,10 @@ function Pane({
             )}
             {canChange ? (
               <DashButton variant="tintedBlue" size="small" data-testid="mn-change-keys" onClick={() => setSheet("change-keys")}>
+                {t("masternodes.myMasternodes.changeKeys.action")}
+              </DashButton>
+            ) : offersChange ? (
+              <DashButton variant="tintedBlue" size="small" data-testid="mn-change-keys" disabled why={changeBlocked}>
                 {t("masternodes.myMasternodes.changeKeys.action")}
               </DashButton>
             ) : (

@@ -6,6 +6,7 @@
 import { hasCode, type Backend } from "../api/backend";
 import type { ConsoleCommand } from "../api/generated/ConsoleCommand";
 import type { WalletSummary } from "../api/generated/WalletSummary";
+import { walletDisplayName } from "../format/walletName";
 import { t } from "../i18n";
 import { failureText, Model } from "../onboarding/model";
 import type { GrantModel } from "./grant";
@@ -201,7 +202,7 @@ export class ConsoleModel extends Model {
     if (walletId === this.walletId) return;
     this.walletId = walletId;
     const w = this.wallets.find((x) => x.walletId === walletId);
-    this.#append("info", w ? ConsoleText.executingWith(w.name) : ConsoleText.executingWithout);
+    this.#append("info", w ? ConsoleText.executingWith(walletDisplayName(w)) : ConsoleText.executingWithout);
     this.changed();
   }
 

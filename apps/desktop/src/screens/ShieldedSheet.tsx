@@ -270,7 +270,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
         </div>
       )}
       {q?.kind === "add" && (
-        <p className="field-hint" data-testid="shielded-pool-fee-note">
+        <p className="field-hint shielded-pool-fee-note" data-testid="shielded-pool-fee-note">
           {C.confirm.poolFeeFixed(credits(q.quote.poolFeeCredits))}
         </p>
       )}
