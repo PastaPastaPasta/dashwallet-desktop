@@ -7,7 +7,7 @@ import { errorMessage } from "../../api/backend";
 import { keys, mainIdentityOf, useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
-import { useMarketplaceSearch } from "../../dashpay/marketplace";
+import { useMarketplaceSearch, useMarketplaceTrade } from "../../dashpay/marketplace";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { Page } from "../Routes";
@@ -27,6 +27,9 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
   const names = search.data?.pages.flat() ?? [];
   const status = useQuery({ queryKey: keys.dashpayStatus(walletId), queryFn: () => b.dashpayStatus(walletId) });
   const identity = mainIdentityOf(status.data);
+  const trade = useMarketplaceTrade(walletId, identity, (name) => setSelected((s) => (s?.documentId === name.documentId ? name : s)));
+  // The detail follows the list's latest read of the name: a write patches it, a refusal re-reads it.
+  const shown = (selected && names.find((n) => n.documentId === selected.documentId)) ?? selected;
 
   return (
     <Page route="marketplace">
@@ -85,12 +88,14 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
             </ul>
           )}
         </div>
-        {selected && (
+        {shown && (
           <MarketplaceDetail
             walletId={walletId}
             network={network}
-            name={selected}
+            name={shown}
             identity={identity}
+            identityPending={status.isPending}
+            trade={trade}
           />
         )}
       </div>

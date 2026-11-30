@@ -205,10 +205,18 @@ pub struct GrantRequest {
 pub enum GrantAction {
     SendRequest,
     AcceptRequest,
-    RegisterName { label: String },
+    RegisterName {
+        label: String,
+    },
     UpdateProfile,
     PublishPrivateDetails,
     EnableDashPayKeys,
+    /// Listing, delisting or transferring a DPNS name: one document transition.
+    MarketplaceWrite,
+    /// Buying a listed DPNS name at `price` credits.
+    MarketplacePurchase {
+        price: u64,
+    },
 }
 
 /// What the engine knows about a handed-off artifact (E0-04 §16.6, the
@@ -459,6 +467,10 @@ impl DashPay {
             GrantAction::SendRequest | GrantAction::AcceptRequest => CONTACT_REQUEST_CREDITS,
             GrantAction::UpdateProfile | GrantAction::PublishPrivateDetails => DOCUMENT_10K_CREDITS,
             GrantAction::EnableDashPayKeys => KEY_UPDATE_CREDITS,
+            GrantAction::MarketplaceWrite => DOCUMENT_10K_CREDITS,
+            GrantAction::MarketplacePurchase { price } => {
+                super::marketplace::purchase_credits(price)?
+            }
         };
         Ok(GrantRequest {
             max_duffs: 0,

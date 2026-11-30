@@ -1,10 +1,15 @@
+import { useEffect, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { MarketplaceName } from "../../api/generated/MarketplaceName";
 import type { MarketplaceHistoryEvent } from "../../api/generated/MarketplaceHistoryEvent";
-import { creditsToDuffs } from "../../api/pending";
+import { creditsToDuffs, creditsToDuffsUp } from "../../api/pending";
 import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
 import { useMarketplaceHistory } from "../../dashpay/marketplace";
+import type { MarketplaceTrade } from "../../dashpay/marketplaceTrade";
+import { useModel } from "../../onboarding/model";
+import { GrantSheet } from "../tools/common";
+import { BuySheet, DelistSheet, ListSheet, TransferSheet } from "./TradeSheets";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 
@@ -35,22 +40,128 @@ function HistoryRow({ event, network }: { event: MarketplaceHistoryEvent; networ
   );
 }
 
-export function MarketplaceDetail({
+type Open = "buy" | "list" | "delist" | "transfer" | null;
+
+/** What this wallet can do with the name: buy it when it is listed and another identity owns it;
+ * list, reprice, delist or give it away when the wallet's identity owns it. */
+function TradeActions({
   walletId,
   network,
   name,
   identity,
+  identityPending,
+  isOwner,
+  trade,
 }: {
   walletId: string;
   network: NetworkInfo;
   name: MarketplaceName;
   identity: string | null;
+  identityPending: boolean;
+  isOwner: boolean;
+  trade: MarketplaceTrade | null;
+}) {
+  const t = useT();
+  if (!trade || identity === null) {
+    return name.price !== null && !identityPending ? (
+      <p className="placeholder" data-testid="marketplace-needs-identity">
+        {t("marketplace.needsIdentity")}
+      </p>
+    ) : null;
+  }
+  return <TradeActionsOf key={identity} walletId={walletId} network={network} name={name} identity={identity} isOwner={isOwner} trade={trade} />;
+}
+
+function TradeActionsOf({
+  walletId,
+  network,
+  name,
+  identity,
+  isOwner,
+  trade,
+}: {
+  walletId: string;
+  network: NetworkInfo;
+  name: MarketplaceName;
+  identity: string;
+  isOwner: boolean;
+  trade: MarketplaceTrade;
+}) {
+  const t = useT();
+  const fmt = useDisplay(network);
+  const [open, setOpen] = useState<Open>(null);
+  useModel(trade);
+  // The last outcome belongs to the name it was for.
+  useEffect(() => () => trade.clear(), [trade, name.documentId]);
+  const close = () => setOpen(null);
+  const outcome = trade.outcome?.ok ? trade.outcome : null;
+  const sheet = { trade, name, network, onClose: close };
+  const show = (o: Open) => () => {
+    trade.clear();
+    setOpen(o);
+  };
+  const buttons = isOwner ? (
+    <>
+      <DashButton variant="filledBlue" size="medium" data-testid="marketplace-list" disabled={trade.busy} onClick={show("list")}>
+        {t(name.price !== null ? "marketplace.list.change" : "marketplace.action.list")}
+      </DashButton>
+      {name.price !== null && (
+        <DashButton variant="tintedBlue" size="medium" data-testid="marketplace-delist" disabled={trade.busy} onClick={show("delist")}>
+          {t("marketplace.action.delist")}
+        </DashButton>
+      )}
+      <DashButton variant="tintedBlue" size="medium" data-testid="marketplace-transfer" disabled={trade.busy} onClick={show("transfer")}>
+        {t("marketplace.action.transfer")}
+      </DashButton>
+    </>
+  ) : name.price !== null ? (
+    <DashButton variant="filledBlue" size="medium" data-testid="marketplace-buy" disabled={trade.busy} onClick={show("buy")}>
+      {t("marketplace.action.buy", { price: `${fmt.compact(creditsToDuffsUp(name.price))} ${fmt.name}` })}
+    </DashButton>
+  ) : null;
+  return (
+    <>
+      {isOwner && (
+        <p className="marketplace-owned" data-testid="marketplace-owned">
+          {t("marketplace.owned")}
+        </p>
+      )}
+      {buttons && (
+        <div className="marketplace-actions" data-testid="marketplace-actions">
+          {buttons}
+        </div>
+      )}
+      <p className="marketplace-outcome" role="status" data-testid="marketplace-outcome">
+        {outcome?.text}
+      </p>
+      {open === "buy" && <BuySheet {...sheet} />}
+      {open === "list" && <ListSheet {...sheet} />}
+      {open === "delist" && <DelistSheet {...sheet} />}
+      {open === "transfer" && <TransferSheet {...sheet} walletId={walletId} identity={identity} />}
+      <GrantSheet grants={trade.grants} />
+    </>
+  );
+}
+
+export function MarketplaceDetail({
+  walletId,
+  network,
+  name,
+  identity,
+  identityPending,
+  trade,
+}: {
+  walletId: string;
+  network: NetworkInfo;
+  name: MarketplaceName;
+  identity: string | null;
+  identityPending: boolean;
+  trade: MarketplaceTrade | null;
 }) {
   const t = useT();
   const fmt = useDisplay(network);
   const history = useMarketplaceHistory(walletId, name.label);
   const isOwner = identity != null && name.ownerId === identity;
-  const canBuy = identity != null && !isOwner && name.price != null;
 
   return (
     <aside className="marketplace-detail" data-testid="marketplace-detail">
@@ -77,13 +188,7 @@ export function MarketplaceDetail({
           </>
         )}
       </dl>
-      {canBuy && (
-        <div className="marketplace-actions" data-testid="marketplace-actions">
-          <DashButton variant="filledBlue" size="medium" data-testid="marketplace-buy">
-            {t("marketplace.action.buy", { price: `${fmt.compact(creditsToDuffs(name.price!))} ${fmt.name}` })}
-          </DashButton>
-        </div>
-      )}
+      <TradeActions walletId={walletId} network={network} name={name} identity={identity} identityPending={identityPending} isOwner={isOwner} trade={trade} />
       <h3 className="marketplace-detail-history-title">{t("marketplace.detail.history")}</h3>
       {history.isLoading ? (
         <LoadingState text={t("marketplace.loading")} testId="history-loading" />

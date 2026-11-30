@@ -159,6 +159,7 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
         <label className="checkbox-row">
           <input
             type="checkbox"
+            data-testid="settings-gift-cards-piggycards"
             checked={prefs.giftCardsNetworks.includes(network.dirName)}
             aria-describedby={`${id}-gift-cards-hint`}
             onChange={(e) => void save({
@@ -173,6 +174,7 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
         <label className="checkbox-row">
           <input
             type="checkbox"
+            data-testid="settings-gift-cards-ctx"
             checked={prefs.ctxGiftCardsNetworks.includes(network.dirName)}
             onChange={(e) => void save({
               ctxGiftCardsNetworks: e.target.checked
