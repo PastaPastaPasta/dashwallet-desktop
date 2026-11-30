@@ -59,6 +59,18 @@ test("the switcher shows the username My Profile shows, for every wallet, before
   await expect(options.nth(1)).toContainText("carol.dash");
   await page.keyboard.press("Escape");
 
+  // The other wallet's identity becomes known only through the trusted fallback too.
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const second = f.world.wallets[1].summary.walletId;
+    const other = f.world.dashpayOf![second];
+    other.identities = other.identities.map((i) => ({ ...i, names: ["dave"], mainName: "dave", unverified: true }));
+    f.emit({ kind: "platform", network: "testnet", walletId: second, change: { domain: "identities" } });
+  });
+  await picker.click();
+  await expect(options.nth(1)).toContainText("dave.dash");
+  await page.keyboard.press("Escape");
+
   await page.getByTestId("sidebar-settings").click();
   await page.getByTestId("settings-tabs-wallets").click();
   const rename = page.getByTestId("settings-wallet-list").getByRole("listitem").first().getByRole("button", { name: /Rename/ });
