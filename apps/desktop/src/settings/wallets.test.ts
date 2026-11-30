@@ -88,6 +88,18 @@ describe("wallets list", () => {
     expect(model.error).toBeNull();
   });
 
+  it("Rename refuses a name with a bidi override before the engine sees it", async () => {
+    const model = new WalletsModel(b);
+    await model.load();
+    expect(await model.rename(A, "\u202Eelbat")).toBe(false);
+    expect(model.error).toBe(WalletsText.nameCharacters);
+    expect(model.error).toBe("A wallet name can't contain control characters or text direction marks.");
+    expect(fixture.calls).not.toContain("rename_wallet");
+    expect(model.rows[0].name).toBe("Main");
+    expect(walletName("  Main\u2067 ")).toBeNull();
+    expect(walletName("محفظة")).toBe("محفظة");
+  });
+
   it("QT101_theLastOpenWalletCannotBeClosed", async () => {
     const model = new WalletsModel(b);
     await model.load();

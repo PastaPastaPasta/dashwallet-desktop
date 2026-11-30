@@ -16,6 +16,7 @@ import type { CoreImportReport } from "../api/generated/CoreImportReport";
 import type { ImportOptions } from "../api/generated/ImportOptions";
 import type { UiSettings } from "../api/generated/UiSettings";
 import type { WalletFileInfo } from "../api/generated/WalletFileInfo";
+import { hasRefusedNameCharacter } from "../format/walletName";
 import type { Ctx, Handlers } from "./handlers";
 import { emptyWallet, type FixtureGrant, type FixtureWallet, type World } from "./scenarios";
 import { walletIdOf } from "./vault";
@@ -207,7 +208,7 @@ function checkName(name: string | null): string | null {
   if (name === null) return null;
   const t = name.trim();
   const chars = [...t].length; // code points, as dw-app counts them
-  if (chars < 1 || chars > 64 || /[\u0000-\u001f\u007f]/.test(t)) throw fail("invalid_argument", "a wallet name is 1 to 64 characters");
+  if (chars < 1 || chars > 64 || hasRefusedNameCharacter(t)) throw fail("invalid_argument", "a wallet name is 1 to 64 characters");
   return t;
 }
 

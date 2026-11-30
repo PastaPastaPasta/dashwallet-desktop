@@ -10,6 +10,7 @@ import { PhraseText } from "../onboarding/phraseEntry";
 import { completeWord, partialWord } from "../onboarding/words";
 import { t as tNow, useT } from "../i18n";
 import { DashButton } from "./basics";
+import { WalletName } from "./walletName";
 
 export const ProtectionText = {
   get preparing() {
@@ -216,7 +217,7 @@ export function WalletChoiceList({ wallets, testId, onChoose }: { wallets: Walle
     <div className="choice-list" role="group" aria-label={t("components.phrase.wallets")}>
       {wallets.map((w) => (
         <button key={w.walletId} type="button" className="choice-row" data-testid={testId} onClick={() => onChoose(w.walletId)}>
-          {w.name}
+          <WalletName name={w.name} />
         </button>
       ))}
     </div>
