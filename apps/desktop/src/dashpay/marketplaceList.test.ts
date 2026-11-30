@@ -53,10 +53,11 @@ describe("marketplace list", () => {
     expect(search.empty).toBeNull();
   });
 
-  it("lists a name once when two reads overlap", () => {
+  it("lists a name once when two reads overlap, and counts every row read", () => {
     const list = marketplaceList([[name("moon", DASH)], [name("moon", DASH), name("vault", 2n * DASH)]], "", "forSale");
     expect(labels(list.forSale)).toEqual(["moon", "vault"]);
-    expect(list.checked).toBe(2);
+    // A read that brought nothing new still counts toward the step, so the reads stop.
+    expect(list.checked).toBe(3);
   });
 
   it("says why there is nothing to list", () => {

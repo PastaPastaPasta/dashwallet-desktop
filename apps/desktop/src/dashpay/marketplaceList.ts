@@ -21,7 +21,7 @@ export type CheckState = "checking" | "paused" | "done";
 export interface MarketplaceList {
   forSale: MarketplaceName[];
   notForSale: MarketplaceName[];
-  /** Names read so far, with or without a price. */
+  /** Names read so far, with or without a price: every row of every read, so the reads always end. */
   checked: number;
   /** The last label read: how far through the alphabet the reads reached. */
   reached: string | null;
@@ -50,7 +50,8 @@ export function marketplaceList(pages: readonly (readonly MarketplaceName[])[], 
   const forSale = names.filter((n) => n.price !== null).sort(byPrice);
   const notForSale = withUnpriced ? names.filter((n) => n.price === null) : [];
   const empty: ListEmpty = names.length === 0 ? (searching ? "noMatch" : "noNames") : forSale.length + notForSale.length === 0 ? "noneForSale" : null;
-  return { forSale, notForSale, checked: names.length, reached: names.at(-1)?.label ?? null, empty };
+  const checked = pages.reduce((n, page) => n + page.length, 0);
+  return { forSale, notForSale, checked, reached: names.at(-1)?.label ?? null, empty };
 }
 
 /** Whether the page reads the next names by itself: more to read, nothing being read, and fewer

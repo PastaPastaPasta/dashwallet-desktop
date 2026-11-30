@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { MarketplaceName } from "../../api/generated/MarketplaceName";
@@ -46,17 +46,21 @@ function NameCard({ name, network, selected, yours, onSelect }: { name: Marketpl
   );
 }
 
-function CheckLine({ state, checked, reached, onMore }: { state: CheckState; checked: number; reached: string | null; onMore: () => void }) {
+/** How far the reads are. The live region stays put and is busy while reading, so a screen reader
+ * hears where the reads stopped, not every page. */
+function CheckLine({ state, checked, reached, quiet, onMore }: { state: CheckState; checked: number; reached: string | null; quiet: boolean; onMore: () => void }) {
   const t = useT();
   return (
     <div className="marketplace-check" data-testid="marketplace-check">
-      <p role="status" data-state={state}>
+      <p role="status" aria-busy={state === "checking"} data-state={state}>
         {state === "checking" && <span className="spinner" aria-hidden="true" />}
-        {state === "checking"
-          ? t("marketplace.check.checking", { count: checked })
-          : state === "paused"
-            ? t("marketplace.check.paused", { count: checked, reached: reached ?? "" })
-            : t("marketplace.check.done", { count: checked })}
+        {quiet
+          ? null
+          : state === "checking"
+            ? t("marketplace.check.checking", { count: checked })
+            : state === "paused"
+              ? t("marketplace.check.paused", { count: checked, reached: reached ?? "" })
+              : t("marketplace.check.done", { count: checked })}
       </p>
       {state === "paused" && (
         <DashButton variant="plainBlue" size="small" onClick={onMore} data-testid="marketplace-check-more">
@@ -76,7 +80,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
   const [selected, setSelected] = useState<MarketplaceName | null>(null);
   const { read, query } = useMarketplaceSearch(walletId, prefix);
   const pages = read.data?.pages ?? [];
-  const list = marketplaceList(pages, query, view);
+  const list = useMemo(() => marketplaceList(pages, query, view), [pages, query, view]);
   const budget = (more.query === query ? more.steps : 1) * CHECK_STEP;
   const hasMore = read.hasNextPage;
   const state = checkState(list.checked, budget, hasMore);
@@ -88,11 +92,37 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
   const searching = isSearch(prefix);
   const withUnpriced = isSearch(query) || view === "all";
   const nextFailed = read.isFetchNextPageError;
+  const failed = read.isError && !read.isFetching;
+  const shownId = shown?.documentId ?? null;
+  const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const refocus = useRef<string | null>(null);
+  // In a small window the pane takes the names' place.
+  const listHidden = () => listRef.current?.getClientRects().length === 0;
 
   useEffect(() => {
     if (!nextFailed && readsOn(list.checked, budget, hasMore, read.isFetching)) void read.fetchNextPage();
   }, [list.checked, budget, hasMore, read.isFetching, nextFailed, read.fetchNextPage]);
 
+  // Focus follows the pane when it covers the names, and goes back to the name's card when it closes.
+  useEffect(() => {
+    if (shownId !== null) {
+      if (listHidden()) document.querySelector<HTMLElement>('[data-testid="marketplace-back"]')?.focus();
+      return;
+    }
+    const label = refocus.current;
+    refocus.current = null;
+    if (label !== null) (document.querySelector<HTMLElement>(`[data-testid="marketplace-name-${CSS.escape(label)}"]`) ?? searchRef.current)?.focus();
+  }, [shownId]);
+
+  const close = () => {
+    refocus.current = shown?.normalizedLabel ?? null;
+    setSelected(null);
+  };
+  // A search or a view the pane would hide closes it.
+  const closeIfCovering = () => {
+    if (listHidden()) setSelected(null);
+  };
   const checkMore = () => setMore({ query, steps: (more.query === query ? more.steps : 1) + 1 });
   const card = (name: MarketplaceName) => (
     <NameCard
@@ -112,7 +142,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
 
   let body;
   if (read.isLoading) body = <LoadingState text={t("marketplace.loading")} testId="marketplace-loading" />;
-  else if (read.isError && !nextFailed)
+  else if (!read.data)
     body = (
       <EmptyState
         title={t("marketplace.error")}
@@ -161,20 +191,20 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
             </ul>
           </section>
         )}
-        {nextFailed ? (
+        {failed ? (
           <EmptyState
             plain
             title={t("marketplace.error")}
             message={errorMessage(read.error)}
             testId="marketplace-error"
             action={
-              <DashButton variant="plainBlue" size="small" onClick={() => read.fetchNextPage()}>
+              <DashButton variant="plainBlue" size="small" onClick={() => (nextFailed ? read.fetchNextPage() : read.refetch())}>
                 {t("marketplace.retry")}
               </DashButton>
             }
           />
         ) : (
-          (state !== "done" || !withUnpriced) && <CheckLine state={state} checked={list.checked} reached={list.reached} onMore={checkMore} />
+          <CheckLine state={state} checked={list.checked} reached={list.reached} quiet={state === "done" && withUnpriced} onMore={checkMore} />
         )}
         {!withUnpriced && <p className="marketplace-why">{t("marketplace.check.why")}</p>}
       </>
@@ -187,15 +217,20 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
           <label className="search-field">
             <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
             <input
+              ref={searchRef}
               type="search"
               placeholder={t("marketplace.searchPlaceholder")}
               aria-label={t("marketplace.searchPlaceholder")}
               value={prefix}
-              onChange={(e) => setPrefix(e.target.value)}
+              onChange={(e) => {
+                setPrefix(e.target.value);
+                closeIfCovering();
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Escape" && prefix !== "") {
                   e.preventDefault();
                   setPrefix("");
+                  closeIfCovering();
                 }
               }}
               data-testid="marketplace-search"
@@ -204,7 +239,17 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
           {!searching && (
             <div className="segmented" role="group" aria-label={t("marketplace.view.label")} data-testid="marketplace-view">
               {(["forSale", "all"] as const).map((v) => (
-                <button key={v} type="button" className="segment" aria-pressed={view === v} data-testid={`marketplace-view-${v}`} onClick={() => setView(v)}>
+                <button
+                  key={v}
+                  type="button"
+                  className="segment"
+                  aria-pressed={view === v}
+                  data-testid={`marketplace-view-${v}`}
+                  onClick={() => {
+                    setView(v);
+                    closeIfCovering();
+                  }}
+                >
                   {t(`marketplace.view.${v}`)}
                 </button>
               ))}
@@ -212,7 +257,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
           )}
         </div>
         <div className={`marketplace-body${shown ? " has-detail" : ""}`}>
-          <div className="marketplace-list" data-testid="marketplace-names">
+          <div className="marketplace-list" ref={listRef} data-testid="marketplace-names">
             {body}
           </div>
           {shown && (
@@ -223,7 +268,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
               identity={identity}
               identityPending={status.isPending}
               trade={trade}
-              onClose={() => setSelected(null)}
+              onClose={close}
             />
           )}
         </div>

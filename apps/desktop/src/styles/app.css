@@ -8130,6 +8130,11 @@ button.bell-row-open:focus-visible {
   container: marketplace / inline-size;
 }
 
+/* A scrollbar coming and going must not move the container across the pane's breakpoint. */
+.page:has(.marketplace-layout) {
+  scrollbar-gutter: stable;
+}
+
 .marketplace-toolbar {
   display: flex;
   align-items: center;
@@ -8204,9 +8209,9 @@ button.bell-row-open:focus-visible {
   box-shadow: none;
 }
 
+/* A box shadow, so the focus ring still shows on the chosen card. */
 .marketplace-card.is-selected {
-  outline: 2px solid var(--dw-role-accent);
-  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--dw-role-accent);
   background: color-mix(in srgb, var(--dw-role-accent) 6%, var(--dw-role-card));
 }
 
