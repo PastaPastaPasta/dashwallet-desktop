@@ -52,8 +52,8 @@ describe("fixture marketplace", () => {
     expect((await cmd.marketplaceNameHistory(W, "bob-shop"))[0]).toMatchObject({ kind: "purchased", seller: IDENTITY.bob, buyer: ME });
   });
 
-  it("refuses a purchase at a moved price (unmapped, as the engine), of an own name, with too few credits, or over the grant", async () => {
-    expect(await codeOf(cmd.marketplacePurchase(W, ME, "bob-shop", String(DASH), await grant(DASH + FEE)))).toBe("internal");
+  it("refuses a purchase at a moved price, of an own name, with too few credits, or over the grant", async () => {
+    expect(await codeOf(cmd.marketplacePurchase(W, ME, "bob-shop", String(DASH), await grant(DASH + FEE)))).toBe("platform.price_changed");
     expect(await codeOf(cmd.marketplacePurchase(W, ME, "alice-art", String(DASH), await grant(DASH + FEE)))).toBe("invalid_argument");
     expect(await codeOf(cmd.marketplacePurchase(W, ME, "coffee", String(2n * DASH), await grant(2n * DASH + FEE)))).toBe("platform.insufficient_credits");
     expect(await codeOf(cmd.marketplacePurchase(W, ME, "bob-shop", String(DASH / 2n), await grant(FEE)))).toBe("platform.grant_exceeded");
@@ -65,7 +65,7 @@ describe("fixture marketplace", () => {
     expect((await cmd.marketplaceDelist(W, ME, "alice", await grant(FEE))).price).toBeNull();
     expect(await codeOf(cmd.marketplaceSetPrice(W, ME, "coffee", String(DASH), await grant(FEE)))).toBe("invalid_argument");
     expect(await codeOf(cmd.marketplaceSetPrice(W, ME, "alice", "0", await grant(FEE)))).toBe("invalid_argument");
-    expect(await codeOf(cmd.marketplaceDelist(W, ME, "alice", await grant(FEE)))).toBe("internal");
+    expect(await codeOf(cmd.marketplaceDelist(W, ME, "alice", await grant(FEE)))).toBe("platform.not_for_sale");
     expect(await codeOf(cmd.marketplaceTransfer(W, ME, "alice-art", "not-an-id", await grant(FEE)))).toBe("invalid_argument");
     expect(await codeOf(cmd.marketplaceTransfer(W, ME, "alice-art", ME, await grant(FEE)))).toBe("invalid_argument");
     const given = await cmd.marketplaceTransfer(W, ME, "alice-art", IDENTITY.bob, await grant(FEE));

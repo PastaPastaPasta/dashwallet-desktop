@@ -114,8 +114,9 @@ The workflow screenshots only Linux: on the hosted macOS and Windows runners the
 - [ ] Optional dry run of the whole build without publishing: `git tag v0.0.0-rel<N> <sha> && git push origin
       v0.0.0-rel<N>`. A tag that is not `vX.Y.Z[-rc.N]` builds and never starts the publish job. Delete it after.
 - [ ] Release candidate: `git tag -a vX.Y.Z-rc.N <sha> -m "DashPay Desktop X.Y.Z-rc.N"`, push it. It becomes a
-      prerelease, never Latest. To have the candidate signed by the release signer instead of keyless, set the
-      repository variable `DW_SIGN_RC=1` **before** pushing the tag and follow [`RC-SIGNING.md`](RC-SIGNING.md)
+      prerelease, never Latest. Its `.dmg` is signed, notarized and stapled in CI with no step of yours
+      ([`RC-SIGNING.md`](RC-SIGNING.md), first section). To have the candidate signed by the release signer instead,
+      Windows installer and `SHA256SUMS.asc` included, set the repository variable `DW_SIGN_RC=1` **before** pushing the tag and follow [`RC-SIGNING.md`](RC-SIGNING.md)
       (the pinned identities and the version bump must already be on `main`).
 - [ ] Final: create a PGP-signed tag with the release key on the same commit as the last candidate (unless a fix landed
       since, in which case cut a new candidate first):
@@ -133,7 +134,8 @@ The workflow screenshots only Linux: on the hosted macOS and Windows runners the
 
 ## 6. What the workflow publishes
 
-The Release run on the tag (`.github/workflows/release.yml`, zero signing secrets):
+The Release run on the tag (`.github/workflows/release.yml`; only a candidate's `macos-sign` job reaches signing
+secrets, CI's Apple credentials):
 
 1. `decide` checks the commit is on `main` and outputs `stable_tag=true` for a pushed final tag `vX.Y.Z` on `main`.
    `macos`, `windows`, `linux` and `flatpak` build and launch-check the unsigned bundles (`macos` also packs
@@ -143,7 +145,8 @@ The Release run on the tag (`.github/workflows/release.yml`, zero signing secret
 2. `publish` (the only job with write permissions):
    - **On `vX.Y.Z-rc.N` (keyless candidate):** attests and publishes the 8 base assets as a prerelease (never Latest,
      no `.asc`, no `latest.json`, unchanged even when `DW_SIGNING_REQUIRED=1`):
-     - `dashpay-desktop-X.Y.Z-rc.N-macos-universal.dmg` (ad-hoc `"-"` signed, not notarized);
+     - `dashpay-desktop-X.Y.Z-rc.N-macos-universal.dmg` (signed with CI's Developer ID, notarized and stapled by the
+       `macos-sign` job; ad-hoc `"-"` signed and not notarized when `DW_RC_MACOS_SIGNING=0`);
      - `dashpay-desktop-X.Y.Z-rc.N-windows-x64-setup.exe` (unsigned NSIS installer);
      - `dashpay-desktop-X.Y.Z-rc.N-linux-x86_64.AppImage`, `dashpay-desktop-X.Y.Z-rc.N-linux-amd64.deb`, and
        `dashpay-desktop-X.Y.Z-rc.N-linux-x86_64.flatpak`;

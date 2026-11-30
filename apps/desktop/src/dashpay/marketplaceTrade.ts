@@ -32,6 +32,8 @@ export function tradeError(e: unknown): string {
   const held = platformHoldText(e);
   if (held) return held;
   if (hasCode(e, "platform.insufficient_credits")) return t("marketplace.errors.credits");
+  if (hasCode(e, "platform.price_changed")) return t("marketplace.errors.priceMoved");
+  if (hasCode(e, "platform.not_for_sale")) return t("marketplace.errors.notForSale");
   if (hasCode(e, "platform.unavailable")) return t("marketplace.errors.platform");
   if (hasCode(e, "platform.timeout") || hasCode(e, "platform.broadcast_unknown") || hasCode(e, "platform.will_be_sent")) return t("marketplace.errors.maybeSent");
   if (APPROVAL_ENDED.some((c) => hasCode(e, c))) return t("marketplace.errors.askAgain");

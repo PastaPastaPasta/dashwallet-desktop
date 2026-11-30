@@ -5,7 +5,7 @@
 #
 #   sign      runs sign-macos.sh and sign-checksums.sh on a hosted macOS runner. It is the only job that
 #             sees signing credentials, and it reaches them only through the `release-signing` environment
-#             (required reviewer, v* tags only). It builds nothing and installs no project dependency: it
+#             (v* tags only, which the owner-only release-tags ruleset guards). It builds nothing and installs no project dependency: it
 #             downloads the attested files, attaches the Windows signature, signs the macOS app and
 #             SHA256SUMS, and uploads the detached signatures and the .dmg as a run artifact. It cannot write
 #             to the repository.

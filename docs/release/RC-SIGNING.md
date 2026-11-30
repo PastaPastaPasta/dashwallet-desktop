@@ -1,5 +1,32 @@
 # Signing a release candidate
 
+## Every candidate: the macOS .dmg is signed in CI
+
+Nobody does anything per candidate. Every tag `vX.Y.Z-rc.N` on `main` ships a `.dmg` that is signed with CI's own
+Developer ID Application certificate (team `apple_team_id` in `signing-identities.json`), notarized by Apple and
+stapled, so it opens like any other Mac app. `release.yml`'s `macos-sign` job does it in the run: it takes the dmg
+the `macos` job built (artifact `macos-unsigned-dmg`), signs the app (hardened runtime) and the dmg with
+`ci/release/sign-macos-dmg.sh`, checks that Gatekeeper assesses the app as `Notarized Developer ID`, launches it, and
+uploads it as `dist-macos` for `checksums`.
+`SHA256SUMS` and the attestations cover the signed dmg. The Windows installer and the Linux bundles stay unsigned,
+there is no `SHA256SUMS.asc`, and the candidate publishes its 8 assets at once.
+
+- The credentials are the `release-signing` environment's `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD` and
+  `APPLE_API_KEY_P8` secrets and its `APPLE_API_KEY_ID` and `APPLE_API_ISSUER_ID` variables
+  ([`CI-SIGNING.md`](CI-SIGNING.md)). The environment admits tags `v*` only and has no required reviewer, so no
+  candidate waits for a click; the `release-tags` ruleset lets only the repository owner create, move or delete a
+  `v*` tag. `macos-sign` builds nothing and installs no dependency, so no build script runs beside the credentials.
+- If signing or notarization fails, the run stops before `checksums` and nothing is published. Fix it and run the
+  tag's failed jobs again, or cut the next candidate.
+- `gh variable set DW_RC_MACOS_SIGNING --body 0 --repo PastaPastaPasta/dashwallet-desktop` turns it off (keyless
+  candidates, as rc.1 to rc.5). `DW_SIGN_RC=1` replaces it with the detached path below.
+- A tag `vX.Y.Z-signcheck.N` on a commit of `main` builds and signs the same way and publishes nothing: a rehearsal.
+  The signed dmg is the run's `dist-macos` artifact. Delete the tag afterwards.
+- Check a download: `spctl -a -vv --type execute "/Applications/DashPay Desktop.app"` says
+  `source=Notarized Developer ID`, and its `origin=` names the Developer ID Application identity of team `44RJ69WHFF`.
+
+The rest of this file is the detached path, which also signs the Windows installer and `SHA256SUMS`.
+
 ## The signer's checklist
 
 Only the release signer can do these four things, because each one needs their keys or admin rights on their
@@ -56,9 +83,9 @@ YubiKey, and their PGP key, then commits the small detached signatures to this r
 identities pinned in this repository, attests the result and publishes the candidate. No key, certificate, PIN or
 password goes into GitHub Actions, and no agent handles any of them.
 
-Candidates stay keyless by default. A candidate takes the signed path only when the repository variable
-`DW_SIGN_RC` is set to exactly `1` **before its tag is pushed** (`true` or `yes` mean keyless). Without it, the tag publishes the 8 keyless assets at once, as
-before.
+By default a candidate gets only the CI macOS signing above. A candidate takes the detached path only when the
+repository variable `DW_SIGN_RC` is set to exactly `1` **before its tag is pushed** (`true` or `yes` do not count).
+Without it, the tag publishes its 8 assets at once.
 
 The examples use `v1.0.0-rc.1`. Substitute the real tag everywhere.
 

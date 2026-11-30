@@ -1678,7 +1678,19 @@ input[type="radio"]:disabled {
   line-height: var(--dw-type-caption2-line);
 }
 
+/* Home scrolls inside the page so its notices can sit below it, in view, without moving it. */
 .page-overview {
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+}
+
+/* Relative, so absolutely placed helpers inside (screen-reader text) clip with it and never make the document scroll. */
+.home-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   scrollbar-gutter: stable;
 }
 
@@ -1688,15 +1700,23 @@ input[type="radio"]:disabled {
 }
 
 .home-notices:not(:empty) {
-  margin-block-start: var(--dw-layout-section-gap);
+  flex: none;
+  max-block-size: 60%;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: var(--dw-space-l) var(--dw-layout-page-padding-h);
+  border-block-start: 1px solid var(--dw-role-separator);
+  background: var(--dw-role-canvas);
 }
 
 .page-overview .home-notices > * {
+  max-width: var(--dw-layout-content-max-width);
+  margin-inline: auto;
   margin-block-end: 0;
 }
 
 .home-notices > * + * {
-  margin-block-start: var(--dw-layout-section-gap);
+  margin-block-start: var(--dw-space-l);
 }
 
 .home-invitation-card,
@@ -7706,7 +7726,7 @@ button.bell-row-open:focus-visible {
     margin-top: var(--dw-space-l);
     transform: none;
   }
-  .page-overview > .page-column { padding-top: var(--dw-space-l); }
+  .page-overview .page-column { padding-top: var(--dw-space-l); }
 }
 
 /* My masternodes (MG-10 §1.2), from MG-00's frames. */
