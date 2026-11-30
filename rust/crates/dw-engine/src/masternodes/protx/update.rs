@@ -241,8 +241,8 @@ impl NetworkSession {
     ) -> Result<Update, MasternodesError> {
         let network = self.network.core_network();
         let hash = parse_pro_tx_hash(&req.pro_tx_hash)?;
-        // A masternode the list doesn't have yet whose registration this
-        // wallet sent: refused naming that registration, not as unknown.
+        // Unlisted while a loaded wallet's operation on it, such as its
+        // registration, may not be in the list yet: refused naming it.
         let Some(entry) = ctx.entries.iter().find(|e| e.pro_tx_hash == hash) else {
             return Err((self.update_hold(hash, ctx.list_height, false).await?)
                 .unwrap_or(MasternodesError::NotFound));
