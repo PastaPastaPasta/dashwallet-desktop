@@ -30,12 +30,12 @@ describe("fixture marketplace", () => {
   it("browses in normalized order, by prefix and by page", async () => {
     const all = await cmd.searchMarketplaceNames(W, "", 100, null);
     const labels = all.map((n) => n.normalizedLabel);
-    expect(labels).toHaveLength(25);
+    expect(labels).toHaveLength(27);
     expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b)));
     expect(new Set(all.map((n) => n.documentId)).size).toBe(all.length);
-    // Junk names nobody listed lead the label order; eight names have a price.
+    // Junk names nobody listed lead the label order; ten names have a price.
     expect(labels.slice(0, 2)).toEqual(["000", "0000"]);
-    expect(all.filter((n) => n.price !== null).map((n) => n.label).sort()).toEqual(["alice-art", "bob-shop", "coffee", "dash-dev", "moon", "pizza", "satoshi", "vault"]);
+    expect(all.filter((n) => n.price !== null).map((n) => n.label).sort()).toEqual(["alice-art", "averylongusernamewithoutanyplacetobreakit0123456789abcdefghijkm", "bob-shop", "coffee", "dash-dev", "moon", "pizza", "satoshi", "vault", "whale"]);
     expect((await cmd.searchMarketplaceNames(W, "AL", 25, null)).map((n) => n.label)).toEqual(["alice", "alice-art"]);
     const page = await cmd.searchMarketplaceNames(W, "", 2, all[1].documentId);
     expect(page.map((n) => n.label)).toEqual([all[2].label, all[3].label]);

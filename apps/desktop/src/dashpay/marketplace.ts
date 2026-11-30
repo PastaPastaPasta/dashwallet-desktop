@@ -1,7 +1,7 @@
 // Username marketplace: browse, name details and trade history queries.
 
 import { useEffect, useMemo, useRef } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import type { MarketplaceName } from "../api/generated/MarketplaceName";
 import { keys, useBackend } from "../api/queries";
 import { useDebounced } from "../app/useDebounced";
@@ -67,9 +67,36 @@ export function useMarketplaceHistory(
   });
 }
 
+/** The caches after a trade. A write patches its row into every name list read so far, in every
+ * wallet (a document id is the same name everywhere; "Yours" is worked out per wallet), and marks
+ * the lists stale without reading them again (thousands of names, a page at a time). Reads in
+ * flight are cancelled first, since one would land on the pages it started from and drop the patch:
+ * a page read on from the patched pages, and a list cancelled while reading every page again, or
+ * before its first page (or after it failed), reads again. The name's own state and history read
+ * again. A refusal (`null`) has no row to patch, so the lists read again to show what Platform holds
+ * now. The identity's balance reads again either way. */
+export async function settleTrade(client: QueryClient, walletId: string, name: MarketplaceName | null) {
+  const lists = { queryKey: ["marketplace", "search"] };
+  if (name) {
+    const rereading = client
+      .getQueryCache()
+      .findAll(lists)
+      .filter((q) => q.state.fetchStatus === "fetching" && q.state.data !== undefined && !q.state.fetchMeta?.fetchMore);
+    await client.cancelQueries(lists);
+    client.setQueriesData<InfiniteData<MarketplaceName[]>>(lists, (data) =>
+      data && { ...data, pages: data.pages.map((page) => page.map((n) => (n.documentId === name.documentId ? name : n))) },
+    );
+    void client.invalidateQueries({ ...lists, predicate: (q) => q.state.data !== undefined, refetchType: "none" });
+    void client.invalidateQueries({ queryKey: marketplaceKeys.all, predicate: (q) => q.queryKey[1] !== "search" || q.state.data === undefined });
+    if (rereading.length > 0) void client.refetchQueries({ ...lists, predicate: (q) => rereading.includes(q) });
+  } else {
+    void client.invalidateQueries({ queryKey: marketplaceKeys.all });
+  }
+  void client.invalidateQueries({ queryKey: keys.identities(walletId) });
+}
+
 /** One trade model and grant prompt per wallet and identity, cancelled when the page goes. After a
- * write the name's new state goes to `onDone`; after a write or a refusal the lists and the
- * identity's balance read again. */
+ * write the name's new state goes to `onDone`; the caches settle as `settleTrade` says. */
 export function useMarketplaceTrade(walletId: string, identity: string | null, onDone: (name: MarketplaceName) => void): MarketplaceTrade | null {
   const b = useBackend();
   const client = useQueryClient();
@@ -80,14 +107,9 @@ export function useMarketplaceTrade(walletId: string, identity: string | null, o
       identity === null
         ? null
         : new MarketplaceTrade(b, new GrantModel(b), walletId, identity, (name) => {
-            // The written row at once, so the list and the open name agree before the re-read.
-            if (name)
-              client.setQueriesData<InfiniteData<MarketplaceName[]>>({ queryKey: ["marketplace", "search", walletId] }, (data) =>
-                data && { ...data, pages: data.pages.map((page) => page.map((n) => (n.documentId === name.documentId ? name : n))) },
-              );
-            void client.invalidateQueries({ queryKey: marketplaceKeys.all });
-            void client.invalidateQueries({ queryKey: keys.identities(walletId) });
-            if (name) done.current(name);
+            void settleTrade(client, walletId, name).then(() => {
+              if (name) done.current(name);
+            });
           }),
     [b, client, walletId, identity],
   );
