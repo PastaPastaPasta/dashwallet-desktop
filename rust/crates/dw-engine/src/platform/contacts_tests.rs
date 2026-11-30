@@ -36,7 +36,7 @@ use super::contacts_model::{Join, OwnerContacts, detail, owner_contacts, page};
 use super::dashpay::DashPay;
 use super::errors::PlatformError;
 use super::journal_tests::{Recorder, engine, session, tx_record};
-use super::provenance::{Entity, Provenance};
+use super::provenance::Provenance;
 use super::reverify::{Held, ShownProfile, held_unverified, record_step};
 use super::runtime::guard;
 use super::{SpvState, recovery_tests};
@@ -201,13 +201,11 @@ struct Joins {
 impl Joins {
     fn run<R>(&self, f: impl FnOnce(&Join) -> R) -> R {
         let username = |c: &Identifier| self.names.get(c).cloned();
-        let unverified =
-            |e: &Entity| (self.provenance.as_ref()).is_some_and(|p| p.is_unverified(e));
         let tx_time = |t: &Txid| self.times.get(t).copied();
         let published = |c: &Identifier| self.published.get(c).copied();
         f(&Join {
             username: &username,
-            unverified: &unverified,
+            provenance: self.provenance.as_ref(),
             tx_time: &tx_time,
             published: &published,
         })
@@ -895,6 +893,88 @@ fn provenance_class_contact_request() {
     // Content, not just the key (DEC-183): the request rotated in place.
     me.contact(BOB).incoming_request.sender_key_index += 1;
     assert!(j.unverified(&me.contacts())[&b58(BOB)], "rotated");
+}
+
+#[test]
+fn contact_provenance_accepts_an_exact_legacy_sent_record() {
+    let (mut me, j) = (Me::new(), trusting());
+    me.established(BOB, 1_000, 2_000);
+    me.cache_profile(BOB, Some("Bob"));
+    record(&j, Held::ContactRequest(request(ME, BOB, 1_000)));
+    record_request(&j, BOB, ME, 2_000);
+    record(&j, shown_profile(BOB, "Bob"));
+
+    let contacts = me.contacts();
+    assert_eq!(j.unverified(&contacts), flags(&[(BOB, false)]));
+    assert!(!j.detail(&contacts, BOB).unwrap().summary.unverified);
+}
+
+#[test]
+fn contact_provenance_needs_both_requests_for_an_established_contact() {
+    let mut me = Me::new();
+    me.established(BOB, 1_000, 2_000);
+    for verified in [
+        Held::ContactRequest(request(ME, BOB, 1_000)),
+        held_request(BOB, ME, 2_000),
+    ] {
+        let j = trusting();
+        record(&j, verified);
+        assert_eq!(j.unverified(&me.contacts()), flags(&[(BOB, true)]));
+    }
+}
+
+#[test]
+fn contact_provenance_leaves_unverifiable_requests_and_profiles_unverified() {
+    let (mut me, j) = (Me::new(), trusting());
+    me.established(BOB, 1_000, 2_000);
+    me.cache_profile(BOB, Some("Bob"));
+    assert_eq!(j.unverified(&me.contacts()), flags(&[(BOB, true)]));
+
+    record(&j, Held::ContactRequest(request(ME, BOB, 1_000)));
+    record(&j, Held::SentRequest(request(BOB, ME, 2_000)));
+    record(&j, shown_profile(BOB, "Bob"));
+    assert_eq!(j.unverified(&me.contacts()), flags(&[(BOB, true)]));
+
+    record_request(&j, BOB, ME, 2_000);
+    assert_eq!(j.unverified(&me.contacts()), flags(&[(BOB, false)]));
+    me.cache_profile(BOB, Some("New display name"));
+    assert_eq!(j.unverified(&me.contacts()), flags(&[(BOB, true)]));
+}
+
+#[test]
+fn contact_provenance_requires_fresh_records_after_either_key_rotates() {
+    for outgoing in [true, false] {
+        let (mut me, j) = (Me::new(), trusting());
+        me.established(BOB, 1_000, 2_000);
+        record(&j, Held::ContactRequest(request(ME, BOB, 1_000)));
+        record_request(&j, BOB, ME, 2_000);
+        assert_eq!(j.unverified(&me.contacts()), flags(&[(BOB, false)]));
+
+        let contact = me.contact(BOB);
+        let rotated = if outgoing {
+            &mut contact.outgoing_request
+        } else {
+            &mut contact.incoming_request
+        };
+        let original = rotated.clone();
+        rotated.sender_key_index += 1;
+        let held = if outgoing {
+            Held::SentRequest(rotated.clone())
+        } else {
+            Held::ContactRequest(rotated.clone())
+        };
+        assert_eq!(j.unverified(&me.contacts()), flags(&[(BOB, true)]));
+        record(&j, held);
+        assert_eq!(j.unverified(&me.contacts()), flags(&[(BOB, false)]));
+
+        let contact = me.contact(BOB);
+        if outgoing {
+            contact.outgoing_request = original;
+        } else {
+            contact.incoming_request = original;
+        }
+        assert_eq!(j.unverified(&me.contacts()), flags(&[(BOB, true)]));
+    }
 }
 
 // ---------------------------------------------------------------------------
