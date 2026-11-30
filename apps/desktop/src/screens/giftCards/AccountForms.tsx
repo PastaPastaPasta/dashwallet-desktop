@@ -11,6 +11,9 @@ import { FormField } from "../pay/form";
 
 const US_STATES = "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(" ");
 
+/** Providers the user explicitly signed out of during this app session, so auto-resume respects sign-out. */
+export const signedOutProviders = new Set<string>();
+
 function problem(error: unknown, fallback: string): string {
   return isAppError(error) ? error.message : fallback;
 }
@@ -38,13 +41,15 @@ export function PiggyAccountPanel({
   const [terms, setTerms] = useState(false);
   const working = useRef(false);
 
-  async function run(action: () => Promise<GiftAccount>) {
+  async function run(action: () => Promise<GiftAccount>, explicitSignOut = false) {
     if (working.current) return;
     working.current = true;
     setBusy(true);
     setError(null);
     try {
       const next = await action();
+      if (explicitSignOut) signedOutProviders.add(`${walletId}:piggy`);
+      else if (next.kind === "signedIn") signedOutProviders.delete(`${walletId}:piggy`);
       client.setQueryData(accountKey, next);
       setAnother(false);
       setTerms(false);
@@ -73,7 +78,7 @@ export function PiggyAccountPanel({
             <h3>{t("giftCards.piggyName")}</h3>
             <p className="field-hint">{t("giftCards.account", { email: status.email })}</p>
           </div>
-          <DashButton variant="tintedGray" size="small" disabled={busy} onClick={() => void run(() => b.giftCardSignOut(walletId))}>
+          <DashButton variant="tintedGray" size="small" disabled={busy} onClick={() => void run(() => b.giftCardSignOut(walletId), true)}>
             {t("giftCards.signOut")}
           </DashButton>
         </div>
@@ -93,7 +98,7 @@ export function PiggyAccountPanel({
           </FormField>
           <div className="gift-actions">
             <DashButton type="submit" variant="filledBlue" disabled={busy}>{t("giftCards.verify")}</DashButton>
-            <DashButton variant="tintedGray" disabled={busy} onClick={() => void run(() => b.giftCardSignOut(walletId))}>
+            <DashButton variant="tintedGray" disabled={busy} onClick={() => void run(() => b.giftCardSignOut(walletId), true)}>
               {t("giftCards.changeEmail")}
             </DashButton>
           </div>
@@ -218,13 +223,15 @@ export function CtxAccountPanel({
   const [loginEmail, setLoginEmail] = useState("");
   const working = useRef(false);
 
-  async function run(action: () => Promise<CtxAccount>) {
+  async function run(action: () => Promise<CtxAccount>, explicitSignOut = false) {
     if (working.current) return;
     working.current = true;
     setBusy(true);
     setError(null);
     try {
       const next = await action();
+      if (explicitSignOut) signedOutProviders.add(`${walletId}:ctx`);
+      else if (next.kind === "signedIn") signedOutProviders.delete(`${walletId}:ctx`);
       client.setQueryData(accountKey, next);
       if (next.kind === "signedIn") {
         setLoginEmail("");
@@ -251,7 +258,7 @@ export function CtxAccountPanel({
             <h3>{t("giftCards.ctxName")}</h3>
             <p className="field-hint">{t("giftCards.ctx.account", { email: status.email })}</p>
           </div>
-          <DashButton variant="tintedGray" size="small" disabled={busy} onClick={() => void run(() => b.ctxGiftCardSignOut(walletId))}>
+          <DashButton variant="tintedGray" size="small" disabled={busy} onClick={() => void run(() => b.ctxGiftCardSignOut(walletId), true)}>
             {t("giftCards.ctx.signOut")}
           </DashButton>
         </div>
@@ -267,7 +274,7 @@ export function CtxAccountPanel({
             <DashButton variant="filledBlue" disabled={busy} onClick={() => void run(() => b.ctxGiftCardSignIn(walletId))}>
               {t("giftCards.ctx.signIn")}
             </DashButton>
-            <DashButton variant="tintedGray" disabled={busy} onClick={() => void run(() => b.ctxGiftCardSignOut(walletId))}>
+            <DashButton variant="tintedGray" disabled={busy} onClick={() => void run(() => b.ctxGiftCardSignOut(walletId), true)}>
               {t("giftCards.anotherAccount")}
             </DashButton>
           </div>

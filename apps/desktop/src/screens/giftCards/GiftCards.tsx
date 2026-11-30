@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { isAppError } from "../../api/backend";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { WalletSummary } from "../../api/generated/WalletSummary";
@@ -9,7 +9,7 @@ import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
 import { useT } from "../../i18n";
 import { Page } from "../Routes";
-import { CtxAccountPanel, PiggyAccountPanel } from "./AccountForms";
+import { CtxAccountPanel, PiggyAccountPanel, signedOutProviders } from "./AccountForms";
 import { MerchantLogo } from "./MerchantLogo";
 import {
   chipDollars,
@@ -99,6 +99,45 @@ function UnifiedGiftCards({
 
   const piggySignedIn = piggySupported && piggyAccount.data?.kind === "signedIn";
   const ctxSignedIn = ctxEnabled && ctxAccount.data?.kind === "signedIn";
+
+  // Automatically resume saved sessions after app restart unless the user explicitly signed out.
+  const piggyAutoTried = useRef(false);
+  const ctxAutoTried = useRef(false);
+  const [piggyResuming, setPiggyResuming] = useState(false);
+
+  useEffect(() => {
+    if (!piggySupported || piggyAccount.data?.kind !== "canSignIn") return;
+    if (piggyAutoTried.current || signedOutProviders.has(`${walletId}:piggy`)) return;
+    piggyAutoTried.current = true;
+    setPiggyResuming(true);
+    void b
+      .giftCardSignIn(walletId, null)
+      .then((next) => {
+        client.setQueryData(["giftCards", walletId, "account"], next);
+        void client.invalidateQueries({ queryKey: ["giftCards", walletId] });
+      })
+      .catch(() => {
+        // Leave the saved account in `canSignIn` so the user can retry manually.
+      })
+      .finally(() => {
+        setPiggyResuming(false);
+      });
+  }, [piggySupported, piggyAccount.data?.kind, walletId, b, client]);
+
+  useEffect(() => {
+    if (!ctxEnabled || ctxAccount.data?.kind !== "canSignIn") return;
+    if (ctxAutoTried.current || signedOutProviders.has(`${walletId}:ctx`)) return;
+    ctxAutoTried.current = true;
+    void b
+      .ctxGiftCardSignIn(walletId)
+      .then((next) => {
+        client.setQueryData(["ctxGiftCards", walletId, "account"], next);
+        void client.invalidateQueries({ queryKey: ["ctxGiftCards", walletId] });
+      })
+      .catch(() => {
+        // Leave the saved account in `canSignIn` so the user can retry or switch accounts.
+      });
+  }, [ctxEnabled, ctxAccount.data?.kind, walletId, b, client]);
 
   const ctxMerchants = useQuery({
     queryKey: ["ctxGiftCards", network.dirName, "merchants"],
@@ -203,7 +242,7 @@ function UnifiedGiftCards({
 
   // PiggyCards-only mode before sign-in: show account setup/sign-in directly.
   if (piggySupported && !ctxEnabled && !piggySignedIn) {
-    if (piggyAccount.isPending) {
+    if (piggyAccount.isPending || piggyResuming) {
       return <LoadingState testId="gift-account-loading" text={t("giftCards.checkingAccount")} />;
     }
     if (!piggyAccount.data) {
@@ -348,7 +387,7 @@ function UnifiedGiftCards({
         </section>
       )}
 
-      {piggySupported && ctxEnabled && !piggySignedIn && !showAccounts && tab === "shop" && (
+      {piggySupported && ctxEnabled && !piggySignedIn && !piggyResuming && !showAccounts && tab === "shop" && (
         <div className="gift-banner" data-testid="gift-piggy-banner">
           <p>{t("giftCards.piggySignInBanner")}</p>
           <DashButton variant="tintedBlue" size="small" onClick={() => setShowAccounts(true)}>
