@@ -7420,16 +7420,10 @@ button.bell-row-open:focus-visible {
   opacity: 0.55;
 }
 
-.sh-choice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-s);
-  padding: var(--dw-space-m);
-  margin-bottom: var(--dw-space-m);
-}
-
-.sh-choice h3 {
-  margin: 0;
+/* A choice that's off, with its reason: the radio and title dim; the reason stays readable. */
+.mg-choice.is-off > input,
+.mg-choice.is-off strong {
+  opacity: 0.55;
 }
 
 .sh-stages {

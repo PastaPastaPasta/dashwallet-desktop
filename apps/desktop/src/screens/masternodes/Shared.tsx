@@ -7,7 +7,7 @@
 // sends (`sh-sign-confirm`, `sh-send-confirm`, `sh-resend-confirm`). A dissolution together sends
 // where this network sends; a key change never sends in this version (D14, MG's ruling).
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { ProTxOperation } from "../../api/generated/ProTxOperation";
 import type { SharedImport } from "../../api/generated/SharedImport";
@@ -66,7 +66,7 @@ import {
 } from "../../masternodes/shared";
 import { sendErrorText } from "../pay/model";
 import { CredentialField, useCredential } from "./credential";
-import { MoreMenu, Notice } from "./common";
+import { MoreMenu, Notice, useOneStepPerClick } from "./common";
 import { SharedSetup } from "./SharedSetup";
 
 const P = "masternodes.shared";
@@ -85,7 +85,11 @@ export function useSharedText(network: NetworkInfo) {
   return { shown, dash, networkName: network.kind === "devnet" ? network.dirName : t(`network.${network.kind}`) };
 }
 
-/** `sh-start`: start one, join or continue, sessions in progress (§2.1). */
+const LANDING = ["choose", "terms", "invitation"] as const;
+type LandingStep = (typeof LANDING)[number];
+
+/** `sh-start`: a wizard (§2.1). Choose start or join, with sessions in progress beneath; Start opens
+ * the setup; Join shows the terms, then reads a pasted or opened message and opens its session. */
 export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet: WalletSummary; network: NetworkInfo; onClose: () => void; onOpen: (s: OpenSession) => void }) {
   const t = useT();
   const b = useBackend();
@@ -96,18 +100,29 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
   const unreadable = useSharedUnreadable(wallet.walletId);
   const [discarding, setDiscarding] = useState<UnreadableSession | null>(null);
   const [abandoning, setAbandoning] = useState<UnreadableSession | null>(null);
+  const [step, setStep] = useState<LandingStep>("choose");
+  const [picked, setPicked] = useState<"start" | "join" | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const [setup, setSetup] = useState(false);
-  const pasteId = useId();
-  const startOffId = useId();
-  const paste = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => paste.current?.focus(), []);
-
-  const v24 = capability.data?.v24 === "active";
-  const startOff = wallet.watchOnly ? t(`${P}.watchOnly`) : (setupOff(network) ?? (capability.data && !v24 ? t(`${P}.capabilityUnknown`, { network: networkName }) : null));
+  const id = useId();
+  const v24Unseen = !!capability.data && capability.data.v24 !== "active";
+  const watchOnly = wallet.watchOnly ? t(`${P}.landing.watchOnly`) : null;
+  const off = watchOnly ? null : setupOff(network) ? "mainnet" : v24Unseen ? "v24" : null;
+  const startOff = off && t(`${P}.landing.startOff.${off}`, { network: networkName });
+  const joinOff = off && t(`${P}.landing.joinOff.${off}`, { network: networkName });
+  const choice = watchOnly ? null : startOff ? "join" : (picked ?? "start");
+  const clickContinue = useOneStepPerClick(step);
+  const choices = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Start's radio had focus and is now off: focus moves to the choice that's checked instead.
+    const group = choices.current;
+    const focused = document.activeElement;
+    const lost = focused === null || focused === document.body || (group?.contains(focused) && (focused as HTMLInputElement).disabled);
+    if (startOff && lost) group?.querySelector<HTMLInputElement>("input:checked:not(:disabled)")?.focus();
+  }, [startOff]);
 
   const slice = sliceFor(network);
   /** Routes each import by slice (D14): a session opens its sheet; a standby reads "saved". */
@@ -160,73 +175,65 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
         onDone={() => setAbandoning(null)}
       />
     );
-  return (
-    <Sheet title={t(`${P}.title`)} width="large" testId="sh-start" onClose={onClose}>
-      <div className="mg-sheet-body mg-step">
-        <p className="mg-muted">{t(`${P}.intro`)}</p>
-        <section className="card-l1 sh-choice" data-testid="sh-start-one">
-          <h3>{t(`${P}.startTitle`)}</h3>
-          <p className="mg-muted">{t(`${P}.startText`)}</p>
-          {startOff && (
-            <p className="mg-muted mg-small" id={startOffId} data-testid="sh-start-off">
-              {startOff}
-            </p>
-          )}
-          <DashButton variant="filledBlue" size="small" data-testid="sh-start-button" aria-describedby={startOff ? startOffId : undefined} disabled={!!startOff || !capability.data} onClick={() => setSetup(true)}>
-            {t(`${P}.startButton`)}
-          </DashButton>
-        </section>
-        <section className="card-l1 sh-choice" data-testid="sh-join">
-          <h3>{t(`${P}.joinTitle`)}</h3>
-          <p className="mg-muted">{t(`${P}.joinText`)}</p>
-          <div className="form-field">
-            <label htmlFor={pasteId}>{t(`${P}.pasteLabel`)}</label>
-            <textarea
-              ref={paste}
-              id={pasteId}
-              className="mg-json"
-              rows={4}
-              spellCheck={false}
-              data-testid="sh-paste"
-              value={text}
-              disabled={busy || wallet.watchOnly}
-              onChange={(e) => setText(e.target.value)}
-            />
-          </div>
-          <p className="form-problem" role="alert" data-testid="sh-import-error">
-            {error}
-          </p>
-          {notes.length > 0 && (
-            <p className="mg-muted" role="status" data-testid="sh-import-note">
-              {notes.join(" ")}
-            </p>
-          )}
-          <span className="mg-actions">
-            <DashButton variant="tintedGray" size="small" data-testid="sh-open-file" disabled={busy || wallet.watchOnly} onClick={() => void run(() => b.mnSharedImportFile(wallet.walletId, null))}>
-              {t(`${P}.openFile`)}
-            </DashButton>
-            <DashButton
-              variant="filledBlue"
-              size="small"
-              data-testid="sh-read"
-              disabled={busy || wallet.watchOnly || text.trim() === ""}
-              onClick={() => void run(async () => [await b.mnSharedImport(wallet.walletId, text, null)])}
-            >
-              {t(`${P}.readPasted`)}
-            </DashButton>
+
+  const index = LANDING.indexOf(step);
+  const startBlocked = choice === "start" && !capability.data;
+  const readBlocked = busy || wallet.watchOnly || text.trim() === "";
+  const next = () => {
+    if (step === "choose") {
+      if (choice === null || startBlocked) return;
+      return choice === "start" ? setSetup(true) : setStep("terms");
+    }
+    if (step === "terms") return setStep("invitation");
+    if (!readBlocked) void run(async () => [await b.mnSharedImport(wallet.walletId, text, null)]);
+  };
+  const back = () => {
+    setError(null);
+    setNotes([]);
+    setStep(LANDING[index - 1]);
+  };
+  // Each radio is named by its title alone and described by its lines, so a reason is read once.
+  const option = (value: "start" | "join", testId: string, lines: { key: string; text: string; testId?: string }[], disabled: boolean) => (
+    <label className={disabled ? "mg-choice is-off" : "mg-choice"} data-testid={testId}>
+      <input
+        type="radio"
+        name={`${id}-choice`}
+        value={value}
+        checked={choice === value}
+        disabled={disabled}
+        aria-labelledby={`${id}-${value}`}
+        aria-describedby={[...lines.map((l) => `${id}-${l.key}`), ...(watchOnly ? [`${id}-watch-only`] : [])].join(" ")}
+        data-autofocus={choice === value || undefined}
+        onChange={() => setPicked(value)}
+      />
+      <span className="mg-choice-text">
+        <strong id={`${id}-${value}`}>{t(`${P}.landing.${value}`)}</strong>
+        {lines.map((l) => (
+          <span key={l.key} className="mg-small mg-muted" id={`${id}-${l.key}`} data-testid={l.testId}>
+            {l.text}
           </span>
-        </section>
-        <dl className="mg-facts" data-testid="sh-facts">
-          <dt>{t(`${P}.facts.shares`)}</dt>
-          <dd>{t(`${P}.facts.sharesText`)}</dd>
-          <dt>{t(`${P}.facts.coins`)}</dt>
-          <dd>{t(`${P}.facts.coinsText`)}</dd>
-          <dt>{t(`${P}.facts.leaving`)}</dt>
-          <dd>{t(`${P}.facts.leavingText`)}</dd>
-        </dl>
+        ))}
+      </span>
+    </label>
+  );
+
+  const body: Record<LandingStep, ReactNode> = {
+    choose: (
+      <>
+        {watchOnly && (
+          <div id={`${id}-watch-only`}>
+            <Notice tone="info" testId="sh-watch-only">
+              {watchOnly}
+            </Notice>
+          </div>
+        )}
+        <div className="mg-choices" role="radiogroup" aria-labelledby={`${id}-heading`} ref={choices}>
+          {option("start", "sh-start-one", startOff ? [{ key: "start-off", text: startOff, testId: "sh-start-off" }] : [{ key: "start-line", text: t(`${P}.landing.startText`) }], !!watchOnly || !!startOff)}
+          {option("join", "sh-join", [{ key: "join-line", text: t(`${P}.landing.joinText`) }, ...(joinOff ? [{ key: "join-off", text: joinOff, testId: "sh-join-off" }] : [])], !!watchOnly)}
+        </div>
         {inProgress.length + lost.length > 0 && (
           <section data-testid="sh-in-progress">
-            <h3>{t(`${P}.inProgress`)}</h3>
+            <h4 className="mg-section-title">{t(`${P}.inProgress`)}</h4>
             <ul className="mg-list">
               {inProgress.map((s) => (
                 <li key={s.id}>
@@ -262,8 +269,117 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
             </ul>
           </section>
         )}
-      </div>
+      </>
+    ),
+    invitation: <LandingMessage id={id} wallet={wallet} text={text} onText={setText} busy={busy} error={error} notes={notes} onOpenFile={() => void run(() => b.mnSharedImportFile(wallet.walletId, null))} />,
+    terms: (
+      <dl className="mg-facts" data-testid="sh-facts">
+        <dt>{t(`${P}.facts.shares`)}</dt>
+        <dd>{t(`${P}.facts.sharesText`)}</dd>
+        <dt>{t(`${P}.facts.coins`)}</dt>
+        <dd>{t(`${P}.facts.coinsText`)}</dd>
+        <dt>{t(`${P}.facts.leaving`)}</dt>
+        <dd>{t(`${P}.facts.leavingText`)}</dd>
+      </dl>
+    ),
+  };
+
+  return (
+    <Sheet title={t(`${P}.title`)} width="large" testId="sh-start" focusKey={step} onClose={onClose}>
+      <form
+        className="mg-sheet-body"
+        onSubmit={(e) => {
+          e.preventDefault();
+          next();
+        }}
+      >
+        <div className="mg-wizard">
+          <ol className="mg-steps" aria-label={t(`${P}.stages.label`)}>
+            {LANDING.map((s, i) => (
+              <li key={s} data-n={i + 1} className={i < index ? "is-done" : undefined} aria-current={s === step ? "step" : undefined}>
+                {t(`${P}.landing.steps.${s}`)}
+              </li>
+            ))}
+          </ol>
+          <div className="mg-step" data-testid={`sh-start-step-${step}`}>
+            <h3 className="mg-step-title" id={`${id}-heading`}>
+              {t(`${P}.landing.headings.${step}`)}
+            </h3>
+            {body[step]}
+          </div>
+        </div>
+        <footer className="mg-sheet-footer mg-sheet-footer-sticky">
+          <span className="mg-sheet-footer-note">{t(`${P}.setup.stepOf`, { step: String(index + 1), total: String(LANDING.length) })}</span>
+          <span className="mg-actions">
+            {index > 0 ? (
+              <DashButton variant="tintedGray" size="medium" data-testid="sh-start-back" disabled={busy} onClick={back}>
+                {t(`${P}.setup.back`)}
+              </DashButton>
+            ) : (
+              <DashButton variant="tintedGray" size="medium" data-testid="sh-start-cancel" onClick={onClose}>
+                {t(`${P}.setup.cancel`)}
+              </DashButton>
+            )}
+            <DashButton
+              type="submit"
+              variant="filledBlue"
+              size="medium"
+              data-testid={step === "invitation" ? "sh-read" : "sh-start-continue"}
+              disabled={step === "choose" ? choice === null || startBlocked : step === "invitation" && readBlocked}
+              onClick={clickContinue}
+            >
+              {t(`${P}.setup.next`)}
+            </DashButton>
+          </span>
+        </footer>
+      </form>
     </Sheet>
+  );
+}
+
+/** `sh-start`'s last step: any shared-masternode message is pasted or opened here. A watch-only
+ * wallet reads none, and says why. */
+export function LandingMessage({ id, wallet, text, onText, busy, error, notes, onOpenFile }: { id: string; wallet: WalletSummary; text: string; onText: (text: string) => void; busy: boolean; error: string | null; notes: string[]; onOpenFile: () => void }) {
+  const t = useT();
+  return (
+    <>
+      {wallet.watchOnly ? (
+        <Notice tone="info" testId="sh-watch-only">
+          {t(`${P}.landing.watchOnly`)}
+        </Notice>
+      ) : (
+        <p className="mg-small mg-muted" data-testid="sh-message-text">
+          {t(`${P}.landing.messageText`)}
+        </p>
+      )}
+      <div className="form-field">
+        <label htmlFor={`${id}-paste`}>{t(`${P}.pasteLabel`)}</label>
+        <textarea
+          id={`${id}-paste`}
+          data-autofocus
+          className="mg-json"
+          rows={5}
+          spellCheck={false}
+          data-testid="sh-paste"
+          value={text}
+          disabled={busy || wallet.watchOnly}
+          onChange={(e) => onText(e.target.value)}
+        />
+      </div>
+      <span className="mg-actions">
+        <DashButton variant="tintedBlue" size="small" data-testid="sh-open-file" disabled={busy || wallet.watchOnly} onClick={onOpenFile}>
+          {t(`${P}.openFile`)}
+        </DashButton>
+      </span>
+      <p className="form-problem" role="alert" data-testid="sh-import-error">
+        {error}
+      </p>
+      {notes.length > 0 && (
+        <p className="mg-muted" role="status" data-testid="sh-import-note">
+          {notes.join(" ")}
+        </p>
+      )}
+    </>
   );
 }
 
