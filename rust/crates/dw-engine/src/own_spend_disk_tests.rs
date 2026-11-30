@@ -6908,6 +6908,70 @@ fn an_abandoned_payment_a_chainlock_beat_stays_abandoned_when_its_lock_fans_out_
     );
 }
 
+/// #170 case 14: after the abandon of the payment a ChainLock beat and a
+/// restart, its other coin A is back in key-wallet but waits for the
+/// rescan to reach its funding block. A send that would spend it is refused
+/// while it waits, whether coin control names A or the automatic selection
+/// could take it: nothing is broadcast and A stays unspent.
+#[test]
+fn a_send_of_the_coin_a_beaten_payments_abandon_freed_is_refused_while_it_waits_for_its_rescan() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let (a, b) = (OutPoint::new(paid.txid(), 0), OutPoint::new(paid.txid(), 1));
+    let payment = send(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![a, b]),
+        COIN * 3 / 2,
+        false,
+    );
+    mempool(&engine, &session, id, &payment);
+    instant_lock(&engine, &session, id, &payment);
+    wait_stored(&session, id, &[payment.txid()]);
+
+    let session = reopen(&engine, session);
+    let (session, _) = beaten_on_b(&engine, session, id, &paid);
+    engine
+        .block_on(session.abandon_transaction(id, payment.txid()))
+        .unwrap();
+
+    let session = reopen(&engine, session);
+    assert!(held(&engine, &session, id).contains(&a), "A is back");
+    let total = balances(&session, id).total;
+    let a_value = paid.output[0].value;
+    assert!(
+        coins(&engine, &session, id)
+            .iter()
+            .map(|(_, v)| v)
+            .sum::<u64>()
+            >= total + a_value,
+        "A waits outside the balance"
+    );
+    let accept = Arc::new(Accept::default());
+    for (state, source, amount) in [
+        (
+            "coin control names A",
+            CoinSource::Outpoints(vec![a]),
+            COIN / 2,
+        ),
+        ("automatic selection", CoinSource::Any, total + a_value / 2),
+    ] {
+        let (_draft, prepared) = prepare(&engine, &session, id, source, amount, false, &accept);
+        assert!(
+            matches!(prepared, Err(crate::EngineError::RescanInProgress)),
+            "{state}: {:?}",
+            prepared.map(|p| p.summary().inputs.clone())
+        );
+    }
+    assert!(accept.0.lock().unwrap().is_empty(), "a send was broadcast");
+    assert!(held(&engine, &session, id).contains(&a), "A is spent");
+    assert_eq!(
+        stored_row(&session, id, a).map(|r| r.0),
+        Some(false),
+        "A is stored spent"
+    );
+}
+
 /// An Abandon that stopped after its mark, finished by the next start,
 /// stays dismissed: a peer's relay does not count the payment again.
 #[test]
