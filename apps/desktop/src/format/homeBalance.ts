@@ -145,8 +145,8 @@ export function corePools(balance: Balances, status?: CoinJoinStatus, plainSpend
   return { core: Math.min(balance.confirmed - mixed, plainSpendable ?? balance.confirmed), mixed: used ? mixed : "absent" as const };
 }
 
-export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus, plainSpendable?: number): HomeBalance {
-  const pools = { ...corePools(core, status, plainSpendable), shielded, platform };
+export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus): HomeBalance {
+  const pools = { ...corePools(core, status), shielded, platform };
   return { total: pools.core + [pools.mixed, shielded, platform].filter(known).reduce((sum, amount) => sum + amount, 0), pools };
 }
 
