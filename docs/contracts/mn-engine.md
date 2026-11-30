@@ -154,8 +154,9 @@ MG-04 D51; an update claims only its operator key). A `conflicted` operation hol
 (MG-04 D54). An operation id is 32 lower-case hex (`invalid_argument` otherwise), then `masternodes.operation_not_found`,
 then `masternodes.in_flight` while another call on it runs, then `masternodes.operation_state{state}` when the call
 doesn't apply to its state, then (a resent update) `masternodes.update_superseded{operation}` for a later update, or `masternodes.update_pending{operation}` for an earlier one handed off and not in a block (MG-04 D43, D49). An `UpdateRegistrarRequest` is checked first on its own (`invalid_argument`, the ProTx
-hash among it), then against the synced list (`masternodes.list_unavailable`, `masternodes.not_found` when not
-listed), then the masternode (`masternodes.unsupported{feature: "shared_masternodes"}` for a version-3 one), then its
+hash among it), then against the synced list (`masternodes.list_unavailable`; when not listed,
+`masternodes.update_pending{operation}` while an operation of a loaded wallet on it, such as its registration, may not be
+in the list yet, else `masternodes.not_found`), then the masternode (`masternodes.unsupported{feature: "shared_masternodes"}` for a version-3 one), then its
 owner key (`masternodes.no_owner_key`, MG-04 D12), then any update while an operation of a loaded wallet on the
 masternode may not be in the list yet (`masternodes.update_pending{operation}`, MG-04 D43, D49), then a keychain key to pick
 (`masternodes.keys_exhausted`), a new voting address that is the owner key's (`invalid_argument`, MG-04 D52), a new
