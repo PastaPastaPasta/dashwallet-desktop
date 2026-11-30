@@ -8202,6 +8202,7 @@ button.bell-row-open:focus-visible {
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
+.marketplace-card-head .contact-avatar,
 .marketplace-card-yours {
   flex: none;
 }
@@ -8272,6 +8273,15 @@ button.bell-row-open:focus-visible {
 .marketplace-detail-label,
 .marketplace-detail-history-title {
   margin: 0;
+}
+
+/* A long name wraps anywhere instead of pushing Close out of the header, on lines of its own size. */
+.marketplace-detail-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-title2-weight);
+  line-height: var(--dw-type-title2-line);
 }
 
 .marketplace-detail-fields {

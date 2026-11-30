@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { MarketplaceName } from "../api/generated/MarketplaceName";
-import { byPrice, CHECK_STEP, checkState, marketplaceList, readsOn } from "./marketplaceList";
+import { budgetOf, byPrice, CHECK_STEP, checkMore, checkState, marketplaceList, readsOn } from "./marketplaceList";
 
 const DASH = 100_000_000_000n;
 
@@ -81,5 +81,18 @@ describe("marketplace list", () => {
     expect(checkState(CHECK_STEP, CHECK_STEP, true)).toBe("paused");
     expect(checkState(CHECK_STEP, CHECK_STEP, false)).toBe("done");
     expect(checkState(3, CHECK_STEP, false)).toBe("done");
+  });
+
+  it("Check more names reads on at once, even past a step kept from an earlier visit", () => {
+    // The page comes back with 2,000 names still read from before; its target starts at the first step.
+    const fresh = { query: "", names: CHECK_STEP };
+    expect(checkState(2 * CHECK_STEP, budgetOf(fresh, ""), true)).toBe("paused");
+    const asked = checkMore(fresh, "", 2 * CHECK_STEP);
+    expect(budgetOf(asked, "")).toBe(3 * CHECK_STEP);
+    expect(readsOn(2 * CHECK_STEP, budgetOf(asked, ""), true, false)).toBe(true);
+    // From a pause at the step, one more step; a new search starts from the first step.
+    expect(budgetOf(checkMore(fresh, "", CHECK_STEP), "")).toBe(2 * CHECK_STEP);
+    expect(budgetOf(asked, "al")).toBe(CHECK_STEP);
+    expect(budgetOf(checkMore(asked, "al", 300), "al")).toBe(2 * CHECK_STEP);
   });
 });

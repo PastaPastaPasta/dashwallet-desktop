@@ -60,6 +60,23 @@ export function readsOn(checked: number, budget: number, hasMore: boolean, fetch
   return hasMore && !fetching && checked < budget;
 }
 
+/** How far the user asked the reads to go, for the search they asked in. */
+export interface CheckTarget {
+  query: string;
+  names: number;
+}
+
+/** The names to read for `query`: what the user asked for in it, else the first step. */
+export function budgetOf(target: CheckTarget, query: string): number {
+  return target.query === query ? target.names : CHECK_STEP;
+}
+
+/** "Check more names": one step past the names already read. The reads may already be past the
+ * budget (pages kept from an earlier visit), so the step counts from there. */
+export function checkMore(target: CheckTarget, query: string, checked: number): CheckTarget {
+  return { query, names: Math.max(budgetOf(target, query), checked) + CHECK_STEP };
+}
+
 export function checkState(checked: number, budget: number, hasMore: boolean): CheckState {
   if (!hasMore) return "done";
   return checked < budget ? "checking" : "paused";
