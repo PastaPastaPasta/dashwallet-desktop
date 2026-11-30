@@ -19,6 +19,23 @@ export function useNowSecs(): number {
   return now;
 }
 
+/** How long after a wizard step appears a repeat click (`detail` > 1) on its Continue is taken as
+ * the tail of the click that opened it. */
+const REPEAT_CLICK_MS = 1000;
+
+/** A wizard's Continue: the second click of a double click lands on the next step's Continue, so
+ * a repeat click soon after the step appeared is dropped. Single clicks and Enter (`detail` 0)
+ * always count, and so does a repeat click on a step that was already showing. */
+export function useOneStepPerClick(step: string) {
+  const shownAt = useRef(0);
+  useEffect(() => {
+    shownAt.current = performance.now();
+  }, [step]);
+  return (e: { detail: number; preventDefault: () => void }) => {
+    if (e.detail > 1 && performance.now() - shownAt.current < REPEAT_CLICK_MS) e.preventDefault();
+  };
+}
+
 export function StatusChip({ chip, testId }: { chip: ChipView; testId?: string }) {
   useT();
   return (
