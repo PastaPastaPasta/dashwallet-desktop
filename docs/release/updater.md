@@ -128,8 +128,8 @@ the release signer.
   rolling `dashpay-desktop-rc-feed` release at it: only when its version is newer than the one there, so a re-run of
   an older tag never moves the track back. A re-run over a candidate release that is already complete re-signs
   rebuilt files, so the rolling feed then takes that release's own `latest.json`, whose signatures match the files it
-  kept. Candidates with a feed publish one at a time (one concurrency group), and the rolling release must still be
-  a prerelease. A candidate signed on the detached path (`DW_SIGN_RC=1`), a signed dispatch and a rehearsal publish
+  kept. Candidates with a feed publish one at a time (one concurrency group; GitHub cancels a pending one when a third
+  arrives, and that tag's run is then re-run by hand), and the rolling release must still be a prerelease. A candidate signed on the detached path (`DW_SIGN_RC=1`), a signed dispatch and a rehearsal publish
   no feed; a rehearsal still signs with the candidate key, and no copy is ever offered a `-signcheck.N` version.
 - **Later.** Moving testers from the candidate track to the stable release automatically needs the stable feed in
   1.0; until then a candidate installs 1.0 by hand.

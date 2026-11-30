@@ -62,7 +62,10 @@
 #
 # GitHub keeps one pending job per concurrency group and cancels the older pending one when another
 # arrives. The workflow's group is per ref (main has one, each tag its own), so a tag's release is
-# never dropped for a main push. On main a burst of pushes can cancel the pending publish of a middle
+# never dropped for a main push. Release candidates with a feed share one group instead
+# (release-publish-dashpay-desktop-rc-feed), as each moves the rolling feed: a third such candidate
+# reaching publish while one runs cancels the pending one, whose run must then be re-run by hand (safe:
+# its release is created and the rolling feed stays on the newest). On main a burst of pushes can cancel the pending publish of a middle
 # commit (no immutable release for it), and builds finish out of order, so `continuous` can end one
 # commit behind main until the next push publishes. It never goes backwards.
 set -euo pipefail
@@ -321,7 +324,9 @@ publish_rc_feed() {
   fi
   IFS=$'\t' read -r _ fid fdraft _ <<<"$ROW"
   [[ "$fdraft" == false ]] || die "the $rc_feed_tag release is a draft: publish or delete it by hand"
-  [[ "$(gh api "repos/$repo/releases/$fid" --jq .prerelease)" == true ]] ||
+  local pre
+  pre=$(gh api "repos/$repo/releases/$fid" --jq .prerelease) || die "cannot read the $rc_feed_tag release"
+  [[ "$pre" == true ]] ||
     die "the $rc_feed_tag release is not a prerelease: it could become Latest; mark it a prerelease by hand"
   assets=$(gh api "repos/$repo/releases/$fid/assets" --paginate --jq '.[]|[.id,.name]|@tsv') ||
     die "cannot list the assets of $rc_feed_tag"
@@ -371,6 +376,7 @@ prepare)
   ;;
 
 publish)
+  rc_feed_src=
   [[ -d "$out/attest" && -f "$out/prepare-meta.json" ]] || die "run prepare first"
   if [[ "$kind" == tag ]]; then
     jq -e \

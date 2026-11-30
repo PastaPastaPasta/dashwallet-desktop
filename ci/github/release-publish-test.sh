@@ -565,7 +565,7 @@ seed_rc_feed 0.1.0-rc.2
 jq '.platforms["linux-x86_64-appimage"].url = "https://example.invalid/x.AppImage"' "$work/rcfeed/latest.json" > "$FS/data/201"
 FAKE_RCFEED_RELEASE=1 FAKE_RC_PUBLISHED=1 FAKE_RELEASES=v$rcv FAKE_ASSET_COUNT=10 rc_run "$work/rcfeed"
 check "rc feed: a rerun over a release whose latest.json points elsewhere moves nothing" \
-  '[[ $status -ne 0 ]] && ! log_has "release upload dashpay-desktop-rc-feed"'
+  '[[ $status -ne 0 ]] && ! log_has "release upload dashpay-desktop-rc-feed" && grep -q "does not pin exact release URLs" "$work/pub.out"'
 # what release-publish.sh refuses before any write
 fs_reset
 rm -rf "$work/rcfeed-x"; cp -R "$work/rcfeed" "$work/rcfeed-x"
