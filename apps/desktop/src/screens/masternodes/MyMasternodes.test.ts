@@ -23,10 +23,12 @@ vi.mock("../../masternodes/queries", async (original) => ({
 }));
 
 const TESTNET: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
-const home = () => newMasternodesWorld().rows.find((r) => r.proTxHash === HOME)!;
+const world = newMasternodesWorld();
+const home = () => world.rows.find((r) => r.proTxHash === HOME)!;
+const LISTED = world.listed.find((l) => l.proTxHash === HOME)!.facts;
 
-const render = (row: MasternodeRow, registrar: MasternodeDetail["registrar"] = { kind: "available", signer: "keychain" }, watchOnly = false) => {
-  detail.current = { row, registrar, list: null, registration: null, payoutCheckedHeight: null, trackedAt: null } satisfies MasternodeDetail;
+const render = (row: MasternodeRow, registrar: MasternodeDetail["registrar"] = { kind: "available", signer: "keychain" }, watchOnly = false, list: MasternodeDetail["list"] = LISTED) => {
+  detail.current = { row, registrar, list, registration: null, payoutCheckedHeight: null, trackedAt: null } satisfies MasternodeDetail;
   const pane = createElement(MasternodePane, {
     row,
     rows: [row],
@@ -50,13 +52,20 @@ const REASON = "You can change keys or payout once its registration confirms";
 
 describe("Change keys or payout on a masternode's pane", () => {
   it("is shown off with its reason while the registration is not in a block", () => {
-    const html = render({ ...home(), status: "unconfirmed" });
+    const html = render({ ...home(), status: "unconfirmed" }, undefined, false, null);
     expect(html).toContain(t("masternodes.myMasternodes.chip.unconfirmed"));
     const button = changeKeys(html);
     expect(button).not.toBeNull();
     expect(button!.disabled).toBe(true);
     expect(html).toContain(REASON);
     expect(t("masternodes.myMasternodes.changeKeys.registering")).toBe(REASON);
+  });
+
+  it("is shown off while the list doesn't have it yet, as after the registration's first block", () => {
+    const html = render({ ...home(), status: "unknown" }, undefined, false, null);
+    expect(changeKeys(html)?.disabled).toBe(true);
+    expect(html).toContain("You can change keys or payout once the masternode list includes it");
+    expect(html).not.toContain(REASON);
   });
 
   it("stays on for a listed masternode, banned or active", () => {

@@ -328,7 +328,8 @@ export function MasternodePane({
   const outpoint = row.collateral.kind === "known" ? row.collateral.outpoint : null;
   const line = d ? registrarLine(d) : null;
   const offersChange = d?.registrar.kind === "available" && !wallet.watchOnly && row.status !== "removed";
-  const changeBlocked = row.status === "unconfirmed" ? t("masternodes.myMasternodes.changeKeys.registering") : null;
+  const changeBlocked =
+    row.status === "unconfirmed" ? t("masternodes.myMasternodes.changeKeys.registering") : d?.list === null ? t("masternodes.myMasternodes.changeKeys.unlisted") : null;
   const canChange = offersChange && changeBlocked === null;
   const mayChange = detail.isPending && !wallet.watchOnly && row.status !== "removed";
   return (

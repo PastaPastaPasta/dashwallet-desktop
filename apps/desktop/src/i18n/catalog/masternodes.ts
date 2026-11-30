@@ -541,6 +541,8 @@ export const masternodes = {
       action: "Change keys or payout…",
       /** Why Change keys or payout is off while the ProRegTx is not in a block: a registrar update names the listed registration. */
       registering: "You can change keys or payout once its registration confirms",
+      /** Off while the synced list doesn't have it yet, as after its registration's first block. */
+      unlisted: "You can change keys or payout once the masternode list includes it",
       title: "Change keys or payout",
       intro:
         "Sends a registrar update signed with this masternode's owner key. The masternode uses the new keys and payout address once the update is in a block.",
