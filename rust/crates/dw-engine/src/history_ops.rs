@@ -708,6 +708,8 @@ struct LoadedHistory {
     abandoned: Vec<(Txid, dashcore::Transaction)>,
     /// [`crate::tx_actions::load_defeats`].
     defeats: std::collections::HashMap<Txid, crate::history::Defeat>,
+    /// [`crate::tx_actions::load_defeats_swept`].
+    defeats_swept: HashSet<Txid>,
     /// [`crate::tx_actions::load_beaten_locks`].
     beaten_locks: std::collections::HashSet<Txid>,
     /// [`crate::tx_actions::load_drop_inputs`].
@@ -861,6 +863,15 @@ impl NetworkSession {
                     });
                     let (abandoned, marks_read) = crate::tx_actions::load_abandoned(&appdb, wallet);
                     let defeats = crate::tx_actions::load_defeats(&appdb, wallet);
+                    let mut defeats_swept = crate::tx_actions::load_defeats_swept(&appdb, wallet);
+                    crate::tx_actions::backfill_defeats_swept(
+                        &appdb,
+                        &db_path,
+                        wallet,
+                        &defeats,
+                        &abandoned.copies,
+                        &mut defeats_swept,
+                    );
                     let beaten_locks = crate::tx_actions::load_beaten_locks(&appdb, wallet);
                     let drop_inputs = crate::tx_actions::load_drop_inputs(&appdb, wallet, network);
                     let (rescan_holds, holds_read) =
@@ -954,6 +965,7 @@ impl NetworkSession {
                         seen,
                         abandoned,
                         defeats,
+                        defeats_swept,
                         beaten_locks,
                         drop_inputs,
                         rescan_holds,
@@ -1028,6 +1040,7 @@ impl NetworkSession {
             seen,
             abandoned,
             defeats,
+            defeats_swept,
             beaten_locks,
             drop_inputs,
             rescan_holds,
@@ -1105,6 +1118,7 @@ impl NetworkSession {
                 h.session_held.extend(in_memory.iter().map(|r| r.txid));
                 h.mark_abandoned(&abandoned);
                 h.defeats = defeats;
+                h.defeats_swept = defeats_swept;
                 h.fill_dropped_inputs(&drop_inputs);
                 for (coin, hold) in rescan_holds {
                     h.rescan_holds.entry(coin).or_insert(hold);
@@ -1198,6 +1212,33 @@ impl NetworkSession {
                         crate::tx_actions::DeadSource::Load,
                     )
                     .await;
+            }
+            // The store can give back what a defeat's sweep took (the
+            // beaten payment's record, change and lock, #1561): each
+            // defeat whose sweep ended and whose payment key-wallet holds
+            // again is swept again.
+            let defeats: Vec<Txid> = (self.hub.history).read_wallet(&wallet, |h| {
+                (h.defeats.keys())
+                    .filter(|t| h.held_defeat(t))
+                    .copied()
+                    .collect()
+            });
+            let held: Vec<Txid> = {
+                let wm = live.manager.wallet_manager_arc();
+                let wm = wm.read().await;
+                let core = wm.get_wallet_info(&wallet.0).map(|i| &i.core_wallet);
+                (defeats.into_iter())
+                    .filter(|t| {
+                        core.is_some_and(|c| {
+                            c.instant_send_locks().contains(t)
+                                || (c.accounts.all_accounts().iter())
+                                    .any(|a| a.transactions().contains_key(t))
+                        })
+                    })
+                    .collect()
+            };
+            for txid in held {
+                self.resweep_chainlock_defeat(wallet, txid).await;
             }
             // The excluded coins (`crate::withhold`) read the history: the
             // balance read before it loaded counts them.
@@ -1892,6 +1933,17 @@ impl NetworkSession {
             }
             let (abandoned, marks_read) = crate::tx_actions::load_abandoned(&appdb, wallet);
             history.mark_abandoned(&abandoned.copies);
+            history.defeats = crate::tx_actions::load_defeats(&appdb, wallet);
+            history.defeats_swept = crate::tx_actions::load_defeats_swept(&appdb, wallet);
+            crate::tx_actions::backfill_defeats_swept(
+                &appdb,
+                &db_path,
+                wallet,
+                &history.defeats,
+                &abandoned.copies,
+                &mut history.defeats_swept,
+            );
+            history.hold_defeats();
             let (mut sent, sent_read) = crate::tx_actions::read_sent(&appdb, wallet);
             let (dropped_here, dropped_read) = crate::tx_actions::load_dropped(&appdb, wallet);
             let store_read = persisted.add_store_dropped(&appdb, wallet);

@@ -971,6 +971,10 @@ pub(crate) struct SessionHub {
     /// Tests: holds the next event right after its wallet's check.
     #[cfg(test)]
     pub(crate) pause_event: Mutex<Option<(Arc<std::sync::Barrier>, Arc<std::sync::Barrier>)>>,
+    /// Tests: holds the next lock's fan-out before it reads the histories.
+    #[cfg(test)]
+    pub(crate) pause_fan_out:
+        Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
 }
 
 #[cfg(test)]
@@ -1303,6 +1307,8 @@ impl SessionHub {
             abandon_batches: Mutex::new(HashMap::new()),
             #[cfg(test)]
             pause_event: Mutex::new(None),
+            #[cfg(test)]
+            pause_fan_out: Mutex::new(None),
         }
     }
 
@@ -1417,6 +1423,13 @@ impl SessionHub {
         let n = Arc::clone(&self.rereads_running);
         n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         RereadRunning(n)
+    }
+
+    /// Tests: the balance rereads (and defeat resweeps) still running.
+    #[cfg(test)]
+    pub(crate) fn rereads_running(&self) -> usize {
+        self.rereads_running
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Tests: waits up to 10 s for the balance rereads the events applied
@@ -1668,6 +1681,11 @@ impl SessionHub {
     /// A verified InstantSend lock can reach a wallet without an event of
     /// its own (#828). A load replays its locks once the claims are ready.
     fn fan_out_lock(&self, lock: &InstantLock, unloaded: &HashSet<WalletId>, verified: bool) {
+        #[cfg(test)]
+        if let Some((reached, release)) = self.pause_fan_out.lock().unwrap().take() {
+            let _ = reached.send(());
+            let _ = release.recv_timeout(std::time::Duration::from_secs(20));
+        }
         let mut events = self.lock_events.lock().unwrap_or_else(|p| p.into_inner());
         if events.sealed {
             return;
@@ -3109,16 +3127,14 @@ impl SessionHub {
                             || h.txs.get(&record.txid).is_some_and(|e| e.is_abandoned()));
                     (stale, defeated)
                 });
-                if defeated {
-                    if let Some(run) = self.defeat_resweep.get() {
-                        run(id, record.txid);
+                if !defeated {
+                    if stale {
+                        if let Some(reread) = self.balance_reread.get() {
+                            reread(id);
+                        }
+                    } else if self.update_balance(id, balance, account_balances) {
+                        self.pump.mark_balances(id);
                     }
-                } else if stale {
-                    if let Some(reread) = self.balance_reread.get() {
-                        reread(id);
-                    }
-                } else if self.update_balance(id, balance, account_balances) {
-                    self.pump.mark_balances(id);
                 }
                 // First seen through its InstantSend lock: evidence. In
                 // the mempool: none (BL-76).
@@ -3132,6 +3148,11 @@ impl SessionHub {
                             "a detected record's lock names another transaction: not fanned out");
                     }
                 }
+                // Last: the fan-out marks what has no lock yet, so a resweep
+                // started before it could see its own unlock undone.
+                if defeated && let Some(run) = self.defeat_resweep.get() {
+                    run(id, record.txid);
+                }
             }
             WalletEvent::TransactionInstantLocked {
                 txid,
@@ -3144,17 +3165,17 @@ impl SessionHub {
                 if self.history.with_wallet(id, |h| h.set_instant_locked(txid)) {
                     self.pump.mark_history(id, Some(&[*txid]));
                 }
-                if defeated {
-                    if let Some(run) = self.defeat_resweep.get() {
-                        run(id, *txid);
-                    }
-                } else if self.update_balance(id, balance, account_balances) {
+                if !defeated && self.update_balance(id, balance, account_balances) {
                     self.pump.mark_balances(id);
                 }
                 self.note_seen(id, [*txid]);
                 self.lock_heard();
                 if instant_lock.txid == *txid {
                     self.fan_out_lock(instant_lock, &unloaded, false);
+                }
+                // Last, as for a detected record.
+                if defeated && let Some(run) = self.defeat_resweep.get() {
+                    run(id, *txid);
                 }
             }
             WalletEvent::TransactionsSwept {

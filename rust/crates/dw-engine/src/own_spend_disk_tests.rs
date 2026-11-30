@@ -6577,9 +6577,38 @@ fn abandoning_an_unlocked_payment_a_chainlock_beat_frees_its_other_coin_after_a_
     assert!(!held(&engine, &session, id).contains(&b), "B is not");
 }
 
+/// After a restart a beaten, abandoned payment's change stays out: not held,
+/// not listed by coin control, and the balance is `total`, what it was
+/// before the payment came back (#1561).
+fn change_stays_out_after_a_restart(
+    engine: &Engine,
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+    (change, total): (OutPoint, u64),
+    state: &str,
+) {
+    let held = coins(engine, session, id);
+    assert!(
+        held.iter().all(|(o, _)| *o != change),
+        "{state}: the change is held: {held:?}"
+    );
+    let filter = crate::CoinFilter {
+        include_locked: true,
+        ..Default::default()
+    };
+    let listed = engine.block_on(session.utxos(id, filter)).unwrap();
+    assert!(
+        listed.iter().all(|c| c.outpoint != change),
+        "{state}: coin control lists the change"
+    );
+    let b = balances(session, id);
+    assert_eq!(b.total, total, "{state}: the change is counted: {b:?}");
+}
+
 /// #170 case 14: the beaten payment, abandoned, comes back from a peer
 /// after a restart, first without its InstantSend lock, then with it. It
-/// stays abandoned and its change stays uncounted.
+/// stays abandoned and its change stays uncounted, after the next restart
+/// too (#1561).
 #[test]
 fn an_abandoned_payment_a_chainlock_beat_stays_abandoned_when_redelivered() {
     let (_dir, engine, session, id, paid) = wallet_funded_unmined();
@@ -6604,6 +6633,7 @@ fn an_abandoned_payment_a_chainlock_beat_stays_abandoned_when_redelivered() {
         .unwrap();
 
     let session = reopen(&engine, session);
+    let total = balances(&session, id).total;
     mempool(&engine, &session, id, &payment);
     assert!(abandoned(&engine, &session, id, payment.txid()));
     change_is_gone(&engine, &session, id, (&payment, change), "redelivered");
@@ -6615,6 +6645,266 @@ fn an_abandoned_payment_a_chainlock_beat_stays_abandoned_when_redelivered() {
         id,
         (&payment, change),
         "redelivered locked",
+    );
+
+    let session = reopen(&engine, session);
+    assert!(abandoned(&engine, &session, id, payment.txid()));
+    change_stays_out_after_a_restart(&engine, &session, id, (change, total), "a restart after");
+}
+
+/// #1561 with a store a build before it left: the beaten payment's
+/// abandon swept it, and no swept mark says so. After a restart a peer
+/// re-sends it with its lock: key-wallet records it and the store writes
+/// its record, change and lock back, which the hub does not hear (an older
+/// build's resweep could lose that race), so nothing sweeps it again.
+/// After the next restart the payment stays abandoned and its change stays
+/// out.
+#[test]
+fn an_abandoned_payment_a_chainlock_beat_stays_abandoned_after_a_restart_when_an_older_build_swept_it()
+ {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let (a, b) = (OutPoint::new(paid.txid(), 0), OutPoint::new(paid.txid(), 1));
+    let payment = send(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![a, b]),
+        COIN * 3 / 2,
+        false,
+    );
+    mempool(&engine, &session, id, &payment);
+    instant_lock(&engine, &session, id, &payment);
+    wait_stored(&session, id, &[payment.txid()]);
+    let change = change_of(&payment, &own_scripts(&engine, &session, id));
+    let unmark = |session: &Arc<NetworkSession>| {
+        let key = format!("abandon_defeat_swept:{}", payment.txid());
+        (session.live().unwrap().appdb)
+            .set_settings_durable(&id.to_string(), &[(key.as_str(), None)])
+            .unwrap();
+    };
+
+    let session = reopen(&engine, session);
+    let (session, _) = beaten_on_b(&engine, session, id, &paid);
+    engine
+        .block_on(session.abandon_transaction(id, payment.txid()))
+        .unwrap();
+    unmark(&session);
+
+    let session = reopen(&engine, session);
+    let total = balances(&session, id).total;
+    {
+        use platform_wallet::key_wallet_manager::WalletInterface;
+        let manager = session.manager().unwrap();
+        let tx = payment.clone();
+        engine.block_on(async move {
+            let wm = manager.wallet_manager_arc();
+            let mut wm = wm.write().await;
+            let lock = InstantLock {
+                txid: tx.txid(),
+                ..InstantLock::default()
+            };
+            assert!(
+                wm.process_mempool_transaction(&tx, Some(lock))
+                    .await
+                    .is_relevant
+            );
+        });
+    }
+    wait_stored(&session, id, &[payment.txid()]);
+    assert!(
+        coins(&engine, &session, id)
+            .iter()
+            .any(|(o, _)| *o == change),
+        "key-wallet holds the change again"
+    );
+    unmark(&session);
+
+    let session = reopen(&engine, session);
+    assert!(abandoned(&engine, &session, id, payment.txid()));
+    change_stays_out_after_a_restart(&engine, &session, id, (change, total), "a restart after");
+}
+
+/// #170 case 14: the beaten payment, abandoned, comes back from a peer
+/// after a restart and its resweep ends; then the network's verified
+/// InstantSend lock of it arrives. The lock does not count it again: it
+/// stays abandoned and its change uncounted, after the next restart too.
+#[test]
+fn an_abandoned_payment_a_chainlock_beat_stays_abandoned_when_a_verified_lock_follows_its_resweep()
+{
+    use dash_spv::EventHandler;
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let (a, b) = (OutPoint::new(paid.txid(), 0), OutPoint::new(paid.txid(), 1));
+    let payment = send(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![a, b]),
+        COIN * 3 / 2,
+        false,
+    );
+    mempool(&engine, &session, id, &payment);
+    instant_lock(&engine, &session, id, &payment);
+    wait_stored(&session, id, &[payment.txid()]);
+    let change = change_of(&payment, &own_scripts(&engine, &session, id));
+
+    let session = reopen(&engine, session);
+    let (session, _) = beaten_on_b(&engine, session, id, &paid);
+    engine
+        .block_on(session.abandon_transaction(id, payment.txid()))
+        .unwrap();
+
+    let session = reopen(&engine, session);
+    let total = balances(&session, id).total;
+    mempool(&engine, &session, id, &payment);
+    assert!(abandoned(&engine, &session, id, payment.txid()));
+    session
+        .hub
+        .on_sync_event(&dash_spv::SyncEvent::InstantLockReceived {
+            instant_lock: InstantLock {
+                txid: payment.txid(),
+                inputs: payment.input.iter().map(|i| i.previous_output).collect(),
+                ..InstantLock::default()
+            },
+            validated: true,
+        });
+    lock_reruns_done(&engine, &session);
+    session.hub.settle_rereads();
+    assert!(abandoned(&engine, &session, id, payment.txid()));
+    change_is_gone(&engine, &session, id, (&payment, change), "verified lock");
+
+    let session = reopen(&engine, session);
+    assert!(abandoned(&engine, &session, id, payment.txid()));
+    change_stays_out_after_a_restart(&engine, &session, id, (change, total), "a restart after");
+}
+
+/// #170 case 14 for one wallet event: the beaten payment, abandoned,
+/// comes back from a peer after a restart (`plain_first`: first without
+/// its lock), then with its lock, and the hub hears only the event `keep`
+/// picks. That event's lock fan-out is held until a resweep started before
+/// it has unlocked the payment again: the fan-out does not lock it again,
+/// so it stays abandoned and its change stays uncounted.
+fn lock_fans_out_after_a_resweep(
+    plain_first: bool,
+    redeliver: fn(
+        &mut platform_wallet::key_wallet_manager::WalletManager<platform_wallet::PlatformWalletInfo>,
+        Transaction,
+    ) -> futures_util::future::BoxFuture<'_, ()>,
+    keep: fn(&platform_wallet::key_wallet_manager::WalletEvent) -> bool,
+) {
+    use dash_spv::EventHandler;
+    use platform_wallet::changeset::PlatformWalletPersistence;
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let (a, b) = (OutPoint::new(paid.txid(), 0), OutPoint::new(paid.txid(), 1));
+    let payment = send(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![a, b]),
+        COIN * 3 / 2,
+        false,
+    );
+    mempool(&engine, &session, id, &payment);
+    instant_lock(&engine, &session, id, &payment);
+    wait_stored(&session, id, &[payment.txid()]);
+    let change = change_of(&payment, &own_scripts(&engine, &session, id));
+
+    let session = reopen(&engine, session);
+    let (session, _) = beaten_on_b(&engine, session, id, &paid);
+    engine
+        .block_on(session.abandon_transaction(id, payment.txid()))
+        .unwrap();
+
+    let session = reopen(&engine, session);
+    if plain_first {
+        mempool(&engine, &session, id, &payment);
+    }
+    let manager = session.manager().unwrap();
+    let tx = payment.clone();
+    let events: Vec<_> = engine.block_on(async move {
+        let wm = manager.wallet_manager_arc();
+        let mut wm = wm.write().await;
+        let mut rx = wm.subscribe_events();
+        redeliver(&mut wm, tx).await;
+        std::iter::from_fn(|| rx.try_recv().ok()).collect()
+    });
+    assert!(events.iter().any(keep), "{events:?}");
+    let (reached, at_fan_out) = std::sync::mpsc::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    *session.hub.pause_fan_out.lock().unwrap() = Some((reached, resume));
+    struct Release(std::sync::mpsc::Sender<()>);
+    impl Drop for Release {
+        fn drop(&mut self) {
+            let _ = self.0.send(());
+        }
+    }
+    std::thread::scope(|scope| {
+        let release = Release(release);
+        let heard = scope.spawn(|| {
+            for event in events.iter().filter(|e| keep(e)) {
+                session.hub.on_wallet_event(event);
+            }
+        });
+        at_fan_out
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the event reaches its lock's fan-out");
+        eventually(
+            "a resweep started before the fan-out unlocks the payment",
+            || {
+                session.hub.rereads_running() == 0
+                    || (session.hub.history.get(&id, &payment.txid()))
+                        .is_some_and(|e| e.abandoned && !e.instant_locked)
+            },
+        );
+        drop(release);
+        heard.join().unwrap();
+    });
+    session.hub.settle_rereads();
+    session.live().unwrap().persister.flush(id.0).unwrap();
+    assert!(abandoned(&engine, &session, id, payment.txid()));
+    change_is_gone(
+        &engine,
+        &session,
+        id,
+        (&payment, change),
+        "redelivered locked",
+    );
+}
+
+#[test]
+fn an_abandoned_payment_a_chainlock_beat_stays_abandoned_when_its_locked_record_fans_out_after_its_resweep()
+ {
+    use platform_wallet::key_wallet_manager::{WalletEvent, WalletInterface};
+    lock_fans_out_after_a_resweep(
+        false,
+        |wm, tx| {
+            Box::pin(async move {
+                let lock = InstantLock {
+                    txid: tx.txid(),
+                    ..InstantLock::default()
+                };
+                let _ = wm.process_mempool_transaction(&tx, Some(lock)).await;
+            })
+        },
+        |e| matches!(e, WalletEvent::TransactionDetected { .. }),
+    );
+}
+
+#[test]
+fn an_abandoned_payment_a_chainlock_beat_stays_abandoned_when_its_lock_fans_out_after_its_resweep()
+{
+    use platform_wallet::key_wallet_manager::{WalletEvent, WalletInterface};
+    lock_fans_out_after_a_resweep(
+        true,
+        |wm, tx| {
+            Box::pin(async move {
+                let lock = InstantLock {
+                    txid: tx.txid(),
+                    ..InstantLock::default()
+                };
+                wm.process_mempool_instant_send_lock(&tx, lock).await;
+            })
+        },
+        |e| matches!(e, WalletEvent::TransactionInstantLocked { .. }),
     );
 }
 
