@@ -132,6 +132,11 @@ export function Sheet({
       if (closable) onClose();
       return;
     }
+    // A held Enter (the passphrase's, say) does not dismiss the result that takes focus after it.
+    if (e.key === "Enter" && e.repeat && (e.target as Element).matches(RESULT_ACTION)) {
+      e.preventDefault();
+      return;
+    }
     // A sheet opened from inside this one handles its own Tab: React bubbles it here through the portal.
     if (e.key !== "Tab" || e.defaultPrevented || !panel.current || (e.target as Element).closest('[aria-modal="true"]') !== panel.current) return;
     const items = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(tabbable);
