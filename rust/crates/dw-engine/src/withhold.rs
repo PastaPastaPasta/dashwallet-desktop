@@ -253,7 +253,12 @@ impl SessionHub {
                 let mut kept = fork_kept_inputs(core, h, locks);
                 kept.extend(recordless_lock_inputs(core, h));
                 let unknown = h.fork_restores.rescan_start_for_unknown();
-                (withheld, kept, defeated_outputs(core, h), unknown)
+                (
+                    withheld,
+                    kept,
+                    defeated_outputs(core, h, histories),
+                    unknown,
+                )
             });
         let mut out: Exclusions = (withheld.into_iter())
             .map(|o| (o, ExclusionReason::PendingUnproven))
@@ -313,11 +318,13 @@ impl SessionHub {
                             || !h.restored_fork_inputs.is_empty()
                             || h.fork_restores.holding()
                             || !h.lock_inputs.is_empty()
-                            || (h.defeats.keys()).any(|t| {
-                                (h.txs.get(t)).is_some_and(|e| {
-                                    e.context.block_info().is_none() && !e.is_abandoned()
+                            || (histories.values())
+                                .flat_map(|o| o.defeats.keys())
+                                .any(|t| {
+                                    (h.txs.get(t)).is_some_and(|e| {
+                                        e.context.block_info().is_none() && !e.is_abandoned()
+                                    })
                                 })
-                            })
                             || (h.txs.iter()).any(|(t, e)| {
                                 withholding_candidate(e) && spends_known_coin(h, t, e)
                             })
@@ -619,41 +626,46 @@ fn recordless_lock_inputs(core: &ManagedWalletInfo, h: &WalletHistory) -> BTreeS
         .collect()
 }
 
-/// The coins of `core` that an unmined payment of
+/// The coins of `core` that an unmined payment of a loaded wallet's
 /// [`WalletHistory::defeats`] pays, and those of every unmined transaction
-/// built on one: a ChainLocked block spends the payment's input, so no lock
-/// makes it confirm (DIP-10, #1567). key-wallet can hold such a payment
-/// again whether or not its abandon's sweep ended (a cut abandon, or a
-/// store that gave back what an older build's sweep took). Nothing is
-/// swept, marked or freed here: the payment in a block, or its defeat
-/// voided or cleared, brings them back at the next read.
-fn defeated_outputs(core: &ManagedWalletInfo, h: &WalletHistory) -> BTreeSet<OutPoint> {
-    if h.defeats.is_empty() {
-        return BTreeSet::new();
-    }
+/// of `h` or `core` built on one: a ChainLocked block spends the payment's
+/// input, so no lock makes it confirm (DIP-10, #1567). key-wallet can hold
+/// such a payment again whether or not its abandon's sweep ended (a cut
+/// abandon, or a store that gave back what an older build's sweep took).
+/// Nothing is swept, marked or freed here: the payment in a block, or its
+/// defeat voided or cleared, brings them back at the next read.
+fn defeated_outputs(
+    core: &ManagedWalletInfo,
+    h: &WalletHistory,
+    histories: &HashMap<WalletId, WalletHistory>,
+) -> BTreeSet<OutPoint> {
     let accounts = core.accounts.all_accounts();
-    let records = || {
-        (accounts.iter())
-            .flat_map(|a| a.transactions().iter())
-            .map(|(t, r)| (t, &r.context, &r.transaction))
+    let mined = |t: &Txid| {
+        (histories.values())
+            .any(|h| (h.txs.get(t)).is_some_and(|e| e.context.block_info().is_some()))
+            || (accounts.iter()).any(|a| {
+                (a.transactions().get(t)).is_some_and(|r| r.context.block_info().is_some())
+            })
     };
-    let entries = (h.txs.iter()).map(|(t, e)| (t, &e.context, &e.tx));
-    let mined: HashSet<Txid> = (records().chain(entries.clone()))
-        .filter(|(_, context, _)| context.block_info().is_some())
-        .map(|(t, _, _)| *t)
-        .collect();
-    let mut dead: HashSet<Txid> = (h.defeats.keys())
-        .filter(|t| !mined.contains(*t))
+    let mut dead: HashSet<Txid> = (histories.values())
+        .flat_map(|h| h.defeats.keys())
+        .filter(|t| !mined(t))
         .copied()
         .collect();
     if dead.is_empty() {
         return BTreeSet::new();
     }
+    let records = (accounts.iter())
+        .flat_map(|a| a.transactions().iter())
+        .map(|(t, r)| (t, &r.transaction));
     let mut children: HashMap<Txid, HashSet<Txid>> = HashMap::new();
-    for (t, _, tx) in records().chain(entries) {
-        if !mined.contains(t) {
+    for (t, tx) in records.chain(h.txs.iter().map(|(t, e)| (t, &e.tx))) {
+        if !mined(t) {
             for i in &tx.input {
-                children.entry(i.previous_output.txid).or_default().insert(*t);
+                children
+                    .entry(i.previous_output.txid)
+                    .or_default()
+                    .insert(*t);
             }
         }
     }

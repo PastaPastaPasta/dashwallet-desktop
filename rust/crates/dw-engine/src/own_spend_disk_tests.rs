@@ -3198,6 +3198,22 @@ fn an_override_abandon_cut_before_its_sweep_ends_with_the_next() {
     assert!(row.2, "shown InstantSend-locked: {row:?}");
     assert!(abandoned(&engine, &session, id, child.txid()), "the child");
     assert!(!held(&engine, &session, id).contains(&child_change));
+    // Inert, but no lock makes the beaten payment confirm: its change is
+    // neither listed nor offered (#1567).
+    let change = child.input[0].previous_output;
+    let filter = crate::CoinFilter {
+        include_locked: true,
+        ..Default::default()
+    };
+    let listed = engine.block_on(session.utxos(id, filter)).unwrap();
+    assert!(
+        listed.iter().all(|c| c.outpoint != change),
+        "the payment's change is listed"
+    );
+    assert!(
+        !spendable_for(&engine, &session, id, change, COIN / 10),
+        "the payment's change is offered"
+    );
     header_chain(&session, &[(TIP + 1, won)]);
     start_spv(&engine, &session);
     let state = "the cut abandon's replay";
@@ -6738,24 +6754,36 @@ enum OlderSweep {
 
 /// #1561 with a store a build before it left, the payment's inputs as
 /// `older` says and no swept mark: after a restart a peer re-sends the
-/// payment with its lock and the store writes its record, change and lock
-/// back, which the hub does not hear. After the next restart its change
-/// is neither listed, offered nor counted (#1567).
-fn older_build_sweep_left_no_attribution(older: OlderSweep) {
-    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
-    let (a, b) = (OutPoint::new(paid.txid(), 0), OutPoint::new(paid.txid(), 1));
-    let payment = send(
-        &engine,
-        &session,
-        id,
-        CoinSource::Outpoints(vec![a, b]),
-        COIN * 3 / 2,
-        false,
-    );
-    mempool(&engine, &session, id, &payment);
-    instant_lock(&engine, &session, id, &payment);
-    wait_stored(&session, id, &[payment.txid()]);
-    let change = change_of(&payment, &own_scripts(&engine, &session, id));
+/// payment with its lock (and, `with_child`, its unlocked child built on
+/// its change, which the abandon took too, with a lock of its own) and the
+/// store writes them back, which the hub does not hear. After the next
+/// restart the change of the last of them is neither listed, offered nor
+/// counted (#1567).
+fn older_build_sweep_left_no_attribution(older: OlderSweep, with_child: bool) {
+    let (_dir, engine, session, id, paid, payment, child) = match with_child {
+        true => {
+            let (dir, engine, session, id, paid, payment, child) = payment_and_child(false);
+            (dir, engine, session, id, paid, payment, Some(child))
+        }
+        false => {
+            let (dir, engine, session, id, paid) = wallet_funded_unmined();
+            let (a, b) = (OutPoint::new(paid.txid(), 0), OutPoint::new(paid.txid(), 1));
+            let payment = send(
+                &engine,
+                &session,
+                id,
+                CoinSource::Outpoints(vec![a, b]),
+                COIN * 3 / 2,
+                false,
+            );
+            mempool(&engine, &session, id, &payment);
+            instant_lock(&engine, &session, id, &payment);
+            wait_stored(&session, id, &[payment.txid()]);
+            (dir, engine, session, id, paid, payment, None)
+        }
+    };
+    let own = own_scripts(&engine, &session, id);
+    let change = change_of(child.as_ref().unwrap_or(&payment), &own);
     let unmark = |session: &Arc<NetworkSession>| {
         let key = format!("abandon_defeat_swept:{}", payment.txid());
         (session.live().unwrap().appdb)
@@ -6809,31 +6837,41 @@ fn older_build_sweep_left_no_attribution(older: OlderSweep) {
 
     let session = reopen(&engine, session);
     let total = balances(&session, id).total;
+    let back: Vec<Transaction> = std::iter::once(payment.clone()).chain(child).collect();
     {
         use platform_wallet::key_wallet_manager::WalletInterface;
         let manager = session.manager().unwrap();
-        let tx = payment.clone();
+        let back = back.clone();
         engine.block_on(async move {
             let wm = manager.wallet_manager_arc();
             let mut wm = wm.write().await;
-            let lock = InstantLock {
-                txid: tx.txid(),
-                ..InstantLock::default()
-            };
-            assert!(
-                wm.process_mempool_transaction(&tx, Some(lock))
-                    .await
-                    .is_relevant
-            );
+            for tx in &back {
+                let lock = InstantLock {
+                    txid: tx.txid(),
+                    ..InstantLock::default()
+                };
+                assert!(
+                    wm.process_mempool_transaction(tx, Some(lock))
+                        .await
+                        .is_relevant
+                );
+            }
         });
     }
-    wait_stored(&session, id, &[payment.txid()]);
+    wait_stored(
+        &session,
+        id,
+        &back.iter().map(|t| t.txid()).collect::<Vec<_>>(),
+    );
     unmark(&session);
 
     let session = reopen(&engine, session);
-    let state = format!("{older:?}: a restart after");
+    let state = format!("{older:?}, child {with_child}: a restart after");
     assert!(
-        (session.hub.history.read_wallet(&id, |h| h.defeats.contains_key(&payment.txid()))),
+        (session
+            .hub
+            .history
+            .read_wallet(&id, |h| h.defeats.contains_key(&payment.txid()))),
         "{state}: the defeat is gone"
     );
     let filter = crate::CoinFilter {
@@ -6848,19 +6886,24 @@ fn older_build_sweep_left_no_attribution(older: OlderSweep) {
     let b = balances(&session, id);
     assert_eq!(b.total, total, "{state}: the change is counted: {b:?}");
     assert!(
-        !spendable_for(&engine, &session, id, change, COIN / 4),
+        !spendable_for(&engine, &session, id, change, COIN / 10),
         "{state}: the change is offered"
     );
 }
 
 #[test]
 fn a_chainlock_beaten_payment_an_older_build_swept_with_no_record_keeps_its_change_out() {
-    older_build_sweep_left_no_attribution(OlderSweep::Recordless);
+    older_build_sweep_left_no_attribution(OlderSweep::Recordless, false);
 }
 
 #[test]
 fn a_chainlock_beaten_payment_whose_swept_placeholders_were_collected_keeps_its_change_out() {
-    older_build_sweep_left_no_attribution(OlderSweep::Collected);
+    older_build_sweep_left_no_attribution(OlderSweep::Collected, false);
+}
+
+#[test]
+fn a_locked_child_of_a_chainlock_beaten_payment_an_older_build_swept_keeps_its_change_out() {
+    older_build_sweep_left_no_attribution(OlderSweep::Recordless, true);
 }
 
 /// #170 case 14: the beaten payment, abandoned, comes back from a peer
