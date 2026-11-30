@@ -339,6 +339,48 @@ where
     store.save_activity(id, &entry).unwrap();
 }
 
+/// Dispatch recovery keeps only the amount and fee in app.sqlite. The
+/// Activity row in shielded storage retains the recipient and memo, and the
+/// staging setting is removed once the journal settles the artifact.
+#[test]
+fn dispatch_recovery_does_not_persist_recipient_or_memo() {
+    let h = Hooked::new();
+    let st_hash = [0x5a; 32];
+    let entry = ShieldedActivityEntry {
+        id: [0x5b; 32],
+        kind: ShieldedActivityKind::Sent,
+        direction: ShieldedDirection::Out,
+        amount: 123,
+        fee: Some(7),
+        counterparty: Some(b"zs1fixture-recipient".to_vec()),
+        memo: Some(b"fixture memo".to_vec()),
+        block_height: None,
+        status: ShieldedActivityStatus::Pending,
+        created_at_ms: 0,
+        min_note_position: None,
+        note_cmxs: Vec::new(),
+        spent_nullifiers: Vec::new(),
+    };
+    h.f.engine
+        .block_on(pool::record_dispatch_activity(
+            &h.f.session,
+            h.f.wallet,
+            st_hash,
+            entry,
+        ))
+        .unwrap();
+    let key = pool::dispatch_activity_key(st_hash);
+    let stored = h.setting(key.clone()).expect("staging record");
+    assert_eq!(stored, r#"{"amount":123,"fee":7}"#);
+
+    h.f.engine.block_on(pool::clear_dispatch_activity(
+        &h.f.session,
+        h.f.wallet,
+        st_hash,
+    ));
+    assert_eq!(h.setting(key), None, "settlement removes staging data");
+}
+
 /// The nullifiers spend `n` taking the notes at `positions` publishes: a
 /// one-note spend is padded to two actions.
 fn published(positions: &[u64]) -> Vec<[u8; 32]> {

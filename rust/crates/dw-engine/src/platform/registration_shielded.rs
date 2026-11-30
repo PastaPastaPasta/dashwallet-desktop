@@ -296,6 +296,9 @@ pub(crate) async fn confirm_create(
     let settled = (session.leases)
         .settle_shielded_artifact(wallet, st_hash, ArtifactStatus::NotExecuted, None, false)
         .await;
+    if matches!(&settled, Ok(ArtifactSettled::Settled)) {
+        super::shielded_pool::clear_dispatch_activity(session, wallet, st_hash).await;
+    }
     if let Err(e) = settled {
         tracing::warn!(wallet_id = %wallet, error = %e, "a refused create's artifact was not settled");
     }
@@ -857,6 +860,9 @@ async fn settle_registered(
         let settled = (session.leases)
             .settle_shielded_artifact(wallet, hash, unresolved, None, false)
             .await;
+        if matches!(&settled, Ok(ArtifactSettled::Settled)) {
+            super::shielded_pool::clear_dispatch_activity(session, wallet, hash).await;
+        }
         if !matches!(settled, Ok(ArtifactSettled::Settled)) {
             tracing::warn!(?settled, "a spent Shielded-funded create was not settled");
             return false;
@@ -1165,6 +1171,9 @@ pub(crate) async fn settle_proved(
     let settled = (session.leases)
         .settle_shielded_artifact(wallet, st_hash, status, None, acked)
         .await;
+    if matches!(&settled, Ok(ArtifactSettled::Settled)) {
+        super::shielded_pool::clear_dispatch_activity(session, wallet, st_hash).await;
+    }
     let written = matches!(settled, Ok(ArtifactSettled::Settled));
     if !written {
         tracing::warn!(?settled, "a Shielded-funded create's proof was not settled");

@@ -283,6 +283,9 @@ impl NetworkSession {
         let settled = (self.leases)
             .settle_shielded_artifact(wallet, st_hash, unsent, None, false)
             .await;
+        if matches!(&settled, Ok(dw_appdb::dispatch::ArtifactSettled::Settled)) {
+            super::shielded_pool::clear_dispatch_activity(self, wallet, st_hash).await;
+        }
         if let Err(e) = settled {
             tracing::warn!(wallet_id = %wallet, error = %e, "a refused payout spend's artifact was not settled");
         }

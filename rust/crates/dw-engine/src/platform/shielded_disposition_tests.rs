@@ -2599,6 +2599,61 @@ fn a_malformed_archived_import_does_not_refuse_a_new_dispatch() {
     assert_eq!(spend_freed_notes(&engine, &session, wallet, &spend), Ok(()));
 }
 
+/// A corrupt archived artifact is outside the live settlement read. A
+/// confirmed unarchived artifact still settles its journal outcome.
+#[test]
+fn a_malformed_archived_artifact_does_not_block_unrelated_settlement() {
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine_at(dir.path());
+    let (session, wallet, spend) = launch_with_import(&engine);
+    let archived = [0x48u8; 32];
+    let journal = session
+        .data_dir()
+        .join(dw_appdb::dispatch::DISPATCH_DB_FILE);
+    assert_eq!(
+        rusqlite::Connection::open(&journal)
+            .unwrap()
+            .execute(
+                "INSERT INTO shielded_artifact (wallet, activity, origin, st_hash, status, at)
+                 SELECT wallet, ?3, origin, ?3, 'archived', at
+                 FROM shielded_artifact WHERE wallet = ?1 AND activity = ?2",
+                rusqlite::params![&wallet.0[..], &spend.activity_id[..], &archived[..]],
+            )
+            .unwrap(),
+        1
+    );
+    damage_artifact_read(&journal, wallet, archived, true);
+
+    let (s, m, r) = (
+        Arc::clone(&session),
+        session.manager().unwrap(),
+        spend.clone(),
+    );
+    engine.block_on(async move {
+        let coordinator = pool::coordinator(&s, &m, None).await.unwrap();
+        {
+            let mut store = coordinator.store().write().await;
+            for nullifier in &r.nullifiers {
+                store.clear_pending(subwallet(wallet), nullifier).unwrap();
+            }
+            store
+                .clear_redrive(subwallet(wallet), &r.activity_id)
+                .unwrap();
+            history_row(
+                &mut *store,
+                subwallet(wallet),
+                &r,
+                ShieldedActivityStatus::Confirmed,
+            );
+        }
+        pool::settle_outcomes(&s, &coordinator, wallet).await;
+    });
+    assert_eq!(
+        settlement(&engine, &session, wallet, 1).0,
+        ArtifactStatus::Executed
+    );
+}
+
 /// #931: the wait ends with the mark. An imported spend's pending row
 /// with nothing of it held refuses a spend of its notes, as does its
 /// unknown row; once a pass writes the mark, the same spend is accepted.

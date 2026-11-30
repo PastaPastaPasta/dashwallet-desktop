@@ -5381,10 +5381,10 @@ fn the_facade_shows_the_mobile_wallets_address_for_the_abandon_wallet() {
     assert_eq!(address.account, 0);
 }
 
-/// The shipped switch is on for testnet only: mainnet, devnet and regtest
-/// stay off until their funds review.
+/// The shipped switch is on for mainnet and testnet. Devnet and regtest stay
+/// off because they are not release networks.
 #[test]
-fn the_shipped_switch_is_on_for_testnet_only() {
+fn the_shipped_switch_is_on_for_mainnet_and_testnet() {
     for network in [
         Network::Mainnet,
         Network::Testnet,
@@ -5393,14 +5393,13 @@ fn the_shipped_switch_is_on_for_testnet_only() {
     ] {
         assert_eq!(
             pool::release_keyset_spends(network),
-            network == Network::Testnet,
+            matches!(network, Network::Mainnet | Network::Testnet),
             "{network:?}"
         );
     }
 }
 
-/// Shielded spends stay off until their funds review: the shipped switch,
-/// [`pool::release_keyset_spends`], is off on every network but testnet
+/// The test override can still disable Shielded spends on mainnet and testnet
 /// (read by `tests/shielded_spends_off.rs`). With the switch off, through
 /// the real library the sync read says so and a send and an unshield to Core are
 /// `platform.unavailable` before the grant is redeemed; forced on, the sync
@@ -5408,7 +5407,7 @@ fn the_shipped_switch_is_on_for_testnet_only() {
 /// gates. On mainnet an unshield to a Platform address keeps its own
 /// refusal, before it.
 #[test]
-fn shielded_spends_are_off_until_their_funds_review() {
+fn shielded_spends_respect_the_runtime_disable_override() {
     use super::journal_tests::{ABANDON_12, Recorder, engine};
     use super::topup_tests::options;
     const CREDITS: u64 = 1_000_000;
@@ -5436,7 +5435,7 @@ fn shielded_spends_are_off_until_their_funds_review() {
                 Ok(lib.keyset_spends())
             }))
             .unwrap();
-        assert!(!switch, "{network:?}");
+        assert!(!switch, "{network:?} forced off");
         let info = engine.block_on(dp.shielded_sync_info()).unwrap();
         assert!(!info.spends_available, "{network:?}");
         let refusals = |forced: Option<bool>| {

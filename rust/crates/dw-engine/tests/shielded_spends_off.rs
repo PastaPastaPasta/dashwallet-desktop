@@ -1,9 +1,6 @@
-//! The shipped engine spends from Shielded on testnet only: built as the app
-//! links it (not `cfg(test)`, so with no test override of the switch),
-//! mainnet's, regtest's and devnet's status and sync read report `spends_available`
-//! false, and their receive address, spend quotes and a Shielded-funded
-//! registration's quote and start are refused, while testnet reports spends
-//! available and issues the receive address.
+//! The shipped engine spends from Shielded on mainnet and testnet. Devnet and
+//! regtest remain disabled. This is built as the app links it, without the
+//! test-only switch override.
 
 use std::sync::Arc;
 
@@ -49,7 +46,7 @@ fn opts() -> SessionOptions {
 }
 
 #[test]
-fn shielded_spends_are_off_on_mainnet_until_their_funds_review() {
+fn shielded_spends_are_on_for_mainnet_and_testnet() {
     for network in [
         DashNetwork::Mainnet,
         DashNetwork::Testnet,
@@ -74,7 +71,7 @@ fn shielded_spends_are_off_on_mainnet_until_their_funds_review() {
             ))
             .unwrap();
         let dp = session.dashpay(wallet);
-        let on = network == DashNetwork::Testnet;
+        let on = matches!(network, DashNetwork::Mainnet | DashNetwork::Testnet);
         let info = engine.block_on(dp.shielded_sync_info()).unwrap();
         assert_eq!(info.spends_available, on, "{network:?}: sync read");
         let status = engine.block_on(dp.shielded_status()).unwrap();

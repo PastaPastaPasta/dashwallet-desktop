@@ -3343,6 +3343,7 @@ async fn release_orphaned_dispatches(
             .await
         {
             Ok(ArtifactSettled::Settled) => {
+                clear_dispatch_activity(session, c.wallet, c.st_hash).await;
                 released.insert(c.wallet.0);
             }
             Ok(ArtifactSettled::Absent | ArtifactSettled::Unclassified) => {}
@@ -3503,6 +3504,9 @@ impl EngineDispatch {
                 false,
             )
             .await;
+        if matches!(settled, Ok(ArtifactSettled::Settled)) {
+            clear_dispatch_activity(session, wallet, st_hash).await;
+        }
         if !matches!(settled, Ok(ArtifactSettled::Settled)) {
             tracing::error!(
                 wallet_id = %wallet,
@@ -4052,11 +4056,12 @@ pub(crate) async fn sync_info(pw: &PwLib) -> ShieldedSyncInfo {
     info
 }
 
-/// Whether this build spends from the pool's key set on `network`: on
-/// testnet only; mainnet stays off until a mainnet funds ruling.
+/// Whether this build spends from the pool's key set on `network`.
+/// Mainnet and testnet use the reviewed pool implementation. Devnet and
+/// regtest remain disabled in shipped builds.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn release_keyset_spends(network: Network) -> bool {
-    network == Network::Testnet
+    matches!(network, Network::Mainnet | Network::Testnet)
 }
 
 /// [`session_keyset_spends`] for the wallet's Platform handle: the
@@ -4070,7 +4075,7 @@ pub(crate) fn keyset_spends(pw: &PwLib) -> bool {
 /// The one switch for spends from the pool's key set. Every reading goes
 /// through it, including the refusals [`on_pool_keyset`] makes before any
 /// pool opens. A shipped build answers [`release_keyset_spends`] for the
-/// session's network: on for testnet only. A test's session answers on
+/// session's network: on for mainnet and testnet. A test's session answers on
 /// unless it turns them off ([`force_keyset_spends`], `keyset_spends_off`).
 pub(crate) fn session_keyset_spends(session: &NetworkSession) -> bool {
     #[cfg(test)]
@@ -4998,7 +5003,9 @@ pub(crate) async fn settle_outcomes(
     if !session.leases.journal_ready() {
         return;
     }
-    let artifacts = match session.leases.shielded_artifacts(wallet).await {
+    // Archived rows are terminal and cannot affect a live spend. Reading them
+    // here made one corrupt archive abort settlement for every other artifact.
+    let artifacts = match session.leases.unarchived_shielded_artifacts(wallet).await {
         Ok(artifacts) => artifacts,
         Err(e) => {
             tracing::warn!(wallet_id = %wallet, error = %e, "the shielded artifacts could not be read");
@@ -5043,13 +5050,17 @@ pub(crate) async fn settle_outcomes(
         let settled = (session.leases)
             .settle_shielded_artifact(wallet, st_hash, status, disposition, false)
             .await;
-        if let Err(e) = settled {
-            tracing::warn!(
+        match settled {
+            Ok(dw_appdb::dispatch::ArtifactSettled::Settled) => {
+                clear_dispatch_activity(session, wallet, st_hash).await;
+            }
+            Err(e) => tracing::warn!(
                 wallet_id = %wallet,
                 transition = %hex::encode(st_hash),
                 error = %e,
                 "a shielded spend's outcome was not written to the journal"
-            );
+            ),
+            Ok(_) => {}
         }
     }
 }
@@ -5337,15 +5348,13 @@ fn dispatched_history_candidate(artifact: &dw_appdb::dispatch::ShieldedArtifact)
 struct DispatchActivity {
     amount: u64,
     fee: Option<u64>,
-    counterparty: Option<Vec<u8>>,
-    memo: Option<Vec<u8>>,
 }
 
-fn dispatch_activity_key(st_hash: [u8; 32]) -> String {
+pub(super) fn dispatch_activity_key(st_hash: [u8; 32]) -> String {
     format!("shielded_dispatch_activity/{}", hex::encode(st_hash))
 }
 
-async fn record_dispatch_activity(
+pub(super) async fn record_dispatch_activity(
     session: &NetworkSession,
     wallet: WalletId,
     st_hash: [u8; 32],
@@ -5354,8 +5363,6 @@ async fn record_dispatch_activity(
     let details = DispatchActivity {
         amount: entry.amount,
         fee: entry.fee,
-        counterparty: entry.counterparty,
-        memo: entry.memo,
     };
     let value = serde_json::to_string(&details).map_err(|e| e.to_string())?;
     let key = dispatch_activity_key(st_hash);
@@ -5364,6 +5371,25 @@ async fn record_dispatch_activity(
         .appdb_op(move |db| db.set_setting_durable(&scope, &key, Some(&value)))
         .await
         .map_err(|e| format!("the shielded activity could not be recorded: {e}"))
+}
+
+/// The settings row is a crash-recovery staging record. Once the dispatch
+/// journal has settled the artifact, the Activity row in shielded storage is
+/// the durable display record and this app.sqlite entry is removed.
+pub(super) async fn clear_dispatch_activity(
+    session: &NetworkSession,
+    wallet: WalletId,
+    st_hash: [u8; 32],
+) {
+    let scope = dw_appdb::local_scope(&wallet.to_string());
+    let key = dispatch_activity_key(st_hash);
+    if let Err(e) = session
+        .appdb_op(move |db| db.set_setting_durable(&scope, &key, None))
+        .await
+    {
+        tracing::warn!(wallet_id = %wallet, transition = %hex::encode(st_hash), error = %e,
+            "the settled shielded activity staging record could not be removed");
+    }
 }
 
 async fn dispatch_activity(
@@ -5442,8 +5468,6 @@ fn keep_dispatched_row<S: ShieldedStore>(
     if let Some(details) = details {
         row.amount = details.amount;
         row.fee = details.fee;
-        row.counterparty = details.counterparty;
-        row.memo = details.memo;
         if let Some(record) = store.pending_redrives(subwallet)?.into_iter().find(|r| {
             r.activity_id == artifact.activity
                 && Some(transition_hash(&r.st_bytes)) == artifact.st_hash
