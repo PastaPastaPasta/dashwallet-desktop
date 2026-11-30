@@ -5,7 +5,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { WalletSummary } from "../../api/generated/WalletSummary";
-import { keys, useBackend, useDashPayShell, useUsernameInRequests, useWallets } from "../../api/queries";
+import { keys, useBackend, useUsernameInRequests, useWallets } from "../../api/queries";
 import { changingUsernameInRequests } from "../../api/username";
 import { useUi } from "../../app/ui";
 import { useContactPictures, useSetContactPictures } from "../../dashpay/profileQueries";
@@ -73,7 +73,6 @@ function UsernameInRequests({ wallet }: { wallet: WalletSummary }) {
   const backend = useBackend();
   const client = useQueryClient();
   const setting = useUsernameInRequests(wallet.walletId);
-  const dashpay = useDashPayShell(wallet.walletId);
   /** The box as clicked, until the engine has answered (U-04 D36). */
   const [turning, setTurning] = useState<boolean | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -119,7 +118,7 @@ function UsernameInRequests({ wallet }: { wallet: WalletSummary }) {
         />
         {t("settings.privacy.usernameInRequests")}
       </label>
-      <Hint id={hint}>{t("settings.privacy.usernameInRequestsHint", { wallet: walletDisplayName(wallet.name, dashpay.main?.mainName) })}</Hint>
+      <Hint id={hint}>{t("settings.privacy.usernameInRequestsHint", { wallet: walletDisplayName(wallet) })}</Hint>
       <Problem text={problem} testId="settings-username-problem" />
     </>
   );

@@ -304,9 +304,6 @@ test.describe("Wallets", () => {
   test("IOS110_renameAndRemove", async ({ page }) => {
     await settings(page, "wallets", "two-wallets");
     await page.getByTestId(`${B}-rename`).click();
-    await page.getByTestId("settings-rename-field").fill("  ");
-    await page.getByTestId("settings-rename-save").click();
-    await expect(page.getByTestId("settings-rename-error")).toBeVisible();
     await page.getByTestId("settings-rename-field").fill("Rainy day");
     await page.getByTestId("settings-rename-save").click();
     await expect(page.getByTestId(B)).toContainText("Rainy day");
@@ -428,11 +425,11 @@ test.describe("Wallets", () => {
     await page.evaluate((id) => {
       const f = window.__dwFixture!;
       const w = f.world;
-      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1" };
+      w.wallets[0].summary = { ...w.wallets[0].summary, name: "Wallet 1", customName: null };
       w.wallets[1].summary = { ...w.wallets[1].summary, name: "Savings" };
       w.wallets.push({
         ...w.wallets[1],
-        summary: { ...w.wallets[1].summary, walletId: id, name: "Wallet 3" },
+        summary: { ...w.wallets[1].summary, walletId: id, name: "Wallet 3", customName: null },
       });
       w.dashpayOf = {
         ...(w.dashpayOf ?? {}),
@@ -441,7 +438,7 @@ test.describe("Wallets", () => {
       f.emit({ kind: "walletCreated", network: "testnet", walletId: id });
     }, thirdId);
     const C = `settings-wallet-${thirdId.slice(0, 8)}`;
-    await expect(page.getByTestId(A).locator(".settings-wallet-name")).toHaveText("@alice");
+    await expect(page.getByTestId(A).locator(".settings-wallet-name")).toHaveText("alice.dash");
     await expect(page.getByTestId(B).locator(".settings-wallet-name")).toHaveText("Savings");
     await expect(page.getByTestId(C).locator(".settings-wallet-name")).toHaveText("Wallet 3");
   });

@@ -512,6 +512,7 @@ struct World {
     locks: Vec<LockInfo>,
     identities: Vec<(u32, String)>,
     names: Vec<(String, String)>,
+    identity_balance: u64,
     /// Platform's profile documents, one per identity.
     profiles: BTreeMap<String, ProfileRecord>,
     /// `register_name` fails with this (MJ-1).
@@ -1148,7 +1149,7 @@ impl RegistrationLib for Fake {
     }
 
     async fn credit_balance(&self, _: &str) -> Result<Option<u64>, PlatformError> {
-        Ok(Some(0))
+        Ok(Some(self.w().identity_balance))
     }
 
     fn network(&self) -> DashNetwork {
@@ -2534,6 +2535,68 @@ fn an_existing_identity_registers_only_its_name() {
     assert_eq!((phase(&row), row.identity_index), (Phase::Done, Some(3)));
     assert_eq!(lib.w().funds, 0);
     assert_eq!(lib.w().names, [(id, PLAIN.to_string())]);
+}
+
+#[test]
+fn an_existing_identity_registration_budgets_both_names_before_writing() {
+    let f = fixture(false);
+    let lib = f.fake();
+    let id = flow::b58(&dpp::prelude::Identifier::from([7u8; 32]));
+    lib.w().identities.push((3, id.clone()));
+    let mut req = request(CONTESTED);
+    req.funding = RegistrationFunding::ExistingIdentity {
+        identity: id.clone(),
+    };
+    req.temporary_label = Some(PLAIN.into());
+    lib.w().identity_balance = NAME_CREDITS;
+    assert_eq!(
+        f.engine
+            .block_on(registration::quote(&*lib, &req))
+            .unwrap_err()
+            .code(),
+        "platform.insufficient_credits"
+    );
+    lib.w().identity_balance = 2 * NAME_CREDITS;
+    let quote = f.engine.block_on(registration::quote(&*lib, &req)).unwrap();
+    assert_eq!(
+        (quote.grant.max_duffs, quote.grant.max_credits),
+        (0, 2 * NAME_CREDITS)
+    );
+    let start = |max_duffs, max_credits| {
+        f.engine.block_on(registration::start(
+            &f.session,
+            f.wallet,
+            Arc::clone(&lib),
+            req.clone(),
+            f.grant(max_duffs, max_credits, Credential::None),
+        ))
+    };
+    assert_eq!(
+        start(1, 2 * NAME_CREDITS).unwrap_err().code(),
+        "platform.grant_invalid"
+    );
+    assert_eq!(
+        start(0, NAME_CREDITS).unwrap_err().code(),
+        "platform.grant_exceeded"
+    );
+    assert!(f.rows().is_empty());
+
+    let draft = start(0, quote.grant.max_credits).unwrap();
+    f.settle(draft.parse().unwrap());
+    let row = f.row(draft.parse().unwrap());
+    assert_eq!(row.temporary_name_outcome.as_deref(), Some("registered"));
+    let resume = f
+        .engine
+        .block_on(registration::resume_grant(
+            &f.session, f.wallet, &*lib, &draft,
+        ))
+        .unwrap();
+    assert_eq!((resume.max_duffs, resume.max_credits), (0, 0));
+    assert_eq!(lib.counts(), (0, 0));
+    assert_eq!(
+        lib.w().names,
+        [(id.clone(), CONTESTED.to_owned()), (id, PLAIN.to_owned())]
+    );
 }
 
 /// A `KeysPrepared` row at `index` whose lock the library tracks already:

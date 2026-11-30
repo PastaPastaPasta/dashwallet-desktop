@@ -102,7 +102,7 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
       return [keys.lockReconcile, profileKeys.stuckTopUpsAll];
     // The shell's chip, bell and Contacts badge (the DashPay screens come with their tasks).
     case "dashPayNews":
-      return [keys.dashpayAll];
+      return [keys.dashpayAll, keys.wallets];
     // A contact's username lands after the first history read, and a restored send is
     // attributed after the library's DashPay pass (DP3-02 D5); a main name change moves the
     // receive reads' `user=` (DP3-03).

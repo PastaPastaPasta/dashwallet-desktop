@@ -78,7 +78,10 @@ impl GiftCardResponse {
 impl Ctx {
     pub fn new(staging: bool) -> Result<Self, AppError> {
         let base_str = if staging { STAGING } else { PRODUCTION };
-        let base = Url::parse(base_str).expect("fixed CTX URL");
+        Self::at(Url::parse(base_str).expect("fixed CTX URL"))
+    }
+
+    pub(super) fn at(base: Url) -> Result<Self, AppError> {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
