@@ -1,3 +1,3 @@
 Before: b2722f414c396a762017f4d256e20e9d27722813
-After: 356ee04e44510101c302fd2d8348d6c9627f33a6
+After: cc64ff2e9b158dcb10f69dd9bab6f83c578c5eb8
 Fixtures: coinjoin-mixing, coinjoin-move, dashpay-registered with three synthetic denominations.
