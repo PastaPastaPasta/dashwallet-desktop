@@ -152,11 +152,15 @@ export interface InstantInputs {
   asked: AskedTemporary | null | undefined;
 }
 
-export function canShowName(name: string, instant: InstantInputs | undefined): boolean {
+export function canShowName(name: string, instant: Pick<InstantInputs, "asked"> | undefined): boolean {
   if (!instant) return true;
   const asked = instant.asked;
   return asked === null || (asked !== undefined && (asked.outcome === "owned" || homographSafe(asked.label) !== homographSafe(name)));
 }
+
+/** `name` as My Profile shows it: `null` while the wallet's own open contest hides it. */
+export const shownName = (name: string | null | undefined, instant: Pick<InstantInputs, "asked"> | undefined): string | null =>
+  name && canShowName(name, instant) ? name : null;
 
 export function temporaryForDisplay(candidate: string | null, instant: InstantInputs | undefined): string | null {
   if (instant?.asked?.outcome === "owned") return instant.asked.label;

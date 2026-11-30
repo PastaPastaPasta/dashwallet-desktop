@@ -211,7 +211,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
     );
 
   return (
-    <Page route="marketplace" wide>
+    <Page route="marketplace">
       <div className="marketplace-layout" data-testid="marketplace">
         <div className="marketplace-toolbar">
           <label className="search-field">

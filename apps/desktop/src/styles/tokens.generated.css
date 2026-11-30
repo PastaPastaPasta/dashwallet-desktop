@@ -33,6 +33,7 @@
   --dw-radius-group: 10px;
   --dw-layout-page-padding-h: 24px;
   --dw-layout-page-padding-top: 20px;
+  --dw-layout-page-max-width: 1440px;
   --dw-layout-content-max-width: 760px;
   --dw-layout-form-max-width: 640px;
   --dw-layout-section-gap: 24px;

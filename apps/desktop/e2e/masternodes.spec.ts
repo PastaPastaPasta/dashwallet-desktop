@@ -24,6 +24,29 @@ const row = (page: Page, hash: string) => page.getByTestId(`mn-row-${hash}`);
 const pane = (page: Page) => page.getByTestId("mn-pane");
 
 for (const theme of THEMES) {
+  test(`My masternodes keeps its header actions together at both window sizes, ${theme}`, async ({ page }) => {
+    await open(page, "mn-list", theme);
+    await fontsReady(page);
+    const header = page.getByTestId("page-masternodes").getByTestId("page-header");
+    const actions = header.getByTestId("mn-actions");
+    await expect(actions).toHaveCount(1);
+    for (const id of ["mn-page-more", "mn-set-up", "mn-shared"]) {
+      await expect(actions.getByTestId(id)).toBeVisible();
+    }
+    for (const size of [{ width: 900, height: 640 }, { width: 1600, height: 1000 }]) {
+      await page.setViewportSize(size);
+      const [row, title, group] = await Promise.all([
+        header.boundingBox(),
+        header.getByRole("heading", { level: 1 }).boundingBox(),
+        actions.boundingBox(),
+      ]);
+      expect(group!.x).toBeGreaterThan(title!.x + title!.width);
+      expect(Math.abs(group!.x + group!.width - row!.x - row!.width)).toBeLessThan(1);
+      expect(group!.y).toBeLessThan(title!.y + title!.height);
+      expect(title!.y).toBeLessThan(group!.y + group!.height);
+    }
+  });
+
   test(`my masternodes ${theme}: groups, summary and pane; 0 serious axe issues`, async ({ page }) => {
     const errors = await open(page, "mn-list", theme);
     await expect(page.getByTestId("masternodes-tabs-myMasternodes")).toHaveAttribute("aria-selected", "true");

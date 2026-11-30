@@ -896,12 +896,6 @@ input[type="radio"]:disabled {
 
 /* ------------------------------------------------------------------ contacts (DP2-07, screens/contacts) */
 
-/* The list and the detail slot side by side; stacked once both no longer fit 300 px. Groups and
-   rows are Activity's (.tx-group, .tx-row). */
-.page-contacts .page-column {
-  max-width: calc(var(--dw-layout-content-max-width) + var(--dw-layout-sheet-width-small));
-}
-
 .contacts-hint {
   display: flex;
   align-items: center;
@@ -1110,18 +1104,49 @@ input[type="radio"]:disabled {
 .page {
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   background: var(--dw-role-canvas);
 }
 
 .page-column {
   box-sizing: content-box;
-  max-width: var(--dw-layout-content-max-width);
-  margin: 0 auto;
+  max-width: var(--dw-layout-page-max-width);
+  margin-inline: auto;
   padding: 0 var(--dw-layout-page-padding-h) var(--dw-layout-section-gap);
 }
 
+.page-column :where(.placeholder-note, .settings-hint, .dashpay-card-note) {
+  max-width: var(--dw-layout-form-max-width);
+}
+
+/* Pages of label-and-control rows keep each control near its label: their content stops at the
+   content width, start-aligned under the header. No specificity, so a narrower cap of the
+   component's own (registration's form width) still wins. */
+:where(.page-settings, .page-coinJoin, .page-profile, .page-notifications, .page-joinDashPay)
+  :where(.page-column > :not(.top-intro)) {
+  max-width: var(--dw-layout-content-max-width);
+}
+
 .top-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--dw-space-s) var(--dw-space-m);
   padding: var(--dw-layout-page-padding-top) 0 var(--dw-layout-section-gap);
+}
+
+.top-intro-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--dw-space-s);
+  min-width: 0;
+  margin-inline-start: auto;
+}
+
+.top-intro-actions > .dash-button-why {
+  text-align: end;
 }
 
 .top-intro-title {
@@ -1975,6 +2000,7 @@ input[type="radio"]:disabled {
 }
 
 .empty-state-message {
+  max-width: var(--dw-layout-form-max-width);
   color: var(--dw-role-text-secondary);
 }
 
@@ -2014,8 +2040,8 @@ input[type="radio"]:disabled {
   margin-bottom: var(--dw-space-l);
 }
 
-.page-transactions .empty-state + [data-testid="tx-list"],
-.page-transactions .empty-state + .table-card {
+.page-activity .empty-state + [data-testid="tx-list"],
+.page-activity .empty-state + .table-card {
   margin-top: var(--dw-space-stack);
 }
 
@@ -3134,25 +3160,6 @@ input[type="radio"]:disabled {
 
 /* ------------------------------------------------------------------ activity table (§4.9, U-03 D13) */
 
-.top-intro-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--dw-space-m);
-}
-
-/* A header's action keeps its label on one line beside the title. */
-.top-intro-row > .dash-button {
-  flex: none;
-  white-space: nowrap;
-}
-
-.tx-intro-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--dw-space-s);
-}
-
 .segmented {
   display: flex;
   gap: var(--dw-space-xxxs);
@@ -3217,11 +3224,6 @@ input[type="radio"]:disabled {
 
 .filter-amount[aria-invalid="true"] {
   border-color: var(--dw-role-danger);
-}
-
-.page-wide .page-column,
-.page-transactions.is-table .page-column {
-  max-width: none;
 }
 
 .tx-table-status {
@@ -4230,6 +4232,10 @@ input[type="radio"]:disabled {
 
 .tool-card .placeholder-note {
   margin: 0;
+}
+
+.tool-card > form {
+  max-width: var(--dw-layout-form-max-width);
 }
 
 .tool-card .detail-list {
@@ -6464,32 +6470,6 @@ button.bell-row-open:focus-visible {
 /* The Masternodes screens' components, lifted from docs/design/ux/mg-00/mg-00.css part 2 (the parts
    Governance uses). */
 
-/* Page header: the title and its actions (§4.25.1). */
-.mg-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--dw-space-m);
-}
-
-.mg-header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--dw-space-s);
-  min-width: 0;
-}
-
-/* A disabled action's reason wraps under it, end-aligned, instead of widening the header. */
-.mg-header-actions > .dash-button-why {
-  text-align: end;
-}
-
-.page-masternodes .page-column {
-  max-width: calc(var(--dw-layout-content-max-width) + var(--dw-layout-sheet-width-small));
-}
-
 /* Status chips. Green text fails AA on white (UX-SPEC §2.1a), so a success chip is a dot in
    `success` (non-text, 3:1) and the label in the primary text colour (MG-00 D24). */
 .chip-success,
@@ -7305,6 +7285,7 @@ button.bell-row-open:focus-visible {
 }
 
 .mg-names-intro {
+  max-width: var(--dw-layout-form-max-width);
   margin: 0 0 var(--dw-space-m);
 }
 
@@ -8122,11 +8103,6 @@ button.bell-row-open:focus-visible {
    name's pane sits beside the cards when both fit, and takes their place when not. */
 .marketplace-layout {
   container: marketplace / inline-size;
-}
-
-/* A scrollbar coming and going must not move the container across the pane's breakpoint. */
-.page:has(.marketplace-layout) {
-  scrollbar-gutter: stable;
 }
 
 .marketplace-toolbar {
