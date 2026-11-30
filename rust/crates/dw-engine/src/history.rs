@@ -2210,8 +2210,8 @@ impl WalletHistory {
         }
     }
 
-    /// A payment a ChainLock beat stays abandoned and unlocked out of a
-    /// block while its defeat stands: no lock can make it confirm (DIP-10),
+    /// An abandoned payment a ChainLock beat stays unlocked out of a block
+    /// while its swept defeat stands: no lock can make it confirm (DIP-10),
     /// so no lock a writer copies or hears counts it again (#1561).
     pub(crate) fn hold_defeats(&mut self) {
         let Self {
@@ -2223,9 +2223,9 @@ impl WalletHistory {
         } = self;
         for txid in defeats.keys().filter(|t| defeats_swept.contains(*t)) {
             if let Some(e) = txs.get_mut(txid)
+                && e.abandoned
                 && e.context.block_info().is_none()
             {
-                e.abandoned = true;
                 e.instant_locked = false;
                 if matches!(e.context, TransactionContext::InstantSend(_)) {
                     e.context = TransactionContext::Mempool;

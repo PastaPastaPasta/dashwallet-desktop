@@ -3126,14 +3126,14 @@ impl SessionHub {
                             || h.txs.get(&record.txid).is_some_and(|e| e.is_abandoned()));
                     (stale, defeated)
                 });
-                if defeated {
-                    // Resweeps below.
-                } else if stale {
-                    if let Some(reread) = self.balance_reread.get() {
-                        reread(id);
+                if !defeated {
+                    if stale {
+                        if let Some(reread) = self.balance_reread.get() {
+                            reread(id);
+                        }
+                    } else if self.update_balance(id, balance, account_balances) {
+                        self.pump.mark_balances(id);
                     }
-                } else if self.update_balance(id, balance, account_balances) {
-                    self.pump.mark_balances(id);
                 }
                 // First seen through its InstantSend lock: evidence. In
                 // the mempool: none (BL-76).

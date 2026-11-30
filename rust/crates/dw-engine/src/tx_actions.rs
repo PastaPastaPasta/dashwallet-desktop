@@ -3829,6 +3829,7 @@ impl NetworkSession {
                 let mut undo = crate::rescan_hold::undo_marks(&holds, &previous);
                 if defeat.is_some() {
                     undo.push((format!("{DEFEAT_PREFIX}{root}"), None));
+                    undo.push((format!("{DEFEAT_SWEPT_PREFIX}{root}"), None));
                 }
                 #[cfg(test)]
                 let failed =
@@ -6098,12 +6099,25 @@ impl NetworkSession {
             .await
             .is_some_and(|hash| hash != defeat.hash)
         {
+            let locked = match self.manager() {
+                Ok(manager) => {
+                    let wm = manager.wallet_manager_arc();
+                    let wm = wm.read().await;
+                    (wm.get_wallet_info(&wallet.0))
+                        .is_some_and(|i| i.core_wallet.instant_send_locks().contains(&txid))
+                }
+                Err(_) => false,
+            };
             self.hub.history.with_wallet(wallet, |h| {
                 h.defeats.remove(&txid);
                 h.defeats_swept.remove(&txid);
                 h.abandoned_here.remove(&txid);
                 if let Some(e) = h.txs.get_mut(&txid) {
                     e.abandoned = false;
+                }
+                // A hold took the lock key-wallet still has (#1561).
+                if locked {
+                    h.set_instant_locked(&txid);
                 }
             });
             // The defeat, the abandon marks, and the stored dismissal all
@@ -6175,6 +6189,7 @@ impl NetworkSession {
         let dismissals = taken_dismissals(&mut info.core_wallet);
         info.core_wallet.update_balance();
         drop(wm);
+        let swept = swept_ids.contains(&txid);
         self.hub.history.with_wallet(wallet, |h| {
             if let Some(e) = h.txs.get_mut(&txid) {
                 e.abandoned = true;
@@ -6185,7 +6200,9 @@ impl NetworkSession {
                 }
             }
             h.abandoned_here.insert(txid);
-            h.defeats_swept.insert(txid);
+            if swept {
+                h.defeats_swept.insert(txid);
+            }
         });
         if let Ok(live) = self.live() {
             let persister = Arc::clone(&live.persister);
@@ -6209,7 +6226,7 @@ impl NetworkSession {
                 persister.flush(id)
             })
             .await;
-            if matches!(stored, Ok(Ok(()))) {
+            if swept && matches!(stored, Ok(Ok(()))) {
                 let mark = format!("{DEFEAT_SWEPT_PREFIX}{txid}");
                 let _ = self
                     .write_marks(wallet, vec![(mark, Some("1".into()))])
