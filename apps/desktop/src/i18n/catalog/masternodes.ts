@@ -539,6 +539,8 @@ export const masternodes = {
     /** Change keys or payout (ProUpRegTx): signed with the owner key, never the operator key. */
     changeKeys: {
       action: "Change keys or payout…",
+      /** Why Change keys or payout is off while the ProRegTx is not in a block: a registrar update names the listed registration. */
+      registering: "You can change keys or payout once its registration confirms",
       title: "Change keys or payout",
       intro:
         "Sends a registrar update signed with this masternode's owner key. The masternode uses the new keys and payout address once the update is in a block.",
