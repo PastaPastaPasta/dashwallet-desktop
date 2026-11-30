@@ -5153,24 +5153,28 @@ fn abandoning_a_payment_under_a_child_locked_in_the_history_only_is_refused() {
     );
 }
 
-/// A child the history holds both locked and mined: `Confirmed` wins.
+/// A child the history holds both locked and mined stays InstantSend-locked:
+/// the history heard the lock, so a truncation keeps it locked and the
+/// abandon refuses `InstantLocked`.
 #[test]
-fn abandoning_a_payment_under_a_child_locked_and_mined_in_the_history_only_is_refused_as_confirmed()
-{
+fn abandoning_a_payment_under_a_child_locked_and_mined_in_the_history_only_is_refused_as_locked() {
     abandon_under_a_child_settled_in_the_history_only(
         |engine, session, id, txid| {
             locked_in_history_only(engine, session, id, txid);
             mined_in_history_only(engine, session, id, txid, TIP);
         },
-        crate::tx_actions::TxActionRefusal::Confirmed,
+        crate::tx_actions::TxActionRefusal::InstantLocked,
     );
 }
 
+/// A child the history holds mined, with no lock heard, returns to the
+/// mempool unlocked. The abandon still refuses: its walk would take the
+/// spend key-wallet stores and the history has not heard of.
 #[test]
-fn abandoning_a_payment_under_a_child_mined_in_the_history_only_is_refused_as_confirmed() {
+fn abandoning_a_payment_under_a_child_mined_in_the_history_only_is_refused_as_settled_descendant() {
     abandon_under_a_child_settled_in_the_history_only(
         |engine, session, id, txid| mined_in_history_only(engine, session, id, txid, TIP),
-        crate::tx_actions::TxActionRefusal::Confirmed,
+        crate::tx_actions::TxActionRefusal::SettledDescendant,
     );
 }
 

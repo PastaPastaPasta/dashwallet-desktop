@@ -51,11 +51,6 @@ export function useMaskedAmount(network: NetworkInfo): string | null {
   return discreet ? `${display.masked()} ${display.name}` : null;
 }
 
-export function useCoinJoinStatus(walletId: string) {
-  const b = useBackend();
-  return useQuery({ queryKey: keys.coinjoinStatus(walletId), queryFn: () => b.coinjoinStatus(walletId) });
-}
-
 /** The wallet's mixing status and its view (S1–S14); `retry` reads it again. */
 export function useCoinJoinView(walletId: string, network: NetworkInfo): { view: CoinJoinView; status: CoinJoinStatus | undefined; retry: () => void } {
   useT();
