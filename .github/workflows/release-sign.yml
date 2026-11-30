@@ -19,9 +19,9 @@
 #   PGP       secrets RELEASE_PGP_PRIVATE_KEY, RELEASE_PGP_PASSPHRASE: a key of CI's own (ci_pgp_fingerprint),
 #             never the release key or a subkey of it, and accepted for candidates only
 #   Windows   none. The Authenticode key is on the release signer's YubiKey and cannot leave it: the signer
-#             signs the installer with ci/release/sign-windows.sh and pushes the detached signature to the
-#             detached-signatures repository, on the branch named after the tag. `windows_sig_ref` names that
-#             commit, which must be that branch's tip. This job attaches it and checks it against the pinned
+#             signs the installer with ci/release/sign-windows.sh and pushes the detached signature to this
+#             repository's branch detached-sigs/<tag> (ci/release/push-detached-sigs.sh). `windows_sig_ref` names
+#             that commit, which must be that branch's tip. This job attaches it and checks it against the pinned
 #             certificate (windows_leaf_sha256) before it signs anything else.
 #
 # A stable tag vX.Y.Z is refused: its updater feed needs the stable updater key, which is not in CI.
@@ -39,13 +39,8 @@ on:
         required: true
         type: string
       windows_sig_ref:
-        description: "Full 40-hex commit, the tip of sigs_repo's branch named after the tag, holding win/<setup.exe>.pem signed on the YubiKey"
+        description: "Full 40-hex commit, the tip of this repository's branch detached-sigs/<tag>, holding win/<setup.exe>.pem signed on the YubiKey"
         required: true
-        type: string
-      sigs_repo:
-        description: "Detached-signatures repository (owner/name)"
-        required: false
-        default: PastaPastaPasta/dashwallet-detached-sigs
         type: string
       dry_run:
         description: "Sign and verify everything, then stop before attesting and publishing"
@@ -79,7 +74,6 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_RUN_ID: ${{ inputs.release_run_id }}
           INPUT_WIN_REF: ${{ inputs.windows_sig_ref }}
-          INPUT_SIGS_REPO: ${{ inputs.sigs_repo }}
         run: |
           [[ "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || {
             echo "::error::tag must be a candidate vX.Y.Z-rc.N (got '$INPUT_TAG'); a stable tag is signed by docs/release/SIGNING.md" >&2
@@ -95,11 +89,7 @@ jobs:
           }
           # A commit, not a branch: the run fetches that commit or fails, whatever is pushed meanwhile.
           [[ "$INPUT_WIN_REF" =~ ^[0-9a-f]{40}$ ]] || {
-            echo "::error::windows_sig_ref must be the full 40-hex commit in sigs_repo that holds the YubiKey's Windows signature (got '$INPUT_WIN_REF')" >&2
-            exit 1
-          }
-          [[ "$INPUT_SIGS_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || {
-            echo "::error::invalid sigs_repo '$INPUT_SIGS_REPO'" >&2
+            echo "::error::windows_sig_ref must be the full 40-hex commit on detached-sigs/$INPUT_TAG that holds the YubiKey's Windows signature (got '$INPUT_WIN_REF')" >&2
             exit 1
           }
           {
@@ -172,13 +162,12 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --unsigned-dir "$UNSIGNED" --sigs-dir "$SIGS"
           mkdir -p "$OUT/dist"
 
-      # Read as two blobs of one named commit; nothing of that repository is checked out here.
-      - name: Windows, attach the YubiKey signature from the detached-signatures repository
+      # Read as two blobs of one named commit on detached-sigs/<tag>; nothing of that branch is checked out here.
+      - name: Windows, attach the YubiKey signature from detached-sigs/${{ inputs.tag }}
         env:
-          SIGS_REPO: ${{ inputs.sigs_repo }}
           WIN_REF: ${{ inputs.windows_sig_ref }}
         run: |
-          args=(--repo-url "https://github.com/$SIGS_REPO.git" --commit "$WIN_REF" --tag "$TAG"
+          args=(--repo-url "https://github.com/$GITHUB_REPOSITORY.git" --commit "$WIN_REF" --tag "$TAG"
             --unsigned-dir "$UNSIGNED" --sigs-dir "$SIGS" --out-dir "$OUT")
           [[ -z "${WIN_CA:-}" ]] || args+=(--ca-file "$WIN_CA")
           ci/release/fetch-windows-signature.sh "${args[@]}"
@@ -188,7 +177,7 @@ jobs:
       - name: Windows, the signed installer is the pinned publisher's
         run: |
           ids=docs/release/signing-identities.json
-          args=(--exe "$OUT/dist/dash-wallet-$VERSION-windows-x64-setup.exe"
+          args=(--exe "$OUT/dist/dashpay-desktop-$VERSION-windows-x64-setup.exe"
             --leaf-hash "$(jq -r .windows_leaf_sha256 "$ids" | tr '[:upper:]' '[:lower:]')")
           [[ -z "${WIN_CA:-}" ]] || args+=(--ca-file "$WIN_CA")
           ci/github/windows-verify-pinned.sh "${args[@]}"
@@ -222,7 +211,7 @@ jobs:
           RELEASE_PGP_PASSPHRASE: ${{ secrets.RELEASE_PGP_PASSPHRASE }}
         run: |
           for suffix in linux-x86_64.AppImage linux-amd64.deb linux-x86_64.flatpak sbom-rust.cdx.json sbom-npm.cdx.json; do
-            cp "$UNSIGNED/dash-wallet-$VERSION-$suffix" "$OUT/dist/"
+            cp "$UNSIGNED/dashpay-desktop-$VERSION-$suffix" "$OUT/dist/"
           done
           fpr=$(jq -r .ci_pgp_fingerprint docs/release/signing-identities.json)
           ci/release/sign-checksums.sh --version "$VERSION" --dist-dir "$OUT/dist" --sigs-dir "$SIGS" \
@@ -231,13 +220,13 @@ jobs:
       - name: Remove the keychain, the API key and the GnuPG home
         if: ${{ always() }}
         run: ci/release/ci-signing-keys.sh cleanup
-      # One tar: the signature tree keeps its layout and file names ("osx/Dash Wallet.app/...") as written.
+      # One tar: the signature tree keeps its layout and file names ("osx/DashPay Desktop.app/...") as written.
       # COPYFILE_DISABLE: no AppleDouble "._" entries for files that carry extended attributes.
       - name: Pack the detached signatures and the signed .dmg
         run: |
           mkdir -p "$RUNNER_TEMP/ci-signed"
           COPYFILE_DISABLE=1 tar -cf "$RUNNER_TEMP/ci-signed/signatures.tar" -C "$RUNNER_TEMP" sigs
-          cp "$OUT/dist/dash-wallet-$VERSION-macos-universal.dmg" "$RUNNER_TEMP/ci-signed/"
+          cp "$OUT/dist/dashpay-desktop-$VERSION-macos-universal.dmg" "$RUNNER_TEMP/ci-signed/"
           tar -tf "$RUNNER_TEMP/ci-signed/signatures.tar"
       # Three days: the publish job reads it once its own approval, if any, is given; a signed .dmg should
       # not linger on the run longer.
