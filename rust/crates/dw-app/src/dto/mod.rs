@@ -426,6 +426,10 @@ impl From<WalletBalances> for Balances {
 pub struct WalletSummary {
     pub wallet_id: String,
     pub name: String,
+    /// User-set custom name, when explicitly chosen; `null` when unnamed or cleared.
+    pub custom_name: Option<String>,
+    /// Verified DPNS username label of the wallet's main identity, without `.dash`.
+    pub dpns_username: Option<String>,
     /// No signing keys are available (the vault holds no seed for it).
     pub watch_only: bool,
     /// The vault holds the wallet's recovery phrase.
@@ -449,6 +453,8 @@ impl From<WalletInfo> for WalletSummary {
         let WalletInfo {
             wallet_id,
             name,
+            custom_name,
+            dpns_username,
             watch_only,
             has_mnemonic,
             legacy_issued,
@@ -461,6 +467,8 @@ impl From<WalletInfo> for WalletSummary {
         WalletSummary {
             wallet_id: wallet_id.to_string(),
             name,
+            custom_name,
+            dpns_username,
             watch_only,
             has_mnemonic,
             legacy_issued,

@@ -12,6 +12,8 @@ import type { ShieldedSpendQuote } from "../../api/generated/ShieldedSpendQuote"
 import type { TopUpFromPlatformQuote } from "../../api/generated/TopUpFromPlatformQuote";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
 import { assetLockBalance, useBackend, usePlatformActivity, usePlatformAddresses, usePoolBalances, useUtxos } from "../../api/queries";
+import { heldForRescan } from "../../app/rescanHold";
+import { RescanHoldAction } from "../RescanHoldAction";
 import { useDebounced } from "../../app/useDebounced";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
@@ -54,6 +56,7 @@ function useMoveToCore(flow: TopUpFlow, walletId: string) {
 /** The sources as the picker shows them, from the balances and the Platform hold. */
 function useSources(walletId: string, network: NetworkInfo, amount: (duffs: number) => string, discreet: boolean) {
   const coins = useUtxos(walletId, true);
+  const coreHeld = heldForRescan(coins.error);
   const platform = usePlatformAddresses(walletId);
   const activity = usePlatformActivity(walletId);
   const pools = usePoolBalances(walletId);
@@ -62,6 +65,7 @@ function useSources(walletId: string, network: NetworkInfo, amount: (duffs: numb
   const hold = platformHold(activity.data);
   const rows = topUpSources({
     coreDuffs: assetLockBalance(coins.isError ? undefined : coins.data),
+    coreHeld,
     // Holds come from Activity: unread, nothing is known about them yet.
     platform: platform.isError || activity.isError ? "unread" : activity.data === undefined ? undefined : platform.data,
     hold,
@@ -70,12 +74,12 @@ function useSources(walletId: string, network: NetworkInfo, amount: (duffs: numb
     amount,
     discreet,
   });
-  return { rows, hold };
+  return { rows, hold, coreHeld };
 }
 
 /** "Pay with" (C3-8): each source with its balance, or why it cannot pay. Dash wallet first. A chosen
  * source that can no longer pay stays chosen with its reason: Continue waits for another choice. */
-function PayWith({ flow, walletId, rows, hold }: { flow: TopUpFlow; walletId: string; rows: SourceRow[]; hold: PlatformHold }) {
+function PayWith({ flow, walletId, rows, hold, coreHeld }: { flow: TopUpFlow; walletId: string; rows: SourceRow[]; hold: PlatformHold; coreHeld: boolean }) {
   useT();
   const id = useId();
   const moveToCore = useMoveToCore(flow, walletId);
@@ -100,6 +104,7 @@ function PayWith({ flow, walletId, rows, hold }: { flow: TopUpFlow; walletId: st
           {r.reason !== null && <span className="topup-choice-buys topup-source-reason">{r.reason}</span>}
         </label>
       ))}
+      {coreHeld && <RescanHoldAction before={() => flow.close()} />}
       {offersMove(hold) && (
         <DashButton variant="tintedBlue" size="small" type="button" data-testid="topup-source-move-to-core" onClick={moveToCore}>
           {FROM_PLATFORM_COPY.held.action}
@@ -147,7 +152,7 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
       }}
     >
       <p className="sheet-text">{TOPUP_COPY.amount.intro}</p>
-      <PayWith flow={flow} walletId={walletId} rows={sources.rows} hold={sources.hold} />
+      <PayWith flow={flow} walletId={walletId} rows={sources.rows} hold={sources.hold} coreHeld={sources.coreHeld} />
       <fieldset className="topup-choices" aria-label={TOPUP_COPY.amount.field}>
         <legend className="detail-label">{TOPUP_COPY.amount.field}</legend>
         {PRESETS.map((p) => (

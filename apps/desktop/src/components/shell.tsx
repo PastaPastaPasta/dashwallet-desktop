@@ -286,9 +286,8 @@ function WalletSwitcher({
   if (!current) return null;
 
   const currentInfo = walletDashPay?.get(current.walletId);
-  const currentMainName = currentInfo?.mainName ?? (chip?.kind === "identity" ? chip.username : null);
   const currentIdentity = currentInfo?.identity ?? (chip?.kind === "identity" ? chip.identity : null);
-  const displayName = walletDisplayName(current.name, currentMainName);
+  const displayName = walletDisplayName(current);
 
   const onTriggerKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (e.key === "ArrowDown") {
@@ -359,9 +358,8 @@ function WalletSwitcher({
         >
           {wallets.map((w) => {
             const info = walletDashPay?.get(w.walletId);
-            const mainName = info?.mainName ?? (w.walletId === current.walletId ? currentMainName : null);
             const identity = info?.identity ?? (w.walletId === current.walletId ? currentIdentity : null);
-            const name = walletDisplayName(w.name, mainName);
+            const name = walletDisplayName(w);
             const selected = w.walletId === current.walletId;
             return (
               <button

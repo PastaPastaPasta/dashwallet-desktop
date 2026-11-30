@@ -11,6 +11,7 @@ import type { ShieldedSpendQuote } from "../api/generated/ShieldedSpendQuote";
 import type { ShieldQuote } from "../api/generated/ShieldQuote";
 import type { Utxo } from "../api/generated/Utxo";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending";
+import { RESCAN_HOLD_TEXT } from "../app/rescanHold";
 import { messageTable, t } from "../i18n";
 import { Model } from "../onboarding/model";
 import { fundFor, type PlatformFundApi, type PlatformFundFlow } from "../platform/fund";
@@ -227,9 +228,12 @@ export interface Pools {
   platform: { duffs: number | null; dust: boolean; dustText: string; block: MoveBlock | null; waitingText: string; mainnet?: MainnetOff } | null | undefined;
   /** The wallet's Core sync is running and not caught up: a shield's funding waits for it. */
   coreSyncing?: boolean;
+  /** Every coin is held until a rescan (app/rescanHold.ts): the Dash wallet offers nothing until then. */
+  rescanHold?: boolean;
 }
 
 export function coreUnavailable(pools: Pools): string | null {
+  if (pools.rescanHold) return RESCAN_HOLD_TEXT.text;
   if (pools.core !== 0 || !pools.coreCoinRows) return null;
   const coins = pools.coreCoinRows;
   if (pools.mixed?.duffs || pools.mixed?.mixing || coins.some((c) => c.coinjoinDenominated)) return t("transfer.mixedCore");

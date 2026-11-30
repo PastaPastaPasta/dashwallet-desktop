@@ -81,7 +81,7 @@ describe("Add extra username and primary-name chooser on My Profile", () => {
     const wiz = wizardFor(api, "w");
     expect(wiz.step).toBe("name");
     expect(wiz.mode).toEqual({ kind: "credits", identity: "ID1", extra: true, returnTo: "profile" });
-    expect(wiz.offersInstant).toBe(false);
+    expect(wiz.offersInstant).toBe(true);
     expect(ui.get().route).toBe("joinDashPay");
   });
 

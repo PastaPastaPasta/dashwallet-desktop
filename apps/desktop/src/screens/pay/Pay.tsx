@@ -5,6 +5,8 @@ import type { ContactDetailInfo } from "../../api/generated/ContactDetailInfo";
 import type { ContactRecipient } from "../../api/generated/ContactRecipient";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { keys, useBackend, useBalance, useLockStatus, usePlatformActivity, usePlainSpendable, usePoolBalances, useShieldedStatus, useWallets } from "../../api/queries";
+import { heldForRescan } from "../../app/rescanHold";
+import { RescanHoldAction } from "../RescanHoldAction";
 import { ui, useUi, type PayPrefill } from "../../app/ui";
 import { useCoinJoinStatus } from "../../coinjoin/queries";
 import { corePools } from "../../format/homeBalance";
@@ -287,7 +289,9 @@ export function Pay({
   const pools = usePoolBalances(walletId);
   const walletBalance = useBalance(walletId).data;
   const coinjoin = useCoinJoinStatus(walletId).data;
-  const plainSpendable = usePlainSpendable(walletId).data;
+  const plainRead = usePlainSpendable(walletId);
+  const plainSpendable = plainRead.data;
+  const rescanHeld = heldForRescan(plainRead.error);
   const core = walletBalance ? corePools(walletBalance, coinjoin, plainSpendable) : null;
   const recipientPool = platform ? "platform" : shieldedTo ? "shielded" : undefined;
   const source: PaySource = recipientPool ?? (balanceSource === "core" && advanced.coins === "mixed" ? "mixed" : balanceSource);
@@ -462,6 +466,7 @@ export function Pay({
                   {balance.active || shieldedTo ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
                     <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={available} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} />
                   )}
+                  {!balance.active && !shieldedTo && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
                   {contact ? (
                     <FormField label={t("pay.contact.note")} hint={t("pay.contact.noteHint")}>
                       {(p) => <input {...p} data-testid="pay-note" value={note} autoComplete="off" onChange={(e) => setNote(e.target.value)} />}

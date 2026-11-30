@@ -1066,6 +1066,14 @@ impl SendHandles {
             .ok_or_else(|| unknown(id))
     }
 
+    /// Whether an open draft is bound to `invoice`.
+    pub(crate) fn has_invoice_draft(&self, invoice: &[u8; 32]) -> bool {
+        self.lock()
+            .drafts
+            .values()
+            .any(|handle| handle.invoice.as_ref() == Some(invoice))
+    }
+
     pub(crate) fn for_payment(
         &self,
         id: u64,

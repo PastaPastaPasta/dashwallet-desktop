@@ -20,6 +20,7 @@ import { Model } from "../onboarding/model";
 import { GrantModel } from "../tools/grant";
 import { CLAIM_KEPT, claimFoundIdentity } from "./claim";
 import { LIVE_SOURCES, type PaySource } from "./payWith";
+import { isExistingNamePair } from "./registration";
 import { checksAgain, QUOTE_REQUEST } from "./status";
 
 export type WizardApi = Pick<
@@ -95,10 +96,17 @@ export type ConfirmQuote = Pick<RegistrationQuote, "grant" | "platform" | "readi
 
 /** DP5-03: the claim of the stashed invitation `linkId` for `label`; `requestInviter: false` asks
  * no one (D7). */
-export const invitationRequest = (label: string, linkId: string, requestInviter: boolean): RegistrationRequest => ({
+export const invitationRequest = (label: string, linkId: string, requestInviter: boolean, temporaryLabel: string | null = null): RegistrationRequest => ({
   label,
-  temporaryLabel: null,
+  temporaryLabel,
   funding: { kind: "invitation", linkId, requestInviter },
+  initialProfile: null,
+});
+
+export const existingIdentityRequest = (label: string, identity: string, temporaryLabel: string): RegistrationRequest => ({
+  label,
+  temporaryLabel,
+  funding: { kind: "existingIdentity", identity },
   initialProfile: null,
 });
 
@@ -228,18 +236,19 @@ export class RegistrationWizard extends Model {
    * source, with the numbers of `quote` when that is the Platform balance. */
   request(quote: ConfirmQuote | null = null): RegistrationRequest {
     const m = this.mode;
-    if (m.kind === "invitation") return invitationRequest(this.label, m.linkId, this.requestInviter && m.inviter !== null);
     const temp = this.temporaryLabel;
+    if (m.kind === "invitation") return invitationRequest(this.label, m.linkId, this.requestInviter && m.inviter !== null, temp);
+    if (m.kind === "credits" && m.extra && temp !== null) return existingIdentityRequest(this.label, m.identity, temp);
     if (this.fromPlatform) return platformRequest(this.label, quote?.platform ?? undefined, temp);
     if (this.fromShielded) return shieldedRequest(this.label, quote?.readiness?.denomination ?? undefined, temp);
     return coreRequest(this.label, temp);
   }
 
-  /** The wizard offers an instant username beside a contested one: a new identity, which owns no
-   * name yet. A name from credits is one `register_name`, and a claim's invitation pays for one
-   * name: the voting card offers theirs once the contest is open. */
   get offersInstant(): boolean {
-    return this.mode.kind === "core";
+    const mode = this.mode;
+    if (mode.kind === "core") return true;
+    if (mode.kind === "invitation") return mode.contestedAllowed;
+    return mode.extra === true && mode.instant !== true;
   }
 
   /** Step 1 → 2, for the label the screen has checked (`canChoose`, on the trimmed label). A
@@ -381,7 +390,7 @@ export class RegistrationWizard extends Model {
       // A claim row's grant is the row's (D20): its invitation's quote refuses a claim that landed.
       // A Platform-funded row's too: a quote of its addresses refuses while its payment
       // holds them, and a Core quote's grant carries duffs; a Shielded-funded row's lease takes none.
-      const grant = row.invitation || row.fromPlatform || row.fromShielded
+      const grant = row.invitation || row.fromPlatform || row.fromShielded || isExistingNamePair(row)
         ? await this.api.registrationResumeGrant(this.walletId, row.draft)
         : (await this.api.registrationQuote(this.walletId, coreRequest(row.label, row.temporaryLabel))).grant;
       const done = await this.#withGrant(grant, (g) => this.api.resumeRegistration(this.walletId, row.draft, g.id).then(() => true));
@@ -411,7 +420,10 @@ export class RegistrationWizard extends Model {
       // A claim discarded goes back to its invitation's screen, which reads the link again (D1).
       if (row?.invitation && row.phase !== "done") return this.close();
       const identity = row?.phase === "done" ? row.identity : null;
-      if (identity) this.begin({ kind: "credits", identity });
+      if (row?.identity && isExistingNamePair(row)) {
+        const returnTo = this.mode.kind === "credits" ? this.mode.returnTo : "profile";
+        this.begin({ kind: "credits", identity: row.identity, extra: true, returnTo });
+      } else if (identity) this.begin({ kind: "credits", identity });
       else this.begin({ kind: "core" }, "source");
     });
   }

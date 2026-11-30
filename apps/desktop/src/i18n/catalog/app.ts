@@ -97,6 +97,11 @@ export const app = {
     running: "The wallet is catching up with the network. You can send once it has finished.",
     interrupted: "The last rescan was interrupted. Finish it in Repair ▸ Rescan before sending.",
   },
+  /** Every coin of the Dash wallet is held until a rescan checks what a chain reorganization gave back. */
+  rescanHold: {
+    text: "Your Dash is held until a rescan finishes. Run Rescan from the wallet's birth to check the coins a chain reorganization gave back.",
+    action: "Rescan",
+  },
   /** Home and Pay, while the first start after an update replays this wallet from its birth. */
   upgradeReplay: {
     label: "Checking history after the update",

@@ -2,7 +2,7 @@ import { useId } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { errorMessage, isAppError, type Backend } from "../api/backend";
 import type { LockStatus } from "../api/generated/LockStatus";
-import { keys, useBackend, useRestored, useRestoreStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
+import { keys, useBackend, useRestored, useRestoreStatus, useWallets } from "../api/queries";
 import { setRestoreFinishing } from "../api/restoreGate";
 import type { RestoreStatus } from "../api/generated/RestoreStatus";
 import type { RestoreWait } from "../api/generated/RestoreWait";
@@ -169,12 +169,11 @@ export function RestoredStatePanel() {
   const known = restored !== undefined;
   const status = useRestoreStatus(known);
   const wallets = useWallets(known);
-  const dashpayMap = useWalletDashPayInfoMap((wallets.data ?? []).map((w) => w.walletId));
   const actions = useModel(restoredStateActions(useBackend(), useQueryClient()));
   const held = restored === true || (restored === false && status.data?.platformOnly === true);
   const shown = actions.finishing ?? (held ? status.data : null);
   if (!shown) return null;
-  const names = new Map((wallets.data ?? []).map((w) => [w.walletId, walletDisplayName(w.name, dashpayMap.get(w.walletId)?.mainName)]));
+  const names = new Map((wallets.data ?? []).map((w) => [w.walletId, walletDisplayName(w)]));
   return <RestoredStateView status={shown} nameOf={(id) => names.get(id) ?? `${id.slice(0, 8)}…`} actions={actions} />;
 }
 

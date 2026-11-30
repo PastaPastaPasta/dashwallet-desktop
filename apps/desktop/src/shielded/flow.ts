@@ -25,6 +25,7 @@ import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
 import { toastPendingShieldedSpend, toastPendingTransfer, toastTransferFailure } from "../transfer/dispatch";
 import { platformHoldText } from "../api/platformHold";
 import { moveSteps, type MoveProgressEvent, type MoveProgressUpdate, type MoveStep } from "../transfer/progress";
+import { isRescanFirst, RESCAN_HOLD_TEXT } from "../app/rescanHold";
 
 export type ShieldedApi = Pick<
   Backend,
@@ -378,6 +379,7 @@ export function shieldedClosedReason(e: unknown): ShieldedClosedReason | null {
 export function shieldedErrorText(e: unknown, credits: (c: string) => string, duffs: (d: number) => string, kind?: ShieldedKind, wait: boolean | ShieldedWait | null = false, max = false, spendsOff = false): string {
   const held = platformHoldText(e);
   if (held) return held;
+  if (isRescanFirst(e)) return RESCAN_HOLD_TEXT.text;
   const err = errorLike(e);
   if (!err) return failureText(e);
   const d = err.data;

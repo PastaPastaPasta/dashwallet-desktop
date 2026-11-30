@@ -9,6 +9,7 @@ import type { PlatformActivity } from "../api/generated/PlatformActivity";
 import type { PlatformAddressBalance } from "../api/generated/PlatformAddressBalance";
 import type { TopUpFromPlatformOutcome } from "../api/generated/TopUpFromPlatformOutcome";
 import { creditsToDuffs } from "../api/pending";
+import { RESCAN_HOLD_TEXT } from "../app/rescanHold";
 import { messageTable, t } from "../i18n";
 import { isHeldOp, preflightText } from "../platform/move";
 import { platformAmount } from "./profile";
@@ -101,6 +102,8 @@ export function liveOutcome(o: TopUpFromPlatformOutcome, activity: readonly Plat
 export interface SourceInputs {
   /** The Dash wallet's spendable balance. */
   coreDuffs: number | undefined;
+  /** Every coin of the Dash wallet is held until a rescan (app/rescanHold.ts). */
+  coreHeld?: boolean;
   /** The Platform addresses; `null` when this network has none (the commands are absent), and not
    * offered below protocol version 11 (`sendsActive`); `"unread"` when they or Activity could not be read. */
   platform: PlatformAddressBalance | null | undefined | "unread";
@@ -153,7 +156,7 @@ export function topUpSources(i: SourceInputs): SourceRow[] {
             ? SOURCE_COPY.shieldedEmpty
             : null;
   return [
-    { source: "core", label: SOURCE_COPY.core, balance: shown(i.coreDuffs), reason: null },
+    { source: "core", label: SOURCE_COPY.core, balance: shown(i.coreDuffs), reason: i.coreHeld ? RESCAN_HOLD_TEXT.text : null },
     { source: "platform", label: SOURCE_COPY.platform, balance: shown(typeof p === "object" ? p?.duffs : undefined), reason: platformReason },
     { source: "shielded", label: SOURCE_COPY.shielded, balance: shown(i.shieldedDuffs), reason: shieldedReason },
   ];

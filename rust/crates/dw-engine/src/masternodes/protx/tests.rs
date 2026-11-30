@@ -2697,6 +2697,48 @@ fn mg04_an_update_waits_until_the_list_shows_the_last() {
     assert_eq!(p.terms.voting_index, Some(6));
 }
 
+/// A ProUpRegTx names the listed registration, so while the wallet's own
+/// ProRegTx is out of a block, or in one the list hasn't reached, the update
+/// is refused naming that registration rather than an unknown masternode.
+#[test]
+fn update_registrar_waits_for_the_registration_to_be_listed() {
+    let f = fx(Library::Accept);
+    let funding = f.credit(1, MASTERNODE_COLLATERAL + COIN);
+    let reg = f
+        .register(request(CollateralChoice::FundNew), f.grant(COIN))
+        .unwrap();
+    assert_eq!(reg.state, ProTxOperationState::Sent);
+    let hash = reg.pro_tx_hash.clone().unwrap();
+    let tx = f.lib.sent().pop().unwrap();
+    f.credit(2, COIN);
+    let pending = |e: MasternodesError| {
+        assert!(
+            matches!(&e, MasternodesError::UpdatePending { operation } if *operation == reg.id),
+            "{e:?}"
+        );
+        assert_eq!(e.code(), "masternodes.update_pending");
+    };
+
+    pending(f.preview_update(keep(&hash)).unwrap_err());
+    pending(f.update(keep(&hash), f.grant(COIN)).unwrap_err());
+    assert_eq!(f.lib.sent().len(), 1, "only the registration");
+
+    let vout = payload(&tx).collateral_outpoint.vout;
+    f.spend(funding);
+    f.hold(
+        OutPoint::new(tx.txid(), vout),
+        tx.output[vout as usize].clone(),
+    );
+    f.confirm(tx.clone(), 150);
+    pending(f.preview_update(keep(&hash)).unwrap_err());
+    pending(f.update(keep(&hash), f.grant(COIN)).unwrap_err());
+    assert!(f.rows().iter().all(|r| r.kind == "registration"));
+
+    *f.seam.list.lock().unwrap() = Some(vec![entry_of(&tx)]);
+    *f.seam.list_height.lock().unwrap() = 150;
+    f.preview_update(keep(&hash)).unwrap();
+}
+
 /// D43, D49: a `not_sent` update can still go out, so it blocks the next
 /// update. One another loaded wallet saved after it (its owner key is
 /// attached there, D24) blocks its resend, which would restore what the

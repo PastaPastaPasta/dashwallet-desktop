@@ -46,6 +46,10 @@ pub const MAX_WALLET_NAME: usize = 64;
 pub struct WalletInfo {
     pub wallet_id: WalletId,
     pub name: String,
+    /// User-set custom name, when explicitly chosen; `None` when unnamed or cleared.
+    pub custom_name: Option<String>,
+    /// Verified DPNS username label of the wallet's main identity, without `.dash`.
+    pub dpns_username: Option<String>,
     /// No signing keys are available (the vault holds no seed for it).
     pub watch_only: bool,
     /// The vault holds the wallet's recovery phrase.
@@ -69,6 +73,33 @@ pub struct WalletInfo {
     pub balances: Option<WalletBalances>,
 }
 
+/// Whether `name` matches an engine-generated default name (`"Wallet N"` or `"Wallet <id8>"`).
+pub(crate) fn is_default_wallet_name(name: &str, id: &WalletId) -> bool {
+    if name == "Wallet" || name == default_name_for(id) {
+        return true;
+    }
+    let Some(rest) = name.strip_prefix("Wallet ") else {
+        return false;
+    };
+    !rest.is_empty() && !rest.starts_with('0') && rest.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Reads a wallet's user-set name from `settings_kv`, falling back to `stored_name`
+/// for legacy wallets renamed before the custom-name setting was recorded.
+pub(crate) fn infer_custom_name(
+    db: &dw_appdb::AppDb,
+    id: &WalletId,
+    stored_name: &str,
+) -> Option<String> {
+    let explicit = db
+        .setting(&id.to_string(), dw_appdb::CUSTOM_WALLET_NAME)
+        .ok()
+        .flatten()
+        .as_deref()
+        == Some(stored_name);
+    (explicit || !is_default_wallet_name(stored_name, id)).then(|| stored_name.to_string())
+}
+
 /// Trims and checks a wallet name (1–64 characters).
 pub(crate) fn validate_name(name: &str) -> Result<String, EngineError> {
     let trimmed = name.trim();
@@ -87,6 +118,24 @@ pub(crate) fn validate_name(name: &str) -> Result<String, EngineError> {
 }
 
 impl NetworkSession {
+    /// Verified DPNS username label of `id`'s main identity, without `.dash`.
+    pub(crate) fn verified_dpns_username(&self, id: &WalletId) -> Option<String> {
+        let status = self.dashpay_status_of(*id).ok()?;
+        let main_id = match status {
+            crate::platform::DashPayStatus::Ready { main } => main,
+            _ => return None,
+        };
+        let summaries = self.identity_summaries(*id).ok()?;
+        let main = summaries.into_iter().find(|s| s.identity == main_id)?;
+        if main.unverified || main.names_updating {
+            return None;
+        }
+        main.main_name.and_then(|n| {
+            let trimmed = n.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        })
+    }
+
     fn info_of(&self, id: WalletId) -> WalletInfo {
         let name = self.hub.name_of(&id);
         let state = self.hub.wallet_state(&id);
@@ -99,6 +148,8 @@ impl NetworkSession {
                 .as_ref()
                 .map(|n| n.name.clone())
                 .unwrap_or_else(|| default_name_for(&id)),
+            custom_name: name.as_ref().and_then(|n| n.custom_name.clone()),
+            dpns_username: self.verified_dpns_username(&id),
             watch_only: !has_secret,
             // A wallet imported from a raw seed has keys but no phrase.
             has_mnemonic: self.vault.has_wallet_mnemonic(&id.0),
@@ -176,12 +227,14 @@ impl NetworkSession {
         Ok(self.hub.wallet_state(id).map(|s| s.balances()))
     }
 
-    /// Stores the name of a wallet in dw-appdb and the in-memory cache.
+    /// Stores the name and optional user-set custom name of a wallet in dw-appdb and the in-memory cache.
     pub(crate) async fn store_name(
         &self,
         id: WalletId,
         name: String,
+        custom_name: Option<String>,
         keep_created_at: Option<u64>,
+        persist_custom_setting: bool,
     ) -> Result<(), EngineError> {
         let appdb = self.live()?.appdb;
         let now = unix_now();
@@ -190,13 +243,22 @@ impl NetworkSession {
             None => self.hub.next_name_order(),
         };
         let stored = name.clone();
-        tokio::task::spawn_blocking(move || appdb.set_wallet_name(&id.to_string(), &stored, now))
-            .await?
-            .map_err(|e| EngineError::Storage(e.to_string()))?;
+        let custom_stored = custom_name.clone();
+        let scope = id.to_string();
+        tokio::task::spawn_blocking(move || -> dw_appdb::Result<()> {
+            if persist_custom_setting {
+                appdb.set_wallet_name_with_custom(&scope, &stored, now, custom_stored.as_deref())
+            } else {
+                appdb.set_wallet_name(&scope, &stored, now)
+            }
+        })
+        .await?
+        .map_err(|e| EngineError::Storage(e.to_string()))?;
         self.hub.set_name(
             id,
             WalletName {
                 name,
+                custom_name,
                 // The row keeps its first creation time.
                 created_at: Some(keep_created_at.unwrap_or(now)),
                 order,
@@ -226,7 +288,24 @@ impl NetworkSession {
             .unwrap_or_else(|| "Wallet".into())
     }
 
-    /// Renames a wallet (1–64 characters after trimming).
+    /// The fallback default name when clearing a wallet's user-set name: first unused `"Wallet N"`.
+    fn clear_default_name(&self, id: &WalletId) -> String {
+        let used: Vec<String> = self
+            .hub
+            .names
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .filter(|(other, _)| *other != id)
+            .map(|(_, n)| n.name.clone())
+            .collect();
+        (1..)
+            .map(|n| format!("Wallet {n}"))
+            .find(|n| !used.contains(n))
+            .unwrap_or_else(|| default_name_for(id))
+    }
+
+    /// Sets or clears a wallet's user-set name (1–64 characters after trimming; empty/whitespace clears it).
     pub async fn rename_wallet(
         self: &Arc<Self>,
         id: WalletId,
@@ -235,10 +314,21 @@ impl NetworkSession {
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
-            let name = validate_name(&name)?;
+            let _lifecycle = this.wallet_lifecycle.hold().await;
+            let trimmed = name.trim();
+            if trimmed.is_empty() {
+                this.require_wallet(&id)?;
+                let created_at = this.hub.name_of(&id).and_then(|n| n.created_at);
+                let default_name = this.clear_default_name(&id);
+                return this
+                    .store_name(id, default_name, None, created_at, true)
+                    .await;
+            }
+            let valid = validate_name(&name)?;
             this.require_wallet(&id)?;
             let created_at = this.hub.name_of(&id).and_then(|n| n.created_at);
-            this.store_name(id, name, created_at).await
+            this.store_name(id, valid.clone(), Some(valid), created_at, true)
+                .await
         })
         .await
     }
@@ -449,5 +539,17 @@ mod tests {
         assert!(validate_name(&"x".repeat(65)).is_err());
         assert_eq!(validate_name(&"é".repeat(64)).unwrap().chars().count(), 64);
         assert!(validate_name("a\nb").is_err());
+    }
+
+    #[test]
+    fn default_name_detection() {
+        let id = WalletId([0xaa; 32]);
+        assert!(is_default_wallet_name("Wallet 1", &id));
+        assert!(is_default_wallet_name("Wallet 42", &id));
+        assert!(is_default_wallet_name("Wallet aaaaaaaa", &id));
+        assert!(!is_default_wallet_name("Wallet 0", &id));
+        assert!(!is_default_wallet_name("Wallet 01", &id));
+        assert!(!is_default_wallet_name("Main", &id));
+        assert!(is_default_wallet_name("Wallet", &id));
     }
 }
