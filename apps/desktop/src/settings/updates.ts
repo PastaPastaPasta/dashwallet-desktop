@@ -1,12 +1,14 @@
 // Settings ▸ About ▸ Updates (PK-03): whether this copy can update itself, "Check for updates
-// automatically" (off until the user turns it on), "Check for updates", and a found update's
-// install and restart, each on a click. dw-app reads the feed only when one of these asks.
+// automatically" (off until the user turns it on), "Get release candidates" (off until the user turns
+// it on, in a build that reads the candidate feed), "Check for updates", and a found update's install
+// and restart, each on a click. dw-app reads the feed of the chosen track only when one of these asks.
 
 import { useEffect } from "react";
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
 import type { UiSettings } from "../api/generated/UiSettings";
 import type { UpdateAvailability } from "../api/generated/UpdateAvailability";
+import type { UpdateChannel } from "../api/generated/UpdateChannel";
 import type { UpdatePhase } from "../api/generated/UpdatePhase";
 import type { UpdateStatus } from "../api/generated/UpdateStatus";
 import { ui } from "../app/ui";
@@ -26,6 +28,16 @@ export type UpdatesView = { kind: "loading" } | { kind: "unavailable"; reason: E
 export function updatesView(status: UpdateStatus | null): UpdatesView {
   if (!status) return { kind: "loading" };
   return status.availability === "available" ? status.phase : { kind: "unavailable", reason: status.availability };
+}
+
+/** The track's line: which feed checks read. */
+export function channelText(channel: UpdateChannel): string {
+  return t(channel === "candidate" ? "settings.updates.channelCandidate" : "settings.updates.channelStable");
+}
+
+/** The track can't change while an update is being put in place, or once one is. */
+export function channelLocked(view: UpdatesView, busy: boolean): boolean {
+  return busy || view.kind === "downloading" || view.kind === "installing" || view.kind === "installed" || view.kind === "restartRequired";
 }
 
 /** Why this copy does not update itself. */

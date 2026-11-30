@@ -1142,14 +1142,16 @@ export const masternodes = {
   /** Shared masternodes (MG-10 §2, MG-10b S5). Coins, debit and fee lines are funds copy. */
   shared: {
     title: "Shared masternode",
-    intro:
-      "Two to eight people fund one masternode together and split its payouts by share. One person coordinates; everyone else pastes what they receive and copies back a reply. Nothing reaches the network until the coordinator sends the registration.",
-    startTitle: "Start one",
-    startText: "You enter who takes part, each share and the masternode's settings, then send everyone the same invitation.",
-    startButton: "Start a shared masternode",
     headerButton: "Shared masternode…",
-    joinTitle: "Join or continue",
-    joinText: "Paste an invitation, locked terms, a signing request or a reply you received, or open the file someone sent you.",
+    /** The Start or join wizard (`sh-start`): one question per step. */
+    landing: {
+      steps: { choose: "Start or join", terms: "Terms", invitation: "Invitation" },
+      headings: { choose: "What would you like to do?", terms: "How sharing works", invitation: "Add the invitation" },
+      start: "Start one",
+      startText: "Set the shares and invite the others.",
+      join: "Join with an invitation",
+      joinText: "Use the message someone sent you.",
+    },
     pasteLabel: "Paste the message you received, or one transaction line from a standby file",
     readPasted: "Read message",
     openFile: "Open file…",

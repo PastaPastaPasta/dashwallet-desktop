@@ -7,13 +7,14 @@ import type { UpdatePhase } from "../api/generated/UpdatePhase";
 import { IpcBackend } from "../api/tauri";
 import { DEFAULT_PREFS } from "../app/ui";
 import { installFixture, type FixtureHandle } from "../fixture";
-import { isOffered } from "../fixture/updates";
-import { automaticCheck, installClosesApp, unavailableText, updateFailureText, UpdatesModel, updatesView } from "./updates";
+import { compareVersions, isOffered, isOfferedOn, runningVersion } from "../fixture/updates";
+import { automaticCheck, channelLocked, channelText, installClosesApp, unavailableText, updateFailureText, UpdatesModel, updatesView } from "./updates";
 
 let fixture: FixtureHandle;
 let b: IpcBackend;
-function install(updates?: Parameters<typeof installFixture>[0]["updates"], updateServes?: string) {
-  fixture = installFixture({ scenario: "funded", updates, updateServes });
+type Options = Parameters<typeof installFixture>[0];
+function install(updates?: Options["updates"], updateServes?: string, more: Partial<Options> = {}) {
+  fixture = installFixture({ scenario: "funded", updates, updateServes, ...more });
   b = new IpcBackend("fixture", () => fixture.now, fixture.locale);
 }
 const feedReads = () => fixture.world.updates.requests;
@@ -231,6 +232,7 @@ describe("available", () => {
   it("nothing newer, or only a pre-release, is up to date", async () => {
     for (const serves of [null, "0.1.0", "0.0.9", "0.3.0-rc.1"]) {
       install("available", serves ?? undefined);
+      fixture.world.launch.buildVersion = "0.1.0";
       const model = new UpdatesModel(b);
       expect(await model.check()).toBeNull();
       expect(model.view).toEqual({ kind: "upToDate" });
@@ -241,8 +243,10 @@ describe("available", () => {
 describe("the card's states", () => {
   it("shows the phase once this copy can update itself", () => {
     const phase: UpdatePhase = { kind: "downloading", version: "0.3.0", received: 512, total: 1024 };
-    expect(updatesView({ availability: "available", phase })).toEqual(phase);
-    expect(updatesView({ availability: "flatpak", phase })).toEqual({ kind: "unavailable", reason: "flatpak" });
+    const track = { channel: "stable", candidates: false } as const;
+    expect(updatesView({ availability: "available", phase, ...track })).toEqual(phase);
+    expect(updatesView({ availability: "flatpak", phase, ...track })).toEqual({ kind: "unavailable", reason: "flatpak" });
+    expect(updatesView({ availability: "noStableFeed", phase, ...track })).toEqual({ kind: "unavailable", reason: "noStableFeed" });
     expect(updatesView(null)).toEqual({ kind: "loading" });
   });
 
@@ -257,5 +261,102 @@ describe("the card's states", () => {
     expect(isOffered("0.2.0", "0.2.0")).toBe(false);
     expect(isOffered("0.2.0", "0.1.9")).toBe(false);
     expect(isOffered("0.2.0", "0.3.0-rc.1")).toBe(false);
+    expect(isOffered("0.2.0", "0.2.1+meta")).toBe(false);
+    expect(isOfferedOn("candidate", "0.2.0-rc.1", "0.2.0-rc.2")).toBe(true);
+    expect(isOfferedOn("candidate", "0.2.0-rc.2", "0.2.0-rc.10")).toBe(true);
+    expect(isOfferedOn("candidate", "0.2.0-rc.1", "0.2.0")).toBe(true);
+    expect(isOfferedOn("candidate", "0.2.0-rc.2", "0.2.0-rc.1")).toBe(false);
+    expect(isOfferedOn("candidate", "0.2.0", "0.2.0-rc.3")).toBe(false);
+    expect(isOfferedOn("candidate", "0.2.0-rc.1", "0.2.0-beta.2")).toBe(false);
+    expect(isOfferedOn("candidate", "0.2.0-rc.1", "0.2.0-signcheck.1")).toBe(false);
+    expect(isOfferedOn("stable", "0.2.0-rc.1", "0.2.0-rc.2")).toBe(false);
+    expect(isOfferedOn("stable", "0.2.0-rc.1", "0.2.0")).toBe(true);
+    expect(compareVersions("1.0.0-rc.2", "1.0.0-rc.10")).toBeLessThan(0);
+    expect(compareVersions("1.0.0-alpha", "1.0.0-alpha.1")).toBeLessThan(0);
+    expect(runningVersion("1.0.0", "1.0.0-rc.6")).toBe("1.0.0-rc.6");
+    expect(runningVersion("1.0.0", "1.0.1-rc.1")).toBe("1.0.0");
+    expect(runningVersion("1.0.0", "not a version")).toBe("1.0.0");
+  });
+});
+
+describe("the release-candidate track", () => {
+  const candidateBuild = (serves: string, more: Partial<Options> = {}) => install("available", undefined, { updateCandidate: serves, ...more });
+  const choose = async (channel: "stable" | "candidate") => b.setUiSettings({ ...(await b.uiSettings()), updateChannel: channel });
+
+  it("starts off, and a stable build offers no candidate track", async () => {
+    expect(DEFAULT_PREFS.updateChannel).toBe("stable");
+    expect((await b.uiSettings()).updateChannel).toBe("stable");
+    install("available", "0.3.0");
+    await choose("candidate");
+    fixture.world.updates.servesCandidate = "0.4.0-rc.1";
+    const model = new UpdatesModel(b);
+    await model.check();
+    expect(model.status).toMatchObject({ channel: "stable", candidates: false });
+    expect(model.view).toEqual({ kind: "found", version: "0.3.0" });
+  });
+
+  it("a release candidate that is not on the track checks nothing and says why", async () => {
+    candidateBuild("0.1.0-rc.2");
+    const model = new UpdatesModel(b);
+    await model.load();
+    expect(model.status).toMatchObject({ channel: "stable", candidates: true });
+    expect(model.view).toEqual({ kind: "unavailable", reason: "noStableFeed" });
+    expect(unavailableText("noStableFeed")).toMatch(/release candidate/i);
+    expect(await automaticCheck(model, ON)).toBeNull();
+    await model.check();
+    expect(model.problem).not.toBeNull();
+    expect(feedReads()).toBe(0);
+  });
+
+  it("on the track, the next candidate and the release itself are offered, nothing older", async () => {
+    for (const [serves, view] of [
+      ["0.1.0-rc.2", { kind: "found", version: "0.1.0-rc.2" }],
+      ["0.1.0", { kind: "found", version: "0.1.0" }],
+      ["0.1.0-rc.1", { kind: "upToDate" }],
+      ["0.0.9", { kind: "upToDate" }],
+      ["0.1.0-beta.9", { kind: "upToDate" }],
+    ] as const) {
+      candidateBuild(serves, { updateTrack: "candidate" });
+      const model = new UpdatesModel(b);
+      await model.check();
+      expect(model.status).toMatchObject({ availability: "available", channel: "candidate" });
+      expect(model.view).toEqual(view);
+      expect(channelText(model.status!.channel)).toMatch(/release candidates/);
+    }
+  });
+
+  it("turning it off drops the found candidate and checks nothing older", async () => {
+    candidateBuild("0.1.0-rc.2", { updateTrack: "candidate" });
+    const model = new UpdatesModel(b);
+    await model.check();
+    expect(model.view).toEqual({ kind: "found", version: "0.1.0-rc.2" });
+    await choose("stable");
+    await model.load();
+    expect(model.view).toEqual({ kind: "unavailable", reason: "noStableFeed" });
+    await expect(b.installUpdate("0.1.0-rc.2")).rejects.toMatchObject({ code: "app.update_state" });
+  });
+
+  it("a found update belongs to its track", async () => {
+    install("available", "0.3.0");
+    fixture.world.updates.feeds = { stable: true, candidate: true };
+    fixture.world.updates.servesCandidate = "0.4.0-rc.1";
+    const model = new UpdatesModel(b);
+    await model.check();
+    expect(model.view).toEqual({ kind: "found", version: "0.3.0" });
+    await choose("candidate");
+    await model.load();
+    expect(model.view).toEqual({ kind: "idle" });
+    expect(model.status!.channel).toBe("candidate");
+    await model.check();
+    expect(model.view).toEqual({ kind: "found", version: "0.4.0-rc.1" });
+    await model.install();
+    expect(model.view).toEqual({ kind: "installed", version: "0.4.0-rc.1" });
+  });
+
+  it("the track stays put while an update is put in place", () => {
+    expect(channelLocked({ kind: "found", version: "0.3.0" }, false)).toBe(false);
+    expect(channelLocked({ kind: "found", version: "0.3.0" }, true)).toBe(true);
+    expect(channelLocked({ kind: "installing", version: "0.3.0" }, false)).toBe(true);
+    expect(channelLocked({ kind: "restartRequired", version: "0.3.0" }, false)).toBe(true);
   });
 });

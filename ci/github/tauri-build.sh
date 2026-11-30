@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# release.yml: `pnpm tauri build "$@"`, optionally embedding the stable updater endpoint.
+# release.yml: `pnpm tauri build "$@"`, optionally embedding the stable or the candidate updater endpoint.
 #
 # Stable signing keys never live in CI (docs/release/SIGNING.md):
 #   - DW_ENABLE_UPDATER=1 (set on stable vX.Y.Z tags): merges tauri.updater.conf.json (the stable
 #     feed URL; the public key is already in tauri.conf.json) with createUpdaterArtifacts=false so
 #     CI builds the unsigned app with the updater enabled and zero private keys.
+#   - DW_RC_UPDATER=1 (set on release candidates that get the candidate feed, decide's rc_feed): merges
+#     tauri.candidate.conf.json (the candidate feed URL only; the app pins the candidate public key,
+#     dashpay-desktop-rc-updater.pub, which must not be the stable key) with createUpdaterArtifacts=false.
+#     The build holds no key: the dashpay-desktop-rc-feed job signs its bundles (docs/release/updater.md).
 #   - TAURI_SIGNING_PRIVATE_KEY (local developer builds only, docs/release/updater.md): merges
 #     tauri.updater.conf.json with createUpdaterArtifacts=true and sets UPDATER=1.
-#   - Otherwise (main, -rc.N, dry runs, dispatches): plain build without the updater endpoint.
+#   - Otherwise (main, dry runs, dispatches, candidates without the feed): plain build without an updater endpoint.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -20,6 +24,17 @@ if [[ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]]; then
   echo "tauri-build: local updater signing key is set: building with updater artifacts"
   [[ -z "${GITHUB_ENV:-}" ]] || echo "UPDATER=1" >> "$GITHUB_ENV"
   exec pnpm tauri build "$@" --config ../../rust/crates/dw-app/tauri.updater.conf.json
+fi
+
+if [[ "${DW_RC_UPDATER:-}" == 1 ]]; then
+  [[ "${DW_ENABLE_UPDATER:-}" != 1 ]] || { echo "::error::tauri-build: DW_RC_UPDATER=1 and DW_ENABLE_UPDATER=1: a build reads one feed" >&2; exit 1; }
+  tauri_conf=${TAURI_CONF:-../../rust/crates/dw-app/tauri.conf.json}
+  python3 "$here/verify-minisign.py" --check-key-only \
+    --pubkey "$(cat "$(dirname "$tauri_conf")/dashpay-desktop-rc-updater.pub")" --distinct-from-tauri "$tauri_conf"
+  echo "tauri-build: DW_RC_UPDATER=1: embedding the candidate updater endpoint (unsigned; CI signs the feed)"
+  exec pnpm tauri build "$@" \
+    --config ../../rust/crates/dw-app/tauri.candidate.conf.json \
+    --config '{"bundle":{"createUpdaterArtifacts":false}}'
 fi
 
 if [[ "${DW_ENABLE_UPDATER:-}" == 1 ]]; then

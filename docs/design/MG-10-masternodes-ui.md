@@ -566,12 +566,14 @@ recovery fact; it renders `next` and `recovery` (D2, D12).
 
 ### 2.1 Start, join or continue (sheet large, `sh-start`)
 
-**Entry points:** reg-type's Shared card, More ▸ Join a shared masternode…, and In progress rows. **Start one** →
-§2.2.
+**Entry points:** reg-type's Shared card, More ▸ Join a shared masternode…, and In progress rows.
 
-**Join or continue:**
-- a paste field ("Paste the message you received, or one transaction line from a standby file"), focused when the
-  sheet opens → `mn_shared_import(wallet, text, target)`;
+A wizard in the registration's shell (stepper, sticky footer, "Step N of 3"): **Start or join** asks one question,
+Start one or Join with an invitation, with Sessions in progress beneath; Start one is off with its reason on
+mainnet, on a watch-only wallet and until v24 is seen. **Start one** → §2.2. **Join** → **Terms** (Shares, Your
+coins, Leaving) → **Invitation**:
+- a paste field ("Paste the message you received, or one transaction line from a standby file"), focused when its
+  step opens; Continue → `mn_shared_import(wallet, text, target)`;
 - [Open file…] → `mn_shared_import_file(wallet, target)`. dw-app runs the open dialog (filters `.json` for messages
   and `.txt` for standby files). A standby file's transactions are extracted by the engine's
   `standby_file_transactions` (EP 8), which reads the transaction lines of this wallet's files and of Dash

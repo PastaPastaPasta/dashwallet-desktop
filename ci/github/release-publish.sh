@@ -9,8 +9,11 @@
 # SHA256SUMS.asc on signed tag builds), VERSION (release-version.sh), GITHUB_EVENT_NAME, GITHUB_REF,
 # GITHUB_SHA, GITHUB_REPOSITORY, GITHUB_RUN_NUMBER, GITHUB_RUN_ID, GITHUB_SERVER_URL, GH_TOKEN, and a
 # checkout whose `origin/main` is fetched with full history.
-# FEED (optional) is the update feed (latest.json and the macOS app archive). Only a stable release
-# tag vX.Y.Z publishes one; a feed on any other trigger is refused.
+# FEED (optional) is the update feed (latest.json and the macOS app archive). A stable release tag vX.Y.Z
+# publishes the stable feed; a keyless release candidate vX.Y.Z-rc.N publishes its candidate feed, which must
+# verify against the pinned candidate key (rust/crates/dw-app/dashpay-desktop-rc-updater.pub), and then also
+# becomes latest.json of the rolling prerelease `dashpay-desktop-rc-feed`, the candidate channel's fixed URL,
+# unless that already offers a newer candidate (docs/release/updater.md). A feed on any other trigger is refused.
 # Final vX.Y.Z tags fail closed by default: publishing is refused unless verified attached signatures
 # are present (SHA256SUMS.asc, signed-manifest.json from release-attach.sh with pinned identities and
 # all 11 file hashes, and the signed updater feed latest.json). Set DW_ALLOW_UNSIGNED_STABLE=1 only
@@ -59,7 +62,10 @@
 #
 # GitHub keeps one pending job per concurrency group and cancels the older pending one when another
 # arrives. The workflow's group is per ref (main has one, each tag its own), so a tag's release is
-# never dropped for a main push. On main a burst of pushes can cancel the pending publish of a middle
+# never dropped for a main push. Release candidates with a feed share one group instead
+# (release-publish-dashpay-desktop-rc-feed), as each moves the rolling feed: a third such candidate
+# reaching publish while one runs cancels the pending one, whose run must then be re-run by hand (safe:
+# its release is created and the rolling feed stays on the newest). On main a burst of pushes can cancel the pending publish of a middle
 # commit (no immutable release for it), and builds finish out of order, so `continuous` can end one
 # commit behind main until the next push publishes. It never goes backwards.
 set -euo pipefail
@@ -155,14 +161,8 @@ if [[ -f "$DIST/SHA256SUMS.asc" ]]; then
   [[ "$kind" == tag ]] || die "SHA256SUMS.asc on $ref: only a release tag publishes a PGP signature"
   asc=("$DIST/SHA256SUMS.asc")
 fi
-feed=()
-if [[ -n "${FEED:-}" && -d "$FEED" ]]; then
-  while IFS= read -r f; do feed+=("$f"); done < <(find "$FEED" -maxdepth 1 -type f | LC_ALL=C sort)
-fi
-if ((${#feed[@]})); then
-  [[ "$kind" == tag && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "an update feed on $ref: only a stable release tag publishes one"
-  [[ ${#feed[@]} -eq 2 && -f "$FEED/latest.json" && -f "$FEED/dashpay-desktop-$VERSION-macos-universal.app.tar.gz" ]] ||
-    die "the feed must be latest.json and dashpay-desktop-$VERSION-macos-universal.app.tar.gz"
+# 0 when the feed $1 names $VERSION and exactly this release's four platform downloads.
+pins_release_urls() {
   jq -e --arg v "$VERSION" --arg p "https://github.com/$repo/releases/download/$tag/" \
     '.version == $v
      and (.platforms | keys | sort) == ["darwin-aarch64-app","darwin-x86_64-app","linux-x86_64-appimage","windows-x86_64-nsis"]
@@ -170,8 +170,31 @@ if ((${#feed[@]})); then
      and .platforms["windows-x86_64-nsis"].url == ($p + "dashpay-desktop-" + $v + "-windows-x64-setup.exe")
      and .platforms["darwin-aarch64-app"].url == ($p + "dashpay-desktop-" + $v + "-macos-universal.app.tar.gz")
      and .platforms["darwin-x86_64-app"].url == ($p + "dashpay-desktop-" + $v + "-macos-universal.app.tar.gz")' \
-    "$FEED/latest.json" > /dev/null ||
-    die "$FEED/latest.json does not pin exact release URLs for $tag"
+    "$1" > /dev/null
+}
+feed=()
+if [[ -n "${FEED:-}" && -d "$FEED" ]]; then
+  while IFS= read -r f; do feed+=("$f"); done < <(find "$FEED" -maxdepth 1 -type f | LC_ALL=C sort)
+fi
+rc_feed=0
+rc_feed_tag=dashpay-desktop-rc-feed
+if ((${#feed[@]})); then
+  if [[ "$kind" == tag && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+    ((!signed_dispatch)) && [[ "${DW_SIGN_RC:-}" != 1 ]] ||
+      die "an update feed on $ref: a release candidate signed by the release signer publishes none"
+    rc_feed=1
+  fi
+  [[ "$kind" == tag && ( "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || $rc_feed == 1 ) ]] ||
+    die "an update feed on $ref: only a stable release tag or a release candidate publishes one"
+  [[ ${#feed[@]} -eq 2 && -f "$FEED/latest.json" && -f "$FEED/dashpay-desktop-$VERSION-macos-universal.app.tar.gz" ]] ||
+    die "the feed must be latest.json and dashpay-desktop-$VERSION-macos-universal.app.tar.gz"
+  pins_release_urls "$FEED/latest.json" || die "$FEED/latest.json does not pin exact release URLs for $tag"
+  if ((rc_feed)); then
+    python3 -I "$here/verify-minisign.py" --pubkey "$(cat "$here/../../rust/crates/dw-app/dashpay-desktop-rc-updater.pub")" \
+      --distinct-from-tauri "$here/../../rust/crates/dw-app/tauri.conf.json" --latest-json "$FEED/latest.json" \
+      --version "$VERSION" --files-dir "$DIST" --files-dir "$FEED" --repo "$repo" >&2 ||
+      die "$tag: the candidate feed does not verify against the pinned candidate updater key"
+  fi
 fi
 # Decision 1: Final stable tags vX.Y.Z fail closed and always require verified attached signatures
 # unless DW_ALLOW_UNSIGNED_STABLE=1 is explicitly set (and neither DW_SIGNING_REQUIRED=1 nor
@@ -258,6 +281,71 @@ if ((require_signed)); then
 fi
 run_url=${GITHUB_SERVER_URL:-https://github.com}/$repo/actions/runs/${GITHUB_RUN_ID:-0}
 
+# 0 when version $1 replaces the candidate feed's version $2: newer by semver precedence, or $2 unreadable.
+replaces_feed() {
+  python3 -I - "$1" "$2" <<'PY'
+import re, sys
+
+def key(v):
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?", v)
+    if not m:
+        return None
+    pre = m.group(4)
+    ids = (1,) if pre is None else (0,) + tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split("."))
+    return tuple(int(x) for x in m.group(1, 2, 3)), ids
+
+new, current = key(sys.argv[1]), key(sys.argv[2])
+sys.exit(0 if new is not None and (current is None or new > current) else 1)
+PY
+}
+# The latest.json the candidate's existing release $1 (an id) publishes, saved to $2 (named latest.json: an
+# upload names the asset after the file). A re-run rebuilds and re-signs
+# the downloads, but the release keeps its first files: only its own latest.json matches them.
+published_rc_feed() {
+  local aid
+  aid=$(gh api "repos/$repo/releases/$1/assets" --paginate --jq '.[]|select(.name=="latest.json")|.id') ||
+    die "$tag: cannot list the assets of the existing release"
+  [[ "$aid" =~ ^[0-9]+$ ]] || die "$tag: the existing release has no single latest.json"
+  gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$aid" > "$2" ||
+    die "$tag: cannot read the existing release's latest.json"
+  pins_release_urls "$2" || die "$tag: the existing release's latest.json does not pin exact release URLs for $tag"
+}
+# The candidate channel's fixed URL: latest.json on the rolling prerelease dashpay-desktop-rc-feed, from the
+# candidate feed $1. Never moves back.
+publish_rc_feed() {
+  local src=$1 fid fdraft assets aid have current=""
+  local feed_notes="The update feed of DashPay Desktop release candidates: latest.json names the newest candidate, its downloads on that candidate's own release, each signed with CI's candidate updater key. The app reads it only after the user turns on Settings > About > Get release candidates. Not a release: get candidates from their own release pages."
+  release_row "$rc_feed_tag"
+  if [[ -z "$ROW" ]]; then
+    w gh release create "$rc_feed_tag" "$src" --repo "$repo" --target "$sha" --prerelease --latest=false \
+      --title "DashPay Desktop release-candidate update feed" --notes "$feed_notes"
+    echo "release-publish: created $rc_feed_tag offering $VERSION"
+    return 0
+  fi
+  IFS=$'\t' read -r _ fid fdraft _ <<<"$ROW"
+  [[ "$fdraft" == false ]] || die "the $rc_feed_tag release is a draft: publish or delete it by hand"
+  local pre
+  pre=$(gh api "repos/$repo/releases/$fid" --jq .prerelease) || die "cannot read the $rc_feed_tag release"
+  [[ "$pre" == true ]] ||
+    die "the $rc_feed_tag release is not a prerelease: it could become Latest; mark it a prerelease by hand"
+  assets=$(gh api "repos/$repo/releases/$fid/assets" --paginate --jq '.[]|[.id,.name]|@tsv') ||
+    die "cannot list the assets of $rc_feed_tag"
+  aid=$(awk -F'\t' '$2=="latest.json"{print $1; exit}' <<<"$assets")
+  if [[ -n "$aid" ]]; then
+    have=$(mktemp)
+    gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$aid" > "$have" ||
+      { rm -f "$have"; die "cannot read the current candidate feed"; }
+    current=$(jq -r '.version // empty' "$have" 2>/dev/null || true)
+    rm -f "$have"
+    if ! replaces_feed "$VERSION" "$current"; then
+      echo "release-publish: $rc_feed_tag already offers $current; leaving it (it never moves back to $VERSION)"
+      return 0
+    fi
+  fi
+  w gh release upload "$rc_feed_tag" "$src" --repo "$repo" --clobber
+  echo "release-publish: $rc_feed_tag now offers $VERSION (was ${current:-none})"
+}
+
 case "$mode" in
 prepare)
   rm -rf "$out"
@@ -288,6 +376,7 @@ prepare)
   ;;
 
 publish)
+  rc_feed_src=
   [[ -d "$out/attest" && -f "$out/prepare-meta.json" ]] || die "run prepare first"
   if [[ "$kind" == tag ]]; then
     jq -e \
@@ -351,6 +440,13 @@ publish)
         echo "release-publish: release $tag exists and all $signed_n published assets match signed-manifest.json; leaving it as it is"
       else
         echo "release-publish: release $tag exists and is complete; leaving it as it is"
+        if ((rc_feed)); then
+          IFS=$'\t' read -r _ existing_id _ _ <<<"$ROW"
+          mkdir -p "$out/published"
+          rc_feed_src="$out/published/latest.json"
+          published_rc_feed "$existing_id" "$rc_feed_src"
+          echo "release-publish: the candidate feed comes from release $tag's own latest.json"
+        fi
       fi
     else
       # The tag exists (it triggered this run). A version (vX.Y.Z) is a full release, and GitHub picks
@@ -376,6 +472,7 @@ publish)
       w gh release create "$tag" "${attest_files[@]}" --repo "$repo" --verify-tag \
         ${flavour[@]+"${flavour[@]}"} --title "DashPay Desktop $version" "${notes[@]}"
     fi
+    if ((rc_feed)); then publish_rc_feed "${rc_feed_src:-$out/attest/latest.json}"; fi
     exit 0
   fi
 
