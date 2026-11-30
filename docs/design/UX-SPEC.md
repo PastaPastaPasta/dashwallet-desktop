@@ -196,7 +196,8 @@ Add `Sources/DesignTokens/Layout.swift` (`DashLayout`):
 |---|---|---|
 | `pagePaddingH` | 24 | horizontal page inset inside the detail column |
 | `pagePaddingTop` | 20 | top inset under the toolbar |
-| `contentMaxWidth` | 760 | Home, Receive, Settings-style pages: centred column |
+| `pageMaxWidth` | 1440 | every page's column (header, lists, tables): centred, grows with the window up to this width |
+| `contentMaxWidth` | 760 | pages of label-and-control rows (Settings, CoinJoin, Profile, Notifications, Join DashPay): content start-aligned under the header, at most this width; Home's hero and notices |
 | `formMaxWidth` | 640 | Send, Sign/Verify, forms, wizards |
 | `tableMaxWidth` | ∞ | technical tables fill the column |
 | `sectionGap` | 24 | between cards/sections |
@@ -328,7 +329,7 @@ Names are the same in `DashUIMac` and `DashUICross`. "Port" = vendored DashUIKit
 | C10 | `AmountText` | DashUIKit `DashAmount`/`DashBalanceView` | [sign][number][2 pt][glyph or " unit"] | normal, masked (`#`), unknown ("—") | `size`, `weight`, `glyphFactor` | New: takes a **formatted string** + `AmountUnitDisplay` (glyph/name) (§5) | same; glyph = PNG |
 | C11 | `MenuCard` + `MenuRow` | DashUIKit `MenuViewModifier` + iOS app `MenuItem` | card r20 inner 6; row: 30 pt icon, title `subheadMedium`, help `footnote` tertiary, trailing accessory (chevron, toggle, value text, button, amount, badge); rows separated by spacing 2 (no lines) | normal, hover, disabled (secondary text, dimmed icon), destructive (title `danger`) | row min 56 | port `MenuItem` + `MenuViewModifier`; extend accessories: `.chevron`, `.picker`, `.stepper`, `.badge` | `DashUICross/Containers.swift` `MenuItem` gains icon + accessory enum |
 | C12 | `DetailList` / `DetailRow` / `CopyRow` | DashUIKit `List1View`, iOS `MasternodeCopyRow`, `RequestAmountScreen.addressRow` | label `footnote` secondary over/left of value `subhead` primary (selectable, wraps); `CopyRow` adds a tintedGray `copy` icon button (medium) | normal, copied (toast) | two layouts: stacked (narrow) / label-left 160 pt (wide) | New | stacked only |
-| C13 | `TopIntro` | DashUIKit `TopIntroView` | title `title2` + up to two description lines `subhead` secondary | — | max width `contentMaxWidth`, trailing padding 60 | port | same |
+| C13 | `TopIntro` | DashUIKit `TopIntroView` | title `title2` + up to two description lines `subhead` secondary | — | spans the page column (`pageMaxWidth`); header actions sit in one end-aligned group beside the title and wrap under it when space runs out | port | same |
 | C14 | `DashButton` | DashUIKit `DashButton` (port) | 11 styles × 4 sizes (`DashButtonMetrics`), leading/trailing icon, loading | enabled, hover (+4 % overlay), pressed, disabled, loading | L/M/S/XS | port; **replace every `.borderedProminent`/`.bordered`/plain `Button` in screen code** (except toolbar/menus/tables) | exists; add hover tint |
 | C15 | `AmountEntry` | `EnterAmountView` (dual-swap) + `NumericKeyboardView` | large centred amount (`title1`) with glyph, secondary line (fiat or the other unit), swap button ⇅, Max button (tintedBlue S), unit picker | empty ("0"), editing, invalid (red secondary line with dash-qt error), max, disabled | width ≤ 520 | New, keyboard input (no on-screen keypad on desktop) | text field + label row (no swap animation) |
 | C16 | `AddressField` | DashUIKit `AddressFieldView` (port) | caption, multi-line field r16 on `fieldFill`, trailing actions: address book, paste, (scan QR file); error text | empty, focused (border), filled-blurred (read-out), error (red tint + text), disabled | width form | port (exists) — use it in Send, Sign/Verify, Wizards | `DashTextField` + icon+text buttons |
@@ -542,7 +543,8 @@ background; we use the hero blue instead of iOS's photo background `image_bg`).
   under the hero.
 - Errors / stalled: `SystemMessage` above History ("No connection to the Dash network" + [Change peers]
   after 45 s stall, IOS-023 strings).
-- Width: content column 760 centred; the hero band spans the column's full width; at window widths
+- Width: History in the page column (`pageMaxWidth` 1440) centred; the hero band spans the pane, its hero at
+  most `contentMaxWidth` centred; at window widths
   < 980 the breakdown strip stacks its cells vertically (iOS layout).
 
 ### 4.6 Sync overlay and sync details
@@ -1370,14 +1372,17 @@ step; Evonode there is disabled with "Shared evonodes need a later network upgra
 network yet." until the engine reports `evo_shares` active (D33). Amounts below are for a masternode
 (1,000 Dash); an evonode's shares add up to 4,000.
 
-**Start or continue** (sheet large, `sh-start`): intro "Two to eight people fund one masternode together and
-split its payouts by share. One person coordinates; everyone else pastes what they receive and copies back a
-reply. Nothing reaches the network until the coordinator sends the registration." Two cards: **Start one**
-([Start a shared masternode]) and **Join or continue** ([Paste] [Open file…]); facts: Shares ("2 to 8. Each is
+**Start or continue** (sheet large, `sh-start`): a three-step wizard in the registration's shell. Step 1 asks
+"What would you like to do?": **Start one** ("Set the shares and invite the others.") or **Join or continue**
+("Paste any shared-masternode message someone sent you: an invitation, a reply, a signing request, a
+dissolve-together or key-change message, or a standby file."), with "Sessions in progress" beneath. Where Start
+one is off, its reason names starting only, and Join says what it still can't do (MG-10 §2.1); a watch-only wallet
+can do neither, and one notice says so. Join goes to step 2, "How sharing works", then step 3, "Add the message"
+([Paste] [Open file…]). Step 2's facts: Shares ("2 to 8. Each is
 at least 100 Dash, and together they make exactly 1,000 Dash."), Your coins ("Stay in this wallet, reserved
 for the session (your share plus your part of the network fee), until the registration is sent."), Leaving ("Anyone can dissolve the masternode alone at
 any time and everyone gets their share back. In the early period, whoever leaves alone pays a penalty to the
-others."); "Sessions in progress" list.
+others.").
 
 **Coordinator setup** (wizard sheet large "Start a shared masternode", steps **Shares · Masternode · Exit
 terms · Your coins · Invite**):

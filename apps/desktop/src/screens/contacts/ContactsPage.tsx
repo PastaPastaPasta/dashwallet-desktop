@@ -31,6 +31,7 @@ import { selectionAnnouncement, type EnableBanner } from "../../contacts/pane";
 import { useContactActions, useContactList, useContactsOwner, useEnableBanner, useNetworkSearch, usePendingSetup } from "../../contacts/queries";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
+import { Page } from "../Routes";
 import { GrantSheet } from "../tools/common";
 import { ContactGroups, NetworkResults } from "./ContactList";
 import { AddContact } from "./AddContact";
@@ -57,19 +58,17 @@ export function ContactsPage({ walletId, network }: { walletId: string; network:
     backend.dashpaySyncSoon().catch(() => undefined);
   }, [backend]);
   return (
-    <main className="page page-contacts" data-testid="page-contacts">
-      <div className="page-column">
-        <header className="top-intro top-intro-row">
-          <h1 className="top-intro-title">{t("contacts.title")}</h1>
-          {owner.kind === "identity" && !emptyCard && <HeaderAdd walletId={walletId} addOpen={addOpen} linkOpen={linkOpen} />}
-        </header>
-        {owner.kind === "identity" ? (
-          <ContactsView walletId={walletId} identity={owner.identity} network={network} onEmptyCard={setEmptyCard} />
-        ) : (
-          <NoContacts walletId={walletId} owner={owner} retry={retry} />
-        )}
-      </div>
-    </main>
+    <Page
+      route="contacts"
+      title={t("contacts.title")}
+      actions={owner.kind === "identity" && !emptyCard && <HeaderAdd walletId={walletId} addOpen={addOpen} linkOpen={linkOpen} />}
+    >
+      {owner.kind === "identity" ? (
+        <ContactsView walletId={walletId} identity={owner.identity} network={network} onEmptyCard={setEmptyCard} />
+      ) : (
+        <NoContacts walletId={walletId} owner={owner} retry={retry} />
+      )}
+    </Page>
   );
 }
 

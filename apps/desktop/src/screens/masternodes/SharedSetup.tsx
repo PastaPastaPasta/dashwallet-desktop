@@ -35,6 +35,7 @@ import {
   sharedErrorText,
   type SetupShare,
 } from "../../masternodes/shared";
+import { useOneStepPerClick } from "./common";
 import { useSharedText } from "./Shared";
 
 const P = "masternodes.shared.setup";
@@ -58,6 +59,7 @@ export function SharedSetup({ wallet, network, onClose, onCreated }: { wallet: W
   const balance = useBalance(wallet.walletId);
   const id = useId();
   const [step, setStep] = useState<Step>("shares");
+  const clickContinue = useOneStepPerClick(step);
   const [rows, setRows] = useState<Row[]>([
     { label: walletDisplayName(wallet), amount: "500" },
     { label: "", amount: "500" },
@@ -356,7 +358,7 @@ export function SharedSetup({ wallet, network, onClose, onCreated }: { wallet: W
                 {t(`${P}.cancel`)}
               </DashButton>
             )}
-            <DashButton type="submit" variant="filledBlue" size="medium" data-testid="sh-setup-continue" disabled={busy}>
+            <DashButton type="submit" variant="filledBlue" size="medium" data-testid="sh-setup-continue" disabled={busy} onClick={clickContinue}>
               {step === "coins" ? t(`${P}.create`) : step === "invite" ? t(`${P}.done`) : t(`${P}.next`)}
             </DashButton>
           </span>

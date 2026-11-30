@@ -4,8 +4,13 @@ interface WalletNameSource {
   dpnsUsername?: string | null;
 }
 
-export function walletDisplayName({ name, customName, dpnsUsername }: WalletNameSource): string {
-  const username = dpnsUsername?.trim().replace(/^@+/, "").replace(/\.dash$/i, "");
+const usernameLabel = (username: string | null | undefined) => username?.trim().replace(/^@+/, "").replace(/\.dash$/i, "") || null;
+
+/** The user's name, else the DPNS username as `name.dash`, else the default. `liveUsername` is the
+ * main identity's name as My Profile reads it, ahead of the summary's verified one, which the
+ * wallet list may not have yet. */
+export function walletDisplayName({ name, customName, dpnsUsername }: WalletNameSource, liveUsername?: string | null): string {
+  const username = usernameLabel(liveUsername) ?? usernameLabel(dpnsUsername);
   return customName?.trim() || (username ? `${username}.dash` : name);
 }
 

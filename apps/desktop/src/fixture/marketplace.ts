@@ -60,15 +60,23 @@ function entry(label: string, owner: string, price: bigint | null, daysAgo: numb
   };
 }
 
+/** Names nobody listed, as a test network fills up with them: they sort before every word. */
+const UNLISTED = ["000", "0000", "00000", "0000-0000-0000-00001", "007", "0x0", "123", "a-b-c", "aa", "abc", "dash-fan", "test", "test-2", "testing", "user-9", "zz"];
+
 /** Listed and unlisted names of other identities, and two of @alice's (one listed). */
 export function marketplaceWorld(): MarketplaceWorld {
+  const owners = [IDENTITY.dave, IDENTITY.frank, IDENTITY.grace, IDENTITY.heidi];
   const names = [
     entry("alice", IDENTITY.alice, null, 120),
     entry("alice-art", IDENTITY.alice, DASH, 40),
     entry("bob-shop", IDENTITY.bob, DASH / 2n, 60),
     entry("coffee", IDENTITY.carol, 2n * DASH, 90),
-    entry("dash-fan", IDENTITY.dave, null, 30),
     entry("satoshi", IDENTITY.erin, 25n * DASH, 200),
+    entry("moon", IDENTITY.frank, DASH / 4n, 15),
+    entry("pizza", IDENTITY.grace, 3n * DASH, 75),
+    entry("vault", IDENTITY.heidi, (25n * DASH) / 2n, 110),
+    entry("dash-dev", IDENTITY.ivan, (3n * DASH) / 4n, 22),
+    ...UNLISTED.map((label, i) => entry(label, owners[i % owners.length], null, 10 + i * 7)),
   ].sort((a, b) => a.normalizedLabel.localeCompare(b.normalizedLabel));
   const history: Record<string, MarketplaceHistoryEvent[]> = {};
   for (const n of names) {

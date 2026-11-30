@@ -22,6 +22,8 @@ import { UNIT_LABEL, useDisplay } from "../format/display";
 import { exportHistory } from "../history/exportCsv";
 import { decorateActivityRow, filterExtra, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow } from "../history/sourceRows";
 import { DATE_CHOICES, dateRange, type DateChoice } from "../format/tx";
+import { Page } from "./Routes";
+
 const PAGE_SIZE = 200;
 const SEARCH_DEBOUNCE_MS = 250;
 
@@ -175,149 +177,149 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const counted = listShowsCount(historyList, filtered);
   const exportWhy = exporting ? "Exporting…" : counted && !coreTotal ? "There are no transactions to export yet." : routeFilter ? "Remove the masternode filter to export." : null;
   return (
-    <main className={`page page-transactions ${mode === "table" ? "is-table" : ""}`} data-testid="page-activity">
-      <div className="page-column">
-        <header className="top-intro top-intro-row" data-testid="tx-intro">
-          <h1 className="top-intro-title">Activity</h1>
-          <div className="tx-intro-actions">
-            <DashButton variant="tintedGray" size="small" data-testid="tx-export-csv" disabled={exporting || !coreTotal || routeFilter !== null} why={exportWhy} whyId="tx-export-why" onClick={() => void exportCsv()}>
-              Export CSV
-            </DashButton>
-            <div className="segmented" role="group" aria-label="View" data-testid="tx-mode">
-              {(["list", "table"] as const).map((m) => (
-                <button key={m} type="button" className="segment" aria-pressed={mode === m} data-testid={`tx-mode-${m}`} onClick={() => setMode(m)}>
-                  {m === "list" ? "List" : "Table"}
-                </button>
-              ))}
-            </div>
-          </div>
-        </header>
-        <div className="tx-filter-bar" data-testid="tx-filter-bar">
-          <div className="tx-filter-row">
-            <label className="search-field" data-testid="tx-search">
-              <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
-              <input
-                ref={searchRef}
-                type="search"
-                value={search}
-                placeholder="Search address, transaction id or label"
-                aria-label="Search address, transaction id or label"
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </label>
-            <label className="filter-select">
-              <span>Date</span>
-              <select data-testid="tx-date" value={date} onChange={(e) => setDate(e.target.value as DateChoice)}>
-                {DATE_CHOICES.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="filter-select">
-              <span>Min amount</span>
-              <input
-                data-testid="tx-min-amount"
-                className="filter-amount"
-                value={minText}
-                inputMode="decimal"
-                placeholder={shown.placeholder}
-                aria-invalid={minError}
-                aria-describedby={minError ? "tx-min-amount-error" : undefined}
-                onChange={(e) => setMinText(e.target.value)}
-              />
-            </label>
-          </div>
-          <div className="tx-filter-notes">
-            {exportWhy && <span className="field-hint" id="tx-export-why" data-testid="tx-export-why">{exportWhy}</span>}
-            {minError && (
-              <span id="tx-min-amount-error" className="field-error" data-testid="tx-min-amount-error">
-                Not an amount in {UNIT_LABEL[shown.unit]}: ignored
-              </span>
-            )}
-          </div>
-          <div className="filter-chips" role="group" aria-label="Transaction type" data-testid="tx-categories">
-            {CATEGORIES.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                aria-pressed={category === c}
-                className={`filter-chip ${category === c ? "is-selected" : ""}`}
-                data-testid={`tx-category-${c.id}`}
-                onClick={() => setCategory(c)}
-              >
-                {c.title}
+    <Page
+      route="activity"
+      title="Activity"
+      actions={
+        <>
+          <DashButton variant="tintedGray" size="small" data-testid="tx-export-csv" disabled={exporting || !coreTotal || routeFilter !== null} why={exportWhy} whyId="tx-export-why" onClick={() => void exportCsv()}>
+            Export CSV
+          </DashButton>
+          <div className="segmented" role="group" aria-label="View" data-testid="tx-mode">
+            {(["list", "table"] as const).map((m) => (
+              <button key={m} type="button" className="segment" aria-pressed={mode === m} data-testid={`tx-mode-${m}`} onClick={() => setMode(m)}>
+                {m === "list" ? "List" : "Table"}
               </button>
             ))}
-            {routeFilter && (
-              <button
-                type="button"
-                className="filter-chip is-selected"
-                aria-label={`Remove the filter ${routeFilterTitle(routeFilter)}`}
-                data-testid="tx-route-filter"
-                data-txids={routeFilter.kind === "txids" ? routeFilter.txids.join(",") : undefined}
-                onClick={() => ui.set({ activityFilter: null })}
-              >
-                {routeFilterTitle(routeFilter)} <span aria-hidden="true">×</span>
-              </button>
-            )}
           </div>
+        </>
+      }
+    >
+      <div className="tx-filter-bar" data-testid="tx-filter-bar">
+        <div className="tx-filter-row">
+          <label className="search-field" data-testid="tx-search">
+            <Icon id="searchMagnifyingGlass" size={16} className="search-icon" />
+            <input
+              ref={searchRef}
+              type="search"
+              value={search}
+              placeholder="Search address, transaction id or label"
+              aria-label="Search address, transaction id or label"
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
+          <label className="filter-select">
+            <span>Date</span>
+            <select data-testid="tx-date" value={date} onChange={(e) => setDate(e.target.value as DateChoice)}>
+              {DATE_CHOICES.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="filter-select">
+            <span>Min amount</span>
+            <input
+              data-testid="tx-min-amount"
+              className="filter-amount"
+              value={minText}
+              inputMode="decimal"
+              placeholder={shown.placeholder}
+              aria-invalid={minError}
+              aria-describedby={minError ? "tx-min-amount-error" : undefined}
+              onChange={(e) => setMinText(e.target.value)}
+            />
+          </label>
         </div>
-        {gaps.length > 0 && (
-          <EmptyState
-            testId="tx-error"
-            title="Could not load transactions"
-            message={errorMessage(gaps[0].error)}
-            action={
-              <DashButton variant="plainBlue" data-testid="tx-retry" onClick={retryGaps}>
-                Try again
-              </DashButton>
-            }
-          />
-        )}
-        {historyList.kind === "arriving" && historyList.why === "pending" ? (
-          <LoadingState testId="tx-loading" text="Loading transactions" />
-        ) : routeLoading ? (
-          <LoadingState testId="tx-loading" text="Loading transactions" />
-        ) : historyList.kind === "rows" && mode === "list" ? (
-          <div data-testid="tx-list">
-            <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="tx" decorate={decorate} />
-          </div>
-        ) : historyList.kind === "rows" ? (
-          <TxTable rows={rows} ctx={ctx} onOpen={onOpen} sort={sort} onSort={setSort} />
-        ) : historyList.kind === "failed" ? null : (
-          <EmptyState
-            testId={historyList.kind === "empty" ? "tx-empty" : "tx-syncing"}
-            art={empty.art}
-            title={empty.title}
-            message={empty.message}
-            action={
-              empty.action && (
-                <DashButton variant="filledBlue" data-testid={empty.action.testId} onClick={() => (historyList.kind !== "empty" ? recheck() : filtered ? clearFilters() : navigate("receive"))}>
-                  {empty.action.label}
-                </DashButton>
-              )
-            }
-          />
-        )}
-        <div ref={sentinel} className="tx-sentinel">
-          {isFetchingNextPage && <LoadingState testId="tx-loading-more" text="Loading more transactions…" />}
-          {isFetchNextPageError && (
-            <p className="tx-more-error" role="alert">
-              Could not load more transactions: {errorMessage(history.error)}{" "}
-              <DashButton variant="plainBlue" size="small" onClick={() => void fetchNextPage()}>
-                Try again
-              </DashButton>
-            </p>
+        <div className="tx-filter-notes">
+          {exportWhy && <span className="field-hint" id="tx-export-why" data-testid="tx-export-why">{exportWhy}</span>}
+          {minError && (
+            <span id="tx-min-amount-error" className="field-error" data-testid="tx-min-amount-error">
+              Not an amount in {UNIT_LABEL[shown.unit]}: ignored
+            </span>
           )}
         </div>
-        {total !== null && counted && (
-          <footer className="tx-footer" data-testid="tx-footer">
-            {total === 1 ? "1 transaction" : `${total.toLocaleString(backend.locale)} transactions`}
-          </footer>
+        <div className="filter-chips" role="group" aria-label="Transaction type" data-testid="tx-categories">
+          {CATEGORIES.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              aria-pressed={category === c}
+              className={`filter-chip ${category === c ? "is-selected" : ""}`}
+              data-testid={`tx-category-${c.id}`}
+              onClick={() => setCategory(c)}
+            >
+              {c.title}
+            </button>
+          ))}
+          {routeFilter && (
+            <button
+              type="button"
+              className="filter-chip is-selected"
+              aria-label={`Remove the filter ${routeFilterTitle(routeFilter)}`}
+              data-testid="tx-route-filter"
+              data-txids={routeFilter.kind === "txids" ? routeFilter.txids.join(",") : undefined}
+              onClick={() => ui.set({ activityFilter: null })}
+            >
+              {routeFilterTitle(routeFilter)} <span aria-hidden="true">×</span>
+            </button>
+          )}
+        </div>
+      </div>
+      {gaps.length > 0 && (
+        <EmptyState
+          testId="tx-error"
+          title="Could not load transactions"
+          message={errorMessage(gaps[0].error)}
+          action={
+            <DashButton variant="plainBlue" data-testid="tx-retry" onClick={retryGaps}>
+              Try again
+            </DashButton>
+          }
+        />
+      )}
+      {historyList.kind === "arriving" && historyList.why === "pending" ? (
+        <LoadingState testId="tx-loading" text="Loading transactions" />
+      ) : routeLoading ? (
+        <LoadingState testId="tx-loading" text="Loading transactions" />
+      ) : historyList.kind === "rows" && mode === "list" ? (
+        <div data-testid="tx-list">
+          <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="tx" decorate={decorate} />
+        </div>
+      ) : historyList.kind === "rows" ? (
+        <TxTable rows={rows} ctx={ctx} onOpen={onOpen} sort={sort} onSort={setSort} />
+      ) : historyList.kind === "failed" ? null : (
+        <EmptyState
+          testId={historyList.kind === "empty" ? "tx-empty" : "tx-syncing"}
+          art={empty.art}
+          title={empty.title}
+          message={empty.message}
+          action={
+            empty.action && (
+              <DashButton variant="filledBlue" data-testid={empty.action.testId} onClick={() => (historyList.kind !== "empty" ? recheck() : filtered ? clearFilters() : navigate("receive"))}>
+                {empty.action.label}
+              </DashButton>
+            )
+          }
+        />
+      )}
+      <div ref={sentinel} className="tx-sentinel">
+        {isFetchingNextPage && <LoadingState testId="tx-loading-more" text="Loading more transactions…" />}
+        {isFetchNextPageError && (
+          <p className="tx-more-error" role="alert">
+            Could not load more transactions: {errorMessage(history.error)}{" "}
+            <DashButton variant="plainBlue" size="small" onClick={() => void fetchNextPage()}>
+              Try again
+            </DashButton>
+          </p>
         )}
       </div>
-    </main>
+      {total !== null && counted && (
+        <footer className="tx-footer" data-testid="tx-footer">
+          {total === 1 ? "1 transaction" : `${total.toLocaleString(backend.locale)} transactions`}
+        </footer>
+      )}
+    </Page>
   );
 }

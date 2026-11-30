@@ -19,7 +19,7 @@ import { isSyncing, syncPercent } from "../format/sync";
 import type { PaySource, PayWithInputs } from "./payWith";
 import { AVAILABILITY_DEBOUNCE_MS, isRunning } from "./registration";
 import { AvailabilityChecker, needsAvailability, suggest } from "./instantName";
-import { canShowName, contestRow, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rowSecond, temporaryOutcome, type InstantInputs, type NamesRead } from "./instantOffer";
+import { canShowName, contestRow, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
 import { QUOTE_REQUEST, READINESS_FAILED, type StatusInputs } from "./status";
 import { coreRequest, existingIdentityRequest, invitationRequest, platformRequest, shieldedRequest } from "./wizard";
 
@@ -239,28 +239,50 @@ export function useNamesRead(walletId: string, row: RegistrationStatus | undefin
  * (D4 reversed): the Join page's gate, a plain name's credits, and the temporary name its
  * registration asked for. `undefined` with no open contest. */
 export function useInstantInputs(walletId: string, status: DashPayStatus | undefined): InstantInputs | undefined {
-  const contest = status?.kind === "contestPending" ? status : null;
+  const contest = contestOf(status);
   const wallets = useWallets();
-  const rows = useRegistrations(walletId, contest !== null);
-  const row = contest ? contestRow(rows.data, contest.identity, contest.label) : undefined;
-  const read = useNamesRead(walletId, row);
-  const outcome = temporaryOutcome(row, read);
+  const { rows, row, outcome, asked } = useAskedTemporary(walletId, contest);
   // The credits matter only while the card may offer a name: a new instant username, or the
   // registration's temporary name again.
   const label = row?.temporaryLabel ?? (contest ? suggest(contest.label) : "");
-  const mayOffer = contest !== null && rows.data !== undefined && (row === undefined || outcome === "failed");
+  const mayOffer = contest !== null && rows !== undefined && (row === undefined || outcome === "failed");
   const credits = useNameCredits(walletId, mayOffer ? contest.identity : null, label);
   if (!contest) return undefined;
   const wallet = wallets.data?.find((w) => w.walletId === walletId);
   return {
     offered: registrationOffered(wallet),
     nameCredits: credits.data?.maxCredits ?? null,
-    asked: rows.data === undefined ? undefined : row?.temporaryLabel ? {
-      label: row.temporaryLabel,
-      outcome,
-      recorded: row.temporaryNameOutcome !== undefined,
-    } : null,
+    asked,
   };
+}
+
+type Contest = Extract<DashPayStatus, { kind: "contestPending" }>;
+
+const contestOf = (status: DashPayStatus | undefined): Contest | null => (status?.kind === "contestPending" ? status : null);
+
+/** The open contest's registration row, and the temporary name it asked for with what became of it
+ * (`InstantInputs.asked`). */
+function useAskedTemporary(walletId: string, contest: Contest | null) {
+  const rows = useRegistrations(walletId, contest !== null).data;
+  const row = contest ? contestRow(rows, contest.identity, contest.label) : undefined;
+  const read = useNamesRead(walletId, row);
+  const outcome = temporaryOutcome(row, read);
+  const asked: AskedTemporary | null | undefined = rows === undefined ? undefined : row?.temporaryLabel ? {
+    label: row.temporaryLabel,
+    outcome,
+    recorded: row.temporaryNameOutcome !== undefined,
+  } : null;
+  return { rows, row, outcome, asked };
+}
+
+/** `walletId`'s main identity name `name` as My Profile shows it (`useStatusInputs`); `null`
+ * reads nothing and shows `name`. */
+export function useShownMainName(walletId: string | null, name: string | null): string | null {
+  const b = useBackend();
+  const status = useQuery({ queryKey: keys.dashpayStatus(walletId ?? ""), queryFn: () => b.dashpayStatus(walletId!), enabled: walletId !== null });
+  const contest = walletId === null ? null : contestOf(status.data);
+  const { asked } = useAskedTemporary(walletId ?? "", contest);
+  return shownName(name, contest ? { asked } : undefined);
 }
 
 /** Everything the Home card and the Join page derive from (`homeCard`, `joinModel`), under the
@@ -279,7 +301,7 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
   const summary = mainSummaryOf(identities, main);
   const shown = summary && instant ? {
     ...summary,
-    mainName: summary.mainName && canShowName(summary.mainName, instant) ? summary.mainName : null,
+    mainName: shownName(summary.mainName, instant),
     names: summary.names.filter((name) => canShowName(name, instant)),
   } : summary;
   return {
