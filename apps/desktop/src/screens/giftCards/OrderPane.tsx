@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { isAppError } from "../../api/backend";
 import type { CtxOrder } from "../../api/generated/CtxOrder";
 import type { GiftOrder } from "../../api/generated/GiftOrder";
@@ -17,13 +17,88 @@ import {
   cleanOrderMerchantName,
   dollars,
   findMerchantForOrder,
+  FULFILLMENT_GRACE_MS,
+  fulfillmentProgressPercent,
   merchantInitials,
   type ProviderId,
   type UnifiedMerchant,
 } from "./model";
 
+/** Timestamps of payments broadcast in this session, so the 30s fulfillment bar survives tab switches. */
+const recentSends = new Map<string, number>();
+
 function problem(error: unknown, fallback: string): string {
   return isAppError(error) ? error.message : fallback;
+}
+
+function useFulfillmentGrace(sendKey: string, isFinished: boolean) {
+  const [sentAt, setSentAt] = useState<number | null>(() => recentSends.get(sendKey) ?? null);
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    setSentAt(recentSends.get(sendKey) ?? null);
+    setNow(Date.now());
+  }, [sendKey]);
+
+  useEffect(() => {
+    if (!isFinished) return;
+    recentSends.delete(sendKey);
+    setSentAt(null);
+  }, [sendKey, isFinished]);
+
+  useEffect(() => {
+    if (sentAt === null || isFinished) return;
+    const deadline = sentAt + FULFILLMENT_GRACE_MS;
+    if (Date.now() >= deadline) return;
+    const tick = window.setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= deadline) window.clearInterval(tick);
+    }, 100);
+    return () => window.clearInterval(tick);
+  }, [sentAt, isFinished]);
+
+  const markSent = useCallback(() => {
+    const at = Date.now();
+    recentSends.set(sendKey, at);
+    setSentAt(at);
+    setNow(at);
+  }, [sendKey]);
+
+  const elapsedMs = sentAt !== null ? Math.max(0, now - sentAt) : 0;
+  const inGraceWindow = sentAt !== null && !isFinished && elapsedMs < FULFILLMENT_GRACE_MS;
+  const hadRecentSend = sentAt !== null && !isFinished && elapsedMs >= FULFILLMENT_GRACE_MS;
+  const progressPercent = inGraceWindow ? fulfillmentProgressPercent(elapsedMs) : 0;
+
+  return { inGraceWindow, hadRecentSend, elapsedMs, progressPercent, markSent };
+}
+
+function FulfillmentProgress({ elapsedMs, progressPercent }: { elapsedMs: number; progressPercent: number }) {
+  const t = useT();
+  const pct = Math.min(100, Math.max(0, progressPercent));
+  const pastInitial = elapsedMs >= 7_000;
+  return (
+    <div className="gift-fulfilling-card" role="status" data-testid="gift-fulfilling">
+      <div className="gift-fulfilling-head">
+        <span className="gift-fulfilling-title">
+          {t(pastInitial ? "giftCards.issuingStillWaiting" : "giftCards.issuingTitle")}
+        </span>
+      </div>
+      <div
+        className="gift-progress-track"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(pct)}
+        data-testid="gift-fulfilling-bar"
+      >
+        <div className="gift-progress-fill" style={{ width: `${pct.toFixed(1)}%` }} />
+      </div>
+      <p className="field-hint">
+        {t(pastInitial ? "giftCards.issuingChecking" : "giftCards.issuingHint")}
+      </p>
+    </div>
+  );
 }
 
 type StatusTone = "ready" | "processing" | "pending" | "danger" | "muted";
@@ -264,6 +339,9 @@ export interface OrderPaneProps {
   walletId: string;
   provider: ProviderId;
   orderId: string;
+  preview?: { merchantName: string; cents: number };
+  initialPiggyOrder?: GiftOrder;
+  initialCtxOrder?: CtxOrder;
   network: NetworkInfo;
   merchants: readonly UnifiedMerchant[];
   piggySignedIn: boolean;
@@ -282,6 +360,8 @@ export function OrderPane(props: OrderPaneProps) {
 function PiggyOrderPane({
   walletId,
   orderId,
+  preview,
+  initialPiggyOrder,
   network,
   merchants,
   piggySignedIn,
@@ -292,15 +372,24 @@ function PiggyOrderPane({
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
+  const sendKey = `piggy:${orderId}`;
   const info = useQuery({
     queryKey: ["giftCards", walletId, "detail", orderId],
     queryFn: () => b.giftCardDetails(walletId, orderId),
+    placeholderData: initialPiggyOrder
+      ? { order: initialPiggyOrder, status: "awaitingPayment", cards: [] }
+      : undefined,
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
     refetchInterval: ({ state }) => {
       const data = state.data;
       if (!data || state.status === "error") return false;
+      if (data.status === "complete" || data.status === "cancelled") return false;
+      const sentAt = recentSends.get(sendKey);
+      if (sentAt !== undefined && Date.now() - sentAt < FULFILLMENT_GRACE_MS) {
+        return 2000;
+      }
       return data.status === "processing" ||
         (data.status === "awaitingPayment" &&
           (data.order.txid !== null || (data.order.invoice === null && data.order.expiresAt * 1000 > Date.now())))
@@ -309,8 +398,11 @@ function PiggyOrderPane({
     },
   });
   const details = info.data;
+  const isFinished = details !== undefined && (details.status === "complete" || details.status === "cancelled");
+  const { inGraceWindow, hadRecentSend, elapsedMs, progressPercent, markSent } = useFulfillmentGrace(sendKey, isFinished);
+
   useEffect(() => {
-    if (!details) return;
+    if (!details || info.isPlaceholderData) return;
     client.setQueryData<GiftOrder[]>(["giftCards", walletId, "orders"], (prev) =>
       prev?.map((o) =>
         o.id === details.order.id && (o.txid !== details.order.txid || o.expiresAt !== details.order.expiresAt)
@@ -318,7 +410,8 @@ function PiggyOrderPane({
           : o,
       ),
     );
-  }, [client, walletId, details]);
+  }, [client, walletId, details, info.isPlaceholderData]);
+
   const [claimError, setClaimError] = useState<string | null>(null);
   const openClaim = (card: number, host: string) => {
     setClaimError(null);
@@ -326,15 +419,19 @@ function PiggyOrderPane({
       .catch((e: unknown) => setClaimError(problem(e, t("giftCards.providerError"))));
   };
   const paidWarning =
-    details !== undefined &&
-    (details.order.txid !== null || details.status === "processing" || details.status === "complete");
+    inGraceWindow ||
+    (details !== undefined &&
+      (details.order.txid !== null || details.status === "processing" || details.status === "complete"));
   const isSafeOneClick = () =>
+    !inGraceWindow &&
+    !info.isPlaceholderData &&
     details !== undefined &&
     details.order.txid === null &&
     (details.status === "cancelled" ||
       (details.status === "awaitingPayment" && Date.now() >= details.order.expiresAt * 1000));
   const deleteOrder = async () => {
     await b.giftCardDeleteOrder(walletId, orderId);
+    recentSends.delete(sendKey);
     client.setQueryData<GiftOrder[]>(
       ["giftCards", walletId, "orders"],
       (prev) => prev?.filter((o) => o.id !== orderId),
@@ -344,29 +441,36 @@ function PiggyOrderPane({
     onClose();
   };
 
-  const title = details ? cleanOrderMerchantName(details.order.name) : t("giftCards.order");
-  const matchedMerchant = details ? findMerchantForOrder(details.order.name, merchants) : null;
+  const displayRawName = details ? details.order.name : preview?.merchantName ?? "";
+  const title = displayRawName ? cleanOrderMerchantName(displayRawName) : t("giftCards.order");
+  const cents = details ? details.order.cents : preview?.cents ?? null;
+  const matchedMerchant = displayRawName ? findMerchantForOrder(displayRawName, merchants) : null;
   const isExpiredUnpaid =
+    !inGraceWindow &&
     details !== undefined &&
     details.status === "awaitingPayment" &&
     details.order.txid === null &&
     Date.now() >= details.order.expiresAt * 1000;
-  const statusLabel = details
-    ? isExpiredUnpaid
-      ? t("giftCards.expiredStatus")
-      : t(`giftCards.status.${details.status}`)
-    : null;
-  const statusTone: StatusTone = !details
-    ? "muted"
-    : details.status === "complete"
-      ? "ready"
-      : details.status === "processing"
-        ? "processing"
-        : details.status === "cancelled"
-          ? "danger"
-          : isExpiredUnpaid
-            ? "muted"
-            : "pending";
+  const statusLabel = inGraceWindow
+    ? t("giftCards.issuingStatus")
+    : details
+      ? isExpiredUnpaid
+        ? t("giftCards.expiredStatus")
+        : t(`giftCards.status.${details.status}`)
+      : null;
+  const statusTone: StatusTone = inGraceWindow
+    ? "processing"
+    : !details
+      ? "muted"
+      : details.status === "complete"
+        ? "ready"
+        : details.status === "processing"
+          ? "processing"
+          : details.status === "cancelled"
+            ? "danger"
+            : isExpiredUnpaid
+              ? "muted"
+              : "pending";
 
   return (
     <aside className="gift-detail-pane" aria-label={t("giftCards.order")} data-testid="gift-order-pane">
@@ -377,27 +481,37 @@ function PiggyOrderPane({
         piggyCatalogReady={piggyCatalogReady}
         merchant={matchedMerchant}
         title={title}
-        cents={details ? details.order.cents : null}
+        cents={cents}
         statusLabel={statusLabel}
         statusTone={statusTone}
         onClose={onClose}
       />
 
-      {info.isPending && <LoadingState testId="gift-order-loading" text={t("giftCards.loadingOrder")} />}
+      {info.isPending && !details && <LoadingState testId="gift-order-loading" text={t("giftCards.loadingOrder")} />}
       {info.isError && <p className="form-problem" role="alert">{problem(info.error, t("giftCards.providerError"))}</p>}
 
       {details && (
         <>
+          {inGraceWindow && <FulfillmentProgress elapsedMs={elapsedMs} progressPercent={progressPercent} />}
           {details.order.invoice && (
-            <Checkout details={details} invoice={details.order.invoice} network={network} walletId={walletId} />
+            <Checkout
+              details={details}
+              invoice={details.order.invoice}
+              network={network}
+              walletId={walletId}
+              inGraceWindow={inGraceWindow}
+              onPaymentSent={markSent}
+            />
           )}
-          {details.status === "processing" && (
+          {!inGraceWindow && details.status === "processing" && (
             <div className="gift-state-card is-inline" role="status">
               <span className="spinner" aria-hidden="true" />
-              <p className="field-hint">{t("giftCards.processingHint")}</p>
+              <p className="field-hint">
+                {t(hadRecentSend ? "giftCards.processingDelayed" : "giftCards.processingHint")}
+              </p>
             </div>
           )}
-          {details.status === "awaitingPayment" && details.order.invoice === null && (
+          {!inGraceWindow && details.status === "awaitingPayment" && details.order.invoice === null && (
             <div className="gift-state-card">
               <p className="field-hint">
                 {t(isExpiredUnpaid ? "giftCards.expired" : "giftCards.invoicePending")}
@@ -409,7 +523,7 @@ function PiggyOrderPane({
               )}
             </div>
           )}
-          {details.order.invoice !== null && isExpiredUnpaid && matchedMerchant && (
+          {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && matchedMerchant && (
             <DashButton variant="tintedBlue" size="small" className="gift-cta-full" onClick={() => onBuyAgain(matchedMerchant.key)}>
               {t("giftCards.buyAgain")}
             </DashButton>
@@ -452,6 +566,8 @@ function PiggyOrderPane({
 function CtxOrderPane({
   walletId,
   orderId,
+  preview,
+  initialCtxOrder,
   network,
   merchants,
   piggySignedIn,
@@ -462,23 +578,36 @@ function CtxOrderPane({
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
+  const sendKey = `ctx:${orderId}`;
   const info = useQuery({
     queryKey: ["ctxGiftCards", walletId, "detail", orderId],
     queryFn: () => b.ctxGiftCardDetails(walletId, orderId),
+    placeholderData: initialCtxOrder
+      ? { order: initialCtxOrder, cardNumber: null, cardPin: null, redeemUrl: null }
+      : undefined,
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
     refetchInterval: ({ state }) => {
       const data = state.data;
       if (!data || state.status === "error") return false;
+      if (data.order.status === "fulfilled" || data.order.status === "rejected") return false;
+      const sentAt = recentSends.get(sendKey);
+      if (sentAt !== undefined && Date.now() - sentAt < FULFILLMENT_GRACE_MS) {
+        return 2000;
+      }
       return data.order.status === "paid" || (data.order.status === "unpaid" && data.order.txid !== null)
         ? 5000
         : false;
     },
   });
   const details = info.data;
+  const isFinished =
+    details !== undefined && (details.order.status === "fulfilled" || details.order.status === "rejected");
+  const { inGraceWindow, hadRecentSend, elapsedMs, progressPercent, markSent } = useFulfillmentGrace(sendKey, isFinished);
+
   useEffect(() => {
-    if (!details) return;
+    if (!details || info.isPlaceholderData) return;
     client.setQueryData<CtxOrder[]>(["ctxGiftCards", walletId, "orders"], (prev) =>
       prev?.map((o) =>
         o.id === details.order.id && (o.status !== details.order.status || o.txid !== details.order.txid)
@@ -486,7 +615,8 @@ function CtxOrderPane({
           : o,
       ),
     );
-  }, [client, walletId, details]);
+  }, [client, walletId, details, info.isPlaceholderData]);
+
   const [claimError, setClaimError] = useState<string | null>(null);
   const openClaim = (host: string) => {
     setClaimError(null);
@@ -494,9 +624,12 @@ function CtxOrderPane({
       .catch((e: unknown) => setClaimError(problem(e, t("giftCards.ctx.providerError"))));
   };
   const paidWarning =
-    details !== undefined &&
-    (details.order.txid !== null || details.order.status === "paid" || details.order.status === "fulfilled");
+    inGraceWindow ||
+    (details !== undefined &&
+      (details.order.txid !== null || details.order.status === "paid" || details.order.status === "fulfilled"));
   const isSafeOneClick = () =>
+    !inGraceWindow &&
+    !info.isPlaceholderData &&
     details !== undefined &&
     details.order.txid === null &&
     (details.order.status === "rejected" ||
@@ -504,6 +637,7 @@ function CtxOrderPane({
         (details.order.invoice === null || Date.now() >= details.order.expiresAt * 1000)));
   const deleteOrder = async () => {
     await b.ctxGiftCardDeleteOrder(walletId, orderId);
+    recentSends.delete(sendKey);
     client.setQueryData<CtxOrder[]>(
       ["ctxGiftCards", walletId, "orders"],
       (prev) => prev?.filter((o) => o.id !== orderId),
@@ -513,30 +647,36 @@ function CtxOrderPane({
     onClose();
   };
 
-  const rawName = details ? details.order.merchantName || details.order.id : "";
-  const title = details ? cleanOrderMerchantName(rawName) : t("giftCards.order");
-  const matchedMerchant = details ? findMerchantForOrder(rawName, merchants) : null;
+  const displayRawName = details ? details.order.merchantName || preview?.merchantName || details.order.id : preview?.merchantName ?? "";
+  const title = displayRawName ? cleanOrderMerchantName(displayRawName) : t("giftCards.order");
+  const cents = details ? details.order.cents : preview?.cents ?? null;
+  const matchedMerchant = displayRawName ? findMerchantForOrder(displayRawName, merchants) : null;
   const isExpiredUnpaid =
+    !inGraceWindow &&
     details !== undefined &&
     details.order.status === "unpaid" &&
     details.order.txid === null &&
     (details.order.invoice === null || Date.now() >= details.order.expiresAt * 1000);
-  const statusLabel = details
-    ? isExpiredUnpaid
-      ? t("giftCards.expiredStatus")
-      : t(`giftCards.ctx.status.${details.order.status}`)
-    : null;
-  const statusTone: StatusTone = !details
-    ? "muted"
-    : details.order.status === "fulfilled"
-      ? "ready"
-      : details.order.status === "paid"
-        ? "processing"
-        : details.order.status === "rejected"
-          ? "danger"
-          : isExpiredUnpaid
-            ? "muted"
-            : "pending";
+  const statusLabel = inGraceWindow
+    ? t("giftCards.issuingStatus")
+    : details
+      ? isExpiredUnpaid
+        ? t("giftCards.expiredStatus")
+        : t(`giftCards.ctx.status.${details.order.status}`)
+      : null;
+  const statusTone: StatusTone = inGraceWindow
+    ? "processing"
+    : !details
+      ? "muted"
+      : details.order.status === "fulfilled"
+        ? "ready"
+        : details.order.status === "paid"
+          ? "processing"
+          : details.order.status === "rejected"
+            ? "danger"
+            : isExpiredUnpaid
+              ? "muted"
+              : "pending";
 
   return (
     <aside className="gift-detail-pane" aria-label={t("giftCards.order")} data-testid="gift-order-pane">
@@ -547,27 +687,37 @@ function CtxOrderPane({
         piggyCatalogReady={piggyCatalogReady}
         merchant={matchedMerchant}
         title={title}
-        cents={details ? details.order.cents : null}
+        cents={cents}
         statusLabel={statusLabel}
         statusTone={statusTone}
         onClose={onClose}
       />
 
-      {info.isPending && <LoadingState testId="ctx-order-loading" text={t("giftCards.ctx.loadingOrder")} />}
+      {info.isPending && !details && <LoadingState testId="ctx-order-loading" text={t("giftCards.ctx.loadingOrder")} />}
       {info.isError && <p className="form-problem" role="alert">{problem(info.error, t("giftCards.ctx.providerError"))}</p>}
 
       {details && (
         <>
+          {inGraceWindow && <FulfillmentProgress elapsedMs={elapsedMs} progressPercent={progressPercent} />}
           {details.order.invoice && (
-            <CtxCheckout details={details} invoice={details.order.invoice} network={network} walletId={walletId} />
+            <CtxCheckout
+              details={details}
+              invoice={details.order.invoice}
+              network={network}
+              walletId={walletId}
+              inGraceWindow={inGraceWindow}
+              onPaymentSent={markSent}
+            />
           )}
-          {details.order.status === "paid" && (
+          {!inGraceWindow && details.order.status === "paid" && (
             <div className="gift-state-card is-inline" role="status">
               <span className="spinner" aria-hidden="true" />
-              <p className="field-hint">{t("giftCards.processingHint")}</p>
+              <p className="field-hint">
+                {t(hadRecentSend ? "giftCards.processingDelayed" : "giftCards.processingHint")}
+              </p>
             </div>
           )}
-          {details.order.status === "unpaid" && details.order.invoice === null && (
+          {!inGraceWindow && details.order.status === "unpaid" && details.order.invoice === null && (
             <div className="gift-state-card">
               <p className="field-hint">{t("giftCards.expired")}</p>
               {matchedMerchant && (
@@ -577,7 +727,7 @@ function CtxOrderPane({
               )}
             </div>
           )}
-          {details.order.invoice !== null && isExpiredUnpaid && matchedMerchant && (
+          {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && matchedMerchant && (
             <DashButton variant="tintedBlue" size="small" className="gift-cta-full" onClick={() => onBuyAgain(matchedMerchant.key)}>
               {t("giftCards.buyAgain")}
             </DashButton>

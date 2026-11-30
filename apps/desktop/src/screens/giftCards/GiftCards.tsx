@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isAppError } from "../../api/backend";
+import type { CtxOrder } from "../../api/generated/CtxOrder";
+import type { GiftOrder } from "../../api/generated/GiftOrder";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { WalletSummary } from "../../api/generated/WalletSummary";
 import { useBackend } from "../../api/queries";
@@ -29,7 +31,13 @@ import "./giftCards.css";
 
 type Tab = "shop" | "orders";
 type SortBy = "discount" | "name";
-type ActiveOrder = { provider: ProviderId; id: string };
+type ActiveOrder = {
+  provider: ProviderId;
+  id: string;
+  preview?: { merchantName: string; cents: number };
+  initialPiggyOrder?: GiftOrder;
+  initialCtxOrder?: CtxOrder;
+};
 
 function problem(error: unknown, fallback: string): string {
   return isAppError(error) ? error.message : fallback;
@@ -524,7 +532,13 @@ function UnifiedGiftCards({
                               className={`gift-order-row${selected ? " is-selected" : ""}`}
                               aria-pressed={selected}
                               data-testid={`gift-order-${order.id}`}
-                              onClick={() => setActiveOrder({ provider: order.provider, id: order.id })}
+                              onClick={() =>
+                                setActiveOrder({
+                                  provider: order.provider,
+                                  id: order.id,
+                                  preview: { merchantName: order.merchantName, cents: order.cents },
+                                })
+                              }
                             >
                               {matched ? (
                                 <MerchantLogo
@@ -574,6 +588,9 @@ function UnifiedGiftCards({
             walletId={walletId}
             provider={activeOrder.provider}
             orderId={activeOrder.id}
+            preview={activeOrder.preview}
+            initialPiggyOrder={activeOrder.initialPiggyOrder}
+            initialCtxOrder={activeOrder.initialCtxOrder}
             network={network}
             merchants={allMerchants}
             piggySignedIn={piggySignedIn}
@@ -596,10 +613,10 @@ function UnifiedGiftCards({
             piggyAccount={piggyAccount.data ?? null}
             piggyStored={piggyStored.data ?? []}
             onClose={() => setSelectedKey(null)}
-            onOrderCreated={(provider, orderId) => {
-              setActiveOrder({ provider, id: orderId });
+            onOrderCreated={(created) => {
+              setActiveOrder(created);
               void client.invalidateQueries({
-                queryKey: [provider === "ctx" ? "ctxGiftCards" : "giftCards", walletId, "orders"],
+                queryKey: [created.provider === "ctx" ? "ctxGiftCards" : "giftCards", walletId, "orders"],
               });
             }}
           />

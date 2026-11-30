@@ -370,6 +370,20 @@ export function presetAmountsForRange(min: number, max: number): number[] {
   return candidates.filter((c) => c >= min && c <= max).slice(0, 5);
 }
 
+/** Grace window after a successful payment broadcast before showing delayed-payment follow-ups. */
+export const FULFILLMENT_GRACE_MS = 30_000;
+
+/**
+ * Exponential progress curve (6% → 98%) tuned so 7 seconds after send reaches 90%,
+ * then asymptotically glides out through the 30-second grace window.
+ */
+const FULFILLMENT_TAU_SECS = 7 / Math.log(92 / 8);
+
+export function fulfillmentProgressPercent(elapsedMs: number): number {
+  const secs = Math.max(0, elapsedMs / 1000);
+  return 6 + 92 * (1 - Math.exp(-secs / FULFILLMENT_TAU_SECS));
+}
+
 export interface DiscountBreakdown {
   fixedMaxBps: number;
   rangeMaxBps: number;

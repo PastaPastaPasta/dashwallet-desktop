@@ -7,6 +7,7 @@ import {
   discountedCents,
   findMerchantForOrder,
   formatDiscountBps,
+  fulfillmentProgressPercent,
   merchantMatchKey,
   mergeMerchants,
   parseCents,
@@ -161,5 +162,13 @@ describe("automatic best-discount provider selection", () => {
     expect(breakdown.presetBps.get(1000)).toBe(250);
     expect(breakdown.presetBps.get(5000)).toBe(250);
     expect(breakdown.presetBps.get(20000)).toBe(0);
+  });
+
+  it("ramps fulfillment progress exponentially to 90% at 7s and approaches 98% by 30s", () => {
+    expect(fulfillmentProgressPercent(0)).toBeCloseTo(6, 1);
+    expect(fulfillmentProgressPercent(7_000)).toBeCloseTo(90, 1);
+    expect(fulfillmentProgressPercent(15_000)).toBeGreaterThan(95);
+    expect(fulfillmentProgressPercent(30_000)).toBeLessThanOrEqual(98);
+    expect(fulfillmentProgressPercent(30_000)).toBeGreaterThan(fulfillmentProgressPercent(7_000));
   });
 });

@@ -22,11 +22,20 @@ function formatRemaining(ms: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-export function CtxCheckout({ details, invoice, network, walletId }: {
+export function CtxCheckout({
+  details,
+  invoice,
+  network,
+  walletId,
+  inGraceWindow,
+  onPaymentSent,
+}: {
   details: CtxOrderDetails;
   invoice: GiftInvoice;
   network: NetworkInfo;
   walletId: string;
+  inGraceWindow: boolean;
+  onPaymentSent: (txid: string) => void;
 }) {
   const { order } = details;
   const t = useT();
@@ -55,9 +64,19 @@ export function CtxCheckout({ details, invoice, network, walletId }: {
     refresh();
   });
   const { phase } = sheets;
+  const handledSent = useRef<string | null>(null);
+  useEffect(() => {
+    if (phase.kind !== "result" || phase.outcome.kind !== "sent") return;
+    if (handledSent.current === phase.outcome.txid) return;
+    handledSent.current = phase.outcome.txid;
+    setPaidHere(true);
+    onPaymentSent(phase.outcome.txid);
+    sheets.done(false);
+    refresh();
+  }, [phase, onPaymentSent, sheets]);
   const review = useRef<HTMLButtonElement>(null);
   const backToReview = () => review.current;
-  const pending = paidHere || order.txid !== null;
+  const pending = paidHere || inGraceWindow || order.txid !== null;
   const remainingMs = order.expiresAt * 1000 - now;
   const expired = remainingMs <= 0;
   const payable = order.status === "unpaid" && !expired && !pending;
@@ -91,13 +110,15 @@ export function CtxCheckout({ details, invoice, network, walletId }: {
             {issue && <p className="form-problem" role="alert">{issue}</p>}
             {!ready && !issue && !sheets.held && <p className="field-hint" role="status">{t("giftCards.ctx.preparing")}</p>}
           </div>
-          <DashButton ref={review} className="gift-cta-full" variant="filledBlue" disabled={!ready} onClick={() => {
+          <DashButton ref={review} className="gift-cta-full" variant="filledBlue" size="large" disabled={!ready} onClick={() => {
             if (spec && estimate.data && ready) sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change), spec);
           }}>{t("giftCards.ctx.continue")}</DashButton>
         </div>
       )}
-      {pending && order.status !== "fulfilled" && order.status !== "paid" && (
-        <p className="field-hint">{t("giftCards.ctx.sentPending", { id: order.id })}</p>
+      {pending && !inGraceWindow && order.status !== "fulfilled" && order.status !== "paid" && (
+        <div className="gift-state-card">
+          <p className="field-hint">{t("giftCards.ctx.sentPending", { id: order.id })}</p>
+        </div>
       )}
       {order.status === "unpaid" && expired && !pending && <p className="field-hint">{t("giftCards.expired")}</p>}
       {phase.kind === "confirm" && payable && (
@@ -106,7 +127,7 @@ export function CtxCheckout({ details, invoice, network, walletId }: {
           onOutcome={sheets.outcome} onSend={sheets.begin} />
       )}
       {phase.kind === "sending" && <SendingSheet sending={phase.sending} network={network} />}
-      {phase.kind === "result" && (
+      {phase.kind === "result" && phase.outcome.kind !== "sent" && (
         <ResultSheet outcome={phase.outcome} network={network} draft={draft} returnFocus={backToReview}
           retrying={phase.retrying} onRetry={sheets.retry} onDone={(show) => {
             sheets.done(show);

@@ -497,6 +497,76 @@
   margin: 0;
 }
 
+.gift-fulfilling-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-sm);
+  padding: var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: color-mix(in srgb, var(--dw-role-accent) 6%, var(--dw-role-card-raised, var(--dw-role-card)));
+  border: 1px solid color-mix(in srgb, var(--dw-role-accent) 24%, transparent);
+}
+
+.gift-fulfilling-card p {
+  margin: 0;
+}
+
+.gift-fulfilling-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-s);
+}
+
+.gift-fulfilling-title {
+  font-size: var(--dw-type-subhead-size, 14px);
+  font-weight: 600;
+  color: var(--dw-role-text-primary);
+}
+
+.gift-progress-track {
+  position: relative;
+  height: 8px;
+  border-radius: var(--dw-radius-capsule);
+  background: color-mix(in srgb, var(--dw-role-text-primary) 10%, transparent);
+  overflow: hidden;
+}
+
+.gift-progress-fill {
+  position: relative;
+  height: 100%;
+  border-radius: var(--dw-radius-capsule);
+  background: var(--dw-role-accent);
+  transition: width 160ms linear;
+  overflow: hidden;
+}
+
+.gift-progress-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--dw-c-button-filled-white-background) 38%, transparent) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: gift-progress-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes gift-progress-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gift-progress-fill::after {
+    animation: none;
+  }
+}
+
 .gift-order-meta {
   display: flex;
   align-items: center;

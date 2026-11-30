@@ -87,7 +87,7 @@ for (const theme of THEMES) {
     await page.getByRole("button", { name: "Verify" }).click();
     await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
 
-    // Custom amount mode also works cleanly and completes CTX payment without closing ResultSheet.
+    // Custom amount mode also works cleanly and transitions straight into fulfillment without a blocking ResultSheet.
     await page.getByTestId("gift-mode-custom").click();
     await page.getByTestId("gift-custom-input").fill("37.50");
     await expect(page.getByTestId("gift-summary")).toContainText("$37.50");
@@ -95,8 +95,8 @@ for (const theme of THEMES) {
     await page.getByRole("button", { name: "Continue to Pay" }).click();
     await expect(page.getByTestId("pay-confirm")).toBeVisible();
     await send(page);
-    await expect(page.getByTestId("pay-result-sent")).toBeVisible();
-    await page.getByTestId("pay-result-close").click();
+    await expect(page.getByTestId("pay-result-sent")).toHaveCount(0);
+    await expect(page.getByTestId("gift-fulfilling")).toBeVisible();
 
     // Unified My gift cards tab shows the CTX order cleanly.
     await page.getByTestId("gift-tab-orders").click();
@@ -125,8 +125,7 @@ for (const theme of THEMES) {
     await quote(page, theme);
     await openConfirmation(page);
     await send(page);
-    await expect(page.getByTestId("pay-result-sent")).toBeVisible();
-    await page.getByTestId("pay-result-close").click();
+    await expect(page.getByTestId("pay-result-sent")).toHaveCount(0);
     await expect(page.getByText("FIXTURE-GIFT-CODE")).toBeVisible();
     await expect(page.getByText("0000", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
@@ -140,8 +139,7 @@ test("an order fulfilled only by a link can be redeemed", async ({ page }) => {
   await quote(page, "light", 5000);
   await openConfirmation(page);
   await send(page);
-  await expect(page.getByTestId("pay-result-sent")).toBeVisible();
-  await page.getByTestId("pay-result-close").click();
+  await expect(page.getByTestId("pay-result-sent")).toHaveCount(0);
   await page.getByRole("button", { name: "Redeem at link-only.fixture.invalid" }).click();
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.giftClaimOpened)).toBe("link-only.fixture.invalid");
 });
@@ -270,8 +268,6 @@ test("expired unpaid orders delete in one click while paid orders ask for confir
   await page.getByTestId("gift-quote-submit").click();
   await openConfirmation(page);
   await send(page);
-  await expect(page.getByTestId("pay-result-sent")).toBeVisible();
-  await page.getByTestId("pay-result-close").click();
   await expect(page.getByText("FIXTURE-GIFT-CODE")).toBeVisible();
 
   await page.getByTestId("gift-order-delete").click();
@@ -309,4 +305,37 @@ test("CTX orders can be deleted from My gift cards", async ({ page }) => {
   await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
   await expect(page.getByTestId("gift-order-ctx-order-1")).toHaveCount(0);
   await expect(page.getByTestId("gift-orders-empty")).toBeVisible();
+});
+
+test("post-send shows exponential fulfillment progress for 30s before delayed fallback", async ({ page }) => {
+  await page.clock.install();
+  await signIn(page, "dark");
+  await page.getByTestId("sidebar-settings").click();
+  await ctxToggle(page).check({ timeout: 3000 });
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-mode-custom").click();
+  await page.getByTestId("gift-custom-input").fill("25");
+  await page.getByTestId("gift-quote-submit").click();
+  await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).click();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).click();
+  await page.getByTestId("gift-quote-submit").click();
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await send(page);
+
+  // Transitions immediately to fulfillment progress bar with no blocking "Payment sent" sheet.
+  await expect(page.getByTestId("pay-result-sent")).toHaveCount(0);
+  await expect(page.getByTestId("gift-fulfilling")).toBeVisible();
+  await expect(page.getByTestId("gift-fulfilling")).toContainText("Payment sent — issuing your gift card");
+
+  // At 7 seconds, progress bar reaches ~90%.
+  await page.clock.fastForward(7_000);
+  await expect(page.getByTestId("gift-fulfilling-bar")).toHaveAttribute("aria-valuenow", "90");
+
+  // Past 30 seconds, the grace window finishes and shows the delayed processing follow-up.
+  await page.clock.fastForward(24_000);
+  await expect(page.getByTestId("gift-fulfilling")).toHaveCount(0);
+  await expect(page.getByText(/Taking longer than usual/)).toBeVisible();
 });

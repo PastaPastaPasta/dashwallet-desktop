@@ -2,7 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { isAppError } from "../../api/backend";
 import type { CtxAccount } from "../../api/generated/CtxAccount";
+import type { CtxOrder } from "../../api/generated/CtxOrder";
 import type { GiftAccount } from "../../api/generated/GiftAccount";
+import type { GiftOrder } from "../../api/generated/GiftOrder";
 import type { GiftStoredAccount } from "../../api/generated/GiftStoredAccount";
 import type { WalletSummary } from "../../api/generated/WalletSummary";
 import { useBackend } from "../../api/queries";
@@ -50,7 +52,13 @@ export function PurchasePane({
   piggyAccount: GiftAccount | null;
   piggyStored: readonly GiftStoredAccount[];
   onClose: () => void;
-  onOrderCreated: (provider: ProviderId, orderId: string) => void;
+  onOrderCreated: (created: {
+    provider: ProviderId;
+    id: string;
+    preview: { merchantName: string; cents: number };
+    initialPiggyOrder?: GiftOrder;
+    initialCtxOrder?: CtxOrder;
+  }) => void;
 }) {
   const t = useT();
   const b = useBackend();
@@ -167,10 +175,20 @@ export function PurchasePane({
     try {
       if (chosen.provider === "ctx") {
         const order = await b.ctxGiftCardPurchase(wallet.walletId, chosen.merchantId, cents);
-        onOrderCreated("ctx", order.id);
+        onOrderCreated({
+          provider: "ctx",
+          id: order.id,
+          preview: { merchantName: merchant.name, cents },
+          initialCtxOrder: order,
+        });
       } else {
         const order = await b.giftCardCreateOrder(wallet.walletId, chosen.brandId, chosen.productId, cents);
-        onOrderCreated("piggy", order.id);
+        onOrderCreated({
+          provider: "piggy",
+          id: order.id,
+          preview: { merchantName: merchant.name, cents },
+          initialPiggyOrder: order,
+        });
       }
     } catch (err) {
       setError(problem(err, t(chosen.provider === "ctx" ? "giftCards.ctx.providerError" : "giftCards.providerError")));
@@ -403,7 +421,7 @@ export function PurchasePane({
             disabled={busy || !chosen || wallet.watchOnly}
             data-testid="gift-quote-submit"
           >
-            {t("giftCards.quote")}
+            {busy ? t("giftCards.gettingQuote") : t("giftCards.quote")}
           </DashButton>
         </form>
       )}
