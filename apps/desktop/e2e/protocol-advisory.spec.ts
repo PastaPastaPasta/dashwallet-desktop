@@ -215,6 +215,19 @@ test("the wheel over notices that cannot scroll scrolls the history", async ({ p
   expect(errors).toEqual([]);
 });
 
+test("Home's document never scrolls, whatever the history and notices hold", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await seedExplainerDismissed(page);
+  for (const scenario of ["recovery-unsupported", "dropped-one", "coinjoin-mixing"]) {
+    await page.goto(fixtureUrl(scenario, "light"));
+    await expect(page.getByTestId("home-notices").locator("> *").first()).toBeVisible();
+    await expect(page.getByTestId("overview-group-0")).toBeVisible();
+    await fontsReady(page);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+  }
+  expect(errors).toEqual([]);
+});
+
 test("the CoinJoin and unfinished-transfer cards sit with the notices, so History stays put as they change", async ({ page }) => {
   const errors = trackPageErrors(page);
   await seedExplainerDismissed(page);

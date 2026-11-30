@@ -1685,7 +1685,9 @@ input[type="radio"]:disabled {
   overflow: clip;
 }
 
+/* Relative, so absolutely placed helpers inside (screen-reader text) clip with it and never make the document scroll. */
 .home-scroll {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
