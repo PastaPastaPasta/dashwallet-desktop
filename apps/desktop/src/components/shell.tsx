@@ -8,6 +8,7 @@ import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
 import type { SyncStatus } from "../api/generated/SyncStatus";
 import type { WalletSummary } from "../api/generated/WalletSummary";
 import { useBackend, type WalletDashPayInfo } from "../api/queries";
+import { useShownMainName } from "../dashpay/queries";
 import { navigate, switchWallet, ui, useUi, type Route } from "../app/ui";
 import { namesState, type NamesState } from "../dashpay/status";
 import { walletAvatarLetter, walletDisplayName } from "../format/walletName";
@@ -216,6 +217,40 @@ function chipText(t: Translate, chip: Exclude<ChipState, { kind: "identity" } | 
 
 type MenuFocusTarget = "active" | "first" | "last";
 
+/** A wallet in the switcher's menu; the current one (`currentName`) as the trigger names it. */
+function WalletMenuItem({
+  wallet,
+  identity,
+  currentName,
+  liveName,
+  onSelect,
+}: {
+  wallet: WalletSummary;
+  identity: string | null;
+  currentName: string | undefined;
+  liveName: string | null;
+  onSelect: () => void;
+}) {
+  const shown = useShownMainName(currentName === undefined ? wallet.walletId : "", liveName);
+  const name = currentName ?? walletDisplayName(wallet, shown);
+  const selected = currentName !== undefined;
+  return (
+    <button
+      type="button"
+      role="menuitemradio"
+      aria-checked={selected}
+      className={`wallet-menu-item ${selected ? "is-current" : ""}`}
+      data-testid={`toolbar-wallet-option-${wallet.walletId.slice(0, 8)}`}
+      data-wallet-id={wallet.walletId}
+      onClick={onSelect}
+    >
+      <Avatar letters={walletAvatarLetter(name)} size="chip" identity={identity} own walletId={wallet.walletId} />
+      <WalletName className="wallet-menu-name" name={name} />
+      {selected && <CheckIcon />}
+    </button>
+  );
+}
+
 function WalletSwitcher({
   wallets,
   current,
@@ -246,6 +281,8 @@ function WalletSwitcher({
   }, []);
 
   const currentId = current?.walletId ?? null;
+  const currentInfo = currentId ? walletDashPay?.get(currentId) : undefined;
+  const currentMainName = useShownMainName(currentId ?? "", currentInfo?.mainName ?? (chip?.kind === "identity" ? chip.username : null));
   const prevWalletId = useRef<string | null>(currentId);
   useEffect(() => {
     if (prevWalletId.current !== currentId) {
@@ -286,9 +323,7 @@ function WalletSwitcher({
 
   if (!current) return null;
 
-  const currentInfo = walletDashPay?.get(current.walletId);
   const currentIdentity = currentInfo?.identity ?? (chip?.kind === "identity" ? chip.identity : null);
-  const currentMainName = currentInfo?.mainName ?? (chip?.kind === "identity" ? chip.username : null);
   const displayName = walletDisplayName(current, currentMainName);
 
   const onTriggerKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
@@ -359,28 +394,20 @@ function WalletSwitcher({
           onKeyDown={onMenuKeyDown}
         >
           {wallets.map((w) => {
-            const info = walletDashPay?.get(w.walletId);
-            const identity = info?.identity ?? (w.walletId === current.walletId ? currentIdentity : null);
-            const name = walletDisplayName(w, info?.mainName ?? (w.walletId === current.walletId ? currentMainName : null));
             const selected = w.walletId === current.walletId;
+            const info = walletDashPay?.get(w.walletId);
             return (
-              <button
+              <WalletMenuItem
                 key={w.walletId}
-                type="button"
-                role="menuitemradio"
-                aria-checked={selected}
-                className={`wallet-menu-item ${selected ? "is-current" : ""}`}
-                data-testid={`toolbar-wallet-option-${w.walletId.slice(0, 8)}`}
-                data-wallet-id={w.walletId}
-                onClick={() => {
+                wallet={w}
+                identity={selected ? currentIdentity : (info?.identity ?? null)}
+                currentName={selected ? displayName : undefined}
+                liveName={info?.mainName ?? null}
+                onSelect={() => {
                   close({ refocus: true });
                   if (!selected) switchWallet(w.walletId);
                 }}
-              >
-                <Avatar letters={walletAvatarLetter(name)} size="chip" identity={identity} own walletId={w.walletId} />
-                <WalletName className="wallet-menu-name" name={name} />
-                {selected && <CheckIcon />}
-              </button>
+              />
             );
           })}
           <div role="separator" className="wallet-menu-sep" />
