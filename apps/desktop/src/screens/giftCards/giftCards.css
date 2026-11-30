@@ -271,6 +271,27 @@
   grid-template-columns: 1fr 1fr;
 }
 
+.gift-mode-segment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-xs);
+}
+
+.gift-mini-discount {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--dw-radius-capsule);
+  background: var(--dw-role-success-tint);
+  color: var(--dw-role-success-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .gift-back {
   align-self: flex-start;
 }
@@ -284,8 +305,10 @@
 .gift-chip-btn {
   box-sizing: border-box;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 2px;
   min-height: 38px;
   padding: var(--dw-space-xs) var(--dw-space-s);
   border: 1px solid var(--dw-role-field-stroke);
@@ -296,6 +319,11 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+}
+
+.gift-chip-btn.has-sub {
+  min-height: 52px;
+  padding: 6px var(--dw-space-xs);
 }
 
 .gift-chip-btn:hover {
@@ -354,6 +382,9 @@
 }
 
 .gift-preset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 4px 10px;
   border: 1px solid var(--dw-role-field-stroke);
   border-radius: var(--dw-radius-capsule);

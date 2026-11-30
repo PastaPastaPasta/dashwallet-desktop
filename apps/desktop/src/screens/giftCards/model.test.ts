@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   chipDollars,
   cleanMerchantName,
+  computeDiscountBreakdown,
   discountedCents,
   formatDiscountBps,
   merchantMatchKey,
   mergeMerchants,
   parseCents,
   pickOffersForAmount,
+  presetAmountsForRange,
   resolveAmountOptions,
   savingsCents,
 } from "./model";
@@ -111,5 +113,37 @@ describe("automatic best-discount provider selection", () => {
     expect(chipDollars(2500)).toBe("$25");
     expect(chipDollars(1525)).toBe("$15.25");
     expect(parseCents("$25.50")).toBe(2550);
+  });
+
+  it("detects per-mode and per-amount discount variation cleanly", () => {
+    const amazonCtx = {
+      id: "ctx-amz",
+      name: "Amazon",
+      values: [],
+      min: 500,
+      max: 200_000,
+      wholeDollarsOnly: false,
+      discountBps: 0,
+      hasLogo: true,
+    };
+    const amazonPiggy = [
+      { id: 1, name: "Amazon 10", values: [1000], min: null, max: null, discountBps: 250, instantDelivery: true },
+      { id: 2, name: "Amazon 50", values: [5000], min: null, max: null, discountBps: 250, instantDelivery: true },
+      { id: 3, name: "Amazon 100", values: [10000], min: null, max: null, discountBps: 150, instantDelivery: true },
+    ];
+    const opts = resolveAmountOptions(amazonCtx, amazonPiggy);
+    const presets = presetAmountsForRange(500, 200_000);
+    const breakdown = computeDiscountBreakdown(opts, presets, amazonCtx, "10", amazonPiggy, { ctx: true, piggy: true });
+
+    expect(breakdown.modeDiscountsVary).toBe(true);
+    expect(breakdown.fixedMaxBps).toBe(250);
+    expect(breakdown.rangeMaxBps).toBe(0);
+    expect(breakdown.fixedDiscountsVary).toBe(true);
+    expect(breakdown.fixedBps.get(1000)).toBe(250);
+    expect(breakdown.fixedBps.get(10000)).toBe(150);
+    expect(breakdown.presetDiscountsVary).toBe(true);
+    expect(breakdown.presetBps.get(1000)).toBe(250);
+    expect(breakdown.presetBps.get(5000)).toBe(250);
+    expect(breakdown.presetBps.get(20000)).toBe(0);
   });
 });

@@ -338,6 +338,68 @@ export function presetAmountsForRange(min: number, max: number): number[] {
   return candidates.filter((c) => c >= min && c <= max).slice(0, 5);
 }
 
+export interface DiscountBreakdown {
+  fixedMaxBps: number;
+  rangeMaxBps: number;
+  modeDiscountsVary: boolean;
+  fixedBps: Map<number, number>;
+  fixedDiscountsVary: boolean;
+  presetBps: Map<number, number>;
+  presetDiscountsVary: boolean;
+}
+
+export function computeDiscountBreakdown(
+  options: MerchantAmountOptions,
+  presets: readonly number[],
+  ctx: CtxMerchant | null,
+  piggyBrandId: string | null,
+  piggyProducts: readonly GiftCardProduct[] | null,
+  signedIn: { ctx: boolean; piggy: boolean },
+): DiscountBreakdown {
+  const fixedBps = new Map<number, number>();
+  let fixedMaxBps = 0;
+  for (const c of options.fixedValues) {
+    const bps = pickOffersForAmount(c, ctx, piggyBrandId, piggyProducts, signedIn)[0]?.discountBps ?? 0;
+    fixedBps.set(c, bps);
+    if (bps > fixedMaxBps) fixedMaxBps = bps;
+  }
+
+  let rangeMaxBps = 0;
+  if (ctx && ctx.min !== null && ctx.max !== null) {
+    rangeMaxBps = Math.max(rangeMaxBps, ctx.discountBps);
+  }
+  for (const p of piggyProducts ?? []) {
+    if (p.min !== null && p.max !== null) {
+      rangeMaxBps = Math.max(rangeMaxBps, p.discountBps);
+    }
+  }
+
+  const presetBps = new Map<number, number>();
+  for (const c of presets) {
+    const bps = pickOffersForAmount(c, ctx, piggyBrandId, piggyProducts, signedIn)[0]?.discountBps ?? 0;
+    presetBps.set(c, bps);
+  }
+
+  const hasFixed = options.fixedValues.length > 0;
+  const hasRange = options.range !== null;
+  const modeDiscountsVary = hasFixed && hasRange && fixedMaxBps !== rangeMaxBps;
+  const fixedDiscountsVary = options.fixedValues.length > 1 && new Set(fixedBps.values()).size > 1;
+  const presetValues = Array.from(presetBps.values());
+  const presetDiscountsVary =
+    presetValues.length > 0 &&
+    (new Set(presetValues).size > 1 || presetValues.some((b) => b !== rangeMaxBps));
+
+  return {
+    fixedMaxBps,
+    rangeMaxBps,
+    modeDiscountsVary,
+    fixedBps,
+    fixedDiscountsVary,
+    presetBps,
+    presetDiscountsVary,
+  };
+}
+
 export function combineOrders(
   piggyOrders: readonly GiftOrder[],
   ctxOrders: readonly CtxOrder[],

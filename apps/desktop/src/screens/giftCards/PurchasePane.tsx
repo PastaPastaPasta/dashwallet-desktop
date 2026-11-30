@@ -14,6 +14,7 @@ import { CtxAccountPanel, PiggyAccountPanel } from "./AccountForms";
 import { MerchantLogo } from "./MerchantLogo";
 import {
   chipDollars,
+  computeDiscountBreakdown,
   discountedCents,
   dollars,
   formatDiscountBps,
@@ -85,7 +86,25 @@ export function PurchasePane({
 
   const hasFixed = options.fixedValues.length > 0;
   const hasRange = options.range !== null;
+  const presets = useMemo(
+    () => (options.range ? presetAmountsForRange(options.range.min, options.range.max) : []),
+    [options.range],
+  );
+  const discounts = useMemo(
+    () =>
+      computeDiscountBreakdown(
+        options,
+        presets,
+        effectiveCtx,
+        merchant.piggy?.brand.id ?? null,
+        products,
+        { ctx: ctxSignedIn, piggy: piggySignedIn },
+      ),
+    [options, presets, effectiveCtx, merchant.piggy?.brand.id, products, ctxSignedIn, piggySignedIn],
+  );
+
   const [mode, setMode] = useState<"fixed" | "custom">(() => (hasFixed ? "fixed" : "custom"));
+  const userPickedMode = useRef(false);
   const [fixedCents, setFixedCents] = useState<number | null>(null);
   const [customInput, setCustomInput] = useState("");
   const [authNeeded, setAuthNeeded] = useState<ProviderId | null>(null);
@@ -93,11 +112,16 @@ export function PurchasePane({
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
 
-  // Sync mode when options load for a merchant.
+  // Sync mode when options load, preferring the higher-discount mode until the user picks manually.
   useEffect(() => {
-    if (mode === "fixed" && !hasFixed && hasRange) setMode("custom");
-    else if (mode === "custom" && !hasRange && hasFixed) setMode("fixed");
-  }, [mode, hasFixed, hasRange]);
+    if (hasFixed && !hasRange) {
+      setMode("fixed");
+    } else if (hasRange && !hasFixed) {
+      setMode("custom");
+    } else if (hasFixed && hasRange && !userPickedMode.current) {
+      setMode(discounts.fixedMaxBps > discounts.rangeMaxBps ? "fixed" : "custom");
+    }
+  }, [hasFixed, hasRange, discounts.fixedMaxBps, discounts.rangeMaxBps]);
 
   // Auto-select if there is exactly one fixed denomination.
   useEffect(() => {
@@ -156,8 +180,9 @@ export function PurchasePane({
     }
   };
 
-  const displayDiscountBps = chosen?.discountBps ?? Math.max(options.bestDiscountBps, merchant.bestDiscountBps);
-  const presets = options.range ? presetAmountsForRange(options.range.min, options.range.max) : [];
+  const maxDiscountBps = Math.max(options.bestDiscountBps, merchant.bestDiscountBps);
+  const activeDiscountBps = chosen && chosen.discountBps > 0 ? chosen.discountBps : 0;
+  const headerDiscountBps = activeDiscountBps > 0 ? activeDiscountBps : maxDiscountBps;
   const loadError =
     piggyProducts.isError && effectiveCtx === null
       ? problem(piggyProducts.error, t("giftCards.providerError"))
@@ -187,9 +212,11 @@ export function PurchasePane({
         />
         <div className="gift-detail-title-group">
           <h2>{merchant.name}</h2>
-          {displayDiscountBps > 0 && (
+          {headerDiscountBps > 0 && (
             <span className="gift-discount-pill" data-testid="gift-detail-discount">
-              {t(chosen ? "giftCards.saveBadge" : "giftCards.saveUpTo", { percent: formatDiscountBps(displayDiscountBps) })}
+              {t(activeDiscountBps > 0 ? "giftCards.saveBadge" : "giftCards.saveUpTo", {
+                percent: formatDiscountBps(headerDiscountBps),
+              })}
             </span>
           )}
         </div>
@@ -212,21 +239,31 @@ export function PurchasePane({
             <div className="segmented" role="group" aria-label={t("giftCards.value")} data-testid="gift-amount-mode">
               <button
                 type="button"
-                className="segment"
+                className="segment gift-mode-segment"
                 aria-pressed={activeMode === "fixed"}
                 data-testid="gift-mode-fixed"
-                onClick={() => { setMode("fixed"); setError(null); }}
+                onClick={() => { userPickedMode.current = true; setMode("fixed"); setError(null); }}
               >
-                {t("giftCards.fixedAmount")}
+                <span>{t("giftCards.fixedAmount")}</span>
+                {discounts.modeDiscountsVary && discounts.fixedMaxBps > 0 && (
+                  <span className="gift-mini-discount" data-testid="gift-mode-fixed-discount">
+                    {formatDiscountBps(discounts.fixedMaxBps)}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
-                className="segment"
+                className="segment gift-mode-segment"
                 aria-pressed={activeMode === "custom"}
                 data-testid="gift-mode-custom"
-                onClick={() => { setMode("custom"); setError(null); }}
+                onClick={() => { userPickedMode.current = true; setMode("custom"); setError(null); }}
               >
-                {t("giftCards.customAmount")}
+                <span>{t("giftCards.customAmount")}</span>
+                {discounts.modeDiscountsVary && discounts.rangeMaxBps > 0 && (
+                  <span className="gift-mini-discount" data-testid="gift-mode-custom-discount">
+                    {formatDiscountBps(discounts.rangeMaxBps)}
+                  </span>
+                )}
               </button>
             </div>
           )}
@@ -237,11 +274,13 @@ export function PurchasePane({
                 <div className="gift-chips" role="group" aria-label={t("giftCards.value")} data-testid="gift-fixed-chips">
                   {options.fixedValues.map((c) => {
                     const selected = fixedCents === c;
+                    const chipBps = discounts.fixedBps.get(c) ?? 0;
+                    const showChipDiscount = discounts.fixedDiscountsVary && chipBps > 0;
                     return (
                       <button
                         key={c}
                         type="button"
-                        className={`gift-chip-btn${selected ? " is-selected" : ""}`}
+                        className={`gift-chip-btn${selected ? " is-selected" : ""}${discounts.fixedDiscountsVary ? " has-sub" : ""}`}
                         aria-pressed={selected}
                         data-testid={`gift-amount-${c}`}
                         onClick={() => {
@@ -249,7 +288,12 @@ export function PurchasePane({
                           setError(null);
                         }}
                       >
-                        {chipDollars(c)}
+                        <span>{chipDollars(c)}</span>
+                        {showChipDiscount && (
+                          <span className="gift-mini-discount" data-testid={`gift-amount-${c}-discount`}>
+                            -{formatDiscountBps(chipBps)}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -284,20 +328,30 @@ export function PurchasePane({
                     />
                   </div>
                   {presets.length > 0 && (
-                    <div className="gift-presets">
-                      {presets.map((c) => (
-                        <button
-                          key={c}
-                          type="button"
-                          className={`gift-preset-btn${cents === c ? " is-selected" : ""}`}
-                          onClick={() => {
-                            setCustomInput(options.range!.wholeDollarsOnly ? String(c / 100) : dollars(c));
-                            setError(null);
-                          }}
-                        >
-                          {chipDollars(c)}
-                        </button>
-                      ))}
+                    <div className="gift-presets" data-testid="gift-custom-presets">
+                      {presets.map((c) => {
+                        const presetBps = discounts.presetBps.get(c) ?? 0;
+                        const showPresetDiscount = discounts.presetDiscountsVary && presetBps > 0;
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            className={`gift-preset-btn${cents === c ? " is-selected" : ""}`}
+                            data-testid={`gift-preset-${c}`}
+                            onClick={() => {
+                              setCustomInput(options.range!.wholeDollarsOnly ? String(c / 100) : dollars(c));
+                              setError(null);
+                            }}
+                          >
+                            <span>{chipDollars(c)}</span>
+                            {showPresetDiscount && (
+                              <span className="gift-mini-discount" data-testid={`gift-preset-${c}-discount`}>
+                                -{formatDiscountBps(presetBps)}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </>
