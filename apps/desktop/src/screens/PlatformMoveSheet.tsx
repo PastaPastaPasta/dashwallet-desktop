@@ -167,7 +167,7 @@ export function MoveBody({ flow, walletId, network, block }: { flow: PlatformMov
           </div>
           <MoveSteps steps={steps} testId="platform-move-progress" refusal={failedStage ? { text: copy.text, testId: "platform-move-outcome-text" } : undefined} />
           <div className="sheet-actions">
-            <DashButton variant="filledBlue" size="large" data-testid="platform-move-done" onClick={() => flow.close()}>
+            <DashButton variant="filledBlue" size="large" data-testid="platform-move-done" data-result-action onClick={() => flow.close()}>
               {C.close}
             </DashButton>
           </div>

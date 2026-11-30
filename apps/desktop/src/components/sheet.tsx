@@ -1,6 +1,6 @@
 // SheetScaffold (UX-SPEC C23): a modal dialog with the 64 pt header (title, close), Escape to
 // close, focus kept inside while open and returned to the opener on close. Focus starts on the
-// element marked `data-autofocus` (when enabled), else on the first focusable one (the close button), and again
+// element marked `data-result-action`, then `data-autofocus` (when enabled), else on the first focusable one (the close button), and again
 // whenever `focusKey` changes (a sheet with steps). `closable={false}` holds the sheet open while
 // something it must report back is running.
 //
@@ -40,6 +40,7 @@ export function useLayeredSheet(): boolean {
 const CARRIED_PRESS_MS = 600;
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+const RESULT_ACTION = '[data-result-action]:not(:disabled)';
 
 function tabbable(el: HTMLElement): boolean {
   if (el.matches(":disabled") || el.closest("[inert]") || getComputedStyle(el).visibility !== "visible") return false;
@@ -51,7 +52,7 @@ function tabbable(el: HTMLElement): boolean {
 function focusStart(panel: HTMLElement | null) {
   // A disabled field takes no focus: the first control that can does, else the dialog itself, so a
   // screen reader says its title (a payment being sent has nothing to press).
-  (panel?.querySelector<HTMLElement>("[data-autofocus]:not(:disabled)") ?? panel?.querySelector<HTMLElement>(FOCUSABLE) ?? panel)?.focus();
+  (panel?.querySelector<HTMLElement>(RESULT_ACTION) ?? panel?.querySelector<HTMLElement>("[data-autofocus]:not(:disabled)") ?? panel?.querySelector<HTMLElement>(FOCUSABLE) ?? panel)?.focus();
 }
 
 export function Sheet({
@@ -110,8 +111,19 @@ export function Sheet({
       if (closable) onClose();
       return;
     }
+    const currentPanel = panel.current;
+    const targetPanel = (e.target as Element).closest('[aria-modal="true"]');
+    if (!currentPanel || targetPanel !== currentPanel) return;
+    if (e.key === "Enter" || e.key === "Return") {
+      const resultAction = currentPanel.querySelector<HTMLButtonElement>(RESULT_ACTION);
+      if (resultAction && document.activeElement === resultAction) {
+        e.preventDefault();
+        resultAction.click();
+        return;
+      }
+    }
     // A sheet opened from inside this one handles its own Tab: React bubbles it here through the portal.
-    if (e.key !== "Tab" || e.defaultPrevented || !panel.current || (e.target as Element).closest('[aria-modal="true"]') !== panel.current) return;
+    if (e.key !== "Tab" || e.defaultPrevented || !panel.current) return;
     const items = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(tabbable);
     const active = document.activeElement;
     const at = items.indexOf(active as HTMLElement);

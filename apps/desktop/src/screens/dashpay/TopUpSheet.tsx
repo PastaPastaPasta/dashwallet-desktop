@@ -431,7 +431,7 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
         width="small"
         testId="topup-sheet"
         closable={!inline || (!flow.running && flow.rowRunning === null)}
-        focusKey={inline ? `${step}:${outcome?.state.kind ?? ""}` : undefined}
+        focusKey={`${step}:${outcome?.state.kind ?? ""}`}
         onClose={() => close(applied)}
       >
         <div data-testid="topup-body" data-step={step} data-source={flow.source} data-phase={flow.shieldedPhase ?? undefined} data-outcome={flow.platformOutcome?.state ?? outcome?.state.kind}>
@@ -473,7 +473,7 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
                     {t("dashpay.topUp.shortfall.finish")}
                   </DashButton>
                 )}
-                <DashButton variant={row ? "tintedGray" : "filledBlue"} size="large" data-testid="topup-done" disabled={flow.rowRunning !== null} onClick={() => close(applied)}>
+                <DashButton variant={row ? "tintedGray" : "filledBlue"} size="large" data-testid="topup-done" data-result-action={!row && !fromPlatform?.move ? "" : undefined} disabled={flow.rowRunning !== null} onClick={() => close(applied)}>
                   {inline && applied ? t("dashpay.topUp.shortfall.continue") : TOPUP_COPY.done}
                 </DashButton>
               </div>
