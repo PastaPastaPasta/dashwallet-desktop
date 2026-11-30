@@ -54,6 +54,7 @@ fn serve_with(answer: impl Fn(&str) -> (&'static str, Vec<u8>) + Send + 'static)
 }
 
 fn client() -> Client {
+    let _ = rustls::crypto::ring::default_provider().install_default();
     Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -161,6 +162,7 @@ async fn a_redirect_is_not_followed() {
     let url = Url::parse(&format!("{}/image/moved.png", server.base)).unwrap();
     assert_eq!(fetch(&client(), &server.host, &url).await, Err(LogoError::Status));
     assert_eq!(server.hits.load(Ordering::SeqCst), 1);
+    client();
     let following = Client::builder().build().unwrap();
     assert_eq!(fetch(&following, &server.host, &url).await, Err(LogoError::Status));
     let target = Url::parse(&format!("{}/image/target.png", server.base)).unwrap();
