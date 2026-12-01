@@ -634,7 +634,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
    * that commits nothing until its create is named. */
   function startFromShielded(ctx: Ctx, walletId: string, request: RegistrationRequest, grantId: string, denomination: string): string {
     const { world } = ctx;
-    // registration_shielded.rs `FEATURE`: off on mainnet before any read, grant or write.
+    // Shielded-funded username registration remains separately gated on mainnet.
     if (world.launch.network.kind === "mainnet") throw shieldedOff();
     const spendsOff = shieldedSpendsOff(world.pending.shielded);
     if (spendsOff) throw spendsOff;

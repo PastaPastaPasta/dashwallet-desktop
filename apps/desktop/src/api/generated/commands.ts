@@ -1722,6 +1722,16 @@ export function setCoinjoinSettings(settings: CoinJoinSettings): Promise<null> {
 }
 
 /**
+ * "Mix an amount": sets the network's target for this wallet's move.
+ * While another wallet mixes or is stopping, a change is refused
+ * (`coinjoin.mixing_active`); an out-of-range target is
+ * `invalid_argument`.
+ */
+export function setMixingTarget(walletId: string, targetAmountDash: number): Promise<null> {
+  return invoke<null>("set_mixing_target", { walletId, targetAmountDash });
+}
+
+/**
  * The wallet's mixing status (QT-041..050): the status the engine
  * refreshes once a second; re-query on `coinjoin` events.
  */
@@ -4289,6 +4299,7 @@ export type CommandArgs = {
   coinjoin_limits: {  };
   coinjoin_settings: {  };
   set_coinjoin_settings: { settings: CoinJoinSettings };
+  set_mixing_target: { walletId: string; targetAmountDash: number };
   coinjoin_status: { walletId: string };
   start_mixing: { walletId: string };
   stop_mixing: { walletId: string };
@@ -4752,6 +4763,7 @@ export type CommandResults = {
   coinjoin_limits: CoinJoinLimits;
   coinjoin_settings: CoinJoinSettings;
   set_coinjoin_settings: null;
+  set_mixing_target: null;
   coinjoin_status: CoinJoinStatus;
   start_mixing: null;
   stop_mixing: null;
@@ -5217,6 +5229,7 @@ export const COMMANDS: Record<CommandName, string> = {
   coinjoin_limits: "coinjoin",
   coinjoin_settings: "coinjoin",
   set_coinjoin_settings: "coinjoin",
+  set_mixing_target: "coinjoin",
   coinjoin_status: "coinjoin",
   start_mixing: "coinjoin",
   stop_mixing: "coinjoin",

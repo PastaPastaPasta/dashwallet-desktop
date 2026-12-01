@@ -578,6 +578,8 @@ export interface Backend {
   coinjoinSettings(): Promise<CoinJoinSettings>;
   /** Applies them live and stores them for the network; `enabled: false` stops every wallet. */
   setCoinjoinSettings(settings: CoinJoinSettings): Promise<null>;
+  /** Mix an amount's target for `walletId`; `coinjoin.mixing_active` while another wallet mixes. */
+  setMixingTarget(walletId: string, targetAmountDash: number): Promise<null>;
   coinjoinStatus(walletId: string): Promise<CoinJoinStatus>;
   startMixing(walletId: string): Promise<null>;
   stopMixing(walletId: string): Promise<null>;

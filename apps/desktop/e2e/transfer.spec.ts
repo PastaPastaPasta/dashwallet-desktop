@@ -600,7 +600,7 @@ test("Transfer mixes an amount: Dash wallet to Mixing sets the default target to
   await expect(page.getByTestId("transfer-picker-mixing")).toHaveCount(0);
   await page.getByTestId("transfer-from").click();
   await page.getByTestId("mix-amount-amount").fill("1.5");
-  await expect(page.getByTestId("mix-amount-line")).toContainText("Mixing runs until 2.00000000 tDASH is fully mixed.");
+  await expect(page.getByTestId("mix-amount-line")).toContainText("Mixing runs until 2.00000000 tDASH is fully mixed, then keeps that much mixed until you stop it.");
   await page.getByTestId("mix-amount-start").click();
   // The wallet's first start explains CoinJoin first.
   await page.getByTestId("coinjoin-explainer-start").click();

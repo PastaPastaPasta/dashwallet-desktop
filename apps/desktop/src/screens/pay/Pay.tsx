@@ -35,7 +35,7 @@ import { UnsignedPsbt } from "./UnsignedPsbt";
 import { acceptsToo, blocks, payBanner, payeeOf, resolveText, type Banner, type Payee } from "./contact";
 import { useResolveLock } from "./contactQueries";
 import { AmountFields, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
-import { chosenReason, coreRowDuffs, fromRows, liveSources, type PaySource } from "./fromBalance";
+import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, type PaySource } from "./fromBalance";
 import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, recipientOf, reviewBlockedReason, type Advanced } from "./model";
 import { editRecipient, type RecipientEntry, type FoundHit } from "./recipient";
 import { PayScanModel, type Scanned } from "./scan";
@@ -381,6 +381,7 @@ export function Pay({
     multi && !rowsSettled,
     revision,
     () => entryNow.current.address?.route !== "platform" && (sourceNow.current === "core" || sourceNow.current === "mixed"),
+    (most) => plainOffer(most, advanced.coins, core?.core, coinjoin?.state) ?? most,
   );
   const [duplicateAsk, setDuplicateAsk] = useState<"review" | "psbt" | null>(null);
   const hasDuplicateAddress = (): boolean => {
@@ -547,7 +548,7 @@ export function Pay({
               ) : (
                 <>
                   {balance.active || shieldedTo ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
-                    <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={available} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} />
+                    <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} />
                   )}
                   {!balance.active && !shieldedTo && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
                   {contact ? (

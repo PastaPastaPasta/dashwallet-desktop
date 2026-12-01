@@ -260,7 +260,7 @@ for (const theme of THEMES) {
 test("PAY-FROM an address payment uses the Mixed source", async ({ page }) => {
   await page.goto(fixtureUrl("coinjoin-mixing", "light"));
   await page.getByTestId("shortcut-send").click();
-  await expect(page.getByTestId("pay-from-core-balance")).toHaveText("29.89697987 tDASH");
+  await expect(page.getByTestId("pay-from-core-balance")).toHaveText("0.00000000 tDASH");
   await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.20000200 tDASH");
   await page.getByTestId("pay-from-mixed").getByRole("radio").check();
   await expect(page.getByTestId("pay-address-form")).toContainText("Available (fully mixed): 0.200002");
@@ -269,5 +269,5 @@ test("PAY-FROM an address payment uses the Mixed source", async ({ page }) => {
   await expect(page.getByTestId("pay-amount")).toHaveValue("0.20000200");
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
   await page.getByTestId("pay-from-core").getByRole("radio").check();
-  await expect(page.getByTestId("pay-address-form")).toContainText("Available: 29.89697987");
+  await expect(page.getByTestId("pay-address-form")).toContainText("Available: 0.00000000");
 });

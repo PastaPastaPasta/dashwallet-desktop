@@ -50,4 +50,10 @@ coinjoinAccount: number,
  * hand-off (`Legacy`, `FinalInputs`, `Collateral`): what "Return to Core"
  * can recover.
  */
-heldFromMixing: number, };
+heldFromMixing: number,
+/**
+ * What mixing could still use of the confirmed, unlocked plain coins:
+ * the most a target raise can take from the Dash wallet. Dust,
+ * collateral-sized coins and coins off the BIP44 account are not in it.
+ */
+plainMixable: number, };
