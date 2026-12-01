@@ -27,6 +27,7 @@ import { useDisplay } from "../../format/display";
 import { feeWarningText, payFeeWarning } from "../../format/feeWarning";
 import { messageTable, t as tr, useT } from "../../i18n";
 import { full } from "../../format/amount";
+import { swapQuoteRefused } from "../../dex/expiry";
 import { Avatar } from "../contacts/Avatar";
 import { useActionToast } from "../contacts/afterAction";
 import { targetTitle } from "./CoinControl";
@@ -312,6 +313,10 @@ export function ConfirmSheet({
             attempt.outcome({ kind: "failed", text: t("pay.error.changed") });
             return;
           }
+        }
+        if (swapQuoteRefused(draft, Date.now())) {
+          attempt.outcome({ kind: "failed", text: t("pay.error.changed") });
+          return;
         }
         grant = await b.authorize({ kind: "spend", maxDuffs: total }, walletId, credential);
         authId = grant.id;

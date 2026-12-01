@@ -468,7 +468,7 @@ export interface Backend {
   dexQuote(walletId: string, request: DexQuoteRequest): Promise<DexQuote>;
   dexOrders(walletId: string): Promise<DexOrder[]>;
   dexRefreshOrder(walletId: string, orderId: string): Promise<DexOrder>;
-  dexPrepareSellDraft(walletId: string, depositAddress: string, amountDuffs: number, memo: string | null): Promise<number>;
+  dexPrepareSellDraft(walletId: string, depositAddress: string, amountDuffs: number, memo: string | null, expiresAt: number): Promise<number>;
   dexRecordSellOrder(walletId: string, input: DexRecordSellInput): Promise<DexOrder>;
   dexOpenExplorer(url: string): Promise<null>;
   draftBroadcast(draft: number, prepared: number): Promise<BroadcastOutcome>;

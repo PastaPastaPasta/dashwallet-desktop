@@ -19,8 +19,8 @@ use self::address::{
     canonical_chain, chain_display_name, example_address, validate_external_address,
 };
 use self::providers::{
-    DexClients, NearQuoteBody, base_units_to_human, format_rfc3339_utc, human_to_base_units,
-    maya_pool_usd_price,
+    DexClients, MayaOutcome, NearQuoteBody, base_units_to_human, format_rfc3339_utc,
+    human_to_base_units, maya_memo_limit, maya_outcome, maya_pool_usd_price,
 };
 use self::store::DexStore;
 use crate::error::AppError;
@@ -467,6 +467,24 @@ fn check_wallet_id(wallet_id: &str) -> Result<WalletId, AppError> {
     parse_wallet_id(wallet_id)
 }
 
+/// Refuses a Sell deposit whose quote has expired or whose swap memo carries no price limit.
+fn check_sell_draft(
+    memo: Option<String>,
+    expires_at: u64,
+    now: u64,
+) -> Result<Option<String>, AppError> {
+    if expires_at <= now {
+        return Err(fail("This swap quote has expired. Refresh the quote and try again."));
+    }
+    let memo = memo.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+    if let Some(m) = &memo
+        && maya_memo_limit(m).is_none()
+    {
+        return Err(fail("This swap has no price limit. Refresh the quote and try again."));
+    }
+    Ok(memo)
+}
+
 commands! {
     /// Lists Dash DEX assets supported by NEAR Intents and Maya Protocol with live USD prices.
     #[facade("NetworkSession::vault", "Vault::status")]
@@ -676,9 +694,10 @@ commands! {
                     r.as_ref().ok().filter(|q| {
                         q.error.is_none()
                             && q.expected_amount_out.is_some()
-                            && q.memo
-                                .as_deref()
-                                .is_none_or(|m| m.len() <= MAX_SWAP_MEMO_BYTES)
+                            && q.expiry.is_some()
+                            && q.memo.as_deref().is_some_and(|m| {
+                                m.len() <= MAX_SWAP_MEMO_BYTES && maya_memo_limit(m).is_some()
+                            })
                     })
                 });
 
@@ -739,6 +758,10 @@ commands! {
                     {
                         return Err(fail("Maya swap memo exceeds the 80-byte OP_RETURN limit."));
                     }
+                    let min_out = memo
+                        .as_deref()
+                        .and_then(maya_memo_limit)
+                        .map(|lim| base_units_to_human(&lim.to_string(), 8));
                     let fee_summary = maya.fees.as_ref().and_then(|f| {
                         f.total
                             .as_deref()
@@ -755,7 +778,7 @@ commands! {
                         asset_id: asset.id,
                         from_amount: base_units_to_human(&duffs_str, 8),
                         expected_to_amount: expected,
-                        min_to_amount: None,
+                        min_to_amount: min_out,
                         estimated_seconds: Some(est),
                         fee_summary,
                         requires_memo: memo.is_some(),
@@ -850,17 +873,18 @@ commands! {
             DexProvider::Maya => {
                 if let Some(txid) = &order.dash_txid {
                     let resp = clients.maya_tx_status(txid).await?;
-                    if let Some(obs) = resp.observed_tx {
-                        match obs.status.as_deref() {
-                            Some("done") => order.status = DexOrderStatus::Completed,
-                            Some("refunded") | Some("aborted") => {
-                                order.status = DexOrderStatus::Refunded;
-                            }
-                            Some(_) => order.status = DexOrderStatus::Swapping,
-                            None => {}
+                    match maya_outcome(&resp, &order.to_address) {
+                        MayaOutcome::NotSeen => {}
+                        MayaOutcome::InProgress => order.status = DexOrderStatus::Swapping,
+                        MayaOutcome::Delivered(hash) => {
+                            order.status = DexOrderStatus::Completed;
+                            order.outbound_tx_hash = Some(hash);
                         }
-                        if let Some(first_out) = obs.out_hashes.first() {
-                            order.outbound_tx_hash = Some(first_out.clone());
+                        MayaOutcome::Refunded(hash) => {
+                            order.status = DexOrderStatus::Refunded;
+                            if hash.is_some() {
+                                order.outbound_tx_hash = hash;
+                            }
                         }
                     }
                 }
@@ -890,8 +914,10 @@ commands! {
         deposit_address: String,
         amount_duffs: u64,
         memo: Option<String>,
+        expires_at: u64,
     ) -> u64 {
         let wid = check_wallet_id(&wallet_id)?;
+        let memo = check_sell_draft(memo, expires_at, now_secs())?;
         let (session, epoch) = open_mainnet(&state).await?;
         let draft = session.new_tx_draft(wid)?;
         draft.set_recipients(vec![Recipient {
@@ -901,7 +927,7 @@ commands! {
             label: Some("Dash DEX".into()),
             message: None,
         }])?;
-        if let Some(m) = memo.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
+        if let Some(m) = memo {
             draft.set_swap_memo(Some(m.into_bytes()))?;
         }
         state.sends.insert_draft(epoch, draft)
@@ -976,5 +1002,35 @@ commands! {
             .await
             .map_err(|_| open_failed())?
             .map_err(|_| open_failed())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LIMITED: &str = "=:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:2717540/1/0";
+
+    #[test]
+    fn sell_draft_refuses_an_expired_quote() {
+        assert!(check_sell_draft(None, 1_000, 1_000).is_err());
+        assert!(check_sell_draft(Some(LIMITED.into()), 999, 1_000).is_err());
+        assert_eq!(check_sell_draft(None, 1_001, 1_000).unwrap(), None);
+    }
+
+    #[test]
+    fn sell_draft_refuses_a_memo_without_a_price_limit() {
+        for memo in [
+            "=:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+            "=:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:",
+            "=:b:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4:0/1/0",
+        ] {
+            assert!(check_sell_draft(Some(memo.into()), 2_000, 1_000).is_err(), "{memo}");
+        }
+        assert_eq!(
+            check_sell_draft(Some(format!(" {LIMITED} ")), 2_000, 1_000).unwrap(),
+            Some(LIMITED.to_owned())
+        );
+        assert_eq!(check_sell_draft(Some("  ".into()), 2_000, 1_000).unwrap(), None);
     }
 }

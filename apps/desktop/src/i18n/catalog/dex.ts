@@ -55,6 +55,7 @@ export const dex = {
     preparing: "Estimating fee…",
     confirmAndSend: "Confirm & send",
     refreshQuote: "Refresh quote",
+    quoteExpired: "This quote has expired. Refresh the quote to continue.",
     watchOnly: "This watch-only wallet cannot sign swap transactions.",
     prefilledBanner: "From Pay: {amount} DASH to your {asset} address.",
     invalidAmount: "Enter an amount greater than 0.",

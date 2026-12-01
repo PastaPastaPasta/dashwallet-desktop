@@ -230,22 +230,87 @@ impl DexClients {
         amount_duffs: u64,
         destination: &str,
     ) -> Result<MayaQuoteResponse, AppError> {
-        let amt = amount_duffs.to_string();
-        self.maya_get(
-            &["quote", "swap"],
-            &[
-                ("from_asset", "DASH.DASH"),
-                ("to_asset", to_asset),
-                ("amount", &amt),
-                ("destination", destination),
-            ],
-        )
-        .await
+        let query = maya_quote_query(to_asset, amount_duffs, destination);
+        let pairs: Vec<(&str, &str)> = query.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        self.maya_get(&["quote", "swap"], &pairs).await
     }
 
     pub async fn maya_tx_status(&self, txid: &str) -> Result<MayaTxStatusResponse, AppError> {
-        self.maya_get(&["tx", txid], &[]).await
+        self.maya_get(&["tx", "status", txid], &[]).await
     }
+}
+
+pub(super) fn maya_quote_query(
+    to_asset: &str,
+    amount_duffs: u64,
+    destination: &str,
+) -> Vec<(&'static str, String)> {
+    vec![
+        ("from_asset", "DASH.DASH".to_owned()),
+        ("to_asset", to_asset.to_owned()),
+        ("amount", amount_duffs.to_string()),
+        ("destination", destination.to_owned()),
+        ("tolerance_bps", super::SLIPPAGE_BPS.to_string()),
+    ]
+}
+
+/// The price limit (in 1e8 base units) a Maya swap memo carries, or `None` when it has none.
+pub(super) fn maya_memo_limit(memo: &str) -> Option<u128> {
+    let mut fields = memo.trim().split(':');
+    let op = fields.next()?;
+    if !matches!(op.to_ascii_lowercase().as_str(), "=" | "s" | "swap") {
+        return None;
+    }
+    let (_asset, _dest) = (fields.next()?, fields.next()?);
+    let lim = fields.next()?.split('/').next()?;
+    let (mantissa, exp) = match lim.split_once(['e', 'E']) {
+        Some((m, e)) => (m, e.parse::<u32>().ok()?),
+        None => (lim, 0),
+    };
+    if mantissa.is_empty() || !mantissa.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let value = mantissa
+        .parse::<u128>()
+        .ok()?
+        .checked_mul(10u128.checked_pow(exp)?)?;
+    (value > 0).then_some(value)
+}
+
+/// What Maya's `tx/status` says became of a swap deposit, judged by its outbounds.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum MayaOutcome {
+    NotSeen,
+    InProgress,
+    Delivered(String),
+    Refunded(Option<String>),
+}
+
+pub(super) fn maya_outcome(resp: &MayaTxStatusResponse, destination: &str) -> MayaOutcome {
+    if resp.tx.is_none() {
+        return MayaOutcome::NotSeen;
+    }
+    let real_id = |id: &str| !id.is_empty() && !id.bytes().all(|b| b == b'0');
+    let memo_is = |tx: &MayaOutTx, prefix: &str| {
+        tx.memo
+            .as_deref()
+            .and_then(|m| m.get(..prefix.len()))
+            .is_some_and(|p| p.eq_ignore_ascii_case(prefix))
+    };
+    if let Some(out) = resp.out_txs.iter().find(|tx| {
+        memo_is(tx, "OUT:")
+            && real_id(&tx.id)
+            && tx
+                .to_address
+                .as_deref()
+                .is_some_and(|a| a.eq_ignore_ascii_case(destination.trim()))
+    }) {
+        return MayaOutcome::Delivered(out.id.clone());
+    }
+    if let Some(refund) = resp.out_txs.iter().find(|tx| memo_is(tx, "REFUND:")) {
+        return MayaOutcome::Refunded(real_id(&refund.id).then(|| refund.id.clone()));
+    }
+    MayaOutcome::InProgress
 }
 
 // ---- NEAR Intents 1Click DTOs ----
@@ -402,14 +467,17 @@ pub(super) struct MayaFees {
 
 #[derive(Debug, Deserialize)]
 pub(super) struct MayaTxStatusResponse {
-    pub observed_tx: Option<MayaObservedTx>,
+    pub tx: Option<Value>,
+    #[serde(default)]
+    pub out_txs: Vec<MayaOutTx>,
 }
 
 #[derive(Debug, Deserialize)]
-pub(super) struct MayaObservedTx {
-    pub status: Option<String>,
+pub(super) struct MayaOutTx {
     #[serde(default)]
-    pub out_hashes: Vec<String>,
+    pub id: String,
+    pub to_address: Option<String>,
+    pub memo: Option<String>,
 }
 
 // ---- Exact decimal/base-unit & time helpers ----
@@ -568,6 +636,56 @@ mod tests {
         assert!((parsed[1].price - 36.97).abs() < 1e-6);
         assert_eq!(parsed[2].symbol, "TEST");
         assert_eq!(parsed[2].price, 0.0);
+    }
+
+    #[test]
+    fn maya_quote_asks_for_the_slippage_limit() {
+        let query = maya_quote_query("BTC.BTC", 150_000_000, "bc1qdest");
+        assert!(query.contains(&("tolerance_bps", "200".to_owned())));
+        assert!(query.contains(&("amount", "150000000".to_owned())));
+    }
+
+    #[test]
+    fn maya_memo_limit_reads_the_limit_field() {
+        assert_eq!(maya_memo_limit("=:b:bc1qdest:2717540/1/0"), Some(2_717_540));
+        assert_eq!(maya_memo_limit("=:d:Xdest:21727733079/1/0:ns:12"), Some(21_727_733_079));
+        assert_eq!(maya_memo_limit("SWAP:ETH.ETH:0xdest:27e3"), Some(27_000));
+        assert_eq!(maya_memo_limit("=:b:bc1qdest"), None);
+        assert_eq!(maya_memo_limit("=:b:bc1qdest:"), None);
+        assert_eq!(maya_memo_limit("=:b:bc1qdest:0/1/0"), None);
+        assert_eq!(maya_memo_limit("+:BTC.BTC:bc1qdest:100"), None);
+    }
+
+    fn status(json: &str) -> MayaTxStatusResponse {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn maya_refund_never_reads_as_delivered() {
+        let refunded = status(
+            r#"{"tx":{"id":"AA"},"stages":{},"out_txs":[
+                {"id":"BEEF","chain":"DASH","to_address":"XwalletRefund","memo":"REFUND:AA"}]}"#,
+        );
+        assert_eq!(
+            maya_outcome(&refunded, "bc1qdest"),
+            MayaOutcome::Refunded(Some("BEEF".into()))
+        );
+
+        let delivered = status(
+            r#"{"tx":{"id":"AA"},"out_txs":[
+                {"id":"0000","chain":"MAYA","to_address":"maya1fee","memo":"OUT:AA"},
+                {"id":"CAFE","chain":"BTC","to_address":"BC1QDEST","memo":"OUT:AA"}]}"#,
+        );
+        assert_eq!(maya_outcome(&delivered, "bc1qdest"), MayaOutcome::Delivered("CAFE".into()));
+
+        let elsewhere = status(
+            r#"{"tx":{"id":"AA"},"out_txs":[{"id":"CAFE","to_address":"bc1qother","memo":"OUT:AA"}]}"#,
+        );
+        assert_eq!(maya_outcome(&elsewhere, "bc1qdest"), MayaOutcome::InProgress);
+        assert_eq!(
+            maya_outcome(&status(r#"{"stages":{"inbound_observed":{"started":false}}}"#), "bc1qdest"),
+            MayaOutcome::NotSeen
+        );
     }
 
     #[tokio::test]

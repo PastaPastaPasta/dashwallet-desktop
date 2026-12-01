@@ -289,7 +289,7 @@ export function dexHandlers(send: Handlers): Handlers {
       const isMayaOnly = asset.nearAssetId === null;
       const provider = isMayaOnly ? "maya" : "near";
       const destAddr = request.address?.trim() || asset.exampleAddress || "";
-      const memo = isMayaOnly ? `=:${asset.id}:${destAddr}` : null;
+      const memo = isMayaOnly ? `=:${asset.id}:${destAddr}:${Math.floor(minOut * 1e8)}/1/0` : null;
 
       return {
         direction: "sell",
@@ -297,7 +297,7 @@ export function dexHandlers(send: Handlers): Handlers {
         assetId: asset.id,
         fromAmount: fmtAmount(amt, 8),
         expectedToAmount: fmtAmount(expectedOut, 6),
-        minToAmount: isMayaOnly ? null : fmtAmount(minOut, 6),
+        minToAmount: fmtAmount(minOut, 6),
         estimatedSeconds: isMayaOnly ? 120 : 35,
         feeSummary: isMayaOnly ? `0.02 ${asset.symbol}` : null,
         requiresMemo: memo !== null,
@@ -327,8 +327,9 @@ export function dexHandlers(send: Handlers): Handlers {
       return { ...order };
     },
 
-    dex_prepare_sell_draft: ({ walletId, depositAddress, amountDuffs }, ctx) => {
+    dex_prepare_sell_draft: ({ walletId, depositAddress, amountDuffs, expiresAt }, ctx) => {
       dexState(ctx.world);
+      if (expiresAt <= Math.floor(Date.now() / 1000)) throw fail("This swap quote has expired. Refresh the quote and try again.");
       const handle = send.new_tx_draft!({ walletId }, ctx);
       send.draft_set_recipients!(
         {

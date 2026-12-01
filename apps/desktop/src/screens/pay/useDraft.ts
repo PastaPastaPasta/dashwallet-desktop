@@ -40,6 +40,8 @@ export interface DraftApi {
   giftOrderId?: string;
   /** True for Dash DEX sell swaps (hides Create Unsigned PSBT on ConfirmSheet). */
   dexSwap?: boolean;
+  /** The DEX quote's expiry (UNIX seconds); ConfirmSheet refuses once it has passed. */
+  dexExpiresAt?: number | null;
   /** Writes `spec` into the draft and estimates it. */
   estimate(spec: DraftSpec): Promise<TxEstimate>;
   /** Writes `spec` into the draft and signs it with `grantId` (nothing is sent). */

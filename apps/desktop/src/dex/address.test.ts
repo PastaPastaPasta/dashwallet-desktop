@@ -46,6 +46,48 @@ describe("detectExternalCrypto", () => {
     });
   });
 
+  it("hands off a known token request as that token, never as the native coin", () => {
+    const merchant = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
+    const usdt = detectExternalCrypto(
+      `ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@1/transfer?address=${merchant}&uint256=2500000`,
+    );
+    expect(usdt).toMatchObject({
+      chain: "ETH",
+      symbol: "USDT",
+      assetId: "ETH.USDT-0XDAC17F958D2EE523A2206206994597C13D831EC7",
+      address: merchant,
+      externalAmount: "2.5",
+      isEvm: false,
+    });
+    expect(detectExternalCrypto(`ethereum:0xaf88d065e77c8cC2239327C5EDb3A432268e5831@42161/transfer?address=${merchant}`))
+      .toMatchObject({ chain: "ARB", symbol: "USDC", assetId: "ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831" });
+
+    const usdc = detectExternalCrypto(
+      "solana:7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU?amount=1&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    );
+    expect(usdc).toMatchObject({
+      chain: "SOL",
+      symbol: "USDC",
+      assetId: "SOL.USDC-EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      address: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      externalAmount: "1",
+    });
+    expect(
+      detectExternalCrypto("solana:7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU?spl-token=Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"),
+    ).toMatchObject({ symbol: "USDT", assetId: "SOL.USDT-Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB" });
+  });
+
+  it("refuses an unknown token request instead of handing off the native coin", () => {
+    const merchant = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
+    expect(detectExternalCrypto(`ethereum:0x1111111111111111111111111111111111111111@1/transfer?address=${merchant}&uint256=1`)).toBeNull();
+    expect(detectExternalCrypto(`ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@137/transfer?address=${merchant}`)).toBeNull();
+    expect(detectExternalCrypto(`ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@1/approve?address=${merchant}`)).toBeNull();
+    expect(
+      detectExternalCrypto("solana:7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU?amount=1&spl-token=So11111111111111111111111111111111111111112"),
+    ).toBeNull();
+    expect(detectExternalCrypto("solana:7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU?spl-token=toString")).toBeNull();
+  });
+
   it("detects Solana, Litecoin, Dogecoin, BCH, ZEC, XRP, ADA, TRON, TON, SUI, THOR, MAYA, NEAR", () => {
     expect(detectExternalCrypto("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU")).toMatchObject({ chain: "SOL", assetId: "SOL.SOL" });
     expect(detectExternalCrypto("solana:7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU?amount=2.5")).toMatchObject({ chain: "SOL", externalAmount: "2.5" });

@@ -3986,8 +3986,8 @@ export function dexRefreshOrder(walletId: string, orderId: string): Promise<DexO
  * Creates a `TxDraft` preconfigured for a Sell swap deposit (plain P2PKH for NEAR
  * Intents, or Maya-ordered vault + zero-value OP_RETURN memo + change→VIN0 for Maya).
  */
-export function dexPrepareSellDraft(walletId: string, depositAddress: string, amountDuffs: number, memo: string | null): Promise<number> {
-  return invoke<number>("dex_prepare_sell_draft", { walletId, depositAddress, amountDuffs, memo });
+export function dexPrepareSellDraft(walletId: string, depositAddress: string, amountDuffs: number, memo: string | null, expiresAt: number): Promise<number> {
+  return invoke<number>("dex_prepare_sell_draft", { walletId, depositAddress, amountDuffs, memo, expiresAt });
 }
 
 /**
@@ -4572,7 +4572,7 @@ export type CommandArgs = {
   dex_quote: { walletId: string; request: DexQuoteRequest };
   dex_orders: { walletId: string };
   dex_refresh_order: { walletId: string; orderId: string };
-  dex_prepare_sell_draft: { walletId: string; depositAddress: string; amountDuffs: number; memo: string | null };
+  dex_prepare_sell_draft: { walletId: string; depositAddress: string; amountDuffs: number; memo: string | null; expiresAt: number };
   dex_record_sell_order: { walletId: string; input: DexRecordSellInput };
   dex_open_explorer: { url: string };
   update_status: {  };

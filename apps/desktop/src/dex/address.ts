@@ -54,6 +54,17 @@ const EVM_CHAIN_BY_ID: Record<string, { chain: string; chainName: string; symbol
   "43114": { chain: "AVAX", chainName: "Avalanche", symbol: "AVAX", assetId: "AVAX.AVAX" },
 };
 
+const SPL_TOKENS: Record<string, { symbol: string; assetId: string }> = {
+  EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: { symbol: "USDC", assetId: "SOL.USDC-EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
+  Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: { symbol: "USDT", assetId: "SOL.USDT-Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB" },
+};
+
+/** USDC and USDT on these chains use 6 decimals. */
+function evmToken(chain: string, contract: string): ExternalCryptoOption | null {
+  const suffix = `-${contract.toUpperCase()}`;
+  return EVM_CHOICES.find((c) => c.chain === chain && c.assetId.toUpperCase().endsWith(suffix)) ?? null;
+}
+
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
 const DASH_LIKE_BASE58 = /^[X7y8][1-9A-HJ-NP-Za-km-z]{33}$/;
 const DASH_LIKE_BECH32 = /^(?:t?dash1|pts1|ps1)[a-z0-9]+$/i;
@@ -217,7 +228,14 @@ export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
         const cleanBody = body.replace(/^pay-/i, "");
         const [addrWithChain, fn] = cleanBody.split("/");
         const [addr, chainId] = addrWithChain.split("@");
-        const recipient = fn === "transfer" && params.get("address") ? params.get("address")!.trim() : addr;
+        if (fn !== undefined) {
+          const evm = EVM_CHAIN_BY_ID[chainId || "1"];
+          const token = fn === "transfer" && evm && /^0x[0-9a-fA-F]{40}$/.test(addr) ? evmToken(evm.chain, addr) : null;
+          const to = params.get("address")?.trim() ?? "";
+          if (!token || !/^0x[0-9a-fA-F]{40}$/.test(to)) return null;
+          return makeMatch(token.chain, evm.chainName, token.symbol, token.assetId, to, amount ?? weiToDecimal(params.get("uint256"), 6));
+        }
+        const recipient = addr;
         if (!/^0x[0-9a-fA-F]{40}$/.test(recipient)) return null;
         const evm = (chainId && EVM_CHAIN_BY_ID[chainId]) || null;
         const val = amount ?? weiToDecimal(params.get("value"));
@@ -227,10 +245,11 @@ export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
         return makeMatch("ETH", "Ethereum / EVM", "ETH", "ETH.ETH", recipient, val, true);
       }
       case "solana": {
-        if (body.length >= 32 && body.length <= 44 && BASE58.test(body)) {
-          return makeMatch("SOL", "Solana", "SOL", "SOL.SOL", body, amount);
-        }
-        return null;
+        if (!(body.length >= 32 && body.length <= 44 && BASE58.test(body))) return null;
+        const mint = params.get("spl-token");
+        if (mint === null) return makeMatch("SOL", "Solana", "SOL", "SOL.SOL", body, amount);
+        const token = Object.hasOwn(SPL_TOKENS, mint.trim()) ? SPL_TOKENS[mint.trim()] : null;
+        return token ? makeMatch("SOL", "Solana", token.symbol, token.assetId, body, amount) : null;
       }
       case "litecoin": {
         const m = matchBareAddress(body, amount);

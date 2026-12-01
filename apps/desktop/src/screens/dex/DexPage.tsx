@@ -16,6 +16,7 @@ import { LoadingState } from "../../components/history";
 import { QrCode, QrPlaceholder } from "../../components/qr";
 import { showToast } from "../../components/toast";
 import { validateDexAddress } from "../../dex/address";
+import { quoteLive } from "../../dex/expiry";
 import { buildDepositUri } from "../../dex/uri";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -78,18 +79,26 @@ function fmtCountdown(expiresAt: number | null, nowSec: number): string | null {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-function resolveCatalogAsset(assets: DexAsset[], targetId: string, fallbackChain?: string): DexAsset | null {
-  if (assets.length === 0) return null;
+function resolveCatalogAsset(assets: DexAsset[], targetId: string): DexAsset | null {
   const upper = targetId.toUpperCase();
-  const exact = assets.find((a) => a.id.toUpperCase() === upper);
-  if (exact) return exact;
-  const byPrefix = assets.find((a) => a.id.toUpperCase().startsWith(upper.split("-")[0] + "-") || a.id.toUpperCase() === upper.split("-")[0]);
-  if (byPrefix) return byPrefix;
-  if (fallbackChain) {
-    const byChain = assets.find((a) => a.chain.toUpperCase() === fallbackChain.toUpperCase());
-    if (byChain) return byChain;
-  }
-  return assets[0] ?? null;
+  return assets.find((a) => a.id.toUpperCase() === upper) ?? null;
+}
+
+/** False once the quote's expiry passes; re-renders at that moment. */
+function useQuoteLive(expiresAt: number | null | undefined): boolean {
+  const [now, setNow] = useState(() => Date.now());
+  const live = quoteLive(expiresAt, now);
+  useEffect(() => {
+    if (!live || expiresAt == null) return;
+    const ms = expiresAt * 1000 - Date.now();
+    if (ms <= 0) {
+      setNow(Date.now());
+      return;
+    }
+    const id = window.setTimeout(() => setNow(Date.now()), Math.min(ms + 50, 2_147_483_647));
+    return () => window.clearTimeout(id);
+  }, [expiresAt, live]);
+  return live;
 }
 
 /** Custom DraftApi for Dash DEX Sell swaps using `dexPrepareSellDraft` (supports optional Maya OP_RETURN memo). */
@@ -99,6 +108,7 @@ function useDexSellDraft(
   depositAddress: string | null,
   amountDuffs: number | null,
   memo: string | null,
+  expiresAt: number | null,
   onBroadcastSuccess: (txid: string) => Promise<void>,
 ): DraftApi {
   const b = useBackend();
@@ -133,14 +143,14 @@ function useDexSellDraft(
     return () => {
       void close();
     };
-  }, [close, walletId, depositAddress, amountDuffs, memo]);
+  }, [close, walletId, depositAddress, amountDuffs, memo, expiresAt]);
 
   const ensureDraft = useCallback(async (): Promise<number> => {
-    if (locked || !depositAddress || !amountDuffs || amountDuffs <= 0) {
+    if (locked || !depositAddress || !amountDuffs || amountDuffs <= 0 || expiresAt === null) {
       throw { code: "send.cancelled", message: "The swap draft is not ready.", data: null };
     }
     if (!draftRef.current) {
-      draftRef.current = b.dexPrepareSellDraft(walletId, depositAddress, amountDuffs, memo);
+      draftRef.current = b.dexPrepareSellDraft(walletId, depositAddress, amountDuffs, memo, expiresAt);
     }
     const made = draftRef.current;
     try {
@@ -149,7 +159,7 @@ function useDexSellDraft(
       if (draftRef.current === made) draftRef.current = null;
       throw e;
     }
-  }, [b, walletId, locked, depositAddress, amountDuffs, memo]);
+  }, [b, walletId, locked, depositAddress, amountDuffs, memo, expiresAt]);
 
   const estimate = useCallback(
     (_spec: DraftSpec) => serial(async () => b.draftEstimate(await ensureDraft())),
@@ -160,9 +170,12 @@ function useDexSellDraft(
     (_spec: DraftSpec, grantId: string) =>
       serial(async () => {
         const d = await ensureDraft();
+        if (!quoteLive(expiresAt, Date.now())) {
+          throw { code: "send.cancelled", message: "This swap quote has expired.", data: null };
+        }
         return { draft: d, prepared: await b.draftPrepare(d, grantId) };
       }),
-    [b, ensureDraft, serial],
+    [b, ensureDraft, serial, expiresAt],
   );
 
   const createUnsigned = useCallback(async () => {
@@ -194,8 +207,8 @@ function useDexSellDraft(
   );
 
   return useMemo(
-    () => ({ dexSwap: true, estimate, prepare, createUnsigned, broadcast, abandon, close }),
-    [estimate, prepare, createUnsigned, broadcast, abandon, close],
+    () => ({ dexSwap: true, dexExpiresAt: expiresAt, estimate, prepare, createUnsigned, broadcast, abandon, close }),
+    [expiresAt, estimate, prepare, createUnsigned, broadcast, abandon, close],
   );
 }
 
@@ -256,12 +269,12 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   useEffect(() => {
     if (!dexPrefill) return;
     if (catalog.isPending) return;
-    const matched = resolveCatalogAsset(assets, dexPrefill.assetId, dexPrefill.chain);
+    const matched = resolveCatalogAsset(assets, dexPrefill.assetId);
     setSellAssetId(matched?.id ?? dexPrefill.assetId);
     setSellAmount(duffsToDashString(dexPrefill.dashDuffs));
     setSellAddress(dexPrefill.address);
     setPrefillBanner(dexPrefill);
-    setMode({ kind: "sell", step: "review" });
+    setMode({ kind: "sell", step: matched ? "review" : "amount" });
     ui.set({ dexPrefill: null });
   }, [dexPrefill, catalog.isPending, assets]);
 
@@ -286,7 +299,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
 
   if (mode.kind === "order") {
     const order = orders.find((o) => o.id === mode.orderId);
-    const asset = order ? resolveCatalogAsset(assets, order.assetId, order.chain) : null;
+    const asset = order ? resolveCatalogAsset(assets, order.assetId) : null;
     return (
       <OrderDetailView
         walletId={walletId}
@@ -691,8 +704,10 @@ function SellFlow({
     step === "review" ? (quote?.depositAddress ?? null) : null,
     step === "review" ? duffs : null,
     step === "review" ? (quote?.depositMemo ?? null) : null,
+    step === "review" ? (quote?.expiresAt ?? null) : null,
     onBroadcastSuccess,
   );
+  const quoteIsLive = useQuoteLive(quote?.expiresAt);
 
   const sheets = usePaySheets(`dexSell:${walletId}:${quote?.depositAddress ?? "none"}:${quoteNonce}`, walletId, draft, () => {
     // Wait for ResultSheet dismissal (`onDone`) before switching away from SellFlow.
@@ -927,6 +942,9 @@ function SellFlow({
               </div>
 
               {txProblem && <p className="form-problem" role="alert">{txProblem}</p>}
+              {!quoteIsLive && (
+                <p className="form-problem" role="alert" data-testid="dex-sell-quote-expired">{t("dex.sell.quoteExpired")}</p>
+              )}
             </>
           )}
 
@@ -939,9 +957,9 @@ function SellFlow({
               ref={confirmBtn}
               variant="filledBlue"
               data-testid="dex-sell-confirm"
-              disabled={!quote || !spec || !ready || !estimate.data || wallet.watchOnly}
+              disabled={!quote || !quoteIsLive || !spec || !ready || !estimate.data || wallet.watchOnly}
               onClick={() => {
-                if (!spec || !estimate.data || !quote) return;
+                if (!spec || !estimate.data || !quote || !quoteLive(quote.expiresAt, Date.now())) return;
                 const confirmed = {
                   ...confirmedOf(spec.recipient, estimate.data, spec.change),
                   hasSwapMemo: quote.requiresMemo,
