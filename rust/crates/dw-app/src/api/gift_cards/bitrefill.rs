@@ -356,14 +356,17 @@ impl Bitrefill {
             .map_err(|_| TokenError::Transient(fail("Bitrefill returned an unreadable response.")))?;
         if !status.is_success() {
             let err = provider_http_error(status, &text);
-            let oauth_code = serde_json::from_str::<Value>(&text)
-                .ok()
-                .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned));
-            return match oauth_code.as_deref() {
-                Some("invalid_grant") => Err(TokenError::InvalidGrant(err)),
-                Some("invalid_client") => Err(TokenError::InvalidClient(err)),
-                _ => Err(TokenError::Transient(err)),
-            };
+            if matches!(status, StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED) {
+                let oauth_code = serde_json::from_str::<Value>(&text)
+                    .ok()
+                    .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned));
+                return match oauth_code.as_deref() {
+                    Some("invalid_grant") => Err(TokenError::InvalidGrant(err)),
+                    Some("invalid_client") => Err(TokenError::InvalidClient(err)),
+                    _ => Err(TokenError::Transient(err)),
+                };
+            }
+            return Err(TokenError::Transient(err));
         }
         let value: Value = serde_json::from_str(&text).map_err(|_| {
             TokenError::Transient(fail("Bitrefill returned an unreadable JSON response."))
@@ -600,12 +603,43 @@ pub(super) async fn await_loopback_callback(
             res = listener.accept() => res.map_err(|_| fail("Could not receive Bitrefill sign-in response."))?,
         };
         let (mut stream, _) = accept;
-        let mut buf = vec![0u8; CALLBACK_MAX_REQ_BYTES];
-        let n = match tokio::time::timeout(Duration::from_secs(5), stream.read(&mut buf)).await {
-            Ok(Ok(n)) if n > 0 => n,
-            _ => continue,
-        };
-        let req = String::from_utf8_lossy(&buf[..n]);
+        let mut buf = Vec::with_capacity(1024);
+        let mut chunk = [0u8; 1024];
+        let conn_deadline = deadline.min(tokio::time::Instant::now() + Duration::from_secs(5));
+        let mut got_line = false;
+        while buf.len() < CALLBACK_MAX_REQ_BYTES {
+            let read_res = tokio::select! {
+                _ = tokio::time::sleep_until(deadline) => {
+                    return Err(fail("Bitrefill sign-in timed out. Try again."));
+                }
+                _ = tokio::time::sleep_until(conn_deadline) => {
+                    break;
+                }
+                changed = cancel_rx.changed() => {
+                    if changed.is_err() || *cancel_rx.borrow() {
+                        return Err(fail("Bitrefill sign-in was cancelled."));
+                    }
+                    continue;
+                }
+                res = stream.read(&mut chunk) => res,
+            };
+            match read_res {
+                Ok(0) => break,
+                Ok(n) => {
+                    let take = n.min(CALLBACK_MAX_REQ_BYTES - buf.len());
+                    buf.extend_from_slice(&chunk[..take]);
+                    if buf.contains(&b'\n') {
+                        got_line = true;
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        if !got_line {
+            continue;
+        }
+        let req = String::from_utf8_lossy(&buf);
         let target = req
             .lines()
             .next()
@@ -1134,9 +1168,18 @@ fn parse_timestamp_secs(v: &Value) -> Option<u64> {
 }
 
 fn parse_iso8601_utc(s: &str) -> Option<u64> {
-    // Handles YYYY-MM-DDTHH:MM:SS(.fff)?Z (or space separator).
+    // Handles YYYY-MM-DDTHH:MM:SS(.fff)?(Z|±HH:MM|±HHMM) (or space separator).
+    if !s.is_ascii() {
+        return None;
+    }
     let b = s.as_bytes();
-    if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || (b[10] != b'T' && b[10] != b' ') || b[13] != b':' || b[16] != b':' {
+    if b.len() < 19
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || (b[10] != b'T' && b[10] != b' ')
+        || b[13] != b':'
+        || b[16] != b':'
+    {
         return None;
     }
     let year: i64 = s[0..4].parse().ok()?;
@@ -1148,6 +1191,32 @@ fn parse_iso8601_utc(s: &str) -> Option<u64> {
     if year < 1970 || !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || min > 59 || sec > 60 {
         return None;
     }
+    let mut rest = &s[19..];
+    if let Some(after_dot) = rest.strip_prefix('.') {
+        let frac_len = after_dot.bytes().take_while(u8::is_ascii_digit).count();
+        if frac_len == 0 {
+            return None;
+        }
+        rest = &after_dot[frac_len..];
+    }
+    let offset_secs: i64 = if rest.is_empty() || rest.eq_ignore_ascii_case("Z") {
+        0
+    } else {
+        let sign = rest.bytes().next().filter(|&c| c == b'+' || c == b'-')?;
+        let tz = &rest[1..];
+        let (tz_h, tz_m) = if tz.len() == 5 && tz.as_bytes()[2] == b':' {
+            (tz[0..2].parse::<i64>().ok()?, tz[3..5].parse::<i64>().ok()?)
+        } else if tz.len() == 4 {
+            (tz[0..2].parse::<i64>().ok()?, tz[2..4].parse::<i64>().ok()?)
+        } else {
+            return None;
+        };
+        if !(0..=23).contains(&tz_h) || !(0..=59).contains(&tz_m) {
+            return None;
+        }
+        let mag = tz_h * 3600 + tz_m * 60;
+        if sign == b'+' { mag } else { -mag }
+    };
     // Howard Hinnant's civil-from-days inverse (days since 1970-01-01).
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
@@ -1156,10 +1225,8 @@ fn parse_iso8601_utc(s: &str) -> Option<u64> {
     let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + day as i64 - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
-    if days < 0 {
-        return None;
-    }
-    Some(days as u64 * 86_400 + hour as u64 * 3600 + min as u64 * 60 + sec.min(59) as u64)
+    let utc = days * 86_400 + hour as i64 * 3600 + min as i64 * 60 + sec.min(59) as i64 - offset_secs;
+    u64::try_from(utc).ok()
 }
 
 fn is_bitrefill_host(raw: &str) -> bool {
@@ -1376,11 +1443,26 @@ pub(super) fn parse_alt_base_duffs(payment_info: &Value) -> Result<Option<u64>, 
     Ok(Some(duffs))
 }
 
+fn parse_altcoin_price_str(payment_info: &Value) -> Result<Option<String>, AppError> {
+    let Some(v) = payment_info.get("altcoinPrice") else {
+        return Ok(None);
+    };
+    let s = match v {
+        Value::String(s) => Some(s.trim().to_owned()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+    .filter(|s| !s.is_empty())
+    .ok_or_else(|| fail("Bitrefill returned an unreadable Dash payment amount."))?;
+    Ok(Some(s))
+}
+
 fn extract_dash_payment_uri(
     payment_info: &Value,
     network: dashcore::Network,
 ) -> Result<String, AppError> {
     let alt_base_duffs = parse_alt_base_duffs(payment_info)?;
+    let altcoin_price = parse_altcoin_price_str(payment_info)?;
     for key in ["BIP21", "bip21", "paymentUri", "payment_uri"] {
         if let Some(uri) = payment_info.get(key).and_then(Value::as_str) {
             let trimmed = uri.trim();
@@ -1393,6 +1475,15 @@ fn extract_dash_payment_uri(
                         "Bitrefill returned conflicting Dash payment amounts.",
                     ));
                 }
+                if let Some(alt_str) = altcoin_price.as_deref() {
+                    let alt_uri = format!("dash:{}?amount={alt_str}", parsed.address());
+                    let parsed_alt = super::GiftInvoice::parse(&alt_uri, network)?;
+                    if parsed_alt.duffs() != parsed.duffs() {
+                        return Err(fail(
+                            "Bitrefill returned conflicting Dash payment amounts.",
+                        ));
+                    }
+                }
                 return Ok(trimmed.to_owned());
             }
         }
@@ -1404,15 +1495,7 @@ fn extract_dash_payment_uri(
         .filter(|s| !s.is_empty())
         .ok_or_else(|| fail("Bitrefill did not return a Dash payment address."))?;
 
-    let altcoin_uri = payment_info
-        .get("altcoinPrice")
-        .and_then(|v| match v {
-            Value::String(s) => Some(s.trim().to_owned()),
-            Value::Number(n) => Some(n.to_string()),
-            _ => None,
-        })
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("dash:{address}?amount={s}"));
+    let altcoin_uri = altcoin_price.map(|s| format!("dash:{address}?amount={s}"));
 
     let uri = match (alt_base_duffs, altcoin_uri) {
         (Some(duffs), Some(alt_uri)) => {
@@ -2076,6 +2159,32 @@ payment_methods:
             extract_dash_payment_uri(&altcoin_only, dashcore::Network::Mainnet).unwrap(),
             format!("dash:{addr}?amount=0.12345678")
         );
+
+        // Conflicting BIP21 and altcoinPrice fail closed.
+        let conflict_bip21_altcoin = json!({
+            "BIP21": format!("dash:{addr}?amount=0.1"),
+            "altcoinPrice": "0.2",
+        });
+        assert!(extract_dash_payment_uri(&conflict_bip21_altcoin, dashcore::Network::Mainnet).is_err());
+
+        // Matching BIP21 and altcoinPrice succeed.
+        let matching_bip21_altcoin = json!({
+            "BIP21": format!("dash:{addr}?amount=0.1"),
+            "altcoinPrice": "0.1",
+        });
+        assert_eq!(
+            extract_dash_payment_uri(&matching_bip21_altcoin, dashcore::Network::Mainnet).unwrap(),
+            format!("dash:{addr}?amount=0.1")
+        );
+
+        // ISO-8601 offset timestamps convert to UTC, and malformed/non-ASCII inputs return None without panicking.
+        assert_eq!(
+            parse_timestamp_secs(&json!("2025-01-02T03:04:05+02:00")),
+            Some(1_735_779_845)
+        );
+        assert_eq!(parse_timestamp_secs(&json!("2025-01-02T03:04:0éZ")), None);
+        assert_eq!(parse_timestamp_secs(&json!("2025-01-02T03:04:05+99:00")), None);
+        assert_eq!(parse_timestamp_secs(&json!("2025-01-02T03:04:05PST")), None);
 
         // Malformed JSON never falls through to TOON.
         assert!(toon::parse("{\"broken\": ").is_err());

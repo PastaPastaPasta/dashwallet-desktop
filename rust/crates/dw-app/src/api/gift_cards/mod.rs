@@ -295,18 +295,23 @@ impl GiftCards {
         expires_in: u64,
         is_user: bool,
     ) {
-        let lifetime = Duration::from_secs(expires_in.min(86_400).saturating_sub(30).max(60));
-        self.bitrefill_tokens
+        let lifetime_secs = expires_in.min(86_400).saturating_sub(30);
+        let mut tokens = self
+            .bitrefill_tokens
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(
-                wallet,
-                BitrefillToken {
-                    access,
-                    expires: tokio::time::Instant::now() + lifetime,
-                    is_user,
-                },
-            );
+            .unwrap_or_else(|p| p.into_inner());
+        if lifetime_secs == 0 {
+            tokens.remove(&wallet);
+            return;
+        }
+        tokens.insert(
+            wallet,
+            BitrefillToken {
+                access,
+                expires: tokio::time::Instant::now() + Duration::from_secs(lifetime_secs),
+                is_user,
+            },
+        );
     }
 
     pub(super) fn bitrefill_live_token(&self, wallet: WalletId) -> Option<(Zeroizing<String>, bool)> {
@@ -332,6 +337,28 @@ impl GiftCards {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .remove(&wallet);
+    }
+
+    pub(super) fn bitrefill_forget_token_if_matches(&self, wallet: WalletId, expected: &str) {
+        let mut tokens = self
+            .bitrefill_tokens
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if tokens.get(&wallet).is_some_and(|t| t.access.as_str() == expected) {
+            tokens.remove(&wallet);
+        }
+    }
+
+    pub(super) fn bitrefill_is_pending_auth_current(
+        &self,
+        wallet: WalletId,
+        tx: &Arc<tokio::sync::watch::Sender<bool>>,
+    ) -> bool {
+        let pending = self
+            .bitrefill_pending_auth
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        pending.get(&wallet).is_some_and(|cur| Arc::ptr_eq(cur, tx)) && !*tx.borrow()
     }
 
     pub(super) fn bitrefill_set_pending_auth(
@@ -1527,7 +1554,7 @@ commands! {
     // --- Bitrefill gift card commands ---
 
     /// The Bitrefill sign-in state for the wallet (guest, resumable, or signed in).
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
     fn bitrefill_gift_card_account(state, wallet_id: String) -> BitrefillAccount {
         bitrefill_commands::bitrefill_account_status(&state, &wallet_id).await
     }

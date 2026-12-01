@@ -313,11 +313,19 @@ export function PurchasePane({
         : bitrefillFailed && ctxOffers.length === 0 && products === null
           ? problem(bitrefillDetail.error, t("giftCards.bitrefill.providerError"))
           : null;
+  const needsPiggyOnlySignIn =
+    !loading &&
+    !hasFixed &&
+    !hasRange &&
+    merchant.ctx === null &&
+    merchant.piggy !== null &&
+    !piggySignedIn;
   const dashUnavailable =
     !loading &&
     !loadError &&
     !hasFixed &&
     !hasRange &&
+    !needsPiggyOnlySignIn &&
     effectiveBitrefill !== null &&
     effectiveBitrefill.inStock &&
     !effectiveBitrefill.supportsDash;
@@ -328,14 +336,6 @@ export function PurchasePane({
     !hasFixed &&
     !hasRange &&
     (merchant.piggy === null || piggySignedIn);
-  const needsPiggyOnlySignIn =
-    !loading &&
-    !hasFixed &&
-    !hasRange &&
-    merchant.ctx === null &&
-    merchant.bitrefill === null &&
-    merchant.piggy !== null &&
-    !piggySignedIn;
 
   return (
     <aside className="gift-detail-pane" aria-label={merchant.name} data-testid="gift-purchase-pane">

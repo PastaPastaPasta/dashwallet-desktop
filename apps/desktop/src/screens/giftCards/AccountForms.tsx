@@ -358,10 +358,12 @@ export function useBitrefillAuth(walletId: string, onSignedIn?: () => void) {
   const [error, setError] = useState<string | null>(null);
   const working = useRef(false);
   const signingInRef = useRef(false);
+  const cancelledRef = useRef(false);
 
   useEffect(
     () => () => {
       if (signingInRef.current) {
+        cancelledRef.current = true;
         void b.bitrefillGiftCardCancelSignIn(walletId).catch(() => undefined);
       }
     },
@@ -372,6 +374,7 @@ export function useBitrefillAuth(walletId: string, onSignedIn?: () => void) {
     if (working.current) return;
     working.current = true;
     signingInRef.current = true;
+    cancelledRef.current = false;
     setSigningIn(true);
     setBusy(true);
     setError(null);
@@ -382,17 +385,21 @@ export function useBitrefillAuth(walletId: string, onSignedIn?: () => void) {
       void client.invalidateQueries({ queryKey: ["bitrefillGiftCards", walletId] });
       if (next.kind === "signedIn") onSignedIn?.();
     } catch (e) {
-      setError(problem(e, t("giftCards.bitrefill.providerError")));
+      if (!cancelledRef.current) {
+        setError(problem(e, t("giftCards.bitrefill.providerError")));
+      }
       void client.invalidateQueries({ queryKey: accountKey });
     } finally {
       working.current = false;
       signingInRef.current = false;
+      cancelledRef.current = false;
       setSigningIn(false);
       setBusy(false);
     }
   };
 
   const cancelSignIn = () => {
+    cancelledRef.current = true;
     void b.bitrefillGiftCardCancelSignIn(walletId).catch(() => undefined);
   };
 

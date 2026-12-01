@@ -172,20 +172,13 @@ fn map_status(s: &str) -> BitrefillOrderStatus {
 }
 
 /// Terminal Bitrefill order states where the provider no longer owes a card or
-/// refund for a recorded payment. Deliberately excludes `"expired"` (matching
-/// CTX in #1617), because a late-arriving payment on an expired invoice must
-/// remain visible for support/refund tracking.
+/// refund for a recorded payment. Deliberately excludes `"expired"`, `"blocked"`,
+/// and `"failed"`, because an expired/blocked/failed paid order may still need
+/// compliance resolution, support, or a refund.
 fn bitrefill_finished(s: &str) -> bool {
     matches!(
         s.trim().to_ascii_lowercase().as_str(),
-        "complete"
-            | "completed"
-            | "delivered"
-            | "refunded"
-            | "cancelled"
-            | "canceled"
-            | "failed"
-            | "blocked"
+        "complete" | "completed" | "delivered" | "refunded" | "cancelled" | "canceled"
     )
 }
 
@@ -485,6 +478,20 @@ pub(super) async fn bitrefill_resume(
     }
 }
 
+struct PendingAuthGuard<'a> {
+    state: &'a AppState,
+    wallet: WalletId,
+    cancel_tx: Arc<watch::Sender<bool>>,
+}
+
+impl Drop for PendingAuthGuard<'_> {
+    fn drop(&mut self) {
+        self.state
+            .gift_cards
+            .bitrefill_clear_pending_auth(self.wallet, &self.cancel_tx);
+    }
+}
+
 /// Signs in to Bitrefill. Tries silent refresh if a refresh token is stored;
 /// otherwise launches OAuth 2.1 PKCE in the system browser and waits for the
 /// loopback callback (cancellable via `bitrefill_cancel_sign_in`).
@@ -493,8 +500,25 @@ pub(super) async fn bitrefill_sign_in(
     wallet_id: &str,
 ) -> Result<BitrefillAccount, AppError> {
     let wallet = parse_wallet_id(wallet_id)?;
-    let (client_id, redirect_uri, listener, pkce, auth_url, issuer, cancel_tx, cancel_rx) = {
+    let (tx, mut cancel_rx) = watch::channel(false);
+    let cancel_tx = Arc::new(tx);
+    state
+        .gift_cards
+        .bitrefill_set_pending_auth(wallet, Arc::clone(&cancel_tx));
+    let _pending_guard = PendingAuthGuard {
+        state,
+        wallet,
+        cancel_tx: Arc::clone(&cancel_tx),
+    };
+
+    let (client_id, redirect_uri, listener, pkce, auth_url, issuer) = {
         let context = BitrefillContext::open_wallet(state, wallet).await?;
+        if !state
+            .gift_cards
+            .bitrefill_is_pending_auth_current(wallet, &cancel_tx)
+        {
+            return Err(fail("Bitrefill sign-in was cancelled."));
+        }
         if context.refresh_user_session().await?.is_some() {
             let auth = context.read_auth().await?;
             return Ok(BitrefillAccount::SignedIn {
@@ -510,55 +534,66 @@ pub(super) async fn bitrefill_sign_in(
             .port();
         let redirect_uri = format!("http://127.0.0.1:{port}/callback");
         let client = bitrefill_client(state)?;
-        let client_id = client.register_client(&redirect_uri).await?;
+        let client_id = tokio::select! {
+            changed = cancel_rx.changed() => {
+                if changed.is_err() || *cancel_rx.borrow() {
+                    return Err(fail("Bitrefill sign-in was cancelled."));
+                }
+                client.register_client(&redirect_uri).await?
+            }
+            res = client.register_client(&redirect_uri) => res?,
+        };
+        if !state
+            .gift_cards
+            .bitrefill_is_pending_auth_current(wallet, &cancel_tx)
+        {
+            return Err(fail("Bitrefill sign-in was cancelled."));
+        }
         let pkce = PkceFlow::generate()?;
         let auth_url = client.authorize_url(&client_id, &redirect_uri, &pkce)?;
         let issuer = client.oauth_issuer();
-        let (tx, rx) = watch::channel(false);
-        let cancel_tx = Arc::new(tx);
-        state
-            .gift_cards
-            .bitrefill_set_pending_auth(wallet, Arc::clone(&cancel_tx));
-        (
-            client_id,
-            redirect_uri,
-            listener,
-            pkce,
-            auth_url,
-            issuer,
-            cancel_tx,
-            rx,
-        )
+        (client_id, redirect_uri, listener, pkce, auth_url, issuer)
     };
 
     #[cfg(not(test))]
     {
+        if !state
+            .gift_cards
+            .bitrefill_is_pending_auth_current(wallet, &cancel_tx)
+        {
+            return Err(fail("Bitrefill sign-in was cancelled."));
+        }
         let open_url = auth_url.as_str().to_owned();
         let open_ok = tauri::async_runtime::spawn_blocking(move || open::that_detached(open_url))
             .await
             .is_ok_and(|res| res.is_ok());
         if !open_ok {
-            state
-                .gift_cards
-                .bitrefill_clear_pending_auth(wallet, &cancel_tx);
             return Err(fail("Could not open Bitrefill sign-in in your browser."));
         }
     }
     #[cfg(test)]
     let _ = auth_url;
 
-    let code_res =
-        await_loopback_callback(listener, &pkce.state, &issuer, cancel_rx, OAUTH_TIMEOUT).await;
-    state
-        .gift_cards
-        .bitrefill_clear_pending_auth(wallet, &cancel_tx);
-    let code = code_res?;
+    let code =
+        await_loopback_callback(listener, &pkce.state, &issuer, cancel_rx, OAUTH_TIMEOUT).await?;
 
     let context = BitrefillContext::open_wallet(state, wallet).await?;
+    if !state
+        .gift_cards
+        .bitrefill_is_pending_auth_current(wallet, &cancel_tx)
+    {
+        return Err(fail("Bitrefill sign-in was cancelled."));
+    }
     let client = bitrefill_client(state)?;
     let tok = client
         .exchange_code(&client_id, &code, &pkce.verifier, &redirect_uri)
         .await?;
+    if !state
+        .gift_cards
+        .bitrefill_is_pending_auth_current(wallet, &cancel_tx)
+    {
+        return Err(fail("Bitrefill sign-in was cancelled."));
+    }
     let mut auth = context.read_auth().await?;
     auth.client_id = Some(client_id);
     auth.redirect_uri = Some(redirect_uri);
@@ -632,7 +667,10 @@ pub(super) async fn bitrefill_merchants(
         Err(ApiError::Unauthorized) => {
             let (fresh, _) = {
                 let context = BitrefillContext::open_wallet(state, wallet).await?;
-                context.live_access(true).await?
+                state
+                    .gift_cards
+                    .bitrefill_forget_token_if_matches(wallet, &tok);
+                context.live_access(false).await?
             };
             client
                 .search_gift_cards(&fresh, &country)
@@ -757,14 +795,6 @@ pub(super) async fn bitrefill_purchase(
         (res, used_guest)
     };
 
-    if is_guest && let Some(em) = validated_email {
-        let mut auth = context.read_auth().await?;
-        if auth.guest_email.as_deref() != Some(em.as_str()) {
-            auth.guest_email = Some(em);
-            context.write_auth(&auth).await?;
-        }
-    }
-
     checked_id(&buy.invoice_id)?;
     let invoice = GiftInvoice::parse(&buy.payment_uri, network)?;
     let window_secs = (buy.expiration_minutes * 60)
@@ -795,6 +825,16 @@ pub(super) async fn bitrefill_purchase(
     let key = stored.invoice_key();
     context.write_order(&stored).await?;
     state.gift_cards.start_quote_for(key, window_secs);
+
+    if is_guest
+        && let Some(em) = validated_email
+        && let Ok(mut auth) = context.read_auth().await
+        && auth.guest_email.as_deref() != Some(em.as_str())
+    {
+        auth.guest_email = Some(em);
+        let _ = context.write_auth(&auth).await;
+    }
+
     Ok(order)
 }
 
@@ -969,7 +1009,11 @@ pub(super) async fn bitrefill_order_details(
             stored.view.txid = view.txid.clone();
             changed = true;
         }
-        if (view.expires_at == 0 || !matches!(status, BitrefillOrderStatus::Unpaid))
+        if (view.expires_at == 0
+            || !matches!(
+                status,
+                BitrefillOrderStatus::Unpaid | BitrefillOrderStatus::Unknown
+            ))
             && stored.view.expires_at != 0
         {
             stored.view.expires_at = 0;
@@ -1548,10 +1592,10 @@ mod tests {
                 let _ = reader.read_exact(&mut body);
 
                 let n = calls_ref.fetch_add(1, Ordering::SeqCst);
-                let (status, payload) = if n == 0 {
-                    ("503 Service Unavailable", r#"{"error":"temporarily_unavailable"}"#)
-                } else {
-                    ("400 Bad Request", r#"{"error":"invalid_grant"}"#)
+                let (status, payload) = match n {
+                    0 => ("503 Service Unavailable", r#"{"error":"temporarily_unavailable"}"#),
+                    1 => ("503 Service Unavailable", r#"{"error":"invalid_grant"}"#),
+                    _ => ("400 Bad Request", r#"{"error":"invalid_grant"}"#),
                 };
                 let mut w = stream;
                 let _ = write!(
@@ -1589,7 +1633,12 @@ mod tests {
             .await
             .unwrap();
 
-            // 503 transient failure returns Err AND keeps the sealed refresh token.
+            // 503 transient failure returns Err AND keeps the sealed refresh token (even if body says invalid_grant).
+            assert!(ctx.refresh_user_session().await.is_err());
+            assert_eq!(
+                ctx.read_auth().await.unwrap().refresh_token.as_deref().map(String::as_str),
+                Some("rt-secret")
+            );
             assert!(ctx.refresh_user_session().await.is_err());
             assert_eq!(
                 ctx.read_auth().await.unwrap().refresh_token.as_deref().map(String::as_str),
@@ -1607,6 +1656,8 @@ mod tests {
         assert!(!bitrefill_finished("unpaid"));
         assert!(!bitrefill_finished("processing"));
         assert!(!bitrefill_finished("expired"));
+        assert!(!bitrefill_finished("blocked"));
+        assert!(!bitrefill_finished("failed"));
         assert!(bitrefill_finished("complete"));
         assert!(bitrefill_finished("delivered"));
         assert!(bitrefill_finished("refunded"));
@@ -1770,6 +1821,40 @@ mod tests {
             // Once Bitrefill reports complete, delete succeeds.
             bitrefill_delete_order(&state, &wallet_id, order.id).await.unwrap();
             assert!(bitrefill_orders(&state, &wallet_id).await.unwrap().is_empty());
+        });
+    }
+
+    #[test]
+    fn loopback_callback_handles_split_tcp_request_line() {
+        tauri::async_runtime::block_on(async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let (_tx, rx) = watch::channel(false);
+            let writer = tokio::spawn(async move {
+                use tokio::io::AsyncWriteExt;
+                let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+                stream
+                    .write_all(b"GET /callback?code=split-code&sta")
+                    .await
+                    .unwrap();
+                stream.flush().await.unwrap();
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                stream
+                    .write_all(b"te=expected-state HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                    .await
+                    .unwrap();
+            });
+            let code = await_loopback_callback(
+                listener,
+                "expected-state",
+                "https://api.bitrefill.com/oauth/mcp",
+                rx,
+                std::time::Duration::from_secs(5),
+            )
+            .await
+            .unwrap();
+            assert_eq!(code, "split-code");
+            writer.await.unwrap();
         });
     }
 }

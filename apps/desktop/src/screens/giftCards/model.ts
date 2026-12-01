@@ -421,7 +421,8 @@ export function resolveAmountOptions(
     if (bitrefill.minMinor !== null && bitrefill.maxMinor !== null) {
       rangeMin = minOpt(rangeMin, bitrefill.minMinor);
       rangeMax = maxOpt(rangeMax, bitrefill.maxMinor);
-      if ((bitrefill.stepMinor ?? 100) >= 100) anyWholeRange = true;
+      const step = bitrefill.stepMinor ?? 100;
+      if (bitrefill.minMinor % 100 === 0 && step % 100 === 0) anyWholeRange = true;
       else anyFractionalRange = true;
     }
   }

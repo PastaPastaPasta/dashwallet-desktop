@@ -124,7 +124,7 @@ const PAID_DELETE = "A payment was recorded for this gift card order. Delete it 
 type Wallet = { account: GiftAccount; accounts: GiftStoredAccount[] };
 type CtxState = { account: CtxAccount; pendingEmail: string | null; orders: (CtxOrder & { walletId: string; paid: boolean; redeemHost: string | null })[]; drafts: Map<number, string>; nextOrderId: number };
 type BitrefillState = {
-  account: BitrefillAccount;
+  accounts: Map<string, BitrefillAccount>;
   orders: (BitrefillOrder & { walletId: string; paid: boolean; instructions: string | null; claimHost: string | null })[];
   drafts: Map<number, string>;
   nextOrderId: number;
@@ -432,22 +432,28 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       }
     },
     // --- Bitrefill fixture handlers ---
-    bitrefill_gift_card_account: (_args, { world }) => bitrefillState(world).account,
-    bitrefill_gift_card_resume: (_args, { world }) => {
+    bitrefill_gift_card_account: ({ walletId }, { world }) => bitrefillAccount(bitrefillState(world), walletId),
+    bitrefill_gift_card_resume: ({ walletId }, { world }) => {
       const s = bitrefillState(world);
-      if (s.account.kind === "canSignIn") s.account = { kind: "signedIn", guestEmail: s.account.guestEmail };
-      return s.account;
+      const cur = bitrefillAccount(s, walletId);
+      const next: BitrefillAccount = cur.kind === "canSignIn" ? { kind: "signedIn", guestEmail: cur.guestEmail } : cur;
+      s.accounts.set(walletId, next);
+      return next;
     },
-    bitrefill_gift_card_sign_in: (_args, { world }) => {
+    bitrefill_gift_card_sign_in: ({ walletId }, { world }) => {
       const s = bitrefillState(world);
-      s.account = { kind: "signedIn", guestEmail: s.account.guestEmail };
-      return s.account;
+      const cur = bitrefillAccount(s, walletId);
+      const next: BitrefillAccount = { kind: "signedIn", guestEmail: cur.guestEmail };
+      s.accounts.set(walletId, next);
+      return next;
     },
     bitrefill_gift_card_cancel_sign_in: () => null,
-    bitrefill_gift_card_sign_out: (_args, { world }) => {
+    bitrefill_gift_card_sign_out: ({ walletId }, { world }) => {
       const s = bitrefillState(world);
-      s.account = { kind: "guest", guestEmail: s.account.guestEmail };
-      return s.account;
+      const cur = bitrefillAccount(s, walletId);
+      const next: BitrefillAccount = { kind: "guest", guestEmail: cur.guestEmail };
+      s.accounts.set(walletId, next);
+      return next;
     },
     bitrefill_gift_card_merchants: ({ country }, { world }) => {
       bitrefillState(world);
@@ -467,10 +473,11 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const s = bitrefillState(world);
       const d = BITREFILL_DETAILS[purchase.merchantId];
       if (!d) throw fail("Bitrefill merchant unavailable.");
-      if (s.account.kind !== "signedIn") {
+      const acc = bitrefillAccount(s, walletId);
+      if (acc.kind !== "signedIn") {
         const em = purchase.email?.trim() ?? "";
         if (!em.includes("@")) throw fail("Enter a valid email address for your receipt.");
-        s.account = { ...s.account, guestEmail: em };
+        s.accounts.set(walletId, { ...acc, guestEmail: em });
       }
       const createdAt = Math.floor(Date.now() / 1000);
       const order: BitrefillOrder & { walletId: string; paid: boolean; instructions: string | null; claimHost: string | null } = {
@@ -560,13 +567,22 @@ export function giftCardsHandlers(send: Handlers): Handlers {
   };
 }
 
+function bitrefillAccount(state: BitrefillState, walletId: string): BitrefillAccount {
+  let account = state.accounts.get(walletId);
+  if (!account) {
+    account = { kind: "guest", guestEmail: null };
+    state.accounts.set(walletId, account);
+  }
+  return account;
+}
+
 function bitrefillState(world: World): BitrefillState {
   if (world.launch.network.kind !== "mainnet" || !world.settings.ui.bitrefillGiftCardsNetworks.includes("mainnet")) {
     throw fail("Enable experimental Bitrefill gift cards on mainnet first.");
   }
   let state = bitrefillStates.get(world);
   if (!state) {
-    state = { account: { kind: "guest", guestEmail: null }, orders: [], drafts: new Map(), nextOrderId: 1 };
+    state = { accounts: new Map(), orders: [], drafts: new Map(), nextOrderId: 1 };
     bitrefillStates.set(world, state);
   }
   return state;
