@@ -226,7 +226,9 @@ mod unix_impl {
                 "directory owned by another user",
             ));
         }
-        if (stat.st_mode as u32) & 0o077 != 0 {
+        #[allow(clippy::unnecessary_cast)]
+        let mode = stat.st_mode as u32;
+        if mode & 0o077 != 0 {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "directory permissions too open",
