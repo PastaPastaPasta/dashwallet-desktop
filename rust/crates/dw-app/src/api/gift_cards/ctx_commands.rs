@@ -384,13 +384,18 @@ pub(super) async fn ctx_sign_out(
 ) -> Result<CtxAccount, AppError> {
     let context = CtxContext::open(state, wallet_id).await?;
     let staging = is_staging(&context.session);
-    if let Ok(email) = context.active_email().await {
+    let active = context.active_email().await.ok();
+    let writes = vec![(context.store.wallet(), ctx_active_key(staging).to_owned(), None)];
+    context
+        .session
+        .write_gift_card_rows(writes)
+        .await
+        .map_err(|_| super::store::storage_error())?;
+    if let Some(email) = active {
         state
             .gift_cards
             .ctx_forget_token(staging, context.store.wallet(), &email);
     }
-    let writes = vec![(context.store.wallet(), ctx_active_key(staging).to_owned(), None)];
-    let _ = context.session.write_gift_card_rows(writes).await;
     Ok(CtxAccount::SignedOut)
 }
 
@@ -487,10 +492,11 @@ pub(super) async fn ctx_purchase(
     let view = CtxOrder {
         id: created.id.clone(),
         merchant_name,
-        cents,
+        cents: Some(cents),
         status: ctx_order_status(&created.status),
         invoice: invoice.clone(),
         txid: None,
+        payment_unknown: false,
         created_at,
         expires_at: created_at + INVOICE_WINDOW_SECS,
     };
@@ -573,16 +579,17 @@ pub(super) async fn ctx_order_details(
             merchant_name: data.merchant_name.clone().unwrap_or_default(),
             cents: data
                 .payment_fiat_amount
-                .and_then(super::ctx::f64_to_exact_cents)
-                .unwrap_or(0),
+                .and_then(super::ctx::f64_to_exact_cents),
             status: status.clone(),
             invoice: None,
             txid: None,
+            payment_unknown: false,
             created_at: 0,
             expires_at: 0,
         });
     view.status = status.clone();
     view.txid = payment;
+    view.payment_unknown = false;
     if state.gift_cards.quote_deadline(&key).is_none() {
         view.expires_at = 0;
     }
@@ -667,14 +674,27 @@ pub(super) async fn ctx_orders(
     let context = CtxContext::open(state, wallet_id).await?;
     let _ = context.live_access().await?;
     let orders = context.read_ctx_orders().await?;
+    let keys: Vec<[u8; 32]> = orders
+        .iter()
+        .filter(|o| o.view.txid.is_none())
+        .map(CtxStoredOrder::invoice_key)
+        .collect();
+    let payments = context.session.invoice_payments(&keys).await;
     let mut views = Vec::with_capacity(orders.len());
     for o in &orders {
         let mut view = o.view.clone();
         let key = o.invoice_key();
-        if let Some(txid) = context.session.invoice_payment(key).await? {
-            view.txid = Some(txid);
-            if matches!(view.status, CtxOrderStatus::Unpaid) {
-                view.status = CtxOrderStatus::Paid;
+        if view.txid.is_none() {
+            match &payments {
+                Ok(map) => {
+                    if let Some(txid) = map.get(&key) {
+                        view.txid = Some(txid.clone());
+                    }
+                    view.payment_unknown = false;
+                }
+                Err(_) => {
+                    view.payment_unknown = true;
+                }
             }
         }
         if state.gift_cards.quote_deadline(&key).is_none() {
@@ -1003,10 +1023,11 @@ mod tests {
                 view: CtxOrder {
                     id: ORDER.into(),
                     merchant_name: "Fixture".into(),
-                    cents: 2500,
+                    cents: Some(2500),
                     status: CtxOrderStatus::Unpaid,
                     invoice: Some(GiftInvoice::parse(&uri, network).unwrap()),
                     txid: None,
+                    payment_unknown: false,
                     created_at: 1,
                     expires_at: 121,
                 },
@@ -1165,7 +1186,7 @@ mod tests {
         state.gift_cards.quotes().insert(key, tokio::time::Instant::now());
         let orders = tauri::async_runtime::block_on(ctx_orders(&state, &wallet.to_string())).unwrap();
         assert_eq!(orders[0].txid.as_deref(), Some(PAID_TXID));
-        assert!(matches!(orders[0].status, CtxOrderStatus::Paid));
+        assert!(matches!(orders[0].status, CtxOrderStatus::Unpaid));
     }
 
     #[test]

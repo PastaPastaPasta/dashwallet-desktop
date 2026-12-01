@@ -190,10 +190,34 @@ fn disk_path(dir: &Path, url: &Url) -> PathBuf {
     dir.join(format!("{CACHE_FILE_PREFIX}{digest}{CACHE_FILE_SUFFIX}"))
 }
 
-fn verify_cache_dir(dir: &Path, create: bool) -> Option<()> {
-    if create && dw_fs::create_private_dir(dir).is_err() {
-        return None;
+#[cfg(unix)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FileIdentity {
+    dev: u64,
+    ino: u64,
+}
+
+#[cfg(not(unix))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FileIdentity;
+
+fn identity_of(meta: &std::fs::Metadata) -> FileIdentity {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        FileIdentity {
+            dev: meta.dev(),
+            ino: meta.ino(),
+        }
     }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        FileIdentity
+    }
+}
+
+fn verify_dir_entry(dir: &Path) -> Option<FileIdentity> {
     let meta = std::fs::symlink_metadata(dir).ok()?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
         return None;
@@ -216,7 +240,45 @@ fn verify_cache_dir(dir: &Path, create: bool) -> Option<()> {
             return None;
         }
     }
-    Some(())
+    Some(identity_of(&meta))
+}
+
+fn verify_cache_dir(dir: &Path, create: bool) -> Option<FileIdentity> {
+    match std::fs::symlink_metadata(dir) {
+        Ok(meta) if meta.file_type().is_symlink() => return None,
+        Ok(_) => return verify_dir_entry(dir),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && create => {}
+        Err(_) => return None,
+    }
+    let parent = dir.parent()?;
+    let parent_meta = std::fs::symlink_metadata(parent).ok()?;
+    if parent_meta.file_type().is_symlink() || !parent_meta.is_dir() {
+        return None;
+    }
+    #[cfg(unix)]
+    if dw_fs::insecure_ancestor(parent).ok()?.is_some() {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        if parent_meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return None;
+        }
+    }
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    match builder.create(dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(_) => return None,
+    }
+    verify_dir_entry(dir)
 }
 
 fn read_disk_cache(dir: &Path, url: &Url) -> Option<String> {
@@ -241,14 +303,27 @@ fn read_disk_cache(dir: &Path, url: &Url) -> Option<String> {
     Some(to_data_url(&bytes))
 }
 
-fn prune_disk_cache(dir: &Path) {
-    if verify_cache_dir(dir, false).is_none() {
+fn remove_verified_file(dir: &Path, dir_id: FileIdentity, path: &Path, file_id: FileIdentity) {
+    if verify_cache_dir(dir, false) != Some(dir_id) {
+        return;
+    }
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return;
+    };
+    if dw_fs::not_sole(&meta).is_some() || identity_of(&meta) != file_id {
+        return;
+    }
+    let _ = std::fs::remove_file(path);
+}
+
+fn prune_disk_cache(dir: &Path, dir_id: FileIdentity) {
+    if verify_cache_dir(dir, false) != Some(dir_id) {
         return;
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
+    let mut files: Vec<(std::time::SystemTime, PathBuf, FileIdentity)> = entries
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_ok_and(|ft| ft.is_file()))
         .filter(|e| {
@@ -262,18 +337,15 @@ fn prune_disk_cache(dir: &Path) {
                 return None;
             }
             let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
-            Some((mtime, e.path()))
+            Some((mtime, e.path(), identity_of(&meta)))
         })
         .collect();
     if files.len() <= MAX_CACHED {
         return;
     }
-    files.sort_by_key(|(mtime, _)| *mtime);
-    for (_, path) in files.iter().take(files.len() - MAX_CACHED) {
-        if verify_cache_dir(dir, false).is_none() {
-            return;
-        }
-        let _ = std::fs::remove_file(path);
+    files.sort_by_key(|(mtime, _, _)| *mtime);
+    for (_, path, file_id) in files.iter().take(files.len() - MAX_CACHED) {
+        remove_verified_file(dir, dir_id, path, *file_id);
     }
 }
 
@@ -284,34 +356,33 @@ fn write_disk_cache(dir: &Path, url: &Url, png: &[u8]) {
     if png.is_empty() || png.len() as u64 > MAX_DISK_PNG_BYTES || !png.starts_with(PNG_MAGIC) {
         return;
     }
-    if verify_cache_dir(dir, true).is_none() {
+    let Some(dir_id) = verify_cache_dir(dir, true) else {
         return;
-    }
+    };
     let target = disk_path(dir, url);
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp = dir.join(format!("logo-tmp.{}.{seq}", std::process::id()));
-    let write_ok = dw_fs::create_new_owner_only(&tmp)
-        .and_then(|mut f| f.write_all(png).and_then(|()| f.flush()))
-        .is_ok();
-    if !write_ok || verify_cache_dir(dir, false).is_none() {
-        if std::fs::symlink_metadata(&tmp).is_ok_and(|m| m.file_type().is_file()) {
-            let _ = std::fs::remove_file(&tmp);
-        }
+    let Ok(mut file) = dw_fs::create_new_owner_only(&tmp) else {
+        return;
+    };
+    let Ok(tmp_meta) = file.metadata() else {
+        return;
+    };
+    let tmp_id = identity_of(&tmp_meta);
+    let write_ok = file.write_all(png).and_then(|()| file.flush()).is_ok();
+    drop(file);
+    if !write_ok || verify_cache_dir(dir, false) != Some(dir_id) {
+        remove_verified_file(dir, dir_id, &tmp, tmp_id);
         return;
     }
     match dw_fs::rename_noreplace(&tmp, &target) {
         Ok(()) => {
             if seq.is_multiple_of(64) {
-                prune_disk_cache(dir);
+                prune_disk_cache(dir, dir_id);
             }
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            let _ = std::fs::remove_file(&tmp);
         }
         Err(_) => {
-            if std::fs::symlink_metadata(&tmp).is_ok_and(|m| m.file_type().is_file()) {
-                let _ = std::fs::remove_file(&tmp);
-            }
+            remove_verified_file(dir, dir_id, &tmp, tmp_id);
         }
     }
 }

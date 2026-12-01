@@ -4,6 +4,7 @@ import {
   chipDollars,
   cleanMerchantName,
   cleanOrderMerchantName,
+  combineOrders,
   computeDiscountBreakdown,
   discountedCents,
   findMerchantForOrder,
@@ -173,6 +174,59 @@ describe("automatic best-discount provider selection", () => {
     expect(fulfillmentProgressPercent(15_000)).toBeGreaterThan(95);
     expect(fulfillmentProgressPercent(30_000)).toBeLessThanOrEqual(98);
     expect(fulfillmentProgressPercent(30_000)).toBeGreaterThan(fulfillmentProgressPercent(7_000));
+  });
+
+  it("combineOrders labels wallet-submitted CTX orders as paymentSubmitted and preserves unknown payment state and null cents", () => {
+    const combined = combineOrders(
+      [
+        {
+          id: "piggy-unknown",
+          name: "Groceries",
+          cents: 2500,
+          expiresAt: 0,
+          invoice: null,
+          txid: null,
+          paymentUnknown: true,
+        },
+      ],
+      [
+        {
+          id: "ctx-submitted",
+          merchantName: "Coffee",
+          cents: null,
+          status: "unpaid",
+          invoice: null,
+          txid: "abc123",
+          paymentUnknown: false,
+          createdAt: 300,
+          expiresAt: 0,
+        },
+        {
+          id: "ctx-unknown",
+          merchantName: "Books",
+          cents: 1500,
+          status: "unpaid",
+          invoice: null,
+          txid: null,
+          paymentUnknown: true,
+          createdAt: 200,
+          expiresAt: 0,
+        },
+      ],
+    );
+    expect(combined.find((o) => o.id === "ctx-submitted")).toMatchObject({
+      statusHint: "paymentSubmitted",
+      hasTxid: true,
+      cents: null,
+    });
+    expect(combined.find((o) => o.id === "ctx-unknown")).toMatchObject({
+      statusHint: "unknown",
+      paymentUnknown: true,
+    });
+    expect(combined.find((o) => o.id === "piggy-unknown")).toMatchObject({
+      paymentUnknown: true,
+      hasTxid: false,
+    });
   });
 });
 

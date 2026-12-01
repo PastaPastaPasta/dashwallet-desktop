@@ -35,7 +35,7 @@ type SortBy = "discount" | "name";
 type ActiveOrder = {
   provider: ProviderId;
   id: string;
-  preview?: { merchantName: string; cents: number };
+  preview?: { merchantName: string; cents: number | null };
   initialPiggyOrder?: GiftOrder;
   initialCtxOrder?: CtxOrder;
 };
@@ -559,6 +559,7 @@ function UnifiedGiftCards({
                         const matched = findMerchantForOrder(order.merchantName, allMerchants);
                         const expired =
                           !order.hasTxid &&
+                          !order.paymentUnknown &&
                           (!order.statusHint || order.statusHint === "awaitingPayment") &&
                           (order.expiresAt === 0 || order.expiresAt * 1000 <= Date.now());
                         return (
@@ -601,9 +602,11 @@ function UnifiedGiftCards({
                                 </span>
                               </span>
                               <span className="gift-order-row-end">
-                                <span className="gift-order-row-amount">
-                                  ${dollars(order.cents)} <span className="gift-order-row-currency">USD</span>
-                                </span>
+                                {order.cents !== null && (
+                                  <span className="gift-order-row-amount">
+                                    ${dollars(order.cents)} <span className="gift-order-row-currency">USD</span>
+                                  </span>
+                                )}
                                 <span className="gift-order-row-chevron" aria-hidden="true">›</span>
                               </span>
                             </button>

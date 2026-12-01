@@ -97,7 +97,8 @@ export function CtxCheckout({
   const age = usd ? Date.now() - usd.rateAt * 1000 : Infinity;
   const marketCents = ratesOn && usd && age >= 0 && age <= 30 * 60_000
     ? duffsToMinor(invoice.duffs, usd.price, "USD") : null;
-  const overFaceValue = marketCents !== null && marketCents * 100n > BigInt(order.cents) * 105n;
+  const overFaceValue =
+    marketCents !== null && order.cents !== null && marketCents * 100n > BigInt(order.cents) * 105n;
 
   return (
     <>

@@ -895,6 +895,54 @@ impl NetworkSession {
         .await
     }
 
+    /// Batched [`invoice_payment`](Self::invoice_payment) lookup for multiple
+    /// invoices in one database pass so each wallet's reverse-binding scope is
+    /// scanned at most once.
+    pub async fn invoice_payments(
+        &self,
+        invoices: &[[u8; 32]],
+    ) -> Result<HashMap<[u8; 32], String>, EngineError> {
+        if invoices.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let _op = self.enter().await?;
+        let keys: Vec<([u8; 32], String)> = invoices.iter().map(|i| (*i, hex::encode(i))).collect();
+        let scopes: Vec<String> = (self.manager()?.list_wallet_ids_blocking().into_iter())
+            .map(|id| WalletId(id).to_string())
+            .collect();
+        self.appdb_op(move |db| {
+            let mut found = HashMap::new();
+            let mut missing: HashMap<String, Vec<[u8; 32]>> = HashMap::new();
+            for (invoice, key) in keys {
+                if let Some(txid) = db.setting(INVOICE_SCOPE, &key)? {
+                    found.insert(invoice, txid);
+                } else {
+                    missing.entry(key).or_default().push(invoice);
+                }
+            }
+            if !missing.is_empty() {
+                for scope in &scopes {
+                    if missing.is_empty() {
+                        break;
+                    }
+                    for (entry_key, value) in
+                        db.settings_with_prefix(scope, crate::tx_actions::INVOICE_TX_PREFIX)?
+                    {
+                        if let Some(matched) = missing.remove(&value) {
+                            let txid =
+                                entry_key[crate::tx_actions::INVOICE_TX_PREFIX.len()..].to_owned();
+                            for invoice in matched {
+                                found.insert(invoice, txid.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(found)
+        })
+        .await
+    }
+
     /// A new draft whose coin control may spend `exempt` although tracked
     /// asset locks reserve them (Repair's self-spend, E0-04 §6.5): CoinJoin
     /// coins alone with `coinjoin_exempt`, else the funding accounts'.

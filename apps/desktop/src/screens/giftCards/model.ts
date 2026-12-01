@@ -58,11 +58,12 @@ export interface UnifiedOrder {
   provider: ProviderId;
   id: string;
   merchantName: string;
-  cents: number;
+  cents: number | null;
   expiresAt: number;
   createdAt: number;
   hasTxid: boolean;
-  statusHint: "awaitingPayment" | "processing" | "complete" | "cancelled" | "unknown" | null;
+  paymentUnknown: boolean;
+  statusHint: "awaitingPayment" | "paymentSubmitted" | "processing" | "complete" | "cancelled" | "unknown" | null;
 }
 
 const MANUAL_ALIASES: Record<string, string> = {
@@ -499,13 +500,18 @@ export function combineOrders(
       expiresAt: o.expiresAt,
       createdAt: o.expiresAt > 0 ? Math.max(0, o.expiresAt - 120) : 0,
       hasTxid: o.txid !== null,
-      statusHint: null,
+      paymentUnknown: o.paymentUnknown,
+      statusHint: o.txid !== null ? "paymentSubmitted" : null,
     });
   }
   for (const o of ctxOrders) {
     const statusHint =
       o.status === "unpaid"
-        ? "awaitingPayment"
+        ? o.txid !== null
+          ? "paymentSubmitted"
+          : o.paymentUnknown
+            ? "unknown"
+            : "awaitingPayment"
         : o.status === "paid"
           ? "processing"
           : o.status === "fulfilled"
@@ -522,6 +528,7 @@ export function combineOrders(
       expiresAt: o.expiresAt,
       createdAt: o.createdAt,
       hasTxid: o.txid !== null,
+      paymentUnknown: o.paymentUnknown,
       statusHint,
     });
   }
