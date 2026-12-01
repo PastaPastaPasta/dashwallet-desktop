@@ -1031,7 +1031,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' }}
     runs-on: windows-latest
     # Room for every step to reach its own limit and the cache still to be saved: a cold run (no
-    # ci-Windows cache) takes about 150 minutes, a warm one about 100.
+    # ci-Windows cache) takes about 140 minutes, a warm one about 100.
     timeout-minutes: 240
     env:
       # rs-x11-hash includes <unistd.h>, which MSVC lacks (ci/windows/unistd-shim/unistd.h).
