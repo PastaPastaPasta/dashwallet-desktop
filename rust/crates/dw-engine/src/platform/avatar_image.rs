@@ -212,32 +212,58 @@ impl Ingested {
 }
 
 /// Fetched (or file) bytes to their hash, thumbnails and, with
-/// `fingerprint` (every fetch and file; only tests seed rows without), the
-/// mobile wallets' and the library's dHash of the whole picture as decoded,
-/// before its EXIF orientation and any crop (as Android computes it,
-/// BL-190; D42). The bytes are decoded once, within the limits. A panic
-/// anywhere is `avatar.unsupported`.
+/// `fingerprint` (candidates and fetched bytes whose hash differs from the
+/// published hash; only tests seed rows without), the mobile wallets' and the
+/// library's dHash of the whole picture as decoded, before its EXIF
+/// orientation and any crop (as Android computes it, BL-190; D42). The bytes
+/// are decoded once, within the limits. A panic anywhere is
+/// `avatar.unsupported`.
 pub(super) fn ingest(
     bytes: &[u8],
     crop: Option<Crop>,
     fingerprint: bool,
 ) -> Result<Ingested, AvatarError> {
     guarded(|| {
-        #[cfg(test)]
-        if PANIC_IN_INGEST.load(std::sync::atomic::Ordering::SeqCst) {
-            panic!("test: the avatar decode panicked");
-        }
-        let (mut image, orientation) = decode_unoriented(bytes)?;
-        let dhashes = fingerprint.then(|| (mobile_dhash(&image), library_dhash(&image)));
-        image.apply_orientation(orientation);
-        let image = preshrunk(cropped(image, crop)?);
-        Ok(Ingested {
-            sha: calculate_avatar_hash(bytes),
-            dhash: dhashes.map(|(mobile, _)| mobile),
-            library_dhash: dhashes.map(|(_, library)| library),
-            small: thumbnail(&image, AvatarSize::Small.px())?,
-            large: thumbnail(&image, AvatarSize::Large.px())?,
-        })
+        let sha = calculate_avatar_hash(bytes);
+        ingest_decoded(bytes, crop, fingerprint, sha)
+    })
+}
+
+/// Ingests fetched bytes, skipping the dHashes when their SHA-256 is the
+/// published hash. Exact-hash reads never compare a fingerprint (D32).
+pub(super) fn ingest_for_hash(
+    bytes: &[u8],
+    crop: Option<Crop>,
+    expected_hash: Option<&str>,
+) -> Result<Ingested, AvatarError> {
+    guarded(|| {
+        let sha = calculate_avatar_hash(bytes);
+        let fingerprint =
+            expected_hash.is_none_or(|expected| !expected.eq_ignore_ascii_case(&hex::encode(sha)));
+        ingest_decoded(bytes, crop, fingerprint, sha)
+    })
+}
+
+fn ingest_decoded(
+    bytes: &[u8],
+    crop: Option<Crop>,
+    fingerprint: bool,
+    sha: [u8; 32],
+) -> Result<Ingested, AvatarError> {
+    #[cfg(test)]
+    if PANIC_IN_INGEST.load(std::sync::atomic::Ordering::SeqCst) {
+        panic!("test: the avatar decode panicked");
+    }
+    let (mut image, orientation) = decode_unoriented(bytes)?;
+    let dhashes = fingerprint.then(|| (mobile_dhash(&image), library_dhash(&image)));
+    image.apply_orientation(orientation);
+    let image = preshrunk(cropped(image, crop)?);
+    Ok(Ingested {
+        sha,
+        dhash: dhashes.map(|(mobile, _)| mobile),
+        library_dhash: dhashes.map(|(_, library)| library),
+        small: thumbnail(&image, AvatarSize::Small.px())?,
+        large: thumbnail(&image, AvatarSize::Large.px())?,
     })
 }
 
