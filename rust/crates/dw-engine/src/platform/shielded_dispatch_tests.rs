@@ -339,46 +339,78 @@ where
     store.save_activity(id, &entry).unwrap();
 }
 
-/// Dispatch recovery keeps only the amount and fee in app.sqlite. The
-/// Activity row in shielded storage retains the recipient and memo, and the
-/// staging setting is removed once the journal settles the artifact.
+/// #1178 item 7: the dispatch hook stages only the amount and fee of the
+/// library's row in app.sqlite, never its recipient or memo, and the
+/// journal's settlement of the spend deletes that staging record. The
+/// confirmed row keeps its recipient and memo in shielded storage.
 #[test]
 fn dispatch_recovery_does_not_persist_recipient_or_memo() {
     let h = Hooked::new();
-    let st_hash = [0x5a; 32];
-    let entry = ShieldedActivityEntry {
-        id: [0x5b; 32],
+    let payload = h.staged(1, &[1, 2]);
+    let key = pool::dispatch_activity_key(payload.st_hash);
+    let spent = nullifiers(&[1, 2]);
+    let row = |status, block_height| ShieldedActivityEntry {
+        id: [1; 32],
         kind: ShieldedActivityKind::Sent,
         direction: ShieldedDirection::Out,
         amount: 123,
         fee: Some(7),
         counterparty: Some(b"zs1fixture-recipient".to_vec()),
         memo: Some(b"fixture memo".to_vec()),
-        block_height: None,
-        status: ShieldedActivityStatus::Pending,
+        block_height,
+        status,
         created_at_ms: 0,
         min_note_position: None,
         note_cmxs: Vec::new(),
-        spent_nullifiers: Vec::new(),
+        spent_nullifiers: spent.clone(),
     };
-    h.f.engine
-        .block_on(pool::record_dispatch_activity(
-            &h.f.session,
-            h.f.wallet,
-            st_hash,
-            entry,
-        ))
-        .unwrap();
-    let key = pool::dispatch_activity_key(st_hash);
-    let stored = h.setting(key.clone()).expect("staging record");
-    assert_eq!(stored, r#"{"amount":123,"fee":7}"#);
+    let (coordinator, subwallet) = (Arc::clone(&h.coordinator), h.subwallet());
+    let pending = row(ShieldedActivityStatus::Pending, None);
+    h.f.engine.block_on(async move {
+        (coordinator.store().write().await)
+            .save_activity(subwallet, &pending)
+            .unwrap();
+    });
 
-    h.f.engine.block_on(pool::clear_dispatch_activity(
-        &h.f.session,
+    assert_eq!(h.dispatch(payload), Ok(()));
+    assert_eq!(
+        h.setting(key.clone()).as_deref(),
+        Some(r#"{"amount":123,"fee":7}"#)
+    );
+
+    let (coordinator, confirmed) = (
+        Arc::clone(&h.coordinator),
+        row(ShieldedActivityStatus::Confirmed, Some(101)),
+    );
+    h.f.engine.block_on(async move {
+        let mut store = coordinator.store().write().await;
+        for nullifier in &confirmed.spent_nullifiers {
+            store.clear_pending(subwallet, nullifier).unwrap();
+        }
+        store.clear_redrive(subwallet, &[1; 32]).unwrap();
+        store.save_activity(subwallet, &confirmed).unwrap();
+    });
+    let (session, coordinator, wallet) = (
+        Arc::clone(&h.f.session),
+        Arc::clone(&h.coordinator),
         h.f.wallet,
-        st_hash,
-    ));
-    assert_eq!(h.setting(key), None, "settlement removes staging data");
+    );
+    h.f.engine.block_on(async move {
+        pool::settle_outcomes(&session, &coordinator, wallet).await;
+    });
+    assert_eq!(h.artifact(1).unwrap().status, ArtifactStatus::Executed);
+    assert_eq!(h.setting(key), None, "settlement deletes the staging record");
+
+    let coordinator = Arc::clone(&h.coordinator);
+    let kept = h.f.engine.block_on(async move {
+        (coordinator.store().read().await)
+            .get_activity_by_entry_id(subwallet, &[1; 32])
+            .unwrap()
+            .expect("the confirmed row")
+    });
+    assert_eq!(kept.status, ShieldedActivityStatus::Confirmed);
+    assert_eq!(kept.counterparty.as_deref(), Some(&b"zs1fixture-recipient"[..]));
+    assert_eq!(kept.memo.as_deref(), Some(&b"fixture memo"[..]));
 }
 
 /// The nullifiers spend `n` taking the notes at `positions` publishes: a
