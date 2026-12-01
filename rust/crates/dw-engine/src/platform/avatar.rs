@@ -683,7 +683,7 @@ impl Pipeline {
                 }
             } else if !network() {
                 return Ok(None);
-            } else if fresh(&row, unix_now()) {
+            } else if fresh(&row, unix_now()) && (row.status != "ok" || row.dhash.is_some()) {
                 return Err(refusal(&row.status));
             }
         }
