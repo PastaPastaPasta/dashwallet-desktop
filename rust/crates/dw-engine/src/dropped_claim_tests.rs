@@ -153,9 +153,10 @@ fn a_claim_sweep_saved_before_its_note_keeps_the_payment() {
     let coin = OutPoint::new(claim.txid(), 1);
     let session = reopen(&engine, session);
     mempool(&engine, &session, id, &claim);
+    super::own_spend_disk_tests::wait_stored(&session, id, &[claim.txid()]);
     let path = session.data_dir().join(dw_appdb::APP_DB_FILE);
-    // The sweep's own note write retries once when it has claims, so one
-    // fault is absorbed and the note lands without the pre-store write.
+    // The engine's note write and its one retry both fail: the note can
+    // only be the store's, written before it saves the sweep.
     dw_appdb::fault::arm(
         &path,
         crate::tx_actions::FORGET_SENT_FAULT,
@@ -166,6 +167,12 @@ fn a_claim_sweep_saved_before_its_note_keeps_the_payment() {
         crate::tx_actions::FORGET_SENT_FAULT,
         dw_appdb::fault::Stage::Before,
     );
+    // The engine's drop of the payment sweeps the claim from the store
+    // too, and the store notes no claim it no longer holds: the drop waits
+    // until the sweep is saved.
+    let pause = Arc::new(crate::coins::TestPause::default());
+    let release = crate::held_writes::ReleaseOnDrop(Arc::clone(&pause));
+    *session.hub.pause_swept_dead.lock().unwrap() = Some(pause);
     mined(&engine, &session, id, BIRTH - 20, vec![funding]);
     super::own_spend_disk_tests::eventually("the claim sweep is noted", || {
         let noted = crate::tx_actions::claims_swept(&session.live().unwrap().appdb, id)
@@ -176,6 +183,7 @@ fn a_claim_sweep_saved_before_its_note_keeps_the_payment() {
             .all(|r| r.0 != claim.txid().to_string());
         noted && gone
     });
+    drop(release);
     dw_appdb::fault::disarm(&path);
     let session = reopen(&engine, session);
     assert!(
