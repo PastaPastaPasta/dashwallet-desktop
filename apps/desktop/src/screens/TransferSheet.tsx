@@ -50,8 +50,10 @@ import {
   type TransferModel,
   unsupportedText,
 } from "../transfer/model";
+import { MIX_AMOUNT_COPY } from "../coinjoin/mixAmount";
 import { useCoinJoinStatus, useMixingAction } from "../coinjoin/queries";
 import { moveMixedFor, moveShieldWait, returnToCoreFor } from "../coinjoin/move";
+import { MixAmountForm } from "./coinjoin/MixAmountForm";
 import { MoveMixedSheet } from "./coinjoin/MoveMixedSheet";
 import { ReturnToCoreSheet } from "./coinjoin/ReturnToCoreSheet";
 import { FundBody } from "./PlatformFundSheet";
@@ -82,11 +84,13 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
     coreCoinRows: coinRows,
     coreBalance: split?.core,
     mixed: typeof split?.mixed === "number" ? {
+      // Home's Mixed figure; the move takes the whole CoinJoin account (`movable`), said beside it.
       duffs: split.mixed,
       movable: coinjoin?.balances.coinjoinAccount ?? 0,
       held: coinjoin?.balances.heldFromMixing ?? 0,
       mixing: !!coinjoin && coinjoin.state !== "idle",
     } : undefined,
+    mixing: { duffs: typeof split?.mixing === "number" ? split.mixing : 0 },
     shielded: status ? { active: status.active, syncing: shieldedSyncing(status), wait: shieldedWait(status), duffs: shieldedDuffs(status), spendsOff: shieldedSpendsOff(status) } : status,
     platform:
       !known(pools.platform)
@@ -148,6 +152,7 @@ function RunningLines({ t, here }: { t: TransferModel; here: RouteId | null }) {
 /** One end: the pool's icon-less name and balance, a button that opens the picker. */
 function End({ t, end, pools, fmt, pickerId, receive }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; pickerId: string; receive?: number | null }) {
   const tr = useT();
+  const movesId = useId();
   const pool = t[end];
   const balance = pool === "core" ? pools.core : balanceOf(pool, pools);
   const shown = end === "to" ? `+${fmt(receive ?? 0)}` : balance === null ? T.unknownBalance : fmt(balance);
@@ -159,6 +164,7 @@ function End({ t, end, pools, fmt, pickerId, receive }: { t: TransferModel; end:
       data-pool={pool}
       aria-expanded={t.picking === end}
       aria-controls={t.picking === end ? pickerId : undefined}
+      aria-describedby={end === "from" && pool === "mixed" && mixedMovesShown(pools) ? movesId : undefined}
       aria-label={tr("transfer.endLabel", { end: T[end], pool: T.pools[pool], balance: end === "to" || balance !== null ? shown : tr("transfer.balanceNotKnown"), pick: T.pick[end] })}
       onClick={() => t.togglePicker(end)}
     >
@@ -170,14 +176,29 @@ function End({ t, end, pools, fmt, pickerId, receive }: { t: TransferModel; end:
       {end === "from" && pool === "mixed" && pools.mixed?.mixing && (
         <span className="field-hint" data-testid="transfer-mixing">{tr("home.mixed.mixing")}</span>
       )}
+      {end === "from" && pool === "mixed" && <MixedMoves pools={pools} fmt={fmt} testId="transfer-from-mixed-moves" id={movesId} />}
     </button>
+  );
+}
+
+/** The Mixed source shows Home's Mixed figure; its move takes the whole CoinJoin account, coins
+ * still mixing too, so that figure is said when it differs. */
+const mixedMovesShown = (pools: Pools) => !!pools.mixed && pools.mixed.movable > 0 && pools.mixed.movable !== pools.mixed.duffs;
+
+function MixedMoves({ pools, fmt, testId, id }: { pools: Pools; fmt: (d: number) => string; testId: string; id?: string }) {
+  const tr = useT();
+  if (!pools.mixed || !mixedMovesShown(pools)) return null;
+  return (
+    <span className="field-hint" data-testid={testId} id={id}>
+      {tr("transfer.mixedMoves", { amount: fmt(pools.mixed.movable) })}
+    </span>
   );
 }
 
 function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "to"; pools: Pools; fmt: (d: number) => string; id: string }) {
   return (
     <ul className="transfer-picker" id={id} data-testid="transfer-picker" aria-label={T.pick[end]}>
-      {listedPools(pools, end).map((pool) => {
+      {listedPools(pools, end, t.from).map((pool) => {
         const balance = balanceOf(pool, pools);
         return (
           <li key={pool}>
@@ -191,6 +212,7 @@ function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "t
               <span className="transfer-end-balance">
                 <bdi dir="ltr">{balance === null ? T.unknownBalance : fmt(balance)}</bdi>
               </span>
+              {pool === "mixed" && <MixedMoves pools={pools} fmt={fmt} testId="transfer-picker-mixed-moves" />}
             </button>
           </li>
         );
@@ -225,6 +247,11 @@ function useParsed(walletText: string, network: NetworkInfo): number | null | un
 }
 
 const INTRO: Record<RouteId, { readonly text: string; testId?: string }> = {
+  coreToMixing: {
+    get text() {
+      return MIX_AMOUNT_COPY.introTransfer;
+    },
+  },
   coreToShielded: {
     get text() {
       return SHIELDED_COPY.form.add;
@@ -259,7 +286,7 @@ const INTRO: Record<RouteId, { readonly text: string; testId?: string }> = {
 };
 
 /** The form of a route funded by an amount (every route but Platform → Dash wallet and the compound). */
-function AmountForm({ t, route, pools, why, network, walletId, status }: { t: TransferModel; route: Exclude<RouteId, "platformToCore" | "platformToShielded">; pools: Pools; why: string | null; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
+function AmountForm({ t, route, pools, why, network, walletId, status }: { t: TransferModel; route: Exclude<RouteId, "platformToCore" | "platformToShielded" | "coreToMixing">; pools: Pools; why: string | null; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
   const tr = useT();
   const id = useId();
   const shown = useDisplay(network);
@@ -486,7 +513,9 @@ function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | n
   const move = usePlatformMoveQuote(walletId, false);
   useModel(t.flows.shielded);
   useModel(t.flows.fund);
-  const parsed = useParsed(route === "coreToPlatform" ? t.flows.fund.text : t.flows.shielded.text, network);
+  const mix = useModel(t.flows.mix);
+  const parsed = useParsed(route === "coreToPlatform" ? t.flows.fund.text : route === "coreToMixing" ? mix.text : t.flows.shielded.text, network);
+  if (route === "coreToMixing") return parsed ?? null;
   if (route === "platformToCore" || route === "platformToShielded") return move.data?.expectedDuffs ?? null;
   const line = route === "coreToShielded" ? add : route === "coreToPlatform" ? fund : route === "shieldedToPlatform" ? toPlatform : out;
   if (line.state.kind !== "quoted") return parsed ?? null;
@@ -569,6 +598,8 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
         </p>
       ) : route === "platformToShielded" ? (
         <CompoundForm t={t} pools={pools} why={why} network={network} walletId={walletId} status={status} />
+      ) : route === "coreToMixing" ? (
+        <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.coreBalance ?? pools.core} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={() => t.close()} onCancel={() => t.close()} />
       ) : route ? (
         <AmountForm key={route} t={t} route={route} pools={pools} why={why} network={network} walletId={walletId} status={status} />
       ) : null}
@@ -628,6 +659,8 @@ function Steps({ t, route, walletId, network, status, block }: { t: TransferMode
       if (t.compoundPhase === "shield") return <ShieldedBody flow={t.flows.shielded} walletId={walletId} network={network} status={status} />;
       // A move done and not pending has Continue beside Close.
       return <MoveBody flow={t.flows.move} walletId={walletId} network={network} block={block} soleClose={t.flows.move.pending} />;
+    case "coreToMixing":
+      return null;
   }
 }
 

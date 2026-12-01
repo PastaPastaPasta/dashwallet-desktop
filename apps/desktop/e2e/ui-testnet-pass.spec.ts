@@ -38,10 +38,10 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByTestId("hero").waitFor();
     await openTransfer(page, "coreToPlatform");
     const from = page.getByTestId("transfer-from");
-    const mixingLine = page.getByTestId("breakdown-mixed");
+    const mixingLine = page.getByTestId("breakdown-mixing");
     await expect(mixingLine).toContainText("Mixing");
     const before = await from.textContent();
-    const mixingBefore = await mixingLine.textContent();
+    const heroBefore = await page.getByTestId("hero-amount").textContent();
     await page.evaluate(() => {
       const f = window.__dwFixture!;
       const w = f.world.wallets[0];
@@ -52,7 +52,8 @@ for (const theme of ["light", "dark"] as const) {
       f.emit({ kind: "coinJoin", network: "testnet", walletId: w.summary.walletId });
     });
     await expect(from).not.toHaveText(before!);
-    await expect(mixingLine).toHaveText(mixingBefore!);
+    await expect(page.getByTestId("hero-amount")).toHaveText(heroBefore!);
+    await expect(mixingLine).toBeVisible();
     await expect(page.getByTestId("transfer-fee")).not.toHaveClass(/form-problem/);
     await expect(page.getByTestId("transfer-pause-mixing")).toBeVisible();
     await page.getByTestId("transfer-amount").fill("1000");

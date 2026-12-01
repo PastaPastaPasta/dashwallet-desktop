@@ -56,6 +56,7 @@ const RECENT_COUNT = 5;
 const RECENT_FILTER: HistoryFilter = { categories: [], text: null, sort: "newestFirst" };
 const POOL_INFO = {
   core: { get title() { return t("home.poolInfo.core.title"); }, get text() { return t("home.poolInfo.core.text"); } },
+  mixing: { get title() { return t("home.poolInfo.mixing.title"); }, get text() { return t("home.poolInfo.mixing.text"); } },
   mixed: { get title() { return t("home.poolInfo.mixed.title"); }, get text() { return t("home.poolInfo.mixed.text"); } },
   shielded: { get title() { return t("home.poolInfo.shielded.title"); }, get text() { return t("home.poolInfo.shielded.text"); } },
   platform: { get title() { return t("home.poolInfo.platform.title"); }, get text() { return t("home.poolInfo.platform.text"); } },
@@ -150,7 +151,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   const held = balances ? heldLine(balances, fmt) : "";
   const digits = home ? heroDigits(fmt(home.total)) : null;
   const fiat = useFiat();
-  const [infoPool, setInfoPool] = useState<"core" | "mixed" | "shielded" | "platform" | null>(null);
+  const [infoPool, setInfoPool] = useState<"core" | "mixing" | "mixed" | "shielded" | "platform" | null>(null);
   const info = infoPool ? POOL_INFO[infoPool] : null;
   return (
     <section className="hero" data-testid="hero" aria-label={tr("home.hero.label")}>
@@ -185,7 +186,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
               subtitle = corePending(balances, fmt);
               detail = coreDetails(balances, fmt);
             }
-            if (row.pool === "mixed" && coinjoin && coinjoin.state !== "idle") subtitle = tr("home.mixed.mixing");
+            if (row.pool === "mixing" && coinjoin && coinjoin.state === "idle") subtitle = tr("coinjoin.stopped");
             if (!discreet && row.pool === "shielded") detail = shieldedDetails(shieldedHold, (duffs) => `${fmt(duffs)} ${unit}`, shieldedPendingCredits);
             if (!discreet && row.pool === "platform" && known(reading)) {
               const status = platformHold.activity.isError ? "failed" : platformHold.block;
@@ -225,8 +226,8 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
   );
 }
 
-function detailForPool(pool: "core" | "mixed" | "shielded" | "platform", balances: Balances | null, shieldedHold: ShieldedHold | null, shieldedPendingCredits: string, platformHold: ReturnType<typeof usePlatformHold>, fmt: (duffs: number) => string, unit: string): string {
-  if (pool === "mixed") return "";
+function detailForPool(pool: "core" | "mixing" | "mixed" | "shielded" | "platform", balances: Balances | null, shieldedHold: ShieldedHold | null, shieldedPendingCredits: string, platformHold: ReturnType<typeof usePlatformHold>, fmt: (duffs: number) => string, unit: string): string {
+  if (pool === "mixed" || pool === "mixing") return "";
   if (pool === "core") return balances ? coreDetails(balances, fmt) : "";
   if (pool === "shielded") return shieldedDetails(shieldedHold, (duffs) => `${fmt(duffs)} ${unit}`, shieldedPendingCredits);
   return platformSubtitle(platformHold.activity.data, platformHold.block);
