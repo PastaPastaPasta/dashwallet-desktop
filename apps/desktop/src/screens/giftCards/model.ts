@@ -1,10 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { CtxMerchant } from "../../api/generated/CtxMerchant";
 import type { CtxOrder } from "../../api/generated/CtxOrder";
+import type { CtxOrderDetails } from "../../api/generated/CtxOrderDetails";
 import type { GiftBrand } from "../../api/generated/GiftBrand";
 import type { GiftBrandSummary } from "../../api/generated/GiftBrandSummary";
 import type { GiftCardProduct } from "../../api/generated/GiftCardProduct";
 import type { GiftOrder } from "../../api/generated/GiftOrder";
+import type { GiftOrderDetails } from "../../api/generated/GiftOrderDetails";
 import type { Outcome } from "../pay/model";
 
 export type ProviderId = "ctx" | "piggy";
@@ -562,6 +564,21 @@ export function computeDiscountBreakdown(
     presetBps,
     presetDiscountsVary,
   };
+}
+
+/** A listed order shown until its first read returns; Pay waits for that read to confirm the invoice. */
+export function piggyPlaceholder(order: GiftOrder): GiftOrderDetails {
+  return { order, invoiceVerifiable: false, status: "awaitingPayment", cards: [] };
+}
+
+/** A listed CTX order shown until its first read returns; Pay and Delete wait for that read. */
+export function ctxPlaceholder(order: CtxOrder): CtxOrderDetails {
+  return { order, invoiceVerifiable: false, finished: false, cardNumber: null, cardPin: null, redeemUrl: null };
+}
+
+/** Delete is hidden while a recorded payment's order is unfinished: the provider still owes its card or a refund. */
+export function deleteOffered(paymentRecorded: boolean, finished: boolean): boolean {
+  return !paymentRecorded || finished;
 }
 
 const QUERY_ROOT: Record<ProviderId, string> = { piggy: "giftCards", ctx: "ctxGiftCards" };

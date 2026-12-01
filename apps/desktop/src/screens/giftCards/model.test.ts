@@ -6,6 +6,8 @@ import {
   cleanOrderMerchantName,
   combineOrders,
   computeDiscountBreakdown,
+  ctxPlaceholder,
+  deleteOffered,
   discountedCents,
   findMerchantForOrder,
   forgetSignedOutOrders,
@@ -16,6 +18,7 @@ import {
   mergeMerchants,
   parseCents,
   pickOffersForAmount,
+  piggyPlaceholder,
   presetAmountsForRange,
   resolveAmountOptions,
   savingsCents,
@@ -322,5 +325,31 @@ describe("after a gift card payment's broadcast", () => {
     expect(savingsCents(2500, -150)).toBe(0);
     expect(discountedCents(2500, 500)).toBe(2375);
     expect(savingsCents(2500, 500)).toBe(125);
+  });
+});
+
+describe("an open gift card order", () => {
+  const invoice = { address: "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV", duffs: 12_345_678 };
+
+  it("offers Pay only after a fresh read confirms the invoice, never from the listed order", () => {
+    const piggy = piggyPlaceholder({
+      id: "p1", name: "Fixture", cents: 2500, expiresAt: 4_000_000_000, invoice, txid: null, paymentUnknown: false,
+    });
+    expect(piggy.invoiceVerifiable).toBe(false);
+    expect(piggy.order.invoice).toEqual(invoice);
+    const ctx = ctxPlaceholder({
+      id: "c1", merchantName: "Fixture", cents: 2500, status: "unpaid", invoice, txid: null,
+      paymentUnknown: false, createdAt: 1, expiresAt: 4_000_000_000,
+    });
+    expect(ctx.invoiceVerifiable).toBe(false);
+    expect(ctx.finished).toBe(false);
+    expect(ctx.order.invoice).toEqual(invoice);
+  });
+
+  it("hides Delete while a recorded payment's order is unfinished", () => {
+    expect(deleteOffered(true, false)).toBe(false);
+    expect(deleteOffered(true, true)).toBe(true);
+    expect(deleteOffered(false, false)).toBe(true);
+    expect(deleteOffered(false, true)).toBe(true);
   });
 });

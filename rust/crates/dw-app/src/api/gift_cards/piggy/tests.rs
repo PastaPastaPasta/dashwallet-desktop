@@ -638,6 +638,63 @@ fn a_piggycards_order_with_a_recorded_payment_stays_until_it_is_finished() {
     server.join().unwrap();
 }
 
+/// The deletion is reserved before the recorded payment is read, so no
+/// payment can start between the two.
+#[test]
+fn a_piggycards_delete_reserves_the_order_before_it_reads_the_payment() {
+    let (demo, session, wallet) = wallet_session();
+    let piggy = Piggy::at(Url::parse("http://127.0.0.1:1/dash/v1/").unwrap()).unwrap();
+    let paid = paid_and_unpaid_orders(&demo, &session, wallet, &piggy);
+    let state = demo.state();
+    let (_, epoch) = tauri::async_runtime::block_on(state.session_and_epoch()).unwrap();
+    let draft = state
+        .sends
+        .insert_send_draft(epoch, session.new_tx_draft(wallet).unwrap(), Some(paid.key()))
+        .unwrap();
+    let _slot = state.sends.reserve_prepared(draft).unwrap();
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, &piggy, &session, wallet);
+        let err = ctx.delete_order(&state, "paid-order").await.unwrap_err();
+        assert!(err.message.contains("active payment"), "{}", err.message);
+    });
+}
+
+fn unpaid_order_read(pay_to: Option<&str>, status: &str) -> Mock {
+    let data = json!({ "orderId": "unpaid-order", "status": status, "payTo": pay_to });
+    get(
+        "GET /dash/v1/orders/unpaid-order HTTP/1.1",
+        json!({ "code": 200, "data": data }).to_string().leak(),
+    )
+}
+
+/// The order view offers Pay only when a fresh read confirms the invoice
+/// as a prepare requires: a `dash:` payTo of the confirmed address and
+/// amount, while PiggyCards awaits payment.
+#[test]
+fn the_order_view_offers_pay_only_when_piggycards_confirms_the_invoice() {
+    let (demo, session, wallet) = wallet_session();
+    let cases = [
+        (Some(INVOICE), "Payment pending", true),
+        (None, "Payment pending", false),
+        (Some(""), "Payment pending", false),
+        (Some("Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T"), "Payment pending", false),
+        (Some("dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.2"), "Payment pending", false),
+        (Some(INVOICE), "Paid", false),
+    ];
+    let (piggy, server) = mock_piggy(cases.iter().map(|&(pay_to, status, _)| unpaid_order_read(pay_to, status)).collect());
+    paid_and_unpaid_orders(&demo, &session, wallet, &piggy);
+    let state = demo.state();
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, &piggy, &session, wallet);
+        for (pay_to, status, verifiable) in cases {
+            let details = ctx.details(&state, "unpaid-order").await.unwrap();
+            assert!(details.order.invoice.is_some(), "{pay_to:?} {status}");
+            assert_eq!(details.invoice_verifiable, verifiable, "{pay_to:?} {status}");
+        }
+    });
+    server.join().unwrap();
+}
+
 #[test]
 fn a_paid_piggycards_order_stays_when_piggycards_cannot_be_reached() {
     let (demo, session, wallet) = wallet_session();

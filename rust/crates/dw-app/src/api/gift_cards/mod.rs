@@ -223,12 +223,6 @@ impl GiftCards {
         (tokio::time::Instant::now() < token.expires).then(|| token.access.clone())
     }
 
-    pub(super) fn ctx_has_token(&self, staging: bool, wallet: WalletId, email: &str) -> bool {
-        self.ctx_tokens()
-            .get(&(staging, wallet, email.to_owned()))
-            .is_some_and(|t| tokio::time::Instant::now() < t.expires)
-    }
-
     pub(super) fn ctx_forget_token(&self, staging: bool, wallet: WalletId, email: &str) {
         self.ctx_tokens().remove(&(staging, wallet, email.to_owned()));
     }
@@ -464,8 +458,10 @@ pub struct GiftCardSecret {
 }
 
 #[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct GiftOrderDetails {
     order: GiftOrder,
+    invoice_verifiable: bool,
     status: GiftOrderStatus,
     cards: Vec<GiftCardSecret>,
 }
@@ -525,6 +521,9 @@ pub enum CtxOrderStatus {
 pub struct CtxOrderDetails {
     order: CtxOrder,
     invoice_verifiable: bool,
+    /// CTX fulfilled or rejected the order; an expired one may still
+    /// receive a late payment.
+    finished: bool,
     card_number: Option<String>,
     card_pin: Option<String>,
     redeem_url: Option<String>,
@@ -689,11 +688,11 @@ impl<'a> Context<'a> {
     async fn delete_order(&self, state: &AppState, order_id: &str) -> Result<(), AppError> {
         let book = self.store.read().await?;
         let key = book.order(order_id)?.key();
-        refuse_if_paid(&self.session, key, || self.finished(order_id)).await?;
-        check_active(state, &self.session)?;
         let Some(deletion) = state.sends.reserve_invoice_deletion(key) else {
             return Err(fail("Finish or cancel the active payment before deleting this order."));
         };
+        refuse_if_paid(&self.session, key, || self.finished(order_id)).await?;
+        check_active(state, &self.session)?;
         self.store.write(&[Change::DeleteOrder(key)]).await?;
         deletion.commit();
         self.cards.forget_quote(&key);
@@ -710,6 +709,57 @@ impl<'a> Context<'a> {
                 GiftOrderStatus::from(data.status.as_str()),
                 GiftOrderStatus::Complete | GiftOrderStatus::Cancelled
             )
+        })
+    }
+
+    /// The order with PiggyCards' latest status; `invoice_verifiable` only
+    /// when a fresh read confirms the invoice as a prepare would.
+    async fn details(&self, state: &AppState, order_id: &str) -> Result<GiftOrderDetails, AppError> {
+        let (mut order, access) = self.order(order_id).await?;
+        let payment = self.session.invoice_payment(order.key()).await?;
+        let data = self.piggy.order(order_id, &access).await?;
+        let status = GiftOrderStatus::from(data.status.as_str());
+        check_active(state, &self.session)?;
+        let quote = state.gift_cards.quote_deadline(&order.key());
+        let missing_invoice = order.view.invoice.is_none()
+            && payment.is_none()
+            && matches!(status, GiftOrderStatus::AwaitingPayment)
+            && quote.is_some();
+        if missing_invoice {
+            order.view.invoice = (data.pay_to.as_deref())
+                .and_then(|uri| GiftInvoice::parse(uri, Network::Mainnet).ok());
+            if order.view.invoice.is_some() {
+                self.store.write(&[Change::Order(&order)]).await?;
+            }
+        }
+        let mut view = self.shown(&order);
+        view.txid = payment;
+        if let Some(known) = view.invoice.as_ref()
+            && data.contradicts_quote(known)
+        {
+            tracing::warn!(order_id = %order_id, status = %data.status, "gift card quote revalidation failed");
+            view.expires_at = 0;
+        }
+        let invoice_verifiable = data.confirms(view.invoice.as_ref());
+        let cards = if matches!(status, GiftOrderStatus::Complete) {
+            (data.cards.into_iter())
+                .map(|c| GiftCardSecret {
+                    name: c.name,
+                    code: c.claim_code,
+                    pin: c.claim_pin,
+                    claim_host: (c.claim_link.as_deref())
+                        .and_then(claim_url)
+                        .and_then(|url| url.domain().map(str::to_owned)),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Ok(GiftOrderDetails {
+            order: view,
+            invoice_verifiable,
+            status,
+            cards,
         })
     }
 }
@@ -792,6 +842,12 @@ impl piggy::OrderData {
             ));
         }
         Ok(())
+    }
+
+    /// Whether this read confirms `invoice` as [`Self::verify_quote`] does
+    /// before signing, so the order view offers Pay only then.
+    fn confirms(&self, invoice: Option<&GiftInvoice>) -> bool {
+        invoice.is_some_and(|invoice| self.verify_quote(invoice).is_ok())
     }
 
     /// For display: PiggyCards' `GET /orders/{id}` often omits `payTo` or
@@ -1031,40 +1087,7 @@ commands! {
     #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::invoice_payment")]
     fn gift_card_details(state, wallet_id: String, order_id: String) -> GiftOrderDetails {
         let ctx = Context::open(&state, &wallet_id).await?;
-        let (mut order, access) = ctx.order(&order_id).await?;
-        let payment = ctx.session.invoice_payment(order.key()).await?;
-        let data = ctx.piggy.order(&order_id, &access).await?;
-        let status = GiftOrderStatus::from(data.status.as_str());
-        check_active(&state, &ctx.session)?;
-        let quote = state.gift_cards.quote_deadline(&order.key());
-        let missing_invoice = order.view.invoice.is_none() && payment.is_none()
-            && matches!(status, GiftOrderStatus::AwaitingPayment) && quote.is_some();
-        if missing_invoice {
-            order.view.invoice = data.pay_to.as_deref().and_then(|uri| GiftInvoice::parse(uri, Network::Mainnet).ok());
-            if order.view.invoice.is_some() {
-                ctx.store.write(&[Change::Order(&order)]).await?;
-            }
-        }
-        let mut view = ctx.shown(&order);
-        view.txid = payment;
-        if let Some(known) = view.invoice.as_ref()
-            && data.contradicts_quote(known)
-        {
-            tracing::warn!(order_id = %order_id, status = %data.status, "gift card quote revalidation failed");
-            view.expires_at = 0;
-        }
-        let cards = if matches!(status, GiftOrderStatus::Complete) {
-            data.cards.into_iter().map(|c| GiftCardSecret {
-                name: c.name,
-                code: c.claim_code,
-                pin: c.claim_pin,
-                claim_host: c.claim_link.as_deref().and_then(claim_url)
-                    .and_then(|url| url.domain().map(str::to_owned)),
-            }).collect()
-        } else {
-            Vec::new()
-        };
-        Ok(GiftOrderDetails { order: view, status, cards })
+        ctx.details(&state, &order_id).await
     }
 
     /// Revalidates an order before manually relaying its previously signed payment.
