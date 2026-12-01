@@ -70,7 +70,9 @@ export function MixAmountForm({
       ? MIX_AMOUNT_COPY.started
       : plan
         ? `${MIX_AMOUNT_COPY.targetLine(fmt(plan.targetDash * DUFFS_PER_DASH))} ${MIX_AMOUNT_COPY.maxCore(fmt(plan.maxCoreDuffs))}`
-        : "");
+        : coreDuffs === null
+          ? T.loading
+          : "");
   const start = () => {
     if (!ready || amount == null || coreDuffs === null) return;
     void flow.start(amount, coreDuffs, fmt).then(async (ok) => {
@@ -122,7 +124,7 @@ export function MixAmountForm({
           />
         </label>
         {!discreet && (
-          <DashButton variant="tintedBlue" size="medium" data-testid="mix-amount-max" disabled={flow.busy || !coreDuffs} why={coreDuffs === null ? T.loading : null} onClick={() => coreDuffs && flow.setText(shown.full(coreDuffs), true)}>
+          <DashButton variant="tintedBlue" size="medium" data-testid="mix-amount-max" disabled={flow.busy || !coreDuffs} why={coreDuffs === null ? T.loading : null} whyId={`${id}-line`} onClick={() => coreDuffs && flow.setText(shown.full(coreDuffs), true)}>
             {T.max}
           </DashButton>
         )}
