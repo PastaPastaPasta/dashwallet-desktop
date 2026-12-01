@@ -797,8 +797,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       # The bundler's NSIS toolset, cached and checked against the bundler's SHA-1 pins on every
       # use, then placed where the bundler looks so it skips its own single-try download.
-      - if: ${{ matrix.os == 'windows' }}
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: nsis
+        if: ${{ matrix.os == 'windows' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/tauri-nsis
           key: tauri-nsis-${{ runner.os }}-${{ hashFiles('ci/github/tauri-nsis-tools.sh') }}
@@ -807,6 +808,11 @@ jobs:
         env:
           PINNED_CACHE_DIR: ${{ runner.temp }}/tauri-nsis
         run: ci/github/tauri-nsis-tools.sh
+      - if: ${{ matrix.os == 'windows' && steps.nsis.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tauri-nsis
+          key: ${{ steps.nsis.outputs.cache-primary-key }}
       # A debug bundle (quick to build) with the self-test's `--selftest-link-trace`; release
       # bundles register the same schemes from the same configuration.
       - name: pnpm tauri build --debug --features selftest (one bundle)

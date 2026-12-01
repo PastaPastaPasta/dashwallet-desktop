@@ -8,8 +8,7 @@
 # @tauri-apps/cli 2.12.1 pins), src/bundle/windows/nsis/mod.rs: NSIS_URL/NSIS_SHA1,
 # NSIS_TAURI_UTILS_URL/NSIS_TAURI_UTILS_SHA1, NSIS_REQUIRED_FILES, get_and_extract_nsis. The tools
 # directory is dirs::cache_dir()/tauri, since tauri.conf.json leaves bundle.useLocalToolsDir off.
-# A CLI bump needs these checked against its bundler; until then this script leaves the download
-# to the bundler.
+# A CLI bump needs these checked against its bundler; until then this script fails.
 #
 # With PINNED_CACHE_DIR set, the downloads are read from there when the Actions cache restored
 # them, and downloaded into it otherwise. Every file is checked against its pin on every use, and
@@ -38,10 +37,11 @@ required=(
 )
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
-pinned=$(jq -r '.devDependencies["@tauri-apps/cli"] // .dependencies["@tauri-apps/cli"]' "$root/apps/desktop/package.json")
-if [[ "$pinned" != "$cli_version" ]]; then
-  echo "::warning::tauri-nsis-tools: @tauri-apps/cli is $pinned, the pins here are for $cli_version; the bundler downloads NSIS itself"
-  exit 0
+# The CLI that runs, read with node: jq.exe on Windows writes CRLF.
+installed=$(node -p "require(process.argv[1]).version" "$root/apps/desktop/node_modules/@tauri-apps/cli/package.json")
+if [[ "$installed" != "$cli_version" ]]; then
+  echo "::error::tauri-nsis-tools: @tauri-apps/cli is $installed, the pins here are tauri-bundler's for CLI $cli_version; update them from the new bundler's src/bundle/windows/nsis/mod.rs" >&2
+  exit 1
 fi
 
 tools="$(cygpath -u "${LOCALAPPDATA:?}")/tauri"
@@ -52,7 +52,7 @@ mkdir -p "$cache"
 sha1() { local h; h=$(sha1sum < "$1"); echo "${h%% *}"; }
 
 # fetch NAME URL SHA1: $cache/NAME from the Actions cache when it matches SHA1, else downloaded
-# (curl retries failed requests; a complete download that fails SHA1 is tried twice more).
+# (curl retries failed requests; a failed or mismatched download is tried twice more).
 fetch() {
   local file="$cache/$1" actual attempt
   if [[ -f "$file" && "$(sha1 "$file")" == "$3" ]]; then
@@ -61,7 +61,11 @@ fetch() {
   fi
   rm -f "$file"
   for attempt in 1 2 3; do
-    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 -o "$file.part" "$2"
+    (( attempt == 1 )) || sleep 5
+    if ! curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 -o "$file.part" "$2"; then
+      echo "::warning::tauri-nsis-tools: download of $1 from $2 failed (attempt $attempt)"
+      continue
+    fi
     actual=$(sha1 "$file.part")
     if [[ "$actual" == "$3" ]]; then
       mv "$file.part" "$file"
@@ -70,9 +74,8 @@ fetch() {
     fi
     rm -f "$file.part"
     echo "::warning::tauri-nsis-tools: SHA-1 mismatch for $1 from $2 (attempt $attempt): $actual, pinned $3"
-    sleep 5
   done
-  echo "::error::tauri-nsis-tools: $1 from $2 never matched its pinned SHA-1 $3" >&2
+  echo "::error::tauri-nsis-tools: $1 from $2 : no download in three attempts matched its pinned SHA-1 $3" >&2
   exit 1
 }
 
