@@ -497,9 +497,6 @@ fn refreshed_order_must_still_authorize_the_confirmed_payment() {
         order.verify_quote(expected).is_ok()
     };
     assert!(check("Payment pending", Some(INVOICE), &confirmed));
-    assert!(check("Payment pending", None, &confirmed));
-    assert!(check("Payment pending", Some(""), &confirmed));
-    assert!(check("Payment pending", Some("Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T"), &confirmed));
     assert!(!check("Payment pending", Some("XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg"), &confirmed));
     assert!(!check("Paid", Some(INVOICE), &confirmed));
     assert!(!check("Cancelled", Some(INVOICE), &confirmed));
@@ -513,12 +510,84 @@ fn refreshed_order_must_still_authorize_the_confirmed_payment() {
 }
 
 #[test]
+fn signing_needs_a_provider_invoice_with_the_confirmed_address_and_amount() {
+    let confirmed = GiftInvoice::parse(INVOICE, dashcore::Network::Mainnet).unwrap();
+    let order = |uri: Option<&str>| -> OrderData {
+        serde_json::from_value(json!({ "status": "Payment pending", "orderId": "fixture", "payTo": uri }))
+            .unwrap()
+    };
+    for unverifiable in [None, Some(""), Some("  "), Some("Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T")] {
+        let err = order(unverifiable).verify_quote(&confirmed).unwrap_err();
+        assert!(err.message.contains("payable invoice"), "{unverifiable:?}: {}", err.message);
+        assert!(!order(unverifiable).contradicts_quote(&confirmed), "{unverifiable:?}");
+    }
+    assert!(order(Some(INVOICE)).verify_quote(&confirmed).is_ok());
+    let other_amount = "dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.2";
+    assert!(order(Some(other_amount)).verify_quote(&confirmed).is_err());
+    assert!(order(Some(other_amount)).contradicts_quote(&confirmed));
+    assert!(order(Some("XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg")).contradicts_quote(&confirmed));
+}
+
+#[test]
 fn piggy_discount_subtracts_service_fee_in_basis_points() {
-    assert_eq!(effective_discount_bps(0.0), 0);
+    assert_eq!(effective_discount_bps(0.0), -150);
     assert_eq!(effective_discount_bps(1.5), 0);
-    assert_eq!(effective_discount_bps(1.0), 0);
+    assert_eq!(effective_discount_bps(1.0), -50);
     assert_eq!(effective_discount_bps(5.0), 350);
     assert_eq!(effective_discount_bps(6.75), 525);
+    assert_eq!(effective_discount_bps(f64::NAN), -150);
+}
+
+const PAID_TXID: &str = "abababababababababababababababababababababababababababababababab";
+
+/// A wallet with gift cards enabled, holding a paid and an unpaid order.
+fn paid_and_unpaid_orders(demo: &Demo, session: &Arc<NetworkSession>, wallet: WalletId, piggy: &Piggy) -> Order {
+    let state = demo.state();
+    let mut ui = crate::settings::read(&state.data_root);
+    ui.gift_cards_networks.push("mainnet".into());
+    crate::settings::write(&state.data_root, &ui).unwrap();
+    let paid = fixture_order("paid-order", "account", 2);
+    let unpaid = fixture_order("unpaid-order", "account", 1);
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, piggy, session, wallet);
+        ctx.store.write(&[Change::Order(&paid), Change::Order(&unpaid)]).await.unwrap();
+    });
+    dw_engine::test_support::bind_invoice_payment(session, paid.key(), PAID_TXID);
+    paid
+}
+
+#[test]
+fn a_piggycards_order_with_a_recorded_payment_cannot_be_deleted() {
+    let (demo, session, wallet) = wallet_session();
+    let piggy = Piggy::at(Url::parse("http://127.0.0.1:1/dash/v1/").unwrap()).unwrap();
+    paid_and_unpaid_orders(&demo, &session, wallet, &piggy);
+    let state = demo.state();
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, &piggy, &session, wallet);
+        let err = ctx.delete_order(&state, "paid-order").await.unwrap_err();
+        assert!(err.message.contains("payment was recorded"), "{}", err.message);
+        ctx.delete_order(&state, "unpaid-order").await.unwrap();
+        let book = ctx.store.read().await.unwrap();
+        let ids: Vec<_> = book.orders.iter().map(|o| o.view.id.as_str()).collect();
+        assert_eq!(ids, ["paid-order"]);
+    });
+}
+
+#[test]
+fn a_paid_piggycards_order_lists_with_its_payment_after_the_quote_lapses() {
+    let (demo, session, wallet) = wallet_session();
+    let piggy = Piggy::at(Url::parse("http://127.0.0.1:1/dash/v1/").unwrap()).unwrap();
+    paid_and_unpaid_orders(&demo, &session, wallet, &piggy);
+    let state = demo.state();
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, &piggy, &session, wallet);
+        let listed = ctx.listed().await.unwrap();
+        let paid = listed.iter().find(|o| o.id == "paid-order").unwrap();
+        assert_eq!(paid.txid.as_deref(), Some(PAID_TXID));
+        assert_eq!(paid.expires_at, 0);
+        let unpaid = listed.iter().find(|o| o.id == "unpaid-order").unwrap();
+        assert_eq!(unpaid.txid, None);
+    });
 }
 
 /// The orders of a closed wallet, and the account they need, stay in the

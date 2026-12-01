@@ -855,7 +855,7 @@ impl Resolved {
     }
 }
 
-const INVOICE_SCOPE: &str = "payment-invoices";
+pub(crate) const INVOICE_SCOPE: &str = "payment-invoices";
 
 #[derive(Clone, Copy)]
 struct InvoiceDispatch {

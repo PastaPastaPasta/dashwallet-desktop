@@ -107,12 +107,12 @@ struct Product {
     quantity: i64,
 }
 
-fn effective_discount_bps(raw_percent: f64) -> u32 {
-    if !raw_percent.is_finite() || raw_percent <= 0.0 {
-        return 0;
-    }
+/// The discount less the service fee; negative when the fee is larger, so
+/// offers compare by what the buyer pays.
+fn effective_discount_bps(raw_percent: f64) -> i32 {
+    let raw_percent = if raw_percent.is_finite() { raw_percent } else { 0.0 };
     let raw_bps = (raw_percent * 100.0).round().clamp(0.0, 10_000.0) as i64;
-    (raw_bps - SERVICE_FEE_BPS).clamp(0, 9_999) as u32
+    (raw_bps - SERVICE_FEE_BPS).clamp(-SERVICE_FEE_BPS, 9_999) as i32
 }
 
 fn dollar_cents(value: f64) -> Option<u32> {
@@ -363,7 +363,7 @@ impl Piggy {
             };
             let entry = by_brand.entry(brand_id.clone()).or_insert(GiftBrandSummary {
                 brand_id,
-                discount_bps: 0,
+                discount_bps: product.discount_bps,
                 has_fixed: false,
                 has_range: false,
                 min_cents: None,
