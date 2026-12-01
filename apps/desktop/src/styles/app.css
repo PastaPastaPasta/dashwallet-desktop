@@ -4256,6 +4256,7 @@ input[type="radio"]:disabled {
 
 .tool-card .placeholder-note {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .tool-card > form {
