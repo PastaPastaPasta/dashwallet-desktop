@@ -593,22 +593,35 @@ pub(super) async fn ctx_order_details(
     if state.gift_cards.quote_deadline(&key).is_none() {
         view.expires_at = 0;
     }
-    if view.invoice.is_none() && matches!(status, CtxOrderStatus::Unpaid) && view.expires_at > 0 {
-        let network = context.session.network().core_network();
+    let network = context.session.network().core_network();
+    let derived_invoice =
+        view.invoice.is_none() && matches!(status, CtxOrderStatus::Unpaid) && view.expires_at > 0;
+    if derived_invoice {
         view.invoice = data
             .dash_payment_uri()
             .and_then(|uri| GiftInvoice::parse(uri, network).ok());
     }
+    let invoice_verifiable = matches!(status, CtxOrderStatus::Unpaid)
+        && view
+            .invoice
+            .as_ref()
+            .is_some_and(|inv| data.verify_ctx_quote(inv, network).is_ok());
     if let Some(stored) = stored {
         let mut updated = stored.clone();
+        let mut invoice_changed = false;
         if !matches!(status, CtxOrderStatus::Unknown) {
             updated.view.status = status.clone();
         }
-        if updated.view.invoice.is_none() {
+        if updated.view.invoice.is_none() && view.invoice.is_some() {
             updated.view.invoice = view.invoice.clone();
+            invoice_changed = true;
         }
         if updated.view != stored.view {
-            context.save_ctx_order(&updated).await?;
+            if invoice_changed {
+                context.save_ctx_order(&updated).await?;
+            } else {
+                let _ = context.save_ctx_order(&updated).await;
+            }
         }
     }
     let card_number = if matches!(status, CtxOrderStatus::Fulfilled) {
@@ -631,6 +644,7 @@ pub(super) async fn ctx_order_details(
     };
     Ok(CtxOrderDetails {
         order: view,
+        invoice_verifiable,
         card_number,
         card_pin,
         redeem_url,
@@ -1288,5 +1302,41 @@ mod tests {
             };
             assert!(err.message.contains("Sign in to CTX first"), "{}", err.message);
         });
+    }
+
+    #[test]
+    fn ctx_order_details_marks_omitted_payment_uri_unverifiable() {
+        let missing_uri = json!({ "id": ORDER, "status": "unpaid" }).to_string().leak();
+        let (base, server) = mock_ctx(vec![missing_uri]);
+        let (demo, wallet, _) = ctx_wallet(base);
+        let state = demo.state();
+        let details = tauri::async_runtime::block_on(ctx_order_details(
+            &state,
+            &wallet.to_string(),
+            ORDER.into(),
+        ))
+        .unwrap();
+        assert!(details.order.invoice.is_some());
+        assert!(!details.invoice_verifiable);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn mismatched_ctx_order_id_cannot_authorize_paid_deletion() {
+        let wrong_id = json!({ "id": "other-ctx-order", "status": "fulfilled" })
+            .to_string()
+            .leak();
+        let (base, server) = mock_ctx(vec![wrong_id]);
+        let (demo, wallet, key) = ctx_wallet(base);
+        let state = demo.state();
+        record_payment(&demo, key);
+        let err = tauri::async_runtime::block_on(ctx_delete_order(
+            &state,
+            &wallet.to_string(),
+            ORDER.into(),
+        ))
+        .unwrap_err();
+        assert!(err.message.contains("payment was recorded"), "{}", err.message);
+        server.join().unwrap();
     }
 }

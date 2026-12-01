@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { isAppError } from "../../api/backend";
 import type { CtxAccount } from "../../api/generated/CtxAccount";
@@ -65,12 +65,14 @@ export function PurchasePane({
   const ctxSignedIn = ctxAccount?.kind === "signedIn";
   const piggySignedIn = piggyAccount?.kind === "signedIn";
 
-  const ctxDetail = useQuery({
-    queryKey: ["ctxGiftCards", wallet.walletId, "merchant", merchant.ctx?.id],
-    queryFn: () => b.ctxGiftCardMerchant(wallet.walletId, merchant.ctx!.id),
-    enabled: merchant.ctx !== null && ctxSignedIn,
-    staleTime: 60_000,
-    retry: false,
+  const ctxDetailQueries = useQueries({
+    queries: merchant.ctxOffers.map((listing) => ({
+      queryKey: ["ctxGiftCards", wallet.walletId, "merchant", listing.id] as const,
+      queryFn: () => b.ctxGiftCardMerchant(wallet.walletId, listing.id),
+      enabled: ctxSignedIn,
+      staleTime: 60_000,
+      retry: false,
+    })),
   });
 
   const piggyProducts = useQuery({
@@ -82,29 +84,30 @@ export function PurchasePane({
   });
 
   const piggyFailed = merchant.piggy !== null && piggySignedIn && piggyProducts.isError;
-  const ctxFailed = merchant.ctx !== null && ctxSignedIn && ctxDetail.isError;
-  const effectiveCtx = ctxFailed ? null : (ctxDetail.data ?? merchant.ctx);
-  const ctxOffers = useMemo(
-    () =>
-      effectiveCtx === null
-        ? []
-        : [effectiveCtx, ...merchant.ctxOffers.filter((m) => m.id !== effectiveCtx.id)],
-    [effectiveCtx, merchant.ctxOffers],
-  );
+  const failedCtxQuery = ctxSignedIn ? ctxDetailQueries.find((q) => q.isError) ?? null : null;
+  const ctxAnyFailed = failedCtxQuery !== null;
+  const ctxOffers = useMemo(() => {
+    if (!ctxSignedIn) return merchant.ctxOffers;
+    return merchant.ctxOffers.flatMap((listing, idx) => {
+      const q = ctxDetailQueries[idx];
+      if (q?.isError) return [];
+      return [q?.data ?? listing];
+    });
+  }, [ctxSignedIn, merchant.ctxOffers, ctxDetailQueries]);
   const products = piggyFailed ? null : (piggyProducts.data ?? null);
   const comparingPiggy =
     merchant.piggy !== null && piggySignedIn && (piggyProducts.isPending || piggyProducts.isFetching);
   const comparingCtx =
-    merchant.ctx !== null && ctxSignedIn && (ctxDetail.isPending || ctxDetail.isFetching);
+    ctxSignedIn && ctxDetailQueries.some((q) => q.isPending || q.isFetching);
   const comparingRates = comparingPiggy || comparingCtx;
   const comparisonIncomplete =
-    (piggyFailed && effectiveCtx !== null) || (ctxFailed && products !== null);
+    (piggyFailed && ctxOffers.length > 0) ||
+    (ctxAnyFailed && (ctxOffers.length > 0 || products !== null));
   const loading =
-    (comparingPiggy && effectiveCtx === null) ||
+    (comparingPiggy && ctxOffers.length === 0) ||
     (comparingCtx &&
-      merchant.ctx !== null &&
-      merchant.ctx.values.length === 0 &&
-      merchant.ctx.min === null &&
+      merchant.ctxOffers.length > 0 &&
+      merchant.ctxOffers.every((m) => m.values.length === 0 && m.min === null) &&
       products === null);
 
   const options = useMemo(
@@ -230,17 +233,18 @@ export function PurchasePane({
     }
   };
 
+  const [showAllFixed, setShowAllFixed] = useState(false);
   const maxDiscountBps =
-    piggyFailed || ctxFailed
+    piggyFailed || ctxAnyFailed
       ? options.bestDiscountBps
       : Math.max(options.bestDiscountBps, merchant.bestDiscountBps);
   const activeDiscountBps = chosen && chosen.discountBps > 0 ? chosen.discountBps : 0;
   const headerDiscountBps = activeDiscountBps > 0 ? activeDiscountBps : maxDiscountBps;
   const loadError =
-    piggyFailed && effectiveCtx === null
+    piggyFailed && ctxOffers.length === 0
       ? problem(piggyProducts.error, t("giftCards.providerError"))
-      : ctxFailed && products === null
-        ? problem(ctxDetail.error, t("giftCards.ctx.providerError"))
+      : ctxAnyFailed && ctxOffers.length === 0 && products === null
+        ? problem(failedCtxQuery.error, t("giftCards.ctx.providerError"))
         : null;
   const noStock =
     !loading &&
@@ -330,35 +334,49 @@ export function PurchasePane({
 
           {activeMode === "fixed" && hasFixed && (
             <FormField label={t("giftCards.value")}>
-              {() => (
-                <div className="gift-chips" role="group" aria-label={t("giftCards.value")} data-testid="gift-fixed-chips">
-                  {options.fixedValues.map((c) => {
-                    const selected = fixedCents === c;
-                    const chipBps = discounts.fixedBps.get(c) ?? 0;
-                    const showChipDiscount = discounts.fixedDiscountsVary && chipBps > 0;
-                    return (
-                      <button
-                        key={c}
-                        type="button"
-                        className={`gift-chip-btn${selected ? " is-selected" : ""}${discounts.fixedDiscountsVary ? " has-sub" : ""}`}
-                        aria-pressed={selected}
-                        data-testid={`gift-amount-${c}`}
-                        onClick={() => {
-                          setFixedCents(c);
-                          setError(null);
-                        }}
+              {() => {
+                const visibleFixed = showAllFixed ? options.fixedValues : options.fixedValues.slice(0, 24);
+                return (
+                  <>
+                    <div className="gift-chips" role="group" aria-label={t("giftCards.value")} data-testid="gift-fixed-chips">
+                      {visibleFixed.map((c) => {
+                        const selected = fixedCents === c;
+                        const chipBps = discounts.fixedBps.get(c) ?? 0;
+                        const showChipDiscount = discounts.fixedDiscountsVary && chipBps > 0;
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            className={`gift-chip-btn${selected ? " is-selected" : ""}${discounts.fixedDiscountsVary ? " has-sub" : ""}`}
+                            aria-pressed={selected}
+                            data-testid={`gift-amount-${c}`}
+                            onClick={() => {
+                              setFixedCents(c);
+                              setError(null);
+                            }}
+                          >
+                            <span>{chipDollars(c)}</span>
+                            {showChipDiscount && (
+                              <span className="gift-mini-discount" data-testid={`gift-amount-${c}-discount`}>
+                                -{formatDiscountBps(chipBps)}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {!showAllFixed && options.fixedValues.length > 24 && (
+                      <DashButton
+                        variant="plainBlue"
+                        size="small"
+                        onClick={() => setShowAllFixed(true)}
                       >
-                        <span>{chipDollars(c)}</span>
-                        {showChipDiscount && (
-                          <span className="gift-mini-discount" data-testid={`gift-amount-${c}-discount`}>
-                            -{formatDiscountBps(chipBps)}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                        {t("giftCards.showAllAmounts", { count: options.fixedValues.length })}
+                      </DashButton>
+                    )}
+                  </>
+                );
+              }}
             </FormField>
           )}
 

@@ -522,6 +522,7 @@ pub enum CtxOrderStatus {
 #[serde(rename_all = "camelCase")]
 pub struct CtxOrderDetails {
     order: CtxOrder,
+    invoice_verifiable: bool,
     card_number: Option<String>,
     card_pin: Option<String>,
     redeem_url: Option<String>,

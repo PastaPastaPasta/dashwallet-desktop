@@ -535,7 +535,11 @@ function PiggyOrderPane({
               </p>
             </div>
           )}
-          {!inGraceWindow && details.status === "awaitingPayment" && details.order.invoice === null && (
+          {!inGraceWindow &&
+            details.status === "awaitingPayment" &&
+            details.order.invoice === null &&
+            details.order.txid === null &&
+            !hadRecentSend && (
             <div className="gift-state-card">
               <p className="field-hint">
                 {t(isExpiredUnpaid ? "giftCards.expired" : "giftCards.invoicePending")}
@@ -607,7 +611,13 @@ function CtxOrderPane({
     queryKey: ["ctxGiftCards", walletId, "detail", orderId],
     queryFn: () => b.ctxGiftCardDetails(walletId, orderId),
     placeholderData: initialCtxOrder
-      ? { order: initialCtxOrder, cardNumber: null, cardPin: null, redeemUrl: null }
+      ? {
+          order: initialCtxOrder,
+          invoiceVerifiable: initialCtxOrder.invoice !== null,
+          cardNumber: null,
+          cardPin: null,
+          redeemUrl: null,
+        }
       : undefined,
     gcTime: 0,
     retry: false,
@@ -729,7 +739,7 @@ function CtxOrderPane({
       {details && (
         <>
           {inGraceWindow && <FulfillmentProgress elapsedMs={elapsedMs} progressPercent={progressPercent} />}
-          {details.order.invoice && (
+          {details.order.invoice && (details.invoiceVerifiable || details.order.txid !== null || hadRecentSend) && (
             <CtxCheckout
               details={details}
               invoice={details.order.invoice}
@@ -739,6 +749,20 @@ function CtxOrderPane({
               onPaymentSent={markSent}
             />
           )}
+          {!inGraceWindow &&
+            details.order.status === "unpaid" &&
+            details.order.invoice !== null &&
+            !details.invoiceVerifiable &&
+            details.order.txid === null &&
+            !hadRecentSend &&
+            !isExpiredUnpaid && (
+              <div className="gift-state-card" role="status" data-testid="ctx-invoice-unverifiable">
+                <p className="field-hint">{t("giftCards.ctx.invoicePending")}</p>
+                <DashButton variant="tintedBlue" size="small" onClick={() => void info.refetch()}>
+                  {t("giftCards.ctx.refresh")}
+                </DashButton>
+              </div>
+            )}
           {!inGraceWindow && details.order.status === "paid" && (
             <div className="gift-state-card is-inline" role="status">
               <span className="spinner" aria-hidden="true" />
@@ -747,7 +771,11 @@ function CtxOrderPane({
               </p>
             </div>
           )}
-          {!inGraceWindow && details.order.status === "unpaid" && details.order.invoice === null && (
+          {!inGraceWindow &&
+            details.order.status === "unpaid" &&
+            details.order.invoice === null &&
+            details.order.txid === null &&
+            !hadRecentSend && (
             <div className="gift-state-card">
               <p className="field-hint">{t("giftCards.expired")}</p>
               {matchedMerchant && (

@@ -375,8 +375,8 @@ export function parseCents(text: string): number | null {
 }
 
 export function discountedCents(cents: number, discountBps: number): number {
-  const clamped = Math.max(0, Math.min(9_999, Math.round(discountBps)));
-  if (clamped <= 0) return cents;
+  const clamped = Math.max(-9_999, Math.min(9_999, Math.round(discountBps)));
+  if (clamped === 0) return cents;
   return Math.round((cents * (10_000 - clamped)) / 10_000);
 }
 
@@ -426,28 +426,66 @@ export function computeDiscountBreakdown(
   piggyProducts: readonly GiftCardProduct[] | null,
   signedIn: { ctx: boolean; piggy: boolean },
 ): DiscountBreakdown {
+  const fixedIndex = new Map<number, number>();
+  const recordFixed = (cents: number, bps: number) => {
+    const prev = fixedIndex.get(cents);
+    if (prev === undefined || bps > prev) fixedIndex.set(cents, bps);
+  };
+  const rangeOffers: { min: number; max: number; wholeDollarsOnly: boolean; bps: number }[] = [];
+  let rangeMaxBps = 0;
+
+  for (const m of ctxList(ctx)) {
+    for (const v of m.values) recordFixed(v, m.discountBps);
+    if (m.min !== null && m.max !== null) {
+      rangeOffers.push({
+        min: m.min,
+        max: m.max,
+        wholeDollarsOnly: m.wholeDollarsOnly,
+        bps: m.discountBps,
+      });
+      if (m.discountBps > rangeMaxBps) rangeMaxBps = m.discountBps;
+    }
+  }
+  if (piggyBrandId && piggyProducts) {
+    for (const p of piggyProducts) {
+      for (const v of p.values) recordFixed(v, p.discountBps);
+      if (p.min !== null && p.max !== null) {
+        rangeOffers.push({
+          min: p.min,
+          max: p.max,
+          wholeDollarsOnly: false,
+          bps: p.discountBps,
+        });
+        if (p.discountBps > rangeMaxBps) rangeMaxBps = p.discountBps;
+      }
+    }
+  }
+  rangeOffers.sort((a, b) => b.bps - a.bps);
+
+  const bestBpsFor = (c: number): number => {
+    let best = fixedIndex.get(c);
+    for (const r of rangeOffers) {
+      if (best !== undefined && r.bps <= best) break;
+      if (c >= r.min && c <= r.max && (!r.wholeDollarsOnly || c % 100 === 0)) {
+        best = r.bps;
+        break;
+      }
+    }
+    return best ?? 0;
+  };
+  void signedIn;
+
   const fixedBps = new Map<number, number>();
   let fixedMaxBps = 0;
   for (const c of options.fixedValues) {
-    const bps = pickOffersForAmount(c, ctx, piggyBrandId, piggyProducts, signedIn)[0]?.discountBps ?? 0;
+    const bps = bestBpsFor(c);
     fixedBps.set(c, bps);
     if (bps > fixedMaxBps) fixedMaxBps = bps;
   }
 
-  let rangeMaxBps = 0;
-  for (const m of ctxList(ctx)) {
-    if (m.min !== null && m.max !== null) rangeMaxBps = Math.max(rangeMaxBps, m.discountBps);
-  }
-  for (const p of piggyProducts ?? []) {
-    if (p.min !== null && p.max !== null) {
-      rangeMaxBps = Math.max(rangeMaxBps, p.discountBps);
-    }
-  }
-
   const presetBps = new Map<number, number>();
   for (const c of presets) {
-    const bps = pickOffersForAmount(c, ctx, piggyBrandId, piggyProducts, signedIn)[0]?.discountBps ?? 0;
-    presetBps.set(c, bps);
+    presetBps.set(c, bestBpsFor(c));
   }
 
   const hasFixed = options.fixedValues.length > 0;

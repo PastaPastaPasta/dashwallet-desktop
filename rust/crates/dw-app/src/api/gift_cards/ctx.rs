@@ -333,7 +333,11 @@ impl Ctx {
         order_id: &str,
         access: &str,
     ) -> Result<GiftCardResponse, AppError> {
-        self.get(&["gift-cards", order_id], access).await
+        let data: GiftCardResponse = self.get(&["gift-cards", order_id], access).await?;
+        if data.id != order_id {
+            return Err(fail("CTX returned details for a different gift card order."));
+        }
+        Ok(data)
     }
 
     async fn get<T: serde::de::DeserializeOwned>(

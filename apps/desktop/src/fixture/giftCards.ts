@@ -273,7 +273,9 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const order = s.orders.find((o) => o.id === orderId);
       if (!order) throw fail("CTX order unavailable.");
       return {
-        order, cardNumber: order.paid ? "FIXTURE-CTX-CODE" : null,
+        order,
+        invoiceVerifiable: order.status === "unpaid" && order.invoice !== null,
+        cardNumber: order.paid ? "FIXTURE-CTX-CODE" : null,
         cardPin: order.paid ? "1234" : null,
         redeemUrl: order.paid && order.redeemHost ? `https://${order.redeemHost}/claim` : null,
       };

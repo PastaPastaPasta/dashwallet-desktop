@@ -268,7 +268,7 @@ describe("PiggyCards net discount below zero", () => {
   it("a 100 bps discount under a 150 bps fee loses to no discount", () => {
     const offers = pickOffersForAmount(2500, ctx, "10", piggy(-50), signedIn);
     expect(offers.map((o) => [o.provider, o.discountBps])).toEqual([["ctx", 0], ["piggy", -50]]);
-    expect(discountedCents(2500, -50)).toBe(2500);
+    expect(discountedCents(2500, -50)).toBe(2513);
     expect(savingsCents(2500, -50)).toBe(0);
   });
 
@@ -315,5 +315,12 @@ describe("after a gift card payment's broadcast", () => {
       paymentSent({ kind: "unknown", text: "Maybe sent", retry: true, txid: "ab".repeat(32), draft: 1, prepared: 2, amount: 1, fee: 1 }),
     ).toBe(false);
     expect(paymentSent({ kind: "failed", text: "Not sent" })).toBe(false);
+  });
+
+  it("discountedCents reflects negative net discounts while savingsCents stays non-negative", () => {
+    expect(discountedCents(2500, -150)).toBe(2538);
+    expect(savingsCents(2500, -150)).toBe(0);
+    expect(discountedCents(2500, 500)).toBe(2375);
+    expect(savingsCents(2500, 500)).toBe(125);
   });
 });

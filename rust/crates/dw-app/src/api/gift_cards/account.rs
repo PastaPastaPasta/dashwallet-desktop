@@ -102,8 +102,10 @@ impl Context<'_> {
                 Change::Active(Some(account.key())),
             ])
             .await?;
-        self.login(&account, true).await?;
+        let token = self.fetch_token(&account, true).await?;
         self.store.write(&[Change::AutoResume(true)]).await?;
+        self.cards
+            .keep_token(self.store.wallet(), account.key(), token);
         Ok(GiftAccount::SignedIn {
             email: account.signup.email,
         })
