@@ -1051,8 +1051,10 @@ jobs:
       - name: Rust toolchain (rust-toolchain.toml)
         working-directory: rust
         run: rustup toolchain install && rustc --version
-      # Saved even when a later step fails or reaches its limit: a main run that timed out saved
-      # nothing, so every run after it started cold and timed out too (run 46625111667).
+      # Saved even when clippy or the tests fail or reach their limit: a main run that timed out
+      # saved nothing, so every run after it started cold and timed out too (run 46625111667). Not
+      # after a failed build (the last step): a partial cache would keep its key, and no later run
+      # would replace it.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: rust -> target
@@ -1064,8 +1066,8 @@ jobs:
       # manifest: without it they fail to load on Windows (tauri#13419; docs/ci.md, "Known gaps").
       # clippy below checks it and the Windows deep-link job builds and links it.
       # The test binaries are built here, with the test step's own arguments, so the test step
-      # compiles nothing; a separate `cargo build --workspace` resolved other features and compiled
-      # about a third of the graph twice. No debuginfo for the workspace crates (dependencies have
+      # compiles nothing; a separate `cargo build --workspace` resolved other features, and the test
+      # step compiled about half of its units a second time. No debuginfo for the workspace crates (dependencies have
       # none), as on macOS: step env, not job env, since rust-cache keys on CARGO_* variables and
       # the deep-link and Swift jobs restore this cache. Every cargo step needs the same values.
       - name: cargo test --workspace (without dw-app, build)
@@ -1087,11 +1089,15 @@ jobs:
       - name: cargo test --workspace (without dw-app)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: rust
-        timeout-minutes: 110
+        timeout-minutes: 100
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: cargo test --workspace --exclude dw-app --locked --no-fail-fast
+      # rust-cache's save runs if `success() || env.CACHE_ON_FAILURE == 'true'`.
+      - name: No cache save after a failed build
+        if: ${{ always() && steps.build.outcome != 'success' }}
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   # Known gap (docs/ci.md): dash-wallet builds with WinUIBackend but its launch crashes (G-03).
   # This job tracks the Swift side without failing the run: the Windows variant of the Rust core
