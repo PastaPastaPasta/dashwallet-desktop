@@ -341,3 +341,24 @@ test("post-send shows exponential fulfillment progress for 30s before delayed fa
   await expect(page.getByTestId("gift-fulfilling")).toHaveCount(0);
   await expect(page.getByText(/Taking longer than usual/)).toBeVisible();
 });
+
+test("signing out of a provider hides an open completed voucher immediately", async ({ page }) => {
+  await quote(page, "dark", 5000);
+  await openConfirmation(page);
+  await send(page);
+  await expect(page.getByRole("button", { name: "Redeem at link-only.fixture.invalid" })).toBeVisible();
+
+  await page.getByTestId("sidebar-settings").click();
+  await ctxToggle(page).check({ timeout: 3000 });
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("gift-tab-orders").click();
+  await page.getByTestId("gift-order-fixture-order-1").click();
+  await expect(page.getByTestId("gift-order-pane")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Redeem at link-only.fixture.invalid" })).toBeVisible();
+
+  await page.getByTestId("gift-accounts-toggle").click();
+  await page.getByTestId("piggy-account-panel").getByRole("button", { name: "Sign out" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Redeem at link-only.fixture.invalid" })).toHaveCount(0);
+});

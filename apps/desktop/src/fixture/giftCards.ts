@@ -80,7 +80,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     gift_card_sign_out: ({ walletId }, { world }) => {
       const wallet = walletOf(world, walletId);
       const active = wallet.accounts.find((a) => a.active);
-      return (wallet.account = active ? { kind: "canSignIn", email: active.email } : { kind: "signedOut" });
+      return (wallet.account = active ? { kind: "canSignIn", email: active.email, autoResume: false } : { kind: "signedOut" });
     },
     gift_card_brands: ({ walletId }, { world }) => {
       signedIn(world, walletId);

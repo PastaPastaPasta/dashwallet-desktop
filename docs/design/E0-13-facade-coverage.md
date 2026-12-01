@@ -291,7 +291,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::import_wallet_dat` | dw-engine/src/compat.rs | `import_wallet_dat` |
 | `NetworkSession::import_watch_only` | dw-engine/src/multiwallet.rs | `import_watch_only` |
 | `NetworkSession::invitation_status` | dw-engine/src/platform/invitations.rs | `invitation_status` |
-| `NetworkSession::invoice_payment` | dw-engine/src/send/mod.rs | `ctx_gift_card_broadcast`, `ctx_gift_card_details`, `ctx_gift_card_draft`, `gift_card_broadcast`, `gift_card_details`, `gift_card_draft`, `gift_card_resend` |
+| `NetworkSession::invoice_payment` | dw-engine/src/send/mod.rs | `ctx_gift_card_broadcast`, `ctx_gift_card_details`, `ctx_gift_card_draft`, `ctx_gift_card_orders`, `gift_card_broadcast`, `gift_card_details`, `gift_card_draft`, `gift_card_orders`, `gift_card_resend` |
 | `NetworkSession::is_open` | dw-engine/src/session.rs | excluded (network): internal: the binding drops a session it closes |
 | `NetworkSession::lease_table` | dw-engine/src/platform/lease/session.rs | excluded (identity): internal: the engine's lease table; the renderer reads `leases` and its views |
 | `NetworkSession::leases` | dw-engine/src/platform/flows.rs | `leases`, `switch_network` |

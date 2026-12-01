@@ -274,9 +274,18 @@ impl GiftSignup {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum GiftAccount {
     SignedOut,
-    CodeSent { email: String },
-    CanSignIn { email: String },
-    SignedIn { email: String },
+    CodeSent {
+        email: String,
+    },
+    CanSignIn {
+        email: String,
+        #[serde(rename = "autoResume")]
+        #[ts(rename = "autoResume")]
+        auto_resume: bool,
+    },
+    SignedIn {
+        email: String,
+    },
 }
 
 /// A PiggyCards account stored for the wallet; `id` names it for
@@ -862,12 +871,20 @@ commands! {
     }
 
     /// The wallet's gift card orders, of every account it stores, newest first.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "NetworkSession::invoice_payment")]
     fn gift_card_orders(state, wallet_id: String) -> Vec<GiftOrder> {
         let ctx = Context::open(&state, &wallet_id).await?;
         ctx.active_session().await?;
         let book = ctx.store.read().await?;
-        Ok(book.orders.iter().map(|o| ctx.shown(o)).collect())
+        let mut out = Vec::with_capacity(book.orders.len());
+        for o in &book.orders {
+            let mut view = ctx.shown(o);
+            if let Some(txid) = ctx.session.invoice_payment(o.key()).await? {
+                view.txid = Some(txid);
+            }
+            out.push(view);
+        }
+        Ok(out)
     }
 
     /// Creates a single-card order, recording it in the wallet before any payment.
@@ -1105,7 +1122,7 @@ commands! {
     }
 
     /// The wallet's CTX gift card orders, newest first.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment")]
     fn ctx_gift_card_orders(state, wallet_id: String) -> Vec<CtxOrder> {
         ctx_commands::ctx_orders(&state, &wallet_id).await
     }

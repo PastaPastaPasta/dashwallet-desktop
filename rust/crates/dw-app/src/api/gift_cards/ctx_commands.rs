@@ -21,10 +21,37 @@ use crate::settings;
 use crate::state::{AppState, parse_wallet_id};
 
 const CTX_ACCOUNT: &str = "giftcards.ctx.tokens.";
+const CTX_STAGING_ACCOUNT: &str = "giftcards.ctx.staging.tokens.";
 const CTX_ORDER: &str = "giftcards.ctx.order.";
 const CTX_ACTIVE: &str = "giftcards.ctx.active";
+const CTX_STAGING_ACTIVE: &str = "giftcards.ctx.staging.active";
 const CTX_ACCOUNT_PURPOSE: &str = "giftcards.ctx.tokens";
+const CTX_STAGING_ACCOUNT_PURPOSE: &str = "giftcards.ctx.staging.tokens";
 const CTX_ORDER_PURPOSE: &str = "giftcards.ctx.order";
+
+fn ctx_account_prefix(staging: bool) -> &'static str {
+    if staging {
+        CTX_STAGING_ACCOUNT
+    } else {
+        CTX_ACCOUNT
+    }
+}
+
+fn ctx_active_key(staging: bool) -> &'static str {
+    if staging {
+        CTX_STAGING_ACTIVE
+    } else {
+        CTX_ACTIVE
+    }
+}
+
+fn ctx_account_purpose(staging: bool) -> &'static str {
+    if staging {
+        CTX_STAGING_ACCOUNT_PURPOSE
+    } else {
+        CTX_ACCOUNT_PURPOSE
+    }
+}
 
 fn check_ctx_enabled(state: &AppState, session: &Arc<NetworkSession>) -> Result<(), AppError> {
     if !state
@@ -152,8 +179,9 @@ impl<'a> CtxContext<'a> {
             .gift_card_rows(self.store.wallet())
             .await
             .map_err(|_| fail("Could not read CTX account data."))?;
+        let active_key = ctx_active_key(is_staging(&self.session));
         for (key, value) in &rows {
-            if key == CTX_ACTIVE {
+            if key == active_key {
                 return Ok(value.clone());
             }
         }
@@ -166,10 +194,12 @@ impl<'a> CtxContext<'a> {
             .gift_card_rows(self.store.wallet())
             .await
             .map_err(|_| fail("Could not read CTX account data."))?;
-        let key = format!("{CTX_ACCOUNT}{}", email_key(email));
+        let staging = is_staging(&self.session);
+        let key = format!("{}{}", ctx_account_prefix(staging), email_key(email));
+        let purpose = ctx_account_purpose(staging);
         for (k, v) in &rows {
             if *k == key {
-                let pair: TokenPair = self.store.open_ctx(CTX_ACCOUNT_PURPOSE, v)?;
+                let pair: TokenPair = self.store.open_ctx(purpose, v)?;
                 return Ok(pair.refresh_token.clone());
             }
         }
@@ -177,11 +207,16 @@ impl<'a> CtxContext<'a> {
     }
 
     pub async fn save_tokens(&self, email: &str, pair: &TokenPair) -> Result<(), AppError> {
-        let key = format!("{CTX_ACCOUNT}{}", email_key(email));
-        let sealed = self.store.seal_ctx(CTX_ACCOUNT_PURPOSE, pair)?;
+        let staging = is_staging(&self.session);
+        let key = format!("{}{}", ctx_account_prefix(staging), email_key(email));
+        let sealed = self.store.seal_ctx(ctx_account_purpose(staging), pair)?;
         let writes = vec![
             (self.store.wallet(), key, Some(sealed)),
-            (self.store.wallet(), CTX_ACTIVE.to_owned(), Some(email.to_owned())),
+            (
+                self.store.wallet(),
+                ctx_active_key(staging).to_owned(),
+                Some(email.to_owned()),
+            ),
         ];
         self.session
             .write_gift_card_rows(writes)
@@ -348,12 +383,13 @@ pub(super) async fn ctx_sign_out(
     wallet_id: &str,
 ) -> Result<CtxAccount, AppError> {
     let context = CtxContext::open(state, wallet_id).await?;
+    let staging = is_staging(&context.session);
     if let Ok(email) = context.active_email().await {
         state
             .gift_cards
-            .ctx_forget_token(is_staging(&context.session), context.store.wallet(), &email);
+            .ctx_forget_token(staging, context.store.wallet(), &email);
     }
-    let writes = vec![(context.store.wallet(), CTX_ACTIVE.to_owned(), None)];
+    let writes = vec![(context.store.wallet(), ctx_active_key(staging).to_owned(), None)];
     let _ = context.session.write_gift_card_rows(writes).await;
     Ok(CtxAccount::SignedOut)
 }
@@ -522,10 +558,7 @@ pub(super) async fn ctx_order_details(
             merchant_name: data.merchant_name.clone().unwrap_or_default(),
             cents: data
                 .payment_fiat_amount
-                .filter(|v| v.is_finite() && *v > 0.0)
-                .map(|v| (v * 100.0).round())
-                .filter(|c| (1.0..=250_000.0).contains(c))
-                .map(|c| c as u32)
+                .and_then(super::ctx::f64_to_exact_cents)
                 .unwrap_or(0),
             status: status.clone(),
             invoice: None,
@@ -614,17 +647,20 @@ pub(super) async fn ctx_orders(
     let context = CtxContext::open(state, wallet_id).await?;
     let _ = context.live_access().await?;
     let orders = context.read_ctx_orders().await?;
-    Ok(orders
-        .iter()
-        .map(|o| {
-            let mut view = o.view.clone();
-            if state.gift_cards.quote_deadline(&o.invoice_key()).is_none() {
-                view.invoice = None;
-                view.expires_at = 0;
-            }
-            view
-        })
-        .collect())
+    let mut out = Vec::with_capacity(orders.len());
+    for o in &orders {
+        let mut view = o.view.clone();
+        let key = o.invoice_key();
+        if let Some(txid) = context.session.invoice_payment(key).await? {
+            view.txid = Some(txid);
+        }
+        if state.gift_cards.quote_deadline(&key).is_none() {
+            view.invoice = None;
+            view.expires_at = 0;
+        }
+        out.push(view);
+    }
+    Ok(out)
 }
 
 pub(super) async fn ctx_draft(
@@ -1090,5 +1126,44 @@ mod tests {
         ))
         .unwrap_err();
         assert!(missing.message.contains("unavailable"), "{}", missing.message);
+    }
+
+    #[test]
+    fn staging_ignores_legacy_production_ctx_tokens() {
+        let demo = Demo::new();
+        demo.open();
+        demo.ok("create_vault", json!({ "passphrase": null }));
+        let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        let wallet: WalletId = created["walletId"].as_str().unwrap().parse().unwrap();
+        let state = demo.state();
+        let (base, _server) = mock_ctx(Vec::new());
+        assert!(state.gift_cards.ctx_test.set(Ctx::at(base)).is_ok());
+        tauri::async_runtime::block_on(async {
+            let (session, _) = state.session_and_epoch().await.unwrap();
+            assert!(is_staging(&session));
+            let mut ui = settings::read(&state.data_root);
+            ui.ctx_gift_cards_networks.push(session.network().dir_name());
+            settings::write(&state.data_root, &ui).unwrap();
+            let store = WalletStore::new(Arc::clone(&session), wallet);
+            let legacy_pair = TokenPair {
+                access_token: Zeroizing::new("prod-access".into()),
+                refresh_token: Zeroizing::new("prod-refresh".into()),
+            };
+            let sealed = store.seal_ctx(CTX_ACCOUNT_PURPOSE, &legacy_pair).unwrap();
+            session
+                .write_gift_card_rows(vec![
+                    (wallet, format!("{CTX_ACCOUNT}{}", email_key(EMAIL)), Some(sealed)),
+                    (wallet, CTX_ACTIVE.to_owned(), Some(EMAIL.to_owned())),
+                ])
+                .await
+                .unwrap();
+
+            let account = ctx_account_status(&state, &wallet.to_string()).await.unwrap();
+            assert!(matches!(account, CtxAccount::SignedOut));
+            let Err(err) = ctx_sign_in(&state, &wallet.to_string()).await else {
+                panic!("staging must not sign in using legacy production CTX tokens");
+            };
+            assert!(err.message.contains("Sign in to CTX first"), "{}", err.message);
+        });
     }
 }

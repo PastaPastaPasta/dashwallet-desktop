@@ -83,9 +83,15 @@ export function PurchasePane({
 
   const effectiveCtx = ctxDetail.data ?? merchant.ctx;
   const products = piggyProducts.data ?? null;
+  const comparingPiggy = merchant.piggy !== null && piggySignedIn && piggyProducts.isPending;
+  const comparingCtx = merchant.ctx !== null && ctxSignedIn && ctxDetail.isPending;
+  const comparingRates = comparingPiggy || comparingCtx;
+  const comparisonIncomplete =
+    (merchant.piggy !== null && piggySignedIn && piggyProducts.isError && effectiveCtx !== null) ||
+    (merchant.ctx !== null && ctxSignedIn && ctxDetail.isError && products !== null);
   const loading =
-    (merchant.piggy !== null && piggySignedIn && piggyProducts.isPending && effectiveCtx === null) ||
-    (merchant.ctx !== null && ctxSignedIn && ctxDetail.isPending && merchant.ctx.values.length === 0 && merchant.ctx.min === null);
+    (comparingPiggy && effectiveCtx === null) ||
+    (comparingCtx && merchant.ctx !== null && merchant.ctx.values.length === 0 && merchant.ctx.min === null);
 
   const options = useMemo(
     () => resolveAmountOptions(effectiveCtx, products),
@@ -176,7 +182,7 @@ export function PurchasePane({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!chosen || cents === null || working.current || wallet.watchOnly) return;
+    if (!chosen || cents === null || working.current || wallet.watchOnly || comparingRates) return;
     if (!chosen.signedIn) {
       setAuthNeeded(chosen.provider);
       return;
@@ -413,11 +419,16 @@ export function PurchasePane({
                 </div>
               </dl>
 
-              {offers.length > 1 && (
+              {offers.length > 1 && !comparingRates && !comparisonIncomplete && (
                 <div className="gift-provider-note" data-testid="gift-provider-note" data-provider={chosen.provider}>
                   <span className="gift-provider-dot" aria-hidden="true" />
                   <p>{t("giftCards.bestRateSelected")}</p>
                 </div>
+              )}
+              {comparisonIncomplete && (
+                <p className="field-hint" role="status" data-testid="gift-comparison-incomplete">
+                  {t("giftCards.comparisonIncomplete")}
+                </p>
               )}
             </>
           )}
@@ -430,9 +441,9 @@ export function PurchasePane({
             variant="filledBlue"
             size="large"
             className="gift-cta-full"
-            disabled={busy || !chosen || wallet.watchOnly}
+            disabled={busy || comparingRates || !chosen || wallet.watchOnly}
             why={
-              !busy && !wallet.watchOnly && activeMode === "custom" && customInput.trim() !== "" && !chosen && options.range
+              !busy && !comparingRates && !wallet.watchOnly && activeMode === "custom" && customInput.trim() !== "" && !chosen && options.range
                 ? t(options.range.wholeDollarsOnly ? "giftCards.wholeDollarsOnly" : "giftCards.range", {
                     min: `$${dollars(options.range.min)}`,
                     max: `$${dollars(options.range.max)}`,
@@ -441,7 +452,7 @@ export function PurchasePane({
             }
             data-testid="gift-quote-submit"
           >
-            {busy ? t("giftCards.gettingQuote") : t("giftCards.quote")}
+            {busy ? t("giftCards.gettingQuote") : comparingRates ? t("giftCards.comparingRates") : t("giftCards.quote")}
           </DashButton>
         </form>
       )}
