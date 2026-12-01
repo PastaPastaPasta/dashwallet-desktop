@@ -35,6 +35,7 @@ use std::sync::{Arc, Mutex};
 
 use dashcore::address::Payload;
 use dashcore::consensus::encode::serialize_hex;
+use dashcore::script::PushBytesBuf;
 use dashcore::{Address, OutPoint, PubkeyHash, ScriptBuf, ScriptHash, Transaction, TxOut};
 use dw_uri::keyio::{AddressKind, Destination, classify_address};
 use dw_vault::{GrantKind, VaultError};
@@ -711,6 +712,10 @@ struct DraftState {
     /// Set by `set_data_output`: an `OP_RETURN` output with a value, after
     /// the recipients (a proposal's fee, MG-06 D1).
     data: Option<TxOut>,
+    /// Set by `set_swap_memo`: a zero-value `OP_RETURN` memo for a Maya-style
+    /// cross-chain swap deposit (`VOUT0 vault / VOUT1 OP_RETURN / VOUT2 change→VIN0`,
+    /// preserving output order with no BIP-69 sorting).
+    swap_memo: Option<Vec<u8>>,
 }
 
 static NEXT_DRAFT_ID: AtomicU64 = AtomicU64::new(1);
@@ -788,6 +793,9 @@ struct Resolved {
     /// payment is, since key-wallet's builder gives data outputs no value
     /// (MG-06 D2).
     data: Option<TxOut>,
+    /// Zero-value `OP_RETURN` swap memo (<= 80 bytes): assembled by the engine
+    /// in strict Maya order (`VOUT0 vault / VOUT1 OP_RETURN / VOUT2 change→VIN0`).
+    swap_memo: Option<Vec<u8>>,
 }
 
 impl Resolved {
@@ -801,6 +809,7 @@ impl Resolved {
         if tokio::time::Instant::now() >= *deadline
             || self.contact.is_some()
             || self.data.is_some()
+            || self.swap_memo.is_some()
             || !matches!(self.change, ChangeTarget::Auto)
             || !matches!(self.recipients.as_slice(), [r] if !r.subtract_fee && r.address.to_string() == *address && r.amount == *amount)
         {
@@ -839,7 +848,7 @@ impl Resolved {
     /// change address, or for `Auto` the first input's P2PKH address, which
     /// has the length of the fresh change address `prepare` derives.
     fn dry_run(&self) -> Result<(), EngineError> {
-        if self.coinjoin || self.data.is_some() {
+        if self.coinjoin || self.data.is_some() || self.swap_memo.is_some() {
             return Ok(());
         }
         let change = match (&self.change, self.plan.inputs.first()) {
@@ -937,6 +946,7 @@ impl NetworkSession {
                 change: ChangeTarget::Auto,
                 contact: None,
                 data: None,
+                swap_memo: None,
             }),
             exempt,
             coinjoin_exempt,
@@ -1135,6 +1145,32 @@ impl TxDraft {
         Ok(())
     }
 
+    /// Sets or clears a zero-value `OP_RETURN` swap memo (at most 80 bytes)
+    /// for a Maya-style swap deposit. When set, the transaction is assembled
+    /// in strict order (`VOUT0 vault`, `VOUT1 OP_RETURN`, optional
+    /// `VOUT2 change→VIN0`) without BIP-69 sorting.
+    pub fn set_swap_memo(&self, memo: Option<Vec<u8>>) -> Result<(), EngineError> {
+        const MAX_SWAP_MEMO_BYTES: usize = 80;
+        if let Some(bytes) = &memo {
+            if bytes.is_empty() {
+                return Err(EngineError::InvalidArgument(
+                    "swap memo must not be empty".into(),
+                ));
+            }
+            if bytes.len() > MAX_SWAP_MEMO_BYTES {
+                return Err(EngineError::InvalidArgument(format!(
+                    "swap memo exceeds {MAX_SWAP_MEMO_BYTES} bytes ({})",
+                    bytes.len()
+                )));
+            }
+            PushBytesBuf::try_from(bytes.clone()).map_err(|_| {
+                EngineError::InvalidArgument("swap memo cannot be encoded as OP_RETURN".into())
+            })?;
+        }
+        self.state().swap_memo = memo;
+        Ok(())
+    }
+
     pub fn set_fee(&self, fee: FeeMode) -> Result<(), EngineError> {
         let rate = fee.rate()?;
         self.state().fee = rate;
@@ -1169,6 +1205,18 @@ impl TxDraft {
                 "a proposal fee takes automatic change and no CoinJoin source".into(),
             ));
         }
+        if state.swap_memo.is_some()
+            && (state.recipients.len() != 1
+                || state.data.is_some()
+                || state.contact.is_some()
+                || !matches!(state.change, ChangeTarget::Auto)
+                || state.source == CoinSource::FullyMixedOnly)
+        {
+            return Err(EngineError::InvalidArgument(
+                "a swap deposit requires one recipient, automatic change, and no CoinJoin source"
+                    .into(),
+            ));
+        }
         if let Some(pair) = &state.contact {
             self.session
                 .check_payment_lock(self.wallet_id, pair, None)?;
@@ -1185,6 +1233,22 @@ impl TxDraft {
             .session
             .source_coins(fence, &state.source, &self.exempt, self.coinjoin_exempt)
             .await?;
+        let swap_op_return = state
+            .swap_memo
+            .as_ref()
+            .map(|memo| {
+                PushBytesBuf::try_from(memo.clone())
+                    .map(|push| TxOut {
+                        value: 0,
+                        script_pubkey: ScriptBuf::new_op_return(&push),
+                    })
+                    .map_err(|_| {
+                        EngineError::InvalidArgument(
+                            "swap memo cannot be encoded as OP_RETURN".into(),
+                        )
+                    })
+            })
+            .transpose()?;
         let outputs: Vec<PlanOutput> = (state.recipients.iter())
             .map(|r| PlanOutput {
                 script: r.address.script_pubkey(),
@@ -1194,6 +1258,11 @@ impl TxDraft {
             .chain(state.data.iter().map(|d| PlanOutput {
                 script: d.script_pubkey.clone(),
                 amount: d.value,
+                subtract_fee: false,
+            }))
+            .chain(swap_op_return.iter().map(|d| PlanOutput {
+                script: d.script_pubkey.clone(),
+                amount: 0,
                 subtract_fee: false,
             }))
             .collect();
@@ -1229,6 +1298,7 @@ impl TxDraft {
             fully_mixed_only,
             contact: state.contact,
             data: state.data,
+            swap_memo: state.swap_memo,
         };
         resolved.dry_run()?;
         Ok(resolved)
@@ -1522,6 +1592,49 @@ impl TxDraft {
                 .await?;
             check_fee_outputs(&tx)?;
             Some((tx, change_script.unwrap_or_default(), Vec::new()))
+        } else if let Some(memo) = &r.swap_memo {
+            // Strict Maya UTXO deposit shape:
+            //   VOUT0: vault output
+            //   VOUT1: zero-value OP_RETURN memo (<= 80 bytes)
+            //   VOUT2: optional change forced back to VIN0's scriptPubKey
+            // Output order is preserved verbatim (no BIP-69 sorting).
+            let vault_script = r.recipients[0].address.script_pubkey();
+            let vault_value = r.plan.amounts[0];
+            let push = PushBytesBuf::try_from(memo.clone()).map_err(|_| {
+                EngineError::InvalidArgument("swap memo cannot be encoded as OP_RETURN".into())
+            })?;
+            let op_return = ScriptBuf::new_op_return(&push);
+            let vin0_script = r.plan.inputs[0].address.script_pubkey();
+            let mut outputs = vec![
+                TxOut {
+                    value: vault_value,
+                    script_pubkey: vault_script.clone(),
+                },
+                TxOut {
+                    value: 0,
+                    script_pubkey: op_return.clone(),
+                },
+            ];
+            let change_script = if let Some(change_value) = r.plan.change {
+                outputs.push(TxOut {
+                    value: change_value,
+                    script_pubkey: vin0_script.clone(),
+                });
+                vin0_script.clone()
+            } else {
+                ScriptBuf::new()
+            };
+            if let Some(e) = expired() {
+                return Err(e);
+            }
+            let tx = session
+                .sign_coinjoin_payment(wallet_id, &r.plan.inputs, outputs, &signer)
+                .await?;
+            check_swap_deposit_outputs(&tx, &vault_script, vault_value, &op_return, &vin0_script)?;
+            let records = (r.recipients.iter())
+                .map(|rc| (rc.address.to_string(), rc.label.clone(), rc.message.clone()))
+                .collect();
+            Some((tx, change_script, records))
         } else if r.coinjoin {
             let outputs: Vec<TxOut> = r
                 .recipients
@@ -2305,6 +2418,43 @@ fn check_fee_outputs(tx: &Transaction) -> Result<(), EngineError> {
         ))),
         None => Ok(()),
     }
+}
+
+/// Verifies Maya's strict UTXO swap deposit layout before returning a signed tx:
+/// `VOUT0` pays the vault, `VOUT1` is the zero-value `OP_RETURN` memo, and an
+/// optional `VOUT2` returns change to `VIN0`'s scriptPubKey.
+fn check_swap_deposit_outputs(
+    tx: &Transaction,
+    vault_script: &ScriptBuf,
+    vault_value: u64,
+    op_return: &ScriptBuf,
+    vin0_script: &ScriptBuf,
+) -> Result<(), EngineError> {
+    let valid_count = tx.output.len() == 2 || tx.output.len() == 3;
+    if !valid_count {
+        return Err(EngineError::Internal(format!(
+            "swap deposit must have 2 or 3 outputs, got {}",
+            tx.output.len()
+        )));
+    }
+    if tx.output[0].script_pubkey != *vault_script || tx.output[0].value != vault_value {
+        return Err(EngineError::Internal(
+            "swap deposit VOUT0 does not match vault output".into(),
+        ));
+    }
+    if tx.output[1].script_pubkey != *op_return || tx.output[1].value != 0 {
+        return Err(EngineError::Internal(
+            "swap deposit VOUT1 does not match zero-value OP_RETURN memo".into(),
+        ));
+    }
+    if let Some(change) = tx.output.get(2)
+        && change.script_pubkey != *vin0_script
+    {
+        return Err(EngineError::Internal(
+            "swap deposit VOUT2 change does not match VIN0 scriptPubKey".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Checks that key-wallet built exactly the planned transaction.

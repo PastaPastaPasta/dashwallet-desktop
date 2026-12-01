@@ -70,6 +70,11 @@ import type { DashPayProfileLimits } from "./DashPayProfileLimits";
 import type { DashPayStartupInfo } from "./DashPayStartupInfo";
 import type { DashPayStatus } from "./DashPayStatus";
 import type { DashPaySyncStatus } from "./DashPaySyncStatus";
+import type { DexCatalog } from "./DexCatalog";
+import type { DexOrder } from "./DexOrder";
+import type { DexQuote } from "./DexQuote";
+import type { DexQuoteRequest } from "./DexQuoteRequest";
+import type { DexRecordSellInput } from "./DexRecordSellInput";
 import type { DisconnectDone } from "./DisconnectDone";
 import type { DisconnectQuote } from "./DisconnectQuote";
 import type { DispatchStateName } from "./DispatchStateName";
@@ -3949,6 +3954,58 @@ export function ctxGiftCardBroadcast(orderId: string, draft: number, prepared: n
 }
 
 /**
+ * Lists Dash DEX assets supported by NEAR Intents and Maya Protocol with live USD prices.
+ */
+export function dexAssets(walletId: string): Promise<DexCatalog> {
+  return invoke<DexCatalog>("dex_assets", { walletId });
+}
+
+/**
+ * Quotes a Sell (DASH → asset) or Buy (asset → DASH) swap; `dry: false` returns
+ * live deposit instructions and persists Buy orders for background tracking.
+ */
+export function dexQuote(walletId: string, request: DexQuoteRequest): Promise<DexQuote> {
+  return invoke<DexQuote>("dex_quote", { walletId, request });
+}
+
+/**
+ * Lists all persisted Dash DEX orders (Buy and Sell) for this wallet, newest first.
+ */
+export function dexOrders(walletId: string): Promise<Array<DexOrder>> {
+  return invoke<Array<DexOrder>>("dex_orders", { walletId });
+}
+
+/**
+ * Refreshes a persisted DEX order's live status from NEAR Intents or Maya Protocol.
+ */
+export function dexRefreshOrder(walletId: string, orderId: string): Promise<DexOrder> {
+  return invoke<DexOrder>("dex_refresh_order", { walletId, orderId });
+}
+
+/**
+ * Creates a `TxDraft` preconfigured for a Sell swap deposit (plain P2PKH for NEAR
+ * Intents, or Maya-ordered vault + zero-value OP_RETURN memo + change→VIN0 for Maya).
+ */
+export function dexPrepareSellDraft(walletId: string, depositAddress: string, amountDuffs: number, memo: string | null): Promise<number> {
+  return invoke<number>("dex_prepare_sell_draft", { walletId, depositAddress, amountDuffs, memo });
+}
+
+/**
+ * Persists a broadcast Sell order and (for NEAR Intents) submits the tx hash to
+ * speed up deposit detection.
+ */
+export function dexRecordSellOrder(walletId: string, input: DexRecordSellInput): Promise<DexOrder> {
+  return invoke<DexOrder>("dex_record_sell_order", { walletId, input });
+}
+
+/**
+ * Opens an allowlisted swap explorer URL (NEAR Intents Explorer or MayaScan) in the browser.
+ */
+export function dexOpenExplorer(url: string): Promise<null> {
+  return invoke<null>("dex_open_explorer", { url });
+}
+
+/**
  * Whether this copy can update itself, on which track, and where this
  * run is in finding and installing an update. Fetches nothing.
  */
@@ -4511,6 +4568,13 @@ export type CommandArgs = {
   ctx_gift_card_orders: { walletId: string };
   ctx_gift_card_draft: { walletId: string; orderId: string };
   ctx_gift_card_broadcast: { orderId: string; draft: number; prepared: number };
+  dex_assets: { walletId: string };
+  dex_quote: { walletId: string; request: DexQuoteRequest };
+  dex_orders: { walletId: string };
+  dex_refresh_order: { walletId: string; orderId: string };
+  dex_prepare_sell_draft: { walletId: string; depositAddress: string; amountDuffs: number; memo: string | null };
+  dex_record_sell_order: { walletId: string; input: DexRecordSellInput };
+  dex_open_explorer: { url: string };
   update_status: {  };
   check_for_update: {  };
   install_update: { version: string };
@@ -4967,6 +5031,13 @@ export type CommandResults = {
   ctx_gift_card_orders: Array<CtxOrder>;
   ctx_gift_card_draft: number;
   ctx_gift_card_broadcast: BroadcastOutcome;
+  dex_assets: DexCatalog;
+  dex_quote: DexQuote;
+  dex_orders: Array<DexOrder>;
+  dex_refresh_order: DexOrder;
+  dex_prepare_sell_draft: number;
+  dex_record_sell_order: DexOrder;
+  dex_open_explorer: null;
   update_status: UpdateStatus;
   check_for_update: UpdateStatus;
   install_update: UpdateStatus;
@@ -5425,6 +5496,13 @@ export const COMMANDS: Record<CommandName, string> = {
   ctx_gift_card_orders: "gift_cards",
   ctx_gift_card_draft: "gift_cards",
   ctx_gift_card_broadcast: "gift_cards",
+  dex_assets: "dex",
+  dex_quote: "dex",
+  dex_orders: "dex",
+  dex_refresh_order: "dex",
+  dex_prepare_sell_draft: "dex",
+  dex_record_sell_order: "dex",
+  dex_open_explorer: "dex",
   update_status: "updates",
   check_for_update: "updates",
   install_update: "updates",

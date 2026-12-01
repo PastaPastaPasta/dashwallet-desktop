@@ -7,10 +7,11 @@ import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { keys, useBackend, useBalance, useLockStatus, usePlatformActivity, usePlainSpendable, usePoolBalances, useShieldedStatus, useWallets } from "../../api/queries";
 import { heldForRescan } from "../../app/rescanHold";
 import { RescanHoldAction } from "../RescanHoldAction";
-import { ui, useUi, type PayPrefill } from "../../app/ui";
+import { navigate, ui, useUi, type PayPrefill } from "../../app/ui";
 import { useCoinJoinStatus } from "../../coinjoin/queries";
 import { corePools } from "../../format/homeBalance";
-import { DashButton } from "../../components/basics";
+import { Chip, DashButton } from "../../components/basics";
+import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
 import { shortId } from "../../contacts/model";
 import { useDisplay } from "../../format/display";
@@ -65,6 +66,8 @@ export function Pay({
   const identity = selection?.identity ?? null;
   const [shownAs, setShownAs] = useState<PickedPayee | null>(null);
   const [found, setFound] = useState<FoundHit | null>(null);
+  const [external, setExternal] = useState<ExternalCryptoMatch | null>(null);
+  const [externalAssetId, setExternalAssetId] = useState<string>("");
   const lastSearch = useRef("");
   const [entry, setEntry] = useState<RecipientEntry>(() => ({ text: prefill?.address ?? "", address: null, revision: 0 }));
   const entryNow = useRef(entry);
@@ -158,6 +161,8 @@ export function Pay({
     if (labelOrigin.current === "link") setLabelFrom("none", "");
     if (messageOrigin.current === "link") setMessageFrom("none", "");
     setFound(null);
+    setExternal(null);
+    setExternalAssetId("");
     setShownAs(null);
     setAcceptedContact(null);
     setChecked(null);
@@ -405,11 +410,51 @@ export function Pay({
     }
   });
 
+  const externalChoice = useMemo(() => {
+    if (!external) return null;
+    if (external.isEvm) {
+      return EVM_CHOICES.find((c) => c.assetId === externalAssetId) ?? {
+        assetId: external.assetId,
+        symbol: external.symbol,
+        chain: external.chain,
+        label: `${external.symbol} (${external.chainName})`,
+      };
+    }
+    return {
+      assetId: external.assetId,
+      symbol: external.symbol,
+      chain: external.chain,
+      label: `${external.symbol} (${external.chainName})`,
+    };
+  }, [external, externalAssetId]);
+  const externalBlocked = !external ? null
+    : network.kind !== "mainnet" ? t("pay.external.mainnetOnly")
+    : watchOnly ? t("pay.external.watchOnly")
+    : !amount.settled || typeof duffs !== "number" || duffs <= 0 ? t("pay.external.enterAmount")
+    : available != null && duffs > available ? t("pay.external.exceedsBalance")
+    : amount.fiat.error ?? amount.error ?? null;
+  const continueInDex = () => {
+    if (!external || !externalChoice || externalBlocked !== null || typeof duffs !== "number" || duffs <= 0) return;
+    navigate("swap", {
+      dexPrefill: {
+        direction: "sell",
+        assetId: externalChoice.assetId,
+        chain: externalChoice.chain,
+        symbol: externalChoice.symbol,
+        address: external.address,
+        dashDuffs: duffs,
+        externalAmount: external.externalAmount,
+      },
+    });
+  };
+
   return (
     <>
       <form className="pay-form" data-testid={contact === null ? "pay-address-form" : "pay-contact-form"} aria-label={t("pay.recipient.form")} onSubmit={(e) => {
         e.preventDefault();
-        if (balance.active) {
+        if (external) {
+          continueInDex();
+        } else if (balance.active) {
           if (!held && balance.ready) balance.review();
         } else if (!platform) review("review");
       }}>
@@ -422,6 +467,7 @@ export function Pay({
             inputRef={recipientField}
             text={entry.text}
             address={address}
+            external={external}
             contact={payee}
             found={found}
             disabled={phase.kind !== "editing" || balanceOpen}
@@ -438,11 +484,48 @@ export function Pay({
               fillRequest(next);
               if (next.username !== null) setLinkUsername(next.username);
             }}
+            onExternal={(match, input) => {
+              const current = entryNow.current;
+              if (current.address !== null || current.text.trim() !== input || scanner.busy || contact !== null || found !== null) return;
+              updateEntry({ ...current, text: match.address });
+              setExternal(match);
+              setExternalAssetId(match.assetId);
+              requestAnimationFrame(() => amountField.current?.focus());
+            }}
             onContact={pickContact}
             onFound={pickUser}
             onAddressBook={() => { scanner.dismiss(); setPicking(true); }}
             onClear={() => { clearAddress(); focusRecipient(); }}
           />
+          {external && externalChoice && (
+            <div className="pay-external-banner" data-testid="pay-external-banner">
+              <div className="pay-external-head">
+                <Chip tone="info">{t("pay.external.detected", { chain: external.chainName, symbol: externalChoice.symbol })}</Chip>
+              </div>
+              <p className="field-hint">{t("pay.external.subtitle", { symbol: externalChoice.symbol })}</p>
+              {external.isEvm && (
+                <FormField label={t("pay.external.networkAsset")}>
+                  {(p) => (
+                    <select
+                      {...p}
+                      data-testid="pay-external-evm-select"
+                      value={externalAssetId}
+                      onChange={(e) => setExternalAssetId(e.target.value)}
+                    >
+                      {EVM_CHOICES.map((c) => (
+                        <option key={c.assetId} value={c.assetId}>{c.label}</option>
+                      ))}
+                    </select>
+                  )}
+                </FormField>
+              )}
+              {external.externalAmount && (
+                <p className="field-hint" data-testid="pay-external-uri-amount">
+                  {t("pay.external.uriAmountHint", { amount: external.externalAmount, symbol: externalChoice.symbol })}
+                </p>
+              )}
+            </div>
+          )}
           {linkUsername !== null && <p className="placeholder-note" data-testid="pay-username">{t("pay.toAddress.linkUsername", { username: `@${linkUsername}` })}</p>}
           {shieldedTo && !scanner.busy && (
             <div className="pay-shielded-route">
@@ -471,7 +554,7 @@ export function Pay({
                     <FormField label={t("pay.contact.note")} hint={t("pay.contact.noteHint")}>
                       {(p) => <input {...p} data-testid="pay-note" value={note} autoComplete="off" onChange={(e) => setNote(e.target.value)} />}
                     </FormField>
-                  ) : (
+                  ) : !external ? (
                     <>
                       <FormField label={t("pay.toAddress.label")} hint={t("pay.toAddress.labelHint")}>
                         {(p) => <input {...p} data-testid="pay-label" value={label} autoComplete="off" onChange={(e) => setLabelFrom("user", e.target.value)} />}
@@ -480,12 +563,12 @@ export function Pay({
                         {(p) => <input {...p} data-testid="pay-message" value={message} autoComplete="off" onChange={(e) => setMessageFrom("user", e.target.value)} />}
                       </FormField>
                     </>
-                  )}
+                  ) : null}
                 </>
               )}
             </section>
-            <section className="pay-card card-l1"><FromStep rows={rows} source={source} onChange={selectSource} /></section>
-            {multi && more.map((row, i) => (
+            {!external && <section className="pay-card card-l1"><FromStep rows={rows} source={source} onChange={selectSource} /></section>}
+            {!external && multi && more.map((row, i) => (
               <div key={row.id} hidden={platform}>
                 <MoreRecipient
                   row={row}
@@ -503,7 +586,7 @@ export function Pay({
                 />
               </div>
             ))}
-            {!platform && multi && (
+            {!platform && !external && multi && (
               <div className="pay-more-add">
                 <DashButton variant="tintedBlue" size="small" data-testid="pay-add-recipient" onClick={() => setMore((rows) => [...rows, { id: nextRow.current++, recipient: null, amount: null, settled: true, subtractFee: false }])}>
                   {t("pay.more.add")}
@@ -515,7 +598,7 @@ export function Pay({
                 )}
               </div>
             )}
-            {!platform && !balance.active && (
+            {!platform && !external && !balance.active && (
               <>
                 <CoinControl walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
                 {contact === null && (
@@ -523,7 +606,20 @@ export function Pay({
                 )}
               </>
             )}
-            {!platform && (
+            {external ? (
+              <div className="pay-footer" data-testid="pay-external-footer">
+                {externalBlocked && <p className="field-hint" role="status">{externalBlocked}</p>}
+                <DashButton
+                  type="submit"
+                  variant="filledBlue"
+                  size="large"
+                  data-testid="pay-continue-dex"
+                  disabled={externalBlocked !== null}
+                >
+                  {t("pay.external.continueInDex")}
+                </DashButton>
+              </div>
+            ) : !platform && (
               <PayFooter
                 form={contact ? "contact" : "address"}
                 reviewLabel={contact === null && watchOnly ? t("pay.toAddress.reviewPsbt") : t("pay.form.review")}

@@ -59,6 +59,7 @@
         "masternodes",
         "rates",
         "gift_cards",
+        "dex",
         "updates"
       ]
     },

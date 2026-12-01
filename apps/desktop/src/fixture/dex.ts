@@ -1,0 +1,392 @@
+// dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
+import type { AppError } from "../api/generated/AppError";
+import type { DexAsset } from "../api/generated/DexAsset";
+import type { DexCatalog } from "../api/generated/DexCatalog";
+import type { DexOrder } from "../api/generated/DexOrder";
+import { validateDexAddress } from "../dex/address";
+import type { Handlers } from "./handlers";
+import type { World } from "./scenarios";
+
+const fail = (message: string): AppError => ({ code: "invalid_argument", message, data: null });
+
+const DASH_PRICE_USD = 32.5;
+const NEAR_DASH_DEPOSIT = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
+const MAYA_DASH_VAULT = "Xj1x4W7mX7a9f3vG2h5k8n2p4q6r8s1t2u";
+
+const FIXTURE_ASSETS: DexAsset[] = [
+  {
+    id: "BTC.BTC",
+    symbol: "BTC",
+    name: "Bitcoin",
+    chain: "BTC",
+    chainName: "Bitcoin",
+    decimals: 8,
+    priceUsd: 95_000,
+    nearAssetId: "nep141:btc.omft.near",
+    mayaAssetId: "BTC.BTC",
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+  },
+  {
+    id: "ETH.ETH",
+    symbol: "ETH",
+    name: "Ethereum",
+    chain: "ETH",
+    chainName: "Ethereum",
+    decimals: 18,
+    priceUsd: 3_200,
+    nearAssetId: "nep141:eth.omft.near",
+    mayaAssetId: "ETH.ETH",
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+  },
+  {
+    id: "ETH.USDC-0XFIXTURE00000000000000000000000000000001",
+    symbol: "USDC",
+    name: "Fixture USDC on ETH",
+    chain: "ETH",
+    chainName: "Ethereum",
+    decimals: 6,
+    priceUsd: 1,
+    nearAssetId: "nep141:eth-fixture-usdc.omft.near",
+    mayaAssetId: null,
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+  },
+  {
+    id: "ARB.USDC-0XFIXTURE00000000000000000000000000000002",
+    symbol: "USDC",
+    name: "Fixture USDC on ARB",
+    chain: "ARB",
+    chainName: "Arbitrum",
+    decimals: 6,
+    priceUsd: 1,
+    nearAssetId: "nep141:arb-fixture-usdc.omft.near",
+    mayaAssetId: "ARB.USDC-0XFIXTURE00000000000000000000000000000002",
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+  },
+  {
+    id: "SOL.SOL",
+    symbol: "SOL",
+    name: "Solana",
+    chain: "SOL",
+    chainName: "Solana",
+    decimals: 9,
+    priceUsd: 185,
+    nearAssetId: "nep141:sol.omft.near",
+    mayaAssetId: null,
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+  },
+  {
+    id: "LTC.LTC",
+    symbol: "LTC",
+    name: "Litecoin",
+    chain: "LTC",
+    chainName: "Litecoin",
+    decimals: 8,
+    priceUsd: 110,
+    nearAssetId: "nep141:ltc.omft.near",
+    mayaAssetId: null,
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "ltc1q2w3e4r5t6y7u8i9o0p1a2s3d4f5g6h7j8k9l0m",
+  },
+  {
+    id: "DOGE.DOGE",
+    symbol: "DOGE",
+    name: "Dogecoin",
+    chain: "DOGE",
+    chainName: "Dogecoin",
+    decimals: 8,
+    priceUsd: 0.28,
+    nearAssetId: "nep141:doge.omft.near",
+    mayaAssetId: null,
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L",
+  },
+  {
+    id: "THOR.RUNE",
+    symbol: "RUNE",
+    name: "RUNE (THORChain)",
+    chain: "THOR",
+    chainName: "THORChain",
+    decimals: 8,
+    priceUsd: 4.5,
+    nearAssetId: null,
+    mayaAssetId: "THOR.RUNE",
+    supportsBuy: false,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "thor1q2w3e4r5t6y7u8i9o0p1a2s3d4f5g6h7j8k9l0",
+  },
+  {
+    id: "MAYA.CACAO",
+    symbol: "CACAO",
+    name: "Fixture CACAO on Maya",
+    chain: "MAYA",
+    chainName: "Maya",
+    decimals: 10,
+    priceUsd: 0.42,
+    nearAssetId: null,
+    mayaAssetId: "MAYA.CACAO",
+    supportsBuy: false,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "maya1q2w3e4r5t6y7u8i9o0p1a2s3d4f5g6h7j8k9l0",
+  },
+];
+
+type DexState = {
+  orders: Map<string, DexOrder[]>;
+  seq: number;
+};
+
+const states = new WeakMap<World, DexState>();
+
+function dexState(world: World): DexState {
+  if (world.launch.network.kind !== "mainnet") {
+    throw fail("Fixture DEX requires mainnet.");
+  }
+  let s = states.get(world);
+  if (!s) {
+    s = { orders: new Map(), seq: 0 };
+    states.set(world, s);
+  }
+  return s;
+}
+
+function walletOrders(state: DexState, walletId: string): DexOrder[] {
+  let list = state.orders.get(walletId);
+  if (!list) {
+    list = [];
+    state.orders.set(walletId, list);
+  }
+  return list;
+}
+
+function fmtAmount(n: number, maxDecimals = 6): string {
+  return n.toFixed(maxDecimals).replace(/\.?0+$/, "") || "0";
+}
+
+function nextStatus(status: DexOrder["status"]): DexOrder["status"] {
+  switch (status) {
+    case "awaitingDeposit":
+      return "pending";
+    case "pending":
+      return "swapping";
+    case "swapping":
+      return "completed";
+    default:
+      return status;
+  }
+}
+
+export function dexHandlers(send: Handlers): Handlers {
+  return {
+    dex_assets: (_, { world }): DexCatalog => {
+      dexState(world);
+      return {
+        assets: FIXTURE_ASSETS,
+        dashPriceUsd: DASH_PRICE_USD,
+        mayaGlobalHalt: false,
+        nearError: null,
+      };
+    },
+
+    dex_quote: ({ walletId, request }, { world }) => {
+      const state = dexState(world);
+      const asset = FIXTURE_ASSETS.find((a) => a.id.toUpperCase() === request.assetId.toUpperCase());
+      if (!asset) throw fail("Selected swap asset is not available.");
+      const amt = Number(request.amount);
+      if (!Number.isFinite(amt) || amt <= 0) throw fail("Enter a positive amount.");
+
+      const now = Math.floor(Date.now() / 1000);
+      const expiresAt = now + 1_800;
+
+      if (request.direction === "buy") {
+        if (!asset.supportsBuy) throw fail("Buying Dash with this asset is not supported (Maya-only asset).");
+        if (!request.dry) {
+          const err = validateDexAddress(asset.chain, request.address ?? "");
+          if (err) throw fail(err);
+        }
+        const usd = amt * asset.priceUsd;
+        const expectedDash = (usd / DASH_PRICE_USD) * 0.994;
+        const minDash = expectedDash * 0.99;
+        const depositAddr = asset.exampleAddress ?? "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+        let orderId: string | null = null;
+
+        if (!request.dry) {
+          state.seq += 1;
+          const uniqueAddr = `${depositAddr}`;
+          const id = `fixture-buy-${state.seq}`;
+          const order: DexOrder = {
+            id,
+            direction: "buy",
+            provider: "near",
+            assetId: asset.id,
+            symbol: asset.symbol,
+            chain: asset.chain,
+            fromAmount: fmtAmount(amt, 8),
+            expectedToAmount: fmtAmount(expectedDash, 6),
+            actualToAmount: null,
+            toAddress: NEAR_DASH_DEPOSIT,
+            refundAddress: request.address ?? null,
+            depositAddress: uniqueAddr,
+            depositMemo: null,
+            dashTxid: null,
+            outboundTxHash: null,
+            explorerUrl: `https://explorer.near-intents.org/transactions/${uniqueAddr}`,
+            refundReason: null,
+            status: "awaitingDeposit",
+            createdAt: now,
+            expiresAt,
+            updatedAt: now,
+          };
+          walletOrders(state, walletId).unshift(order);
+          orderId = id;
+        }
+
+        return {
+          direction: "buy",
+          provider: "near",
+          assetId: asset.id,
+          fromAmount: fmtAmount(amt, 8),
+          expectedToAmount: fmtAmount(expectedDash, 6),
+          minToAmount: fmtAmount(minDash, 6),
+          estimatedSeconds: 45,
+          feeSummary: null,
+          requiresMemo: false,
+          depositAddress: request.dry ? null : depositAddr,
+          depositMemo: null,
+          expiresAt,
+          orderId,
+        };
+      }
+
+      // Sell DASH -> external asset
+      if (!request.dry) {
+        const err = validateDexAddress(asset.chain, request.address ?? "");
+        if (err) throw fail(err);
+      }
+      const usd = amt * DASH_PRICE_USD;
+      const expectedOut = (usd / asset.priceUsd) * 0.994;
+      const minOut = expectedOut * 0.99;
+      const isMayaOnly = asset.nearAssetId === null;
+      const provider = isMayaOnly ? "maya" : "near";
+      const destAddr = request.address?.trim() || asset.exampleAddress || "";
+      const memo = isMayaOnly ? `=:${asset.id}:${destAddr}` : null;
+
+      return {
+        direction: "sell",
+        provider,
+        assetId: asset.id,
+        fromAmount: fmtAmount(amt, 8),
+        expectedToAmount: fmtAmount(expectedOut, 6),
+        minToAmount: isMayaOnly ? null : fmtAmount(minOut, 6),
+        estimatedSeconds: isMayaOnly ? 120 : 35,
+        feeSummary: isMayaOnly ? `0.02 ${asset.symbol}` : null,
+        requiresMemo: memo !== null,
+        depositAddress: request.dry ? null : isMayaOnly ? MAYA_DASH_VAULT : NEAR_DASH_DEPOSIT,
+        depositMemo: request.dry ? null : memo,
+        expiresAt,
+        orderId: null,
+      };
+    },
+
+    dex_orders: ({ walletId }, { world }) => {
+      const state = dexState(world);
+      return [...walletOrders(state, walletId)];
+    },
+
+    dex_refresh_order: ({ walletId, orderId }, { world }) => {
+      const state = dexState(world);
+      const list = walletOrders(state, walletId);
+      const order = list.find((o) => o.id === orderId);
+      if (!order) throw fail("Swap order not found for this wallet.");
+      order.status = nextStatus(order.status);
+      order.updatedAt = Math.floor(Date.now() / 1000);
+      if (order.status === "completed") {
+        order.actualToAmount = order.expectedToAmount;
+        order.outboundTxHash = "ab".repeat(32);
+      }
+      return { ...order };
+    },
+
+    dex_prepare_sell_draft: ({ walletId, depositAddress, amountDuffs }, ctx) => {
+      dexState(ctx.world);
+      const handle = send.new_tx_draft!({ walletId }, ctx);
+      send.draft_set_recipients!(
+        {
+          draft: handle,
+          recipients: [
+            {
+              address: depositAddress,
+              amount: amountDuffs,
+              subtractFeeFromAmount: false,
+              label: "Fixture DEX deposit",
+              message: null,
+            },
+          ],
+        },
+        ctx,
+      );
+      return handle;
+    },
+
+    dex_record_sell_order: ({ walletId, input }, { world }) => {
+      const state = dexState(world);
+      const now = Math.floor(Date.now() / 1000);
+      const order: DexOrder = {
+        id: input.dashTxid,
+        direction: "sell",
+        provider: input.provider,
+        assetId: input.assetId,
+        symbol: input.symbol,
+        chain: input.chain,
+        fromAmount: input.fromAmount,
+        expectedToAmount: input.expectedToAmount,
+        actualToAmount: null,
+        toAddress: input.toAddress,
+        refundAddress: null,
+        depositAddress: input.depositAddress,
+        depositMemo: input.depositMemo,
+        dashTxid: input.dashTxid,
+        outboundTxHash: null,
+        explorerUrl:
+          input.provider === "near"
+            ? `https://explorer.near-intents.org/transactions/${input.depositAddress}`
+            : `https://www.mayascan.org/tx/${input.dashTxid.toUpperCase()}`,
+        refundReason: null,
+        status: "pending",
+        createdAt: now,
+        expiresAt: input.expiresAt,
+        updatedAt: now,
+      };
+      walletOrders(state, walletId).unshift(order);
+      return order;
+    },
+
+    dex_open_explorer: ({ url }, { world }) => {
+      dexState(world);
+      if (!/^https:\/\/(explorer\.near-intents\.org|(?:www\.)?mayascan\.org)\//i.test(url)) {
+        throw fail("Explorer host is not recognized.");
+      }
+      return null;
+    },
+  };
+}

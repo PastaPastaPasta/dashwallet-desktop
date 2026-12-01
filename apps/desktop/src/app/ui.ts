@@ -31,6 +31,19 @@ export interface PayPrefill {
   username: string | null;
 }
 
+/** What Pay hands off to Dash DEX when the user enters a non-Dash crypto address and amount. */
+export interface DexPrefill {
+  direction: "sell";
+  assetId: string;
+  chain: string;
+  symbol: string;
+  address: string;
+  /** DASH amount in duffs entered on Pay. */
+  dashDuffs: number;
+  /** Optional external asset amount parsed from a payment URI (e.g. bitcoin:?amount=…). */
+  externalAmount: string | null;
+}
+
 /** What a `dashpay://user` link put in Contacts ▸ Add contact. */
 export interface ContactPrefill {
   /** Base58 identity id. */
@@ -61,6 +74,8 @@ export interface UiState {
   /** Cleared by every navigation that doesn't set it. */
   activityFilter: ActivityFilter | null;
   payPrefill: PayPrefill | null;
+  /** Pre-filled Sell swap handed off from Pay when a non-Dash crypto address was entered. */
+  dexPrefill: DexPrefill | null;
   /** Counts the links that opened Pay: each one starts a fresh form, the same link again too. */
   payLinks: number;
   contactPrefill: ContactPrefill | null;
@@ -149,6 +164,7 @@ let state: UiState = {
   route: "home",
   activityFilter: null,
   payPrefill: null,
+  dexPrefill: null,
   payLinks: 0,
   contactPrefill: null,
   payCoins: null,

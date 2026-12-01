@@ -118,7 +118,7 @@ export function ConfirmSheet({
   const watchOnlyKnown = wallets.data?.find((w) => w.walletId === walletId)?.watchOnly;
   // Read and not there, or not readable: Send stays hidden, and the sheet says why.
   const walletUnknown = watchOnlyKnown === undefined && (wallets.isError || wallets.isSuccess);
-  const giftCard = draft.giftOrderId !== undefined;
+  const giftCard = draft.giftOrderId !== undefined || draft.dexSwap === true;
   const actions = contact || giftCard ? contactConfirmActions(watchOnlyKnown) : confirmActions(unsigned, watchOnlyKnown);
   const [askAnyway, setAskAnyway] = useState(false);
   const [passphrase, setPassphrase] = useState("");

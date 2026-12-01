@@ -13,6 +13,7 @@ import { noOwner, payeeOf, pickerHits, pickerListing, searchAnnouncement, type P
 import { useFrequentContacts, usePayPicker } from "./contactQueries";
 import { SETTLE_MS } from "./form";
 import { directRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, type AddressRecipient, type FoundHit } from "./recipient";
+import type { ExternalCryptoMatch } from "../../dex/address";
 import type { PayScanModel } from "./scan";
 import type { ContactsOwner } from "../../contacts/model";
 
@@ -26,6 +27,7 @@ type Props = {
   inputRef: RefObject<HTMLInputElement | null>;
   text: string;
   address: AddressRecipient | null;
+  external?: ExternalCryptoMatch | null;
   contact: PickedPayee | null;
   found: FoundHit | null;
   disabled: boolean;
@@ -34,6 +36,7 @@ type Props = {
   onText: (text: string) => void;
   onValidation: (text: string, problem: string | null) => void;
   onAddress: (address: AddressRecipient, input: string) => void;
+  onExternal?: (match: ExternalCryptoMatch, input: string) => void;
   scanner: PayScanModel;
   onContact: (contact: PickedPayee) => void;
   onFound: (hit: FoundHit, input?: string) => void;
@@ -42,8 +45,8 @@ type Props = {
 };
 
 export function RecipientField({
-  walletId, network, owner, retryOwner, inputRef, text, address, contact, found, disabled,
-  addressError, shieldedHint, onText, onValidation, onAddress, scanner, onContact, onFound, onAddressBook, onClear,
+  walletId, network, owner, retryOwner, inputRef, text, address, external = null, contact, found, disabled,
+  addressError, shieldedHint, onText, onValidation, onAddress, onExternal, scanner, onContact, onFound, onAddressBook, onClear,
 }: Props) {
   const t = useT();
   const b = useBackend();
@@ -73,7 +76,7 @@ export function RecipientField({
 
   const parsed = parseRecipientInput(text);
   const identity = owner.kind === "identity" ? owner.identity : null;
-  const check = directRecipient(parsed) && address === null && !selectedUser && !disabled ? parsed.text : "";
+  const check = directRecipient(parsed) && address === null && external === null && !selectedUser && !disabled ? parsed.text : "";
   const checked = useDebounced(check, SETTLE_MS);
   const resolution = useQuery({
     queryKey: ["pay-recipient", walletId, network, checked] as const,
@@ -86,8 +89,9 @@ export function RecipientField({
   const resolved = check && check === checked && !resolution.isFetching && !resolution.isError ? resolution.data : null;
   useEffect(() => {
     if (resolved?.kind === "address") onAddress(resolved, check);
+    if (resolved?.kind === "externalCrypto") onExternal?.(resolved.match, check);
     if (resolved?.kind === "user") onFound(resolved.hit, check);
-  }, [resolved, check, onAddress, onFound]);
+  }, [resolved, check, onAddress, onExternal, onFound]);
 
   const addressFallback = parsed.kind === "address" && resolved?.kind === "invalid" && !selectedUser && identity !== null;
   const search = parsed.kind === "name" && !selectedUser ? parsed.text : "";
@@ -211,7 +215,7 @@ export function RecipientField({
     }} onDrop={dropImage}>
       {selectedUser ? <span id={`${id}-label`}>{title}</span> : <label htmlFor={id}>{title}</label>}
       <div className="pay-recipient-entry">
-        <div className={`pay-recipient-control${address || selectedUser ? " is-picked" : ""}`} data-testid={address || selectedUser ? "pay-recipient-chip" : undefined}>
+        <div className={`pay-recipient-control${address || external || selectedUser ? " is-picked" : ""}`} data-testid={address || external || selectedUser ? "pay-recipient-chip" : undefined}>
           {selectedUser ? (
             <span className="pay-recipient-person" aria-labelledby={`${id}-label`} data-testid="pay-payee">
               <Avatar letters={selectedUser.payee.letters} identity={selectedUser.payee.contact} />
@@ -255,7 +259,7 @@ export function RecipientField({
               onKeyDown={onKey}
             />
           )}
-          {(address || selectedUser) && (
+          {(address || external || selectedUser) && (
             <DashButton variant="plainBlue" size="small" data-testid={contact ? "pay-payee-change" : "pay-recipient-clear"} disabled={disabled} onClick={() => {
               close();
               scanner.dismiss();
