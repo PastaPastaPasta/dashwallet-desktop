@@ -470,7 +470,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `Vault::revoke_grant` | dw-vault/src/vault.rs | `revoke_grant` |
 | `Vault::scan_key` | dw-vault/src/platform.rs | excluded (vault): internal: the identity scan holds the master key inside the engine |
 | `Vault::scan_key_held` | dw-vault/src/platform.rs | excluded (vault): internal: the identity scan holds the master key inside the engine |
-| `Vault::seal_wallet_data` | dw-vault/src/vault/wallet_data.rs | `ctx_gift_card_purchase`, `ctx_gift_card_sign_in`, `ctx_gift_card_verify`, `gift_card_signup`, `gift_card_verify_email` |
+| `Vault::seal_wallet_data` | dw-vault/src/vault/wallet_data.rs | `ctx_gift_card_details`, `ctx_gift_card_purchase`, `ctx_gift_card_sign_in`, `ctx_gift_card_verify`, `gift_card_signup`, `gift_card_verify_email` |
 | `Vault::seed_derivation` | dw-vault/src/vault.rs | excluded (vault): internal: the engine reads how a stored seed was derived (strict BIP39 or Dash Core) when it restores keys |
 | `Vault::set_quick_unlock_spend_limit` | dw-vault/src/vault.rs | `set_quick_unlock_spend_limit` |
 | `Vault::set_signing_window_allowed` | dw-vault/src/vault.rs | excluded (vault): internal: the engine tells the vault the stored "ask every payment" choice |

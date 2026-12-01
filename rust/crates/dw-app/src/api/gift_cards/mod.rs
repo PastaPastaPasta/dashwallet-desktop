@@ -674,16 +674,29 @@ pub(super) async fn refuse_if_paid(session: &NetworkSession, key: [u8; 32]) -> R
 }
 
 impl GiftOrder {
+    fn known_invoice(&self) -> Result<&GiftInvoice, AppError> {
+        (self.invoice.as_ref()).ok_or_else(|| fail("The gift card invoice is unavailable."))
+    }
+
     /// The order's invoice, once a fresh read shows PiggyCards still awaits
     /// exactly that payment.
     async fn revalidate(&self, piggy: &Piggy, access: &str) -> Result<GiftInvoice, AppError> {
-        let invoice = self
-            .invoice
-            .as_ref()
-            .ok_or_else(|| fail("The gift card invoice is unavailable."))?;
+        let invoice = self.known_invoice()?;
         let data = piggy.order(&self.id, access).await?;
         data.verify_quote(invoice)?;
         Ok(invoice.clone())
+    }
+
+    /// Before relaying a payment already signed: PiggyCards still awaits it
+    /// and nothing it returns contradicts the invoice.
+    async fn still_awaited(&self, piggy: &Piggy, access: &str) -> Result<(), AppError> {
+        let invoice = self.known_invoice()?;
+        let data = piggy.order(&self.id, access).await?;
+        data.awaiting_payment()?;
+        if data.contradicts_quote(invoice) {
+            return Err(fail("The gift card invoice changed. Get a new quote before paying."));
+        }
+        Ok(())
     }
 }
 
@@ -1001,7 +1014,7 @@ commands! {
         let (order, access) = ctx.order(&order_id).await?;
         let key = order.key();
         let txid = ctx.session.invoice_payment(key).await?.ok_or_else(|| fail("No payment was recorded for this order."))?;
-        order.view.revalidate(ctx.piggy, &access).await?;
+        order.view.still_awaited(ctx.piggy, &access).await?;
         check_active(&state, &ctx.session)?;
         let txid = txid.parse().map_err(|_| fail("The recorded transaction ID is invalid."))?;
         ctx.session.resend_invoice_transaction(ctx.store.wallet(), txid, key).await?;
@@ -1137,7 +1150,7 @@ commands! {
     }
 
     /// Checks the status and fulfillment of a CTX order.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "NetworkSession::invoice_payment")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payment")]
     fn ctx_gift_card_details(state, wallet_id: String, order_id: String) -> CtxOrderDetails {
         ctx_commands::ctx_order_details(&state, &wallet_id, order_id).await
     }

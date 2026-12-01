@@ -646,16 +646,20 @@ fn a_closed_wallets_earlier_orders_wait_for_it_to_open() {
 #[tokio::test]
 async fn reopened_order_cannot_relay_when_the_provider_has_cancelled_it() {
     let order = fixture_order("fixture", "account", 0);
-    let (provider, server) = mock_piggy(vec![get(
-        "GET /dash/v1/orders/fixture HTTP/1.1",
-        r#"{"code":200,"data":{"orderId":"fixture","status":"Cancelled","payTo":"dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.12345678"}}"#,
-    )]);
+    let (provider, server) = mock_piggy(vec![
+        get(
+            "GET /dash/v1/orders/fixture HTTP/1.1",
+            r#"{"code":200,"data":{"orderId":"fixture","status":"Cancelled","payTo":"dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.12345678"}}"#,
+        ),
+        get(
+            "GET /dash/v1/orders/fixture HTTP/1.1",
+            r#"{"code":200,"data":{"orderId":"fixture","status":"Payment pending"}}"#,
+        ),
+    ]);
+    assert!(order.view.still_awaited(&provider, "fixture-token").await.is_err());
     assert!(
-        order
-            .view
-            .revalidate(&provider, "fixture-token")
-            .await
-            .is_err()
+        order.view.still_awaited(&provider, "fixture-token").await.is_ok(),
+        "a signed payment can still be relayed when PiggyCards omits payTo"
     );
     server.join().unwrap();
 }
