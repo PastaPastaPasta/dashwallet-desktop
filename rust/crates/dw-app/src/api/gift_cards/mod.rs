@@ -1608,7 +1608,7 @@ commands! {
     }
 
     /// The wallet's Bitrefill gift card orders, newest first.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payments")]
     fn bitrefill_gift_card_orders(state, wallet_id: String) -> Vec<BitrefillOrder> {
         bitrefill_commands::bitrefill_orders(&state, &wallet_id).await
     }
@@ -1620,7 +1620,7 @@ commands! {
     }
 
     /// Removes a saved Bitrefill order from this wallet.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::write_gift_card_rows")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payment")]
     fn bitrefill_gift_card_delete_order(state, wallet_id: String, order_id: String) -> () {
         bitrefill_commands::bitrefill_delete_order(&state, &wallet_id, order_id).await
     }

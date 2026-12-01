@@ -444,8 +444,12 @@ describe("an open gift card order", () => {
   it("handles 0-decimal/3-decimal currencies, rejects negative parseCents, and avoids mangling brand names or prototype keys", () => {
     expect(formatMoney(100_000, "JPY")).toMatch(/1,000/);
     expect(formatMoney(100_000, "JPY")).not.toContain(".00");
+    expect(chipMoney(100_000, "JPY")).toMatch(/1,000/);
+    expect(chipMoney(500_000, "JPY")).toMatch(/5,000/);
+    expect(chipMoney(1_000_000, "KRW")).toMatch(/10,000/);
     expect(formatPlainAmount(100_000, "JPY")).toBe("1000");
     expect(chipMoney(1_000, "KWD")).not.toContain(".0");
+    expect(chipMoney(100_000, "KWD")).toMatch(/1,000/);
     expect(formatMoneyWithCode(2500, "CHF").match(/CHF/g)).toHaveLength(1);
     expect(formatMoneyWithCode(2500, "USD")).toContain("USD");
 

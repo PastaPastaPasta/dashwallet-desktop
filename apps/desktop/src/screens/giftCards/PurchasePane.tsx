@@ -73,11 +73,7 @@ export function PurchasePane({
   const bitrefillSignedIn = bitrefillAccount?.kind === "signedIn";
   const currency = merchant.currency || "USD";
 
-  const defaultGuestEmail =
-    bitrefillAccount?.guestEmail
-    ?? (ctxAccount && ctxAccount.kind !== "signedOut" ? ctxAccount.email : null)
-    ?? (piggyAccount && piggyAccount.kind !== "signedOut" ? piggyAccount.email : null)
-    ?? "";
+  const defaultGuestEmail = bitrefillAccount?.guestEmail ?? "";
   const [guestEmail, setGuestEmail] = useState(defaultGuestEmail);
   const guestEmailTouched = useRef(false);
   useEffect(() => {

@@ -925,6 +925,7 @@ function BitrefillOrderPane({
     (details !== undefined &&
       (details.order.txid !== null || details.order.status === "processing" || details.order.status === "complete"));
   const canDelete =
+    !info.isPlaceholderData &&
     (details?.order.createdAt ?? 0) > 0 &&
     deleteOffered(
       inGraceWindow || hadRecentSend || (details !== undefined && (details.order.txid !== null || details.order.paymentUnknown)),

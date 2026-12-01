@@ -579,9 +579,10 @@ export function chipMoney(cents: number, currency = "USD"): string {
   if (code === "USD") {
     return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
   }
+  const decimals = minorUnits(code);
   const formatted = formatMoney(cents, code);
-  if (cents % 100 === 0) {
-    return formatted.replace(/[.,]0{2,3}(?=\s|$|\D*$)/, "");
+  if (decimals > 0 && cents % 100 === 0) {
+    return formatted.replace(new RegExp(`[.,]0{${decimals}}(?=\\s|$|\\D*$)`), "");
   }
   return formatted;
 }
