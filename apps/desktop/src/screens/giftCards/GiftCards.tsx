@@ -58,7 +58,7 @@ export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; netw
   }
 
   return (
-    <Page route="explore" wide>
+    <Page route="explore">
       <UnifiedGiftCards
         key={`${network.dirName}:${wallet.walletId}`}
         wallet={wallet}

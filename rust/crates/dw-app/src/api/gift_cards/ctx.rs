@@ -115,7 +115,7 @@ pub(in crate::api) struct MerchantDetails {
 }
 
 impl MerchantDetails {
-    pub fn into_ctx_merchant(&self) -> (CtxMerchant, Option<Url>) {
+    pub fn to_ctx_merchant(&self) -> (CtxMerchant, Option<Url>) {
         let raw_denoms = if !self.denominations.is_empty() {
             &self.denominations
         } else {
@@ -456,7 +456,7 @@ mod tests {
             "logoTileUrl": "https://ctx-spend.s3.us-west-2.amazonaws.com/0/abc/320"
         }"#;
         let details: MerchantDetails = serde_json::from_str(range_json).unwrap();
-        let (m, logo) = details.into_ctx_merchant();
+        let (m, logo) = details.to_ctx_merchant();
         assert_eq!(m.min, Some(500));
         assert_eq!(m.max, Some(200_000));
         assert!(!m.whole_dollars_only);
@@ -476,7 +476,7 @@ mod tests {
             "userDiscount": 50
         }"#;
         let details: MerchantDetails = serde_json::from_str(major_json).unwrap();
-        let (m, _) = details.into_ctx_merchant();
+        let (m, _) = details.to_ctx_merchant();
         assert_eq!(m.min, Some(500));
         assert_eq!(m.max, Some(50_000));
         assert!(m.whole_dollars_only);
@@ -491,7 +491,7 @@ mod tests {
             "savingsPercentage": 790
         }"#;
         let details: MerchantDetails = serde_json::from_str(fixed_json).unwrap();
-        let (m, _) = details.into_ctx_merchant();
+        let (m, _) = details.to_ctx_merchant();
         assert_eq!(m.values, vec![2500, 5000]);
         assert_eq!(m.min, None);
         assert_eq!(m.max, None);

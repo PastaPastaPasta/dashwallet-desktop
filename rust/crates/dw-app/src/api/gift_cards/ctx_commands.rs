@@ -372,7 +372,7 @@ pub(super) async fn ctx_merchants(state: &AppState) -> Result<Vec<CtxMerchant>, 
     let mut merchants = Vec::with_capacity(raw.len());
     let mut logo_sources = HashMap::new();
     for details in raw {
-        let (merchant, logo_url) = details.into_ctx_merchant();
+        let (merchant, logo_url) = details.to_ctx_merchant();
         if let Some(url) = logo_url {
             logo_sources.insert(merchant.id.clone(), url);
         }
@@ -411,7 +411,7 @@ pub(super) async fn ctx_merchant_details(
     if !details.enabled {
         return Err(fail("This CTX merchant is currently unavailable."));
     }
-    let (merchant, _) = details.into_ctx_merchant();
+    let (merchant, _) = details.to_ctx_merchant();
     Ok(merchant)
 }
 
