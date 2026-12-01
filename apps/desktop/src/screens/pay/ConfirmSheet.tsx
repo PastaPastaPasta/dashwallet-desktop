@@ -305,13 +305,23 @@ export function ConfirmSheet({
     } else {
       try {
         if (draft.giftOrderId) {
-          const { order, status } = await b.giftCardDetails(walletId, draft.giftOrderId);
           const recipient = confirmed.recipient;
-          if (status !== "awaitingPayment" || order.txid || order.expiresAt * 1000 <= Date.now()
-            || !order.invoice || isContact(recipient) || order.invoice.address !== recipient.address
-            || order.invoice.duffs !== recipient.amount) {
-            attempt.outcome({ kind: "failed", text: t("pay.error.changed") });
-            return;
+          if (draft.giftProvider === "ctx") {
+            const { order } = await b.ctxGiftCardDetails(walletId, draft.giftOrderId);
+            if (order.status !== "unpaid" || order.txid || order.expiresAt * 1000 <= Date.now()
+              || !order.invoice || isContact(recipient) || order.invoice.address !== recipient.address
+              || order.invoice.duffs !== recipient.amount) {
+              attempt.outcome({ kind: "failed", text: t("pay.error.changed") });
+              return;
+            }
+          } else {
+            const { order, status } = await b.giftCardDetails(walletId, draft.giftOrderId);
+            if (status !== "awaitingPayment" || order.txid || order.expiresAt * 1000 <= Date.now()
+              || !order.invoice || isContact(recipient) || order.invoice.address !== recipient.address
+              || order.invoice.duffs !== recipient.amount) {
+              attempt.outcome({ kind: "failed", text: t("pay.error.changed") });
+              return;
+            }
           }
         }
         if (swapQuoteRefused(draft, Date.now())) {

@@ -2,4 +2,4 @@
 import type { CtxOrderStatus } from "./CtxOrderStatus";
 import type { GiftInvoice } from "./GiftInvoice";
 
-export type CtxOrder = { id: string, merchantName: string, cents: number, status: CtxOrderStatus, invoice: GiftInvoice | null, txid: string | null, createdAt: number, };
+export type CtxOrder = { id: string, merchantName: string, cents: number | null, status: CtxOrderStatus, invoice: GiftInvoice | null, txid: string | null, paymentUnknown: boolean, createdAt: number, expiresAt: number, };

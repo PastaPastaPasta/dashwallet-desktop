@@ -20,6 +20,7 @@ use crate::error::AppError;
 const ACCOUNT: &str = "giftcards.piggy.account.";
 const PENDING: &str = "giftcards.piggy.pending";
 const ACTIVE: &str = "giftcards.piggy.active";
+const AUTO_RESUME: &str = "giftcards.piggy.auto_resume";
 const ORDER: &str = "giftcards.piggy.order.";
 const ACCOUNT_PURPOSE: &str = "giftcards.piggy.account";
 const ORDER_PURPOSE: &str = "giftcards.piggy.order";
@@ -57,6 +58,7 @@ pub(super) struct Book {
     pub accounts: Vec<Account>,
     pub pending: Option<Account>,
     pub active: Option<String>,
+    pub auto_resume: bool,
     /// Newest first.
     pub orders: Vec<Order>,
 }
@@ -84,7 +86,9 @@ pub(super) enum Change<'a> {
     Account(&'a Account),
     Pending(Option<&'a Account>),
     Active(Option<String>),
+    AutoResume(bool),
     Order(&'a Order),
+    DeleteOrder([u8; 32]),
 }
 
 pub(super) fn storage_error() -> AppError {
@@ -118,6 +122,8 @@ impl WalletStore {
                     book.pending = Some(this.open(ACCOUNT_PURPOSE, &value)?);
                 } else if key == ACTIVE {
                     book.active = Some(value);
+                } else if key == AUTO_RESUME {
+                    book.auto_resume = value == "1";
                 } else if key.starts_with(ORDER) {
                     book.orders.push(this.open(ORDER_PURPOSE, &value)?);
                 }
@@ -143,11 +149,17 @@ impl WalletStore {
                     None,
                 ),
                 Change::Active(key) => (ACTIVE.to_owned(), None, key.clone()),
+                Change::AutoResume(flag) => (
+                    AUTO_RESUME.to_owned(),
+                    None,
+                    Some(if *flag { "1" } else { "0" }.to_owned()),
+                ),
                 Change::Order(o) => (
                     format!("{ORDER}{}", hex::encode(o.key())),
                     Some((ORDER_PURPOSE, encode(o)?)),
                     None,
                 ),
+                Change::DeleteOrder(key) => (format!("{ORDER}{}", hex::encode(key)), None, None),
             });
         }
         let this = self.clone();
@@ -210,4 +222,52 @@ pub(super) async fn blocking<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(job)
         .await
         .map_err(|_| storage_error())?
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::ipc_tests::Demo;
+
+    #[test]
+    fn delete_order_removes_only_the_target_order() {
+        let demo = Demo::new();
+        demo.open();
+        demo.ok("create_vault", json!({ "passphrase": null }));
+        let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        let wallet: WalletId = created["walletId"].as_str().unwrap().parse().unwrap();
+        let state = demo.state();
+        tauri::async_runtime::block_on(async {
+            let (session, _) = state.session_and_epoch().await.unwrap();
+            let store = WalletStore::new(session, wallet);
+            let make = |id: &str, created_at: u64| Order {
+                view: GiftOrder {
+                    id: id.into(),
+                    name: format!("Card {id}"),
+                    cents: 500,
+                    expires_at: 0,
+                    invoice: None,
+                    txid: None,
+                    payment_unknown: false,
+                },
+                account: "acct-1".into(),
+                created_at,
+            };
+            let first = make("ord-1", 10);
+            let second = make("ord-2", 20);
+            store
+                .write(&[Change::Order(&first), Change::Order(&second)])
+                .await
+                .unwrap();
+            assert_eq!(store.read().await.unwrap().orders.len(), 2);
+
+            store.write(&[Change::DeleteOrder(first.key())]).await.unwrap();
+            let book = store.read().await.unwrap();
+            assert_eq!(book.orders.len(), 1);
+            assert_eq!(book.orders[0].view.id, "ord-2");
+            assert!(book.order("ord-1").is_err());
+        });
+    }
 }

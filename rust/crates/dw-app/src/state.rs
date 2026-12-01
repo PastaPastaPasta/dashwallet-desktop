@@ -974,6 +974,8 @@ struct Sends {
     prepared: HashMap<u64, Prepared>,
     /// Prepares in flight: reservation id → draft.
     reserved: HashMap<u64, u64>,
+    /// Invoice keys currently being deleted (blocks new drafts and prepares).
+    deleting_invoices: std::collections::HashSet<[u8; 32]>,
     /// The last reservation id given out.
     last_reservation: u64,
 }
@@ -1046,6 +1048,9 @@ impl SendHandles {
                 "the network closed while the draft was made",
             ));
         }
+        if invoice.is_some_and(|key| s.deleting_invoices.contains(&key)) {
+            return Err(AppError::invalid_argument("This order is being deleted."));
+        }
         let open = s.drafts.len();
         let id = s.next_id(open)?;
         s.drafts.insert(id, DraftHandle { draft, invoice });
@@ -1074,6 +1079,35 @@ impl SendHandles {
             .drafts
             .values()
             .any(|handle| handle.invoice.as_ref() == Some(invoice))
+    }
+
+    /// Reserves deletion of `invoice` unless a bound draft is prepared,
+    /// preparing, or already being deleted. Dropping the guard without calling
+    /// [`InvoiceDeletion::commit`] leaves existing idle drafts intact.
+    pub(crate) fn reserve_invoice_deletion(
+        &self,
+        invoice: [u8; 32],
+    ) -> Option<InvoiceDeletion<'_>> {
+        let mut s = self.lock();
+        if s.deleting_invoices.contains(&invoice) {
+            return None;
+        }
+        let matching: Vec<u64> = s
+            .drafts
+            .iter()
+            .filter_map(|(&id, handle)| (handle.invoice == Some(invoice)).then_some(id))
+            .collect();
+        let busy = s.prepared.values().any(|p| matching.contains(&p.draft))
+            || s.reserved.values().any(|d| matching.contains(d));
+        if busy {
+            return None;
+        }
+        s.deleting_invoices.insert(invoice);
+        Some(InvoiceDeletion {
+            handles: self,
+            invoice,
+            committed: false,
+        })
     }
 
     pub(crate) fn for_payment(
@@ -1109,15 +1143,21 @@ impl SendHandles {
     pub fn reserve_prepared(&self, draft: u64) -> Result<PreparedSlot<'_>, AppError> {
         let reserved = {
             let mut s = self.lock();
-            if !s.drafts.contains_key(&draft) {
-                Err(unknown(draft))
-            } else {
-                full(s.prepared.len() + s.reserved.len()).map(|()| {
+            match s.drafts.get(&draft) {
+                None => Err(unknown(draft)),
+                Some(handle)
+                    if handle
+                        .invoice
+                        .is_some_and(|key| s.deleting_invoices.contains(&key)) =>
+                {
+                    Err(AppError::invalid_argument("This order is being deleted."))
+                }
+                Some(_) => full(s.prepared.len() + s.reserved.len()).map(|()| {
                     s.last_reservation += 1;
                     let id = s.last_reservation;
                     s.reserved.insert(id, draft);
                     id
-                })
+                }),
             }
         };
         #[cfg(test)]
@@ -1184,6 +1224,31 @@ impl SendHandles {
         s.drafts.clear();
         s.prepared.clear();
         s.reserved.clear();
+        s.deleting_invoices.clear();
+    }
+}
+
+pub(crate) struct InvoiceDeletion<'a> {
+    handles: &'a SendHandles,
+    invoice: [u8; 32],
+    committed: bool,
+}
+
+impl InvoiceDeletion<'_> {
+    pub(crate) fn commit(mut self) {
+        let mut s = self.handles.lock();
+        s.deleting_invoices.remove(&self.invoice);
+        s.drafts
+            .retain(|_, handle| handle.invoice != Some(self.invoice));
+        self.committed = true;
+    }
+}
+
+impl Drop for InvoiceDeletion<'_> {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.handles.lock().deleting_invoices.remove(&self.invoice);
+        }
     }
 }
 

@@ -38,6 +38,7 @@ export interface DraftSpec {
 
 export interface DraftApi {
   giftOrderId?: string;
+  giftProvider?: "piggy" | "ctx";
   /** True for Dash DEX sell swaps (hides Create Unsigned PSBT on ConfirmSheet). */
   dexSwap?: boolean;
   /** The DEX quote's expiry (UNIX seconds); ConfirmSheet refuses once it has passed. */
@@ -190,5 +191,5 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
     if (locked) void close();
   }, [close, locked]);
 
-  return { giftOrderId, estimate, prepare, createUnsigned, broadcast, abandon, close };
+  return { giftOrderId, giftProvider, estimate, prepare, createUnsigned, broadcast, abandon, close };
 }
