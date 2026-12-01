@@ -76,9 +76,11 @@ Renderer files the Rust tests read, and the tests that read them:
 
 A new Rust test that reads a renderer path adds it to `read_by_rust` in the `changes` job and to this table.
 
-`ui-playwright` runs on a pull request only when `FUNDS_FULL_SUITE` (the `changes` job's env in `ci.yml`) is
+`ui-playwright` runs on a pull request that changes a stylesheet (`apps/desktop/src/styles/`) or a visual
+baseline (`apps/desktop/e2e/*-snapshots/`), whatever `FUNDS_FULL_SUITE` says: these move layout on every
+screen. Otherwise it runs only when `FUNDS_FULL_SUITE` (the `changes` job's env in `ci.yml`) is
 `"true"` and a funds path changed: any `.rs` or `.swift` file, `rust/`, `Sources/`, `Tests/`,
-`Package.swift`/`.resolved`, any renderer file but i18n catalogs and stylesheets, or a path whose lower-cased
+`Package.swift`/`.resolved`, any renderer file but i18n catalogs, or a path whose lower-cased
 name contains a funds word (`send`, `sign`, `psbt`, `coin`, `fee`, `key`, `seed`, `phrase`, `wallet`, `lock`,
 `pay`, `tx` and the others listed there). Such a pull request then runs all four required jobs. **Restore full
 per-PR CI on funds paths before RC (11-30) / 1.0** by setting it to `"true"`.
