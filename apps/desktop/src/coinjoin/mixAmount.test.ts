@@ -73,6 +73,13 @@ describe("mix an amount: the bounds said plainly before the move starts", () => 
     expect(mixAmountCheck(COIN, 5 * COIN, running, settings(2), LIMITS, fmt)).toMatchObject({ ok: { targetDash: 3, coverDuffs: 3 * COIN } });
   });
 
+  it("counts plain funds already earmarked by a running target", () => {
+    const running = status({ state: "mixing", mixingBalance: 10 * COIN, mixableUnfinished: 2 * COIN });
+    running.balances.poolBalance = 2 * COIN;
+    running.balances.mixedBalance = 0;
+    expect(mixAmountCheck(3 * COIN, 12 * COIN, running, settings(10), LIMITS, fmt)).toMatchObject({ ok: { targetDash: 13, coverDuffs: 13 * COIN } });
+  });
+
   it("counts only fully mixed and mixable unfinished balances in the cover", () => {
     expect(mixAmountCheck(COIN, 10 * COIN, status({ fullyMixed: 2 * COIN, mixingBalance: 5 * COIN, mixableUnfinished: 3 * COIN }), settings(), LIMITS, fmt)).toMatchObject({
       ok: { targetDash: 6, coverDuffs: 6 * COIN },

@@ -53,10 +53,12 @@ export function mixAmountCheck(
   if (amountDuffs > coreDuffs) return { text: t("coinjoin.mixAmount.aboveCore", { amount: fmt(coreDuffs) }) };
   if (amountDuffs < limits.minMixingBalance) return { text: t("coinjoin.mixAmount.belowMinimum", { amount: fmt(limits.minMixingBalance) }) };
   const stock = status.balances.fullyMixed + status.balances.mixableUnfinished;
-  const coverDuffs = stock + amountDuffs;
+  const poolRest = Math.max(0, status.balances.poolBalance - status.balances.mixedBalance);
+  const plainEarmark = status.state === "mixing" ? Math.max(0, status.balances.mixingBalance - poolRest) : 0;
+  const coverDuffs = stock + plainEarmark + amountDuffs;
   const coverDash = Math.ceil(coverDuffs / DUFFS_PER_DASH);
   if (coverDash > limits.maxAmountDash) {
-    const most = limits.maxAmountDash * DUFFS_PER_DASH - stock;
+    const most = limits.maxAmountDash * DUFFS_PER_DASH - stock - plainEarmark;
     return { text: t("coinjoin.mixAmount.aboveMaximum", { amount: fmt(Math.max(0, most)) }) };
   }
   const fitted = Math.max(limits.minAmountDash, coverDash);
