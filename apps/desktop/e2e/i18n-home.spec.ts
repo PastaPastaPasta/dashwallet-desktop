@@ -60,7 +60,7 @@ export const STATES: Record<string, State> = {
   "mixed-and-mixing": {
     scenario: "coinjoin-mixing",
     roots: BAND,
-    go: (page) => expect(page.getByTestId("breakdown-mixed").locator(".breakdown-subtitle")).not.toBeEmpty(),
+    go: (page) => expect(page.getByTestId("breakdown-mixing").locator(".breakdown-amount")).not.toBeEmpty(),
   },
   "core-only": { scenario: "pools-absent", roots: BAND, go: (page) => expect(page.getByTestId("breakdown-core").locator(".breakdown-subtitle")).toContainText("0.20") },
   "core-held": {
