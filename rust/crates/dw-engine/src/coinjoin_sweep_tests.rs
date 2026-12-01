@@ -3142,3 +3142,41 @@ fn a_retired_chunks_restore_hold_leaves_memory_with_its_rows() {
     );
     assert!(!in_memory(), "and its hold in memory");
 }
+
+/// Mix an amount: the shared target does not change while another wallet
+/// mixes or is stopping (a session still open), whatever the renderer read
+/// before. An unchanged
+/// target, or this wallet's own mixing, lets it through.
+#[test]
+fn a_mix_amount_target_waits_for_other_wallets_mixing() {
+    let f = fixture(false);
+    let s = &f.session;
+    let target = || s.coinjoin_settings().unwrap().target_amount_dash;
+    let before = target();
+    let set = |dash| f.engine.block_on(s.set_mixing_target(f.wallet, dash));
+    let refused = |r: Result<(), EngineError>| {
+        assert!(
+            matches!(r, Err(EngineError::CoinJoin(CoinJoinFailure::MixingActive))),
+            "{r:?}"
+        );
+    };
+    let other = crate::WalletId([0x5a; 32]);
+    s.coinjoin.set_mixing_for_test(other, true);
+    refused(set(before + 5));
+    assert_eq!(target(), before);
+    set(before).unwrap();
+
+    s.coinjoin.set_mixing_for_test(other, false);
+    s.coinjoin.mixers().get_mut(&other).unwrap().stopping = true;
+    refused(set(before + 5));
+    s.coinjoin.mixers().get_mut(&other).unwrap().stopping = false;
+    s.coinjoin.set_open_session_for_test(other, true);
+    refused(set(before + 5));
+    assert_eq!(target(), before);
+
+    s.coinjoin.set_open_session_for_test(other, false);
+    s.coinjoin.set_mixing_for_test(f.wallet, true);
+    set(before + 5).unwrap();
+    assert_eq!(target(), before + 5);
+    s.coinjoin.set_mixing_for_test(f.wallet, false);
+}

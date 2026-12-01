@@ -50,7 +50,7 @@ import {
   type TransferModel,
   unsupportedText,
 } from "../transfer/model";
-import { MIX_AMOUNT_COPY } from "../coinjoin/mixAmount";
+import { MIX_AMOUNT_COPY, mixCore } from "../coinjoin/mixAmount";
 import { useCoinJoinStatus, useMixingAction } from "../coinjoin/queries";
 import { moveMixedFor, moveShieldWait, returnToCoreFor } from "../coinjoin/move";
 import { MixAmountForm } from "./coinjoin/MixAmountForm";
@@ -83,6 +83,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
     coreCoins: coins.isError ? undefined : (coins.data?.filter((c) => !c.reserved && (!c.userLocked || (c.confirmations === 0 && !c.instantLocked && c.excluded === null))).reduce((n, c) => n + c.amount, 0) ?? null),
     coreCoinRows: coinRows,
     coreBalance: split?.core,
+    mixCore: rescanHold ? 0 : mixCore(balance, coinjoin, spendable.data),
     mixed: typeof split?.mixed === "number" ? {
       // Home's Mixed figure; the move takes the whole CoinJoin account (`movable`), said beside it.
       duffs: split.mixed,
@@ -599,7 +600,7 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
       ) : route === "platformToShielded" ? (
         <CompoundForm t={t} pools={pools} why={why} network={network} walletId={walletId} status={status} />
       ) : route === "coreToMixing" ? (
-        <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.coreBalance ?? pools.core} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={() => t.close()} onCancel={() => t.close()} />
+        <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.mixCore ?? null} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={() => t.close()} onCancel={() => t.close()} />
       ) : route ? (
         <AmountForm key={route} t={t} route={route} pools={pools} why={why} network={network} walletId={walletId} status={status} />
       ) : null}

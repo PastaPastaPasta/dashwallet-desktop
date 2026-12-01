@@ -365,6 +365,7 @@ export function useMax(
   othersPending = false,
   recipientRevision = "",
   acceptResult: () => boolean = () => true,
+  offer: (max: number) => number = (max) => max,
 ) {
   const b = useBackend();
   const [error, setError] = useState<string | null>(null);
@@ -381,7 +382,7 @@ export function useMax(
     if (!fee || othersPending) return;
     const asked = others.current;
     try {
-      const max = await b.maxSpendable(walletId, coinSource(advanced), fee);
+      const max = offer(await b.maxSpendable(walletId, coinSource(advanced), fee));
       // With added recipients, Max is what is left once they are paid.
       if (recipientRevision === revision.current && asked === others.current && accept.current()) set(shown.full(Math.max(0, max - asked)));
     } catch (e) {

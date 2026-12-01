@@ -3,7 +3,7 @@ import type { ContactPayQuoteInfo } from "../../api/generated/ContactPayQuoteInf
 import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { fakeVault } from "../../tools/testApi";
 import type { PlatformActivity } from "../../api/generated/PlatformActivity";
-import { chosenReason, ContactPayFlow, coreRowDuffs, fromErrorText, fromRows, liveSources, outcomeText, totalText, type FromInputs } from "./fromBalance";
+import { chosenReason, ContactPayFlow, coreRowDuffs, fromErrorText, fromRows, liveSources, outcomeText, plainOffer, totalText, type FromInputs } from "./fromBalance";
 
 const amount = (d: number) => `${d / 1e8} tDASH`;
 const credits = (c: string) => amount(Number(BigInt(c) / 1000n));
@@ -245,5 +245,22 @@ describe("the confirm's total", () => {
     const quote = { ...QUOTE, credits: "10000000000", feeCredits: "2000000" };
     const shown = (c: string) => `${c} cr`;
     expect(totalText(quote, "Bob", shown)).toBe(`About ${String(10_000_000_000n + 2_000_000n)} cr leaves your Platform balance: 10000000000 cr to Bob and about 2000000 cr in Platform fees.`);
+  });
+});
+
+describe("what Pay offers from any coins", () => {
+  const COIN = 100_000_000;
+  it("while the mixer runs, offers no more than the Dash wallet row, which leaves out the funds set aside for mixing", () => {
+    expect(plainOffer(10 * COIN, "any", 6 * COIN, "mixing")).toBe(6 * COIN);
+    expect(plainOffer(10 * COIN, "any", 6 * COIN, "stopping")).toBe(6 * COIN);
+    expect(plainOffer(5 * COIN, "any", 6 * COIN, "mixing")).toBe(5 * COIN);
+  });
+
+  it("offers what the coins can pay while the mixer is off, for hand-picked coins, or before the row is read", () => {
+    expect(plainOffer(10 * COIN, "any", 6 * COIN, "idle")).toBe(10 * COIN);
+    expect(plainOffer(10 * COIN, "any", 6 * COIN, undefined)).toBe(10 * COIN);
+    expect(plainOffer(10 * COIN, "selected", 6 * COIN, "mixing")).toBe(10 * COIN);
+    expect(plainOffer(10 * COIN, "any", undefined, "mixing")).toBe(10 * COIN);
+    expect(plainOffer(undefined, "any", 6 * COIN, "mixing")).toBeUndefined();
   });
 });

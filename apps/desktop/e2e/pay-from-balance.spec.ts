@@ -269,5 +269,5 @@ test("PAY-FROM an address payment uses the Mixed source", async ({ page }) => {
   await expect(page.getByTestId("pay-amount")).toHaveValue("0.20000200");
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
   await page.getByTestId("pay-from-core").getByRole("radio").check();
-  await expect(page.getByTestId("pay-address-form")).toContainText("Available: 29.89697987");
+  await expect(page.getByTestId("pay-address-form")).toContainText("Available: 0.00000000");
 });
