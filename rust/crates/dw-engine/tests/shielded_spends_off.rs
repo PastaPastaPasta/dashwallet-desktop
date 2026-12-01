@@ -1,6 +1,8 @@
 //! The shipped engine spends from Shielded on mainnet and testnet. Devnet and
 //! regtest remain disabled. This is built as the app links it, without the
-//! test-only switch override.
+//! test-only switch override. On mainnet the separately gated routes,
+//! Shielded to a Platform address and a Shielded-funded registration, stay
+//! off.
 
 use std::sync::Arc;
 
@@ -76,9 +78,39 @@ fn shielded_spends_are_on_for_mainnet_and_testnet() {
         assert_eq!(info.spends_available, on, "{network:?}: sync read");
         let status = engine.block_on(dp.shielded_status()).unwrap();
         assert_eq!(status.spends_available, on, "{network:?}: status");
+        let req = || RegistrationRequest {
+            label: "spendsoff2".into(),
+            temporary_label: None,
+            funding: RegistrationFunding::Shielded { denomination: 0 },
+            initial_profile: None,
+        };
+        let refuses_registration = |code: &str| {
+            let registration = [
+                engine.block_on(dp.registration_quote(req())).map(drop),
+                engine
+                    .block_on(dp.start_registration(req(), "no-grant".into()))
+                    .map(drop),
+            ];
+            for refused in registration {
+                assert_eq!(
+                    refused.unwrap_err().code(),
+                    code,
+                    "{network:?}: no Shielded registration"
+                );
+            }
+        };
         if on {
             let address = engine.block_on(dp.shielded_receive_address());
             assert!(address.is_ok(), "{network:?}: receive address");
+            if matches!(network, DashNetwork::Mainnet) {
+                let to_platform = engine.block_on(dp.unshield_to_platform_quote(1, None));
+                assert_eq!(
+                    to_platform.unwrap_err().code(),
+                    "platform.feature_off",
+                    "mainnet: no Shielded to Platform"
+                );
+                refuses_registration("platform.feature_off");
+            }
             engine.block_on(engine.close_network(network)).unwrap();
             continue;
         }
@@ -99,29 +131,7 @@ fn shielded_spends_are_on_for_mainnet_and_testnet() {
                 "{network:?}: no quote"
             );
         }
-        let req = || RegistrationRequest {
-            label: "spendsoff2".into(),
-            temporary_label: None,
-            funding: RegistrationFunding::Shielded { denomination: 0 },
-            initial_profile: None,
-        };
-        let registration = [
-            engine.block_on(dp.registration_quote(req())).map(drop),
-            engine
-                .block_on(dp.start_registration(req(), "no-grant".into()))
-                .map(drop),
-        ];
-        let code = match network {
-            DashNetwork::Mainnet => "platform.feature_off",
-            _ => "platform.unavailable",
-        };
-        for refused in registration {
-            assert_eq!(
-                refused.unwrap_err().code(),
-                code,
-                "{network:?}: no Shielded registration"
-            );
-        }
+        refuses_registration("platform.unavailable");
         engine.block_on(engine.close_network(network)).unwrap();
     }
 }

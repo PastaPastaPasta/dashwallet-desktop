@@ -36,7 +36,7 @@ use crate::{DashNetwork, NetworkSession, WalletId};
 pub(crate) const FEATURE: &str = "shielded_contact_payment";
 
 /// The contact payout's mainnet feature gate. The separate Shielded spend
-/// build gate also refuses payouts outside testnet.
+/// build gate also refuses payouts on regtest and devnet.
 pub(crate) fn enabled_on(network: &DashNetwork) -> bool {
     *network != DashNetwork::Mainnet
 }
@@ -283,9 +283,6 @@ impl NetworkSession {
         let settled = (self.leases)
             .settle_shielded_artifact(wallet, st_hash, unsent, None, false)
             .await;
-        if matches!(&settled, Ok(dw_appdb::dispatch::ArtifactSettled::Settled)) {
-            super::shielded_pool::clear_dispatch_activity(self, wallet, st_hash).await;
-        }
         if let Err(e) = settled {
             tracing::warn!(wallet_id = %wallet, error = %e, "a refused payout spend's artifact was not settled");
         }

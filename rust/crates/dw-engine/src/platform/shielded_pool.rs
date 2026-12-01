@@ -3343,7 +3343,6 @@ async fn release_orphaned_dispatches(
             .await
         {
             Ok(ArtifactSettled::Settled) => {
-                clear_dispatch_activity(session, c.wallet, c.st_hash).await;
                 released.insert(c.wallet.0);
             }
             Ok(ArtifactSettled::Absent | ArtifactSettled::Unclassified) => {}
@@ -3504,9 +3503,6 @@ impl EngineDispatch {
                 false,
             )
             .await;
-        if matches!(settled, Ok(ArtifactSettled::Settled)) {
-            clear_dispatch_activity(session, wallet, st_hash).await;
-        }
         if !matches!(settled, Ok(ArtifactSettled::Settled)) {
             tracing::error!(
                 wallet_id = %wallet,
@@ -5051,7 +5047,9 @@ pub(crate) async fn settle_outcomes(
             .settle_shielded_artifact(wallet, st_hash, status, disposition, false)
             .await;
         match settled {
-            Ok(dw_appdb::dispatch::ArtifactSettled::Settled) => {
+            Ok(dw_appdb::dispatch::ArtifactSettled::Settled)
+                if status == ArtifactStatus::Executed =>
+            {
                 clear_dispatch_activity(session, wallet, st_hash).await;
             }
             Err(e) => tracing::warn!(
@@ -5354,7 +5352,7 @@ pub(super) fn dispatch_activity_key(st_hash: [u8; 32]) -> String {
     format!("shielded_dispatch_activity/{}", hex::encode(st_hash))
 }
 
-pub(super) async fn record_dispatch_activity(
+async fn record_dispatch_activity(
     session: &NetworkSession,
     wallet: WalletId,
     st_hash: [u8; 32],
@@ -5373,9 +5371,10 @@ pub(super) async fn record_dispatch_activity(
         .map_err(|e| format!("the shielded activity could not be recorded: {e}"))
 }
 
-/// The settings row is a crash-recovery staging record. Once the dispatch
-/// journal has settled the artifact, the Activity row in shielded storage is
-/// the durable display record and this app.sqlite entry is removed.
+/// Removes the staging record of `st_hash`. The library keeps Activity rows in
+/// memory only, so a dispatched spend's pending or failed row is rebuilt from
+/// this record after each restart ([`keep_dispatched_row`]); an executed one
+/// never is. Called once the journal settles the spend executed.
 pub(super) async fn clear_dispatch_activity(
     session: &NetworkSession,
     wallet: WalletId,
