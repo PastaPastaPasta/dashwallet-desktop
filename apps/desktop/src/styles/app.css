@@ -5623,6 +5623,27 @@ button.bell-row-open:focus-visible {
   margin-top: calc(-1 * var(--dw-space-s));
 }
 
+.pay-external-banner {
+  display: grid;
+  gap: var(--dw-space-s);
+  margin-top: var(--dw-space-m);
+  padding: var(--dw-space-m) var(--dw-space-l);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-accent-tint);
+  border: 1px solid var(--dw-role-accent-tint-strong);
+}
+
+.pay-external-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--dw-space-s);
+}
+
+.pay-external-banner p {
+  margin: 0;
+}
+
 /* ------------------------------------------------------------------ Protocol advisory */
 
 .protocol-advisory-banner {

@@ -81,7 +81,7 @@ test("the sidebar opens the DASHPAY sections in order, Explore hidden, Settings 
   await expect(page.getByTestId("sidebar-home")).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("page-explore")).toHaveCount(0);
   const ids = await page.getByTestId("sidebar").locator("button").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
-  expect(ids).toEqual(["sidebar-home", "sidebar-pay", "sidebar-receive", "sidebar-contacts", "sidebar-activity", "sidebar-coinJoin", "sidebar-marketplace", "sidebar-settings"]);
+  expect(ids).toEqual(["sidebar-home", "sidebar-pay", "sidebar-receive", "sidebar-swap", "sidebar-contacts", "sidebar-activity", "sidebar-coinJoin", "sidebar-marketplace", "sidebar-settings"]);
   for (const id of ids) {
     await page.getByTestId(id!).click();
     await expect(page.getByTestId(id!)).toHaveAttribute("aria-current", "page");

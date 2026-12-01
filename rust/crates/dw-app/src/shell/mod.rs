@@ -86,6 +86,7 @@ pub enum Route {
     Contacts,
     Activity,
     CoinJoin,
+    Swap,
     Explore,
     Marketplace,
     /// Masternodes ▸ Governance (MG-09); My masternodes comes with MG-10.

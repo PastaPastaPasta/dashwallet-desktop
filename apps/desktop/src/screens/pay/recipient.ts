@@ -3,14 +3,16 @@ import type { ContactList } from "../../api/generated/ContactList";
 import type { PaymentUri } from "../../api/generated/PaymentUri";
 import type { UserHit } from "../../api/generated/UserHit";
 import { linkProblem } from "../../app/shellBridge";
+import { detectExternalCrypto, type ExternalCryptoMatch } from "../../dex/address";
 import { t } from "../../i18n";
+import type { ContactsOwner } from "../../contacts/model";
 import { pickerGroups, pickerHits, type PickerGroup, type PickerRow } from "./contact";
 import { addressProblem } from "./model";
 
 export type RecipientApi = Pick<Backend, "classifyAddress" | "routeLink" | "dashpayVerifyScanned">;
 
 export type RecipientInput = {
-  kind: "empty" | "name" | "address" | "paymentLink" | "userLink" | "invalidLink";
+  kind: "empty" | "name" | "address" | "paymentLink" | "userLink" | "externalLink" | "invalidLink";
   text: string;
 };
 
@@ -20,30 +22,46 @@ export type AddressRecipient = PaymentUri & {
   username: string | null;
 };
 
+export type ExternalCryptoRecipient = {
+  kind: "externalCrypto";
+  match: ExternalCryptoMatch;
+};
+
 export type FoundHit = Omit<UserHit, "avatarUrl" | "username"> & { username: string | null };
 
 export type RecipientSuggestion = { kind: "contact"; payee: PickerRow; group: PickerGroup["id"] } | { kind: "user"; hit: FoundHit };
-export type ResolvedInput = AddressRecipient | { kind: "user"; hit: FoundHit } | { kind: "invalid"; error: string };
+export type ResolvedInput = AddressRecipient | ExternalCryptoRecipient | { kind: "user"; hit: FoundHit } | { kind: "invalid"; error: string };
 
 export function parseRecipientInput(value: string): RecipientInput {
   const text = value.trim();
   if (!text) return { kind: "empty", text };
   if (/^dashpay:\/\/user\?/i.test(text)) return { kind: "userLink", text };
   if (/^(?:dash:|pay:|dashwallet:\/\/pay=)/i.test(text)) return { kind: "paymentLink", text };
-  if (/^[a-z][a-z0-9+.-]*:/i.test(text)) return { kind: "invalidLink", text };
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text)) {
+    return detectExternalCrypto(text) ? { kind: "externalLink", text } : { kind: "invalidLink", text };
+  }
 
   // Long address-like strings go through the engine's address classifier, including a bad
   // checksum or prefix. Short usernames and names (with spaces) go to Contacts first.
   if (/^[a-z0-9]{25,}$/i.test(text)) return { kind: "address", text };
+  // External crypto formats with punctuation (e.g. `alice.near`, TON `EQ…_…`).
+  if (detectExternalCrypto(text)) return { kind: "externalLink", text };
   return { kind: "name", text };
 }
 
 export const directRecipient = ({ kind }: RecipientInput) => kind !== "empty" && kind !== "name";
 
-export async function resolveRecipient(api: RecipientApi, walletId: string, network: string, input: RecipientInput): Promise<ResolvedInput> {
+// A DashPay identity ID has a bare Solana key's shape, so only a wallet known to have no identity reads one as Solana.
+export const bareSolanaAllowed = (owner: ContactsOwner) => owner.kind === "join";
+
+export async function resolveRecipient(api: RecipientApi, walletId: string, network: string, input: RecipientInput, bareSolana = false): Promise<ResolvedInput> {
   const { text, kind } = input;
   const invalid = (error = t("pay.error.invalidAddress")): ResolvedInput => ({ kind: "invalid", error });
   if (kind === "invalidLink" || kind === "empty" || kind === "name") return invalid();
+  if (kind === "externalLink") {
+    const match = detectExternalCrypto(text);
+    return match ? { kind: "externalCrypto", match } : invalid();
+  }
   if (kind === "userLink") {
     const hit = await api.dashpayVerifyScanned(walletId, text);
     return { kind: "user", hit };
@@ -56,7 +74,13 @@ export async function resolveRecipient(api: RecipientApi, walletId: string, netw
     ({ uri, username } = link);
   }
   const classified = await api.classifyAddress(network, uri.address);
-  if (classified.kind === "invalid") return invalid(addressProblem(classified) ?? undefined);
+  if (classified.kind === "invalid") {
+    if (kind === "address") {
+      const match = detectExternalCrypto(uri.address);
+      if (match && (bareSolana || match.chain !== "SOL")) return { kind: "externalCrypto", match };
+    }
+    return invalid(addressProblem(classified) ?? undefined);
+  }
   return { kind: "address", ...uri, route: classified.kind, username };
 }
 

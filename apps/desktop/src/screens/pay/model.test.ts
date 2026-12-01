@@ -380,6 +380,16 @@ describe("the confirm sheet's promise (U-03 D2)", () => {
     // A change output to the payee's address does not count as paying it.
     expect(keepsPromise(confirmed, summary({ outputs: [{ ...outputs[0], amount: 25_000_000 }, { ...outputs[1], address: PAYEE, amount: 25_000_000 }] }))).toBe(false);
   });
+
+  it("allows exactly one zero-value OP_RETURN memo output only when hasSwapMemo is set", () => {
+    const outputs = summary().outputs;
+    const opReturn = { address: null, amount: 0, isChange: false, label: null, isMine: false };
+    const withMemo = summary({ outputs: [outputs[0], opReturn, outputs[1]] });
+    expect(keepsPromise(confirmed, withMemo)).toBe(false);
+    expect(keepsPromise({ ...confirmed, hasSwapMemo: true }, withMemo)).toBe(true);
+    expect(keepsPromise({ ...confirmed, hasSwapMemo: true }, summary())).toBe(false);
+    expect(keepsPromise({ ...confirmed, hasSwapMemo: true }, summary({ outputs: [outputs[0], opReturn, opReturn, outputs[1]] }))).toBe(false);
+  });
 });
 
 describe("Create Unsigned keeps the sheet's promise (U-05 D37)", () => {

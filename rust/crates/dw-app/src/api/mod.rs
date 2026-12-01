@@ -70,6 +70,7 @@ domains!(
     masternodes,
     rates,
     gift_cards,
+    dex,
     updates,
     selftest,
 );

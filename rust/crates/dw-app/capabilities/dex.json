@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "dex",
+  "description": "Dash DEX quotes, assets, order tracking and swap deposits via NEAR Intents and Maya Protocol.",
+  "windows": ["main"],
+  "local": true,
+  "permissions": [
+    "allow-dex-assets",
+    "allow-dex-quote",
+    "allow-dex-orders",
+    "allow-dex-refresh-order",
+    "allow-dex-prepare-sell-draft",
+    "allow-dex-record-sell-order",
+    "allow-dex-open-explorer"
+  ]
+}
