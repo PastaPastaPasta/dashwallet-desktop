@@ -419,16 +419,16 @@ test("Bitrefill OAuth sign-in removes guest email prompt and merges with CTX in 
   await page.getByTestId("gift-amount-5000").click();
   await expect(page.getByTestId("gift-provider-note")).toHaveAttribute("data-provider", "ctx");
 
-  // Sign in with Bitrefill via Accounts modal — Steam USA no longer asks for guest email.
-  await page.getByTestId("gift-accounts-toggle").click();
-  await page.getByTestId("bitrefill-sign-in").click();
-  await expect(page.getByTestId("bitrefill-sign-out")).toBeVisible();
-  await page.getByTestId("gift-accounts-drawer").getByRole("button", { name: "Close" }).click();
-  await expect(page.getByTestId("gift-accounts-drawer")).toHaveCount(0);
-
+  // Sign in with Bitrefill in one click directly from the purchase pane — guest email prompt disappears immediately.
   await page.getByTestId("gift-merchant-steam").click();
   await page.getByTestId("gift-mode-fixed").click();
   await page.getByTestId("gift-amount-2000").click();
+  await expect(page.getByTestId("bitrefill-guest-email")).toBeVisible();
+  await page.getByTestId("bitrefill-inline-signin").click();
   await expect(page.getByTestId("bitrefill-guest-email")).toHaveCount(0);
   await expect(page.getByTestId("gift-quote-submit")).toBeEnabled();
+
+  // Accounts modal also reflects the signed-in Bitrefill state.
+  await page.getByTestId("gift-accounts-toggle").click();
+  await expect(page.getByTestId("bitrefill-sign-out")).toBeVisible();
 });

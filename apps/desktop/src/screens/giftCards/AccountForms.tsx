@@ -348,17 +348,7 @@ export function CtxAccountPanel({
   );
 }
 
-export function BitrefillAccountPanel({
-  walletId,
-  status,
-  compact = false,
-  onSignedIn,
-}: {
-  walletId: string;
-  status: BitrefillAccount;
-  compact?: boolean;
-  onSignedIn?: () => void;
-}) {
+export function useBitrefillAuth(walletId: string, onSignedIn?: () => void) {
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
@@ -411,6 +401,23 @@ export function BitrefillAccountPanel({
       setBusy(false);
     }
   };
+
+  return { signingIn, busy, error, startSignIn, cancelSignIn, signOut };
+}
+
+export function BitrefillAccountPanel({
+  walletId,
+  status,
+  compact = false,
+  onSignedIn,
+}: {
+  walletId: string;
+  status: BitrefillAccount;
+  compact?: boolean;
+  onSignedIn?: () => void;
+}) {
+  const t = useT();
+  const { signingIn, busy, error, startSignIn, cancelSignIn, signOut } = useBitrefillAuth(walletId, onSignedIn);
 
   const wrapperClass = compact ? "gift-inline-auth" : "card-l1 gift-panel";
 

@@ -47,6 +47,19 @@
   gap: var(--dw-space-xs);
 }
 
+.gift-inline-signin-btn {
+  align-self: flex-start;
+  padding-inline: 0;
+}
+
+.gift-inline-signin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-s);
+  flex-wrap: wrap;
+}
+
 .gift-summary-row.is-fee dd {
   color: var(--dw-role-warning, var(--dw-role-text-secondary));
 }

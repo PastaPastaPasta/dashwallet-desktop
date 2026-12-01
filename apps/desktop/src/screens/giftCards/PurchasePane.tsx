@@ -14,7 +14,7 @@ import { DashButton } from "../../components/basics";
 import { LoadingState } from "../../components/history";
 import { useT } from "../../i18n";
 import { FormField } from "../pay/form";
-import { BitrefillAccountPanel, CtxAccountPanel, PiggyAccountPanel } from "./AccountForms";
+import { CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
 import { MerchantLogo } from "./MerchantLogo";
 import {
   chipMoney,
@@ -192,6 +192,7 @@ export function PurchasePane({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
+  const bitrefillAuth = useBitrefillAuth(wallet.walletId);
 
   useEffect(() => {
     if (hasFixed && !hasRange) {
@@ -231,8 +232,7 @@ export function PurchasePane({
   useEffect(() => {
     if (authNeeded === "ctx" && (ctxSignedIn || chosen?.provider !== "ctx")) setAuthNeeded(null);
     if (authNeeded === "piggy" && (piggySignedIn || chosen?.provider !== "piggy")) setAuthNeeded(null);
-    if (authNeeded === "bitrefill" && (bitrefillSignedIn || chosen?.provider !== "bitrefill")) setAuthNeeded(null);
-  }, [authNeeded, ctxSignedIn, piggySignedIn, bitrefillSignedIn, chosen?.provider]);
+  }, [authNeeded, ctxSignedIn, piggySignedIn, chosen?.provider]);
 
   const needsBitrefillGuestEmail = chosen?.provider === "bitrefill" && !chosen.accountSignedIn;
 
@@ -588,15 +588,32 @@ export function PurchasePane({
                     )}
                   </FormField>
                   {bitrefillAccount && (
-                    <DashButton
-                      variant="plainBlue"
-                      size="small"
-                      data-testid="bitrefill-inline-signin-toggle"
-                      onClick={() => setAuthNeeded(authNeeded === "bitrefill" ? null : "bitrefill")}
-                    >
-                      {t("giftCards.bitrefill.signInInstead")}
-                    </DashButton>
+                    bitrefillAuth.signingIn ? (
+                      <div className="gift-inline-signin-row">
+                        <p className="field-hint" role="status">{t("giftCards.bitrefill.signingIn")}</p>
+                        <DashButton
+                          variant="tintedGray"
+                          size="small"
+                          data-testid="bitrefill-cancel-sign-in"
+                          onClick={bitrefillAuth.cancelSignIn}
+                        >
+                          {t("giftCards.bitrefill.cancelSignIn")}
+                        </DashButton>
+                      </div>
+                    ) : (
+                      <DashButton
+                        variant="plainBlue"
+                        size="small"
+                        className="gift-inline-signin-btn"
+                        disabled={bitrefillAuth.busy}
+                        data-testid="bitrefill-inline-signin"
+                        onClick={() => void bitrefillAuth.startSignIn()}
+                      >
+                        {t("giftCards.bitrefill.signInInstead")}
+                      </DashButton>
+                    )
                   )}
+                  {bitrefillAuth.error && <p className="form-problem" role="alert">{bitrefillAuth.error}</p>}
                 </div>
               )}
             </>
@@ -641,15 +658,6 @@ export function PurchasePane({
           walletId={wallet.walletId}
           status={piggyAccount}
           stored={piggyStored}
-          compact
-          onSignedIn={() => setAuthNeeded(null)}
-        />
-      )}
-
-      {authNeeded === "bitrefill" && bitrefillAccount && !bitrefillSignedIn && (
-        <BitrefillAccountPanel
-          walletId={wallet.walletId}
-          status={bitrefillAccount}
           compact
           onSignedIn={() => setAuthNeeded(null)}
         />
