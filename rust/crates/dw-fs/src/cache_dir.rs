@@ -399,3 +399,241 @@ mod unix_impl {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entry_names_must_be_one_plain_component() {
+        for bad in ["", ".", "..", "a/b", "/a", "a\\b", "c:a", "a\0b"] {
+            let err = check_leaf(bad).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{bad:?}");
+        }
+        for good in ["logo-0a1b.png", "logo-tmp.1", "..png"] {
+            check_leaf(good).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    mod unix {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        use std::path::{Path, PathBuf};
+
+        use super::super::*;
+
+        const MAX: u64 = 64;
+
+        fn chmod(path: &Path, mode: u32) {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+
+        fn mode(path: &Path) -> u32 {
+            std::fs::symlink_metadata(path)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o7777
+        }
+
+        fn cache(tmp: &Path) -> (PathBuf, PrivateCacheDir) {
+            let dir = tmp.join("cache");
+            let cache = PrivateCacheDir::open(&dir, true).unwrap();
+            (dir, cache)
+        }
+
+        fn names(cache: &PrivateCacheDir) -> Vec<String> {
+            let mut names: Vec<_> = cache
+                .list_regular_files()
+                .unwrap()
+                .into_iter()
+                .map(|(n, _)| n)
+                .collect();
+            names.sort();
+            names
+        }
+
+        #[test]
+        fn a_created_directory_is_owner_only_and_a_missing_one_is_not_created_unasked() {
+            let tmp = dw_testutil::private_tempdir();
+            let dir = tmp.path().join("cache");
+            let err = PrivateCacheDir::open(&dir, false).err().unwrap();
+            assert_eq!(err.kind(), io::ErrorKind::NotFound, "{err}");
+            assert!(!dir.exists());
+            PrivateCacheDir::open(&dir, true).unwrap();
+            assert_eq!(mode(&dir), 0o700);
+            PrivateCacheDir::open(&dir, false).unwrap();
+        }
+
+        #[test]
+        fn a_group_or_world_accessible_directory_is_refused() {
+            let tmp = dw_testutil::private_tempdir();
+            let dir = tmp.path().join("cache");
+            std::fs::create_dir(&dir).unwrap();
+            for open in [0o770, 0o750, 0o707, 0o701] {
+                chmod(&dir, open);
+                for create in [false, true] {
+                    let err = PrivateCacheDir::open(&dir, create).err().unwrap();
+                    assert_eq!(
+                        err.kind(),
+                        io::ErrorKind::PermissionDenied,
+                        "{open:o}: {err}"
+                    );
+                }
+                assert_eq!(mode(&dir), open, "the directory is left as it was");
+            }
+        }
+
+        #[test]
+        fn a_directory_under_a_group_writable_parent_is_refused() {
+            let tmp = dw_testutil::private_tempdir();
+            let parent = tmp.path().join("shared");
+            std::fs::create_dir(&parent).unwrap();
+            chmod(&parent, 0o770);
+            let err = PrivateCacheDir::open(&parent.join("cache"), true)
+                .err()
+                .unwrap();
+            assert_eq!(err.kind(), io::ErrorKind::PermissionDenied, "{err}");
+            assert!(!parent.join("cache").exists());
+        }
+
+        #[test]
+        fn a_symlink_or_file_in_place_of_the_directory_is_refused() {
+            let tmp = dw_testutil::private_tempdir();
+            let real = tmp.path().join("real");
+            std::fs::create_dir(&real).unwrap();
+            chmod(&real, 0o700);
+            let link = tmp.path().join("cache");
+            symlink(&real, &link).unwrap();
+            assert!(PrivateCacheDir::open(&link, true).is_err());
+            let file = tmp.path().join("file");
+            std::fs::write(&file, b"x").unwrap();
+            assert!(PrivateCacheDir::open(&file, true).is_err());
+        }
+
+        #[test]
+        fn a_published_entry_reads_back_and_lists() {
+            let tmp = dw_testutil::private_tempdir();
+            let (dir, cache) = cache(tmp.path());
+            cache
+                .write_new_exclusive("tmp", "logo.png", b"png")
+                .unwrap();
+            assert!(!dir.join("tmp").exists());
+            assert_eq!(mode(&dir.join("logo.png")), 0o600);
+            let CacheRead::Hit(bytes, _) = cache.read_file_checked("logo.png", MAX).unwrap() else {
+                panic!("expected a hit");
+            };
+            assert_eq!(bytes, b"png");
+            assert_eq!(names(&cache), ["logo.png"]);
+        }
+
+        #[test]
+        fn publishing_never_replaces_an_existing_entry_and_drops_its_temporary_file() {
+            let tmp = dw_testutil::private_tempdir();
+            let (dir, cache) = cache(tmp.path());
+            cache
+                .write_new_exclusive("tmp-1", "logo.png", b"old")
+                .unwrap();
+            let err = cache
+                .write_new_exclusive("tmp-2", "logo.png", b"new")
+                .unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::AlreadyExists, "{err}");
+            assert_eq!(std::fs::read(dir.join("logo.png")).unwrap(), b"old");
+            assert!(!dir.join("tmp-2").exists());
+            std::fs::write(dir.join("tmp-3"), b"stale").unwrap();
+            let err = cache
+                .write_new_exclusive("tmp-3", "other.png", b"new")
+                .unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::AlreadyExists, "{err}");
+            assert_eq!(
+                std::fs::read(dir.join("tmp-3")).unwrap(),
+                b"stale",
+                "an existing temporary file is not reused"
+            );
+            assert!(!dir.join("other.png").exists());
+        }
+
+        #[test]
+        fn a_hard_linked_entry_is_not_read_listed_or_removed() {
+            let tmp = dw_testutil::private_tempdir();
+            let (dir, cache) = cache(tmp.path());
+            cache
+                .write_new_exclusive("tmp", "logo.png", b"png")
+                .unwrap();
+            let outside = tmp.path().join("outside");
+            std::fs::hard_link(dir.join("logo.png"), &outside).unwrap();
+            let err = cache.read_file_checked("logo.png", MAX).err().unwrap();
+            assert_eq!(err.kind(), io::ErrorKind::PermissionDenied, "{err}");
+            assert!(names(&cache).is_empty());
+            let err = cache.unlink_regular("logo.png").unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::PermissionDenied, "{err}");
+            assert!(dir.join("logo.png").exists());
+            assert_eq!(std::fs::read(&outside).unwrap(), b"png");
+        }
+
+        #[test]
+        fn only_an_owner_only_regular_file_is_read() {
+            let tmp = dw_testutil::private_tempdir();
+            let (dir, cache) = cache(tmp.path());
+            cache
+                .write_new_exclusive("tmp", "logo.png", b"png")
+                .unwrap();
+            chmod(&dir.join("logo.png"), 0o640);
+            let err = cache.read_file_checked("logo.png", MAX).err().unwrap();
+            assert_eq!(err.kind(), io::ErrorKind::PermissionDenied, "{err}");
+            symlink(dir.join("logo.png"), dir.join("link.png")).unwrap();
+            assert!(cache.read_file_checked("link.png", MAX).is_err());
+            assert!(cache.unlink_regular("link.png").is_err());
+            assert!(dir.join("link.png").symlink_metadata().is_ok());
+            std::fs::create_dir(dir.join("sub")).unwrap();
+            assert!(cache.read_file_checked("sub", MAX).is_err());
+            assert!(cache.unlink_regular("sub").is_err());
+            assert_eq!(names(&cache), ["logo.png"]);
+        }
+
+        #[test]
+        fn an_empty_or_oversized_entry_is_removed_only_while_it_is_the_one_read() {
+            let tmp = dw_testutil::private_tempdir();
+            let (dir, cache) = cache(tmp.path());
+            cache.write_new_exclusive("tmp", "empty.png", b"").unwrap();
+            let CacheRead::InvalidSize(id) = cache.read_file_checked("empty.png", MAX).unwrap()
+            else {
+                panic!("an empty entry is invalid");
+            };
+            cache.unlink_if_matches("empty.png", id).unwrap();
+            assert!(!dir.join("empty.png").exists());
+
+            cache
+                .write_new_exclusive("tmp", "big.png", &[7; 65])
+                .unwrap();
+            let CacheRead::InvalidSize(id) = cache.read_file_checked("big.png", MAX).unwrap()
+            else {
+                panic!("an oversized entry is invalid");
+            };
+            cache
+                .write_new_exclusive("tmp", "fresh.png", b"png")
+                .unwrap();
+            std::fs::rename(dir.join("fresh.png"), dir.join("big.png")).unwrap();
+            let err = cache.unlink_if_matches("big.png", id).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::AlreadyExists, "{err}");
+            assert_eq!(std::fs::read(dir.join("big.png")).unwrap(), b"png");
+        }
+
+        #[test]
+        fn operations_stay_bound_to_the_directory_opened() {
+            let tmp = dw_testutil::private_tempdir();
+            let (dir, cache) = cache(tmp.path());
+            let moved = tmp.path().join("moved");
+            std::fs::rename(&dir, &moved).unwrap();
+            let decoy = dw_testutil::private_tempdir();
+            symlink(decoy.path(), &dir).unwrap();
+            cache
+                .write_new_exclusive("tmp", "logo.png", b"png")
+                .unwrap();
+            assert!(moved.join("logo.png").exists());
+            assert!(!decoy.path().join("logo.png").exists());
+            cache.unlink_regular("logo.png").unwrap();
+            assert!(!moved.join("logo.png").exists());
+        }
+    }
+}
