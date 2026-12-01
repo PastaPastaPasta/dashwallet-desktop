@@ -453,4 +453,16 @@ export const pay = {
     outOfRange: "Dash Platform does not take a payment of this amount.",
     trustMismatch: "Your Platform addresses could not be verified against the network. Nothing was sent.",
   },
+  /** Non-Dash cryptocurrency address detected on the Pay screen, handing off to Dash DEX. */
+  external: {
+    detected: "{chain} ({symbol}) address detected",
+    subtitle: "Enter the amount of DASH to send, then continue in Dash DEX to convert and deliver {symbol} to this address.",
+    networkAsset: "Network & asset",
+    uriAmountHint: "Payment request asks for {amount} {symbol}. Enter the DASH amount to swap below.",
+    continueInDex: "Continue in Dash DEX",
+    mainnetOnly: "Cross-chain swaps via Dash DEX are available on Mainnet only.",
+    enterAmount: "Enter the DASH amount to swap first.",
+    exceedsBalance: "Amount exceeds your spendable balance.",
+    watchOnly: "This watch-only wallet cannot sign Dash DEX swaps.",
+  },
 } as const satisfies Tree;

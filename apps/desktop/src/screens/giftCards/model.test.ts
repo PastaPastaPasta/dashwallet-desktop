@@ -1,0 +1,326 @@
+import { QueryClient } from "@tanstack/react-query";
+import { describe, expect, it } from "vitest";
+import {
+  chipDollars,
+  cleanMerchantName,
+  cleanOrderMerchantName,
+  combineOrders,
+  computeDiscountBreakdown,
+  discountedCents,
+  findMerchantForOrder,
+  forgetSignedOutOrders,
+  formatDiscountBps,
+  paymentSent,
+  fulfillmentProgressPercent,
+  merchantMatchKey,
+  mergeMerchants,
+  parseCents,
+  pickOffersForAmount,
+  presetAmountsForRange,
+  resolveAmountOptions,
+  savingsCents,
+} from "./model";
+
+describe("gift card merchant normalization & merging", () => {
+  it("strips USD/USA/US and delivery suffixes so PiggyCards and CTX merge cleanly", () => {
+    expect(cleanMerchantName("Amazon USD")).toBe("Amazon");
+    expect(cleanMerchantName("Abercrombie &amp; Fitch USD")).toBe("Abercrombie & Fitch");
+    expect(cleanMerchantName("Domino’s Pizza")).toBe("Domino's Pizza");
+    expect(merchantMatchKey("Amazon USD")).toBe(merchantMatchKey("Amazon"));
+    expect(merchantMatchKey("adidas USD")).toBe(merchantMatchKey("Adidas"));
+    expect(merchantMatchKey("The Home Depot")).toBe(merchantMatchKey("Home Depot USD"));
+    expect(merchantMatchKey("Domino's Pizza")).toBe(merchantMatchKey("Domino's USD"));
+  });
+
+  it("merges CTX and PiggyCards merchants and keeps the higher discount", () => {
+    const merged = mergeMerchants(
+      [
+        { id: "ctx-amz", name: "Amazon", values: [], min: 500, max: 200_000, wholeDollarsOnly: false, discountBps: 100, hasLogo: true },
+        { id: "ctx-only", name: "Target", values: [2500, 5000], min: null, max: null, wholeDollarsOnly: false, discountBps: 350, hasLogo: true },
+      ],
+      [
+        { id: "10", name: "Amazon USD" },
+        { id: "20", name: "Apple USD" },
+      ],
+      [
+        { brandId: "10", discountBps: 250, hasFixed: true, hasRange: false, minCents: 500, maxCents: 50_000 },
+        { brandId: "20", discountBps: 150, hasFixed: true, hasRange: true, minCents: 1000, maxCents: 50_000 },
+      ],
+    );
+    expect(merged).toHaveLength(3);
+    const amazon = merged.find((m) => m.key === "amazon")!;
+    expect(amazon.name).toBe("Amazon");
+    expect(amazon.bestDiscountBps).toBe(250);
+    expect(amazon.hasFixed).toBe(true);
+    expect(amazon.hasRange).toBe(true);
+    expect(amazon.ctx?.id).toBe("ctx-amz");
+    expect(amazon.piggy?.brand.id).toBe("10");
+
+    const apple = merged.find((m) => m.key === "apple")!;
+    expect(apple.name).toBe("Apple");
+    expect(apple.ctx).toBeNull();
+    expect(apple.piggy?.brand.id).toBe("20");
+  });
+
+  it("cleans PiggyCards product names and matches them back to merchants", () => {
+    expect(cleanOrderMerchantName("Amazon digital gift card 5 USD (Instant Delivery)")).toBe("Amazon");
+    expect(cleanOrderMerchantName("Target eGift Card $25")).toBe("Target");
+    expect(cleanOrderMerchantName("Uber Digital Gift Card 15-500")).toBe("Uber");
+    expect(cleanOrderMerchantName("Fixture Groceries")).toBe("Fixture Groceries");
+
+    const merged = mergeMerchants(
+      [{ id: "ctx-amz", name: "Amazon", values: [], min: 500, max: 200_000, wholeDollarsOnly: false, discountBps: 100, hasLogo: true }],
+      [],
+      [],
+    );
+    expect(findMerchantForOrder("Amazon digital gift card 5 USD (Instant Delivery)", merged)?.key).toBe("amazon");
+  });
+});
+
+describe("automatic best-discount provider selection", () => {
+  const ctx = {
+    id: "ctx-amz",
+    name: "Amazon",
+    values: [],
+    min: 500,
+    max: 50_000,
+    wholeDollarsOnly: false,
+    discountBps: 200,
+    hasLogo: true,
+  };
+  const piggyProducts = [
+    { id: 1, name: "Amazon 25 USD (Instant Delivery)", values: [2500], min: null, max: null, discountBps: 450, instantDelivery: true },
+    { id: 2, name: "Amazon 50 USD", values: [5000], min: null, max: null, discountBps: 100, instantDelivery: false },
+  ];
+
+  it("picks PiggyCards for $25 (4.5% > 2%) and CTX for $50 (2% > 1%) and CTX for $37.50 (range)", () => {
+    const at25 = pickOffersForAmount(2500, ctx, "10", piggyProducts, { ctx: true, piggy: true });
+    expect(at25[0].provider).toBe("piggy");
+    expect(at25[0].discountBps).toBe(450);
+
+    const at50 = pickOffersForAmount(5000, ctx, "10", piggyProducts, { ctx: true, piggy: true });
+    expect(at50[0].provider).toBe("ctx");
+    expect(at50[0].discountBps).toBe(200);
+
+    const at3750 = pickOffersForAmount(3750, ctx, "10", piggyProducts, { ctx: true, piggy: true });
+    expect(at3750).toHaveLength(1);
+    expect(at3750[0].provider).toBe("ctx");
+  });
+
+  it("breaks equal-discount ties in favor of an already signed-in provider", () => {
+    const tied = pickOffersForAmount(
+      2500,
+      { ...ctx, discountBps: 450 },
+      "10",
+      piggyProducts,
+      { ctx: false, piggy: true },
+    );
+    expect(tied[0].provider).toBe("piggy");
+  });
+
+  it("aggregates fixed and variable modes cleanly", () => {
+    const opts = resolveAmountOptions(ctx, piggyProducts);
+    expect(opts.fixedValues).toEqual([2500, 5000]);
+    expect(opts.range).toEqual({ min: 500, max: 50_000, wholeDollarsOnly: false });
+    expect(opts.bestDiscountBps).toBe(450);
+  });
+
+  it("formats discounts and calculates savings", () => {
+    expect(formatDiscountBps(500)).toBe("5%");
+    expect(formatDiscountBps(350)).toBe("3.5%");
+    expect(formatDiscountBps(678)).toBe("6.78%");
+    expect(discountedCents(5000, 500)).toBe(4750);
+    expect(savingsCents(5000, 500)).toBe(250);
+    expect(chipDollars(2500)).toBe("$25");
+    expect(chipDollars(1525)).toBe("$15.25");
+    expect(parseCents("$25.50")).toBe(2550);
+  });
+
+  it("detects per-mode and per-amount discount variation cleanly", () => {
+    const amazonCtx = {
+      id: "ctx-amz",
+      name: "Amazon",
+      values: [],
+      min: 500,
+      max: 200_000,
+      wholeDollarsOnly: false,
+      discountBps: 0,
+      hasLogo: true,
+    };
+    const amazonPiggy = [
+      { id: 1, name: "Amazon 10", values: [1000], min: null, max: null, discountBps: 250, instantDelivery: true },
+      { id: 2, name: "Amazon 50", values: [5000], min: null, max: null, discountBps: 250, instantDelivery: true },
+      { id: 3, name: "Amazon 100", values: [10000], min: null, max: null, discountBps: 150, instantDelivery: true },
+    ];
+    const opts = resolveAmountOptions(amazonCtx, amazonPiggy);
+    const presets = presetAmountsForRange(500, 200_000);
+    const breakdown = computeDiscountBreakdown(opts, presets, amazonCtx, "10", amazonPiggy, { ctx: true, piggy: true });
+
+    expect(breakdown.modeDiscountsVary).toBe(true);
+    expect(breakdown.fixedMaxBps).toBe(250);
+    expect(breakdown.rangeMaxBps).toBe(0);
+    expect(breakdown.fixedDiscountsVary).toBe(true);
+    expect(breakdown.fixedBps.get(1000)).toBe(250);
+    expect(breakdown.fixedBps.get(10000)).toBe(150);
+    expect(breakdown.presetDiscountsVary).toBe(true);
+    expect(breakdown.presetBps.get(1000)).toBe(250);
+    expect(breakdown.presetBps.get(5000)).toBe(250);
+    expect(breakdown.presetBps.get(20000)).toBe(0);
+  });
+
+  it("ramps fulfillment progress exponentially to 90% at 7s and approaches 98% by 30s", () => {
+    expect(fulfillmentProgressPercent(0)).toBeCloseTo(6, 1);
+    expect(fulfillmentProgressPercent(7_000)).toBeCloseTo(90, 1);
+    expect(fulfillmentProgressPercent(15_000)).toBeGreaterThan(95);
+    expect(fulfillmentProgressPercent(30_000)).toBeLessThanOrEqual(98);
+    expect(fulfillmentProgressPercent(30_000)).toBeGreaterThan(fulfillmentProgressPercent(7_000));
+  });
+
+  it("combineOrders labels wallet-submitted CTX orders as paymentSubmitted and preserves unknown payment state and null cents", () => {
+    const combined = combineOrders(
+      [
+        {
+          id: "piggy-unknown",
+          name: "Groceries",
+          cents: 2500,
+          expiresAt: 0,
+          invoice: null,
+          txid: null,
+          paymentUnknown: true,
+        },
+      ],
+      [
+        {
+          id: "ctx-submitted",
+          merchantName: "Coffee",
+          cents: null,
+          status: "unpaid",
+          invoice: null,
+          txid: "abc123",
+          paymentUnknown: false,
+          createdAt: 300,
+          expiresAt: 0,
+        },
+        {
+          id: "ctx-unknown",
+          merchantName: "Books",
+          cents: 1500,
+          status: "unpaid",
+          invoice: null,
+          txid: null,
+          paymentUnknown: true,
+          createdAt: 200,
+          expiresAt: 0,
+        },
+      ],
+    );
+    expect(combined.find((o) => o.id === "ctx-submitted")).toMatchObject({
+      statusHint: "paymentSubmitted",
+      hasTxid: true,
+      cents: null,
+    });
+    expect(combined.find((o) => o.id === "ctx-unknown")).toMatchObject({
+      statusHint: "unknown",
+      paymentUnknown: true,
+    });
+    expect(combined.find((o) => o.id === "piggy-unknown")).toMatchObject({
+      paymentUnknown: true,
+      hasTxid: false,
+    });
+  });
+});
+
+describe("offers that cover the amount survive the catalog merge", () => {
+  const tjMaxx = { id: "ctx-tjmaxx", name: "T.J.Maxx", values: [], min: 300, max: 50_000, wholeDollarsOnly: false, discountBps: 470, hasLogo: true };
+  const tjx = { id: "ctx-tjx", name: "TJX", values: [], min: 500, max: 50_000, wholeDollarsOnly: false, discountBps: 850, hasLogo: true };
+
+  it("keeps the $3 T.J.Maxx offer beside the better $5 TJX one", () => {
+    const [merchant, ...rest] = mergeMerchants([tjMaxx, tjx], [], []);
+    expect(rest).toHaveLength(0);
+    expect(merchant.ctx?.id).toBe("ctx-tjx");
+    expect(merchant.bestDiscountBps).toBe(850);
+    expect(merchant.minCents).toBe(300);
+    expect(merchant.ctxOffers.map((m) => m.id).sort()).toEqual(["ctx-tjmaxx", "ctx-tjx"]);
+    expect(resolveAmountOptions(merchant.ctxOffers, null).range?.min).toBe(300);
+
+    const at4 = pickOffersForAmount(400, merchant.ctxOffers, null, null, { ctx: true, piggy: false });
+    expect(at4).toHaveLength(1);
+    expect(at4[0]).toMatchObject({ provider: "ctx", merchantId: "ctx-tjmaxx", discountBps: 470 });
+
+    const at10 = pickOffersForAmount(1000, merchant.ctxOffers, null, null, { ctx: true, piggy: false });
+    expect(at10[0]).toMatchObject({ provider: "ctx", merchantId: "ctx-tjx", discountBps: 850 });
+  });
+
+  it("keeps it whichever order the catalog lists them in", () => {
+    const [merchant] = mergeMerchants([tjx, tjMaxx], [], []);
+    const at4 = pickOffersForAmount(400, merchant.ctxOffers, null, null, { ctx: true, piggy: false });
+    expect(at4[0]).toMatchObject({ merchantId: "ctx-tjmaxx" });
+  });
+});
+
+describe("PiggyCards net discount below zero", () => {
+  const ctx = { id: "ctx-a", name: "Shop", values: [2500], min: null, max: null, wholeDollarsOnly: false, discountBps: 0, hasLogo: true };
+  const piggy = (discountBps: number) => [
+    { id: 7, name: "Shop 25 (Instant Delivery)", values: [2500], min: null, max: null, discountBps, instantDelivery: true },
+  ];
+  const signedIn = { ctx: true, piggy: true };
+
+  it("a 100 bps discount under a 150 bps fee loses to no discount", () => {
+    const offers = pickOffersForAmount(2500, ctx, "10", piggy(-50), signedIn);
+    expect(offers.map((o) => [o.provider, o.discountBps])).toEqual([["ctx", 0], ["piggy", -50]]);
+    expect(discountedCents(2500, -50)).toBe(2513);
+    expect(savingsCents(2500, -50)).toBe(0);
+  });
+
+  it("a stocked brand below zero keeps its place over an alias with no catalog entry", () => {
+    const [merchant] = mergeMerchants(
+      [],
+      [{ id: "1", name: "Dominos Pizza" }, { id: "2", name: "Domino's" }],
+      [{ brandId: "1", discountBps: -50, hasFixed: true, hasRange: false, minCents: 2500, maxCents: 2500 }],
+    );
+    expect(merchant.piggy?.brand.id).toBe("1");
+    expect(merchant.bestDiscountBps).toBe(-50);
+  });
+
+  it("a net discount above zero still wins", () => {
+    const offers = pickOffersForAmount(2500, ctx, "10", piggy(50), signedIn);
+    expect(offers[0]).toMatchObject({ provider: "piggy", discountBps: 50 });
+  });
+});
+
+describe("signing out of a provider", () => {
+  it("drops that provider's cached codes and PINs and closes its open order", () => {
+    const client = new QueryClient();
+    const piggyKey = ["giftCards", "w1", "detail", "p1"];
+    const ctxKey = ["ctxGiftCards", "w1", "detail", "c1"];
+    client.setQueryData(piggyKey, { cards: [{ code: "FIXTURE-CODE", pin: "0000" }] });
+    client.setQueryData(ctxKey, { cardNumber: "FIXTURE-CTX", cardPin: "1111" });
+
+    expect(forgetSignedOutOrders(client, "w1", { piggy: false, ctx: true }, "piggy")).toBe(true);
+    expect(client.getQueryData(piggyKey)).toBeUndefined();
+    expect(client.getQueryData(ctxKey)).toBeDefined();
+
+    expect(forgetSignedOutOrders(client, "w1", { piggy: true, ctx: false }, "piggy")).toBe(false);
+    expect(client.getQueryData(ctxKey)).toBeUndefined();
+
+    expect(forgetSignedOutOrders(client, "w1", { piggy: true, ctx: true }, "ctx")).toBe(false);
+    client.clear();
+  });
+});
+
+describe("after a gift card payment's broadcast", () => {
+  it("only a sent payment skips the result sheet; unknown and failed outcomes keep it for retry or recovery", () => {
+    expect(paymentSent({ kind: "sent", txid: "ab".repeat(32), amount: 1, fee: 1 })).toBe(true);
+    expect(
+      paymentSent({ kind: "unknown", text: "Maybe sent", retry: true, txid: "ab".repeat(32), draft: 1, prepared: 2, amount: 1, fee: 1 }),
+    ).toBe(false);
+    expect(paymentSent({ kind: "failed", text: "Not sent" })).toBe(false);
+  });
+
+  it("discountedCents reflects negative net discounts while savingsCents stays non-negative", () => {
+    expect(discountedCents(2500, -150)).toBe(2538);
+    expect(savingsCents(2500, -150)).toBe(0);
+    expect(discountedCents(2500, 500)).toBe(2375);
+    expect(savingsCents(2500, 500)).toBe(125);
+  });
+});

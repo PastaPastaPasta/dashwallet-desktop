@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureUrl, THEMES, type Theme } from "./helpers";
 
-const toggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental gift cards" });
+const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental gift cards" });
+const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental CTX gift cards" });
 
 async function signIn(page: Page, theme: Theme) {
   await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
@@ -9,7 +10,7 @@ async function signIn(page: Page, theme: Theme) {
   await expect(page.getByTestId("sidebar-explore")).toHaveCount(0);
   await page.getByTestId("sidebar-settings").click();
   await page.getByTestId("settings-subtract-fee").check();
-  await toggle(page).check({ timeout: 3000 });
+  await piggyToggle(page).check({ timeout: 3000 });
   await page.getByTestId("sidebar-explore").click();
   await page.getByLabel("First name").fill("Fixture");
   await page.getByLabel("Last name").fill("Buyer");
@@ -22,20 +23,20 @@ async function signIn(page: Page, theme: Theme) {
   await page.getByRole("button", { name: "Verify email" }).click();
 }
 
-async function quote(page: Page, theme: Theme, value = "25.00") {
+async function quote(page: Page, theme: Theme, cents = 2500) {
   await signIn(page, theme);
   await page.getByLabel("Search merchants").fill("Groceries");
-  await expect(page.getByRole("button", { name: "Fixture Books" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Fixture Groceries" }).click();
-  await page.getByLabel("Card value (USD)").selectOption(value);
-  await page.getByRole("button", { name: "Get payment quote" }).click();
+  await expect(page.getByTestId("gift-merchant-fixture books")).toHaveCount(0);
+  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId(`gift-amount-${cents}`).click();
+  await page.getByTestId("gift-quote-submit").click();
 }
 
 for (const theme of THEMES) {
   test(`catalog distinguishes an empty merchant from stock (${theme})`, async ({ page }) => {
     await signIn(page, theme);
-    const groceries = page.getByRole("button", { name: "Fixture Groceries" });
-    const books = page.getByRole("button", { name: "Fixture Books" });
+    const groceries = page.getByTestId("gift-merchant-fixture groceries");
+    const books = page.getByTestId("gift-merchant-fixture books");
     const logo = groceries.locator("img");
     await expect(logo).toHaveAttribute("src", /^data:image\/png;base64,/);
     await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBeGreaterThan(0);
@@ -44,11 +45,62 @@ for (const theme of THEMES) {
     expect(calls.filter((c) => c === "gift_card_logo")).toHaveLength(2);
     const noStock = page.getByText("This merchant has no US gift cards in stock.");
     await groceries.click();
-    await expect(page.getByLabel("Card value (USD)").locator("option[value]:not([disabled])")).toHaveText(["25.00", "50.00", "100.00"]);
+    await expect(page.getByTestId("gift-fixed-chips").locator("button")).toHaveText(["$25", "$50", "$100"]);
     await expect(noStock).toHaveCount(0);
     await books.click();
     await expect(noStock).toBeVisible();
-    await expect(page.getByLabel("Card value (USD)")).toHaveCount(0);
+    await expect(page.getByTestId("gift-fixed-chips")).toHaveCount(0);
+  });
+}
+
+for (const theme of THEMES) {
+  test(`unified CTX and PiggyCards catalog picks the better discount automatically (${theme})`, async ({ page }) => {
+    await signIn(page, theme);
+    await page.getByTestId("sidebar-settings").click();
+    await ctxToggle(page).check({ timeout: 3000 });
+    await page.getByTestId("sidebar-explore").click();
+
+    // Both providers appear in one unified merchant grid without duplicate Fixture Groceries.
+    await expect(page.getByTestId("gift-merchant-fixture groceries")).toHaveCount(1);
+    await expect(page.getByTestId("gift-merchant-fixture coffee")).toBeVisible();
+    await expect(page.getByTestId("gift-merchant-fixture groceries")).toContainText("Save 5%");
+
+    // Selecting merged merchant shows both Fixed and Custom amount modes.
+    await page.getByTestId("gift-merchant-fixture groceries").click();
+    await expect(page.getByTestId("gift-mode-fixed")).toBeVisible();
+    await expect(page.getByTestId("gift-mode-custom")).toBeVisible();
+
+    // Selecting $25 in Fixed mode automatically chooses CTX (5% discount > PiggyCards 3.5%).
+    await page.getByTestId("gift-mode-fixed").click();
+    await page.getByTestId("gift-amount-2500").click();
+    await expect(page.getByTestId("gift-summary")).toContainText("5%");
+    await expect(page.getByTestId("gift-summary")).toContainText("-$1.25");
+    await expect(page.getByTestId("gift-summary")).toContainText("$23.75 USD");
+    await expect(page.getByTestId("gift-provider-note")).toHaveAttribute("data-provider", "ctx");
+
+    // Clicking Get payment quote prompts inline CTX sign-in when not yet signed in.
+    await page.getByTestId("gift-quote-submit").click();
+    await expect(page.getByTestId("ctx-account-panel")).toBeVisible();
+    await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+    await page.getByRole("button", { name: "Send login code" }).click();
+    await page.getByLabel("Verification code", { exact: true }).fill("123456");
+    await page.getByRole("button", { name: "Verify" }).click();
+    await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
+
+    // Custom amount mode also works cleanly and transitions straight into fulfillment without a blocking ResultSheet.
+    await page.getByTestId("gift-mode-custom").click();
+    await page.getByTestId("gift-custom-input").fill("37.50");
+    await expect(page.getByTestId("gift-summary")).toContainText("$37.50");
+    await page.getByTestId("gift-quote-submit").click();
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await expect(page.getByTestId("pay-confirm")).toBeVisible();
+    await send(page);
+    await expect(page.getByTestId("pay-result-sent")).toHaveCount(0);
+    await expect(page.getByTestId("gift-fulfilling")).toBeVisible();
+
+    // Unified My gift cards tab shows the CTX order cleanly.
+    await page.getByTestId("gift-tab-orders").click();
+    await expect(page.getByTestId("gift-order-ctx-order-1")).toBeVisible();
   });
 }
 
@@ -73,8 +125,7 @@ for (const theme of THEMES) {
     await quote(page, theme);
     await openConfirmation(page);
     await send(page);
-    await expect(page.getByTestId("pay-result-sent")).toBeVisible();
-    await page.getByTestId("pay-result-close").click();
+    await expect(page.getByTestId("pay-result-sent")).toHaveCount(0);
     await expect(page.getByText("FIXTURE-GIFT-CODE")).toBeVisible();
     await expect(page.getByText("0000", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
@@ -85,11 +136,10 @@ for (const theme of THEMES) {
 }
 
 test("an order fulfilled only by a link can be redeemed", async ({ page }) => {
-  await quote(page, "light", "50.00");
+  await quote(page, "light", 5000);
   await openConfirmation(page);
   await send(page);
-  await expect(page.getByTestId("pay-result-sent")).toBeVisible();
-  await page.getByTestId("pay-result-close").click();
+  await expect(page.getByTestId("pay-result-sent")).toHaveCount(0);
   await page.getByRole("button", { name: "Redeem at link-only.fixture.invalid" }).click();
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.giftClaimOpened)).toBe("link-only.fixture.invalid");
 });
@@ -112,7 +162,8 @@ test("returning to an order with an unknown broadcast cannot start a second paym
   await page.getByTestId("pay-result-close").click();
   await page.getByTestId("sidebar-home").click();
   await page.getByTestId("sidebar-explore").click();
-  await page.getByRole("button", { name: /fixture-order-1/ }).click();
+  await page.getByTestId("gift-tab-orders").click();
+  await page.getByTestId("gift-order-fixture-order-1").click();
   await expect(page.getByText(/contact support@piggy.cards with order fixture-order-1/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Resend original payment" })).toBeVisible();
@@ -145,13 +196,13 @@ for (const network of ["testnet", "regtest"]) {
     await expect(page.getByTestId("sidebar-home")).toBeVisible();
     await expect(page.getByTestId("sidebar-explore")).toHaveCount(0);
     await page.getByTestId("sidebar-settings").click();
-    await expect(toggle(page)).not.toBeChecked();
-    await toggle(page).check();
+    await expect(piggyToggle(page)).not.toBeChecked();
+    await piggyToggle(page).check();
     await page.getByTestId("sidebar-explore").click();
     await expect(page.getByText("PiggyCards gift card purchases are available on mainnet.")).toBeVisible();
     expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("gift_card_account");
     await page.getByTestId("sidebar-settings").click();
-    await toggle(page).uncheck();
+    await piggyToggle(page).uncheck();
     await expect(page.getByTestId("sidebar-explore")).toHaveCount(0);
   });
 }
@@ -169,7 +220,7 @@ test("an open gift card confirmation closes at the wallet quote deadline", async
 test("a second account keeps the first one selectable, and each signup accepts the terms anew", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
   await page.getByTestId("sidebar-settings").click();
-  await toggle(page).check({ timeout: 3000 });
+  await piggyToggle(page).check({ timeout: 3000 });
   await page.getByTestId("sidebar-explore").click();
   const terms = page.getByLabel("I accept the PiggyCards terms and conditions");
   const signUp = async (email: string) => {
@@ -182,6 +233,7 @@ test("a second account keeps the first one selectable, and each signup accepts t
     await page.getByRole("button", { name: "Send email code" }).click();
     await page.getByLabel("Email code", { exact: true }).fill("123456");
     await page.getByRole("button", { name: "Verify email" }).click();
+    await page.getByTestId("gift-accounts-toggle").click();
     await expect(page.getByText(`Signed in as ${email}`)).toBeVisible();
   };
   await signUp("first@example.invalid");
@@ -191,5 +243,122 @@ test("a second account keeps the first one selectable, and each signup accepts t
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.getByRole("button", { name: "Use another account" }).click();
   await page.getByRole("button", { name: "Sign in as first@example.invalid" }).click();
+  await page.getByTestId("gift-accounts-toggle").click();
   await expect(page.getByText("Signed in as first@example.invalid")).toBeVisible();
+});
+
+test("expired unpaid orders delete in one click while paid orders ask for confirmation", async ({ page }) => {
+  await page.clock.install();
+  await quote(page, "light");
+  // Let the unpaid quote expire, then delete it from My gift cards in one click.
+  await page.clock.fastForward(125_000);
+  await page.getByTestId("gift-tab-orders").click();
+  await expect(page.getByTestId("gift-order-fixture-order-1")).toBeVisible();
+  await page.getByTestId("gift-order-fixture-order-1").click();
+  await expect(page.getByText(/This payment quote expired/)).toBeVisible();
+  await page.getByTestId("gift-order-delete").click();
+  await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
+  await expect(page.getByTestId("gift-order-fixture-order-1")).toHaveCount(0);
+  await expect(page.getByTestId("gift-orders-empty")).toBeVisible();
+
+  // Create and pay a new order, then verify deletion requires confirmation with a warning.
+  await page.getByTestId("gift-tab-shop").click();
+  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-amount-2500").click();
+  await page.getByTestId("gift-quote-submit").click();
+  await openConfirmation(page);
+  await send(page);
+  await expect(page.getByText("FIXTURE-GIFT-CODE")).toBeVisible();
+
+  await page.getByTestId("gift-order-delete").click();
+  await expect(page.getByTestId("gift-order-delete-confirm-box")).toContainText("Save any card code or PIN first.");
+  await page.getByTestId("gift-order-delete-cancel").click();
+  await expect(page.getByTestId("gift-order-delete-confirm-box")).toHaveCount(0);
+
+  await page.getByTestId("gift-order-delete").click();
+  await page.getByTestId("gift-order-delete-confirm").click();
+  await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
+  await page.getByTestId("gift-tab-orders").click();
+  await expect(page.getByTestId("gift-orders-empty")).toBeVisible();
+});
+
+test("CTX orders can be deleted from My gift cards", async ({ page }) => {
+  await signIn(page, "dark");
+  await page.getByTestId("sidebar-settings").click();
+  await ctxToggle(page).check({ timeout: 3000 });
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-mode-custom").click();
+  await page.getByTestId("gift-custom-input").fill("25");
+  await page.getByTestId("gift-quote-submit").click();
+  await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).click();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).click();
+  await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").click();
+  await expect(page.getByTestId("gift-order-pane")).toBeVisible();
+
+  await page.getByTestId("gift-tab-orders").click();
+  await expect(page.getByTestId("gift-order-ctx-order-1")).toBeVisible();
+  await page.getByTestId("gift-order-delete").click();
+  await page.getByTestId("gift-order-delete-confirm").click();
+  await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
+  await expect(page.getByTestId("gift-order-ctx-order-1")).toHaveCount(0);
+  await expect(page.getByTestId("gift-orders-empty")).toBeVisible();
+});
+
+test("post-send shows exponential fulfillment progress for 30s before delayed fallback", async ({ page }) => {
+  await page.clock.install();
+  await signIn(page, "dark");
+  await page.getByTestId("sidebar-settings").click();
+  await ctxToggle(page).check({ timeout: 3000 });
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-mode-custom").click();
+  await page.getByTestId("gift-custom-input").fill("25");
+  await page.getByTestId("gift-quote-submit").click();
+  await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).click();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).click();
+  await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").click();
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await send(page);
+
+  // Transitions immediately to fulfillment progress bar with no blocking "Payment sent" sheet.
+  await expect(page.getByTestId("pay-result-sent")).toHaveCount(0);
+  await expect(page.getByTestId("gift-fulfilling")).toBeVisible();
+  await expect(page.getByTestId("gift-fulfilling")).toContainText("Payment sent — issuing your gift card");
+
+  // At 7 seconds, progress bar reaches ~90%.
+  await page.clock.fastForward(7_000);
+  await expect(page.getByTestId("gift-fulfilling-bar")).toHaveAttribute("aria-valuenow", "90");
+
+  // Past 30 seconds, the grace window finishes and shows the delayed processing follow-up.
+  await page.clock.fastForward(24_000);
+  await expect(page.getByTestId("gift-fulfilling")).toHaveCount(0);
+  await expect(page.getByText(/Taking longer than usual/)).toBeVisible();
+});
+
+test("signing out of a provider hides an open completed voucher immediately", async ({ page }) => {
+  await quote(page, "dark", 5000);
+  await openConfirmation(page);
+  await send(page);
+  await expect(page.getByRole("button", { name: "Redeem at link-only.fixture.invalid" })).toBeVisible();
+
+  await page.getByTestId("sidebar-settings").click();
+  await ctxToggle(page).check({ timeout: 3000 });
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("gift-tab-orders").click();
+  await page.getByTestId("gift-order-fixture-order-1").click();
+  await expect(page.getByTestId("gift-order-pane")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Redeem at link-only.fixture.invalid" })).toBeVisible();
+
+  await page.getByTestId("gift-accounts-toggle").click();
+  await page.getByTestId("piggy-account-panel").getByRole("button", { name: "Sign out" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Redeem at link-only.fixture.invalid" })).toHaveCount(0);
 });

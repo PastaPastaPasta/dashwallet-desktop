@@ -70,6 +70,11 @@ import type { DashPayProfileLimits } from "./DashPayProfileLimits";
 import type { DashPayStartupInfo } from "./DashPayStartupInfo";
 import type { DashPayStatus } from "./DashPayStatus";
 import type { DashPaySyncStatus } from "./DashPaySyncStatus";
+import type { DexCatalog } from "./DexCatalog";
+import type { DexOrder } from "./DexOrder";
+import type { DexQuote } from "./DexQuote";
+import type { DexQuoteRequest } from "./DexQuoteRequest";
+import type { DexRecordSellInput } from "./DexRecordSellInput";
 import type { DisconnectDone } from "./DisconnectDone";
 import type { DisconnectQuote } from "./DisconnectQuote";
 import type { DispatchStateName } from "./DispatchStateName";
@@ -90,6 +95,7 @@ import type { FoundIdentity } from "./FoundIdentity";
 import type { FundAmount } from "./FundAmount";
 import type { GiftAccount } from "./GiftAccount";
 import type { GiftBrand } from "./GiftBrand";
+import type { GiftBrandSummary } from "./GiftBrandSummary";
 import type { GiftCardProduct } from "./GiftCardProduct";
 import type { GiftOrder } from "./GiftOrder";
 import type { GiftOrderDetails } from "./GiftOrderDetails";
@@ -3816,10 +3822,17 @@ export function giftCardBrands(walletId: string): Promise<Array<GiftBrand>> {
 }
 
 /**
- * A PiggyCards merchant's logo as a PNG `data:` URL, fetched and
- * re-encoded here so the webview loads no remote content; `null` when
- * the merchant has none that loads. The catalog's logo sources load
- * on the first call after `giftCardBrands`, with the wallet's token.
+ * Per-brand discount and denomination summary for the PiggyCards US catalog,
+ * also populating logo sources from the same request.
+ */
+export function giftCardCatalog(walletId: string): Promise<Array<GiftBrandSummary>> {
+  return invoke<Array<GiftBrandSummary>>("gift_card_catalog", { walletId });
+}
+
+/**
+ * A PiggyCards merchant's logo as a PNG `data:` URL, cached locally on
+ * disk after first download so the webview loads no remote content; `null`
+ * when the merchant has none that loads.
  */
 export function giftCardLogo(walletId: string, brand: string): Promise<string | null> {
   return invoke<string | null>("gift_card_logo", { walletId, brand });
@@ -3844,6 +3857,13 @@ export function giftCardOrders(walletId: string): Promise<Array<GiftOrder>> {
  */
 export function giftCardCreateOrder(walletId: string, brand: string, productId: number, cents: number): Promise<GiftOrder> {
   return invoke<GiftOrder>("gift_card_create_order", { walletId, brand, productId, cents });
+}
+
+/**
+ * Removes a saved PiggyCards order from this wallet.
+ */
+export function giftCardDeleteOrder(walletId: string, orderId: string): Promise<null> {
+  return invoke<null>("gift_card_delete_order", { walletId, orderId });
 }
 
 /**
@@ -3917,6 +3937,20 @@ export function ctxGiftCardSignOut(walletId: string): Promise<CtxAccount> {
 }
 
 /**
+ * Lists enabled US CTX gift card merchants (no sign-in required).
+ */
+export function ctxGiftCardMerchants(): Promise<Array<CtxMerchant>> {
+  return invoke<Array<CtxMerchant>>("ctx_gift_card_merchants");
+}
+
+/**
+ * A CTX merchant's logo as a PNG `data:` URL, cached locally on disk.
+ */
+export function ctxGiftCardLogo(merchantId: string): Promise<string | null> {
+  return invoke<string | null>("ctx_gift_card_logo", { merchantId });
+}
+
+/**
  * Fetches a CTX merchant's denomination details.
  */
 export function ctxGiftCardMerchant(walletId: string, merchantId: string): Promise<CtxMerchant> {
@@ -3924,10 +3958,24 @@ export function ctxGiftCardMerchant(walletId: string, merchantId: string): Promi
 }
 
 /**
+ * Opens a completed CTX gift card's provider-issued HTTPS redemption link.
+ */
+export function ctxGiftCardOpenClaim(walletId: string, orderId: string, host: string): Promise<null> {
+  return invoke<null>("ctx_gift_card_open_claim", { walletId, orderId, host });
+}
+
+/**
  * Purchases a CTX gift card, creating an order.
  */
 export function ctxGiftCardPurchase(walletId: string, merchantId: string, cents: number): Promise<CtxOrder> {
   return invoke<CtxOrder>("ctx_gift_card_purchase", { walletId, merchantId, cents });
+}
+
+/**
+ * Removes a saved CTX order from this wallet.
+ */
+export function ctxGiftCardDeleteOrder(walletId: string, orderId: string): Promise<null> {
+  return invoke<null>("ctx_gift_card_delete_order", { walletId, orderId });
 }
 
 /**
@@ -3956,6 +4004,58 @@ export function ctxGiftCardDraft(walletId: string, orderId: string): Promise<num
  */
 export function ctxGiftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome> {
   return invoke<BroadcastOutcome>("ctx_gift_card_broadcast", { orderId, draft, prepared });
+}
+
+/**
+ * Lists Dash DEX assets supported by NEAR Intents and Maya Protocol with live USD prices.
+ */
+export function dexAssets(walletId: string): Promise<DexCatalog> {
+  return invoke<DexCatalog>("dex_assets", { walletId });
+}
+
+/**
+ * Quotes a Sell (DASH → asset) or Buy (asset → DASH) swap; `dry: false` returns
+ * live deposit instructions and persists Buy orders for background tracking.
+ */
+export function dexQuote(walletId: string, request: DexQuoteRequest): Promise<DexQuote> {
+  return invoke<DexQuote>("dex_quote", { walletId, request });
+}
+
+/**
+ * Lists all persisted Dash DEX orders (Buy and Sell) for this wallet, newest first.
+ */
+export function dexOrders(walletId: string): Promise<Array<DexOrder>> {
+  return invoke<Array<DexOrder>>("dex_orders", { walletId });
+}
+
+/**
+ * Refreshes a persisted DEX order's live status from NEAR Intents or Maya Protocol.
+ */
+export function dexRefreshOrder(walletId: string, orderId: string): Promise<DexOrder> {
+  return invoke<DexOrder>("dex_refresh_order", { walletId, orderId });
+}
+
+/**
+ * Creates a `TxDraft` preconfigured for a Sell swap deposit (plain P2PKH for NEAR
+ * Intents, or Maya-ordered vault + zero-value OP_RETURN memo + change→VIN0 for Maya).
+ */
+export function dexPrepareSellDraft(walletId: string, depositAddress: string, amountDuffs: number, memo: string | null, expiresAt: number): Promise<number> {
+  return invoke<number>("dex_prepare_sell_draft", { walletId, depositAddress, amountDuffs, memo, expiresAt });
+}
+
+/**
+ * Persists a broadcast Sell order and (for NEAR Intents) submits the tx hash to
+ * speed up deposit detection.
+ */
+export function dexRecordSellOrder(walletId: string, input: DexRecordSellInput): Promise<DexOrder> {
+  return invoke<DexOrder>("dex_record_sell_order", { walletId, input });
+}
+
+/**
+ * Opens an allowlisted swap explorer URL (NEAR Intents Explorer or MayaScan) in the browser.
+ */
+export function dexOpenExplorer(url: string): Promise<null> {
+  return invoke<null>("dex_open_explorer", { url });
 }
 
 /**
@@ -4502,10 +4602,12 @@ export type CommandArgs = {
   gift_card_sign_in: { walletId: string; account: string | null };
   gift_card_sign_out: { walletId: string };
   gift_card_brands: { walletId: string };
+  gift_card_catalog: { walletId: string };
   gift_card_logo: { walletId: string; brand: string };
   gift_card_products: { walletId: string; brand: string };
   gift_card_orders: { walletId: string };
   gift_card_create_order: { walletId: string; brand: string; productId: number; cents: number };
+  gift_card_delete_order: { walletId: string; orderId: string };
   gift_card_details: { walletId: string; orderId: string };
   gift_card_resend: { walletId: string; orderId: string };
   gift_card_open_claim: { walletId: string; orderId: string; card: number; host: string };
@@ -4516,12 +4618,23 @@ export type CommandArgs = {
   ctx_gift_card_account: { walletId: string };
   ctx_gift_card_sign_in: { walletId: string };
   ctx_gift_card_sign_out: { walletId: string };
+  ctx_gift_card_merchants: {  };
+  ctx_gift_card_logo: { merchantId: string };
   ctx_gift_card_merchant: { walletId: string; merchantId: string };
+  ctx_gift_card_open_claim: { walletId: string; orderId: string; host: string };
   ctx_gift_card_purchase: { walletId: string; merchantId: string; cents: number };
+  ctx_gift_card_delete_order: { walletId: string; orderId: string };
   ctx_gift_card_details: { walletId: string; orderId: string };
   ctx_gift_card_orders: { walletId: string };
   ctx_gift_card_draft: { walletId: string; orderId: string };
   ctx_gift_card_broadcast: { orderId: string; draft: number; prepared: number };
+  dex_assets: { walletId: string };
+  dex_quote: { walletId: string; request: DexQuoteRequest };
+  dex_orders: { walletId: string };
+  dex_refresh_order: { walletId: string; orderId: string };
+  dex_prepare_sell_draft: { walletId: string; depositAddress: string; amountDuffs: number; memo: string | null; expiresAt: number };
+  dex_record_sell_order: { walletId: string; input: DexRecordSellInput };
+  dex_open_explorer: { url: string };
   update_status: {  };
   check_for_update: {  };
   install_update: { version: string };
@@ -4959,10 +5072,12 @@ export type CommandResults = {
   gift_card_sign_in: GiftAccount;
   gift_card_sign_out: GiftAccount;
   gift_card_brands: Array<GiftBrand>;
+  gift_card_catalog: Array<GiftBrandSummary>;
   gift_card_logo: string | null;
   gift_card_products: Array<GiftCardProduct>;
   gift_card_orders: Array<GiftOrder>;
   gift_card_create_order: GiftOrder;
+  gift_card_delete_order: null;
   gift_card_details: GiftOrderDetails;
   gift_card_resend: null;
   gift_card_open_claim: null;
@@ -4973,12 +5088,23 @@ export type CommandResults = {
   ctx_gift_card_account: CtxAccount;
   ctx_gift_card_sign_in: CtxAccount;
   ctx_gift_card_sign_out: CtxAccount;
+  ctx_gift_card_merchants: Array<CtxMerchant>;
+  ctx_gift_card_logo: string | null;
   ctx_gift_card_merchant: CtxMerchant;
+  ctx_gift_card_open_claim: null;
   ctx_gift_card_purchase: CtxOrder;
+  ctx_gift_card_delete_order: null;
   ctx_gift_card_details: CtxOrderDetails;
   ctx_gift_card_orders: Array<CtxOrder>;
   ctx_gift_card_draft: number;
   ctx_gift_card_broadcast: BroadcastOutcome;
+  dex_assets: DexCatalog;
+  dex_quote: DexQuote;
+  dex_orders: Array<DexOrder>;
+  dex_refresh_order: DexOrder;
+  dex_prepare_sell_draft: number;
+  dex_record_sell_order: DexOrder;
+  dex_open_explorer: null;
   update_status: UpdateStatus;
   check_for_update: UpdateStatus;
   install_update: UpdateStatus;
@@ -5418,10 +5544,12 @@ export const COMMANDS: Record<CommandName, string> = {
   gift_card_sign_in: "gift_cards",
   gift_card_sign_out: "gift_cards",
   gift_card_brands: "gift_cards",
+  gift_card_catalog: "gift_cards",
   gift_card_logo: "gift_cards",
   gift_card_products: "gift_cards",
   gift_card_orders: "gift_cards",
   gift_card_create_order: "gift_cards",
+  gift_card_delete_order: "gift_cards",
   gift_card_details: "gift_cards",
   gift_card_resend: "gift_cards",
   gift_card_open_claim: "gift_cards",
@@ -5432,12 +5560,23 @@ export const COMMANDS: Record<CommandName, string> = {
   ctx_gift_card_account: "gift_cards",
   ctx_gift_card_sign_in: "gift_cards",
   ctx_gift_card_sign_out: "gift_cards",
+  ctx_gift_card_merchants: "gift_cards",
+  ctx_gift_card_logo: "gift_cards",
   ctx_gift_card_merchant: "gift_cards",
+  ctx_gift_card_open_claim: "gift_cards",
   ctx_gift_card_purchase: "gift_cards",
+  ctx_gift_card_delete_order: "gift_cards",
   ctx_gift_card_details: "gift_cards",
   ctx_gift_card_orders: "gift_cards",
   ctx_gift_card_draft: "gift_cards",
   ctx_gift_card_broadcast: "gift_cards",
+  dex_assets: "dex",
+  dex_quote: "dex",
+  dex_orders: "dex",
+  dex_refresh_order: "dex",
+  dex_prepare_sell_draft: "dex",
+  dex_record_sell_order: "dex",
+  dex_open_explorer: "dex",
   update_status: "updates",
   check_for_update: "updates",
   install_update: "updates",

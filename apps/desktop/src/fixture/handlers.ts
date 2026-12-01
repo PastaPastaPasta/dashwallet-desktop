@@ -45,6 +45,7 @@ import { activityPage, contactList, coreActivity, eventOf, fixtureLoops, relatio
 import { scanHandlers } from "./scan";
 import { coinjoinHandlers, haltAll } from "./coinjoin";
 import { governanceHandlers } from "./governance";
+import { dexHandlers } from "./dex";
 import { giftCardsHandlers } from "./giftCards";
 import { marketplaceHandlers } from "./marketplace";
 import { addedVoters, masternodesHandlers, staleAddedVoter } from "./masternodes";
@@ -812,6 +813,7 @@ export const HANDLERS: Handlers = {
     isIdentityId,
     domainOwner: (w, walletId, label) => dashpay(w, walletId).directory.find((u) => u.username === label)?.identity ?? null,
   }),
+  ...dexHandlers(send),
   // Tools (U-05): tools.ts.
   ...toolsHandlers({ wallet, grant: checkGrant, useGrant }),
   // Settings (U-04): settings.ts.

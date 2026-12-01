@@ -69,6 +69,15 @@ const SETTINGS: SidebarItem = {
 };
 
 const EXPLORE: SidebarItem = { route: "explore", icon: <path d="M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm3 4-2 4-4 2 2-4 4-2Z" /> };
+const SWAP: SidebarItem = {
+  route: "swap",
+  icon: (
+    <>
+      <path d="M4 7h11m-3-3 3 3-3 3" />
+      <path d="M16 13H5m3 3-3-3 3-3" />
+    </>
+  ),
+};
 
 const MARKETPLACE: SidebarItem = {
   route: "marketplace",
@@ -89,7 +98,7 @@ export function Sidebar({ joined, requests, masternodes, explore }: { joined: bo
   const t = useT();
   const route = useUi((s) => s.route);
   const contacts: SidebarItem = joined ? { route: "contacts", icon: CONTACTS_ICON } : { route: "joinDashPay", icon: CONTACTS_ICON };
-  const items = [HOME, PAY, RECEIVE, contacts, ACTIVITY, COINJOIN, ...(joined ? [MARKETPLACE] : []), ...(explore ? [EXPLORE] : []), ...(masternodes.shown ? [MASTERNODES] : [])];
+  const items = [HOME, PAY, RECEIVE, SWAP, contacts, ACTIVITY, COINJOIN, ...(joined ? [MARKETPLACE] : []), ...(explore ? [EXPLORE] : []), ...(masternodes.shown ? [MASTERNODES] : [])];
   const badges: Partial<Record<Route, number>> = { contacts: requests, masternodes: masternodes.badge };
   const item = (item: SidebarItem) => {
     const current = item.route === route;

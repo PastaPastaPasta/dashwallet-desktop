@@ -9,6 +9,7 @@ import type { Backend } from "../../api/backend";
 import type { PaymentUri } from "../../api/generated/PaymentUri";
 import { imageError, MAX_IMAGE_BYTES } from "../../contacts/add";
 import { bytesToBase64 } from "../../app/files";
+import { detectExternalCrypto } from "../../dex/address";
 import { t } from "../../i18n";
 import { Model } from "../../onboarding/model";
 import { linkProblem } from "../../app/shellBridge";
@@ -115,6 +116,9 @@ export class PayScanModel extends Model {
         } else if (!ANY_LINK.test(code)) {
           const kind = (await this.api.classifyAddress(this.network, code)).kind;
           if (kind === "core" || kind === "platform") scanned = { address: code, amount: null, label: null, message: null };
+          else if (detectExternalCrypto(code)) scanned = { address: code, amount: null, label: null, message: null };
+        } else if (detectExternalCrypto(code)) {
+          scanned = { address: code, amount: null, label: null, message: null };
         }
       } catch (e) {
         if (seq !== this.#seq) return;

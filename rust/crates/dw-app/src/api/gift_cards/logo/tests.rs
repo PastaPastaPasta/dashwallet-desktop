@@ -273,3 +273,113 @@ async fn logo_sources_load_once_until_the_catalog_changes() {
     logos.load_sources(load).await;
     assert_eq!(loads.load(Ordering::SeqCst), 2, "a failed load waits before it is tried again");
 }
+
+#[tokio::test]
+async fn disk_cache_reuses_downloaded_logos_across_restarts() {
+    let root = dw_testutil::private_tempdir();
+    let cache_dir = root.path().join("gift-card-logos");
+    let body = picture(48, 48, ImageFormat::Png);
+    let server = serve(png_head(body.len()), body);
+    let url = Url::parse(&format!("{}/image/45.png", server.base)).unwrap();
+
+    let first_run = Logos::new(server.host);
+    first_run.remember(HashMap::from([("45".to_owned(), url.clone())]));
+    let logo1 = first_run
+        .logo_cached(&client(), "45", Some(&cache_dir), || true)
+        .await
+        .unwrap();
+    assert_eq!(server.hits.load(Ordering::SeqCst), 1);
+
+    let after_restart = Logos::new(server.host);
+    after_restart.remember(HashMap::from([("45".to_owned(), url)]));
+    let logo2 = after_restart
+        .logo_cached(&client(), "45", Some(&cache_dir), || true)
+        .await
+        .unwrap();
+    assert_eq!(logo1, logo2);
+    assert_eq!(server.hits.load(Ordering::SeqCst), 1, "served from local disk cache without network");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn disk_cache_skips_symlinked_directory_without_writing_outside() {
+    let root = dw_testutil::private_tempdir();
+    let outside = root.path().join("outside");
+    dw_fs::create_private_dir(&outside).unwrap();
+    let linked = root.path().join("linked-cache");
+    std::os::unix::fs::symlink(&outside, &linked).unwrap();
+
+    let body = picture(32, 32, ImageFormat::Png);
+    let server = serve(png_head(body.len()), body);
+    let url = Url::parse(&format!("{}/image/45.png", server.base)).unwrap();
+
+    let logos = Logos::new(server.host);
+    logos.remember(HashMap::from([("45".to_owned(), url)]));
+    let logo = logos
+        .logo_cached(&client(), "45", Some(&linked), || true)
+        .await;
+    assert!(logo.is_some());
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn disk_cache_rejects_dangling_symlink_without_creating_target() {
+    let root = dw_testutil::private_tempdir();
+    let missing_target = root.path().join("outside-missing-dir");
+    let dangling = root.path().join("dangling-cache");
+    std::os::unix::fs::symlink(&missing_target, &dangling).unwrap();
+
+    let body = picture(32, 32, ImageFormat::Png);
+    let server = serve(png_head(body.len()), body);
+    let url = Url::parse(&format!("{}/image/45.png", server.base)).unwrap();
+
+    let logos = Logos::new(server.host);
+    logos.remember(HashMap::from([("45".to_owned(), url)]));
+    let logo = logos
+        .logo_cached(&client(), "45", Some(&dangling), || true)
+        .await;
+    assert!(logo.is_some());
+    assert!(!missing_target.exists(), "dangling symlink target must never be created");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn disk_cache_repairs_empty_or_corrupt_entry_on_download() {
+    let root = dw_testutil::private_tempdir();
+    let cache_dir = root.path().join("gift-card-logos");
+    let body = picture(32, 32, ImageFormat::Png);
+    let server = serve(png_head(body.len()), body);
+    let url = Url::parse(&format!("{}/image/45.png", server.base)).unwrap();
+
+    let cache = dw_fs::PrivateCacheDir::open(&cache_dir, true).unwrap();
+    let digest = dashcore::hashes::sha256::Hash::hash(url.as_str().as_bytes());
+    let name = format!("logo-{digest}.png");
+    cache
+        .write_new_exclusive("empty.tmp", &name, &[])
+        .unwrap();
+
+    let logos = Logos::new(server.host);
+    logos.remember(HashMap::from([("45".to_owned(), url.clone())]));
+    let logo1 = logos
+        .logo_cached(&client(), "45", Some(&cache_dir), || true)
+        .await
+        .unwrap();
+    assert_eq!(server.hits.load(Ordering::SeqCst), 1);
+
+    let after_restart = Logos::new(server.host);
+    after_restart.remember(HashMap::from([("45".to_owned(), url)]));
+    let logo2 = after_restart
+        .logo_cached(&client(), "45", Some(&cache_dir), || true)
+        .await
+        .unwrap();
+    assert_eq!(logo1, logo2);
+    assert_eq!(server.hits.load(Ordering::SeqCst), 1, "repaired entry must serve from disk on restart");
+}
+
+#[test]
+fn ctx_logo_host_allows_only_https_s3_bucket() {
+    assert!(CTX.parse("https://ctx-spend.s3.us-west-2.amazonaws.com/0/abc123").is_some());
+    assert!(CTX.parse("http://ctx-spend.s3.us-west-2.amazonaws.com/0/abc123").is_none());
+    assert!(CTX.parse("https://evil.example/0/abc123").is_none());
+}

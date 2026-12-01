@@ -11,6 +11,7 @@ import { common } from "./catalog/common";
 import { components } from "./catalog/components";
 import { contacts } from "./catalog/contacts";
 import { dashpay } from "./catalog/dashpay";
+import { dex } from "./catalog/dex";
 import { giftCards } from "./catalog/giftCards";
 import { home } from "./catalog/home";
 import { lock } from "./catalog/lock";
@@ -42,6 +43,7 @@ export const en = {
   app,
   storeUpgrade,
   onboarding,
+  dex,
   giftCards,
   home,
   activity,
