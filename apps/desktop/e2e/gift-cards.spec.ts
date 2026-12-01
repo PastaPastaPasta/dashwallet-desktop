@@ -247,7 +247,7 @@ test("a second account keeps the first one selectable, and each signup accepts t
   await expect(page.getByText("Signed in as first@example.invalid")).toBeVisible();
 });
 
-test("expired unpaid orders delete in one click while paid orders ask for confirmation", async ({ page }) => {
+test("expired unpaid orders delete in one click while paid orders stay", async ({ page }) => {
   await page.clock.install();
   await quote(page, "light");
   // Let the unpaid quote expire, then delete it from My gift cards in one click.
@@ -277,9 +277,10 @@ test("expired unpaid orders delete in one click while paid orders ask for confir
 
   await page.getByTestId("gift-order-delete").click();
   await page.getByTestId("gift-order-delete-confirm").click();
-  await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
+  await expect(page.getByText("A payment was recorded for this gift card order, so it cannot be deleted.")).toBeVisible();
+  await expect(page.getByText("FIXTURE-GIFT-CODE")).toBeVisible();
   await page.getByTestId("gift-tab-orders").click();
-  await expect(page.getByTestId("gift-orders-empty")).toBeVisible();
+  await expect(page.getByTestId("gift-orders-list")).toBeVisible();
 });
 
 test("CTX orders can be deleted from My gift cards", async ({ page }) => {

@@ -19,6 +19,7 @@ const CTX_MERCHANTS: CtxMerchant[] = [
   { id: "ctx-2", name: "Fixture Coffee", values: [1000, 2500, 5000], min: null, max: null, wholeDollarsOnly: false, discountBps: 650, hasLogo: true },
 ];
 const fail = (message: string): AppError => ({ code: "invalid_argument", message, data: null });
+const PAID_DELETE = "A payment was recorded for this gift card order, so it cannot be deleted.";
 type Wallet = { account: GiftAccount; accounts: GiftStoredAccount[] };
 type CtxState = { account: CtxAccount; pendingEmail: string | null; orders: (CtxOrder & { walletId: string; paid: boolean })[]; drafts: Map<number, string> };
 const states = new WeakMap<World, { wallets: Map<string, Wallet>; orders: (GiftOrder & { walletId: string; paid: boolean })[]; drafts: Map<number, string> }>();
@@ -116,6 +117,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const state = giftCards(world);
       const idx = state.orders.findIndex((o) => o.id === orderId && o.walletId === walletId);
       if (idx === -1) throw fail("This gift card order is unavailable for this wallet.");
+      if (state.orders[idx].txid) throw fail(PAID_DELETE);
       state.orders.splice(idx, 1);
       for (const [handle, id] of state.drafts) {
         if (id === orderId) state.drafts.delete(handle);
@@ -256,6 +258,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const s = ctxState(world);
       const idx = s.orders.findIndex((o) => o.id === orderId && o.walletId === walletId);
       if (idx === -1) throw fail("This CTX order is unavailable.");
+      if (s.orders[idx].txid) throw fail(PAID_DELETE);
       s.orders.splice(idx, 1);
       for (const [handle, id] of s.drafts) {
         if (id === orderId) s.drafts.delete(handle);

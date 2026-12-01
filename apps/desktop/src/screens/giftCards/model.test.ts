@@ -217,6 +217,16 @@ describe("PiggyCards net discount below zero", () => {
     expect(savingsCents(2500, -50)).toBe(0);
   });
 
+  it("a stocked brand below zero keeps its place over an alias with no catalog entry", () => {
+    const [merchant] = mergeMerchants(
+      [],
+      [{ id: "1", name: "Dominos Pizza" }, { id: "2", name: "Domino's" }],
+      [{ brandId: "1", discountBps: -50, hasFixed: true, hasRange: false, minCents: 2500, maxCents: 2500 }],
+    );
+    expect(merchant.piggy?.brand.id).toBe("1");
+    expect(merchant.bestDiscountBps).toBe(-50);
+  });
+
   it("a net discount above zero still wins", () => {
     const offers = pickOffersForAmount(2500, ctx, "10", piggy(50), signedIn);
     expect(offers[0]).toMatchObject({ provider: "piggy", discountBps: 50 });

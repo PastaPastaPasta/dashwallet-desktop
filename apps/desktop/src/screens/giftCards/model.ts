@@ -211,12 +211,12 @@ export function mergeMerchants(
     if (existing) {
       const replacePiggy =
         !existing.piggy ||
-        (summary !== null && existing.piggy.summary === null) ||
-        (summary?.discountBps ?? 0) > (existing.piggy.summary?.discountBps ?? 0);
+        (summary !== null &&
+          (existing.piggy.summary === null || summary.discountBps > existing.piggy.summary.discountBps));
       if (replacePiggy) {
         existing.piggy = { brand, summary };
       }
-      existing.bestDiscountBps = Math.max(existing.bestDiscountBps, summary?.discountBps ?? 0);
+      if (summary !== null) existing.bestDiscountBps = Math.max(existing.bestDiscountBps, summary.discountBps);
       existing.hasFixed = existing.hasFixed || (summary?.hasFixed ?? false);
       existing.hasRange = existing.hasRange || (summary?.hasRange ?? false);
       existing.minCents = minOpt(existing.minCents, summary?.minCents ?? null);
