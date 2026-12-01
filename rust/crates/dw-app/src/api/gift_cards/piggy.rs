@@ -7,11 +7,12 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
-use super::{GiftBrand, GiftCardProduct, GiftSignup, fail, logo};
+use super::{GiftBrand, GiftBrandSummary, GiftCardProduct, GiftSignup, fail, logo};
 use crate::error::AppError;
 
 const BASE: &str = "https://api.piggy.cards/dash/v1/";
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
+const SERVICE_FEE_BPS: i64 = 150;
 
 pub(super) struct Piggy {
     client: Client,
@@ -89,12 +90,29 @@ impl CatalogImage {
 struct Product {
     id: u32,
     name: String,
+    #[serde(default)]
+    brand_id: Option<u32>,
+    #[serde(default)]
+    image: Option<String>,
     currency: String,
     price_type: String,
+    #[serde(default)]
+    discount_percentage: f64,
+    #[serde(default)]
     min_denomination: f64,
+    #[serde(default)]
     max_denomination: f64,
+    #[serde(default)]
     denomination: String,
     quantity: i64,
+}
+
+/// The discount less the service fee; negative when the fee is larger, so
+/// offers compare by what the buyer pays.
+fn effective_discount_bps(raw_percent: f64) -> i32 {
+    let raw_percent = if raw_percent.is_finite() { raw_percent } else { 0.0 };
+    let raw_bps = (raw_percent * 100.0).round().clamp(0.0, 10_000.0) as i64;
+    (raw_bps - SERVICE_FEE_BPS).clamp(-SERVICE_FEE_BPS, 9_999) as i32
 }
 
 fn dollar_cents(value: f64) -> Option<u32> {
@@ -118,7 +136,8 @@ impl Product {
         if !self.currency.trim().eq_ignore_ascii_case("USD") || self.quantity <= 0 {
             return None;
         }
-        let (values, min, max) = match self.price_type.trim().to_ascii_lowercase().as_str() {
+        let price_type = self.price_type.trim().to_ascii_lowercase();
+        let (values, min, max) = match price_type.as_str() {
             "range" => {
                 let min = dollar_cents(self.min_denomination)?;
                 let max = dollar_cents(self.max_denomination)?;
@@ -127,7 +146,7 @@ impl Product {
                 }
                 (Vec::new(), Some(min), Some(max))
             }
-            "fixed" | "option" => {
+            s if s == "fixed" || s.starts_with("option") => {
                 let mut values: Vec<_> = self
                     .denomination
                     .split(',')
@@ -142,12 +161,16 @@ impl Product {
             }
             _ => return None,
         };
+        let instant_delivery = self.name.to_ascii_lowercase().contains("instant delivery");
+        let discount_bps = effective_discount_bps(self.discount_percentage);
         Some(GiftCardProduct {
             id: self.id,
             name: self.name,
             values,
             min,
             max,
+            discount_bps,
+            instant_delivery,
         })
     }
 }
@@ -312,6 +335,57 @@ impl Piggy {
             }
         }
         Ok(sources)
+    }
+
+    /// Fetches the US catalog in one call, returning per-brand summaries
+    /// (best discount, denomination modes, min/max, stock) and logo URLs.
+    pub async fn catalog(
+        &self,
+        token: &str,
+    ) -> Result<(Vec<GiftBrandSummary>, HashMap<String, Url>), AppError> {
+        let payload: Data<Option<Vec<Product>>> =
+            self.get(&["giftcards", "US"], &[], token).await?;
+        let mut sources: HashMap<String, Url> = HashMap::new();
+        let mut by_brand: HashMap<String, GiftBrandSummary> = HashMap::new();
+        for raw in payload.result()?.unwrap_or_default() {
+            let Some(brand_num) = raw.brand_id else {
+                continue;
+            };
+            let brand_id = brand_num.to_string();
+            if let Some(url) = raw.image.as_deref().and_then(|u| logo::PIGGY.parse(u)) {
+                sources.entry(brand_id.clone()).or_insert(url);
+            }
+            if excluded(&brand_id, &raw.name) {
+                continue;
+            }
+            let Some(product) = raw.available() else {
+                continue;
+            };
+            let entry = by_brand.entry(brand_id.clone()).or_insert(GiftBrandSummary {
+                brand_id,
+                discount_bps: product.discount_bps,
+                has_fixed: false,
+                has_range: false,
+                min_cents: None,
+                max_cents: None,
+            });
+            entry.discount_bps = entry.discount_bps.max(product.discount_bps);
+            if let Some((min, max)) = product.min.zip(product.max) {
+                entry.has_range = true;
+                entry.min_cents = Some(entry.min_cents.map_or(min, |m| m.min(min)));
+                entry.max_cents = Some(entry.max_cents.map_or(max, |m| m.max(max)));
+            }
+            if !product.values.is_empty() {
+                entry.has_fixed = true;
+                if let (Some(&lo), Some(&hi)) = (product.values.first(), product.values.last()) {
+                    entry.min_cents = Some(entry.min_cents.map_or(lo, |m| m.min(lo)));
+                    entry.max_cents = Some(entry.max_cents.map_or(hi, |m| m.max(hi)));
+                }
+            }
+        }
+        let mut summaries: Vec<_> = by_brand.into_values().collect();
+        summaries.sort_by(|a, b| a.brand_id.cmp(&b.brand_id));
+        Ok((summaries, sources))
     }
 
     pub async fn products(

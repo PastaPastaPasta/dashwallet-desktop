@@ -59,6 +59,7 @@ fn fixture_order(id: &str, account: &str, created_at: u64) -> Order {
             invoice: Some(GiftInvoice::parse(INVOICE, dashcore::Network::Mainnet).unwrap()),
             expires_at: 0,
             txid: None,
+            payment_unknown: false,
         },
         account: account.into(),
         created_at,
@@ -209,6 +210,7 @@ fn otp_sign_in_catalog_invoice_and_claim_follow_the_provider_contract() {
         ),
         login(),
         login(),
+        login(),
     ]);
 
     let (_demo, session, wallet) = wallet_session();
@@ -255,22 +257,47 @@ fn otp_sign_in_catalog_invoice_and_claim_follow_the_provider_contract() {
         );
         assert!(matches!(
             ctx.sign_out().await.unwrap(),
-            GiftAccount::CanSignIn { .. }
+            GiftAccount::CanSignIn {
+                auto_resume: false,
+                ..
+            }
         ));
         // Reaching an order's account after a sign-out does not sign back in.
         ctx.access(&account).await.unwrap();
         assert!(matches!(
             ctx.account_status().await.unwrap(),
-            GiftAccount::CanSignIn { .. }
+            GiftAccount::CanSignIn {
+                auto_resume: false,
+                ..
+            }
         ));
         assert!(ctx.active_session().await.is_err());
         drop(ctx);
-        // A restart keeps no token, only the sealed account and its password.
+        // A restart keeps no token, only the sealed account and its password;
+        // explicit sign-out persists across restart so auto-resume stays off.
         let restarted = GiftCards::default();
         let ctx = context(&restarted, &piggy, &session, wallet);
         assert!(matches!(
             ctx.account_status().await.unwrap(),
-            GiftAccount::CanSignIn { .. }
+            GiftAccount::CanSignIn {
+                auto_resume: false,
+                ..
+            }
+        ));
+        assert!(matches!(
+            ctx.sign_in(None).await.unwrap(),
+            GiftAccount::SignedIn { .. }
+        ));
+        drop(ctx);
+        // Restarting while signed in marks the saved account eligible for auto-resume.
+        let restarted_again = GiftCards::default();
+        let ctx = context(&restarted_again, &piggy, &session, wallet);
+        assert!(matches!(
+            ctx.account_status().await.unwrap(),
+            GiftAccount::CanSignIn {
+                auto_resume: true,
+                ..
+            }
         ));
         assert!(matches!(
             ctx.sign_in(None).await.unwrap(),
@@ -497,14 +524,148 @@ fn refreshed_order_must_still_authorize_the_confirmed_payment() {
         order.verify_quote(expected).is_ok()
     };
     assert!(check("Payment pending", Some(INVOICE), &confirmed));
+    assert!(!check("Payment pending", None, &confirmed));
+    assert!(!check("Payment pending", Some(""), &confirmed));
+    assert!(!check("Payment pending", Some("Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T"), &confirmed));
+    assert!(!check("Payment pending", Some("XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg"), &confirmed));
     assert!(!check("Paid", Some(INVOICE), &confirmed));
     assert!(!check("Cancelled", Some(INVOICE), &confirmed));
-    assert!(!check("Payment pending", None, &confirmed));
+    assert!(!check("Cancelled", None, &confirmed));
     confirmed.duffs += 1;
     assert!(!check("Payment pending", Some(INVOICE), &confirmed));
     confirmed.duffs -= 1;
     confirmed.address = "previous-address".into();
     assert!(!check("Payment pending", Some(INVOICE), &confirmed));
+    assert!(!check("Payment pending", Some("Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T"), &confirmed));
+}
+
+#[test]
+fn signing_needs_a_provider_invoice_with_the_confirmed_address_and_amount() {
+    let confirmed = GiftInvoice::parse(INVOICE, dashcore::Network::Mainnet).unwrap();
+    let order = |uri: Option<&str>| -> OrderData {
+        serde_json::from_value(json!({ "status": "Payment pending", "orderId": "fixture", "payTo": uri }))
+            .unwrap()
+    };
+    for unverifiable in [None, Some(""), Some("  "), Some("Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T")] {
+        let err = order(unverifiable).verify_quote(&confirmed).unwrap_err();
+        assert!(err.message.contains("payable invoice"), "{unverifiable:?}: {}", err.message);
+        assert!(!order(unverifiable).contradicts_quote(&confirmed), "{unverifiable:?}");
+    }
+    assert!(order(Some(INVOICE)).verify_quote(&confirmed).is_ok());
+    let other_amount = "dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.2";
+    assert!(order(Some(other_amount)).verify_quote(&confirmed).is_err());
+    assert!(order(Some(other_amount)).contradicts_quote(&confirmed));
+    assert!(order(Some("XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg")).contradicts_quote(&confirmed));
+}
+
+#[test]
+fn piggy_discount_subtracts_service_fee_in_basis_points() {
+    assert_eq!(effective_discount_bps(0.0), -150);
+    assert_eq!(effective_discount_bps(1.5), 0);
+    assert_eq!(effective_discount_bps(1.0), -50);
+    assert_eq!(effective_discount_bps(5.0), 350);
+    assert_eq!(effective_discount_bps(6.75), 525);
+    assert_eq!(effective_discount_bps(f64::NAN), -150);
+}
+
+const PAID_TXID: &str = "abababababababababababababababababababababababababababababababab";
+
+/// A wallet with gift cards enabled and a signed-in account, holding a
+/// paid and an unpaid order.
+fn paid_and_unpaid_orders(demo: &Demo, session: &Arc<NetworkSession>, wallet: WalletId, piggy: &Piggy) -> Order {
+    let state = demo.state();
+    let mut ui = crate::settings::read(&state.data_root);
+    ui.gift_cards_networks.push("mainnet".into());
+    crate::settings::write(&state.data_root, &ui).unwrap();
+    let account = Account {
+        signup: profile("buyer@example.invalid"),
+        user_id: "buyer".into(),
+        password: Some(Zeroizing::new("fixture-password".into())),
+    };
+    let paid = fixture_order("paid-order", &account.key(), 2);
+    let unpaid = fixture_order("unpaid-order", &account.key(), 1);
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, piggy, session, wallet);
+        ctx.store
+            .write(&[
+                Change::Account(&account),
+                Change::Active(Some(account.key())),
+                Change::Order(&paid),
+                Change::Order(&unpaid),
+            ])
+            .await
+            .unwrap();
+    });
+    let token = super::super::Token::new(Zeroizing::new("fixture-token".into()), 3600, true);
+    state.gift_cards.keep_token(wallet, account.key(), token);
+    dw_engine::test_support::bind_invoice_payment(session, paid.key(), PAID_TXID);
+    paid
+}
+
+fn order_status(status: &'static str) -> Mock {
+    get(
+        "GET /dash/v1/orders/paid-order HTTP/1.1",
+        format!(r#"{{"code":200,"data":{{"orderId":"paid-order","status":"{status}"}}}}"#).leak(),
+    )
+}
+
+/// A paid order with no card yet, then one whose broadcast outcome is
+/// unknown (PiggyCards still awaits payment, a txid recorded), stay; once
+/// PiggyCards reports it complete the order can go.
+#[test]
+fn a_piggycards_order_with_a_recorded_payment_stays_until_it_is_finished() {
+    let (demo, session, wallet) = wallet_session();
+    let (piggy, server) = mock_piggy(vec![
+        order_status("Paid"),
+        order_status("Payment pending"),
+        order_status("Complete"),
+    ]);
+    paid_and_unpaid_orders(&demo, &session, wallet, &piggy);
+    let state = demo.state();
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, &piggy, &session, wallet);
+        for case in ["paid, no card yet", "outcome unknown"] {
+            let err = ctx.delete_order(&state, "paid-order").await.unwrap_err();
+            assert!(err.message.contains("payment was recorded"), "{case}: {}", err.message);
+        }
+        ctx.delete_order(&state, "unpaid-order").await.unwrap();
+        let book = ctx.store.read().await.unwrap();
+        let ids: Vec<_> = book.orders.iter().map(|o| o.view.id.as_str()).collect();
+        assert_eq!(ids, ["paid-order"]);
+        ctx.delete_order(&state, "paid-order").await.unwrap();
+        assert!(ctx.store.read().await.unwrap().orders.is_empty());
+    });
+    server.join().unwrap();
+}
+
+#[test]
+fn a_paid_piggycards_order_stays_when_piggycards_cannot_be_reached() {
+    let (demo, session, wallet) = wallet_session();
+    let piggy = Piggy::at(Url::parse("http://127.0.0.1:1/dash/v1/").unwrap()).unwrap();
+    paid_and_unpaid_orders(&demo, &session, wallet, &piggy);
+    let state = demo.state();
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, &piggy, &session, wallet);
+        let err = ctx.delete_order(&state, "paid-order").await.unwrap_err();
+        assert!(err.message.contains("payment was recorded"), "{}", err.message);
+    });
+}
+
+#[test]
+fn a_paid_piggycards_order_lists_with_its_payment_after_the_quote_lapses() {
+    let (demo, session, wallet) = wallet_session();
+    let piggy = Piggy::at(Url::parse("http://127.0.0.1:1/dash/v1/").unwrap()).unwrap();
+    paid_and_unpaid_orders(&demo, &session, wallet, &piggy);
+    let state = demo.state();
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, &piggy, &session, wallet);
+        let listed = ctx.listed().await.unwrap();
+        let paid = listed.iter().find(|o| o.id == "paid-order").unwrap();
+        assert_eq!(paid.txid.as_deref(), Some(PAID_TXID));
+        assert_eq!(paid.expires_at, 0);
+        let unpaid = listed.iter().find(|o| o.id == "unpaid-order").unwrap();
+        assert_eq!(unpaid.txid, None);
+    });
 }
 
 /// The orders of a closed wallet, and the account they need, stay in the
@@ -563,16 +724,20 @@ fn a_closed_wallets_earlier_orders_wait_for_it_to_open() {
 #[tokio::test]
 async fn reopened_order_cannot_relay_when_the_provider_has_cancelled_it() {
     let order = fixture_order("fixture", "account", 0);
-    let (provider, server) = mock_piggy(vec![get(
-        "GET /dash/v1/orders/fixture HTTP/1.1",
-        r#"{"code":200,"data":{"orderId":"fixture","status":"Cancelled","payTo":"dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.12345678"}}"#,
-    )]);
+    let (provider, server) = mock_piggy(vec![
+        get(
+            "GET /dash/v1/orders/fixture HTTP/1.1",
+            r#"{"code":200,"data":{"orderId":"fixture","status":"Cancelled","payTo":"dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.12345678"}}"#,
+        ),
+        get(
+            "GET /dash/v1/orders/fixture HTTP/1.1",
+            r#"{"code":200,"data":{"orderId":"fixture","status":"Payment pending"}}"#,
+        ),
+    ]);
+    assert!(order.view.still_awaited(&provider, "fixture-token").await.is_err());
     assert!(
-        order
-            .view
-            .revalidate(&provider, "fixture-token")
-            .await
-            .is_err()
+        order.view.still_awaited(&provider, "fixture-token").await.is_ok(),
+        "a signed payment can still be relayed when PiggyCards omits payTo"
     );
     server.join().unwrap();
 }
@@ -654,5 +819,57 @@ async fn merchant_logo_sources_come_only_from_piggycards_image_urls() {
     sources.sort();
     let url = |name: &str| Url::parse(&format!("https://piggy.cards/image/catalog/{name}.png")).unwrap();
     assert_eq!(sources, [("45".to_owned(), url("groceries")), ("99".to_owned(), url("unlisted"))]);
+    server.join().unwrap();
+}
+
+#[test]
+fn unmarked_upgraded_account_requires_manual_sign_in_before_auto_resume() {
+    let (_demo, session, wallet) = wallet_session();
+    let (piggy, server) = mock_piggy(vec![Mock {
+        request_line: "POST /dash/v1/login HTTP/1.1",
+        authorization: None,
+        body: Some(json!({"userId":"legacy-user","password":"legacy-pass"})),
+        response: r#"{"access_token":"fixture-token","token_type":"bearer","expires_in":3600}"#,
+    }]);
+    let cards = GiftCards::default();
+    tauri::async_runtime::block_on(async {
+        let store = WalletStore::new(Arc::clone(&session), wallet);
+        let account = Account {
+            signup: profile("legacy@example.invalid"),
+            user_id: "legacy-user".into(),
+            password: Some(Zeroizing::new("legacy-pass".into())),
+        };
+        store
+            .write(&[
+                Change::Account(&account),
+                Change::Active(Some(account.key())),
+            ])
+            .await
+            .unwrap();
+
+        let ctx = context(&cards, &piggy, &session, wallet);
+        assert!(matches!(
+            ctx.account_status().await.unwrap(),
+            GiftAccount::CanSignIn {
+                auto_resume: false,
+                ..
+            }
+        ));
+        assert!(matches!(
+            ctx.sign_in(None).await.unwrap(),
+            GiftAccount::SignedIn { .. }
+        ));
+        drop(ctx);
+
+        let restarted = GiftCards::default();
+        let ctx = context(&restarted, &piggy, &session, wallet);
+        assert!(matches!(
+            ctx.account_status().await.unwrap(),
+            GiftAccount::CanSignIn {
+                auto_resume: true,
+                ..
+            }
+        ));
+    });
     server.join().unwrap();
 }
