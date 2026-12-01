@@ -399,7 +399,11 @@ fn dispatch_recovery_does_not_persist_recipient_or_memo() {
         pool::settle_outcomes(&session, &coordinator, wallet).await;
     });
     assert_eq!(h.artifact(1).unwrap().status, ArtifactStatus::Executed);
-    assert_eq!(h.setting(key), None, "settlement deletes the staging record");
+    assert_eq!(
+        h.setting(key),
+        None,
+        "settlement deletes the staging record"
+    );
 
     let coordinator = Arc::clone(&h.coordinator);
     let kept = h.f.engine.block_on(async move {
@@ -409,7 +413,10 @@ fn dispatch_recovery_does_not_persist_recipient_or_memo() {
             .expect("the confirmed row")
     });
     assert_eq!(kept.status, ShieldedActivityStatus::Confirmed);
-    assert_eq!(kept.counterparty.as_deref(), Some(&b"zs1fixture-recipient"[..]));
+    assert_eq!(
+        kept.counterparty.as_deref(),
+        Some(&b"zs1fixture-recipient"[..])
+    );
     assert_eq!(kept.memo.as_deref(), Some(&b"fixture memo"[..]));
 }
 
