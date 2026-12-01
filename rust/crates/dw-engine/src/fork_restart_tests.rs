@@ -251,10 +251,9 @@ fn a_crash_between_the_marks_and_the_truncations_store_still_withholds_the_chang
     (store.forks.stop_after_marks).store(true, std::sync::atomic::Ordering::SeqCst);
     fx.truncate(TIP);
     eventually("the payment is marked", || fx.marked());
-    assert!(
-        !(store.forks.stop_after_marks).load(std::sync::atomic::Ordering::SeqCst),
-        "the truncation's batch stopped after its marks"
-    );
+    eventually("the truncation's batch stopped after its marks", || {
+        !(store.forks.stop_after_marks).load(std::sync::atomic::Ordering::SeqCst)
+    });
     drop(store);
     let fx = fx.reopen();
     fx.assert_change_withheld("a restart after the crash");
