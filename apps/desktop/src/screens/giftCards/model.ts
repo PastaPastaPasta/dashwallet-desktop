@@ -194,29 +194,23 @@ export function mergeMerchants(
     if (!key) continue;
     const summary = summaryByBrand.get(brand.id) ?? null;
     const existing = byKey.get(key);
-    if (existing) {
-      const replacePiggy =
-        !existing.piggy ||
-        (summary !== null && existing.piggy.summary === null) ||
-        (summary?.discountBps ?? 0) > (existing.piggy.summary?.discountBps ?? 0);
-      if (replacePiggy) {
-        existing.piggy = { brand, summary };
-      }
+    if (existing && !existing.piggy) {
+      existing.piggy = { brand, summary };
       const ctx = existing.ctx;
       const ctxHasRange = ctx !== null && ctx.min !== null && ctx.max !== null;
       const ctxHasFixed = ctx !== null && ctx.values.length > 0;
       const ctxMin = ctxHasRange ? ctx.min : ctxHasFixed ? ctx.values[0] : null;
       const ctxMax = ctxHasRange ? ctx.max : ctxHasFixed ? ctx.values[ctx.values.length - 1] : null;
-      const piggySum = existing.piggy?.summary ?? null;
-      existing.bestDiscountBps = Math.max(ctx?.discountBps ?? 0, piggySum?.discountBps ?? 0);
-      existing.hasFixed = ctxHasFixed || (piggySum?.hasFixed ?? false);
-      existing.hasRange = ctxHasRange || (piggySum?.hasRange ?? false);
-      existing.minCents = minOpt(ctxMin, piggySum?.minCents ?? null);
-      existing.maxCents = maxOpt(ctxMax, piggySum?.maxCents ?? null);
+      existing.bestDiscountBps = Math.max(ctx?.discountBps ?? 0, summary?.discountBps ?? 0);
+      existing.hasFixed = ctxHasFixed || (summary?.hasFixed ?? false);
+      existing.hasRange = ctxHasRange || (summary?.hasRange ?? false);
+      existing.minCents = minOpt(ctxMin, summary?.minCents ?? null);
+      existing.maxCents = maxOpt(ctxMax, summary?.maxCents ?? null);
     } else {
-      byKey.set(key, {
-        key,
-        name: cleaned,
+      const rowKey = existing ? `${key}#piggy:${brand.id}` : key;
+      byKey.set(rowKey, {
+        key: rowKey,
+        name: existing ? brand.name.trim() || cleaned : cleaned,
         bestDiscountBps: summary?.discountBps ?? 0,
         minCents: summary?.minCents ?? null,
         maxCents: summary?.maxCents ?? null,

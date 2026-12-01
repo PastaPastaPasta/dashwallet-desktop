@@ -57,6 +57,7 @@ pub(crate) struct GiftCards {
     #[cfg(test)]
     pub(super) ctx_test: OnceLock<Result<ctx::Ctx, AppError>>,
     pub(super) ctx_logos: logo::Logos,
+    pub(super) ctx_staging_logos: logo::Logos,
     pub(super) ctx_serial: tokio::sync::Mutex<()>,
     ctx_tokens: Mutex<HashMap<(bool, WalletId, String), CtxToken>>,
     /// Invoice keys of CTX drafts, so a prepare is checked against CTX.
@@ -104,6 +105,7 @@ impl Default for GiftCards {
             #[cfg(test)]
             ctx_test: OnceLock::new(),
             ctx_logos: logo::Logos::new(logo::CTX),
+            ctx_staging_logos: logo::Logos::new(logo::CTX),
             ctx_serial: tokio::sync::Mutex::new(()),
             ctx_tokens: Mutex::new(HashMap::new()),
             ctx_keys: Mutex::new(HashSet::new()),
@@ -207,16 +209,16 @@ impl GiftCards {
         self.ctx_tokens().insert(
             (staging, wallet, email),
             CtxToken {
-                access: Zeroizing::new((*pair.access_token).clone()),
+                access: pair.access_token.clone(),
                 expires: tokio::time::Instant::now() + lifetime,
             },
         );
     }
 
-    pub(super) fn ctx_live_token(&self, staging: bool, wallet: WalletId, email: &str) -> Option<String> {
+    pub(super) fn ctx_live_token(&self, staging: bool, wallet: WalletId, email: &str) -> Option<Zeroizing<String>> {
         let tokens = self.ctx_tokens();
         let token = tokens.get(&(staging, wallet, email.to_owned()))?;
-        (tokio::time::Instant::now() < token.expires).then(|| (*token.access).clone())
+        (tokio::time::Instant::now() < token.expires).then(|| token.access.clone())
     }
 
     pub(super) fn ctx_has_token(&self, staging: bool, wallet: WalletId, email: &str) -> bool {

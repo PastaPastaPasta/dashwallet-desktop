@@ -8,6 +8,7 @@ use std::sync::Arc;
 use dashcore::hashes::sha256;
 use dw_engine::{DashNetwork, NetworkSession, WalletId};
 use dw_vault::LockState;
+use zeroize::Zeroizing;
 
 use super::ctx::{Ctx, GiftCardResponse, TokenPair};
 use super::store::WalletStore;
@@ -60,6 +61,14 @@ async fn ctx_session(
 
 fn is_staging(session: &NetworkSession) -> bool {
     !matches!(session.network(), DashNetwork::Mainnet)
+}
+
+fn ctx_logos<'a>(state: &'a AppState, session: &NetworkSession) -> &'a super::logo::Logos {
+    if is_staging(session) {
+        &state.gift_cards.ctx_staging_logos
+    } else {
+        &state.gift_cards.ctx_logos
+    }
 }
 
 fn ctx_client<'a>(state: &'a AppState, session: &NetworkSession) -> Result<&'a Ctx, AppError> {
@@ -121,7 +130,7 @@ impl<'a> CtxContext<'a> {
         })
     }
 
-    pub async fn live_access(&self) -> Result<String, AppError> {
+    pub async fn live_access(&self) -> Result<Zeroizing<String>, AppError> {
         let email = self.active_email().await?;
         let cards = &self.state.gift_cards;
         let staging = is_staging(&self.session);
@@ -134,7 +143,7 @@ impl<'a> CtxContext<'a> {
         let pair = ctx.refresh_token(&refresh).await?;
         cards.ctx_keep_token(staging, wallet, email.clone(), &pair);
         self.save_tokens(&email, &pair).await?;
-        Ok((*pair.access_token).clone())
+        Ok(pair.access_token.clone())
     }
 
     async fn active_email(&self) -> Result<String, AppError> {
@@ -151,7 +160,7 @@ impl<'a> CtxContext<'a> {
         Err(fail("Sign in to CTX first."))
     }
 
-    async fn stored_refresh(&self, email: &str) -> Result<String, AppError> {
+    async fn stored_refresh(&self, email: &str) -> Result<Zeroizing<String>, AppError> {
         let rows = self
             .session
             .gift_card_rows(self.store.wallet())
@@ -161,7 +170,7 @@ impl<'a> CtxContext<'a> {
         for (k, v) in &rows {
             if *k == key {
                 let pair: TokenPair = self.store.open_ctx(CTX_ACCOUNT_PURPOSE, v)?;
-                return Ok((*pair.refresh_token).clone());
+                return Ok(pair.refresh_token.clone());
             }
         }
         Err(fail("CTX session expired. Sign in again."))
@@ -379,7 +388,7 @@ pub(super) async fn ctx_merchants(state: &AppState) -> Result<Vec<CtxMerchant>, 
         merchants.push(merchant);
     }
     check_ctx_enabled(state, &session)?;
-    state.gift_cards.ctx_logos.set_sources(logo_sources).await;
+    ctx_logos(state, &session).set_sources(logo_sources).await;
     Ok(merchants)
 }
 
@@ -392,9 +401,7 @@ pub(super) async fn ctx_logo(
     let ctx = ctx_client(state, &session)?;
     let cache_dir = logo_cache_dir(&state.data_root);
     let still_allowed = || check_ctx_enabled(state, &session).is_ok();
-    Ok(state
-        .gift_cards
-        .ctx_logos
+    Ok(ctx_logos(state, &session)
         .logo_cached(ctx.client(), &merchant_id, Some(&cache_dir), still_allowed)
         .await)
 }
@@ -515,7 +522,10 @@ pub(super) async fn ctx_order_details(
             merchant_name: data.merchant_name.clone().unwrap_or_default(),
             cents: data
                 .payment_fiat_amount
-                .map(|v| (v * 100.0).round() as u32)
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .map(|v| (v * 100.0).round())
+                .filter(|c| (1.0..=250_000.0).contains(c))
+                .map(|c| c as u32)
                 .unwrap_or(0),
             status: status.clone(),
             invoice: None,
