@@ -12,7 +12,7 @@ import { Avatar } from "../contacts/Avatar";
 import { noOwner, payeeOf, pickerHits, pickerListing, searchAnnouncement, type Payee } from "./contact";
 import { useFrequentContacts, usePayPicker } from "./contactQueries";
 import { SETTLE_MS } from "./form";
-import { directRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, type AddressRecipient, type FoundHit } from "./recipient";
+import { bareSolanaAllowed, directRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, type AddressRecipient, type FoundHit } from "./recipient";
 import type { ExternalCryptoMatch } from "../../dex/address";
 import type { PayScanModel } from "./scan";
 import type { ContactsOwner } from "../../contacts/model";
@@ -78,9 +78,10 @@ export function RecipientField({
   const identity = owner.kind === "identity" ? owner.identity : null;
   const check = directRecipient(parsed) && address === null && external === null && !selectedUser && !disabled ? parsed.text : "";
   const checked = useDebounced(check, SETTLE_MS);
+  const bareSolana = bareSolanaAllowed(owner);
   const resolution = useQuery({
-    queryKey: ["pay-recipient", walletId, network, checked] as const,
-    queryFn: () => resolveRecipient(b, walletId, network, parseRecipientInput(checked)),
+    queryKey: ["pay-recipient", walletId, network, checked, bareSolana] as const,
+    queryFn: () => resolveRecipient(b, walletId, network, parseRecipientInput(checked), bareSolana),
     enabled: check !== "" && check === checked && (parsed.kind !== "userLink" || identity !== null),
     retry: false,
     staleTime: parsed.kind === "userLink" ? 0 : Infinity,

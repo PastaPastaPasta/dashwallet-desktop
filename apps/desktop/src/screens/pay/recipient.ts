@@ -5,6 +5,7 @@ import type { UserHit } from "../../api/generated/UserHit";
 import { linkProblem } from "../../app/shellBridge";
 import { detectExternalCrypto, type ExternalCryptoMatch } from "../../dex/address";
 import { t } from "../../i18n";
+import type { ContactsOwner } from "../../contacts/model";
 import { pickerGroups, pickerHits, type PickerGroup, type PickerRow } from "./contact";
 import { addressProblem } from "./model";
 
@@ -50,7 +51,10 @@ export function parseRecipientInput(value: string): RecipientInput {
 
 export const directRecipient = ({ kind }: RecipientInput) => kind !== "empty" && kind !== "name";
 
-export async function resolveRecipient(api: RecipientApi, walletId: string, network: string, input: RecipientInput): Promise<ResolvedInput> {
+// A DashPay identity ID has a bare Solana key's shape, so only a wallet known to have no identity reads one as Solana.
+export const bareSolanaAllowed = (owner: ContactsOwner) => owner.kind === "join";
+
+export async function resolveRecipient(api: RecipientApi, walletId: string, network: string, input: RecipientInput, bareSolana = false): Promise<ResolvedInput> {
   const { text, kind } = input;
   const invalid = (error = t("pay.error.invalidAddress")): ResolvedInput => ({ kind: "invalid", error });
   if (kind === "invalidLink" || kind === "empty" || kind === "name") return invalid();
@@ -73,7 +77,7 @@ export async function resolveRecipient(api: RecipientApi, walletId: string, netw
   if (classified.kind === "invalid") {
     if (kind === "address") {
       const match = detectExternalCrypto(uri.address);
-      if (match) return { kind: "externalCrypto", match };
+      if (match && (bareSolana || match.chain !== "SOL")) return { kind: "externalCrypto", match };
     }
     return invalid(addressProblem(classified) ?? undefined);
   }

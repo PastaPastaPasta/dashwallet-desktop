@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ContactList } from "../../api/generated/ContactList";
 import type { ContactSummaryInfo } from "../../api/generated/ContactSummaryInfo";
 import type { UserHit } from "../../api/generated/UserHit";
-import { editRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, type RecipientApi } from "./recipient";
+import { bareSolanaAllowed, editRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, type RecipientApi } from "./recipient";
 
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const hit: UserHit = { identity: "bob", username: "bob", displayName: "Bob Builder", relation: "contact", unverified: true, avatarUrl: null };
@@ -80,6 +80,38 @@ describe("Pay to", () => {
       kind: "externalCrypto",
       match: { chain: "NEAR", assetId: "NEAR.NEAR", address: "alice.near" },
     });
+  });
+
+  it("offers a saved contact for a pasted identity ID, not a Solana swap, when the wallet has an identity", async () => {
+    const id = "5DbLr6P8yCBAMkdA4ExPTHnRdZyTU3cJZWKyNaVhnYBP";
+    const backend: RecipientApi = {
+      ...api(),
+      classifyAddress: vi.fn(async () => ({ kind: "invalid" as const, problem: { kind: "notBech32mOrBase58" as const } })),
+    };
+    const input = parseRecipientInput(id);
+    expect(input.kind).toBe("address");
+    const resolved = await resolveRecipient(backend, "wallet", "mainnet", input, bareSolanaAllowed({ kind: "identity", identity: "me" }));
+    expect(resolved).toMatchObject({ kind: "invalid" });
+    const contact = { ...summary, contact: id, identity: id };
+    const list: ContactList = { updating: false, sections: [{ section: "contacts", contacts: [contact] }] };
+    expect(recipientSuggestions(list, undefined)).toMatchObject([{ kind: "contact", payee: { contact: id } }]);
+  });
+
+  it.each([{ kind: "starting" }, { kind: "error" }, { kind: "identity", identity: "me" }] as const)("never reads a bare identity-length string as Solana while the owner is %o", (owner) => {
+    expect(bareSolanaAllowed(owner)).toBe(false);
+  });
+
+  it("still offers Solana for a solana: URI with an identity, and for a bare key without one", async () => {
+    const key = "5DbLr6P8yCBAMkdA4ExPTHnRdZyTU3cJZWKyNaVhnYBP";
+    const backend: RecipientApi = {
+      ...api(),
+      classifyAddress: vi.fn(async () => ({ kind: "invalid" as const, problem: { kind: "notBech32mOrBase58" as const } })),
+    };
+    const sol = { kind: "externalCrypto", match: { chain: "SOL", assetId: "SOL.SOL", address: key } };
+    const uri = parseRecipientInput(`solana:${key}?amount=1.5`);
+    expect(uri.kind).toBe("externalLink");
+    expect(await resolveRecipient(backend, "wallet", "mainnet", uri, bareSolanaAllowed({ kind: "identity", identity: "me" }))).toMatchObject({ ...sol, match: { ...sol.match, externalAmount: "1.5" } });
+    expect(await resolveRecipient(backend, "wallet", "mainnet", parseRecipientInput(key), bareSolanaAllowed({ kind: "join", reason: null }))).toMatchObject(sol);
   });
 
   it("lists matching contacts before other network usernames and keeps the contact's alias", () => {
