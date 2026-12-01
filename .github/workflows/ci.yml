@@ -904,9 +904,23 @@ jobs:
           shared-key: ci-${{ runner.os }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/pinned-sources
+      # The -j2 cap keeps concurrent rustc processes inside the runner's memory, as on Linux (#1312).
+      # The memory figures around each phase show whether the build or the tests page out.
+      - name: Memory before the build
+        run: |
+          sysctl hw.ncpu hw.memsize
+          vm_stat
+      - name: cargo test --workspace (build)
+        working-directory: rust
+        run: cargo test --workspace --locked --no-fail-fast -j2 --no-run
+      - name: Memory after the build
+        run: vm_stat
       - name: cargo test --workspace
         working-directory: rust
-        run: cargo test --workspace --locked --no-fail-fast
+        run: cargo test --workspace --locked --no-fail-fast -j2
+      - name: Memory after the tests
+        if: ${{ always() }}
+        run: vm_stat
 
   macos-swift:
     name: macOS (Swift, app)
