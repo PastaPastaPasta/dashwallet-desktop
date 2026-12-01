@@ -322,6 +322,27 @@ async fn disk_cache_skips_symlinked_directory_without_writing_outside() {
     assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn disk_cache_rejects_dangling_symlink_without_creating_target() {
+    let root = dw_testutil::private_tempdir();
+    let missing_target = root.path().join("outside-missing-dir");
+    let dangling = root.path().join("dangling-cache");
+    std::os::unix::fs::symlink(&missing_target, &dangling).unwrap();
+
+    let body = picture(32, 32, ImageFormat::Png);
+    let server = serve(png_head(body.len()), body);
+    let url = Url::parse(&format!("{}/image/45.png", server.base)).unwrap();
+
+    let logos = Logos::new(server.host);
+    logos.remember(HashMap::from([("45".to_owned(), url)]));
+    let logo = logos
+        .logo_cached(&client(), "45", Some(&dangling), || true)
+        .await;
+    assert!(logo.is_some());
+    assert!(!missing_target.exists(), "dangling symlink target must never be created");
+}
+
 #[test]
 fn ctx_logo_host_allows_only_https_s3_bucket() {
     assert!(CTX.parse("https://ctx-spend.s3.us-west-2.amazonaws.com/0/abc123").is_some());

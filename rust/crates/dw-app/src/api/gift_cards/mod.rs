@@ -426,6 +426,8 @@ pub struct GiftOrder {
     expires_at: u64,
     invoice: Option<GiftInvoice>,
     txid: Option<String>,
+    #[serde(default)]
+    payment_unknown: bool,
 }
 
 #[derive(Serialize, TS)]
@@ -494,10 +496,13 @@ pub struct CtxMerchant {
 pub struct CtxOrder {
     pub(crate) id: String,
     pub(crate) merchant_name: String,
-    pub(crate) cents: u32,
+    #[serde(default)]
+    pub(crate) cents: Option<u32>,
     pub(crate) status: CtxOrderStatus,
     pub(crate) invoice: Option<GiftInvoice>,
     pub(crate) txid: Option<String>,
+    #[serde(default)]
+    pub(crate) payment_unknown: bool,
     pub(crate) created_at: u64,
     #[serde(default)]
     pub(crate) expires_at: u64,
@@ -651,10 +656,28 @@ impl<'a> Context<'a> {
     /// The wallet's orders, each with the payment recorded for it.
     async fn listed(&self) -> Result<Vec<GiftOrder>, AppError> {
         let book = self.store.read().await?;
+        let keys: Vec<[u8; 32]> = book
+            .orders
+            .iter()
+            .filter(|o| o.view.txid.is_none())
+            .map(Order::key)
+            .collect();
+        let payments = self.session.invoice_payments(&keys).await;
         let mut orders = Vec::with_capacity(book.orders.len());
         for order in &book.orders {
             let mut view = self.shown(order);
-            view.txid = self.session.invoice_payment(order.key()).await?.or(view.txid);
+            if view.txid.is_none() {
+                match &payments {
+                    Ok(map) => {
+                        if let Some(txid) = map.get(&order.key()) {
+                            view.txid = Some(txid.clone());
+                        }
+                    }
+                    Err(_) => {
+                        view.payment_unknown = true;
+                    }
+                }
+            }
             orders.push(view);
         }
         Ok(orders)
@@ -956,7 +979,7 @@ commands! {
     }
 
     /// The wallet's gift card orders, of every account it stores, newest first.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "NetworkSession::invoice_payment")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "NetworkSession::invoice_payments")]
     fn gift_card_orders(state, wallet_id: String) -> Vec<GiftOrder> {
         let ctx = Context::open(&state, &wallet_id).await?;
         ctx.active_session().await?;
@@ -985,6 +1008,7 @@ commands! {
         let view = GiftOrder {
             id: created.id, name: product.name, cents,
             expires_at: created_at + INVOICE_WINDOW_SECS, invoice, txid: None,
+            payment_unknown: false,
         };
         let order = Order { view: view.clone(), account: account.key(), created_at };
         ctx.store.write(&[Change::Order(&order)]).await?;
@@ -1189,7 +1213,7 @@ commands! {
     }
 
     /// The wallet's CTX gift card orders, newest first.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payments")]
     fn ctx_gift_card_orders(state, wallet_id: String) -> Vec<CtxOrder> {
         ctx_commands::ctx_orders(&state, &wallet_id).await
     }

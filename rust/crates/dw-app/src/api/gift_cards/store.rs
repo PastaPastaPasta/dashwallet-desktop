@@ -20,7 +20,7 @@ use crate::error::AppError;
 const ACCOUNT: &str = "giftcards.piggy.account.";
 const PENDING: &str = "giftcards.piggy.pending";
 const ACTIVE: &str = "giftcards.piggy.active";
-const SIGNED_OUT: &str = "giftcards.piggy.signed_out";
+const AUTO_RESUME: &str = "giftcards.piggy.auto_resume";
 const ORDER: &str = "giftcards.piggy.order.";
 const ACCOUNT_PURPOSE: &str = "giftcards.piggy.account";
 const ORDER_PURPOSE: &str = "giftcards.piggy.order";
@@ -58,7 +58,7 @@ pub(super) struct Book {
     pub accounts: Vec<Account>,
     pub pending: Option<Account>,
     pub active: Option<String>,
-    pub signed_out: bool,
+    pub auto_resume: bool,
     /// Newest first.
     pub orders: Vec<Order>,
 }
@@ -86,7 +86,7 @@ pub(super) enum Change<'a> {
     Account(&'a Account),
     Pending(Option<&'a Account>),
     Active(Option<String>),
-    SignedOut(bool),
+    AutoResume(bool),
     Order(&'a Order),
     DeleteOrder([u8; 32]),
 }
@@ -122,8 +122,8 @@ impl WalletStore {
                     book.pending = Some(this.open(ACCOUNT_PURPOSE, &value)?);
                 } else if key == ACTIVE {
                     book.active = Some(value);
-                } else if key == SIGNED_OUT {
-                    book.signed_out = value == "1";
+                } else if key == AUTO_RESUME {
+                    book.auto_resume = value == "1";
                 } else if key.starts_with(ORDER) {
                     book.orders.push(this.open(ORDER_PURPOSE, &value)?);
                 }
@@ -149,10 +149,10 @@ impl WalletStore {
                     None,
                 ),
                 Change::Active(key) => (ACTIVE.to_owned(), None, key.clone()),
-                Change::SignedOut(flag) => (
-                    SIGNED_OUT.to_owned(),
+                Change::AutoResume(flag) => (
+                    AUTO_RESUME.to_owned(),
                     None,
-                    flag.then(|| "1".to_owned()),
+                    Some(if *flag { "1" } else { "0" }.to_owned()),
                 ),
                 Change::Order(o) => (
                     format!("{ORDER}{}", hex::encode(o.key())),
@@ -250,6 +250,7 @@ mod tests {
                     expires_at: 0,
                     invoice: None,
                     txid: None,
+                    payment_unknown: false,
                 },
                 account: "acct-1".into(),
                 created_at,

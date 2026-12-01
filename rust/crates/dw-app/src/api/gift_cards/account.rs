@@ -28,7 +28,7 @@ impl Context<'_> {
         } else {
             GiftAccount::CanSignIn {
                 email,
-                auto_resume: !book.signed_out,
+                auto_resume: book.auto_resume,
             }
         }
     }
@@ -100,10 +100,10 @@ impl Context<'_> {
                 Change::Account(&account),
                 Change::Pending(None),
                 Change::Active(Some(account.key())),
-                Change::SignedOut(false),
             ])
             .await?;
         self.login(&account, true).await?;
+        self.store.write(&[Change::AutoResume(true)]).await?;
         Ok(GiftAccount::SignedIn {
             email: account.signup.email,
         })
@@ -136,7 +136,7 @@ impl Context<'_> {
             .write(&[
                 Change::Pending(None),
                 Change::Active(Some(key.clone())),
-                Change::SignedOut(false),
+                Change::AutoResume(true),
             ])
             .await?;
         self.cards.keep_token(self.store.wallet(), key, token);
@@ -148,7 +148,7 @@ impl Context<'_> {
     pub async fn sign_out(&self) -> Result<GiftAccount, AppError> {
         self.cards.forget_tokens(self.store.wallet());
         self.store
-            .write(&[Change::Pending(None), Change::SignedOut(true)])
+            .write(&[Change::Pending(None), Change::AutoResume(false)])
             .await?;
         self.account_status().await
     }

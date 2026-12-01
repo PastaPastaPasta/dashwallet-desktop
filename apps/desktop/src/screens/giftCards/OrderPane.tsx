@@ -357,7 +357,7 @@ export interface OrderPaneProps {
   walletId: string;
   provider: ProviderId;
   orderId: string;
-  preview?: { merchantName: string; cents: number };
+  preview?: { merchantName: string; cents: number | null };
   initialPiggyOrder?: GiftOrder;
   initialCtxOrder?: CtxOrder;
   network: NetworkInfo;
@@ -470,6 +470,7 @@ function PiggyOrderPane({
   const expiryNow = useExpiryClock(details?.order.expiresAt);
   const isExpiredUnpaid =
     !inGraceWindow &&
+    !hadRecentSend &&
     details !== undefined &&
     details.status === "awaitingPayment" &&
     details.order.txid === null &&
@@ -681,6 +682,7 @@ function CtxOrderPane({
   const expiryNow = useExpiryClock(details?.order.expiresAt);
   const isExpiredUnpaid =
     !inGraceWindow &&
+    !hadRecentSend &&
     details !== undefined &&
     details.order.status === "unpaid" &&
     details.order.txid === null &&

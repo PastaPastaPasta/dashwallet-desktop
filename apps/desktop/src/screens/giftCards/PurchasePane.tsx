@@ -81,7 +81,9 @@ export function PurchasePane({
     retry: false,
   });
 
-  const effectiveCtx = ctxDetail.data ?? merchant.ctx;
+  const piggyFailed = merchant.piggy !== null && piggySignedIn && piggyProducts.isError;
+  const ctxFailed = merchant.ctx !== null && ctxSignedIn && ctxDetail.isError;
+  const effectiveCtx = ctxFailed ? null : (ctxDetail.data ?? merchant.ctx);
   const ctxOffers = useMemo(
     () =>
       effectiveCtx === null
@@ -89,16 +91,21 @@ export function PurchasePane({
         : [effectiveCtx, ...merchant.ctxOffers.filter((m) => m.id !== effectiveCtx.id)],
     [effectiveCtx, merchant.ctxOffers],
   );
-  const products = piggyProducts.data ?? null;
-  const comparingPiggy = merchant.piggy !== null && piggySignedIn && piggyProducts.isPending;
-  const comparingCtx = merchant.ctx !== null && ctxSignedIn && ctxDetail.isPending;
+  const products = piggyFailed ? null : (piggyProducts.data ?? null);
+  const comparingPiggy =
+    merchant.piggy !== null && piggySignedIn && (piggyProducts.isPending || piggyProducts.isFetching);
+  const comparingCtx =
+    merchant.ctx !== null && ctxSignedIn && (ctxDetail.isPending || ctxDetail.isFetching);
   const comparingRates = comparingPiggy || comparingCtx;
   const comparisonIncomplete =
-    (merchant.piggy !== null && piggySignedIn && piggyProducts.isError && effectiveCtx !== null) ||
-    (merchant.ctx !== null && ctxSignedIn && ctxDetail.isError && products !== null);
+    (piggyFailed && effectiveCtx !== null) || (ctxFailed && products !== null);
   const loading =
     (comparingPiggy && effectiveCtx === null) ||
-    (comparingCtx && merchant.ctx !== null && merchant.ctx.values.length === 0 && merchant.ctx.min === null);
+    (comparingCtx &&
+      merchant.ctx !== null &&
+      merchant.ctx.values.length === 0 &&
+      merchant.ctx.min === null &&
+      products === null);
 
   const options = useMemo(
     () => resolveAmountOptions(ctxOffers, products),
@@ -223,13 +230,18 @@ export function PurchasePane({
     }
   };
 
-  const maxDiscountBps = Math.max(options.bestDiscountBps, merchant.bestDiscountBps);
+  const maxDiscountBps =
+    piggyFailed || ctxFailed
+      ? options.bestDiscountBps
+      : Math.max(options.bestDiscountBps, merchant.bestDiscountBps);
   const activeDiscountBps = chosen && chosen.discountBps > 0 ? chosen.discountBps : 0;
   const headerDiscountBps = activeDiscountBps > 0 ? activeDiscountBps : maxDiscountBps;
   const loadError =
-    piggyProducts.isError && effectiveCtx === null
+    piggyFailed && effectiveCtx === null
       ? problem(piggyProducts.error, t("giftCards.providerError"))
-      : null;
+      : ctxFailed && products === null
+        ? problem(ctxDetail.error, t("giftCards.ctx.providerError"))
+        : null;
   const noStock =
     !loading &&
     !loadError &&

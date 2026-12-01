@@ -78,6 +78,7 @@ export const giftCards = {
   noCodes: "Check your order email for redemption details.",
   status: {
     awaitingPayment: "Awaiting payment",
+    paymentSubmitted: "Payment submitted",
     processing: "Processing",
     complete: "Ready",
     cancelled: "Cancelled",

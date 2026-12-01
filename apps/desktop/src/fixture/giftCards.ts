@@ -108,6 +108,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const expiresAt = Math.floor(Date.now() / 1000) + 120;
       const order = {
         id: `fixture-order-${state.nextOrderId++}`, name: IN_STOCK.name, cents, expiresAt, txid: null,
+        paymentUnknown: false,
         invoice: { address: ADDRESS, duffs: 12_345_678 }, walletId, paid: false,
       };
       state.orders.push(order);
@@ -246,6 +247,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         status: "unpaid",
         invoice: { address: ADDRESS, duffs: 12_345_678 },
         txid: null,
+        paymentUnknown: false,
         createdAt,
         expiresAt: createdAt + 120,
         walletId,

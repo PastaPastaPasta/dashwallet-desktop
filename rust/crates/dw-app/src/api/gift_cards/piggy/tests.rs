@@ -59,6 +59,7 @@ fn fixture_order(id: &str, account: &str, created_at: u64) -> Order {
             invoice: Some(GiftInvoice::parse(INVOICE, dashcore::Network::Mainnet).unwrap()),
             expires_at: 0,
             txid: None,
+            payment_unknown: false,
         },
         account: account.into(),
         created_at,
@@ -818,5 +819,57 @@ async fn merchant_logo_sources_come_only_from_piggycards_image_urls() {
     sources.sort();
     let url = |name: &str| Url::parse(&format!("https://piggy.cards/image/catalog/{name}.png")).unwrap();
     assert_eq!(sources, [("45".to_owned(), url("groceries")), ("99".to_owned(), url("unlisted"))]);
+    server.join().unwrap();
+}
+
+#[test]
+fn unmarked_upgraded_account_requires_manual_sign_in_before_auto_resume() {
+    let (_demo, session, wallet) = wallet_session();
+    let (piggy, server) = mock_piggy(vec![Mock {
+        request_line: "POST /dash/v1/login HTTP/1.1",
+        authorization: None,
+        body: Some(json!({"userId":"legacy-user","password":"legacy-pass"})),
+        response: r#"{"access_token":"fixture-token","token_type":"bearer","expires_in":3600}"#,
+    }]);
+    let cards = GiftCards::default();
+    tauri::async_runtime::block_on(async {
+        let store = WalletStore::new(Arc::clone(&session), wallet);
+        let account = Account {
+            signup: profile("legacy@example.invalid"),
+            user_id: "legacy-user".into(),
+            password: Some(Zeroizing::new("legacy-pass".into())),
+        };
+        store
+            .write(&[
+                Change::Account(&account),
+                Change::Active(Some(account.key())),
+            ])
+            .await
+            .unwrap();
+
+        let ctx = context(&cards, &piggy, &session, wallet);
+        assert!(matches!(
+            ctx.account_status().await.unwrap(),
+            GiftAccount::CanSignIn {
+                auto_resume: false,
+                ..
+            }
+        ));
+        assert!(matches!(
+            ctx.sign_in(None).await.unwrap(),
+            GiftAccount::SignedIn { .. }
+        ));
+        drop(ctx);
+
+        let restarted = GiftCards::default();
+        let ctx = context(&restarted, &piggy, &session, wallet);
+        assert!(matches!(
+            ctx.account_status().await.unwrap(),
+            GiftAccount::CanSignIn {
+                auto_resume: true,
+                ..
+            }
+        ));
+    });
     server.join().unwrap();
 }
