@@ -1160,6 +1160,13 @@ fn parse_iso8601_utc(s: &str) -> Option<u64> {
     Some(days as u64 * 86_400 + hour as u64 * 3600 + min as u64 * 60 + sec.min(59) as u64)
 }
 
+fn is_bitrefill_host(raw: &str) -> bool {
+    Url::parse(raw)
+        .ok()
+        .and_then(|u| u.domain().map(str::to_ascii_lowercase))
+        .is_some_and(|d| d == "bitrefill.com" || d.ends_with(".bitrefill.com"))
+}
+
 fn parse_invoice_status(
     v: &Value,
     network: dashcore::Network,
@@ -1227,15 +1234,33 @@ fn parse_invoice_status(
                 .trim()
                 .to_ascii_lowercase();
             let ri = o.get("redemption_info");
-            let code = ri.and_then(|r| r.get("code")).and_then(json_str_or_int);
-            let pin = ri.and_then(|r| r.get("pin")).and_then(json_str_or_int);
-            let claim_link = ri
+            let raw_code = ri.and_then(|r| r.get("code")).and_then(json_str_or_int);
+            let raw_pin = ri.and_then(|r| r.get("pin")).and_then(json_str_or_int);
+            // Bitrefill puts single-field gift card claim codes (e.g. Amazon) into `pin`
+            // with `code` absent; promote single-field `pin` to `code` so the UI shows it
+            // as the primary gift card code rather than a secondary PIN.
+            let (code, pin) = match (raw_code, raw_pin) {
+                (Some(c), p) => (Some(c), p),
+                (None, Some(p)) => (Some(p), None),
+                (None, None) => (None, None),
+            };
+            let direct_link = ri
                 .and_then(|r| r.get("link"))
                 .and_then(Value::as_str)
-                .or_else(|| o.get("access_link").and_then(Value::as_str))
                 .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned);
+                .filter(|s| !s.is_empty());
+            let fallback_access_link = o
+                .get("access_link")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            // When the claim code is already present, suppress Bitrefill's generic order
+            // receipt link (`access_link` / bitrefill.com) so users aren't pushed off-app.
+            let claim_link = match direct_link {
+                Some(link) if code.is_none() || !is_bitrefill_host(link) => Some(link.to_owned()),
+                _ if code.is_none() => fallback_access_link.map(str::to_owned),
+                _ => None,
+            };
             let instructions = ri
                 .and_then(|r| r.get("instructions"))
                 .and_then(Value::as_str)
@@ -1930,5 +1955,61 @@ payment_methods:
         let sse = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[]}}\n";
         let env = parse_mcp_envelope(sse).unwrap();
         assert!(env.get("result").is_some());
+    }
+
+    #[test]
+    fn parse_invoice_status_promotes_pin_only_code_and_hides_bitrefill_receipt_link() {
+        // Real-world Amazon response from Bitrefill: code is in `pin`, `access_link` is bitrefill.com.
+        let amazon = json!({
+            "invoice_status": "complete",
+            "orders": [{
+                "id": "ord-amz",
+                "status": "delivered",
+                "access_link": "https://www.bitrefill.com/order/abc",
+                "redemption_info": { "pin": "3E4G-6X8X5P-K4A8" }
+            }]
+        });
+        let parsed = parse_invoice_status(&amazon, dashcore::Network::Mainnet).unwrap();
+        assert_eq!(parsed.cards[0].code.as_deref(), Some("3E4G-6X8X5P-K4A8"));
+        assert_eq!(parsed.cards[0].pin, None);
+        assert_eq!(parsed.cards[0].claim_link, None);
+
+        // Two-field card keeps both code and pin, and keeps non-Bitrefill merchant link.
+        let two_field = json!({
+            "invoice_status": "complete",
+            "orders": [{
+                "id": "ord-walmart",
+                "status": "delivered",
+                "redemption_info": {
+                    "code": "6084123456789012",
+                    "pin": "1234",
+                    "link": "https://www.walmart.com/redeem/xyz"
+                }
+            }]
+        });
+        let parsed2 = parse_invoice_status(&two_field, dashcore::Network::Mainnet).unwrap();
+        assert_eq!(parsed2.cards[0].code.as_deref(), Some("6084123456789012"));
+        assert_eq!(parsed2.cards[0].pin.as_deref(), Some("1234"));
+        assert_eq!(
+            parsed2.cards[0].claim_link.as_deref(),
+            Some("https://www.walmart.com/redeem/xyz")
+        );
+
+        // Link-only card (no code or pin) retains access_link.
+        let link_only = json!({
+            "invoice_status": "complete",
+            "orders": [{
+                "id": "ord-link",
+                "status": "delivered",
+                "access_link": "https://www.bitrefill.com/order/link-only",
+                "redemption_info": {}
+            }]
+        });
+        let parsed3 = parse_invoice_status(&link_only, dashcore::Network::Mainnet).unwrap();
+        assert_eq!(parsed3.cards[0].code, None);
+        assert_eq!(
+            parsed3.cards[0].claim_link.as_deref(),
+            Some("https://www.bitrefill.com/order/link-only")
+        );
     }
 }

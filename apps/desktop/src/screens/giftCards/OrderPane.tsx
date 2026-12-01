@@ -251,8 +251,8 @@ function VoucherCard({
         )}
         {claimHost && onOpenClaim && (
           <DashButton
-            variant={code ? "tintedBlue" : "filledBlue"}
-            size="medium"
+            variant={code ? "tintedGray" : "filledBlue"}
+            size={code ? "small" : "medium"}
             className="gift-cta-full"
             onClick={onOpenClaim}
           >
@@ -949,10 +949,10 @@ function BitrefillOrderPane({
   };
 
   const displayRawName = details ? details.order.merchantName || preview?.merchantName || details.order.id : preview?.merchantName ?? "";
-  const title = displayRawName ? cleanOrderMerchantName(displayRawName) : t("giftCards.order");
+  const matchedMerchant = displayRawName ? findMerchantForOrder(displayRawName, merchants) : null;
+  const title = matchedMerchant?.name ?? (displayRawName ? cleanOrderMerchantName(displayRawName) : t("giftCards.order"));
   const cents = details ? details.order.faceMinor : preview?.cents ?? null;
   const currency = details?.order.currency || preview?.currency || "USD";
-  const matchedMerchant = displayRawName ? findMerchantForOrder(displayRawName, merchants) : null;
   const expiryNow = useExpiryClock(details?.order.expiresAt);
   const isExpiredUnpaid =
     !inGraceWindow &&

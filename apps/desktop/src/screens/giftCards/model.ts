@@ -329,6 +329,10 @@ export function mergeMerchants(
     if (existing && existing.currency === currency) {
       if (!existing.bitrefill) {
         existing.bitrefill = br;
+        // Bitrefill search results omit denominations until the merchant is opened,
+        // so the other provider's min/max would understate or misstate the real range.
+        existing.minCents = null;
+        existing.maxCents = null;
       }
     } else if (!existing) {
       byKey.set(key, {

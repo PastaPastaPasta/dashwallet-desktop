@@ -371,6 +371,8 @@ describe("an open gift card order", () => {
     const amazonUs = merged.find((m) => m.key === "amazon")!;
     expect(amazonUs.ctx?.id).toBe("ctx-amz");
     expect(amazonUs.bitrefill?.id).toBe("amazon_com-usa");
+    expect(amazonUs.minCents).toBeNull();
+    expect(amazonUs.maxCents).toBeNull();
     expect(merged.find((m) => m.key === "steam")?.bitrefill?.id).toBe("steam-usa");
     const amazonDe = merged.find((m) => m.currency === "EUR")!;
     expect(amazonDe.bitrefill?.id).toBe("amazon_de-germany");

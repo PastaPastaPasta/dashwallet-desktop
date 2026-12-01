@@ -262,7 +262,7 @@ export function PurchasePane({
       } else if (chosen.provider === "bitrefill") {
         const order = await b.bitrefillGiftCardPurchase(wallet.walletId, {
           merchantId: chosen.merchantId,
-          merchantName: chosen.merchantName,
+          merchantName: merchant.name,
           currency: chosen.currency,
           packageValue: chosen.packageValue,
           faceMinor: cents,
