@@ -309,14 +309,14 @@ impl GiftCards {
             );
     }
 
-    pub(super) fn bitrefill_live_token(&self, wallet: WalletId) -> Option<(String, bool)> {
+    pub(super) fn bitrefill_live_token(&self, wallet: WalletId) -> Option<(Zeroizing<String>, bool)> {
         let tokens = self
             .bitrefill_tokens
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         let token = tokens.get(&wallet)?;
         (tokio::time::Instant::now() < token.expires)
-            .then(|| ((*token.access).clone(), token.is_user))
+            .then(|| (token.access.clone(), token.is_user))
     }
 
     pub(super) fn bitrefill_is_signed_in(&self, wallet: WalletId) -> bool {
@@ -748,7 +748,7 @@ pub struct BitrefillOrder {
     pub expires_at: u64,
 }
 
-#[derive(Clone, Serialize, Deserialize, TS)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum BitrefillOrderStatus {
     Unpaid,

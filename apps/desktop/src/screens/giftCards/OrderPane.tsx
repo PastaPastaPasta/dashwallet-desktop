@@ -924,10 +924,12 @@ function BitrefillOrderPane({
     hadRecentSend ||
     (details !== undefined &&
       (details.order.txid !== null || details.order.status === "processing" || details.order.status === "complete"));
-  const canDelete = deleteOffered(
-    inGraceWindow || hadRecentSend || (details !== undefined && (details.order.txid !== null || details.order.paymentUnknown)),
-    isFinished,
-  );
+  const canDelete =
+    (details?.order.createdAt ?? 0) > 0 &&
+    deleteOffered(
+      inGraceWindow || hadRecentSend || (details !== undefined && (details.order.txid !== null || details.order.paymentUnknown)),
+      isFinished,
+    );
   const isSafeOneClick = () =>
     !inGraceWindow &&
     !hadRecentSend &&

@@ -159,7 +159,7 @@ fn validate_package_value(raw: &str) -> Result<String, AppError> {
 
 fn map_status(s: &str) -> BitrefillOrderStatus {
     match s.trim().to_ascii_lowercase().as_str() {
-        "unpaid" | "pending" | "awaiting_payment" => BitrefillOrderStatus::Unpaid,
+        "unpaid" | "awaiting_payment" => BitrefillOrderStatus::Unpaid,
         "payment_detected" | "payment_confirmed" | "processing" | "paid" => {
             BitrefillOrderStatus::Processing
         }
@@ -281,14 +281,16 @@ impl<'a> BitrefillContext<'a> {
         let mut orders: Vec<StoredOrder> = tokio::task::spawn_blocking(move || {
             let mut out = Vec::new();
             for (k, v) in rows {
-                if k.starts_with(BITREFILL_ORDER) {
-                    out.push(store.open_ctx::<StoredOrder>(BITREFILL_ORDER_PURPOSE, &v)?);
+                if k.starts_with(BITREFILL_ORDER)
+                    && let Ok(order) = store.open_ctx::<StoredOrder>(BITREFILL_ORDER_PURPOSE, &v)
+                {
+                    out.push(order);
                 }
             }
-            Ok::<_, AppError>(out)
+            out
         })
         .await
-        .map_err(|_| super::store::storage_error())??;
+        .map_err(|_| super::store::storage_error())?;
         orders.sort_by_key(|o| std::cmp::Reverse(o.view.created_at));
         Ok(orders)
     }
@@ -331,9 +333,10 @@ impl<'a> BitrefillContext<'a> {
 
     /// Refreshes a signed-in user session using the sealed single-use refresh token,
     /// atomically persisting the rotated refresh token before returning.
-    /// Only clears the stored refresh token on permanent OAuth rejection (400/401/403);
-    /// transient network / 429 / 5xx errors preserve the token and propagate.
-    async fn refresh_user_session(&self) -> Result<Option<String>, AppError> {
+    /// Only clears the stored refresh token on explicit OAuth `invalid_grant` /
+    /// `invalid_client` rejection; transient network / WAF 403 / 429 / 5xx errors
+    /// preserve the token and propagate.
+    async fn refresh_user_session(&self) -> Result<Option<Zeroizing<String>>, AppError> {
         let mut auth = self.read_auth().await?;
         let (Some(client_id), Some(refresh)) =
             (auth.client_id.clone(), auth.refresh_token.clone())
@@ -347,13 +350,22 @@ impl<'a> BitrefillContext<'a> {
                     auth.refresh_token = Some(rotated);
                     self.write_auth(&auth).await?;
                 }
-                let access = (*tok.access_token).clone();
+                let access = tok.access_token.clone();
                 self.state
                     .gift_cards
                     .bitrefill_keep_token(self.store.wallet(), tok.access_token, tok.expires_in, true);
                 Ok(Some(access))
             }
-            Err(TokenError::Rejected(_)) => {
+            Err(TokenError::InvalidGrant(_)) => {
+                auth.refresh_token = None;
+                let _ = self.write_auth(&auth).await;
+                self.state
+                    .gift_cards
+                    .bitrefill_forget_token(self.store.wallet());
+                Ok(None)
+            }
+            Err(TokenError::InvalidClient(_)) => {
+                auth.client_id = None;
                 auth.refresh_token = None;
                 let _ = self.write_auth(&auth).await;
                 self.state
@@ -366,8 +378,9 @@ impl<'a> BitrefillContext<'a> {
     }
 
     /// Returns `(access_token, is_signed_in_user)`. Uses live user token if signed in,
-    /// otherwise mints/reuses a 6-hour guest `client_credentials` token.
-    async fn live_access(&self, force_fresh: bool) -> Result<(String, bool), AppError> {
+    /// otherwise mints/reuses a 6-hour guest `client_credentials` token (re-registering
+    /// the dynamic client once if Bitrefill returns `invalid_client`).
+    async fn live_access(&self, force_fresh: bool) -> Result<(Zeroizing<String>, bool), AppError> {
         let wallet = self.store.wallet();
         if force_fresh {
             self.state.gift_cards.bitrefill_forget_token(wallet);
@@ -375,16 +388,25 @@ impl<'a> BitrefillContext<'a> {
         if let Some((tok, is_user)) = self.state.gift_cards.bitrefill_live_token(wallet) {
             return Ok((tok, is_user));
         }
-        // Only auto-refresh a user session if the user wasn't explicitly signed out
-        // and we have a sealed refresh token.
         if let Some(user_tok) = self.refresh_user_session().await? {
             return Ok((user_tok, true));
         }
         let mut auth = self.read_auth().await?;
         let cid = self.ensure_client_id(&mut auth).await?;
         let client = bitrefill_client(self.state)?;
-        let tok = client.mint_guest_token(&cid).await?;
-        let access = (*tok.access_token).clone();
+        let tok = match client.mint_guest_token(&cid).await {
+            Ok(tok) => tok,
+            Err(TokenError::InvalidClient(_)) => {
+                auth.client_id = None;
+                let fresh_cid = self.ensure_client_id(&mut auth).await?;
+                client
+                    .mint_guest_token(&fresh_cid)
+                    .await
+                    .map_err(TokenError::into_app)?
+            }
+            Err(err) => return Err(err.into_app()),
+        };
+        let access = tok.access_token.clone();
         self.state
             .gift_cards
             .bitrefill_keep_token(wallet, tok.access_token, tok.expires_in, false);
@@ -393,7 +415,7 @@ impl<'a> BitrefillContext<'a> {
 
     async fn run_mcp<T, F, Fut>(&self, mut f: F) -> Result<T, AppError>
     where
-        F: FnMut(String, bool) -> Fut,
+        F: FnMut(Zeroizing<String>, bool) -> Fut,
         Fut: std::future::Future<Output = Result<T, ApiError>>,
     {
         let (tok, is_user) = self.live_access(false).await?;
@@ -512,10 +534,10 @@ pub(super) async fn bitrefill_sign_in(
     #[cfg(not(test))]
     {
         let open_url = auth_url.as_str().to_owned();
-        let open_res = tauri::async_runtime::spawn_blocking(move || open::that_detached(open_url))
+        let open_ok = tauri::async_runtime::spawn_blocking(move || open::that_detached(open_url))
             .await
-            .map_err(|_| fail("Could not open Bitrefill sign-in in your browser."))?;
-        if open_res.is_err() {
+            .is_ok_and(|res| res.is_ok());
+        if !open_ok {
             state
                 .gift_cards
                 .bitrefill_clear_pending_auth(wallet, &cancel_tx);
@@ -600,15 +622,25 @@ pub(super) async fn bitrefill_merchants(
             return Ok(entry.merchants.clone());
         }
     }
-    let context = BitrefillContext::open_wallet(state, wallet).await?;
     let client = bitrefill_client(state)?;
-    let country_clone = country.clone();
-    let pairs = context
-        .run_mcp(|tok, _| {
-            let c = country_clone.clone();
-            async move { client.search_gift_cards(&tok, &c).await }
-        })
-        .await?;
+    let (tok, _) = {
+        let context = BitrefillContext::open_wallet(state, wallet).await?;
+        context.live_access(false).await?
+    };
+    let pairs = match client.search_gift_cards(&tok, &country).await {
+        Ok(pairs) => pairs,
+        Err(ApiError::Unauthorized) => {
+            let (fresh, _) = {
+                let context = BitrefillContext::open_wallet(state, wallet).await?;
+                context.live_access(true).await?
+            };
+            client
+                .search_gift_cards(&fresh, &country)
+                .await
+                .map_err(ApiError::into_app)?
+        }
+        Err(ApiError::App(err)) => return Err(err),
+    };
 
     let mut logo_sources = HashMap::new();
     let mut merchants = Vec::with_capacity(pairs.len());
@@ -928,16 +960,24 @@ pub(super) async fn bitrefill_order_details(
             .as_ref()
             .is_some_and(|inv| verify_bitrefill_quote(&data, inv, network).is_ok());
     if stored.view.created_at > 0 {
-        if !matches!(status, BitrefillOrderStatus::Unknown) {
+        let mut changed = false;
+        if !matches!(status, BitrefillOrderStatus::Unknown) && stored.view.status != status {
             stored.view.status = status.clone();
+            changed = true;
         }
-        if view.txid.is_some() {
+        if view.txid.is_some() && stored.view.txid != view.txid {
             stored.view.txid = view.txid.clone();
+            changed = true;
         }
-        if view.expires_at == 0 || !matches!(status, BitrefillOrderStatus::Unpaid) {
+        if (view.expires_at == 0 || !matches!(status, BitrefillOrderStatus::Unpaid))
+            && stored.view.expires_at != 0
+        {
             stored.view.expires_at = 0;
+            changed = true;
         }
-        let _ = context.write_order(&stored).await;
+        if changed {
+            let _ = context.write_order(&stored).await;
+        }
     }
     check_bitrefill_enabled(state, &context.session)?;
 

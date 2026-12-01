@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isAppError } from "../../api/backend";
 import type { BitrefillAccount } from "../../api/generated/BitrefillAccount";
 import type { CtxAccount } from "../../api/generated/CtxAccount";
@@ -357,10 +357,21 @@ export function useBitrefillAuth(walletId: string, onSignedIn?: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const working = useRef(false);
+  const signingInRef = useRef(false);
+
+  useEffect(
+    () => () => {
+      if (signingInRef.current) {
+        void b.bitrefillGiftCardCancelSignIn(walletId).catch(() => undefined);
+      }
+    },
+    [b, walletId],
+  );
 
   const startSignIn = async () => {
     if (working.current) return;
     working.current = true;
+    signingInRef.current = true;
     setSigningIn(true);
     setBusy(true);
     setError(null);
@@ -375,6 +386,7 @@ export function useBitrefillAuth(walletId: string, onSignedIn?: () => void) {
       void client.invalidateQueries({ queryKey: accountKey });
     } finally {
       working.current = false;
+      signingInRef.current = false;
       setSigningIn(false);
       setBusy(false);
     }

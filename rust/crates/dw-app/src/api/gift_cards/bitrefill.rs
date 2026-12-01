@@ -39,18 +39,21 @@ pub(in crate::api) enum ApiError {
     App(AppError),
 }
 
-/// Distinguishes permanent OAuth token rejections (400/401) from transient
-/// network / 429 / 5xx failures so refresh tokens are not wiped on outages.
+/// Distinguishes permanent OAuth token rejections (`invalid_grant`,
+/// `invalid_client`) from transient network / WAF / 429 / 5xx failures so
+/// refresh tokens are not wiped on outages and purged dynamic clients can be
+/// re-registered once.
 #[derive(Debug)]
 pub(in crate::api) enum TokenError {
-    Rejected(AppError),
+    InvalidGrant(AppError),
+    InvalidClient(AppError),
     Transient(AppError),
 }
 
 impl TokenError {
     pub fn into_app(self) -> AppError {
         match self {
-            Self::Rejected(e) | Self::Transient(e) => e,
+            Self::InvalidGrant(e) | Self::InvalidClient(e) | Self::Transient(e) => e,
         }
     }
 }
@@ -255,7 +258,7 @@ impl Bitrefill {
             .ok_or_else(|| fail("Bitrefill did not return a client identifier."))
     }
 
-    pub async fn mint_guest_token(&self, client_id: &str) -> Result<OAuthToken, AppError> {
+    pub async fn mint_guest_token(&self, client_id: &str) -> Result<OAuthToken, TokenError> {
         self.post_token(&[
             ("grant_type", "client_credentials"),
             ("client_id", client_id),
@@ -263,7 +266,6 @@ impl Bitrefill {
             ("resource", &self.resource_url()),
         ])
         .await
-        .map_err(TokenError::into_app)
     }
 
     pub async fn exchange_code(
@@ -354,13 +356,13 @@ impl Bitrefill {
             .map_err(|_| TokenError::Transient(fail("Bitrefill returned an unreadable response.")))?;
         if !status.is_success() {
             let err = provider_http_error(status, &text);
-            return if matches!(
-                status,
-                StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
-            ) {
-                Err(TokenError::Rejected(err))
-            } else {
-                Err(TokenError::Transient(err))
+            let oauth_code = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned));
+            return match oauth_code.as_deref() {
+                Some("invalid_grant") => Err(TokenError::InvalidGrant(err)),
+                Some("invalid_client") => Err(TokenError::InvalidClient(err)),
+                _ => Err(TokenError::Transient(err)),
             };
         }
         let value: Value = serde_json::from_str(&text).map_err(|_| {
@@ -671,8 +673,8 @@ pub(super) async fn await_loopback_callback(
         };
 
         let html = callback_html(
-            "Signed in to DashPay Desktop",
-            "Bitrefill is now connected. You can close this tab and return to DashPay Desktop.",
+            "Sign-in received",
+            "You can close this tab and return to DashPay Desktop to finish signing in.",
         );
         let _ = write_html(&mut stream, "200 OK", &html).await;
         return Ok(code.to_owned());
@@ -1182,7 +1184,7 @@ fn parse_invoice_status(
     let payment_uri = match root.get("payment_info").or_else(|| root.get("payment")) {
         Some(pi) => match extract_dash_payment_uri(pi, network) {
             Ok(uri) => Some(uri),
-            Err(err) if matches!(status.as_str(), "unpaid" | "pending" | "awaiting_payment") => {
+            Err(err) if matches!(status.as_str(), "unpaid" | "awaiting_payment") => {
                 return Err(err);
             }
             Err(_) => None,
@@ -1360,14 +1362,37 @@ fn parse_invoice_list(v: &Value) -> Vec<InvoiceSummary> {
     out
 }
 
-pub(super) fn extract_dash_payment_uri(
+pub(super) fn parse_alt_base_duffs(payment_info: &Value) -> Result<Option<u64>, AppError> {
+    let Some(base) = payment_info.get("altBasePrice") else {
+        return Ok(None);
+    };
+    let duffs = match base {
+        Value::Number(n) => n.as_u64(),
+        Value::String(s) => s.trim().parse::<u64>().ok(),
+        _ => None,
+    }
+    .filter(|&d| d > 0)
+    .ok_or_else(|| fail("Bitrefill returned an unreadable Dash payment amount."))?;
+    Ok(Some(duffs))
+}
+
+fn extract_dash_payment_uri(
     payment_info: &Value,
     network: dashcore::Network,
 ) -> Result<String, AppError> {
+    let alt_base_duffs = parse_alt_base_duffs(payment_info)?;
     for key in ["BIP21", "bip21", "paymentUri", "payment_uri"] {
         if let Some(uri) = payment_info.get(key).and_then(Value::as_str) {
             let trimmed = uri.trim();
-            if !trimmed.is_empty() && super::GiftInvoice::parse(trimmed, network).is_ok() {
+            if !trimmed.is_empty() {
+                let parsed = super::GiftInvoice::parse(trimmed, network)?;
+                if let Some(expected_duffs) = alt_base_duffs
+                    && parsed.duffs() != expected_duffs
+                {
+                    return Err(fail(
+                        "Bitrefill returned conflicting Dash payment amounts.",
+                    ));
+                }
                 return Ok(trimmed.to_owned());
             }
         }
@@ -1379,35 +1404,31 @@ pub(super) fn extract_dash_payment_uri(
         .filter(|s| !s.is_empty())
         .ok_or_else(|| fail("Bitrefill did not return a Dash payment address."))?;
 
-    let amount_str = if let Some(base) = payment_info.get("altBasePrice") {
-        let duffs = match base {
-            Value::Number(n) => n.as_u64(),
-            Value::String(s) => s.trim().parse::<u64>().ok(),
+    let altcoin_uri = payment_info
+        .get("altcoinPrice")
+        .and_then(|v| match v {
+            Value::String(s) => Some(s.trim().to_owned()),
+            Value::Number(n) => Some(n.to_string()),
             _ => None,
-        }
-        .filter(|&d| d > 0);
-        duffs.map(format_dash_amount)
-    } else {
-        None
-    }
-    .or_else(|| {
-        for key in ["altcoinPrice", "price", "amount"] {
-            if let Some(v) = payment_info.get(key) {
-                let s = match v {
-                    Value::String(s) => Some(s.trim().to_owned()),
-                    Value::Number(n) => Some(n.to_string()),
-                    _ => None,
-                };
-                if let Some(s) = s.filter(|s| !s.is_empty()) {
-                    return Some(s);
-                }
-            }
-        }
-        None
-    })
-    .ok_or_else(|| fail("Bitrefill did not return a Dash payment amount."))?;
+        })
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("dash:{address}?amount={s}"));
 
-    let uri = format!("dash:{address}?amount={amount_str}");
+    let uri = match (alt_base_duffs, altcoin_uri) {
+        (Some(duffs), Some(alt_uri)) => {
+            let parsed_alt = super::GiftInvoice::parse(&alt_uri, network)?;
+            if parsed_alt.duffs() != duffs {
+                return Err(fail(
+                    "Bitrefill returned conflicting Dash payment amounts.",
+                ));
+            }
+            format!("dash:{address}?amount={}", format_dash_amount(duffs))
+        }
+        (Some(duffs), None) => format!("dash:{address}?amount={}", format_dash_amount(duffs)),
+        (None, Some(alt_uri)) => alt_uri,
+        (None, None) => return Err(fail("Bitrefill did not return a Dash payment amount.")),
+    };
+
     super::GiftInvoice::parse(&uri, network)?;
     Ok(uri)
 }
@@ -1472,10 +1493,9 @@ pub(crate) mod toon {
         if trimmed.is_empty() {
             return Ok(Value::Object(Map::new()));
         }
-        if (trimmed.starts_with('{') || trimmed.starts_with('['))
-            && let Ok(v) = serde_json::from_str::<Value>(trimmed)
-        {
-            return Ok(v);
+        if trimmed.starts_with('{') || trimmed.starts_with('[') {
+            return serde_json::from_str::<Value>(trimmed)
+                .map_err(|_| "Malformed JSON payload".to_owned());
         }
         let lines: Vec<(usize, &str)> = input
             .lines()
@@ -2011,5 +2031,54 @@ payment_methods:
             parsed3.cards[0].claim_link.as_deref(),
             Some("https://www.bitrefill.com/order/link-only")
         );
+    }
+
+    #[test]
+    fn extract_dash_payment_uri_fails_closed_on_ambiguous_or_conflicting_amounts() {
+        let addr = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
+        // Generic `price` / `amount` fields without BIP21 or explicit altBasePrice/altcoinPrice are rejected.
+        let ambiguous_price = json!({ "address": addr, "price": 5 });
+        assert!(extract_dash_payment_uri(&ambiguous_price, dashcore::Network::Mainnet).is_err());
+        let ambiguous_amount = json!({ "address": addr, "amount": "5.00" });
+        assert!(extract_dash_payment_uri(&ambiguous_amount, dashcore::Network::Mainnet).is_err());
+
+        // Conflicting BIP21 and altBasePrice fail closed.
+        let conflict_bip21 = json!({
+            "BIP21": format!("dash:{addr}?amount=0.1"),
+            "altBasePrice": 20_000_000u64,
+        });
+        assert!(extract_dash_payment_uri(&conflict_bip21, dashcore::Network::Mainnet).is_err());
+
+        // Matching BIP21 and altBasePrice succeed.
+        let matching_bip21 = json!({
+            "BIP21": format!("dash:{addr}?amount=0.1"),
+            "altBasePrice": 10_000_000u64,
+        });
+        assert_eq!(
+            extract_dash_payment_uri(&matching_bip21, dashcore::Network::Mainnet).unwrap(),
+            format!("dash:{addr}?amount=0.1")
+        );
+
+        // Conflicting altBasePrice and altcoinPrice fail closed.
+        let conflict_alt = json!({
+            "address": addr,
+            "altBasePrice": 10_000_000u64,
+            "altcoinPrice": "0.2",
+        });
+        assert!(extract_dash_payment_uri(&conflict_alt, dashcore::Network::Mainnet).is_err());
+
+        // Explicit altcoinPrice without altBasePrice succeeds.
+        let altcoin_only = json!({
+            "address": addr,
+            "altcoinPrice": "0.12345678",
+        });
+        assert_eq!(
+            extract_dash_payment_uri(&altcoin_only, dashcore::Network::Mainnet).unwrap(),
+            format!("dash:{addr}?amount=0.12345678")
+        );
+
+        // Malformed JSON never falls through to TOON.
+        assert!(toon::parse("{\"broken\": ").is_err());
+        assert!(toon::parse("[1, 2").is_err());
     }
 }
