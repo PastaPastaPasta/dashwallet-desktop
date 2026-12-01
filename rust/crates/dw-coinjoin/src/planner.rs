@@ -190,30 +190,25 @@ pub fn plan_denominations(
         return None;
     }
 
-    let mut add_final = true;
-    while b.could_add(&[SMALLEST_DENOMINATION]) && b.count() < DENOM_OUTPUTS_THRESHOLD {
+    while balance_to_denominate > 0
+        && b.could_add(&[SMALLEST_DENOMINATION])
+        && b.count() < DENOM_OUTPUTS_THRESHOLD
+    {
+        let before = b.count();
         // Smallest denomination first (`denoms.rbegin()`).
         for i in (0..DENOMINATIONS.len()).rev() {
             let value = DENOMINATIONS[i];
-            let mut outputs = 0;
-            loop {
-                let need_more = b.could_add(&[value])
-                    && if add_final
-                        && balance_to_denominate > 0
-                        && balance_to_denominate < value as i64
-                    {
-                        add_final = false;
-                        true
-                    } else {
-                        balance_to_denominate >= value as i64
-                    };
-                if !(need_more && outputs <= 10 && denom_counts[i] < goal) {
+            for _ in 0..11 {
+                if balance_to_denominate <= 0
+                    || denom_counts[i] >= goal
+                    || b.count() >= DENOM_OUTPUTS_THRESHOLD
+                    || !b.could_add(&[value])
+                {
                     break;
                 }
                 if !b.add(value) {
                     return None;
                 }
-                outputs += 1;
                 denom_counts[i] += 1;
                 balance_to_denominate -= value as i64;
             }
@@ -221,10 +216,7 @@ pub fn plan_denominations(
                 break;
             }
         }
-        let finished = !DENOMINATIONS.iter().enumerate().any(|(i, value)| {
-            denom_counts[i] < goal && b.could_add(&[*value]) && balance_to_denominate > 0
-        });
-        if finished {
+        if b.count() == before {
             break;
         }
     }
@@ -407,6 +399,45 @@ mod tests {
         let plan = plan_denominations(&tally, 30_000_000, false, [50; 5], 50, 300, FEE).unwrap();
         assert!(plan.outputs.iter().all(|v| is_denominated(*v)));
         assert!(plan.outputs.iter().sum::<u64>() >= 30_000_000);
+    }
+
+    fn check_denomination_plan(balance: u64, target: i64) {
+        const DASH: u64 = 100_000_000;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let tally = Tally {
+                amount: balance * DASH,
+                inputs: 1,
+            };
+            let plan = plan_denominations(&tally, target * DASH as i64, true, [0; 5], 50, 300, FEE);
+            let _ = tx.send(plan);
+        });
+        let plan = rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap_or_else(|e| panic!("planning {target} DASH with {balance} DASH: {e}"))
+            .expect("funded tally yields a plan");
+        assert!(!plan.invalid);
+        assert!(plan.outputs.len() <= DENOM_OUTPUTS_THRESHOLD);
+        let moved = plan.outputs.iter().sum::<u64>();
+        assert_eq!(moved + plan.fee + plan.change.unwrap_or(0), balance * DASH);
+        assert!(moved <= target as u64 * DASH + DENOMINATIONS[0] + MAX_COLLATERAL_AMOUNT);
+    }
+
+    #[test]
+    fn denomination_planning_terminates_at_output_caps() {
+        check_denomination_plan(50, 13);
+        for target in (123..=132).chain([135]) {
+            check_denomination_plan(300, target);
+        }
+    }
+
+    #[test]
+    fn denomination_planning_is_bounded_for_small_targets() {
+        for balance in [50, 300, 1_000] {
+            for target in 1..=200 {
+                check_denomination_plan(balance, target);
+            }
+        }
     }
 
     #[test]

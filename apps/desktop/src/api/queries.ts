@@ -122,6 +122,8 @@ export const keys = {
   coinjoinAll: ["coinjoin"] as const,
   coinjoinStatus: (walletId: string) => ["coinjoin", "status", walletId] as const,
   coinjoinSettings: ["coinjoin", "settings"] as const,
+  /** Whether another wallet mixes (the target is shared): re-read on every CoinJoin event. */
+  coinjoinOthersMixing: ["coinjoin", "othersMixing"] as const,
   /** Every governance read (the `governance_*` commands, BL-232): a `governance` event makes them all stale. */
   governanceAll: ["governance"] as const,
   /** Every engine-local masternode read (the `mn_*` commands, MG-10 §3.1): a `masternodes` event makes them all stale. */

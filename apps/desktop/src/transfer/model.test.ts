@@ -19,6 +19,7 @@ import { engineSpendQuote, NOTE_SETS, NOTES_BALANCE } from "../shielded/testNote
 import { fakeVault } from "../tools/testApi";
 import { SHIELDED_SPENDS_COPY } from "../shielded/spends";
 import { canSwap, coreMaxNotes, defaultRoute, feeText, heldExitRest, listedPools, mainnetOff, MAX_DERIVE, noRouteText, platformChip, platformToCoreOff, QuoteLine, ROUTES, routeOf, routeWhy, shieldedSpendMax, TRANSFER_COPY, TransferModel, unsupportedText, type MainnetOff, type Pools, type Settled, type Timers } from "./model";
+import { MixAmountFlow } from "../coinjoin/mixAmount";
 import { showToast } from "../components/toast";
 
 vi.mock("../components/toast", () => ({ showToast: vi.fn() }));
@@ -87,7 +88,15 @@ function flows() {
     resumePlatformFund: vi.fn(),
     platformMoveToCore: vi.fn(),
   };
-  return { api, shielded: new ShieldedFlow(api, WALLET_A), fund: new PlatformFundFlow(api, WALLET_A), move: new PlatformMoveFlow(api, WALLET_A) };
+  const mixApi = {
+    coinjoinSettings: vi.fn(),
+    coinjoinLimits: vi.fn(),
+    coinjoinStatus: vi.fn(),
+    setCoinjoinSettings: vi.fn(),
+    startMixing: vi.fn(),
+    listWallets: vi.fn(),
+  };
+  return { api, mixApi, shielded: new ShieldedFlow(api, WALLET_A), fund: new PlatformFundFlow(api, WALLET_A), move: new PlatformMoveFlow(api, WALLET_A), mix: new MixAmountFlow(mixApi, WALLET_A) };
 }
 
 function model() {
@@ -212,8 +221,35 @@ describe("pending transfers", () => {
   });
 });
 
+describe("Dash wallet → Mixing", () => {
+  it("clears the amount typed for a mix when the sheet closes, and when another route replaces it", () => {
+    const { t, mix } = model();
+    t.start("coreToMixing");
+    mix.setText("2.5");
+    t.close();
+    expect([mix.text, mix.problem, mix.started]).toEqual(["", null, false]);
+    t.start("coreToMixing");
+    mix.setText("1");
+    t.start("coreToShielded");
+    expect(mix.text).toBe("");
+  });
+
+  it("offers Mixing as a destination of the Dash wallet only", () => {
+    const pools: Pools = { ...POOLS, mixed: { duffs: 1, movable: 1, held: 0, mixing: false } };
+    expect(listedPools(pools, "to")).toContain("mixing");
+    for (const from of ["mixed", "shielded", "platform"] as const) expect(listedPools(pools, "to", from)).not.toContain("mixing");
+    const { t } = model();
+    t.start("coreToMixing");
+    t.pick("from", "mixed", pools);
+    expect([t.from, t.to]).toEqual(["mixed", "core"]);
+  });
+});
+
 describe("routes", () => {
-  it("are the six with a command; Platform → Shielded is a compound route", () => {
+  it("are the seven with a command; Platform → Shielded is a compound route", () => {
+    expect(routeOf("core", "mixing")).toBe("coreToMixing");
+    expect(routeOf("mixing", "core")).toBe("unsupported");
+    expect(canSwap("core", "mixing")).toBe(false);
     expect(routeOf("core", "shielded")).toBe("coreToShielded");
     expect(routeOf("core", "platform")).toBe("coreToPlatform");
     expect(routeOf("shielded", "core")).toBe("shieldedToCore");
@@ -222,7 +258,7 @@ describe("routes", () => {
     expect(routeOf("platform", "shielded")).toBe("platformToShielded");
     expect(routeOf("platform", "shielded", true)).toBe("unsupported");
     expect(routeOf("core", "core")).toBeNull();
-    expect(Object.keys(ROUTES).sort()).toEqual(["coreToPlatform", "coreToShielded", "platformToCore", "platformToShielded", "shieldedToCore", "shieldedToPlatform"]);
+    expect(Object.keys(ROUTES).sort()).toEqual(["coreToMixing", "coreToPlatform", "coreToShielded", "platformToCore", "platformToShielded", "shieldedToCore", "shieldedToPlatform"]);
     expect(MAX_DERIVE.shieldedToPlatform).toBe(shieldedSpendMax);
     expect(unsupportedText("platform", "shielded", true)).toBe(TRANSFER_COPY.offOnMainnet.platformToShielded);
     for (const mainnet of [false, true]) {
@@ -235,7 +271,7 @@ describe("routes", () => {
   });
 
   it("on mainnet the off routes name no detour through the Dash wallet, whose move to Platform is off there too", () => {
-    expect(unsupportedText("shielded", "platform", true)).toBe("This version can move from Shielded to Platform on test networks only.");
+    expect(unsupportedText("shielded", "platform", true)).toBe("This version can't move from Shielded to a Platform address on this network.");
     expect(unsupportedText("platform", "shielded", true)).toBe("Moving from Platform to Shielded isn't available in this version.");
     expect(unsupportedText("core", "platform", true)).toBe("This version can add Dash to Platform on test networks only.");
     for (const [from, to] of [["shielded", "platform"], ["platform", "shielded"], ["core", "platform"]] as const) expect(unsupportedText(from, to, true)).not.toMatch(/Dash wallet first/);

@@ -76,9 +76,11 @@ Renderer files the Rust tests read, and the tests that read them:
 
 A new Rust test that reads a renderer path adds it to `read_by_rust` in the `changes` job and to this table.
 
-`ui-playwright` runs on a pull request only when `FUNDS_FULL_SUITE` (the `changes` job's env in `ci.yml`) is
+`ui-playwright` runs on a pull request that changes a stylesheet (`apps/desktop/src/styles/`) or a visual
+baseline (`apps/desktop/e2e/*-snapshots/`), whatever `FUNDS_FULL_SUITE` says: these move layout on every
+screen. Otherwise it runs only when `FUNDS_FULL_SUITE` (the `changes` job's env in `ci.yml`) is
 `"true"` and a funds path changed: any `.rs` or `.swift` file, `rust/`, `Sources/`, `Tests/`,
-`Package.swift`/`.resolved`, any renderer file but i18n catalogs and stylesheets, or a path whose lower-cased
+`Package.swift`/`.resolved`, any renderer file but i18n catalogs, or a path whose lower-cased
 name contains a funds word (`send`, `sign`, `psbt`, `coin`, `fee`, `key`, `seed`, `phrase`, `wallet`, `lock`,
 `pay`, `tx` and the others listed there). Such a pull request then runs all four required jobs. **Restore full
 per-PR CI on funds paths before RC (11-30) / 1.0** by setting it to `"true"`.
@@ -128,7 +130,7 @@ row):
 | Tauri E2E (tauri-driver, Linux) | `ubuntu-24.04` | `linux-host-deps.sh tauri` (WebKitGTK, `webkit2gtk-driver`, Xvfb), `cargo install tauri-driver --version 2.1.0 --locked`, then `xvfb-run -a pnpm e2e:tauri`: the debug app with the production renderer and the real engine, driven through one smoke flow; screenshots and logs uploaded as `e2e-tauri-linux` |
 | Deep links (linux, macos, windows) | `ubuntu-24.04`, `macos-latest`, `windows-latest` | U-01: `pnpm tauri build --debug --features selftest` with one bundle per OS (deb, app, NSIS), then `ci/github/deep-links.sh`: the bundle's scheme registration (`.desktop` `MimeType`, `CFBundleURLTypes`, `HKCU\Software\Classes`) checked, the app launched with a `dash:` link, and `pay:`, `dashpay:`, `dashwallet:` and a refused `dash:` link opened through the OS (`xdg-open` under `dbus-run-session`, `open`, `start`) and followed in the link trace; trace, logs and the registration files uploaded as `deep-links-<os>`. Passing on the hosted linux, macos and windows runners |
 | Swift + UI T0 (Linux) | `ubuntu-24.04`, Swift 6.3.3 (swiftly) | `scripts/build-core.sh --check-bindings`; the Swift suites of `scripts/linux-docker-test.sh` (`SwiftCrossUIPatchTests`, the vendored SwiftCrossUI patches, among them) plus `DashUICrossTests`; `dash-wallet --demo` launched under Xvfb, with a screenshot of its window |
-| macOS (engine) | `macos-latest` (arm64) | `cargo test --workspace --locked` |
+| macOS (engine) | `macos-latest` (arm64) | `cargo test --workspace --locked -j2`, built first with `--no-run`; `sysctl hw.ncpu hw.memsize` and `vm_stat` before the build, after it and after the tests, so a slow run shows whether the runner paged out. The `-j2` cap is the Linux jobs' (#1312): the build took 8, then 52, then 88 minutes on identical sources and cache, most likely from three rustc processes at once paging out the runner's 7 GB |
 | macOS (Swift, app) | `macos-latest` (arm64), beside macOS (engine) | `build-core.sh --check-bindings`; `swift build` and `swift test` (every suite; `MacUITests` write their offscreen renders with `DWD_WRITE_SCREENSHOTS=1`); the app generated with XcodeGen, built with `xcodebuild`, installed to `/Applications`, launched through LaunchServices with `--demo` in light and dark, with screenshots of its window; then, **non-blocking** (see "Known gaps"), `dash-wallet --demo` (SwiftCrossUI, AppKitBackend) |
 | Windows (engine) | `windows-latest` | `cargo build --workspace --locked`, `cargo test --workspace --exclude dw-app --locked` (see "Known gaps") and `cargo clippy --workspace --all-targets -- -D warnings` (MSVC; clippy lints the Windows code paths, which the Linux job never compiles) |
 | Windows Swift | `windows-latest` | **non-blocking**, see "Known gaps": the Windows core bundle, the headless Swift suites, `dash-wallet` with WinUIBackend, then a launch screenshot if it built |

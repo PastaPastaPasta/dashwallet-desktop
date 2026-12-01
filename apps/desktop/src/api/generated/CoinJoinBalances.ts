@@ -22,6 +22,16 @@ fullyMixed: number,
  */
 poolBalance: number,
 /**
+ * Of `pool_balance`, the fully mixed denominations: shown as Mixed.
+ */
+mixedBalance: number,
+/**
+ * Shown as Mixing: the pool's not-fully-mixed part, plus, while
+ * the mixer runs, plain funds earmarked for mixing up to the
+ * target. Stopping returns that plain part to Core.
+ */
+mixingBalance: number,
+/**
  * The wallet has received funds into CoinJoin or holds denominations.
  */
 used: boolean,

@@ -146,8 +146,10 @@ jobs:
             # the engine and the Swift and Rust bindings.
             funds_tree='^rust/|^Sources/|^Tests/|^Package\.(swift|resolved)$|^apps/desktop/src/api/|\.(rs|swift)$'
             funds_word='send|sign|psbt|coin|fee|key|seed|phrase|mnemonic|vault|wallet|backup|restore|recover|lock|secur|biometr|transfer|withdraw|shield|mix|protx|masternode|collateral|governance|top-?up|fund|pay|utxo|balance|credit|regist|asset|spend|amount|address|invit|tx|pin'
-            # Renderer code can reach a funds flow from any file: only catalogs and stylesheets are exempt.
-            copy='^apps/desktop/src/(i18n/catalog/[^/]+\.ts|styles/[^/]+\.css)$'
+            # Renderer code can reach a funds flow from any file: only catalogs are exempt.
+            copy='^apps/desktop/src/i18n/catalog/[^/]+\.ts$'
+            # Stylesheets and visual baselines move layout everywhere: their pull requests run the UI tests.
+            layout='^apps/desktop/(src/styles/|e2e/[^/]+-snapshots/)'
             rust=false renderer=false ui=false any=false full=false crates=""
             while IFS= read -r -d '' f; do
               any=true
@@ -165,6 +167,7 @@ jobs:
                 && [[ $f =~ $renderer_only || $f =~ $funds_tree || ${f,,} =~ $funds_word ]]; then
                 kind=funds rust=true renderer=true ui=true full=true
               fi
+              if [[ $f =~ $layout ]]; then ui=true; fi
               echo "$kind $f"
             done < "$RUNNER_TEMP/changed"
             [[ $any == true ]] || rust=true renderer=true ui=true
@@ -901,9 +904,23 @@ jobs:
           shared-key: ci-${{ runner.os }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/pinned-sources
+      # The -j2 cap keeps concurrent rustc processes inside the runner's memory, as on Linux (#1312).
+      # The memory figures around each phase show whether the build or the tests page out.
+      - name: Memory before the build
+        run: |
+          sysctl hw.ncpu hw.memsize
+          vm_stat
+      - name: cargo test --workspace (build)
+        working-directory: rust
+        run: cargo test --workspace --locked --no-fail-fast -j2 --no-run
+      - name: Memory after the build
+        run: vm_stat
       - name: cargo test --workspace
         working-directory: rust
-        run: cargo test --workspace --locked --no-fail-fast
+        run: cargo test --workspace --locked --no-fail-fast -j2
+      - name: Memory after the tests
+        if: ${{ always() }}
+        run: vm_stat
 
   macos-swift:
     name: macOS (Swift, app)
