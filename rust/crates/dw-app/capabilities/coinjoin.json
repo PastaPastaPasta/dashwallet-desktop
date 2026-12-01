@@ -10,6 +10,7 @@
     "allow-coinjoin-limits",
     "allow-coinjoin-settings",
     "allow-set-coinjoin-settings",
+    "allow-set-mixing-target",
     "allow-coinjoin-status",
     "allow-start-mixing",
     "allow-stop-mixing",

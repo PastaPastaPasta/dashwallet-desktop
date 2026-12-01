@@ -108,7 +108,8 @@ pub enum CoinJoinFailure {
     /// A peer rejected a sweep transaction; the reason is Core's.
     BroadcastRejected(String),
     /// "Move mixed coins" and its consolidation wait for mixing to stop:
-    /// the wallet mixes, or a session of it is still open.
+    /// the wallet mixes, or a session of it is still open. A mix-an-amount
+    /// target change waits for every other wallet's mixing to stop.
     MixingActive,
     /// Mixing, or another move, waits for a running move of the wallet's
     /// mixed coins to end.
@@ -212,6 +213,11 @@ pub struct CoinJoinBalances {
     /// held by a coordinator hand-off (`Legacy`, `FinalInputs`, `Collateral`):
     /// what "Return to Core" (`return_from_mixing`) can recover.
     pub held_from_mixing: u64,
+    /// What mixing could still use of the confirmed, unlocked plain coins
+    /// (not on the CoinJoin account, not denominated): the funds a target
+    /// raise can earmark and denominate. Dust, collateral-sized coins and
+    /// coins off the BIP44 account are not in it.
+    pub plain_mixable: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -589,6 +595,9 @@ impl Drop for ResetClaim<'_> {
 /// Per-session CoinJoin state (one per [`NetworkSession`]).
 pub(crate) struct CoinJoinRuntime {
     settings: RwLock<CoinJoinSettings>,
+    /// Held across a settings write's store and its in-memory change, so
+    /// what is stored is what is applied.
+    settings_write: tokio::sync::Mutex<()>,
     mixers: Mutex<HashMap<WalletId, Mixer>>,
     status: RwLock<HashMap<WalletId, CoinJoinStatus>>,
     queues: Mutex<QueueManager>,
@@ -613,6 +622,7 @@ impl CoinJoinRuntime {
     pub(crate) fn new(settings: CoinJoinSettings) -> Self {
         Self {
             settings: RwLock::new(settings),
+            settings_write: tokio::sync::Mutex::new(()),
             mixers: Mutex::new(HashMap::new()),
             status: RwLock::new(HashMap::new()),
             queues: Mutex::new(QueueManager::default()),
@@ -1100,8 +1110,8 @@ impl MixView {
     }
 }
 
-fn anonymizable_balance(
-    coins: &[MixViewCoin],
+fn anonymizable_balance<'a>(
+    coins: impl IntoIterator<Item = &'a MixViewCoin>,
     network: dashcore::Network,
     include_mixing_held: bool,
 ) -> u64 {
@@ -1195,6 +1205,15 @@ fn compute_balances(
         .map(|c| c.value())
         .sum();
     let average = progress::average_rounds(&capped.iter().map(|(_, r)| *r).collect::<Vec<_>>());
+    let plain = view.coins.iter().filter(|c| {
+        let u = &c.coin.utxo;
+        !c.coin.coinjoin_account
+            && !c.denominated()
+            && u.is_confirmed
+            && !u.is_locked
+            && u.is_mature(height)
+    });
+    let plain_mixable = anonymizable_balance(plain, network, true);
     let coinjoin_account = (view.coins.iter())
         .filter(|c| {
             c.coin.coinjoin_account
@@ -1236,6 +1255,7 @@ fn compute_balances(
             mixable_unfinished,
             coinjoin_account,
             held_from_mixing,
+            plain_mixable,
         },
         average,
     )
@@ -1247,35 +1267,15 @@ fn compute_balances(
 /// goes first to unfinished denominations the mixer can use. The rest
 /// goes to confirmed, unlocked plain coins. Stopping mixing returns the
 /// earmarked plain coins to Core.
-fn mixing_balance(
-    view: &MixView,
-    network: dashcore::Network,
-    target_duffs: u64,
-    running: bool,
-) -> u64 {
-    let b = &view.balances;
+fn mixing_balance(b: &CoinJoinBalances, target_duffs: u64, running: bool) -> u64 {
     let pool_rest = b.pool_balance.saturating_sub(b.mixed_balance);
     if !running {
         return pool_rest;
     }
-    let plain: Vec<MixViewCoin> = view
-        .coins
-        .iter()
-        .filter(|c| {
-            let u = &c.coin.utxo;
-            c.coin.excluded.is_none()
-                && !c.coin.coinjoin_account
-                && !c.denominated()
-                && u.is_confirmed
-                && !u.is_locked
-                && u.is_mature(view.height)
-        })
-        .cloned()
-        .collect();
     let room = target_duffs
         .saturating_sub(b.fully_mixed)
         .saturating_sub(b.mixable_unfinished);
-    pool_rest + anonymizable_balance(&plain, network, true).min(room)
+    pool_rest + b.plain_mixable.min(room)
 }
 
 /// The full derivation path of `address` in the wallet; a DashPay
@@ -1361,6 +1361,7 @@ impl NetworkSession {
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
+            let _write = this.coinjoin.settings_write.lock().await;
             let text = encode_settings(&settings);
             this.appdb_op(move |db| db.set_setting(GLOBAL_SCOPE, SETTINGS_KEY, Some(&text)))
                 .await?;
@@ -1380,6 +1381,58 @@ impl NetworkSession {
                 for id in mixing {
                     this.halt_mixing(id, StopReason::Disabled);
                 }
+            }
+            this.refresh_all_coinjoin_status().await;
+            Ok(())
+        })
+        .await
+    }
+
+    /// "Mix an amount": sets the network's target for `wallet_id`'s move.
+    /// The target is one setting for every wallet, so a change is refused
+    /// (`MixingActive`) while another wallet mixes or is stopping (a
+    /// session of it still open). The check and the change are made under
+    /// the lock `start_mixing` takes, so another wallet's start comes
+    /// before both or after both. A failed store puts the target back.
+    pub async fn set_mixing_target(
+        self: &Arc<Self>,
+        wallet_id: WalletId,
+        target_amount_dash: u32,
+    ) -> Result<(), EngineError> {
+        let this = Arc::clone(self);
+        self.on_runtime(async move {
+            let _op = this.enter().await?;
+            this.wallet(&wallet_id).await?;
+            let _write = this.coinjoin.settings_write.lock().await;
+            let (before, settings) = {
+                let mixers = this.coinjoin.mixers();
+                let mut current =
+                    (this.coinjoin.settings.write()).unwrap_or_else(|p| p.into_inner());
+                let before = *current;
+                if before.target_amount_dash == target_amount_dash {
+                    return Ok(());
+                }
+                let settings = CoinJoinSettings {
+                    target_amount_dash,
+                    ..before
+                };
+                settings
+                    .validate()
+                    .map_err(|e| EngineError::InvalidArgument(e.to_string()))?;
+                let busy = |m: &Mixer| m.mixing || m.stopping || !m.sessions.is_empty();
+                if (mixers.iter()).any(|(id, m)| *id != wallet_id && busy(m)) {
+                    return Err(CoinJoinFailure::MixingActive.into());
+                }
+                *current = settings;
+                (before, settings)
+            };
+            let text = encode_settings(&settings);
+            if let Err(e) = this
+                .appdb_op(move |db| db.set_setting(GLOBAL_SCOPE, SETTINGS_KEY, Some(&text)))
+                .await
+            {
+                *(this.coinjoin.settings.write()).unwrap_or_else(|p| p.into_inner()) = before;
+                return Err(e);
             }
             this.refresh_all_coinjoin_status().await;
             Ok(())
@@ -1694,12 +1747,7 @@ impl NetworkSession {
             Some(m) if m.mixing => MixingState::Mixing,
             _ => MixingState::Idle,
         };
-        b.mixing_balance = mixing_balance(
-            view,
-            self.network.core_network(),
-            target,
-            state != MixingState::Idle,
-        );
+        b.mixing_balance = mixing_balance(&b, target, state != MixingState::Idle);
         let sessions: Vec<SessionInfo> = m
             .map(|m| {
                 m.sessions
@@ -5413,14 +5461,7 @@ mod tests {
     fn split(coins: &[MixViewCoin], target_dash: u64, running: bool) -> u64 {
         let net = dashcore::Network::Testnet;
         let (balances, _) = compute_balances(coins, net, 4, 200);
-        let view = MixView {
-            height: 200,
-            coins: coins.to_vec(),
-            balances,
-            total: 0,
-            average_rounds: 0.0,
-        };
-        mixing_balance(&view, net, target_dash * DASH, running)
+        mixing_balance(&balances, target_dash * DASH, running)
     }
 
     fn running_mixing(coins: &[MixViewCoin], target_dash: u64) -> u64 {
@@ -5435,6 +5476,25 @@ mod tests {
         ];
         assert_eq!(running_mixing(&coins, 1000), 5 * DASH + DASH / 2);
         assert_eq!(running_mixing(&coins, 3), 3 * DASH + DASH / 2);
+    }
+
+    #[test]
+    fn plain_mixable_leaves_out_what_the_mixer_cannot_fund_from() {
+        let not_denominated = rounds::ROUNDS_NOT_DENOMINATED;
+        let collateral_sized = coin(2, 20_000, false, not_denominated, false, A);
+        assert!(is_collateral_amount(collateral_sized.value()));
+        let mut off_bip44 = coin(4, 2 * DASH, false, not_denominated, false, C);
+        off_bip44.path = Some("m/9'/1'/16'/0'/1".parse().unwrap());
+        let coins = vec![
+            coin(1, 5 * DASH, false, not_denominated, false, A),
+            collateral_sized,
+            coin(3, 5_000, false, not_denominated, false, A),
+            off_bip44,
+            coin(5, DASH, true, not_denominated, false, B),
+        ];
+        let (b, _) = compute_balances(&coins, dashcore::Network::Testnet, 4, 200);
+        assert_eq!(b.plain_mixable, 5 * DASH);
+        assert_eq!(running_mixing(&coins, 1000), DASH + 5 * DASH);
     }
 
     #[test]
