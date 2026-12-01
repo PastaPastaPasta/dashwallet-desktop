@@ -432,7 +432,7 @@ export function computeDiscountBreakdown(
     if (prev === undefined || bps > prev) fixedIndex.set(cents, bps);
   };
   const rangeOffers: { min: number; max: number; wholeDollarsOnly: boolean; bps: number }[] = [];
-  let rangeMaxBps = 0;
+  let rangeMaxOpt: number | null = null;
 
   for (const m of ctxList(ctx)) {
     for (const v of m.values) recordFixed(v, m.discountBps);
@@ -443,7 +443,7 @@ export function computeDiscountBreakdown(
         wholeDollarsOnly: m.wholeDollarsOnly,
         bps: m.discountBps,
       });
-      if (m.discountBps > rangeMaxBps) rangeMaxBps = m.discountBps;
+      if (rangeMaxOpt === null || m.discountBps > rangeMaxOpt) rangeMaxOpt = m.discountBps;
     }
   }
   if (piggyBrandId && piggyProducts) {
@@ -456,10 +456,11 @@ export function computeDiscountBreakdown(
           wholeDollarsOnly: false,
           bps: p.discountBps,
         });
-        if (p.discountBps > rangeMaxBps) rangeMaxBps = p.discountBps;
+        if (rangeMaxOpt === null || p.discountBps > rangeMaxOpt) rangeMaxOpt = p.discountBps;
       }
     }
   }
+  const rangeMaxBps = rangeMaxOpt ?? 0;
   rangeOffers.sort((a, b) => b.bps - a.bps);
 
   const bestBpsFor = (c: number): number => {
@@ -476,12 +477,13 @@ export function computeDiscountBreakdown(
   void signedIn;
 
   const fixedBps = new Map<number, number>();
-  let fixedMaxBps = 0;
+  let fixedMaxOpt: number | null = null;
   for (const c of options.fixedValues) {
     const bps = bestBpsFor(c);
     fixedBps.set(c, bps);
-    if (bps > fixedMaxBps) fixedMaxBps = bps;
+    if (fixedMaxOpt === null || bps > fixedMaxOpt) fixedMaxOpt = bps;
   }
+  const fixedMaxBps = fixedMaxOpt ?? 0;
 
   const presetBps = new Map<number, number>();
   for (const c of presets) {

@@ -190,15 +190,31 @@ fn disk_filename(url: &Url) -> String {
     format!("{CACHE_FILE_PREFIX}{digest}{CACHE_FILE_SUFFIX}")
 }
 
-fn read_disk_cache(dir: &Path, url: &Url) -> Option<String> {
-    let cache = dw_fs::PrivateCacheDir::open(dir, false).ok()?;
-    let bytes = cache
-        .read_file(&disk_filename(url), MAX_DISK_PNG_BYTES)
-        .ok()?;
+fn is_valid_cached_png(bytes: &[u8]) -> bool {
     if bytes.is_empty()
         || bytes.len() as u64 > MAX_DISK_PNG_BYTES
         || !bytes.starts_with(PNG_MAGIC)
     {
+        return false;
+    }
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(SIDE);
+    limits.max_image_height = Some(SIDE);
+    limits.max_alloc = Some(MAX_ALLOC);
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Png);
+    reader.limits(limits);
+    catch_unwind(AssertUnwindSafe(|| reader.decode()))
+        .ok()
+        .and_then(Result::ok)
+        .is_some_and(|img| img.width() > 0 && img.width() <= SIDE && img.height() > 0 && img.height() <= SIDE)
+}
+
+fn read_disk_cache(dir: &Path, url: &Url) -> Option<String> {
+    let cache = dw_fs::PrivateCacheDir::open(dir, false).ok()?;
+    let name = disk_filename(url);
+    let bytes = cache.read_file(&name, MAX_DISK_PNG_BYTES).ok()?;
+    if !is_valid_cached_png(&bytes) {
+        let _ = cache.unlink_regular(&name);
         return None;
     }
     Some(to_data_url(&bytes))
@@ -225,6 +241,7 @@ fn prune_disk_cache(cache: &dw_fs::PrivateCacheDir) {
 fn write_disk_cache(dir: &Path, url: &Url, png: &[u8]) {
     use std::sync::atomic::{AtomicU64, Ordering};
     static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+    static PUBLISHED: AtomicU64 = AtomicU64::new(0);
     if png.is_empty() || png.len() as u64 > MAX_DISK_PNG_BYTES || !png.starts_with(PNG_MAGIC) {
         return;
     }
@@ -237,9 +254,11 @@ fn write_disk_cache(dir: &Path, url: &Url, png: &[u8]) {
     if cache
         .write_new_exclusive(&tmp_name, &final_name, png)
         .is_ok()
-        && seq.is_multiple_of(64)
     {
-        prune_disk_cache(&cache);
+        let published = PUBLISHED.fetch_add(1, Ordering::Relaxed);
+        if published.is_multiple_of(64) {
+            prune_disk_cache(&cache);
+        }
     }
 }
 
