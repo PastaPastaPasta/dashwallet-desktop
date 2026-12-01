@@ -378,6 +378,7 @@ pub(super) async fn ctx_merchants(state: &AppState) -> Result<Vec<CtxMerchant>, 
         }
         merchants.push(merchant);
     }
+    check_ctx_enabled(state, &session)?;
     state.gift_cards.ctx_logos.set_sources(logo_sources).await;
     Ok(merchants)
 }
@@ -475,17 +476,18 @@ pub(super) async fn ctx_delete_order(
         .ok_or_else(|| fail("This CTX order is unavailable."))?;
     let key = stored.invoice_key();
     check_ctx_enabled(state, &context.session)?;
-    if !state.sends.close_idle_invoice_drafts(&key) {
+    let Some(deletion) = state.sends.reserve_invoice_deletion(key) else {
         return Err(fail(
             "Finish or cancel the active payment before deleting this order.",
         ));
-    }
+    };
     let writes = vec![(context.store.wallet(), format!("{CTX_ORDER}{order_id}"), None)];
     context
         .session
         .write_gift_card_rows(writes)
         .await
         .map_err(|_| fail("Could not delete the CTX order."))?;
+    deletion.commit();
     state.gift_cards.forget_quote(&key);
     state.gift_cards.forget_ctx_key(&key);
     Ok(())

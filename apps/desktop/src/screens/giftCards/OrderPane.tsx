@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { isAppError } from "../../api/backend";
 import type { CtxOrder } from "../../api/generated/CtxOrder";
 import type { GiftOrder } from "../../api/generated/GiftOrder";
@@ -49,7 +49,9 @@ function useFulfillmentGrace(sendKey: string, isFinished: boolean) {
   useEffect(() => {
     if (sentAt === null || isFinished) return;
     const deadline = sentAt + FULFILLMENT_GRACE_MS;
-    if (Date.now() >= deadline) return;
+    const initial = Date.now();
+    setNow(initial);
+    if (initial >= deadline) return;
     const tick = window.setInterval(() => {
       const current = Date.now();
       setNow(current);
@@ -73,20 +75,36 @@ function useFulfillmentGrace(sendKey: string, isFinished: boolean) {
   return { inGraceWindow, hadRecentSend, elapsedMs, progressPercent, markSent };
 }
 
+function useExpiryClock(expiresAt: number | null | undefined): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const initial = Date.now();
+    setNow(initial);
+    if (!expiresAt || expiresAt <= 0) return;
+    const remaining = expiresAt * 1000 - initial;
+    if (remaining <= 0) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), remaining + 50);
+    return () => window.clearTimeout(timer);
+  }, [expiresAt]);
+  return now;
+}
+
 function FulfillmentProgress({ elapsedMs, progressPercent }: { elapsedMs: number; progressPercent: number }) {
   const t = useT();
+  const titleId = useId();
   const pct = Math.min(100, Math.max(0, progressPercent));
   const pastInitial = elapsedMs >= 7_000;
   return (
     <div className="gift-fulfilling-card" role="status" data-testid="gift-fulfilling">
       <div className="gift-fulfilling-head">
-        <span className="gift-fulfilling-title">
+        <span id={titleId} className="gift-fulfilling-title">
           {t(pastInitial ? "giftCards.issuingStillWaiting" : "giftCards.issuingTitle")}
         </span>
       </div>
       <div
         className="gift-progress-track"
         role="progressbar"
+        aria-labelledby={titleId}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(pct)}
@@ -384,17 +402,19 @@ function PiggyOrderPane({
     refetchOnWindowFocus: false,
     refetchInterval: ({ state }) => {
       const data = state.data;
-      if (!data || state.status === "error") return false;
-      if (data.status === "complete" || data.status === "cancelled") return false;
       const sentAt = recentSends.get(sendKey);
-      if (sentAt !== undefined && Date.now() - sentAt < FULFILLMENT_GRACE_MS) {
-        return 2000;
-      }
-      return data.status === "processing" ||
-        (data.status === "awaitingPayment" &&
-          (data.order.txid !== null || (data.order.invoice === null && data.order.expiresAt * 1000 > Date.now())))
-        ? 5000
-        : false;
+      const inGrace = sentAt !== undefined && Date.now() - sentAt < FULFILLMENT_GRACE_MS;
+      if (data && (data.status === "complete" || data.status === "cancelled")) return false;
+      const nonTerminalPaid =
+        sentAt !== undefined ||
+        (data !== undefined &&
+          (data.status === "processing" ||
+            (data.status === "awaitingPayment" &&
+              (data.order.txid !== null || (data.order.invoice === null && data.order.expiresAt * 1000 > Date.now())))));
+      if (state.status === "error") return nonTerminalPaid ? 10_000 : false;
+      if (!data) return false;
+      if (inGrace) return 2000;
+      return nonTerminalPaid ? 5000 : false;
     },
   });
   const details = info.data;
@@ -420,10 +440,12 @@ function PiggyOrderPane({
   };
   const paidWarning =
     inGraceWindow ||
+    hadRecentSend ||
     (details !== undefined &&
       (details.order.txid !== null || details.status === "processing" || details.status === "complete"));
   const isSafeOneClick = () =>
     !inGraceWindow &&
+    !hadRecentSend &&
     !info.isPlaceholderData &&
     details !== undefined &&
     details.order.txid === null &&
@@ -445,12 +467,13 @@ function PiggyOrderPane({
   const title = displayRawName ? cleanOrderMerchantName(displayRawName) : t("giftCards.order");
   const cents = details ? details.order.cents : preview?.cents ?? null;
   const matchedMerchant = displayRawName ? findMerchantForOrder(displayRawName, merchants) : null;
+  const expiryNow = useExpiryClock(details?.order.expiresAt);
   const isExpiredUnpaid =
     !inGraceWindow &&
     details !== undefined &&
     details.status === "awaitingPayment" &&
     details.order.txid === null &&
-    Date.now() >= details.order.expiresAt * 1000;
+    expiryNow >= details.order.expiresAt * 1000;
   const statusLabel = inGraceWindow
     ? t("giftCards.issuingStatus")
     : details
@@ -590,15 +613,17 @@ function CtxOrderPane({
     refetchOnWindowFocus: false,
     refetchInterval: ({ state }) => {
       const data = state.data;
-      if (!data || state.status === "error") return false;
-      if (data.order.status === "fulfilled" || data.order.status === "rejected") return false;
       const sentAt = recentSends.get(sendKey);
-      if (sentAt !== undefined && Date.now() - sentAt < FULFILLMENT_GRACE_MS) {
-        return 2000;
-      }
-      return data.order.status === "paid" || (data.order.status === "unpaid" && data.order.txid !== null)
-        ? 5000
-        : false;
+      const inGrace = sentAt !== undefined && Date.now() - sentAt < FULFILLMENT_GRACE_MS;
+      if (data && (data.order.status === "fulfilled" || data.order.status === "rejected")) return false;
+      const nonTerminalPaid =
+        sentAt !== undefined ||
+        (data !== undefined &&
+          (data.order.status === "paid" || (data.order.status === "unpaid" && data.order.txid !== null)));
+      if (state.status === "error") return nonTerminalPaid ? 10_000 : false;
+      if (!data) return false;
+      if (inGrace) return 2000;
+      return nonTerminalPaid ? 5000 : false;
     },
   });
   const details = info.data;
@@ -625,10 +650,12 @@ function CtxOrderPane({
   };
   const paidWarning =
     inGraceWindow ||
+    hadRecentSend ||
     (details !== undefined &&
       (details.order.txid !== null || details.order.status === "paid" || details.order.status === "fulfilled"));
   const isSafeOneClick = () =>
     !inGraceWindow &&
+    !hadRecentSend &&
     !info.isPlaceholderData &&
     details !== undefined &&
     details.order.txid === null &&
@@ -651,12 +678,13 @@ function CtxOrderPane({
   const title = displayRawName ? cleanOrderMerchantName(displayRawName) : t("giftCards.order");
   const cents = details ? details.order.cents : preview?.cents ?? null;
   const matchedMerchant = displayRawName ? findMerchantForOrder(displayRawName, merchants) : null;
+  const expiryNow = useExpiryClock(details?.order.expiresAt);
   const isExpiredUnpaid =
     !inGraceWindow &&
     details !== undefined &&
     details.order.status === "unpaid" &&
     details.order.txid === null &&
-    (details.order.invoice === null || Date.now() >= details.order.expiresAt * 1000);
+    (details.order.invoice === null || expiryNow >= details.order.expiresAt * 1000);
   const statusLabel = inGraceWindow
     ? t("giftCards.issuingStatus")
     : details

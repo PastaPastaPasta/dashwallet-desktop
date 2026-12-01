@@ -18,9 +18,11 @@ use crate::error::AppError;
 const PRODUCTION: &str = "https://spend.ctx.com/";
 const STAGING: &str = "https://staging.spend.ctx.com/";
 const MAX_RESPONSE: usize = 8 * 1024 * 1024;
+const MAX_ERROR_RESPONSE: usize = 64 * 1024;
+const MAX_ERROR_LEN: usize = 160;
 const MAX_MERCHANT_PAGES: usize = 5;
 
-const CLIENT_ID: &str = "dcg_desktop";
+const CLIENT_ID: &str = "dcg_ios";
 
 fn default_true() -> bool {
     true
@@ -379,12 +381,23 @@ impl Ctx {
         let mut resp = req.send().await.map_err(|_| unreachable())?;
         match resp.status() {
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
-                return Err(fail(
-                    "CTX refused access. Sign in again.",
-                ));
+                return Err(fail("CTX refused access. Sign in again."));
             }
             s if s.is_success() => {}
             _ => {
+                let mut err_bytes = Vec::new();
+                while let Ok(Some(chunk)) = resp.chunk().await {
+                    let room = MAX_ERROR_RESPONSE.saturating_sub(err_bytes.len());
+                    if room == 0 {
+                        break;
+                    }
+                    err_bytes.extend_from_slice(&chunk[..chunk.len().min(room)]);
+                }
+                if let Some(detail) = extract_ctx_error(&err_bytes) {
+                    return Err(AppError::invalid_argument(format!(
+                        "CTX declined the request ({detail})."
+                    )));
+                }
                 return Err(fail(
                     "CTX declined the request. Check the details and try again.",
                 ));
@@ -399,6 +412,57 @@ impl Ctx {
         }
         serde_json::from_slice(&bytes)
             .map_err(|_| fail("CTX returned an unexpected response."))
+    }
+}
+
+fn sanitize_error_text(raw: &str) -> Option<String> {
+    let collapsed: String = raw
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_ERROR_LEN)
+        .collect();
+    let trimmed = collapsed.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
+fn extract_ctx_error(bytes: &[u8]) -> Option<String> {
+    let val: Value = serde_json::from_slice(bytes).ok()?;
+    let obj = val.as_object()?;
+    let code = obj
+        .get("error")
+        .and_then(Value::as_str)
+        .and_then(sanitize_error_text);
+    let message = obj
+        .get("message")
+        .and_then(Value::as_str)
+        .and_then(sanitize_error_text);
+    if let Some(detail) = match (code, message) {
+        (Some(c), Some(m)) if !m.eq_ignore_ascii_case(&c) => Some(format!("{c}: {m}")),
+        (Some(c), _) => Some(c),
+        (None, Some(m)) => Some(m),
+        (None, None) => None,
+    } {
+        return sanitize_error_text(&detail);
+    }
+    let first = obj.get("errors")?.as_array()?.first()?.as_object()?;
+    let err_id = first
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(sanitize_error_text);
+    let err_msg = first
+        .get("message")
+        .and_then(Value::as_str)
+        .and_then(sanitize_error_text);
+    match (err_id, err_msg) {
+        (Some(id), Some(m)) if !m.eq_ignore_ascii_case(&id) => {
+            sanitize_error_text(&format!("{id}: {m}"))
+        }
+        (Some(id), _) => Some(id),
+        (None, Some(m)) => Some(m),
+        (None, None) => None,
     }
 }
 
@@ -512,5 +576,22 @@ mod tests {
         assert_eq!(resp.card_number.as_deref(), Some("CARD-999"));
         assert_eq!(resp.card_pin.as_deref(), Some("4321"));
         assert_eq!(resp.payment_fiat_amount, Some(25.0));
+    }
+
+    #[test]
+    fn extract_ctx_error_parses_live_and_list_formats() {
+        let live = br#"{"error":"ErrClientIdInvalid","message":"client id invalid"}"#;
+        assert_eq!(
+            extract_ctx_error(live).as_deref(),
+            Some("ErrClientIdInvalid: client id invalid")
+        );
+
+        let list = br#"{"errors":[{"id":"limit","message":"Daily limit reached"}]}"#;
+        assert_eq!(
+            extract_ctx_error(list).as_deref(),
+            Some("limit: Daily limit reached")
+        );
+
+        assert_eq!(extract_ctx_error(b"<html>502 Bad Gateway</html>"), None);
     }
 }

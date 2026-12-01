@@ -126,7 +126,7 @@ export function merchantMatchKey(raw: string): string {
     .replace(/'/g, "")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
-  return MANUAL_ALIASES[cleaned] ?? cleaned;
+  return Object.hasOwn(MANUAL_ALIASES, cleaned) ? MANUAL_ALIASES[cleaned] : cleaned;
 }
 
 export function merchantInitials(name: string): string {
@@ -202,11 +202,17 @@ export function mergeMerchants(
       if (replacePiggy) {
         existing.piggy = { brand, summary };
       }
-      existing.bestDiscountBps = Math.max(existing.bestDiscountBps, summary?.discountBps ?? 0);
-      existing.hasFixed = existing.hasFixed || (summary?.hasFixed ?? false);
-      existing.hasRange = existing.hasRange || (summary?.hasRange ?? false);
-      existing.minCents = minOpt(existing.minCents, summary?.minCents ?? null);
-      existing.maxCents = maxOpt(existing.maxCents, summary?.maxCents ?? null);
+      const ctx = existing.ctx;
+      const ctxHasRange = ctx !== null && ctx.min !== null && ctx.max !== null;
+      const ctxHasFixed = ctx !== null && ctx.values.length > 0;
+      const ctxMin = ctxHasRange ? ctx.min : ctxHasFixed ? ctx.values[0] : null;
+      const ctxMax = ctxHasRange ? ctx.max : ctxHasFixed ? ctx.values[ctx.values.length - 1] : null;
+      const piggySum = existing.piggy?.summary ?? null;
+      existing.bestDiscountBps = Math.max(ctx?.discountBps ?? 0, piggySum?.discountBps ?? 0);
+      existing.hasFixed = ctxHasFixed || (piggySum?.hasFixed ?? false);
+      existing.hasRange = ctxHasRange || (piggySum?.hasRange ?? false);
+      existing.minCents = minOpt(ctxMin, piggySum?.minCents ?? null);
+      existing.maxCents = maxOpt(ctxMax, piggySum?.maxCents ?? null);
     } else {
       byKey.set(key, {
         key,

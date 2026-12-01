@@ -47,7 +47,9 @@ export function CtxCheckout({
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const deadlineMs = order.expiresAt * 1000;
-    if (order.expiresAt <= 0 || Date.now() >= deadlineMs) return;
+    const initial = Date.now();
+    setNow(initial);
+    if (order.expiresAt <= 0 || initial >= deadlineMs) return;
     const tick = window.setInterval(() => {
       const current = Date.now();
       setNow(current);

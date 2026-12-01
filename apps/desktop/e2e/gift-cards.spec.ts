@@ -295,6 +295,7 @@ test("CTX orders can be deleted from My gift cards", async ({ page }) => {
   await page.getByRole("button", { name: "Send login code" }).click();
   await page.getByLabel("Verification code", { exact: true }).fill("123456");
   await page.getByRole("button", { name: "Verify" }).click();
+  await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
   await page.getByTestId("gift-quote-submit").click();
   await expect(page.getByTestId("gift-order-pane")).toBeVisible();
 
@@ -321,6 +322,7 @@ test("post-send shows exponential fulfillment progress for 30s before delayed fa
   await page.getByRole("button", { name: "Send login code" }).click();
   await page.getByLabel("Verification code", { exact: true }).fill("123456");
   await page.getByRole("button", { name: "Verify" }).click();
+  await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
   await page.getByTestId("gift-quote-submit").click();
   await page.getByRole("button", { name: "Continue to Pay" }).click();
   await send(page);

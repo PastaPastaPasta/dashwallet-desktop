@@ -95,8 +95,20 @@ export function PurchasePane({
   const hasFixed = options.fixedValues.length > 0;
   const hasRange = options.range !== null;
   const presets = useMemo(
-    () => (options.range ? presetAmountsForRange(options.range.min, options.range.max) : []),
-    [options.range],
+    () =>
+      options.range
+        ? presetAmountsForRange(options.range.min, options.range.max).filter(
+            (c) =>
+              pickOffersForAmount(
+                c,
+                effectiveCtx,
+                merchant.piggy?.brand.id ?? null,
+                products,
+                { ctx: ctxSignedIn, piggy: piggySignedIn },
+              ).length > 0,
+          )
+        : [],
+    [options.range, effectiveCtx, merchant.piggy?.brand.id, products, ctxSignedIn, piggySignedIn],
   );
   const discounts = useMemo(
     () =>
@@ -419,6 +431,14 @@ export function PurchasePane({
             size="large"
             className="gift-cta-full"
             disabled={busy || !chosen || wallet.watchOnly}
+            why={
+              !busy && !wallet.watchOnly && activeMode === "custom" && customInput.trim() !== "" && !chosen && options.range
+                ? t(options.range.wholeDollarsOnly ? "giftCards.wholeDollarsOnly" : "giftCards.range", {
+                    min: `$${dollars(options.range.min)}`,
+                    max: `$${dollars(options.range.max)}`,
+                  })
+                : undefined
+            }
             data-testid="gift-quote-submit"
           >
             {busy ? t("giftCards.gettingQuote") : t("giftCards.quote")}

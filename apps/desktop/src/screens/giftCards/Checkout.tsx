@@ -50,7 +50,9 @@ export function Checkout({
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const deadlineMs = order.expiresAt * 1000;
-    if (Date.now() >= deadlineMs) return;
+    const initial = Date.now();
+    setNow(initial);
+    if (initial >= deadlineMs) return;
     const tick = window.setInterval(() => {
       const current = Date.now();
       setNow(current);

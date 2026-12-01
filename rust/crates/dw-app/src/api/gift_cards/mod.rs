@@ -905,10 +905,11 @@ commands! {
         let book = ctx.store.read().await?;
         let key = book.order(&order_id)?.key();
         check_active(&state, &ctx.session)?;
-        if !state.sends.close_idle_invoice_drafts(&key) {
+        let Some(deletion) = state.sends.reserve_invoice_deletion(key) else {
             return Err(fail("Finish or cancel the active payment before deleting this order."));
-        }
+        };
         ctx.store.write(&[Change::DeleteOrder(key)]).await?;
+        deletion.commit();
         state.gift_cards.forget_quote(&key);
         Ok(())
     }
