@@ -2648,10 +2648,20 @@ fn a_malformed_archived_artifact_does_not_block_unrelated_settlement() {
         }
         pool::settle_outcomes(&s, &coordinator, wallet).await;
     });
-    assert_eq!(
-        settlement(&engine, &session, wallet, 1).0,
-        ArtifactStatus::Executed
+    assert!(
+        engine
+            .block_on(session.leases.shielded_artifacts(wallet))
+            .is_err(),
+        "the archived artifact is still unreadable"
     );
+    let live = engine
+        .block_on(session.leases.unarchived_shielded_artifacts(wallet))
+        .unwrap();
+    let settled = live
+        .iter()
+        .find(|a| a.activity == spend.activity_id)
+        .expect("the live artifact");
+    assert_eq!(settled.status, ArtifactStatus::Executed);
 }
 
 /// #931: the wait ends with the mark. An imported spend's pending row
