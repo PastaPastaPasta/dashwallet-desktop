@@ -2,4 +2,14 @@
 import type { BitrefillCardSecret } from "./BitrefillCardSecret";
 import type { BitrefillOrder } from "./BitrefillOrder";
 
-export type BitrefillOrderDetails = { order: BitrefillOrder, cards: Array<BitrefillCardSecret>, };
+export type BitrefillOrderDetails = { order: BitrefillOrder,
+/**
+ * True only when the fresh provider read confirmed the stored invoice matches
+ * the same verification rule `bitrefill_check_before_prepare` enforces.
+ */
+invoiceVerifiable: boolean,
+/**
+ * True only when Bitrefill reports a terminal state (not `"expired"`), so a
+ * paid order is kept until delivered or refunded/cancelled.
+ */
+finished: boolean, cards: Array<BitrefillCardSecret>, };

@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { BitrefillMerchant } from "../../api/generated/BitrefillMerchant";
 import type { BitrefillMerchantDetails } from "../../api/generated/BitrefillMerchantDetails";
 import type { BitrefillOrder } from "../../api/generated/BitrefillOrder";
+import type { BitrefillOrderDetails } from "../../api/generated/BitrefillOrderDetails";
 import type { CtxMerchant } from "../../api/generated/CtxMerchant";
 import type { CtxOrder } from "../../api/generated/CtxOrder";
 import type { CtxOrderDetails } from "../../api/generated/CtxOrderDetails";
@@ -808,6 +809,11 @@ export function ctxPlaceholder(order: CtxOrder): CtxOrderDetails {
   return { order, invoiceVerifiable: false, finished: false, cardNumber: null, cardPin: null, redeemUrl: null };
 }
 
+/** A listed Bitrefill order shown until its first read returns; Pay and Delete wait for that read. */
+export function bitrefillPlaceholder(order: BitrefillOrder): BitrefillOrderDetails {
+  return { order, invoiceVerifiable: false, finished: false, cards: [] };
+}
+
 /** Delete is hidden while a recorded payment's order is unfinished: the provider still owes its card or a refund. */
 export function deleteOffered(paymentRecorded: boolean, finished: boolean): boolean {
   return !paymentRecorded || finished;
@@ -892,7 +898,9 @@ export function combineOrders(
       o.status === "unpaid"
         ? o.txid !== null
           ? "paymentSubmitted"
-          : "awaitingPayment"
+          : o.paymentUnknown
+            ? "unknown"
+            : "awaitingPayment"
         : o.status === "processing"
           ? "processing"
           : o.status === "complete"
@@ -911,7 +919,7 @@ export function combineOrders(
       expiresAt: o.expiresAt,
       createdAt: o.createdAt,
       hasTxid: o.txid !== null,
-      paymentUnknown: false,
+      paymentUnknown: o.paymentUnknown,
       statusHint,
     });
   }

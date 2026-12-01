@@ -14,6 +14,7 @@ import { draftSpec, useEstimate, usePaySheets } from "../pay/form";
 import { confirmedOf, DEFAULT_ADVANCED, failureText } from "../pay/model";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import { useDraft } from "../pay/useDraft";
+import { paymentSent } from "./model";
 
 function formatRemaining(ms: number): string {
   const secs = Math.max(0, Math.ceil(ms / 1000));
@@ -68,7 +69,7 @@ export function BitrefillCheckout({
   const { phase } = sheets;
   const handledSent = useRef<string | null>(null);
   useEffect(() => {
-    if (phase.kind !== "result" || phase.outcome.kind !== "sent") return;
+    if (phase.kind !== "result" || !paymentSent(phase.outcome)) return;
     if (handledSent.current === phase.outcome.txid) return;
     handledSent.current = phase.outcome.txid;
     setPaidHere(true);
@@ -167,7 +168,7 @@ export function BitrefillCheckout({
         />
       )}
       {phase.kind === "sending" && <SendingSheet sending={phase.sending} network={network} />}
-      {phase.kind === "result" && phase.outcome.kind !== "sent" && (
+      {phase.kind === "result" && !paymentSent(phase.outcome) && (
         <ResultSheet
           outcome={phase.outcome}
           network={network}

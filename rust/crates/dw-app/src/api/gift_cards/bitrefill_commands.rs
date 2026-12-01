@@ -171,6 +171,24 @@ fn map_status(s: &str) -> BitrefillOrderStatus {
     }
 }
 
+/// Terminal Bitrefill order states where the provider no longer owes a card or
+/// refund for a recorded payment. Deliberately excludes `"expired"` (matching
+/// CTX in #1617), because a late-arriving payment on an expired invoice must
+/// remain visible for support/refund tracking.
+fn bitrefill_finished(s: &str) -> bool {
+    matches!(
+        s.trim().to_ascii_lowercase().as_str(),
+        "complete"
+            | "completed"
+            | "delivered"
+            | "refunded"
+            | "cancelled"
+            | "canceled"
+            | "failed"
+            | "blocked"
+    )
+}
+
 fn verify_bitrefill_quote(
     data: &InvoiceStatusData,
     invoice: &GiftInvoice,
@@ -395,7 +413,7 @@ pub(super) async fn bitrefill_account_status(
     wallet_id: &str,
 ) -> Result<BitrefillAccount, AppError> {
     let context = BitrefillContext::open(state, wallet_id).await?;
-    let auth = context.read_auth().await?;
+    let mut auth = context.read_auth().await?;
     if state
         .gift_cards
         .bitrefill_is_signed_in(context.store.wallet())
@@ -405,9 +423,18 @@ pub(super) async fn bitrefill_account_status(
         });
     }
     if auth.refresh_token.is_some() && auth.client_id.is_some() {
-        return Ok(BitrefillAccount::CanSignIn {
-            guest_email: auth.guest_email,
-        });
+        // Refresh a lapsed access token silently before reporting CanSignIn (matching CTX #1617).
+        if matches!(context.refresh_user_session().await, Ok(Some(_))) {
+            return Ok(BitrefillAccount::SignedIn {
+                guest_email: auth.guest_email,
+            });
+        }
+        auth = context.read_auth().await?;
+        if auth.refresh_token.is_some() && auth.client_id.is_some() {
+            return Ok(BitrefillAccount::CanSignIn {
+                guest_email: auth.guest_email,
+            });
+        }
     }
     Ok(BitrefillAccount::Guest {
         guest_email: auth.guest_email,
@@ -723,6 +750,7 @@ pub(super) async fn bitrefill_purchase(
         status: BitrefillOrderStatus::Unpaid,
         invoice: Some(invoice),
         txid: None,
+        payment_unknown: false,
         created_at: ts,
         expires_at: ts.saturating_add(window_secs),
     };
@@ -784,6 +812,7 @@ pub(super) async fn bitrefill_orders(
                     status: map_status(&item.status),
                     invoice: None,
                     txid: None,
+                    payment_unknown: false,
                     created_at: item.created_at,
                     expires_at: 0,
                 },
@@ -795,14 +824,28 @@ pub(super) async fn bitrefill_orders(
     }
 
     local.sort_by_key(|o| std::cmp::Reverse(o.view.created_at));
+    let keys: Vec<[u8; 32]> = local
+        .iter()
+        .filter(|o| o.view.txid.is_none())
+        .map(|o| bitrefill_invoice_key(&o.view.id))
+        .collect();
+    let payments = context.session.invoice_payments(&keys).await;
     let mut views = Vec::with_capacity(local.len());
     for o in local {
         let mut view = o.view;
         let key = bitrefill_invoice_key(&view.id);
-        if view.txid.is_none()
-            && let Ok(Some(txid)) = context.session.invoice_payment(key).await
-        {
-            view.txid = Some(txid);
+        if view.txid.is_none() {
+            match &payments {
+                Ok(map) => {
+                    if let Some(txid) = map.get(&key) {
+                        view.txid = Some(txid.clone());
+                    }
+                    view.payment_unknown = false;
+                }
+                Err(_) => {
+                    view.payment_unknown = true;
+                }
+            }
         }
         if state.gift_cards.quote_deadline(&key).is_none() {
             view.invoice = None;
@@ -835,6 +878,7 @@ pub(super) async fn bitrefill_order_details(
                 status: BitrefillOrderStatus::Unknown,
                 invoice: None,
                 txid: None,
+                payment_unknown: false,
                 created_at: 0,
                 expires_at: 0,
             },
@@ -856,39 +900,48 @@ pub(super) async fn bitrefill_order_details(
 
     let key = stored.invoice_key();
     let txid = context.session.invoice_payment(key).await?;
-    stored.view.status = map_status(&data.status);
-    if stored.view.created_at == 0 {
+    let status = map_status(&data.status);
+    let finished = bitrefill_finished(&data.status);
+    let mut view = stored.view.clone();
+    view.status = status.clone();
+    if view.created_at == 0 {
         if let Some(name) = data.merchant_name.as_ref() {
-            stored.view.merchant_name = name.clone();
+            view.merchant_name = name.clone();
         }
         if let Some(cur) = data.currency.as_ref() {
-            stored.view.currency = cur.clone();
+            view.currency = cur.clone();
         }
         if let Some(face) = data.face_minor {
-            stored.view.face_minor = face;
-            stored.view.payment_minor = face;
+            view.face_minor = face;
+            view.payment_minor = face;
         }
     }
-    if txid.is_some() {
-        stored.view.txid = txid;
+    view.txid = txid;
+    view.payment_unknown = false;
+    if state.gift_cards.quote_deadline(&key).is_none() {
+        view.expires_at = 0;
     }
-    let quote_valid = stored
-        .view
-        .invoice
-        .as_ref()
-        .is_some_and(|inv| verify_bitrefill_quote(&data, inv, network).is_ok());
-    if state.gift_cards.quote_deadline(&key).is_none()
-        || !matches!(stored.view.status, BitrefillOrderStatus::Unpaid)
-        || !quote_valid
-    {
-        stored.view.invoice = None;
-        stored.view.expires_at = 0;
-    }
+    let invoice_verifiable = matches!(status, BitrefillOrderStatus::Unpaid)
+        && view.expires_at > 0
+        && view
+            .invoice
+            .as_ref()
+            .is_some_and(|inv| verify_bitrefill_quote(&data, inv, network).is_ok());
     if stored.view.created_at > 0 {
+        if !matches!(status, BitrefillOrderStatus::Unknown) {
+            stored.view.status = status.clone();
+        }
+        if view.txid.is_some() {
+            stored.view.txid = view.txid.clone();
+        }
+        if view.expires_at == 0 || !matches!(status, BitrefillOrderStatus::Unpaid) {
+            stored.view.expires_at = 0;
+        }
         let _ = context.write_order(&stored).await;
     }
+    check_bitrefill_enabled(state, &context.session)?;
 
-    let cards = if matches!(stored.view.status, BitrefillOrderStatus::Complete) {
+    let cards = if matches!(status, BitrefillOrderStatus::Complete) {
         data.cards
             .into_iter()
             .map(|c: InvoiceOrderCard| BitrefillCardSecret {
@@ -907,7 +960,9 @@ pub(super) async fn bitrefill_order_details(
     };
 
     Ok(BitrefillOrderDetails {
-        order: stored.view,
+        order: view,
+        invoice_verifiable,
+        finished,
         cards,
     })
 }
@@ -969,12 +1024,28 @@ pub(super) async fn bitrefill_delete_order(
         .find(|o| o.view.id == order_id)
         .ok_or_else(|| fail("This Bitrefill order is unavailable."))?;
     let key = stored.invoice_key();
-    check_bitrefill_enabled(state, &context.session)?;
     let Some(deletion) = state.sends.reserve_invoice_deletion(key) else {
         return Err(fail(
             "Finish or cancel the active payment before removing this order.",
         ));
     };
+    let access_token = stored.access_token.as_deref().cloned();
+    let network = context.session.network().core_network();
+    super::refuse_if_paid(&context.session, key, || async {
+        let Ok(client) = bitrefill_client(state) else {
+            return false;
+        };
+        context
+            .run_mcp(|tok, _| {
+                let id = order_id.clone();
+                let at = access_token.clone();
+                async move { client.invoice_status(&tok, &id, at.as_deref(), network).await }
+            })
+            .await
+            .is_ok_and(|data| bitrefill_finished(&data.status))
+    })
+    .await?;
+    check_bitrefill_enabled(state, &context.session)?;
     context.delete_order_row(key).await?;
     deletion.commit();
     state.gift_cards.forget_quote(&key);
@@ -1488,6 +1559,177 @@ mod tests {
             // 400 invalid_grant clears the refresh token and falls back cleanly.
             assert_eq!(ctx.refresh_user_session().await.unwrap(), None);
             assert!(ctx.read_auth().await.unwrap().refresh_token.is_none());
+        });
+    }
+
+    #[test]
+    fn bitrefill_paid_order_stays_until_finished_and_details_gates_pay() {
+        assert!(!bitrefill_finished("unpaid"));
+        assert!(!bitrefill_finished("processing"));
+        assert!(!bitrefill_finished("expired"));
+        assert!(bitrefill_finished("complete"));
+        assert!(bitrefill_finished("delivered"));
+        assert!(bitrefill_finished("refunded"));
+        assert!(bitrefill_finished("cancelled"));
+
+        let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let status_calls = Arc::new(AtomicUsize::new(0));
+        let calls_ref = Arc::clone(&status_calls);
+        let regtest_uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        let regtest_uri_server = regtest_uri.clone();
+
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut req_line = String::new();
+                if reader.read_line(&mut req_line).is_err() {
+                    continue;
+                }
+                let mut content_len = 0usize;
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok() {
+                    if line == "\r\n" || line == "\n" || line.is_empty() {
+                        break;
+                    }
+                    if let Some((k, v)) = line.split_once(':')
+                        && k.eq_ignore_ascii_case("content-length")
+                    {
+                        content_len = v.trim().parse().unwrap_or(0);
+                    }
+                    line.clear();
+                }
+                let mut body = vec![0u8; content_len];
+                let _ = reader.read_exact(&mut body);
+                let body_str = String::from_utf8_lossy(&body).into_owned();
+                let path = req_line.split_whitespace().nth(1).unwrap_or("/");
+                let resp_json = if path.starts_with("/oauth/mcp/register") {
+                    json!({ "client_id": "mock-client-2" })
+                } else if path.starts_with("/oauth/mcp/token") {
+                    json!({ "access_token": "guest-tok-2", "expires_in": 21600, "token_type": "bearer" })
+                } else if path.starts_with("/mcp") {
+                    let rpc: serde_json::Value = serde_json::from_str(&body_str).unwrap_or_default();
+                    let tool = rpc["params"]["name"].as_str().unwrap_or("");
+                    let text = match tool {
+                        "buy-products" => json!({
+                            "response": {
+                                "invoice_id": "inv-br-1617",
+                                "invoice_access_token": "tok-1617",
+                                "expiration_minutes": 15,
+                                "payment_info": { "BIP21": regtest_uri_server }
+                            }
+                        })
+                        .to_string(),
+                        "get-invoice-by-id" => {
+                            let n = calls_ref.fetch_add(1, Ordering::SeqCst);
+                            match n {
+                                // 0: matching unpaid -> invoice_verifiable = true
+                                0 => json!({
+                                    "invoice_id": "inv-br-1617",
+                                    "invoice_status": "unpaid",
+                                    "payment_info": { "BIP21": regtest_uri_server },
+                                    "orders": []
+                                })
+                                .to_string(),
+                                // 1: unpaid with changed amount -> invoice_verifiable = false
+                                1 => json!({
+                                    "invoice_id": "inv-br-1617",
+                                    "invoice_status": "unpaid",
+                                    "payment_info": { "BIP21": format!("dash:{REGTEST_ADDR}?amount=0.99999999") },
+                                    "orders": []
+                                })
+                                .to_string(),
+                                // 2 & 3: expired after payment recorded -> finished = false, delete refused
+                                2 | 3 => json!({
+                                    "invoice_id": "inv-br-1617",
+                                    "invoice_status": "expired",
+                                    "orders": []
+                                })
+                                .to_string(),
+                                // 4+: complete -> finished = true, delete allowed
+                                _ => json!({
+                                    "invoice_id": "inv-br-1617",
+                                    "invoice_status": "complete",
+                                    "orders": [{ "id": "o1", "status": "delivered", "redemption_info": { "pin": "CODE-1617" } }]
+                                })
+                                .to_string(),
+                            }
+                        }
+                        _ => "{}".to_owned(),
+                    };
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": { "content": [{ "type": "text", "text": text }] } })
+                } else {
+                    json!({})
+                };
+                let payload = resp_json.to_string();
+                let mut w = stream;
+                let _ = write!(
+                    w,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                    payload.len()
+                );
+            }
+        });
+
+        let demo = Demo::new();
+        demo.open();
+        demo.ok("create_vault", json!({ "passphrase": null }));
+        let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        let wallet_id = created["walletId"].as_str().unwrap().to_owned();
+        let state = demo.state();
+        let mut ui = settings::read(&state.data_root);
+        let dir_name = tauri::async_runtime::block_on(async {
+            state.session_and_epoch().await.unwrap().0.network().dir_name()
+        });
+        ui.bitrefill_gift_cards_networks.push(dir_name);
+        settings::write(&state.data_root, &ui).unwrap();
+        let _ = state.gift_cards.bitrefill_test.set(Bitrefill::at(
+            Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap(),
+        ));
+
+        tauri::async_runtime::block_on(async {
+            let order = bitrefill_purchase(
+                &state,
+                &wallet_id,
+                BitrefillPurchase {
+                    merchant_id: "amazon_com-usa".into(),
+                    merchant_name: "Amazon".into(),
+                    currency: "USD".into(),
+                    package_value: "5".into(),
+                    face_minor: 500,
+                    payment_minor: 525,
+                    email: Some("buyer@example.com".into()),
+                },
+            )
+            .await
+            .unwrap();
+            let key = bitrefill_invoice_key(&order.id);
+
+            let d0 = bitrefill_order_details(&state, &wallet_id, order.id.clone()).await.unwrap();
+            assert!(d0.invoice_verifiable);
+            assert!(!d0.finished);
+
+            let d1 = bitrefill_order_details(&state, &wallet_id, order.id.clone()).await.unwrap();
+            assert!(!d1.invoice_verifiable);
+            assert!(!d1.finished);
+
+            // Record a payment on this order; expired is NOT finished, so delete must be refused.
+            let (session, _) = state.session_and_epoch().await.unwrap();
+            dw_engine::test_support::bind_invoice_payment(
+                &session,
+                key,
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            );
+            let d2 = bitrefill_order_details(&state, &wallet_id, order.id.clone()).await.unwrap();
+            assert!(!d2.finished);
+            let err = bitrefill_delete_order(&state, &wallet_id, order.id.clone())
+                .await
+                .unwrap_err();
+            assert!(err.message.contains("payment was recorded"), "{}", err.message);
+
+            // Once Bitrefill reports complete, delete succeeds.
+            bitrefill_delete_order(&state, &wallet_id, order.id).await.unwrap();
+            assert!(bitrefill_orders(&state, &wallet_id).await.unwrap().is_empty());
         });
     }
 }

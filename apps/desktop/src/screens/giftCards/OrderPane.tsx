@@ -16,6 +16,7 @@ import { Checkout } from "./Checkout";
 import { CtxCheckout } from "./CtxCheckout";
 import { MerchantLogo } from "./MerchantLogo";
 import {
+  bitrefillPlaceholder,
   cleanOrderMerchantName,
   ctxPlaceholder,
   deleteOffered,
@@ -879,9 +880,7 @@ function BitrefillOrderPane({
   const info = useQuery({
     queryKey: ["bitrefillGiftCards", walletId, "detail", orderId],
     queryFn: () => b.bitrefillGiftCardDetails(walletId, orderId),
-    placeholderData: initialBitrefillOrder
-      ? { order: initialBitrefillOrder, cards: [] }
-      : undefined,
+    placeholderData: initialBitrefillOrder ? bitrefillPlaceholder(initialBitrefillOrder) : undefined,
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
@@ -889,11 +888,10 @@ function BitrefillOrderPane({
       const data = state.data;
       const sentAt = recentSends.get(sendKey);
       const inGrace = sentAt !== undefined && Date.now() - sentAt < FULFILLMENT_GRACE_MS;
-      if (data && (data.order.status === "complete" || data.order.status === "failed")) return false;
+      if (data?.finished) return false;
       const nonTerminalPaid =
         sentAt !== undefined ||
-        (data !== undefined &&
-          (data.order.status === "processing" || (data.order.status === "unpaid" && data.order.txid !== null)));
+        (data !== undefined && (data.order.status === "processing" || data.order.txid !== null));
       if (state.status === "error") return nonTerminalPaid ? 10_000 : false;
       if (!data) return false;
       if (inGrace) return 2000;
@@ -901,8 +899,7 @@ function BitrefillOrderPane({
     },
   });
   const details = info.data;
-  const isFinished =
-    details !== undefined && (details.order.status === "complete" || details.order.status === "failed");
+  const isFinished = details !== undefined && details.finished;
   const { inGraceWindow, hadRecentSend, elapsedMs, progressPercent, markSent } = useFulfillmentGrace(sendKey, isFinished);
 
   useEffect(() => {
@@ -927,6 +924,10 @@ function BitrefillOrderPane({
     hadRecentSend ||
     (details !== undefined &&
       (details.order.txid !== null || details.order.status === "processing" || details.order.status === "complete"));
+  const canDelete = deleteOffered(
+    inGraceWindow || hadRecentSend || (details !== undefined && (details.order.txid !== null || details.order.paymentUnknown)),
+    isFinished,
+  );
   const isSafeOneClick = () =>
     !inGraceWindow &&
     !hadRecentSend &&
@@ -956,6 +957,7 @@ function BitrefillOrderPane({
   const expiryNow = useExpiryClock(details?.order.expiresAt);
   const isExpiredUnpaid =
     !inGraceWindow &&
+    !hadRecentSend &&
     details !== undefined &&
     details.order.status === "unpaid" &&
     details.order.txid === null &&
@@ -997,7 +999,7 @@ function BitrefillOrderPane({
         onClose={onClose}
       />
 
-      {info.isPending && !details && (
+      {((info.isPending && !details) || info.isPlaceholderData) && (
         <LoadingState testId="bitrefill-order-loading" text={t("giftCards.bitrefill.loadingOrder")} />
       )}
       {info.isError && (
@@ -1007,7 +1009,7 @@ function BitrefillOrderPane({
       {details && (
         <>
           {inGraceWindow && <FulfillmentProgress elapsedMs={elapsedMs} progressPercent={progressPercent} />}
-          {details.order.invoice && (
+          {details.order.invoice && (details.invoiceVerifiable || details.order.txid !== null || hadRecentSend) && (
             <BitrefillCheckout
               details={details}
               invoice={details.order.invoice}
@@ -1017,6 +1019,20 @@ function BitrefillOrderPane({
               onPaymentSent={markSent}
             />
           )}
+          {!inGraceWindow &&
+            !info.isPlaceholderData &&
+            details.order.status === "unpaid" &&
+            !details.invoiceVerifiable &&
+            details.order.txid === null &&
+            !hadRecentSend &&
+            !isExpiredUnpaid && (
+              <div className="gift-state-card" role="status" data-testid="bitrefill-invoice-unverifiable">
+                <p className="field-hint">{t("giftCards.bitrefill.invoicePending")}</p>
+                <DashButton variant="tintedBlue" size="small" onClick={() => void info.refetch()}>
+                  {t("giftCards.refresh")}
+                </DashButton>
+              </div>
+            )}
           {!inGraceWindow && details.order.status === "processing" && (
             <div className="gift-state-card is-inline" role="status">
               <span className="spinner" aria-hidden="true" />
@@ -1025,7 +1041,12 @@ function BitrefillOrderPane({
               </p>
             </div>
           )}
-          {!inGraceWindow && details.order.status === "unpaid" && details.order.invoice === null && (
+          {!inGraceWindow &&
+            details.order.status === "unpaid" &&
+            details.order.invoice === null &&
+            details.order.txid === null &&
+            !hadRecentSend &&
+            isExpiredUnpaid && (
             <div className="gift-state-card">
               <p className="field-hint">{t("giftCards.expired")}</p>
               {matchedMerchant && (
@@ -1075,14 +1096,7 @@ function BitrefillOrderPane({
       <OrderFooter
         refreshing={info.isFetching}
         onRefresh={() => void info.refetch()}
-        canDelete={
-          !inGraceWindow &&
-          !hadRecentSend &&
-          deleteOffered(
-            details !== undefined && details.order.txid !== null,
-            details !== undefined && (details.order.status === "complete" || details.order.status === "failed"),
-          )
-        }
+        canDelete={canDelete}
         requiresConfirm={() => !isSafeOneClick()}
         paidWarning={paidWarning}
         fallbackError={t("giftCards.bitrefill.providerError")}

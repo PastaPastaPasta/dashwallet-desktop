@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import {
+  bitrefillPlaceholder,
   chipDollars,
   chipMoney,
   cleanMerchantName,
@@ -391,7 +392,7 @@ describe("an open gift card order", () => {
       instructions: null,
     };
     // CTX 2% discount beats Bitrefill +5% markup.
-    const both = pickOffersForAmount(5000, ctx, null, null, { ctx: false, piggy: false, bitrefill: false }, bitrefillDetails);
+    const both = pickOffersForAmount(5000, amazonUs.ctx, null, null, { ctx: false, piggy: false, bitrefill: false }, bitrefillDetails);
     expect(both[0].provider).toBe("ctx");
     expect(both[1].provider).toBe("bitrefill");
     expect(both[1].discountBps).toBe(-500);
@@ -411,6 +412,7 @@ describe("an open gift card order", () => {
         status: "complete",
         invoice: null,
         txid: "abc",
+        paymentUnknown: false,
         createdAt: 1000,
         expiresAt: 0,
       },
@@ -419,6 +421,24 @@ describe("an open gift card order", () => {
     expect(orders[0].currency).toBe("EUR");
     expect(orders[0].cents).toBe(2500);
     expect(orders[0].paymentCents).toBe(2625);
+
+    const placeholder = bitrefillPlaceholder({
+      id: "br-pending",
+      merchantId: "amazon_de-germany",
+      merchantName: "Amazon.de Germany",
+      currency: "EUR",
+      faceMinor: 2500,
+      paymentMinor: 2625,
+      status: "unpaid",
+      invoice: { address: "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T", duffs: 12_345_678 },
+      txid: null,
+      paymentUnknown: false,
+      createdAt: 1000,
+      expiresAt: 1900,
+    });
+    expect(placeholder.invoiceVerifiable).toBe(false);
+    expect(placeholder.finished).toBe(false);
+    expect(placeholder.cards).toEqual([]);
   });
 
   it("handles 0-decimal/3-decimal currencies, rejects negative parseCents, and avoids mangling brand names or prototype keys", () => {

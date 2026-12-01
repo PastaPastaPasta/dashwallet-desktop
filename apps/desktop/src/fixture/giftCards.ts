@@ -483,12 +483,13 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         status: "unpaid",
         invoice: { address: ADDRESS, duffs: 12_345_678 },
         txid: null,
+        paymentUnknown: false,
         createdAt,
         expiresAt: createdAt + 900,
         walletId,
         paid: false,
         instructions: d.instructions,
-        claimHost: "bitrefill.com",
+        claimHost: null,
       };
       s.orders.push(order);
       return order;
@@ -501,6 +502,8 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       if (!order) throw fail("Bitrefill order unavailable.");
       return {
         order,
+        invoiceVerifiable: order.status === "unpaid" && order.invoice !== null,
+        finished: order.status === "complete" || order.status === "failed",
         cards: order.paid
           ? [{ code: "FIXTURE-BITREFILL-CODE", pin: "4321", claimHost: order.claimHost, instructions: order.instructions }]
           : [],
@@ -510,6 +513,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const s = bitrefillState(world);
       const idx = s.orders.findIndex((o) => o.id === orderId && o.walletId === walletId);
       if (idx === -1) throw fail("This Bitrefill order is unavailable.");
+      if (s.orders[idx].txid && !s.orders[idx].paid) throw fail(PAID_DELETE);
       s.orders.splice(idx, 1);
       for (const [handle, id] of s.drafts) {
         if (id === orderId) s.drafts.delete(handle);

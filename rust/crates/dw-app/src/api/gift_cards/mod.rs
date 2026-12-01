@@ -740,6 +740,9 @@ pub struct BitrefillOrder {
     pub status: BitrefillOrderStatus,
     pub invoice: Option<GiftInvoice>,
     pub txid: Option<String>,
+    /// True when the wallet could not read whether this order already has a recorded payment.
+    #[serde(default)]
+    pub payment_unknown: bool,
     pub created_at: u64,
     #[serde(default)]
     pub expires_at: u64,
@@ -768,6 +771,12 @@ pub struct BitrefillCardSecret {
 #[serde(rename_all = "camelCase")]
 pub struct BitrefillOrderDetails {
     pub order: BitrefillOrder,
+    /// True only when the fresh provider read confirmed the stored invoice matches
+    /// the same verification rule `bitrefill_check_before_prepare` enforces.
+    pub invoice_verifiable: bool,
+    /// True only when Bitrefill reports a terminal state (not `"expired"`), so a
+    /// paid order is kept until delivered or refunded/cancelled.
+    pub finished: bool,
     pub cards: Vec<BitrefillCardSecret>,
 }
 

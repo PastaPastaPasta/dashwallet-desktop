@@ -128,6 +128,7 @@ export const giftCards = {
     continue: "Continue to Pay",
     preparing: "Estimating the network fee…",
     expired: "This payment quote expired.",
+    invoicePending: "Waiting for the payment quote from Bitrefill.",
     sentPending: "Your payment may have been sent and could still reach Bitrefill. Check Activity or Bitrefill support with order {id}.",
     loadingOrder: "Checking your Bitrefill order…",
     noCodes: "Check your receipt email for redemption details.",
