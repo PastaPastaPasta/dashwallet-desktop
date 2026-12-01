@@ -1,0 +1,147 @@
+// "Mix an amount" (coinjoin/mixAmount.ts): the amount form shared by
+// Transfer (Dash wallet → Mixing) and the CoinJoin page. The bounds
+// are said plainly under the amount before anything starts; Start
+// mixing sets the target to cover the amount and starts the mixer,
+// after the first-use explainer when the wallet has not seen it.
+
+import { useId, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import { keys, useBackend } from "../../api/queries";
+import { useUi } from "../../app/ui";
+import { DashButton } from "../../components/basics";
+import { useDisplay } from "../../format/display";
+import { useT } from "../../i18n";
+import { useModel } from "../../onboarding/model";
+import { MIX_AMOUNT_COPY, mixAmountCheck, otherWalletsMixing, type MixAmountFlow } from "../../coinjoin/mixAmount";
+import { useCoinJoinLimits, useCoinJoinSettings, useCoinJoinStatus } from "../../coinjoin/queries";
+import { TRANSFER_COPY as T } from "../../transfer/model";
+import { CoinJoinExplainer, markExplainerSeen, useExplainerSeen } from "./CoinJoinExplainer";
+
+const DUFFS_PER_DASH = 100_000_000;
+
+export function MixAmountForm({
+  flow: model,
+  walletId,
+  network,
+  coreDuffs,
+  intro,
+  onStarted,
+  onCancel,
+}: {
+  flow: MixAmountFlow;
+  walletId: string;
+  network: NetworkInfo;
+  /** The spendable Core figure the amount is bounded by; `null` while it is not read. */
+  coreDuffs: number | null;
+  intro: string;
+  onStarted?: () => void;
+  onCancel?: () => void;
+}) {
+  const tr = useT();
+  const b = useBackend();
+  const flow = useModel(model);
+  const client = useQueryClient();
+  const shown = useDisplay(network);
+  const discreet = useUi((s) => s.discreet);
+  const fmt = (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
+  const id = useId();
+  const coinjoin = useCoinJoinStatus(walletId).data;
+  const settings = useCoinJoinSettings().data;
+  const limits = useCoinJoinLimits().data;
+  // A hint only: Start reads it again before anything changes, so an old or failed read never holds Start.
+  const others = useQuery({ queryKey: [...keys.coinjoinOthersMixing, walletId], queryFn: () => otherWalletsMixing(b, walletId), staleTime: 0, refetchOnMount: "always" }).data ?? false;
+  const seen = useExplainerSeen(walletId);
+  const [explaining, setExplaining] = useState(false);
+  const startButton = useRef<HTMLButtonElement>(null);
+  const text = flow.text.trim();
+  // Max's figure is the Core balance: in discreet mode it shows masked until it is typed over.
+  const mask = shown.masked();
+  const hidden = discreet && flow.text !== "" && flow.maxText === flow.text;
+  const parsed = useQuery({ queryKey: ["parseAmount", shown.unit, text], queryFn: () => b.parseAmount(text, shown.unit), enabled: text !== "", staleTime: Infinity });
+  const amount = text === "" ? null : parsed.isPending ? undefined : typeof parsed.data === "number" && parsed.data > 0 ? parsed.data : null;
+  const check = amount != null && coinjoin && settings && limits && coreDuffs !== null ? mixAmountCheck(amount, coreDuffs, coinjoin, settings, limits, fmt, others) : null;
+  const plan = check && "ok" in check ? check.ok : null;
+  const problem = text !== "" && amount === null ? T.invalidAmount : check && !("ok" in check) ? check.text : flow.problem;
+  const ready = amount != null && plan !== null && !flow.busy;
+  const line =
+    problem ??
+    (flow.started
+      ? MIX_AMOUNT_COPY.started
+      : plan
+        ? `${MIX_AMOUNT_COPY.targetLine(fmt(plan.targetDash * DUFFS_PER_DASH))} ${MIX_AMOUNT_COPY.maxCore(fmt(plan.maxCoreDuffs))}`
+        : coreDuffs === null
+          ? T.loading
+          : "");
+  const start = () => {
+    if (!ready || amount == null || coreDuffs === null) return;
+    void flow.start(amount, coreDuffs, fmt).then(async (ok) => {
+      await client.invalidateQueries({ queryKey: keys.coinjoinAll });
+      if (ok && flow.started) onStarted?.();
+    });
+  };
+  return (
+    <form
+      className="topup-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!ready) return;
+        if (seen) start();
+        else setExplaining(true);
+      }}
+    >
+      {explaining && (
+        <CoinJoinExplainer
+          returnFocus={() => startButton.current}
+          onClose={() => {
+            markExplainerSeen(walletId);
+            setExplaining(false);
+          }}
+          onStart={() => {
+            markExplainerSeen(walletId);
+            setExplaining(false);
+            start();
+          }}
+        />
+      )}
+      <p className="sheet-text" data-testid="mix-amount-intro">
+        {intro}
+      </p>
+      <div className="transfer-amount-row">
+        <label className="form-field">
+          {tr("transfer.amountIn", { unit: shown.name })}
+          <input
+            data-testid="mix-amount-amount"
+            data-autofocus
+            inputMode="decimal"
+            placeholder={shown.placeholder}
+            value={hidden ? mask : flow.text}
+            disabled={flow.busy}
+            aria-invalid={problem !== null}
+            aria-describedby={`${id}-line`}
+            onFocus={(e) => hidden && e.target.select()}
+            onChange={(e) => flow.setText(hidden ? e.target.value.split(mask).join("") : e.target.value)}
+          />
+        </label>
+        {!discreet && (
+          <DashButton variant="tintedBlue" size="medium" data-testid="mix-amount-max" disabled={flow.busy || !coreDuffs} why={coreDuffs === null ? T.loading : null} whyId={`${id}-line`} onClick={() => coreDuffs && flow.setText(shown.full(coreDuffs), true)}>
+            {T.max}
+          </DashButton>
+        )}
+      </div>
+      <p className={problem ? "form-problem" : "field-hint"} id={`${id}-line`} role="status" data-testid="mix-amount-line">
+        {line}
+      </p>
+      <div className="sheet-actions">
+        {onCancel && (
+          <DashButton variant="tintedGray" size="large" type="button" data-testid="mix-amount-cancel" disabled={flow.busy} onClick={onCancel}>
+            {T.cancel}
+          </DashButton>
+        )}
+        <DashButton ref={startButton} variant="filledBlue" size="large" type="submit" data-testid="mix-amount-start" disabled={!ready} why={problem ?? (amount == null ? T.why.amount : null)} whyId={problem ? `${id}-line` : undefined}>
+          {MIX_AMOUNT_COPY.start}
+        </DashButton>
+      </div>
+    </form>
+  );
+}

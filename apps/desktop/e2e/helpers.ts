@@ -142,7 +142,7 @@ export async function lateFrames(page: Page, ms = 500) {
   };
 }
 
-export type TransferRoute = "coreToShielded" | "coreToPlatform" | "shieldedToCore" | "shieldedToPlatform" | "platformToCore";
+export type TransferRoute = "coreToShielded" | "coreToPlatform" | "coreToMixing" | "shieldedToCore" | "shieldedToPlatform" | "platformToCore";
 
 /** Home's Transfer shortcut, choosing the requested source and destination pools. */
 export async function openTransfer(page: Page, route: TransferRoute) {
@@ -160,7 +160,7 @@ export async function openTransfer(page: Page, route: TransferRoute) {
     }
   } else if ((await body.getAttribute("data-route")) !== route) {
     await page.getByTestId("transfer-to").click();
-    await page.getByTestId(route === "coreToShielded" ? "transfer-picker-shielded" : "transfer-picker-platform").click();
+    await page.getByTestId(route === "coreToShielded" ? "transfer-picker-shielded" : route === "coreToMixing" ? "transfer-picker-mixing" : "transfer-picker-platform").click();
   }
   await expect(body).toHaveAttribute("data-route", route);
 }

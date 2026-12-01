@@ -117,6 +117,13 @@ export function coinjoinStatusOf(world: World, w: FixtureWallet): CoinJoinStatus
   const dip9Denom = Math.floor((total * m.progress.denominatedPercent) / 100);
   const dip9Mixed = Math.floor((total * m.progress.mixedPercent) / 100);
   const fullyMixed = dip9Mixed + restoredMixed;
+  const mixableUnfinished = Math.max(0, dip9Denom - dip9Mixed);
+  const poolCoins = w.coins.filter((u) => (u.coinjoinRounds !== null || u.coinjoinDenominated) && (u.confirmations > 0 || u.instantLocked) && !u.userLocked && !u.excluded);
+  const poolBalance = poolCoins.reduce((sum, u) => sum + u.amount, 0);
+  const mixedBalance = poolCoins.filter((u) => (u.coinjoinRounds ?? -1) >= settings.rounds).reduce((sum, u) => sum + u.amount, 0);
+  const poolRest = poolBalance - mixedBalance;
+  const earmark = Math.min(Math.max(0, total - poolBalance), Math.max(0, target - fullyMixed - mixableUnfinished));
+  const mixingBalance = m.state !== "idle" ? poolRest + earmark : poolRest;
   return {
     walletId: w.summary.walletId,
     state: m.state,
@@ -127,9 +134,11 @@ export function coinjoinStatusOf(world: World, w: FixtureWallet): CoinJoinStatus
       denominated: dip9Denom + restoredDenom,
       normalizedAnonymized: fullyMixed,
       fullyMixed,
-      poolBalance: w.coins.filter((u) => (u.coinjoinRounds !== null || u.coinjoinDenominated) && (u.confirmations > 0 || u.instantLocked) && !u.userLocked && !u.excluded).reduce((sum, u) => sum + u.amount, 0),
+      poolBalance,
+      mixedBalance,
+      mixingBalance,
       used: w.coins.some((u) => u.coinjoinRounds !== null || u.coinjoinDenominated) || m.stopReason !== null,
-      mixableUnfinished: Math.max(0, dip9Denom - dip9Mixed),
+      mixableUnfinished,
       coinjoinAccount: w.coins.filter((u) => isCoinJoinCoin(world, u) && u.confirmations > 0 && !u.reserved && !u.userLocked).reduce((n, u) => n + u.amount, 0),
       heldFromMixing: w.coins.filter((u) => isHeldCoinJoinCoin(world, u) && u.confirmations > 0).reduce((n, u) => n + u.amount, 0),
     },

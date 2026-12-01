@@ -1866,11 +1866,11 @@ for (const theme of THEMES) {
 for (const theme of THEMES) {
   test(`visual home mixed and mixing ${theme}`, async ({ page }) => {
     await page.goto(fixtureUrl("coinjoin-mixing", theme));
-    await expect(page.getByTestId("breakdown-mixed")).toContainText("Mixing");
+    await expect(page.getByTestId("breakdown-mixing")).toBeVisible();
     await shoot(page, "home-mixed-mixing", theme);
     await page.getByTestId("coinjoin-card-action").click();
     await page.getByTestId("coinjoin-stop-confirm").click();
-    await expect(page.getByTestId("breakdown-mixed")).not.toContainText("Mixing");
+    await expect(page.getByTestId("breakdown-mixed")).toBeVisible();
     await shoot(page, "home-mixed-stopped", theme);
   });
 
@@ -1878,7 +1878,7 @@ for (const theme of THEMES) {
     await page.goto(fixtureUrl("coinjoin-move", theme));
     await page.getByTestId("shortcut-send").click();
     const from = page.getByTestId("pay-from");
-    await expect(from.getByTestId("pay-from-mixed-balance")).toHaveText("0.30000300 tDASH");
+    await expect(from.getByTestId("pay-from-mixed-balance")).toHaveText("0.20000200 tDASH");
     await from.getByTestId("pay-from-mixed").getByRole("radio").check();
     await fontsReady(page);
     await expect(from).toHaveScreenshot(`${theme}-pay-mixed-sources.png`, SHOT);

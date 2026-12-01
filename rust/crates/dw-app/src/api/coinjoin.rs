@@ -302,6 +302,12 @@ pub struct CoinJoinBalances {
     pub fully_mixed: u64,
     /// The confirmed balance of CoinJoin accounts and denominations on ordinary accounts.
     pub pool_balance: u64,
+    /// Of `pool_balance`, the fully mixed denominations: shown as Mixed.
+    pub mixed_balance: u64,
+    /// Shown as Mixing: the pool's not-fully-mixed part, plus, while
+    /// the mixer runs, plain funds earmarked for mixing up to the
+    /// target. Stopping returns that plain part to Core.
+    pub mixing_balance: u64,
     /// The wallet has received funds into CoinJoin or holds denominations.
     pub used: bool,
     /// Denominated, not fully mixed, on the CoinJoin account: mixing here
@@ -324,6 +330,8 @@ impl From<EngineBalances> for CoinJoinBalances {
             normalized_anonymized,
             fully_mixed,
             pool_balance,
+            mixed_balance,
+            mixing_balance,
             used,
             mixable_unfinished,
             coinjoin_account,
@@ -335,6 +343,8 @@ impl From<EngineBalances> for CoinJoinBalances {
             normalized_anonymized,
             fully_mixed,
             pool_balance,
+            mixed_balance,
+            mixing_balance,
             used,
             mixable_unfinished,
             coinjoin_account,

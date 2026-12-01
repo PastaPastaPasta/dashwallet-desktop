@@ -40,14 +40,42 @@ describe("Home's balance", () => {
   it("moves the CoinJoin pool out of Core without changing the hero total", () => {
     const b = homeBalance(core, 5 * COIN, COIN / 2);
     expect(b.total).toBe(8.5 * COIN);
-    expect(b.pools).toEqual({ core: COIN, mixed: 2 * COIN, shielded: 5 * COIN, platform: COIN / 2 });
+    expect(b.pools).toEqual({ core: COIN, mixing: "absent", mixed: 2 * COIN, shielded: 5 * COIN, platform: COIN / 2 });
+  });
+
+  it("shows a partially mixed amount as Mixing, never as Core or Mixed, and all Mixed once fully mixed", () => {
+    const status = (mixedBalance: number, mixingBalance: number, state: string) =>
+      ({ state, balances: { mixedBalance, mixingBalance, poolBalance: mixedBalance + mixingBalance, used: true } }) as never;
+    const wallet = { ...core, confirmed: 5 * COIN, coinjoin: 0 };
+    const partial = homeBalance(wallet, 0, 0, status(COIN, 2 * COIN, "mixing"));
+    expect(partial.pools).toEqual({ core: 2 * COIN, mixing: 2 * COIN, mixed: COIN, shielded: 0, platform: 0 });
+    expect(partial.total).toBe(5 * COIN);
+    const done = homeBalance(wallet, 0, 0, status(3 * COIN, 0, "idle"));
+    expect(done.pools).toEqual({ core: 2 * COIN, mixing: "absent", mixed: 3 * COIN, shielded: 0, platform: 0 });
+    expect(done.total).toBe(5 * COIN);
+  });
+
+  it("returns the earmarked part to Core when mixing stops, without marking it Mixed", () => {
+    const status = (mixedBalance: number, mixingBalance: number, state: string) =>
+      ({ state, balances: { mixedBalance, mixingBalance, poolBalance: mixedBalance + COIN / 2, used: true } }) as never;
+    const wallet = { ...core, confirmed: 5 * COIN, coinjoin: 0 };
+    // Running: 2 earmarked (1.5 plain plus 0.5 in denominations). Stopped: only the denominations stay Mixing.
+    expect(homeBalance(wallet, 0, 0, status(COIN, 2 * COIN, "mixing")).pools).toMatchObject({ core: 2 * COIN, mixing: 2 * COIN, mixed: COIN });
+    expect(homeBalance(wallet, 0, 0, status(COIN, COIN / 2, "idle")).pools).toMatchObject({ core: 3.5 * COIN, mixing: COIN / 2, mixed: COIN });
+  });
+
+  it("never lets Mixed plus Mixing pass the confirmed balance", () => {
+    const status = ({ state: "mixing", balances: { mixedBalance: 4 * COIN, mixingBalance: 4 * COIN, poolBalance: 4 * COIN, used: true } }) as never;
+    const b = homeBalance({ ...core, confirmed: 5 * COIN, coinjoin: 0 }, 0, 0, status);
+    expect(b.pools).toMatchObject({ core: 0, mixing: COIN, mixed: 4 * COIN });
+    expect(b.total).toBe(5 * COIN);
   });
 
   it("counts only known pools in the hero, and keeps why the others have no number", () => {
     for (const [shielded, platform] of [["loading", "failed"], ["absent", "loading"], ["failed", "absent"]] as const) {
       const b = homeBalance(core, shielded, platform);
       expect(b.total).toBe(3 * COIN);
-      expect(b.pools).toEqual({ core: COIN, mixed: 2 * COIN, shielded, platform });
+      expect(b.pools).toEqual({ core: COIN, mixing: "absent", mixed: 2 * COIN, shielded, platform });
     }
     expect(homeBalance(core, 0, 0).pools).toMatchObject({ shielded: 0, platform: 0 });
     expect(homeBalance(core, 5 * COIN, "failed").total).toBe(8 * COIN);
@@ -84,8 +112,8 @@ describe("Home's balance", () => {
     expect(POOL_ROWS.find((row) => row.pool === "platform")?.subtitle).toBe("Platform addresses");
   });
 
-  it("orders Core, Mixed, Shielded and Platform", () => {
-    expect(POOL_ROWS.map((r) => r.pool)).toEqual(["core", "mixed", "shielded", "platform"]);
+  it("orders Core, Mixing, Mixed, Shielded and Platform", () => {
+    expect(POOL_ROWS.map((r) => r.pool)).toEqual(["core", "mixing", "mixed", "shielded", "platform"]);
   });
 });
 
