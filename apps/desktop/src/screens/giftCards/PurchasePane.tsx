@@ -82,14 +82,21 @@ export function PurchasePane({
   });
 
   const effectiveCtx = ctxDetail.data ?? merchant.ctx;
+  const ctxOffers = useMemo(
+    () =>
+      effectiveCtx === null
+        ? []
+        : [effectiveCtx, ...merchant.ctxOffers.filter((m) => m.id !== effectiveCtx.id)],
+    [effectiveCtx, merchant.ctxOffers],
+  );
   const products = piggyProducts.data ?? null;
   const loading =
     (merchant.piggy !== null && piggySignedIn && piggyProducts.isPending && effectiveCtx === null) ||
     (merchant.ctx !== null && ctxSignedIn && ctxDetail.isPending && merchant.ctx.values.length === 0 && merchant.ctx.min === null);
 
   const options = useMemo(
-    () => resolveAmountOptions(effectiveCtx, products),
-    [effectiveCtx, products],
+    () => resolveAmountOptions(ctxOffers, products),
+    [ctxOffers, products],
   );
 
   const hasFixed = options.fixedValues.length > 0;
@@ -103,12 +110,12 @@ export function PurchasePane({
       computeDiscountBreakdown(
         options,
         presets,
-        effectiveCtx,
+        ctxOffers,
         merchant.piggy?.brand.id ?? null,
         products,
         { ctx: ctxSignedIn, piggy: piggySignedIn },
       ),
-    [options, presets, effectiveCtx, merchant.piggy?.brand.id, products, ctxSignedIn, piggySignedIn],
+    [options, presets, ctxOffers, merchant.piggy?.brand.id, products, ctxSignedIn, piggySignedIn],
   );
 
   const [mode, setMode] = useState<"fixed" | "custom">(() => (hasFixed ? "fixed" : "custom"));
@@ -147,12 +154,12 @@ export function PurchasePane({
     if (cents === null || cents <= 0) return [];
     return pickOffersForAmount(
       cents,
-      effectiveCtx,
+      ctxOffers,
       merchant.piggy?.brand.id ?? null,
       products,
       { ctx: ctxSignedIn, piggy: piggySignedIn },
     );
-  }, [cents, effectiveCtx, merchant.piggy?.brand.id, products, ctxSignedIn, piggySignedIn]);
+  }, [cents, ctxOffers, merchant.piggy?.brand.id, products, ctxSignedIn, piggySignedIn]);
 
   const chosen = offers[0] ?? null;
 

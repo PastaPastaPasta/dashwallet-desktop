@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import {
   chipDollars,
@@ -6,6 +7,7 @@ import {
   computeDiscountBreakdown,
   discountedCents,
   findMerchantForOrder,
+  forgetSignedOutOrders,
   formatDiscountBps,
   fulfillmentProgressPercent,
   merchantMatchKey,
@@ -170,5 +172,73 @@ describe("automatic best-discount provider selection", () => {
     expect(fulfillmentProgressPercent(15_000)).toBeGreaterThan(95);
     expect(fulfillmentProgressPercent(30_000)).toBeLessThanOrEqual(98);
     expect(fulfillmentProgressPercent(30_000)).toBeGreaterThan(fulfillmentProgressPercent(7_000));
+  });
+});
+
+describe("offers that cover the amount survive the catalog merge", () => {
+  const tjMaxx = { id: "ctx-tjmaxx", name: "T.J.Maxx", values: [], min: 300, max: 50_000, wholeDollarsOnly: false, discountBps: 470, hasLogo: true };
+  const tjx = { id: "ctx-tjx", name: "TJX", values: [], min: 500, max: 50_000, wholeDollarsOnly: false, discountBps: 850, hasLogo: true };
+
+  it("keeps the $3 T.J.Maxx offer beside the better $5 TJX one", () => {
+    const [merchant, ...rest] = mergeMerchants([tjMaxx, tjx], [], []);
+    expect(rest).toHaveLength(0);
+    expect(merchant.ctx?.id).toBe("ctx-tjx");
+    expect(merchant.bestDiscountBps).toBe(850);
+    expect(merchant.minCents).toBe(300);
+    expect(merchant.ctxOffers.map((m) => m.id).sort()).toEqual(["ctx-tjmaxx", "ctx-tjx"]);
+    expect(resolveAmountOptions(merchant.ctxOffers, null).range?.min).toBe(300);
+
+    const at4 = pickOffersForAmount(400, merchant.ctxOffers, null, null, { ctx: true, piggy: false });
+    expect(at4).toHaveLength(1);
+    expect(at4[0]).toMatchObject({ provider: "ctx", merchantId: "ctx-tjmaxx", discountBps: 470 });
+
+    const at10 = pickOffersForAmount(1000, merchant.ctxOffers, null, null, { ctx: true, piggy: false });
+    expect(at10[0]).toMatchObject({ provider: "ctx", merchantId: "ctx-tjx", discountBps: 850 });
+  });
+
+  it("keeps it whichever order the catalog lists them in", () => {
+    const [merchant] = mergeMerchants([tjx, tjMaxx], [], []);
+    const at4 = pickOffersForAmount(400, merchant.ctxOffers, null, null, { ctx: true, piggy: false });
+    expect(at4[0]).toMatchObject({ merchantId: "ctx-tjmaxx" });
+  });
+});
+
+describe("PiggyCards net discount below zero", () => {
+  const ctx = { id: "ctx-a", name: "Shop", values: [2500], min: null, max: null, wholeDollarsOnly: false, discountBps: 0, hasLogo: true };
+  const piggy = (discountBps: number) => [
+    { id: 7, name: "Shop 25 (Instant Delivery)", values: [2500], min: null, max: null, discountBps, instantDelivery: true },
+  ];
+  const signedIn = { ctx: true, piggy: true };
+
+  it("a 100 bps discount under a 150 bps fee loses to no discount", () => {
+    const offers = pickOffersForAmount(2500, ctx, "10", piggy(-50), signedIn);
+    expect(offers.map((o) => [o.provider, o.discountBps])).toEqual([["ctx", 0], ["piggy", -50]]);
+    expect(discountedCents(2500, -50)).toBe(2500);
+    expect(savingsCents(2500, -50)).toBe(0);
+  });
+
+  it("a net discount above zero still wins", () => {
+    const offers = pickOffersForAmount(2500, ctx, "10", piggy(50), signedIn);
+    expect(offers[0]).toMatchObject({ provider: "piggy", discountBps: 50 });
+  });
+});
+
+describe("signing out of a provider", () => {
+  it("drops that provider's cached codes and PINs and closes its open order", () => {
+    const client = new QueryClient();
+    const piggyKey = ["giftCards", "w1", "detail", "p1"];
+    const ctxKey = ["ctxGiftCards", "w1", "detail", "c1"];
+    client.setQueryData(piggyKey, { cards: [{ code: "FIXTURE-CODE", pin: "0000" }] });
+    client.setQueryData(ctxKey, { cardNumber: "FIXTURE-CTX", cardPin: "1111" });
+
+    expect(forgetSignedOutOrders(client, "w1", { piggy: false, ctx: true }, "piggy")).toBe(true);
+    expect(client.getQueryData(piggyKey)).toBeUndefined();
+    expect(client.getQueryData(ctxKey)).toBeDefined();
+
+    expect(forgetSignedOutOrders(client, "w1", { piggy: true, ctx: false }, "piggy")).toBe(false);
+    expect(client.getQueryData(ctxKey)).toBeUndefined();
+
+    expect(forgetSignedOutOrders(client, "w1", { piggy: true, ctx: true }, "ctx")).toBe(false);
+    client.clear();
   });
 });

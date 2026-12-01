@@ -19,6 +19,7 @@ import {
   combineOrders,
   dollars,
   findMerchantForOrder,
+  forgetSignedOutOrders,
   formatDiscountBps,
   merchantInitials,
   mergeMerchants,
@@ -206,6 +207,11 @@ function UnifiedGiftCards({
       setActiveOrder(null);
     }
   }, [piggySupported, ctxEnabled, piggySignedIn]);
+
+  useEffect(() => {
+    const signedIn = { piggy: piggySignedIn, ctx: ctxSignedIn };
+    if (forgetSignedOutOrders(client, walletId, signedIn, activeOrder?.provider ?? null)) setActiveOrder(null);
+  }, [client, walletId, piggySignedIn, ctxSignedIn, activeOrder?.provider]);
 
   const piggyCatalogReady = !piggySignedIn || piggyCatalog.isFetched;
 

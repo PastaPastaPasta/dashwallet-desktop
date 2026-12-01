@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import type { CtxMerchant } from "../../api/generated/CtxMerchant";
 import type { CtxOrder } from "../../api/generated/CtxOrder";
 import type { GiftBrand } from "../../api/generated/GiftBrand";
@@ -16,6 +17,7 @@ export interface UnifiedMerchant {
   hasFixed: boolean;
   hasRange: boolean;
   ctx: CtxMerchant | null;
+  ctxOffers: CtxMerchant[];
   piggy: {
     brand: GiftBrand;
     summary: GiftBrandSummary | null;
@@ -173,7 +175,7 @@ export function mergeMerchants(
     const minCents = hasRange ? m.min : m.values.length > 0 ? m.values[0] : null;
     const maxCents = hasRange ? m.max : m.values.length > 0 ? m.values[m.values.length - 1] : null;
     const existing = byKey.get(key);
-    if (!existing || m.discountBps > existing.bestDiscountBps) {
+    if (!existing) {
       byKey.set(key, {
         key,
         name: cleaned,
@@ -183,9 +185,21 @@ export function mergeMerchants(
         hasFixed,
         hasRange,
         ctx: m,
-        piggy: existing?.piggy ?? null,
+        ctxOffers: [m],
+        piggy: null,
       });
+      continue;
     }
+    existing.ctxOffers.push(m);
+    if (m.discountBps > existing.bestDiscountBps) {
+      existing.name = cleaned;
+      existing.bestDiscountBps = m.discountBps;
+      existing.ctx = m;
+    }
+    existing.hasFixed = existing.hasFixed || hasFixed;
+    existing.hasRange = existing.hasRange || hasRange;
+    existing.minCents = minOpt(existing.minCents, minCents);
+    existing.maxCents = maxOpt(existing.maxCents, maxCents);
   }
 
   for (const brand of piggyBrands) {
@@ -217,6 +231,7 @@ export function mergeMerchants(
         hasFixed: summary?.hasFixed ?? false,
         hasRange: summary?.hasRange ?? false,
         ctx: null,
+        ctxOffers: [],
         piggy: { brand, summary },
       });
     }
@@ -225,8 +240,15 @@ export function mergeMerchants(
   return Array.from(byKey.values());
 }
 
+type CtxOffers = CtxMerchant | readonly CtxMerchant[] | null;
+
+function ctxList(ctx: CtxOffers): readonly CtxMerchant[] {
+  if (ctx === null) return [];
+  return Array.isArray(ctx) ? (ctx as readonly CtxMerchant[]) : [ctx as CtxMerchant];
+}
+
 export function resolveAmountOptions(
-  ctx: CtxMerchant | null,
+  ctxOffers: CtxOffers,
   piggyProducts: readonly GiftCardProduct[] | null,
 ): MerchantAmountOptions {
   const fixedSet = new Set<number>();
@@ -236,7 +258,7 @@ export function resolveAmountOptions(
   let anyWholeRange = false;
   let bestDiscountBps = 0;
 
-  if (ctx) {
+  for (const ctx of ctxList(ctxOffers)) {
     bestDiscountBps = Math.max(bestDiscountBps, ctx.discountBps);
     for (const v of ctx.values) fixedSet.add(v);
     if (ctx.min !== null && ctx.max !== null) {
@@ -276,14 +298,14 @@ function piggyProductPriority(p: GiftCardProduct): number {
 
 export function pickOffersForAmount(
   cents: number,
-  ctx: CtxMerchant | null,
+  ctxOffers: CtxOffers,
   piggyBrandId: string | null,
   piggyProducts: readonly GiftCardProduct[] | null,
   signedIn: { ctx: boolean; piggy: boolean },
 ): ProviderOffer[] {
   const offers: ProviderOffer[] = [];
 
-  if (ctx) {
+  for (const ctx of ctxList(ctxOffers)) {
     const fixedMatch = ctx.values.includes(cents);
     const rangeMatch =
       ctx.min !== null &&
@@ -397,7 +419,7 @@ export interface DiscountBreakdown {
 export function computeDiscountBreakdown(
   options: MerchantAmountOptions,
   presets: readonly number[],
-  ctx: CtxMerchant | null,
+  ctx: CtxOffers,
   piggyBrandId: string | null,
   piggyProducts: readonly GiftCardProduct[] | null,
   signedIn: { ctx: boolean; piggy: boolean },
@@ -411,8 +433,8 @@ export function computeDiscountBreakdown(
   }
 
   let rangeMaxBps = 0;
-  if (ctx && ctx.min !== null && ctx.max !== null) {
-    rangeMaxBps = Math.max(rangeMaxBps, ctx.discountBps);
+  for (const m of ctxList(ctx)) {
+    if (m.min !== null && m.max !== null) rangeMaxBps = Math.max(rangeMaxBps, m.discountBps);
   }
   for (const p of piggyProducts ?? []) {
     if (p.min !== null && p.max !== null) {
@@ -444,6 +466,21 @@ export function computeDiscountBreakdown(
     presetBps,
     presetDiscountsVary,
   };
+}
+
+const QUERY_ROOT: Record<ProviderId, string> = { piggy: "giftCards", ctx: "ctxGiftCards" };
+
+/** Drops the cached order details, codes and PINs included, of each provider the wallet is signed out of; true when the open order is one of theirs. */
+export function forgetSignedOutOrders(
+  client: QueryClient,
+  walletId: string,
+  signedIn: Record<ProviderId, boolean>,
+  openProvider: ProviderId | null,
+): boolean {
+  for (const provider of ["piggy", "ctx"] as const) {
+    if (!signedIn[provider]) client.removeQueries({ queryKey: [QUERY_ROOT[provider], walletId, "detail"] });
+  }
+  return openProvider !== null && !signedIn[openProvider];
 }
 
 export function combineOrders(
