@@ -13,7 +13,7 @@ import { DashButton } from "../../components/basics";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { MIX_AMOUNT_COPY, mixAmountCheck, otherWalletsMixing, type MixAmountFlow } from "../../coinjoin/mixAmount";
+import { MIX_AMOUNT_COPY, mixableCore, mixAmountCheck, otherWalletsMixing, type MixAmountFlow } from "../../coinjoin/mixAmount";
 import { useCoinJoinLimits, useCoinJoinSettings, useCoinJoinStatus } from "../../coinjoin/queries";
 import { TRANSFER_COPY as T } from "../../transfer/model";
 import { CoinJoinExplainer, markExplainerSeen, useExplainerSeen } from "./CoinJoinExplainer";
@@ -55,7 +55,8 @@ export function MixAmountForm({
   const [explaining, setExplaining] = useState(false);
   const startButton = useRef<HTMLButtonElement>(null);
   const text = flow.text.trim();
-  // Max's figure is the Core balance: in discreet mode it shows masked until it is typed over.
+  const most = coreDuffs !== null && coinjoin ? mixableCore(coreDuffs, coinjoin) : null;
+  // Max's figure is what the mixer can take from Core: in discreet mode it shows masked until it is typed over.
   const mask = shown.masked();
   const hidden = discreet && flow.text !== "" && flow.maxText === flow.text;
   const parsed = useQuery({ queryKey: ["parseAmount", shown.unit, text], queryFn: () => b.parseAmount(text, shown.unit), enabled: text !== "", staleTime: Infinity });
@@ -70,7 +71,7 @@ export function MixAmountForm({
       ? MIX_AMOUNT_COPY.started
       : plan
         ? `${MIX_AMOUNT_COPY.targetLine(fmt(plan.targetDash * DUFFS_PER_DASH))} ${MIX_AMOUNT_COPY.maxCore(fmt(plan.maxCoreDuffs))}`
-        : coreDuffs === null
+        : most === null
           ? T.loading
           : "");
   const start = () => {
@@ -124,7 +125,7 @@ export function MixAmountForm({
           />
         </label>
         {!discreet && (
-          <DashButton variant="tintedBlue" size="medium" data-testid="mix-amount-max" disabled={flow.busy || !coreDuffs} why={coreDuffs === null ? T.loading : null} whyId={`${id}-line`} onClick={() => coreDuffs && flow.setText(shown.full(coreDuffs), true)}>
+          <DashButton variant="tintedBlue" size="medium" data-testid="mix-amount-max" disabled={flow.busy || !most} why={most === null ? T.loading : null} whyId={problem ? `${id}-loading` : `${id}-line`} onClick={() => most && flow.setText(shown.full(most), true)}>
             {T.max}
           </DashButton>
         )}
@@ -132,6 +133,11 @@ export function MixAmountForm({
       <p className={problem ? "form-problem" : "field-hint"} id={`${id}-line`} role="status" data-testid="mix-amount-line">
         {line}
       </p>
+      {problem && most === null && (
+        <span className="sr-only" id={`${id}-loading`}>
+          {T.loading}
+        </span>
+      )}
       <div className="sheet-actions">
         {onCancel && (
           <DashButton variant="tintedGray" size="large" type="button" data-testid="mix-amount-cancel" disabled={flow.busy} onClick={onCancel}>

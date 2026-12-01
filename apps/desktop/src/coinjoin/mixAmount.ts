@@ -10,19 +10,21 @@
 // amount shows as Mixing until its coins are fully mixed, then as
 // Mixed (format/homeBalance.ts). The bounds are the settings check's
 // (model.ts `checkSettings`: the target is a whole number of Dash in
-// the engine's range), plus the spendable Core balance and the
-// mixer's minimum balance; each refusal says plainly, before
-// anything starts, what the mixer cannot take.
+// the engine's range), plus the spendable Core balance the mixer can
+// fund from and the mixer's minimum balance; each refusal says plainly,
+// before anything starts, what the mixer cannot take.
 
-import type { Backend } from "../api/backend";
+import { hasCode, type Backend } from "../api/backend";
+import type { Balances } from "../api/generated/Balances";
 import type { CoinJoinLimits } from "../api/generated/CoinJoinLimits";
 import type { CoinJoinSettings } from "../api/generated/CoinJoinSettings";
 import type { CoinJoinStatus } from "../api/generated/CoinJoinStatus";
+import { corePools } from "../format/homeBalance";
 import { t } from "../i18n";
 import { Model } from "../onboarding/model";
 import { actionFailureText, settingsFailureText } from "./model";
 
-export type MixAmountApi = Pick<Backend, "coinjoinSettings" | "coinjoinLimits" | "coinjoinStatus" | "setCoinjoinSettings" | "startMixing" | "listWallets">;
+export type MixAmountApi = Pick<Backend, "coinjoinSettings" | "coinjoinLimits" | "coinjoinStatus" | "setMixingTarget" | "startMixing" | "listWallets">;
 
 const DUFFS_PER_DASH = 100_000_000;
 
@@ -33,6 +35,24 @@ export interface MixAmountPlan {
   coverDuffs: number;
   /** Upper bound on the amount moved from Core when creating denominations and collateral. */
   maxCoreDuffs: number;
+}
+
+/** Core as Home shows it, the figure an entered amount is bounded by: `null` until the balance,
+ * the status and the plain spendable read are all in, so a missing read never overstates it. */
+export function mixCore(balance: Balances | null | undefined, status: CoinJoinStatus | undefined, plainSpendable: number | undefined): number | null {
+  return balance && status && plainSpendable !== undefined ? corePools(balance, status, plainSpendable).core : null;
+}
+
+/** The plain funds a running target already sets aside: Home counts them as Mixing, not Core. */
+function plainEarmark(status: CoinJoinStatus): number {
+  const poolRest = Math.max(0, status.balances.poolBalance - status.balances.mixedBalance);
+  return status.state === "mixing" ? Math.max(0, status.balances.mixingBalance - poolRest) : 0;
+}
+
+/** Of `coreDuffs`, what the mixer can fund from: plain coins it can denominate, less what a running
+ * target already sets aside. Dust, collateral-sized coins and coins it cannot use stay out. */
+export function mixableCore(coreDuffs: number, status: CoinJoinStatus): number {
+  return Math.max(0, Math.min(coreDuffs, status.balances.plainMixable - plainEarmark(status)));
 }
 
 /** The entered amount checked plainly before the move starts. `othersMixing`: another wallet on
@@ -49,16 +69,16 @@ export function mixAmountCheck(
   if (status.unavailable?.kind === "disabled") return { text: t("coinjoin.disabled") };
   if (status.unavailable?.kind === "watchOnly") return { text: t("coinjoin.watchOnly") };
   if (status.state === "stopping") return { text: t("coinjoin.mixAmount.stopping") };
-  if (coreDuffs <= 0) return { text: t("coinjoin.mixAmount.noCore") };
-  if (amountDuffs > coreDuffs) return { text: t("coinjoin.mixAmount.aboveCore", { amount: fmt(coreDuffs) }) };
+  const usable = mixableCore(coreDuffs, status);
+  if (usable <= 0) return { text: t("coinjoin.mixAmount.noCore") };
+  if (amountDuffs > usable) return { text: t("coinjoin.mixAmount.aboveCore", { amount: fmt(usable) }) };
   if (amountDuffs < limits.minMixingBalance) return { text: t("coinjoin.mixAmount.belowMinimum", { amount: fmt(limits.minMixingBalance) }) };
   const stock = status.balances.fullyMixed + status.balances.mixableUnfinished;
-  const poolRest = Math.max(0, status.balances.poolBalance - status.balances.mixedBalance);
-  const plainEarmark = status.state === "mixing" ? Math.max(0, status.balances.mixingBalance - poolRest) : 0;
-  const coverDuffs = stock + plainEarmark + amountDuffs;
+  const earmark = plainEarmark(status);
+  const coverDuffs = stock + earmark + amountDuffs;
   const coverDash = Math.ceil(coverDuffs / DUFFS_PER_DASH);
   if (coverDash > limits.maxAmountDash) {
-    const most = limits.maxAmountDash * DUFFS_PER_DASH - stock - plainEarmark;
+    const most = limits.maxAmountDash * DUFFS_PER_DASH - stock - earmark;
     return { text: t("coinjoin.mixAmount.aboveMaximum", { amount: fmt(Math.max(0, most)) }) };
   }
   const fitted = Math.max(limits.minAmountDash, coverDash);
@@ -159,9 +179,9 @@ export class MixAmountFlow extends Model {
       const target = check.ok.targetDash;
       if (target !== settings.targetAmountDash) {
         try {
-          await this.api.setCoinjoinSettings({ ...settings, targetAmountDash: target });
+          await this.api.setMixingTarget(this.walletId, target);
         } catch (e) {
-          if (here()) this.problem = settingsFailureText(e);
+          if (here()) this.problem = hasCode(e, "coinjoin.mixing_active") ? t("coinjoin.mixAmount.otherWalletMixing", { target: fmt(settings.targetAmountDash * DUFFS_PER_DASH) }) : settingsFailureText(e);
           return false;
         }
       }
@@ -169,7 +189,7 @@ export class MixAmountFlow extends Model {
         try {
           await this.api.startMixing(this.walletId);
         } catch (e) {
-          const restored = target === settings.targetAmountDash || (await restore(this.api, target, settings.targetAmountDash));
+          const restored = target === settings.targetAmountDash || (await restore(this.api, this.walletId, target, settings.targetAmountDash));
           const text = actionFailureText(e, fmt);
           if (here()) this.problem = restored ? text : `${text} ${t("coinjoin.mixAmount.targetKept", { target: fmt(target * DUFFS_PER_DASH) })}`;
           return false;
@@ -193,11 +213,12 @@ export class MixAmountFlow extends Model {
 /** Where the form is: Transfer's Dash wallet → Mixing, or the CoinJoin page. Each keeps its own amount. */
 export type MixAmountPlace = "transfer" | "coinjoin";
 
-/** Puts the target back to `before` on a fresh read, so a settings edit made meanwhile stays; `true` once it is back. */
-async function restore(api: MixAmountApi, set: number, before: number): Promise<boolean> {
+/** Puts the target back to `before` when a fresh read still finds `set`, under the engine's check
+ * for other wallets' mixing; `true` once it is back. */
+async function restore(api: MixAmountApi, walletId: string, set: number, before: number): Promise<boolean> {
   try {
     const now = await api.coinjoinSettings();
-    if (now.targetAmountDash === set) await api.setCoinjoinSettings({ ...now, targetAmountDash: before });
+    if (now.targetAmountDash === set) await api.setMixingTarget(walletId, before);
     return true;
   } catch {
     return false;

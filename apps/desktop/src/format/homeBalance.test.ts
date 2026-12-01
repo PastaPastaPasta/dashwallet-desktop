@@ -37,10 +37,10 @@ describe("Home's balance", () => {
     expect(coreSubtitle(withPending, fmt, "Dash wallet")).toBe("1.50 pending");
   });
 
-  it("moves the CoinJoin pool out of Core without changing the hero total", () => {
+  it("moves the CoinJoin pool out of Core without changing the hero total, as Mixing until a status says what is fully mixed", () => {
     const b = homeBalance(core, 5 * COIN, COIN / 2);
     expect(b.total).toBe(8.5 * COIN);
-    expect(b.pools).toEqual({ core: COIN, mixing: "absent", mixed: 2 * COIN, shielded: 5 * COIN, platform: COIN / 2 });
+    expect(b.pools).toEqual({ core: COIN, mixing: 2 * COIN, mixed: "absent", shielded: 5 * COIN, platform: COIN / 2 });
   });
 
   it("shows a partially mixed amount as Mixing, never as Core or Mixed, and all Mixed once fully mixed", () => {
@@ -75,7 +75,7 @@ describe("Home's balance", () => {
     for (const [shielded, platform] of [["loading", "failed"], ["absent", "loading"], ["failed", "absent"]] as const) {
       const b = homeBalance(core, shielded, platform);
       expect(b.total).toBe(3 * COIN);
-      expect(b.pools).toEqual({ core: COIN, mixing: "absent", mixed: 2 * COIN, shielded, platform });
+      expect(b.pools).toEqual({ core: COIN, mixing: 2 * COIN, mixed: "absent", shielded, platform });
     }
     expect(homeBalance(core, 0, 0).pools).toMatchObject({ shielded: 0, platform: 0 });
     expect(homeBalance(core, 5 * COIN, "failed").total).toBe(8 * COIN);

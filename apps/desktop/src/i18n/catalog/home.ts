@@ -32,7 +32,7 @@ export const home = {
   },
   mixed: { mixing: "Mixing" },
   poolInfo: {
-    mixing: { title: "Mixing balance", text: "Funds handed to CoinJoin that are not fully mixed yet. They show as Mixed once mixing finishes them. Stopping mixing returns the part that is not in denominations yet to Core." },
+    mixing: { title: "Mixing balance", text: "Funds handed to CoinJoin that are not fully mixed yet. They show as Mixed once mixing finishes them. Stopping mixing returns to Core the Dash wallet funds set aside for mixing that are not in denominations yet. A payment from the Dash wallet can still use those funds, and mixing then takes less." },
     mixed: { title: "Mixed balance", text: "Fully mixed CoinJoin funds. Choose Mixed in Pay to spend them." },
     core: {
       title: "Dash wallet",

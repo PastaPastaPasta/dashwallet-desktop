@@ -7,8 +7,7 @@ import { useId, useRef, useState } from "react";
 import type { CoinJoinStatus } from "../../api/generated/CoinJoinStatus";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { useBackend, useBalance, useLockStatus, usePlainSpendable, useShieldedStatus } from "../../api/queries";
-import { MIX_AMOUNT_COPY, mixAmountFor } from "../../coinjoin/mixAmount";
-import { corePools } from "../../format/homeBalance";
+import { MIX_AMOUNT_COPY, mixAmountFor, mixCore } from "../../coinjoin/mixAmount";
 import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, showsMoveCard } from "../../coinjoin/move";
 import { navigate, ui, useUi } from "../../app/ui";
 import { DashButton, ExperimentalBadge, Icon } from "../../components/basics";
@@ -116,8 +115,7 @@ function MixAmountCard({ walletId, network }: { walletId: string; network: Netwo
   const { status } = useCoinJoinView(walletId, network);
   const spendable = usePlainSpendable(walletId).data;
   const b = useBackend();
-  // The bound waits for every read it rests on: a missing one would leave Core overstated.
-  const core = balance && status && spendable !== undefined ? corePools(balance, status, spendable).core : null;
+  const core = mixCore(balance, status, spendable);
   const id = useId();
   return (
     <section className="coinjoin-mix-amount card-l1" data-testid="coinjoin-mix-amount" aria-labelledby={`${id}-title`}>
