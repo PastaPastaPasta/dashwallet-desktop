@@ -111,6 +111,26 @@ function UnifiedGiftCards({
 
   const piggySignedIn = piggySupported && piggyAccount.data?.kind === "signedIn";
   const ctxSignedIn = ctxEnabled && ctxAccount.data?.kind === "signedIn";
+  const piggyEmail = piggySignedIn && piggyAccount.data?.kind === "signedIn" ? piggyAccount.data.email : null;
+  const ctxEmail = ctxSignedIn && ctxAccount.data?.kind === "signedIn" ? ctxAccount.data.email : null;
+
+  // Clear open order details and cached vouchers immediately when a provider signs out or switches accounts.
+  const prevPiggyEmail = useRef<string | null>(piggyEmail);
+  const prevCtxEmail = useRef<string | null>(ctxEmail);
+  useEffect(() => {
+    if (prevPiggyEmail.current !== piggyEmail) {
+      prevPiggyEmail.current = piggyEmail;
+      setActiveOrder((cur) => (cur?.provider === "piggy" ? null : cur));
+      client.removeQueries({ queryKey: ["giftCards", walletId, "detail"] });
+    }
+  }, [piggyEmail, walletId, client]);
+  useEffect(() => {
+    if (prevCtxEmail.current !== ctxEmail) {
+      prevCtxEmail.current = ctxEmail;
+      setActiveOrder((cur) => (cur?.provider === "ctx" ? null : cur));
+      client.removeQueries({ queryKey: ["ctxGiftCards", walletId, "detail"] });
+    }
+  }, [ctxEmail, walletId, client]);
 
   // Automatically resume saved sessions after app restart unless the user explicitly signed out.
   const piggyAutoTried = useRef(false);
@@ -118,7 +138,7 @@ function UnifiedGiftCards({
   const [piggyResuming, setPiggyResuming] = useState(false);
 
   useEffect(() => {
-    if (!piggySupported || piggyAccount.data?.kind !== "canSignIn") return;
+    if (!piggySupported || piggyAccount.data?.kind !== "canSignIn" || !piggyAccount.data.autoResume) return;
     if (piggyAutoTried.current || signedOutProviders.has(`${walletId}:piggy`)) return;
     piggyAutoTried.current = true;
     setPiggyResuming(true);
@@ -134,7 +154,7 @@ function UnifiedGiftCards({
       .finally(() => {
         setPiggyResuming(false);
       });
-  }, [piggySupported, piggyAccount.data?.kind, walletId, b, client]);
+  }, [piggySupported, piggyAccount.data, walletId, b, client]);
 
   useEffect(() => {
     if (!ctxEnabled || ctxAccount.data?.kind !== "canSignIn") return;
@@ -289,7 +309,14 @@ function UnifiedGiftCards({
         (piggySignedIn && piggyBrands.isError ? problem(piggyBrands.error, t("giftCards.providerError")) : null)
       : null;
 
-  const hasDetail = activeOrder !== null || (tab === "shop" && selectedMerchant !== null);
+  const visibleOrder =
+    activeOrder &&
+    ((activeOrder.provider === "piggy" && piggySignedIn) ||
+      (activeOrder.provider === "ctx" && ctxSignedIn))
+      ? activeOrder
+      : null;
+
+  const hasDetail = visibleOrder !== null || (tab === "shop" && selectedMerchant !== null);
   const anySignedIn = piggySignedIn || ctxSignedIn;
 
   return (
@@ -591,15 +618,15 @@ function UnifiedGiftCards({
           )}
         </div>
 
-        {activeOrder ? (
+        {visibleOrder ? (
           <OrderPane
-            key={`${activeOrder.provider}:${activeOrder.id}`}
+            key={`${visibleOrder.provider}:${visibleOrder.id}`}
             walletId={walletId}
-            provider={activeOrder.provider}
-            orderId={activeOrder.id}
-            preview={activeOrder.preview}
-            initialPiggyOrder={activeOrder.initialPiggyOrder}
-            initialCtxOrder={activeOrder.initialCtxOrder}
+            provider={visibleOrder.provider}
+            orderId={visibleOrder.id}
+            preview={visibleOrder.preview}
+            initialPiggyOrder={visibleOrder.initialPiggyOrder}
+            initialCtxOrder={visibleOrder.initialCtxOrder}
             network={network}
             merchants={allMerchants}
             piggySignedIn={piggySignedIn}

@@ -48,8 +48,13 @@ export function PiggyAccountPanel({
     setError(null);
     try {
       const next = await action();
-      if (explicitSignOut) signedOutProviders.add(`${walletId}:piggy`);
-      else if (next.kind === "signedIn") signedOutProviders.delete(`${walletId}:piggy`);
+      if (explicitSignOut) {
+        signedOutProviders.add(`${walletId}:piggy`);
+        client.removeQueries({ queryKey: ["giftCards", walletId, "detail"] });
+        client.removeQueries({ queryKey: ["giftCards", walletId, "orders"] });
+      } else if (next.kind === "signedIn") {
+        signedOutProviders.delete(`${walletId}:piggy`);
+      }
       client.setQueryData(accountKey, next);
       setAnother(false);
       setTerms(false);
@@ -230,8 +235,13 @@ export function CtxAccountPanel({
     setError(null);
     try {
       const next = await action();
-      if (explicitSignOut) signedOutProviders.add(`${walletId}:ctx`);
-      else if (next.kind === "signedIn") signedOutProviders.delete(`${walletId}:ctx`);
+      if (explicitSignOut) {
+        signedOutProviders.add(`${walletId}:ctx`);
+        client.removeQueries({ queryKey: ["ctxGiftCards", walletId, "detail"] });
+        client.removeQueries({ queryKey: ["ctxGiftCards", walletId, "orders"] });
+      } else if (next.kind === "signedIn") {
+        signedOutProviders.delete(`${walletId}:ctx`);
+      }
       client.setQueryData(accountKey, next);
       if (next.kind === "signedIn") {
         setLoginEmail("");

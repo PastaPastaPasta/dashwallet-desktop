@@ -100,6 +100,8 @@ export const giftCards = {
   discountRow: "Discount ({percent})",
   youPayApprox: "Estimated total",
   bestRateSelected: "Best rate automatically selected",
+  comparingRates: "Comparing provider rates…",
+  comparisonIncomplete: "Only one provider’s rates could be loaded; rate comparison is incomplete.",
   signInToComplete: "Sign in to complete purchase",
   signInPrompt: "Sign in once with your email to buy this gift card.",
   closeDetail: "Close",

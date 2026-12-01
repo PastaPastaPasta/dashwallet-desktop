@@ -209,6 +209,7 @@ fn otp_sign_in_catalog_invoice_and_claim_follow_the_provider_contract() {
         ),
         login(),
         login(),
+        login(),
     ]);
 
     let (_demo, session, wallet) = wallet_session();
@@ -255,22 +256,47 @@ fn otp_sign_in_catalog_invoice_and_claim_follow_the_provider_contract() {
         );
         assert!(matches!(
             ctx.sign_out().await.unwrap(),
-            GiftAccount::CanSignIn { .. }
+            GiftAccount::CanSignIn {
+                auto_resume: false,
+                ..
+            }
         ));
         // Reaching an order's account after a sign-out does not sign back in.
         ctx.access(&account).await.unwrap();
         assert!(matches!(
             ctx.account_status().await.unwrap(),
-            GiftAccount::CanSignIn { .. }
+            GiftAccount::CanSignIn {
+                auto_resume: false,
+                ..
+            }
         ));
         assert!(ctx.active_session().await.is_err());
         drop(ctx);
-        // A restart keeps no token, only the sealed account and its password.
+        // A restart keeps no token, only the sealed account and its password;
+        // explicit sign-out persists across restart so auto-resume stays off.
         let restarted = GiftCards::default();
         let ctx = context(&restarted, &piggy, &session, wallet);
         assert!(matches!(
             ctx.account_status().await.unwrap(),
-            GiftAccount::CanSignIn { .. }
+            GiftAccount::CanSignIn {
+                auto_resume: false,
+                ..
+            }
+        ));
+        assert!(matches!(
+            ctx.sign_in(None).await.unwrap(),
+            GiftAccount::SignedIn { .. }
+        ));
+        drop(ctx);
+        // Restarting while signed in marks the saved account eligible for auto-resume.
+        let restarted_again = GiftCards::default();
+        let ctx = context(&restarted_again, &piggy, &session, wallet);
+        assert!(matches!(
+            ctx.account_status().await.unwrap(),
+            GiftAccount::CanSignIn {
+                auto_resume: true,
+                ..
+            }
         ));
         assert!(matches!(
             ctx.sign_in(None).await.unwrap(),

@@ -274,9 +274,18 @@ impl GiftSignup {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum GiftAccount {
     SignedOut,
-    CodeSent { email: String },
-    CanSignIn { email: String },
-    SignedIn { email: String },
+    CodeSent {
+        email: String,
+    },
+    CanSignIn {
+        email: String,
+        #[serde(rename = "autoResume")]
+        #[ts(rename = "autoResume")]
+        auto_resume: bool,
+    },
+    SignedIn {
+        email: String,
+    },
 }
 
 /// A PiggyCards account stored for the wallet; `id` names it for

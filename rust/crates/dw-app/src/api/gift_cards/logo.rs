@@ -172,19 +172,62 @@ pub(crate) fn reencode(bytes: &[u8]) -> Result<String, LogoError> {
     reencode_png(bytes).map(|png| to_data_url(&png))
 }
 
+const CACHE_FILE_PREFIX: &str = "logo-";
+const CACHE_FILE_SUFFIX: &str = ".png";
+
+fn is_cache_filename(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix(CACHE_FILE_PREFIX) else {
+        return false;
+    };
+    let Some(hex_part) = rest.strip_suffix(CACHE_FILE_SUFFIX) else {
+        return false;
+    };
+    hex_part.len() == 64 && hex_part.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 fn disk_path(dir: &Path, url: &Url) -> PathBuf {
     let digest = sha256::Hash::hash(url.as_str().as_bytes());
-    dir.join(format!("{digest}.png"))
+    dir.join(format!("{CACHE_FILE_PREFIX}{digest}{CACHE_FILE_SUFFIX}"))
+}
+
+fn verify_cache_dir(dir: &Path, create: bool) -> Option<()> {
+    if create && dw_fs::create_private_dir(dir).is_err() {
+        return None;
+    }
+    let meta = std::fs::symlink_metadata(dir).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.mode() & 0o077 != 0 {
+            return None;
+        }
+        if dw_fs::insecure_ancestor(dir).ok()?.is_some() {
+            return None;
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return None;
+        }
+    }
+    Some(())
 }
 
 fn read_disk_cache(dir: &Path, url: &Url) -> Option<String> {
     use std::io::Read;
+    verify_cache_dir(dir, false)?;
     let path = disk_path(dir, url);
-    let meta = std::fs::symlink_metadata(&path).ok()?;
-    if !meta.file_type().is_file() || meta.len() == 0 || meta.len() > MAX_DISK_PNG_BYTES {
+    let file = dw_fs::open_owner_only(&path).ok()?;
+    let meta = file.metadata().ok()?;
+    if dw_fs::not_sole(&meta).is_some() || meta.len() == 0 || meta.len() > MAX_DISK_PNG_BYTES {
         return None;
     }
-    let file = std::fs::File::open(&path).ok()?;
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     file.take(MAX_DISK_PNG_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -199,14 +242,25 @@ fn read_disk_cache(dir: &Path, url: &Url) -> Option<String> {
 }
 
 fn prune_disk_cache(dir: &Path) {
+    if verify_cache_dir(dir, false).is_none() {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
         .filter_map(|e| e.ok())
-        .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("png"))
+        .filter(|e| e.file_type().is_ok_and(|ft| ft.is_file()))
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(is_cache_filename)
+        })
         .filter_map(|e| {
-            let meta = e.metadata().ok()?;
+            let meta = std::fs::symlink_metadata(e.path()).ok()?;
+            if dw_fs::not_sole(&meta).is_some() {
+                return None;
+            }
             let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
             Some((mtime, e.path()))
         })
@@ -216,26 +270,49 @@ fn prune_disk_cache(dir: &Path) {
     }
     files.sort_by_key(|(mtime, _)| *mtime);
     for (_, path) in files.iter().take(files.len() - MAX_CACHED) {
+        if verify_cache_dir(dir, false).is_none() {
+            return;
+        }
         let _ = std::fs::remove_file(path);
     }
 }
 
 fn write_disk_cache(dir: &Path, url: &Url, png: &[u8]) {
+    use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
     static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
     if png.is_empty() || png.len() as u64 > MAX_DISK_PNG_BYTES || !png.starts_with(PNG_MAGIC) {
         return;
     }
-    if std::fs::create_dir_all(dir).is_err() {
+    if verify_cache_dir(dir, true).is_none() {
         return;
     }
     let target = disk_path(dir, url);
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = target.with_extension(format!("tmp.{}.{seq}", std::process::id()));
-    if std::fs::write(&tmp, png).is_err() || std::fs::rename(&tmp, &target).is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    } else if seq.is_multiple_of(64) {
-        prune_disk_cache(dir);
+    let tmp = dir.join(format!("logo-tmp.{}.{seq}", std::process::id()));
+    let write_ok = dw_fs::create_new_owner_only(&tmp)
+        .and_then(|mut f| f.write_all(png).and_then(|()| f.flush()))
+        .is_ok();
+    if !write_ok || verify_cache_dir(dir, false).is_none() {
+        if std::fs::symlink_metadata(&tmp).is_ok_and(|m| m.file_type().is_file()) {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        return;
+    }
+    match dw_fs::rename_noreplace(&tmp, &target) {
+        Ok(()) => {
+            if seq.is_multiple_of(64) {
+                prune_disk_cache(dir);
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        Err(_) => {
+            if std::fs::symlink_metadata(&tmp).is_ok_and(|m| m.file_type().is_file()) {
+                let _ = std::fs::remove_file(&tmp);
+            }
+        }
     }
 }
 

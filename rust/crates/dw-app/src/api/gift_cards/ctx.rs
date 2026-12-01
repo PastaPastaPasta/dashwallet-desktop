@@ -40,18 +40,22 @@ where
     }))
 }
 
-fn value_to_cents(v: &Value) -> Option<u32> {
-    let f = match v {
-        Value::Number(n) => n.as_f64()?,
-        Value::String(s) => s.trim().parse::<f64>().ok()?,
-        _ => return None,
-    };
+pub(super) fn f64_to_exact_cents(f: f64) -> Option<u32> {
     if !f.is_finite() || f <= 0.0 {
         return None;
     }
     let cents = (f * 100.0).round();
     ((1.0..=250_000.0).contains(&cents) && (cents / 100.0 - f).abs() < 0.000_001)
         .then_some(cents as u32)
+}
+
+fn value_to_cents(v: &Value) -> Option<u32> {
+    let f = match v {
+        Value::Number(n) => n.as_f64()?,
+        Value::String(s) => s.trim().parse::<f64>().ok()?,
+        _ => return None,
+    };
+    f64_to_exact_cents(f)
 }
 
 pub(in crate::api) struct Ctx {
