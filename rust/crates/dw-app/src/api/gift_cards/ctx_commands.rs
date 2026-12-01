@@ -334,6 +334,12 @@ fn ctx_order_status(s: &str) -> CtxOrderStatus {
     }
 }
 
+/// Whether CTX has finished with an order: fulfilled or rejected. An
+/// expired order may still receive a late payment that needs a refund.
+fn ctx_finished(raw: &str) -> bool {
+    matches!(raw.trim().to_ascii_lowercase().as_str(), "fulfilled" | "rejected")
+}
+
 pub(super) async fn ctx_login(state: &AppState, email: String) -> Result<(), AppError> {
     let (session, _) = ctx_session(state).await?;
     let ctx = ctx_client(state, &session)?;
@@ -365,10 +371,7 @@ pub(super) async fn ctx_account_status(
     let context = CtxContext::open(state, wallet_id).await?;
     match context.active_email().await {
         Ok(email) => {
-            if state
-                .gift_cards
-                .ctx_has_token(is_staging(&context.session), context.store.wallet(), &email)
-            {
+            if context.live_access().await.is_ok() {
                 Ok(CtxAccount::SignedIn { email })
             } else {
                 Ok(CtxAccount::CanSignIn { email })
@@ -535,6 +538,11 @@ pub(super) async fn ctx_delete_order(
         .find(|o| o.view.id == order_id)
         .ok_or_else(|| fail("This CTX order is unavailable."))?;
     let key = stored.invoice_key();
+    let Some(deletion) = state.sends.reserve_invoice_deletion(key) else {
+        return Err(fail(
+            "Finish or cancel the active payment before deleting this order.",
+        ));
+    };
     refuse_if_paid(&context.session, key, || async {
         let Ok(access) = context.live_access().await else {
             return false;
@@ -542,20 +550,10 @@ pub(super) async fn ctx_delete_order(
         let Ok(ctx) = ctx_client(state, &context.session) else {
             return false;
         };
-        (ctx.order_status(&order_id, &access).await).is_ok_and(|data| {
-            matches!(
-                ctx_order_status(&data.status),
-                CtxOrderStatus::Fulfilled | CtxOrderStatus::Rejected
-            )
-        })
+        (ctx.order_status(&order_id, &access).await).is_ok_and(|data| ctx_finished(&data.status))
     })
     .await?;
     check_ctx_enabled(state, &context.session)?;
-    let Some(deletion) = state.sends.reserve_invoice_deletion(key) else {
-        return Err(fail(
-            "Finish or cancel the active payment before deleting this order.",
-        ));
-    };
     let writes = vec![(context.store.wallet(), format!("{CTX_ORDER}{order_id}"), None)];
     context
         .session
@@ -657,6 +655,7 @@ pub(super) async fn ctx_order_details(
     Ok(CtxOrderDetails {
         order: view,
         invoice_verifiable,
+        finished: ctx_finished(&data.status),
         card_number,
         card_pin,
         redeem_url,
@@ -1333,6 +1332,29 @@ mod tests {
         server.join().unwrap();
     }
 
+    /// The order view takes "finished" from the same rule as delete, so a
+    /// paid order CTX marks expired keeps polling and offers no Delete.
+    #[test]
+    fn ctx_order_details_report_an_expired_order_unfinished() {
+        let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        let (base, server) = mock_ctx(vec![
+            order_json("expired", &uri).leak(),
+            order_json("rejected", &uri).leak(),
+            order_json("fulfilled", &uri).leak(),
+        ]);
+        let (demo, wallet, _) = ctx_wallet(base);
+        let state = demo.state();
+        let details = || {
+            tauri::async_runtime::block_on(ctx_order_details(&state, &wallet.to_string(), ORDER.into())).unwrap()
+        };
+        let expired = details();
+        assert!(matches!(expired.order.status, CtxOrderStatus::Rejected));
+        assert!(!expired.finished);
+        assert!(details().finished, "rejected");
+        assert!(details().finished, "fulfilled");
+        server.join().unwrap();
+    }
+
     #[test]
     fn mismatched_ctx_order_id_cannot_authorize_paid_deletion() {
         let wrong_id = json!({ "id": "other-ctx-order", "status": "fulfilled" })
@@ -1350,5 +1372,64 @@ mod tests {
         .unwrap_err();
         assert!(err.message.contains("payment was recorded"), "{}", err.message);
         server.join().unwrap();
+    }
+
+    /// CTX may still receive a late payment for an order it marked
+    /// expired, and the order id is what a refund claim needs.
+    #[test]
+    fn a_paid_ctx_order_that_ctx_marks_expired_stays() {
+        let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        let (base, server) = mock_ctx(vec![
+            order_json("expired", &uri).leak(),
+            order_json("rejected", &uri).leak(),
+        ]);
+        let (demo, wallet, key) = ctx_wallet(base);
+        let state = demo.state();
+        record_payment(&demo, key);
+        let delete = || tauri::async_runtime::block_on(ctx_delete_order(&state, &wallet.to_string(), ORDER.into()));
+        let err = delete().unwrap_err();
+        assert!(err.message.contains("payment was recorded"), "{}", err.message);
+        delete().unwrap();
+        server.join().unwrap();
+    }
+
+    /// The deletion is reserved before the recorded payment is read, so no
+    /// payment can start between the two.
+    #[test]
+    fn a_ctx_delete_reserves_the_order_before_it_reads_the_payment() {
+        let (base, _server) = mock_ctx(Vec::new());
+        let (demo, wallet, key) = ctx_wallet(base);
+        let state = demo.state();
+        let draft = tauri::async_runtime::block_on(ctx_draft(&state, &wallet.to_string(), ORDER.into()))
+            .unwrap();
+        let _slot = state.sends.reserve_prepared(draft).unwrap();
+        record_payment(&demo, key);
+        let err = tauri::async_runtime::block_on(ctx_delete_order(&state, &wallet.to_string(), ORDER.into()))
+            .unwrap_err();
+        assert!(err.message.contains("active payment"), "{}", err.message);
+    }
+
+    /// An access token past its hour is refreshed with the stored refresh
+    /// token before the account is reported; only a failed refresh leaves
+    /// it to sign in again.
+    #[test]
+    fn an_expired_ctx_token_is_refreshed_before_the_account_is_reported() {
+        let refreshed = json!({ "accessToken": "access-2", "refreshToken": "refresh-2" })
+            .to_string()
+            .leak();
+        let (base, server) = mock_ctx(vec![refreshed]);
+        let (demo, wallet, _) = ctx_wallet(base);
+        let state = demo.state();
+        let forget = || {
+            let (session, _) = tauri::async_runtime::block_on(state.session_and_epoch()).unwrap();
+            state.gift_cards.ctx_forget_token(is_staging(&session), wallet, EMAIL);
+        };
+        let status = || tauri::async_runtime::block_on(ctx_account_status(&state, &wallet.to_string())).unwrap();
+        forget();
+        assert!(matches!(status(), CtxAccount::SignedIn { email } if email == EMAIL));
+        assert_eq!(server.join().unwrap(), vec!["POST /refresh-token HTTP/1.1".to_owned()]);
+        assert!(matches!(status(), CtxAccount::SignedIn { .. }), "the refreshed token is kept");
+        forget();
+        assert!(matches!(status(), CtxAccount::CanSignIn { email } if email == EMAIL));
     }
 }

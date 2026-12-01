@@ -130,6 +130,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       if (!order) throw fail("Gift card order unavailable.");
       return {
         order,
+        invoiceVerifiable: !order.paid && order.invoice !== null,
         status: order.paid ? "complete" : "awaitingPayment",
         cards: order.paid ? [order.cents === 5000
           ? { name: order.name, code: null, pin: null, claimHost: "link-only.fixture.invalid" }
@@ -275,6 +276,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       return {
         order,
         invoiceVerifiable: order.status === "unpaid" && order.invoice !== null,
+        finished: order.status === "fulfilled" || order.status === "rejected",
         cardNumber: order.paid ? "FIXTURE-CTX-CODE" : null,
         cardPin: order.paid ? "1234" : null,
         redeemUrl: order.paid && order.redeemHost ? `https://${order.redeemHost}/claim` : null,

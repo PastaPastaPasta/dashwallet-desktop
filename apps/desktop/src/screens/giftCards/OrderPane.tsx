@@ -15,11 +15,14 @@ import { CtxCheckout } from "./CtxCheckout";
 import { MerchantLogo } from "./MerchantLogo";
 import {
   cleanOrderMerchantName,
+  ctxPlaceholder,
+  deleteOffered,
   dollars,
   findMerchantForOrder,
   FULFILLMENT_GRACE_MS,
   fulfillmentProgressPercent,
   merchantInitials,
+  piggyPlaceholder,
   type ProviderId,
   type UnifiedMerchant,
 } from "./model";
@@ -266,6 +269,7 @@ function OrderMeta({ orderId }: { orderId: string }) {
 function OrderFooter({
   refreshing,
   onRefresh,
+  canDelete,
   requiresConfirm,
   paidWarning,
   fallbackError,
@@ -273,6 +277,7 @@ function OrderFooter({
 }: {
   refreshing: boolean;
   onRefresh: () => void;
+  canDelete: boolean;
   requiresConfirm: () => boolean;
   paidWarning: boolean;
   fallbackError: string;
@@ -282,6 +287,9 @@ function OrderFooter({
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!canDelete) setConfirming(false);
+  }, [canDelete]);
 
   const performDelete = async () => {
     setDeleting(true);
@@ -297,7 +305,7 @@ function OrderFooter({
   return (
     <div className="gift-detail-footer">
       {deleteError && <p className="form-problem" role="alert">{deleteError}</p>}
-      {confirming ? (
+      {confirming && canDelete ? (
         <div className="gift-delete-confirm" data-testid="gift-order-delete-confirm-box">
           <p className="field-hint">
             {t(paidWarning ? "giftCards.deletePaidWarning" : "giftCards.deleteConfirmHint")}
@@ -331,22 +339,24 @@ function OrderFooter({
           <DashButton variant="tintedGray" size="small" disabled={refreshing || deleting} onClick={onRefresh}>
             {t("giftCards.refresh")}
           </DashButton>
-          <DashButton
-            variant="plainRed"
-            size="small"
-            disabled={deleting}
-            data-testid="gift-order-delete"
-            onClick={() => {
-              if (requiresConfirm()) {
-                setDeleteError(null);
-                setConfirming(true);
-              } else {
-                void performDelete();
-              }
-            }}
-          >
-            {deleting ? t("giftCards.deletingOrder") : t("giftCards.deleteOrder")}
-          </DashButton>
+          {canDelete && (
+            <DashButton
+              variant="plainRed"
+              size="small"
+              disabled={deleting}
+              data-testid="gift-order-delete"
+              onClick={() => {
+                if (requiresConfirm()) {
+                  setDeleteError(null);
+                  setConfirming(true);
+                } else {
+                  void performDelete();
+                }
+              }}
+            >
+              {deleting ? t("giftCards.deletingOrder") : t("giftCards.deleteOrder")}
+            </DashButton>
+          )}
         </div>
       )}
     </div>
@@ -394,9 +404,7 @@ function PiggyOrderPane({
   const info = useQuery({
     queryKey: ["giftCards", walletId, "detail", orderId],
     queryFn: () => b.giftCardDetails(walletId, orderId),
-    placeholderData: initialPiggyOrder
-      ? { order: initialPiggyOrder, status: "awaitingPayment", cards: [] }
-      : undefined,
+    placeholderData: initialPiggyOrder ? piggyPlaceholder(initialPiggyOrder) : undefined,
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
@@ -443,6 +451,10 @@ function PiggyOrderPane({
     hadRecentSend ||
     (details !== undefined &&
       (details.order.txid !== null || details.status === "processing" || details.status === "complete"));
+  const canDelete = deleteOffered(
+    inGraceWindow || hadRecentSend || (details !== undefined && (details.order.txid !== null || details.order.paymentUnknown)),
+    isFinished,
+  );
   const isSafeOneClick = () =>
     !inGraceWindow &&
     !hadRecentSend &&
@@ -511,13 +523,15 @@ function PiggyOrderPane({
         onClose={onClose}
       />
 
-      {info.isPending && !details && <LoadingState testId="gift-order-loading" text={t("giftCards.loadingOrder")} />}
+      {((info.isPending && !details) || info.isPlaceholderData) && (
+        <LoadingState testId="gift-order-loading" text={t("giftCards.loadingOrder")} />
+      )}
       {info.isError && <p className="form-problem" role="alert">{problem(info.error, t("giftCards.providerError"))}</p>}
 
       {details && (
         <>
           {inGraceWindow && <FulfillmentProgress elapsedMs={elapsedMs} progressPercent={progressPercent} />}
-          {details.order.invoice && (
+          {details.order.invoice && (details.invoiceVerifiable || details.order.txid !== null || hadRecentSend) && (
             <Checkout
               details={details}
               invoice={details.order.invoice}
@@ -527,6 +541,21 @@ function PiggyOrderPane({
               onPaymentSent={markSent}
             />
           )}
+          {!inGraceWindow &&
+            !info.isPlaceholderData &&
+            details.status === "awaitingPayment" &&
+            details.order.invoice !== null &&
+            !details.invoiceVerifiable &&
+            details.order.txid === null &&
+            !hadRecentSend &&
+            !isExpiredUnpaid && (
+              <div className="gift-state-card" role="status" data-testid="gift-invoice-unverifiable">
+                <p className="field-hint">{t("giftCards.invoicePending")}</p>
+                <DashButton variant="tintedBlue" size="small" onClick={() => void info.refetch()}>
+                  {t("giftCards.refresh")}
+                </DashButton>
+              </div>
+            )}
           {!inGraceWindow && details.status === "processing" && (
             <div className="gift-state-card is-inline" role="status">
               <span className="spinner" aria-hidden="true" />
@@ -582,6 +611,7 @@ function PiggyOrderPane({
       <OrderFooter
         refreshing={info.isFetching}
         onRefresh={() => void info.refetch()}
+        canDelete={canDelete}
         requiresConfirm={() => !isSafeOneClick()}
         paidWarning={paidWarning}
         fallbackError={t("giftCards.providerError")}
@@ -610,15 +640,7 @@ function CtxOrderPane({
   const info = useQuery({
     queryKey: ["ctxGiftCards", walletId, "detail", orderId],
     queryFn: () => b.ctxGiftCardDetails(walletId, orderId),
-    placeholderData: initialCtxOrder
-      ? {
-          order: initialCtxOrder,
-          invoiceVerifiable: initialCtxOrder.invoice !== null,
-          cardNumber: null,
-          cardPin: null,
-          redeemUrl: null,
-        }
-      : undefined,
+    placeholderData: initialCtxOrder ? ctxPlaceholder(initialCtxOrder) : undefined,
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
@@ -626,11 +648,9 @@ function CtxOrderPane({
       const data = state.data;
       const sentAt = recentSends.get(sendKey);
       const inGrace = sentAt !== undefined && Date.now() - sentAt < FULFILLMENT_GRACE_MS;
-      if (data && (data.order.status === "fulfilled" || data.order.status === "rejected")) return false;
+      if (data?.finished) return false;
       const nonTerminalPaid =
-        sentAt !== undefined ||
-        (data !== undefined &&
-          (data.order.status === "paid" || (data.order.status === "unpaid" && data.order.txid !== null)));
+        sentAt !== undefined || (data !== undefined && (data.order.status === "paid" || data.order.txid !== null));
       if (state.status === "error") return nonTerminalPaid ? 10_000 : false;
       if (!data) return false;
       if (inGrace) return 2000;
@@ -638,8 +658,7 @@ function CtxOrderPane({
     },
   });
   const details = info.data;
-  const isFinished =
-    details !== undefined && (details.order.status === "fulfilled" || details.order.status === "rejected");
+  const isFinished = details !== undefined && details.finished;
   const { inGraceWindow, hadRecentSend, elapsedMs, progressPercent, markSent } = useFulfillmentGrace(sendKey, isFinished);
 
   useEffect(() => {
@@ -664,6 +683,10 @@ function CtxOrderPane({
     hadRecentSend ||
     (details !== undefined &&
       (details.order.txid !== null || details.order.status === "paid" || details.order.status === "fulfilled"));
+  const canDelete = deleteOffered(
+    inGraceWindow || hadRecentSend || (details !== undefined && (details.order.txid !== null || details.order.paymentUnknown)),
+    isFinished,
+  );
   const isSafeOneClick = () =>
     !inGraceWindow &&
     !hadRecentSend &&
@@ -732,7 +755,9 @@ function CtxOrderPane({
         onClose={onClose}
       />
 
-      {info.isPending && !details && <LoadingState testId="ctx-order-loading" text={t("giftCards.ctx.loadingOrder")} />}
+      {((info.isPending && !details) || info.isPlaceholderData) && (
+        <LoadingState testId="ctx-order-loading" text={t("giftCards.ctx.loadingOrder")} />
+      )}
       {info.isError && <p className="form-problem" role="alert">{problem(info.error, t("giftCards.ctx.providerError"))}</p>}
 
       {details && (
@@ -749,6 +774,7 @@ function CtxOrderPane({
             />
           )}
           {!inGraceWindow &&
+            !info.isPlaceholderData &&
             details.order.status === "unpaid" &&
             !details.invoiceVerifiable &&
             details.order.txid === null &&
@@ -812,6 +838,7 @@ function CtxOrderPane({
       <OrderFooter
         refreshing={info.isFetching}
         onRefresh={() => void info.refetch()}
+        canDelete={canDelete}
         requiresConfirm={() => !isSafeOneClick()}
         paidWarning={paidWarning}
         fallbackError={t("giftCards.ctx.providerError")}
