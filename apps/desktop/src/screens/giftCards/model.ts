@@ -5,6 +5,7 @@ import type { GiftBrand } from "../../api/generated/GiftBrand";
 import type { GiftBrandSummary } from "../../api/generated/GiftBrandSummary";
 import type { GiftCardProduct } from "../../api/generated/GiftCardProduct";
 import type { GiftOrder } from "../../api/generated/GiftOrder";
+import type { Outcome } from "../pay/model";
 
 export type ProviderId = "ctx" | "piggy";
 
@@ -128,7 +129,7 @@ export function merchantMatchKey(raw: string): string {
     .replace(/'/g, "")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
-  return MANUAL_ALIASES[cleaned] ?? cleaned;
+  return Object.hasOwn(MANUAL_ALIASES, cleaned) ? MANUAL_ALIASES[cleaned] : cleaned;
 }
 
 export function merchantInitials(name: string): string {
@@ -208,23 +209,18 @@ export function mergeMerchants(
     if (!key) continue;
     const summary = summaryByBrand.get(brand.id) ?? null;
     const existing = byKey.get(key);
-    if (existing) {
-      const replacePiggy =
-        !existing.piggy ||
-        (summary !== null &&
-          (existing.piggy.summary === null || summary.discountBps > existing.piggy.summary.discountBps));
-      if (replacePiggy) {
-        existing.piggy = { brand, summary };
-      }
+    if (existing && !existing.piggy) {
+      existing.piggy = { brand, summary };
       if (summary !== null) existing.bestDiscountBps = Math.max(existing.bestDiscountBps, summary.discountBps);
       existing.hasFixed = existing.hasFixed || (summary?.hasFixed ?? false);
       existing.hasRange = existing.hasRange || (summary?.hasRange ?? false);
       existing.minCents = minOpt(existing.minCents, summary?.minCents ?? null);
       existing.maxCents = maxOpt(existing.maxCents, summary?.maxCents ?? null);
     } else {
-      byKey.set(key, {
-        key,
-        name: cleaned,
+      const rowKey = existing ? `${key}#piggy:${brand.id}` : key;
+      byKey.set(rowKey, {
+        key: rowKey,
+        name: existing ? brand.name.trim() || cleaned : cleaned,
         bestDiscountBps: summary?.discountBps ?? 0,
         minCents: summary?.minCents ?? null,
         maxCents: summary?.maxCents ?? null,
@@ -390,6 +386,11 @@ export function savingsCents(cents: number, discountBps: number): number {
 export function presetAmountsForRange(min: number, max: number): number[] {
   const candidates = [1000, 2500, 5000, 10000, 20000, 50000];
   return candidates.filter((c) => c >= min && c <= max).slice(0, 5);
+}
+
+/** Only a payment the network accepted moves on to fulfillment; an unknown or failed outcome keeps the result sheet for retry or recovery. */
+export function paymentSent(outcome: Outcome): outcome is Extract<Outcome, { kind: "sent" }> {
+  return outcome.kind === "sent";
 }
 
 /** Grace window after a successful payment broadcast before showing delayed-payment follow-ups. */

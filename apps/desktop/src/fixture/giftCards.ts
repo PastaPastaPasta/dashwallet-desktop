@@ -19,10 +19,10 @@ const CTX_MERCHANTS: CtxMerchant[] = [
   { id: "ctx-2", name: "Fixture Coffee", values: [1000, 2500, 5000], min: null, max: null, wholeDollarsOnly: false, discountBps: 650, hasLogo: true },
 ];
 const fail = (message: string): AppError => ({ code: "invalid_argument", message, data: null });
-const PAID_DELETE = "A payment was recorded for this gift card order, so it cannot be deleted.";
+const PAID_DELETE = "A payment was recorded for this gift card order. Delete it once it is complete or cancelled.";
 type Wallet = { account: GiftAccount; accounts: GiftStoredAccount[] };
-type CtxState = { account: CtxAccount; pendingEmail: string | null; orders: (CtxOrder & { walletId: string; paid: boolean })[]; drafts: Map<number, string> };
-const states = new WeakMap<World, { wallets: Map<string, Wallet>; orders: (GiftOrder & { walletId: string; paid: boolean })[]; drafts: Map<number, string> }>();
+type CtxState = { account: CtxAccount; pendingEmail: string | null; orders: (CtxOrder & { walletId: string; paid: boolean; redeemHost: string | null })[]; drafts: Map<number, string>; nextOrderId: number };
+const states = new WeakMap<World, { wallets: Map<string, Wallet>; orders: (GiftOrder & { walletId: string; paid: boolean })[]; drafts: Map<number, string>; nextOrderId: number }>();
 const ctxStates = new WeakMap<World, CtxState>();
 
 function giftCards(world: World) {
@@ -31,7 +31,7 @@ function giftCards(world: World) {
   }
   let state = states.get(world);
   if (!state) {
-    state = { wallets: new Map(), orders: [], drafts: new Map() };
+    state = { wallets: new Map(), orders: [], drafts: new Map(), nextOrderId: 1 };
     states.set(world, state);
   }
   return state;
@@ -107,7 +107,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       if (brand !== IN_STOCK.id || productId !== 21 || !VALUES.includes(cents)) throw fail("This gift card value is unavailable.");
       const expiresAt = Math.floor(Date.now() / 1000) + 120;
       const order = {
-        id: `fixture-order-${state.orders.length + 1}`, name: IN_STOCK.name, cents, expiresAt, txid: null,
+        id: `fixture-order-${state.nextOrderId++}`, name: IN_STOCK.name, cents, expiresAt, txid: null,
         invoice: { address: ADDRESS, duffs: 12_345_678 }, walletId, paid: false,
       };
       state.orders.push(order);
@@ -117,7 +117,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const state = giftCards(world);
       const idx = state.orders.findIndex((o) => o.id === orderId && o.walletId === walletId);
       if (idx === -1) throw fail("This gift card order is unavailable for this wallet.");
-      if (state.orders[idx].txid) throw fail(PAID_DELETE);
+      if (state.orders[idx].txid && !state.orders[idx].paid) throw fail(PAID_DELETE);
       state.orders.splice(idx, 1);
       for (const [handle, id] of state.drafts) {
         if (id === orderId) state.drafts.delete(handle);
@@ -227,7 +227,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     ctx_gift_card_open_claim: ({ orderId, host }, { world }) => {
       const s = ctxSignedIn(world);
       const order = s.orders.find((o) => o.id === orderId);
-      if (!order?.paid) throw fail("The redemption link is unavailable.");
+      if (!order?.paid || !order.redeemHost || order.redeemHost !== host) throw fail("The redemption link is unavailable.");
       world.giftClaimOpened = host;
       return null;
     },
@@ -239,8 +239,8 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         (m.values.includes(cents) || (m.min !== null && m.max !== null && cents >= m.min && cents <= m.max));
       if (!m || !valid) throw fail("This gift card value is unavailable.");
       const createdAt = Math.floor(Date.now() / 1000);
-      const order: CtxOrder & { walletId: string; paid: boolean } = {
-        id: `ctx-order-${s.orders.length + 1}`,
+      const order: CtxOrder & { walletId: string; paid: boolean; redeemHost: string | null } = {
+        id: `ctx-order-${s.nextOrderId++}`,
         merchantName: m.name,
         cents,
         status: "unpaid",
@@ -250,6 +250,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         expiresAt: createdAt + 120,
         walletId,
         paid: false,
+        redeemHost: cents === 5000 ? "ctx-link.fixture.invalid" : null,
       };
       s.orders.push(order);
       return order;
@@ -258,7 +259,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const s = ctxState(world);
       const idx = s.orders.findIndex((o) => o.id === orderId && o.walletId === walletId);
       if (idx === -1) throw fail("This CTX order is unavailable.");
-      if (s.orders[idx].txid) throw fail(PAID_DELETE);
+      if (s.orders[idx].txid && !s.orders[idx].paid) throw fail(PAID_DELETE);
       s.orders.splice(idx, 1);
       for (const [handle, id] of s.drafts) {
         if (id === orderId) s.drafts.delete(handle);
@@ -271,7 +272,8 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       if (!order) throw fail("CTX order unavailable.");
       return {
         order, cardNumber: order.paid ? "FIXTURE-CTX-CODE" : null,
-        cardPin: order.paid ? "1234" : null, redeemUrl: null,
+        cardPin: order.paid ? "1234" : null,
+        redeemUrl: order.paid && order.redeemHost ? `https://${order.redeemHost}/claim` : null,
       };
     },
     ctx_gift_card_orders: ({ walletId }, { world }) => ctxSignedIn(world).orders.filter((o) => o.walletId === walletId).slice().reverse(),
@@ -312,7 +314,7 @@ function ctxState(world: World): CtxState {
   }
   let state = ctxStates.get(world);
   if (!state) {
-    state = { account: { kind: "signedOut" }, pendingEmail: null, orders: [], drafts: new Map() };
+    state = { account: { kind: "signedOut" }, pendingEmail: null, orders: [], drafts: new Map(), nextOrderId: 1 };
     ctxStates.set(world, state);
   }
   return state;

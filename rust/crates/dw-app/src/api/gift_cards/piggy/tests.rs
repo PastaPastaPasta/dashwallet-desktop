@@ -497,6 +497,9 @@ fn refreshed_order_must_still_authorize_the_confirmed_payment() {
         order.verify_quote(expected).is_ok()
     };
     assert!(check("Payment pending", Some(INVOICE), &confirmed));
+    assert!(!check("Payment pending", None, &confirmed));
+    assert!(!check("Payment pending", Some(""), &confirmed));
+    assert!(!check("Payment pending", Some("Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T"), &confirmed));
     assert!(!check("Payment pending", Some("XwnLY9Tf7Zsef8gMGL2fhWA9ZmMjt4KPwg"), &confirmed));
     assert!(!check("Paid", Some(INVOICE), &confirmed));
     assert!(!check("Cancelled", Some(INVOICE), &confirmed));
@@ -540,24 +543,76 @@ fn piggy_discount_subtracts_service_fee_in_basis_points() {
 
 const PAID_TXID: &str = "abababababababababababababababababababababababababababababababab";
 
-/// A wallet with gift cards enabled, holding a paid and an unpaid order.
+/// A wallet with gift cards enabled and a signed-in account, holding a
+/// paid and an unpaid order.
 fn paid_and_unpaid_orders(demo: &Demo, session: &Arc<NetworkSession>, wallet: WalletId, piggy: &Piggy) -> Order {
     let state = demo.state();
     let mut ui = crate::settings::read(&state.data_root);
     ui.gift_cards_networks.push("mainnet".into());
     crate::settings::write(&state.data_root, &ui).unwrap();
-    let paid = fixture_order("paid-order", "account", 2);
-    let unpaid = fixture_order("unpaid-order", "account", 1);
+    let account = Account {
+        signup: profile("buyer@example.invalid"),
+        user_id: "buyer".into(),
+        password: Some(Zeroizing::new("fixture-password".into())),
+    };
+    let paid = fixture_order("paid-order", &account.key(), 2);
+    let unpaid = fixture_order("unpaid-order", &account.key(), 1);
     tauri::async_runtime::block_on(async {
         let ctx = context(&state.gift_cards, piggy, session, wallet);
-        ctx.store.write(&[Change::Order(&paid), Change::Order(&unpaid)]).await.unwrap();
+        ctx.store
+            .write(&[
+                Change::Account(&account),
+                Change::Active(Some(account.key())),
+                Change::Order(&paid),
+                Change::Order(&unpaid),
+            ])
+            .await
+            .unwrap();
     });
+    let token = super::super::Token::new(Zeroizing::new("fixture-token".into()), 3600, true);
+    state.gift_cards.keep_token(wallet, account.key(), token);
     dw_engine::test_support::bind_invoice_payment(session, paid.key(), PAID_TXID);
     paid
 }
 
+fn order_status(status: &'static str) -> Mock {
+    get(
+        "GET /dash/v1/orders/paid-order HTTP/1.1",
+        format!(r#"{{"code":200,"data":{{"orderId":"paid-order","status":"{status}"}}}}"#).leak(),
+    )
+}
+
+/// A paid order with no card yet, then one whose broadcast outcome is
+/// unknown (PiggyCards still awaits payment, a txid recorded), stay; once
+/// PiggyCards reports it complete the order can go.
 #[test]
-fn a_piggycards_order_with_a_recorded_payment_cannot_be_deleted() {
+fn a_piggycards_order_with_a_recorded_payment_stays_until_it_is_finished() {
+    let (demo, session, wallet) = wallet_session();
+    let (piggy, server) = mock_piggy(vec![
+        order_status("Paid"),
+        order_status("Payment pending"),
+        order_status("Complete"),
+    ]);
+    paid_and_unpaid_orders(&demo, &session, wallet, &piggy);
+    let state = demo.state();
+    tauri::async_runtime::block_on(async {
+        let ctx = context(&state.gift_cards, &piggy, &session, wallet);
+        for case in ["paid, no card yet", "outcome unknown"] {
+            let err = ctx.delete_order(&state, "paid-order").await.unwrap_err();
+            assert!(err.message.contains("payment was recorded"), "{case}: {}", err.message);
+        }
+        ctx.delete_order(&state, "unpaid-order").await.unwrap();
+        let book = ctx.store.read().await.unwrap();
+        let ids: Vec<_> = book.orders.iter().map(|o| o.view.id.as_str()).collect();
+        assert_eq!(ids, ["paid-order"]);
+        ctx.delete_order(&state, "paid-order").await.unwrap();
+        assert!(ctx.store.read().await.unwrap().orders.is_empty());
+    });
+    server.join().unwrap();
+}
+
+#[test]
+fn a_paid_piggycards_order_stays_when_piggycards_cannot_be_reached() {
     let (demo, session, wallet) = wallet_session();
     let piggy = Piggy::at(Url::parse("http://127.0.0.1:1/dash/v1/").unwrap()).unwrap();
     paid_and_unpaid_orders(&demo, &session, wallet, &piggy);
@@ -566,10 +621,6 @@ fn a_piggycards_order_with_a_recorded_payment_cannot_be_deleted() {
         let ctx = context(&state.gift_cards, &piggy, &session, wallet);
         let err = ctx.delete_order(&state, "paid-order").await.unwrap_err();
         assert!(err.message.contains("payment was recorded"), "{}", err.message);
-        ctx.delete_order(&state, "unpaid-order").await.unwrap();
-        let book = ctx.store.read().await.unwrap();
-        let ids: Vec<_> = book.orders.iter().map(|o| o.view.id.as_str()).collect();
-        assert_eq!(ids, ["paid-order"]);
     });
 }
 

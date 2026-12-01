@@ -530,7 +530,10 @@ function UnifiedGiftCards({
                       {allOrders.map((order) => {
                         const selected = activeOrder?.provider === order.provider && activeOrder.id === order.id;
                         const matched = findMerchantForOrder(order.merchantName, allMerchants);
-                        const expired = !order.hasTxid && order.statusHint !== "complete" && order.statusHint !== "processing" && order.expiresAt === 0;
+                        const expired =
+                          !order.hasTxid &&
+                          (!order.statusHint || order.statusHint === "awaitingPayment") &&
+                          (order.expiresAt === 0 || order.expiresAt * 1000 <= Date.now());
                         return (
                           <li key={order.key}>
                             <button
@@ -562,10 +565,10 @@ function UnifiedGiftCards({
                               <span className="gift-order-row-main">
                                 <span className="gift-order-row-title">{order.merchantName}</span>
                                 <span className="gift-order-row-sub">
-                                  {order.statusHint
-                                    ? `${t(`giftCards.status.${order.statusHint}`)} · `
-                                    : expired
-                                      ? `${t("giftCards.expiredStatus")} · `
+                                  {expired
+                                    ? `${t("giftCards.expiredStatus")} · `
+                                    : order.statusHint
+                                      ? `${t(`giftCards.status.${order.statusHint}`)} · `
                                       : ""}
                                   <span className="mono">{order.id}</span>
                                 </span>

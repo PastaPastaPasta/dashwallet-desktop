@@ -9,6 +9,7 @@ import {
   findMerchantForOrder,
   forgetSignedOutOrders,
   formatDiscountBps,
+  paymentSent,
   fulfillmentProgressPercent,
   merchantMatchKey,
   mergeMerchants,
@@ -250,5 +251,15 @@ describe("signing out of a provider", () => {
 
     expect(forgetSignedOutOrders(client, "w1", { piggy: true, ctx: true }, "ctx")).toBe(false);
     client.clear();
+  });
+});
+
+describe("after a gift card payment's broadcast", () => {
+  it("only a sent payment skips the result sheet; unknown and failed outcomes keep it for retry or recovery", () => {
+    expect(paymentSent({ kind: "sent", txid: "ab".repeat(32), amount: 1, fee: 1 })).toBe(true);
+    expect(
+      paymentSent({ kind: "unknown", text: "Maybe sent", retry: true, txid: "ab".repeat(32), draft: 1, prepared: 2, amount: 1, fee: 1 }),
+    ).toBe(false);
+    expect(paymentSent({ kind: "failed", text: "Not sent" })).toBe(false);
   });
 });

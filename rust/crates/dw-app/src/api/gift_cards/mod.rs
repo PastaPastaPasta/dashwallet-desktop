@@ -57,6 +57,7 @@ pub(crate) struct GiftCards {
     #[cfg(test)]
     pub(super) ctx_test: OnceLock<Result<ctx::Ctx, AppError>>,
     pub(super) ctx_logos: logo::Logos,
+    pub(super) ctx_staging_logos: logo::Logos,
     pub(super) ctx_serial: tokio::sync::Mutex<()>,
     ctx_tokens: Mutex<HashMap<(bool, WalletId, String), CtxToken>>,
     /// Invoice keys of CTX drafts, so a prepare is checked against CTX.
@@ -104,6 +105,7 @@ impl Default for GiftCards {
             #[cfg(test)]
             ctx_test: OnceLock::new(),
             ctx_logos: logo::Logos::new(logo::CTX),
+            ctx_staging_logos: logo::Logos::new(logo::CTX),
             ctx_serial: tokio::sync::Mutex::new(()),
             ctx_tokens: Mutex::new(HashMap::new()),
             ctx_keys: Mutex::new(HashSet::new()),
@@ -207,16 +209,16 @@ impl GiftCards {
         self.ctx_tokens().insert(
             (staging, wallet, email),
             CtxToken {
-                access: Zeroizing::new((*pair.access_token).clone()),
+                access: pair.access_token.clone(),
                 expires: tokio::time::Instant::now() + lifetime,
             },
         );
     }
 
-    pub(super) fn ctx_live_token(&self, staging: bool, wallet: WalletId, email: &str) -> Option<String> {
+    pub(super) fn ctx_live_token(&self, staging: bool, wallet: WalletId, email: &str) -> Option<Zeroizing<String>> {
         let tokens = self.ctx_tokens();
         let token = tokens.get(&(staging, wallet, email.to_owned()))?;
-        (tokio::time::Instant::now() < token.expires).then(|| (*token.access).clone())
+        (tokio::time::Instant::now() < token.expires).then(|| token.access.clone())
     }
 
     pub(super) fn ctx_has_token(&self, staging: bool, wallet: WalletId, email: &str) -> bool {
@@ -652,22 +654,44 @@ impl<'a> Context<'a> {
     async fn delete_order(&self, state: &AppState, order_id: &str) -> Result<(), AppError> {
         let book = self.store.read().await?;
         let key = book.order(order_id)?.key();
-        refuse_if_paid(&self.session, key).await?;
+        refuse_if_paid(&self.session, key, || self.finished(order_id)).await?;
         check_active(state, &self.session)?;
-        if !state.sends.close_idle_invoice_drafts(&key) {
+        let Some(deletion) = state.sends.reserve_invoice_deletion(key) else {
             return Err(fail("Finish or cancel the active payment before deleting this order."));
-        }
+        };
         self.store.write(&[Change::DeleteOrder(key)]).await?;
+        deletion.commit();
         self.cards.forget_quote(&key);
         Ok(())
     }
+
+    /// Whether PiggyCards reports the order complete or cancelled.
+    async fn finished(&self, order_id: &str) -> bool {
+        let Ok((_, access)) = self.order(order_id).await else {
+            return false;
+        };
+        (self.piggy.order(order_id, &access).await).is_ok_and(|data| {
+            matches!(
+                GiftOrderStatus::from(data.status.as_str()),
+                GiftOrderStatus::Complete | GiftOrderStatus::Cancelled
+            )
+        })
+    }
 }
 
-/// An order with a recorded payment stays, whatever its last status read.
-pub(super) async fn refuse_if_paid(session: &NetworkSession, key: [u8; 32]) -> Result<(), AppError> {
-    if session.invoice_payment(key).await?.is_some() {
+/// While a payment is recorded for an order, sent or of unknown outcome,
+/// it stays until its provider reports it finished.
+pub(super) async fn refuse_if_paid<F>(
+    session: &NetworkSession,
+    key: [u8; 32],
+    finished: impl FnOnce() -> F,
+) -> Result<(), AppError>
+where
+    F: std::future::Future<Output = bool>,
+{
+    if session.invoice_payment(key).await?.is_some() && !finished().await {
         return Err(fail(
-            "A payment was recorded for this gift card order, so it cannot be deleted.",
+            "A payment was recorded for this gift card order. Delete it once it is complete or cancelled.",
         ));
     }
     Ok(())
