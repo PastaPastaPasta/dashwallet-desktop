@@ -1,5 +1,9 @@
 // dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
 import type { AppError } from "../api/generated/AppError";
+import type { BitrefillAccount } from "../api/generated/BitrefillAccount";
+import type { BitrefillMerchant } from "../api/generated/BitrefillMerchant";
+import type { BitrefillMerchantDetails } from "../api/generated/BitrefillMerchantDetails";
+import type { BitrefillOrder } from "../api/generated/BitrefillOrder";
 import type { CtxAccount } from "../api/generated/CtxAccount";
 import type { CtxMerchant } from "../api/generated/CtxMerchant";
 import type { CtxOrder } from "../api/generated/CtxOrder";
@@ -18,12 +22,116 @@ const CTX_MERCHANTS: CtxMerchant[] = [
   { id: "ctx-1", name: "Fixture Groceries", values: [], min: 500, max: 25_000, wholeDollarsOnly: false, discountBps: 500, hasLogo: true },
   { id: "ctx-2", name: "Fixture Coffee", values: [1000, 2500, 5000], min: null, max: null, wholeDollarsOnly: false, discountBps: 650, hasLogo: true },
 ];
+const BITREFILL_CATALOG: Record<string, BitrefillMerchant[]> = {
+  US: [
+    { id: "fixture-groceries-usa", name: "Fixture Groceries USA", country: "US", currency: "USD", inStock: true },
+    { id: "steam-usa", name: "Steam USA", country: "US", currency: "USD", inStock: true },
+  ],
+  DE: [
+    { id: "amazon_de-germany", name: "Amazon.de Germany", country: "DE", currency: "EUR", inStock: true },
+    { id: "rewe-germany", name: "REWE Germany", country: "DE", currency: "EUR", inStock: true },
+  ],
+  GB: [
+    { id: "amazon_co_uk-uk", name: "Amazon.co.uk UK", country: "GB", currency: "GBP", inStock: true },
+  ],
+};
+const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
+  "fixture-groceries-usa": {
+    id: "fixture-groceries-usa",
+    name: "Fixture Groceries USA",
+    country: "US",
+    currency: "USD",
+    inStock: true,
+    supportsDash: true,
+    packages: [
+      { packageValue: "10", faceMinor: 1000, paymentMinor: 1050 },
+      { packageValue: "50", faceMinor: 5000, paymentMinor: 5250 },
+    ],
+    minMinor: null,
+    maxMinor: null,
+    stepMinor: null,
+    instructions: "Redeem at Fixture Groceries checkout.",
+  },
+  "steam-usa": {
+    id: "steam-usa",
+    name: "Steam USA",
+    country: "US",
+    currency: "USD",
+    inStock: true,
+    supportsDash: true,
+    packages: [
+      { packageValue: "20", faceMinor: 2000, paymentMinor: 2000 },
+      { packageValue: "50", faceMinor: 5000, paymentMinor: 5000 },
+      { packageValue: "100", faceMinor: 10_000, paymentMinor: 10_000 },
+    ],
+    minMinor: 1500,
+    maxMinor: 25_000,
+    stepMinor: 100,
+    instructions: "Open Steam and select Redeem a Steam Wallet Code.",
+  },
+  "amazon_de-germany": {
+    id: "amazon_de-germany",
+    name: "Amazon.de Germany",
+    country: "DE",
+    currency: "EUR",
+    inStock: true,
+    supportsDash: true,
+    packages: [
+      { packageValue: "10", faceMinor: 1000, paymentMinor: 1050 },
+      { packageValue: "25", faceMinor: 2500, paymentMinor: 2625 },
+      { packageValue: "50", faceMinor: 5000, paymentMinor: 5250 },
+    ],
+    minMinor: null,
+    maxMinor: null,
+    stepMinor: null,
+    instructions: "Go to amazon.de/einloesen and enter your gift card code.",
+  },
+  "rewe-germany": {
+    id: "rewe-germany",
+    name: "REWE Germany",
+    country: "DE",
+    currency: "EUR",
+    inStock: true,
+    supportsDash: true,
+    packages: [
+      { packageValue: "25", faceMinor: 2500, paymentMinor: 2500 },
+      { packageValue: "50", faceMinor: 5000, paymentMinor: 5000 },
+    ],
+    minMinor: null,
+    maxMinor: null,
+    stepMinor: null,
+    instructions: "Show the voucher code at any REWE checkout in Germany.",
+  },
+  "amazon_co_uk-uk": {
+    id: "amazon_co_uk-uk",
+    name: "Amazon.co.uk UK",
+    country: "GB",
+    currency: "GBP",
+    inStock: true,
+    supportsDash: true,
+    packages: [
+      { packageValue: "25", faceMinor: 2500, paymentMinor: 2550 },
+      { packageValue: "50", faceMinor: 5000, paymentMinor: 5100 },
+    ],
+    minMinor: null,
+    maxMinor: null,
+    stepMinor: null,
+    instructions: "Redeem at amazon.co.uk.",
+  },
+};
 const fail = (message: string): AppError => ({ code: "invalid_argument", message, data: null });
 const PAID_DELETE = "A payment was recorded for this gift card order. Delete it once it is complete or cancelled.";
 type Wallet = { account: GiftAccount; accounts: GiftStoredAccount[] };
 type CtxState = { account: CtxAccount; pendingEmail: string | null; orders: (CtxOrder & { walletId: string; paid: boolean; redeemHost: string | null })[]; drafts: Map<number, string>; nextOrderId: number };
+type BitrefillState = {
+  account: BitrefillAccount;
+  orders: (BitrefillOrder & { walletId: string; paid: boolean; instructions: string | null; claimHost: string | null })[];
+  drafts: Map<number, string>;
+  nextOrderId: number;
+};
 const states = new WeakMap<World, { wallets: Map<string, Wallet>; orders: (GiftOrder & { walletId: string; paid: boolean })[]; drafts: Map<number, string>; nextOrderId: number }>();
 const ctxStates = new WeakMap<World, CtxState>();
+const bitrefillStates = new WeakMap<World, BitrefillState>();
 
 function giftCards(world: World) {
   if (world.launch.network.kind !== "mainnet" || !world.settings.ui.giftCardsNetworks.includes("mainnet")) {
@@ -158,11 +266,23 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       return handle;
     },
     draft_broadcast: (args, ctx) => {
-      if (states.get(ctx.world)?.drafts.has(args.draft)) throw fail("This draft belongs to a different payment flow.");
+      if (
+        states.get(ctx.world)?.drafts.has(args.draft)
+        || ctxStates.get(ctx.world)?.drafts.has(args.draft)
+        || bitrefillStates.get(ctx.world)?.drafts.has(args.draft)
+      ) {
+        throw fail("This draft belongs to a different payment flow.");
+      }
       return send.draft_broadcast!(args, ctx);
     },
     draft_create_unsigned: (args, ctx) => {
-      if (states.get(ctx.world)?.drafts.has(args.draft)) throw fail("This draft belongs to a different payment flow.");
+      if (
+        states.get(ctx.world)?.drafts.has(args.draft)
+        || ctxStates.get(ctx.world)?.drafts.has(args.draft)
+        || bitrefillStates.get(ctx.world)?.drafts.has(args.draft)
+      ) {
+        throw fail("This draft belongs to a different payment flow.");
+      }
       return send.draft_create_unsigned!(args, ctx);
     },
     gift_card_broadcast: ({ orderId, draft, prepared }, ctx) => {
@@ -311,7 +431,141 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         throw e;
       }
     },
+    // --- Bitrefill fixture handlers ---
+    bitrefill_gift_card_account: (_args, { world }) => bitrefillState(world).account,
+    bitrefill_gift_card_resume: (_args, { world }) => {
+      const s = bitrefillState(world);
+      if (s.account.kind === "canSignIn") s.account = { kind: "signedIn", guestEmail: s.account.guestEmail };
+      return s.account;
+    },
+    bitrefill_gift_card_sign_in: (_args, { world }) => {
+      const s = bitrefillState(world);
+      s.account = { kind: "signedIn", guestEmail: s.account.guestEmail };
+      return s.account;
+    },
+    bitrefill_gift_card_cancel_sign_in: () => null,
+    bitrefill_gift_card_sign_out: (_args, { world }) => {
+      const s = bitrefillState(world);
+      s.account = { kind: "guest", guestEmail: s.account.guestEmail };
+      return s.account;
+    },
+    bitrefill_gift_card_merchants: ({ country }, { world }) => {
+      bitrefillState(world);
+      return BITREFILL_CATALOG[country.toUpperCase()] ?? [];
+    },
+    bitrefill_gift_card_logo: ({ merchantId }, { world }) => {
+      bitrefillState(world);
+      return BITREFILL_DETAILS[merchantId] ? LOGO : null;
+    },
+    bitrefill_gift_card_merchant: ({ merchantId }, { world }) => {
+      bitrefillState(world);
+      const d = BITREFILL_DETAILS[merchantId];
+      if (!d) throw fail("Bitrefill merchant unavailable.");
+      return d;
+    },
+    bitrefill_gift_card_purchase: ({ walletId, purchase }, { world }) => {
+      const s = bitrefillState(world);
+      const d = BITREFILL_DETAILS[purchase.merchantId];
+      if (!d) throw fail("Bitrefill merchant unavailable.");
+      if (s.account.kind !== "signedIn") {
+        const em = purchase.email?.trim() ?? "";
+        if (!em.includes("@")) throw fail("Enter a valid email address for your receipt.");
+        s.account = { ...s.account, guestEmail: em };
+      }
+      const createdAt = Math.floor(Date.now() / 1000);
+      const order: BitrefillOrder & { walletId: string; paid: boolean; instructions: string | null; claimHost: string | null } = {
+        id: `br-order-${s.nextOrderId++}`,
+        merchantId: d.id,
+        merchantName: purchase.merchantName,
+        currency: purchase.currency,
+        faceMinor: purchase.faceMinor,
+        paymentMinor: purchase.paymentMinor,
+        status: "unpaid",
+        invoice: { address: ADDRESS, duffs: 12_345_678 },
+        txid: null,
+        createdAt,
+        expiresAt: createdAt + 900,
+        walletId,
+        paid: false,
+        instructions: d.instructions,
+        claimHost: "bitrefill.com",
+      };
+      s.orders.push(order);
+      return order;
+    },
+    bitrefill_gift_card_orders: ({ walletId }, { world }) =>
+      bitrefillState(world).orders.filter((o) => o.walletId === walletId).slice().reverse(),
+    bitrefill_gift_card_details: ({ orderId }, { world }) => {
+      const s = bitrefillState(world);
+      const order = s.orders.find((o) => o.id === orderId);
+      if (!order) throw fail("Bitrefill order unavailable.");
+      return {
+        order,
+        cards: order.paid
+          ? [{ code: "FIXTURE-BITREFILL-CODE", pin: "4321", claimHost: order.claimHost, instructions: order.instructions }]
+          : [],
+      };
+    },
+    bitrefill_gift_card_delete_order: ({ walletId, orderId }, { world }) => {
+      const s = bitrefillState(world);
+      const idx = s.orders.findIndex((o) => o.id === orderId && o.walletId === walletId);
+      if (idx === -1) throw fail("This Bitrefill order is unavailable.");
+      s.orders.splice(idx, 1);
+      for (const [handle, id] of s.drafts) {
+        if (id === orderId) s.drafts.delete(handle);
+      }
+      return null;
+    },
+    bitrefill_gift_card_open_claim: ({ orderId, host }, { world }) => {
+      const s = bitrefillState(world);
+      const order = s.orders.find((o) => o.id === orderId);
+      if (!order?.paid || order.claimHost !== host) throw fail("The redemption link is unavailable.");
+      world.giftClaimOpened = host;
+      return null;
+    },
+    bitrefill_gift_card_draft: ({ walletId, orderId }, ctx) => {
+      const s = bitrefillState(ctx.world);
+      const order = s.orders.find((o) => o.id === orderId && o.walletId === walletId);
+      if (!order || !order.invoice || order.txid) throw fail("The Bitrefill invoice is unavailable.");
+      const handle = send.new_tx_draft!({ walletId }, ctx);
+      s.drafts.set(handle, orderId);
+      return handle;
+    },
+    bitrefill_gift_card_broadcast: ({ orderId, draft, prepared }, ctx) => {
+      const { world } = ctx;
+      const tx = world.send.prepared[prepared];
+      const s = bitrefillState(world);
+      const order = s.orders.find((o) => o.id === orderId);
+      const invoice = order?.invoice;
+      const recipients = tx?.summary.outputs.filter((o) => !o.isChange);
+      if (!order || !invoice || !tx || s.drafts.get(draft) !== orderId || tx.draft !== draft || recipients?.length !== 1 ||
+        recipients[0].address !== invoice.address || recipients[0].amount !== invoice.duffs) {
+        throw fail("The payment differs from the Bitrefill invoice.");
+      }
+      order.txid = tx.summary.txid;
+      try {
+        const result = send.draft_broadcast!({ draft, prepared }, ctx);
+        order.paid = true;
+        order.status = "complete";
+        return result;
+      } catch (e) {
+        if (!tx.handedOver) order.txid = null;
+        throw e;
+      }
+    },
   };
+}
+
+function bitrefillState(world: World): BitrefillState {
+  if (world.launch.network.kind !== "mainnet" || !world.settings.ui.bitrefillGiftCardsNetworks.includes("mainnet")) {
+    throw fail("Enable experimental Bitrefill gift cards on mainnet first.");
+  }
+  let state = bitrefillStates.get(world);
+  if (!state) {
+    state = { account: { kind: "guest", guestEmail: null }, orders: [], drafts: new Map(), nextOrderId: 1 };
+    bitrefillStates.set(world, state);
+  }
+  return state;
 }
 
 function ctxState(world: World): CtxState {

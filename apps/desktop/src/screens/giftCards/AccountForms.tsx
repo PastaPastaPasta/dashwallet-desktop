@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { isAppError } from "../../api/backend";
+import type { BitrefillAccount } from "../../api/generated/BitrefillAccount";
 import type { CtxAccount } from "../../api/generated/CtxAccount";
 import type { GiftAccount } from "../../api/generated/GiftAccount";
 import type { GiftStoredAccount } from "../../api/generated/GiftStoredAccount";
@@ -342,6 +343,118 @@ export function CtxAccountPanel({
             </div>
           </div>
         </form>
+      )}
+    </div>
+  );
+}
+
+export function BitrefillAccountPanel({
+  walletId,
+  status,
+  compact = false,
+  onSignedIn,
+}: {
+  walletId: string;
+  status: BitrefillAccount;
+  compact?: boolean;
+  onSignedIn?: () => void;
+}) {
+  const t = useT();
+  const b = useBackend();
+  const client = useQueryClient();
+  const accountKey = ["bitrefillGiftCards", walletId, "account"] as const;
+  const [signingIn, setSigningIn] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const working = useRef(false);
+
+  const startSignIn = async () => {
+    if (working.current) return;
+    working.current = true;
+    setSigningIn(true);
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await b.bitrefillGiftCardSignIn(walletId);
+      signedOutProviders.delete(`${walletId}:bitrefill`);
+      client.setQueryData(accountKey, next);
+      void client.invalidateQueries({ queryKey: ["bitrefillGiftCards", walletId] });
+      if (next.kind === "signedIn") onSignedIn?.();
+    } catch (e) {
+      setError(problem(e, t("giftCards.bitrefill.providerError")));
+      void client.invalidateQueries({ queryKey: accountKey });
+    } finally {
+      working.current = false;
+      setSigningIn(false);
+      setBusy(false);
+    }
+  };
+
+  const cancelSignIn = () => {
+    void b.bitrefillGiftCardCancelSignIn(walletId).catch(() => undefined);
+  };
+
+  const signOut = async () => {
+    if (working.current) return;
+    working.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await b.bitrefillGiftCardSignOut(walletId);
+      signedOutProviders.add(`${walletId}:bitrefill`);
+      client.setQueryData(accountKey, next);
+      void client.invalidateQueries({ queryKey: ["bitrefillGiftCards", walletId] });
+    } catch (e) {
+      setError(problem(e, t("giftCards.bitrefill.providerError")));
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  };
+
+  const wrapperClass = compact ? "gift-inline-auth" : "card-l1 gift-panel";
+
+  return (
+    <div className={wrapperClass} data-testid="bitrefill-account-panel">
+      {error && <p className="form-problem" role="alert">{error}</p>}
+      {status.kind === "signedIn" ? (
+        <div className="gift-account-head">
+          <div>
+            <h3>{t("giftCards.bitrefillName")}</h3>
+            <p className="field-hint">{t("giftCards.bitrefill.signedIn")}</p>
+          </div>
+          <DashButton variant="tintedGray" size="small" disabled={busy} onClick={() => void signOut()} data-testid="bitrefill-sign-out">
+            {t("giftCards.bitrefill.signOut")}
+          </DashButton>
+        </div>
+      ) : signingIn ? (
+        <div className="gift-panel" style={{ padding: 0 }}>
+          <h3>{t("giftCards.bitrefillName")}</h3>
+          <p className="field-hint" role="status">{t("giftCards.bitrefill.signingIn")}</p>
+          <div className="gift-actions">
+            <DashButton variant="tintedGray" size="small" onClick={cancelSignIn} data-testid="bitrefill-cancel-sign-in">
+              {t("giftCards.bitrefill.cancelSignIn")}
+            </DashButton>
+          </div>
+        </div>
+      ) : (
+        <div className="gift-panel" style={{ padding: 0 }}>
+          <div className="gift-account-head">
+            <div>
+              <h3>{t("giftCards.bitrefillName")}</h3>
+              <p className="field-hint">
+                {status.kind === "canSignIn"
+                  ? t("giftCards.bitrefill.canSignInHint")
+                  : t("giftCards.bitrefill.guestHint")}
+              </p>
+            </div>
+          </div>
+          <div className="gift-actions">
+            <DashButton variant="filledBlue" disabled={busy} onClick={() => void startSignIn()} data-testid="bitrefill-sign-in">
+              {t("giftCards.bitrefill.signIn")}
+            </DashButton>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -1,0 +1,1934 @@
+//! Bitrefill gift card client over OAuth 2.1 (PKCE + client_credentials) and
+//! Bitrefill's stateless eCommerce MCP endpoint (`POST /mcp`).
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use dashcore::hashes::sha256;
+use reqwest::{Client, StatusCode, Url, header};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use tokio::sync::watch;
+use zeroize::Zeroizing;
+
+use super::{BitrefillMerchant, BitrefillMerchantDetails, BitrefillPackage, fail, logo};
+use crate::error::AppError;
+
+const PRODUCTION: &str = "https://api.bitrefill.com/";
+const MCP_RESOURCE: &str = "https://api.bitrefill.com/mcp";
+const OAUTH_ISSUER: &str = "https://api.bitrefill.com/oauth/mcp";
+const USER_AGENT: &str = concat!("DashPayDesktop/", env!("CARGO_PKG_VERSION"));
+const MAX_RESPONSE: usize = 8 * 1024 * 1024;
+const MAX_ERROR_RESPONSE: usize = 64 * 1024;
+const MAX_ERROR_LEN: usize = 160;
+const MAX_SEARCH_PAGES: usize = 3;
+const SEARCH_PER_PAGE: usize = 250;
+const MAX_TOON_DEPTH: usize = 32;
+const CALLBACK_MAX_REQ_BYTES: usize = 8 * 1024;
+
+const PRICING_CURRENCIES: &[&str] = &["USD", "EUR", "GBP", "AUD", "CAD", "INR", "BRL"];
+
+/// Distinguishes 401 unauthorized so callers can refresh tokens once and retry.
+#[derive(Debug)]
+pub(in crate::api) enum ApiError {
+    Unauthorized,
+    App(AppError),
+}
+
+/// Distinguishes permanent OAuth token rejections (400/401) from transient
+/// network / 429 / 5xx failures so refresh tokens are not wiped on outages.
+#[derive(Debug)]
+pub(in crate::api) enum TokenError {
+    Rejected(AppError),
+    Transient(AppError),
+}
+
+impl TokenError {
+    pub fn into_app(self) -> AppError {
+        match self {
+            Self::Rejected(e) | Self::Transient(e) => e,
+        }
+    }
+}
+
+impl From<AppError> for ApiError {
+    fn from(err: AppError) -> Self {
+        Self::App(err)
+    }
+}
+
+impl ApiError {
+    pub fn into_app(self) -> AppError {
+        match self {
+            Self::Unauthorized => fail("Your Bitrefill session expired. Sign in again."),
+            Self::App(e) => e,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(in crate::api) struct OAuthToken {
+    pub access_token: Zeroizing<String>,
+    pub refresh_token: Option<Zeroizing<String>>,
+    pub expires_in: u64,
+}
+
+#[derive(Clone)]
+pub(in crate::api) struct PkceFlow {
+    pub verifier: Zeroizing<String>,
+    pub challenge: String,
+    pub state: String,
+}
+
+impl PkceFlow {
+    pub fn generate() -> Result<Self, AppError> {
+        let mut verifier_bytes = [0u8; 32];
+        let mut state_bytes = [0u8; 16];
+        getrandom::getrandom(&mut verifier_bytes)
+            .map_err(|_| fail("Could not generate sign-in credentials."))?;
+        getrandom::getrandom(&mut state_bytes)
+            .map_err(|_| fail("Could not generate sign-in credentials."))?;
+        let verifier = Zeroizing::new(URL_SAFE_NO_PAD.encode(verifier_bytes));
+        let digest = sha256::Hash::hash(verifier.as_bytes());
+        let challenge = URL_SAFE_NO_PAD.encode(digest.as_byte_array());
+        let state = hex::encode(state_bytes);
+        Ok(Self {
+            verifier,
+            challenge,
+            state,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(in crate::api) struct BuyResponse {
+    pub invoice_id: String,
+    pub invoice_access_token: Option<Zeroizing<String>>,
+    pub expiration_minutes: u64,
+    pub payment_uri: String,
+    pub payment_link: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(in crate::api) struct InvoiceOrderCard {
+    pub order_id: String,
+    pub status: String,
+    pub code: Option<String>,
+    pub pin: Option<String>,
+    pub claim_link: Option<String>,
+    pub instructions: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub(in crate::api) struct InvoiceStatusData {
+    pub status: String,
+    pub payment_uri: Option<String>,
+    pub merchant_name: Option<String>,
+    pub currency: Option<String>,
+    pub face_minor: Option<u32>,
+    pub cards: Vec<InvoiceOrderCard>,
+}
+
+#[derive(Debug, Clone)]
+pub(in crate::api) struct InvoiceSummary {
+    pub invoice_id: String,
+    pub status: String,
+    pub created_at: u64,
+    pub merchant_name: String,
+    pub currency: String,
+    pub face_minor: u32,
+}
+
+pub(in crate::api) struct Bitrefill {
+    client: Client,
+    base: Url,
+    affiliate_code: Option<String>,
+}
+
+impl Bitrefill {
+    pub fn new() -> Result<Self, AppError> {
+        let base = Url::parse(PRODUCTION).expect("fixed Bitrefill URL");
+        Self::at(base)
+    }
+
+    pub(super) fn at(base: Url) -> Result<Self, AppError> {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let client = Client::builder()
+            .user_agent(USER_AGENT)
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|_| fail("Could not start the Bitrefill connection."))?;
+        let affiliate_code = option_env!("DW_BITREFILL_REF")
+            .map(str::trim)
+            .filter(|c| (6..=16).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_alphanumeric()))
+            .map(str::to_owned);
+        Ok(Self {
+            client,
+            base,
+            affiliate_code,
+        })
+    }
+
+    pub fn client(&self) -> &Client {
+        &self.client
+    }
+
+    pub fn oauth_issuer(&self) -> String {
+        if self.base.as_str() == PRODUCTION {
+            OAUTH_ISSUER.to_owned()
+        } else {
+            self.endpoint(&["oauth", "mcp"])
+                .map(|u| u.as_str().trim_end_matches('/').to_owned())
+                .unwrap_or_else(|_| OAUTH_ISSUER.to_owned())
+        }
+    }
+
+    fn resource_url(&self) -> String {
+        if self.base.as_str() == PRODUCTION {
+            MCP_RESOURCE.to_owned()
+        } else {
+            self.endpoint(&["mcp"])
+                .map(|u| u.as_str().to_owned())
+                .unwrap_or_else(|_| MCP_RESOURCE.to_owned())
+        }
+    }
+
+    fn endpoint(&self, segments: &[&str]) -> Result<Url, AppError> {
+        let mut url = self.base.clone();
+        url.path_segments_mut()
+            .map_err(|_| fail("Bitrefill endpoint configuration is invalid."))?
+            .pop_if_empty()
+            .extend(segments);
+        Ok(url)
+    }
+
+    pub fn authorize_url(
+        &self,
+        client_id: &str,
+        redirect_uri: &str,
+        pkce: &PkceFlow,
+    ) -> Result<Url, AppError> {
+        let mut url = self.endpoint(&["oauth", "mcp", "authorize"])?;
+        url.query_pairs_mut()
+            .append_pair("response_type", "code")
+            .append_pair("client_id", client_id)
+            .append_pair("redirect_uri", redirect_uri)
+            .append_pair("scope", "mcp")
+            .append_pair("resource", &self.resource_url())
+            .append_pair("code_challenge", &pkce.challenge)
+            .append_pair("code_challenge_method", "S256")
+            .append_pair("state", &pkce.state);
+        Ok(url)
+    }
+
+    /// Dynamic Client Registration (RFC 7591) for a native loopback public client.
+    pub async fn register_client(&self, redirect_uri: &str) -> Result<String, AppError> {
+        let url = self.endpoint(&["oauth", "mcp", "register"])?;
+        let body = json!({
+            "client_name": "DashPay Desktop",
+            "redirect_uris": [redirect_uri],
+            "grant_types": ["client_credentials", "authorization_code", "refresh_token"],
+            "response_types": ["code"],
+            "token_endpoint_auth_method": "none",
+        });
+        let resp = self
+            .client
+            .post(url)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|_| fail("Could not reach Bitrefill."))?;
+        let value = read_json_response(resp).await.map_err(ApiError::into_app)?;
+        value
+            .get("client_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.len() <= 256)
+            .map(str::to_owned)
+            .ok_or_else(|| fail("Bitrefill did not return a client identifier."))
+    }
+
+    pub async fn mint_guest_token(&self, client_id: &str) -> Result<OAuthToken, AppError> {
+        self.post_token(&[
+            ("grant_type", "client_credentials"),
+            ("client_id", client_id),
+            ("scope", "mcp"),
+            ("resource", &self.resource_url()),
+        ])
+        .await
+        .map_err(TokenError::into_app)
+    }
+
+    pub async fn exchange_code(
+        &self,
+        client_id: &str,
+        code: &str,
+        verifier: &str,
+        redirect_uri: &str,
+    ) -> Result<OAuthToken, AppError> {
+        self.post_token(&[
+            ("grant_type", "authorization_code"),
+            ("client_id", client_id),
+            ("code", code),
+            ("code_verifier", verifier),
+            ("redirect_uri", redirect_uri),
+            ("resource", &self.resource_url()),
+        ])
+        .await
+        .map_err(TokenError::into_app)
+    }
+
+    pub async fn refresh_token(
+        &self,
+        client_id: &str,
+        refresh: &str,
+    ) -> Result<OAuthToken, TokenError> {
+        self.post_token(&[
+            ("grant_type", "refresh_token"),
+            ("client_id", client_id),
+            ("refresh_token", refresh),
+            ("resource", &self.resource_url()),
+        ])
+        .await
+    }
+
+    pub async fn revoke_token(
+        &self,
+        client_id: &str,
+        token: &str,
+        hint: &str,
+    ) -> Result<(), AppError> {
+        let url = self.endpoint(&["oauth", "mcp", "revoke"])?;
+        let form = encode_form(&[
+            ("token", token),
+            ("token_type_hint", hint),
+            ("client_id", client_id),
+        ]);
+        let resp = self
+            .client
+            .post(url)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(form)
+            .send()
+            .await
+            .map_err(|_| fail("Could not reach Bitrefill."))?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Err(fail("Could not sign out of Bitrefill."))
+        }
+    }
+
+    async fn post_token(&self, pairs: &[(&str, &str)]) -> Result<OAuthToken, TokenError> {
+        let url = self
+            .endpoint(&["oauth", "mcp", "token"])
+            .map_err(TokenError::Transient)?;
+        let form = encode_form(pairs);
+        let resp = self
+            .client
+            .post(url)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(form)
+            .send()
+            .await
+            .map_err(|_| TokenError::Transient(fail("Could not reach Bitrefill.")))?;
+        let status = resp.status();
+        let bytes = read_bounded(
+            resp,
+            if status.is_success() {
+                MAX_RESPONSE
+            } else {
+                MAX_ERROR_RESPONSE
+            },
+        )
+        .await
+        .map_err(|e| TokenError::Transient(e.into_app()))?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| TokenError::Transient(fail("Bitrefill returned an unreadable response.")))?;
+        if !status.is_success() {
+            let err = provider_http_error(status, &text);
+            return if matches!(
+                status,
+                StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+            ) {
+                Err(TokenError::Rejected(err))
+            } else {
+                Err(TokenError::Transient(err))
+            };
+        }
+        let value: Value = serde_json::from_str(&text).map_err(|_| {
+            TokenError::Transient(fail("Bitrefill returned an unreadable JSON response."))
+        })?;
+        let access = value
+            .get("access_token")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| TokenError::Transient(fail("Bitrefill did not return an access token.")))?;
+        let refresh = value
+            .get("refresh_token")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(|s| Zeroizing::new(s.to_owned()));
+        let expires_in = value
+            .get("expires_in")
+            .and_then(Value::as_u64)
+            .unwrap_or(21_600);
+        Ok(OAuthToken {
+            access_token: Zeroizing::new(access.to_owned()),
+            refresh_token: refresh,
+            expires_in,
+        })
+    }
+
+    async fn call_tool(
+        &self,
+        token: &str,
+        name: &str,
+        arguments: Value,
+    ) -> Result<Value, ApiError> {
+        let mut url = self.endpoint(&["mcp"])?;
+        if let Some(code) = &self.affiliate_code {
+            url.query_pairs_mut().append_pair("ref", code);
+        }
+        let rpc = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": name,
+                "arguments": arguments,
+            }
+        });
+        let resp = self
+            .client
+            .post(url)
+            .bearer_auth(token)
+            .header(header::ACCEPT, "application/json, text/event-stream")
+            .json(&rpc)
+            .send()
+            .await
+            .map_err(|_| ApiError::App(fail("Could not reach Bitrefill.")))?;
+        let text = read_text_response(resp).await?;
+
+        let rpc_val = parse_mcp_envelope(&text)?;
+        if let Some(err) = rpc_val.get("error") {
+            let msg = err
+                .get("message")
+                .and_then(Value::as_str)
+                .map(sanitize_msg)
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "Bitrefill rejected the request.".to_owned());
+            return Err(ApiError::App(AppError::invalid_argument(msg)));
+        }
+        let result = rpc_val
+            .get("result")
+            .ok_or_else(|| ApiError::App(fail("Bitrefill returned an unexpected response.")))?;
+        let is_error = result
+            .get("isError")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let content_text = result
+            .get("content")
+            .and_then(Value::as_array)
+            .and_then(|arr| arr.first())
+            .and_then(|item| item.get("text"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+
+        if is_error {
+            return Err(ApiError::App(parse_tool_error(content_text)));
+        }
+        toon::parse(content_text)
+            .map_err(|_| ApiError::App(fail("Bitrefill returned an unreadable catalog response.")))
+    }
+
+    pub async fn search_gift_cards(
+        &self,
+        token: &str,
+        country: &str,
+    ) -> Result<Vec<(BitrefillMerchant, Option<Url>)>, ApiError> {
+        let mut all = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for page in 1..=MAX_SEARCH_PAGES {
+            let val = self
+                .call_tool(
+                    token,
+                    "search-products",
+                    json!({
+                        "query": "*",
+                        "intent": "browse gift cards",
+                        "country": country,
+                        "product_type": "giftcard",
+                        "in_stock": true,
+                        "page": page,
+                        "per_page": SEARCH_PER_PAGE,
+                    }),
+                )
+                .await?;
+            let products = val
+                .get("products")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let count = products.len();
+            for p in products {
+                if let Some((m, logo)) = parse_search_product(&p, country)
+                    && seen.insert(m.id.clone())
+                {
+                    all.push((m, logo));
+                }
+            }
+            let total = val.get("found").and_then(Value::as_u64).unwrap_or(0) as usize;
+            if count < SEARCH_PER_PAGE || (total > 0 && page * SEARCH_PER_PAGE >= total) {
+                break;
+            }
+        }
+        Ok(all)
+    }
+
+    pub async fn product_details(
+        &self,
+        token: &str,
+        product_id: &str,
+        currency: &str,
+    ) -> Result<BitrefillMerchantDetails, ApiError> {
+        let req_currency = pricing_currency(currency);
+        let val = self
+            .call_tool(
+                token,
+                "get-product-details",
+                json!({
+                    "product_id": product_id,
+                    "currency": req_currency,
+                    "language": "en",
+                }),
+            )
+            .await?;
+        parse_product_details(&val, product_id).map_err(ApiError::App)
+    }
+
+    pub async fn buy_product(
+        &self,
+        token: &str,
+        product_id: &str,
+        package_value: &str,
+        guest_email: Option<&str>,
+        network: dashcore::Network,
+    ) -> Result<BuyResponse, ApiError> {
+        let mut args = Map::new();
+        args.insert(
+            "cart_items".to_owned(),
+            json!([{ "product_id": product_id, "package_value": package_value }]),
+        );
+        args.insert("payment_method".to_owned(), Value::String("dash".to_owned()));
+        args.insert("return_payment_link".to_owned(), Value::Bool(false));
+        if let Some(email) = guest_email {
+            args.insert("email".to_owned(), Value::String(email.to_owned()));
+        }
+        let val = self
+            .call_tool(token, "buy-products", Value::Object(args))
+            .await?;
+        parse_buy_response(&val, network).map_err(ApiError::App)
+    }
+
+    pub async fn invoice_status(
+        &self,
+        token: &str,
+        invoice_id: &str,
+        access_token: Option<&str>,
+        network: dashcore::Network,
+    ) -> Result<InvoiceStatusData, ApiError> {
+        let mut args = Map::new();
+        args.insert("invoice_id".to_owned(), Value::String(invoice_id.to_owned()));
+        if let Some(tok) = access_token {
+            args.insert(
+                "invoice_access_token".to_owned(),
+                Value::String(tok.to_owned()),
+            );
+        }
+        let val = self
+            .call_tool(token, "get-invoice-by-id", Value::Object(args))
+            .await?;
+        parse_invoice_status(&val, network).map_err(ApiError::App)
+    }
+
+    pub async fn list_invoices(
+        &self,
+        token: &str,
+        limit: u32,
+    ) -> Result<Vec<InvoiceSummary>, ApiError> {
+        let val = self
+            .call_tool(
+                token,
+                "list-invoices",
+                json!({ "limit": limit.clamp(1, 50), "include_orders": true }),
+            )
+            .await?;
+        Ok(parse_invoice_list(&val))
+    }
+}
+
+/// Waits on a loopback TCP listener for the OAuth 2.1 authorization callback.
+pub(super) async fn await_loopback_callback(
+    listener: TcpListener,
+    expected_state: &str,
+    expected_issuer: &str,
+    mut cancel_rx: watch::Receiver<bool>,
+    timeout: Duration,
+) -> Result<String, AppError> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let accept = tokio::select! {
+            _ = tokio::time::sleep_until(deadline) => {
+                return Err(fail("Bitrefill sign-in timed out. Try again."));
+            }
+            changed = cancel_rx.changed() => {
+                if changed.is_err() || *cancel_rx.borrow() {
+                    return Err(fail("Bitrefill sign-in was cancelled."));
+                }
+                continue;
+            }
+            res = listener.accept() => res.map_err(|_| fail("Could not receive Bitrefill sign-in response."))?,
+        };
+        let (mut stream, _) = accept;
+        let mut buf = vec![0u8; CALLBACK_MAX_REQ_BYTES];
+        let n = match tokio::time::timeout(Duration::from_secs(5), stream.read(&mut buf)).await {
+            Ok(Ok(n)) if n > 0 => n,
+            _ => continue,
+        };
+        let req = String::from_utf8_lossy(&buf[..n]);
+        let target = req
+            .lines()
+            .next()
+            .and_then(|line| {
+                let mut parts = line.split_whitespace();
+                let method = parts.next()?;
+                let path = parts.next()?;
+                (method == "GET").then_some(path)
+            })
+            .unwrap_or("/");
+        if target != "/callback" && !target.starts_with("/callback?") {
+            let _ = stream
+                .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+            continue;
+        }
+        let parsed = Url::parse(&format!("http://127.0.0.1{target}"))
+            .map_err(|_| fail("Bitrefill returned an invalid sign-in redirect."))?;
+        let params: HashMap<String, String> = parsed.query_pairs().into_owned().collect();
+
+        let state = params.get("state").map(String::as_str).unwrap_or("");
+        if state != expected_state {
+            let html = callback_html(
+                "Sign-in mismatch",
+                "This sign-in link did not match DashPay Desktop. You can close this tab.",
+            );
+            let _ = write_html(&mut stream, "400 Bad Request", &html).await;
+            continue;
+        }
+
+        if let Some(err) = params.get("error") {
+            let html = callback_html(
+                "Sign-in cancelled",
+                "Bitrefill sign-in was not completed. You can close this tab and return to DashPay Desktop.",
+            );
+            let _ = write_html(&mut stream, "200 OK", &html).await;
+            let msg = if err == "access_denied" {
+                "Bitrefill sign-in was cancelled."
+            } else {
+                "Bitrefill could not complete sign-in."
+            };
+            return Err(fail(msg));
+        }
+        if let Some(iss) = params.get("iss")
+            && iss.trim_end_matches('/') != expected_issuer.trim_end_matches('/')
+        {
+            let html = callback_html(
+                "Sign-in rejected",
+                "Unexpected issuer in sign-in callback. You can close this tab.",
+            );
+            let _ = write_html(&mut stream, "400 Bad Request", &html).await;
+            return Err(fail("Bitrefill returned an unexpected sign-in issuer."));
+        }
+        let Some(code) = params
+            .get("code")
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty() && s.len() <= 2048)
+        else {
+            let html = callback_html(
+                "Sign-in incomplete",
+                "Bitrefill did not return an authorization code. You can close this tab.",
+            );
+            let _ = write_html(&mut stream, "400 Bad Request", &html).await;
+            return Err(fail("Bitrefill did not return an authorization code."));
+        };
+
+        let html = callback_html(
+            "Signed in to DashPay Desktop",
+            "Bitrefill is now connected. You can close this tab and return to DashPay Desktop.",
+        );
+        let _ = write_html(&mut stream, "200 OK", &html).await;
+        return Ok(code.to_owned());
+    }
+}
+
+fn callback_html(title: &str, body: &str) -> String {
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>{title}</title>\
+         <style>body{{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;\
+         max-width:460px;margin:14vh auto;padding:24px;color:#111;text-align:center}}\
+         h1{{font-size:20px;margin:0 0 12px}}p{{color:#444;line-height:1.5}}</style></head>\
+         <body><h1>{title}</h1><p>{body}</p></body></html>"
+    )
+}
+
+async fn write_html(stream: &mut tokio::net::TcpStream, status: &str, html: &str) -> std::io::Result<()> {
+    let resp = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\n\
+         Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\n\
+         Cache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
+        html.len()
+    );
+    stream.write_all(resp.as_bytes()).await?;
+    stream.shutdown().await
+}
+
+pub(super) fn logo_url_for_slug(slug: &str) -> Option<Url> {
+    if slug.is_empty()
+        || slug.len() > 128
+        || !slug
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return None;
+    }
+    logo::BITREFILL.parse(&format!(
+        "https://cdn.bitrefill.com/primg/w250h100i1/{slug}.png"
+    ))
+}
+
+fn pricing_currency(currency: &str) -> &'static str {
+    let up = currency.trim().to_ascii_uppercase();
+    PRICING_CURRENCIES
+        .iter()
+        .copied()
+        .find(|c| *c == up)
+        .unwrap_or("USD")
+}
+
+fn encode_form(pairs: &[(&str, &str)]) -> String {
+    let mut url = Url::parse("https://placeholder.invalid/").expect("fixed url");
+    {
+        let mut q = url.query_pairs_mut();
+        for (k, v) in pairs {
+            q.append_pair(k, v);
+        }
+    }
+    url.query().unwrap_or("").to_owned()
+}
+
+async fn read_bounded(mut resp: reqwest::Response, max: usize) -> Result<Vec<u8>, ApiError> {
+    if resp.content_length().is_some_and(|n| n > max as u64) {
+        return Err(ApiError::App(fail("Bitrefill returned an oversized response.")));
+    }
+    let mut out = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|_| ApiError::App(fail("Lost connection to Bitrefill.")))?
+    {
+        if out.len().saturating_add(chunk.len()) > max {
+            return Err(ApiError::App(fail("Bitrefill returned an oversized response.")));
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
+async fn read_text_response(resp: reqwest::Response) -> Result<String, ApiError> {
+    let status = resp.status();
+    if status == StatusCode::UNAUTHORIZED {
+        return Err(ApiError::Unauthorized);
+    }
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        return Err(ApiError::App(fail(
+            "Bitrefill is busy right now. Wait a moment and try again.",
+        )));
+    }
+    let bytes = read_bounded(
+        resp,
+        if status.is_success() {
+            MAX_RESPONSE
+        } else {
+            MAX_ERROR_RESPONSE
+        },
+    )
+    .await?;
+    let text = String::from_utf8(bytes)
+        .map_err(|_| ApiError::App(fail("Bitrefill returned an unreadable response.")))?;
+    if !status.is_success() {
+        return Err(ApiError::App(provider_http_error(status, &text)));
+    }
+    Ok(text)
+}
+
+async fn read_json_response(resp: reqwest::Response) -> Result<Value, ApiError> {
+    let text = read_text_response(resp).await?;
+    serde_json::from_str(&text)
+        .map_err(|_| ApiError::App(fail("Bitrefill returned an unreadable JSON response.")))
+}
+
+fn provider_http_error(status: StatusCode, body: &str) -> AppError {
+    if let Ok(v) = serde_json::from_str::<Value>(body) {
+        for key in ["error_description", "message", "error"] {
+            if let Some(msg) = v.get(key).and_then(Value::as_str) {
+                let clean = sanitize_msg(msg);
+                if !clean.is_empty() {
+                    return AppError::invalid_argument(format!("Bitrefill: {clean}"));
+                }
+            }
+        }
+    }
+    AppError::invalid_argument(format!("Bitrefill request failed (HTTP {}).", status.as_u16()))
+}
+
+fn parse_tool_error(text: &str) -> AppError {
+    if let Ok(v) = serde_json::from_str::<Value>(text) {
+        let status = v
+            .get("details")
+            .and_then(|d| d.get("status"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        match status {
+            "purchase_limit_reached" => {
+                return fail(
+                    "Bitrefill guest purchase limit reached. Sign in with your Bitrefill account for higher limits.",
+                );
+            }
+            "verification_required" | "access_denied" => {
+                return fail(
+                    "Bitrefill requires account verification on bitrefill.com to complete this order.",
+                );
+            }
+            "product_not_available" => {
+                return fail("This Bitrefill gift card is currently out of stock.");
+            }
+            "payment_method_not_accepted" => {
+                return fail("Dash payment is currently unavailable for this Bitrefill card.");
+            }
+            _ => {}
+        }
+        if let Some(msg) = v.get("error").and_then(Value::as_str) {
+            let clean = sanitize_msg(msg);
+            if !clean.is_empty() {
+                return AppError::invalid_argument(clean);
+            }
+        }
+    }
+    let clean = sanitize_msg(text);
+    if clean.is_empty() {
+        fail("Bitrefill could not complete this request.")
+    } else {
+        AppError::invalid_argument(clean)
+    }
+}
+
+fn sanitize_msg(raw: &str) -> String {
+    let single: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let trimmed = single.split_whitespace().collect::<Vec<_>>().join(" ");
+    if trimmed.len() <= MAX_ERROR_LEN {
+        trimmed
+    } else {
+        let end = trimmed
+            .char_indices()
+            .take_while(|(i, _)| *i < MAX_ERROR_LEN)
+            .last()
+            .map(|(i, c)| i + c.len_utf8())
+            .unwrap_or(0);
+        format!("{}…", &trimmed[..end])
+    }
+}
+
+fn parse_mcp_envelope(raw: &str) -> Result<Value, ApiError> {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('{') {
+        return serde_json::from_str(trimmed)
+            .map_err(|_| ApiError::App(fail("Bitrefill returned an unreadable JSON-RPC payload.")));
+    }
+    let mut fallback: Option<Value> = None;
+    for line in trimmed.lines() {
+        if let Some(rest) = line.strip_prefix("data:") {
+            let candidate = rest.trim();
+            if candidate.starts_with('{') {
+                let val: Value = serde_json::from_str(candidate).map_err(|_| {
+                    ApiError::App(fail("Bitrefill returned an unreadable event payload."))
+                })?;
+                if val.get("result").is_some() || val.get("error").is_some() {
+                    return Ok(val);
+                }
+                fallback = Some(val);
+            }
+        }
+    }
+    fallback.ok_or_else(|| {
+        ApiError::App(fail("Bitrefill returned an unexpected response format."))
+    })
+}
+
+fn value_to_minor(v: &Value) -> Option<u32> {
+    let f = match v {
+        Value::Number(n) => n.as_f64()?,
+        Value::String(s) => s.trim().parse::<f64>().ok()?,
+        _ => return None,
+    };
+    if !f.is_finite() || f <= 0.0 {
+        return None;
+    }
+    let minor = (f * 100.0).round();
+    (1.0..=2_000_000_000.0)
+        .contains(&minor)
+        .then_some(minor as u32)
+}
+
+fn parse_search_product(
+    v: &Value,
+    fallback_country: &str,
+) -> Option<(BitrefillMerchant, Option<Url>)> {
+    let id = v
+        .get("slug")
+        .or_else(|| v.get("_id"))
+        .or_else(|| v.get("id"))
+        .and_then(Value::as_str)?
+        .trim();
+    if id.is_empty() || id.len() > 128 {
+        return None;
+    }
+    let in_stock = v.get("in_stock").and_then(Value::as_bool).unwrap_or(true);
+    if !in_stock {
+        return None;
+    }
+    let name = v.get("name").and_then(Value::as_str)?.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let currency = v
+        .get("currency")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_ascii_uppercase())
+        .filter(|s| s.len() == 3 && s.bytes().all(|b| b.is_ascii_alphabetic()))
+        .unwrap_or_else(|| "USD".to_owned());
+    let country = v
+        .get("countries")
+        .and_then(Value::as_array)
+        .and_then(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .find(|c| c.eq_ignore_ascii_case(fallback_country))
+                .or_else(|| arr.first().and_then(Value::as_str))
+        })
+        .unwrap_or(fallback_country)
+        .to_ascii_uppercase();
+    let logo = logo_url_for_slug(id);
+    Some((
+        BitrefillMerchant {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            country,
+            currency,
+            in_stock,
+        },
+        logo,
+    ))
+}
+
+fn parse_product_details(v: &Value, fallback_id: &str) -> Result<BitrefillMerchantDetails, AppError> {
+    let id = v
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or(fallback_id)
+        .trim()
+        .to_owned();
+    let name = v
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or(&id)
+        .trim()
+        .to_owned();
+    let country = v
+        .get("country_code")
+        .and_then(Value::as_str)
+        .unwrap_or("US")
+        .trim()
+        .to_ascii_uppercase();
+    let currency = v
+        .get("currency")
+        .and_then(Value::as_str)
+        .unwrap_or("USD")
+        .trim()
+        .to_ascii_uppercase();
+    let in_stock = v.get("in_stock").and_then(Value::as_bool).unwrap_or(true);
+    let recipient_type = v
+        .get("recipient_type")
+        .and_then(Value::as_str)
+        .unwrap_or("none")
+        .trim()
+        .to_ascii_lowercase();
+    let supports_dash = v
+        .get("payment_methods")
+        .and_then(|pm| pm.get("address_based"))
+        .and_then(Value::as_array)
+        .is_some_and(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .any(|m| m.eq_ignore_ascii_case("dash"))
+        });
+
+    let mut packages = Vec::new();
+    if let Some(arr) = v.get("packages").and_then(Value::as_array) {
+        for item in arr {
+            let pkg_val = match item.get("package_value") {
+                Some(Value::String(s)) => s.trim().to_owned(),
+                Some(Value::Number(n)) => n.to_string(),
+                _ => continue,
+            };
+            let Some(face_minor) = value_to_minor(&Value::String(pkg_val.clone())) else {
+                continue;
+            };
+            let pkg_currency = item
+                .get("package_currency")
+                .and_then(Value::as_str)
+                .unwrap_or(&currency)
+                .trim()
+                .to_ascii_uppercase();
+            let pay_currency = item
+                .get("payment_currency")
+                .and_then(Value::as_str)
+                .unwrap_or(&pkg_currency)
+                .trim()
+                .to_ascii_uppercase();
+            let payment_minor = item
+                .get("payment_price")
+                .and_then(value_to_minor)
+                .filter(|_| pay_currency == pkg_currency)
+                .unwrap_or(face_minor);
+            packages.push(BitrefillPackage {
+                package_value: pkg_val,
+                face_minor,
+                payment_minor,
+            });
+        }
+    }
+    packages.sort_by_key(|p| p.face_minor);
+    packages.dedup_by_key(|p| p.face_minor);
+
+    let (min_minor, max_minor, step_minor) = if let Some(r) = v.get("range").and_then(Value::as_object)
+    {
+        let min = r.get("min").and_then(value_to_minor);
+        let max = r.get("max").and_then(value_to_minor);
+        let step = r.get("step").and_then(value_to_minor).unwrap_or(100);
+        match (min, max) {
+            (Some(lo), Some(hi)) if lo <= hi => (Some(lo), Some(hi), Some(step)),
+            _ => (None, None, None),
+        }
+    } else {
+        (None, None, None)
+    };
+
+    let instructions = v
+        .get("instructions")
+        .and_then(Value::as_str)
+        .map(strip_html_to_text)
+        .filter(|s| !s.is_empty());
+
+    Ok(BitrefillMerchantDetails {
+        id,
+        name,
+        country,
+        currency,
+        in_stock,
+        supports_dash: supports_dash && recipient_type == "none",
+        packages,
+        min_minor,
+        max_minor,
+        step_minor,
+        instructions,
+    })
+}
+
+fn parse_buy_response(v: &Value, network: dashcore::Network) -> Result<BuyResponse, AppError> {
+    let root = v.get("response").unwrap_or(v);
+    let invoice_id = root
+        .get("invoice_id")
+        .or_else(|| root.get("id"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 128)
+        .ok_or_else(|| fail("Bitrefill did not return an invoice identifier."))?
+        .to_owned();
+    let invoice_access_token = root
+        .get("invoice_access_token")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| Zeroizing::new(s.to_owned()));
+    let expiration_minutes = root
+        .get("expiration_minutes")
+        .and_then(Value::as_u64)
+        .unwrap_or(15)
+        .clamp(1, 60);
+    let payment_link = root
+        .get("payment_link")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let payment_info = root
+        .get("payment_info")
+        .or_else(|| root.get("payment"))
+        .ok_or_else(|| fail("Bitrefill did not return Dash payment instructions."))?;
+    let payment_uri = extract_dash_payment_uri(payment_info, network)?;
+    Ok(BuyResponse {
+        invoice_id,
+        invoice_access_token,
+        expiration_minutes,
+        payment_uri,
+        payment_link,
+    })
+}
+
+fn json_str_or_int(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) => {
+            let t = s.trim();
+            (!t.is_empty()).then(|| t.to_owned())
+        }
+        Value::Number(n) => n
+            .as_i64()
+            .map(|x| x.to_string())
+            .or_else(|| n.as_u64().map(|x| x.to_string())),
+        _ => None,
+    }
+}
+
+fn parse_timestamp_secs(v: &Value) -> Option<u64> {
+    if let Some(n) = v.as_u64() {
+        return Some(if n > 10_000_000_000 { n / 1000 } else { n });
+    }
+    let s = v.as_str()?.trim();
+    if let Ok(n) = s.parse::<u64>() {
+        return Some(if n > 10_000_000_000 { n / 1000 } else { n });
+    }
+    parse_iso8601_utc(s)
+}
+
+fn parse_iso8601_utc(s: &str) -> Option<u64> {
+    // Handles YYYY-MM-DDTHH:MM:SS(.fff)?Z (or space separator).
+    let b = s.as_bytes();
+    if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || (b[10] != b'T' && b[10] != b' ') || b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let year: i64 = s[0..4].parse().ok()?;
+    let month: u32 = s[5..7].parse().ok()?;
+    let day: u32 = s[8..10].parse().ok()?;
+    let hour: u32 = s[11..13].parse().ok()?;
+    let min: u32 = s[14..16].parse().ok()?;
+    let sec: u32 = s[17..19].parse().ok()?;
+    if year < 1970 || !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || min > 59 || sec > 60 {
+        return None;
+    }
+    // Howard Hinnant's civil-from-days inverse (days since 1970-01-01).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let m = month as i64;
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + day as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    if days < 0 {
+        return None;
+    }
+    Some(days as u64 * 86_400 + hour as u64 * 3600 + min as u64 * 60 + sec.min(59) as u64)
+}
+
+fn parse_invoice_status(
+    v: &Value,
+    network: dashcore::Network,
+) -> Result<InvoiceStatusData, AppError> {
+    let root = v.get("response").unwrap_or(v);
+    let status = root
+        .get("invoice_status")
+        .or_else(|| root.get("status"))
+        .and_then(Value::as_str)
+        .unwrap_or("unknown")
+        .trim()
+        .to_ascii_lowercase();
+    let payment_uri = match root.get("payment_info").or_else(|| root.get("payment")) {
+        Some(pi) => match extract_dash_payment_uri(pi, network) {
+            Ok(uri) => Some(uri),
+            Err(err) if matches!(status.as_str(), "unpaid" | "pending" | "awaiting_payment") => {
+                return Err(err);
+            }
+            Err(_) => None,
+        },
+        None => None,
+    };
+
+    let first_order = root
+        .get("orders")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first());
+    let merchant_name = first_order.and_then(|o| {
+        o.get("product")
+            .and_then(|p| p.get("name"))
+            .or_else(|| o.get("name"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    });
+    let currency = first_order.and_then(|o| {
+        o.get("product")
+            .and_then(|p| p.get("currency"))
+            .or_else(|| o.get("currency"))
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_uppercase())
+            .filter(|s| s.len() == 3 && s.bytes().all(|b| b.is_ascii_alphabetic()))
+    });
+    let face_minor = first_order
+        .and_then(|o| {
+            o.get("product")
+                .and_then(|p| p.get("value"))
+                .or_else(|| o.get("value"))
+        })
+        .and_then(value_to_minor);
+
+    let mut cards = Vec::new();
+    if let Some(orders) = root.get("orders").and_then(Value::as_array) {
+        for o in orders {
+            let oid = o
+                .get("id")
+                .or_else(|| o.get("order_id"))
+                .and_then(json_str_or_int)
+                .unwrap_or_default();
+            let ostatus = o
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            let ri = o.get("redemption_info");
+            let code = ri.and_then(|r| r.get("code")).and_then(json_str_or_int);
+            let pin = ri.and_then(|r| r.get("pin")).and_then(json_str_or_int);
+            let claim_link = ri
+                .and_then(|r| r.get("link"))
+                .and_then(Value::as_str)
+                .or_else(|| o.get("access_link").and_then(Value::as_str))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let instructions = ri
+                .and_then(|r| r.get("instructions"))
+                .and_then(Value::as_str)
+                .map(strip_html_to_text)
+                .filter(|s| !s.is_empty());
+            cards.push(InvoiceOrderCard {
+                order_id: oid,
+                status: ostatus,
+                code,
+                pin,
+                claim_link,
+                instructions,
+            });
+        }
+    }
+
+    Ok(InvoiceStatusData {
+        status,
+        payment_uri,
+        merchant_name,
+        currency,
+        face_minor,
+        cards,
+    })
+}
+
+fn parse_invoice_list(v: &Value) -> Vec<InvoiceSummary> {
+    let arr = v
+        .get("invoices")
+        .or_else(|| v.get("data"))
+        .and_then(Value::as_array);
+    let Some(items) = arr else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in items {
+        let Some(id) = item
+            .get("invoice_id")
+            .or_else(|| item.get("id"))
+            .and_then(json_str_or_int)
+        else {
+            continue;
+        };
+        let status = item
+            .get("invoice_status")
+            .or_else(|| item.get("status"))
+            .and_then(Value::as_str)
+            .unwrap_or("unknown")
+            .trim()
+            .to_ascii_lowercase();
+        let first_order = item
+            .get("orders")
+            .and_then(Value::as_array)
+            .and_then(|a| a.first());
+        let merchant_name = first_order
+            .and_then(|o| {
+                o.get("product")
+                    .and_then(|p| p.get("name"))
+                    .or_else(|| o.get("name"))
+                    .and_then(Value::as_str)
+            })
+            .unwrap_or("Bitrefill Gift Card")
+            .trim()
+            .to_owned();
+        let currency = first_order
+            .and_then(|o| {
+                o.get("product")
+                    .and_then(|p| p.get("currency"))
+                    .or_else(|| o.get("currency"))
+                    .and_then(Value::as_str)
+            })
+            .unwrap_or("USD")
+            .trim()
+            .to_ascii_uppercase();
+        let face_minor = first_order
+            .and_then(|o| {
+                o.get("product")
+                    .and_then(|p| p.get("value"))
+                    .or_else(|| o.get("value"))
+            })
+            .and_then(value_to_minor)
+            .unwrap_or(0);
+        let created_at = item
+            .get("created_time")
+            .or_else(|| item.get("created_at"))
+            .and_then(parse_timestamp_secs)
+            .unwrap_or(0);
+        out.push(InvoiceSummary {
+            invoice_id: id,
+            status,
+            created_at,
+            merchant_name,
+            currency,
+            face_minor,
+        });
+    }
+    out
+}
+
+pub(super) fn extract_dash_payment_uri(
+    payment_info: &Value,
+    network: dashcore::Network,
+) -> Result<String, AppError> {
+    for key in ["BIP21", "bip21", "paymentUri", "payment_uri"] {
+        if let Some(uri) = payment_info.get(key).and_then(Value::as_str) {
+            let trimmed = uri.trim();
+            if !trimmed.is_empty() && super::GiftInvoice::parse(trimmed, network).is_ok() {
+                return Ok(trimmed.to_owned());
+            }
+        }
+    }
+    let address = payment_info
+        .get("address")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| fail("Bitrefill did not return a Dash payment address."))?;
+
+    let amount_str = if let Some(base) = payment_info.get("altBasePrice") {
+        let duffs = match base {
+            Value::Number(n) => n.as_u64(),
+            Value::String(s) => s.trim().parse::<u64>().ok(),
+            _ => None,
+        }
+        .filter(|&d| d > 0);
+        duffs.map(format_dash_amount)
+    } else {
+        None
+    }
+    .or_else(|| {
+        for key in ["altcoinPrice", "price", "amount"] {
+            if let Some(v) = payment_info.get(key) {
+                let s = match v {
+                    Value::String(s) => Some(s.trim().to_owned()),
+                    Value::Number(n) => Some(n.to_string()),
+                    _ => None,
+                };
+                if let Some(s) = s.filter(|s| !s.is_empty()) {
+                    return Some(s);
+                }
+            }
+        }
+        None
+    })
+    .ok_or_else(|| fail("Bitrefill did not return a Dash payment amount."))?;
+
+    let uri = format!("dash:{address}?amount={amount_str}");
+    super::GiftInvoice::parse(&uri, network)?;
+    Ok(uri)
+}
+
+fn format_dash_amount(duffs: u64) -> String {
+    let whole = duffs / 100_000_000;
+    let frac = duffs % 100_000_000;
+    if frac == 0 {
+        whole.to_string()
+    } else {
+        let s = format!("{whole}.{frac:08}");
+        s.trim_end_matches('0').to_owned()
+    }
+}
+
+pub(super) fn strip_html_to_text(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    let mut tag_buf = String::new();
+    for ch in raw.chars() {
+        match ch {
+            '<' => {
+                in_tag = true;
+                tag_buf.clear();
+            }
+            '>' if in_tag => {
+                in_tag = false;
+                let tag = tag_buf.trim().to_ascii_lowercase();
+                let name = tag.trim_start_matches('/').split_whitespace().next().unwrap_or("");
+                if matches!(name, "br" | "p" | "li" | "div" | "ol" | "ul") && !out.ends_with('\n') {
+                    out.push('\n');
+                }
+            }
+            _ if in_tag => tag_buf.push(ch),
+            _ => out.push(ch),
+        }
+    }
+    let decoded = out
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&nbsp;", " ");
+    let lines: Vec<String> = decoded
+        .lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|l| !l.is_empty())
+        .collect();
+    lines.join("\n")
+}
+
+/// Minimal parser for Bitrefill's TOON (Token-Oriented Object Notation) text
+/// responses into `serde_json::Value`. Also accepts plain JSON directly.
+pub(crate) mod toon {
+    use serde_json::{Map, Number, Value};
+
+    use super::MAX_TOON_DEPTH;
+
+    pub fn parse(input: &str) -> Result<Value, String> {
+        let trimmed = input.trim();
+        if trimmed.is_empty() {
+            return Ok(Value::Object(Map::new()));
+        }
+        if (trimmed.starts_with('{') || trimmed.starts_with('['))
+            && let Ok(v) = serde_json::from_str::<Value>(trimmed)
+        {
+            return Ok(v);
+        }
+        let lines: Vec<(usize, &str)> = input
+            .lines()
+            .filter_map(|line| {
+                let stripped = line.trim_end_matches('\r');
+                if stripped.trim().is_empty() {
+                    return None;
+                }
+                let indent = stripped.bytes().take_while(|&b| b == b' ').count();
+                Some((indent, &stripped[indent..]))
+            })
+            .collect();
+        let mut idx = 0;
+        let obj = parse_object(&lines, &mut idx, 0, 0)?;
+        Ok(Value::Object(obj))
+    }
+
+    fn parse_object(
+        lines: &[(usize, &str)],
+        idx: &mut usize,
+        min_indent: usize,
+        depth: usize,
+    ) -> Result<Map<String, Value>, String> {
+        if depth > MAX_TOON_DEPTH {
+            return Err("TOON nesting limit exceeded".to_owned());
+        }
+        let mut map = Map::new();
+        while *idx < lines.len() {
+            let (indent, text) = lines[*idx];
+            if indent < min_indent {
+                break;
+            }
+            if indent > min_indent && !map.is_empty() {
+                break;
+            }
+            if text.starts_with("- ") {
+                break;
+            }
+            let Some((raw_key, rest)) = split_key_value(text) else {
+                *idx += 1;
+                continue;
+            };
+            *idx += 1;
+            let (key, header) = parse_key_header(raw_key);
+            let value = parse_entry_value(header, rest, lines, idx, indent, depth + 1)?;
+            map.insert(key, value);
+        }
+        Ok(map)
+    }
+
+    enum KeyHeader<'a> {
+        Plain,
+        Array,
+        Tabular(Vec<&'a str>),
+    }
+
+    fn unquote_key(raw: &str) -> String {
+        let trimmed = raw.trim();
+        if trimmed.starts_with('"')
+            && trimmed.ends_with('"')
+            && trimmed.len() >= 2
+            && let Ok(unquoted) = serde_json::from_str::<String>(trimmed)
+        {
+            return unquoted;
+        }
+        trimmed.to_owned()
+    }
+
+    fn parse_key_header(raw: &str) -> (String, KeyHeader<'_>) {
+        let trimmed = raw.trim();
+        if let Some(bracket) = trimmed.find('[') {
+            let name = unquote_key(&trimmed[..bracket]);
+            let after_bracket = &trimmed[bracket..];
+            if let (Some(open), Some(close)) = (after_bracket.find('{'), after_bracket.rfind('}'))
+                && open < close
+            {
+                let cols = after_bracket[open + 1..close]
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                return (name, KeyHeader::Tabular(cols));
+            }
+            return (name, KeyHeader::Array);
+        }
+        (unquote_key(trimmed), KeyHeader::Plain)
+    }
+
+    fn parse_entry_value(
+        header: KeyHeader<'_>,
+        rest: &str,
+        lines: &[(usize, &str)],
+        idx: &mut usize,
+        parent_indent: usize,
+        depth: usize,
+    ) -> Result<Value, String> {
+        if depth > MAX_TOON_DEPTH {
+            return Err("TOON nesting limit exceeded".to_owned());
+        }
+        let rest_trimmed = rest.trim();
+        match header {
+            KeyHeader::Tabular(cols) => {
+                let mut rows = Vec::new();
+                while *idx < lines.len() && lines[*idx].0 > parent_indent {
+                    let (_, row_line) = lines[*idx];
+                    *idx += 1;
+                    let fields = split_csv_row(row_line);
+                    let mut row = Map::new();
+                    for (col, val) in cols.iter().zip(fields) {
+                        row.insert((*col).to_owned(), val);
+                    }
+                    rows.push(Value::Object(row));
+                }
+                Ok(Value::Array(rows))
+            }
+            KeyHeader::Array => {
+                if !rest_trimmed.is_empty() {
+                    if rest_trimmed == "[]" {
+                        return Ok(Value::Array(Vec::new()));
+                    }
+                    return Ok(Value::Array(split_csv_row(rest_trimmed)));
+                }
+                let mut items = Vec::new();
+                while *idx < lines.len() && lines[*idx].0 > parent_indent {
+                    let (item_indent, line) = lines[*idx];
+                    if let Some(after_dash) = line.strip_prefix("- ") {
+                        *idx += 1;
+                        if let Some((first_key, first_rest)) = split_key_value(after_dash) {
+                            let mut obj = Map::new();
+                            let (k, h) = parse_key_header(first_key);
+                            let v = parse_entry_value(
+                                h,
+                                first_rest,
+                                lines,
+                                idx,
+                                item_indent + 2,
+                                depth + 1,
+                            )?;
+                            obj.insert(k, v);
+                            if *idx < lines.len() && lines[*idx].0 > item_indent {
+                                let child_indent = lines[*idx].0;
+                                let extra = parse_object(lines, idx, child_indent, depth + 1)?;
+                                obj.extend(extra);
+                            }
+                            items.push(Value::Object(obj));
+                        } else {
+                            items.push(parse_scalar(after_dash));
+                        }
+                    } else if line == "-" {
+                        *idx += 1;
+                        if *idx < lines.len() && lines[*idx].0 > item_indent {
+                            let child_indent = lines[*idx].0;
+                            let obj = parse_object(lines, idx, child_indent, depth + 1)?;
+                            items.push(Value::Object(obj));
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                Ok(Value::Array(items))
+            }
+            KeyHeader::Plain => {
+                if rest_trimmed == "[]" {
+                    return Ok(Value::Array(Vec::new()));
+                }
+                if !rest_trimmed.is_empty() {
+                    return Ok(parse_scalar(rest_trimmed));
+                }
+                if *idx < lines.len() && lines[*idx].0 > parent_indent {
+                    let child_indent = lines[*idx].0;
+                    if lines[*idx].1.starts_with("- ") || lines[*idx].1 == "-" {
+                        return parse_entry_value(
+                            KeyHeader::Array,
+                            "",
+                            lines,
+                            idx,
+                            parent_indent,
+                            depth + 1,
+                        );
+                    }
+                    let obj = parse_object(lines, idx, child_indent, depth + 1)?;
+                    return Ok(Value::Object(obj));
+                }
+                Ok(Value::Null)
+            }
+        }
+    }
+
+    fn split_key_value(line: &str) -> Option<(&str, &str)> {
+        let mut in_quotes = false;
+        let mut escaped = false;
+        for (i, ch) in line.char_indices() {
+            if in_quotes {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '"' {
+                    in_quotes = false;
+                }
+                continue;
+            }
+            if ch == '"' {
+                in_quotes = true;
+            } else if ch == ':' {
+                let after = &line[i + 1..];
+                if after.is_empty() || after.starts_with(' ') || after.starts_with('\t') {
+                    return Some((&line[..i], after));
+                }
+            }
+        }
+        None
+    }
+
+    fn split_csv_row(line: &str) -> Vec<Value> {
+        let mut values = Vec::new();
+        let mut start = 0;
+        let mut in_quotes = false;
+        let mut escaped = false;
+        for (i, ch) in line.char_indices() {
+            if in_quotes {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '"' {
+                    in_quotes = false;
+                }
+                continue;
+            }
+            match ch {
+                '"' => in_quotes = true,
+                ',' => {
+                    values.push(parse_scalar(&line[start..i]));
+                    start = i + 1;
+                }
+                _ => {}
+            }
+        }
+        if start <= line.len() {
+            values.push(parse_scalar(&line[start..]));
+        }
+        values
+    }
+
+    fn is_strict_json_int(s: &str) -> bool {
+        let digits = s.strip_prefix('-').unwrap_or(s);
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        digits.len() == 1 || !digits.starts_with('0')
+    }
+
+    fn is_strict_json_decimal(s: &str) -> bool {
+        let Some((int_part, frac_part)) = s.split_once('.') else {
+            return false;
+        };
+        is_strict_json_int(int_part)
+            && !frac_part.is_empty()
+            && frac_part.bytes().all(|b| b.is_ascii_digit())
+    }
+
+    fn parse_scalar(raw: &str) -> Value {
+        let s = raw.trim();
+        if s.is_empty() || s == "null" {
+            return Value::Null;
+        }
+        if s == "true" {
+            return Value::Bool(true);
+        }
+        if s == "false" {
+            return Value::Bool(false);
+        }
+        if s.starts_with('"')
+            && s.ends_with('"')
+            && s.len() >= 2
+            && let Ok(unquoted) = serde_json::from_str::<String>(s)
+        {
+            return Value::String(unquoted);
+        }
+        if is_strict_json_int(s)
+            && let Ok(n) = s.parse::<i64>()
+        {
+            return Value::Number(Number::from(n));
+        }
+        if is_strict_json_decimal(s)
+            && let Ok(f) = s.parse::<f64>()
+            && let Some(n) = Number::from_f64(f)
+        {
+            return Value::Number(n);
+        }
+        Value::String(s.to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toon_parses_live_search_products_response() {
+        let sample = r#"categories[1]{count,highlighted,value}:
+  1,online-marketplaces,online-marketplaces
+products[2]:
+  - _id: walmart-usa
+    categories[1]: department-stores
+    countries[2]: US,PR
+    currency: USD
+    in_stock: true
+    keywords: []
+    name: Walmart USA
+    slug: walmart-usa
+    type: giftcards
+    product_url: "https://www.bitrefill.com/walmart-usa/"
+  - _id: amazon_de-germany
+    categories[1]: online-marketplaces
+    countries[1]: DE
+    currency: EUR
+    in_stock: true
+    keywords[2]: books,prime
+    name: Amazon.de Germany
+    slug: amazon_de-germany
+    type: giftcards
+found: 2
+page: 1
+per_page: 250"#;
+
+        let val = toon::parse(sample).unwrap();
+        let products = val["products"].as_array().unwrap();
+        assert_eq!(products.len(), 2);
+        let (m0, logo0) = parse_search_product(&products[0], "US").unwrap();
+        assert_eq!(m0.id, "walmart-usa");
+        assert_eq!(m0.name, "Walmart USA");
+        assert_eq!(m0.country, "US");
+        assert_eq!(m0.currency, "USD");
+        assert_eq!(
+            logo0.unwrap().as_str(),
+            "https://cdn.bitrefill.com/primg/w250h100i1/walmart-usa.png"
+        );
+        let (m1, _) = parse_search_product(&products[1], "DE").unwrap();
+        assert_eq!(m1.currency, "EUR");
+        assert_eq!(m1.country, "DE");
+    }
+
+    #[test]
+    fn toon_parses_live_product_details_with_markup_and_range() {
+        let sample = r#"id: amazon_com-usa
+name: Amazon.com USA
+country_code: US
+currency: USD
+recipient_type: none
+in_stock: true
+packages[3]{package_value,package_currency,payment_price,payment_currency}:
+  "100",USD,"102.00",USD
+  "50",USD,"52.50",USD
+  "10",USD,"10.50",USD
+range:
+  min: 15
+  max: 500
+  step: 0.01
+  currency: USD
+instructions: "<p><strong>Step 1:</strong> Go to Amazon.</p><p>Enter code &amp; click Redeem.</p>"
+payment_methods:
+  address_based[3]: bitcoin,dash,litecoin
+  link_only[1]: fiat_card"#;
+
+        let val = toon::parse(sample).unwrap();
+        let d = parse_product_details(&val, "amazon_com-usa").unwrap();
+        assert_eq!(d.id, "amazon_com-usa");
+        assert!(d.supports_dash);
+        assert_eq!(d.packages.len(), 3);
+        assert_eq!(d.packages[0].face_minor, 1000);
+        assert_eq!(d.packages[0].payment_minor, 1050);
+        assert_eq!(d.packages[1].face_minor, 5000);
+        assert_eq!(d.packages[1].payment_minor, 5250);
+        assert_eq!(d.packages[2].face_minor, 10000);
+        assert_eq!(d.packages[2].payment_minor, 10200);
+        assert_eq!(d.min_minor, Some(1500));
+        assert_eq!(d.max_minor, Some(50000));
+        assert_eq!(d.step_minor, Some(1));
+        assert_eq!(
+            d.instructions.as_deref(),
+            Some("Step 1: Go to Amazon.\nEnter code & click Redeem.")
+        );
+    }
+
+    #[test]
+    fn extract_dash_payment_uri_handles_bip21_and_raw_fields() {
+        let addr = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
+        let bip21 = json!({
+            "BIP21": format!("dash:{addr}?amount=0.25"),
+            "address": addr,
+            "altcoinPrice": "0.25",
+        });
+        assert_eq!(
+            extract_dash_payment_uri(&bip21, dashcore::Network::Mainnet).unwrap(),
+            format!("dash:{addr}?amount=0.25")
+        );
+
+        let raw = json!({
+            "address": addr,
+            "altBasePrice": 12_345_678u64,
+        });
+        assert_eq!(
+            extract_dash_payment_uri(&raw, dashcore::Network::Mainnet).unwrap(),
+            format!("dash:{addr}?amount=0.12345678")
+        );
+
+        assert!(extract_dash_payment_uri(&raw, dashcore::Network::Testnet).is_err());
+    }
+
+    #[test]
+    fn pkce_flow_generates_valid_s256_challenge() {
+        let pkce = PkceFlow::generate().unwrap();
+        assert_eq!(pkce.verifier.len(), 43);
+        assert_eq!(pkce.challenge.len(), 43);
+        assert_eq!(pkce.state.len(), 32);
+        let expected = URL_SAFE_NO_PAD.encode(sha256::Hash::hash(pkce.verifier.as_bytes()).as_byte_array());
+        assert_eq!(pkce.challenge, expected);
+    }
+
+    #[test]
+    fn toon_preserves_codes_pins_urls_and_enforces_list_depth() {
+        // Numeric PIN, leading-zero code, scientific-notation-like code, and URL list items.
+        let sample = "invoice_status: complete\norders[1]:\n  - id: 98765\n    status: delivered\n    redemption_info:\n      code: 42E7\n      pin: 0123\nlinks[1]:\n  - https://redeem.example.com/abc\n";
+        let val = toon::parse(sample).unwrap();
+        assert_eq!(val["links"][0].as_str(), Some("https://redeem.example.com/abc"));
+        let status = parse_invoice_status(&val, dashcore::Network::Mainnet).unwrap();
+        assert_eq!(status.cards.len(), 1);
+        assert_eq!(status.cards[0].order_id, "98765");
+        assert_eq!(status.cards[0].code.as_deref(), Some("42E7"));
+        assert_eq!(status.cards[0].pin.as_deref(), Some("0123"));
+
+        // Numeric JSON pin/code also survives.
+        let json_val = json!({
+            "invoice_status": "complete",
+            "orders": [{
+                "id": 123,
+                "status": "delivered",
+                "redemption_info": { "code": 1234567890123456i64, "pin": 4321 }
+            }]
+        });
+        let parsed = parse_invoice_status(&json_val, dashcore::Network::Mainnet).unwrap();
+        assert_eq!(parsed.cards[0].code.as_deref(), Some("1234567890123456"));
+        assert_eq!(parsed.cards[0].pin.as_deref(), Some("4321"));
+
+        // Deeply nested list items hit MAX_TOON_DEPTH instead of overflowing the stack.
+        let mut deep = String::from("root:\n");
+        for i in 0..40 {
+            deep.push_str(&"    ".repeat(i + 1));
+            deep.push_str("- a:\n");
+        }
+        assert!(toon::parse(&deep).is_err());
+    }
+
+    #[test]
+    fn parse_invoice_status_rejects_bad_payment_info_while_unpaid() {
+        let bad = json!({
+            "invoice_status": "unpaid",
+            "payment_info": { "BIP21": "dash:not-a-valid-address?amount=0.1" }
+        });
+        assert!(parse_invoice_status(&bad, dashcore::Network::Mainnet).is_err());
+
+        let wrong_net = json!({
+            "invoice_status": "unpaid",
+            "payment_info": { "BIP21": "dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.1" }
+        });
+        assert!(parse_invoice_status(&wrong_net, dashcore::Network::Testnet).is_err());
+    }
+
+    #[test]
+    fn parse_timestamp_and_sse_notifications_are_handled() {
+        assert_eq!(parse_timestamp_secs(&json!(1_700_000_000u64)), Some(1_700_000_000));
+        assert_eq!(parse_timestamp_secs(&json!(1_700_000_000_000u64)), Some(1_700_000_000));
+        assert_eq!(parse_timestamp_secs(&json!("2025-01-02T03:04:05.123Z")), Some(1_735_787_045));
+
+        let sse = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[]}}\n";
+        let env = parse_mcp_envelope(sse).unwrap();
+        assert!(env.get("result").is_some());
+    }
+}

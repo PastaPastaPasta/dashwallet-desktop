@@ -1,4 +1,6 @@
 mod account;
+pub(crate) mod bitrefill;
+mod bitrefill_commands;
 pub(crate) mod ctx;
 mod ctx_commands;
 mod legacy;
@@ -63,6 +65,22 @@ pub(crate) struct GiftCards {
     ctx_tokens: Mutex<HashMap<(bool, WalletId, String), CtxToken>>,
     /// Invoice keys of CTX drafts, so a prepare is checked against CTX.
     ctx_keys: Mutex<HashSet<[u8; 32]>>,
+    // --- Bitrefill ---
+    pub(super) bitrefill: OnceLock<Result<bitrefill::Bitrefill, AppError>>,
+    #[cfg(test)]
+    pub(super) bitrefill_test: OnceLock<Result<bitrefill::Bitrefill, AppError>>,
+    pub(super) bitrefill_logos: logo::Logos,
+    pub(super) bitrefill_serial: tokio::sync::Mutex<()>,
+    bitrefill_tokens: Mutex<HashMap<WalletId, BitrefillToken>>,
+    pub(super) bitrefill_catalog: tokio::sync::Mutex<HashMap<String, bitrefill_commands::CachedCatalog>>,
+    bitrefill_keys: Mutex<HashSet<[u8; 32]>>,
+    bitrefill_pending_auth: Mutex<HashMap<WalletId, Arc<tokio::sync::watch::Sender<bool>>>>,
+}
+
+struct BitrefillToken {
+    access: Zeroizing<String>,
+    expires: tokio::time::Instant,
+    is_user: bool,
 }
 
 struct Token {
@@ -111,6 +129,15 @@ impl Default for GiftCards {
             ctx_detail_slots: tokio::sync::Semaphore::new(4),
             ctx_tokens: Mutex::new(HashMap::new()),
             ctx_keys: Mutex::new(HashSet::new()),
+            bitrefill: OnceLock::new(),
+            #[cfg(test)]
+            bitrefill_test: OnceLock::new(),
+            bitrefill_logos: logo::Logos::new(logo::BITREFILL),
+            bitrefill_serial: tokio::sync::Mutex::new(()),
+            bitrefill_tokens: Mutex::new(HashMap::new()),
+            bitrefill_catalog: tokio::sync::Mutex::new(HashMap::new()),
+            bitrefill_keys: Mutex::new(HashSet::new()),
+            bitrefill_pending_auth: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -121,10 +148,14 @@ impl GiftCards {
     }
 
     fn start_quote(&self, key: [u8; 32]) {
+        self.start_quote_for(key, INVOICE_WINDOW_SECS);
+    }
+
+    pub(super) fn start_quote_for(&self, key: [u8; 32], secs: u64) {
         let now = tokio::time::Instant::now();
         let mut quotes = self.quotes();
         quotes.retain(|_, deadline| *deadline > now);
-        quotes.insert(key, now + Duration::from_secs(INVOICE_WINDOW_SECS));
+        quotes.insert(key, now + Duration::from_secs(secs));
     }
 
     /// The order's quote deadline while it is still open.
@@ -225,6 +256,121 @@ impl GiftCards {
 
     pub(super) fn ctx_forget_token(&self, staging: bool, wallet: WalletId, email: &str) {
         self.ctx_tokens().remove(&(staging, wallet, email.to_owned()));
+    }
+
+    pub(super) fn mark_bitrefill_key(&self, key: [u8; 32], in_use: impl Fn(&[u8; 32]) -> bool) {
+        let now = tokio::time::Instant::now();
+        let open: HashSet<[u8; 32]> = self
+            .quotes()
+            .iter()
+            .filter(|(_, deadline)| **deadline > now)
+            .map(|(k, _)| *k)
+            .collect();
+        let mut keys = self
+            .bitrefill_keys
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        keys.retain(|k| open.contains(k) || in_use(k));
+        keys.insert(key);
+    }
+
+    fn is_bitrefill_key(&self, key: &[u8; 32]) -> bool {
+        self.bitrefill_keys
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains(key)
+    }
+
+    pub(super) fn forget_bitrefill_key(&self, key: &[u8; 32]) {
+        self.bitrefill_keys
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(key);
+    }
+
+    pub(super) fn bitrefill_keep_token(
+        &self,
+        wallet: WalletId,
+        access: Zeroizing<String>,
+        expires_in: u64,
+        is_user: bool,
+    ) {
+        let lifetime = Duration::from_secs(expires_in.min(86_400).saturating_sub(30).max(60));
+        self.bitrefill_tokens
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(
+                wallet,
+                BitrefillToken {
+                    access,
+                    expires: tokio::time::Instant::now() + lifetime,
+                    is_user,
+                },
+            );
+    }
+
+    pub(super) fn bitrefill_live_token(&self, wallet: WalletId) -> Option<(String, bool)> {
+        let tokens = self
+            .bitrefill_tokens
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let token = tokens.get(&wallet)?;
+        (tokio::time::Instant::now() < token.expires)
+            .then(|| ((*token.access).clone(), token.is_user))
+    }
+
+    pub(super) fn bitrefill_is_signed_in(&self, wallet: WalletId) -> bool {
+        self.bitrefill_tokens
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&wallet)
+            .is_some_and(|t| t.is_user && tokio::time::Instant::now() < t.expires)
+    }
+
+    pub(super) fn bitrefill_forget_token(&self, wallet: WalletId) {
+        self.bitrefill_tokens
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&wallet);
+    }
+
+    pub(super) fn bitrefill_set_pending_auth(
+        &self,
+        wallet: WalletId,
+        tx: Arc<tokio::sync::watch::Sender<bool>>,
+    ) {
+        let mut pending = self
+            .bitrefill_pending_auth
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if let Some(prev) = pending.insert(wallet, tx) {
+            let _ = prev.send(true);
+        }
+    }
+
+    pub(super) fn bitrefill_clear_pending_auth(
+        &self,
+        wallet: WalletId,
+        tx: &Arc<tokio::sync::watch::Sender<bool>>,
+    ) {
+        let mut pending = self
+            .bitrefill_pending_auth
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if pending.get(&wallet).is_some_and(|cur| Arc::ptr_eq(cur, tx)) {
+            pending.remove(&wallet);
+        }
+    }
+
+    pub(super) fn bitrefill_cancel_pending_auth(&self, wallet: WalletId) {
+        if let Some(tx) = self
+            .bitrefill_pending_auth
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&wallet)
+        {
+            let _ = tx.send(true);
+        }
     }
 }
 
@@ -527,6 +673,114 @@ pub struct CtxOrderDetails {
     card_number: Option<String>,
     card_pin: Option<String>,
     redeem_url: Option<String>,
+}
+
+// --- Bitrefill types ---
+
+#[derive(Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum BitrefillAccount {
+    Guest {
+        #[serde(rename = "guestEmail")]
+        guest_email: Option<String>,
+    },
+    CanSignIn {
+        #[serde(rename = "guestEmail")]
+        guest_email: Option<String>,
+    },
+    SignedIn {
+        #[serde(rename = "guestEmail")]
+        guest_email: Option<String>,
+    },
+}
+
+#[derive(Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BitrefillMerchant {
+    pub id: String,
+    pub name: String,
+    pub country: String,
+    pub currency: String,
+    pub in_stock: bool,
+}
+
+#[derive(Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BitrefillPackage {
+    pub package_value: String,
+    pub face_minor: u32,
+    pub payment_minor: u32,
+}
+
+#[derive(Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BitrefillMerchantDetails {
+    pub id: String,
+    pub name: String,
+    pub country: String,
+    pub currency: String,
+    pub in_stock: bool,
+    pub supports_dash: bool,
+    pub packages: Vec<BitrefillPackage>,
+    pub min_minor: Option<u32>,
+    pub max_minor: Option<u32>,
+    pub step_minor: Option<u32>,
+    pub instructions: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BitrefillOrder {
+    pub id: String,
+    pub merchant_id: String,
+    pub merchant_name: String,
+    pub currency: String,
+    pub face_minor: u32,
+    pub payment_minor: u32,
+    pub status: BitrefillOrderStatus,
+    pub invoice: Option<GiftInvoice>,
+    pub txid: Option<String>,
+    pub created_at: u64,
+    #[serde(default)]
+    pub expires_at: u64,
+}
+
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum BitrefillOrderStatus {
+    Unpaid,
+    Processing,
+    Complete,
+    Failed,
+    Unknown,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BitrefillCardSecret {
+    pub code: Option<String>,
+    pub pin: Option<String>,
+    pub claim_host: Option<String>,
+    pub instructions: Option<String>,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BitrefillOrderDetails {
+    pub order: BitrefillOrder,
+    pub cards: Vec<BitrefillCardSecret>,
+}
+
+#[derive(Deserialize, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BitrefillPurchase {
+    pub merchant_id: String,
+    pub merchant_name: String,
+    pub currency: String,
+    pub package_value: String,
+    pub face_minor: u32,
+    pub payment_minor: u32,
+    pub email: Option<String>,
 }
 
 fn fail(message: &'static str) -> AppError {
@@ -878,6 +1132,11 @@ pub(super) async fn check_before_prepare(
     let wallet = state.sends.for_payment(draft, Some(key))?.wallet_id();
     if state.gift_cards.is_ctx_key(&key) {
         return ctx_commands::ctx_check_before_prepare(state, key, wallet)
+            .await
+            .map(Some);
+    }
+    if state.gift_cards.is_bitrefill_key(&key) {
+        return bitrefill_commands::bitrefill_check_before_prepare(state, key, wallet)
             .await
             .map(Some);
     }
@@ -1254,5 +1513,97 @@ commands! {
     #[facade("NetworkSession::vault", "Vault::status", "TxDraft::wallet_id", "PreparedTx::summary", "NetworkSession::invoice_payment", "TxDraft::broadcast_invoice", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
     fn ctx_gift_card_broadcast(state, order_id: String, draft: u64, prepared: u64) -> BroadcastOutcome {
         ctx_commands::ctx_broadcast(&state, order_id, draft, prepared).await
+    }
+
+    // --- Bitrefill gift card commands ---
+
+    /// The Bitrefill sign-in state for the wallet (guest, resumable, or signed in).
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    fn bitrefill_gift_card_account(state, wallet_id: String) -> BitrefillAccount {
+        bitrefill_commands::bitrefill_account_status(&state, &wallet_id).await
+    }
+
+    /// Silently resumes a saved Bitrefill OAuth session without opening a browser.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    fn bitrefill_gift_card_resume(state, wallet_id: String) -> BitrefillAccount {
+        bitrefill_commands::bitrefill_resume(&state, &wallet_id).await
+    }
+
+    /// Signs in to Bitrefill via OAuth 2.1 PKCE in the system browser (or silently refreshes).
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    fn bitrefill_gift_card_sign_in(state, wallet_id: String) -> BitrefillAccount {
+        bitrefill_commands::bitrefill_sign_in(&state, &wallet_id).await
+    }
+
+    /// Cancels an in-flight Bitrefill browser sign-in flow.
+    #[facade("NetworkSession::vault", "Vault::status")]
+    fn bitrefill_gift_card_cancel_sign_in(state, wallet_id: String) -> () {
+        bitrefill_commands::bitrefill_cancel_sign_in(&state, &wallet_id).await
+    }
+
+    /// Revokes the Bitrefill session and drops back to guest mode.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    fn bitrefill_gift_card_sign_out(state, wallet_id: String) -> BitrefillAccount {
+        bitrefill_commands::bitrefill_sign_out(&state, &wallet_id).await
+    }
+
+    /// Lists in-stock Bitrefill gift card merchants for a 2-letter ISO country code.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    fn bitrefill_gift_card_merchants(state, wallet_id: String, country: String) -> Vec<BitrefillMerchant> {
+        bitrefill_commands::bitrefill_merchants(&state, &wallet_id, country).await
+    }
+
+    /// A Bitrefill merchant's logo as a PNG `data:` URL, cached locally on disk.
+    #[facade("NetworkSession::vault", "Vault::status")]
+    fn bitrefill_gift_card_logo(state, merchant_id: String) -> Option<String> {
+        bitrefill_commands::bitrefill_logo(&state, merchant_id).await
+    }
+
+    /// Fetches denominations, live prices, range, and Dash support for a Bitrefill merchant.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    fn bitrefill_gift_card_merchant(state, wallet_id: String, merchant_id: String, currency: String) -> BitrefillMerchantDetails {
+        bitrefill_commands::bitrefill_merchant_details(&state, &wallet_id, merchant_id, currency).await
+    }
+
+    /// Creates a Dash invoice for a Bitrefill gift card (guest email or signed-in account).
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
+    fn bitrefill_gift_card_purchase(state, wallet_id: String, purchase: BitrefillPurchase) -> BitrefillOrder {
+        bitrefill_commands::bitrefill_purchase(&state, &wallet_id, purchase).await
+    }
+
+    /// The wallet's Bitrefill gift card orders, newest first.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    fn bitrefill_gift_card_orders(state, wallet_id: String) -> Vec<BitrefillOrder> {
+        bitrefill_commands::bitrefill_orders(&state, &wallet_id).await
+    }
+
+    /// Checks the status and redemption codes of a Bitrefill order.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payment")]
+    fn bitrefill_gift_card_details(state, wallet_id: String, order_id: String) -> BitrefillOrderDetails {
+        bitrefill_commands::bitrefill_order_details(&state, &wallet_id, order_id).await
+    }
+
+    /// Removes a saved Bitrefill order from this wallet.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::write_gift_card_rows")]
+    fn bitrefill_gift_card_delete_order(state, wallet_id: String, order_id: String) -> () {
+        bitrefill_commands::bitrefill_delete_order(&state, &wallet_id, order_id).await
+    }
+
+    /// Opens a completed Bitrefill gift card's verified HTTPS claim link.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    fn bitrefill_gift_card_open_claim(state, wallet_id: String, order_id: String, card: u32, host: String) -> () {
+        bitrefill_commands::bitrefill_open_claim(&state, &wallet_id, order_id, card, host).await
+    }
+
+    /// Opens a Pay draft bound to a Bitrefill order.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft")]
+    fn bitrefill_gift_card_draft(state, wallet_id: String, order_id: String) -> u64 {
+        bitrefill_commands::bitrefill_draft(&state, &wallet_id, order_id).await
+    }
+
+    /// Broadcasts a Pay draft bound to a Bitrefill order.
+    #[facade("NetworkSession::vault", "Vault::status", "TxDraft::wallet_id", "PreparedTx::summary", "NetworkSession::invoice_payment", "TxDraft::broadcast_invoice", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    fn bitrefill_gift_card_broadcast(state, order_id: String, draft: u64, prepared: u64) -> BroadcastOutcome {
+        bitrefill_commands::bitrefill_broadcast(&state, order_id, draft, prepared).await
     }
 }

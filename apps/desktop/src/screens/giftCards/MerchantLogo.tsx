@@ -38,6 +38,7 @@ export function MerchantLogo({
 
   const ctxId = merchant.ctx?.hasLogo ? merchant.ctx.id : null;
   const piggyBrandId = merchant.piggy && piggySignedIn ? merchant.piggy.brand.id : null;
+  const bitrefillId = merchant.bitrefill ? merchant.bitrefill.id : null;
 
   const ctxLogo = useQuery({
     queryKey: ["ctxGiftCards", networkDir, "logo", ctxId],
@@ -59,7 +60,18 @@ export function MerchantLogo({
     retry: false,
   });
 
-  const raw = ctxLogo.data ?? piggyLogo.data ?? null;
+  const piggyDone = piggyBrandId === null || !piggyCatalogReady || (!piggyLogo.isPending && !piggyLogo.data);
+
+  const bitrefillLogo = useQuery({
+    queryKey: ["bitrefillGiftCards", networkDir, "logo", bitrefillId],
+    queryFn: () => b.bitrefillGiftCardLogo(bitrefillId!),
+    enabled: seen && bitrefillId !== null && ctxDone && piggyDone,
+    staleTime: Infinity,
+    gcTime: 30 * 60_000,
+    retry: false,
+  });
+
+  const raw = ctxLogo.data ?? piggyLogo.data ?? bitrefillLogo.data ?? null;
   const src = raw && PNG_DATA_URL.test(raw) ? raw : null;
   const size = large ? 38 : 32;
 

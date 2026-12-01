@@ -53,6 +53,13 @@ pub(crate) const CTX: LogoHost = LogoHost {
     path: "/",
 };
 
+pub(crate) const BITREFILL: LogoHost = LogoHost {
+    scheme: "https",
+    host: "cdn.bitrefill.com",
+    port: None,
+    path: "/primg/",
+};
+
 impl LogoHost {
     pub(crate) fn allows(&self, url: &Url) -> bool {
         url.scheme() == self.scheme
@@ -310,6 +317,17 @@ impl Logos {
     pub(crate) async fn set_sources(&self, sources: HashMap<String, Url>) {
         let mut loaded = self.loaded.lock().await;
         self.remember(sources);
+        *loaded = Sources::Loaded;
+    }
+
+    /// Merges additional brand logo sources without discarding earlier countries.
+    pub(crate) async fn merge_sources(&self, mut sources: HashMap<String, Url>) {
+        sources.retain(|_, url| self.host.allows(url));
+        let mut loaded = self.loaded.lock().await;
+        self.sources
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .extend(sources);
         *loaded = Sources::Loaded;
     }
 
