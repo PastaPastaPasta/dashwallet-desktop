@@ -153,9 +153,13 @@ fn a_claim_sweep_saved_before_its_note_keeps_the_payment() {
     let coin = OutPoint::new(claim.txid(), 1);
     let session = reopen(&engine, session);
     mempool(&engine, &session, id, &claim);
+    // The sweep is of a stored claim: the store notes only a sweep whose
+    // record it holds, and the persister may fold the relay into the
+    // sweep's own write.
+    super::own_spend_disk_tests::wait_stored(&session, id, &[claim.txid()]);
     let path = session.data_dir().join(dw_appdb::APP_DB_FILE);
-    // The sweep's own note write retries once when it has claims, so one
-    // fault is absorbed and the note lands without the pre-store write.
+    // The engine's note write and its one retry both fail: the note can
+    // only be the store's, written before the sweep.
     dw_appdb::fault::arm(
         &path,
         crate::tx_actions::FORGET_SENT_FAULT,
