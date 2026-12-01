@@ -7,7 +7,7 @@ export const transfer = {
   to: "To",
   pick: { from: "Transfer from", to: "Transfer to" },
   swap: "Swap From and To",
-  pools: { core: "Dash wallet", mixed: "Mixed", shielded: "Shielded", platform: "Platform" },
+  pools: { core: "Dash wallet", mixing: "Mixing", mixed: "Mixed", shielded: "Shielded", platform: "Platform" },
   unknownBalance: "—",
   /** An end's button: which end, its pool, its balance (or what it receives), and what the button does. */
   endLabel: "{end}: {pool}, {balance}. {pick}",
@@ -57,11 +57,11 @@ export const transfer = {
   maxEmpty: "There's nothing in your Dash wallet to move.",
   continue: "Continue",
   unsupported: "Moving from Platform to Shielded isn't available on desktop yet. Move the funds to your Dash wallet first, then to Shielded.",
-  /** Shielded → Platform on a network where it is off (mainnet). */
+  /** Shielded → Platform on a network where it is off. */
   offOnNetwork: "Moving from Shielded to Platform isn't available on this network yet. Move the funds to your Dash wallet first, then to Platform.",
   /** The off routes on mainnet, where Dash wallet → Platform is off too: no detour through it. */
   offOnMainnet: {
-    shieldedToPlatform: "This version can move from Shielded to Platform on test networks only.",
+    shieldedToPlatform: "This version can't move from Shielded to a Platform address on this network.",
     platformToShielded: "Moving from Platform to Shielded isn't available in this version.",
   },
   /** An Activity row whose group settled with no evidence of which payment or move went through. */
@@ -97,6 +97,8 @@ export const transfer = {
   noCoreBalance: "Nothing in your Dash wallet to move yet.",
   noCoreAvailable: "No Dash is available to move yet.",
   mixedCore: "Your CoinJoin funds are kept apart from this transfer.",
+  /** Under the Mixed source, which shows Home's Mixed figure: what its move takes. */
+  mixedMoves: "The move takes {amount} from CoinJoin, coins still mixing included.",
   heldCore: "Your Dash is locked or held for another payment.",
   confirmingCore: "Dash is still confirming. You can move it after an InstantSend lock or a block confirmation.",
   loading: "Reading your balances…",
@@ -106,6 +108,7 @@ export const transfer = {
   pauseMixing: "Pause mixing",
   another: "Another transfer",
   routeNames: {
+    coreToMixing: "Mix an amount",
     coreToPlatform: "Add to Platform",
     shieldedToCore: "Move from Shielded to Dash wallet",
     shieldedToPlatform: "Move from Shielded to Platform",

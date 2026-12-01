@@ -369,13 +369,14 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("breakdown-mixed")).toHaveCount(0);
     const total = await page.getByTestId("hero-amount").textContent();
     await page.goto(fixtureUrl("coinjoin-mixing", theme));
-    await expect(page.getByTestId("breakdown-core").locator(".breakdown-amount")).toHaveText("29.89697987 tDASH");
-    await expect(page.getByTestId("breakdown-mixed").locator(".breakdown-amount")).toHaveText("0.300003 tDASH");
-    await expect(page.getByTestId("breakdown-mixed")).toContainText("Mixing");
+    await expect(page.getByTestId("breakdown-core").locator(".breakdown-amount")).toHaveText("0.00 tDASH");
+    await expect(page.getByTestId("breakdown-mixed").locator(".breakdown-amount")).toHaveText("0.200002 tDASH");
+    await expect(page.getByTestId("breakdown-mixing").locator(".breakdown-amount")).toHaveText("29.99698087 tDASH");
     await expect(page.getByTestId("hero-amount")).toHaveText(total!);
     await page.getByTestId("coinjoin-card-action").click();
     await page.getByTestId("coinjoin-stop-confirm").click();
-    await expect(page.getByTestId("breakdown-mixed")).not.toContainText("Mixing");
-    await expect(page.getByTestId("breakdown-mixed").locator(".breakdown-amount")).toHaveText("0.300003 tDASH");
+    await expect(page.getByTestId("breakdown-core").locator(".breakdown-amount")).toHaveText("29.89697987 tDASH");
+    await expect(page.getByTestId("breakdown-mixed").locator(".breakdown-amount")).toHaveText("0.200002 tDASH");
+    await expect(page.getByTestId("breakdown-mixing").locator(".breakdown-amount")).toHaveText("0.100001 tDASH");
   });
 }

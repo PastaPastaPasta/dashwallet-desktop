@@ -6,8 +6,8 @@ export const coinjoin = {
   mixingProgress: "Mixing progress",
   whileMixing: "While mixing",
   settingsButton: "CoinJoin settings",
-  start: "Start Mixing",
-  stop: "Stop Mixing",
+  start: "Start mixing",
+  stop: "Stop mixing",
   retry: "Try again",
   openSettings: "Open Settings",
   dismiss: "Dismiss",
@@ -166,6 +166,22 @@ export const coinjoin = {
     signing: "Signing",
     error: "Error",
   },
+  mixAmount: {
+    title: "Mix an amount",
+    intro: "Mix this amount from your Dash wallet. It shows as Mixing until its coins are fully mixed, then as Mixed.",
+    introTransfer: "This amount leaves your Dash wallet balance and shows as Mixing until its coins are fully mixed, then as Mixed. Stopping mixing returns to your Dash wallet the funds set aside for mixing that are not in denominations yet.",
+    start: "Start mixing",
+    started: "Mixing started. The amount shows as Mixing until its coins are fully mixed.",
+    targetLine: "Mixing runs until {target} is fully mixed, then keeps that much mixed until you stop it.",
+    maxCore: "CoinJoin may create an extra denomination. Up to {amount} may move from your Dash wallet to Mixing when denominations are created, plus network fees paid from your Dash wallet.",
+    aboveCore: "Not enough in your Dash wallet: {amount} available to mix.",
+    belowMinimum: "CoinJoin requires at least {amount} to use.",
+    aboveMaximum: "CoinJoin can mix at most {amount} more. Enter that much or less.",
+    noCore: "Nothing in your Dash wallet to mix yet.",
+    stopping: "Mixing is stopping. Try again once it has stopped.",
+    otherWalletMixing: "Another wallet is mixing to the current target of {target}. The target is shared by every wallet, so this amount would change it for that wallet too. Stop mixing in that wallet first.",
+    targetKept: "The mixing target is now {target}. You can change it in Settings ▸ CoinJoin.",
+  },
   move: {
     card: {
       title: "Move mixed coins",
@@ -192,7 +208,7 @@ export const coinjoin = {
     },
     mixing: {
       text: "Stop mixing first. Moving coins while they mix would take coins a mixing session holds.",
-      stop: "Stop Mixing",
+      stop: "Stop mixing",
     },
     running: {
       title: "Moving coins…",

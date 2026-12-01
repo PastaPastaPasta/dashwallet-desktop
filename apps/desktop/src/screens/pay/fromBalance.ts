@@ -8,6 +8,7 @@ import type { Backend } from "../../api/backend";
 import { isAppError } from "../../api/backend";
 import type { AppError } from "../../api/generated/AppError";
 import type { AuthGrant } from "../../api/generated/AuthGrant";
+import type { CoinJoinStatus } from "../../api/generated/CoinJoinStatus";
 import type { ContactPayOutcomeInfo } from "../../api/generated/ContactPayOutcomeInfo";
 import type { ContactPayQuoteInfo } from "../../api/generated/ContactPayQuoteInfo";
 import type { LockResolutionName } from "../../api/generated/LockResolutionName";
@@ -22,6 +23,7 @@ import { isHeldOp, moveErrorText, onMoveSettledNotify } from "../../platform/mov
 import { SHIELDED_SPENDS_COPY } from "../../shielded/spends";
 import { GrantModel, PAYMENT_PROMPT } from "../../tools/grant";
 import { platformHoldText } from "../../api/platformHold";
+import type { CoinChoice } from "./model";
 
 export type PaySource = PaymentSourceName | "mixed";
 
@@ -34,6 +36,11 @@ const CORE_ONLY: ReadonlySet<PaySource> = new Set<PaySource>(["core"]);
 /** The sources a network pays from: mainnet keeps the balances off until their funds review (the
  * engine refuses them there as `platform.feature_off`). */
 export const liveSources = (network: NetworkInfo["kind"]): ReadonlySet<PaySource> => (network === "mainnet" ? CORE_ONLY : LIVE_SOURCES);
+
+/** What Pay offers from any coins (Max and the available line): while the mixer runs, no more than
+ * the Dash wallet row, which leaves out the funds Home shows set aside as Mixing. */
+export const plainOffer = (available: number | undefined, coins: CoinChoice, pool: number | undefined, mixer: CoinJoinStatus["state"] | undefined): number | undefined =>
+  available !== undefined && pool !== undefined && coins === "any" && mixer !== undefined && mixer !== "idle" ? Math.min(available, pool) : available;
 
 /** The Dash wallet row's amount: the hand-picked coins' `available` under coin control, else the plain pool. */
 export const coreRowDuffs = (handPicked: boolean, available: number | undefined, pool: number | undefined): number | undefined => (handPicked ? available : pool);

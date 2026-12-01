@@ -339,6 +339,148 @@ where
     store.save_activity(id, &entry).unwrap();
 }
 
+/// #1178 item 7: the dispatch hook stages only the amount and fee of the
+/// library's row in app.sqlite, never its recipient or memo, and the
+/// journal's settlement of the spend deletes that staging record. The
+/// confirmed row keeps its recipient and memo in shielded storage.
+#[test]
+fn dispatch_recovery_does_not_persist_recipient_or_memo() {
+    let h = Hooked::new();
+    let payload = h.staged(1, &[1, 2]);
+    let key = pool::dispatch_activity_key(payload.st_hash);
+    let spent = nullifiers(&[1, 2]);
+    let row = |status, block_height| ShieldedActivityEntry {
+        id: [1; 32],
+        kind: ShieldedActivityKind::Sent,
+        direction: ShieldedDirection::Out,
+        amount: 123,
+        fee: Some(7),
+        counterparty: Some(b"zs1fixture-recipient".to_vec()),
+        memo: Some(b"fixture memo".to_vec()),
+        block_height,
+        status,
+        created_at_ms: 0,
+        min_note_position: None,
+        note_cmxs: Vec::new(),
+        spent_nullifiers: spent.clone(),
+    };
+    let (coordinator, subwallet) = (Arc::clone(&h.coordinator), h.subwallet());
+    let pending = row(ShieldedActivityStatus::Pending, None);
+    h.f.engine.block_on(async move {
+        (coordinator.store().write().await)
+            .save_activity(subwallet, &pending)
+            .unwrap();
+    });
+
+    assert_eq!(h.dispatch(payload), Ok(()));
+    assert_eq!(
+        h.setting(key.clone()).as_deref(),
+        Some(r#"{"amount":123,"fee":7}"#)
+    );
+
+    let (coordinator, confirmed) = (
+        Arc::clone(&h.coordinator),
+        row(ShieldedActivityStatus::Confirmed, Some(101)),
+    );
+    h.f.engine.block_on(async move {
+        let mut store = coordinator.store().write().await;
+        for nullifier in &confirmed.spent_nullifiers {
+            store.clear_pending(subwallet, nullifier).unwrap();
+        }
+        store.clear_redrive(subwallet, &[1; 32]).unwrap();
+        store.save_activity(subwallet, &confirmed).unwrap();
+    });
+    let (session, coordinator, wallet) = (
+        Arc::clone(&h.f.session),
+        Arc::clone(&h.coordinator),
+        h.f.wallet,
+    );
+    h.f.engine.block_on(async move {
+        pool::settle_outcomes(&session, &coordinator, wallet).await;
+    });
+    assert_eq!(h.artifact(1).unwrap().status, ArtifactStatus::Executed);
+    assert_eq!(
+        h.setting(key),
+        None,
+        "settlement deletes the staging record"
+    );
+
+    let coordinator = Arc::clone(&h.coordinator);
+    let kept = h.f.engine.block_on(async move {
+        (coordinator.store().read().await)
+            .get_activity_by_entry_id(subwallet, &[1; 32])
+            .unwrap()
+            .expect("the confirmed row")
+    });
+    assert_eq!(kept.status, ShieldedActivityStatus::Confirmed);
+    assert_eq!(
+        kept.counterparty.as_deref(),
+        Some(&b"zs1fixture-recipient"[..])
+    );
+    assert_eq!(kept.memo.as_deref(), Some(&b"fixture memo"[..]));
+}
+
+/// The library keeps Activity rows in memory only, and after a restart a
+/// failed dispatched spend's row is rebuilt from its staging record. So a
+/// spend the journal settles not executed keeps the record: its amount and
+/// fee, never a recipient or memo.
+#[test]
+fn a_spend_settled_not_executed_keeps_its_staged_amount_and_fee() {
+    let h = Hooked::new();
+    let payload = h.staged(1, &[1, 2]);
+    let key = pool::dispatch_activity_key(payload.st_hash);
+    let row = |status| ShieldedActivityEntry {
+        id: [1; 32],
+        kind: ShieldedActivityKind::Sent,
+        direction: ShieldedDirection::Out,
+        amount: 123,
+        fee: Some(7),
+        counterparty: Some(b"zs1fixture-recipient".to_vec()),
+        memo: Some(b"fixture memo".to_vec()),
+        block_height: None,
+        status,
+        created_at_ms: 0,
+        min_note_position: None,
+        note_cmxs: Vec::new(),
+        spent_nullifiers: nullifiers(&[1, 2]),
+    };
+    let (coordinator, subwallet) = (Arc::clone(&h.coordinator), h.subwallet());
+    let pending = row(ShieldedActivityStatus::Pending);
+    h.f.engine.block_on(async move {
+        (coordinator.store().write().await)
+            .save_activity(subwallet, &pending)
+            .unwrap();
+    });
+    assert_eq!(h.dispatch(payload), Ok(()));
+
+    let (coordinator, failed) = (
+        Arc::clone(&h.coordinator),
+        row(ShieldedActivityStatus::Failed),
+    );
+    h.f.engine.block_on(async move {
+        let mut store = coordinator.store().write().await;
+        for nullifier in &failed.spent_nullifiers {
+            store.clear_pending(subwallet, nullifier).unwrap();
+        }
+        store.clear_redrive(subwallet, &[1; 32]).unwrap();
+        store.save_activity(subwallet, &failed).unwrap();
+    });
+    let (session, coordinator, wallet) = (
+        Arc::clone(&h.f.session),
+        Arc::clone(&h.coordinator),
+        h.f.wallet,
+    );
+    h.f.engine.block_on(async move {
+        pool::settle_outcomes(&session, &coordinator, wallet).await;
+    });
+    assert_eq!(h.artifact(1).unwrap().status, ArtifactStatus::NotExecuted);
+    assert_eq!(
+        h.setting(key).as_deref(),
+        Some(r#"{"amount":123,"fee":7}"#),
+        "the failed row is rebuilt from it after a restart"
+    );
+}
+
 /// The nullifiers spend `n` taking the notes at `positions` publishes: a
 /// one-note spend is padded to two actions.
 fn published(positions: &[u64]) -> Vec<[u8; 32]> {

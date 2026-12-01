@@ -14,6 +14,7 @@ import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending
 import { RESCAN_HOLD_TEXT } from "../app/rescanHold";
 import { messageTable, t } from "../i18n";
 import { Model } from "../onboarding/model";
+import { mixAmountFor, type MixAmountApi, type MixAmountFlow } from "../coinjoin/mixAmount";
 import { fundFor, type PlatformFundApi, type PlatformFundFlow } from "../platform/fund";
 import { MAINNET_OFF_COPY } from "../platform/mainnetOff";
 import { MOVE_COPY, moveFor, type MoveBlock, type PlatformMoveApi, type PlatformMoveFlow } from "../platform/move";
@@ -21,12 +22,13 @@ import { SHIELDED_COPY, shieldedFor, type ShieldedApi, type ShieldedFlow, type S
 import { SHIELDED_SPENDS_COPY } from "../shielded/spends";
 import { SHIELDED_SYNC_COPY, type ShieldedWait } from "../shielded/syncing";
 
-export type Pool = "core" | "mixed" | "shielded" | "platform";
+export type Pool = "core" | "mixing" | "mixed" | "shielded" | "platform";
 
 /** The routes with a desktop command. */
-export type RouteId = "coreToShielded" | "coreToPlatform" | "shieldedToCore" | "shieldedToPlatform" | "platformToCore" | "platformToShielded";
+export type RouteId = "coreToShielded" | "coreToPlatform" | "coreToMixing" | "shieldedToCore" | "shieldedToPlatform" | "platformToCore" | "platformToShielded";
 
 export const ROUTES: Record<RouteId, { from: Pool; to: Pool }> = {
+  coreToMixing: { from: "core", to: "mixing" },
   coreToShielded: { from: "core", to: "shielded" },
   coreToPlatform: { from: "core", to: "platform" },
   shieldedToCore: { from: "shielded", to: "core" },
@@ -97,7 +99,7 @@ export const TRANSFER_COPY = {
   get swap() {
     return t("transfer.swap");
   },
-  pools: messageTable("transfer.pools", ["core", "mixed", "shielded", "platform"]) satisfies Record<Pool, string>,
+  pools: messageTable("transfer.pools", ["core", "mixing", "mixed", "shielded", "platform"]) satisfies Record<Pool, string>,
   /** After a pool card's title, it names the button that opens Transfer from that pool. */
   get unknownBalance() {
     return t("transfer.unknownBalance");
@@ -186,6 +188,9 @@ export const TRANSFER_COPY = {
     return t("transfer.show");
   },
   routeNames: {
+    get coreToMixing() {
+      return t("transfer.routeNames.coreToMixing");
+    },
     get coreToShielded() {
       return SHIELDED_COPY.titles.add;
     },
@@ -219,7 +224,11 @@ export interface Pools {
   coreCoins?: number | null;
   coreCoinRows?: readonly Utxo[];
   coreBalance?: number;
+  /** The Core figure Mix an amount is bounded by: `null` until every read it rests on is in. */
+  mixCore?: number | null;
   mixed?: { duffs: number; movable: number; held: number; mixing: boolean };
+  /** The Mixing balance (not fully mixed yet): a destination only, never a source. */
+  mixing?: { duffs: number };
   /** `null`: this dw-app has no Shielded commands; `undefined`: still being read. `duffs` is `null`
    * while it is no reading. `spendsOff`: this build cannot spend from it (shielded/spends.ts). */
   shielded: { active: boolean; syncing: boolean; wait?: ShieldedWait | null; duffs: number | null; spendsOff?: boolean } | null | undefined;
@@ -236,7 +245,7 @@ export function coreUnavailable(pools: Pools): string | null {
   if (pools.rescanHold) return RESCAN_HOLD_TEXT.text;
   if (pools.core !== 0 || !pools.coreCoinRows) return null;
   const coins = pools.coreCoinRows;
-  if (pools.mixed?.duffs || pools.mixed?.mixing || coins.some((c) => c.coinjoinDenominated)) return t("transfer.mixedCore");
+  if (pools.mixed?.duffs || pools.mixed?.movable || pools.mixed?.mixing || coins.some((c) => c.coinjoinDenominated)) return t("transfer.mixedCore");
   if (coins.some((c) => c.reserved || c.userLocked || c.pendingUnproven || c.excluded !== null)) return t("transfer.heldCore");
   if (coins.some((c) => c.confirmations === 0 && !c.instantLocked)) return t("transfer.confirmingCore");
   return t(coins.length ? "transfer.noCoreAvailable" : "transfer.noCoreBalance");
@@ -265,9 +274,10 @@ export function heldExitRest(off: MainnetOff, exit: string, fmt: (duffs: number)
   return rest > 0 ? MAINNET_OFF_COPY.heldExitRest(fmt(rest)) : null;
 }
 
-/** The pools the picker lists: the Dash wallet always, the others while this dw-app has them. */
-export function listedPools(pools: Pools, end: "from" | "to" = "from"): Pool[] {
-  return ["core", ...(end === "from" && pools.mixed ? (["mixed"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
+/** The pools the picker lists: the Dash wallet always, the others while this dw-app has them.
+ * Mixing is a destination of the Dash wallet only. */
+export function listedPools(pools: Pools, end: "from" | "to" = "from", from: Pool = "core"): Pool[] {
+  return ["core", ...(end === "from" && pools.mixed ? (["mixed"] as const) : []), ...(end === "to" && from === "core" ? (["mixing"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
 }
 
 /** The route the shortcut opens: to Shielded, or to Platform when Shielded is not active or this
@@ -312,10 +322,12 @@ export interface Flows {
   shielded: ShieldedFlow;
   fund: PlatformFundFlow;
   move: PlatformMoveFlow;
+  /** Dash wallet → Mixing: the mix-an-amount form, cleared when the sheet closes or leaves it. */
+  mix: MixAmountFlow;
 }
 
 /** The route's flow is running or holds a result not seen yet: the sheet opens at its step. */
-export function routeActive(route: RouteId, flows: Flows): boolean {
+export function routeActive(route: RouteId, flows: Omit<Flows, "mix">): boolean {
   switch (route) {
     case "coreToShielded":
     case "shieldedToCore":
@@ -325,6 +337,8 @@ export function routeActive(route: RouteId, flows: Flows): boolean {
     }
     case "coreToPlatform":
       return flows.fund.running || flows.fund.unseen;
+    case "coreToMixing":
+      return false;
     case "platformToCore":
       return flows.move.running || flows.move.unseen;
     case "platformToShielded":
@@ -334,7 +348,7 @@ export function routeActive(route: RouteId, flows: Flows): boolean {
 
 /** Why `route` can't start now (the reason the Home card's button gave), or `null`. A route that is
  * running or has an unseen result is never held back: the sheet shows its step. */
-export function routeWhy(route: RouteId, pools: Pools, flows: Flows): string | null {
+export function routeWhy(route: RouteId, pools: Pools, flows: Omit<Flows, "mix">): string | null {
   if (routeActive(route, flows)) return null;
   switch (route) {
     case "coreToShielded":
@@ -353,6 +367,9 @@ export function routeWhy(route: RouteId, pools: Pools, flows: Flows): string | n
       if (route !== "coreToShielded" && !s.duffs) return SHIELDED_COPY.card.why.empty;
       return null;
     }
+    case "coreToMixing":
+      // The form reads the CoinJoin status itself and says plainly what the mixer cannot take.
+      return null;
     case "coreToPlatform":
       return pools.platform ? null : pools.platform === undefined ? TRANSFER_COPY.loading : TRANSFER_COPY.platformInactive;
     case "platformToCore": {
@@ -622,7 +639,7 @@ export function coreMaxNotes(max: CoreMax | null | undefined, fmt: (d: number) =
 }
 
 /** What the fee line says for a quote of the amount (`null`: nothing yet; a refusal says its own). */
-export function feeText(route: Exclude<RouteId, "platformToCore" | "platformToShielded">, state: LineState<unknown>, fmt: (d: number) => string): string | null {
+export function feeText(route: Exclude<RouteId, "platformToCore" | "platformToShielded" | "coreToMixing">, state: LineState<unknown>, fmt: (d: number) => string): string | null {
   if (state.kind === "idle" || state.kind === "refused") return null;
   if (state.kind === "quoting") return TRANSFER_COPY.quoting;
   const credits = (c: string | bigint) => fmt(Number(BigInt(c) / CREDITS_PER_DUFF));
@@ -643,7 +660,7 @@ export function feeText(route: Exclude<RouteId, "platformToCore" | "platformToSh
   }
 }
 
-export type TransferApi = ShieldedApi & PlatformFundApi & PlatformMoveApi & Pick<Backend, "shieldQuote" | "unshieldQuote" | "unshieldToPlatformQuote" | "platformFundQuote">;
+export type TransferApi = ShieldedApi & PlatformFundApi & PlatformMoveApi & MixAmountApi & Pick<Backend, "shieldQuote" | "unshieldQuote" | "unshieldToPlatformQuote" | "platformFundQuote">;
 
 export interface Lines {
   coreToShielded: QuoteLine<ShieldQuote>;
@@ -672,7 +689,7 @@ export class TransferModel extends Model {
   /** The route whose flow the sheet opened. */
   private begun: RouteId | null = null;
   /** The text Max last filled on each route: discreet mode masks it while the field still holds it. */
-  readonly maxText: Partial<Record<Exclude<RouteId, "platformToCore" | "platformToShielded">, string>> = {};
+  readonly maxText: Partial<Record<Exclude<RouteId, "platformToCore" | "platformToShielded" | "coreToMixing">, string>> = {};
   readonly lines: Lines;
 
   constructor(
@@ -708,7 +725,7 @@ export class TransferModel extends Model {
   }
 
   /** The amount on `route` was edited: it is no longer Max's. */
-  edited(route: Exclude<RouteId, "platformToCore" | "platformToShielded">) {
+  edited(route: Exclude<RouteId, "platformToCore" | "platformToShielded" | "coreToMixing">) {
     delete this.maxText[route];
     if (isCoreRoute(route)) delete this.maxAt[route];
   }
@@ -764,6 +781,7 @@ export class TransferModel extends Model {
       case "platformToCore":
         return sub(this.flows.move.step === "confirm" && !this.reviewed ? null : r);
       case "platformToShielded":
+      case "coreToMixing":
         return null;
     }
   }
@@ -793,7 +811,7 @@ export class TransferModel extends Model {
   pick(end: "from" | "to", pool: Pool, pools: Pools) {
     this.picking = null;
     this.picked = { end, n: (this.picked?.n ?? 0) + 1 };
-    if (end === "from") this.select(pool, this.to === pool ? defaultEnd(pool, pools) : this.to);
+    if (end === "from") this.select(pool, this.to === pool || (this.to === "mixing" && pool !== "core") ? defaultEnd(pool, pools) : this.to);
     else this.select(this.from === pool ? defaultEnd(pool, pools) : this.from, pool);
   }
 
@@ -817,6 +835,8 @@ export class TransferModel extends Model {
     if (r === "platformToShielded" && this.compoundPhase) {
       if (this.compoundPhase === "move") this.flows.move.close();
       else this.flows.shielded.close();
+    } else if (r === "coreToMixing") {
+      this.flows.mix.reset();
     } else if (r) {
       this.flowOf(r).close();
     }
@@ -843,7 +863,8 @@ export class TransferModel extends Model {
     const route = this.route;
     if (before && before === route) this.begun = before;
     else {
-      if (before) this.flowOf(before).close();
+      if (before === "coreToMixing") this.flows.mix.reset();
+      else if (before) this.flowOf(before).close();
       if (route && route !== "unsupported") this.beginRoute(route);
     }
     this.changed();
@@ -860,6 +881,10 @@ export class TransferModel extends Model {
         if ((s.running || s.unseen) && shieldedRoute(s.kind) !== route) return;
         this.begun = route;
         s.begin(route === "coreToShielded" ? (s.running || s.unseen ? s.kind : "add") : SHIELDED_KIND[route]);
+        return;
+      case "coreToMixing":
+        // No flow of its own: the form runs the mix-an-amount move itself.
+        this.begun = route;
         return;
       case "coreToPlatform":
         this.begun = route;
@@ -902,7 +927,7 @@ export class TransferModel extends Model {
   flowOf(route: "coreToPlatform"): PlatformFundFlow;
   flowOf(route: "platformToCore"): PlatformMoveFlow;
   flowOf(route: "platformToShielded"): ShieldedFlow | PlatformMoveFlow;
-  flowOf(route: Exclude<RouteId, "platformToCore" | "platformToShielded">): ShieldedFlow | PlatformFundFlow;
+  flowOf(route: Exclude<RouteId, "platformToCore" | "platformToShielded" | "coreToMixing">): ShieldedFlow | PlatformFundFlow;
   flowOf(route: RouteId): ShieldedFlow | PlatformFundFlow | PlatformMoveFlow;
   flowOf(route: RouteId): ShieldedFlow | PlatformFundFlow | PlatformMoveFlow {
     if (route === "platformToShielded") return this.compoundPhase === "shield" ? this.flows.shielded : this.flows.move;
@@ -910,7 +935,7 @@ export class TransferModel extends Model {
   }
 
   /** The fee line of `route`. */
-  lineOf(route: Exclude<RouteId, "platformToCore" | "platformToShielded">): QuoteLine<unknown> {
+  lineOf(route: Exclude<RouteId, "platformToCore" | "platformToShielded" | "coreToMixing">): QuoteLine<unknown> {
     return this.lines[route] as QuoteLine<unknown>;
   }
 
@@ -940,6 +965,7 @@ export class TransferModel extends Model {
   }
 
   private flowIsOpen(route: RouteId): boolean {
+    if (route === "coreToMixing") return true;
     if (route === "platformToShielded") {
       return this.compoundPhase === "move" ? this.flows.move.open : this.compoundPhase === "shield" ? this.flows.shielded.open : false;
     }
@@ -950,7 +976,7 @@ export class TransferModel extends Model {
   /** The amount typed on `route` (`null`: none, or the route can't run), with the source pool's
    * balance (`basis`): the fee line quotes it, except on a route quoted only on Continue, where
    * typing only clears what Max left. */
-  typed(route: Exclude<RouteId, "platformToCore" | "platformToShielded">, amount: number | null, basis?: number | null) {
+  typed(route: Exclude<RouteId, "platformToCore" | "platformToShielded" | "coreToMixing">, amount: number | null, basis?: number | null) {
     const line = this.lineOf(route);
     // A Core Max is the field's figure only for the balance it read: another amount or another
     // balance makes the figure an amount of its own.
@@ -962,7 +988,7 @@ export class TransferModel extends Model {
 
   /** Max on `route`: `probe` is the pool's whole balance in duffs. The field is filled (`fill`, the
    * amount in duffs) only from the last quote that took it; `text` is how the field shows that amount. */
-  async max(route: Exclude<RouteId, "platformToCore" | "platformToShielded">, probe: number, fill: (duffs: number) => void, text?: (duffs: number) => string): Promise<void> {
+  async max(route: Exclude<RouteId, "platformToCore" | "platformToShielded" | "coreToMixing">, probe: number, fill: (duffs: number) => void, text?: (duffs: number) => string): Promise<void> {
     const line = this.lineOf(route);
     const got = isCoreRoute(route) ? await line.maxWhole(probe, this.wholeQuote[route], (q) => (q as ShieldQuote | PlatformFundQuote).duffs) : await line.max(probe, MAX_DERIVE[route] as (answer: Settled<unknown>, amount: number) => number | null, SHIELDED_MAX_QUOTES);
     if (got === null) return;
@@ -978,7 +1004,7 @@ const models = new Map<string, TransferModel>();
 export function transferFor(api: TransferApi, walletId: string): TransferModel {
   let m = models.get(walletId);
   if (!m) {
-    m = new TransferModel({ shielded: shieldedFor(api, walletId), fund: fundFor(api, walletId), move: moveFor(api, walletId) }, api, walletId);
+    m = new TransferModel({ shielded: shieldedFor(api, walletId), fund: fundFor(api, walletId), move: moveFor(api, walletId), mix: mixAmountFor(api, walletId, "transfer") }, api, walletId);
     models.set(walletId, m);
   }
   return m;

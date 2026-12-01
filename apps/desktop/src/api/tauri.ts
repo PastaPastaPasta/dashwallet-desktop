@@ -263,6 +263,7 @@ export class IpcBackend implements Backend {
   coinjoinLimits = () => cmd.coinjoinLimits();
   coinjoinSettings = () => cmd.coinjoinSettings();
   setCoinjoinSettings = cmd.setCoinjoinSettings;
+  setMixingTarget = cmd.setMixingTarget;
   coinjoinStatus = cmd.coinjoinStatus;
   startMixing = cmd.startMixing;
   stopMixing = cmd.stopMixing;
