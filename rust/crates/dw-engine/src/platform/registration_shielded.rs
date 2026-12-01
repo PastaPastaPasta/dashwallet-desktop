@@ -1165,6 +1165,9 @@ pub(crate) async fn settle_proved(
     let settled = (session.leases)
         .settle_shielded_artifact(wallet, st_hash, status, None, acked)
         .await;
+    if status == ArtifactStatus::Executed && matches!(&settled, Ok(ArtifactSettled::Settled)) {
+        super::shielded_pool::clear_dispatch_activity(session, wallet, st_hash).await;
+    }
     let written = matches!(settled, Ok(ArtifactSettled::Settled));
     if !written {
         tracing::warn!(?settled, "a Shielded-funded create's proof was not settled");

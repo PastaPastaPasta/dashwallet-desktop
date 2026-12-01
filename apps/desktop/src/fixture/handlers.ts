@@ -1241,7 +1241,7 @@ export const HANDLERS: Handlers = {
     }
     if (funding.kind === "faucetAssetLock") throw fail("platform.feature_off", "faucet", { kind: "feature", feature: "faucet" });
     if (funding.kind === "shielded") {
-      // registration_shielded.rs `FEATURE`: off on mainnet before any read.
+      // Shielded-funded username registration remains separately gated on mainnet.
       if (world.launch.network.kind === "mainnet") throw shieldedOff();
       checkTemporary(request);
       const spendsOff = shieldedSpendsOff(world.pending.shielded);

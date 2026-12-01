@@ -36,7 +36,7 @@ use crate::{DashNetwork, NetworkSession, WalletId};
 pub(crate) const FEATURE: &str = "shielded_contact_payment";
 
 /// The contact payout's mainnet feature gate. The separate Shielded spend
-/// build gate also refuses payouts outside testnet.
+/// build gate also refuses payouts on regtest and devnet.
 pub(crate) fn enabled_on(network: &DashNetwork) -> bool {
     *network != DashNetwork::Mainnet
 }
