@@ -343,6 +343,40 @@ async fn disk_cache_rejects_dangling_symlink_without_creating_target() {
     assert!(!missing_target.exists(), "dangling symlink target must never be created");
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn disk_cache_repairs_empty_or_corrupt_entry_on_download() {
+    let root = dw_testutil::private_tempdir();
+    let cache_dir = root.path().join("gift-card-logos");
+    let body = picture(32, 32, ImageFormat::Png);
+    let server = serve(png_head(body.len()), body);
+    let url = Url::parse(&format!("{}/image/45.png", server.base)).unwrap();
+
+    let cache = dw_fs::PrivateCacheDir::open(&cache_dir, true).unwrap();
+    let digest = dashcore::hashes::sha256::Hash::hash(url.as_str().as_bytes());
+    let name = format!("logo-{digest}.png");
+    cache
+        .write_new_exclusive("empty.tmp", &name, &[])
+        .unwrap();
+
+    let logos = Logos::new(server.host);
+    logos.remember(HashMap::from([("45".to_owned(), url.clone())]));
+    let logo1 = logos
+        .logo_cached(&client(), "45", Some(&cache_dir), || true)
+        .await
+        .unwrap();
+    assert_eq!(server.hits.load(Ordering::SeqCst), 1);
+
+    let after_restart = Logos::new(server.host);
+    after_restart.remember(HashMap::from([("45".to_owned(), url)]));
+    let logo2 = after_restart
+        .logo_cached(&client(), "45", Some(&cache_dir), || true)
+        .await
+        .unwrap();
+    assert_eq!(logo1, logo2);
+    assert_eq!(server.hits.load(Ordering::SeqCst), 1, "repaired entry must serve from disk on restart");
+}
+
 #[test]
 fn ctx_logo_host_allows_only_https_s3_bucket() {
     assert!(CTX.parse("https://ctx-spend.s3.us-west-2.amazonaws.com/0/abc123").is_some());

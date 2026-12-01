@@ -3,10 +3,9 @@
 //! On Unix, every open, write, publish, list, and unlink runs through an open
 //! `O_DIRECTORY | O_NOFOLLOW` descriptor (`openat`, `mkdirat`, `renameat_with`,
 //! `linkat`, `unlinkat`, `statat`, `Dir::read_from`), so a symlink swapped into
-//! the path after verification is never followed. On Windows, reparse points
-//! are refused and directory/file identities are verified via
-//! `GetFileInformationByHandle` (`dwVolumeSerialNumber`, `nFileIndexHigh`,
-//! `nFileIndexLow`).
+//! the path after verification is never followed. Non-Unix platforms return
+//! `io::ErrorKind::Unsupported` so callers fall back cleanly to in-memory
+//! caching without pathname-race or ACL gaps.
 
 use std::io;
 use std::path::Path;
@@ -39,14 +38,27 @@ fn check_leaf(name: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Stable identity of a verified regular file inside [`PrivateCacheDir`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct CacheEntryId {
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+}
+
+/// Result of reading a verified owner-only, sole-linked regular file.
+pub enum CacheRead {
+    /// The file contents (non-empty and within `max_bytes`) and its identity.
+    Hit(Vec<u8>, CacheEntryId),
+    /// The file passed ownership/link checks but was empty or exceeded `max_bytes`.
+    InvalidSize(CacheEntryId),
+}
+
 /// An owner-only local cache directory bound to a verified directory handle.
 pub struct PrivateCacheDir {
     #[cfg(unix)]
     fd: std::os::fd::OwnedFd,
-    #[cfg(windows)]
-    path: std::path::PathBuf,
-    #[cfg(windows)]
-    id: win::FileId,
 }
 
 impl PrivateCacheDir {
@@ -56,32 +68,30 @@ impl PrivateCacheDir {
     pub fn open(dir: &Path, create: bool) -> io::Result<Self> {
         #[cfg(unix)]
         return unix_impl::open(dir, create);
-        #[cfg(windows)]
-        return win::open(dir, create);
-        #[cfg(not(any(unix, windows)))]
+        #[cfg(not(unix))]
         {
             let _ = (dir, create);
             Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "private cache directory is unsupported on this platform",
+                "descriptor-bound private cache directory is unsupported on this platform",
             ))
         }
     }
 
     /// Reads an owner-only regular file (single hard link, not a symlink)
-    /// directly inside this directory, capped at `max_bytes`.
-    pub fn read_file(&self, name: &str, max_bytes: u64) -> io::Result<Vec<u8>> {
+    /// directly inside this directory, capped at `max_bytes`, returning
+    /// [`CacheRead::InvalidSize`] if the verified regular entry is empty or
+    /// oversized so callers can repair only that exact entry.
+    pub fn read_file_checked(&self, name: &str, max_bytes: u64) -> io::Result<CacheRead> {
         check_leaf(name)?;
         #[cfg(unix)]
-        return unix_impl::read_file(&self.fd, name, max_bytes);
-        #[cfg(windows)]
-        return win::read_file(&self.path, self.id, name, max_bytes);
-        #[cfg(not(any(unix, windows)))]
+        return unix_impl::read_file_checked(&self.fd, name, max_bytes);
+        #[cfg(not(unix))]
         {
             let _ = (name, max_bytes);
             Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "private cache directory is unsupported on this platform",
+                "descriptor-bound private cache directory is unsupported on this platform",
             ))
         }
     }
@@ -100,14 +110,12 @@ impl PrivateCacheDir {
         check_leaf(final_name)?;
         #[cfg(unix)]
         return unix_impl::write_new_exclusive(&self.fd, tmp_name, final_name, bytes);
-        #[cfg(windows)]
-        return win::write_new_exclusive(&self.path, self.id, tmp_name, final_name, bytes);
-        #[cfg(not(any(unix, windows)))]
+        #[cfg(not(unix))]
         {
             let _ = (tmp_name, final_name, bytes);
             Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "private cache directory is unsupported on this platform",
+                "descriptor-bound private cache directory is unsupported on this platform",
             ))
         }
     }
@@ -117,12 +125,10 @@ impl PrivateCacheDir {
     pub fn list_regular_files(&self) -> io::Result<Vec<(String, SystemTime)>> {
         #[cfg(unix)]
         return unix_impl::list_regular_files(&self.fd);
-        #[cfg(windows)]
-        return win::list_regular_files(&self.path, self.id);
-        #[cfg(not(any(unix, windows)))]
+        #[cfg(not(unix))]
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "private cache directory is unsupported on this platform",
+            "descriptor-bound private cache directory is unsupported on this platform",
         ))
     }
 
@@ -130,15 +136,29 @@ impl PrivateCacheDir {
     pub fn unlink_regular(&self, name: &str) -> io::Result<()> {
         check_leaf(name)?;
         #[cfg(unix)]
-        return unix_impl::unlink_regular(&self.fd, name);
-        #[cfg(windows)]
-        return win::unlink_regular(&self.path, self.id, name);
-        #[cfg(not(any(unix, windows)))]
+        return unix_impl::unlink_regular(&self.fd, name, None);
+        #[cfg(not(unix))]
         {
             let _ = name;
             Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "private cache directory is unsupported on this platform",
+                "descriptor-bound private cache directory is unsupported on this platform",
+            ))
+        }
+    }
+
+    /// Unlinks a regular, sole-linked file directly inside this directory only
+    /// if its identity still matches `expected`.
+    pub fn unlink_if_matches(&self, name: &str, expected: CacheEntryId) -> io::Result<()> {
+        check_leaf(name)?;
+        #[cfg(unix)]
+        return unix_impl::unlink_regular(&self.fd, name, Some(expected));
+        #[cfg(not(unix))]
+        {
+            let _ = (name, expected);
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "descriptor-bound private cache directory is unsupported on this platform",
             ))
         }
     }
@@ -160,7 +180,7 @@ mod unix_impl {
     };
     use rustix::io::Errno;
 
-    use super::PrivateCacheDir;
+    use super::{CacheEntryId, CacheRead, PrivateCacheDir};
 
     const DIR_FLAGS: OFlags = OFlags::RDONLY
         .union(OFlags::DIRECTORY)
@@ -245,34 +265,37 @@ mod unix_impl {
         Ok(PrivateCacheDir { fd })
     }
 
-    pub(super) fn read_file(dir_fd: &OwnedFd, name: &str, max_bytes: u64) -> io::Result<Vec<u8>> {
+    pub(super) fn read_file_checked(
+        dir_fd: &OwnedFd,
+        name: &str,
+        max_bytes: u64,
+    ) -> io::Result<CacheRead> {
         let flags =
             OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NOCTTY | OFlags::NONBLOCK | OFlags::CLOEXEC;
         let fd = openat(dir_fd, name, flags, Mode::empty())?;
         let file = std::fs::File::from(fd);
         let meta = file.metadata()?;
         let euid = rustix::process::geteuid().as_raw();
-        if crate::not_sole(&meta).is_some()
-            || meta.uid() != euid
-            || meta.mode() & 0o077 != 0
-            || meta.len() == 0
-            || meta.len() > max_bytes
-        {
+        if crate::not_sole(&meta).is_some() || meta.uid() != euid || meta.mode() & 0o077 != 0 {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "invalid owner-only cache file",
             ));
         }
+        let id = CacheEntryId {
+            dev: meta.dev(),
+            ino: meta.ino(),
+        };
+        if meta.len() == 0 || meta.len() > max_bytes {
+            return Ok(CacheRead::InvalidSize(id));
+        }
         let mut bytes = Vec::with_capacity(meta.len() as usize);
         file.take(max_bytes.saturating_add(1))
             .read_to_end(&mut bytes)?;
         if bytes.is_empty() || bytes.len() as u64 > max_bytes {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "cache file exceeds size limit",
-            ));
+            return Ok(CacheRead::InvalidSize(id));
         }
-        Ok(bytes)
+        Ok(CacheRead::Hit(bytes, id))
     }
 
     fn publish_noreplace(dir_fd: &OwnedFd, tmp_name: &str, final_name: &str) -> io::Result<()> {
@@ -344,7 +367,11 @@ mod unix_impl {
         Ok(out)
     }
 
-    pub(super) fn unlink_regular(dir_fd: &OwnedFd, name: &str) -> io::Result<()> {
+    pub(super) fn unlink_regular(
+        dir_fd: &OwnedFd,
+        name: &str,
+        expected: Option<CacheEntryId>,
+    ) -> io::Result<()> {
         let euid = rustix::process::geteuid().as_raw();
         let stat = statat(dir_fd, name, AtFlags::SYMLINK_NOFOLLOW)?;
         if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile
@@ -356,268 +383,19 @@ mod unix_impl {
                 "not a sole regular file owned by current user",
             ));
         }
-        unlinkat(dir_fd, name, AtFlags::empty())?;
-        Ok(())
-    }
-}
-
-#[cfg(windows)]
-mod win {
-    use std::io::{self, Read, Write};
-    use std::mem::MaybeUninit;
-    use std::os::windows::ffi::OsStrExt;
-    use std::os::windows::fs::MetadataExt;
-    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use std::path::Path;
-    use std::ptr::null_mut;
-    use std::time::SystemTime;
-
-    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
-    use windows_sys::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, CreateFileW, FILE_ATTRIBUTE_REPARSE_POINT,
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE,
-        FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileInformationByHandle, OPEN_EXISTING,
-    };
-
-    use super::PrivateCacheDir;
-
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    pub(super) struct FileId {
-        volume: u32,
-        index_high: u32,
-        index_low: u32,
-    }
-
-    fn handle_id(handle: std::os::windows::io::RawHandle, is_dir: bool) -> io::Result<FileId> {
-        let mut info = MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
-        // SAFETY: `handle` is an open file or directory handle and `info` is writable.
-        if unsafe { GetFileInformationByHandle(handle, info.as_mut_ptr()) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let info = unsafe { info.assume_init() };
-        if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "path is a reparse point",
-            ));
-        }
-        if !is_dir && info.nNumberOfLinks != 1 {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "cache file has multiple hard links",
-            ));
-        }
-        Ok(FileId {
-            volume: info.dwVolumeSerialNumber,
-            index_high: info.nFileIndexHigh,
-            index_low: info.nFileIndexLow,
-        })
-    }
-
-    fn path_id(path: &Path, is_dir: bool) -> io::Result<FileId> {
-        let wide: Vec<u16> = path
-            .as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let mut flags = FILE_FLAG_OPEN_REPARSE_POINT;
-        if is_dir {
-            flags |= FILE_FLAG_BACKUP_SEMANTICS;
-        }
-        // SAFETY: `wide` is a NUL-terminated UTF-16 buffer live for the call.
-        let raw = unsafe {
-            CreateFileW(
-                wide.as_ptr(),
-                0,
-                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                null_mut(),
-                OPEN_EXISTING,
-                flags,
-                null_mut(),
-            )
-        };
-        if raw == INVALID_HANDLE_VALUE {
-            return Err(io::Error::last_os_error());
-        }
-        let owned = unsafe { OwnedHandle::from_raw_handle(raw) };
-        handle_id(owned.as_raw_handle(), is_dir)
-    }
-
-    fn verify_dir(path: &Path, expected: FileId) -> io::Result<()> {
-        let meta = std::fs::symlink_metadata(path)?;
-        if meta.file_type().is_symlink()
-            || !meta.is_dir()
-            || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "invalid cache directory",
-            ));
-        }
-        if path_id(path, true)? != expected {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "cache directory identity changed",
-            ));
-        }
-        Ok(())
-    }
-
-    pub(super) fn open(dir: &Path, create: bool) -> io::Result<PrivateCacheDir> {
-        let parent = dir
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let parent_meta = std::fs::symlink_metadata(parent)?;
-        if parent_meta.file_type().is_symlink()
-            || !parent_meta.is_dir()
-            || parent_meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "invalid cache parent directory",
-            ));
-        }
-        match std::fs::symlink_metadata(dir) {
-            Ok(meta)
-                if meta.file_type().is_symlink()
-                    || !meta.is_dir()
-                    || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 =>
-            {
+        if let Some(id) = expected {
+            #[allow(clippy::unnecessary_cast)]
+            let dev = stat.st_dev as u64;
+            #[allow(clippy::unnecessary_cast)]
+            let ino = stat.st_ino as u64;
+            if dev != id.dev || ino != id.ino {
                 return Err(io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "cache directory is a link or non-directory",
+                    io::ErrorKind::AlreadyExists,
+                    "cache entry was replaced",
                 ));
             }
-            Ok(_) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound && create => {
-                match std::fs::DirBuilder::new().create(dir) {
-                    Ok(()) => {}
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                    Err(e) => return Err(e),
-                }
-            }
-            Err(e) => return Err(e),
         }
-        let id = path_id(dir, true)?;
-        verify_dir(dir, id)?;
-        Ok(PrivateCacheDir {
-            path: dir.to_path_buf(),
-            id,
-        })
-    }
-
-    pub(super) fn read_file(
-        dir: &Path,
-        dir_id: FileId,
-        name: &str,
-        max_bytes: u64,
-    ) -> io::Result<Vec<u8>> {
-        verify_dir(dir, dir_id)?;
-        let file = crate::open_owner_only(&dir.join(name))?;
-        let _ = handle_id(file.as_raw_handle(), false)?;
-        let meta = file.metadata()?;
-        if crate::not_sole(&meta).is_some() || meta.len() == 0 || meta.len() > max_bytes {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "invalid cache file",
-            ));
-        }
-        let mut bytes = Vec::with_capacity(meta.len() as usize);
-        file.take(max_bytes.saturating_add(1))
-            .read_to_end(&mut bytes)?;
-        if bytes.is_empty() || bytes.len() as u64 > max_bytes {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "cache file exceeds size limit",
-            ));
-        }
-        Ok(bytes)
-    }
-
-    fn remove_matching_file(
-        dir: &Path,
-        dir_id: FileId,
-        path: &Path,
-        expected_file: FileId,
-    ) -> io::Result<()> {
-        verify_dir(dir, dir_id)?;
-        if path_id(path, false)? != expected_file {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "cache file identity changed",
-            ));
-        }
-        std::fs::remove_file(path)
-    }
-
-    pub(super) fn write_new_exclusive(
-        dir: &Path,
-        dir_id: FileId,
-        tmp_name: &str,
-        final_name: &str,
-        bytes: &[u8],
-    ) -> io::Result<()> {
-        verify_dir(dir, dir_id)?;
-        let tmp = dir.join(tmp_name);
-        let target = dir.join(final_name);
-        let mut file = crate::create_new_owner_only(&tmp)?;
-        let tmp_id = handle_id(file.as_raw_handle(), false)?;
-        let write_res = file.write_all(bytes).and_then(|()| file.flush());
-        drop(file);
-        if let Err(e) = write_res {
-            let _ = remove_matching_file(dir, dir_id, &tmp, tmp_id);
-            return Err(e);
-        }
-        if let Err(e) = verify_dir(dir, dir_id) {
-            let _ = remove_matching_file(dir, dir_id, &tmp, tmp_id);
-            return Err(e);
-        }
-        if let Err(e) = crate::rename_noreplace(&tmp, &target) {
-            let _ = remove_matching_file(dir, dir_id, &tmp, tmp_id);
-            return Err(e);
-        }
+        unlinkat(dir_fd, name, AtFlags::empty())?;
         Ok(())
-    }
-
-    pub(super) fn list_regular_files(
-        dir: &Path,
-        dir_id: FileId,
-    ) -> io::Result<Vec<(String, SystemTime)>> {
-        verify_dir(dir, dir_id)?;
-        let mut out = Vec::new();
-        for entry in std::fs::read_dir(dir)? {
-            let Ok(entry) = entry else { continue };
-            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-                continue;
-            };
-            let path = entry.path();
-            let Ok(meta) = std::fs::symlink_metadata(&path) else {
-                continue;
-            };
-            if crate::not_sole(&meta).is_none()
-                && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
-                && path_id(&path, false).is_ok()
-            {
-                out.push((name, meta.modified().unwrap_or(SystemTime::UNIX_EPOCH)));
-            }
-        }
-        Ok(out)
-    }
-
-    pub(super) fn unlink_regular(dir: &Path, dir_id: FileId, name: &str) -> io::Result<()> {
-        verify_dir(dir, dir_id)?;
-        let path = dir.join(name);
-        let meta = std::fs::symlink_metadata(&path)?;
-        if crate::not_sole(&meta).is_some()
-            || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "not a regular cache file",
-            ));
-        }
-        let file_id = path_id(&path, false)?;
-        remove_matching_file(dir, dir_id, &path, file_id)
     }
 }

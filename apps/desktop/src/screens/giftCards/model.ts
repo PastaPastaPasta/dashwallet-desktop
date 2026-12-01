@@ -418,6 +418,82 @@ export interface DiscountBreakdown {
   presetDiscountsVary: boolean;
 }
 
+interface RangeBand {
+  min: number;
+  max: number;
+  bps: number;
+}
+
+class RangeMaxHeap {
+  private readonly items: RangeBand[] = [];
+
+  push(item: RangeBand): void {
+    const a = this.items;
+    a.push(item);
+    let i = a.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (a[p].bps >= a[i].bps) break;
+      [a[p], a[i]] = [a[i], a[p]];
+      i = p;
+    }
+  }
+
+  bestAt(cents: number): number | undefined {
+    const a = this.items;
+    while (a.length > 0 && a[0].max < cents) {
+      const last = a.pop()!;
+      if (a.length === 0) break;
+      a[0] = last;
+      let i = 0;
+      const n = a.length;
+      while (true) {
+        const l = (i << 1) + 1;
+        const r = l + 1;
+        let top = i;
+        if (l < n && a[l].bps > a[top].bps) top = l;
+        if (r < n && a[r].bps > a[top].bps) top = r;
+        if (top === i) break;
+        [a[i], a[top]] = [a[top], a[i]];
+        i = top;
+      }
+    }
+    return a.length > 0 ? a[0].bps : undefined;
+  }
+}
+
+function sweepBestRates(
+  sortedAmounts: readonly number[],
+  fixedIndex: Map<number, number>,
+  anyRanges: readonly RangeBand[],
+  wholeRanges: readonly RangeBand[],
+): Map<number, number> {
+  const result = new Map<number, number>();
+  const anyHeap = new RangeMaxHeap();
+  const wholeHeap = new RangeMaxHeap();
+  let ai = 0;
+  let wi = 0;
+  for (const c of sortedAmounts) {
+    while (ai < anyRanges.length && anyRanges[ai].min <= c) {
+      if (anyRanges[ai].max >= c) anyHeap.push(anyRanges[ai]);
+      ai++;
+    }
+    while (wi < wholeRanges.length && wholeRanges[wi].min <= c) {
+      if (wholeRanges[wi].max >= c) wholeHeap.push(wholeRanges[wi]);
+      wi++;
+    }
+    let best = fixedIndex.get(c);
+    const anyBest = anyHeap.bestAt(c);
+    if (anyBest !== undefined && (best === undefined || anyBest > best)) best = anyBest;
+    if (c % 100 === 0) {
+      const wholeBest = wholeHeap.bestAt(c);
+      if (wholeBest !== undefined && (best === undefined || wholeBest > best)) best = wholeBest;
+    }
+    result.set(c, best ?? 0);
+  }
+  return result;
+}
+
 export function computeDiscountBreakdown(
   options: MerchantAmountOptions,
   presets: readonly number[],
@@ -431,18 +507,16 @@ export function computeDiscountBreakdown(
     const prev = fixedIndex.get(cents);
     if (prev === undefined || bps > prev) fixedIndex.set(cents, bps);
   };
-  const rangeOffers: { min: number; max: number; wholeDollarsOnly: boolean; bps: number }[] = [];
+  const anyRanges: RangeBand[] = [];
+  const wholeRanges: RangeBand[] = [];
   let rangeMaxOpt: number | null = null;
 
   for (const m of ctxList(ctx)) {
     for (const v of m.values) recordFixed(v, m.discountBps);
     if (m.min !== null && m.max !== null) {
-      rangeOffers.push({
-        min: m.min,
-        max: m.max,
-        wholeDollarsOnly: m.wholeDollarsOnly,
-        bps: m.discountBps,
-      });
+      const band = { min: m.min, max: m.max, bps: m.discountBps };
+      if (m.wholeDollarsOnly) wholeRanges.push(band);
+      else anyRanges.push(band);
       if (rangeMaxOpt === null || m.discountBps > rangeMaxOpt) rangeMaxOpt = m.discountBps;
     }
   }
@@ -450,45 +524,25 @@ export function computeDiscountBreakdown(
     for (const p of piggyProducts) {
       for (const v of p.values) recordFixed(v, p.discountBps);
       if (p.min !== null && p.max !== null) {
-        rangeOffers.push({
-          min: p.min,
-          max: p.max,
-          wholeDollarsOnly: false,
-          bps: p.discountBps,
-        });
+        anyRanges.push({ min: p.min, max: p.max, bps: p.discountBps });
         if (rangeMaxOpt === null || p.discountBps > rangeMaxOpt) rangeMaxOpt = p.discountBps;
       }
     }
   }
   const rangeMaxBps = rangeMaxOpt ?? 0;
-  rangeOffers.sort((a, b) => b.bps - a.bps);
-
-  const bestBpsFor = (c: number): number => {
-    let best = fixedIndex.get(c);
-    for (const r of rangeOffers) {
-      if (best !== undefined && r.bps <= best) break;
-      if (c >= r.min && c <= r.max && (!r.wholeDollarsOnly || c % 100 === 0)) {
-        best = r.bps;
-        break;
-      }
-    }
-    return best ?? 0;
-  };
+  anyRanges.sort((a, b) => a.min - b.min);
+  wholeRanges.sort((a, b) => a.min - b.min);
   void signedIn;
 
-  const fixedBps = new Map<number, number>();
+  const fixedBps = sweepBestRates(options.fixedValues, fixedIndex, anyRanges, wholeRanges);
   let fixedMaxOpt: number | null = null;
-  for (const c of options.fixedValues) {
-    const bps = bestBpsFor(c);
-    fixedBps.set(c, bps);
+  for (const bps of fixedBps.values()) {
     if (fixedMaxOpt === null || bps > fixedMaxOpt) fixedMaxOpt = bps;
   }
   const fixedMaxBps = fixedMaxOpt ?? 0;
 
-  const presetBps = new Map<number, number>();
-  for (const c of presets) {
-    presetBps.set(c, bestBpsFor(c));
-  }
+  const sortedPresets = [...presets].sort((a, b) => a - b);
+  const presetBps = sweepBestRates(sortedPresets, fixedIndex, anyRanges, wholeRanges);
 
   const hasFixed = options.fixedValues.length > 0;
   const hasRange = options.range !== null;

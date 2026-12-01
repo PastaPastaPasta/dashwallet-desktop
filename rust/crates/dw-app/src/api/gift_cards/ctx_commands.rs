@@ -453,10 +453,21 @@ pub(super) async fn ctx_merchant_details(
     merchant_id: String,
 ) -> Result<CtxMerchant, AppError> {
     checked_id(&merchant_id)?;
-    let context = CtxContext::open(state, wallet_id).await?;
-    let access = context.live_access().await?;
-    let ctx = ctx_client(state, &context.session)?;
+    let (session, access, ctx) = {
+        let context = CtxContext::open(state, wallet_id).await?;
+        let access = context.live_access().await?;
+        let ctx = ctx_client(state, &context.session)?;
+        (Arc::clone(&context.session), access, ctx)
+    };
+    let _permit = state
+        .gift_cards
+        .ctx_detail_slots
+        .acquire()
+        .await
+        .map_err(|_| fail("CTX merchant details are unavailable."))?;
+    check_ctx_enabled(state, &session)?;
     let details = ctx.merchant(&merchant_id, &access).await?;
+    check_ctx_enabled(state, &session)?;
     if !details.enabled {
         return Err(fail("This CTX merchant is currently unavailable."));
     }
@@ -624,6 +635,7 @@ pub(super) async fn ctx_order_details(
             }
         }
     }
+    check_ctx_enabled(state, &context.session)?;
     let card_number = if matches!(status, CtxOrderStatus::Fulfilled) {
         data.card_number.clone()
     } else {

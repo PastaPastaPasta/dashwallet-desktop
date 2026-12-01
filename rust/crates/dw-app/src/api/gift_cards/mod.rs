@@ -59,6 +59,7 @@ pub(crate) struct GiftCards {
     pub(super) ctx_logos: logo::Logos,
     pub(super) ctx_staging_logos: logo::Logos,
     pub(super) ctx_serial: tokio::sync::Mutex<()>,
+    pub(super) ctx_detail_slots: tokio::sync::Semaphore,
     ctx_tokens: Mutex<HashMap<(bool, WalletId, String), CtxToken>>,
     /// Invoice keys of CTX drafts, so a prepare is checked against CTX.
     ctx_keys: Mutex<HashSet<[u8; 32]>>,
@@ -107,6 +108,7 @@ impl Default for GiftCards {
             ctx_logos: logo::Logos::new(logo::CTX),
             ctx_staging_logos: logo::Logos::new(logo::CTX),
             ctx_serial: tokio::sync::Mutex::new(()),
+            ctx_detail_slots: tokio::sync::Semaphore::new(4),
             ctx_tokens: Mutex::new(HashMap::new()),
             ctx_keys: Mutex::new(HashSet::new()),
         }

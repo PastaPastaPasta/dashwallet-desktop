@@ -212,12 +212,19 @@ fn is_valid_cached_png(bytes: &[u8]) -> bool {
 fn read_disk_cache(dir: &Path, url: &Url) -> Option<String> {
     let cache = dw_fs::PrivateCacheDir::open(dir, false).ok()?;
     let name = disk_filename(url);
-    let bytes = cache.read_file(&name, MAX_DISK_PNG_BYTES).ok()?;
-    if !is_valid_cached_png(&bytes) {
-        let _ = cache.unlink_regular(&name);
-        return None;
+    match cache.read_file_checked(&name, MAX_DISK_PNG_BYTES).ok()? {
+        dw_fs::CacheRead::InvalidSize(id) => {
+            let _ = cache.unlink_if_matches(&name, id);
+            None
+        }
+        dw_fs::CacheRead::Hit(bytes, id) => {
+            if !is_valid_cached_png(&bytes) {
+                let _ = cache.unlink_if_matches(&name, id);
+                return None;
+            }
+            Some(to_data_url(&bytes))
+        }
     }
-    Some(to_data_url(&bytes))
 }
 
 fn prune_disk_cache(cache: &dw_fs::PrivateCacheDir) {

@@ -671,8 +671,7 @@ function CtxOrderPane({
     details !== undefined &&
     details.order.txid === null &&
     (details.order.status === "rejected" ||
-      (details.order.status === "unpaid" &&
-        (details.order.invoice === null || Date.now() >= details.order.expiresAt * 1000)));
+      (details.order.status === "unpaid" && Date.now() >= details.order.expiresAt * 1000));
   const deleteOrder = async () => {
     await b.ctxGiftCardDeleteOrder(walletId, orderId);
     recentSends.delete(sendKey);
@@ -696,7 +695,7 @@ function CtxOrderPane({
     details !== undefined &&
     details.order.status === "unpaid" &&
     details.order.txid === null &&
-    (details.order.invoice === null || expiryNow >= details.order.expiresAt * 1000);
+    expiryNow >= details.order.expiresAt * 1000;
   const statusLabel = inGraceWindow
     ? t("giftCards.issuingStatus")
     : details
@@ -751,7 +750,6 @@ function CtxOrderPane({
           )}
           {!inGraceWindow &&
             details.order.status === "unpaid" &&
-            details.order.invoice !== null &&
             !details.invoiceVerifiable &&
             details.order.txid === null &&
             !hadRecentSend &&
@@ -775,7 +773,8 @@ function CtxOrderPane({
             details.order.status === "unpaid" &&
             details.order.invoice === null &&
             details.order.txid === null &&
-            !hadRecentSend && (
+            !hadRecentSend &&
+            isExpiredUnpaid && (
             <div className="gift-state-card">
               <p className="field-hint">{t("giftCards.expired")}</p>
               {matchedMerchant && (
