@@ -384,7 +384,7 @@ function endSpend(
   return { state: "done", unresolved: null, pendingReason: null };
 }
 
-/** The engine's flag for Shielded → Platform: off on mainnet. */
+/** The engine's separate gate for Shielded → Platform. */
 export const UNSHIELD_TO_PLATFORM = "unshield_to_platform";
 
 function refuseOnMainnet(ctx: Ctx) {
