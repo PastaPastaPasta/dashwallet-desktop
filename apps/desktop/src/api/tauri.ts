@@ -198,6 +198,13 @@ export class IpcBackend implements Backend {
   ctxGiftCardOrders = cmd.ctxGiftCardOrders;
   ctxGiftCardDraft = cmd.ctxGiftCardDraft;
   ctxGiftCardBroadcast = cmd.ctxGiftCardBroadcast;
+  dexAssets = cmd.dexAssets;
+  dexQuote = cmd.dexQuote;
+  dexOrders = cmd.dexOrders;
+  dexRefreshOrder = cmd.dexRefreshOrder;
+  dexPrepareSellDraft = cmd.dexPrepareSellDraft;
+  dexRecordSellOrder = cmd.dexRecordSellOrder;
+  dexOpenExplorer = cmd.dexOpenExplorer;
   draftAbandon = cmd.draftAbandon;
   maxSpendable = cmd.maxSpendable;
   feePolicy = () => cmd.feePolicy();

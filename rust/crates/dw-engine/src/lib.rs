@@ -21,6 +21,7 @@ mod coins;
 pub mod compat;
 mod context;
 pub mod csv_export;
+mod dex_rows;
 mod engine;
 mod error;
 mod events;

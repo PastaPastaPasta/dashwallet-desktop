@@ -27,6 +27,7 @@ import { useDisplay } from "../../format/display";
 import { feeWarningText, payFeeWarning } from "../../format/feeWarning";
 import { messageTable, t as tr, useT } from "../../i18n";
 import { full } from "../../format/amount";
+import { swapQuoteRefused } from "../../dex/expiry";
 import { Avatar } from "../contacts/Avatar";
 import { useActionToast } from "../contacts/afterAction";
 import { targetTitle } from "./CoinControl";
@@ -118,7 +119,7 @@ export function ConfirmSheet({
   const watchOnlyKnown = wallets.data?.find((w) => w.walletId === walletId)?.watchOnly;
   // Read and not there, or not readable: Send stays hidden, and the sheet says why.
   const walletUnknown = watchOnlyKnown === undefined && (wallets.isError || wallets.isSuccess);
-  const giftCard = draft.giftOrderId !== undefined;
+  const giftCard = draft.giftOrderId !== undefined || draft.dexSwap === true;
   const actions = contact || giftCard ? contactConfirmActions(watchOnlyKnown) : confirmActions(unsigned, watchOnlyKnown);
   const [askAnyway, setAskAnyway] = useState(false);
   const [passphrase, setPassphrase] = useState("");
@@ -322,6 +323,10 @@ export function ConfirmSheet({
               return;
             }
           }
+        }
+        if (swapQuoteRefused(draft, Date.now())) {
+          attempt.outcome({ kind: "failed", text: t("pay.error.changed") });
+          return;
         }
         grant = await b.authorize({ kind: "spend", maxDuffs: total }, walletId, credential);
         authId = grant.id;

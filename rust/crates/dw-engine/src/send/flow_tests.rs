@@ -8199,3 +8199,40 @@ fn psbt_sign_and_broadcast_refuse_reserved_input() {
         "abandoning the reserved payment should free the coin for PSBT signing"
     );
 }
+
+#[test]
+fn swap_memo_enforces_size_and_maya_output_order() {
+    let f = fixture(false);
+    let prev = f.credit_with_prev(113, COIN);
+    let vin0_script = prev.output[0].script_pubkey.clone();
+    let draft = f.draft(vec![pay(FOREIGN, 25_000_000)]);
+
+    // Empty and >80-byte memos are rejected.
+    assert!(draft.set_swap_memo(Some(Vec::new())).is_err());
+    assert!(draft.set_swap_memo(Some(vec![b'x'; 81])).is_err());
+
+    let memo = b"=:THOR.RUNE:thor1q2w3e4r5t6y7u8i9o0p1a2s3d4f5g6h7j8k9l0".to_vec();
+    draft.set_swap_memo(Some(memo.clone())).unwrap();
+
+    let est = f.engine.block_on(draft.estimate()).unwrap();
+    let prepared = f
+        .engine
+        .block_on(draft.prepare(f.spend_grant(25_000_000 + FEE_ROOM)))
+        .unwrap();
+    assert_eq!(prepared.summary().fee, est.fee);
+
+    let tx = prepared.transaction().unwrap();
+    assert_eq!(
+        tx.output.len(),
+        3,
+        "expected VOUT0 vault, VOUT1 OP_RETURN, VOUT2 change"
+    );
+    assert_eq!(tx.output[0].value, 25_000_000);
+    assert_eq!(tx.output[1].value, 0);
+    assert!(tx.output[1].script_pubkey.is_op_return());
+    assert!(tx.output[1].script_pubkey.as_bytes().ends_with(&memo));
+    assert_eq!(
+        tx.output[2].script_pubkey, vin0_script,
+        "Maya change output must return to VIN0's scriptPubKey"
+    );
+}

@@ -7,6 +7,7 @@ export const routes = {
   contacts: "Contacts",
   activity: "Activity",
   coinJoin: "CoinJoin",
+  swap: "Swap",
   explore: "Explore",
   marketplace: "Marketplace",
   masternodes: "Masternodes",

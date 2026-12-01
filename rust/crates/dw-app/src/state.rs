@@ -85,6 +85,7 @@ pub struct AppState {
     /// `settings.json` lives (U-04 D2).
     pub data_root: PathBuf,
     pub(crate) gift_cards: crate::api::gift_cards::GiftCards,
+    pub(crate) dex: crate::api::dex::Dex,
     /// Gives the main window an appearance (`None`: the system's).
     pub apply_theme: Box<dyn Fn(Option<ThemeName>) + Send + Sync>,
     /// Titles the main window.
@@ -625,6 +626,7 @@ impl AppState {
             engine_build,
             data_root,
             gift_cards: Default::default(),
+            dex: Default::default(),
             apply_theme: Box::new(move |theme| {
                 if let Some(w) = window.get_webview_window("main") {
                     let _ = w.set_theme(theme.map(Into::into));

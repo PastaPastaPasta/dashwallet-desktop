@@ -1,0 +1,449 @@
+/* Dash DEX styles — uses semantic --dw-role-* tokens so light and dark themes stay legible. */
+
+.dex-stack {
+  display: grid;
+  gap: var(--dw-space-xl);
+}
+
+.dex-portal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--dw-space-l);
+}
+
+@media (max-width: 680px) {
+  .dex-portal-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dex-portal-card {
+  display: grid;
+  gap: var(--dw-space-xl);
+  padding: var(--dw-space-xl);
+  border-radius: var(--dw-radius-card);
+  align-content: space-between;
+}
+
+.dex-portal-copy {
+  display: grid;
+  gap: var(--dw-space-s);
+}
+
+.dex-portal-copy h2,
+.dex-panel h2,
+.dex-panel h3 {
+  margin: 0;
+  font-size: var(--dw-type-headline-size);
+  font-weight: var(--dw-type-headline-weight);
+  line-height: var(--dw-type-headline-line);
+  color: var(--dw-role-text-primary);
+}
+
+.dex-portal-copy p {
+  margin: 0;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.dex-panel {
+  display: grid;
+  gap: var(--dw-space-l);
+  padding: var(--dw-space-xl);
+  border-radius: var(--dw-radius-card);
+}
+
+.dex-panel p {
+  margin: 0;
+}
+
+.dex-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  flex-wrap: wrap;
+}
+
+.dex-steps {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  flex-wrap: wrap;
+}
+
+.dex-step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  padding: var(--dw-space-xxs) var(--dw-space-m);
+  border-radius: var(--dw-radius-capsule);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  color: var(--dw-role-text-secondary);
+  background: var(--dw-role-field-fill);
+}
+
+.dex-step.is-active {
+  color: var(--dw-role-text-link);
+  background: var(--dw-role-accent-tint);
+}
+
+.dex-step.is-done {
+  color: var(--dw-role-success-text);
+  background: var(--dw-role-success-tint);
+}
+
+.dex-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  flex-wrap: wrap;
+  padding: var(--dw-space-m) var(--dw-space-l);
+  border-radius: var(--dw-radius-standard);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  color: var(--dw-role-text-primary);
+}
+
+.dex-banner-info {
+  background: var(--dw-role-accent-tint);
+  border: 1px solid var(--dw-role-accent-tint-strong);
+}
+
+.dex-banner-warn {
+  background: var(--dw-role-warning-tint);
+  border: 1px solid var(--dw-role-card-border);
+}
+
+/* Amount input header with aligned available balance and Max pill */
+.dex-field-block {
+  display: grid;
+  gap: var(--dw-space-s);
+}
+
+.dex-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  flex-wrap: wrap;
+}
+
+.dex-field-label {
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  color: var(--dw-role-text-primary);
+}
+
+.dex-field-avail {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  font-size: var(--dw-type-footnote-size);
+  color: var(--dw-role-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dex-input {
+  width: 100%;
+  padding: var(--dw-space-m) var(--dw-space-l);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-role-field-fill);
+  color: var(--dw-role-text-primary);
+  font-family: inherit;
+  font-size: var(--dw-type-callout-size);
+  line-height: var(--dw-type-callout-line);
+  font-variant-numeric: tabular-nums;
+}
+
+.dex-input:focus-visible {
+  outline: 2px solid var(--dw-role-accent);
+  outline-offset: 1px;
+}
+
+/* Clean vertical asset list with hairline separators — legible in light and dark themes */
+.dex-picker-wrap {
+  display: grid;
+  gap: var(--dw-space-m);
+}
+
+.dex-selected-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  padding: var(--dw-space-xxs) var(--dw-space-sm);
+  border-radius: var(--dw-radius-capsule);
+  background: var(--dw-role-accent-tint);
+  color: var(--dw-role-text-link);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+}
+
+.dex-asset-list {
+  display: grid;
+  max-height: 224px; /* 4 full 56px rows so action footer fits above the fold at 1280x820 */
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--dw-role-card-border);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card-raised);
+}
+
+.dex-asset-list li + li {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.dex-asset-btn {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--dw-space-m);
+  width: 100%;
+  min-height: var(--dw-layout-row-min-height);
+  padding: var(--dw-space-sm) var(--dw-space-l);
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  text-align: start;
+  cursor: pointer;
+}
+
+.dex-asset-btn:hover:not(:disabled) {
+  background: var(--dw-role-field-fill);
+}
+
+.dex-asset-btn.is-selected {
+  background: var(--dw-role-accent-tint);
+  box-shadow: inset 3px 0 0 var(--dw-role-accent);
+}
+
+.dex-asset-btn:disabled {
+  opacity: var(--dw-opacity-disabled);
+  cursor: not-allowed;
+}
+
+.dex-monogram {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--dw-radius-capsule);
+  background: var(--dw-role-accent-tint);
+  color: var(--dw-role-text-link);
+  font-weight: 700;
+  font-size: var(--dw-type-caption1-medium-size);
+  flex-shrink: 0;
+}
+
+.dex-asset-meta {
+  display: grid;
+  gap: var(--dw-space-xxxs);
+  min-width: 0;
+}
+
+.dex-asset-sym-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--dw-space-s);
+  min-width: 0;
+}
+
+.dex-asset-sym {
+  font-weight: 600;
+  font-size: var(--dw-type-subhead-medium-size);
+  color: var(--dw-role-text-primary);
+}
+
+.dex-asset-chain {
+  font-size: var(--dw-type-footnote-size);
+  color: var(--dw-role-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dex-asset-right {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-sm);
+  font-size: var(--dw-type-footnote-size);
+  color: var(--dw-role-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dex-route-tag {
+  display: inline-block;
+  padding: var(--dw-space-xxxs) var(--dw-space-s);
+  border-radius: var(--dw-radius-capsule);
+  font-size: var(--dw-type-caption2-size);
+  font-weight: 600;
+  background: var(--dw-role-neutral-tint);
+  color: var(--dw-role-text-secondary);
+}
+
+.dex-route-tag.is-near {
+  background: var(--dw-role-accent-tint);
+  color: var(--dw-role-text-link);
+}
+
+.dex-route-tag.is-maya {
+  background: var(--dw-role-success-tint);
+  color: var(--dw-role-success-text);
+}
+
+.dex-route-tag.is-halted {
+  background: var(--dw-role-danger-tint);
+  color: var(--dw-role-danger);
+}
+
+.dex-quote-box {
+  display: grid;
+  gap: var(--dw-space-xs);
+  padding: var(--dw-space-m) var(--dw-space-l);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card-raised);
+  border: 1px solid var(--dw-role-card-border);
+}
+
+.dex-quote-big {
+  font-size: var(--dw-type-title3-size);
+  font-weight: var(--dw-type-title3-weight);
+  line-height: var(--dw-type-title3-line);
+  color: var(--dw-role-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dex-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--dw-space-m);
+  padding-top: var(--dw-space-xs);
+}
+
+.dex-actions-end {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--dw-space-s);
+}
+
+.dex-mono {
+  font-family: var(--dw-font-mono);
+  word-break: break-all;
+}
+
+.dex-qr-layout {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--dw-space-xl);
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .dex-qr-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dex-qr-frame {
+  display: inline-grid;
+  place-items: center;
+  padding: var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-c-white);
+  border: 1px solid var(--dw-role-card-border);
+}
+
+.dex-orders-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--dw-role-card-border);
+  border-radius: var(--dw-radius-standard);
+  overflow: hidden;
+}
+
+.dex-orders-list li + li {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.dex-order-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--dw-space-m);
+  width: 100%;
+  padding: var(--dw-space-m) var(--dw-space-l);
+  border: 0;
+  background: transparent;
+  color: var(--dw-role-text-primary);
+  text-align: start;
+  cursor: pointer;
+}
+
+.dex-order-row:hover {
+  background: var(--dw-role-field-fill);
+}
+
+.dex-order-main {
+  display: grid;
+  gap: var(--dw-space-xxxs);
+  min-width: 0;
+}
+
+.dex-order-title {
+  font-weight: 600;
+  font-size: var(--dw-type-subhead-medium-size);
+  color: var(--dw-role-text-primary);
+}
+
+.dex-order-sub {
+  font-size: var(--dw-type-footnote-size);
+  color: var(--dw-role-text-secondary);
+}
+
+.dex-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--dw-space-xxxs) var(--dw-space-sm);
+  border-radius: var(--dw-radius-capsule);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dex-status-awaitingDeposit,
+.dex-status-pending,
+.dex-status-swapping {
+  background: var(--dw-role-accent-tint);
+  color: var(--dw-role-text-link);
+}
+
+.dex-status-completed {
+  background: var(--dw-role-success-tint);
+  color: var(--dw-role-success-text);
+}
+
+.dex-status-refunded,
+.dex-status-expired {
+  background: var(--dw-role-caution-tint);
+  color: var(--dw-role-warning);
+}
+
+.dex-status-failed {
+  background: var(--dw-role-danger-tint);
+  color: var(--dw-role-danger);
+}
+
+.dex-detail-rows {
+  display: grid;
+}
