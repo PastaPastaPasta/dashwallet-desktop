@@ -947,7 +947,10 @@ commands! {
     /// as in D3); `lockProgress` events report it too.
     #[facade("NetworkSession::lock_vault")]
     fn lock(state) -> LockOutcome {
-        let result = state.session().await?.lock_vault().await;
+        let result: Result<_, AppError> = async {
+            Ok(state.session().await?.lock_vault().await?)
+        }
+        .await;
         state.gift_cards.cancel_all_bitrefill_sign_ins().await;
         Ok(result?.into())
     }

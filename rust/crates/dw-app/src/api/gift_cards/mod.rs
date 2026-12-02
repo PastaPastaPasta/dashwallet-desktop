@@ -72,7 +72,8 @@ pub(crate) struct GiftCards {
     pub(super) bitrefill_logos: logo::Logos,
     pub(super) bitrefill_serial: tokio::sync::Mutex<()>,
     pub(super) bitrefill_auth_commit: tokio::sync::Mutex<()>,
-    bitrefill_tokens: Mutex<HashMap<WalletId, BitrefillToken>>,
+    bitrefill_user_tokens: Mutex<HashMap<WalletId, BitrefillToken>>,
+    bitrefill_guest_tokens: Mutex<HashMap<WalletId, BitrefillToken>>,
     pub(super) bitrefill_catalog: tokio::sync::Mutex<HashMap<String, bitrefill_commands::CachedCatalog>>,
     bitrefill_keys: Mutex<HashSet<[u8; 32]>>,
     bitrefill_pending_auth: Mutex<HashMap<WalletId, Arc<tokio::sync::watch::Sender<bool>>>>,
@@ -82,7 +83,6 @@ pub(crate) struct GiftCards {
 struct BitrefillToken {
     access: Zeroizing<String>,
     expires: tokio::time::Instant,
-    is_user: bool,
 }
 
 struct Token {
@@ -137,7 +137,8 @@ impl Default for GiftCards {
             bitrefill_logos: logo::Logos::new(logo::BITREFILL),
             bitrefill_serial: tokio::sync::Mutex::new(()),
             bitrefill_auth_commit: tokio::sync::Mutex::new(()),
-            bitrefill_tokens: Mutex::new(HashMap::new()),
+            bitrefill_user_tokens: Mutex::new(HashMap::new()),
+            bitrefill_guest_tokens: Mutex::new(HashMap::new()),
             bitrefill_catalog: tokio::sync::Mutex::new(HashMap::new()),
             bitrefill_keys: Mutex::new(HashSet::new()),
             bitrefill_pending_auth: Mutex::new(HashMap::new()),
@@ -292,18 +293,14 @@ impl GiftCards {
             .remove(key);
     }
 
-    pub(super) fn bitrefill_keep_token(
-        &self,
+    fn bitrefill_keep_in(
+        map: &Mutex<HashMap<WalletId, BitrefillToken>>,
         wallet: WalletId,
         access: Zeroizing<String>,
         expires_in: u64,
-        is_user: bool,
     ) {
         let lifetime_secs = expires_in.min(86_400).saturating_sub(30);
-        let mut tokens = self
-            .bitrefill_tokens
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+        let mut tokens = map.lock().unwrap_or_else(|p| p.into_inner());
         if lifetime_secs == 0 {
             tokens.remove(&wallet);
             return;
@@ -313,44 +310,83 @@ impl GiftCards {
             BitrefillToken {
                 access,
                 expires: tokio::time::Instant::now() + Duration::from_secs(lifetime_secs),
-                is_user,
             },
         );
     }
 
-    pub(super) fn bitrefill_live_token(&self, wallet: WalletId) -> Option<(Zeroizing<String>, bool)> {
-        let tokens = self
-            .bitrefill_tokens
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+    fn bitrefill_live_in(
+        map: &Mutex<HashMap<WalletId, BitrefillToken>>,
+        wallet: WalletId,
+    ) -> Option<Zeroizing<String>> {
+        let tokens = map.lock().unwrap_or_else(|p| p.into_inner());
         let token = tokens.get(&wallet)?;
-        (tokio::time::Instant::now() < token.expires)
-            .then(|| (token.access.clone(), token.is_user))
+        (tokio::time::Instant::now() < token.expires).then(|| token.access.clone())
+    }
+
+    pub(super) fn bitrefill_keep_user_token(
+        &self,
+        wallet: WalletId,
+        access: Zeroizing<String>,
+        expires_in: u64,
+    ) {
+        Self::bitrefill_keep_in(&self.bitrefill_user_tokens, wallet, access, expires_in);
+    }
+
+    pub(super) fn bitrefill_live_user_token(&self, wallet: WalletId) -> Option<Zeroizing<String>> {
+        Self::bitrefill_live_in(&self.bitrefill_user_tokens, wallet)
     }
 
     pub(super) fn bitrefill_is_signed_in(&self, wallet: WalletId) -> bool {
-        self.bitrefill_tokens
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(&wallet)
-            .is_some_and(|t| t.is_user && tokio::time::Instant::now() < t.expires)
+        self.bitrefill_live_user_token(wallet).is_some()
     }
 
-    pub(super) fn bitrefill_forget_token(&self, wallet: WalletId) {
-        self.bitrefill_tokens
+    pub(super) fn bitrefill_forget_user_token(&self, wallet: WalletId) {
+        self.bitrefill_user_tokens
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .remove(&wallet);
     }
 
-    pub(super) fn bitrefill_forget_token_if_matches(&self, wallet: WalletId, expected: &str) {
-        let mut tokens = self
-            .bitrefill_tokens
+    pub(super) fn bitrefill_keep_guest_token(
+        &self,
+        wallet: WalletId,
+        access: Zeroizing<String>,
+        expires_in: u64,
+    ) {
+        Self::bitrefill_keep_in(&self.bitrefill_guest_tokens, wallet, access, expires_in);
+    }
+
+    pub(super) fn bitrefill_live_guest_token(&self, wallet: WalletId) -> Option<Zeroizing<String>> {
+        Self::bitrefill_live_in(&self.bitrefill_guest_tokens, wallet)
+    }
+
+    pub(super) fn bitrefill_forget_guest_token(&self, wallet: WalletId) {
+        self.bitrefill_guest_tokens
             .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        if tokens.get(&wallet).is_some_and(|t| t.access.as_str() == expected) {
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&wallet);
+    }
+
+    pub(super) fn bitrefill_forget_token_if_matches(
+        &self,
+        wallet: WalletId,
+        is_user: bool,
+        token: &str,
+    ) {
+        let map = if is_user {
+            &self.bitrefill_user_tokens
+        } else {
+            &self.bitrefill_guest_tokens
+        };
+        let mut tokens = map.lock().unwrap_or_else(|p| p.into_inner());
+        if tokens.get(&wallet).is_some_and(|t| t.access.as_str() == token) {
             tokens.remove(&wallet);
         }
+    }
+
+    pub(super) fn bitrefill_forget_all_tokens(&self, wallet: WalletId) {
+        self.bitrefill_forget_user_token(wallet);
+        self.bitrefill_forget_guest_token(wallet);
     }
 
     pub(super) fn bitrefill_is_pending_auth_current(
@@ -413,7 +449,7 @@ impl GiftCards {
             *entry = entry.wrapping_add(1);
         }
         self.bitrefill_cancel_pending_auth(wallet);
-        self.bitrefill_forget_token(wallet);
+        self.bitrefill_forget_all_tokens(wallet);
         self.forget_tokens(wallet);
         self.ctx_tokens
             .lock()
