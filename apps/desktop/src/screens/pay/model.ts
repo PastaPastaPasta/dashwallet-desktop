@@ -476,6 +476,8 @@ export interface Confirmed {
    * goes to a custom address (U-03 D21: the engine counts it if the wallet does not own the
    * address, and the renderer cannot tell). The `spend` grant's cap. */
   total: number;
+  /** True for Maya Protocol DEX sell swaps carrying a single zero-value OP_RETURN memo output. */
+  hasSwapMemo?: boolean;
 }
 
 export function confirmedOf(recipient: PayRecipient, estimate: TxEstimate, change: ChangePolicy, more: Recipient[] = []): Confirmed {
@@ -513,8 +515,12 @@ export function keepsPromise(c: Confirmed, s: PreparedTxSummary): boolean {
   const { estimate, recipient: r } = c;
   const paysPayee = (o: PreparedTxSummary["outputs"][number]) =>
     isContact(r) ? !o.isMine && o.address !== null && !CONTACT_PLACEHOLDERS.includes(o.address) : o.address === r.address;
+  const isSwapMemo = (o: PreparedTxSummary["outputs"][number]) =>
+    c.hasSwapMemo === true && !o.isChange && !o.isMine && o.address === null && o.amount === 0;
+  const memoCount = s.outputs.filter(isSwapMemo).length;
   const shown =
-    s.outputs.every((o) => (o.isChange ? (c.changeAddress === null ? o.isMine : o.address === c.changeAddress) : paysPayee(o))) &&
+    s.outputs.every((o) => (o.isChange ? (c.changeAddress === null ? o.isMine : o.address === c.changeAddress) : isSwapMemo(o) || paysPayee(o))) &&
+    (c.hasSwapMemo ? memoCount === 1 : memoCount === 0) &&
     (!isContact(r) || s.outputs.filter((o) => !o.isChange).length === 1);
   const sum = (outputs: PreparedTxSummary["outputs"]) => outputs.reduce((n, o) => n + o.amount, 0);
   const paid = sum(s.outputs.filter((o) => !o.isChange));

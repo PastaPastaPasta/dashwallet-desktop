@@ -35,14 +35,14 @@ export const release = (page: Page) => page.evaluate(() => (window as unknown as
 const view = (page: Page, route: string, v: "form" | "steps") => expect(page.getByTestId("transfer-body")).toHaveAttribute("data-view", v).then(() => expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", route));
 
 /** The route's form with `amount` typed and its fee read. */
-async function typed(page: Page, route: TransferRoute, amount: string) {
+async function typed(page: Page, route: Exclude<TransferRoute, "coreToMixing">, amount: string) {
   await openTransfer(page, route);
   await page.getByTestId("transfer-amount").fill(amount);
   await expect(page.getByTestId("transfer-fee")).not.toHaveText(/^$|Working out the fee/);
 }
 
 /** Through Continue to the route's own confirmation. */
-async function confirm(page: Page, route: TransferRoute, amount: string) {
+async function confirm(page: Page, route: Exclude<TransferRoute, "coreToMixing">, amount: string) {
   if (route === "platformToCore") await openTransfer(page, route);
   else await typed(page, route, amount);
   await page.getByTestId("transfer-continue").click();
@@ -55,7 +55,7 @@ const AMOUNT = { coreToShielded: "0.001", shieldedToCore: "0.5", shieldedToPlatf
 /** The fixture's Platform receive address, where Shielded → Platform pays. */
 export const PLATFORM_RECEIVE = "tdash1k9w4v7d2n8x3c5m0q6z8r2t4y6u8p0s2a4d6f8h0";
 
-async function run(page: Page, route: TransferRoute) {
+async function run(page: Page, route: Exclude<TransferRoute, "coreToMixing">) {
   await confirm(page, route, AMOUNT[route]);
   await page.getByTestId(GO[route]).click();
   await authorize(page);
@@ -199,7 +199,7 @@ async function maxRefused(page: Page, text: RegExp | string) {
   await expect(page.getByTestId("transfer-continue")).toHaveAttribute("aria-describedby", (await page.getByTestId("transfer-fee").getAttribute("id"))!);
 }
 
-async function inProgress(page: Page, route: TransferRoute, command: string, progress: (p: Page) => Promise<void>) {
+async function inProgress(page: Page, route: Exclude<TransferRoute, "coreToMixing">, command: string, progress: (p: Page) => Promise<void>) {
   await hold(page, command);
   await run(page, route);
   await progress(page);
@@ -624,7 +624,7 @@ export const TRANSFER_STATES: TransferState[] = [
       await page.getByTestId("transfer-to").click();
       await page.getByTestId("transfer-picker-platform").click();
       await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "unsupported");
-      await expect(page.getByTestId("transfer-unavailable")).toHaveText("This version can move from Shielded to Platform on test networks only.");
+      await expect(page.getByTestId("transfer-unavailable")).toHaveText("This version can't move from Shielded to a Platform address on this network.");
       await expect(page.getByTestId("transfer-unavailable")).toHaveClass("field-hint");
       await expect(page.getByTestId("transfer-continue")).toHaveCount(0);
       expect(await callsOf(page, "unshield_to_platform_quote")).toBe(0);

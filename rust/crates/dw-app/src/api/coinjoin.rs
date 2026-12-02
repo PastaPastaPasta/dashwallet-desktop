@@ -302,6 +302,12 @@ pub struct CoinJoinBalances {
     pub fully_mixed: u64,
     /// The confirmed balance of CoinJoin accounts and denominations on ordinary accounts.
     pub pool_balance: u64,
+    /// Of `pool_balance`, the fully mixed denominations: shown as Mixed.
+    pub mixed_balance: u64,
+    /// Shown as Mixing: the pool's not-fully-mixed part, plus, while
+    /// the mixer runs, plain funds earmarked for mixing up to the
+    /// target. Stopping returns that plain part to Core.
+    pub mixing_balance: u64,
     /// The wallet has received funds into CoinJoin or holds denominations.
     pub used: bool,
     /// Denominated, not fully mixed, on the CoinJoin account: mixing here
@@ -314,6 +320,10 @@ pub struct CoinJoinBalances {
     /// hand-off (`Legacy`, `FinalInputs`, `Collateral`): what "Return to Core"
     /// can recover.
     pub held_from_mixing: u64,
+    /// What mixing could still use of the confirmed, unlocked plain coins:
+    /// the most a target raise can take from the Dash wallet. Dust,
+    /// collateral-sized coins and coins off the BIP44 account are not in it.
+    pub plain_mixable: u64,
 }
 
 impl From<EngineBalances> for CoinJoinBalances {
@@ -324,10 +334,13 @@ impl From<EngineBalances> for CoinJoinBalances {
             normalized_anonymized,
             fully_mixed,
             pool_balance,
+            mixed_balance,
+            mixing_balance,
             used,
             mixable_unfinished,
             coinjoin_account,
             held_from_mixing,
+            plain_mixable,
         } = b;
         CoinJoinBalances {
             anonymizable,
@@ -335,10 +348,13 @@ impl From<EngineBalances> for CoinJoinBalances {
             normalized_anonymized,
             fully_mixed,
             pool_balance,
+            mixed_balance,
+            mixing_balance,
             used,
             mixable_unfinished,
             coinjoin_account,
             held_from_mixing,
+            plain_mixable,
         }
     }
 }
@@ -750,6 +766,16 @@ commands! {
     #[facade("NetworkSession::set_coinjoin_settings")]
     fn set_coinjoin_settings(state, settings: CoinJoinSettings) -> () {
         Ok(state.session().await?.set_coinjoin_settings(settings.into()).await?)
+    }
+
+    /// "Mix an amount": sets the network's target for this wallet's move.
+    /// While another wallet mixes or is stopping, a change is refused
+    /// (`coinjoin.mixing_active`); an out-of-range target is
+    /// `invalid_argument`.
+    #[facade("NetworkSession::set_mixing_target")]
+    fn set_mixing_target(state, wallet_id: String, target_amount_dash: u32) -> () {
+        let id = parse_wallet_id(&wallet_id)?;
+        Ok(state.session().await?.set_mixing_target(id, target_amount_dash).await?)
     }
 
     /// The wallet's mixing status (QT-041..050): the status the engine

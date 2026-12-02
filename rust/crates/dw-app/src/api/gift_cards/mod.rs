@@ -28,10 +28,14 @@ use piggy::Piggy;
 use store::{Change, Order, WalletStore};
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
-const INVOICE_WINDOW_SECS: u64 = 120;
+pub(super) const INVOICE_WINDOW_SECS: u64 = 120;
 const TERMS_URL: &str =
     "https://piggy.cards/index.php?route=information/information&information_id=5";
 const US_STATES: &str = "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY";
+
+pub(super) fn logo_cache_dir(data_root: &std::path::Path) -> std::path::PathBuf {
+    data_root.join("gift-card-logos")
+}
 
 pub(crate) struct GiftCards {
     os: Arc<dyn OsSecretStore>,
@@ -49,8 +53,14 @@ pub(crate) struct GiftCards {
     logos: logo::Logos,
     // --- CTX ---
     pub(super) ctx: OnceLock<Result<ctx::Ctx, AppError>>,
+    pub(super) ctx_staging: OnceLock<Result<ctx::Ctx, AppError>>,
+    #[cfg(test)]
+    pub(super) ctx_test: OnceLock<Result<ctx::Ctx, AppError>>,
+    pub(super) ctx_logos: logo::Logos,
+    pub(super) ctx_staging_logos: logo::Logos,
     pub(super) ctx_serial: tokio::sync::Mutex<()>,
-    ctx_tokens: Mutex<HashMap<String, CtxToken>>,
+    pub(super) ctx_detail_slots: tokio::sync::Semaphore,
+    ctx_tokens: Mutex<HashMap<(bool, WalletId, String), CtxToken>>,
     /// Invoice keys of CTX drafts, so a prepare is checked against CTX.
     ctx_keys: Mutex<HashSet<[u8; 32]>>,
 }
@@ -92,7 +102,13 @@ impl Default for GiftCards {
             migrated: AtomicBool::new(false),
             logos: logo::Logos::new(logo::PIGGY),
             ctx: OnceLock::new(),
+            ctx_staging: OnceLock::new(),
+            #[cfg(test)]
+            ctx_test: OnceLock::new(),
+            ctx_logos: logo::Logos::new(logo::CTX),
+            ctx_staging_logos: logo::Logos::new(logo::CTX),
             ctx_serial: tokio::sync::Mutex::new(()),
+            ctx_detail_slots: tokio::sync::Semaphore::new(4),
             ctx_tokens: Mutex::new(HashMap::new()),
             ctx_keys: Mutex::new(HashSet::new()),
         }
@@ -115,6 +131,10 @@ impl GiftCards {
     fn quote_deadline(&self, key: &[u8; 32]) -> Option<tokio::time::Instant> {
         let deadline = self.quotes().get(key).copied()?;
         (tokio::time::Instant::now() < deadline).then_some(deadline)
+    }
+
+    pub(super) fn forget_quote(&self, key: &[u8; 32]) {
+        self.quotes().remove(key);
     }
 
     fn tokens(&self) -> std::sync::MutexGuard<'_, HashMap<(WalletId, String), Token>> {
@@ -178,35 +198,33 @@ impl GiftCards {
         self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner()).contains(key)
     }
 
-    fn ctx_tokens(&self) -> std::sync::MutexGuard<'_, HashMap<String, CtxToken>> {
+    pub(super) fn forget_ctx_key(&self, key: &[u8; 32]) {
+        self.ctx_keys.lock().unwrap_or_else(|p| p.into_inner()).remove(key);
+    }
+
+    fn ctx_tokens(&self) -> std::sync::MutexGuard<'_, HashMap<(bool, WalletId, String), CtxToken>> {
         self.ctx_tokens.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    pub(super) fn ctx_keep_token(&self, email: String, pair: &ctx::TokenPair) {
+    pub(super) fn ctx_keep_token(&self, staging: bool, wallet: WalletId, email: String, pair: &ctx::TokenPair) {
         let lifetime = Duration::from_secs(3600);
         self.ctx_tokens().insert(
-            email,
+            (staging, wallet, email),
             CtxToken {
-                access: Zeroizing::new((*pair.access_token).clone()),
+                access: pair.access_token.clone(),
                 expires: tokio::time::Instant::now() + lifetime,
             },
         );
     }
 
-    pub(super) fn ctx_live_token(&self, email: &str) -> Option<String> {
+    pub(super) fn ctx_live_token(&self, staging: bool, wallet: WalletId, email: &str) -> Option<Zeroizing<String>> {
         let tokens = self.ctx_tokens();
-        let token = tokens.get(email)?;
-        (tokio::time::Instant::now() < token.expires).then(|| (*token.access).clone())
+        let token = tokens.get(&(staging, wallet, email.to_owned()))?;
+        (tokio::time::Instant::now() < token.expires).then(|| token.access.clone())
     }
 
-    pub(super) fn ctx_has_token(&self, email: &str) -> bool {
-        self.ctx_tokens()
-            .get(email)
-            .is_some_and(|t| tokio::time::Instant::now() < t.expires)
-    }
-
-    pub(super) fn ctx_forget_token(&self, email: &str) {
-        self.ctx_tokens().remove(email);
+    pub(super) fn ctx_forget_token(&self, staging: bool, wallet: WalletId, email: &str) {
+        self.ctx_tokens().remove(&(staging, wallet, email.to_owned()));
     }
 }
 
@@ -252,9 +270,18 @@ impl GiftSignup {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum GiftAccount {
     SignedOut,
-    CodeSent { email: String },
-    CanSignIn { email: String },
-    SignedIn { email: String },
+    CodeSent {
+        email: String,
+    },
+    CanSignIn {
+        email: String,
+        #[serde(rename = "autoResume")]
+        #[ts(rename = "autoResume")]
+        auto_resume: bool,
+    },
+    SignedIn {
+        email: String,
+    },
 }
 
 /// A PiggyCards account stored for the wallet; `id` names it for
@@ -274,12 +301,26 @@ pub struct GiftBrand {
 }
 
 #[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GiftBrandSummary {
+    pub brand_id: String,
+    pub discount_bps: i32,
+    pub has_fixed: bool,
+    pub has_range: bool,
+    pub min_cents: Option<u32>,
+    pub max_cents: Option<u32>,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct GiftCardProduct {
     id: u32,
     name: String,
     values: Vec<u32>,
     min: Option<u32>,
     max: Option<u32>,
+    discount_bps: i32,
+    instant_delivery: bool,
 }
 
 impl GiftCardProduct {
@@ -291,7 +332,7 @@ impl GiftCardProduct {
     }
 }
 
-#[derive(Clone, Deserialize, Serialize, TS)]
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct GiftInvoice {
     address: String,
@@ -309,10 +350,13 @@ impl GiftInvoice {
 
     fn parse(uri: &str, network: Network) -> Result<Self, AppError> {
         let invalid = || fail("The provider did not return a valid DASH payment invoice.");
-        let (_, query) = uri
-            .strip_prefix("dash:")
-            .and_then(|uri| uri.split_once('?'))
+        let uri = uri.trim();
+        let after_scheme = uri
+            .get(..5)
+            .filter(|p| p.eq_ignore_ascii_case("dash:"))
+            .map(|_| &uri[5..])
             .ok_or_else(invalid)?;
+        let (_, query) = after_scheme.split_once('?').ok_or_else(invalid)?;
         if uri.contains('#') {
             return Err(invalid());
         }
@@ -320,7 +364,9 @@ impl GiftInvoice {
         for pair in query.split('&') {
             let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
             if key.is_empty()
-                || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                || !key
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
                 || matches!(key, "r" | "req-r")
             {
                 return Err(invalid());
@@ -376,6 +422,8 @@ pub struct GiftOrder {
     expires_at: u64,
     invoice: Option<GiftInvoice>,
     txid: Option<String>,
+    #[serde(default)]
+    payment_unknown: bool,
 }
 
 #[derive(Serialize, TS)]
@@ -390,11 +438,11 @@ pub enum GiftOrderStatus {
 
 impl From<&str> for GiftOrderStatus {
     fn from(value: &str) -> Self {
-        match value {
-            "Payment pending" => Self::AwaitingPayment,
-            "Paid" | "Processing" => Self::Processing,
-            "Complete" => Self::Complete,
-            "Cancelled" => Self::Cancelled,
+        match value.trim().to_ascii_lowercase().as_str() {
+            "payment pending" | "pending" => Self::AwaitingPayment,
+            "paid" | "processing" => Self::Processing,
+            "complete" | "completed" => Self::Complete,
+            "cancelled" | "canceled" => Self::Cancelled,
             _ => Self::Unknown,
         }
     }
@@ -410,8 +458,10 @@ pub struct GiftCardSecret {
 }
 
 #[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct GiftOrderDetails {
     order: GiftOrder,
+    invoice_verifiable: bool,
     status: GiftOrderStatus,
     cards: Vec<GiftCardSecret>,
 }
@@ -429,27 +479,34 @@ pub enum CtxAccount {
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CtxMerchant {
-    id: String,
-    name: String,
-    values: Vec<u32>,
-    min: Option<u32>,
-    max: Option<u32>,
-    discount: Option<f64>,
+    pub id: String,
+    pub name: String,
+    pub values: Vec<u32>,
+    pub min: Option<u32>,
+    pub max: Option<u32>,
+    pub whole_dollars_only: bool,
+    pub discount_bps: u32,
+    pub has_logo: bool,
 }
 
-#[derive(Clone, Serialize, Deserialize, TS)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CtxOrder {
     pub(crate) id: String,
     pub(crate) merchant_name: String,
-    pub(crate) cents: u32,
+    #[serde(default)]
+    pub(crate) cents: Option<u32>,
     pub(crate) status: CtxOrderStatus,
     pub(crate) invoice: Option<GiftInvoice>,
     pub(crate) txid: Option<String>,
+    #[serde(default)]
+    pub(crate) payment_unknown: bool,
     pub(crate) created_at: u64,
+    #[serde(default)]
+    pub(crate) expires_at: u64,
 }
 
-#[derive(Clone, Serialize, Deserialize, TS)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum CtxOrderStatus {
     Unpaid,
@@ -463,6 +520,10 @@ pub enum CtxOrderStatus {
 #[serde(rename_all = "camelCase")]
 pub struct CtxOrderDetails {
     order: CtxOrder,
+    invoice_verifiable: bool,
+    /// CTX fulfilled or rejected the order; an expired one may still
+    /// receive a late payment.
+    finished: bool,
     card_number: Option<String>,
     card_pin: Option<String>,
     redeem_url: Option<String>,
@@ -593,24 +654,163 @@ impl<'a> Context<'a> {
         }
         view
     }
+
+    /// The wallet's orders, each with the payment recorded for it.
+    async fn listed(&self) -> Result<Vec<GiftOrder>, AppError> {
+        let book = self.store.read().await?;
+        let keys: Vec<[u8; 32]> = book
+            .orders
+            .iter()
+            .filter(|o| o.view.txid.is_none())
+            .map(Order::key)
+            .collect();
+        let payments = self.session.invoice_payments(&keys).await;
+        let mut orders = Vec::with_capacity(book.orders.len());
+        for order in &book.orders {
+            let mut view = self.shown(order);
+            if view.txid.is_none() {
+                match &payments {
+                    Ok(map) => {
+                        if let Some(txid) = map.get(&order.key()) {
+                            view.txid = Some(txid.clone());
+                        }
+                    }
+                    Err(_) => {
+                        view.payment_unknown = true;
+                    }
+                }
+            }
+            orders.push(view);
+        }
+        Ok(orders)
+    }
+
+    async fn delete_order(&self, state: &AppState, order_id: &str) -> Result<(), AppError> {
+        let book = self.store.read().await?;
+        let key = book.order(order_id)?.key();
+        let Some(deletion) = state.sends.reserve_invoice_deletion(key) else {
+            return Err(fail("Finish or cancel the active payment before deleting this order."));
+        };
+        refuse_if_paid(&self.session, key, || self.finished(order_id)).await?;
+        check_active(state, &self.session)?;
+        self.store.write(&[Change::DeleteOrder(key)]).await?;
+        deletion.commit();
+        self.cards.forget_quote(&key);
+        Ok(())
+    }
+
+    /// Whether PiggyCards reports the order complete or cancelled.
+    async fn finished(&self, order_id: &str) -> bool {
+        let Ok((_, access)) = self.order(order_id).await else {
+            return false;
+        };
+        (self.piggy.order(order_id, &access).await).is_ok_and(|data| {
+            matches!(
+                GiftOrderStatus::from(data.status.as_str()),
+                GiftOrderStatus::Complete | GiftOrderStatus::Cancelled
+            )
+        })
+    }
+
+    /// The order with PiggyCards' latest status; `invoice_verifiable` only
+    /// when a fresh read confirms the invoice as a prepare would.
+    async fn details(&self, state: &AppState, order_id: &str) -> Result<GiftOrderDetails, AppError> {
+        let (mut order, access) = self.order(order_id).await?;
+        let payment = self.session.invoice_payment(order.key()).await?;
+        let data = self.piggy.order(order_id, &access).await?;
+        let status = GiftOrderStatus::from(data.status.as_str());
+        check_active(state, &self.session)?;
+        let quote = state.gift_cards.quote_deadline(&order.key());
+        let missing_invoice = order.view.invoice.is_none()
+            && payment.is_none()
+            && matches!(status, GiftOrderStatus::AwaitingPayment)
+            && quote.is_some();
+        if missing_invoice {
+            order.view.invoice = (data.pay_to.as_deref())
+                .and_then(|uri| GiftInvoice::parse(uri, Network::Mainnet).ok());
+            if order.view.invoice.is_some() {
+                self.store.write(&[Change::Order(&order)]).await?;
+            }
+        }
+        let mut view = self.shown(&order);
+        view.txid = payment;
+        if let Some(known) = view.invoice.as_ref()
+            && data.contradicts_quote(known)
+        {
+            tracing::warn!(order_id = %order_id, status = %data.status, "gift card quote revalidation failed");
+            view.expires_at = 0;
+        }
+        let invoice_verifiable = data.confirms(view.invoice.as_ref());
+        let cards = if matches!(status, GiftOrderStatus::Complete) {
+            (data.cards.into_iter())
+                .map(|c| GiftCardSecret {
+                    name: c.name,
+                    code: c.claim_code,
+                    pin: c.claim_pin,
+                    claim_host: (c.claim_link.as_deref())
+                        .and_then(claim_url)
+                        .and_then(|url| url.domain().map(str::to_owned)),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Ok(GiftOrderDetails {
+            order: view,
+            invoice_verifiable,
+            status,
+            cards,
+        })
+    }
+}
+
+/// While a payment is recorded for an order, sent or of unknown outcome,
+/// it stays until its provider reports it finished.
+pub(super) async fn refuse_if_paid<F>(
+    session: &NetworkSession,
+    key: [u8; 32],
+    finished: impl FnOnce() -> F,
+) -> Result<(), AppError>
+where
+    F: std::future::Future<Output = bool>,
+{
+    if session.invoice_payment(key).await?.is_some() && !finished().await {
+        return Err(fail(
+            "A payment was recorded for this gift card order. Delete it once it is complete or cancelled.",
+        ));
+    }
+    Ok(())
 }
 
 impl GiftOrder {
+    fn known_invoice(&self) -> Result<&GiftInvoice, AppError> {
+        (self.invoice.as_ref()).ok_or_else(|| fail("The gift card invoice is unavailable."))
+    }
+
     /// The order's invoice, once a fresh read shows PiggyCards still awaits
     /// exactly that payment.
     async fn revalidate(&self, piggy: &Piggy, access: &str) -> Result<GiftInvoice, AppError> {
-        let invoice = self
-            .invoice
-            .as_ref()
-            .ok_or_else(|| fail("The gift card invoice is unavailable."))?;
+        let invoice = self.known_invoice()?;
         let data = piggy.order(&self.id, access).await?;
         data.verify_quote(invoice)?;
         Ok(invoice.clone())
     }
+
+    /// Before relaying a payment already signed: PiggyCards still awaits it
+    /// and nothing it returns contradicts the invoice.
+    async fn still_awaited(&self, piggy: &Piggy, access: &str) -> Result<(), AppError> {
+        let invoice = self.known_invoice()?;
+        let data = piggy.order(&self.id, access).await?;
+        data.awaiting_payment()?;
+        if data.contradicts_quote(invoice) {
+            return Err(fail("The gift card invoice changed. Get a new quote before paying."));
+        }
+        Ok(())
+    }
 }
 
 impl piggy::OrderData {
-    fn verify_quote(&self, invoice: &GiftInvoice) -> Result<(), AppError> {
+    fn awaiting_payment(&self) -> Result<(), AppError> {
         if !matches!(
             GiftOrderStatus::from(self.status.as_str()),
             GiftOrderStatus::AwaitingPayment
@@ -619,16 +819,52 @@ impl piggy::OrderData {
                 "This gift card order is no longer awaiting payment. Refresh its status.",
             ));
         }
-        let uri = self.pay_to.as_deref().ok_or_else(|| {
-            fail("PiggyCards has not returned a payable invoice. Refresh the order before paying.")
-        })?;
-        let current = GiftInvoice::parse(uri, Network::Mainnet)?;
+        Ok(())
+    }
+
+    fn pay_to(&self) -> Option<&str> {
+        (self.pay_to.as_deref().map(str::trim)).filter(|s| !s.is_empty())
+    }
+
+    /// Before signing: PiggyCards still awaits payment and its `payTo` is a
+    /// DASH invoice of the confirmed address and amount.
+    fn verify_quote(&self, invoice: &GiftInvoice) -> Result<(), AppError> {
+        self.awaiting_payment()?;
+        let raw = (self.pay_to())
+            .filter(|raw| raw.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("dash:")))
+            .ok_or_else(|| {
+                fail("PiggyCards has not returned a payable invoice. Refresh the order before paying.")
+            })?;
+        let current = GiftInvoice::parse(raw, Network::Mainnet)?;
         if current.address != invoice.address || current.duffs != invoice.duffs {
             return Err(fail(
                 "The gift card invoice changed. Get a new quote before paying.",
             ));
         }
         Ok(())
+    }
+
+    /// Whether this read confirms `invoice` as [`Self::verify_quote`] does
+    /// before signing, so the order view offers Pay only then.
+    fn confirms(&self, invoice: Option<&GiftInvoice>) -> bool {
+        invoice.is_some_and(|invoice| self.verify_quote(invoice).is_ok())
+    }
+
+    /// For display: PiggyCards' `GET /orders/{id}` often omits `payTo` or
+    /// gives only the address, so only a contradiction shows the quote as
+    /// closed; signing still needs [`Self::verify_quote`].
+    fn contradicts_quote(&self, invoice: &GiftInvoice) -> bool {
+        if self.awaiting_payment().is_err() {
+            return true;
+        }
+        match self.pay_to() {
+            None => false,
+            Some(raw) if raw.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("dash:")) => {
+                GiftInvoice::parse(raw, Network::Mainnet)
+                    .map_or(true, |c| c.address != invoice.address || c.duffs != invoice.duffs)
+            }
+            Some(raw) => raw != invoice.address,
+        }
     }
 }
 
@@ -764,10 +1000,20 @@ commands! {
         Ok(brands)
     }
 
-    /// A PiggyCards merchant's logo as a PNG `data:` URL, fetched and
-    /// re-encoded here so the webview loads no remote content; `null` when
-    /// the merchant has none that loads. The catalog's logo sources load
-    /// on the first call after `giftCardBrands`, with the wallet's token.
+    /// Per-brand discount and denomination summary for the PiggyCards US catalog,
+    /// also populating logo sources from the same request.
+    #[facade("NetworkSession::vault", "Vault::status")]
+    fn gift_card_catalog(state, wallet_id: String) -> Vec<GiftBrandSummary> {
+        let ctx = Context::open(&state, &wallet_id).await?;
+        let (_, access) = ctx.active_session().await?;
+        let (summaries, sources) = ctx.piggy.catalog(&access).await?;
+        ctx.cards.logos.set_sources(sources).await;
+        Ok(summaries)
+    }
+
+    /// A PiggyCards merchant's logo as a PNG `data:` URL, cached locally on
+    /// disk after first download so the webview loads no remote content; `null`
+    /// when the merchant has none that loads.
     #[facade("NetworkSession::vault", "Vault::status")]
     fn gift_card_logo(state, wallet_id: String, brand: String) -> Option<String> {
         checked_id(&brand)?;
@@ -777,8 +1023,9 @@ commands! {
         let piggy = cards.piggy.get_or_init(Piggy::new).as_ref().map_err(Clone::clone)?;
         let Some(access) = cards.wallet_token(wallet) else { return Ok(None) };
         cards.logos.load_sources(|| async { piggy.logo_sources(&access).await.ok() }).await;
+        let cache_dir = logo_cache_dir(&state.data_root);
         let still_allowed = || check_active(&state, &session).is_ok();
-        Ok(cards.logos.logo(piggy.client(), &brand, still_allowed).await)
+        Ok(cards.logos.logo_cached(piggy.client(), &brand, Some(&cache_dir), still_allowed).await)
     }
 
     /// In-stock USD products and denominations for a PiggyCards merchant.
@@ -791,12 +1038,11 @@ commands! {
     }
 
     /// The wallet's gift card orders, of every account it stores, newest first.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "NetworkSession::invoice_payments")]
     fn gift_card_orders(state, wallet_id: String) -> Vec<GiftOrder> {
         let ctx = Context::open(&state, &wallet_id).await?;
         ctx.active_session().await?;
-        let book = ctx.store.read().await?;
-        Ok(book.orders.iter().map(|o| ctx.shown(o)).collect())
+        ctx.listed().await
     }
 
     /// Creates a single-card order, recording it in the wallet before any payment.
@@ -821,6 +1067,7 @@ commands! {
         let view = GiftOrder {
             id: created.id, name: product.name, cents,
             expires_at: created_at + INVOICE_WINDOW_SECS, invoice, txid: None,
+            payment_unknown: false,
         };
         let order = Order { view: view.clone(), account: account.key(), created_at };
         ctx.store.write(&[Change::Order(&order)]).await?;
@@ -828,41 +1075,19 @@ commands! {
         Ok(view)
     }
 
+    /// Removes a saved PiggyCards order from this wallet.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "NetworkSession::invoice_payment", "NetworkSession::write_gift_card_rows")]
+    fn gift_card_delete_order(state, wallet_id: String, order_id: String) -> () {
+        checked_id(&order_id)?;
+        let ctx = Context::open(&state, &wallet_id).await?;
+        ctx.delete_order(&state, &order_id).await
+    }
+
     /// Reads fulfillment for a known order. Codes and PINs are fetched on demand.
     #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::invoice_payment")]
     fn gift_card_details(state, wallet_id: String, order_id: String) -> GiftOrderDetails {
         let ctx = Context::open(&state, &wallet_id).await?;
-        let (mut order, access) = ctx.order(&order_id).await?;
-        let payment = ctx.session.invoice_payment(order.key()).await?;
-        let data = ctx.piggy.order(&order_id, &access).await?;
-        let status = GiftOrderStatus::from(data.status.as_str());
-        check_active(&state, &ctx.session)?;
-        let quote = state.gift_cards.quote_deadline(&order.key());
-        let missing_invoice = order.view.invoice.is_none() && payment.is_none()
-            && matches!(status, GiftOrderStatus::AwaitingPayment) && quote.is_some();
-        if missing_invoice {
-            order.view.invoice = data.pay_to.as_deref().and_then(|uri| GiftInvoice::parse(uri, Network::Mainnet).ok());
-            if order.view.invoice.is_some() {
-                ctx.store.write(&[Change::Order(&order)]).await?;
-            }
-        }
-        let mut view = ctx.shown(&order);
-        view.txid = payment;
-        if view.invoice.as_ref().is_some_and(|known| data.verify_quote(known).is_err()) {
-            view.expires_at = 0;
-        }
-        let cards = if matches!(status, GiftOrderStatus::Complete) {
-            data.cards.into_iter().map(|c| GiftCardSecret {
-                name: c.name,
-                code: c.claim_code,
-                pin: c.claim_pin,
-                claim_host: c.claim_link.as_deref().and_then(claim_url)
-                    .and_then(|url| url.domain().map(str::to_owned)),
-            }).collect()
-        } else {
-            Vec::new()
-        };
-        Ok(GiftOrderDetails { order: view, status, cards })
+        ctx.details(&state, &order_id).await
     }
 
     /// Revalidates an order before manually relaying its previously signed payment.
@@ -872,7 +1097,7 @@ commands! {
         let (order, access) = ctx.order(&order_id).await?;
         let key = order.key();
         let txid = ctx.session.invoice_payment(key).await?.ok_or_else(|| fail("No payment was recorded for this order."))?;
-        order.view.revalidate(ctx.piggy, &access).await?;
+        order.view.still_awaited(ctx.piggy, &access).await?;
         check_active(&state, &ctx.session)?;
         let txid = txid.parse().map_err(|_| fail("The recorded transaction ID is invalid."))?;
         ctx.session.resend_invoice_transaction(ctx.store.wallet(), txid, key).await?;
@@ -971,10 +1196,28 @@ commands! {
         ctx_commands::ctx_sign_out(&state, &wallet_id).await
     }
 
+    /// Lists enabled US CTX gift card merchants (no sign-in required).
+    #[facade("NetworkSession::vault", "Vault::status")]
+    fn ctx_gift_card_merchants(state) -> Vec<CtxMerchant> {
+        ctx_commands::ctx_merchants(&state).await
+    }
+
+    /// A CTX merchant's logo as a PNG `data:` URL, cached locally on disk.
+    #[facade("NetworkSession::vault", "Vault::status")]
+    fn ctx_gift_card_logo(state, merchant_id: String) -> Option<String> {
+        ctx_commands::ctx_logo(&state, merchant_id).await
+    }
+
     /// Fetches a CTX merchant's denomination details.
     #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
     fn ctx_gift_card_merchant(state, wallet_id: String, merchant_id: String) -> CtxMerchant {
         ctx_commands::ctx_merchant_details(&state, &wallet_id, merchant_id).await
+    }
+
+    /// Opens a completed CTX gift card's provider-issued HTTPS redemption link.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    fn ctx_gift_card_open_claim(state, wallet_id: String, order_id: String, host: String) -> () {
+        ctx_commands::ctx_open_claim(&state, &wallet_id, order_id, host).await
     }
 
     /// Purchases a CTX gift card, creating an order.
@@ -983,14 +1226,20 @@ commands! {
         ctx_commands::ctx_purchase(&state, &wallet_id, merchant_id, cents).await
     }
 
+    /// Removes a saved CTX order from this wallet.
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment", "NetworkSession::write_gift_card_rows")]
+    fn ctx_gift_card_delete_order(state, wallet_id: String, order_id: String) -> () {
+        ctx_commands::ctx_delete_order(&state, &wallet_id, order_id).await
+    }
+
     /// Checks the status and fulfillment of a CTX order.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payment")]
     fn ctx_gift_card_details(state, wallet_id: String, order_id: String) -> CtxOrderDetails {
         ctx_commands::ctx_order_details(&state, &wallet_id, order_id).await
     }
 
     /// The wallet's CTX gift card orders, newest first.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payments")]
     fn ctx_gift_card_orders(state, wallet_id: String) -> Vec<CtxOrder> {
         ctx_commands::ctx_orders(&state, &wallet_id).await
     }

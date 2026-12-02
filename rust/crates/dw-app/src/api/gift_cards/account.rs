@@ -26,7 +26,10 @@ impl Context<'_> {
         if self.signed_in(&account.key()) {
             GiftAccount::SignedIn { email }
         } else {
-            GiftAccount::CanSignIn { email }
+            GiftAccount::CanSignIn {
+                email,
+                auto_resume: book.auto_resume,
+            }
         }
     }
 
@@ -99,7 +102,10 @@ impl Context<'_> {
                 Change::Active(Some(account.key())),
             ])
             .await?;
-        self.login(&account, true).await?;
+        let token = self.fetch_token(&account, true).await?;
+        self.store.write(&[Change::AutoResume(true)]).await?;
+        self.cards
+            .keep_token(self.store.wallet(), account.key(), token);
         Ok(GiftAccount::SignedIn {
             email: account.signup.email,
         })
@@ -129,7 +135,11 @@ impl Context<'_> {
             .ok_or_else(|| fail("Set up a PiggyCards account first."))?;
         let token = self.fetch_token(account, true).await?;
         self.store
-            .write(&[Change::Pending(None), Change::Active(Some(key.clone()))])
+            .write(&[
+                Change::Pending(None),
+                Change::Active(Some(key.clone())),
+                Change::AutoResume(true),
+            ])
             .await?;
         self.cards.keep_token(self.store.wallet(), key, token);
         Ok(GiftAccount::SignedIn {
@@ -139,7 +149,9 @@ impl Context<'_> {
 
     pub async fn sign_out(&self) -> Result<GiftAccount, AppError> {
         self.cards.forget_tokens(self.store.wallet());
-        self.store.write(&[Change::Pending(None)]).await?;
+        self.store
+            .write(&[Change::Pending(None), Change::AutoResume(false)])
+            .await?;
         self.account_status().await
     }
 

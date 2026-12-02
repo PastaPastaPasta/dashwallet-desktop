@@ -10,7 +10,7 @@ import type { ListArrival } from "../components/emptyStates";
 import { messageTable, t } from "../i18n";
 import { hasPendingMove, isPendingPlatformCredit, type MoveBlock } from "../platform/move";
 
-export type Pool = "core" | "mixed" | "shielded" | "platform";
+export type Pool = "core" | "mixing" | "mixed" | "shielded" | "platform";
 
 /**
  * What Home knows of a Shielded or Platform balance: its duffs, or why there is no number.
@@ -22,7 +22,7 @@ export type PoolReading = number | "absent" | "loading" | "failed";
 export interface HomeBalance {
   /** The hero: Core plus the pools whose balance is known, in duffs. */
   total: number;
-  pools: { core: number; mixed: number | "absent"; shielded: PoolReading; platform: PoolReading };
+  pools: { core: number; mixing: number | "absent"; mixed: number | "absent"; shielded: PoolReading; platform: PoolReading };
 }
 
 export const known = (r: PoolReading): r is number => typeof r === "number";
@@ -139,15 +139,26 @@ export function heroSyncLine(balances: Balances | null, s: HeroSync): string {
   return s.arrival === "starting" ? HERO_SYNC.notStarted : HERO_SYNC.stopped;
 }
 
+/**
+ * The Core-chain split: Mixed is the pool's fully mixed denominations
+ * only, Mixing is the rest of the pool plus, while the mixer runs,
+ * the plain funds earmarked for it, and Core is what is left. A
+ * Mixing amount is never in Core and never in Mixed; the three sum
+ * to the confirmed balance (Core capped at what a plain spend can
+ * take, where that is known). Without a status nothing is known to be
+ * fully mixed: the CoinJoin accounts' balance shows as Mixing.
+ */
 export function corePools(balance: Balances, status?: CoinJoinStatus, plainSpendable?: number) {
-  const mixed = Math.min(balance.confirmed, status?.balances.poolBalance ?? balance.coinjoin);
-  const used = mixed > 0 || !!status && (status.balances.used || status.state !== "idle");
-  return { core: Math.min(balance.confirmed - mixed, plainSpendable ?? balance.confirmed), mixed: used ? mixed : "absent" as const };
+  const mixed = status ? Math.min(balance.confirmed, Math.max(0, status.balances.mixedBalance)) : 0;
+  const mixing = Math.min(Math.max(0, status ? status.balances.mixingBalance : balance.coinjoin), balance.confirmed - mixed);
+  const used = !!status && (mixed > 0 || mixing > 0 || status.balances.used || status.state !== "idle");
+  const core = Math.max(0, Math.min(balance.confirmed - mixed - mixing, plainSpendable ?? balance.confirmed));
+  return { core, mixing: mixing > 0 ? mixing : ("absent" as const), mixed: used ? mixed : ("absent" as const) };
 }
 
 export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus): HomeBalance {
   const pools = { ...corePools(core, status), shielded, platform };
-  return { total: pools.core + [pools.mixed, shielded, platform].filter(known).reduce((sum, amount) => sum + amount, 0), pools };
+  return { total: pools.core + [pools.mixing, pools.mixed, shielded, platform].filter(known).reduce((sum, amount) => sum + amount, 0), pools };
 }
 
 export function corePending(core: Balances, fmt: (duffs: number) => string): string {
@@ -207,7 +218,7 @@ const poolRow = (pool: Pool) => ({
   },
 });
 
-export const POOL_ROWS: readonly { pool: Pool; readonly title: string; readonly subtitle: string }[] = [poolRow("core"), poolRow("mixed"), poolRow("shielded"), poolRow("platform")];
+export const POOL_ROWS: readonly { pool: Pool; readonly title: string; readonly subtitle: string }[] = [poolRow("core"), poolRow("mixing"), poolRow("mixed"), poolRow("shielded"), poolRow("platform")];
 
 export function breakdownRows(pools: HomeBalance["pools"]) {
   return POOL_ROWS.filter(({ pool }) => pools[pool] !== "absent");

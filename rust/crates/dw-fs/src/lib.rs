@@ -37,9 +37,12 @@
 //! Windows keeps its per-user ACLs under the profile: there these functions
 //! only create what is missing.
 
+pub mod cache_dir;
 pub mod instance;
 #[cfg(windows)]
 mod owner_only;
+
+pub use cache_dir::{CacheEntryId, CacheRead, PrivateCacheDir};
 
 use std::io;
 use std::path::{Path, PathBuf};

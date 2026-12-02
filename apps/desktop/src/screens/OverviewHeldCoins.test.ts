@@ -37,7 +37,7 @@ async function home(confirmed: number, mixed: number, spendable: number) {
   client.setQueryData(keys.shieldedStatus(walletId), { ...shielded, balance: "0", pending: "0" });
   client.setQueryData(keys.platformAddresses(walletId), { ...platform, credits: "0", movableCredits: "0", duffs: 0, addresses: [] });
   client.setQueryData(keys.platformActivity(walletId), []);
-  client.setQueryData(keys.coinjoinStatus(walletId), { ...coinjoin, state: "idle", balances: { ...coinjoin.balances, poolBalance: mixed, used: mixed > 0 } });
+  client.setQueryData(keys.coinjoinStatus(walletId), { ...coinjoin, state: "idle", balances: { ...coinjoin.balances, poolBalance: mixed, mixedBalance: mixed, mixingBalance: 0, used: mixed > 0 } });
   client.setQueryData([...keys.coinsAll(walletId), "plainSpendable"], spendable);
   const html = renderToStaticMarkup(
     createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, createElement(Overview, { walletId, network: world.launch.network, onOpen: () => {} }))),

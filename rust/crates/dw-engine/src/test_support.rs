@@ -248,6 +248,19 @@ pub fn sent_marks(session: &NetworkSession, wallet: crate::WalletId) -> Vec<Stri
         .collect()
 }
 
+/// Records `txid` as the durable payment of `invoice`, as a broadcast's
+/// send record does, so other crates can see a paid invoice offline.
+pub fn bind_invoice_payment(session: &NetworkSession, invoice: [u8; 32], txid: &str) {
+    let live = session.live().expect("a live session");
+    (live.appdb)
+        .set_setting_durable(
+            crate::send::INVOICE_SCOPE,
+            &hex::encode(invoice),
+            Some(txid),
+        )
+        .expect("record the invoice payment");
+}
+
 /// Tracks `pro_tx_hash` with no masternode list, as the engine's own
 /// tracking tests do, so another crate can attach keys to it.
 pub fn track_unlisted(session: &NetworkSession, pro_tx_hash: [u8; 32]) {

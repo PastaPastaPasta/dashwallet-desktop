@@ -3,4 +3,4 @@ import type { GiftCardSecret } from "./GiftCardSecret";
 import type { GiftOrder } from "./GiftOrder";
 import type { GiftOrderStatus } from "./GiftOrderStatus";
 
-export type GiftOrderDetails = { order: GiftOrder, status: GiftOrderStatus, cards: Array<GiftCardSecret>, };
+export type GiftOrderDetails = { order: GiftOrder, invoiceVerifiable: boolean, status: GiftOrderStatus, cards: Array<GiftCardSecret>, };

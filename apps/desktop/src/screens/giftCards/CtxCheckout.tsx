@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
-import type { GiftInvoice } from "../../api/generated/GiftInvoice";
+import { useEffect, useRef, useState } from "react";
 import type { CtxOrderDetails } from "../../api/generated/CtxOrderDetails";
+import type { GiftInvoice } from "../../api/generated/GiftInvoice";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { useLockStatus } from "../../api/queries";
 import { AmountText, DashButton } from "../../components/basics";
@@ -14,12 +14,29 @@ import { draftSpec, useEstimate, usePaySheets } from "../pay/form";
 import { confirmedOf, DEFAULT_ADVANCED, failureText } from "../pay/model";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import { useDraft } from "../pay/useDraft";
+import { paymentSent } from "./model";
 
-export function CtxCheckout({ details, invoice, network, walletId }: {
+function formatRemaining(ms: number): string {
+  const secs = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(secs / 60);
+  const s = secs % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+export function CtxCheckout({
+  details,
+  invoice,
+  network,
+  walletId,
+  inGraceWindow,
+  onPaymentSent,
+}: {
   details: CtxOrderDetails;
   invoice: GiftInvoice;
   network: NetworkInfo;
   walletId: string;
+  inGraceWindow: boolean;
+  onPaymentSent: (txid: string) => void;
 }) {
   const { order } = details;
   const t = useT();
@@ -28,6 +45,19 @@ export function CtxCheckout({ details, invoice, network, walletId }: {
   const locked = useLockStatus().data?.state === "locked";
   const draft = useDraft(walletId, locked, order.id, "ctx");
   const [paidHere, setPaidHere] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const deadlineMs = order.expiresAt * 1000;
+    const initial = Date.now();
+    setNow(initial);
+    if (order.expiresAt <= 0 || initial >= deadlineMs) return;
+    const tick = window.setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= deadlineMs) window.clearInterval(tick);
+    }, 1000);
+    return () => window.clearInterval(tick);
+  }, [order.expiresAt]);
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ["ctxGiftCards", walletId, "orders"] });
     void client.invalidateQueries({ queryKey: ["ctxGiftCards", walletId, "detail", order.id] });
@@ -37,10 +67,22 @@ export function CtxCheckout({ details, invoice, network, walletId }: {
     refresh();
   });
   const { phase } = sheets;
+  const handledSent = useRef<string | null>(null);
+  useEffect(() => {
+    if (phase.kind !== "result" || !paymentSent(phase.outcome)) return;
+    if (handledSent.current === phase.outcome.txid) return;
+    handledSent.current = phase.outcome.txid;
+    setPaidHere(true);
+    onPaymentSent(phase.outcome.txid);
+    sheets.done(false);
+    refresh();
+  }, [phase, onPaymentSent, sheets]);
   const review = useRef<HTMLButtonElement>(null);
   const backToReview = () => review.current;
-  const pending = paidHere || order.txid !== null;
-  const payable = order.status === "unpaid" && !pending;
+  const pending = paidHere || inGraceWindow || order.txid !== null;
+  const remainingMs = order.expiresAt * 1000 - now;
+  const expired = remainingMs <= 0;
+  const payable = order.status === "unpaid" && !expired && !pending;
   const spec = payable ? draftSpec({
     address: invoice.address,
     amount: invoice.duffs,
@@ -55,7 +97,8 @@ export function CtxCheckout({ details, invoice, network, walletId }: {
   const age = usd ? Date.now() - usd.rateAt * 1000 : Infinity;
   const marketCents = ratesOn && usd && age >= 0 && age <= 30 * 60_000
     ? duffsToMinor(invoice.duffs, usd.price, "USD") : null;
-  const overFaceValue = marketCents !== null && marketCents * 100n > BigInt(order.cents) * 105n;
+  const overFaceValue =
+    marketCents !== null && order.cents !== null && marketCents * 100n > BigInt(order.cents) * 105n;
 
   return (
     <>
@@ -63,6 +106,7 @@ export function CtxCheckout({ details, invoice, network, walletId }: {
         <div className="gift-checkout">
           <div className="gift-quote">
             <AmountText text={shown.full(invoice.duffs)} unitName={shown.name} />
+            <p className="gift-quote-timer">{t("giftCards.quoteValidFor", { time: formatRemaining(remainingMs) })}</p>
             <p className="field-hint">{t("giftCards.ctx.beforeFee")}</p>
             {marketCents !== null && <p className={overFaceValue ? "fee-warning" : "field-hint"} role={overFaceValue ? "alert" : undefined}>
               {t(overFaceValue ? "giftCards.overFaceValue" : "giftCards.marketPrice", { market: formatMinor(marketCents, "USD") })}
@@ -70,21 +114,24 @@ export function CtxCheckout({ details, invoice, network, walletId }: {
             {issue && <p className="form-problem" role="alert">{issue}</p>}
             {!ready && !issue && !sheets.held && <p className="field-hint" role="status">{t("giftCards.ctx.preparing")}</p>}
           </div>
-          <DashButton ref={review} variant="filledBlue" disabled={!ready} onClick={() => {
+          <DashButton ref={review} className="gift-cta-full" variant="filledBlue" size="large" disabled={!ready} onClick={() => {
             if (spec && estimate.data && ready) sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change), spec);
           }}>{t("giftCards.ctx.continue")}</DashButton>
         </div>
       )}
-      {pending && order.status !== "fulfilled" && order.status !== "paid" && (
-        <p className="field-hint">{t("giftCards.sentPending", { id: order.id })}</p>
+      {pending && !inGraceWindow && order.status !== "fulfilled" && order.status !== "paid" && (
+        <div className="gift-state-card">
+          <p className="field-hint">{t("giftCards.ctx.sentPending", { id: order.id })}</p>
+        </div>
       )}
+      {order.status === "unpaid" && expired && !pending && <p className="field-hint">{t("giftCards.expired")}</p>}
       {phase.kind === "confirm" && payable && (
         <ConfirmSheet confirmed={phase.confirmed} spec={phase.spec} coins={DEFAULT_ADVANCED} walletId={walletId}
           network={network} draft={draft} returnFocus={backToReview} onCancel={sheets.cancel}
           onOutcome={sheets.outcome} onSend={sheets.begin} />
       )}
       {phase.kind === "sending" && <SendingSheet sending={phase.sending} network={network} />}
-      {phase.kind === "result" && (
+      {phase.kind === "result" && !paymentSent(phase.outcome) && (
         <ResultSheet outcome={phase.outcome} network={network} draft={draft} returnFocus={backToReview}
           retrying={phase.retrying} onRetry={sheets.retry} onDone={(show) => {
             sheets.done(show);

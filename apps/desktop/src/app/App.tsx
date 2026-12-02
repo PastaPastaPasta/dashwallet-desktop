@@ -31,6 +31,7 @@ import { MasternodesPage } from "../screens/masternodes/MasternodesPage";
 import { GovernanceStatusItem } from "../screens/masternodes/StatusItem";
 import { PayPage } from "../screens/Routes";
 import { ContactsPage } from "../screens/contacts/ContactsPage";
+import { DexPage } from "../screens/dex/DexPage";
 import { GiftCardsPage } from "../screens/giftCards/GiftCards";
 import { AppConnectSheet } from "../screens/dashpay/AppConnectSheet";
 import { JoinDashPayPage } from "../screens/dashpay/JoinDashPay";
@@ -195,7 +196,7 @@ function WalletChrome({
       </main>
     ));
   let content;
-  if (route === "home" || route === "activity" || route === "pay" || route === "receive" || route === "contacts" || route === "notifications" || route === "joinDashPay" || route === "profile" || route === "coinJoin" || route === "masternodes" || route === "explore" || route === "marketplace") {
+  if (route === "home" || route === "activity" || route === "pay" || route === "receive" || route === "swap" || route === "contacts" || route === "notifications" || route === "joinDashPay" || route === "profile" || route === "coinJoin" || route === "masternodes" || route === "explore" || route === "marketplace") {
     if (walletsBlocked) content = walletsBlocked;
     else if (!wallet)
       content = (
@@ -210,6 +211,7 @@ function WalletChrome({
     else if (route === "home") content = <Overview key={wallet.walletId} walletId={wallet.walletId} network={network} onOpen={open} />;
     else if (route === "pay") content = <PayPage walletId={wallet.walletId} network={network} />;
     else if (route === "receive") content = <ReceivePage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
+    else if (route === "swap") content = <DexPage key={`${network.dirName}:${wallet.walletId}`} wallet={wallet} network={network} />;
     else if (route === "contacts") content = <ContactsPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
     else if (route === "notifications") content = <NotificationsPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;
     else if (route === "joinDashPay") content = <JoinDashPayPage key={wallet.walletId} walletId={wallet.walletId} network={network} />;

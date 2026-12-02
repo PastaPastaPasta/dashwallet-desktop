@@ -2,27 +2,56 @@
 //! order tracking.  Separated from the PiggyCards flow; both share the
 //! `gift_cards` domain and IPC namespace.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use dashcore::hashes::sha256;
-use dw_engine::{NetworkSession, WalletId};
+use dw_engine::{DashNetwork, NetworkSession, WalletId};
 use dw_vault::LockState;
+use zeroize::Zeroizing;
 
 use super::ctx::{Ctx, GiftCardResponse, TokenPair};
 use super::store::WalletStore;
 use super::{
     CtxAccount, CtxMerchant, CtxOrder, CtxOrderDetails, CtxOrderStatus, GiftInvoice,
-    checked_id, fail, now,
+    INVOICE_WINDOW_SECS, checked_id, fail, logo_cache_dir, now, refuse_if_paid,
 };
 use crate::error::AppError;
 use crate::settings;
 use crate::state::{AppState, parse_wallet_id};
 
 const CTX_ACCOUNT: &str = "giftcards.ctx.tokens.";
+const CTX_STAGING_ACCOUNT: &str = "giftcards.ctx.staging.tokens.";
 const CTX_ORDER: &str = "giftcards.ctx.order.";
 const CTX_ACTIVE: &str = "giftcards.ctx.active";
+const CTX_STAGING_ACTIVE: &str = "giftcards.ctx.staging.active";
 const CTX_ACCOUNT_PURPOSE: &str = "giftcards.ctx.tokens";
+const CTX_STAGING_ACCOUNT_PURPOSE: &str = "giftcards.ctx.staging.tokens";
 const CTX_ORDER_PURPOSE: &str = "giftcards.ctx.order";
+
+fn ctx_account_prefix(staging: bool) -> &'static str {
+    if staging {
+        CTX_STAGING_ACCOUNT
+    } else {
+        CTX_ACCOUNT
+    }
+}
+
+fn ctx_active_key(staging: bool) -> &'static str {
+    if staging {
+        CTX_STAGING_ACTIVE
+    } else {
+        CTX_ACTIVE
+    }
+}
+
+fn ctx_account_purpose(staging: bool) -> &'static str {
+    if staging {
+        CTX_STAGING_ACCOUNT_PURPOSE
+    } else {
+        CTX_ACCOUNT_PURPOSE
+    }
+}
 
 fn check_ctx_enabled(state: &AppState, session: &Arc<NetworkSession>) -> Result<(), AppError> {
     if !state
@@ -57,13 +86,38 @@ async fn ctx_session(
     Ok((session, epoch))
 }
 
-fn ctx_client(state: &AppState) -> Result<&Ctx, AppError> {
-    state
-        .gift_cards
-        .ctx
-        .get_or_init(|| Ctx::new(false))
-        .as_ref()
-        .map_err(Clone::clone)
+fn is_staging(session: &NetworkSession) -> bool {
+    !matches!(session.network(), DashNetwork::Mainnet)
+}
+
+fn ctx_logos<'a>(state: &'a AppState, session: &NetworkSession) -> &'a super::logo::Logos {
+    if is_staging(session) {
+        &state.gift_cards.ctx_staging_logos
+    } else {
+        &state.gift_cards.ctx_logos
+    }
+}
+
+fn ctx_client<'a>(state: &'a AppState, session: &NetworkSession) -> Result<&'a Ctx, AppError> {
+    #[cfg(test)]
+    if let Some(injected) = state.gift_cards.ctx_test.get() {
+        return injected.as_ref().map_err(Clone::clone);
+    }
+    if !is_staging(session) {
+        state
+            .gift_cards
+            .ctx
+            .get_or_init(|| Ctx::new(false))
+            .as_ref()
+            .map_err(Clone::clone)
+    } else {
+        state
+            .gift_cards
+            .ctx_staging
+            .get_or_init(|| Ctx::new(true))
+            .as_ref()
+            .map_err(Clone::clone)
+    }
 }
 
 fn ctx_invoice_key(order_id: &str) -> [u8; 32] {
@@ -103,18 +157,20 @@ impl<'a> CtxContext<'a> {
         })
     }
 
-    pub async fn live_access(&self) -> Result<String, AppError> {
+    pub async fn live_access(&self) -> Result<Zeroizing<String>, AppError> {
         let email = self.active_email().await?;
         let cards = &self.state.gift_cards;
-        if let Some(access) = cards.ctx_live_token(&email) {
+        let staging = is_staging(&self.session);
+        let wallet = self.store.wallet();
+        if let Some(access) = cards.ctx_live_token(staging, wallet, &email) {
             return Ok(access);
         }
         let refresh = self.stored_refresh(&email).await?;
-        let ctx = ctx_client(self.state)?;
+        let ctx = ctx_client(self.state, &self.session)?;
         let pair = ctx.refresh_token(&refresh).await?;
-        cards.ctx_keep_token(email.clone(), &pair);
+        cards.ctx_keep_token(staging, wallet, email.clone(), &pair);
         self.save_tokens(&email, &pair).await?;
-        Ok((*pair.access_token).clone())
+        Ok(pair.access_token.clone())
     }
 
     async fn active_email(&self) -> Result<String, AppError> {
@@ -123,36 +179,44 @@ impl<'a> CtxContext<'a> {
             .gift_card_rows(self.store.wallet())
             .await
             .map_err(|_| fail("Could not read CTX account data."))?;
+        let active_key = ctx_active_key(is_staging(&self.session));
         for (key, value) in &rows {
-            if key == CTX_ACTIVE {
+            if key == active_key {
                 return Ok(value.clone());
             }
         }
         Err(fail("Sign in to CTX first."))
     }
 
-    async fn stored_refresh(&self, email: &str) -> Result<String, AppError> {
+    async fn stored_refresh(&self, email: &str) -> Result<Zeroizing<String>, AppError> {
         let rows = self
             .session
             .gift_card_rows(self.store.wallet())
             .await
             .map_err(|_| fail("Could not read CTX account data."))?;
-        let key = format!("{CTX_ACCOUNT}{}", email_key(email));
+        let staging = is_staging(&self.session);
+        let key = format!("{}{}", ctx_account_prefix(staging), email_key(email));
+        let purpose = ctx_account_purpose(staging);
         for (k, v) in &rows {
             if *k == key {
-                let pair: TokenPair = self.store.open_ctx(CTX_ACCOUNT_PURPOSE, v)?;
-                return Ok((*pair.refresh_token).clone());
+                let pair: TokenPair = self.store.open_ctx(purpose, v)?;
+                return Ok(pair.refresh_token.clone());
             }
         }
         Err(fail("CTX session expired. Sign in again."))
     }
 
     pub async fn save_tokens(&self, email: &str, pair: &TokenPair) -> Result<(), AppError> {
-        let key = format!("{CTX_ACCOUNT}{}", email_key(email));
-        let sealed = self.store.seal_ctx(CTX_ACCOUNT_PURPOSE, pair)?;
+        let staging = is_staging(&self.session);
+        let key = format!("{}{}", ctx_account_prefix(staging), email_key(email));
+        let sealed = self.store.seal_ctx(ctx_account_purpose(staging), pair)?;
         let writes = vec![
             (self.store.wallet(), key, Some(sealed)),
-            (self.store.wallet(), CTX_ACTIVE.to_owned(), Some(email.to_owned())),
+            (
+                self.store.wallet(),
+                ctx_active_key(staging).to_owned(),
+                Some(email.to_owned()),
+            ),
         ];
         self.session
             .write_gift_card_rows(writes)
@@ -248,7 +312,7 @@ pub(super) async fn ctx_check_before_prepare(
         ));
     }
     let access = context.live_access().await?;
-    let ctx = ctx_client(state)?;
+    let ctx = ctx_client(state, &context.session)?;
     let data = ctx.order_status(&stored.view.id, &access).await?;
     data.verify_ctx_quote(invoice, context.session.network().core_network())?;
     let deadline = state.gift_cards.open_quote(&key)?;
@@ -265,14 +329,20 @@ fn ctx_order_status(s: &str) -> CtxOrderStatus {
         "unpaid" => CtxOrderStatus::Unpaid,
         "paid" => CtxOrderStatus::Paid,
         "fulfilled" => CtxOrderStatus::Fulfilled,
-        "rejected" => CtxOrderStatus::Rejected,
+        "rejected" | "expired" => CtxOrderStatus::Rejected,
         _ => CtxOrderStatus::Unknown,
     }
 }
 
+/// Whether CTX has finished with an order: fulfilled or rejected. An
+/// expired order may still receive a late payment that needs a refund.
+fn ctx_finished(raw: &str) -> bool {
+    matches!(raw.trim().to_ascii_lowercase().as_str(), "fulfilled" | "rejected")
+}
+
 pub(super) async fn ctx_login(state: &AppState, email: String) -> Result<(), AppError> {
-    let _ = ctx_session(state).await?;
-    let ctx = ctx_client(state)?;
+    let (session, _) = ctx_session(state).await?;
+    let ctx = ctx_client(state, &session)?;
     ctx.login(&email).await
 }
 
@@ -283,9 +353,11 @@ pub(super) async fn ctx_verify(
     code: String,
 ) -> Result<CtxAccount, AppError> {
     let context = CtxContext::open(state, wallet_id).await?;
-    let ctx = ctx_client(state)?;
+    let ctx = ctx_client(state, &context.session)?;
     let pair = ctx.verify_email(&email, &code).await?;
-    state.gift_cards.ctx_keep_token(email.clone(), &pair);
+    state
+        .gift_cards
+        .ctx_keep_token(is_staging(&context.session), context.store.wallet(), email.clone(), &pair);
     context.save_tokens(&email, &pair).await?;
     Ok(CtxAccount::SignedIn {
         email,
@@ -299,7 +371,7 @@ pub(super) async fn ctx_account_status(
     let context = CtxContext::open(state, wallet_id).await?;
     match context.active_email().await {
         Ok(email) => {
-            if state.gift_cards.ctx_has_token(&email) {
+            if context.live_access().await.is_ok() {
                 Ok(CtxAccount::SignedIn { email })
             } else {
                 Ok(CtxAccount::CanSignIn { email })
@@ -314,11 +386,19 @@ pub(super) async fn ctx_sign_out(
     wallet_id: &str,
 ) -> Result<CtxAccount, AppError> {
     let context = CtxContext::open(state, wallet_id).await?;
-    if let Ok(email) = context.active_email().await {
-        state.gift_cards.ctx_forget_token(&email);
+    let staging = is_staging(&context.session);
+    let active = context.active_email().await.ok();
+    let writes = vec![(context.store.wallet(), ctx_active_key(staging).to_owned(), None)];
+    context
+        .session
+        .write_gift_card_rows(writes)
+        .await
+        .map_err(|_| super::store::storage_error())?;
+    if let Some(email) = active {
+        state
+            .gift_cards
+            .ctx_forget_token(staging, context.store.wallet(), &email);
     }
-    let writes = vec![(context.store.wallet(), CTX_ACTIVE.to_owned(), None)];
-    let _ = context.session.write_gift_card_rows(writes).await;
     Ok(CtxAccount::SignedOut)
 }
 
@@ -329,11 +409,45 @@ pub(super) async fn ctx_sign_in(
     let context = CtxContext::open(state, wallet_id).await?;
     let email = context.active_email().await?;
     let refresh = context.stored_refresh(&email).await?;
-    let ctx = ctx_client(state)?;
+    let ctx = ctx_client(state, &context.session)?;
     let pair = ctx.refresh_token(&refresh).await?;
-    state.gift_cards.ctx_keep_token(email.clone(), &pair);
+    state
+        .gift_cards
+        .ctx_keep_token(is_staging(&context.session), context.store.wallet(), email.clone(), &pair);
     context.save_tokens(&email, &pair).await?;
     Ok(CtxAccount::SignedIn { email })
+}
+
+pub(super) async fn ctx_merchants(state: &AppState) -> Result<Vec<CtxMerchant>, AppError> {
+    let (session, _) = ctx_session(state).await?;
+    let ctx = ctx_client(state, &session)?;
+    let raw = ctx.merchants().await?;
+    let mut merchants = Vec::with_capacity(raw.len());
+    let mut logo_sources = HashMap::new();
+    for details in raw {
+        let (merchant, logo_url) = details.to_ctx_merchant();
+        if let Some(url) = logo_url {
+            logo_sources.insert(merchant.id.clone(), url);
+        }
+        merchants.push(merchant);
+    }
+    check_ctx_enabled(state, &session)?;
+    ctx_logos(state, &session).set_sources(logo_sources).await;
+    Ok(merchants)
+}
+
+pub(super) async fn ctx_logo(
+    state: &AppState,
+    merchant_id: String,
+) -> Result<Option<String>, AppError> {
+    checked_id(&merchant_id)?;
+    let (session, _) = ctx_session(state).await?;
+    let ctx = ctx_client(state, &session)?;
+    let cache_dir = logo_cache_dir(&state.data_root);
+    let still_allowed = || check_ctx_enabled(state, &session).is_ok();
+    Ok(ctx_logos(state, &session)
+        .logo_cached(ctx.client(), &merchant_id, Some(&cache_dir), still_allowed)
+        .await)
 }
 
 pub(super) async fn ctx_merchant_details(
@@ -342,37 +456,26 @@ pub(super) async fn ctx_merchant_details(
     merchant_id: String,
 ) -> Result<CtxMerchant, AppError> {
     checked_id(&merchant_id)?;
-    let context = CtxContext::open(state, wallet_id).await?;
-    let access = context.live_access().await?;
-    let ctx = ctx_client(state)?;
+    let (session, access, ctx) = {
+        let context = CtxContext::open(state, wallet_id).await?;
+        let access = context.live_access().await?;
+        let ctx = ctx_client(state, &context.session)?;
+        (Arc::clone(&context.session), access, ctx)
+    };
+    let _permit = state
+        .gift_cards
+        .ctx_detail_slots
+        .acquire()
+        .await
+        .map_err(|_| fail("CTX merchant details are unavailable."))?;
+    check_ctx_enabled(state, &session)?;
     let details = ctx.merchant(&merchant_id, &access).await?;
+    check_ctx_enabled(state, &session)?;
     if !details.enabled {
         return Err(fail("This CTX merchant is currently unavailable."));
     }
-    let values: Vec<u32> = details
-        .denominations
-        .iter()
-        .filter_map(|&v| {
-            let cents = (v * 100.0).round() as u32;
-            (cents > 0 && cents <= 250_000).then_some(cents)
-        })
-        .collect();
-    let min = details
-        .min_cardvalue
-        .map(|v| (v * 100.0).round() as u32)
-        .filter(|&v| v > 0);
-    let max = details
-        .max_cardvalue
-        .map(|v| (v * 100.0).round() as u32)
-        .filter(|&v| v > 0);
-    Ok(CtxMerchant {
-        id: details.id,
-        name: details.name,
-        values,
-        min,
-        max,
-        discount: details.percent_discount,
-    })
+    let (merchant, _) = details.to_ctx_merchant();
+    Ok(merchant)
 }
 
 pub(super) async fn ctx_purchase(
@@ -388,7 +491,7 @@ pub(super) async fn ctx_purchase(
     let context = CtxContext::open(state, wallet_id).await?;
     let access = context.live_access().await?;
     let email = context.active_email().await?;
-    let ctx = ctx_client(state)?;
+    let ctx = ctx_client(state, &context.session)?;
     let fiat_amount = f64::from(cents) / 100.0;
     let created = ctx
         .purchase(&access, &merchant_id, fiat_amount, "USD")
@@ -403,11 +506,13 @@ pub(super) async fn ctx_purchase(
     let view = CtxOrder {
         id: created.id.clone(),
         merchant_name,
-        cents,
+        cents: Some(cents),
         status: ctx_order_status(&created.status),
         invoice: invoice.clone(),
         txid: None,
+        payment_unknown: false,
         created_at,
+        expires_at: created_at + INVOICE_WINDOW_SECS,
     };
     let stored = CtxStoredOrder {
         view: view.clone(),
@@ -420,6 +525,47 @@ pub(super) async fn ctx_purchase(
     Ok(view)
 }
 
+pub(super) async fn ctx_delete_order(
+    state: &AppState,
+    wallet_id: &str,
+    order_id: String,
+) -> Result<(), AppError> {
+    checked_id(&order_id)?;
+    let context = CtxContext::open(state, wallet_id).await?;
+    let orders = context.read_ctx_orders().await?;
+    let stored = orders
+        .iter()
+        .find(|o| o.view.id == order_id)
+        .ok_or_else(|| fail("This CTX order is unavailable."))?;
+    let key = stored.invoice_key();
+    let Some(deletion) = state.sends.reserve_invoice_deletion(key) else {
+        return Err(fail(
+            "Finish or cancel the active payment before deleting this order.",
+        ));
+    };
+    refuse_if_paid(&context.session, key, || async {
+        let Ok(access) = context.live_access().await else {
+            return false;
+        };
+        let Ok(ctx) = ctx_client(state, &context.session) else {
+            return false;
+        };
+        (ctx.order_status(&order_id, &access).await).is_ok_and(|data| ctx_finished(&data.status))
+    })
+    .await?;
+    check_ctx_enabled(state, &context.session)?;
+    let writes = vec![(context.store.wallet(), format!("{CTX_ORDER}{order_id}"), None)];
+    context
+        .session
+        .write_gift_card_rows(writes)
+        .await
+        .map_err(|_| fail("Could not delete the CTX order."))?;
+    deletion.commit();
+    state.gift_cards.forget_quote(&key);
+    state.gift_cards.forget_ctx_key(&key);
+    Ok(())
+}
+
 pub(super) async fn ctx_order_details(
     state: &AppState,
     wallet_id: &str,
@@ -428,7 +574,7 @@ pub(super) async fn ctx_order_details(
     checked_id(&order_id)?;
     let context = CtxContext::open(state, wallet_id).await?;
     let access = context.live_access().await?;
-    let ctx = ctx_client(state)?;
+    let ctx = ctx_client(state, &context.session)?;
     let data = ctx.order_status(&order_id, &access).await?;
     let status = ctx_order_status(&data.status);
     let orders = context.read_ctx_orders().await?;
@@ -442,28 +588,52 @@ pub(super) async fn ctx_order_details(
             merchant_name: data.merchant_name.clone().unwrap_or_default(),
             cents: data
                 .payment_fiat_amount
-                .map(|v| (v * 100.0).round() as u32)
-                .unwrap_or(0),
+                .and_then(super::ctx::f64_to_exact_cents),
             status: status.clone(),
             invoice: None,
             txid: None,
+            payment_unknown: false,
             created_at: 0,
+            expires_at: 0,
         });
     view.status = status.clone();
     view.txid = payment;
-    if view.invoice.is_none() && matches!(status, CtxOrderStatus::Unpaid) {
-        let network = context.session.network().core_network();
+    view.payment_unknown = false;
+    if state.gift_cards.quote_deadline(&key).is_none() {
+        view.expires_at = 0;
+    }
+    let network = context.session.network().core_network();
+    let derived_invoice =
+        view.invoice.is_none() && matches!(status, CtxOrderStatus::Unpaid) && view.expires_at > 0;
+    if derived_invoice {
         view.invoice = data
             .dash_payment_uri()
             .and_then(|uri| GiftInvoice::parse(uri, network).ok());
-        if view.invoice.is_some()
-            && let Some(stored) = stored
-        {
-            let mut updated = stored.clone();
-            updated.view = view.clone();
-            context.save_ctx_order(&updated).await?;
+    }
+    let invoice_verifiable = matches!(status, CtxOrderStatus::Unpaid)
+        && view
+            .invoice
+            .as_ref()
+            .is_some_and(|inv| data.verify_ctx_quote(inv, network).is_ok());
+    if let Some(stored) = stored {
+        let mut updated = stored.clone();
+        let mut invoice_changed = false;
+        if !matches!(status, CtxOrderStatus::Unknown) {
+            updated.view.status = status.clone();
+        }
+        if updated.view.invoice.is_none() && view.invoice.is_some() {
+            updated.view.invoice = view.invoice.clone();
+            invoice_changed = true;
+        }
+        if updated.view != stored.view {
+            if invoice_changed {
+                context.save_ctx_order(&updated).await?;
+            } else {
+                let _ = context.save_ctx_order(&updated).await;
+            }
         }
     }
+    check_ctx_enabled(state, &context.session)?;
     let card_number = if matches!(status, CtxOrderStatus::Fulfilled) {
         data.card_number.clone()
     } else {
@@ -484,10 +654,42 @@ pub(super) async fn ctx_order_details(
     };
     Ok(CtxOrderDetails {
         order: view,
+        invoice_verifiable,
+        finished: ctx_finished(&data.status),
         card_number,
         card_pin,
         redeem_url,
     })
+}
+
+pub(super) async fn ctx_open_claim(
+    state: &AppState,
+    wallet_id: &str,
+    order_id: String,
+    host: String,
+) -> Result<(), AppError> {
+    checked_id(&order_id)?;
+    let context = CtxContext::open(state, wallet_id).await?;
+    let access = context.live_access().await?;
+    let ctx = ctx_client(state, &context.session)?;
+    let data = ctx.order_status(&order_id, &access).await?;
+    if !matches!(ctx_order_status(&data.status), CtxOrderStatus::Fulfilled) {
+        return Err(fail("CTX has not completed this gift card."));
+    }
+    let url = data
+        .redeem_url
+        .as_deref()
+        .and_then(super::claim_url)
+        .filter(|url| url.domain() == Some(host.as_str()))
+        .ok_or_else(|| {
+            fail("The redemption link changed or is unavailable. Refresh the order.")
+        })?;
+    check_ctx_enabled(state, &context.session)?;
+    let open_failed = || fail("Could not open the gift card redemption link.");
+    tauri::async_runtime::spawn_blocking(move || open::that_detached(url.as_str()))
+        .await
+        .map_err(|_| open_failed())?
+        .map_err(|_| open_failed())
 }
 
 pub(super) async fn ctx_orders(
@@ -497,13 +699,36 @@ pub(super) async fn ctx_orders(
     let context = CtxContext::open(state, wallet_id).await?;
     let _ = context.live_access().await?;
     let orders = context.read_ctx_orders().await?;
-    Ok(orders.iter().map(|o| {
+    let keys: Vec<[u8; 32]> = orders
+        .iter()
+        .filter(|o| o.view.txid.is_none())
+        .map(CtxStoredOrder::invoice_key)
+        .collect();
+    let payments = context.session.invoice_payments(&keys).await;
+    let mut views = Vec::with_capacity(orders.len());
+    for o in &orders {
         let mut view = o.view.clone();
-        if state.gift_cards.quote_deadline(&o.invoice_key()).is_none() {
-            view.invoice = None;
+        let key = o.invoice_key();
+        if view.txid.is_none() {
+            match &payments {
+                Ok(map) => {
+                    if let Some(txid) = map.get(&key) {
+                        view.txid = Some(txid.clone());
+                    }
+                    view.payment_unknown = false;
+                }
+                Err(_) => {
+                    view.payment_unknown = true;
+                }
+            }
         }
-        view
-    }).collect())
+        if state.gift_cards.quote_deadline(&key).is_none() {
+            view.invoice = None;
+            view.expires_at = 0;
+        }
+        views.push(view);
+    }
+    Ok(views)
 }
 
 pub(super) async fn ctx_draft(
@@ -577,7 +802,7 @@ pub(super) async fn ctx_broadcast(
     // A retry of the transaction already handed over spends nothing new.
     if previous.is_none() {
         let access = context.live_access().await?;
-        let ctx = ctx_client(state)?;
+        let ctx = ctx_client(state, &context.session)?;
         let data = ctx.order_status(&order_id, &access).await?;
         data.verify_ctx_quote(invoice, context.session.network().core_network())?;
         state.gift_cards.open_quote(&key)?;
@@ -802,7 +1027,7 @@ mod tests {
         let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
         let wallet: WalletId = created["walletId"].as_str().unwrap().parse().unwrap();
         let state = demo.state();
-        assert!(state.gift_cards.ctx.set(Ctx::at(base)).is_ok());
+        assert!(state.gift_cards.ctx_test.set(Ctx::at(base)).is_ok());
         let key = tauri::async_runtime::block_on(async {
             let (session, _) = state.session_and_epoch().await.unwrap();
             let mut ui = settings::read(&state.data_root);
@@ -813,7 +1038,9 @@ mod tests {
                 access_token: Zeroizing::new("access".into()),
                 refresh_token: Zeroizing::new("refresh".into()),
             };
-            state.gift_cards.ctx_keep_token(EMAIL.into(), &pair);
+            state
+                .gift_cards
+                .ctx_keep_token(is_staging(&session), wallet, EMAIL.into(), &pair);
             context.save_tokens(EMAIL, &pair).await.unwrap();
             let network = session.network().core_network();
             let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
@@ -821,11 +1048,13 @@ mod tests {
                 view: CtxOrder {
                     id: ORDER.into(),
                     merchant_name: "Fixture".into(),
-                    cents: 2500,
+                    cents: Some(2500),
                     status: CtxOrderStatus::Unpaid,
                     invoice: Some(GiftInvoice::parse(&uri, network).unwrap()),
                     txid: None,
+                    payment_unknown: false,
                     created_at: 1,
+                    expires_at: 121,
                 },
                 email: EMAIL.into(),
                 created_at: 1,
@@ -926,5 +1155,281 @@ mod tests {
         assert_eq!(k1, k2);
         let k3 = ctx_invoice_key("order-xyz");
         assert_ne!(k1, k3);
+    }
+
+    const PAID_TXID: &str = "abababababababababababababababababababababababababababababababab";
+
+    fn record_payment(demo: &Demo, key: [u8; 32]) {
+        let (session, _) = tauri::async_runtime::block_on(demo.state().session_and_epoch()).unwrap();
+        dw_engine::test_support::bind_invoice_payment(&session, key, PAID_TXID);
+    }
+
+    /// A paid order with no card yet, then one whose broadcast outcome is
+    /// unknown (CTX still unpaid, a txid recorded), stay; once CTX reports
+    /// it fulfilled the order can go.
+    #[test]
+    fn a_ctx_order_with_a_recorded_payment_stays_until_it_is_finished() {
+        let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        let (base, server) = mock_ctx(vec![
+            order_json("paid", &uri).leak(),
+            order_json("unpaid", &uri).leak(),
+            order_json("fulfilled", &uri).leak(),
+        ]);
+        let (demo, wallet, key) = ctx_wallet(base);
+        let state = demo.state();
+        record_payment(&demo, key);
+        let delete = || tauri::async_runtime::block_on(ctx_delete_order(&state, &wallet.to_string(), ORDER.into()));
+        for case in ["paid, no card yet", "outcome unknown"] {
+            let err = delete().unwrap_err();
+            assert!(err.message.contains("payment was recorded"), "{case}: {}", err.message);
+            let orders = tauri::async_runtime::block_on(ctx_orders(&state, &wallet.to_string())).unwrap();
+            assert_eq!(orders.len(), 1, "{case}");
+        }
+        delete().unwrap();
+        let orders = tauri::async_runtime::block_on(ctx_orders(&state, &wallet.to_string())).unwrap();
+        assert!(orders.is_empty());
+        assert_eq!(server.join().unwrap(), vec![format!("GET /gift-cards/{ORDER} HTTP/1.1"); 3]);
+    }
+
+    #[test]
+    fn a_paid_ctx_order_stays_when_ctx_cannot_be_reached() {
+        let (base, _server) = mock_ctx(Vec::new());
+        let (demo, wallet, key) = ctx_wallet(base);
+        let state = demo.state();
+        record_payment(&demo, key);
+        let err = tauri::async_runtime::block_on(ctx_delete_order(&state, &wallet.to_string(), ORDER.into()))
+            .unwrap_err();
+        assert!(err.message.contains("payment was recorded"), "{}", err.message);
+    }
+
+    #[test]
+    fn a_paid_ctx_order_lists_as_paid_after_its_quote_closes() {
+        let (base, _server) = mock_ctx(Vec::new());
+        let (demo, wallet, key) = ctx_wallet(base);
+        let state = demo.state();
+        record_payment(&demo, key);
+        state.gift_cards.quotes().insert(key, tokio::time::Instant::now());
+        let orders = tauri::async_runtime::block_on(ctx_orders(&state, &wallet.to_string())).unwrap();
+        assert_eq!(orders[0].txid.as_deref(), Some(PAID_TXID));
+        assert!(matches!(orders[0].status, CtxOrderStatus::Unpaid));
+    }
+
+    #[test]
+    fn a_ctx_orders_latest_status_reaches_the_list() {
+        let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        let (base, server) = mock_ctx(vec![order_json("fulfilled", &uri).leak()]);
+        let (demo, wallet, _) = ctx_wallet(base);
+        let state = demo.state();
+        let details =
+            tauri::async_runtime::block_on(ctx_order_details(&state, &wallet.to_string(), ORDER.into())).unwrap();
+        assert!(matches!(details.order.status, CtxOrderStatus::Fulfilled));
+        let orders = tauri::async_runtime::block_on(ctx_orders(&state, &wallet.to_string())).unwrap();
+        assert!(matches!(orders[0].status, CtxOrderStatus::Fulfilled));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn deleting_a_ctx_order_removes_it_and_respects_active_prepares() {
+        let (base, _server) = mock_ctx(Vec::new());
+        let (demo, wallet, key) = ctx_wallet(base);
+        let state = demo.state();
+        let draft = tauri::async_runtime::block_on(ctx_draft(
+            &state,
+            &wallet.to_string(),
+            ORDER.into(),
+        ))
+        .unwrap();
+        let slot = state.sends.reserve_prepared(draft).unwrap();
+        let busy = tauri::async_runtime::block_on(ctx_delete_order(
+            &state,
+            &wallet.to_string(),
+            ORDER.into(),
+        ))
+        .unwrap_err();
+        assert!(busy.message.contains("active payment"), "{}", busy.message);
+        drop(slot);
+        let deleting = state.sends.reserve_invoice_deletion(key).unwrap();
+        let again = tauri::async_runtime::block_on(ctx_delete_order(&state, &wallet.to_string(), ORDER.into()))
+            .unwrap_err();
+        assert!(again.message.contains("active payment"), "{}", again.message);
+        let blocked = state.sends.reserve_prepared(draft).err().unwrap();
+        assert!(blocked.message.contains("being deleted"), "{}", blocked.message);
+        drop(deleting);
+        assert!(state.sends.has_invoice_draft(&key), "an abandoned deletion keeps the draft");
+        tauri::async_runtime::block_on(ctx_delete_order(
+            &state,
+            &wallet.to_string(),
+            ORDER.into(),
+        ))
+        .unwrap();
+        assert!(!state.sends.has_invoice_draft(&key));
+        assert!(state.gift_cards.quote_deadline(&key).is_none());
+        assert!(!state.gift_cards.is_ctx_key(&key));
+        let remaining = tauri::async_runtime::block_on(ctx_orders(&state, &wallet.to_string())).unwrap();
+        assert!(remaining.is_empty());
+        let missing = tauri::async_runtime::block_on(ctx_delete_order(
+            &state,
+            &wallet.to_string(),
+            ORDER.into(),
+        ))
+        .unwrap_err();
+        assert!(missing.message.contains("unavailable"), "{}", missing.message);
+    }
+
+    #[test]
+    fn staging_ignores_legacy_production_ctx_tokens() {
+        let demo = Demo::new();
+        demo.open();
+        demo.ok("create_vault", json!({ "passphrase": null }));
+        let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        let wallet: WalletId = created["walletId"].as_str().unwrap().parse().unwrap();
+        let state = demo.state();
+        let (base, _server) = mock_ctx(Vec::new());
+        assert!(state.gift_cards.ctx_test.set(Ctx::at(base)).is_ok());
+        tauri::async_runtime::block_on(async {
+            let (session, _) = state.session_and_epoch().await.unwrap();
+            assert!(is_staging(&session));
+            let mut ui = settings::read(&state.data_root);
+            ui.ctx_gift_cards_networks.push(session.network().dir_name());
+            settings::write(&state.data_root, &ui).unwrap();
+            let store = WalletStore::new(Arc::clone(&session), wallet);
+            let legacy_pair = TokenPair {
+                access_token: Zeroizing::new("prod-access".into()),
+                refresh_token: Zeroizing::new("prod-refresh".into()),
+            };
+            let sealed = store.seal_ctx(CTX_ACCOUNT_PURPOSE, &legacy_pair).unwrap();
+            session
+                .write_gift_card_rows(vec![
+                    (wallet, format!("{CTX_ACCOUNT}{}", email_key(EMAIL)), Some(sealed)),
+                    (wallet, CTX_ACTIVE.to_owned(), Some(EMAIL.to_owned())),
+                ])
+                .await
+                .unwrap();
+
+            let account = ctx_account_status(&state, &wallet.to_string()).await.unwrap();
+            assert!(matches!(account, CtxAccount::SignedOut));
+            let Err(err) = ctx_sign_in(&state, &wallet.to_string()).await else {
+                panic!("staging must not sign in using legacy production CTX tokens");
+            };
+            assert!(err.message.contains("Sign in to CTX first"), "{}", err.message);
+        });
+    }
+
+    #[test]
+    fn ctx_order_details_marks_omitted_payment_uri_unverifiable() {
+        let missing_uri = json!({ "id": ORDER, "status": "unpaid" }).to_string().leak();
+        let (base, server) = mock_ctx(vec![missing_uri]);
+        let (demo, wallet, _) = ctx_wallet(base);
+        let state = demo.state();
+        let details = tauri::async_runtime::block_on(ctx_order_details(
+            &state,
+            &wallet.to_string(),
+            ORDER.into(),
+        ))
+        .unwrap();
+        assert!(details.order.invoice.is_some());
+        assert!(!details.invoice_verifiable);
+        server.join().unwrap();
+    }
+
+    /// The order view takes "finished" from the same rule as delete, so a
+    /// paid order CTX marks expired keeps polling and offers no Delete.
+    #[test]
+    fn ctx_order_details_report_an_expired_order_unfinished() {
+        let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        let (base, server) = mock_ctx(vec![
+            order_json("expired", &uri).leak(),
+            order_json("rejected", &uri).leak(),
+            order_json("fulfilled", &uri).leak(),
+        ]);
+        let (demo, wallet, _) = ctx_wallet(base);
+        let state = demo.state();
+        let details = || {
+            tauri::async_runtime::block_on(ctx_order_details(&state, &wallet.to_string(), ORDER.into())).unwrap()
+        };
+        let expired = details();
+        assert!(matches!(expired.order.status, CtxOrderStatus::Rejected));
+        assert!(!expired.finished);
+        assert!(details().finished, "rejected");
+        assert!(details().finished, "fulfilled");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn mismatched_ctx_order_id_cannot_authorize_paid_deletion() {
+        let wrong_id = json!({ "id": "other-ctx-order", "status": "fulfilled" })
+            .to_string()
+            .leak();
+        let (base, server) = mock_ctx(vec![wrong_id]);
+        let (demo, wallet, key) = ctx_wallet(base);
+        let state = demo.state();
+        record_payment(&demo, key);
+        let err = tauri::async_runtime::block_on(ctx_delete_order(
+            &state,
+            &wallet.to_string(),
+            ORDER.into(),
+        ))
+        .unwrap_err();
+        assert!(err.message.contains("payment was recorded"), "{}", err.message);
+        server.join().unwrap();
+    }
+
+    /// CTX may still receive a late payment for an order it marked
+    /// expired, and the order id is what a refund claim needs.
+    #[test]
+    fn a_paid_ctx_order_that_ctx_marks_expired_stays() {
+        let uri = format!("dash:{REGTEST_ADDR}?amount=0.12345678");
+        let (base, server) = mock_ctx(vec![
+            order_json("expired", &uri).leak(),
+            order_json("rejected", &uri).leak(),
+        ]);
+        let (demo, wallet, key) = ctx_wallet(base);
+        let state = demo.state();
+        record_payment(&demo, key);
+        let delete = || tauri::async_runtime::block_on(ctx_delete_order(&state, &wallet.to_string(), ORDER.into()));
+        let err = delete().unwrap_err();
+        assert!(err.message.contains("payment was recorded"), "{}", err.message);
+        delete().unwrap();
+        server.join().unwrap();
+    }
+
+    /// The deletion is reserved before the recorded payment is read, so no
+    /// payment can start between the two.
+    #[test]
+    fn a_ctx_delete_reserves_the_order_before_it_reads_the_payment() {
+        let (base, _server) = mock_ctx(Vec::new());
+        let (demo, wallet, key) = ctx_wallet(base);
+        let state = demo.state();
+        let draft = tauri::async_runtime::block_on(ctx_draft(&state, &wallet.to_string(), ORDER.into()))
+            .unwrap();
+        let _slot = state.sends.reserve_prepared(draft).unwrap();
+        record_payment(&demo, key);
+        let err = tauri::async_runtime::block_on(ctx_delete_order(&state, &wallet.to_string(), ORDER.into()))
+            .unwrap_err();
+        assert!(err.message.contains("active payment"), "{}", err.message);
+    }
+
+    /// An access token past its hour is refreshed with the stored refresh
+    /// token before the account is reported; only a failed refresh leaves
+    /// it to sign in again.
+    #[test]
+    fn an_expired_ctx_token_is_refreshed_before_the_account_is_reported() {
+        let refreshed = json!({ "accessToken": "access-2", "refreshToken": "refresh-2" })
+            .to_string()
+            .leak();
+        let (base, server) = mock_ctx(vec![refreshed]);
+        let (demo, wallet, _) = ctx_wallet(base);
+        let state = demo.state();
+        let forget = || {
+            let (session, _) = tauri::async_runtime::block_on(state.session_and_epoch()).unwrap();
+            state.gift_cards.ctx_forget_token(is_staging(&session), wallet, EMAIL);
+        };
+        let status = || tauri::async_runtime::block_on(ctx_account_status(&state, &wallet.to_string())).unwrap();
+        forget();
+        assert!(matches!(status(), CtxAccount::SignedIn { email } if email == EMAIL));
+        assert_eq!(server.join().unwrap(), vec!["POST /refresh-token HTTP/1.1".to_owned()]);
+        assert!(matches!(status(), CtxAccount::SignedIn { .. }), "the refreshed token is kept");
+        forget();
+        assert!(matches!(status(), CtxAccount::CanSignIn { email } if email == EMAIL));
     }
 }

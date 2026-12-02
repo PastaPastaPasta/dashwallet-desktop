@@ -628,6 +628,24 @@ async fn a_library_fingerprint_vouches_for_a_re_encoded_copy() {
     assert_eq!(rig.server.hits().len(), 1);
 }
 
+/// The row is the URL's (D42): one an exact-hash read left without
+/// dHashes does not refuse another profile at that URL whose fingerprint
+/// vouches for the bytes. The read fetches again and records both dHashes.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_exact_hash_row_does_not_refuse_a_vouching_profile() {
+    let rig = Rig::new().await;
+    let (original, [served, _]) = reserved_copies();
+    rig.server.route("/shared.jpg", Route::ok(served.clone()));
+    let url = rig.server.url("good.test", "/shared.jpg");
+    let exact = profile_for(&url, &served);
+    let reencoded = profile_for(&url, &original);
+    assert!(rig.read(&exact).await.unwrap().is_some());
+    assert!(rig.read(&reencoded).await.unwrap().is_some());
+    assert!(rig.read(&exact).await.unwrap().is_some());
+    assert!(rig.read(&reencoded).await.unwrap().is_some());
+    assert_eq!(rig.server.hits().len(), 2);
+}
+
 /// A fingerprint with fewer than 8 bits set, or clear, vouches for no
 /// other bytes (D42): a near-flat picture's, a few bits from any other
 /// near-flat picture such as a host's placeholder. At 8 it does. An exact
@@ -669,9 +687,9 @@ async fn an_uninformative_fingerprint_vouches_for_nothing() {
 }
 
 /// A fingerprint that is not 16 hex digits gives a re-encoded copy no
-/// second chance: a mismatch without a fetch (D26). A cached row without a
-/// dHash (written before D42) verifies by its hash alone until it is
-/// fetched again.
+/// second chance: a mismatch without a fetch (D26). A cached row without
+/// dHashes (an exact-hash fetch's, or one written before D42) refuses
+/// nothing: the read fetches again and records them.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_near_picture_needs_a_well_formed_fingerprint_and_a_dhash() {
     let rig = Rig::new().await;
@@ -702,8 +720,11 @@ async fn a_near_picture_needs_a_well_formed_fingerprint_and_a_dhash() {
     rig.server.route("/old.jpg", Route::ok(served.clone()));
     rig.pipeline.seed(&old, &served);
     let profile = profile_for(&old, &original);
-    assert_eq!(rig.read(&profile).await, Err(AvatarError::HashMismatch));
-    assert_eq!(rig.server.hits(), vec!["/m.jpg".to_string()]);
+    assert!(rig.read(&profile).await.unwrap().is_some());
+    assert_eq!(
+        rig.server.hits(),
+        vec!["/m.jpg".to_string(), "/old.jpg".into()]
+    );
 }
 
 /// Oversize: a declared length over 5 MiB is refused before reading, and
@@ -1028,9 +1049,65 @@ fn hash_is_the_librarys_and_dhash_the_mobile_wallets() {
         // Without the flag (a seeded row) neither is made.
         let unflagged = avatar_image::ingest(bytes, None, false).unwrap();
         assert_eq!((unflagged.dhash, unflagged.library_dhash), (None, None));
+        // A fetched picture whose bytes already have the published hash also
+        // skips both fingerprints, while a mismatch still computes them.
+        let exact = avatar_image::ingest_for_hash(
+            bytes,
+            None,
+            Some(&hex::encode(calculate_avatar_hash(bytes))),
+        )
+        .unwrap();
+        assert_eq!((exact.dhash, exact.library_dhash), (None, None));
+        let mismatch = avatar_image::ingest_for_hash(bytes, None, Some(&"00".repeat(32))).unwrap();
+        assert_eq!(
+            (mismatch.dhash, mismatch.library_dhash),
+            (ingested.dhash, ingested.library_dhash)
+        );
         checked += 1;
     }
     assert!(checked >= 8, "{checked}");
+}
+
+#[test]
+fn avatar_fingerprint_limits_are_literal() {
+    let profile = |fingerprint: u64| Profile {
+        display_name: None,
+        public_message: None,
+        avatar_url: None,
+        avatar_hash: Some("00".repeat(32)),
+        avatar_fingerprint: Some(hex::encode(fingerprint.to_be_bytes())),
+        updated_at: None,
+    };
+    let published = 0x0000_0000_0000_ff00_u64;
+    let distance = |bits: u32| published ^ ((1_u64 << bits) - 1);
+    let far = hex::encode((!published).to_be_bytes());
+    for k in [4, 5] {
+        let near = hex::encode(distance(k).to_be_bytes());
+        for dhashes in [near.clone(), far.clone() + &near] {
+            assert_eq!(
+                avatar_image::matches(&"11".repeat(32), Some(&dhashes), &profile(published)),
+                k == 4,
+                "{dhashes}"
+            );
+        }
+    }
+
+    for (set_bits, accepted) in [
+        (0x0000_0000_0000_007f_u64, false),
+        (0x0000_0000_0000_00ff_u64, true),
+        (0xffff_ffff_ffff_ff00_u64, true),
+        (0xffff_ffff_ffff_ff80_u64, false),
+    ] {
+        assert_eq!(
+            avatar_image::matches(
+                &"11".repeat(32),
+                Some(&hex::encode(set_bits.to_be_bytes())),
+                &profile(set_bits),
+            ),
+            accepted,
+            "{set_bits:016x}"
+        );
+    }
 }
 
 /// `BitmapFactory` does not apply EXIF orientation, so neither does the

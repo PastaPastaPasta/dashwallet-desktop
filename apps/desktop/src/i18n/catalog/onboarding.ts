@@ -264,8 +264,8 @@ export const onboarding = {
     /** Two or more: the card says "one" for a single transfer. */
     recoverSeveral: "{count} transfers to Shielded that Platform refused have {total} left. You can recover each to your Platform balance, minus Platform's fee.",
     /** Mainnet, where this version does not recover: no Recover button anywhere. */
-    recoverOffOne: "{amount} is left on a transfer to Shielded that Platform refused. It's still yours. This version can recover it on test networks only.",
-    recoverOffSeveral: "{count} transfers to Shielded that Platform refused have {total} left. They're still yours. This version can recover them on test networks only.",
+    recoverOffOne: "{amount} is left on a transfer to Shielded that Platform refused. It's still yours. Recovery is unavailable on this network.",
+    recoverOffSeveral: "{count} transfers to Shielded that Platform refused have {total} left. They're still yours. Recovery is unavailable on this network.",
     recoverConfirm: {
       title: "Recover leftover value",
       body: "Move the {amount} left on this transfer to your Platform balance? Platform's fee comes out of this amount.",
