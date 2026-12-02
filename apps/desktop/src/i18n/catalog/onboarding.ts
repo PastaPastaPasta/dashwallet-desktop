@@ -105,10 +105,11 @@ export const onboarding = {
   },
   createPassphrase: {
     title: "Advanced: add a passphrase",
-    text: "An optional passphrase is added to your recovery phrase. The wallet is made from both together.",
+    text: "An optional BIP39 passphrase is added to your recovery phrase, and the wallet is made from both together. It is not the passphrase that unlocks DashPay Desktop.",
     warning: "If you lose this passphrase, you lose your funds. It can't be recovered, and your recovery phrase alone won't restore this wallet.",
     acknowledgement: "I understand that I need this passphrase and my recovery phrase to restore this wallet",
     acknowledge: "Confirm that you understand the warning.",
+    spaces: "The passphrase can't start or end with a space.",
     submit: "Add passphrase",
     added: "This wallet will be created with the passphrase you entered.",
     remove: "Remove passphrase",

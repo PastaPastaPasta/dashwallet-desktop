@@ -32,6 +32,7 @@ export function passphraseProblem(text: string, confirmation: string): string | 
 /** Create wallet's optional BIP39 passphrase: the warning acknowledged, then typed twice the same. */
 export function bip39PassphraseProblem(text: string, confirmation: string, acknowledged: boolean): string | null {
   if (!acknowledged) return t("onboarding.createPassphrase.acknowledge");
+  if (text !== text.trim()) return t("onboarding.createPassphrase.spaces");
   return passphraseProblem(text, confirmation);
 }
 

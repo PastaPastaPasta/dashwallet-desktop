@@ -59,6 +59,11 @@ for (const theme of THEMES)
     await page.getByTestId("onboarding-written-down").check();
     await expect(page.getByTestId("onboarding-phrase-continue")).toBeDisabled();
     await expect(page.getByTestId("create-bip39-unsaved")).toBeVisible();
+    await page.getByTestId("create-bip39-new").fill("");
+    await page.getByTestId("create-bip39-repeat").fill("");
+    await expect(page.getByTestId("onboarding-phrase-continue")).toBeEnabled();
+    await page.getByTestId("create-bip39-new").fill("Fixture 25th word");
+    await page.getByTestId("create-bip39-repeat").fill("Fixture 25th Word");
     await page.getByTestId("create-bip39-submit").click();
     await expect(page.getByTestId("create-bip39-error")).toHaveText("Confirm that you understand the warning.");
     await page.getByTestId("create-bip39-acknowledge").check();

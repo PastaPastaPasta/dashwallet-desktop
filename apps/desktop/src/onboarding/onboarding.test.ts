@@ -182,6 +182,30 @@ describe("onboarding view model: create", () => {
     expect(model.bip39Passphrase).toBe("");
   });
 
+  it("createKeepsTheBIP39PassphraseThroughARefusedVaultPassphrase", async () => {
+    const world = new FakeWorld();
+    world.createErrors = [appError("vault.os_store_unavailable")];
+    const model = make(world);
+    await model.startCreate();
+    await model.skipEncryption();
+    model.setBip39Passphrase("25th word");
+    model.confirmWrittenDown();
+    await solve(model);
+    expect(model.step).toBe("choosePassphrase");
+    expect(await model.submitPassphrase("Fixture pass 42!", "Fixture pass 42!")).toBe(true);
+    expect(world.imports.map((i) => [i.mnemonic, i.bip39Passphrase])).toEqual([[PHRASE, "25th word"]]);
+  });
+
+  it("cancellingCreateDropsTheBIP39Passphrase", async () => {
+    const model = make(unlockedWorld());
+    await model.startCreate();
+    model.setBip39Passphrase("25th word");
+    model.cancel();
+    expect(model.bip39Passphrase).toBe("");
+    await model.startRestore();
+    expect(model.bip39Passphrase).toBe("");
+  });
+
   it("createWithARemovedBIP39PassphraseImportsWithout", async () => {
     const world = unlockedWorld();
     const model = make(world);

@@ -609,7 +609,14 @@ export function CreateBip39Passphrase({ model, onUnsaved }: { model: OnboardingM
         <p className="form-ok" role="status" data-testid="create-bip39-added">
           {t("onboarding.createPassphrase.added")}
         </p>
-        <DashButton variant="plainBlue" data-testid="create-bip39-remove" onClick={() => model.setBip39Passphrase("")}>
+        <DashButton
+          variant="plainBlue"
+          data-testid="create-bip39-remove"
+          onClick={() => {
+            setAcknowledged(false);
+            model.setBip39Passphrase("");
+          }}
+        >
           {t("onboarding.createPassphrase.remove")}
         </DashButton>
       </div>

@@ -26,7 +26,13 @@ describe("Create wallet's BIP39 passphrase", () => {
     expect(bip39PassphraseProblem("25th word", "25th wordx", true)).toBe(en.onboarding.passphrase.mismatch);
     expect(bip39PassphraseProblem("25th word", "25th Word", true)).toBe(en.onboarding.passphrase.mismatch);
     expect(bip39PassphraseProblem("", "", true)).toBe(en.onboarding.passphrase.empty);
+    expect(bip39PassphraseProblem("25th word ", "25th word ", true)).toBe(C.spaces);
+    expect(bip39PassphraseProblem("\t25th word", "\t25th word", true)).toBe(C.spaces);
     expect(bip39PassphraseProblem("25th word", "25th word", true)).toBeNull();
+  });
+
+  it("says it is not the passphrase that unlocks the app", () => {
+    expect(C.text).toMatch(/not the passphrase that unlocks DashPay Desktop/);
   });
 
   it("says losing it loses the funds, it can't be recovered, and the phrase alone won't restore", () => {
