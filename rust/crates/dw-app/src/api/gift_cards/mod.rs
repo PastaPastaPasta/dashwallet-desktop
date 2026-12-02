@@ -1675,19 +1675,19 @@ commands! {
     }
 
     /// Opens a completed Bitrefill gift card's verified HTTPS claim link.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
     fn bitrefill_gift_card_open_claim(state, wallet_id: String, order_id: String, card: u32, host: String) -> () {
         bitrefill_commands::bitrefill_open_claim(&state, &wallet_id, order_id, card, host).await
     }
 
     /// Opens a Pay draft bound to a Bitrefill order.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft")]
     fn bitrefill_gift_card_draft(state, wallet_id: String, order_id: String) -> u64 {
         bitrefill_commands::bitrefill_draft(&state, &wallet_id, order_id).await
     }
 
     /// Broadcasts a Pay draft bound to a Bitrefill order.
-    #[facade("NetworkSession::vault", "Vault::status", "TxDraft::wallet_id", "PreparedTx::summary", "NetworkSession::invoice_payment", "TxDraft::broadcast_invoice_before", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    #[facade("NetworkSession::vault", "Vault::status", "TxDraft::wallet_id", "PreparedTx::summary", "NetworkSession::invoice_payment", "TxDraft::broadcast_invoice_before", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
     fn bitrefill_gift_card_broadcast(state, order_id: String, draft: u64, prepared: u64) -> BroadcastOutcome {
         bitrefill_commands::bitrefill_broadcast(&state, order_id, draft, prepared).await
     }

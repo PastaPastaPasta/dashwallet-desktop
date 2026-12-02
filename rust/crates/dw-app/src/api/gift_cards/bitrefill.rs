@@ -626,6 +626,9 @@ pub(super) async fn await_loopback_callback(
             if tokio::time::Instant::now() >= deadline {
                 return Err(fail("Bitrefill sign-in timed out. Try again."));
             }
+            if tokio::time::Instant::now() >= conn_deadline {
+                break;
+            }
             match read_res {
                 Ok(0) => break,
                 Ok(n) => {
@@ -1502,7 +1505,14 @@ fn extract_dash_payment_uri(
         None | Some(Value::Null) => None,
         Some(Value::String(s)) => {
             let trimmed = s.trim();
-            if trimmed.is_empty() {
+            if trimmed.is_empty()
+                || !trimmed.bytes().all(|b| b.is_ascii_alphanumeric())
+                || trimmed
+                    .parse::<dashcore::Address<dashcore::address::NetworkUnchecked>>()
+                    .ok()
+                    .and_then(|a| a.require_network(network).ok())
+                    .is_none()
+            {
                 return Err(fail(
                     "Bitrefill returned an unreadable Dash payment address.",
                 ));
@@ -1587,7 +1597,19 @@ fn extract_dash_payment_uri(
         (None, None) => return Err(fail("Bitrefill did not return a Dash payment amount.")),
     };
 
-    super::GiftInvoice::parse(&uri, network)?;
+    let parsed = super::GiftInvoice::parse(&uri, network)?;
+    if parsed.address() != address {
+        return Err(fail(
+            "Bitrefill returned conflicting Dash payment addresses.",
+        ));
+    }
+    if let Some(expected_duffs) = alt_base_duffs
+        && parsed.duffs() != expected_duffs
+    {
+        return Err(fail(
+            "Bitrefill returned conflicting Dash payment amounts.",
+        ));
+    }
     Ok(uri)
 }
 
@@ -2294,6 +2316,11 @@ payment_methods:
             "address": 12345,
         });
         assert!(extract_dash_payment_uri(&numeric_addr, dashcore::Network::Mainnet).is_err());
+        let query_addr = json!({
+            "address": format!("{addr}?amount=99.0&x="),
+            "altBasePrice": 10_000_000u64,
+        });
+        assert!(extract_dash_payment_uri(&query_addr, dashcore::Network::Mainnet).is_err());
         let non_str_alias = json!({
             "BIP21": format!("dash:{addr}?amount=0.1"),
             "paymentUri": 42,

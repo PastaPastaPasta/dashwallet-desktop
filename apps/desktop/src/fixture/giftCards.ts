@@ -542,9 +542,9 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     bitrefill_gift_card_orders: ({ walletId }, { world }) =>
       bitrefillState(world).orders.filter((o) => o.walletId === walletId).slice().reverse(),
-    bitrefill_gift_card_details: ({ orderId }, { world }) => {
+    bitrefill_gift_card_details: ({ walletId, orderId }, { world }) => {
       const s = bitrefillState(world);
-      const order = s.orders.find((o) => o.id === orderId);
+      const order = s.orders.find((o) => o.id === orderId && o.walletId === walletId);
       if (!order) throw fail("Bitrefill order unavailable.");
       return {
         order,
@@ -566,9 +566,9 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       }
       return null;
     },
-    bitrefill_gift_card_open_claim: ({ orderId, host }, { world }) => {
+    bitrefill_gift_card_open_claim: ({ walletId, orderId, host }, { world }) => {
       const s = bitrefillState(world);
-      const order = s.orders.find((o) => o.id === orderId);
+      const order = s.orders.find((o) => o.id === orderId && o.walletId === walletId);
       if (!order?.paid || order.claimHost !== host) throw fail("The redemption link is unavailable.");
       world.giftClaimOpened = host;
       return null;
