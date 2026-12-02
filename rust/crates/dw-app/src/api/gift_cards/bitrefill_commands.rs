@@ -350,12 +350,23 @@ impl<'a> BitrefillContext<'a> {
         })
         .await
         .map_err(|_| super::store::storage_error())??;
+        if order.invoice_key() != key {
+            return Err(super::store::storage_error());
+        }
         Ok(Some(order))
     }
 
     async fn read_order_by_id(&self, order_id: &str) -> Result<Option<StoredOrder>, AppError> {
-        self.read_order_by_key(bitrefill_invoice_key(order_id))
-            .await
+        let Some(order) = self
+            .read_order_by_key(bitrefill_invoice_key(order_id))
+            .await?
+        else {
+            return Ok(None);
+        };
+        if order.view.id != order_id {
+            return Err(super::store::storage_error());
+        }
+        Ok(Some(order))
     }
 
     async fn write_order(&self, order: &StoredOrder) -> Result<(), AppError> {
@@ -1250,7 +1261,7 @@ fn local_order_auth_mode(stored: &StoredOrder) -> McpAuthMode {
     if stored.is_guest {
         McpAuthMode::GuestOnly
     } else {
-        McpAuthMode::Auto
+        McpAuthMode::UserOnly
     }
 }
 
@@ -2581,9 +2592,14 @@ mod tests {
         let token_bodies_srv = Arc::clone(&token_bodies);
         let registrations = Arc::new(AtomicUsize::new(0));
         let registrations_srv = Arc::clone(&registrations);
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_srv = Arc::clone(&stop);
 
-        let _server = thread::spawn(move || {
+        let server = thread::spawn(move || {
             for stream in listener.incoming().flatten() {
+                if stop_srv.load(Ordering::SeqCst) {
+                    break;
+                }
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut req_line = String::new();
                 if reader.read_line(&mut req_line).is_err() {
@@ -2704,6 +2720,9 @@ mod tests {
             assert_eq!(stored.guest_client_id.as_deref(), Some("guest-only-cid-1"));
             assert_eq!(stored.client_id.as_deref(), Some("legacy-pkce-cid"));
         });
+        stop.store(true, Ordering::SeqCst);
+        let _ = std::net::TcpStream::connect(("127.0.0.1", port));
+        server.join().unwrap();
     }
 
     #[test]
@@ -2712,9 +2731,14 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let http_calls = Arc::new(AtomicUsize::new(0));
         let http_calls_srv = Arc::clone(&http_calls);
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_srv = Arc::clone(&stop);
 
-        let _server = thread::spawn(move || {
+        let server = thread::spawn(move || {
             for stream in listener.incoming().flatten() {
+                if stop_srv.load(Ordering::SeqCst) {
+                    break;
+                }
                 http_calls_srv.fetch_add(1, Ordering::SeqCst);
                 let mut w = stream;
                 let _ = write!(
@@ -2781,6 +2805,108 @@ mod tests {
             );
             assert_eq!(http_calls.load(Ordering::SeqCst), 0);
 
+            // A saved account order (is_guest = false) reopened while signed out with a live
+            // guest bearer MUST fail with UserOnly and send zero invoice lookups.
+            {
+                let ctx = BitrefillContext::open(&state, &wallet_id).await.unwrap();
+                ctx.write_order(&StoredOrder {
+                    view: BitrefillOrder {
+                        id: "inv-acct-1".into(),
+                        merchant_id: "amazon_com-usa".into(),
+                        merchant_name: "Amazon US".into(),
+                        currency: "USD".into(),
+                        face_minor: 5000,
+                        payment_minor: None,
+                        status: BitrefillOrderStatus::Complete,
+                        invoice: None,
+                        txid: None,
+                        payment_unknown: false,
+                        created_at: 1_735_779_845,
+                        expires_at: 0,
+                    },
+                    access_token: Some(Zeroizing::new("acct-at-1".into())),
+                    is_guest: false,
+                    payment_link: None,
+                })
+                .await
+                .unwrap();
+            }
+            state.gift_cards.bitrefill_forget_user_token(wallet);
+            state.gift_cards.bitrefill_keep_guest_token(
+                wallet,
+                Zeroizing::new("guest-live-token".into()),
+                3600,
+            );
+            assert!(
+                bitrefill_order_details(&state, &wallet_id, "inv-acct-1".into())
+                    .await
+                    .is_err()
+            );
+            assert!(
+                bitrefill_open_claim(
+                    &state,
+                    &wallet_id,
+                    "inv-acct-1".into(),
+                    0,
+                    "bitrefill.com".into()
+                )
+                .await
+                .is_err()
+            );
+            assert_eq!(http_calls.load(Ordering::SeqCst), 0);
+
+            // Transposing a sealed order value under another order's row key MUST fail closed
+            // without sending network calls or deleting the original order.
+            state.gift_cards.bitrefill_keep_user_token(
+                wallet,
+                Zeroizing::new("user-secret-token".into()),
+                3600,
+            );
+            let acct_row_key = format!(
+                "{BITREFILL_ORDER}{}",
+                hex::encode(bitrefill_invoice_key("inv-acct-1"))
+            );
+            let other_row_key = format!(
+                "{BITREFILL_ORDER}{}",
+                hex::encode(bitrefill_invoice_key("inv-other-1"))
+            );
+            let sealed_acct = session
+                .gift_card_rows(wallet)
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|(k, _)| k == &acct_row_key)
+                .map(|(_, v)| v)
+                .unwrap();
+            session
+                .write_gift_card_rows(vec![(wallet, other_row_key, Some(sealed_acct))])
+                .await
+                .unwrap();
+            assert!(
+                bitrefill_order_details(&state, &wallet_id, "inv-other-1".into())
+                    .await
+                    .is_err()
+            );
+            assert!(
+                bitrefill_open_claim(
+                    &state,
+                    &wallet_id,
+                    "inv-other-1".into(),
+                    0,
+                    "bitrefill.com".into()
+                )
+                .await
+                .is_err()
+            );
+            assert!(
+                bitrefill_delete_order(&state, &wallet_id, "inv-other-1".into())
+                    .await
+                    .is_err()
+            );
+            assert_eq!(http_calls.load(Ordering::SeqCst), 0);
+            let remaining = session.gift_card_rows(wallet).await.unwrap();
+            assert!(remaining.iter().any(|(k, _)| k == &acct_row_key));
+
             // And a missing local row while signed out requires a user session (UserOnly)
             // rather than making a guest lookup.
             state.gift_cards.bitrefill_forget_user_token(wallet);
@@ -2802,5 +2928,8 @@ mod tests {
             );
             assert_eq!(http_calls.load(Ordering::SeqCst), 0);
         });
+        stop.store(true, Ordering::SeqCst);
+        let _ = std::net::TcpStream::connect(("127.0.0.1", port));
+        server.join().unwrap();
     }
 }
