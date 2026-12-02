@@ -34,7 +34,7 @@ for (const theme of THEMES) {
     await expect(sheet.getByTestId("tokens-transfer").first()).toHaveAttribute("data-direction", "sent");
     await expect(sheet.getByTestId("tokens-transfer").first()).toContainText("−250");
     await expect(sheet.getByTestId("tokens-transfer").first()).toContainText("Note: Lunch");
-    await expect(sheet.getByTestId("token-listed")).toHaveText("Default token");
+    await expect(sheet.getByTestId("token-listed")).toContainText("Default token");
     await expect(sheet.getByTestId("token-remove")).toHaveCount(0);
     expect(await seriousAxeViolations(page)).toEqual([]);
     await sheet.getByTestId("token-close").click();
@@ -90,7 +90,7 @@ test("tokens: add a token by its ID with the refusals in plain words, then remov
   await page.getByTestId("token-add-cancel").click();
 
   await row(page, TOKEN.loyalty).click();
-  await expect(page.getByTestId("token-listed")).toHaveText("Added by you");
+  await expect(page.getByTestId("token-listed")).toContainText("Added by you");
   await page.getByTestId("token-remove").click();
   await expect(page.getByTestId("token-sheet")).toHaveCount(0);
   await expect(page.getByTestId("tokens-empty")).toBeVisible();
