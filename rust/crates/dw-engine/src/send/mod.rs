@@ -869,6 +869,7 @@ pub(crate) const INVOICE_SCOPE: &str = "payment-invoices";
 #[derive(Clone, Copy)]
 struct InvoiceDispatch {
     key: [u8; 32],
+    deadline: Option<tokio::time::Instant>,
 }
 
 impl NetworkSession {
@@ -1919,8 +1920,34 @@ impl TxDraft {
         prepared: Arc<PreparedTx>,
         key: [u8; 32],
     ) -> Result<BroadcastOutcome, EngineError> {
-        self.broadcast_candidate(prepared, Some(InvoiceDispatch { key }))
-            .await
+        self.broadcast_candidate(
+            prepared,
+            Some(InvoiceDispatch {
+                key,
+                deadline: None,
+            }),
+        )
+        .await
+    }
+
+    /// Broadcasts an invoice-bound transaction only if it enters the network
+    /// hand-off before `deadline`. A first attempt past `deadline` returns
+    /// `SendFailure::Cancelled` without handing off; a repeat past `deadline`
+    /// preserves `Phase::Unknown` and the invoice binding.
+    pub async fn broadcast_invoice_before(
+        self: &Arc<Self>,
+        prepared: Arc<PreparedTx>,
+        key: [u8; 32],
+        deadline: tokio::time::Instant,
+    ) -> Result<BroadcastOutcome, EngineError> {
+        self.broadcast_candidate(
+            prepared,
+            Some(InvoiceDispatch {
+                key,
+                deadline: Some(deadline),
+            }),
+        )
+        .await
     }
 
     async fn broadcast_candidate(
@@ -1969,6 +1996,7 @@ impl TxDraft {
         // mark is written, so an abandon of the draft meanwhile is refused.
         // Read under the phase guard: `held` is set before the phase leaves
         // `Broadcasting`, so a repeat that sees `Unknown` sees it too.
+        let invoice_deadline = invoice.and_then(|i| i.deadline);
         let (first, _in_flight) = {
             let mut phase = prepared.phase();
             if let Some(e) = prepared.held_error() {
@@ -1981,6 +2009,16 @@ impl TxDraft {
                     return Err(SendFailure::PreparedTxSpent.into());
                 }
             };
+            if invoice_deadline.is_some_and(|d| tokio::time::Instant::now() >= d) {
+                return Err(if first {
+                    SendFailure::Cancelled
+                } else {
+                    SendFailure::BroadcastUnknown {
+                        reason: "the quote expired before this retry was sent".into(),
+                    }
+                }
+                .into());
+            }
             let in_flight = if first {
                 self.claim_contact(&prepared)?
             } else {
@@ -2022,13 +2060,26 @@ impl TxDraft {
         }
         let (mut outcome, mut next) = match &prepared.lease {
             Some((lease, artifact)) => {
-                self.fenced(&prepared, lease, *artifact, first, invoice.is_some())
-                    .await
+                self.fenced(
+                    &prepared,
+                    lease,
+                    *artifact,
+                    first,
+                    invoice.is_some(),
+                    invoice_deadline,
+                )
+                .await
             }
             None => {
-                let outcome = self
-                    .dispatch(&prepared, first, None, invoice.is_some())
+                let mut outcome = self
+                    .dispatch(&prepared, first, invoice_deadline, invoice.is_some())
                     .await;
+                if !first && matches!(&outcome, Err(EngineError::Send(SendFailure::Cancelled))) {
+                    outcome = Err(SendFailure::BroadcastUnknown {
+                        reason: "the quote expired before this retry was sent".into(),
+                    }
+                    .into());
+                }
                 let next = settle(first, &outcome);
                 (outcome, next)
             }
@@ -2095,6 +2146,7 @@ impl TxDraft {
         artifact: ArtifactId,
         first: bool,
         invoice: bool,
+        invoice_deadline: Option<tokio::time::Instant>,
     ) -> (Result<BroadcastOutcome, EngineError>, Phase) {
         let table = std::sync::Arc::clone(&lease.table);
         let wallet = self.wallet_id;
@@ -2121,14 +2173,20 @@ impl TxDraft {
             Verdict::First(permit) => {
                 // L5: the transport only before the permit's deadline, and
                 // under it (`dispatch`).
+                let deadline = match invoice_deadline {
+                    Some(d) => permit.deadline().min(d),
+                    None => permit.deadline(),
+                };
                 let result = self
-                    .dispatch(prepared, first, Some(permit.deadline()), invoice)
+                    .dispatch(prepared, first, Some(deadline), invoice)
                     .await;
                 let s = permit.finish(attempt_outcome(&result));
                 (result, s)
             }
             Verdict::Resend(guard) | Verdict::FirstUnleased(guard) => {
-                let result = self.dispatch(prepared, false, None, invoice).await;
+                let result = self
+                    .dispatch(prepared, false, invoice_deadline, invoice)
+                    .await;
                 let s = guard.finish(attempt_outcome(&result));
                 (result, s)
             }

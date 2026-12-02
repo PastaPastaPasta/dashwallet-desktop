@@ -511,10 +511,12 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const d = BITREFILL_DETAILS[purchase.merchantId];
       if (!d) throw fail("Bitrefill merchant unavailable.");
       const acc = bitrefillAccount(s, walletId);
-      if (acc.kind !== "signedIn") {
+      if (purchase.guest) {
         const em = purchase.email?.trim() ?? "";
         if (!em.includes("@")) throw fail("Enter a valid email address for your receipt.");
         s.accounts.set(walletId, { ...acc, guestEmail: em });
+      } else if (acc.kind !== "signedIn") {
+        throw fail("Sign in with Bitrefill or check out as guest with a receipt email.");
       }
       const createdAt = Math.floor(Date.now() / 1000);
       const order: BitrefillOrder & { walletId: string; paid: boolean; instructions: string | null; claimHost: string | null } = {

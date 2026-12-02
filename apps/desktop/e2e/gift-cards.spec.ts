@@ -444,6 +444,16 @@ test("Bitrefill OAuth sign-in removes guest email prompt and merges with CTX in 
   await expect(page.getByTestId("bitrefill-guest-email")).toHaveCount(0);
   await expect(page.getByTestId("gift-quote-submit")).toBeEnabled();
 
+  // Once signed in to Bitrefill, a merged merchant's alternate button labels it as an account purchase (not guest).
+  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-mode-fixed").click();
+  await page.getByTestId("gift-amount-5000").click();
+  await expect(page.getByTestId("gift-switch-bitrefill-guest")).toContainText("Or buy with Bitrefill ($52.50 USD)");
+  await expect(page.getByTestId("gift-switch-bitrefill-guest")).not.toContainText("guest");
+  await page.getByTestId("gift-switch-bitrefill-guest").click();
+  await expect(page.getByTestId("bitrefill-guest-email")).toHaveCount(0);
+  await expect(page.getByTestId("gift-quote-submit")).toBeEnabled();
+
   // Accounts modal also reflects the signed-in Bitrefill state.
   await page.getByTestId("gift-accounts-toggle").click();
   await expect(page.getByTestId("bitrefill-sign-out")).toBeVisible();

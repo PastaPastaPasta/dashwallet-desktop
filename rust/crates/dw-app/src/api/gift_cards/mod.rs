@@ -431,6 +431,20 @@ impl GiftCards {
             let _ = tx.send(true);
         }
     }
+
+    pub(crate) async fn cancel_all_bitrefill_sign_ins(&self) {
+        let _commit = self.bitrefill_auth_commit.lock().await;
+        let drained: Vec<_> = self
+            .bitrefill_pending_auth
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .drain()
+            .map(|(_, tx)| tx)
+            .collect();
+        for tx in drained {
+            let _ = tx.send(true);
+        }
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize, TS)]
@@ -808,7 +822,7 @@ pub struct BitrefillOrder {
     pub expires_at: u64,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum BitrefillOrderStatus {
     Unpaid,
@@ -850,6 +864,8 @@ pub struct BitrefillPurchase {
     pub face_minor: u32,
     pub payment_minor: Option<u32>,
     pub email: Option<String>,
+    #[serde(default)]
+    pub guest: bool,
 }
 
 fn fail(message: &'static str) -> AppError {
@@ -1671,7 +1687,7 @@ commands! {
     }
 
     /// Broadcasts a Pay draft bound to a Bitrefill order.
-    #[facade("NetworkSession::vault", "Vault::status", "TxDraft::wallet_id", "PreparedTx::summary", "NetworkSession::invoice_payment", "TxDraft::broadcast_invoice", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
+    #[facade("NetworkSession::vault", "Vault::status", "TxDraft::wallet_id", "PreparedTx::summary", "NetworkSession::invoice_payment", "TxDraft::broadcast_invoice_before", "NetworkSession::gift_card_rows", "Vault::open_wallet_data")]
     fn bitrefill_gift_card_broadcast(state, order_id: String, draft: u64, prepared: u64) -> BroadcastOutcome {
         bitrefill_commands::bitrefill_broadcast(&state, order_id, draft, prepared).await
     }

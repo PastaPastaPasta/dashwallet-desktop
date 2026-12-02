@@ -623,6 +623,9 @@ pub(super) async fn await_loopback_callback(
                 }
                 res = stream.read(&mut chunk) => res,
             };
+            if tokio::time::Instant::now() >= deadline {
+                return Err(fail("Bitrefill sign-in timed out. Try again."));
+            }
             match read_res {
                 Ok(0) => break,
                 Ok(n) => {
@@ -635,6 +638,9 @@ pub(super) async fn await_loopback_callback(
                 }
                 Err(_) => break,
             }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(fail("Bitrefill sign-in timed out. Try again."));
         }
         if !got_line {
             continue;
@@ -1127,11 +1133,8 @@ fn parse_buy_response(v: &Value, network: dashcore::Network) -> Result<BuyRespon
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
-    let payment_info = root
-        .get("payment_info")
-        .or_else(|| root.get("payment"))
+    let payment_uri = extract_root_dash_payment_uri(root, network)?
         .ok_or_else(|| fail("Bitrefill did not return Dash payment instructions."))?;
-    let payment_uri = extract_dash_payment_uri(payment_info, network)?;
     Ok(BuyResponse {
         invoice_id,
         invoice_access_token,
@@ -1203,13 +1206,17 @@ fn parse_iso8601_utc(s: &str) -> Option<u64> {
     } else {
         let sign = rest.bytes().next().filter(|&c| c == b'+' || c == b'-')?;
         let tz = &rest[1..];
-        let (tz_h, tz_m) = if tz.len() == 5 && tz.as_bytes()[2] == b':' {
-            (tz[0..2].parse::<i64>().ok()?, tz[3..5].parse::<i64>().ok()?)
+        let (hh, mm) = if tz.len() == 5 && tz.as_bytes()[2] == b':' {
+            (&tz[0..2], &tz[3..5])
         } else if tz.len() == 4 {
-            (tz[0..2].parse::<i64>().ok()?, tz[2..4].parse::<i64>().ok()?)
+            (&tz[0..2], &tz[2..4])
         } else {
             return None;
         };
+        if !hh.bytes().all(|b| b.is_ascii_digit()) || !mm.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let (tz_h, tz_m) = (hh.parse::<i64>().ok()?, mm.parse::<i64>().ok()?);
         if !(0..=23).contains(&tz_h) || !(0..=59).contains(&tz_m) {
             return None;
         }
@@ -1247,15 +1254,12 @@ fn parse_invoice_status(
         .unwrap_or("unknown")
         .trim()
         .to_ascii_lowercase();
-    let payment_uri = match root.get("payment_info").or_else(|| root.get("payment")) {
-        Some(pi) => match extract_dash_payment_uri(pi, network) {
-            Ok(uri) => Some(uri),
-            Err(err) if matches!(status.as_str(), "unpaid" | "awaiting_payment") => {
-                return Err(err);
-            }
-            Err(_) => None,
-        },
-        None => None,
+    let payment_uri = match extract_root_dash_payment_uri(root, network) {
+        Ok(uri) => uri,
+        Err(err) if matches!(status.as_str(), "unpaid" | "awaiting_payment") => {
+            return Err(err);
+        }
+        Err(_) => None,
     };
 
     let first_order = root
@@ -1456,35 +1460,84 @@ fn parse_altcoin_price_str(payment_info: &Value) -> Result<Option<String>, AppEr
     Ok(Some(s))
 }
 
+fn extract_root_dash_payment_uri(
+    root: &Value,
+    network: dashcore::Network,
+) -> Result<Option<String>, AppError> {
+    let mut chosen: Option<(String, super::GiftInvoice)> = None;
+    for key in ["payment_info", "payment"] {
+        let Some(val) = root.get(key) else {
+            continue;
+        };
+        if val.is_null() {
+            continue;
+        }
+        let uri = extract_dash_payment_uri(val, network)?;
+        let parsed = super::GiftInvoice::parse(&uri, network)?;
+        if let Some((_, first)) = &chosen {
+            if parsed.address() != first.address() || parsed.duffs() != first.duffs() {
+                return Err(fail(
+                    "Bitrefill returned conflicting Dash payment instructions.",
+                ));
+            }
+        } else {
+            chosen = Some((uri, parsed));
+        }
+    }
+    Ok(chosen.map(|(uri, _)| uri))
+}
+
 fn extract_dash_payment_uri(
     payment_info: &Value,
     network: dashcore::Network,
 ) -> Result<String, AppError> {
+    if !payment_info.is_object() {
+        return Err(fail(
+            "Bitrefill returned unreadable Dash payment instructions.",
+        ));
+    }
     let alt_base_duffs = parse_alt_base_duffs(payment_info)?;
     let altcoin_price = parse_altcoin_price_str(payment_info)?;
-    let raw_address = payment_info
-        .get("address")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+    let raw_address = match payment_info.get("address") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                return Err(fail(
+                    "Bitrefill returned an unreadable Dash payment address.",
+                ));
+            }
+            Some(trimmed)
+        }
+        Some(_) => {
+            return Err(fail(
+                "Bitrefill returned an unreadable Dash payment address.",
+            ));
+        }
+    };
 
     let mut chosen_uri: Option<(String, super::GiftInvoice)> = None;
     for key in ["BIP21", "bip21", "paymentUri", "payment_uri"] {
-        if let Some(uri) = payment_info.get(key).and_then(Value::as_str) {
-            let trimmed = uri.trim();
-            if trimmed.is_empty() {
-                continue;
+        let Some(val) = payment_info.get(key) else {
+            continue;
+        };
+        if val.is_null() {
+            continue;
+        }
+        let trimmed = val
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| fail("Bitrefill returned an unreadable Dash payment URI."))?;
+        let parsed = super::GiftInvoice::parse(trimmed, network)?;
+        if let Some((_, first)) = &chosen_uri {
+            if parsed.address() != first.address() || parsed.duffs() != first.duffs() {
+                return Err(fail(
+                    "Bitrefill returned conflicting Dash payment instructions.",
+                ));
             }
-            let parsed = super::GiftInvoice::parse(trimmed, network)?;
-            if let Some((_, first)) = &chosen_uri {
-                if parsed.address() != first.address() || parsed.duffs() != first.duffs() {
-                    return Err(fail(
-                        "Bitrefill returned conflicting Dash payment instructions.",
-                    ));
-                }
-            } else {
-                chosen_uri = Some((trimmed.to_owned(), parsed));
-            }
+        } else {
+            chosen_uri = Some((trimmed.to_owned(), parsed));
         }
     }
 
@@ -2235,11 +2288,53 @@ payment_methods:
         });
         assert!(extract_dash_payment_uri(&conflict_alias, dashcore::Network::Mainnet).is_err());
 
+        // Non-string explicit address or paymentUri alias fails closed instead of being ignored.
+        let numeric_addr = json!({
+            "BIP21": format!("dash:{addr}?amount=0.1"),
+            "address": 12345,
+        });
+        assert!(extract_dash_payment_uri(&numeric_addr, dashcore::Network::Mainnet).is_err());
+        let non_str_alias = json!({
+            "BIP21": format!("dash:{addr}?amount=0.1"),
+            "paymentUri": 42,
+        });
+        assert!(extract_dash_payment_uri(&non_str_alias, dashcore::Network::Mainnet).is_err());
+
+        // Conflicting `payment_info` and `payment` objects fail closed in both parsers.
+        let split_conflict_buy = json!({
+            "invoice_id": "inv-split",
+            "payment_info": { "BIP21": format!("dash:{addr}?amount=0.1") },
+            "payment": { "BIP21": format!("dash:{other_addr}?amount=0.1") },
+        });
+        assert!(parse_buy_response(&split_conflict_buy, dashcore::Network::Mainnet).is_err());
+        let split_conflict_status = json!({
+            "invoice_status": "unpaid",
+            "payment_info": { "BIP21": format!("dash:{addr}?amount=0.1") },
+            "payment": { "address": other_addr, "altBasePrice": 10_000_000u64 },
+        });
+        assert!(parse_invoice_status(&split_conflict_status, dashcore::Network::Mainnet).is_err());
+        let split_matching_buy = json!({
+            "invoice_id": "inv-split-ok",
+            "payment_info": { "BIP21": format!("dash:{addr}?amount=0.1") },
+            "payment": { "address": addr, "altBasePrice": 10_000_000u64 },
+        });
+        assert_eq!(
+            parse_buy_response(&split_matching_buy, dashcore::Network::Mainnet)
+                .unwrap()
+                .payment_uri,
+            format!("dash:{addr}?amount=0.1")
+        );
+
         // ISO-8601 offset timestamps convert to UTC, and malformed/non-ASCII inputs return None without panicking.
         assert_eq!(
             parse_timestamp_secs(&json!("2025-01-02T03:04:05+02:00")),
             Some(1_735_779_845)
         );
+        assert_eq!(
+            parse_timestamp_secs(&json!("2025-01-02T03:04:05+0200")),
+            Some(1_735_779_845)
+        );
+        assert_eq!(parse_timestamp_secs(&json!("2025-01-02T03:04:05+01:+2")), None);
         assert_eq!(parse_timestamp_secs(&json!("2025-01-02T03:04:0éZ")), None);
         assert_eq!(parse_timestamp_secs(&json!("2025-01-02T03:04:05+99:00")), None);
         assert_eq!(parse_timestamp_secs(&json!("2025-01-02T03:04:05PST")), None);

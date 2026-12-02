@@ -125,6 +125,8 @@ export const giftCards = {
     estimateUnavailable: "Shown in DASH in the payment quote",
     buyGuest: "Or buy as guest with Bitrefill",
     buyGuestAt: "Or buy as guest with Bitrefill ({total})",
+    buyAccount: "Or buy with Bitrefill",
+    buyAccountAt: "Or buy with Bitrefill ({total})",
     switchBackToBest: "Switch back to best rate",
     dashUnavailable: "Dash payment is currently unavailable for this card.",
     orderNote: "Bitrefill order {id}",
