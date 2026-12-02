@@ -261,6 +261,9 @@ import type { ProtocolCompatibility } from "./generated/ProtocolCompatibility";
 import type { RecentNotice } from "./generated/RecentNotice";
 import type { MarketplaceName } from "./generated/MarketplaceName";
 import type { MarketplaceHistoryEvent } from "./generated/MarketplaceHistoryEvent";
+import type { TokenBalance } from "./generated/TokenBalance";
+import type { TokenHistory } from "./generated/TokenHistory";
+import type { TokenInfo } from "./generated/TokenInfo";
 
 export interface Backend {
   readonly kind: "tauri" | "fixture";
@@ -643,6 +646,15 @@ export interface Backend {
   marketplacePurchase(walletId: string, identity: string, name: string, expectedPrice: string, grant: string): Promise<MarketplaceName>;
   /** Transfer a DPNS name to another identity. */
   marketplaceTransfer(walletId: string, identity: string, name: string, recipient: string, grant: string): Promise<MarketplaceName>;
+  // Platform tokens (read-only): the wallet's list with proved balances, and a token's transfers.
+  /** Each token on the wallet's list with `identity`'s proved balance (`null` when unproved). */
+  tokenBalances(walletId: string, identity: string): Promise<TokenBalance[]>;
+  /** `identity`'s transfers of `token`, newest first. */
+  tokenHistory(walletId: string, identity: string, token: string): Promise<TokenHistory>;
+  /** Adds a token by id once Platform proves it exists. */
+  tokenAdd(walletId: string, token: string): Promise<TokenInfo>;
+  /** Removes a token the user added. */
+  tokenRemove(walletId: string, token: string): Promise<null>;
   // The contact pane and the bell (DP2-09).
   dashpayContact(walletId: string, identity: string, contact: string): Promise<ContactDetailInfo | null>;
   contactActivity(walletId: string, identity: string, contact: string, cursor: string | null, filter: ActivityFilterName): Promise<ContactActivityPage>;

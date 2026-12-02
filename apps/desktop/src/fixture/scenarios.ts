@@ -4,6 +4,7 @@
 // `installFixture({ scenario })` (vitest).
 
 import type { MarketplaceWorld } from "./marketplace";
+import { heldTokens, type TokenWorld } from "./tokens";
 import type { AuthGrant } from "../api/generated/AuthGrant";
 import type { ChosenNetwork } from "../api/generated/ChosenNetwork";
 import type { ContestStatus } from "../api/generated/ContestStatus";
@@ -86,6 +87,8 @@ export const AVATAR_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQ
 export interface World {
   /** The username marketplace; seeded on first read when a scenario leaves it unset. */
   marketplace?: MarketplaceWorld;
+  /** Platform tokens and the wallet's token list; seeded empty on first read when unset. */
+  tokens?: TokenWorld;
   networkForced?: boolean;
   /** Row 74: what the next `switch_network` to the other network does instead of switching: refuse
    * (`busy`, or close's own refusal `closeRefused`), or fail after the close (`fail`; when it did
@@ -737,6 +740,12 @@ function contestPending(w: World, endsAt: number | null): World {
 }
 
 /** "alice" registered, her summary patched (DP1-10). */
+/** The main identity's tokens (tokens.ts `heldTokens`). */
+function withTokens(w: World): World {
+  w.tokens = heldTokens(w.dashpay.identities[0].identity, w.wallets[0].summary.walletId);
+  return w;
+}
+
 function withAlice(w: World, patch: Partial<IdentitySummary>): World {
   w.dashpay = registered();
   w.dashpay.identities = w.dashpay.identities.map((i) => ({ ...i, ...patch }));
@@ -2347,6 +2356,20 @@ const SCENARIOS = {
     const w = buildWorld("dashpay-connected-apps", t);
     w.dashpay.identities[0].balance = "4000000";
     w.dashpay.identities[0].creditLevel = "empty";
+    return w;
+  },
+  // My Profile's Tokens card: a shortlist of two, a token the user added and Gem's transfers.
+  "dashpay-tokens": (t) => withTokens(withAlice(base(t), {})),
+  /** The same list with one balance Platform gave no proved answer for. */
+  "dashpay-tokens-unproved": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    w.tokens!.unproved = [w.tokens!.defaults[1]];
+    return w;
+  },
+  /** Platform does not answer the balance read. */
+  "dashpay-tokens-error": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    w.tokens!.failBalances = true;
     return w;
   },
   // DP1-10: My Profile's credits block, top-ups and the request card.
