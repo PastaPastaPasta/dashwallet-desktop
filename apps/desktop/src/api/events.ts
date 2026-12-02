@@ -9,6 +9,7 @@ import type { AppEvent } from "./generated/commands";
 import type { DashPayStatus } from "./generated/DashPayStatus";
 import type { HistoryRows } from "./generated/HistoryRows";
 import type { PlatformChangeName } from "./generated/PlatformChangeName";
+import type { ShieldedStatus } from "./generated/ShieldedStatus";
 import type { UnfinishedTransfers } from "./generated/UnfinishedTransfers";
 import { profileKeys } from "../dashpay/profileQueries";
 import { recordConnectProgress } from "../dashpay/connect";
@@ -338,7 +339,15 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
   const stopWithdrawals = onWithdrawSettled(() => void client.invalidateQueries({ queryKey: keys.dashpayAll }));
   // 0.1: a Platform-address move or a shielded call that ended moved the pools and Activity's rows.
   const stopMoves = onMoveSettled(() => void client.invalidateQueries({ queryKey: keys.dashpayAll }));
-  const stopShielded = onShieldedSettled(() => void client.invalidateQueries({ queryKey: keys.dashpayAll }));
+  const stopShielded = onShieldedSettled((confirmed) => {
+    if (confirmed) {
+      void client.cancelQueries({ queryKey: keys.shieldedStatus(confirmed.walletId) });
+      client.setQueryData<ShieldedStatus | null>(keys.shieldedStatus(confirmed.walletId), (prev) =>
+        prev && prev.active && prev.ready ? { ...prev, balance: confirmed.balance } : prev,
+      );
+    }
+    void client.invalidateQueries({ queryKey: keys.dashpayAll });
+  });
   // A finished transfer leaves the unfinished list and joins the Shielded balance.
   const stopRecovery = onRecoverySettled(() => void client.invalidateQueries({ queryKey: keys.dashpayAll }));
   void readExportStagingNotices(() => backend.recentNotices(), network).catch(() => undefined);
