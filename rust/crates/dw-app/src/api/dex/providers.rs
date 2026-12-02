@@ -15,12 +15,15 @@ const NEAR_BASE: &str = "https://1click.chaindefuser.com/";
 const MAYA_BASE: &str = "https://mayanode.mayachain.info/mayachain/";
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
 const NEAR_JWT_ENV: &str = "DW_NEAR_INTENTS_JWT";
+const NEAR_TOKENS_ATTEMPTS: u32 = 3;
+const NEAR_TOKENS_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(8);
 
 pub(super) struct DexClients {
     client: Client,
     near_base: Url,
     maya_base: Url,
     near_jwt: Option<String>,
+    near_tokens_attempt_timeout: Duration,
 }
 
 impl DexClients {
@@ -42,6 +45,7 @@ impl DexClients {
             near_base: Url::parse(NEAR_BASE).expect("fixed NEAR 1Click URL"),
             maya_base: Url::parse(MAYA_BASE).expect("fixed MayaNode URL"),
             near_jwt,
+            near_tokens_attempt_timeout: NEAR_TOKENS_ATTEMPT_TIMEOUT,
         })
     }
 
@@ -67,6 +71,18 @@ impl DexClients {
         query: &[(&str, &str)],
         body: Option<Value>,
     ) -> Result<T, AppError> {
+        let (status, bytes) = self.near_send(method, path, query, body, None).await?;
+        Self::near_decode(status, &bytes)
+    }
+
+    async fn near_send(
+        &self,
+        method: Method,
+        path: &[&str],
+        query: &[(&str, &str)],
+        body: Option<Value>,
+        timeout: Option<Duration>,
+    ) -> Result<(StatusCode, Vec<u8>), AppError> {
         let mut url = self.near_base.clone();
         url.path_segments_mut()
             .expect("hierarchical NEAR URL")
@@ -85,21 +101,28 @@ impl DexClients {
         if let Some(body) = body {
             req = req.json(&body);
         }
+        if let Some(timeout) = timeout {
+            req = req.timeout(timeout);
+        }
         let response = req
             .send()
             .await
             .map_err(|_| fail("Could not reach NEAR Intents. Check your connection and try again."))?;
         let status = response.status();
         let bytes = Self::read_body(response).await?;
+        Ok((status, bytes))
+    }
+
+    fn near_decode<T: DeserializeOwned>(status: StatusCode, bytes: &[u8]) -> Result<T, AppError> {
         if !status.is_success() {
-            let msg = serde_json::from_slice::<NearErrorBody>(&bytes)
+            let msg = serde_json::from_slice::<NearErrorBody>(bytes)
                 .ok()
                 .and_then(|e| e.message)
                 .filter(|m| !m.trim().is_empty())
                 .unwrap_or_else(|| format!("NEAR Intents declined the request (HTTP {}).", status.as_u16()));
             return Err(fail(msg));
         }
-        serde_json::from_slice(&bytes)
+        serde_json::from_slice(bytes)
             .map_err(|_| fail("Unexpected response format from NEAR Intents."))
     }
 
@@ -144,9 +167,28 @@ impl DexClients {
     // ---- NEAR Intents 1Click ----
 
     pub async fn near_tokens(&self) -> Result<Vec<NearToken>, AppError> {
-        let raw: Vec<Value> = self
-            .near_request(Method::GET, &["v0", "tokens"], &[], None)
-            .await?;
+        let mut attempt = 1;
+        let (status, bytes) = loop {
+            let result = self
+                .near_send(
+                    Method::GET,
+                    &["v0", "tokens"],
+                    &[],
+                    None,
+                    (attempt < NEAR_TOKENS_ATTEMPTS).then_some(self.near_tokens_attempt_timeout),
+                )
+                .await;
+            let transient = match &result {
+                Ok((status, _)) => status.is_server_error(),
+                Err(_) => true,
+            };
+            if !transient || attempt >= NEAR_TOKENS_ATTEMPTS {
+                break result?;
+            }
+            tracing::debug!("dex: NEAR Intents token load attempt {attempt} failed, retrying");
+            attempt += 1;
+        };
+        let raw: Vec<Value> = Self::near_decode(status, &bytes)?;
         Ok(parse_near_tokens(raw))
     }
 
@@ -597,6 +639,86 @@ pub(super) fn format_rfc3339_utc(unix_secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    enum Reply {
+        Stall,
+        Status(u16, &'static str),
+    }
+
+    const TOKENS_BODY: &str = r#"[{"assetId":"nep141:wrap.near","decimals":24,"blockchain":"near","symbol":"wNEAR","price":3.1}]"#;
+
+    fn scripted_near(replies: Vec<Reply>) -> (DexClients, std::thread::JoinHandle<usize>) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for reply in &replies {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(socket.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                assert_eq!(line.trim_end(), "GET /v0/tokens HTTP/1.1");
+                while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
+                    line.clear();
+                }
+                let (status, body) = match reply {
+                    Reply::Stall => (200, TOKENS_BODY),
+                    Reply::Status(code, body) => (*code, *body),
+                };
+                let head = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                socket.write_all(head.as_bytes()).unwrap();
+                match reply {
+                    Reply::Stall => {
+                        socket.write_all(&body.as_bytes()[..10]).unwrap();
+                        held.push(socket);
+                    }
+                    Reply::Status(..) => socket.write_all(body.as_bytes()).unwrap(),
+                }
+            }
+            replies.len()
+        });
+        let mut clients = DexClients::new().unwrap();
+        clients.near_base = Url::parse(&format!("http://{addr}/")).unwrap();
+        clients.near_tokens_attempt_timeout = Duration::from_millis(300);
+        (clients, server)
+    }
+
+    #[tokio::test]
+    async fn near_tokens_retries_a_stalled_body_and_a_server_error() {
+        let (clients, server) = scripted_near(vec![
+            Reply::Stall,
+            Reply::Status(503, "{}"),
+            Reply::Status(200, TOKENS_BODY),
+        ]);
+        let tokens = clients.near_tokens().await.unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].symbol, "wNEAR");
+        assert_eq!(server.join().unwrap(), 3);
+    }
+
+    #[tokio::test]
+    async fn near_tokens_gives_up_after_the_last_attempt() {
+        let (clients, server) = scripted_near(vec![Reply::Stall, Reply::Stall, Reply::Stall]);
+        let err = clients.near_tokens().await.unwrap_err();
+        assert_eq!(
+            err.message,
+            "Connection interrupted while reading swap provider response."
+        );
+        assert_eq!(server.join().unwrap(), 3);
+    }
+
+    #[tokio::test]
+    async fn near_tokens_does_not_retry_a_client_error() {
+        let (clients, server) =
+            scripted_near(vec![Reply::Status(400, r#"{"message":"bad request"}"#)]);
+        let err = clients.near_tokens().await.unwrap_err();
+        assert_eq!(err.message, "bad request");
+        assert_eq!(server.join().unwrap(), 1);
+    }
 
     #[test]
     fn base_unit_conversions_preserve_exact_precision() {
