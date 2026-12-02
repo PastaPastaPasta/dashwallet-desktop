@@ -106,6 +106,7 @@ export const dex = {
     refresh: "Refresh status",
     openExplorer: "View on explorer",
     close: "Back",
+    buyReceivedBanner: "Received {amount} DASH in this wallet.",
     status: {
       awaitingDeposit: "Awaiting deposit",
       pending: "Pending",

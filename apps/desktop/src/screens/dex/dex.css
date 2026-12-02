@@ -118,6 +118,13 @@
   border: 1px solid var(--dw-role-card-border);
 }
 
+.dex-banner-success {
+  background: var(--dw-role-success-tint);
+  color: var(--dw-role-success-text);
+  border: 1px solid var(--dw-role-card-border);
+  font-weight: 600;
+}
+
 /* Amount input header with aligned available balance and Max pill */
 .dex-field-block {
   display: grid;

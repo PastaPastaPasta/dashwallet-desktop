@@ -6,7 +6,7 @@ import type { DexOrder } from "../../api/generated/DexOrder";
 import type { DexQuote } from "../../api/generated/DexQuote";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { WalletSummary } from "../../api/generated/WalletSummary";
-import { useBackend, useBalance, useLockStatus } from "../../api/queries";
+import { keys, useBackend, useBalance, useLockStatus } from "../../api/queries";
 import { closeSendDraft } from "../../api/send";
 import { ui, useUi, type DexPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
@@ -254,7 +254,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   });
 
   const ordersQuery = useQuery({
-    queryKey: ["dex", walletId, "orders"],
+    queryKey: keys.dexOrders(walletId),
     queryFn: () => b.dexOrders(walletId),
     staleTime: 15_000,
     retry: false,
@@ -283,19 +283,22 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
     () => orders.filter((o) => ACTIVE_STATUSES.has(o.status)).map((o) => o.id),
     [orders],
   );
+  const activeIdsKey = activeIds.join(",");
   const refreshActiveOrders = useCallback(async () => {
     if (activeIds.length === 0) return;
     await Promise.allSettled(activeIds.map((id) => b.dexRefreshOrder(walletId, id)));
-    await client.invalidateQueries({ queryKey: ["dex", walletId, "orders"] });
+    await client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
   }, [activeIds, b, client, walletId]);
+  const refreshActiveRef = useRef(refreshActiveOrders);
+  refreshActiveRef.current = refreshActiveOrders;
 
   useEffect(() => {
-    if (activeIds.length === 0) return;
+    if (!activeIdsKey) return;
     const id = window.setInterval(() => {
-      void refreshActiveOrders();
+      void refreshActiveRef.current();
     }, POLL_INTERVAL_MS);
     return () => window.clearInterval(id);
-  }, [activeIds.length, refreshActiveOrders]);
+  }, [activeIdsKey]);
 
   if (mode.kind === "order") {
     const order = orders.find((o) => o.id === mode.orderId);
@@ -334,7 +337,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
         }}
         onOrderCreated={(orderId) => {
           setPrefillBanner(null);
-          void client.invalidateQueries({ queryKey: ["dex", walletId, "orders"] });
+          void client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
           setMode({ kind: "order", orderId });
         }}
       />
@@ -361,7 +364,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
         activeOrder={activeOrder}
         onOrderCreated={(orderId) => {
           setBuyActiveOrderId(orderId);
-          void client.invalidateQueries({ queryKey: ["dex", walletId, "orders"] });
+          void client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
           setMode({ kind: "buy", step: "deposit" });
         }}
         onBackToPortal={() => {
@@ -1096,13 +1099,16 @@ function BuyFlow({
     }
   };
 
+  const depositCompleted = activeOrder?.status === "completed";
+  const showOrderSummary = activeOrder !== null && !ACTIVE_STATUSES.has(activeOrder.status);
+
   return (
     <div className="dex-stack" data-testid="dex-buy-flow">
       <div className="dex-panel-head">
         <div className="dex-steps" aria-label={t("dex.buy.title")}>
           <span className={`dex-step ${step === "amount" ? "is-active" : "is-done"}`}>1. {t("dex.buy.stepAmount")}</span>
           <span className={`dex-step ${step === "refund" ? "is-active" : step === "deposit" ? "is-done" : ""}`}>2. {t("dex.buy.stepRefund")}</span>
-          <span className={`dex-step ${step === "deposit" ? "is-active" : ""}`}>3. {t("dex.buy.stepDeposit")}</span>
+          <span className={`dex-step ${step === "deposit" ? (depositCompleted ? "is-done" : "is-active") : ""}`}>3. {t("dex.buy.stepDeposit")}</span>
         </div>
         <DashButton variant="tintedGray" size="small" onClick={onBackToPortal}>{t("dex.sell.backToPortal")}</DashButton>
       </div>
@@ -1214,23 +1220,32 @@ function BuyFlow({
       )}
 
       {step === "deposit" && asset && (
-        <BuyDepositPanel
-          walletId={walletId}
-          asset={asset}
-          order={activeOrder}
-          fallbackDepositAddress={createdQuote?.depositAddress ?? ""}
-          fallbackDepositMemo={createdQuote?.depositMemo ?? null}
-          fallbackFromAmount={createdQuote?.fromAmount ?? amountText.trim()}
-          fallbackExpectedDash={createdQuote?.expectedToAmount ?? "0"}
-          fallbackExpiresAt={createdQuote?.expiresAt ?? null}
-          onRefresh={async () => {
-            if (activeOrder) {
-              await b.dexRefreshOrder(walletId, activeOrder.id);
-              await client.invalidateQueries({ queryKey: ["dex", walletId, "orders"] });
-            }
-          }}
-          onBack={onBackToPortal}
-        />
+        showOrderSummary && activeOrder ? (
+          <OrderDetailView
+            walletId={walletId}
+            order={activeOrder}
+            asset={asset}
+            onBack={onBackToPortal}
+          />
+        ) : (
+          <BuyDepositPanel
+            walletId={walletId}
+            asset={asset}
+            order={activeOrder}
+            fallbackDepositAddress={createdQuote?.depositAddress ?? ""}
+            fallbackDepositMemo={createdQuote?.depositMemo ?? null}
+            fallbackFromAmount={createdQuote?.fromAmount ?? amountText.trim()}
+            fallbackExpectedDash={createdQuote?.expectedToAmount ?? "0"}
+            fallbackExpiresAt={createdQuote?.expiresAt ?? null}
+            onRefresh={async () => {
+              if (activeOrder) {
+                await b.dexRefreshOrder(walletId, activeOrder.id);
+                await client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
+              }
+            }}
+            onBack={onBackToPortal}
+          />
+        )
       )}
     </div>
   );
@@ -1414,7 +1429,7 @@ function OrderDetailView({
     setError(null);
     try {
       await b.dexRefreshOrder(walletId, order.id);
-      await client.invalidateQueries({ queryKey: ["dex", walletId, "orders"] });
+      await client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
     } catch (e) {
       setError(errText(e, t("dex.sell.quoteError")));
     } finally {
@@ -1447,6 +1462,16 @@ function OrderDetailView({
       </div>
 
       {error && <p className="form-problem" role="alert">{error}</p>}
+      {order.direction === "buy" && order.status === "completed" && (
+        <div className="dex-banner dex-banner-success" role="status" data-testid="dex-buy-completed">
+          {t("dex.order.buyReceivedBanner", { amount: order.actualToAmount ?? order.expectedToAmount })}
+        </div>
+      )}
+      {order.direction === "buy" && order.status === "expired" && (
+        <div className="dex-banner dex-banner-warn" role="alert">
+          {t("dex.buy.expired")}
+        </div>
+      )}
 
       <div className="dex-detail-rows">
         <DetailRow label={t("dex.order.sent")}>
@@ -1497,9 +1522,11 @@ function OrderDetailView({
               {t("dex.order.openExplorer")}
             </DashButton>
           )}
-          <DashButton variant="filledBlue" size="small" disabled={refreshing} onClick={() => void refresh()}>
-            {t("dex.order.refresh")}
-          </DashButton>
+          {ACTIVE_STATUSES.has(order.status) && (
+            <DashButton variant="filledBlue" size="small" disabled={refreshing} onClick={() => void refresh()}>
+              {t("dex.order.refresh")}
+            </DashButton>
+          )}
         </div>
       </div>
     </section>

@@ -63,6 +63,18 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-buy-deposit")).toBeVisible();
     await expect(page.getByTestId("dex-buy-qr")).toBeVisible();
     await shot(page, `dex-buy-deposit-${theme}`);
+
+    // Receiving the Dash payout via InstantSend triggers historyChanged and marks the Buy order Completed automatically
+    await page.evaluate(() => {
+      const f = (window as unknown as { __dwFixture: { receivePayment: (duffs: number, walletId?: string, to?: string) => string } }).__dwFixture;
+      // 0.01 BTC at $95,000 / $32.50 * 0.994 ≈ 29.055385 DASH
+      f.receivePayment(2_905_538_500, undefined, "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T");
+    });
+    await expect(page.getByTestId("dex-buy-deposit")).toHaveCount(0);
+    await expect(page.getByTestId("dex-order-detail")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-completed")).toBeVisible();
+    await expect(page.getByTestId("dex-order-detail")).toContainText("Completed");
+    await expect(page.getByTestId("dex-order-detail")).toContainText("29.055385 DASH");
   });
 
   test(`Pay detects external crypto address and hands off pre-filled into Swap (${theme})`, async ({ page }) => {

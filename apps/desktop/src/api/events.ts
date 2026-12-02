@@ -74,6 +74,7 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
         keys.receiveAll(event.walletId),
         keys.coinsAll(event.walletId),
         keys.contactsAll(event.walletId),
+        keys.dexOrders(event.walletId),
         mnKeys.payoutsAll(event.walletId),
         // A shared session reads its stage and `abandonable` from the wallet's history (an abandon in Activity).
         mnKeys.sharedSessions(event.walletId),
