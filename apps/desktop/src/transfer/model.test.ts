@@ -441,6 +441,17 @@ describe("the default route", () => {
     expect(defaultRoute({ ...POOLS, shielded: null })).toBe("coreToPlatform");
   });
 
+  it("auto-selects Shielded → Dash wallet when value exists only in Shielded", () => {
+    const emptyPlatform = { ...POOLS.platform!, duffs: 0 };
+    expect(defaultRoute({ core: 0, coreBalance: 0, shielded: { active: true, syncing: false, duffs: 486_558_975 }, platform: emptyPlatform })).toBe("shieldedToCore");
+    expect(defaultRoute({ core: 0, coreBalance: 0, shielded: { active: true, syncing: false, duffs: 486_558_975 }, platform: null })).toBe("shieldedToCore");
+    // Still Dash wallet → Shielded if Core has funds, Platform has funds, or Shielded is empty/syncing.
+    expect(defaultRoute({ core: 100_000, coreBalance: 100_000, shielded: { active: true, syncing: false, duffs: 486_558_975 }, platform: emptyPlatform })).toBe("coreToShielded");
+    expect(defaultRoute({ core: 0, coreBalance: 0, shielded: { active: true, syncing: false, duffs: 486_558_975 }, platform: POOLS.platform })).toBe("coreToShielded");
+    expect(defaultRoute({ core: 0, coreBalance: 0, shielded: { active: true, syncing: false, duffs: 0 }, platform: emptyPlatform })).toBe("coreToShielded");
+    expect(defaultRoute({ core: 0, coreBalance: 0, shielded: { active: true, syncing: true, duffs: 486_558_975 }, platform: emptyPlatform })).toBe("coreToShielded");
+  });
+
   it("is → Platform where this build cannot spend from Shielded, and → Shielded, held, without Platform", () => {
     const off = { active: true, syncing: false, duffs: 125_000_000, spendsOff: true };
     expect(defaultRoute({ ...POOLS, shielded: off })).toBe("coreToPlatform");
