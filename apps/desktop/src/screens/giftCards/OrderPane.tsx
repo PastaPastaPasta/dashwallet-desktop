@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useState } from "react";
 import { isAppError } from "../../api/backend";
+import type { BitrefillOrder } from "../../api/generated/BitrefillOrder";
 import type { CtxOrder } from "../../api/generated/CtxOrder";
 import type { GiftOrder } from "../../api/generated/GiftOrder";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
@@ -10,15 +11,17 @@ import { CopyDashButton } from "../../components/copy";
 import { CopyValue } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { useT } from "../../i18n";
+import { BitrefillCheckout } from "./BitrefillCheckout";
 import { Checkout } from "./Checkout";
 import { CtxCheckout } from "./CtxCheckout";
 import { MerchantLogo } from "./MerchantLogo";
 import {
+  bitrefillPlaceholder,
   cleanOrderMerchantName,
   ctxPlaceholder,
   deleteOffered,
-  dollars,
   findMerchantForOrder,
+  formatMoney,
   FULFILLMENT_GRACE_MS,
   fulfillmentProgressPercent,
   merchantInitials,
@@ -132,6 +135,7 @@ function OrderHeader({
   merchant,
   title,
   cents,
+  currency = "USD",
   statusLabel,
   statusTone,
   onClose,
@@ -143,6 +147,7 @@ function OrderHeader({
   merchant: UnifiedMerchant | null;
   title: string;
   cents: number | null;
+  currency?: string;
   statusLabel: string | null;
   statusTone: StatusTone;
   onClose: () => void;
@@ -183,12 +188,16 @@ function OrderHeader({
           ✕
         </button>
       </div>
-      {cents !== null && (
-        <div className="gift-voucher-amount">
-          <span className="gift-voucher-price">${dollars(cents)}</span>
-          <span className="gift-voucher-currency">USD</span>
-        </div>
-      )}
+      {cents !== null && (() => {
+        const formatted = formatMoney(cents, currency);
+        const showCode = !formatted.toUpperCase().includes(currency.toUpperCase());
+        return (
+          <div className="gift-voucher-amount">
+            <span className="gift-voucher-price">{formatted}</span>
+            {showCode && <span className="gift-voucher-currency">{currency}</span>}
+          </div>
+        );
+      })()}
     </div>
   );
 }
@@ -243,8 +252,8 @@ function VoucherCard({
         )}
         {claimHost && onOpenClaim && (
           <DashButton
-            variant={code ? "tintedBlue" : "filledBlue"}
-            size="medium"
+            variant={code ? "tintedGray" : "filledBlue"}
+            size={code ? "small" : "medium"}
             className="gift-cta-full"
             onClick={onOpenClaim}
           >
@@ -367,9 +376,10 @@ export interface OrderPaneProps {
   walletId: string;
   provider: ProviderId;
   orderId: string;
-  preview?: { merchantName: string; cents: number | null };
+  preview?: { merchantName: string; cents: number | null; currency?: string };
   initialPiggyOrder?: GiftOrder;
   initialCtxOrder?: CtxOrder;
+  initialBitrefillOrder?: BitrefillOrder;
   network: NetworkInfo;
   merchants: readonly UnifiedMerchant[];
   piggySignedIn: boolean;
@@ -381,6 +391,9 @@ export interface OrderPaneProps {
 export function OrderPane(props: OrderPaneProps) {
   if (props.provider === "ctx") {
     return <CtxOrderPane {...props} />;
+  }
+  if (props.provider === "bitrefill") {
+    return <BitrefillOrderPane {...props} />;
   }
   return <PiggyOrderPane {...props} />;
 }
@@ -842,6 +855,256 @@ function CtxOrderPane({
         requiresConfirm={() => !isSafeOneClick()}
         paidWarning={paidWarning}
         fallbackError={t("giftCards.ctx.providerError")}
+        onDelete={deleteOrder}
+      />
+    </aside>
+  );
+}
+
+function BitrefillOrderPane({
+  walletId,
+  orderId,
+  preview,
+  initialBitrefillOrder,
+  network,
+  merchants,
+  piggySignedIn,
+  piggyCatalogReady,
+  onClose,
+  onBuyAgain,
+}: OrderPaneProps) {
+  const t = useT();
+  const b = useBackend();
+  const client = useQueryClient();
+  const sendKey = `bitrefill:${orderId}`;
+  const info = useQuery({
+    queryKey: ["bitrefillGiftCards", walletId, "detail", orderId],
+    queryFn: () => b.bitrefillGiftCardDetails(walletId, orderId),
+    placeholderData: initialBitrefillOrder ? bitrefillPlaceholder(initialBitrefillOrder) : undefined,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchInterval: ({ state }) => {
+      const data = state.data;
+      const sentAt = recentSends.get(sendKey);
+      const inGrace = sentAt !== undefined && Date.now() - sentAt < FULFILLMENT_GRACE_MS;
+      if (data?.finished) return false;
+      const nonTerminalPaid =
+        sentAt !== undefined ||
+        (data !== undefined && (data.order.status === "processing" || data.order.txid !== null));
+      if (state.status === "error") return nonTerminalPaid ? 10_000 : false;
+      if (!data) return false;
+      if (inGrace) return 2000;
+      return nonTerminalPaid ? 10_000 : false;
+    },
+  });
+  const details = info.data;
+  const isFinished = details !== undefined && details.finished;
+  const { inGraceWindow, hadRecentSend, elapsedMs, progressPercent, markSent } = useFulfillmentGrace(sendKey, isFinished);
+
+  useEffect(() => {
+    if (!details || info.isPlaceholderData) return;
+    client.setQueryData<BitrefillOrder[]>(["bitrefillGiftCards", walletId, "orders"], (prev) =>
+      prev?.map((o) =>
+        o.id === details.order.id && (o.status !== details.order.status || o.txid !== details.order.txid)
+          ? { ...o, status: details.order.status, txid: details.order.txid }
+          : o,
+      ),
+    );
+  }, [client, walletId, details, info.isPlaceholderData]);
+
+  const [claimError, setClaimError] = useState<string | null>(null);
+  const openClaim = (cardIndex: number, host: string) => {
+    setClaimError(null);
+    void b.bitrefillGiftCardOpenClaim(walletId, orderId, cardIndex, host)
+      .catch((e: unknown) => setClaimError(problem(e, t("giftCards.bitrefill.providerError"))));
+  };
+  const paidWarning =
+    inGraceWindow ||
+    hadRecentSend ||
+    (details !== undefined &&
+      (details.order.txid !== null || details.order.status === "processing" || details.order.status === "complete"));
+  const canDelete =
+    !info.isPlaceholderData &&
+    (details?.order.createdAt ?? 0) > 0 &&
+    deleteOffered(
+      inGraceWindow || hadRecentSend || (details !== undefined && (details.order.txid !== null || details.order.paymentUnknown)),
+      isFinished,
+    );
+  const isSafeOneClick = () =>
+    !inGraceWindow &&
+    !hadRecentSend &&
+    !info.isPlaceholderData &&
+    details !== undefined &&
+    details.order.txid === null &&
+    (details.order.status === "failed" ||
+      (details.order.status === "unpaid" &&
+        (details.order.invoice === null || Date.now() >= details.order.expiresAt * 1000)));
+  const deleteOrder = async () => {
+    await b.bitrefillGiftCardDeleteOrder(walletId, orderId);
+    recentSends.delete(sendKey);
+    client.setQueryData<BitrefillOrder[]>(
+      ["bitrefillGiftCards", walletId, "orders"],
+      (prev) => prev?.filter((o) => o.id !== orderId),
+    );
+    void client.invalidateQueries({ queryKey: ["bitrefillGiftCards", walletId, "orders"] });
+    client.removeQueries({ queryKey: ["bitrefillGiftCards", walletId, "detail", orderId] });
+    onClose();
+  };
+
+  const displayRawName = details ? details.order.merchantName || preview?.merchantName || details.order.id : preview?.merchantName ?? "";
+  const exactMerchant = details?.order.merchantId
+    ? merchants.find((m) => m.bitrefill?.id === details.order.merchantId) ?? null
+    : null;
+  const title = exactMerchant?.name ?? (displayRawName ? cleanOrderMerchantName(displayRawName) : t("giftCards.order"));
+  const cents = details ? details.order.faceMinor : preview?.cents ?? null;
+  const currency = details?.order.currency || preview?.currency || "USD";
+  const expiryNow = useExpiryClock(details?.order.expiresAt);
+  const isExpiredUnpaid =
+    !inGraceWindow &&
+    !hadRecentSend &&
+    details !== undefined &&
+    details.order.status === "unpaid" &&
+    details.order.txid === null &&
+    (details.order.invoice === null || expiryNow >= details.order.expiresAt * 1000);
+  const statusLabel = inGraceWindow
+    ? t("giftCards.issuingStatus")
+    : details
+      ? isExpiredUnpaid
+        ? t("giftCards.expiredStatus")
+        : t(`giftCards.bitrefill.status.${details.order.status}`)
+      : null;
+  const statusTone: StatusTone = inGraceWindow
+    ? "processing"
+    : !details
+      ? "muted"
+      : details.order.status === "complete"
+        ? "ready"
+        : details.order.status === "processing"
+          ? "processing"
+          : details.order.status === "failed"
+            ? "danger"
+            : isExpiredUnpaid
+              ? "muted"
+              : "pending";
+
+  return (
+    <aside className="gift-detail-pane" aria-label={t("giftCards.order")} data-testid="gift-order-pane">
+      <OrderHeader
+        walletId={walletId}
+        networkDir={network.dirName}
+        piggySignedIn={piggySignedIn}
+        piggyCatalogReady={piggyCatalogReady}
+        merchant={exactMerchant}
+        title={title}
+        cents={cents}
+        currency={currency}
+        statusLabel={statusLabel}
+        statusTone={statusTone}
+        onClose={onClose}
+      />
+
+      {((info.isPending && !details) || info.isPlaceholderData) && (
+        <LoadingState testId="bitrefill-order-loading" text={t("giftCards.bitrefill.loadingOrder")} />
+      )}
+      {info.isError && (
+        <p className="form-problem" role="alert">{problem(info.error, t("giftCards.bitrefill.providerError"))}</p>
+      )}
+
+      {details && (
+        <>
+          {inGraceWindow && <FulfillmentProgress elapsedMs={elapsedMs} progressPercent={progressPercent} />}
+          {details.order.invoice && (details.invoiceVerifiable || details.order.txid !== null || hadRecentSend) && (
+            <BitrefillCheckout
+              details={details}
+              invoice={details.order.invoice}
+              network={network}
+              walletId={walletId}
+              inGraceWindow={inGraceWindow}
+              onPaymentSent={markSent}
+            />
+          )}
+          {!inGraceWindow &&
+            !info.isPlaceholderData &&
+            details.order.status === "unpaid" &&
+            !details.invoiceVerifiable &&
+            details.order.txid === null &&
+            !hadRecentSend &&
+            !isExpiredUnpaid && (
+              <div className="gift-state-card" role="status" data-testid="bitrefill-invoice-unverifiable">
+                <p className="field-hint">{t("giftCards.bitrefill.invoicePending")}</p>
+                <DashButton variant="tintedBlue" size="small" onClick={() => void info.refetch()}>
+                  {t("giftCards.refresh")}
+                </DashButton>
+              </div>
+            )}
+          {!inGraceWindow && details.order.status === "processing" && (
+            <div className="gift-state-card is-inline" role="status">
+              <span className="spinner" aria-hidden="true" />
+              <p className="field-hint">
+                {t(hadRecentSend ? "giftCards.processingDelayed" : "giftCards.processingHint")}
+              </p>
+            </div>
+          )}
+          {!inGraceWindow &&
+            details.order.status === "unpaid" &&
+            details.order.invoice === null &&
+            details.order.txid === null &&
+            !hadRecentSend &&
+            isExpiredUnpaid && (
+            <div className="gift-state-card">
+              <p className="field-hint">{t("giftCards.expired")}</p>
+              {exactMerchant && (
+                <DashButton variant="tintedBlue" size="small" onClick={() => onBuyAgain(exactMerchant.key)}>
+                  {t("giftCards.buyAgain")}
+                </DashButton>
+              )}
+            </div>
+          )}
+          {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && exactMerchant && (
+            <DashButton variant="tintedBlue" size="small" className="gift-cta-full" onClick={() => onBuyAgain(exactMerchant.key)}>
+              {t("giftCards.buyAgain")}
+            </DashButton>
+          )}
+          {details.order.status === "complete" &&
+            (details.cards.some((c) => c.code || c.pin || c.claimHost || c.instructions) ? (
+              details.cards.map((card, i) => (
+                <div key={`${orderId}-${i}`} className="gift-bitrefill-card">
+                  {(card.code || card.pin || card.claimHost) && (
+                    <VoucherCard
+                      code={card.code}
+                      codeLabel={t("giftCards.claimCode")}
+                      pin={card.pin}
+                      pinLabel={t("giftCards.pin")}
+                      claimHost={card.claimHost}
+                      onOpenClaim={card.claimHost ? () => openClaim(i, card.claimHost!) : undefined}
+                    />
+                  )}
+                  {card.instructions && (
+                    <div className="gift-instructions" data-testid="gift-instructions">
+                      <span className="gift-code-label">{t("giftCards.instructions")}</span>
+                      <p className="field-hint">{card.instructions}</p>
+                    </div>
+                  )}
+                </div>
+              ))
+            ) : (
+              <div className="gift-state-card">
+                <p className="field-hint">{t("giftCards.bitrefill.noCodes")}</p>
+              </div>
+            ))}
+          {claimError && <p className="form-problem" role="alert">{claimError}</p>}
+          <OrderMeta orderId={details.order.id} />
+        </>
+      )}
+
+      <OrderFooter
+        refreshing={info.isFetching}
+        onRefresh={() => void info.refetch()}
+        canDelete={canDelete}
+        requiresConfirm={() => !isSafeOneClick()}
+        paidWarning={paidWarning}
+        fallbackError={t("giftCards.bitrefill.providerError")}
         onDelete={deleteOrder}
       />
     </aside>

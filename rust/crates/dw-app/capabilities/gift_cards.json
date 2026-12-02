@@ -38,6 +38,21 @@
     "allow-ctx-gift-card-details",
     "allow-ctx-gift-card-orders",
     "allow-ctx-gift-card-draft",
-    "allow-ctx-gift-card-broadcast"
+    "allow-ctx-gift-card-broadcast",
+    "allow-bitrefill-gift-card-account",
+    "allow-bitrefill-gift-card-resume",
+    "allow-bitrefill-gift-card-sign-in",
+    "allow-bitrefill-gift-card-cancel-sign-in",
+    "allow-bitrefill-gift-card-sign-out",
+    "allow-bitrefill-gift-card-merchants",
+    "allow-bitrefill-gift-card-logo",
+    "allow-bitrefill-gift-card-merchant",
+    "allow-bitrefill-gift-card-purchase",
+    "allow-bitrefill-gift-card-orders",
+    "allow-bitrefill-gift-card-details",
+    "allow-bitrefill-gift-card-delete-order",
+    "allow-bitrefill-gift-card-open-claim",
+    "allow-bitrefill-gift-card-draft",
+    "allow-bitrefill-gift-card-broadcast"
   ]
 }

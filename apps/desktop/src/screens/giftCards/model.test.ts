@@ -1,7 +1,9 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import {
+  bitrefillPlaceholder,
   chipDollars,
+  chipMoney,
   cleanMerchantName,
   cleanOrderMerchantName,
   combineOrders,
@@ -12,11 +14,14 @@ import {
   findMerchantForOrder,
   forgetSignedOutOrders,
   formatDiscountBps,
-  paymentSent,
+  formatMoney,
+  formatMoneyWithCode,
+  formatPlainAmount,
   fulfillmentProgressPercent,
   merchantMatchKey,
   mergeMerchants,
   parseCents,
+  paymentSent,
   pickOffersForAmount,
   piggyPlaceholder,
   presetAmountsForRange,
@@ -351,5 +356,150 @@ describe("an open gift card order", () => {
     expect(deleteOffered(true, true)).toBe(true);
     expect(deleteOffered(false, false)).toBe(true);
     expect(deleteOffered(false, true)).toBe(true);
+  });
+
+  it("merges Bitrefill merchants, ranks discounted offers ahead of Bitrefill markups, and formats non-USD currencies", () => {
+    const merged = mergeMerchants(
+      [{ id: "ctx-amz", name: "Amazon", values: [], min: 500, max: 50_000, wholeDollarsOnly: false, discountBps: 200, hasLogo: true }],
+      [],
+      [],
+      [
+        { id: "amazon_com-usa", name: "Amazon.com USA", country: "US", currency: "USD", inStock: true },
+        { id: "steam-usa", name: "Steam USA", country: "US", currency: "USD", inStock: true },
+        { id: "amazon_de-germany", name: "Amazon.de Germany", country: "DE", currency: "EUR", inStock: true },
+      ],
+    );
+    const amazonUs = merged.find((m) => m.key === "amazon")!;
+    expect(amazonUs.ctx?.id).toBe("ctx-amz");
+    expect(amazonUs.bitrefill?.id).toBe("amazon_com-usa");
+    expect(amazonUs.minCents).toBeNull();
+    expect(amazonUs.maxCents).toBeNull();
+    expect(merged.find((m) => m.key === "steam")?.bitrefill?.id).toBe("steam-usa");
+    const amazonDe = merged.find((m) => m.currency === "EUR")!;
+    expect(amazonDe.bitrefill?.id).toBe("amazon_de-germany");
+
+    const bitrefillDetails = {
+      id: "amazon_com-usa",
+      name: "Amazon.com USA",
+      country: "US",
+      currency: "USD",
+      inStock: true,
+      supportsDash: true,
+      packages: [{ packageValue: "50", faceMinor: 5000, paymentMinor: 5250 }],
+      minMinor: null,
+      maxMinor: null,
+      stepMinor: null,
+      instructions: null,
+    };
+    // CTX 2% discount beats Bitrefill +5% markup.
+    const both = pickOffersForAmount(5000, amazonUs.ctx, null, null, { ctx: false, piggy: false, bitrefill: false }, bitrefillDetails);
+    expect(both[0].provider).toBe("ctx");
+    expect(both[1].provider).toBe("bitrefill");
+    expect(both[1].discountBps).toBe(-500);
+    expect(both[1].paymentCents).toBe(5250);
+
+    // Bitrefill-only EUR formatting & order combination.
+    expect(formatMoney(2625, "EUR")).toContain("26.25");
+    expect(chipMoney(2500, "EUR")).not.toContain(".00");
+    const orders = combineOrders([], [], [
+      {
+        id: "br-1",
+        merchantId: "amazon_de-germany",
+        merchantName: "Amazon.de Germany",
+        currency: "EUR",
+        faceMinor: 2500,
+        paymentMinor: 2625,
+        status: "complete",
+        invoice: null,
+        txid: "abc",
+        paymentUnknown: false,
+        createdAt: 1000,
+        expiresAt: 0,
+      },
+    ]);
+    expect(orders).toHaveLength(1);
+    expect(orders[0].currency).toBe("EUR");
+    expect(orders[0].cents).toBe(2500);
+    expect(orders[0].paymentCents).toBe(2625);
+
+    const placeholder = bitrefillPlaceholder({
+      id: "br-pending",
+      merchantId: "amazon_de-germany",
+      merchantName: "Amazon.de Germany",
+      currency: "EUR",
+      faceMinor: 2500,
+      paymentMinor: 2625,
+      status: "unpaid",
+      invoice: { address: "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T", duffs: 12_345_678 },
+      txid: null,
+      paymentUnknown: false,
+      createdAt: 1000,
+      expiresAt: 1900,
+    });
+    expect(placeholder.invoiceVerifiable).toBe(false);
+    expect(placeholder.finished).toBe(false);
+    expect(placeholder.cards).toEqual([]);
+  });
+
+  it("handles 0-decimal/3-decimal currencies, rejects negative parseCents, and avoids mangling brand names or prototype keys", () => {
+    expect(formatMoney(100_000, "JPY")).toMatch(/1,000/);
+    expect(formatMoney(100_000, "JPY")).not.toContain(".00");
+    expect(chipMoney(100_000, "JPY")).toMatch(/1,000/);
+    expect(chipMoney(500_000, "JPY")).toMatch(/5,000/);
+    expect(chipMoney(1_000_000, "KRW")).toMatch(/10,000/);
+    expect(formatPlainAmount(100_000, "JPY")).toBe("1000");
+    expect(chipMoney(1_000, "KWD")).not.toContain(".0");
+    expect(chipMoney(100_000, "KWD")).toMatch(/1,000/);
+    expect(formatMoneyWithCode(2500, "CHF").match(/CHF/g)).toHaveLength(1);
+    expect(formatMoneyWithCode(2500, "USD")).toContain("USD");
+
+    expect(parseCents("-50")).toBeNull();
+    expect(parseCents("abc25")).toBeNull();
+    expect(parseCents("$25.50")).toBe(2550);
+    expect(parseCents("€100")).toBe(10_000);
+
+    expect(merchantMatchKey("Constructor")).toBe("constructor");
+    expect(cleanMerchantName("Air Canada")).toBe("Air Canada");
+    expect(cleanMerchantName("Air France")).toBe("Air France");
+    expect(cleanMerchantName("Air New Zealand")).toBe("Air New Zealand");
+    expect(cleanMerchantName("Bank of Ireland")).toBe("Bank of Ireland");
+    expect(cleanMerchantName("Toys R Us")).toBe("Toys R Us");
+    expect(cleanMerchantName("Amazon.de Germany")).toBe("Amazon.de");
+  });
+
+  it("preserves non-Latin merchant names, colliding Bitrefill products, and unquoted paymentCents", () => {
+    const merged = mergeMerchants([], [], [], [
+      { id: "rakuten-japan", name: "楽天ポイント", country: "JP", currency: "JPY", inStock: true },
+      { id: "apple-store-usa", name: "Apple USA", country: "US", currency: "USD", inStock: true },
+      { id: "apple-itunes-usa", name: "Apple US", country: "US", currency: "USD", inStock: true },
+    ]);
+    expect(merged).toHaveLength(3);
+    const rakuten = merged.find((m) => m.bitrefill?.id === "rakuten-japan");
+    expect(rakuten?.name).toBe("楽天ポイント");
+    expect(merchantMatchKey("楽天ポイント")).toBe("楽天ポイント");
+
+    const jpyOffers = pickOffersForAmount(
+      100_000,
+      [],
+      null,
+      null,
+      { ctx: false, piggy: false, bitrefill: false },
+      {
+        id: "amazon_jp-japan",
+        name: "Amazon.co.jp Japan",
+        country: "JP",
+        currency: "JPY",
+        inStock: true,
+        supportsDash: true,
+        packages: [{ packageValue: "1000", faceMinor: 100_000, paymentMinor: null }],
+        minMinor: 100_000,
+        maxMinor: 500_000,
+        stepMinor: 100_000,
+        instructions: null,
+      },
+    );
+    expect(jpyOffers).toHaveLength(1);
+    expect(jpyOffers[0].paymentCents).toBeNull();
+    expect(jpyOffers[0].discountBps).toBeNull();
   });
 });

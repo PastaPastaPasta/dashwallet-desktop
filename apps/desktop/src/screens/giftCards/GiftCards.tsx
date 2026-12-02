@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isAppError } from "../../api/backend";
+import type { BitrefillOrder } from "../../api/generated/BitrefillOrder";
 import type { CtxOrder } from "../../api/generated/CtxOrder";
 import type { GiftOrder } from "../../api/generated/GiftOrder";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
@@ -12,17 +13,18 @@ import { EmptyState, LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
 import { useT } from "../../i18n";
 import { Page } from "../Routes";
-import { CtxAccountPanel, PiggyAccountPanel, signedOutProviders } from "./AccountForms";
+import { BitrefillAccountPanel, CtxAccountPanel, PiggyAccountPanel, signedOutProviders } from "./AccountForms";
 import { MerchantLogo } from "./MerchantLogo";
 import {
-  chipDollars,
+  chipMoney,
   combineOrders,
-  dollars,
   findMerchantForOrder,
   forgetSignedOutOrders,
   formatDiscountBps,
+  formatMoney,
   merchantInitials,
   mergeMerchants,
+  SUPPORTED_COUNTRIES,
   type ProviderId,
   type UnifiedMerchant,
 } from "./model";
@@ -35,9 +37,10 @@ type SortBy = "discount" | "name";
 type ActiveOrder = {
   provider: ProviderId;
   id: string;
-  preview?: { merchantName: string; cents: number | null };
+  preview?: { merchantName: string; cents: number | null; currency?: string };
   initialPiggyOrder?: GiftOrder;
   initialCtxOrder?: CtxOrder;
+  initialBitrefillOrder?: BitrefillOrder;
 };
 
 function problem(error: unknown, fallback: string): string {
@@ -48,9 +51,11 @@ export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; netw
   const t = useT();
   const piggyEnabled = useUi((s) => s.prefs.giftCardsNetworks.includes(network.dirName));
   const ctxEnabled = useUi((s) => s.prefs.ctxGiftCardsNetworks.includes(network.dirName));
+  const bitrefillEnabled = useUi((s) => s.prefs.bitrefillGiftCardsNetworks.includes(network.dirName));
   const piggySupported = piggyEnabled && network.kind === "mainnet";
+  const bitrefillSupported = bitrefillEnabled && network.kind === "mainnet";
 
-  if (!piggySupported && !ctxEnabled) {
+  if (!piggySupported && !ctxEnabled && !bitrefillSupported) {
     return (
       <Page route="explore">
         <p className="placeholder card-l1">{t("giftCards.unavailable")}</p>
@@ -66,6 +71,7 @@ export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; netw
         network={network}
         piggySupported={piggySupported}
         ctxEnabled={ctxEnabled}
+        bitrefillSupported={bitrefillSupported}
       />
     </Page>
   );
@@ -76,16 +82,20 @@ function UnifiedGiftCards({
   network,
   piggySupported,
   ctxEnabled,
+  bitrefillSupported,
 }: {
   wallet: WalletSummary;
   network: NetworkInfo;
   piggySupported: boolean;
   ctxEnabled: boolean;
+  bitrefillSupported: boolean;
 }) {
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
   const { walletId } = wallet;
+
+  const [country, setCountry] = useState("US");
 
   const piggyAccount = useQuery({
     queryKey: ["giftCards", walletId, "account"],
@@ -108,15 +118,24 @@ function UnifiedGiftCards({
     gcTime: 0,
     retry: false,
   });
+  const bitrefillAccount = useQuery({
+    queryKey: ["bitrefillGiftCards", walletId, "account"],
+    queryFn: () => b.bitrefillGiftCardAccount(walletId),
+    enabled: bitrefillSupported,
+    gcTime: 0,
+    retry: false,
+  });
 
   const piggySignedIn = piggySupported && piggyAccount.data?.kind === "signedIn";
   const ctxSignedIn = ctxEnabled && ctxAccount.data?.kind === "signedIn";
+  const bitrefillSignedIn = bitrefillSupported && bitrefillAccount.data?.kind === "signedIn";
   const piggyEmail = piggySignedIn && piggyAccount.data?.kind === "signedIn" ? piggyAccount.data.email : null;
   const ctxEmail = ctxSignedIn && ctxAccount.data?.kind === "signedIn" ? ctxAccount.data.email : null;
 
   // Clear open order details and cached vouchers immediately when a provider signs out or switches accounts.
   const prevPiggyEmail = useRef<string | null>(piggyEmail);
   const prevCtxEmail = useRef<string | null>(ctxEmail);
+  const prevBitrefillSignedIn = useRef<boolean>(bitrefillSignedIn);
   useEffect(() => {
     if (prevPiggyEmail.current !== piggyEmail) {
       prevPiggyEmail.current = piggyEmail;
@@ -131,10 +150,17 @@ function UnifiedGiftCards({
       client.removeQueries({ queryKey: ["ctxGiftCards", walletId, "detail"] });
     }
   }, [ctxEmail, walletId, client]);
+  useEffect(() => {
+    if (prevBitrefillSignedIn.current && !bitrefillSignedIn) {
+      setActiveOrder((cur) => (cur?.provider === "bitrefill" ? null : cur));
+      client.removeQueries({ queryKey: ["bitrefillGiftCards", walletId, "detail"] });
+    }
+    prevBitrefillSignedIn.current = bitrefillSignedIn;
+  }, [bitrefillSignedIn, walletId, client]);
 
-  // Automatically resume saved sessions after app restart unless the user explicitly signed out.
   const piggyAutoTried = useRef(false);
   const ctxAutoTried = useRef(false);
+  const bitrefillAutoTried = useRef(false);
   const [piggyResuming, setPiggyResuming] = useState(false);
 
   useEffect(() => {
@@ -171,10 +197,27 @@ function UnifiedGiftCards({
       });
   }, [ctxEnabled, ctxAccount.data?.kind, walletId, b, client]);
 
+  useEffect(() => {
+    if (!bitrefillSupported || bitrefillAccount.data?.kind !== "canSignIn") return;
+    if (bitrefillAutoTried.current || signedOutProviders.has(`${walletId}:bitrefill`)) return;
+    bitrefillAutoTried.current = true;
+    void b
+      .bitrefillGiftCardResume(walletId)
+      .then((next) => {
+        client.setQueryData(["bitrefillGiftCards", walletId, "account"], next);
+        void client.invalidateQueries({ queryKey: ["bitrefillGiftCards", walletId] });
+      })
+      .catch(() => {
+        // Leave Bitrefill in guest/canSignIn state.
+      });
+  }, [bitrefillSupported, bitrefillAccount.data?.kind, walletId, b, client]);
+
+  const isUs = country === "US";
+
   const ctxMerchants = useQuery({
     queryKey: ["ctxGiftCards", network.dirName, "merchants"],
     queryFn: () => b.ctxGiftCardMerchants(),
-    enabled: ctxEnabled,
+    enabled: ctxEnabled && isUs,
     staleTime: 5 * 60_000,
     retry: false,
   });
@@ -182,7 +225,7 @@ function UnifiedGiftCards({
   const piggyBrands = useQuery({
     queryKey: ["giftCards", walletId, "brands"],
     queryFn: () => b.giftCardBrands(walletId),
-    enabled: piggySignedIn,
+    enabled: piggySignedIn && isUs,
     staleTime: 5 * 60_000,
     retry: false,
   });
@@ -190,7 +233,15 @@ function UnifiedGiftCards({
   const piggyCatalog = useQuery({
     queryKey: ["giftCards", walletId, "catalog"],
     queryFn: () => b.giftCardCatalog(walletId),
-    enabled: piggySignedIn,
+    enabled: piggySignedIn && isUs,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
+  const bitrefillMerchants = useQuery({
+    queryKey: ["bitrefillGiftCards", network.dirName, walletId, "merchants", country],
+    queryFn: () => b.bitrefillGiftCardMerchants(walletId, country),
+    enabled: bitrefillSupported,
     staleTime: 5 * 60_000,
     retry: false,
   });
@@ -211,6 +262,14 @@ function UnifiedGiftCards({
     retry: false,
   });
 
+  const bitrefillOrders = useQuery({
+    queryKey: ["bitrefillGiftCards", walletId, "orders"],
+    queryFn: () => b.bitrefillGiftCardOrders(walletId),
+    enabled: bitrefillSupported,
+    gcTime: 0,
+    retry: false,
+  });
+
   const [tab, setTab] = useState<Tab>("shop");
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<SortBy>("discount");
@@ -219,14 +278,13 @@ function UnifiedGiftCards({
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [activeOrder, setActiveOrder] = useState<ActiveOrder | null>(null);
 
-  // When PiggyCards-only mode signs out (returning to the standalone login screen), reset drawer state.
   useEffect(() => {
-    if (piggySupported && !ctxEnabled && !piggySignedIn) {
+    if (piggySupported && !ctxEnabled && !bitrefillSupported && !piggySignedIn) {
       setShowAccounts(false);
       setSelectedKey(null);
       setActiveOrder(null);
     }
-  }, [piggySupported, ctxEnabled, piggySignedIn]);
+  }, [piggySupported, ctxEnabled, bitrefillSupported, piggySignedIn]);
 
   useEffect(() => {
     const signedIn = { piggy: piggySignedIn, ctx: ctxSignedIn };
@@ -238,11 +296,21 @@ function UnifiedGiftCards({
   const allMerchants = useMemo(
     () =>
       mergeMerchants(
-        ctxEnabled ? (ctxMerchants.data ?? []) : [],
-        piggySignedIn ? (piggyBrands.data ?? []) : [],
-        piggySignedIn ? (piggyCatalog.data ?? []) : [],
+        ctxEnabled && isUs ? (ctxMerchants.data ?? []) : [],
+        piggySignedIn && isUs ? (piggyBrands.data ?? []) : [],
+        piggySignedIn && isUs ? (piggyCatalog.data ?? []) : [],
+        bitrefillSupported ? (bitrefillMerchants.data ?? []) : [],
       ),
-    [ctxEnabled, ctxMerchants.data, piggySignedIn, piggyBrands.data, piggyCatalog.data],
+    [
+      ctxEnabled,
+      isUs,
+      ctxMerchants.data,
+      piggySignedIn,
+      piggyBrands.data,
+      piggyCatalog.data,
+      bitrefillSupported,
+      bitrefillMerchants.data,
+    ],
   );
 
   const visibleMerchants = useMemo(() => {
@@ -274,12 +342,13 @@ function UnifiedGiftCards({
       combineOrders(
         piggySignedIn ? (piggyOrders.data ?? []) : [],
         ctxSignedIn ? (ctxOrders.data ?? []) : [],
+        bitrefillSupported ? (bitrefillOrders.data ?? []) : [],
       ),
-    [piggySignedIn, piggyOrders.data, ctxSignedIn, ctxOrders.data],
+    [piggySignedIn, piggyOrders.data, ctxSignedIn, ctxOrders.data, bitrefillSupported, bitrefillOrders.data],
   );
 
   // PiggyCards-only mode before sign-in: show account setup/sign-in directly.
-  if (piggySupported && !ctxEnabled && !piggySignedIn) {
+  if (piggySupported && !ctxEnabled && !bitrefillSupported && !piggySignedIn) {
     if (piggyAccount.isPending || piggyResuming) {
       return <LoadingState testId="gift-account-loading" text={t("giftCards.checkingAccount")} />;
     }
@@ -302,22 +371,26 @@ function UnifiedGiftCards({
 
   const catalogLoading =
     allMerchants.length === 0 &&
-    ((ctxEnabled && ctxMerchants.isPending) || (piggySignedIn && piggyBrands.isPending));
+    ((ctxEnabled && isUs && ctxMerchants.isPending)
+      || (piggySignedIn && isUs && piggyBrands.isPending)
+      || (bitrefillSupported && bitrefillMerchants.isPending));
   const catalogError =
     allMerchants.length === 0
-      ? (ctxEnabled && ctxMerchants.isError ? problem(ctxMerchants.error, t("giftCards.ctx.providerError")) : null) ??
-        (piggySignedIn && piggyBrands.isError ? problem(piggyBrands.error, t("giftCards.providerError")) : null)
+      ? (ctxEnabled && isUs && ctxMerchants.isError ? problem(ctxMerchants.error, t("giftCards.ctx.providerError")) : null) ??
+        (piggySignedIn && isUs && piggyBrands.isError ? problem(piggyBrands.error, t("giftCards.providerError")) : null) ??
+        (bitrefillSupported && bitrefillMerchants.isError ? problem(bitrefillMerchants.error, t("giftCards.bitrefill.providerError")) : null)
       : null;
 
   const visibleOrder =
     activeOrder &&
     ((activeOrder.provider === "piggy" && piggySignedIn) ||
-      (activeOrder.provider === "ctx" && ctxSignedIn))
+      (activeOrder.provider === "ctx" && ctxSignedIn) ||
+      (activeOrder.provider === "bitrefill" && bitrefillSupported))
       ? activeOrder
       : null;
 
   const hasDetail = visibleOrder !== null || (tab === "shop" && selectedMerchant !== null);
-  const anySignedIn = piggySignedIn || ctxSignedIn;
+  const anySignedIn = piggySignedIn || ctxSignedIn || bitrefillSignedIn;
 
   return (
     <div className="gift-layout" data-testid="gift-cards">
@@ -372,6 +445,25 @@ function UnifiedGiftCards({
         )}
 
         <div className="gift-toolbar-controls">
+          {tab === "shop" && bitrefillSupported && (
+            <select
+              aria-label={t("giftCards.countryLabel")}
+              className="gift-country-select"
+              value={country}
+              data-testid="gift-country-select"
+              onChange={(e) => {
+                setCountry(e.target.value);
+                setSelectedKey(null);
+              }}
+            >
+              {SUPPORTED_COUNTRIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.name} ({c.currency})
+                </option>
+              ))}
+            </select>
+          )}
+
           {tab === "shop" && (
             <div className="segmented" role="group" aria-label={t("giftCards.sortBestDiscount")} data-testid="gift-sort">
               <button
@@ -438,11 +530,20 @@ function UnifiedGiftCards({
                 <p className="form-problem" role="alert">{problem(ctxAccount.error, t("giftCards.ctx.providerError"))}</p>
               </div>
             )}
+            {bitrefillSupported && bitrefillAccount.data && (
+              <BitrefillAccountPanel walletId={walletId} status={bitrefillAccount.data} />
+            )}
+            {bitrefillSupported && bitrefillAccount.isError && (
+              <div className="card-l1 gift-panel">
+                <h3>{t("giftCards.bitrefillName")}</h3>
+                <p className="form-problem" role="alert">{problem(bitrefillAccount.error, t("giftCards.bitrefill.providerError"))}</p>
+              </div>
+            )}
           </div>
         </Sheet>
       )}
 
-      {piggySupported && ctxEnabled && !piggySignedIn && !piggyResuming && !showAccounts && tab === "shop" && (
+      {piggySupported && (ctxEnabled || bitrefillSupported) && isUs && !piggySignedIn && !piggyResuming && !showAccounts && tab === "shop" && (
         <div className="gift-banner" data-testid="gift-piggy-banner">
           <p>{t("giftCards.piggySignInBanner")}</p>
           <DashButton variant="tintedBlue" size="small" onClick={() => setShowAccounts(true)}>
@@ -466,8 +567,9 @@ function UnifiedGiftCards({
                       variant="tintedBlue"
                       size="small"
                       onClick={() => {
-                        if (ctxEnabled) void ctxMerchants.refetch();
-                        if (piggySignedIn) void piggyBrands.refetch();
+                        if (ctxEnabled && isUs) void ctxMerchants.refetch();
+                        if (piggySignedIn && isUs) void piggyBrands.refetch();
+                        if (bitrefillSupported) void bitrefillMerchants.refetch();
                       }}
                     >
                       {t("giftCards.retry")}
@@ -493,9 +595,11 @@ function UnifiedGiftCards({
                       const rangeLabel =
                         m.minCents !== null && m.maxCents !== null
                           ? m.minCents === m.maxCents
-                            ? chipDollars(m.minCents)
-                            : `${chipDollars(m.minCents)}–${chipDollars(m.maxCents)}`
-                          : null;
+                            ? chipMoney(m.minCents, m.currency)
+                            : `${chipMoney(m.minCents, m.currency)}–${chipMoney(m.maxCents, m.currency)}`
+                          : m.currency !== "USD"
+                            ? m.currency
+                            : null;
                       return (
                         <li key={m.key}>
                           <button
@@ -539,10 +643,13 @@ function UnifiedGiftCards({
           ) : (
             (() => {
               const ordersLoading =
-                (piggySignedIn && piggyOrders.isPending) || (ctxSignedIn && ctxOrders.isPending);
+                (piggySignedIn && piggyOrders.isPending)
+                || (ctxSignedIn && ctxOrders.isPending)
+                || (bitrefillSupported && bitrefillOrders.isPending);
               const ordersError =
                 (piggySignedIn && piggyOrders.isError ? problem(piggyOrders.error, t("giftCards.providerError")) : null) ??
-                (ctxSignedIn && ctxOrders.isError ? problem(ctxOrders.error, t("giftCards.ctx.providerError")) : null);
+                (ctxSignedIn && ctxOrders.isError ? problem(ctxOrders.error, t("giftCards.ctx.providerError")) : null) ??
+                (bitrefillSupported && bitrefillOrders.isError ? problem(bitrefillOrders.error, t("giftCards.bitrefill.providerError")) : null);
               return (
                 <>
                   {ordersLoading && allOrders.length === 0 && (
@@ -573,7 +680,7 @@ function UnifiedGiftCards({
                                 setActiveOrder({
                                   provider: order.provider,
                                   id: order.id,
-                                  preview: { merchantName: order.merchantName, cents: order.cents },
+                                  preview: { merchantName: order.merchantName, cents: order.cents, currency: order.currency },
                                 })
                               }
                             >
@@ -604,7 +711,21 @@ function UnifiedGiftCards({
                               <span className="gift-order-row-end">
                                 {order.cents !== null && (
                                   <span className="gift-order-row-amount">
-                                    ${dollars(order.cents)} <span className="gift-order-row-currency">USD</span>
+                                    {(() => {
+                                      const formatted = formatMoney(order.cents, order.currency);
+                                      const showCode = !formatted.toUpperCase().includes(order.currency.toUpperCase());
+                                      return (
+                                        <>
+                                          {formatted}
+                                          {showCode && (
+                                            <>
+                                              {" "}
+                                              <span className="gift-order-row-currency">{order.currency}</span>
+                                            </>
+                                          )}
+                                        </>
+                                      );
+                                    })()}
                                   </span>
                                 )}
                                 <span className="gift-order-row-chevron" aria-hidden="true">›</span>
@@ -630,6 +751,7 @@ function UnifiedGiftCards({
             preview={visibleOrder.preview}
             initialPiggyOrder={visibleOrder.initialPiggyOrder}
             initialCtxOrder={visibleOrder.initialCtxOrder}
+            initialBitrefillOrder={visibleOrder.initialBitrefillOrder}
             network={network}
             merchants={allMerchants}
             piggySignedIn={piggySignedIn}
@@ -651,12 +773,17 @@ function UnifiedGiftCards({
             ctxAccount={ctxAccount.data ?? null}
             piggyAccount={piggyAccount.data ?? null}
             piggyStored={piggyStored.data ?? []}
+            bitrefillAccount={bitrefillAccount.data ?? null}
             onClose={() => setSelectedKey(null)}
             onOrderCreated={(created) => {
               setActiveOrder(created);
-              void client.invalidateQueries({
-                queryKey: [created.provider === "ctx" ? "ctxGiftCards" : "giftCards", walletId, "orders"],
-              });
+              const root =
+                created.provider === "ctx"
+                  ? "ctxGiftCards"
+                  : created.provider === "bitrefill"
+                    ? "bitrefillGiftCards"
+                    : "giftCards";
+              void client.invalidateQueries({ queryKey: [root, walletId, "orders"] });
             }}
           />
         ) : null}
