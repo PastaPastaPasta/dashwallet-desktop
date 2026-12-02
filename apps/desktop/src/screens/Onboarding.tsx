@@ -3,7 +3,7 @@
 // this renders them. The restore text is the only secret held here, in the textarea's state,
 // until the flow ends.
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { errorMessage } from "../api/backend";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import { useBackend, useRestored, useWallets } from "../api/queries";
@@ -17,7 +17,7 @@ import { Bip39Field, CaptureUnavailableNotice, noCopy, PhraseGrid, PhraseInput, 
 import { useModel } from "../onboarding/model";
 import { OnboardingModel, type OnboardingStep } from "../onboarding/onboarding";
 import { useT } from "../i18n";
-import { PassphraseText } from "../onboarding/passphrase";
+import { bip39PassphraseProblem, PassphraseText } from "../onboarding/passphrase";
 import { RecoveryText } from "../onboarding/recovery";
 import { chooseFilePath, fileErrorText } from "../app/files";
 import type { WalletFileInfo } from "../api/generated/WalletFileInfo";
@@ -541,6 +541,7 @@ function ChoosePassphrase({ model }: { model: OnboardingModel }) {
 function ShowPhrase({ model }: { model: OnboardingModel }) {
   const t = useT();
   const [written, setWritten] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
   return (
     <>
       <Title>{t("onboarding.showPhrase.title")}</Title>
@@ -549,6 +550,7 @@ function ShowPhrase({ model }: { model: OnboardingModel }) {
         {RecoveryText.warning}
       </p>
       <PhraseGrid words={model.phraseWords} testId="onboarding-phrase-words" />
+      {model.flow === "create" && <CreateBip39Passphrase model={model} onUnsaved={setUnsaved} />}
       <label className="check-row">
         <input type="checkbox" data-testid="onboarding-written-down" checked={written} onChange={(e) => setWritten(e.target.checked)} />
         {t("onboarding.showPhrase.writtenDown")}
@@ -557,13 +559,104 @@ function ShowPhrase({ model }: { model: OnboardingModel }) {
         variant="filledBlue"
         size="large"
         fill
-        disabled={!written}
+        disabled={!written || unsaved}
         data-testid="onboarding-phrase-continue"
         onClick={() => model.confirmWrittenDown()}
       >
         {t("onboarding.continue")}
       </DashButton>
+      {unsaved && (
+        <p className="onboarding-note" data-testid="create-bip39-unsaved">
+          {t("onboarding.createPassphrase.unsaved")}
+        </p>
+      )}
     </>
+  );
+}
+
+export function CreateBip39Passphrase({ model, onUnsaved }: { model: OnboardingModel; onUnsaved: (unsaved: boolean) => void }) {
+  const t = useT();
+  const id = useId();
+  const [text, setText] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const added = model.bip39Passphrase !== "";
+  const edit = (next: { text?: string; confirmation?: string }) => {
+    const nextText = next.text ?? text;
+    const nextConfirmation = next.confirmation ?? confirmation;
+    setText(nextText);
+    setConfirmation(nextConfirmation);
+    setError(null);
+    onUnsaved(nextText !== "" || nextConfirmation !== "");
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const problem = bip39PassphraseProblem(text, confirmation, acknowledged);
+    if (problem) return setError(problem);
+    model.setBip39Passphrase(text);
+    edit({ text: "", confirmation: "" });
+  };
+  const warning = (
+    <p className="onboarding-warning" role="note" data-testid="create-bip39-warning">
+      {t("onboarding.createPassphrase.warning")}
+    </p>
+  );
+  if (added)
+    return (
+      <div className="onboarding-advanced" data-testid="create-bip39-passphrase">
+        {warning}
+        <p className="form-ok" role="status" data-testid="create-bip39-added">
+          {t("onboarding.createPassphrase.added")}
+        </p>
+        <DashButton
+          variant="plainBlue"
+          data-testid="create-bip39-remove"
+          onClick={() => {
+            setAcknowledged(false);
+            model.setBip39Passphrase("");
+          }}
+        >
+          {t("onboarding.createPassphrase.remove")}
+        </DashButton>
+      </div>
+    );
+  return (
+    <details className="onboarding-advanced" data-testid="create-bip39-passphrase">
+      <summary>{t("onboarding.createPassphrase.title")}</summary>
+      <p className="onboarding-note">{t("onboarding.createPassphrase.text")}</p>
+      {warning}
+      <form className="secret-form" onSubmit={submit}>
+        <div className="form-field">
+          <label htmlFor={`${id}-new`}>{t("components.phrase.bip39")}</label>
+          <input id={`${id}-new`} type="password" autoComplete="off" data-testid="create-bip39-new" value={text} onChange={(e) => edit({ text: e.target.value })} />
+        </div>
+        <div className="form-field">
+          <label htmlFor={`${id}-repeat`}>{t("components.passphrase.repeat")}</label>
+          <input id={`${id}-repeat`} type="password" autoComplete="off" data-testid="create-bip39-repeat" value={confirmation} onChange={(e) => edit({ confirmation: e.target.value })} />
+        </div>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            data-testid="create-bip39-acknowledge"
+            checked={acknowledged}
+            onChange={(e) => {
+              setAcknowledged(e.target.checked);
+              setError(null);
+            }}
+          />
+          {t("onboarding.createPassphrase.acknowledgement")}
+        </label>
+        {error && (
+          <p className="form-problem" role="alert" data-testid="create-bip39-error">
+            {error}
+          </p>
+        )}
+        <DashButton type="submit" variant="tintedBlue" fill data-testid="create-bip39-submit" disabled={!text}>
+          {t("onboarding.createPassphrase.submit")}
+        </DashButton>
+      </form>
+    </details>
   );
 }
 
