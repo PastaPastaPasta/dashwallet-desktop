@@ -185,6 +185,20 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
           {t("giftCards.ctxEnable")}
         </label>
         <Hint>{t("giftCards.ctxSettingHint")}</Hint>
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            data-testid="settings-gift-cards-bitrefill"
+            checked={prefs.bitrefillGiftCardsNetworks.includes(network.dirName)}
+            onChange={(e) => void save({
+              bitrefillGiftCardsNetworks: e.target.checked
+                ? [...prefs.bitrefillGiftCardsNetworks, network.dirName]
+                : prefs.bitrefillGiftCardsNetworks.filter((name) => name !== network.dirName),
+            })}
+          />
+          {t("giftCards.bitrefillEnable")}
+        </label>
+        <Hint>{t("giftCards.bitrefillSettingHint")}</Hint>
       </SettingsCard>
       <WalletCard />
       <DustCard />

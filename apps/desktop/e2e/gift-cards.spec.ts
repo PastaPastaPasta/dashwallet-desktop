@@ -3,6 +3,7 @@ import { fixtureUrl, THEMES, type Theme } from "./helpers";
 
 const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental gift cards" });
 const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental CTX gift cards" });
+const bitrefillToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental Bitrefill gift cards" });
 
 async function signIn(page: Page, theme: Theme) {
   await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
@@ -43,7 +44,7 @@ for (const theme of THEMES) {
     await expect(books.locator("img")).toHaveCount(0);
     const calls = await page.evaluate(() => window.__dwFixture!.calls);
     expect(calls.filter((c) => c === "gift_card_logo")).toHaveLength(2);
-    const noStock = page.getByText("This merchant has no US gift cards in stock.");
+    const noStock = page.getByText("This merchant has no gift cards in stock right now.");
     await groceries.click();
     await expect(page.getByTestId("gift-fixed-chips").locator("button")).toHaveText(["$25", "$50", "$100"]);
     await expect(noStock).toHaveCount(0);
@@ -199,7 +200,7 @@ for (const network of ["testnet", "regtest"]) {
     await expect(piggyToggle(page)).not.toBeChecked();
     await piggyToggle(page).check();
     await page.getByTestId("sidebar-explore").click();
-    await expect(page.getByText("PiggyCards gift card purchases are available on mainnet.")).toBeVisible();
+    await expect(page.getByText("Gift card purchases are available on mainnet.")).toBeVisible();
     expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("gift_card_account");
     await page.getByTestId("sidebar-settings").click();
     await piggyToggle(page).uncheck();
@@ -361,4 +362,99 @@ test("signing out of a provider hides an open completed voucher immediately", as
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Redeem at link-only.fixture.invalid" })).toHaveCount(0);
+});
+
+test("Bitrefill multi-country guest checkout works in EUR and shows provider fee and instructions", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await expect(page.getByTestId("sidebar-home")).toBeVisible();
+  await page.getByTestId("sidebar-settings").click();
+  await bitrefillToggle(page).check({ timeout: 3000 });
+  await page.getByTestId("sidebar-explore").click();
+
+  // US Bitrefill catalog loads immediately without login.
+  await expect(page.getByTestId("gift-country-select")).toHaveValue("US");
+  await expect(page.getByTestId("gift-merchant-steam")).toBeVisible();
+
+  // Switch to Germany (EUR) — shows EUR catalog.
+  await page.getByTestId("gift-country-select").selectOption("DE");
+  await expect(page.getByTestId("gift-merchant-amazon de")).toBeVisible();
+  await page.getByTestId("gift-merchant-amazon de").click();
+
+  // Select €25 — shows €26.25 total (+5% provider fee) and guest receipt email field.
+  await page.getByTestId("gift-amount-2500").click();
+  await expect(page.getByTestId("gift-fee-row")).toContainText("+5%");
+  await expect(page.getByTestId("gift-summary")).toContainText("26.25");
+  await expect(page.getByTestId("gift-summary")).toContainText("EUR");
+  await expect(page.getByTestId("gift-quote-submit")).toBeDisabled();
+
+  await page.getByTestId("bitrefill-guest-email-input").fill("guest@example.invalid");
+  await expect(page.getByTestId("gift-quote-submit")).toBeEnabled();
+  await page.getByTestId("gift-quote-submit").click();
+
+  // Standard Dash confirmation & fulfillment.
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(page.getByTestId("pay-confirm")).toBeVisible();
+  await send(page);
+  await expect(page.getByTestId("pay-result-sent")).toHaveCount(0);
+  await expect(page.getByText("FIXTURE-BITREFILL-CODE")).toBeVisible();
+  await expect(page.getByText("4321", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("gift-instructions")).toContainText("amazon.de/einloesen");
+
+  // Unified My gift cards tab displays the EUR order cleanly.
+  await page.getByTestId("gift-tab-orders").click();
+  await expect(page.getByTestId("gift-order-br-order-1")).toContainText("EUR");
+});
+
+test("Bitrefill OAuth sign-in removes guest email prompt and merges with CTX in US", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "dark", "&network=mainnet"));
+  await page.getByTestId("sidebar-settings").click();
+  await ctxToggle(page).check({ timeout: 3000 });
+  await bitrefillToggle(page).check({ timeout: 3000 });
+  await page.getByTestId("sidebar-explore").click();
+
+  // Fixture Groceries merges CTX + Bitrefill without duplication and picks CTX's 5% discount,
+  // while still letting a signed-out user switch to Bitrefill guest checkout.
+  await expect(page.getByTestId("gift-merchant-fixture groceries")).toHaveCount(1);
+  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-mode-fixed").click();
+  await page.getByTestId("gift-amount-5000").click();
+  await expect(page.getByTestId("gift-provider-note")).toHaveAttribute("data-provider", "ctx");
+  await expect(page.getByTestId("gift-switch-bitrefill-guest")).toBeVisible();
+  await page.getByTestId("gift-switch-bitrefill-guest").click();
+  await expect(page.getByTestId("bitrefill-guest-email")).toBeVisible();
+  await expect(page.getByTestId("gift-switch-best-offer")).toBeVisible();
+  await page.getByTestId("gift-switch-best-offer").click();
+  await expect(page.getByTestId("gift-provider-note")).toHaveAttribute("data-provider", "ctx");
+
+  // Switching to Japan preserves non-Latin merchants, formats ¥1,000 chips accurately, and avoids fake fee-free totals.
+  await page.getByTestId("gift-country-select").selectOption("JP");
+  await expect(page.getByTestId("gift-merchant-楽天ポイント")).toBeVisible();
+  await page.getByTestId("gift-merchant-amazon co jp").click();
+  await expect(page.getByTestId("gift-amount-100000")).toContainText("1,000");
+  await page.getByTestId("gift-amount-100000").click();
+  await expect(page.getByTestId("gift-estimate-unavailable")).toBeVisible();
+  await page.getByTestId("gift-country-select").selectOption("US");
+
+  // Sign in with Bitrefill in one click directly from the purchase pane — guest email prompt disappears immediately.
+  await page.getByTestId("gift-merchant-steam").click();
+  await page.getByTestId("gift-mode-fixed").click();
+  await page.getByTestId("gift-amount-2000").click();
+  await expect(page.getByTestId("bitrefill-guest-email")).toBeVisible();
+  await page.getByTestId("bitrefill-inline-signin").click();
+  await expect(page.getByTestId("bitrefill-guest-email")).toHaveCount(0);
+  await expect(page.getByTestId("gift-quote-submit")).toBeEnabled();
+
+  // Once signed in to Bitrefill, a merged merchant's alternate button labels it as an account purchase (not guest).
+  await page.getByTestId("gift-merchant-fixture groceries").click();
+  await page.getByTestId("gift-mode-fixed").click();
+  await page.getByTestId("gift-amount-5000").click();
+  await expect(page.getByTestId("gift-switch-bitrefill-guest")).toContainText("Or buy with Bitrefill ($52.50 USD)");
+  await expect(page.getByTestId("gift-switch-bitrefill-guest")).not.toContainText("guest");
+  await page.getByTestId("gift-switch-bitrefill-guest").click();
+  await expect(page.getByTestId("bitrefill-guest-email")).toHaveCount(0);
+  await expect(page.getByTestId("gift-quote-submit")).toBeEnabled();
+
+  // Accounts modal also reflects the signed-in Bitrefill state.
+  await page.getByTestId("gift-accounts-toggle").click();
+  await expect(page.getByTestId("bitrefill-sign-out")).toBeVisible();
 });

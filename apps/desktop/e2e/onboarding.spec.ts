@@ -44,6 +44,45 @@ async function choosePassphrase(page: Page, passphrase: string, repeat = passphr
   await page.getByTestId("onboarding-passphrase-submit").click();
 }
 
+for (const theme of THEMES)
+  test(`create: the optional BIP39 passphrase is acknowledged, typed twice and never shown back (${theme})`, async ({ page }) => {
+    const errors = await open(page, "no-wallet", theme);
+    await page.getByTestId("onboarding-create").click();
+    await choosePassphrase(page, "Fixture pass 42!");
+    await expect(page.getByTestId("onboarding-showPhrase")).toBeVisible();
+    await page.getByTestId("create-bip39-passphrase").locator("summary").click();
+    await expect(page.getByTestId("create-bip39-warning")).toContainText("you lose your funds");
+    await axe(page);
+
+    await page.getByTestId("create-bip39-new").fill("Fixture 25th word");
+    await page.getByTestId("create-bip39-repeat").fill("Fixture 25th Word");
+    await page.getByTestId("onboarding-written-down").check();
+    await expect(page.getByTestId("onboarding-phrase-continue")).toBeDisabled();
+    await expect(page.getByTestId("create-bip39-unsaved")).toBeVisible();
+    await page.getByTestId("create-bip39-new").fill("");
+    await page.getByTestId("create-bip39-repeat").fill("");
+    await expect(page.getByTestId("onboarding-phrase-continue")).toBeEnabled();
+    await page.getByTestId("create-bip39-new").fill("Fixture 25th word");
+    await page.getByTestId("create-bip39-repeat").fill("Fixture 25th Word");
+    await page.getByTestId("create-bip39-submit").click();
+    await expect(page.getByTestId("create-bip39-error")).toHaveText("Confirm that you understand the warning.");
+    await page.getByTestId("create-bip39-acknowledge").check();
+    await page.getByTestId("create-bip39-submit").click();
+    await expect(page.getByTestId("create-bip39-error")).toHaveText("The supplied passphrases do not match.");
+    await page.getByTestId("create-bip39-repeat").fill("Fixture 25th word");
+    await page.getByTestId("create-bip39-submit").click();
+
+    await expect(page.getByTestId("create-bip39-added")).toBeVisible();
+    await expect(page.getByTestId("create-bip39-new")).toHaveCount(0);
+    await expect(page.getByTestId("onboarding")).not.toContainText("Fixture 25th word");
+    await axe(page);
+    await page.getByTestId("onboarding-phrase-continue").click();
+    await verify(page, CREATED_12);
+    await expect(page.getByTestId("onboarding-done")).toBeVisible();
+    expect(await calls(page)).toEqual(expect.arrayContaining(["create_vault", "import_wallet"]));
+    expect(errors).toEqual([]);
+  });
+
 test("create: passphrase first, the phrase, verify with a wrong word, then the wallet (IOS-002/004/010)", async ({ page }) => {
   const errors = await open(page, "no-wallet");
   await expect(page.getByTestId("onboarding-welcome")).toBeVisible();

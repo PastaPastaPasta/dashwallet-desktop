@@ -169,7 +169,11 @@ function WalletChrome({
   const { network } = launch;
   const unitName = useDisplay(network).name;
   const route = useUi((s) => s.route);
-  const explore = useUi((s) => s.prefs.giftCardsNetworks.includes(network.dirName) || s.prefs.ctxGiftCardsNetworks.includes(network.dirName));
+  const explore = useUi((s) =>
+    s.prefs.giftCardsNetworks.includes(network.dirName)
+    || s.prefs.ctxGiftCardsNetworks.includes(network.dirName)
+    || s.prefs.bitrefillGiftCardsNetworks.includes(network.dirName),
+  );
   const detail = useUi((s) => s.detail);
   const lock = useLockStatus();
   const sync = useSyncStatus();
