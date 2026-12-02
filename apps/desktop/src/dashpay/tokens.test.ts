@@ -69,10 +69,10 @@ describe("balanceText", () => {
     expect(balanceText(row(null), false, "•••")).toBe("Not checked");
   });
 
-  it("names an unreadable token and says Platform has none, in Discreet Mode too", () => {
+  it("names an unreadable token and says it can't be read, in Discreet Mode too", () => {
     expect(rowName(unreadable())).toBe("Unknown token");
-    expect(balanceText(unreadable(), false, "•••")).toBe("Not found");
-    expect(balanceText(unreadable(), true, "•••")).toBe("Not found");
+    expect(balanceText(unreadable(), false, "•••")).toBe("Can't read");
+    expect(balanceText(unreadable(), true, "•••")).toBe("Can't read");
   });
 });
 

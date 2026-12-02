@@ -55,10 +55,10 @@ export function rowName(row: TokenBalance): string {
   return row.token ? tokenName(row.token) : t("tokens.unknownToken");
 }
 
-/** A balance as shown: "Not found" for an unreadable token, masked in Discreet Mode, "Not checked"
+/** A balance as shown: "Can't read" for an unreadable token, masked in Discreet Mode, "Not checked"
  * without a proved answer. */
 export function balanceText(row: TokenBalance, discreet: boolean, masked: string): string {
-  if (row.token === null) return t("tokens.notFound");
+  if (row.token === null) return t("tokens.unreadable");
   if (discreet) return masked;
   if (row.balance === null) return t("tokens.unknownBalance");
   return formatTokenAmount(row.balance, row.token.decimals);

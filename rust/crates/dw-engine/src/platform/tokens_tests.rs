@@ -18,8 +18,8 @@ use dpp::tokens::calculate_token_id;
 use super::errors::PlatformError;
 use super::registration_flow::b58;
 use super::tokens::{
-    ADDED_PREFIX, MAX_TOKEN_TRANSFERS, TokenDirection, TokenSource, balances, history, resolve,
-    watch_list,
+    ADDED_PREFIX, MAX_TOKEN_TRANSFERS, TokenDirection, TokenSource, balances, cap_refused, history,
+    resolve, watch_list,
 };
 use super::tokens_net::{RawTransfer, TokenConfig, TokenNet, config_of};
 
@@ -384,4 +384,11 @@ fn config_of_prefers_english_then_any_name_then_none() {
 
     let bare = config_of(&localized(&[], 16, false));
     assert_eq!((bare.singular.as_str(), bare.decimals), ("", 16));
+}
+
+#[test]
+fn the_cap_refusal_keeps_the_words_the_add_sheet_looks_for() {
+    let refused = cap_refused();
+    assert_eq!(refused.code(), "invalid_argument");
+    assert!(refused.to_string().contains("at most 50"), "{refused}");
 }

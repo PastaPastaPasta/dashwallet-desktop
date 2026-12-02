@@ -1131,6 +1131,13 @@ for (const theme of THEMES) {
     await page.mouse.move(0, 0);
     await shoot(page, "profile-token-sheet-no-history", theme);
   });
+  test(`visual profile-token-sheet-unreadable ${theme}`, async ({ page }) => {
+    await openProfile(page, "dashpay-tokens-unreadable", theme);
+    await page.getByTestId("tokens-row").last().click();
+    await page.getByTestId("token-unreadable").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-token-sheet-unreadable", theme);
+  });
   test(`visual profile-token-add ${theme}`, async ({ page }) => {
     await openProfile(page, "dashpay-tokens", theme);
     await page.getByTestId("tokens-add").click();

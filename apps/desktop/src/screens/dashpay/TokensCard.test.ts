@@ -71,7 +71,7 @@ describe("Tokens card", () => {
     );
     expect(html.match(/data-testid="tokens-row"/g)).toHaveLength(4);
     expect(html).toMatch(/data-token="X" data-unreadable="true"[^>]*><span class="tokens-row-name"><bdi>Unknown token<\/bdi>/);
-    expect(html).toContain("Not found");
+    expect(html).toContain("Can&#x27;t read");
     expect(html).toMatch(/12,500|12\.500|12 500/);
     expect(html).toMatch(/42[.,]5/);
     expect(html.match(/identity-badge">Added</g)).toHaveLength(2);

@@ -128,6 +128,14 @@ fn parse_token(token: &str) -> Result<Identifier, PlatformError> {
     })
 }
 
+/// The refusal of a token past [`MAX_ADDED_TOKENS`]; the add sheet knows
+/// it by "at most" in its text (`tokens_tests.rs` pins it).
+pub(crate) fn cap_refused() -> PlatformError {
+    PlatformError::InvalidArgument {
+        detail: format!("at most {MAX_ADDED_TOKENS} tokens may be added"),
+    }
+}
+
 fn no_token() -> PlatformError {
     PlatformError::InvalidArgument {
         detail: "Platform has no token with this id".into(),
@@ -359,9 +367,7 @@ impl DashPay {
                     .filter(|(_, s)| *s == TokenSource::Added)
                     .count();
                 if listed.is_none() && added >= MAX_ADDED_TOKENS {
-                    return Err(PlatformError::InvalidArgument {
-                        detail: format!("at most {MAX_ADDED_TOKENS} tokens may be added"),
-                    });
+                    return Err(cap_refused());
                 }
                 let source = listed.unwrap_or(TokenSource::Added);
                 let info = resolve(&SdkTokens(manager.sdk_arc()), token, source).await?;
@@ -373,9 +379,7 @@ impl DashPay {
                 .write_added(token, Some(unix_now().to_string()))
                 .await?
         {
-            return Err(PlatformError::InvalidArgument {
-                detail: format!("at most {MAX_ADDED_TOKENS} tokens may be added"),
-            });
+            return Err(cap_refused());
         }
         Ok(info)
     }

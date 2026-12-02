@@ -49,7 +49,7 @@ for (const theme of THEMES) {
 test("tokens: a token Platform has no record of stays removable, a failed read offers a retry", async ({ page }) => {
   await openProfile(page, "dashpay-tokens-unreadable");
   await expect(row(page, TOKEN.gone)).toContainText("Unknown token");
-  await expect(row(page, TOKEN.gone).getByTestId("tokens-row-balance")).toHaveText("Not found");
+  await expect(row(page, TOKEN.gone).getByTestId("tokens-row-balance")).toHaveText("Can't read");
   await row(page, TOKEN.gone).click();
   await expect(page.getByTestId("token-unreadable")).toBeVisible();
   await expect(page.getByTestId("token-history")).toHaveCount(0);
