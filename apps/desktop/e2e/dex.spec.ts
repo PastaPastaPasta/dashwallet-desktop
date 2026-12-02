@@ -22,14 +22,20 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-start-sell")).toBeEnabled();
     await shot(page, `dex-portal-${theme}`);
 
-    // Sell Dash step 1: amount & asset picker (including leading-decimal input like ".1")
+    // Sell Dash step 1: amount & asset picker (no layout shift when quote loads, leading-decimal ".1", proper asset+network icons)
     await page.getByTestId("dex-start-sell").click();
     await expect(page.getByTestId("dex-sell-flow")).toBeVisible();
+    const sellSearch = page.getByLabel("Search by symbol, name, or network");
+    await expect(sellSearch).toBeVisible();
+    const sellSearchTopBefore = (await sellSearch.boundingBox())!.y;
     await page.getByTestId("dex-sell-amount").fill(".1");
     await expect(page.getByTestId("dex-sell-amount")).toHaveAttribute("aria-invalid", "false");
     await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
+    const sellSearchTopAfter = (await sellSearch.boundingBox())!.y;
+    expect(Math.abs(sellSearchTopAfter - sellSearchTopBefore)).toBeLessThanOrEqual(2);
     await page.getByTestId("dex-sell-amount").fill("1.5");
     await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
+    await expect(page.locator('[data-asset-symbol="BTC"][data-asset-chain="BTC"]').first()).toBeVisible();
     await shot(page, `dex-sell-amount-${theme}`);
 
     // Sell Dash step 2 & 3 -> Confirm & broadcast
@@ -50,20 +56,25 @@ for (const theme of THEMES) {
     await page.getByTestId("pay-result-close").click();
     await expect(page.getByTestId("dex-order-detail")).toBeVisible();
 
-    // Buy Dash: searching "btc" finds BTC and creates a deposit QR
+    // Buy Dash: searching "btc" finds BTC, no layout shift when quote loads, and creates cohesive deposit progress
     await page.getByRole("button", { name: "Back" }).click();
     await page.getByTestId("dex-start-buy").click();
     await expect(page.getByTestId("dex-buy-flow")).toBeVisible();
-    await page.getByLabel("Search by symbol, name, or network").fill("btc");
+    const buySearch = page.getByLabel("Search by symbol, name, or network");
+    await buySearch.fill("btc");
     await expect(page.getByTestId("dex-asset-BTC.BTC")).toBeVisible();
+    const buySearchTopBefore = (await buySearch.boundingBox())!.y;
     await page.getByTestId("dex-buy-amount").fill("0.01");
     await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
+    const buySearchTopAfter = (await buySearch.boundingBox())!.y;
+    expect(Math.abs(buySearchTopAfter - buySearchTopBefore)).toBeLessThanOrEqual(2);
     await shot(page, `dex-buy-amount-${theme}`);
 
     await page.getByTestId("dex-buy-next-refund").click();
     await page.getByTestId("dex-buy-refund").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
     await page.getByTestId("dex-buy-create-order").click();
     await expect(page.getByTestId("dex-buy-deposit")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-progress")).toBeVisible();
     await expect(page.getByTestId("dex-buy-qr")).toBeVisible();
     await shot(page, `dex-buy-deposit-${theme}`);
 
@@ -75,6 +86,7 @@ for (const theme of THEMES) {
     });
     await expect(page.getByTestId("dex-buy-deposit")).toHaveCount(0);
     await expect(page.getByTestId("dex-order-detail")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-progress")).toBeVisible();
     await expect(page.getByTestId("dex-buy-completed")).toBeVisible();
     await expect(page.getByTestId("dex-order-detail")).toContainText("Completed");
     await expect(page.getByTestId("dex-order-detail")).toContainText("29.055385 DASH");

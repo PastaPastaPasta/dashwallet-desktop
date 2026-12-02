@@ -235,17 +235,38 @@
   cursor: not-allowed;
 }
 
-.dex-monogram {
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--dw-radius-capsule);
-  background: var(--dw-role-accent-tint);
-  color: var(--dw-role-text-link);
-  font-weight: 700;
-  font-size: var(--dw-type-caption1-medium-size);
+.dex-asset-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
+}
+
+.dex-asset-icon-main {
+  display: inline-flex;
+  border-radius: var(--dw-radius-capsule);
+  overflow: hidden;
+}
+
+.dex-asset-icon-net {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: inline-flex;
+  border-radius: var(--dw-radius-capsule);
+  overflow: hidden;
+  box-shadow: 0 0 0 2px var(--dw-role-card-raised);
+}
+
+.dex-asset-btn.is-selected .dex-asset-icon-net {
+  box-shadow: 0 0 0 2px var(--dw-role-card);
+}
+
+.dex-field-feedback {
+  min-height: 18px;
+  font-size: var(--dw-type-footnote-size);
+  line-height: 18px;
 }
 
 .dex-asset-meta {
@@ -312,10 +333,21 @@
 .dex-quote-box {
   display: grid;
   gap: var(--dw-space-xs);
+  min-height: 92px;
+  align-content: center;
   padding: var(--dw-space-m) var(--dw-space-l);
   border-radius: var(--dw-radius-standard);
   background: var(--dw-role-card-raised);
   border: 1px solid var(--dw-role-card-border);
+  transition: opacity 0.15s ease;
+}
+
+.dex-quote-box.is-loading {
+  opacity: 0.7;
+}
+
+.dex-quote-box.is-empty {
+  border-style: dashed;
 }
 
 .dex-quote-big {
@@ -324,6 +356,10 @@
   line-height: var(--dw-type-title3-line);
   color: var(--dw-role-text-primary);
   font-variant-numeric: tabular-nums;
+}
+
+.dex-quote-big.is-placeholder {
+  color: var(--dw-role-text-tertiary);
 }
 
 .dex-actions {
@@ -349,9 +385,10 @@
 
 .dex-qr-layout {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: 224px minmax(0, 1fr);
   gap: var(--dw-space-xl);
   align-items: start;
+  min-height: 226px;
 }
 
 @media (max-width: 720px) {
@@ -363,10 +400,227 @@
 .dex-qr-frame {
   display: inline-grid;
   place-items: center;
+  width: 224px;
+  height: 224px;
   padding: var(--dw-space-m);
   border-radius: var(--dw-radius-standard);
   background: var(--dw-c-white);
   border: 1px solid var(--dw-role-card-border);
+}
+
+.dex-stage-visual {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dw-space-m);
+  width: 224px;
+  height: 224px;
+  padding: var(--dw-space-l);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card-raised);
+  border: 1px solid var(--dw-role-card-border);
+  text-align: center;
+}
+
+.dex-stage-visual.is-swapping {
+  background: var(--dw-role-accent-tint);
+  border-color: var(--dw-role-accent-tint-strong);
+}
+
+.dex-stage-visual.is-completed {
+  background: var(--dw-role-success-tint);
+  border-color: var(--dw-role-card-border);
+}
+
+.dex-stage-visual.is-warn {
+  background: var(--dw-role-warning-tint);
+  border-color: var(--dw-role-card-border);
+}
+
+.dex-stage-visual.is-failed {
+  background: var(--dw-role-danger-tint);
+  border-color: var(--dw-role-card-border);
+}
+
+.dex-swap-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-sm);
+}
+
+.dex-swap-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--dw-radius-capsule);
+  background: var(--dw-role-card);
+  color: var(--dw-role-text-link);
+  font-weight: 700;
+  animation: dex-pulse 1.6s ease-in-out infinite;
+}
+
+.dex-stage-check {
+  display: inline-grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--dw-radius-capsule);
+  background: var(--dw-role-success-text);
+  color: var(--dw-c-white);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.dex-stage-alert {
+  display: inline-grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--dw-radius-capsule);
+  background: var(--dw-role-warning);
+  color: var(--dw-c-white);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.dex-stage-visual.is-failed .dex-stage-alert {
+  background: var(--dw-role-danger);
+}
+
+.dex-stage-caption {
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: 600;
+  color: var(--dw-role-text-primary);
+}
+
+.dex-stage-amount {
+  font-size: var(--dw-type-headline-size);
+  font-weight: 700;
+  color: var(--dw-role-success-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Unified 3-stage visual progress bar (Deposit -> Swapping -> Done) */
+.dex-progress-track {
+  display: grid;
+  grid-template-columns: auto 1fr auto 1fr auto;
+  align-items: center;
+  gap: var(--dw-space-s);
+  padding: var(--dw-space-sm) var(--dw-space-m);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card-raised);
+  border: 1px solid var(--dw-role-card-border);
+}
+
+.dex-progress-node {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: 600;
+  color: var(--dw-role-text-tertiary);
+  white-space: nowrap;
+}
+
+.dex-progress-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--dw-radius-capsule);
+  background: var(--dw-role-field-fill);
+  color: var(--dw-role-text-tertiary);
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.dex-progress-node.is-active {
+  color: var(--dw-role-text-link);
+}
+
+.dex-progress-node.is-active .dex-progress-dot {
+  background: var(--dw-role-accent);
+  color: var(--dw-c-white);
+  box-shadow: 0 0 0 3px var(--dw-role-accent-tint);
+}
+
+.dex-progress-node.is-active.is-pulsing .dex-progress-dot {
+  animation: dex-pulse 1.5s ease-in-out infinite;
+}
+
+.dex-progress-node.is-done {
+  color: var(--dw-role-success-text);
+}
+
+.dex-progress-node.is-done .dex-progress-dot {
+  background: var(--dw-role-success-text);
+  color: var(--dw-c-white);
+}
+
+.dex-progress-node.is-stopped {
+  color: var(--dw-role-warning);
+}
+
+.dex-progress-node.is-stopped .dex-progress-dot {
+  background: var(--dw-role-warning);
+  color: var(--dw-c-white);
+}
+
+.dex-progress-node.is-failed {
+  color: var(--dw-role-danger);
+}
+
+.dex-progress-node.is-failed .dex-progress-dot {
+  background: var(--dw-role-danger);
+  color: var(--dw-c-white);
+}
+
+.dex-progress-line {
+  height: 2px;
+  border-radius: 2px;
+  background: var(--dw-role-separator);
+  transition: background-color 0.25s ease;
+}
+
+.dex-progress-line.is-filled {
+  background: var(--dw-role-success-text);
+}
+
+.dex-progress-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-m);
+  min-width: 0;
+}
+
+.dex-progress-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+  flex-shrink: 0;
+}
+
+.dex-expiry-chip {
+  font-size: var(--dw-type-footnote-size);
+  color: var(--dw-role-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes dex-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.65;
+    transform: scale(0.95);
+  }
 }
 
 .dex-orders-list {
