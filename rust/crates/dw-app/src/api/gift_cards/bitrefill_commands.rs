@@ -330,6 +330,8 @@ impl<'a> BitrefillContext<'a> {
     /// `invalid_client` rejection; transient network / WAF 403 / 429 / 5xx errors
     /// preserve the token and propagate.
     async fn refresh_user_session(&self) -> Result<Option<Zeroizing<String>>, AppError> {
+        let wallet = self.store.wallet();
+        let start_gen = self.state.gift_cards.bitrefill_wallet_generation(wallet);
         let mut auth = self.read_auth().await?;
         let (Some(client_id), Some(refresh)) =
             (auth.client_id.clone(), auth.refresh_token.clone())
@@ -339,6 +341,12 @@ impl<'a> BitrefillContext<'a> {
         let client = bitrefill_client(self.state)?;
         match client.refresh_token(&client_id, &refresh).await {
             Ok(tok) => {
+                let _commit = self.state.gift_cards.bitrefill_auth_commit.lock().await;
+                if self.state.gift_cards.bitrefill_wallet_generation(wallet) != start_gen
+                    || self.session.wallet_info(&wallet).is_err()
+                {
+                    return Err(fail("This wallet is no longer available."));
+                }
                 if let Some(rotated) = tok.refresh_token {
                     auth.refresh_token = Some(rotated);
                     self.write_auth(&auth).await?;
@@ -346,24 +354,30 @@ impl<'a> BitrefillContext<'a> {
                 let access = tok.access_token.clone();
                 self.state
                     .gift_cards
-                    .bitrefill_keep_token(self.store.wallet(), tok.access_token, tok.expires_in, true);
+                    .bitrefill_keep_token(wallet, tok.access_token, tok.expires_in, true);
                 Ok(Some(access))
             }
             Err(TokenError::InvalidGrant(_)) => {
-                auth.refresh_token = None;
-                let _ = self.write_auth(&auth).await;
-                self.state
-                    .gift_cards
-                    .bitrefill_forget_token(self.store.wallet());
+                let _commit = self.state.gift_cards.bitrefill_auth_commit.lock().await;
+                if self.state.gift_cards.bitrefill_wallet_generation(wallet) == start_gen
+                    && self.session.wallet_info(&wallet).is_ok()
+                {
+                    auth.refresh_token = None;
+                    let _ = self.write_auth(&auth).await;
+                }
+                self.state.gift_cards.bitrefill_forget_token(wallet);
                 Ok(None)
             }
             Err(TokenError::InvalidClient(_)) => {
-                auth.client_id = None;
-                auth.refresh_token = None;
-                let _ = self.write_auth(&auth).await;
-                self.state
-                    .gift_cards
-                    .bitrefill_forget_token(self.store.wallet());
+                let _commit = self.state.gift_cards.bitrefill_auth_commit.lock().await;
+                if self.state.gift_cards.bitrefill_wallet_generation(wallet) == start_gen
+                    && self.session.wallet_info(&wallet).is_ok()
+                {
+                    auth.client_id = None;
+                    auth.refresh_token = None;
+                    let _ = self.write_auth(&auth).await;
+                }
+                self.state.gift_cards.bitrefill_forget_token(wallet);
                 Ok(None)
             }
             Err(TokenError::Transient(err)) => Err(err),
@@ -375,6 +389,7 @@ impl<'a> BitrefillContext<'a> {
     /// the dynamic client once if Bitrefill returns `invalid_client`).
     async fn live_access(&self, force_fresh: bool) -> Result<(Zeroizing<String>, bool), AppError> {
         let wallet = self.store.wallet();
+        let start_gen = self.state.gift_cards.bitrefill_wallet_generation(wallet);
         if force_fresh {
             self.state.gift_cards.bitrefill_forget_token(wallet);
         }
@@ -400,6 +415,12 @@ impl<'a> BitrefillContext<'a> {
             Err(err) => return Err(err.into_app()),
         };
         let access = tok.access_token.clone();
+        let _commit = self.state.gift_cards.bitrefill_auth_commit.lock().await;
+        if self.state.gift_cards.bitrefill_wallet_generation(wallet) != start_gen
+            || self.session.wallet_info(&wallet).is_err()
+        {
+            return Err(fail("This wallet is no longer available."));
+        }
         self.state
             .gift_cards
             .bitrefill_keep_token(wallet, tok.access_token, tok.expires_in, false);
@@ -500,6 +521,7 @@ pub(super) async fn bitrefill_sign_in(
     wallet_id: &str,
 ) -> Result<BitrefillAccount, AppError> {
     let wallet = parse_wallet_id(wallet_id)?;
+    let start_gen = state.gift_cards.bitrefill_wallet_generation(wallet);
     let (tx, mut cancel_rx) = watch::channel(false);
     let cancel_tx = Arc::new(tx);
     state
@@ -588,9 +610,12 @@ pub(super) async fn bitrefill_sign_in(
     let tok = client
         .exchange_code(&client_id, &code, &pkce.verifier, &redirect_uri)
         .await?;
+    let _commit = state.gift_cards.bitrefill_auth_commit.lock().await;
     if !state
         .gift_cards
         .bitrefill_is_pending_auth_current(wallet, &cancel_tx)
+        || state.gift_cards.bitrefill_wallet_generation(wallet) != start_gen
+        || context.session.wallet_info(&wallet).is_err()
     {
         return Err(fail("Bitrefill sign-in was cancelled."));
     }
@@ -612,6 +637,7 @@ pub(super) async fn bitrefill_cancel_sign_in(
     wallet_id: &str,
 ) -> Result<(), AppError> {
     let wallet = parse_wallet_id(wallet_id)?;
+    let _commit = state.gift_cards.bitrefill_auth_commit.lock().await;
     state.gift_cards.bitrefill_cancel_pending_auth(wallet);
     Ok(())
 }
@@ -622,13 +648,18 @@ pub(super) async fn bitrefill_sign_out(
 ) -> Result<BitrefillAccount, AppError> {
     let context = BitrefillContext::open(state, wallet_id).await?;
     let wallet = context.store.wallet();
-    state.gift_cards.bitrefill_cancel_pending_auth(wallet);
+    {
+        let _commit = state.gift_cards.bitrefill_auth_commit.lock().await;
+        state.gift_cards.bitrefill_cancel_pending_auth(wallet);
+    }
     let mut auth = context.read_auth().await?;
     if let (Some(cid), Some(refresh)) = (auth.client_id.as_deref(), auth.refresh_token.as_deref())
         && let Ok(client) = bitrefill_client(state)
     {
         let _ = client.revoke_token(cid, refresh, "refresh_token").await;
     }
+    let _commit = state.gift_cards.bitrefill_auth_commit.lock().await;
+    state.gift_cards.bitrefill_cancel_pending_auth(wallet);
     auth.refresh_token = None;
     context.write_auth(&auth).await?;
     state.gift_cards.bitrefill_forget_token(wallet);
@@ -754,7 +785,11 @@ pub(super) async fn bitrefill_purchase(
     } = purchase;
     checked_id(&merchant_id)?;
     let pkg_val = validate_package_value(&package_value)?;
-    if face_minor == 0 || payment_minor == 0 {
+    let derived_face_minor = super::bitrefill::value_to_minor(&serde_json::Value::String(
+        pkg_val.clone(),
+    ))
+    .ok_or_else(|| fail("Choose a valid gift card amount."))?;
+    if face_minor == 0 || face_minor != derived_face_minor || payment_minor == Some(0) {
         return Err(fail("Choose a valid gift card amount."));
     }
     let clean_currency = currency.trim().to_ascii_uppercase();
@@ -773,6 +808,40 @@ pub(super) async fn bitrefill_purchase(
         Some(e) => Some(validate_email(e)?),
         None => None,
     };
+
+    let product = context
+        .run_mcp(|tok, _| {
+            let id = merchant_id.clone();
+            let cur = clean_currency.clone();
+            async move { client.product_details(&tok, &id, &cur).await }
+        })
+        .await?;
+    if !product.in_stock || !product.supports_dash {
+        return Err(fail(
+            "This Bitrefill gift card is not currently available for Dash payment.",
+        ));
+    }
+    let (verified_face_minor, verified_payment_minor) = if let Some(pkg) = product
+        .packages
+        .iter()
+        .find(|p| p.package_value == pkg_val && p.face_minor == derived_face_minor)
+    {
+        (pkg.face_minor, pkg.payment_minor)
+    } else if let (Some(min), Some(max)) = (product.min_minor, product.max_minor)
+        && derived_face_minor >= min
+        && derived_face_minor <= max
+        && (derived_face_minor - min).is_multiple_of(product.step_minor.unwrap_or(100).max(1))
+    {
+        (derived_face_minor, None)
+    } else {
+        return Err(fail("Choose an available gift card amount."));
+    };
+    let verified_name = if product.name.trim().is_empty() {
+        clean_name
+    } else {
+        product.name.trim().to_owned()
+    };
+    let verified_currency = product.currency;
 
     let (buy, is_guest) = {
         let mut used_guest = false;
@@ -805,10 +874,10 @@ pub(super) async fn bitrefill_purchase(
     let order = BitrefillOrder {
         id: buy.invoice_id,
         merchant_id,
-        merchant_name: clean_name,
-        currency: clean_currency,
-        face_minor,
-        payment_minor,
+        merchant_name: verified_name,
+        currency: verified_currency,
+        face_minor: verified_face_minor,
+        payment_minor: verified_payment_minor,
         status: BitrefillOrderStatus::Unpaid,
         invoice: Some(invoice),
         txid: None,
@@ -880,7 +949,7 @@ pub(super) async fn bitrefill_orders(
                     merchant_name: item.merchant_name,
                     currency: item.currency,
                     face_minor: item.face_minor,
-                    payment_minor: item.face_minor,
+                    payment_minor: None,
                     status: map_status(&item.status),
                     invoice: None,
                     txid: None,
@@ -946,7 +1015,7 @@ pub(super) async fn bitrefill_order_details(
                 merchant_name: "Bitrefill Gift Card".to_owned(),
                 currency: "USD".to_owned(),
                 face_minor: 0,
-                payment_minor: 0,
+                payment_minor: None,
                 status: BitrefillOrderStatus::Unknown,
                 invoice: None,
                 txid: None,
@@ -985,7 +1054,7 @@ pub(super) async fn bitrefill_order_details(
         }
         if let Some(face) = data.face_minor {
             view.face_minor = face;
-            view.payment_minor = face;
+            view.payment_minor = None;
         }
     }
     view.txid = txid;
@@ -1243,20 +1312,18 @@ pub(super) async fn bitrefill_broadcast(
             "A payment was already started for this Bitrefill order.",
         ));
     }
-    if previous.is_none() {
-        let client = bitrefill_client(state)?;
-        let network = context.session.network().core_network();
-        let at = stored.access_token.as_deref().cloned();
-        let data = context
-            .run_mcp(|tok, _| {
-                let id = order_id.clone();
-                let at = at.clone();
-                async move { client.invoice_status(&tok, &id, at.as_deref(), network).await }
-            })
-            .await?;
-        verify_bitrefill_quote(&data, invoice, network)?;
-        state.gift_cards.open_quote(&key)?;
-    }
+    let client = bitrefill_client(state)?;
+    let network = context.session.network().core_network();
+    let at = stored.access_token.as_deref().cloned();
+    let data = context
+        .run_mcp(|tok, _| {
+            let id = order_id.clone();
+            let at = at.clone();
+            async move { client.invoice_status(&tok, &id, at.as_deref(), network).await }
+        })
+        .await?;
+    verify_bitrefill_quote(&data, invoice, network)?;
+    state.gift_cards.open_quote(&key)?;
     check_bitrefill_enabled(state, &context.session)?;
     let d = state.sends.for_payment(draft, Some(key))?;
     let tx = super::send::prepared_of(state, draft, prepared)?;
@@ -1431,6 +1498,22 @@ mod tests {
                         "search-products" => {
                             "products[1]:\n  - _id: amazon_de-germany\n    countries[1]: DE\n    currency: EUR\n    in_stock: true\n    name: Amazon.de Germany\n    slug: amazon_de-germany\nfound: 1\npage: 1\nper_page: 250".to_owned()
                         }
+                        "get-product-details" => json!({
+                            "id": "amazon_de-germany",
+                            "name": "Amazon.de Germany",
+                            "country": "DE",
+                            "currency": "EUR",
+                            "in_stock": true,
+                            "recipient_type": "none",
+                            "payment_methods": { "address_based": ["dash"] },
+                            "packages": [{
+                                "package_value": "25",
+                                "package_currency": "EUR",
+                                "payment_currency": "EUR",
+                                "payment_price": "26.25"
+                            }]
+                        })
+                        .to_string(),
                         "buy-products" => json!({
                             "response": {
                                 "invoice_id": "inv-br-1",
@@ -1505,22 +1588,43 @@ mod tests {
             assert_eq!(merchants.len(), 1);
             assert_eq!(merchants[0].currency, "EUR");
 
+            // Mismatched face_minor vs package_value is rejected before hitting Bitrefill.
+            assert!(
+                bitrefill_purchase(
+                    &state,
+                    &wallet_id,
+                    BitrefillPurchase {
+                        merchant_id: "amazon_de-germany".into(),
+                        merchant_name: "Amazon.de".into(),
+                        currency: "EUR".into(),
+                        package_value: "25".into(),
+                        face_minor: 5000,
+                        payment_minor: Some(5000),
+                        email: Some("buyer@example.com".into()),
+                    },
+                )
+                .await
+                .is_err()
+            );
+
             let order = bitrefill_purchase(
                 &state,
                 &wallet_id,
                 BitrefillPurchase {
                     merchant_id: "amazon_de-germany".into(),
-                    merchant_name: "Amazon.de".into(),
+                    merchant_name: "Spoofed Name".into(),
                     currency: "EUR".into(),
                     package_value: "25".into(),
                     face_minor: 2500,
-                    payment_minor: 2625,
+                    payment_minor: Some(2625),
                     email: Some("buyer@example.com".into()),
                 },
             )
             .await
             .unwrap();
             assert_eq!(order.id, "inv-br-1");
+            assert_eq!(order.merchant_name, "Amazon.de Germany");
+            assert_eq!(order.payment_minor, Some(2625));
             assert_eq!(order.currency, "EUR");
 
             let draft_id = bitrefill_draft(&state, &wallet_id, order.id.clone()).await.unwrap();
@@ -1702,6 +1806,22 @@ mod tests {
                     let rpc: serde_json::Value = serde_json::from_str(&body_str).unwrap_or_default();
                     let tool = rpc["params"]["name"].as_str().unwrap_or("");
                     let text = match tool {
+                        "get-product-details" => json!({
+                            "id": "amazon_com-usa",
+                            "name": "Amazon.com",
+                            "country": "US",
+                            "currency": "USD",
+                            "in_stock": true,
+                            "recipient_type": "none",
+                            "payment_methods": { "address_based": ["dash"] },
+                            "packages": [{
+                                "package_value": "5",
+                                "package_currency": "USD",
+                                "payment_currency": "USD",
+                                "payment_price": "5.25"
+                            }]
+                        })
+                        .to_string(),
                         "buy-products" => json!({
                             "response": {
                                 "invoice_id": "inv-br-1617",
@@ -1788,7 +1908,7 @@ mod tests {
                     currency: "USD".into(),
                     package_value: "5".into(),
                     face_minor: 500,
-                    payment_minor: 525,
+                    payment_minor: Some(525),
                     email: Some("buyer@example.com".into()),
                 },
             )
@@ -1855,6 +1975,33 @@ mod tests {
             .unwrap();
             assert_eq!(code, "split-code");
             writer.await.unwrap();
+        });
+    }
+
+    #[test]
+    fn forget_wallet_invalidates_cached_bitrefill_session_and_generation() {
+        let demo = Demo::new();
+        demo.open();
+        demo.ok("create_vault", json!({ "passphrase": null }));
+        let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        let wallet_id = created["walletId"].as_str().unwrap().to_owned();
+        let wallet: WalletId = wallet_id.parse().unwrap();
+        let state = demo.state();
+
+        tauri::async_runtime::block_on(async {
+            let gen0 = state.gift_cards.bitrefill_wallet_generation(wallet);
+            state.gift_cards.bitrefill_keep_token(
+                wallet,
+                Zeroizing::new("user-token-secret".into()),
+                3600,
+                true,
+            );
+            assert!(state.gift_cards.bitrefill_is_signed_in(wallet));
+
+            state.gift_cards.forget_wallet(wallet).await;
+            assert!(!state.gift_cards.bitrefill_is_signed_in(wallet));
+            assert!(state.gift_cards.bitrefill_live_token(wallet).is_none());
+            assert_ne!(state.gift_cards.bitrefill_wallet_generation(wallet), gen0);
         });
     }
 }

@@ -34,6 +34,10 @@ const BITREFILL_CATALOG: Record<string, BitrefillMerchant[]> = {
   GB: [
     { id: "amazon_co_uk-uk", name: "Amazon.co.uk UK", country: "GB", currency: "GBP", inStock: true },
   ],
+  JP: [
+    { id: "amazon_jp-japan", name: "Amazon.co.jp Japan", country: "JP", currency: "JPY", inStock: true },
+    { id: "rakuten-japan", name: "楽天ポイント", country: "JP", currency: "JPY", inStock: true },
+  ],
 };
 const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
   "fixture-groceries-usa": {
@@ -117,6 +121,39 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
     maxMinor: null,
     stepMinor: null,
     instructions: "Redeem at amazon.co.uk.",
+  },
+  "amazon_jp-japan": {
+    id: "amazon_jp-japan",
+    name: "Amazon.co.jp Japan",
+    country: "JP",
+    currency: "JPY",
+    inStock: true,
+    supportsDash: true,
+    packages: [
+      { packageValue: "1000", faceMinor: 100_000, paymentMinor: null },
+      { packageValue: "5000", faceMinor: 500_000, paymentMinor: null },
+      { packageValue: "10000", faceMinor: 1_000_000, paymentMinor: null },
+    ],
+    minMinor: null,
+    maxMinor: null,
+    stepMinor: null,
+    instructions: "Redeem at amazon.co.jp.",
+  },
+  "rakuten-japan": {
+    id: "rakuten-japan",
+    name: "楽天ポイント",
+    country: "JP",
+    currency: "JPY",
+    inStock: true,
+    supportsDash: true,
+    packages: [
+      { packageValue: "1000", faceMinor: 100_000, paymentMinor: null },
+      { packageValue: "3000", faceMinor: 300_000, paymentMinor: null },
+    ],
+    minMinor: null,
+    maxMinor: null,
+    stepMinor: null,
+    instructions: "Redeem with Rakuten Point.",
   },
 };
 const fail = (message: string): AppError => ({ code: "invalid_argument", message, data: null });

@@ -71,10 +71,12 @@ pub(crate) struct GiftCards {
     pub(super) bitrefill_test: OnceLock<Result<bitrefill::Bitrefill, AppError>>,
     pub(super) bitrefill_logos: logo::Logos,
     pub(super) bitrefill_serial: tokio::sync::Mutex<()>,
+    pub(super) bitrefill_auth_commit: tokio::sync::Mutex<()>,
     bitrefill_tokens: Mutex<HashMap<WalletId, BitrefillToken>>,
     pub(super) bitrefill_catalog: tokio::sync::Mutex<HashMap<String, bitrefill_commands::CachedCatalog>>,
     bitrefill_keys: Mutex<HashSet<[u8; 32]>>,
     bitrefill_pending_auth: Mutex<HashMap<WalletId, Arc<tokio::sync::watch::Sender<bool>>>>,
+    bitrefill_wallet_gen: Mutex<HashMap<WalletId, u64>>,
 }
 
 struct BitrefillToken {
@@ -134,10 +136,12 @@ impl Default for GiftCards {
             bitrefill_test: OnceLock::new(),
             bitrefill_logos: logo::Logos::new(logo::BITREFILL),
             bitrefill_serial: tokio::sync::Mutex::new(()),
+            bitrefill_auth_commit: tokio::sync::Mutex::new(()),
             bitrefill_tokens: Mutex::new(HashMap::new()),
             bitrefill_catalog: tokio::sync::Mutex::new(HashMap::new()),
             bitrefill_keys: Mutex::new(HashSet::new()),
             bitrefill_pending_auth: Mutex::new(HashMap::new()),
+            bitrefill_wallet_gen: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -387,6 +391,34 @@ impl GiftCards {
         if pending.get(&wallet).is_some_and(|cur| Arc::ptr_eq(cur, tx)) {
             pending.remove(&wallet);
         }
+    }
+
+    pub(super) fn bitrefill_wallet_generation(&self, wallet: WalletId) -> u64 {
+        self.bitrefill_wallet_gen
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&wallet)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    pub(crate) async fn forget_wallet(&self, wallet: WalletId) {
+        let _commit = self.bitrefill_auth_commit.lock().await;
+        {
+            let mut gens = self
+                .bitrefill_wallet_gen
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            let entry = gens.entry(wallet).or_insert(0);
+            *entry = entry.wrapping_add(1);
+        }
+        self.bitrefill_cancel_pending_auth(wallet);
+        self.bitrefill_forget_token(wallet);
+        self.forget_tokens(wallet);
+        self.ctx_tokens
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|(_, w, _), _| *w != wallet);
     }
 
     pub(super) fn bitrefill_cancel_pending_auth(&self, wallet: WalletId) {
@@ -736,7 +768,7 @@ pub struct BitrefillMerchant {
 pub struct BitrefillPackage {
     pub package_value: String,
     pub face_minor: u32,
-    pub payment_minor: u32,
+    pub payment_minor: Option<u32>,
 }
 
 #[derive(Clone, Serialize, TS)]
@@ -763,7 +795,8 @@ pub struct BitrefillOrder {
     pub merchant_name: String,
     pub currency: String,
     pub face_minor: u32,
-    pub payment_minor: u32,
+    #[serde(default)]
+    pub payment_minor: Option<u32>,
     pub status: BitrefillOrderStatus,
     pub invoice: Option<GiftInvoice>,
     pub txid: Option<String>,
@@ -815,7 +848,7 @@ pub struct BitrefillPurchase {
     pub currency: String,
     pub package_value: String,
     pub face_minor: u32,
-    pub payment_minor: u32,
+    pub payment_minor: Option<u32>,
     pub email: Option<String>,
 }
 

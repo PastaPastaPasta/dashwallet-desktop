@@ -921,7 +921,7 @@ fn parse_mcp_envelope(raw: &str) -> Result<Value, ApiError> {
     })
 }
 
-fn value_to_minor(v: &Value) -> Option<u32> {
+pub(super) fn value_to_minor(v: &Value) -> Option<u32> {
     let f = match v {
         Value::Number(n) => n.as_f64()?,
         Value::String(s) => s.trim().parse::<f64>().ok()?,
@@ -1055,8 +1055,7 @@ fn parse_product_details(v: &Value, fallback_id: &str) -> Result<BitrefillMercha
             let payment_minor = item
                 .get("payment_price")
                 .and_then(value_to_minor)
-                .filter(|_| pay_currency == pkg_currency)
-                .unwrap_or(face_minor);
+                .filter(|_| pay_currency == pkg_currency);
             packages.push(BitrefillPackage {
                 package_value: pkg_val,
                 face_minor,
@@ -1463,38 +1462,61 @@ fn extract_dash_payment_uri(
 ) -> Result<String, AppError> {
     let alt_base_duffs = parse_alt_base_duffs(payment_info)?;
     let altcoin_price = parse_altcoin_price_str(payment_info)?;
-    for key in ["BIP21", "bip21", "paymentUri", "payment_uri"] {
-        if let Some(uri) = payment_info.get(key).and_then(Value::as_str) {
-            let trimmed = uri.trim();
-            if !trimmed.is_empty() {
-                let parsed = super::GiftInvoice::parse(trimmed, network)?;
-                if let Some(expected_duffs) = alt_base_duffs
-                    && parsed.duffs() != expected_duffs
-                {
-                    return Err(fail(
-                        "Bitrefill returned conflicting Dash payment amounts.",
-                    ));
-                }
-                if let Some(alt_str) = altcoin_price.as_deref() {
-                    let alt_uri = format!("dash:{}?amount={alt_str}", parsed.address());
-                    let parsed_alt = super::GiftInvoice::parse(&alt_uri, network)?;
-                    if parsed_alt.duffs() != parsed.duffs() {
-                        return Err(fail(
-                            "Bitrefill returned conflicting Dash payment amounts.",
-                        ));
-                    }
-                }
-                return Ok(trimmed.to_owned());
-            }
-        }
-    }
-    let address = payment_info
+    let raw_address = payment_info
         .get("address")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| fail("Bitrefill did not return a Dash payment address."))?;
+        .filter(|s| !s.is_empty());
 
+    let mut chosen_uri: Option<(String, super::GiftInvoice)> = None;
+    for key in ["BIP21", "bip21", "paymentUri", "payment_uri"] {
+        if let Some(uri) = payment_info.get(key).and_then(Value::as_str) {
+            let trimmed = uri.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let parsed = super::GiftInvoice::parse(trimmed, network)?;
+            if let Some((_, first)) = &chosen_uri {
+                if parsed.address() != first.address() || parsed.duffs() != first.duffs() {
+                    return Err(fail(
+                        "Bitrefill returned conflicting Dash payment instructions.",
+                    ));
+                }
+            } else {
+                chosen_uri = Some((trimmed.to_owned(), parsed));
+            }
+        }
+    }
+
+    if let Some((uri, parsed)) = chosen_uri {
+        if let Some(addr) = raw_address
+            && addr != parsed.address()
+        {
+            return Err(fail(
+                "Bitrefill returned conflicting Dash payment addresses.",
+            ));
+        }
+        if let Some(expected_duffs) = alt_base_duffs
+            && parsed.duffs() != expected_duffs
+        {
+            return Err(fail(
+                "Bitrefill returned conflicting Dash payment amounts.",
+            ));
+        }
+        if let Some(alt_str) = altcoin_price.as_deref() {
+            let alt_uri = format!("dash:{}?amount={alt_str}", parsed.address());
+            let parsed_alt = super::GiftInvoice::parse(&alt_uri, network)?;
+            if parsed_alt.duffs() != parsed.duffs() {
+                return Err(fail(
+                    "Bitrefill returned conflicting Dash payment amounts.",
+                ));
+            }
+        }
+        return Ok(uri);
+    }
+
+    let address =
+        raw_address.ok_or_else(|| fail("Bitrefill did not return a Dash payment address."))?;
     let altcoin_uri = altcoin_price.map(|s| format!("dash:{address}?amount={s}"));
 
     let uri = match (alt_base_duffs, altcoin_uri) {
@@ -1951,11 +1973,31 @@ payment_methods:
         assert!(d.supports_dash);
         assert_eq!(d.packages.len(), 3);
         assert_eq!(d.packages[0].face_minor, 1000);
-        assert_eq!(d.packages[0].payment_minor, 1050);
+        assert_eq!(d.packages[0].payment_minor, Some(1050));
         assert_eq!(d.packages[1].face_minor, 5000);
-        assert_eq!(d.packages[1].payment_minor, 5250);
+        assert_eq!(d.packages[1].payment_minor, Some(5250));
         assert_eq!(d.packages[2].face_minor, 10000);
-        assert_eq!(d.packages[2].payment_minor, 10200);
+        assert_eq!(d.packages[2].payment_minor, Some(10200));
+
+        // Cross-currency pricing (e.g. JPY package priced in USD) must leave payment_minor as None.
+        let jpy = json!({
+            "id": "amazon_jp-japan",
+            "name": "Amazon.co.jp Japan",
+            "country": "JP",
+            "currency": "JPY",
+            "in_stock": true,
+            "recipient_type": "none",
+            "payment_methods": { "address_based": ["dash"] },
+            "packages": [{
+                "package_value": "1000",
+                "package_currency": "JPY",
+                "payment_currency": "USD",
+                "payment_price": "7.20"
+            }]
+        });
+        let parsed_jpy = parse_product_details(&jpy, "amazon_jp-japan").unwrap();
+        assert_eq!(parsed_jpy.packages[0].face_minor, 100_000);
+        assert_eq!(parsed_jpy.packages[0].payment_minor, None);
         assert_eq!(d.min_minor, Some(1500));
         assert_eq!(d.max_minor, Some(50000));
         assert_eq!(d.step_minor, Some(1));
@@ -2170,12 +2212,28 @@ payment_methods:
         // Matching BIP21 and altcoinPrice succeed.
         let matching_bip21_altcoin = json!({
             "BIP21": format!("dash:{addr}?amount=0.1"),
+            "address": addr,
             "altcoinPrice": "0.1",
         });
         assert_eq!(
             extract_dash_payment_uri(&matching_bip21_altcoin, dashcore::Network::Mainnet).unwrap(),
             format!("dash:{addr}?amount=0.1")
         );
+
+        // Conflicting destination address between BIP21 and `address` fails closed.
+        let other_addr = "XekiLaxnqpFb2m4NQAEcsKutZcZgcyfo6W";
+        let conflict_addr = json!({
+            "BIP21": format!("dash:{addr}?amount=0.1"),
+            "address": other_addr,
+        });
+        assert!(extract_dash_payment_uri(&conflict_addr, dashcore::Network::Mainnet).is_err());
+
+        // Conflicting destination between BIP21 and paymentUri alias fails closed.
+        let conflict_alias = json!({
+            "BIP21": format!("dash:{addr}?amount=0.1"),
+            "paymentUri": format!("dash:{other_addr}?amount=0.1"),
+        });
+        assert!(extract_dash_payment_uri(&conflict_alias, dashcore::Network::Mainnet).is_err());
 
         // ISO-8601 offset timestamps convert to UTC, and malformed/non-ASCII inputs return None without panicking.
         assert_eq!(

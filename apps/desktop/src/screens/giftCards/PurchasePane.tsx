@@ -223,7 +223,22 @@ export function PurchasePane({
     );
   }, [cents, ctxOffers, merchant.piggy?.brand.id, products, ctxSignedIn, piggySignedIn, bitrefillSignedIn, effectiveBitrefill]);
 
-  const chosen = offers[0] ?? null;
+  const [preferredProvider, setPreferredProvider] = useState<ProviderId | null>(null);
+  useEffect(() => {
+    setPreferredProvider(null);
+  }, [merchant.key, cents]);
+
+  const bestOffer = offers[0] ?? null;
+  const chosen = (preferredProvider ? offers.find((o) => o.provider === preferredProvider) : null) ?? bestOffer;
+  const altGuestOffer =
+    chosen && !chosen.signedIn
+      ? offers.find(
+          (o): o is Extract<(typeof offers)[number], { provider: "bitrefill" }> =>
+            o.provider === "bitrefill" && o.signedIn,
+        ) ?? null
+      : null;
+  const canSwitchBackToBest =
+    preferredProvider !== null && bestOffer !== null && chosen !== null && bestOffer.provider !== chosen.provider;
 
   useEffect(() => {
     if (authNeeded === "ctx" && (ctxSignedIn || chosen?.provider !== "ctx")) setAuthNeeded(null);
@@ -299,7 +314,7 @@ export function PurchasePane({
     piggyFailed || ctxAnyFailed
       ? options.bestDiscountBps
       : Math.max(options.bestDiscountBps, merchant.bestDiscountBps);
-  const activeDiscountBps = chosen && chosen.discountBps > 0 ? chosen.discountBps : 0;
+  const activeDiscountBps = chosen && chosen.discountBps !== null && chosen.discountBps > 0 ? chosen.discountBps : 0;
   const headerDiscountBps = activeDiscountBps > 0 ? activeDiscountBps : maxDiscountBps;
   const loadError =
     piggyFailed && ctxOffers.length === 0 && effectiveBitrefill === null
@@ -530,25 +545,36 @@ export function PurchasePane({
                   <dt>{t("giftCards.cardValue")}</dt>
                   <dd>{formatMoney(cents, currency)}</dd>
                 </div>
-                {chosen.discountBps > 0 && (
+                {chosen.discountBps !== null && chosen.discountBps > 0 && (
                   <div className="gift-summary-row is-discount">
                     <dt>{t("giftCards.discountRow", { percent: formatDiscountBps(chosen.discountBps) })}</dt>
                     <dd>-{formatMoney(savingsCents(cents, chosen.discountBps), currency)}</dd>
                   </div>
                 )}
-                {chosen.discountBps < 0 && chosen.paymentCents > cents && (
+                {chosen.discountBps !== null && chosen.discountBps < 0 && chosen.paymentCents !== null && chosen.paymentCents > cents && (
                   <div className="gift-summary-row is-fee" data-testid="gift-fee-row">
                     <dt>{t("giftCards.feeRow", { percent: formatDiscountBps(chosen.discountBps) })}</dt>
                     <dd>+{formatMoney(chosen.paymentCents - cents, currency)}</dd>
                   </div>
                 )}
-                <div className="gift-summary-row is-total">
-                  <dt>{t("giftCards.youPayApprox")}</dt>
-                  <dd>{formatMoneyWithCode(chosen.paymentCents, currency)}</dd>
-                </div>
+                {chosen.paymentCents !== null ? (
+                  <div className="gift-summary-row is-total">
+                    <dt>{t("giftCards.youPayApprox")}</dt>
+                    <dd>{formatMoneyWithCode(chosen.paymentCents, currency)}</dd>
+                  </div>
+                ) : (
+                  <div className="gift-summary-row" data-testid="gift-estimate-unavailable">
+                    <dt>{t("giftCards.youPayApprox")}</dt>
+                    <dd className="field-hint">{t("giftCards.bitrefill.estimateUnavailable")}</dd>
+                  </div>
+                )}
               </dl>
 
-              {offers.length > 1 && !comparingRates && !comparisonIncomplete && (
+              {offers.length > 1 &&
+                !comparingRates &&
+                !comparisonIncomplete &&
+                preferredProvider === null &&
+                offers.every((o) => o.discountBps !== null) && (
                 <div className="gift-provider-note" data-testid="gift-provider-note" data-provider={chosen.provider}>
                   <span className="gift-provider-dot" aria-hidden="true" />
                   <p>{t("giftCards.bestRateSelected")}</p>
@@ -637,6 +663,40 @@ export function PurchasePane({
           >
             {busy ? t("giftCards.gettingQuote") : comparingRates ? t("giftCards.comparingRates") : t("giftCards.quote")}
           </DashButton>
+          {altGuestOffer && !busy && !comparingRates && (
+            <DashButton
+              variant="tintedGray"
+              size="small"
+              className="gift-cta-full"
+              data-testid="gift-switch-bitrefill-guest"
+              onClick={() => {
+                setPreferredProvider("bitrefill");
+                setAuthNeeded(null);
+                setError(null);
+              }}
+            >
+              {altGuestOffer.paymentCents !== null
+                ? t("giftCards.bitrefill.buyGuestAt", {
+                    total: formatMoneyWithCode(altGuestOffer.paymentCents, altGuestOffer.currency),
+                  })
+                : t("giftCards.bitrefill.buyGuest")}
+            </DashButton>
+          )}
+          {canSwitchBackToBest && !busy && (
+            <DashButton
+              variant="plainBlue"
+              size="small"
+              className="gift-inline-signin-btn"
+              data-testid="gift-switch-best-offer"
+              onClick={() => {
+                setPreferredProvider(null);
+                setAuthNeeded(null);
+                setError(null);
+              }}
+            >
+              {t("giftCards.bitrefill.switchBackToBest")}
+            </DashButton>
+          )}
         </form>
       )}
 

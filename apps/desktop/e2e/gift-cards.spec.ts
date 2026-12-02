@@ -412,12 +412,28 @@ test("Bitrefill OAuth sign-in removes guest email prompt and merges with CTX in 
   await bitrefillToggle(page).check({ timeout: 3000 });
   await page.getByTestId("sidebar-explore").click();
 
-  // Fixture Groceries merges CTX + Bitrefill without duplication and picks CTX's 5% discount.
+  // Fixture Groceries merges CTX + Bitrefill without duplication and picks CTX's 5% discount,
+  // while still letting a signed-out user switch to Bitrefill guest checkout.
   await expect(page.getByTestId("gift-merchant-fixture groceries")).toHaveCount(1);
   await page.getByTestId("gift-merchant-fixture groceries").click();
   await page.getByTestId("gift-mode-fixed").click();
   await page.getByTestId("gift-amount-5000").click();
   await expect(page.getByTestId("gift-provider-note")).toHaveAttribute("data-provider", "ctx");
+  await expect(page.getByTestId("gift-switch-bitrefill-guest")).toBeVisible();
+  await page.getByTestId("gift-switch-bitrefill-guest").click();
+  await expect(page.getByTestId("bitrefill-guest-email")).toBeVisible();
+  await expect(page.getByTestId("gift-switch-best-offer")).toBeVisible();
+  await page.getByTestId("gift-switch-best-offer").click();
+  await expect(page.getByTestId("gift-provider-note")).toHaveAttribute("data-provider", "ctx");
+
+  // Switching to Japan preserves non-Latin merchants, formats ¥1,000 chips accurately, and avoids fake fee-free totals.
+  await page.getByTestId("gift-country-select").selectOption("JP");
+  await expect(page.getByTestId("gift-merchant-楽天ポイント")).toBeVisible();
+  await page.getByTestId("gift-merchant-amazon co jp").click();
+  await expect(page.getByTestId("gift-amount-100000")).toContainText("1,000");
+  await page.getByTestId("gift-amount-100000").click();
+  await expect(page.getByTestId("gift-estimate-unavailable")).toBeVisible();
+  await page.getByTestId("gift-country-select").selectOption("US");
 
   // Sign in with Bitrefill in one click directly from the purchase pane — guest email prompt disappears immediately.
   await page.getByTestId("gift-merchant-steam").click();

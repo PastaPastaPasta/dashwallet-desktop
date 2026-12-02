@@ -953,8 +953,10 @@ function BitrefillOrderPane({
   };
 
   const displayRawName = details ? details.order.merchantName || preview?.merchantName || details.order.id : preview?.merchantName ?? "";
-  const matchedMerchant = displayRawName ? findMerchantForOrder(displayRawName, merchants) : null;
-  const title = matchedMerchant?.name ?? (displayRawName ? cleanOrderMerchantName(displayRawName) : t("giftCards.order"));
+  const exactMerchant = details?.order.merchantId
+    ? merchants.find((m) => m.bitrefill?.id === details.order.merchantId) ?? null
+    : null;
+  const title = exactMerchant?.name ?? (displayRawName ? cleanOrderMerchantName(displayRawName) : t("giftCards.order"));
   const cents = details ? details.order.faceMinor : preview?.cents ?? null;
   const currency = details?.order.currency || preview?.currency || "USD";
   const expiryNow = useExpiryClock(details?.order.expiresAt);
@@ -993,7 +995,7 @@ function BitrefillOrderPane({
         networkDir={network.dirName}
         piggySignedIn={piggySignedIn}
         piggyCatalogReady={piggyCatalogReady}
-        merchant={matchedMerchant}
+        merchant={exactMerchant}
         title={title}
         cents={cents}
         currency={currency}
@@ -1052,15 +1054,15 @@ function BitrefillOrderPane({
             isExpiredUnpaid && (
             <div className="gift-state-card">
               <p className="field-hint">{t("giftCards.expired")}</p>
-              {matchedMerchant && (
-                <DashButton variant="tintedBlue" size="small" onClick={() => onBuyAgain(matchedMerchant.key)}>
+              {exactMerchant && (
+                <DashButton variant="tintedBlue" size="small" onClick={() => onBuyAgain(exactMerchant.key)}>
                   {t("giftCards.buyAgain")}
                 </DashButton>
               )}
             </div>
           )}
-          {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && matchedMerchant && (
-            <DashButton variant="tintedBlue" size="small" className="gift-cta-full" onClick={() => onBuyAgain(matchedMerchant.key)}>
+          {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && exactMerchant && (
+            <DashButton variant="tintedBlue" size="small" className="gift-cta-full" onClick={() => onBuyAgain(exactMerchant.key)}>
               {t("giftCards.buyAgain")}
             </DashButton>
           )}

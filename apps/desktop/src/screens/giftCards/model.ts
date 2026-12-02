@@ -108,8 +108,8 @@ export type ProviderOffer =
       merchantName: string;
       currency: string;
       packageValue: string;
-      discountBps: number;
-      paymentCents: number;
+      discountBps: number | null;
+      paymentCents: number | null;
       instantDelivery: boolean;
       signedIn: boolean;
       accountSignedIn: boolean;
@@ -207,22 +207,24 @@ export function findMerchantForOrder(
 
 export function merchantMatchKey(raw: string): string {
   const cleaned = cleanMerchantName(raw)
+    .normalize("NFKC")
     .toLowerCase()
     .replace(/'/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
   return Object.hasOwn(MANUAL_ALIASES, cleaned) ? MANUAL_ALIASES[cleaned] : cleaned;
 }
 
 export function merchantInitials(name: string): string {
   const words = name
-    .replace(/[^A-Za-z0-9\s]/g, " ")
+    .normalize("NFKC")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .trim()
     .split(/\s+/)
     .filter(Boolean);
   if (words.length === 0) return "?";
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return (words[0][0] + words[1][0]).toUpperCase();
+  if (words.length === 1) return Array.from(words[0]).slice(0, 2).join("").toUpperCase();
+  return (Array.from(words[0])[0] + Array.from(words[1])[0]).toUpperCase();
 }
 
 function minOpt(a: number | null, b: number | null): number | null {
@@ -323,22 +325,20 @@ export function mergeMerchants(
   for (const br of bitrefillMerchants) {
     if (!br.inStock) continue;
     const cleaned = cleanMerchantName(br.name);
-    const key = merchantMatchKey(cleaned);
-    if (!key) continue;
+    const matchKey = merchantMatchKey(cleaned);
+    const key = matchKey || `bitrefill:${br.id}`;
     const currency = br.currency || "USD";
-    const existing = byKey.get(key);
-    if (existing && existing.currency === currency) {
-      if (!existing.bitrefill) {
-        existing.bitrefill = br;
-        // Bitrefill search results omit denominations until the merchant is opened,
-        // so the other provider's min/max would understate or misstate the real range.
-        existing.minCents = null;
-        existing.maxCents = null;
-      }
-    } else if (!existing) {
+    const existing = matchKey ? byKey.get(matchKey) : undefined;
+    if (existing && existing.currency === currency && !existing.bitrefill) {
+      existing.bitrefill = br;
+      // Bitrefill search results omit denominations until the merchant is opened,
+      // so the other provider's min/max would understate or misstate the real range.
+      existing.minCents = null;
+      existing.maxCents = null;
+    } else if (!existing && !byKey.has(key)) {
       byKey.set(key, {
         key,
-        name: cleaned,
+        name: cleaned || br.name.trim() || br.id,
         currency,
         bestDiscountBps: 0,
         minCents: null,
@@ -351,23 +351,21 @@ export function mergeMerchants(
         bitrefill: br,
       });
     } else {
-      const scopedKey = `${key}:${currency.toLowerCase()}`;
-      if (!byKey.has(scopedKey)) {
-        byKey.set(scopedKey, {
-          key: scopedKey,
-          name: cleaned,
-          currency,
-          bestDiscountBps: 0,
-          minCents: null,
-          maxCents: null,
-          hasFixed: false,
-          hasRange: false,
-          ctx: null,
-          ctxOffers: [],
-          piggy: null,
-          bitrefill: br,
-        });
-      }
+      const rowKey = `${key}#bitrefill:${br.id}`;
+      byKey.set(rowKey, {
+        key: rowKey,
+        name: br.name.trim() || cleaned || br.id,
+        currency,
+        bestDiscountBps: 0,
+        minCents: null,
+        maxCents: null,
+        hasFixed: false,
+        hasRange: false,
+        ctx: null,
+        ctxOffers: [],
+        piggy: null,
+        bitrefill: br,
+      });
     }
   }
 
@@ -519,8 +517,11 @@ export function pickOffersForAmount(
       cents <= bitrefill.maxMinor &&
       (cents - bitrefill.minMinor) % step === 0;
     if (exactPkg || rangeMatch) {
-      const paymentCents = exactPkg ? exactPkg.paymentMinor : cents;
-      const discountBps = cents > 0 ? Math.round(((cents - paymentCents) / cents) * 10_000) : 0;
+      const paymentCents = exactPkg ? exactPkg.paymentMinor : null;
+      const discountBps =
+        paymentCents !== null && cents > 0
+          ? Math.round(((cents - paymentCents) / cents) * 10_000)
+          : null;
       offers.push({
         provider: "bitrefill",
         merchantId: bitrefill.id,
@@ -538,7 +539,12 @@ export function pickOffersForAmount(
   }
 
   offers.sort((a, b) => {
-    if (b.discountBps !== a.discountBps) return b.discountBps - a.discountBps;
+    const aKnown = a.discountBps !== null;
+    const bKnown = b.discountBps !== null;
+    if (aKnown !== bKnown) return aKnown ? -1 : 1;
+    if (a.discountBps !== null && b.discountBps !== null && b.discountBps !== a.discountBps) {
+      return b.discountBps - a.discountBps;
+    }
     if (a.signedIn !== b.signedIn) return a.signedIn ? -1 : 1;
     if (a.instantDelivery !== b.instantDelivery) return a.instantDelivery ? -1 : 1;
     return providerRank(a.provider) - providerRank(b.provider);
@@ -758,7 +764,10 @@ export function computeDiscountBreakdown(
   }
   if (bitrefill && bitrefill.inStock && bitrefill.supportsDash) {
     for (const pkg of bitrefill.packages) {
-      const bps = pkg.faceMinor > 0 ? Math.max(0, Math.round(((pkg.faceMinor - pkg.paymentMinor) / pkg.faceMinor) * 10_000)) : 0;
+      const bps =
+        pkg.paymentMinor !== null && pkg.faceMinor > 0
+          ? Math.max(0, Math.round(((pkg.faceMinor - pkg.paymentMinor) / pkg.faceMinor) * 10_000))
+          : 0;
       recordFixed(pkg.faceMinor, bps);
     }
     if (bitrefill.minMinor !== null && bitrefill.maxMinor !== null) {

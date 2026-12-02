@@ -2,7 +2,7 @@
 import type { BitrefillOrderStatus } from "./BitrefillOrderStatus";
 import type { GiftInvoice } from "./GiftInvoice";
 
-export type BitrefillOrder = { id: string, merchantId: string, merchantName: string, currency: string, faceMinor: number, paymentMinor: number, status: BitrefillOrderStatus, invoice: GiftInvoice | null, txid: string | null,
+export type BitrefillOrder = { id: string, merchantId: string, merchantName: string, currency: string, faceMinor: number, paymentMinor: number | null, status: BitrefillOrderStatus, invoice: GiftInvoice | null, txid: string | null,
 /**
  * True when the wallet could not read whether this order already has a recorded payment.
  */

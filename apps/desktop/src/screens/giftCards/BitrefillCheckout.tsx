@@ -107,10 +107,11 @@ export function BitrefillCheckout({
       ? duffsToMinor(invoice.duffs, rate.price, currency)
       : null;
   const decimals = minorUnits(currency);
+  const expectedBase = order.paymentMinor ?? order.faceMinor;
   const expectedMinor =
     decimals === 0
-      ? BigInt(Math.round(order.paymentMinor / 100))
-      : BigInt(order.paymentMinor) * 10n ** BigInt(Math.max(0, decimals - 2));
+      ? BigInt(Math.round(expectedBase / 100))
+      : BigInt(expectedBase) * 10n ** BigInt(Math.max(0, decimals - 2));
   const overQuoted = marketMinor !== null && expectedMinor > 0n && marketMinor * 100n > expectedMinor * 105n;
 
   return (
@@ -170,7 +171,7 @@ export function BitrefillCheckout({
       {phase.kind === "sending" && <SendingSheet sending={phase.sending} network={network} />}
       {phase.kind === "result" && !paymentSent(phase.outcome) && (
         <ResultSheet
-          outcome={phase.outcome}
+          outcome={expired && phase.outcome.kind === "unknown" ? { ...phase.outcome, retry: false } : phase.outcome}
           network={network}
           draft={draft}
           returnFocus={backToReview}

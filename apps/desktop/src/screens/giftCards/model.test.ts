@@ -466,4 +466,40 @@ describe("an open gift card order", () => {
     expect(cleanMerchantName("Toys R Us")).toBe("Toys R Us");
     expect(cleanMerchantName("Amazon.de Germany")).toBe("Amazon.de");
   });
+
+  it("preserves non-Latin merchant names, colliding Bitrefill products, and unquoted paymentCents", () => {
+    const merged = mergeMerchants([], [], [], [
+      { id: "rakuten-japan", name: "楽天ポイント", country: "JP", currency: "JPY", inStock: true },
+      { id: "apple-store-usa", name: "Apple USA", country: "US", currency: "USD", inStock: true },
+      { id: "apple-itunes-usa", name: "Apple US", country: "US", currency: "USD", inStock: true },
+    ]);
+    expect(merged).toHaveLength(3);
+    const rakuten = merged.find((m) => m.bitrefill?.id === "rakuten-japan");
+    expect(rakuten?.name).toBe("楽天ポイント");
+    expect(merchantMatchKey("楽天ポイント")).toBe("楽天ポイント");
+
+    const jpyOffers = pickOffersForAmount(
+      100_000,
+      [],
+      null,
+      null,
+      { ctx: false, piggy: false, bitrefill: false },
+      {
+        id: "amazon_jp-japan",
+        name: "Amazon.co.jp Japan",
+        country: "JP",
+        currency: "JPY",
+        inStock: true,
+        supportsDash: true,
+        packages: [{ packageValue: "1000", faceMinor: 100_000, paymentMinor: null }],
+        minMinor: 100_000,
+        maxMinor: 500_000,
+        stepMinor: 100_000,
+        instructions: null,
+      },
+    );
+    expect(jpyOffers).toHaveLength(1);
+    expect(jpyOffers[0].paymentCents).toBeNull();
+    expect(jpyOffers[0].discountBps).toBeNull();
+  });
 });
