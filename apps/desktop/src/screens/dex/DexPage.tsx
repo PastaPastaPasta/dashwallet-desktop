@@ -6,7 +6,7 @@ import type { DexOrder } from "../../api/generated/DexOrder";
 import type { DexQuote } from "../../api/generated/DexQuote";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { WalletSummary } from "../../api/generated/WalletSummary";
-import { keys, useBackend, useBalance, useLockStatus } from "../../api/queries";
+import { keys, useBackend, useBalance, useDexAssets, useLockStatus } from "../../api/queries";
 import { closeSendDraft } from "../../api/send";
 import { ui, useUi, type DexPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
@@ -19,6 +19,7 @@ import { validateDexAddress } from "../../dex/address";
 import { dashStringToDuffs, normalizeDecimalInput } from "../../dex/amount";
 import { AssetIcon } from "../../dex/AssetIcon";
 import { quoteLive } from "../../dex/expiry";
+import { resolveCatalogAsset } from "../../dex/link";
 import { buildDepositUri } from "../../dex/uri";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -70,11 +71,6 @@ function fmtCountdown(expiresAt: number | null, nowSec: number): string | null {
   const m = Math.floor(diff / 60);
   const s = diff % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
-}
-
-function resolveCatalogAsset(assets: DexAsset[], targetId: string): DexAsset | null {
-  const upper = targetId.toUpperCase();
-  return assets.find((a) => a.id.toUpperCase() === upper) ?? null;
 }
 
 /** False once the quote's expiry passes; re-renders at that moment. */
@@ -240,12 +236,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   const [buyRefund, setBuyRefund] = useState("");
   const [buyActiveOrderId, setBuyActiveOrderId] = useState<string | null>(null);
 
-  const catalog = useQuery({
-    queryKey: ["dex", walletId, "assets"],
-    queryFn: () => b.dexAssets(walletId),
-    staleTime: 60_000,
-    retry: false,
-  });
+  const catalog = useDexAssets(walletId);
 
   const ordersQuery = useQuery({
     queryKey: keys.dexOrders(walletId),
@@ -262,15 +253,15 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   // Consume prefill handed off from the Pay screen (external crypto address + DASH amount).
   useEffect(() => {
     if (!dexPrefill) return;
-    if (catalog.isPending) return;
-    const matched = resolveCatalogAsset(assets, dexPrefill.assetId);
+    if (catalog.isLoading) return;
+    const matched = resolveCatalogAsset(assets, dexPrefill.assetId, dexPrefill);
     setSellAssetId(matched?.id ?? dexPrefill.assetId);
     setSellAmount(duffsToDashString(dexPrefill.dashDuffs));
     setSellAddress(dexPrefill.address);
     setPrefillBanner(dexPrefill);
-    setMode({ kind: "sell", step: matched ? "review" : "amount" });
+    setMode({ kind: "sell", step: matched && !matched.halted && matched.supportsSell ? "review" : "amount" });
     ui.set({ dexPrefill: null });
-  }, [dexPrefill, catalog.isPending, assets]);
+  }, [dexPrefill, catalog.isLoading, assets]);
 
   // Open a specific swap order directly when deep-linked from Transaction details.
   useEffect(() => {
@@ -303,7 +294,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
 
   if (mode.kind === "order") {
     const order = orders.find((o) => o.id === mode.orderId);
-    const asset = order ? resolveCatalogAsset(assets, order.assetId) : null;
+    const asset = order ? resolveCatalogAsset(assets, order.assetId, order) : null;
     return (
       <OrderDetailView
         walletId={walletId}
@@ -321,7 +312,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
         wallet={wallet}
         network={network}
         assets={assets}
-        catalogPending={catalog.isPending}
+        catalogPending={catalog.isLoading}
         nearError={nearError}
         onRetryCatalog={() => void catalog.refetch()}
         step={mode.step}
@@ -352,7 +343,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
       <BuyFlow
         walletId={walletId}
         assets={assets}
-        catalogPending={catalog.isPending}
+        catalogPending={catalog.isLoading}
         nearError={nearError}
         onRetryCatalog={() => void catalog.refetch()}
         step={mode.step}

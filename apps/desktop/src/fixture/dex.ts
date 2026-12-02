@@ -45,7 +45,7 @@ const FIXTURE_ASSETS: DexAsset[] = [
     exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
   },
   {
-    id: "ETH.USDC-0XFIXTURE00000000000000000000000000000001",
+    id: "ETH.USDC",
     symbol: "USDC",
     name: "Fixture USDC on ETH",
     chain: "ETH",
@@ -60,7 +60,7 @@ const FIXTURE_ASSETS: DexAsset[] = [
     exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
   },
   {
-    id: "ARB.USDC-0XFIXTURE00000000000000000000000000000002",
+    id: "ARB.USDC",
     symbol: "USDC",
     name: "Fixture USDC on ARB",
     chain: "ARB",
@@ -68,7 +68,7 @@ const FIXTURE_ASSETS: DexAsset[] = [
     decimals: 6,
     priceUsd: 1,
     nearAssetId: "nep141:arb-fixture-usdc.omft.near",
-    mayaAssetId: "ARB.USDC-0XFIXTURE00000000000000000000000000000002",
+    mayaAssetId: "ARB.USDC",
     supportsBuy: true,
     supportsSell: true,
     halted: false,

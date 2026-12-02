@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { DexAsset } from "../api/generated/DexAsset";
 import type { DexOrder } from "../api/generated/DexOrder";
-import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } from "./link";
+import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid, resolveCatalogAsset } from "./link";
 
 const ORDER: DexOrder = {
   id: "ord-1",
@@ -47,5 +48,39 @@ describe("dex history linking", () => {
     expect(dexOrderRowTitle({ ...sell, status: "swapping" })).toBe("Swapping DASH → 0.00051 BTC");
     expect(dexOrderRowTitle({ ...sell, status: "refunded" })).toBe("Swap DASH → 0.00051 BTC");
     expect(dexOrderSummary(sell)).toBe("1.5 DASH → 0.00051 BTC");
+  });
+
+  it("resolves catalog assets by exact id, rejects conflicting contracts, and falls back only on unique contract-less matches", () => {
+    const base: DexAsset = {
+      id: "ARB.USDC",
+      symbol: "USDC",
+      name: "USDC on Arbitrum",
+      chain: "ARB",
+      chainName: "Arbitrum",
+      decimals: 6,
+      priceUsd: 1,
+      nearAssetId: "nep141:arb-usdc",
+      mayaAssetId: null,
+      supportsBuy: true,
+      supportsSell: true,
+      halted: false,
+      exampleAddress: null,
+    };
+    const bridged: DexAsset = { ...base, id: "ARB.USDC-0XFF970A61A04B1CA14834A43F5DE4533EBDDB5CC8" };
+    // Never substitute a different smart-contract token when target specifies a contract suffix.
+    expect(
+      resolveCatalogAsset([bridged], "ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831", { chain: "ARB", symbol: "USDC" }),
+    ).toBeNull();
+    // Exact contract match works.
+    expect(
+      resolveCatalogAsset([bridged], "ARB.USDC-0XFF970A61A04B1CA14834A43F5DE4533EBDDB5CC8", { chain: "ARB", symbol: "USDC" })?.id,
+    ).toBe(bridged.id);
+    // Unique contract-less catalog entry (e.g. fixture or native) resolves cleanly.
+    expect(
+      resolveCatalogAsset([base], "ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831", { chain: "ARB", symbol: "USDC" })?.id,
+    ).toBe("ARB.USDC");
+    // Ambiguous matches return null.
+    expect(resolveCatalogAsset([base, bridged], "ARB.USDC", { chain: "ARB", symbol: "USDC" })?.id).toBe("ARB.USDC");
+    expect(resolveCatalogAsset([bridged, { ...bridged, id: "ARB.USDC-0XOTHER" }], "ARB.UNKNOWN", { chain: "ARB", symbol: "USDC" })).toBeNull();
   });
 });

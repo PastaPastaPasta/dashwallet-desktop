@@ -7,6 +7,7 @@ export interface ExternalCryptoOption {
   assetId: string;
   symbol: string;
   chain: string;
+  chainName: string;
   label: string;
 }
 
@@ -30,17 +31,17 @@ export interface ExternalCryptoMatch {
 }
 
 export const EVM_CHOICES: ExternalCryptoOption[] = [
-  { assetId: "ETH.ETH", symbol: "ETH", chain: "ETH", label: "ETH (Ethereum)" },
-  { assetId: "ETH.USDC-0XA0B86991C6218B36C1D19D4A2E9EB0CE3606EB48", symbol: "USDC", chain: "ETH", label: "USDC (Ethereum)" },
-  { assetId: "ETH.USDT-0XDAC17F958D2EE523A2206206994597C13D831EC7", symbol: "USDT", chain: "ETH", label: "USDT (Ethereum)" },
-  { assetId: "ARB.ETH", symbol: "ETH", chain: "ARB", label: "ETH (Arbitrum)" },
-  { assetId: "ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831", symbol: "USDC", chain: "ARB", label: "USDC (Arbitrum)" },
-  { assetId: "BASE.ETH", symbol: "ETH", chain: "BASE", label: "ETH (Base)" },
-  { assetId: "BASE.USDC-0X833589FCD6EDB6E08F4C7C32D4F71B54BDA02913", symbol: "USDC", chain: "BASE", label: "USDC (Base)" },
-  { assetId: "OP.ETH", symbol: "ETH", chain: "OP", label: "ETH (Optimism)" },
-  { assetId: "POL.POL", symbol: "POL", chain: "POL", label: "POL (Polygon)" },
-  { assetId: "BSC.BNB", symbol: "BNB", chain: "BSC", label: "BNB (BNB Chain)" },
-  { assetId: "AVAX.AVAX", symbol: "AVAX", chain: "AVAX", label: "AVAX (Avalanche)" },
+  { assetId: "ETH.ETH", symbol: "ETH", chain: "ETH", chainName: "Ethereum", label: "ETH (Ethereum)" },
+  { assetId: "ETH.USDC-0XA0B86991C6218B36C1D19D4A2E9EB0CE3606EB48", symbol: "USDC", chain: "ETH", chainName: "Ethereum", label: "USDC (Ethereum)" },
+  { assetId: "ETH.USDT-0XDAC17F958D2EE523A2206206994597C13D831EC7", symbol: "USDT", chain: "ETH", chainName: "Ethereum", label: "USDT (Ethereum)" },
+  { assetId: "ARB.ETH", symbol: "ETH", chain: "ARB", chainName: "Arbitrum", label: "ETH (Arbitrum)" },
+  { assetId: "ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831", symbol: "USDC", chain: "ARB", chainName: "Arbitrum", label: "USDC (Arbitrum)" },
+  { assetId: "BASE.ETH", symbol: "ETH", chain: "BASE", chainName: "Base", label: "ETH (Base)" },
+  { assetId: "BASE.USDC-0X833589FCD6EDB6E08F4C7C32D4F71B54BDA02913", symbol: "USDC", chain: "BASE", chainName: "Base", label: "USDC (Base)" },
+  { assetId: "OP.ETH", symbol: "ETH", chain: "OP", chainName: "Optimism", label: "ETH (Optimism)" },
+  { assetId: "POL.POL", symbol: "POL", chain: "POL", chainName: "Polygon", label: "POL (Polygon)" },
+  { assetId: "BSC.BNB", symbol: "BNB", chain: "BSC", chainName: "BNB Chain", label: "BNB (BNB Chain)" },
+  { assetId: "AVAX.AVAX", symbol: "AVAX", chain: "AVAX", chainName: "Avalanche", label: "AVAX (Avalanche)" },
 ];
 
 const EVM_CHAIN_BY_ID: Record<string, { chain: string; chainName: string; symbol: string; assetId: string }> = {

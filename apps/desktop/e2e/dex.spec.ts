@@ -124,6 +124,47 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-sell-dest-shown")).toHaveText("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
     await expect(page.getByTestId("dex-sell-summary-line")).toContainText("0.5 DASH");
   });
+
+  test(`Pay external crypto screen supports DASH, USD, and destination asset denominations (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-pay").click();
+    await page.getByTestId("pay-address").fill("0x60F5fbf16B71914B674fD28e68E3425b4C7Fb6FA");
+    await expect(page.getByTestId("pay-external-banner")).toBeVisible();
+    await page.getByTestId("pay-external-evm-select").selectOption("ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831");
+
+    await expect(page.getByTestId("pay-unit-dash")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("pay-unit-fiat")).toBeEnabled();
+    await expect(page.getByTestId("pay-unit-asset")).toBeEnabled();
+    await expect(page.getByTestId("pay-unit-asset")).toHaveText("USDC");
+    await expect(page.getByTestId("pay-subtract-fee")).toHaveCount(0);
+
+    // Denominate in destination asset (USDC): 32.5 USDC = 1 DASH at $32.50 fixture price
+    await page.getByTestId("pay-unit-asset").click();
+    await expect(page.getByTestId("pay-unit-asset")).toHaveAttribute("aria-pressed", "true");
+    const ctaBoxBefore = (await page.getByTestId("pay-continue-dex").boundingBox())!;
+    await page.getByTestId("pay-amount").fill("32.5");
+    await expect(page.getByTestId("pay-amount-other")).toContainText("1.00000000 DASH");
+    await expect(page.getByTestId("pay-external-available")).toContainText("USDC");
+    await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
+    const ctaBoxAfter = (await page.getByTestId("pay-continue-dex").boundingBox())!;
+    expect(Math.abs(ctaBoxAfter.x - ctaBoxBefore.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(ctaBoxAfter.y - ctaBoxBefore.y)).toBeLessThanOrEqual(1);
+    await shot(page, `pay-external-usdc-${theme}`);
+
+    // Switch to USD without losing precision
+    await page.getByTestId("pay-unit-fiat").click();
+    await expect(page.getByTestId("pay-unit-fiat")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("pay-amount")).toHaveValue("32.50");
+    await expect(page.getByTestId("pay-amount-other")).toContainText("1.00000000 DASH");
+    await expect(page.getByTestId("pay-amount-other")).toContainText("USDC");
+
+    // Continue in Dash DEX hands off 1 DASH to USDC on Arbitrum
+    await page.getByTestId("pay-continue-dex").click();
+    await expect(page.getByTestId("dex-sell-review")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-dest-shown")).toHaveText("0x60F5fbf16B71914B674fD28e68E3425b4C7Fb6FA");
+    await expect(page.getByTestId("dex-sell-summary-line")).toContainText("1 DASH");
+    await expect(page.getByTestId("dex-sell-summary-line")).toContainText("USDC");
+  });
 }
 
 test("Swap shows Mainnet-only gate on testnet", async ({ page }) => {

@@ -143,6 +143,8 @@ export const keys = {
   requests: (walletId: string, identity: string) => ["dashpay", "requests", walletId, identity] as const,
   /** Persisted Dash DEX swap orders for a wallet; incoming DASH reconciles active Buy orders. */
   dexOrders: (walletId: string) => ["dex", walletId, "orders"] as const,
+  /** Supported Dash DEX catalog assets and live USD spot prices. */
+  dexAssets: (walletId: string) => ["dex", walletId, "assets"] as const,
   /** Every Contacts list of a wallet (DP2-07): a mined payment moves `lastActivityAt` too. */
   contactsAll: (walletId: string) => ["dashpay", "contacts", walletId] as const,
   /** The credit costs (DP2-09 D10): slow to change, read again with every DashPay signal. */
@@ -927,6 +929,17 @@ export function useDexOrders(walletId: string, enabled = true) {
     queryFn: () => (typeof b.dexOrders === "function" ? b.dexOrders(walletId) : Promise.resolve([])),
     enabled,
     staleTime: 15_000,
+    retry: false,
+  });
+}
+
+export function useDexAssets(walletId: string, enabled = true) {
+  const b = useBackend();
+  return useQuery({
+    queryKey: keys.dexAssets(walletId),
+    queryFn: () => b.dexAssets(walletId),
+    enabled: enabled && typeof b.dexAssets === "function",
+    staleTime: 60_000,
     retry: false,
   });
 }

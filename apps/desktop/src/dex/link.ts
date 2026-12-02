@@ -1,5 +1,29 @@
+import type { DexAsset } from "../api/generated/DexAsset";
 import type { DexOrder } from "../api/generated/DexOrder";
 import { t } from "../i18n";
+
+export function resolveCatalogAsset(
+  assets: readonly DexAsset[],
+  targetId: string,
+  fallback?: { chain?: string; symbol?: string },
+): DexAsset | null {
+  const upper = targetId.toUpperCase();
+  const exact = assets.find((a) => a.id.toUpperCase() === upper);
+  if (exact) return exact;
+  if (fallback?.chain && fallback?.symbol) {
+    const chain = fallback.chain.toUpperCase();
+    const symbol = fallback.symbol.toUpperCase();
+    const targetHasContract = upper.includes("-");
+    const matches = assets.filter(
+      (a) =>
+        a.chain.toUpperCase() === chain
+        && a.symbol.toUpperCase() === symbol
+        && (!targetHasContract || !a.id.includes("-")),
+    );
+    if (matches.length === 1) return matches[0];
+  }
+  return null;
+}
 
 export function normalizeDexTxid(raw: string): string {
   return raw.trim().replace(/^0x/i, "").toLowerCase();
