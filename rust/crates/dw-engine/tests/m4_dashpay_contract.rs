@@ -204,6 +204,11 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.delist_name",
     "DashPay.purchase_name",
     "DashPay.transfer_name",
+    // #1608: Platform tokens, read-only.
+    "DashPay.token_balances",
+    "DashPay.token_history",
+    "DashPay.add_token",
+    "DashPay.remove_token",
 ];
 
 /// The facade's files in `src/platform/` (m4-dashpay-engine.md §0). A new
@@ -226,6 +231,7 @@ const FACADE: &[&str] = &[
     "registration.rs",
     "shielded.rs",
     "startup.rs",
+    "tokens.rs",
     "unfinished.rs",
 ];
 
@@ -372,6 +378,8 @@ const NOT_FACADE: &[&str] = &[
     "signers.rs",
     "startup_status.rs",
     "status.rs",
+    "tokens_net.rs",
+    "tokens_tests.rs",
     "topup.rs",
     "topup_tests",
     "topup_tests.rs",
@@ -1455,6 +1463,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
     assert_eq!(dp.wallet_id(), wallet);
 
     let s = || "x".to_string();
+    let id58 = || "11111111111111111111111111111111".to_string();
     let secret = || BearerSecret::new(s());
     let request = || RegistrationRequest {
         label: s(),
@@ -1591,6 +1600,24 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.marketplace_name_history(s()).await.map(drop),
         ] {
             assert_eq!(refused.unwrap_err().code(), "wallet_not_found");
+        }
+        // #1608 tokens: an unknown wallet is refused.
+        for refused in [
+            dp.token_balances(id58()).await.map(drop),
+            dp.token_history(id58(), id58()).await.map(drop),
+            dp.add_token(id58()).await.map(drop),
+            dp.remove_token(id58()).await,
+        ] {
+            assert_eq!(refused.unwrap_err().code(), "wallet_not_found");
+        }
+        // A malformed identity or token is refused before anything else.
+        for refused in [
+            dp.token_balances(s()).await.map(drop),
+            dp.token_history(id58(), s()).await.map(drop),
+            dp.add_token(s()).await.map(drop),
+            dp.remove_token(s()).await,
+        ] {
+            assert_eq!(refused.unwrap_err().code(), "invalid_argument");
         }
         // #1386 marketplace trade: a bad identity is refused before the wallet.
         for refused in [

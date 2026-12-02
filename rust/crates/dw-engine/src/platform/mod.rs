@@ -122,6 +122,10 @@ pub mod signers;
 mod startup;
 mod startup_status;
 mod status;
+mod tokens;
+mod tokens_net;
+#[cfg(test)]
+mod tokens_tests;
 mod topup;
 #[cfg(test)]
 mod topup_tests;
@@ -225,6 +229,9 @@ pub use startup::{
 };
 pub use startup_status::{DashPayStartup, PlatformCadence, SpvState};
 pub use status::PlatformStatus;
+pub use tokens::{
+    TokenBalance, TokenDirection, TokenHistory, TokenInfo, TokenSource, TokenTransfer,
+};
 pub use unfinished::{
     LockFinish, LockKindId, LockOrigin, RecoverQuote, TransfersReport, UnfinishedLock,
     UnfinishedState, UnfinishedTransfers,
