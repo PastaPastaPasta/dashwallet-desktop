@@ -473,7 +473,10 @@ commands! {
     #[facade("NetworkSession::remove_wallet")]
     fn remove_wallet(state, wallet_id: String, grant_id: String) -> () {
         let id = parse_wallet_id(&wallet_id)?;
-        Ok(state.session().await?.remove_wallet(id, grant_id).await?)
+        let result = state.session().await?.remove_wallet(id, grant_id).await;
+        state.gift_cards.forget_wallet(id).await;
+        result?;
+        Ok(())
     }
 
     /// Sets the display name (1-64 characters after trimming), or clears the

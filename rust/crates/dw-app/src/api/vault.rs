@@ -947,7 +947,12 @@ commands! {
     /// as in D3); `lockProgress` events report it too.
     #[facade("NetworkSession::lock_vault")]
     fn lock(state) -> LockOutcome {
-        Ok(state.session().await?.lock_vault().await?.into())
+        let result: Result<_, AppError> = async {
+            Ok(state.session().await?.lock_vault().await?)
+        }
+        .await;
+        state.gift_cards.cancel_all_bitrefill_sign_ins().await;
+        Ok(result?.into())
     }
 
     /// The report of the last revocation of every lease on this network

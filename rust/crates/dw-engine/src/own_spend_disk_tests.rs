@@ -203,6 +203,33 @@ pub(super) fn send_to(
     sent[0].clone()
 }
 
+pub(super) fn send_invoice(
+    engine: &Engine,
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+    source: CoinSource,
+    amount: u64,
+    invoice: [u8; 32],
+) -> Transaction {
+    let broadcaster = Arc::new(Accept::default());
+    let (draft, prepared) = prepare_to(
+        engine,
+        session,
+        id,
+        source,
+        FOREIGN,
+        amount,
+        false,
+        &broadcaster,
+    );
+    engine
+        .block_on(draft.broadcast_invoice(prepared.unwrap(), invoice))
+        .unwrap();
+    let sent = broadcaster.0.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    sent[0].clone()
+}
+
 /// The wallet's unspent coins, per funds account, as key-wallet holds them.
 pub(super) fn coins(
     engine: &Engine,

@@ -6532,6 +6532,15 @@ impl NetworkSession {
                 if (!mark.kept && mark.coins.is_empty()) || restored.contains(&(wallet, txid)) {
                     continue;
                 }
+                match self.is_invoice_payment(wallet, txid).await {
+                    Ok(true) => continue,
+                    Ok(false) => {}
+                    Err(e @ EngineError::Storage(_)) => {
+                        reads = Err(e);
+                        continue;
+                    }
+                    Err(e) => return Err(e),
+                }
                 match self
                     .resend_transaction_inner(wallet, txid, Some(generation), false)
                     .await

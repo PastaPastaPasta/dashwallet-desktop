@@ -158,6 +158,7 @@ export const DEFAULT_PREFS: UiSettings = {
   updateChannel: "stable",
   giftCardsNetworks: [],
   ctxGiftCardsNetworks: [],
+  bitrefillGiftCardsNetworks: [],
 };
 
 let state: UiState = {

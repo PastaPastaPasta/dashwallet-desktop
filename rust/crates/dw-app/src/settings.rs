@@ -83,6 +83,9 @@ pub struct UiSettings {
     /// CTX spends wallet funds and therefore remains opt-in independently of
     /// the PiggyCards switch.
     pub ctx_gift_cards_networks: Vec<String>,
+    /// Networks on which the user enabled experimental Bitrefill gift cards.
+    /// Bitrefill spends wallet funds and remains opt-in independently.
+    pub bitrefill_gift_cards_networks: Vec<String>,
 }
 
 impl Default for UiSettings {
@@ -102,6 +105,7 @@ impl Default for UiSettings {
             update_channel: UpdateChannel::Stable,
             gift_cards_networks: Vec::new(),
             ctx_gift_cards_networks: Vec::new(),
+            bitrefill_gift_cards_networks: Vec::new(),
         }
     }
 }
@@ -304,6 +308,7 @@ mod tests {
             update_channel: UpdateChannel::Candidate,
             gift_cards_networks: vec!["mainnet".into()],
             ctx_gift_cards_networks: vec!["mainnet".into()],
+            bitrefill_gift_cards_networks: vec!["mainnet".into()],
         };
         write(dir.path(), &s).unwrap();
         assert_eq!(read(dir.path()), s);

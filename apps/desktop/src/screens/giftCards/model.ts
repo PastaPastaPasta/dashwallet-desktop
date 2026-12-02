@@ -1,4 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type { BitrefillMerchant } from "../../api/generated/BitrefillMerchant";
+import type { BitrefillMerchantDetails } from "../../api/generated/BitrefillMerchantDetails";
+import type { BitrefillOrder } from "../../api/generated/BitrefillOrder";
+import type { BitrefillOrderDetails } from "../../api/generated/BitrefillOrderDetails";
 import type { CtxMerchant } from "../../api/generated/CtxMerchant";
 import type { CtxOrder } from "../../api/generated/CtxOrder";
 import type { CtxOrderDetails } from "../../api/generated/CtxOrderDetails";
@@ -7,13 +11,54 @@ import type { GiftBrandSummary } from "../../api/generated/GiftBrandSummary";
 import type { GiftCardProduct } from "../../api/generated/GiftCardProduct";
 import type { GiftOrder } from "../../api/generated/GiftOrder";
 import type { GiftOrderDetails } from "../../api/generated/GiftOrderDetails";
+import { formatMinor, minorUnits } from "../../format/fiat";
 import type { Outcome } from "../pay/model";
 
-export type ProviderId = "ctx" | "piggy";
+export type ProviderId = "ctx" | "piggy" | "bitrefill";
+
+export interface CountryOption {
+  code: string;
+  name: string;
+  currency: string;
+}
+
+export const SUPPORTED_COUNTRIES: readonly CountryOption[] = [
+  { code: "US", name: "United States", currency: "USD" },
+  { code: "CA", name: "Canada", currency: "CAD" },
+  { code: "GB", name: "United Kingdom", currency: "GBP" },
+  { code: "DE", name: "Germany", currency: "EUR" },
+  { code: "FR", name: "France", currency: "EUR" },
+  { code: "ES", name: "Spain", currency: "EUR" },
+  { code: "IT", name: "Italy", currency: "EUR" },
+  { code: "NL", name: "Netherlands", currency: "EUR" },
+  { code: "SE", name: "Sweden", currency: "SEK" },
+  { code: "CH", name: "Switzerland", currency: "CHF" },
+  { code: "AT", name: "Austria", currency: "EUR" },
+  { code: "BE", name: "Belgium", currency: "EUR" },
+  { code: "IE", name: "Ireland", currency: "EUR" },
+  { code: "PT", name: "Portugal", currency: "EUR" },
+  { code: "PL", name: "Poland", currency: "PLN" },
+  { code: "NO", name: "Norway", currency: "NOK" },
+  { code: "DK", name: "Denmark", currency: "DKK" },
+  { code: "FI", name: "Finland", currency: "EUR" },
+  { code: "AU", name: "Australia", currency: "AUD" },
+  { code: "NZ", name: "New Zealand", currency: "NZD" },
+  { code: "BR", name: "Brazil", currency: "BRL" },
+  { code: "MX", name: "Mexico", currency: "MXN" },
+  { code: "AR", name: "Argentina", currency: "ARS" },
+  { code: "CO", name: "Colombia", currency: "COP" },
+  { code: "JP", name: "Japan", currency: "JPY" },
+  { code: "SG", name: "Singapore", currency: "SGD" },
+  { code: "IN", name: "India", currency: "INR" },
+  { code: "PH", name: "Philippines", currency: "PHP" },
+  { code: "ZA", name: "South Africa", currency: "ZAR" },
+  { code: "AE", name: "United Arab Emirates", currency: "AED" },
+];
 
 export interface UnifiedMerchant {
   key: string;
   name: string;
+  currency: string;
   bestDiscountBps: number;
   minCents: number | null;
   maxCents: number | null;
@@ -25,6 +70,7 @@ export interface UnifiedMerchant {
     brand: GiftBrand;
     summary: GiftBrandSummary | null;
   } | null;
+  bitrefill: BitrefillMerchant | null;
 }
 
 export interface MerchantAmountOptions {
@@ -42,6 +88,7 @@ export type ProviderOffer =
       provider: "ctx";
       merchantId: string;
       discountBps: number;
+      paymentCents: number;
       instantDelivery: boolean;
       signedIn: boolean;
     }
@@ -51,8 +98,21 @@ export type ProviderOffer =
       productId: number;
       productName: string;
       discountBps: number;
+      paymentCents: number;
       instantDelivery: boolean;
       signedIn: boolean;
+    }
+  | {
+      provider: "bitrefill";
+      merchantId: string;
+      merchantName: string;
+      currency: string;
+      packageValue: string;
+      discountBps: number | null;
+      paymentCents: number | null;
+      instantDelivery: boolean;
+      signedIn: boolean;
+      accountSignedIn: boolean;
     };
 
 export interface UnifiedOrder {
@@ -60,7 +120,9 @@ export interface UnifiedOrder {
   provider: ProviderId;
   id: string;
   merchantName: string;
+  currency: string;
   cents: number | null;
+  paymentCents: number | null;
   expiresAt: number;
   createdAt: number;
   hasTxid: boolean;
@@ -69,6 +131,7 @@ export interface UnifiedOrder {
 }
 
 const MANUAL_ALIASES: Record<string, string> = {
+  "amazon com": "amazon",
   "dominos pizza": "dominos",
   "the home depot": "home depot",
   tjx: "tj maxx",
@@ -76,18 +139,31 @@ const MANUAL_ALIASES: Record<string, string> = {
   "tj maxx": "tj maxx",
 };
 
+const ALWAYS_COUNTRY_SUFFIX_RE =
+  /\s*(?:\((?:us|usa|uk|de|fr|es|it|ca|au|br|mx|jp|nl|se|ch|pl|in|sg)\)|\b(?:usd|usa|united states|united kingdom)\b)\s*$/i;
+const UPPER_US_UK_SUFFIX_RE = /\s+\b(?:US|UK)\b\s*$/;
+const BARE_COUNTRY_SUFFIX_RE =
+  /\s+\b(?:germany|canada|france|spain|italy|netherlands|sweden|switzerland|austria|belgium|ireland|portugal|poland|norway|denmark|finland|australia|new zealand|brazil|mexico|argentina|colombia|japan|singapore|india|philippines|south africa)\b\s*$/i;
+const BRAND_COUNTRY_PREFIX_RE =
+  /^(?:air|bank\s+of|royal|national|visit|discover|made\s+in|taste\s+of|best\s+of|club|team)$/i;
+
 export function cleanMerchantName(raw: string): string {
   let name = raw
     .replace(/&amp;/gi, "&")
     .replace(/[\u2018\u2019]/g, "'")
     .trim();
   for (;;) {
-    const next = name
+    let next = name
       .replace(/\s*\((?:same day|instant) delivery\)\s*$/i, "")
-      .replace(/\s*(?:\busd\b|\busa\b|\bus\b)\s*$/i, "")
+      .replace(ALWAYS_COUNTRY_SUFFIX_RE, "")
+      .replace(UPPER_US_UK_SUFFIX_RE, "")
       .replace(/-usa$/i, "")
       .replace(/[®™]+$/g, "")
       .trim();
+    const withoutCountry = next.replace(BARE_COUNTRY_SUFFIX_RE, "").trim();
+    if (withoutCountry && withoutCountry !== next && !BRAND_COUNTRY_PREFIX_RE.test(withoutCountry)) {
+      next = withoutCountry;
+    }
     if (next === name) break;
     name = next;
   }
@@ -98,7 +174,10 @@ export function cleanOrderMerchantName(raw: string): string {
   let name = cleanMerchantName(raw);
   for (;;) {
     const next = name
-      .replace(/\s+(?:e-?gift|digital\s+gift|gift)\s+cards?(?:\s+\$?\d+(?:\.\d{1,2})?(?:\s*[-–]\s*\$?\d+(?:\.\d{1,2})?)?)?$/i, "")
+      .replace(
+        /\s+(?:e-?gift|digital\s+gift|gift)\s+cards?(?:\s+\$?\d+(?:\.\d{1,2})?(?:\s*[-–]\s*\$?\d+(?:\.\d{1,2})?)?)?$/i,
+        "",
+      )
       .replace(/\s+\$?\d+(?:\.\d{1,2})?\s*[-–]\s*\$?\d+(?:\.\d{1,2})?$/i, "")
       .replace(/\s+\$\d+(?:\.\d{1,2})?$/i, "")
       .trim();
@@ -128,22 +207,24 @@ export function findMerchantForOrder(
 
 export function merchantMatchKey(raw: string): string {
   const cleaned = cleanMerchantName(raw)
+    .normalize("NFKC")
     .toLowerCase()
     .replace(/'/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
   return Object.hasOwn(MANUAL_ALIASES, cleaned) ? MANUAL_ALIASES[cleaned] : cleaned;
 }
 
 export function merchantInitials(name: string): string {
   const words = name
-    .replace(/[^A-Za-z0-9\s]/g, " ")
+    .normalize("NFKC")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .trim()
     .split(/\s+/)
     .filter(Boolean);
   if (words.length === 0) return "?";
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return (words[0][0] + words[1][0]).toUpperCase();
+  if (words.length === 1) return Array.from(words[0]).slice(0, 2).join("").toUpperCase();
+  return (Array.from(words[0])[0] + Array.from(words[1])[0]).toUpperCase();
 }
 
 function minOpt(a: number | null, b: number | null): number | null {
@@ -162,6 +243,7 @@ export function mergeMerchants(
   ctxMerchants: readonly CtxMerchant[],
   piggyBrands: readonly GiftBrand[],
   piggySummaries: readonly GiftBrandSummary[],
+  bitrefillMerchants: readonly BitrefillMerchant[] = [],
 ): UnifiedMerchant[] {
   const summaryByBrand = new Map<string, GiftBrandSummary>();
   for (const s of piggySummaries) {
@@ -183,6 +265,7 @@ export function mergeMerchants(
       byKey.set(key, {
         key,
         name: cleaned,
+        currency: "USD",
         bestDiscountBps: m.discountBps,
         minCents,
         maxCents,
@@ -191,6 +274,7 @@ export function mergeMerchants(
         ctx: m,
         ctxOffers: [m],
         piggy: null,
+        bitrefill: null,
       });
       continue;
     }
@@ -224,6 +308,7 @@ export function mergeMerchants(
       byKey.set(rowKey, {
         key: rowKey,
         name: existing ? brand.name.trim() || cleaned : cleaned,
+        currency: "USD",
         bestDiscountBps: summary?.discountBps ?? 0,
         minCents: summary?.minCents ?? null,
         maxCents: summary?.maxCents ?? null,
@@ -232,6 +317,54 @@ export function mergeMerchants(
         ctx: null,
         ctxOffers: [],
         piggy: { brand, summary },
+        bitrefill: null,
+      });
+    }
+  }
+
+  for (const br of bitrefillMerchants) {
+    if (!br.inStock) continue;
+    const cleaned = cleanMerchantName(br.name);
+    const matchKey = merchantMatchKey(cleaned);
+    const key = matchKey || `bitrefill:${br.id}`;
+    const currency = br.currency || "USD";
+    const existing = matchKey ? byKey.get(matchKey) : undefined;
+    if (existing && existing.currency === currency && !existing.bitrefill) {
+      existing.bitrefill = br;
+      // Bitrefill search results omit denominations until the merchant is opened,
+      // so the other provider's min/max would understate or misstate the real range.
+      existing.minCents = null;
+      existing.maxCents = null;
+    } else if (!existing && !byKey.has(key)) {
+      byKey.set(key, {
+        key,
+        name: cleaned || br.name.trim() || br.id,
+        currency,
+        bestDiscountBps: 0,
+        minCents: null,
+        maxCents: null,
+        hasFixed: false,
+        hasRange: false,
+        ctx: null,
+        ctxOffers: [],
+        piggy: null,
+        bitrefill: br,
+      });
+    } else {
+      const rowKey = `${key}#bitrefill:${br.id}`;
+      byKey.set(rowKey, {
+        key: rowKey,
+        name: br.name.trim() || cleaned || br.id,
+        currency,
+        bestDiscountBps: 0,
+        minCents: null,
+        maxCents: null,
+        hasFixed: false,
+        hasRange: false,
+        ctx: null,
+        ctxOffers: [],
+        piggy: null,
+        bitrefill: br,
       });
     }
   }
@@ -249,6 +382,7 @@ function ctxList(ctx: CtxOffers): readonly CtxMerchant[] {
 export function resolveAmountOptions(
   ctxOffers: CtxOffers,
   piggyProducts: readonly GiftCardProduct[] | null,
+  bitrefill: BitrefillMerchantDetails | null = null,
 ): MerchantAmountOptions {
   const fixedSet = new Set<number>();
   let rangeMin: number | null = null;
@@ -278,6 +412,19 @@ export function resolveAmountOptions(
     }
   }
 
+  if (bitrefill && bitrefill.inStock && bitrefill.supportsDash) {
+    for (const pkg of bitrefill.packages) {
+      fixedSet.add(pkg.faceMinor);
+    }
+    if (bitrefill.minMinor !== null && bitrefill.maxMinor !== null) {
+      rangeMin = minOpt(rangeMin, bitrefill.minMinor);
+      rangeMax = maxOpt(rangeMax, bitrefill.maxMinor);
+      const step = bitrefill.stepMinor ?? 100;
+      if (bitrefill.minMinor % 100 === 0 && step % 100 === 0) anyWholeRange = true;
+      else anyFractionalRange = true;
+    }
+  }
+
   const fixedValues = Array.from(fixedSet).sort((a, b) => a - b);
   const range =
     rangeMin !== null && rangeMax !== null
@@ -295,12 +442,24 @@ function piggyProductPriority(p: GiftCardProduct): number {
   return 1;
 }
 
+function formatPackageValueFromCents(cents: number): string {
+  if (cents % 100 === 0) return String(cents / 100);
+  return (cents / 100).toFixed(2).replace(/0+$/, "");
+}
+
+function providerRank(p: ProviderId): number {
+  if (p === "ctx") return 0;
+  if (p === "piggy") return 1;
+  return 2;
+}
+
 export function pickOffersForAmount(
   cents: number,
   ctxOffers: CtxOffers,
   piggyBrandId: string | null,
   piggyProducts: readonly GiftCardProduct[] | null,
-  signedIn: { ctx: boolean; piggy: boolean },
+  signedIn: { ctx: boolean; piggy: boolean; bitrefill?: boolean },
+  bitrefill: BitrefillMerchantDetails | null = null,
 ): ProviderOffer[] {
   const offers: ProviderOffer[] = [];
 
@@ -317,6 +476,7 @@ export function pickOffersForAmount(
         provider: "ctx",
         merchantId: ctx.id,
         discountBps: ctx.discountBps,
+        paymentCents: discountedCents(cents, ctx.discountBps),
         instantDelivery: true,
         signedIn: signedIn.ctx,
       });
@@ -340,27 +500,97 @@ export function pickOffersForAmount(
         productId: best.id,
         productName: best.name,
         discountBps: best.discountBps,
+        paymentCents: discountedCents(cents, best.discountBps),
         instantDelivery: best.instantDelivery,
         signedIn: signedIn.piggy,
       });
     }
   }
 
+  if (bitrefill && bitrefill.inStock && bitrefill.supportsDash) {
+    const exactPkg = bitrefill.packages.find((p) => p.faceMinor === cents);
+    const step = Math.max(1, bitrefill.stepMinor ?? 100);
+    const rangeMatch =
+      bitrefill.minMinor !== null &&
+      bitrefill.maxMinor !== null &&
+      cents >= bitrefill.minMinor &&
+      cents <= bitrefill.maxMinor &&
+      (cents - bitrefill.minMinor) % step === 0;
+    if (exactPkg || rangeMatch) {
+      const paymentCents = exactPkg ? exactPkg.paymentMinor : null;
+      const discountBps =
+        paymentCents !== null && cents > 0
+          ? Math.round(((cents - paymentCents) / cents) * 10_000)
+          : null;
+      offers.push({
+        provider: "bitrefill",
+        merchantId: bitrefill.id,
+        merchantName: cleanMerchantName(bitrefill.name),
+        currency: bitrefill.currency || "USD",
+        packageValue: exactPkg ? exactPkg.packageValue : formatPackageValueFromCents(cents),
+        discountBps,
+        paymentCents,
+        instantDelivery: true,
+        // Bitrefill supports guest checkout without requiring OAuth sign-in.
+        signedIn: true,
+        accountSignedIn: Boolean(signedIn.bitrefill),
+      });
+    }
+  }
+
   offers.sort((a, b) => {
-    if (b.discountBps !== a.discountBps) return b.discountBps - a.discountBps;
+    const aKnown = a.discountBps !== null;
+    const bKnown = b.discountBps !== null;
+    if (aKnown !== bKnown) return aKnown ? -1 : 1;
+    if (a.discountBps !== null && b.discountBps !== null && b.discountBps !== a.discountBps) {
+      return b.discountBps - a.discountBps;
+    }
     if (a.signedIn !== b.signedIn) return a.signedIn ? -1 : 1;
     if (a.instantDelivery !== b.instantDelivery) return a.instantDelivery ? -1 : 1;
-    if (a.provider !== b.provider) return a.provider === "ctx" ? -1 : 1;
-    return 0;
+    return providerRank(a.provider) - providerRank(b.provider);
   });
 
   return offers;
 }
 
 export function formatDiscountBps(bps: number): string {
-  const pct = bps / 100;
+  const pct = Math.abs(bps) / 100;
   if (Number.isInteger(pct)) return `${pct}%`;
   return `${pct.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")}%`;
+}
+
+export function formatMoney(cents: number, currency = "USD"): string {
+  const code = currency.trim().toUpperCase() || "USD";
+  const decimals = minorUnits(code);
+  const scaled = decimals === 0 ? BigInt(Math.round(cents / 100)) : BigInt(Math.round(cents)) * 10n ** BigInt(Math.max(0, decimals - 2));
+  return formatMinor(scaled, code);
+}
+
+/** Formats money with the ISO code suffix only when `formatMoney` does not already include it (e.g. avoids "CHF 25.00 CHF"). */
+export function formatMoneyWithCode(cents: number, currency = "USD"): string {
+  const code = currency.trim().toUpperCase() || "USD";
+  const formatted = formatMoney(cents, code);
+  return formatted.toUpperCase().includes(code) ? formatted : `${formatted} ${code}`;
+}
+
+export function formatPlainAmount(cents: number, currency = "USD"): string {
+  const code = currency.trim().toUpperCase() || "USD";
+  const decimals = minorUnits(code);
+  if (decimals === 0) return String(Math.round(cents / 100));
+  return (cents / 100).toFixed(2);
+}
+
+export function chipMoney(cents: number, currency = "USD"): string {
+  const code = currency.trim().toUpperCase() || "USD";
+  if (code === "USD") {
+    return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
+  }
+  const decimals = minorUnits(code);
+  const formatted = formatMoney(cents, code);
+  if (decimals > 0 && cents % 100 === 0) {
+    return formatted.replace(new RegExp(`[.,]0{${decimals}}(?=\\s|$|\\D*$)`), "");
+  }
+  return formatted;
 }
 
 export function dollars(cents: number): string {
@@ -368,12 +598,12 @@ export function dollars(cents: number): string {
 }
 
 export function chipDollars(cents: number): string {
-  return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
+  return chipMoney(cents, "USD");
 }
 
 export function parseCents(text: string): number | null {
-  const trimmed = text.trim().replace(/^\$/, "");
-  return /^\d{1,4}(\.\d{1,2})?$/.test(trimmed) ? Math.round(Number(trimmed) * 100) : null;
+  const trimmed = text.trim().replace(/^[$€£¥₹₱₩₪฿₫₺₴₦₲₵₡\s]+/, "");
+  return /^\d{1,7}(\.\d{1,2})?$/.test(trimmed) ? Math.round(Number(trimmed) * 100) : null;
 }
 
 export function discountedCents(cents: number, discountBps: number): number {
@@ -502,7 +732,8 @@ export function computeDiscountBreakdown(
   ctx: CtxOffers,
   piggyBrandId: string | null,
   piggyProducts: readonly GiftCardProduct[] | null,
-  signedIn: { ctx: boolean; piggy: boolean },
+  signedIn: { ctx: boolean; piggy: boolean; bitrefill?: boolean },
+  bitrefill: BitrefillMerchantDetails | null = null,
 ): DiscountBreakdown {
   const fixedIndex = new Map<number, number>();
   const recordFixed = (cents: number, bps: number) => {
@@ -529,6 +760,19 @@ export function computeDiscountBreakdown(
         anyRanges.push({ min: p.min, max: p.max, bps: p.discountBps });
         if (rangeMaxOpt === null || p.discountBps > rangeMaxOpt) rangeMaxOpt = p.discountBps;
       }
+    }
+  }
+  if (bitrefill && bitrefill.inStock && bitrefill.supportsDash) {
+    for (const pkg of bitrefill.packages) {
+      const bps =
+        pkg.paymentMinor !== null && pkg.faceMinor > 0
+          ? Math.max(0, Math.round(((pkg.faceMinor - pkg.paymentMinor) / pkg.faceMinor) * 10_000))
+          : 0;
+      recordFixed(pkg.faceMinor, bps);
+    }
+    if (bitrefill.minMinor !== null && bitrefill.maxMinor !== null) {
+      anyRanges.push({ min: bitrefill.minMinor, max: bitrefill.maxMinor, bps: 0 });
+      if (rangeMaxOpt === null || 0 > rangeMaxOpt) rangeMaxOpt = 0;
     }
   }
   const rangeMaxBps = rangeMaxOpt ?? 0;
@@ -576,29 +820,42 @@ export function ctxPlaceholder(order: CtxOrder): CtxOrderDetails {
   return { order, invoiceVerifiable: false, finished: false, cardNumber: null, cardPin: null, redeemUrl: null };
 }
 
+/** A listed Bitrefill order shown until its first read returns; Pay and Delete wait for that read. */
+export function bitrefillPlaceholder(order: BitrefillOrder): BitrefillOrderDetails {
+  return { order, invoiceVerifiable: false, finished: false, cards: [] };
+}
+
 /** Delete is hidden while a recorded payment's order is unfinished: the provider still owes its card or a refund. */
 export function deleteOffered(paymentRecorded: boolean, finished: boolean): boolean {
   return !paymentRecorded || finished;
 }
 
-const QUERY_ROOT: Record<ProviderId, string> = { piggy: "giftCards", ctx: "ctxGiftCards" };
+const QUERY_ROOT: Record<ProviderId, string> = {
+  piggy: "giftCards",
+  ctx: "ctxGiftCards",
+  bitrefill: "bitrefillGiftCards",
+};
 
 /** Drops the cached order details, codes and PINs included, of each provider the wallet is signed out of; true when the open order is one of theirs. */
 export function forgetSignedOutOrders(
   client: QueryClient,
   walletId: string,
-  signedIn: Record<ProviderId, boolean>,
+  signedIn: { piggy: boolean; ctx: boolean; bitrefill?: boolean },
   openProvider: ProviderId | null,
 ): boolean {
   for (const provider of ["piggy", "ctx"] as const) {
     if (!signedIn[provider]) client.removeQueries({ queryKey: [QUERY_ROOT[provider], walletId, "detail"] });
   }
-  return openProvider !== null && !signedIn[openProvider];
+  if (signedIn.bitrefill === false) {
+    client.removeQueries({ queryKey: [QUERY_ROOT.bitrefill, walletId, "detail"] });
+  }
+  return openProvider !== null && signedIn[openProvider] === false;
 }
 
 export function combineOrders(
   piggyOrders: readonly GiftOrder[],
   ctxOrders: readonly CtxOrder[],
+  bitrefillOrders: readonly BitrefillOrder[] = [],
 ): UnifiedOrder[] {
   const out: UnifiedOrder[] = [];
   for (const o of piggyOrders) {
@@ -607,7 +864,9 @@ export function combineOrders(
       provider: "piggy",
       id: o.id,
       merchantName: cleanOrderMerchantName(o.name),
+      currency: "USD",
       cents: o.cents,
+      paymentCents: o.cents,
       expiresAt: o.expiresAt,
       createdAt: o.expiresAt > 0 ? Math.max(0, o.expiresAt - 120) : 0,
       hasTxid: o.txid !== null,
@@ -635,7 +894,39 @@ export function combineOrders(
       provider: "ctx",
       id: o.id,
       merchantName: cleanOrderMerchantName(o.merchantName || o.id),
+      currency: "USD",
       cents: o.cents,
+      paymentCents: o.cents,
+      expiresAt: o.expiresAt,
+      createdAt: o.createdAt,
+      hasTxid: o.txid !== null,
+      paymentUnknown: o.paymentUnknown,
+      statusHint,
+    });
+  }
+  for (const o of bitrefillOrders) {
+    const statusHint =
+      o.status === "unpaid"
+        ? o.txid !== null
+          ? "paymentSubmitted"
+          : o.paymentUnknown
+            ? "unknown"
+            : "awaitingPayment"
+        : o.status === "processing"
+          ? "processing"
+          : o.status === "complete"
+            ? "complete"
+            : o.status === "failed"
+              ? "cancelled"
+              : "unknown";
+    out.push({
+      key: `bitrefill:${o.id}`,
+      provider: "bitrefill",
+      id: o.id,
+      merchantName: cleanOrderMerchantName(o.merchantName || o.id),
+      currency: o.currency || "USD",
+      cents: o.faceMinor,
+      paymentCents: o.paymentMinor,
       expiresAt: o.expiresAt,
       createdAt: o.createdAt,
       hasTxid: o.txid !== null,

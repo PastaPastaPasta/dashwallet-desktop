@@ -79,4 +79,9 @@ giftCardsNetworks: Array<string>,
  * CTX spends wallet funds and therefore remains opt-in independently of
  * the PiggyCards switch.
  */
-ctxGiftCardsNetworks: Array<string>, };
+ctxGiftCardsNetworks: Array<string>,
+/**
+ * Networks on which the user enabled experimental Bitrefill gift cards.
+ * Bitrefill spends wallet funds and remains opt-in independently.
+ */
+bitrefillGiftCardsNetworks: Array<string>, };

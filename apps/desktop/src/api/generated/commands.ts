@@ -22,6 +22,12 @@ import type { BackupFileHeader } from "./BackupFileHeader";
 import type { BackupPolicyInfo } from "./BackupPolicyInfo";
 import type { BackupSummary } from "./BackupSummary";
 import type { Balances } from "./Balances";
+import type { BitrefillAccount } from "./BitrefillAccount";
+import type { BitrefillMerchant } from "./BitrefillMerchant";
+import type { BitrefillMerchantDetails } from "./BitrefillMerchantDetails";
+import type { BitrefillOrder } from "./BitrefillOrder";
+import type { BitrefillOrderDetails } from "./BitrefillOrderDetails";
+import type { BitrefillPurchase } from "./BitrefillPurchase";
 import type { BroadcastOutcome } from "./BroadcastOutcome";
 import type { ChangePolicy } from "./ChangePolicy";
 import type { ChosenNetwork } from "./ChosenNetwork";
@@ -4007,6 +4013,111 @@ export function ctxGiftCardBroadcast(orderId: string, draft: number, prepared: n
 }
 
 /**
+ * The Bitrefill sign-in state for the wallet (guest, resumable, or signed in).
+ */
+export function bitrefillGiftCardAccount(walletId: string): Promise<BitrefillAccount> {
+  return invoke<BitrefillAccount>("bitrefill_gift_card_account", { walletId });
+}
+
+/**
+ * Silently resumes a saved Bitrefill OAuth session without opening a browser.
+ */
+export function bitrefillGiftCardResume(walletId: string): Promise<BitrefillAccount> {
+  return invoke<BitrefillAccount>("bitrefill_gift_card_resume", { walletId });
+}
+
+/**
+ * Signs in to Bitrefill via OAuth 2.1 PKCE in the system browser (or silently refreshes).
+ */
+export function bitrefillGiftCardSignIn(walletId: string): Promise<BitrefillAccount> {
+  return invoke<BitrefillAccount>("bitrefill_gift_card_sign_in", { walletId });
+}
+
+/**
+ * Cancels an in-flight Bitrefill browser sign-in flow.
+ */
+export function bitrefillGiftCardCancelSignIn(walletId: string): Promise<null> {
+  return invoke<null>("bitrefill_gift_card_cancel_sign_in", { walletId });
+}
+
+/**
+ * Revokes the Bitrefill session and drops back to guest mode.
+ */
+export function bitrefillGiftCardSignOut(walletId: string): Promise<BitrefillAccount> {
+  return invoke<BitrefillAccount>("bitrefill_gift_card_sign_out", { walletId });
+}
+
+/**
+ * Lists in-stock Bitrefill gift card merchants for a 2-letter ISO country code.
+ */
+export function bitrefillGiftCardMerchants(walletId: string, country: string): Promise<Array<BitrefillMerchant>> {
+  return invoke<Array<BitrefillMerchant>>("bitrefill_gift_card_merchants", { walletId, country });
+}
+
+/**
+ * A Bitrefill merchant's logo as a PNG `data:` URL, cached locally on disk.
+ */
+export function bitrefillGiftCardLogo(merchantId: string): Promise<string | null> {
+  return invoke<string | null>("bitrefill_gift_card_logo", { merchantId });
+}
+
+/**
+ * Fetches denominations, live prices, range, and Dash support for a Bitrefill merchant.
+ */
+export function bitrefillGiftCardMerchant(walletId: string, merchantId: string, currency: string): Promise<BitrefillMerchantDetails> {
+  return invoke<BitrefillMerchantDetails>("bitrefill_gift_card_merchant", { walletId, merchantId, currency });
+}
+
+/**
+ * Creates a Dash invoice for a Bitrefill gift card (guest email or signed-in account).
+ */
+export function bitrefillGiftCardPurchase(walletId: string, purchase: BitrefillPurchase): Promise<BitrefillOrder> {
+  return invoke<BitrefillOrder>("bitrefill_gift_card_purchase", { walletId, purchase });
+}
+
+/**
+ * The wallet's Bitrefill gift card orders, newest first.
+ */
+export function bitrefillGiftCardOrders(walletId: string): Promise<Array<BitrefillOrder>> {
+  return invoke<Array<BitrefillOrder>>("bitrefill_gift_card_orders", { walletId });
+}
+
+/**
+ * Checks the status and redemption codes of a Bitrefill order.
+ */
+export function bitrefillGiftCardDetails(walletId: string, orderId: string): Promise<BitrefillOrderDetails> {
+  return invoke<BitrefillOrderDetails>("bitrefill_gift_card_details", { walletId, orderId });
+}
+
+/**
+ * Removes a saved Bitrefill order from this wallet.
+ */
+export function bitrefillGiftCardDeleteOrder(walletId: string, orderId: string): Promise<null> {
+  return invoke<null>("bitrefill_gift_card_delete_order", { walletId, orderId });
+}
+
+/**
+ * Opens a completed Bitrefill gift card's verified HTTPS claim link.
+ */
+export function bitrefillGiftCardOpenClaim(walletId: string, orderId: string, card: number, host: string): Promise<null> {
+  return invoke<null>("bitrefill_gift_card_open_claim", { walletId, orderId, card, host });
+}
+
+/**
+ * Opens a Pay draft bound to a Bitrefill order.
+ */
+export function bitrefillGiftCardDraft(walletId: string, orderId: string): Promise<number> {
+  return invoke<number>("bitrefill_gift_card_draft", { walletId, orderId });
+}
+
+/**
+ * Broadcasts a Pay draft bound to a Bitrefill order.
+ */
+export function bitrefillGiftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome> {
+  return invoke<BroadcastOutcome>("bitrefill_gift_card_broadcast", { orderId, draft, prepared });
+}
+
+/**
  * Lists Dash DEX assets supported by NEAR Intents and Maya Protocol with live USD prices.
  */
 export function dexAssets(walletId: string): Promise<DexCatalog> {
@@ -4628,6 +4739,21 @@ export type CommandArgs = {
   ctx_gift_card_orders: { walletId: string };
   ctx_gift_card_draft: { walletId: string; orderId: string };
   ctx_gift_card_broadcast: { orderId: string; draft: number; prepared: number };
+  bitrefill_gift_card_account: { walletId: string };
+  bitrefill_gift_card_resume: { walletId: string };
+  bitrefill_gift_card_sign_in: { walletId: string };
+  bitrefill_gift_card_cancel_sign_in: { walletId: string };
+  bitrefill_gift_card_sign_out: { walletId: string };
+  bitrefill_gift_card_merchants: { walletId: string; country: string };
+  bitrefill_gift_card_logo: { merchantId: string };
+  bitrefill_gift_card_merchant: { walletId: string; merchantId: string; currency: string };
+  bitrefill_gift_card_purchase: { walletId: string; purchase: BitrefillPurchase };
+  bitrefill_gift_card_orders: { walletId: string };
+  bitrefill_gift_card_details: { walletId: string; orderId: string };
+  bitrefill_gift_card_delete_order: { walletId: string; orderId: string };
+  bitrefill_gift_card_open_claim: { walletId: string; orderId: string; card: number; host: string };
+  bitrefill_gift_card_draft: { walletId: string; orderId: string };
+  bitrefill_gift_card_broadcast: { orderId: string; draft: number; prepared: number };
   dex_assets: { walletId: string };
   dex_quote: { walletId: string; request: DexQuoteRequest };
   dex_orders: { walletId: string };
@@ -5098,6 +5224,21 @@ export type CommandResults = {
   ctx_gift_card_orders: Array<CtxOrder>;
   ctx_gift_card_draft: number;
   ctx_gift_card_broadcast: BroadcastOutcome;
+  bitrefill_gift_card_account: BitrefillAccount;
+  bitrefill_gift_card_resume: BitrefillAccount;
+  bitrefill_gift_card_sign_in: BitrefillAccount;
+  bitrefill_gift_card_cancel_sign_in: null;
+  bitrefill_gift_card_sign_out: BitrefillAccount;
+  bitrefill_gift_card_merchants: Array<BitrefillMerchant>;
+  bitrefill_gift_card_logo: string | null;
+  bitrefill_gift_card_merchant: BitrefillMerchantDetails;
+  bitrefill_gift_card_purchase: BitrefillOrder;
+  bitrefill_gift_card_orders: Array<BitrefillOrder>;
+  bitrefill_gift_card_details: BitrefillOrderDetails;
+  bitrefill_gift_card_delete_order: null;
+  bitrefill_gift_card_open_claim: null;
+  bitrefill_gift_card_draft: number;
+  bitrefill_gift_card_broadcast: BroadcastOutcome;
   dex_assets: DexCatalog;
   dex_quote: DexQuote;
   dex_orders: Array<DexOrder>;
@@ -5570,6 +5711,21 @@ export const COMMANDS: Record<CommandName, string> = {
   ctx_gift_card_orders: "gift_cards",
   ctx_gift_card_draft: "gift_cards",
   ctx_gift_card_broadcast: "gift_cards",
+  bitrefill_gift_card_account: "gift_cards",
+  bitrefill_gift_card_resume: "gift_cards",
+  bitrefill_gift_card_sign_in: "gift_cards",
+  bitrefill_gift_card_cancel_sign_in: "gift_cards",
+  bitrefill_gift_card_sign_out: "gift_cards",
+  bitrefill_gift_card_merchants: "gift_cards",
+  bitrefill_gift_card_logo: "gift_cards",
+  bitrefill_gift_card_merchant: "gift_cards",
+  bitrefill_gift_card_purchase: "gift_cards",
+  bitrefill_gift_card_orders: "gift_cards",
+  bitrefill_gift_card_details: "gift_cards",
+  bitrefill_gift_card_delete_order: "gift_cards",
+  bitrefill_gift_card_open_claim: "gift_cards",
+  bitrefill_gift_card_draft: "gift_cards",
+  bitrefill_gift_card_broadcast: "gift_cards",
   dex_assets: "dex",
   dex_quote: "dex",
   dex_orders: "dex",
