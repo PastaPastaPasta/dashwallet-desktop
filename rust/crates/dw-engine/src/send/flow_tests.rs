@@ -8066,6 +8066,116 @@ fn invoice_entering_transport_remains_bound_after_restart() {
 }
 
 #[test]
+fn broadcast_invoice_before_blocks_expired_first_and_retry() {
+    struct DelayedRetry {
+        calls: Arc<std::sync::atomic::AtomicUsize>,
+        delay_next: Arc<std::sync::atomic::AtomicBool>,
+    }
+    impl super::TestBroadcaster for DelayedRetry {
+        fn before_entry(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+            let delay = self.delay_next.load(std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async move {
+                if delay {
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                }
+            })
+        }
+
+        fn broadcast(
+            &self,
+            _: &Transaction,
+            _: bool,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = Result<Txid, platform_wallet::PlatformWalletError>>
+                    + Send,
+            >,
+        > {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async {
+                Err(
+                    platform_wallet::PlatformWalletError::TransactionBroadcastUnconfirmed(
+                        "no acceptance seen".into(),
+                    ),
+                )
+            })
+        }
+    }
+
+    let f = fixture(false);
+    f.credit(1, COIN);
+    let draft = f.draft(vec![pay(FOREIGN, 10_000_000)]);
+    let prepared = f
+        .engine
+        .block_on(draft.prepare(f.spend_grant(10_000_000 + FEE_ROOM)))
+        .unwrap();
+    let txid = prepared.summary().txid.clone();
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let delay_next = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    *draft.broadcaster.lock().unwrap() = Some(Arc::new(DelayedRetry {
+        calls: Arc::clone(&calls),
+        delay_next: Arc::clone(&delay_next),
+    }));
+    let key = [8; 32];
+
+    // 1. First attempt whose deadline expires during before_entry never enters transport and drops the binding.
+    let short_deadline = f
+        .engine
+        .block_on(async { tokio::time::Instant::now() + Duration::from_millis(30) });
+    assert_eq!(
+        send_failure(f.engine.block_on(draft.broadcast_invoice_before(
+            Arc::clone(&prepared),
+            key,
+            short_deadline
+        ))),
+        SendFailure::Cancelled
+    );
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(
+        f.engine.block_on(f.session.invoice_payment(key)).unwrap(),
+        None
+    );
+
+    // 2. First attempt before deadline enters transport and ends Unknown with binding recorded.
+    delay_next.store(false, std::sync::atomic::Ordering::SeqCst);
+    let long_deadline = f
+        .engine
+        .block_on(async { tokio::time::Instant::now() + Duration::from_secs(30) });
+    assert!(matches!(
+        send_failure(f.engine.block_on(draft.broadcast_invoice_before(
+            Arc::clone(&prepared),
+            key,
+            long_deadline
+        ))),
+        SendFailure::BroadcastUnknown { .. }
+    ));
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(
+        f.engine.block_on(f.session.invoice_payment(key)).unwrap(),
+        Some(txid.clone())
+    );
+
+    // 3. Retry whose deadline expires during before_entry never re-enters transport and preserves Unknown + binding.
+    delay_next.store(true, std::sync::atomic::Ordering::SeqCst);
+    let retry_deadline = f
+        .engine
+        .block_on(async { tokio::time::Instant::now() + Duration::from_millis(30) });
+    assert!(matches!(
+        send_failure(f.engine.block_on(draft.broadcast_invoice_before(
+            prepared,
+            key,
+            retry_deadline
+        ))),
+        SendFailure::BroadcastUnknown { .. }
+    ));
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(
+        f.engine.block_on(f.session.invoice_payment(key)).unwrap(),
+        Some(txid)
+    );
+}
+
+#[test]
 fn changed_invoice_is_rejected_before_redeeming_the_spend_grant() {
     let f = fixture(false);
     f.credit(1, COIN);

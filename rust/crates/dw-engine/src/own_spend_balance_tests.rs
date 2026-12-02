@@ -16,7 +16,7 @@ use super::own_spend_disk_tests::{
     COIN, COINS, FUNDED_AT, TIP, abandon, another_wallet_opening, assert_holds,
     assert_holds_waiting, chain_lock, change_of, coins, eventually, foreign, fresh_address,
     funding, header_chain, own_scripts, reload_with_headers, rival, second_wallet, send,
-    sent_marks, spendable, start_offline_spv, store_raw, synced, utxo, wait_stored,
+    send_invoice, sent_marks, spendable, start_offline_spv, store_raw, synced, utxo, wait_stored,
     wallet_funded_unmined,
 };
 use super::{
@@ -3446,6 +3446,49 @@ fn a_rebuilt_spv_retries_an_unrelated_pending_send() {
         !wire.lock().unwrap().is_empty()
     });
     assert_eq!(*wire.lock().unwrap(), [other.txid()]);
+}
+
+#[test]
+fn a_rebuilt_spv_skips_invoice_payment_and_retries_ordinary_send() {
+    let (_dir, engine, session, id, payment, _, paid) = pending_payment_of_one_coin();
+    let ordinary = send(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![OutPoint::new(paid.txid(), 1)]),
+        COIN / 2,
+        false,
+    );
+    let invoice_tx = send_invoice(
+        &engine,
+        &session,
+        id,
+        CoinSource::Outpoints(vec![OutPoint::new(paid.txid(), 2)]),
+        COIN / 2,
+        [0x42; 32],
+    );
+    mempool(&engine, &session, id, &ordinary);
+    mempool(&engine, &session, id, &invoice_tx);
+    wait_stored(&session, id, &[ordinary.txid(), invoice_tx.txid()]);
+    start_offline_spv(&engine, &session);
+    let manager = session.manager().unwrap();
+    let run = manager.spv().run_session();
+    let wire = Arc::new(std::sync::Mutex::new(Vec::new()));
+    *session.hub.resend_wire.lock().unwrap() = Some(Arc::clone(&wire));
+    try_abandon(&engine, &session, id, payment.txid()).unwrap();
+    eventually("SPV rebuilt", || {
+        manager.spv().run_session() > run && session.sync_snapshot().unwrap().running
+    });
+    dash_spv::EventHandler::on_network_event(
+        &*session.hub,
+        &dash_spv::network::NetworkEvent::PeerConnected("127.0.0.1:9".parse().unwrap()),
+    );
+    eventually("the ordinary payment is registered again", || {
+        !wire.lock().unwrap().is_empty()
+    });
+    // Drain any remaining replay pass synchronously before asserting invoice_tx never went out.
+    engine.block_on(session.resume_rebroadcasts());
+    assert_eq!(*wire.lock().unwrap(), [ordinary.txid()]);
 }
 
 fn ready_replay(

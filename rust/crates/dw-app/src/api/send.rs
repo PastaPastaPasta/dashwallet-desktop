@@ -83,10 +83,32 @@ pub(super) async fn broadcast(
     prepared: u64,
     invoice: Option<[u8; 32]>,
 ) -> Result<dw_engine::BroadcastOutcome, EngineError> {
+    broadcast_inner(state, draft, tx, prepared, invoice.map(|k| (k, None))).await
+}
+
+pub(super) async fn broadcast_before(
+    state: &AppState,
+    draft: Arc<TxDraft>,
+    tx: Arc<PreparedTx>,
+    prepared: u64,
+    invoice: [u8; 32],
+    deadline: tokio::time::Instant,
+) -> Result<dw_engine::BroadcastOutcome, EngineError> {
+    broadcast_inner(state, draft, tx, prepared, Some((invoice, Some(deadline)))).await
+}
+
+async fn broadcast_inner(
+    state: &AppState,
+    draft: Arc<TxDraft>,
+    tx: Arc<PreparedTx>,
+    prepared: u64,
+    invoice: Option<([u8; 32], Option<tokio::time::Instant>)>,
+) -> Result<dw_engine::BroadcastOutcome, EngineError> {
     let _in_flight = state.broadcasting();
     let first = state.sends.start_broadcast(prepared);
     let result = match invoice {
-        Some(key) => draft.broadcast_invoice(tx, key).await,
+        Some((key, Some(deadline))) => draft.broadcast_invoice_before(tx, key, deadline).await,
+        Some((key, None)) => draft.broadcast_invoice(tx, key).await,
         None => draft.broadcast(tx).await,
     };
     if result.is_ok() || (first && result.as_ref().is_err_and(released)) {
