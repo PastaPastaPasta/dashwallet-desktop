@@ -213,6 +213,7 @@ pub struct TxRow {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TxPurpose {
     UsernameRegistration { username: String },
+    Shield,
 }
 
 impl From<dw_engine::history::TxPurpose> for TxPurpose {
@@ -221,6 +222,7 @@ impl From<dw_engine::history::TxPurpose> for TxPurpose {
             dw_engine::history::TxPurpose::UsernameRegistration { username } => {
                 TxPurpose::UsernameRegistration { username }
             }
+            dw_engine::history::TxPurpose::Shield => TxPurpose::Shield,
         }
     }
 }

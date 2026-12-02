@@ -1999,14 +1999,25 @@ impl NetworkSession {
         .await;
     }
 
-    /// Transaction and address labels of a wallet (dw-appdb).
+    /// Transaction and address labels of a wallet (dw-appdb), plus asset-lock
+    /// purposes from registration rows and shield funding locks.
     pub(crate) async fn labels(
+        &self,
         appdb: &Arc<AppDb>,
         wallet: WalletId,
     ) -> Result<Labels, EngineError> {
         let appdb = Arc::clone(appdb);
+        let shield_locks = self.leases.shield_lock_txids(wallet);
         tokio::task::spawn_blocking(move || {
             let w = wallet.to_string();
+            let mut purpose = username_purposes(&appdb.registration_rows(&w)?);
+            if let Some(locks) = shield_locks {
+                for txid in locks {
+                    purpose
+                        .entry(txid.to_string())
+                        .or_insert(crate::history::TxPurpose::Shield);
+                }
+            }
             Ok::<_, dw_appdb::AppDbError>(Labels {
                 tx: appdb.labels(&w, LabelKind::Tx)?.into_iter().collect(),
                 address: appdb.labels(&w, LabelKind::Address)?.into_iter().collect(),
@@ -2026,7 +2037,7 @@ impl NetworkSession {
                         ))
                     })
                     .collect(),
-                purpose: username_purposes(&appdb.registration_rows(&w)?),
+                purpose,
                 coinjoin_sends: appdb
                     .settings_with_prefix(&w, crate::send::COINJOIN_SEND_PREFIX)?
                     .into_iter()
@@ -2179,7 +2190,7 @@ impl NetworkSession {
         wallet: WalletId,
     ) -> Result<Vec<crate::TxRecord>, EngineError> {
         let live = self.live()?;
-        let labels = Self::labels(&live.appdb, wallet).await?;
+        let labels = self.labels(&live.appdb, wallet).await?;
         let watch_only = !self.vault.has_wallet_secret(&wallet.0);
         let mut records = self
             .with_view_naming_payees(&live.manager, wallet, |view| {
@@ -2209,7 +2220,7 @@ impl NetworkSession {
         self.on_runtime(async move {
             let _op = this.enter().await?;
             let live = this.live()?;
-            let labels = Self::labels(&live.appdb, wallet).await?;
+            let labels = this.labels(&live.appdb, wallet).await?;
             let appdb = Arc::clone(&live.appdb);
             let message = tokio::task::spawn_blocking(move || {
                 appdb.tx_message(&wallet.to_string(), &parsed.to_string())

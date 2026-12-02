@@ -382,11 +382,13 @@ pub struct TxRecord {
 }
 
 /// What a Dash Platform funding transaction paid for, read from the
-/// wallet's registration records (never from the chain).
+/// wallet's registration and dispatch-journal records (never from the chain).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TxPurpose {
     /// The lock funded the registration of this username.
     UsernameRegistration { username: String },
+    /// The lock funded a transfer into Shielded (`shield/<k>/funding`).
+    Shield,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -3615,6 +3617,7 @@ fn matches(r: &TxRecord, f: &HistoryFilter, text: Option<&str>) -> bool {
                 TxPurpose::UsernameRegistration { username } => {
                     username.to_lowercase().contains(text)
                 }
+                TxPurpose::Shield => "added to shielded".contains(text),
             });
         if !hit {
             return false;
