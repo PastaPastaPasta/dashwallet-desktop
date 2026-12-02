@@ -87,8 +87,9 @@ function stripQuery(raw: string): string {
 function parsePositiveAmount(raw: string | null): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
-  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return null;
-  return Number(trimmed) > 0 ? trimmed : null;
+  if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(trimmed)) return null;
+  if (!(Number(trimmed) > 0)) return null;
+  return trimmed.startsWith(".") ? `0${trimmed}` : trimmed;
 }
 
 function weiToDecimal(raw: string | null, decimals = 18): string | null {

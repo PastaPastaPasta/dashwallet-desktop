@@ -22,9 +22,12 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-start-sell")).toBeEnabled();
     await shot(page, `dex-portal-${theme}`);
 
-    // Sell Dash step 1: amount & asset picker
+    // Sell Dash step 1: amount & asset picker (including leading-decimal input like ".1")
     await page.getByTestId("dex-start-sell").click();
     await expect(page.getByTestId("dex-sell-flow")).toBeVisible();
+    await page.getByTestId("dex-sell-amount").fill(".1");
+    await expect(page.getByTestId("dex-sell-amount")).toHaveAttribute("aria-invalid", "false");
+    await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
     await page.getByTestId("dex-sell-amount").fill("1.5");
     await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
     await shot(page, `dex-sell-amount-${theme}`);

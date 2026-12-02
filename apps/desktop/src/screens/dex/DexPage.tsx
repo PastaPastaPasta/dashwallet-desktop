@@ -16,6 +16,7 @@ import { LoadingState } from "../../components/history";
 import { QrCode, QrPlaceholder } from "../../components/qr";
 import { showToast } from "../../components/toast";
 import { validateDexAddress } from "../../dex/address";
+import { dashStringToDuffs, normalizeDecimalInput } from "../../dex/amount";
 import { quoteLive } from "../../dex/expiry";
 import { buildDepositUri } from "../../dex/uri";
 import { useDisplay } from "../../format/display";
@@ -45,15 +46,6 @@ function duffsToDashString(duffs: number): string {
   const whole = Math.floor(duffs / 100_000_000);
   const frac = String(duffs % 100_000_000).padStart(8, "0").replace(/0+$/, "");
   return frac ? `${whole}.${frac}` : String(whole);
-}
-
-function dashStringToDuffs(text: string): number | null {
-  const s = text.trim();
-  if (!/^\d+(?:\.\d{0,8})?$/.test(s)) return null;
-  const [whole, frac = ""] = s.split(".");
-  const padded = (frac + "00000000").slice(0, 8);
-  const val = Number(whole) * 100_000_000 + Number(padded);
-  return Number.isSafeInteger(val) && val > 0 ? val : null;
 }
 
 function fmtUsd(price: number): string {
@@ -645,33 +637,36 @@ function SellFlow({
         ? t("dex.sell.exceedsBalance")
         : null;
 
+  const normalizedDebouncedSell = useMemo(() => normalizeDecimalInput(debouncedAmount), [debouncedAmount]);
+  const normalizedSellAmount = useMemo(() => normalizeDecimalInput(amountText), [amountText]);
+
   const dryQuote = useQuery({
-    queryKey: ["dex", walletId, "sell-dry", asset?.id, debouncedAmount],
+    queryKey: ["dex", walletId, "sell-dry", asset?.id, normalizedDebouncedSell],
     queryFn: () =>
       b.dexQuote(walletId, {
         direction: "sell",
         assetId: asset!.id,
-        amount: debouncedAmount,
+        amount: normalizedDebouncedSell!,
         address: destAddress.trim() || null,
         dry: true,
       }),
-    enabled: step === "amount" && !!asset && !asset.halted && dashStringToDuffs(debouncedAmount) !== null && amountProblem === null,
+    enabled: step === "amount" && !!asset && !asset.halted && dashStringToDuffs(debouncedAmount) !== null && normalizedDebouncedSell !== null && amountProblem === null,
     retry: false,
     staleTime: 15_000,
   });
 
   const [quoteNonce, setQuoteNonce] = useState(0);
   const liveQuote = useQuery({
-    queryKey: ["dex", walletId, "sell-live", asset?.id, amountText.trim(), destAddress.trim(), quoteNonce],
+    queryKey: ["dex", walletId, "sell-live", asset?.id, normalizedSellAmount, destAddress.trim(), quoteNonce],
     queryFn: () =>
       b.dexQuote(walletId, {
         direction: "sell",
         assetId: asset!.id,
-        amount: amountText.trim(),
+        amount: normalizedSellAmount!,
         address: destAddress.trim(),
         dry: false,
       }),
-    enabled: step === "review" && !!asset && duffs !== null && addrError === null && !wallet.watchOnly,
+    enabled: step === "review" && !!asset && duffs !== null && normalizedSellAmount !== null && addrError === null && !wallet.watchOnly,
     retry: false,
     staleTime: 0,
     gcTime: 0,
@@ -1055,7 +1050,9 @@ function BuyFlow({
   const buyAssets = useMemo(() => assets.filter((a) => a.supportsBuy), [assets]);
   const asset = useMemo(() => resolveCatalogAsset(buyAssets, assetId), [buyAssets, assetId]);
   const debouncedAmount = useDebounced(amountText.trim(), 350);
-  const validAmount = /^\d+(?:\.\d+)?$/.test(debouncedAmount) && Number(debouncedAmount) > 0;
+  const normalizedDebouncedBuy = useMemo(() => normalizeDecimalInput(debouncedAmount), [debouncedAmount]);
+  const normalizedBuyAmount = useMemo(() => normalizeDecimalInput(amountText), [amountText]);
+  const validAmount = normalizedBuyAmount !== null;
   const refundError = asset ? validateDexAddress(asset.chain, refundAddress) : null;
 
   const [creating, setCreating] = useState(false);
@@ -1063,29 +1060,29 @@ function BuyFlow({
   const [createdQuote, setCreatedQuote] = useState<DexQuote | null>(null);
 
   const dryQuote = useQuery({
-    queryKey: ["dex", walletId, "buy-dry", asset?.id, debouncedAmount],
+    queryKey: ["dex", walletId, "buy-dry", asset?.id, normalizedDebouncedBuy],
     queryFn: () =>
       b.dexQuote(walletId, {
         direction: "buy",
         assetId: asset!.id,
-        amount: debouncedAmount,
+        amount: normalizedDebouncedBuy!,
         address: refundAddress.trim() || null,
         dry: true,
       }),
-    enabled: step === "amount" && !!asset && validAmount,
+    enabled: step === "amount" && !!asset && normalizedDebouncedBuy !== null,
     retry: false,
     staleTime: 15_000,
   });
 
   const handleCreateOrder = async () => {
-    if (!asset || refundError) return;
+    if (!asset || refundError || !normalizedBuyAmount) return;
     setCreating(true);
     setCreateError(null);
     try {
       const q = await b.dexQuote(walletId, {
         direction: "buy",
         assetId: asset.id,
-        amount: amountText.trim(),
+        amount: normalizedBuyAmount,
         address: refundAddress.trim(),
         dry: false,
       });
