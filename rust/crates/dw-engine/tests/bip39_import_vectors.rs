@@ -187,3 +187,20 @@ fn imported_phrases_keep_the_previous_pins_seed_id_and_first_address() {
         assert_eq!(path, "m/44'/1'/0'/0/0", "{}", case.name);
     }
 }
+
+/// Create wallet with a passphrase (#1607) is a fresh phrase imported with
+/// that passphrase: Restore with the same phrase and passphrase finds the
+/// same wallet, and a wrong or empty passphrase finds another.
+#[test]
+fn a_wallet_created_with_a_passphrase_restores_only_with_it() {
+    let phrase = dw_vault::mnemonic::generate(12, dw_vault::mnemonic::Language::English).unwrap();
+    let phrase = std::str::from_utf8(&phrase).unwrap();
+    let created = import_fresh(phrase, "Tr0ub4dor & 25th word");
+    assert_eq!(import_fresh(phrase, "Tr0ub4dor & 25th word"), created);
+    for other in ["tr0ub4dor & 25th word", "Tr0ub4dor & 25th word ", ""] {
+        let (id, address, path) = import_fresh(phrase, other);
+        assert_ne!(id, created.0, "{other:?}: wallet id");
+        assert_ne!(address, created.1, "{other:?}: first receive address");
+        assert_eq!(path, created.2, "{other:?}");
+    }
+}

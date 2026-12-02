@@ -165,6 +165,34 @@ describe("onboarding view model: create", () => {
     ]);
   });
 
+  it("createAddsTheOptionalBIP39PassphraseThroughRestoresImport", async () => {
+    const world = unlockedWorld();
+    const model = make(world);
+    await model.startCreate();
+    model.setBip39Passphrase("25th word");
+    model.confirmWrittenDown();
+    model.back();
+    expect(model.step).toBe("showPhrase");
+    expect(model.bip39Passphrase).toBe("25th word");
+    model.confirmWrittenDown();
+    await solve(model);
+    expect(world.imports).toEqual([
+      { mnemonic: PHRASE, bip39Passphrase: "25th word", options: { name: null, birthHeight: null, coreCompat: false, lookahead: null } },
+    ]);
+    expect(model.bip39Passphrase).toBe("");
+  });
+
+  it("createWithARemovedBIP39PassphraseImportsWithout", async () => {
+    const world = unlockedWorld();
+    const model = make(world);
+    await model.startCreate();
+    model.setBip39Passphrase("25th word");
+    model.setBip39Passphrase("");
+    model.confirmWrittenDown();
+    await solve(model);
+    expect(world.imports.map((i) => i.bip39Passphrase)).toEqual([null]);
+  });
+
   it("IOS010_skippingEncryptionCreatesAnUnencryptedVault", async () => {
     const world = new FakeWorld();
     const model = make(world);

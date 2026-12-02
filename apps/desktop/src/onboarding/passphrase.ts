@@ -29,6 +29,12 @@ export function passphraseProblem(text: string, confirmation: string): string | 
   return null;
 }
 
+/** Create wallet's optional BIP39 passphrase: the warning acknowledged, then typed twice the same. */
+export function bip39PassphraseProblem(text: string, confirmation: string, acknowledged: boolean): string | null {
+  if (!acknowledged) return t("onboarding.createPassphrase.acknowledge");
+  return passphraseProblem(text, confirmation);
+}
+
 export const STRENGTHS = ["none", "weak", "fair", "good", "strong"] as const;
 export type Strength = (typeof STRENGTHS)[number];
 
