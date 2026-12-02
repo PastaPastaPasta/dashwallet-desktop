@@ -44,6 +44,11 @@ for (const theme of THEMES) {
     await page.getByTestId("dex-sell-next-review").click();
     await expect(page.getByTestId("dex-sell-summary-line")).toContainText("1.5 DASH");
     await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+    // Refreshing the quote keeps the review stable and re-enables Confirm & send cleanly
+    await page.getByRole("button", { name: "Refresh quote" }).click();
+    await expect(page.getByTestId("dex-sell-summary-line")).toContainText("1.5 DASH");
+    await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+    await expect(page.getByTestId("dex-sell-review")).not.toContainText("The swap draft is not ready.");
     await shot(page, `dex-sell-review-${theme}`);
 
     await page.getByTestId("dex-sell-confirm").click();
@@ -52,9 +57,29 @@ for (const theme of THEMES) {
     const pass = page.getByTestId("pay-confirm-passphrase");
     if (await pass.isVisible()) await pass.fill("demo");
     await page.getByTestId("pay-confirm-send").click();
-    await expect(page.getByTestId("pay-result-sent")).toBeVisible();
-    await page.getByTestId("pay-result-close").click();
+
+    // Transitions directly into the unified 3-stage Sell progress card (no redundant Sent modal)
     await expect(page.getByTestId("dex-order-detail")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-progress")).toBeVisible();
+    await expect(page.getByTestId("dex-order-detail")).toHaveAttribute("data-status", "pending");
+    const sellTrackTopBefore = (await page.getByTestId("dex-sell-progress").boundingBox())!.y;
+    await shot(page, `dex-sell-pending-${theme}`);
+
+    // Advance pending -> swapping -> completed with zero layout shift on the progress track
+    await page.getByTestId("dex-order-refresh").click();
+    await expect(page.getByTestId("dex-order-detail")).toHaveAttribute("data-status", "swapping");
+    await expect(page.getByTestId("dex-order-detail")).toContainText("Expected");
+    const sellTrackTopSwapping = (await page.getByTestId("dex-sell-progress").boundingBox())!.y;
+    expect(Math.abs(sellTrackTopSwapping - sellTrackTopBefore)).toBeLessThanOrEqual(2);
+    await shot(page, `dex-sell-swapping-${theme}`);
+
+    await page.getByTestId("dex-order-refresh").click();
+    await expect(page.getByTestId("dex-order-detail")).toHaveAttribute("data-status", "completed");
+    await expect(page.getByTestId("dex-sell-completed")).toBeVisible();
+    await expect(page.getByTestId("dex-order-detail")).toContainText("Delivered");
+    const sellTrackTopDone = (await page.getByTestId("dex-sell-progress").boundingBox())!.y;
+    expect(Math.abs(sellTrackTopDone - sellTrackTopBefore)).toBeLessThanOrEqual(2);
+    await shot(page, `dex-sell-completed-${theme}`);
 
     // Buy Dash: searching "btc" finds BTC, no layout shift when quote loads, and creates cohesive deposit progress
     await page.getByRole("button", { name: "Back" }).click();
@@ -93,7 +118,7 @@ for (const theme of THEMES) {
 
     // Activity links both the Buy receive row and the Sell send row to their Swaps and opens via "View swap"
     await page.getByTestId("sidebar-activity").click();
-    const linkedSellRow = page.locator("button.tx-row", { hasText: "Swapping DASH →" }).first();
+    const linkedSellRow = page.locator("button.tx-row", { hasText: "Swapped DASH →" }).first();
     await expect(linkedSellRow).toBeVisible();
     await expect(linkedSellRow).toContainText("Swap");
     const linkedRow = page.locator("button.tx-row", { hasText: "Swapped 0.01 BTC → DASH" }).first();
