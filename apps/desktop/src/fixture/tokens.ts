@@ -2,8 +2,9 @@
 // The fixture's Platform tokens (tokens.rs): the wallet's token list (this build's shortlist, then
 // the user's), each token as its contract configures it, the identity's balances and the token's
 // transfers. Platform here knows the tokens in `known`; adding another is the engine's
-// `invalid_argument`. Balances are per identity; a missing one is a proved absence (0), and a
-// token in `unproved` is one Platform gave no proved answer for.
+// `invalid_argument`, and a listed token it does not know is an unreadable row (`token: null`).
+// Balances are per identity; a missing one is a proved absence (0), and a token in `unproved` is
+// one Platform gave no proved answer for.
 
 import type { AppError } from "../api/generated/commands";
 import type { TokenBalance } from "../api/generated/TokenBalance";
@@ -23,6 +24,8 @@ export const TOKEN = {
   ticket: "TiCKETtokenFixture11111111111111111111111111",
   loyalty: "LoYALtyTokenFixture1111111111111111111111111",
   unnamed: "UNNaMEDtokenFixture111111111111111111111111",
+  /** On no network: an added token Platform has no record of. */
+  gone: "GoNEtokenFixture111111111111111111111111111",
 } as const;
 
 type Known = Omit<TokenInfo, "source">;
@@ -107,10 +110,23 @@ function tokens(w: World): TokenWorld {
   return (w.tokens ??= tokenWorld());
 }
 
-function list(w: World, walletId: string): TokenInfo[] {
+interface Listed {
+  tokenId: string;
+  source: TokenInfo["source"];
+  /** `null` when Platform has no such token. */
+  info: TokenInfo | null;
+}
+
+function list(w: World, walletId: string): Listed[] {
   const t = tokens(w);
-  const out: TokenInfo[] = t.defaults.map((id) => ({ ...t.known[id], source: "default" }));
-  for (const id of t.added[walletId] ?? []) if (!out.some((x) => x.tokenId === id)) out.push({ ...t.known[id], source: "added" });
+  const out: Listed[] = [];
+  const push = (tokenId: string, source: TokenInfo["source"]) => {
+    if (out.some((x) => x.tokenId === tokenId)) return;
+    const known = t.known[tokenId];
+    out.push({ tokenId, source, info: known ? { ...known, source } : null });
+  };
+  for (const id of t.defaults) push(id, "default");
+  for (const id of t.added[walletId] ?? []) push(id, "added");
   return out;
 }
 
@@ -129,9 +145,11 @@ export function tokenHandlers(d: Deps): Handlers {
       const t = tokens(world);
       if (t.failBalances) throw unavailable();
       return list(world, walletId).map(
-        (token): TokenBalance => ({
-          token,
-          balance: t.unproved.includes(token.tokenId) ? null : (t.balances[identity]?.[token.tokenId] ?? "0"),
+        ({ tokenId, source, info }): TokenBalance => ({
+          tokenId,
+          source,
+          token: info,
+          balance: info === null || t.unproved.includes(tokenId) ? null : (t.balances[identity]?.[tokenId] ?? "0"),
         }),
       );
     },
@@ -139,8 +157,10 @@ export function tokenHandlers(d: Deps): Handlers {
       d.wallet(world, walletId);
       d.identityOf(world, walletId, identity);
       const id = tokenArg(token);
-      const info = list(world, walletId).find((x) => x.tokenId === id);
-      if (!info) throw d.fail("invalid_argument", "the token is not on this wallet's list");
+      const listed = list(world, walletId).find((x) => x.tokenId === id);
+      if (!listed) throw d.fail("invalid_argument", "the token is not on this wallet's list");
+      const info = listed.info;
+      if (!info) throw d.fail("invalid_argument", "Platform has no token with this id");
       const t = tokens(world);
       if (t.failHistory) throw unavailable();
       if (!info.keepsTransferHistory) return { token: info, kept: false, transfers: [] };
@@ -150,7 +170,8 @@ export function tokenHandlers(d: Deps): Handlers {
       d.wallet(world, walletId);
       const id = tokenArg(token);
       const listed = list(world, walletId).find((x) => x.tokenId === id);
-      if (listed) return listed;
+      if (listed?.info) return listed.info;
+      if (listed) throw d.fail("invalid_argument", "Platform has no token with this id");
       const t = tokens(world);
       const found = t.known[id];
       if (!found) throw d.fail("invalid_argument", "Platform has no token with this id");

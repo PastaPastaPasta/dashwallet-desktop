@@ -50,8 +50,15 @@ export function tokenName(token: Pick<TokenInfo, "name">): string {
   return token.name.trim() || t("tokens.unnamed");
 }
 
-/** A balance as shown: masked in Discreet Mode, "Not checked" without a proved answer. */
+/** A row's name: its token's, or "Unknown token" when Platform has no readable token with its ID. */
+export function rowName(row: TokenBalance): string {
+  return row.token ? tokenName(row.token) : t("tokens.unknownToken");
+}
+
+/** A balance as shown: "Not found" for an unreadable token, masked in Discreet Mode, "Not checked"
+ * without a proved answer. */
 export function balanceText(row: TokenBalance, discreet: boolean, masked: string): string {
+  if (row.token === null) return t("tokens.notFound");
   if (discreet) return masked;
   if (row.balance === null) return t("tokens.unknownBalance");
   return formatTokenAmount(row.balance, row.token.decimals);
@@ -62,14 +69,16 @@ export function addProblem(text: string, rows: readonly TokenBalance[]): string 
   const id = text.trim();
   if (id === "") return null;
   if (!isTokenId(id)) return t("tokens.addSheet.invalid");
-  if (rows.some((r) => r.token.tokenId === id)) return t("tokens.addSheet.already");
-  if (rows.filter((r) => r.token.source === "added").length >= MAX_ADDED_TOKENS) return t("tokens.addSheet.tooMany", { count: MAX_ADDED_TOKENS });
+  if (rows.some((r) => r.tokenId === id)) return t("tokens.addSheet.already");
+  if (rows.filter((r) => r.source === "added").length >= MAX_ADDED_TOKENS) return t("tokens.addSheet.tooMany", { count: MAX_ADDED_TOKENS });
   return null;
 }
 
-/** What a failed add says: the engine refuses an unknown token with `invalid_argument`. */
+/** What a failed add says: the engine refuses an unknown token, and one past the cap (a list read
+ * before another window added tokens), with `invalid_argument`. */
 export function addErrorText(e: unknown): string {
-  return hasCode(e, "invalid_argument") ? t("tokens.addSheet.notFound") : t("tokens.addSheet.failed");
+  if (!hasCode(e, "invalid_argument")) return t("tokens.addSheet.failed");
+  return e.message.includes("at most") ? t("tokens.addSheet.tooMany", { count: MAX_ADDED_TOKENS }) : t("tokens.addSheet.notFound");
 }
 
 export const tokenKeys = {

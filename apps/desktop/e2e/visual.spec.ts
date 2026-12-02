@@ -1105,7 +1105,7 @@ for (const theme of THEMES) {
   const TOKENS: Record<string, { scenario: string; ready: string }> = {
     "tokens-empty": { scenario: "dashpay-registered", ready: "tokens-empty" },
     tokens: { scenario: "dashpay-tokens", ready: "tokens-list" },
-    "tokens-unproved": { scenario: "dashpay-tokens-unproved", ready: "tokens-list" },
+    "tokens-unreadable": { scenario: "dashpay-tokens-unreadable", ready: "tokens-list" },
     "tokens-error": { scenario: "dashpay-tokens-error", ready: "tokens-retry" },
   };
   for (const [name, { scenario, ready }] of Object.entries(TOKENS)) {

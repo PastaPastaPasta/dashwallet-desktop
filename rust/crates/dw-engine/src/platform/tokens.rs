@@ -14,10 +14,13 @@
 //! - **History.** A token keeps transfer documents only when its
 //!   configuration says so; without them the history is `kept: false`.
 
+use std::collections::BTreeMap;
+
 use dpp::dashcore::Network;
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 use dpp::tokens::calculate_token_id;
+use futures_util::stream::{self, StreamExt};
 
 use super::dashpay::DashPay;
 use super::errors::{IdentityError, PlatformError};
@@ -59,11 +62,17 @@ pub struct TokenInfo {
     pub source: TokenSource,
 }
 
-/// An identity's balance of a token on the watch list, in the token's
-/// smallest unit: `None` when Platform gave no proved answer for it.
+/// A token on the watch list with an identity's balance of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenBalance {
-    pub token: TokenInfo,
+    pub token_id: String,
+    pub source: TokenSource,
+    /// The token as its contract configures it; `None` when Platform has
+    /// no such token or its contract and position do not derive its id.
+    /// The row stays, so the user can still remove a token they added.
+    pub token: Option<TokenInfo>,
+    /// In the token's smallest unit: `None` when the token is unreadable
+    /// or Platform gave no proved answer for it.
     pub balance: Option<u64>,
 }
 
@@ -97,10 +106,16 @@ pub struct TokenHistory {
     pub transfers: Vec<TokenTransfer>,
 }
 
+/// The most token configurations read at once.
+const RESOLVE_AT_ONCE: usize = 8;
+
 /// This build's shortlist of tokens for `network`, as base58 token ids.
+/// Token ids differ per network: each has its own list, and devnets and
+/// regtest have none.
 pub(crate) fn default_tokens(network: Network) -> &'static [&'static str] {
     match network {
         Network::Mainnet => &[],
+        Network::Testnet => &[],
         _ => &[],
     }
 }
@@ -183,7 +198,22 @@ pub(crate) async fn resolve(
     })
 }
 
-/// `identity`'s balance of each token on `list`, in the list's order.
+/// [`resolve`]'s answer for one row of a list: a token Platform refuses
+/// (`invalid_argument`: none with this id, or no configuration at its
+/// position; `proof_invalid`: its contract and position do not derive it)
+/// is an unreadable row, any other failure fails the read.
+fn readable(
+    resolved: Result<TokenInfo, PlatformError>,
+) -> Result<Option<TokenInfo>, PlatformError> {
+    match resolved {
+        Ok(info) => Ok(Some(info)),
+        Err(PlatformError::InvalidArgument { .. } | PlatformError::ProofInvalid) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// `identity`'s balance of each token on `list`, in the list's order;
+/// balances are asked for the readable tokens only.
 pub(crate) async fn balances(
     net: &impl TokenNet,
     identity: Identifier,
@@ -192,18 +222,33 @@ pub(crate) async fn balances(
     if list.is_empty() {
         return Ok(Vec::new());
     }
-    let mut infos = Vec::with_capacity(list.len());
-    for (token, source) in list {
-        infos.push(resolve(net, *token, *source).await?);
-    }
-    let ids = list.iter().map(|(token, _)| *token).collect();
-    let found = net.balances(identity, ids).await?;
+    let infos: Vec<Option<TokenInfo>> = stream::iter(list.iter().copied())
+        .map(|(token, source)| async move { readable(resolve(net, token, source).await) })
+        .buffered(RESOLVE_AT_ONCE)
+        .collect::<Vec<_>>()
+        .await
+        .into_iter()
+        .collect::<Result<_, _>>()?;
+    let ids: Vec<Identifier> = (list.iter().zip(&infos))
+        .filter(|(_, info)| info.is_some())
+        .map(|((token, _), _)| *token)
+        .collect();
+    let found = if ids.is_empty() {
+        BTreeMap::new()
+    } else {
+        net.balances(identity, ids).await?
+    };
     Ok(list
         .iter()
         .zip(infos)
-        .map(|((token, _), info)| TokenBalance {
+        .map(|((token, source), info)| TokenBalance {
+            token_id: b58(token),
+            source: *source,
+            balance: info
+                .as_ref()
+                .and_then(|_| found.get(token))
+                .map(|b| b.unwrap_or(0)),
             token: info,
-            balance: found.get(token).map(|b| b.unwrap_or(0)),
         })
         .collect())
 }
@@ -232,7 +277,7 @@ pub(crate) async fn history(
         .into_iter()
         .filter(|t| (t.sender == identity || t.recipient == identity) && seen.insert(t.document))
         .collect();
-    rows.sort_by_key(|t| std::cmp::Reverse(t.created_at_ms));
+    rows.sort_by_key(|t| std::cmp::Reverse((t.created_at_ms, t.document)));
     rows.truncate(MAX_TOKEN_TRANSFERS);
     let transfers = rows
         .into_iter()
@@ -323,9 +368,14 @@ impl DashPay {
                 Ok((info, listed))
             })
             .await?;
-        if listed.is_none() {
-            self.write_added(token, Some(unix_now().to_string()))
-                .await?;
+        if listed.is_none()
+            && !self
+                .write_added(token, Some(unix_now().to_string()))
+                .await?
+        {
+            return Err(PlatformError::InvalidArgument {
+                detail: format!("at most {MAX_ADDED_TOKENS} tokens may be added"),
+            });
         }
         Ok(info)
     }
@@ -343,26 +393,45 @@ impl DashPay {
                 detail: "a default token cannot be removed".into(),
             });
         }
-        self.write_added(token, None).await
+        self.write_added(token, None).await.map(drop)
     }
 
-    /// Writes (`Some`) or deletes one user-added row of this wallet.
+    /// Writes (`Some`) or deletes one user-added row of this wallet on
+    /// the engine runtime, under the session and the wallet lifecycle, so
+    /// a dropped call cannot land a write after the wallet is removed. A
+    /// new row past [`MAX_ADDED_TOKENS`] is not written: `false`.
     async fn write_added(
         &self,
         token: Identifier,
         value: Option<String>,
-    ) -> Result<(), PlatformError> {
+    ) -> Result<bool, PlatformError> {
         let session = std::sync::Arc::clone(&self.session);
         let wallet = self.wallet_id;
         let key = format!("{ADDED_PREFIX}{}", b58(&token));
-        let _op = session.enter().await?;
-        let _lifecycle = session.wallet_lifecycle.hold().await;
-        session.require_wallet(&wallet)?;
-        let scope = wallet.to_string();
-        session
-            .appdb_op(move |db| db.set_setting_durable(&scope, &key, value.as_deref()))
+        let written = self
+            .session
+            .on_runtime(async move {
+                let _op = session.enter().await?;
+                let _lifecycle = session.wallet_lifecycle.hold().await;
+                session.require_wallet(&wallet)?;
+                let scope = wallet.to_string();
+                session
+                    .appdb_op(move |db| {
+                        if value.is_some() {
+                            let rows = db.settings_with_prefix(&scope, ADDED_PREFIX)?;
+                            if !rows.iter().any(|(k, _)| *k == key)
+                                && rows.len() >= MAX_ADDED_TOKENS
+                            {
+                                return Ok(false);
+                            }
+                        }
+                        db.set_setting_durable(&scope, &key, value.as_deref())?;
+                        Ok(true)
+                    })
+                    .await
+            })
             .await?;
-        Ok(())
+        Ok(written)
     }
 }
 

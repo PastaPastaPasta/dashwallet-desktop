@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { TokenBalance } from "../api/generated/TokenBalance";
 import type { TokenInfo } from "../api/generated/TokenInfo";
-import { addErrorText, addProblem, balanceText, formatTokenAmount, isTokenId, MAX_ADDED_TOKENS, tokenName } from "./tokens";
+import { addErrorText, addProblem, balanceText, formatTokenAmount, isTokenId, MAX_ADDED_TOKENS, rowName, tokenName } from "./tokens";
 
 const ID = "GEMtokenFixture1111111111111111111111111111";
 const info = (over: Partial<TokenInfo> = {}): TokenInfo => ({
@@ -18,7 +18,11 @@ const info = (over: Partial<TokenInfo> = {}): TokenInfo => ({
   source: "default",
   ...over,
 });
-const row = (balance: string | null, over: Partial<TokenInfo> = {}): TokenBalance => ({ token: info(over), balance });
+const row = (balance: string | null, over: Partial<TokenInfo> = {}): TokenBalance => {
+  const token = info(over);
+  return { tokenId: token.tokenId, source: token.source, token, balance };
+};
+const unreadable = (source: TokenInfo["source"] = "added"): TokenBalance => ({ tokenId: ID, source, token: null, balance: null });
 
 describe("formatTokenAmount", () => {
   it("places the point by the decimals and drops trailing fractional zeros", () => {
@@ -64,6 +68,12 @@ describe("balanceText", () => {
     expect(balanceText(row("4250"), true, "•••")).toBe("•••");
     expect(balanceText(row(null), false, "•••")).toBe("Not checked");
   });
+
+  it("names an unreadable token and says Platform has none, in Discreet Mode too", () => {
+    expect(rowName(unreadable())).toBe("Unknown token");
+    expect(balanceText(unreadable(), false, "•••")).toBe("Not found");
+    expect(balanceText(unreadable(), true, "•••")).toBe("Not found");
+  });
 });
 
 describe("the add sheet", () => {
@@ -78,7 +88,8 @@ describe("the add sheet", () => {
   });
 
   it("says Platform has no such token for the engine's invalid_argument, else to try again", () => {
-    expect(addErrorText({ code: "invalid_argument", message: "x" })).toBe("Dash Platform has no token with this ID.");
-    expect(addErrorText({ code: "platform.unavailable", message: "x" })).toMatch(/Try again/);
+    expect(addErrorText({ code: "invalid_argument", message: "Platform has no token with this id", data: null })).toBe("Dash Platform has no token with this ID.");
+    expect(addErrorText({ code: "invalid_argument", message: "at most 50 tokens may be added", data: null })).toBe(`You can add up to ${MAX_ADDED_TOKENS} tokens.`);
+    expect(addErrorText({ code: "platform.unavailable", message: "x", data: null })).toMatch(/Try again/);
   });
 });

@@ -46,9 +46,17 @@ for (const theme of THEMES) {
   });
 }
 
-test("tokens: an unproved balance says Not checked, a failed read offers a retry", async ({ page }) => {
-  await openProfile(page, "dashpay-tokens-unproved");
-  await expect(row(page, TOKEN.ticket).getByTestId("tokens-row-balance")).toHaveText("Not checked");
+test("tokens: a token Platform has no record of stays removable, a failed read offers a retry", async ({ page }) => {
+  await openProfile(page, "dashpay-tokens-unreadable");
+  await expect(row(page, TOKEN.gone)).toContainText("Unknown token");
+  await expect(row(page, TOKEN.gone).getByTestId("tokens-row-balance")).toHaveText("Not found");
+  await row(page, TOKEN.gone).click();
+  await expect(page.getByTestId("token-unreadable")).toBeVisible();
+  await expect(page.getByTestId("token-history")).toHaveCount(0);
+  await page.getByTestId("token-remove").click();
+  await expect(row(page, TOKEN.gone)).toHaveCount(0);
+  await expect(page.getByTestId("tokens-row")).toHaveCount(3);
+
   await openProfile(page, "dashpay-tokens-error");
   await expect(page.getByTestId("profile-tokens")).toHaveAttribute("data-state", "error");
   await expect(page.getByTestId("tokens-retry")).toBeVisible();

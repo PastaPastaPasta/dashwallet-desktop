@@ -31,7 +31,7 @@ describe("fixture tokens", () => {
   it("lists the shortlist then the user's tokens, with absent balances as 0", async () => {
     install("dashpay-tokens");
     const rows = await cmd.tokenBalances(W, ME);
-    expect(rows.map((r) => [r.token.name, r.token.source, r.balance])).toEqual([
+    expect(rows.map((r) => [r.token?.name, r.source, r.balance])).toEqual([
       ["Gem", "default", "1250000000000"],
       ["Ticket", "default", "0"],
       ["Loyalty point", "added", "4250"],
@@ -39,9 +39,12 @@ describe("fixture tokens", () => {
     expect(await codeOf(cmd.tokenBalances(W, IDENTITY.bob))).toBe("identity.not_found");
   });
 
-  it("gives no balance for an unproved token and fails a balance read Platform does not answer", async () => {
-    install("dashpay-tokens-unproved");
-    expect((await cmd.tokenBalances(W, ME)).find((r) => r.token.tokenId === TOKEN.ticket)?.balance).toBeNull();
+  it("keeps a token Platform has no record of as an unreadable row, and fails a read Platform does not answer", async () => {
+    install("dashpay-tokens-unreadable");
+    expect((await cmd.tokenBalances(W, ME)).find((r) => r.tokenId === TOKEN.gone)).toEqual({ tokenId: TOKEN.gone, source: "added", token: null, balance: null });
+    expect(await codeOf(cmd.tokenHistory(W, ME, TOKEN.gone))).toBe("invalid_argument");
+    await cmd.tokenRemove(W, TOKEN.gone);
+    expect((await cmd.tokenBalances(W, ME)).map((r) => r.tokenId)).not.toContain(TOKEN.gone);
     install("dashpay-tokens-error");
     expect(await codeOf(cmd.tokenBalances(W, ME))).toBe("platform.unavailable");
   });
@@ -60,9 +63,9 @@ describe("fixture tokens", () => {
     install("dashpay-tokens");
     expect(await codeOf(cmd.tokenAdd(W, "Unknown1111111111111111111111111111111111111"))).toBe("invalid_argument");
     expect((await cmd.tokenAdd(W, TOKEN.unnamed)).source).toBe("added");
-    expect((await cmd.tokenBalances(W, ME)).map((r) => r.token.tokenId)).toContain(TOKEN.unnamed);
+    expect((await cmd.tokenBalances(W, ME)).map((r) => r.tokenId)).toContain(TOKEN.unnamed);
     expect(await codeOf(cmd.tokenRemove(W, TOKEN.gem))).toBe("invalid_argument");
     await cmd.tokenRemove(W, TOKEN.unnamed);
-    expect((await cmd.tokenBalances(W, ME)).map((r) => r.token.tokenId)).not.toContain(TOKEN.unnamed);
+    expect((await cmd.tokenBalances(W, ME)).map((r) => r.tokenId)).not.toContain(TOKEN.unnamed);
   });
 });

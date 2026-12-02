@@ -11,6 +11,8 @@ export const tokens = {
   add: "Add token",
   unnamed: "Unnamed token",
   unknownBalance: "Not checked",
+  unknownToken: "Unknown token",
+  notFound: "Not found",
   open: "Show {name}",
   added: "Added",
   addSheet: {
@@ -40,6 +42,7 @@ export const tokens = {
     historyLoading: "Loading transfers…",
     historyError: "Couldn't read this token's transfers from Dash Platform.",
     historyNone: "No transfers yet",
+    unreadable: "Dash Platform has no readable token with this ID on this network, so the wallet can't show its balance.",
     historyNotKept: "This token doesn't keep a history of transfers on Dash Platform.",
     historyLimit: { one: "Showing the latest {count} transfer.", other: "Showing the latest {count} transfers." },
     received: "Received",

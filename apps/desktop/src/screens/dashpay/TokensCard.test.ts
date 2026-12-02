@@ -30,6 +30,8 @@ const info = (tokenId: string, over: Partial<TokenInfo> = {}): TokenInfo => ({
   ...over,
 });
 
+const bal = (token: TokenInfo, balance: string | null): TokenBalance => ({ tokenId: token.tokenId, source: token.source, token, balance });
+
 const render = (current: Read, discreet = false) => {
   read.current = current;
   return renderToStaticMarkup(createElement(TokensCard, { walletId: "w", identity: "me", show: { discreet, masked: "•••", date: () => "Nov 1" } }));
@@ -61,21 +63,24 @@ describe("Tokens card", () => {
   it("lists each token with its balance by its decimals, marks the user's and the unproved", () => {
     const html = render(
       ok([
-        { token: info("G"), balance: "1250000000000" },
-        { token: info("L", { name: "Loyalty point", decimals: 2, source: "added" }), balance: "4250" },
-        { token: info("T", { name: "Ticket", decimals: 0 }), balance: null },
+        bal(info("G"), "1250000000000"),
+        bal(info("L", { name: "Loyalty point", decimals: 2, source: "added" }), "4250"),
+        bal(info("T", { name: "Ticket", decimals: 0 }), null),
+        { tokenId: "X", source: "added", token: null, balance: null },
       ]),
     );
-    expect(html.match(/data-testid="tokens-row"/g)).toHaveLength(3);
+    expect(html.match(/data-testid="tokens-row"/g)).toHaveLength(4);
+    expect(html).toMatch(/data-token="X" data-unreadable="true"[^>]*><span class="tokens-row-name"><bdi>Unknown token<\/bdi>/);
+    expect(html).toContain("Not found");
     expect(html).toMatch(/12,500|12\.500|12 500/);
     expect(html).toMatch(/42[.,]5/);
-    expect(html.match(/identity-badge">Added</g)).toHaveLength(1);
+    expect(html.match(/identity-badge">Added</g)).toHaveLength(2);
     expect(html).toMatch(/data-unproved="true"[^>]*><bdi dir="ltr">Not checked/);
     expect(html.replace(/<[^>]*>/g, " ")).not.toMatch(/credit/i);
   });
 
   it("masks every balance in Discreet Mode", () => {
-    const html = render(ok([{ token: info("G"), balance: "1250000000000" }]), true);
+    const html = render(ok([bal(info("G"), "1250000000000")]), true);
     expect(html).toContain("•••");
     expect(html).not.toMatch(/12[,.\s]500/);
   });

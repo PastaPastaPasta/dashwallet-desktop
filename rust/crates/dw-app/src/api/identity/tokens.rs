@@ -66,16 +66,22 @@ impl From<engine::TokenInfo> for TokenInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct TokenBalance {
-    pub token: TokenInfo,
-    /// Proved, in the token's smallest unit; `null` when Platform gave no
-    /// proved answer.
+    pub token_id: String,
+    pub source: TokenSourceName,
+    /// The token as its contract configures it; `null` when Platform has
+    /// no such token (the row stays so the user can remove it).
+    pub token: Option<TokenInfo>,
+    /// Proved, in the token's smallest unit; `null` when the token is
+    /// unreadable or Platform gave no proved answer.
     pub balance: Option<String>,
 }
 
 impl From<engine::TokenBalance> for TokenBalance {
     fn from(b: engine::TokenBalance) -> Self {
         Self {
-            token: b.token.into(),
+            token_id: b.token_id,
+            source: b.source.into(),
+            token: b.token.map(Into::into),
             balance: b.balance.map(|v| v.to_string()),
         }
     }

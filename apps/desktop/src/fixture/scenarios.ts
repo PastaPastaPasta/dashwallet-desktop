@@ -4,7 +4,7 @@
 // `installFixture({ scenario })` (vitest).
 
 import type { MarketplaceWorld } from "./marketplace";
-import { heldTokens, type TokenWorld } from "./tokens";
+import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
 import type { AuthGrant } from "../api/generated/AuthGrant";
 import type { ChosenNetwork } from "../api/generated/ChosenNetwork";
 import type { ContestStatus } from "../api/generated/ContestStatus";
@@ -2360,10 +2360,11 @@ const SCENARIOS = {
   },
   // My Profile's Tokens card: a shortlist of two, a token the user added and Gem's transfers.
   "dashpay-tokens": (t) => withTokens(withAlice(base(t), {})),
-  /** The same list with one balance Platform gave no proved answer for. */
-  "dashpay-tokens-unproved": (t) => {
+  /** The same list with an added token Platform has no record of: a row the user can remove. */
+  "dashpay-tokens-unreadable": (t) => {
     const w = withTokens(withAlice(base(t), {}));
-    w.tokens!.unproved = [w.tokens!.defaults[1]];
+    const wallet = w.wallets[0].summary.walletId;
+    w.tokens!.added[wallet] = [...(w.tokens!.added[wallet] ?? []), TOKEN.gone];
     return w;
   },
   /** Platform does not answer the balance read. */

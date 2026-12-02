@@ -9,7 +9,7 @@ import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow, middleTruncate } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
-import { addErrorText, addProblem, balanceText, formatTokenAmount, MAX_TOKEN_TRANSFERS, tokenName, useAddToken, useRemoveToken, useTokenBalances, useTokenHistory } from "../../dashpay/tokens";
+import { addErrorText, addProblem, balanceText, formatTokenAmount, MAX_TOKEN_TRANSFERS, rowName, tokenName, useAddToken, useRemoveToken, useTokenBalances, useTokenHistory } from "../../dashpay/tokens";
 import { useT } from "../../i18n";
 
 export interface TokenShow {
@@ -25,7 +25,7 @@ export function TokensCard({ walletId, identity, show }: { walletId: string; ide
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const rows = read.data ?? [];
-  const opened = rows.find((r) => r.token.tokenId === open) ?? null;
+  const opened = rows.find((r) => r.tokenId === open) ?? null;
   return (
     <section className="card-l1 profile-tokens" data-testid="profile-tokens" data-state={read.isPending ? "loading" : read.isError ? "error" : rows.length === 0 ? "empty" : "ready"} aria-labelledby={`${id}-title`}>
       <h2 className="card-title" id={`${id}-title`}>
@@ -55,11 +55,11 @@ export function TokensCard({ walletId, identity, show }: { walletId: string; ide
       {rows.length > 0 && (
         <ul className="tokens-list" data-testid="tokens-list">
           {rows.map((r) => (
-            <li key={r.token.tokenId}>
-              <button type="button" className="tokens-row" data-testid="tokens-row" data-token={r.token.tokenId} aria-label={t("tokens.open", { name: tokenName(r.token) })} onClick={() => setOpen(r.token.tokenId)}>
+            <li key={r.tokenId}>
+              <button type="button" className="tokens-row" data-testid="tokens-row" data-token={r.tokenId} data-unreadable={r.token === null || undefined} aria-label={t("tokens.open", { name: rowName(r) })} onClick={() => setOpen(r.tokenId)}>
                 <span className="tokens-row-name">
-                  <bdi>{tokenName(r.token)}</bdi>
-                  {r.token.source === "added" && <span className="identity-badge">{t("tokens.added")}</span>}
+                  <bdi>{rowName(r)}</bdi>
+                  {r.source === "added" && <span className="identity-badge">{t("tokens.added")}</span>}
                 </span>
                 <span className="tokens-row-balance" data-testid="tokens-row-balance" data-unproved={r.balance === null || undefined}>
                   <bdi dir="ltr">{balanceText(r, show.discreet, show.masked)}</bdi>
@@ -97,7 +97,7 @@ function TransferRow({ transfer, decimals, show }: { transfer: TokenTransfer; de
             {sent ? t("tokens.detail.to", { who }) : t("tokens.detail.from", { who })}
           </bdi>
         </span>
-        {transfer.publicNote && <span className="profile-credits-line">{t("tokens.detail.note", { note: transfer.publicNote })}</span>}
+        {transfer.publicNote && !show.discreet && <span className="profile-credits-line">{t("tokens.detail.note", { note: transfer.publicNote })}</span>}
       </span>
       <span className="tokens-transfer-side">
         <bdi dir="ltr" className="tokens-transfer-amount" data-sent={sent || undefined}>
@@ -109,40 +109,11 @@ function TransferRow({ transfer, decimals, show }: { transfer: TokenTransfer; de
   );
 }
 
-function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: string; identity: string; row: TokenBalance; show: TokenShow; onClose: () => void }) {
+function TokenTransfers({ history, decimals, show }: { history: ReturnType<typeof useTokenHistory>; decimals: number; show: TokenShow }) {
   const t = useT();
-  const token = row.token;
-  const history = useTokenHistory(walletId, identity, token.tokenId);
-  const remove = useRemoveToken(walletId);
-  const name = tokenName(token);
-  const onRemove = () =>
-    remove.mutate(token.tokenId, {
-      onSuccess: () => {
-        showToast(t("tokens.detail.removed", { name }));
-        onClose();
-      },
-    });
   const transfers = history.data?.transfers ?? [];
   return (
-    <Sheet title={name} width="medium" testId="token-sheet" onClose={onClose}>
-      <dl className="detail-list">
-        <DetailRow label={t("tokens.detail.balance")} testId="token-balance">
-          <bdi dir="ltr">{balanceText(row, show.discreet, show.masked)}</bdi>
-        </DetailRow>
-        <DetailRow label={t("tokens.detail.tokenId")} testId="token-id">
-          <CopyValue value={token.tokenId} label={t("tokens.detail.tokenId")} mono truncate />
-        </DetailRow>
-        <DetailRow label={t("tokens.detail.contract")} testId="token-contract">
-          <CopyValue value={token.contractId} label={t("tokens.detail.contract")} mono truncate />
-        </DetailRow>
-        <DetailRow label={t("tokens.detail.position")}>{String(token.position)}</DetailRow>
-        <DetailRow label={t("tokens.detail.decimals")} testId="token-decimals">
-          {String(token.decimals)}
-        </DetailRow>
-        <DetailRow label={t("tokens.detail.listed")} testId="token-listed">
-          {token.source === "default" ? t("tokens.detail.listedDefault") : t("tokens.detail.listedAdded")}
-        </DetailRow>
-      </dl>
+    <>
       <h3 className="tokens-history-title">{t("tokens.detail.history")}</h3>
       <div className="tokens-history" data-testid="token-history" data-state={history.isPending ? "loading" : history.isError ? "error" : !history.data?.kept ? "notKept" : transfers.length === 0 ? "empty" : "ready"}>
         {history.isPending && (
@@ -165,19 +136,65 @@ function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: stri
         {transfers.length > 0 && (
           <ul className="tokens-transfers">
             {transfers.map((tr) => (
-              <TransferRow key={tr.id} transfer={tr} decimals={token.decimals} show={show} />
+              <TransferRow key={tr.id} transfer={tr} decimals={decimals} show={show} />
             ))}
           </ul>
         )}
         {transfers.length >= MAX_TOKEN_TRANSFERS && <p className="profile-credits-line">{t("tokens.detail.historyLimit", { count: MAX_TOKEN_TRANSFERS })}</p>}
       </div>
+    </>
+  );
+}
+
+function TokenSheet({ walletId, identity, row, show, onClose }: { walletId: string; identity: string; row: TokenBalance; show: TokenShow; onClose: () => void }) {
+  const t = useT();
+  const token = row.token;
+  const history = useTokenHistory(walletId, identity, token ? token.tokenId : null);
+  const remove = useRemoveToken(walletId);
+  const name = rowName(row);
+  const onRemove = () =>
+    remove.mutate(row.tokenId, {
+      onSuccess: () => {
+        showToast(t("tokens.detail.removed", { name }));
+        onClose();
+      },
+    });
+  return (
+    <Sheet title={name} width="medium" testId="token-sheet" onClose={onClose}>
+      <dl className="detail-list">
+        <DetailRow label={t("tokens.detail.balance")} testId="token-balance">
+          <bdi dir="ltr">{balanceText(row, show.discreet, show.masked)}</bdi>
+        </DetailRow>
+        <DetailRow label={t("tokens.detail.tokenId")} testId="token-id">
+          <CopyValue value={row.tokenId} label={t("tokens.detail.tokenId")} mono truncate />
+        </DetailRow>
+        {token && (
+          <>
+            <DetailRow label={t("tokens.detail.contract")} testId="token-contract">
+              <CopyValue value={token.contractId} label={t("tokens.detail.contract")} mono truncate />
+            </DetailRow>
+            <DetailRow label={t("tokens.detail.position")}>{String(token.position)}</DetailRow>
+            <DetailRow label={t("tokens.detail.decimals")} testId="token-decimals">
+              {String(token.decimals)}
+            </DetailRow>
+          </>
+        )}
+        <DetailRow label={t("tokens.detail.listed")} testId="token-listed">
+          {row.source === "default" ? t("tokens.detail.listedDefault") : t("tokens.detail.listedAdded")}
+        </DetailRow>
+      </dl>
+      {token ? <TokenTransfers history={history} decimals={token.decimals} show={show} /> : (
+        <p className="profile-credits-line" role="status" data-testid="token-unreadable">
+          {t("tokens.detail.unreadable")}
+        </p>
+      )}
       {remove.isError && (
         <p className="form-problem" role="alert" data-testid="token-remove-error">
           {t("tokens.detail.removeFailed")}
         </p>
       )}
       <div className="sheet-actions">
-        {token.source === "added" && (
+        {row.source === "added" && (
           <DashButton variant="plainRed" size="large" data-testid="token-remove" disabled={remove.isPending} onClick={onRemove}>
             {remove.isPending ? t("tokens.detail.removing") : t("tokens.detail.remove")}
           </DashButton>

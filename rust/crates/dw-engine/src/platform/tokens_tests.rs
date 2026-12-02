@@ -208,17 +208,58 @@ async fn balances_are_proved_answers_absence_zero_and_unanswered_none() {
     let rows = balances(&net, id(50), &list).await.unwrap();
     let got: Vec<_> = rows
         .iter()
-        .map(|r| (r.token.token_id.clone(), r.balance, r.token.decimals))
+        .map(|r| {
+            (
+                r.token_id.clone(),
+                r.balance,
+                r.token.as_ref().map(|t| t.decimals),
+            )
+        })
         .collect();
     assert_eq!(
         got,
         vec![
-            (b58(&t1), Some(12_345), 2),
-            (b58(&t2), Some(0), 0),
-            (b58(&t3), None, 18),
+            (b58(&t1), Some(12_345), Some(2)),
+            (b58(&t2), Some(0), Some(0)),
+            (b58(&t3), None, Some(18)),
         ]
     );
     assert_eq!(*net.asked_balances.lock().unwrap(), vec![vec![t1, t2, t3]]);
+}
+
+#[tokio::test]
+async fn a_token_platform_refuses_is_an_unreadable_row_and_asked_no_balance() {
+    let (c1, c2) = (id(1), id(2));
+    let (t1, missing) = (token_of(c1, 0), id(9));
+    let mut net = FakeNet::default()
+        .with_token(c1, 0, config(2, true))
+        .with_token(c2, 3, config(0, false));
+    let mismatched = id(8);
+    net.infos.insert(mismatched, (c2, 3));
+    net.balances.insert(t1, Some(7));
+    let list = vec![
+        (missing, TokenSource::Added),
+        (t1, TokenSource::Default),
+        (mismatched, TokenSource::Added),
+    ];
+    let rows = balances(&net, id(50), &list).await.unwrap();
+    let got: Vec<_> = rows
+        .iter()
+        .map(|r| (r.token_id.clone(), r.source, r.token.is_some(), r.balance))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (b58(&missing), TokenSource::Added, false, None),
+            (b58(&t1), TokenSource::Default, true, Some(7)),
+            (b58(&mismatched), TokenSource::Added, false, None),
+        ]
+    );
+    assert_eq!(*net.asked_balances.lock().unwrap(), vec![vec![t1]]);
+
+    let only_missing = balances(&net, id(50), &[(missing, TokenSource::Added)]).await;
+    assert_eq!(only_missing.unwrap()[0].token, None);
+    assert_eq!(net.asked_balances.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
