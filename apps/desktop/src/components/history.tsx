@@ -96,7 +96,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const aside = decor?.party ? null : contactAside(row, title);
   const leading =
     decor?.leading ??
-    (letters !== null ? <Avatar letters={letters} identity={row.counterparty?.identity} /> : <Icon id={TX_ICON[txIcon(row.txType, row.status, row.amount)]} size={30} className="tx-row-icon" />);
+    (letters !== null ? <Avatar letters={letters} identity={row.counterparty?.identity} /> : <Icon id={TX_ICON[txIcon(row.txType, row.status, row.amount, row.purpose)]} size={30} className="tx-row-icon" />);
   const body = (
     <>
       {leading}

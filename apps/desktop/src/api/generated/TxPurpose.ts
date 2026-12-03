@@ -3,4 +3,4 @@
 /**
  * What a Dash Platform funding transaction paid for.
  */
-export type TxPurpose = { "kind": "usernameRegistration", username: string, };
+export type TxPurpose = { "kind": "usernameRegistration", username: string, } | { "kind": "shield" };

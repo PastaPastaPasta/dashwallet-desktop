@@ -241,13 +241,60 @@ export function filterExtra(extra: TxRow[], filter: SourceFilter): TxRow[] {
 const at = (r: TxRow) => r.timestamp ?? Number.POSITIVE_INFINITY;
 const newestFirst = (a: TxRow, b: TxRow) => (at(a) === at(b) ? 0 : at(b) > at(a) ? 1 : -1);
 
+const isSyntheticWithdrawal = (r: TxRow): boolean =>
+  r.txid.startsWith("shielded:withdrawal:") || r.txid.startsWith("platform:moveToCore:");
+
+/** Suppresses confirmed synthetic Shielded/Platform withdrawal rows whose matching Core
+ * `platformTransfer` payout is already present in `coreRows`, so one unshield/withdrawal renders
+ * as a single activity entry instead of two unsigned rows. */
+export function dedupeCoreWithdrawals(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
+  if (extra.length === 0 || coreRows.length === 0) return extra;
+  const byAddress = new Map<string, { idx: number; amount: number; timestamp: number | null }[]>();
+  for (let i = 0; i < coreRows.length; i++) {
+    const r = coreRows[i];
+    if (r.txType === "platformTransfer" && r.amount > 0 && r.address) {
+      const list = byAddress.get(r.address) ?? [];
+      list.push({ idx: i, amount: r.amount, timestamp: r.timestamp });
+      byAddress.set(r.address, list);
+    }
+  }
+  if (byAddress.size === 0) return extra;
+  const pairs: { extraIdx: number; coreIdx: number; delta: number }[] = [];
+  for (let ei = 0; ei < extra.length; ei++) {
+    const r = extra[ei];
+    if (!isSyntheticWithdrawal(r) || r.status.kind !== "confirmed" || !r.address) continue;
+    const candidates = byAddress.get(r.address);
+    if (!candidates) continue;
+    const expected = Math.abs(r.amount);
+    const min = Math.min(Math.floor(expected * 0.9), Math.max(0, expected - 20_000));
+    for (const c of candidates) {
+      if (c.amount > expected || c.amount < min) continue;
+      if (c.timestamp !== null && r.timestamp !== null && c.timestamp < r.timestamp - 600) continue;
+      const delta = c.timestamp !== null && r.timestamp !== null ? Math.abs(c.timestamp - r.timestamp) : 0;
+      pairs.push({ extraIdx: ei, coreIdx: c.idx, delta });
+    }
+  }
+  if (pairs.length === 0) return extra;
+  pairs.sort((a, b) => a.delta - b.delta || a.extraIdx - b.extraIdx || a.coreIdx - b.coreIdx);
+  const matchedExtra = new Set<number>();
+  const matchedCore = new Set<number>();
+  for (const p of pairs) {
+    if (matchedExtra.has(p.extraIdx) || matchedCore.has(p.coreIdx)) continue;
+    matchedExtra.add(p.extraIdx);
+    matchedCore.add(p.coreIdx);
+  }
+  return matchedExtra.size === 0 ? extra : extra.filter((_, idx) => !matchedExtra.has(idx));
+}
+
 /** Core's `rows` (newest first, `more`: further pages exist) with the other sources' `extra` rows
  * (already filtered: `filterExtra`) among them by date. While Core has further pages, extra rows
  * older than the oldest loaded Core row wait for them, so a row never appears above where a later
- * page puts the Core rows. */
-export function mergeActivity(rows: TxRow[], more: boolean, extra: TxRow[]): TxRow[] {
+ * page puts the Core rows. Pass `dedupeWithdrawals = false` when `extra` has already passed through
+ * `dedupeCoreWithdrawals` for the same `rows`. */
+export function mergeActivity(rows: TxRow[], more: boolean, extra: TxRow[], dedupeWithdrawals = true): TxRow[] {
   const oldest = more ? (rows.at(-1)?.timestamp ?? null) : null;
-  const shown = oldest === null ? extra : extra.filter((r) => at(r) >= oldest);
+  const inRange = oldest === null ? extra : extra.filter((r) => at(r) >= oldest);
+  const shown = dedupeWithdrawals ? dedupeCoreWithdrawals(rows, inRange) : inRange;
   // Stable: on a tie the Core row stays first.
   return shown.length === 0 ? rows : [...rows, ...shown].sort(newestFirst);
 }
@@ -274,6 +321,12 @@ export function decorateActivityRow(row: ActivityRow, pendingShields: ReadonlyMa
   const dispatch = pendingShields.get(row.txid);
   if (row.txType === "assetLock" && dispatch !== undefined && !isProblem(row.status)) {
     return { title: pendingDispatchLabel(dispatch), note: TxTitle.chipPending };
+  }
+  if (row.txType === "assetLock" && row.purpose?.kind === "shield") {
+    return { tag: SOURCE_TAG.shielded };
+  }
+  if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && row.label === "Unshield") {
+    return { tag: SOURCE_TAG.shielded };
   }
   return decorateSource(row);
 }
