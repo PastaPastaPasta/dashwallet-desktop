@@ -724,7 +724,7 @@ fn apply_near_status(order: &mut DexOrder, env: NearStatusEnvelope) {
     let next_status = map_near_status(&env.status);
     let provider_terminal_failure = matches!(
         next_status,
-        DexOrderStatus::Refunded | DexOrderStatus::Failed | DexOrderStatus::Expired
+        DexOrderStatus::Refunded | DexOrderStatus::Failed
     );
     let heuristic_completion = order.direction == DexDirection::Buy
         && order.status == DexOrderStatus::Completed
@@ -1198,7 +1198,9 @@ commands! {
             for i in reconcile_buy_orders(&mut orders, &received, now) {
                 store.save(&orders[i]).await?;
             }
-            if orders[idx].status == DexOrderStatus::Completed {
+            if orders[idx].status == DexOrderStatus::Completed
+                && orders[idx].outbound_tx_hash.is_some()
+            {
                 return Ok(orders.swap_remove(idx));
             }
         }

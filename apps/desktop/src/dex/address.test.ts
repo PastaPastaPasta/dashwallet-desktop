@@ -111,6 +111,9 @@ describe("detectExternalCrypto", () => {
     expect(
       detectExternalCrypto("ton://transfer/EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c?amount=1500000000"),
     ).toMatchObject({ chain: "TON", assetId: "TON.TON", externalAmount: "1.5" });
+    expect(
+      detectExternalCrypto("ton://transfer/EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c?amount=1500000000&text=exchange-memo"),
+    ).toBeNull();
     const suiAddr = "0x" + "ab".repeat(32);
     expect(detectExternalCrypto(suiAddr)).toMatchObject({ chain: "SUI", assetId: "SUI.SUI" });
     const suiUri = buildDepositUri({ id: "SUI.SUI", chain: "SUI", decimals: 9 }, suiAddr, "1.2");

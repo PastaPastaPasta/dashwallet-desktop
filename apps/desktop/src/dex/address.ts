@@ -289,6 +289,8 @@ export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
         return m && m.chain === "TRON" ? m : null;
       }
       case "ton": {
+        // Reject comment/payload-bearing TON links: Sell swaps cannot forward destination memos.
+        if (params.get("text") || params.get("bin") || params.get("comment")) return null;
         const addr = body.replace(/^transfer\//i, "");
         const rawAmt = params.get("amount")?.trim() ?? null;
         const tonAmount = rawAmt && /^\d+$/.test(rawAmt) ? weiToDecimal(rawAmt, 9) : amount;

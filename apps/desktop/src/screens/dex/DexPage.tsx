@@ -273,17 +273,30 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
 
   // Live 5-second status polling for the currently watched active swap order,
   // plus 30-second background polling for any other active swap orders while on Swap.
+  // Also keep polling recent Buy orders completed heuristically (no provider outboundTxHash yet)
+  // so NEAR's authoritative payout hash or refund status reconciles automatically.
+  const needsProviderPoll = useCallback(
+    (o: DexOrder) =>
+      ACTIVE_STATUSES.has(o.status) ||
+      (o.direction === "buy" &&
+        o.provider === "near" &&
+        o.status === "completed" &&
+        !o.outboundTxHash &&
+        Math.floor(Date.now() / 1000) - o.createdAt < 86_400),
+    [],
+  );
+
   const watchedActiveOrderId = useMemo(() => {
     if (mode.kind === "order") {
       const o = orders.find((x) => x.id === mode.orderId);
-      return o && ACTIVE_STATUSES.has(o.status) ? o.id : null;
+      return o && needsProviderPoll(o) ? o.id : null;
     }
     if (mode.kind === "buy" && mode.step === "deposit" && buyActiveOrderId) {
       const o = orders.find((x) => x.id === buyActiveOrderId);
-      return o && ACTIVE_STATUSES.has(o.status) ? o.id : null;
+      return o && needsProviderPoll(o) ? o.id : null;
     }
     return null;
-  }, [mode, orders, buyActiveOrderId]);
+  }, [mode, orders, buyActiveOrderId, needsProviderPoll]);
 
   const inFlightOrders = useRef(new Set<string>());
   const refreshSingleOrder = useCallback(
@@ -319,8 +332,8 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   }, [watchedActiveOrderId]);
 
   const otherActiveIds = useMemo(
-    () => orders.filter((o) => ACTIVE_STATUSES.has(o.status) && o.id !== watchedActiveOrderId).map((o) => o.id),
-    [orders, watchedActiveOrderId],
+    () => orders.filter((o) => needsProviderPoll(o) && o.id !== watchedActiveOrderId).map((o) => o.id),
+    [orders, watchedActiveOrderId, needsProviderPoll],
   );
   const otherActiveIdsKey = otherActiveIds.join(",");
   const bgInFlight = useRef(false);
@@ -1011,8 +1024,10 @@ function SellFlow({
 
               <div className="dex-detail-rows">
                 {prefillBanner?.externalAmount &&
-                  (asset.id === prefillBanner.assetId ||
-                    (asset.chain.toUpperCase() === prefillBanner.chain.toUpperCase() &&
+                  (asset.id.toUpperCase() === prefillBanner.assetId.toUpperCase() ||
+                    (!prefillBanner.assetId.includes("-") &&
+                      !asset.id.includes("-") &&
+                      asset.chain.toUpperCase() === prefillBanner.chain.toUpperCase() &&
                       asset.symbol.toUpperCase() === prefillBanner.symbol.toUpperCase())) && (
                     <DetailRow label={t("dex.sell.requestedFromPay")}>
                       <span data-testid="dex-sell-requested-from-pay">{prefillBanner.externalAmount} {prefillBanner.symbol}</span>
@@ -1044,8 +1059,10 @@ function SellFlow({
               </div>
 
               {prefillBanner?.externalAmount &&
-                (asset.id === prefillBanner.assetId ||
-                  (asset.chain.toUpperCase() === prefillBanner.chain.toUpperCase() &&
+                (asset.id.toUpperCase() === prefillBanner.assetId.toUpperCase() ||
+                  (!prefillBanner.assetId.includes("-") &&
+                    !asset.id.includes("-") &&
+                    asset.chain.toUpperCase() === prefillBanner.chain.toUpperCase() &&
                     asset.symbol.toUpperCase() === prefillBanner.symbol.toUpperCase())) &&
                 Number.isFinite(Number(quote.expectedToAmount)) &&
                 Number.isFinite(Number(prefillBanner.externalAmount)) &&
@@ -1720,7 +1737,7 @@ function OrderDetailView({
       <BuyProgressCard
         walletId={walletId}
         asset={buyAsset}
-        assetKnown={asset !== undefined}
+        assetKnown={Boolean(asset && asset.supportsBuy && asset.nearAssetId !== null)}
         order={order}
         fallbackDepositAddress={order.depositAddress}
         fallbackDepositMemo={order.depositMemo}
