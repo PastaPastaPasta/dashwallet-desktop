@@ -17,8 +17,8 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 mkdir -p "$out"
 bin="${RUNNER_TEMP:-$out}/rc-smoke-bin"
 mkdir -p "$bin"
-swiftc -O -o "$bin/ax" "$here/ax.swift"
-swiftc -O -o "$bin/window-id" "$here/../github/macos-window-id.swift"
+swiftc -O -o "$bin/ax" "$here/ax.swift" || exit 1
+swiftc -O -o "$bin/window-id" "$here/../github/macos-window-id.swift" || exit 1
 ax="$bin/ax"
 sync_s="${DW_SMOKE_SYNC_S:-1200}"
 
@@ -71,12 +71,12 @@ first_launch() {
   for _ in $(seq 180); do [[ -n "$("$bin/window-id" "$pid" 2>/dev/null)" ]] && break; alive || return 1; sleep 1; done
   "$bin/window-id" "$pid" >/dev/null || { echo "no window after 180 s"; return 1; }
   osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $pid) to true" >/dev/null 2>&1 || true
-  "$ax" wait "$pid" '^(DashPay Desktop is an early release|Welcome to DashPay Desktop)$' 120
+  "$ax" wait "$pid" '^(DashPay Desktop is an early release|Welcome to DashPay Desktop)$' 120 || return 1
   echo "window $("$bin/window-id" "$pid"); first screen up"
 }
 dismiss_notice() {
-  if "$ax" wait "$pid" '^DashPay Desktop is an early release$' 3 >/dev/null 2>&1; then "$ax" press "$pid" '^I understand$' 30; fi
-  "$ax" wait "$pid" '^Create a new wallet$' 60
+  if "$ax" wait "$pid" '^DashPay Desktop is an early release$' 3 >/dev/null 2>&1; then "$ax" press "$pid" '^I understand$' 30 || return 1; fi
+  "$ax" wait "$pid" '^Create a new wallet$' 60 || return 1
   echo "Welcome"
 }
 create_wallet() {

@@ -106,7 +106,9 @@ case "dump":
     var lines: [String] = []
     for w in (attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? [] {
         walk(w) { e, d in
-            let l = label(e).replacingOccurrences(of: "\n", with: " ")
+            // Lowercase single words could be a recovery phrase: never written to a dump.
+            var l = label(e).replacingOccurrences(of: "\n", with: " ")
+            if l.range(of: "^[a-z]{3,8}$", options: .regularExpression) != nil { l = "<word>" }
             lines.append("\(String(repeating: " ", count: d))\(role(e))\(subrole(e).isEmpty ? "" : "/" + subrole(e))\(enabled(e) ? "" : " [disabled]") \(l.prefix(160))")
         }
     }
@@ -118,12 +120,12 @@ case "wait":
     print(label(found))
 case "press":
     let r = re(a[3]), secs = a.count > 4 ? Double(a[4])! : 60, want = a.count > 5 ? a[5] : nil
-    let hit = poll(secs) { () -> AXUIElement? in
+    let target = poll(secs) { () -> AXUIElement? in
         let els = all(pid).filter { hit(r, $0) }
         let ranked = els.filter { want == nil ? pressable.contains(role($0)) : role($0) == want } + (want == nil ? els.filter { !pressable.contains(role($0)) } : [])
         return ranked.first { enabled($0) }
     }
-    guard let el = hit else { die("nothing enabled matches /\(a[3])/") }
+    guard let el = target else { die("nothing enabled matches /\(a[3])/") }
     let err = AXUIElementPerformAction(el, kAXPressAction as CFString)
     print("pressed \(role(el)) \(label(el).prefix(80)) (\(err.rawValue))")
     if err != .success { die("AXPress failed: \(err.rawValue)") }

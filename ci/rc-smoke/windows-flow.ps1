@@ -143,12 +143,15 @@ function SetText([string] $spec, [string] $text) {
     Write-Host "typed into $spec"
 }
 function TextsMatching([string] $re) {
-    @(Elements | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Text' -and [regex]::IsMatch($_.Current.Name, $re) } | ForEach-Object { $_.Current.Name })
+    @(Elements | Where-Object { @('ControlType.Text', 'ControlType.ListItem') -contains $_.Current.ControlType.ProgrammaticName -and [regex]::IsMatch($_.Current.Name, $re) } | ForEach-Object { $_.Current.Name })
 }
 function Dump([string] $file) {
     $lines = foreach ($x in (Elements)) {
         $c = $x.Current
-        "$($c.ControlType.ProgrammaticName)$(if (-not $c.IsEnabled) { ' [disabled]' }) $(((Texts $x) -join ' | ') -replace '\s+', ' ')"
+        $t = ((Texts $x) -join ' | ') -replace '\s+', ' '
+        # Lowercase single words could be a recovery phrase: never written to a dump.
+        if ($t -cmatch '^[a-z]{3,8}$') { $t = '<word>' }
+        "$($c.ControlType.ProgrammaticName)$(if (-not $c.IsEnabled) { ' [disabled]' }) $t"
     }
     $lines | Set-Content -Path $file -Encoding utf8
 }
