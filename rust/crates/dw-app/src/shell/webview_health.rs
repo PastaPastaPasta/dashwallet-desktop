@@ -114,7 +114,11 @@ pub fn install<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
                         return;
                     }
                 }
-                view.reload();
+                // Before the first commit the history is empty and reload() loads nothing.
+                match view.uri().filter(|uri| !uri.is_empty()) {
+                    Some(uri) => view.load_uri(&uri),
+                    None => view.reload(),
+                }
             });
     });
     if let Err(e) = installed {
