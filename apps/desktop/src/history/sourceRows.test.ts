@@ -110,6 +110,10 @@ describe("pending transfer labels", () => {
     const errMap = pendingShieldDispatches(status, true);
     expect(errMap.size).toBe(0);
     expect(decorateActivityRow(assetLock(lockTxid), errMap)).toEqual({});
+    // A settled shield asset lock carries the Shielded tag.
+    expect(decorateActivityRow({ ...assetLock(lockTxid, "confirmed"), purpose: { kind: "shield" } }, errMap)).toEqual({ tag: "Shielded" });
+    // A Core Unshield payout carries the Shielded tag.
+    expect(decorateActivityRow({ ...assetLock("unshield1", "confirmed"), txType: "platformTransfer", amount: 99_999_810, label: "Unshield" }, errMap)).toEqual({ tag: "Shielded" });
   });
 
   it("titles SourceDetailSheet as Sent or Sending… while pending, and past-tense once done", () => {
@@ -411,6 +415,16 @@ describe("merging into Activity", () => {
   it("returns the Core rows as they are without extra rows", () => {
     const rows = [core("c1", 1)];
     expect(mergeActivity(rows, false, [])).toBe(rows);
+  });
+
+  it("collapses a confirmed synthetic Shielded withdrawal into the matching Core Unshield payout", () => {
+    const coreUnshield: TxRow = { ...core("core-unshield", 2000), txType: "platformTransfer", category: "platform", amount: 99_999_810, address: "XunshieldAddr", label: "Unshield" };
+    const synthetic = shieldedRow(shield("w1", { kind: "withdrawal", direction: "out", credits: "100000000000", counterparty: "XunshieldAddr", status: "confirmed", createdAt: 2000 }));
+    expect(ids(mergeActivity([coreUnshield], false, [synthetic]))).toEqual(["core-unshield"]);
+    // Still shows the synthetic row when Core payout has not arrived yet or withdrawal is not confirmed.
+    expect(ids(mergeActivity([], false, [synthetic]))).toEqual(["shielded:withdrawal:w1"]);
+    const pending = shieldedRow(shield("w2", { kind: "withdrawal", direction: "out", credits: "100000000000", counterparty: "XunshieldAddr", status: "pending", createdAt: 2001 }));
+    expect(ids(mergeActivity([coreUnshield], false, [pending]))).toEqual(["shielded:withdrawal:w2", "core-unshield"]);
   });
 });
 

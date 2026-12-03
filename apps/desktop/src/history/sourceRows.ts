@@ -241,13 +241,44 @@ export function filterExtra(extra: TxRow[], filter: SourceFilter): TxRow[] {
 const at = (r: TxRow) => r.timestamp ?? Number.POSITIVE_INFINITY;
 const newestFirst = (a: TxRow, b: TxRow) => (at(a) === at(b) ? 0 : at(b) > at(a) ? 1 : -1);
 
+const isSyntheticWithdrawal = (r: TxRow): boolean =>
+  r.txid.startsWith("shielded:withdrawal:") || r.txid.startsWith("platform:moveToCore:");
+
+/** Suppresses confirmed synthetic Shielded/Platform withdrawal rows whose matching Core
+ * `platformTransfer` payout is already present in `coreRows`, so one unshield/withdrawal renders
+ * as a single activity entry instead of two unsigned rows. */
+export function dedupeCoreWithdrawals(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
+  if (extra.length === 0 || coreRows.length === 0) return extra;
+  const available = new Map<string, number[]>();
+  for (const r of coreRows) {
+    if (r.txType === "platformTransfer" && r.amount > 0 && r.address) {
+      const list = available.get(r.address) ?? [];
+      list.push(r.amount);
+      available.set(r.address, list);
+    }
+  }
+  if (available.size === 0) return extra;
+  return extra.filter((r) => {
+    if (!isSyntheticWithdrawal(r) || r.status.kind !== "confirmed" || !r.address) return true;
+    const amounts = available.get(r.address);
+    if (!amounts || amounts.length === 0) return true;
+    const expected = Math.abs(r.amount);
+    const min = Math.floor(expected * 0.9);
+    const idx = amounts.findIndex((a) => a <= expected && a >= min);
+    if (idx === -1) return true;
+    amounts.splice(idx, 1);
+    return false;
+  });
+}
+
 /** Core's `rows` (newest first, `more`: further pages exist) with the other sources' `extra` rows
  * (already filtered: `filterExtra`) among them by date. While Core has further pages, extra rows
  * older than the oldest loaded Core row wait for them, so a row never appears above where a later
  * page puts the Core rows. */
 export function mergeActivity(rows: TxRow[], more: boolean, extra: TxRow[]): TxRow[] {
   const oldest = more ? (rows.at(-1)?.timestamp ?? null) : null;
-  const shown = oldest === null ? extra : extra.filter((r) => at(r) >= oldest);
+  const inRange = oldest === null ? extra : extra.filter((r) => at(r) >= oldest);
+  const shown = dedupeCoreWithdrawals(rows, inRange);
   // Stable: on a tie the Core row stays first.
   return shown.length === 0 ? rows : [...rows, ...shown].sort(newestFirst);
 }
@@ -274,6 +305,12 @@ export function decorateActivityRow(row: ActivityRow, pendingShields: ReadonlyMa
   const dispatch = pendingShields.get(row.txid);
   if (row.txType === "assetLock" && dispatch !== undefined && !isProblem(row.status)) {
     return { title: pendingDispatchLabel(dispatch), note: TxTitle.chipPending };
+  }
+  if (row.txType === "assetLock" && row.purpose?.kind === "shield") {
+    return { tag: SOURCE_TAG.shielded };
+  }
+  if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && row.label === "Unshield") {
+    return { tag: SOURCE_TAG.shielded };
   }
   return decorateSource(row);
 }
