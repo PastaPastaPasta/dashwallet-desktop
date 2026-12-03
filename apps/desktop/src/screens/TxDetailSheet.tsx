@@ -471,7 +471,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const dexOrder = dexOrders.get(normalizeDexTxid(d.txid));
-  const icon = row ? txIcon(row.txType, d.status, amount, row.purpose) : "received";
+  const icon = row ? txIcon(row.txType, d.status, amount) : "received";
   const headerIcon: UsedIcon = icon === "error" ? "txDetailError" : amount < 0 ? "txDetailSent" : "txDetailReceived";
   const date = rowDate(d);
   // The row's address; else, received: our own output, sent: the first output that is not ours.
