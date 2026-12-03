@@ -103,7 +103,7 @@ function Press([string] $re, [int] $seconds = 60, [string] $type = '') {
 function Fields([string] $kind) {
     @(Elements | Where-Object {
         $c = $_.Current
-        ($c.ControlType.ProgrammaticName -eq 'ControlType.Edit' -or $c.ControlType.ProgrammaticName -eq 'ControlType.ComboBox') -and
+        @('ControlType.Edit', 'ControlType.ComboBox', 'ControlType.Spinner') -contains $c.ControlType.ProgrammaticName -and
             (($kind -eq 'secure') -eq $c.IsPassword)
     })
 }
