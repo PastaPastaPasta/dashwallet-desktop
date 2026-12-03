@@ -153,6 +153,21 @@ jobs:
           if (-not $driver) { $driver = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'; Write-Host "::warning::using the image's EdgeDriver" }
           & $driver --version
           "NATIVE_DRIVER=$driver" | Out-File -FilePath $env:GITHUB_ENV -Append
+      # The launch check above ended the app by force; its WebView2 browser processes can outlive it
+      # and keep the profile, so a new app would join them without the DevTools port. End them, and
+      # also set the port through WebView2's AdditionalBrowserArguments policy for this exe only.
+      - name: End leftover WebView2 processes; DevTools port for the flow
+        if: ${{ matrix.os == 'windows' }}
+        shell: pwsh
+        run: |
+          Get-Process dashpay-desktop, msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, StartTime
+          Stop-Process -Name dashpay-desktop, msedgewebview2 -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 10
+          Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id, ProcessName
+          $key = 'HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $key -Force | Out-Null
+          Set-ItemProperty -Path $key -Name 'dashpay-desktop.exe' -Value '--remote-debugging-port=9333'
+          Get-ItemProperty -Path $key
       - name: Testnet flow on the installed app (WebDriver)
         if: ${{ matrix.os == 'windows' }}
         timeout-minutes: 40
