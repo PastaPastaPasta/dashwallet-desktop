@@ -2499,6 +2499,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ts-rs",
+ "webkit2gtk",
  "zbus",
  "zeroize",
 ]

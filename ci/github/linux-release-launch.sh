@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # GitHub Actions (release.yml): launch the built Linux AppImage under Xvfb and a private D-Bus
-# session, wait, screenshot the whole screen, and fail if the process dies first or no window
-# titled "DashPay Desktop" ever appears.
+# session, wait, screenshot the whole screen, and fail if the process dies first, no window
+# titled "DashPay Desktop" ever appears, or the page never draws its first frame (no
+# "dw-app: startup shell" line: a window with its menu bar over a blank body, #1638).
 #
 #   ci/github/linux-release-launch.sh APPIMAGE OUT_DIR SECONDS [APP ARGS...]
 #
@@ -62,6 +63,10 @@ else
   echo "screenshot: $out/launch-linux.png; rss $(ps -o rss= -p "$pid" | tr -d ' ') KB"
   # The screenshot must not be the last thing the app did: it is still running.
   kill -0 "$pid" 2>/dev/null || { echo "::error::dashpay-desktop died while the screenshot was taken"; status=1; }
+  grep -q '^dw-app: startup shell ' "$out/app.log" || {
+    echo "::error::dashpay-desktop's window never drew its first frame (no \"dw-app: startup shell\" in app.log)"
+    status=1
+  }
 fi
 kill "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true

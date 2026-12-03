@@ -570,7 +570,7 @@ On a tag `v*`, the 02:47 UTC schedule and a dispatch; a push to `main` no longer
 
 Each job then launches the built app for 30 s on an empty `--datadir` with `--network regtest --no-platform
 --dapi https://127.0.0.1:1 --window-size 960x640` (nothing syncs, nothing leaves the runner), fails if the
-process dies, and uploads `launch-<os>`. Linux runs the AppImage under Xvfb (`linux-release-launch.sh`); the Flatpak job runs
+process dies (on Linux also if the page never logs its first frame, `dw-app: startup shell`), and uploads `launch-<os>`. Linux runs the AppImage under Xvfb (`linux-release-launch.sh`); the Flatpak job runs
 `flatpak run` with the same script, without `--datadir` (its data dir is under the private HOME);
 Windows silently installs the NSIS setup into a private directory and launches the installed exe
 (`windows-launch-screenshot.ps1`); macOS mounts the staged dmg and launches the app copied out of it
