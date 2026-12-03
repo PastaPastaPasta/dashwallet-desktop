@@ -426,6 +426,21 @@ describe("merging into Activity", () => {
     const pending = shieldedRow(shield("w2", { kind: "withdrawal", direction: "out", credits: "100000000000", counterparty: "XunshieldAddr", status: "pending", createdAt: 2001 }));
     expect(ids(mergeActivity([coreUnshield], false, [pending]))).toEqual(["shielded:withdrawal:w2", "core-unshield"]);
   });
+
+  it("collapses confirmed Platform moveToCore and small Unshield withdrawals without letting an older payout hide a newer move", () => {
+    const corePayout: TxRow = { ...core("core-move", 3000), txType: "platformTransfer", category: "platform", amount: 50_000_000, address: "XreuseAddr", label: null };
+    const platformMove = platformRow(act("m1", { kind: "moveToCore", state: "done", to: "XreuseAddr", expectedDuffs: 50_000_000, credits: "50000000000", at: 2990 }));
+    expect(ids(mergeActivity([corePayout], false, [platformMove]))).toEqual(["core-move"]);
+
+    // Newer withdrawal to the same reused address whose payout hasn't arrived yet is NOT hidden by an older payout.
+    const newerMove = platformRow(act("m2", { kind: "moveToCore", state: "done", to: "XreuseAddr", expectedDuffs: 50_000_000, credits: "50000000000", at: 9000 }));
+    expect(ids(mergeActivity([corePayout], false, [newerMove, platformMove]))).toEqual(["platform:moveToCore:m2", "core-move"]);
+
+    // Small Unshield where the carved fee exceeds 10% (1,190 -> 1,000 duffs) still collapses.
+    const smallCore: TxRow = { ...core("core-small", 4000), txType: "platformTransfer", category: "platform", amount: 1_000, address: "XsmallAddr", label: "Unshield" };
+    const smallSynth = shieldedRow(shield("w-small", { kind: "withdrawal", direction: "out", credits: "1190000", counterparty: "XsmallAddr", status: "confirmed", createdAt: 3995 }));
+    expect(ids(mergeActivity([smallCore], false, [smallSynth]))).toEqual(["core-small"]);
+  });
 });
 
 describe("findSourceRecord", () => {

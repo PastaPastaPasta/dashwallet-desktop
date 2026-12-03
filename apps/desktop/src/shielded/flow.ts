@@ -437,6 +437,9 @@ export const shieldedCanChange = (e: unknown): boolean =>
 export interface OptimisticShieldedMove {
   deltaDuffs: number;
   amountCredits: string;
+  /** Pre-move Shielded balance in duffs captured before broadcast; prevents double-counting when
+   * `shieldedStatus` refetches mid-refresh while spent notes are already excluded. */
+  baselineDuffs?: number;
 }
 
 export interface ShieldedSettledHint {
@@ -456,8 +459,29 @@ export function onOptimisticShieldedChange(f: () => void): () => void {
   return () => optimisticListeners.delete(f);
 }
 
+export function optimisticShieldedMove(walletId: string): OptimisticShieldedMove | null {
+  return flows.get(walletId)?.activeOptimisticMove ?? null;
+}
+
 export function optimisticShieldedDelta(walletId: string): number {
   return flows.get(walletId)?.optimisticDeltaDuffs ?? 0;
+}
+
+/** Computes the displayed Shielded balance during a background refresh using the pre-move baseline
+ * snapshot so mid-refresh status refetches never double-subtract spent input notes or double-count
+ * newly scanned notes. */
+export function applyOptimisticShielded(liveDuffs: number, move: OptimisticShieldedMove | null): number {
+  if (!move || move.deltaDuffs === 0 || move.baselineDuffs === undefined) return liveDuffs;
+  return Math.max(0, move.baselineDuffs + move.deltaDuffs);
+}
+
+/** Clears any optimistic balance or pending-progress hold across flows (e.g. on network switch). */
+export function clearOptimisticShielded() {
+  let changed = false;
+  for (const flow of flows.values()) {
+    if (flow.clearBackgroundRefresh()) changed = true;
+  }
+  if (changed) notifyOptimistic();
 }
 
 /** Called whenever a shielded call that ran has ended (events.ts re-reads `["dashpay"]` from it, so
@@ -522,12 +546,26 @@ export class ShieldedFlow extends Model {
     return this.awaitingFinalProgress && !this.progressInterrupted && this.progress.status.kind === "running";
   }
 
+  get activeOptimisticMove(): OptimisticShieldedMove | null {
+    return this.refreshingInBackground ? this.optimisticMove : null;
+  }
+
   get optimisticDeltaDuffs(): number {
     return this.refreshingInBackground ? (this.optimisticMove?.deltaDuffs ?? 0) : 0;
   }
 
   get optimisticAmountCredits(): string | null {
     return this.refreshingInBackground ? (this.optimisticMove?.amountCredits ?? null) : null;
+  }
+
+  clearBackgroundRefresh(): boolean {
+    const had = this.optimisticMove !== null || this.awaitingFinalProgress;
+    if (!had) return false;
+    this.awaitingFinalProgress = false;
+    this.dismissedWhileRefreshing = false;
+    this.optimisticMove = null;
+    this.changed();
+    return true;
   }
 
   /** A result that came while the sheet was hidden, not yet seen. */
@@ -749,7 +787,7 @@ export class ShieldedFlow extends Model {
         !this.progressInterrupted &&
         latestProgress?.stage === "refreshShielded" &&
         latestProgress.status.kind === "running";
-      const progressSettled = this.progressId === undefined || latestProgress?.status.kind === "done";
+      const progressSettled = this.progressId !== undefined && latestProgress?.status.kind === "done";
       this.running = false;
       if (waitingOnRefreshEvent) {
         this.awaitingFinalProgress = true;

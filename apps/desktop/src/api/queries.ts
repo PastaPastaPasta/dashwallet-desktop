@@ -19,7 +19,7 @@ import { freshLockStatus, lockGeneration, seedLockStatus } from "./lockGate";
 import { creditsToDuffs, fundAmount } from "./pending";
 import { isRestored } from "./storeOpen";
 import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncDisplay";
-import { onOptimisticShieldedChange, optimisticShieldedDelta, type ShieldedRequest } from "../shielded/flow";
+import { applyOptimisticShielded, onOptimisticShieldedChange, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
 import type { DashPayStatus } from "./generated/DashPayStatus";
 import type { HistoryRequest } from "./generated/HistoryRequest";
 import type { IdentitySummary } from "./generated/IdentitySummary";
@@ -477,11 +477,11 @@ export function poolReading<T>(q: { data: T | undefined; isError: boolean }, rea
  * not ready (the account not scanned yet) is still loading. */
 export const shieldedReading = (s: ShieldedStatus | null): PoolReading => (s === null || !s.active ? "absent" : s.ready ? creditsToDuffs(s.balance) : "loading");
 
-export function useOptimisticShieldedDelta(walletId: string): number {
+export function useOptimisticShieldedMove(walletId: string): OptimisticShieldedMove | null {
   return useSyncExternalStore(
     onOptimisticShieldedChange,
-    () => optimisticShieldedDelta(walletId),
-    () => 0,
+    () => optimisticShieldedMove(walletId),
+    () => null,
   );
 }
 
@@ -489,11 +489,11 @@ export function useOptimisticShieldedDelta(walletId: string): number {
 export function usePoolBalances(walletId: string) {
   const shielded = useShieldedStatus(walletId);
   const platform = usePlatformAddresses(walletId);
-  const optimisticDelta = useOptimisticShieldedDelta(walletId);
+  const optimisticMove = useOptimisticShieldedMove(walletId);
   const baseShielded = poolReading(shielded, shieldedReading);
   const shieldedBalance: PoolReading =
-    typeof baseShielded === "number" && optimisticDelta !== 0
-      ? Math.max(0, baseShielded + optimisticDelta)
+    typeof baseShielded === "number" && optimisticMove !== null
+      ? applyOptimisticShielded(baseShielded, optimisticMove)
       : baseShielded;
   return {
     shielded: shieldedBalance,

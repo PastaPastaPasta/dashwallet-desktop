@@ -450,6 +450,9 @@ describe("the default route", () => {
     expect(defaultRoute({ core: 0, coreBalance: 0, shielded: { active: true, syncing: false, duffs: 486_558_975 }, platform: POOLS.platform })).toBe("coreToShielded");
     expect(defaultRoute({ core: 0, coreBalance: 0, shielded: { active: true, syncing: false, duffs: 0 }, platform: emptyPlatform })).toBe("coreToShielded");
     expect(defaultRoute({ core: 0, coreBalance: 0, shielded: { active: true, syncing: true, duffs: 486_558_975 }, platform: emptyPlatform })).toBe("coreToShielded");
+    // Wait while Core or Platform balances are still loading and Shielded has funds.
+    expect(defaultRoute({ core: null, shielded: { active: true, syncing: false, duffs: 486_558_975 }, platform: emptyPlatform })).toBeUndefined();
+    expect(defaultRoute({ core: 0, coreBalance: 0, shielded: { active: true, syncing: false, duffs: 486_558_975 }, platform: undefined })).toBeUndefined();
   });
 
   it("is → Platform where this build cannot spend from Shielded, and → Shielded, held, without Platform", () => {

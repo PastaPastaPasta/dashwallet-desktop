@@ -22,7 +22,7 @@ import { announceReceived, forgetReceived, LOOKUP_TIMEOUT_MS, sealReceived } fro
 import { recordPlatformFundProgress } from "../platform/fund";
 import { onMoveSettled, recordPlatformWithdrawalProgress } from "../platform/move";
 import { onRecoverySettled } from "../recovery/model";
-import { moveEventsOverflowed, onShieldedSettled, recordMoveProgress } from "../shielded/flow";
+import { clearOptimisticShielded, moveEventsOverflowed, onShieldedSettled, recordMoveProgress } from "../shielded/flow";
 import { closeWalletGate, confirmLockState, disposeConfirm, followLockStatus, lockStateChanged, subscribeWalletGate, walletGateClosed } from "./lockGate";
 import { keys, scanHeightsStale } from "./queries";
 import { showShellToast } from "../components/toast";
@@ -360,6 +360,7 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     stopWithdrawals();
     stopMoves();
     stopShielded();
+    clearOptimisticShielded();
     stopRecovery();
     unsubscribe();
   };

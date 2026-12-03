@@ -249,24 +249,35 @@ const isSyntheticWithdrawal = (r: TxRow): boolean =>
  * as a single activity entry instead of two unsigned rows. */
 export function dedupeCoreWithdrawals(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
   if (extra.length === 0 || coreRows.length === 0) return extra;
-  const available = new Map<string, number[]>();
+  const available = new Map<string, { amount: number; timestamp: number | null }[]>();
   for (const r of coreRows) {
     if (r.txType === "platformTransfer" && r.amount > 0 && r.address) {
       const list = available.get(r.address) ?? [];
-      list.push(r.amount);
+      list.push({ amount: r.amount, timestamp: r.timestamp });
       available.set(r.address, list);
     }
   }
   if (available.size === 0) return extra;
   return extra.filter((r) => {
     if (!isSyntheticWithdrawal(r) || r.status.kind !== "confirmed" || !r.address) return true;
-    const amounts = available.get(r.address);
-    if (!amounts || amounts.length === 0) return true;
+    const candidates = available.get(r.address);
+    if (!candidates || candidates.length === 0) return true;
     const expected = Math.abs(r.amount);
-    const min = Math.floor(expected * 0.9);
-    const idx = amounts.findIndex((a) => a <= expected && a >= min);
-    if (idx === -1) return true;
-    amounts.splice(idx, 1);
+    const min = Math.min(Math.floor(expected * 0.9), Math.max(0, expected - 20_000));
+    let bestIdx = -1;
+    let bestDelta = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      if (c.amount > expected || c.amount < min) continue;
+      if (c.timestamp !== null && r.timestamp !== null && c.timestamp < r.timestamp - 600) continue;
+      const delta = c.timestamp !== null && r.timestamp !== null ? Math.abs(c.timestamp - r.timestamp) : 0;
+      if (delta < bestDelta) {
+        bestDelta = delta;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx === -1) return true;
+    candidates.splice(bestIdx, 1);
     return false;
   });
 }

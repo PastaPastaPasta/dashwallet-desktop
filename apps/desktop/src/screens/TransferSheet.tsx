@@ -92,7 +92,7 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
       mixing: !!coinjoin && coinjoin.state !== "idle",
     } : undefined,
     mixing: { duffs: typeof split?.mixing === "number" ? split.mixing : 0 },
-    shielded: status ? { active: status.active, syncing: shieldedSyncing(status), wait: shieldedWait(status), duffs: typeof pools.shielded === "number" ? pools.shielded : shieldedDuffs(status), spendsOff: shieldedSpendsOff(status) } : status,
+    shielded: status ? { active: status.active, syncing: shieldedSyncing(status), wait: shieldedWait(status), duffs: shieldedDuffs(status), spendsOff: shieldedSpendsOff(status) } : status,
     platform:
       !known(pools.platform)
         ? pools.platform === "loading"

@@ -2000,7 +2000,7 @@ impl NetworkSession {
     }
 
     /// Transaction and address labels of a wallet (dw-appdb), plus asset-lock
-    /// purposes from registration rows and shield funding locks.
+    /// purposes from registration rows and settled shield funding locks.
     pub(crate) async fn labels(
         &self,
         appdb: &Arc<AppDb>,
@@ -2008,14 +2008,40 @@ impl NetworkSession {
     ) -> Result<Labels, EngineError> {
         let appdb = Arc::clone(appdb);
         let shield_locks = self.leases.shield_lock_txids(wallet);
+        let settled_shields = match &shield_locks {
+            Some(locks) if !locks.is_empty() => self
+                .leases
+                .top_ups_settled(wallet)
+                .await
+                .unwrap_or_default(),
+            _ => HashSet::new(),
+        };
         tokio::task::spawn_blocking(move || {
             let w = wallet.to_string();
             let mut purpose = username_purposes(&appdb.registration_rows(&w)?);
-            if let Some(locks) = shield_locks {
+            if let Some(locks) = shield_locks
+                && !locks.is_empty()
+            {
+                use crate::platform::LockKindId;
+                use crate::platform::unfinished_locks::{Mark, read_marks};
+                let settled_marks: HashSet<_> =
+                    read_marks(&appdb, wallet, LockKindId::Shielded, Mark::Settled)?
+                        .into_iter()
+                        .map(|o| o.txid)
+                        .collect();
+                let remaining: HashSet<_> =
+                    read_marks(&appdb, wallet, LockKindId::Shielded, Mark::Remaining)?
+                        .into_iter()
+                        .map(|o| o.txid)
+                        .collect();
                 for txid in locks {
-                    purpose
-                        .entry(txid.to_string())
-                        .or_insert(crate::history::TxPurpose::Shield);
+                    if (settled_shields.contains(&txid) || settled_marks.contains(&txid))
+                        && !remaining.contains(&txid)
+                    {
+                        purpose
+                            .entry(txid.to_string())
+                            .or_insert(crate::history::TxPurpose::Shield);
+                    }
                 }
             }
             Ok::<_, dw_appdb::AppDbError>(Labels {

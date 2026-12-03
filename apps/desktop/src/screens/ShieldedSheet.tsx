@@ -212,11 +212,12 @@ function Row({ label, value, testId, total, address }: { label: string; value: s
   );
 }
 
-function optimisticMoveOf(q: ShieldedQuoteView): OptimisticShieldedMove {
+function optimisticMoveOf(q: ShieldedQuoteView, status: ShieldedStatus | null): OptimisticShieldedMove {
+  const baselineDuffs = status?.active && status.ready ? creditsToDuffs(status.balance) : undefined;
   if (q.kind === "add") {
-    return { deltaDuffs: creditsToDuffs(q.quote.credits), amountCredits: q.quote.credits };
+    return { deltaDuffs: creditsToDuffs(q.quote.credits), amountCredits: q.quote.credits, baselineDuffs };
   }
-  return { deltaDuffs: -creditsToDuffs(q.quote.totalCredits), amountCredits: q.quote.credits };
+  return { deltaDuffs: -creditsToDuffs(q.quote.totalCredits), amountCredits: q.quote.credits, baselineDuffs };
 }
 
 function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; walletId: string; status: ShieldedStatus | null; fmt: ReturnType<typeof useFormats> }) {
@@ -295,7 +296,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
         <DashButton variant="tintedGray" size="large" data-testid="shielded-back" disabled={flow.running} onClick={() => flow.back()}>
           {C.confirm.back}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" data-testid="shielded-go" why={spendBlocked ? spendsOffText(kind) : syncing ? shieldedWaitText(status) : quote.isError ? C.confirm.quoteFailed : flow.running ? C.running.title : C.confirm.quoting} disabled={!q || quote.isError || quote.isFetching || flow.running || syncing || spendBlocked} onClick={() => q && (unrecorded ? setAsking(true) : void flow.run(q.quote.grant, false, q.kind === "add" ? q.quote.max?.coinSet : undefined, optimisticMoveOf(q)))}>
+        <DashButton variant="filledBlue" size="large" data-testid="shielded-go" why={spendBlocked ? spendsOffText(kind) : syncing ? shieldedWaitText(status) : quote.isError ? C.confirm.quoteFailed : flow.running ? C.running.title : C.confirm.quoting} disabled={!q || quote.isError || quote.isFetching || flow.running || syncing || spendBlocked} onClick={() => q && (unrecorded ? setAsking(true) : void flow.run(q.quote.grant, false, q.kind === "add" ? q.quote.max?.coinSet : undefined, optimisticMoveOf(q, status)))}>
           {C.confirm.go}
         </DashButton>
       </div>
@@ -314,7 +315,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
               data-testid="shielded-unrecorded-go"
               onClick={() => {
                 setAsking(false);
-                void flow.run(q.quote.grant, true, undefined, optimisticMoveOf(q));
+                void flow.run(q.quote.grant, true, undefined, optimisticMoveOf(q, status));
               }}
             >
               {C.unrecorded.go[kind === "send" ? "send" : "out"]}

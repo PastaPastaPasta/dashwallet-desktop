@@ -8,7 +8,7 @@ import type { ShieldOutcome } from "../api/generated/ShieldOutcome";
 import type { FundAmount } from "../api/generated/FundAmount";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
-import { onOptimisticShieldedChange, onShieldedSettled, optimisticShieldedDelta, resetShielded, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow } from "./flow";
+import { applyOptimisticShielded, clearOptimisticShielded, onOptimisticShieldedChange, onShieldedSettled, optimisticShieldedDelta, optimisticShieldedMove, resetShielded, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow } from "./flow";
 
 const duffsOf = (a: FundAmount) => (a.kind === "duffs" ? a.duffs : 0);
 
@@ -34,8 +34,8 @@ function setup(lock = { encrypted: false }) {
           answer = resolve;
         }),
     ),
-    unshieldToCore: vi.fn(async (_w: string, c: string, to: string | null, grant: string, _confirm: boolean) => (calls.push(`out ${c} ${to} ${grant}`), SPEND)),
-    unshieldToPlatform: vi.fn(async (_w: string, c: string, to: string | null, grant: string, confirm: boolean) => (calls.push(`toPlatform ${c} ${to} ${grant} ${confirm}`), SPEND)),
+    unshieldToCore: vi.fn(async (_w: string, c: string, to: string | null, grant: string, _confirm: boolean, _progressId?: number) => (calls.push(`out ${c} ${to} ${grant}`), SPEND)),
+    unshieldToPlatform: vi.fn(async (_w: string, c: string, to: string | null, grant: string, confirm: boolean, _progressId?: number) => (calls.push(`toPlatform ${c} ${to} ${grant} ${confirm}`), SPEND)),
     platformAddressesSync: vi.fn(async (_w: string) => (calls.push("platformSync"), { credits: "0", movableCredits: "0", duffs: 0, addresses: [], syncedAt: null, syncing: false, sendsActive: true, sendsOff: null })),
   };
   const flow = new ShieldedFlow(api, WALLET_A);
@@ -538,5 +538,85 @@ describe("background Shielded balance refresh and optimistic UI", () => {
 
     stopSettled();
     stopOpt();
+  });
+
+  it("uses pre-move baseline for out and toPlatform so mid-refresh status refetches never double-subtract", async () => {
+    for (const kind of ["out", "toPlatform"] as const) {
+      resetShielded();
+      const { api } = setup();
+      const flow = shieldedFor(api, WALLET_A);
+      let finish!: (outcome: ShieldedSpendOutcome) => void;
+      if (kind === "out") {
+        api.unshieldToCore.mockImplementation(() => new Promise<ShieldedSpendOutcome>((resolve) => (finish = resolve)));
+      } else {
+        api.unshieldToPlatform.mockImplementation(() => new Promise<ShieldedSpendOutcome>((resolve) => (finish = resolve)));
+      }
+
+      const baselineDuffs = 1_000_000_000; // 10 DASH single input note
+      const moveTotalDuffs = 100_000_000; // 1 DASH move + fee
+      flow.begin(kind);
+      flow.next({ kind, credits: "100000000000" });
+      const going = flow.run(GRANT, false, undefined, {
+        deltaDuffs: -moveTotalDuffs,
+        amountCredits: "100000000000",
+        baselineDuffs,
+      });
+      await vi.waitFor(() => expect(kind === "out" ? api.unshieldToCore : api.unshieldToPlatform).toHaveBeenCalled());
+      const progressId = (kind === "out" ? api.unshieldToCore.mock.calls[0][5] : api.unshieldToPlatform.mock.calls[0][5])!;
+
+      flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
+      const active = optimisticShieldedMove(WALLET_A);
+      expect(active).toEqual({ deltaDuffs: -moveTotalDuffs, amountCredits: "100000000000", baselineDuffs });
+      // Even when a mid-refresh status refetch drops spendable to 0 (10 DASH input spent, change not scanned yet),
+      // the displayed balance stays at 9 DASH instead of clamping to 0.
+      expect(applyOptimisticShielded(0, active)).toBe(900_000_000);
+      expect(applyOptimisticShielded(baselineDuffs, active)).toBe(900_000_000);
+
+      finish({ ...SPEND, state: "done", balance: "900000000000" });
+      flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "done" } });
+      await going;
+      await Promise.resolve();
+      expect(optimisticShieldedMove(WALLET_A)).toBeNull();
+    }
+  });
+
+  it("clears background refresh holds on clearOptimisticShielded (e.g. network switch)", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    let finish!: (outcome: ShieldOutcome) => void;
+    api.shieldFromCore.mockImplementation(() => new Promise<ShieldOutcome>((resolve) => (finish = resolve)));
+
+    flow.begin("add");
+    flow.next({ kind: "add", duffs: 100_000 });
+    const going = flow.run({ maxDuffs: 101_000, maxCredits: "0" }, false, undefined, {
+      deltaDuffs: 90_000,
+      amountCredits: "90000000",
+      baselineDuffs: 500_000,
+    });
+    await vi.waitFor(() => expect(api.shieldFromCore).toHaveBeenCalled());
+    const progressId = api.shieldFromCore.mock.calls[0][3]!;
+    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
+    finish(APPLIED);
+    await going;
+    expect(optimisticShieldedMove(WALLET_A)).not.toBeNull();
+
+    clearOptimisticShielded();
+    expect(optimisticShieldedMove(WALLET_A)).toBeNull();
+    expect(flow.refreshingInBackground).toBe(false);
+  });
+
+  it("does not emit a balance cache hint for send (no progressId)", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    const settled = vi.fn();
+    const stop = onShieldedSettled(settled);
+    api.shieldedSend.mockResolvedValueOnce({ ...SPEND, state: "done", balance: "0" });
+
+    flow.begin("send");
+    flow.next({ kind: "send", credits: "100000000", to: "tdash1zdest", memo: null });
+    await flow.run(GRANT);
+    await Promise.resolve();
+    expect(settled).toHaveBeenCalledWith(undefined);
+    stop();
   });
 });

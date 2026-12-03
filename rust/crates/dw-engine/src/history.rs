@@ -4810,6 +4810,27 @@ mod tests {
     }
 
     #[test]
+    fn shield_purpose_reaches_the_record_and_matches_its_display_title_in_search() {
+        let mut f = Fixture::new();
+        let locked = f.add(entry(
+            tx(vec![foreign_input(8)], vec![out(3_000, &hash_addr(1))]),
+            TransactionContext::Mempool,
+        ));
+        let labels = Labels {
+            purpose: HashMap::from([(locked.to_string(), TxPurpose::Shield)]),
+            ..Labels::default()
+        };
+        let (records, ..) = records_of(&locked, &f.history[&locked], &f.view(5), &labels);
+        assert!(!records.is_empty());
+        assert!(records.iter().all(|r| r.purpose == Some(TxPurpose::Shield)));
+        let r = &records[0];
+        let filter = HistoryFilter::default();
+        assert!(matches(r, &filter, Some("added to shielded")));
+        assert!(matches(r, &filter, Some("shielded")));
+        assert!(!matches(r, &filter, Some("unrelated")));
+    }
+
+    #[test]
     fn chainlock_confirms_at_once_and_instantsend_counts() {
         let mut f = Fixture::new();
         let id = f.add(entry(
