@@ -38,7 +38,7 @@ describe("Home's balance", () => {
     expect(corePools(withPending).core).toBe(3 * COIN);
     expect(coreSubtitle(withPending, fmt, "Dash wallet")).toBe("1.00 pending · 0.50 held");
     expect(coreDetails(withPending, fmt)).toBe(
-      "Unconfirmed funds are shown in your balance, not spendable yet · Unproven or restore-held funds are excluded from your balance until confirmed",
+      "Unconfirmed funds are included in your balance · Unproven or restore-held funds are excluded until settled",
     );
 
     const withRestoreHold = { ...core, coinjoin: 0, unconfirmed: 2 * COIN, restoreHeld: 1.5 * COIN };
@@ -107,7 +107,7 @@ describe("Home's balance", () => {
 
   it("names what is pending, immature and locked under the Core row", () => {
     expect(coreSubtitle(core, fmt, "Dash wallet")).toBe("1.00 pending");
-    expect(coreDetails(core, fmt)).toBe("Unconfirmed funds are shown in your balance, not spendable yet");
+    expect(coreDetails(core, fmt)).toBe("Unconfirmed funds are included in your balance");
     const held = { ...core, unconfirmed: 0, immature: 2 * COIN, locked: 10 * COIN };
     expect(coreSubtitle(held, fmt, "Dash wallet")).toBe("2.00 immature · 10.00 locked");
     expect(coreSubtitle({ ...held, immature: 0, locked: 0 }, fmt, "Dash wallet")).toBe("Dash wallet");

@@ -120,7 +120,7 @@ describe("a coin a restored payment still holds (H1)", () => {
     installFixture({ scenario: "restore-holds" });
     await cmd.abandonTransaction(W, P);
     expect((await coinsOf()).filter((u) => u.pendingUnproven)).toEqual([]);
-    expect(await cmd.balance(W)).toMatchObject({ confirmed: funded.confirmed, unconfirmed: funded.unconfirmed, total: funded.total });
+    expect(await cmd.balance(W)).toMatchObject({ confirmed: funded.confirmed, unconfirmed: funded.unconfirmed, restoreHeld: 0, total: funded.total });
   });
 });
 

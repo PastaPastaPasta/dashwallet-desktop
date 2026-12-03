@@ -51,8 +51,8 @@ export const home = {
   core: {
     pending: "{amount} pending",
     pendingExcluded: "{amount} held",
-    pendingDetail: "Unconfirmed funds are shown in your balance, not spendable yet",
-    pendingExcludedDetail: "Unproven or restore-held funds are excluded from your balance until confirmed",
+    pendingDetail: "Unconfirmed funds are included in your balance",
+    pendingExcludedDetail: "Unproven or restore-held funds are excluded until settled",
     immature: "{amount} immature",
     locked: "{amount} locked",
     separator: " · ",

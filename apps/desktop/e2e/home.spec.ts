@@ -149,7 +149,7 @@ test("Home keeps a Core-only breakdown and masks pending amounts in discreet mod
   const subtitle = core.locator(".breakdown-subtitle");
   await expect(subtitle).toHaveText("0.20 pending");
   await core.focus();
-  await expect(core.getByRole("tooltip")).toHaveText("Unconfirmed funds are shown in your balance, not spendable yet");
+  await expect(core.getByRole("tooltip")).toHaveText("Unconfirmed funds are included in your balance");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("breakdown-shielded")).toHaveCount(0);
   await expect(page.getByTestId("breakdown-platform")).toHaveCount(0);
@@ -193,7 +193,7 @@ for (const theme of THEMES) {
     await expect(core.locator(".breakdown-subtitle")).toHaveText("0.20 pending · 0.05 held");
     await core.focus();
     await expect(core.getByRole("tooltip")).toHaveText(
-      "Unconfirmed funds are shown in your balance, not spendable yet · Unproven or restore-held funds are excluded from your balance until confirmed",
+      "Unconfirmed funds are included in your balance · Unproven or restore-held funds are excluded until settled",
     );
     await page.keyboard.press("Escape");
     await expect(shielded.locator(".breakdown-subtitle")).toBeEmpty();
