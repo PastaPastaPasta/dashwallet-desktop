@@ -8,7 +8,7 @@ import type { ShieldOutcome } from "../api/generated/ShieldOutcome";
 import type { FundAmount } from "../api/generated/FundAmount";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
-import { onShieldedSettled, resetShielded, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow } from "./flow";
+import { applyOptimisticShielded, clearOptimisticShielded, onOptimisticShieldedChange, onShieldedSettled, optimisticShieldedDelta, optimisticShieldedMove, resetShielded, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow } from "./flow";
 
 const duffsOf = (a: FundAmount) => (a.kind === "duffs" ? a.duffs : 0);
 
@@ -34,8 +34,8 @@ function setup(lock = { encrypted: false }) {
           answer = resolve;
         }),
     ),
-    unshieldToCore: vi.fn(async (_w: string, c: string, to: string | null, grant: string, _confirm: boolean) => (calls.push(`out ${c} ${to} ${grant}`), SPEND)),
-    unshieldToPlatform: vi.fn(async (_w: string, c: string, to: string | null, grant: string, confirm: boolean) => (calls.push(`toPlatform ${c} ${to} ${grant} ${confirm}`), SPEND)),
+    unshieldToCore: vi.fn(async (_w: string, c: string, to: string | null, grant: string, _confirm: boolean, _progressId?: number) => (calls.push(`out ${c} ${to} ${grant}`), SPEND)),
+    unshieldToPlatform: vi.fn(async (_w: string, c: string, to: string | null, grant: string, confirm: boolean, _progressId?: number) => (calls.push(`toPlatform ${c} ${to} ${grant} ${confirm}`), SPEND)),
     platformAddressesSync: vi.fn(async (_w: string) => (calls.push("platformSync"), { credits: "0", movableCredits: "0", duffs: 0, addresses: [], syncedAt: null, syncing: false, sendsActive: true, sendsOff: null })),
   };
   const flow = new ShieldedFlow(api, WALLET_A);
@@ -402,5 +402,251 @@ describe("DEC-1057: an unrecorded spend", () => {
   it("says in words that an earlier payment may still go through when the engine refuses without it", () => {
     const text = shieldedErrorText(appError("shielded.unrecorded_spend"), credits, duffs, "send");
     expect(text).toBe("A shielded payment from before the restart may still go through. Confirm to send anyway.");
+  });
+});
+
+describe("background Shielded balance refresh and optimistic UI", () => {
+  it("enters confirmedRefreshing with optimistic delta once Platform confirms, then clears cleanly on settle", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    let finish!: (outcome: ShieldOutcome) => void;
+    api.shieldFromCore.mockImplementation(() => new Promise<ShieldOutcome>((resolve) => (finish = resolve)));
+    const optimisticEvents = vi.fn();
+    const stopOpt = onOptimisticShieldedChange(optimisticEvents);
+    const settled = vi.fn();
+    const stopSettled = onShieldedSettled(settled);
+
+    flow.begin("add");
+    flow.next({ kind: "add", duffs: 100_000 });
+    const going = flow.run({ maxDuffs: 101_000, maxCredits: "0" }, false, undefined, { deltaDuffs: 90_000, amountCredits: "90000000" });
+    await vi.waitFor(() => expect(api.shieldFromCore).toHaveBeenCalled());
+    const progressId = api.shieldFromCore.mock.calls[0][3]!;
+
+    flow.recordProgress({ progressId, stage: "platformSubmission", status: { kind: "running" } });
+    expect(flow.displayStep).toBe("running");
+    expect(optimisticShieldedDelta(WALLET_A)).toBe(0);
+
+    // Platform confirms -> refreshShielded starts running in the background
+    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
+    expect(flow.refreshingInBackground).toBe(true);
+    expect(flow.displayStep).toBe("confirmedRefreshing");
+    expect(optimisticShieldedDelta(WALLET_A)).toBe(90_000);
+    expect(flow.optimisticAmountCredits).toBe("90000000");
+    expect(optimisticEvents).toHaveBeenCalledTimes(1);
+
+    // Final scan finishes -> transitions to done, clears optimistic delta, passes confirmed balance hint
+    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "done" } });
+    finish(APPLIED);
+    await going;
+    await Promise.resolve();
+    expect(flow.displayStep).toBe("done");
+    expect(optimisticShieldedDelta(WALLET_A)).toBe(0);
+    expect(settled).toHaveBeenCalledWith({ walletId: WALLET_A, balance: APPLIED.state.kind === "applied" ? APPLIED.state.balance : "" });
+
+    stopOpt();
+    stopSettled();
+  });
+
+  it("closing during confirmedRefreshing lets refresh finish silently in background without leaving an unseen badge", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    let finish!: (outcome: ShieldOutcome) => void;
+    api.shieldFromCore.mockImplementation(() => new Promise<ShieldOutcome>((resolve) => (finish = resolve)));
+
+    flow.begin("add");
+    flow.next({ kind: "add", duffs: 100_000 });
+    const going = flow.run({ maxDuffs: 101_000, maxCredits: "0" }, false, undefined, { deltaDuffs: 90_000, amountCredits: "90000000" });
+    await vi.waitFor(() => expect(api.shieldFromCore).toHaveBeenCalled());
+    const progressId = api.shieldFromCore.mock.calls[0][3]!;
+
+    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
+    expect(flow.displayStep).toBe("confirmedRefreshing");
+    flow.close();
+    expect(flow.open).toBe(false);
+    // Optimistic balance remains active until the background refresh actually finishes
+    expect(optimisticShieldedDelta(WALLET_A)).toBe(90_000);
+
+    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "done" } });
+    finish(APPLIED);
+    await going;
+    await Promise.resolve();
+    expect(flow.unseen).toBe(false);
+    expect(flow.step).toBe("form");
+    expect(optimisticShieldedDelta(WALLET_A)).toBe(0);
+  });
+
+  it("handles command reply arriving before MoveProgress(refreshShielded, pending) without corrupting balance or swallowing balanceUnavailable", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    let finish!: (outcome: ShieldOutcome) => void;
+    api.shieldFromCore.mockImplementation(() => new Promise<ShieldOutcome>((resolve) => (finish = resolve)));
+    const settled = vi.fn();
+    const stopSettled = onShieldedSettled(settled);
+
+    flow.begin("add");
+    flow.next({ kind: "add", duffs: 100_000 });
+    const going = flow.run({ maxDuffs: 101_000, maxCredits: "0" }, false, undefined, { deltaDuffs: 90_000, amountCredits: "90000000" });
+    await vi.waitFor(() => expect(api.shieldFromCore).toHaveBeenCalled());
+    const progressId = api.shieldFromCore.mock.calls[0][3]!;
+
+    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
+    flow.close();
+
+    // Command resolves with balance "0" BEFORE MoveProgress(pending) arrives
+    finish({ txid: "lock1", state: { kind: "applied", balance: "0" } });
+    await going;
+    await Promise.resolve();
+    expect(flow.displayStep).toBe("confirmedRefreshing");
+    expect(settled).toHaveBeenCalledWith(undefined);
+
+    // MoveProgress(pending) arrives -> reveals balanceUnavailable, never patches "0", clears optimistic delta
+    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "pending" } });
+    expect(flow.displayStep).toBe("balanceUnavailable");
+    expect(flow.unseen).toBe(true);
+    expect(optimisticShieldedDelta(WALLET_A)).toBe(0);
+    stopSettled();
+  });
+
+  it("keeps confirmedRefreshing and optimistic delta active when MoveProgress(refreshShielded, done) arrives before command reply", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    let finish!: (outcome: ShieldOutcome) => void;
+    api.shieldFromCore.mockImplementation(() => new Promise<ShieldOutcome>((resolve) => (finish = resolve)));
+    const order: string[] = [];
+    const stopSettled = onShieldedSettled((hint) => order.push(`settled:${hint?.balance ?? "none"}`));
+    const stopOpt = onOptimisticShieldedChange(() => order.push(`delta:${optimisticShieldedDelta(WALLET_A)}`));
+
+    flow.begin("add");
+    flow.next({ kind: "add", duffs: 100_000 });
+    const going = flow.run({ maxDuffs: 101_000, maxCredits: "0" }, false, undefined, { deltaDuffs: 90_000, amountCredits: "90000000" });
+    await vi.waitFor(() => expect(api.shieldFromCore).toHaveBeenCalled());
+    const progressId = api.shieldFromCore.mock.calls[0][3]!;
+
+    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
+    // Done event arrives before command reply
+    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "done" } });
+    expect(flow.displayStep).toBe("confirmedRefreshing");
+    expect(optimisticShieldedDelta(WALLET_A)).toBe(90_000);
+
+    finish(APPLIED);
+    await going;
+    await Promise.resolve();
+    expect(flow.displayStep).toBe("done");
+    expect(optimisticShieldedDelta(WALLET_A)).toBe(0);
+    // Cache patch (settled) must run BEFORE optimistic delta drops to 0
+    expect(order).toEqual(["delta:90000", "settled:130000000000", "delta:0"]);
+
+    stopSettled();
+    stopOpt();
+  });
+
+  it("uses pre-move baseline for out and toPlatform so mid-refresh status refetches never double-subtract", async () => {
+    for (const kind of ["out", "toPlatform"] as const) {
+      resetShielded();
+      const { api } = setup();
+      const flow = shieldedFor(api, WALLET_A);
+      let finish!: (outcome: ShieldedSpendOutcome) => void;
+      if (kind === "out") {
+        api.unshieldToCore.mockImplementation(() => new Promise<ShieldedSpendOutcome>((resolve) => (finish = resolve)));
+      } else {
+        api.unshieldToPlatform.mockImplementation(() => new Promise<ShieldedSpendOutcome>((resolve) => (finish = resolve)));
+      }
+
+      const baselineDuffs = 1_000_000_000; // 10 DASH single input note
+      const moveTotalDuffs = 100_000_000; // 1 DASH move + fee
+      flow.begin(kind);
+      flow.next({ kind, credits: "100000000000" });
+      const going = flow.run(GRANT, false, undefined, {
+        deltaDuffs: -moveTotalDuffs,
+        amountCredits: "100000000000",
+        baselineDuffs,
+      });
+      await vi.waitFor(() => expect(kind === "out" ? api.unshieldToCore : api.unshieldToPlatform).toHaveBeenCalled());
+      const progressId = (kind === "out" ? api.unshieldToCore.mock.calls[0][5] : api.unshieldToPlatform.mock.calls[0][5])!;
+
+      flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
+      const active = optimisticShieldedMove(WALLET_A);
+      expect(active).toEqual({ deltaDuffs: -moveTotalDuffs, amountCredits: "100000000000", baselineDuffs });
+      // Even when a mid-refresh status refetch drops spendable to 0 (10 DASH input spent, change not scanned yet),
+      // the displayed balance stays at 9 DASH instead of clamping to 0.
+      expect(applyOptimisticShielded(0, active)).toBe(900_000_000);
+      expect(applyOptimisticShielded(baselineDuffs, active)).toBe(900_000_000);
+
+      finish({ ...SPEND, state: "done", balance: "900000000000" });
+      flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "done" } });
+      await going;
+      await Promise.resolve();
+      expect(optimisticShieldedMove(WALLET_A)).toBeNull();
+    }
+  });
+
+  it("clears background refresh holds on clearOptimisticShielded (e.g. network switch)", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    let finish!: (outcome: ShieldOutcome) => void;
+    api.shieldFromCore.mockImplementation(() => new Promise<ShieldOutcome>((resolve) => (finish = resolve)));
+
+    flow.begin("add");
+    flow.next({ kind: "add", duffs: 100_000 });
+    const going = flow.run({ maxDuffs: 101_000, maxCredits: "0" }, false, undefined, {
+      deltaDuffs: 90_000,
+      amountCredits: "90000000",
+      baselineDuffs: 500_000,
+    });
+    await vi.waitFor(() => expect(api.shieldFromCore).toHaveBeenCalled());
+    const progressId = api.shieldFromCore.mock.calls[0][3]!;
+    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
+    finish(APPLIED);
+    await going;
+    expect(optimisticShieldedMove(WALLET_A)).not.toBeNull();
+
+    clearOptimisticShielded();
+    expect(optimisticShieldedMove(WALLET_A)).toBeNull();
+    expect(flow.refreshingInBackground).toBe(false);
+  });
+
+  it("does not emit a balance cache hint for send (no progressId)", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    const settled = vi.fn();
+    const stop = onShieldedSettled(settled);
+    api.shieldedSend.mockResolvedValueOnce({ ...SPEND, state: "done", balance: "0" });
+
+    flow.begin("send");
+    flow.next({ kind: "send", credits: "100000000", to: "tdash1zdest", memo: null });
+    await flow.run(GRANT);
+    await Promise.resolve();
+    expect(settled).toHaveBeenCalledWith(undefined);
+    stop();
+  });
+
+  it("preserves a dismissed background refresh outcome if refreshShielded finishes pending", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    let finish!: (outcome: ShieldOutcome) => void;
+    api.shieldFromCore.mockImplementation(() => new Promise<ShieldOutcome>((resolve) => (finish = resolve)));
+
+    flow.begin("add");
+    flow.next({ kind: "add", duffs: 100_000 });
+    const going = flow.run({ maxDuffs: 101_000, maxCredits: "0" }, false, undefined, {
+      deltaDuffs: 90_000,
+      amountCredits: "90000000",
+      baselineDuffs: 500_000,
+    });
+    await vi.waitFor(() => expect(api.shieldFromCore).toHaveBeenCalled());
+    const progressId = api.shieldFromCore.mock.calls[0][3]!;
+    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
+    finish(APPLIED);
+    await going;
+    // Close between command reply and final refreshShielded event.
+    flow.close();
+    expect(flow.unseen).toBe(false);
+    expect(flow.refreshingInBackground).toBe(true);
+
+    // Late refresh failure surfaces balanceUnavailable + unseen indicator.
+    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "pending" } });
+    expect(flow.refreshingInBackground).toBe(false);
+    expect(flow.displayStep).toBe("balanceUnavailable");
+    expect(flow.unseen).toBe(true);
   });
 });

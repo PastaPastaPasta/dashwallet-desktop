@@ -979,6 +979,15 @@ fn a_drain_lock_lists_once_as_this_devices_and_finishes_with_its_own_key() {
         (outpoint.txid.to_string(), 0, LockOrigin::ThisDevice)
     );
     assert_eq!(rows[0].state, UnfinishedState::Checking);
+    let appdb = fx.s.live().unwrap().appdb;
+    assert_eq!(
+        fx.engine
+            .block_on(fx.s.labels(&appdb, fx.wallet))
+            .unwrap()
+            .purpose
+            .get(&outpoint.txid.to_string()),
+        None
+    );
 
     let path = |p: &str| DerivationPath::from_str(p).unwrap();
     *lib.sign_next.lock().unwrap() = vec![
@@ -990,6 +999,14 @@ fn a_drain_lock_lists_once_as_this_devices_and_finishes_with_its_own_key() {
     assert_eq!(finish(&fx, &lib, outpoint).0.unwrap(), LockFinish::Applied);
     assert_eq!(*lib.signed.lock().unwrap(), [false, false, true]);
     assert!(listed(&fx, &lib).unwrap().is_empty());
+    assert_eq!(
+        fx.engine
+            .block_on(fx.s.labels(&appdb, fx.wallet))
+            .unwrap()
+            .purpose
+            .get(&outpoint.txid.to_string()),
+        Some(&crate::history::TxPurpose::Shield)
+    );
 }
 
 /// A restored library row of another device's lock still in flight

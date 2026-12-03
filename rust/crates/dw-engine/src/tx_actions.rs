@@ -7336,7 +7336,7 @@ impl NetworkSession {
             if (this.hub.history).read_wallet(&wallet, |h| h.drops.is_empty()) {
                 return Ok(Vec::new());
             }
-            let labels: Labels = Self::labels(&live.appdb, wallet).await?;
+            let labels: Labels = this.labels(&live.appdb, wallet).await?;
             let seen: HashSet<Txid> = this
                 .appdb_op(move |db| {
                     db.settings_with_prefix_lossy(&wallet.to_string(), DROP_SEEN_PREFIX)
@@ -7423,7 +7423,7 @@ impl NetworkSession {
         self.on_runtime(async move {
             let _op = this.enter().await?;
             let live = this.live()?;
-            let labels: Labels = Self::labels(&live.appdb, wallet).await?;
+            let labels: Labels = this.labels(&live.appdb, wallet).await?;
             this.with_view(&live.manager, wallet, |view| {
                 txids
                     .iter()

@@ -195,8 +195,11 @@ pub(crate) fn spent_key(outpoint: OutPoint) -> Vec<u8> {
     <[u8; 36]>::from(outpoint).to_vec()
 }
 
-/// [`SpentRead`] of a verified read of `key`: `None` is the SDK's answer
-/// when nothing at all came back.
+/// [`SpentRead`] of a verified read of `key`: `None` is when nothing at all
+/// came back. `Drive::verify_elements_v0` verifies absence proofs through
+/// `GroveDb::verify_query_raw` (which omits absent keys rather than emitting
+/// `(key, None)`), so an empty verified `Elements` map for a single-key
+/// `KeysInPath` query proves `key` is unspent.
 pub(crate) fn read_spent(
     elements: Option<&dash_sdk::query_types::Elements>,
     key: &[u8],
@@ -205,6 +208,9 @@ pub(crate) fn read_spent(
     let Some(elements) = elements else {
         return SpentRead::Unread;
     };
+    if elements.is_empty() {
+        return SpentRead::Unspent;
+    }
     match elements.get(key) {
         None => SpentRead::Unread,
         Some(None) => SpentRead::Unspent,

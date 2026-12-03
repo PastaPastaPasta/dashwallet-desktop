@@ -83,6 +83,9 @@ describe("titles", () => {
     expect(txTitle({ ...lock, purpose: { kind: "usernameRegistration", username: "alice" } })).toBe("Username @alice");
     expect(txTitle({ ...lock, purpose: { kind: "usernameRegistration", username: "@alice" } })).toBe("Username @alice");
     expect(txTitle({ ...lock, label: "Rent", purpose: { kind: "usernameRegistration", username: "alice" } })).toBe("Rent");
+    expect(txTitle({ ...lock, purpose: { kind: "shield" } })).toBe("Added to Shielded");
+    expect(detailWhat({ ...lock, purpose: { kind: "shield" } })).toBe("Added to Shielded");
+    expect(txIcon("assetLock", status(), -1, { kind: "shield" })).toBe("internalTransfer");
     expect(txTitle(lock)).toBe("Dash Platform funding");
   });
 });

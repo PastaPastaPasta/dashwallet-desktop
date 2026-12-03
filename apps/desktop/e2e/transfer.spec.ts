@@ -205,6 +205,18 @@ test.describe("Live transfer steps", () => {
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
     await expect(page.getByTestId("shielded-outcome-text")).toContainText("Your Shielded balance is now");
   });
+
+  test("refreshShielded confirms immediately in background and can be closed cleanly", async ({ page }) => {
+    await open(page, "funded");
+    await moveProgressAt(page, "coreToShielded", "refreshShielded");
+    await expect(page.getByTestId("shielded-body")).toHaveAttribute("data-step", "confirmedRefreshing");
+    await expect(page.getByTestId("shielded-confirmed-title")).toHaveText("Added to Shielded");
+    await expect(page.getByTestId("shielded-confirmed-text")).toContainText("background");
+    await page.getByTestId("shielded-done").click();
+    await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+    await release(page);
+    await expect(page.getByTestId("shielded-unseen")).toHaveCount(0);
+  });
 });
 
 /** Through the route's confirmation to its passphrase sheet; the grant asked for, once answered. */
