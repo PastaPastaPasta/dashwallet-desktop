@@ -1,5 +1,6 @@
-// Home totals confirmed Core, spendable Shielded and movable Platform funds. The breakdown keeps
-// supported pools visible through zero balances, loading and failed reads.
+// Home totals confirmed and pending (unconfirmed) Core, spendable Shielded and movable Platform
+// funds. The breakdown keeps supported pools visible through zero balances, loading and failed
+// reads. Pending Core funds stay out of spendable balances in `corePools`.
 
 import type { PlatformActivity } from "../api/generated/PlatformActivity";
 import type { Balances } from "../api/generated/Balances";
@@ -157,7 +158,8 @@ export function corePools(balance: Balances, status?: CoinJoinStatus, plainSpend
 }
 
 export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus): HomeBalance {
-  const pools = { ...corePools(core, status), shielded, platform };
+  const split = corePools(core, status);
+  const pools = { ...split, core: split.core + Math.max(0, core.unconfirmed), shielded, platform };
   return { total: pools.core + [pools.mixing, pools.mixed, shielded, platform].filter(known).reduce((sum, amount) => sum + amount, 0), pools };
 }
 
