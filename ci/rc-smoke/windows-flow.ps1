@@ -195,13 +195,19 @@ function Skip([string] $name, [string] $why) {
 function Alive { $proc.Refresh(); if ($proc.HasExited) { throw "the app exited with $($proc.ExitCode)" } }
 
 $ok = Step 'first-launch' {
-    $h = Poll 180 { Alive; $proc.Refresh(); if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $proc.MainWindowHandle } else { $null } }
-    if ($null -eq $h) { throw 'no window after 180 s' }
-    $script:hwnd = $h
-    $script:root = $AE::FromHandle($h)
+    # The app's own top-level window, not Process.MainWindowHandle, which can pick a small helper window.
+    $byPid = New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $proc.Id)
+    $w = Poll 180 {
+        Alive
+        $m = @($AE::RootElement.FindAll($TS::Children, $byPid) | Where-Object { $_.Current.Name -like 'DashPay Desktop*' -and $_.Current.BoundingRectangle.Width -gt 400 })
+        if ($m.Count) { $m[0] } else { $null }
+    }
+    if ($null -eq $w) { throw 'no window after 180 s' }
+    $script:root = $w
+    $script:hwnd = [IntPtr]$w.Current.NativeWindowHandle
     Front
     [void](WaitFor '^(DashPay Desktop is an early release|Welcome to DashPay Desktop)$' 120)
-    "window '$($proc.MainWindowTitle)'; first screen up"
+    "window '$($w.Current.Name)'; first screen up"
 }
 if (-not $ok) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; exit 1 }
 $ok = Step 'welcome' {
