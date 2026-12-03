@@ -1168,6 +1168,36 @@ fn send_metadata_is_written_only_for_a_sent_payment_and_never_relabels() {
     assert_eq!(book(), want);
 }
 
+#[test]
+fn a_draft_kept_out_of_the_address_book_adds_no_entry() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    let draft = f.draft(vec![Recipient {
+        label: Some("Dash DEX".into()),
+        message: Some("swap".into()),
+        ..pay(FOREIGN, 10_000_000)
+    }]);
+    draft.keep_out_of_address_book();
+    let p = f
+        .engine
+        .block_on(draft.prepare(f.spend_grant(10_000_000 + FEE_ROOM)))
+        .unwrap();
+    f.engine
+        .block_on(f.session.record_send_metadata(f.wallet, &p))
+        .unwrap();
+    let book = f
+        .engine
+        .block_on(f.session.address_book(f.wallet, None, None))
+        .unwrap();
+    assert!(book.iter().all(|e| e.address != FOREIGN), "{book:?}");
+    let txid = p.summary().txid.clone();
+    let message = f
+        .engine
+        .block_on(f.session.tx_message(f.wallet, txid))
+        .unwrap();
+    assert_eq!(message.as_deref(), Some("swap"));
+}
+
 /// #263: the payment's metadata is written after the hand-off; a wallet
 /// closed by then skips it, and the payment stays sent.
 #[test]

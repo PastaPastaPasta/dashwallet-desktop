@@ -716,6 +716,9 @@ struct DraftState {
     /// cross-chain swap deposit (`VOUT0 vault / VOUT1 OP_RETURN / VOUT2 change→VIN0`,
     /// preserving output order with no BIP-69 sorting).
     swap_memo: Option<Vec<u8>>,
+    /// Cleared by `keep_out_of_address_book`: a broadcast adds no
+    /// address-book entry for its recipients.
+    address_book: bool,
 }
 
 static NEXT_DRAFT_ID: AtomicU64 = AtomicU64::new(1);
@@ -796,6 +799,7 @@ struct Resolved {
     /// Zero-value `OP_RETURN` swap memo (<= 80 bytes): assembled by the engine
     /// in strict Maya order (`VOUT0 vault / VOUT1 OP_RETURN / VOUT2 change→VIN0`).
     swap_memo: Option<Vec<u8>>,
+    address_book: bool,
 }
 
 impl Resolved {
@@ -996,6 +1000,7 @@ impl NetworkSession {
                 contact: None,
                 data: None,
                 swap_memo: None,
+                address_book: true,
             }),
             exempt,
             coinjoin_exempt,
@@ -1220,6 +1225,12 @@ impl TxDraft {
         Ok(())
     }
 
+    /// A one-time payment address, such as a swap deposit: a broadcast of
+    /// this draft adds no address-book entry for its recipients.
+    pub fn keep_out_of_address_book(&self) {
+        self.state().address_book = false;
+    }
+
     pub fn set_fee(&self, fee: FeeMode) -> Result<(), EngineError> {
         let rate = fee.rate()?;
         self.state().fee = rate;
@@ -1348,6 +1359,7 @@ impl TxDraft {
             contact: state.contact,
             data: state.data,
             swap_memo: state.swap_memo,
+            address_book: state.address_book,
         };
         resolved.dry_run()?;
         Ok(resolved)
@@ -1739,6 +1751,7 @@ impl TxDraft {
                 signed: Mutex::new(None),
                 mixed: Some(tx),
                 coinjoin_send: r.fully_mixed_only && r.data.is_none(),
+                address_book: r.address_book,
                 phase: Mutex::new(Phase::Pending),
                 attempts: tokio::sync::Mutex::new(()),
                 lease: lease.map(|l| (l, artifact)),
@@ -1813,6 +1826,7 @@ impl TxDraft {
             signed: Mutex::new(Some(Arc::new(signed))),
             mixed: None,
             coinjoin_send: false,
+            address_book: r.address_book,
             phase: Mutex::new(Phase::Pending),
             attempts: tokio::sync::Mutex::new(()),
             lease: lease.map(|l| (l, artifact)),
@@ -1860,6 +1874,7 @@ impl TxDraft {
             signed: Mutex::new(None),
             mixed: Some(tx),
             coinjoin_send: false,
+            address_book: true,
             phase: Mutex::new(if maybe_out {
                 Phase::Unknown
             } else {
@@ -2714,6 +2729,8 @@ pub struct PreparedTx {
     /// key-wallet reservation, only the engine's pending spends.
     mixed: Option<Transaction>,
     coinjoin_send: bool,
+    /// False for a draft kept out of the address book.
+    address_book: bool,
     phase: Mutex<Phase>,
     /// A contact payment's broadcasts, one at a time through the contact's
     /// settlement: a repeat waits for the attempt before it (DP3-01 D24).
@@ -3056,9 +3073,10 @@ impl NetworkSession {
         let message = (!messages.is_empty()).then(|| messages.join("\n"));
         // A contact payment's address changes with every payment: the
         // contacts list names its payee, the address book does not (D10).
+        // Nor does it name a one-time address such as a swap deposit.
         let records = match prepared.contact {
-            Some(_) => &[][..],
-            None => &prepared.records[..],
+            None if prepared.address_book => &prepared.records[..],
+            _ => &[][..],
         };
         // After the hand-off: a wallet closed meanwhile keeps the payment
         // sent and skips what only it would show.

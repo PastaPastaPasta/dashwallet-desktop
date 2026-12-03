@@ -1,0 +1,134 @@
+import { describe, expect, it, vi } from "vitest";
+import type { DexAsset } from "../api/generated/DexAsset";
+import type { DexOrder } from "../api/generated/DexOrder";
+import type { DexQuote } from "../api/generated/DexQuote";
+import type { DexRecordSellInput } from "../api/generated/DexRecordSellInput";
+import { modeAfterSend, pinReviewed, reviewSell, SellDeposit, type SellSent } from "./sell";
+
+const DEST = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+const TXID = "ab".repeat(32);
+
+const BTC = { id: "BTC.BTC", symbol: "BTC", chain: "BTC" } as DexAsset;
+
+let seq = 0;
+function quote(over: Partial<DexQuote> = {}): DexQuote {
+  seq += 1;
+  return {
+    direction: "sell",
+    provider: "maya",
+    assetId: "BTC.BTC",
+    fromAmount: "1.5",
+    expectedToAmount: "0.0005",
+    minToAmount: "0.000495",
+    estimatedSeconds: 120,
+    feeSummary: null,
+    requiresMemo: true,
+    depositAddress: `XvaultAddress${seq}`,
+    depositMemo: `=:b:${DEST}:49500/1/0`,
+    expiresAt: 2_000_000_000 + seq,
+    orderId: null,
+    ...over,
+  };
+}
+
+function api(record: (input: DexRecordSellInput) => Promise<DexOrder>) {
+  return {
+    dexSellBroadcast: vi.fn(async () => ({ txid: TXID })),
+    dexRecordSellOrder: vi.fn(async (_: string, input: DexRecordSellInput) => record(input)),
+  };
+}
+
+const saved = async (input: DexRecordSellInput) => ({ id: input.dashTxid }) as DexOrder;
+
+function refusal(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (e) {
+    return e;
+  }
+  return null;
+}
+
+describe("a Sell swap's deposit", () => {
+  it("leaves Review once broadcast when its order record fails to save, and never pays again", async () => {
+    const reviewed = reviewSell(quote(), BTC, DEST)!;
+    const b = api(async () => {
+      throw { code: "invalid_argument", message: "Could not read or save Dash DEX orders.", data: null };
+    });
+    const sent: SellSent[] = [];
+    const deposit = new SellDeposit(b, "w", reviewed, (s) => sent.push(s));
+
+    await expect(deposit.broadcast(1, 2)).resolves.toEqual({ txid: TXID });
+    expect(sent).toEqual([{ txid: TXID, orderId: null }]);
+    expect(modeAfterSend(sent[0])).toEqual({ kind: "sent", txid: TXID });
+
+    expect(refusal(() => deposit.refuseIfSent())).toMatchObject({ message: expect.stringContaining("already sent") });
+    await expect(deposit.broadcast(1, 3)).rejects.toMatchObject({ message: expect.stringContaining("already sent") });
+    const remounted = new SellDeposit(b, "w", reviewed, () => undefined);
+    expect(refusal(() => remounted.refuseIfSent())).not.toBeNull();
+    await expect(remounted.broadcast(4, 5)).rejects.toMatchObject({ message: expect.stringContaining("already sent") });
+    expect(b.dexSellBroadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the saved order when the record is saved", async () => {
+    const sent: SellSent[] = [];
+    await new SellDeposit(api(saved), "w", reviewSell(quote(), BTC, DEST)!, (s) => sent.push(s)).broadcast(1, 2);
+    expect(sent).toEqual([{ txid: TXID, orderId: TXID }]);
+    expect(modeAfterSend(sent[0])).toEqual({ kind: "order", orderId: TXID });
+  });
+
+  it("may retry the same transaction after an unknown outcome, and is free again after a refusal that sent nothing", async () => {
+    const reviewed = reviewSell(quote(), BTC, DEST)!;
+    const b = api(saved);
+    b.dexSellBroadcast.mockRejectedValueOnce({ code: "send.broadcast_unknown", message: "No answer.", data: null });
+    const deposit = new SellDeposit(b, "w", reviewed, () => undefined);
+    await expect(deposit.broadcast(1, 2)).rejects.toMatchObject({ code: "send.broadcast_unknown" });
+    expect(refusal(() => deposit.refuseIfSent())).not.toBeNull();
+    await expect(deposit.broadcast(1, 2, true)).resolves.toEqual({ txid: TXID });
+
+    const other = new SellDeposit(b, "w", reviewSell(quote(), BTC, DEST)!, () => undefined);
+    b.dexSellBroadcast.mockRejectedValueOnce({ code: "send.no_peers", message: "No peers.", data: null });
+    await expect(other.broadcast(1, 3)).rejects.toMatchObject({ code: "send.no_peers" });
+    expect(refusal(() => other.refuseIfSent())).toBeNull();
+  });
+
+  it("signs and saves the quote Review opened with, not one fetched while it was open", async () => {
+    const shown = quote();
+    const refetched = quote({ expectedToAmount: "0.0004", minToAmount: "0.000396", depositMemo: `=:b:${DEST}:39600/1/0` });
+    const pinned = pinReviewed(null, shown, BTC, DEST);
+    const afterRefetch = pinReviewed(pinned, refetched, BTC, DEST);
+    expect(afterRefetch).toBe(pinned);
+    expect(afterRefetch).toMatchObject({
+      depositAddress: shown.depositAddress,
+      amountDuffs: 150_000_000,
+      memo: shown.depositMemo,
+      expiresAt: shown.expiresAt,
+      toAddress: DEST,
+    });
+
+    const b = api(saved);
+    await new SellDeposit(b, "w", afterRefetch!, () => undefined).broadcast(1, 2);
+    expect(b.dexRecordSellOrder).toHaveBeenCalledWith("w", {
+      provider: "maya",
+      assetId: "BTC.BTC",
+      symbol: "BTC",
+      chain: "BTC",
+      fromAmount: "1.5",
+      expectedToAmount: shown.expectedToAmount,
+      toAddress: DEST,
+      depositAddress: shown.depositAddress,
+      depositMemo: shown.depositMemo,
+      dashTxid: TXID,
+      expiresAt: shown.expiresAt,
+    });
+  });
+
+  it("pins nothing that cannot be paid as shown", () => {
+    expect(reviewSell(quote({ depositAddress: null }), BTC, DEST)).toBeNull();
+    expect(reviewSell(quote({ expiresAt: null }), BTC, DEST)).toBeNull();
+    expect(reviewSell(quote({ assetId: "ETH.ETH" }), BTC, DEST)).toBeNull();
+    expect(reviewSell(quote({ direction: "buy" }), BTC, DEST)).toBeNull();
+    expect(reviewSell(quote({ fromAmount: "1.123456789" }), BTC, DEST)).toBeNull();
+    expect(reviewSell(undefined, BTC, DEST)).toBeNull();
+  });
+});

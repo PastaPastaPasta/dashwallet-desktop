@@ -8,7 +8,7 @@ import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { WalletSummary } from "../../api/generated/WalletSummary";
 import { useBackend, useBalance, useLockStatus } from "../../api/queries";
 import { closeSendDraft } from "../../api/send";
-import { ui, useUi, type DexPrefill } from "../../app/ui";
+import { navigate, ui, useUi, type DexPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { DashButton, Icon } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
@@ -17,6 +17,7 @@ import { QrCode, QrPlaceholder } from "../../components/qr";
 import { showToast } from "../../components/toast";
 import { validateDexAddress } from "../../dex/address";
 import { quoteLive } from "../../dex/expiry";
+import { dashStringToDuffs, modeAfterSend, pinReviewed, SellDeposit, sellKey, type ReviewedSell, type SellSent } from "../../dex/sell";
 import { buildDepositUri } from "../../dex/uri";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -32,7 +33,8 @@ type Mode =
   | { kind: "portal" }
   | { kind: "sell"; step: "amount" | "destination" | "review" }
   | { kind: "buy"; step: "amount" | "refund" | "deposit" }
-  | { kind: "order"; orderId: string };
+  | { kind: "order"; orderId: string }
+  | { kind: "sent"; txid: string };
 
 const ACTIVE_STATUSES = new Set<DexOrder["status"]>(["awaitingDeposit", "pending", "swapping"]);
 const POLL_INTERVAL_MS = 30_000;
@@ -45,15 +47,6 @@ function duffsToDashString(duffs: number): string {
   const whole = Math.floor(duffs / 100_000_000);
   const frac = String(duffs % 100_000_000).padStart(8, "0").replace(/0+$/, "");
   return frac ? `${whole}.${frac}` : String(whole);
-}
-
-function dashStringToDuffs(text: string): number | null {
-  const s = text.trim();
-  if (!/^\d+(?:\.\d{0,8})?$/.test(s)) return null;
-  const [whole, frac = ""] = s.split(".");
-  const padded = (frac + "00000000").slice(0, 8);
-  const val = Number(whole) * 100_000_000 + Number(padded);
-  return Number.isSafeInteger(val) && val > 0 ? val : null;
 }
 
 function fmtUsd(price: number): string {
@@ -101,22 +94,21 @@ function useQuoteLive(expiresAt: number | null | undefined): boolean {
   return live;
 }
 
-/** Custom DraftApi for Dash DEX Sell swaps using `dexPrepareSellDraft` (supports optional Maya OP_RETURN memo). */
-function useDexSellDraft(
-  walletId: string,
-  locked: boolean,
-  depositAddress: string | null,
-  amountDuffs: number | null,
-  memo: string | null,
-  expiresAt: number | null,
-  onBroadcastSuccess: (txid: string) => Promise<void>,
-): DraftApi {
+/** Custom DraftApi for Dash DEX Sell swaps using `dexPrepareSellDraft` (supports optional Maya OP_RETURN memo):
+ * the deposit of the reviewed quote, broadcast once at most. */
+function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSell | null, onSent: (sent: SellSent) => void): DraftApi {
   const b = useBackend();
   const draftRef = useRef<Promise<number> | null>(null);
   const chainRef = useRef<Promise<unknown>>(Promise.resolve());
   const broadcastsRef = useRef(new Set<Promise<unknown>>());
-  const onBroadcastRef = useRef(onBroadcastSuccess);
-  onBroadcastRef.current = onBroadcastSuccess;
+  const onSentRef = useRef(onSent);
+  onSentRef.current = onSent;
+  const key = reviewed ? sellKey(reviewed) : null;
+  const deposit = useMemo(
+    () => (reviewed ? new SellDeposit(b, walletId, reviewed, (sent) => onSentRef.current(sent)) : null),
+    [b, walletId, key],
+  );
+  const expiresAt = deposit?.reviewed.expiresAt ?? null;
 
   const serial = useCallback(<T,>(job: () => Promise<T>): Promise<T> => {
     const run = chainRef.current.then(job, job);
@@ -143,14 +135,16 @@ function useDexSellDraft(
     return () => {
       void close();
     };
-  }, [close, walletId, depositAddress, amountDuffs, memo, expiresAt]);
+  }, [close, walletId, deposit]);
 
   const ensureDraft = useCallback(async (): Promise<number> => {
-    if (locked || !depositAddress || !amountDuffs || amountDuffs <= 0 || expiresAt === null) {
+    if (locked || !deposit) {
       throw { code: "send.cancelled", message: "The swap draft is not ready.", data: null };
     }
+    deposit.refuseIfSent();
     if (!draftRef.current) {
-      draftRef.current = b.dexPrepareSellDraft(walletId, depositAddress, amountDuffs, memo, expiresAt);
+      const r = deposit.reviewed;
+      draftRef.current = b.dexPrepareSellDraft(walletId, r.depositAddress, r.amountDuffs, r.memo, r.expiresAt);
     }
     const made = draftRef.current;
     try {
@@ -159,7 +153,7 @@ function useDexSellDraft(
       if (draftRef.current === made) draftRef.current = null;
       throw e;
     }
-  }, [b, walletId, locked, depositAddress, amountDuffs, memo, expiresAt]);
+  }, [b, walletId, locked, deposit]);
 
   const estimate = useCallback(
     (_spec: DraftSpec) => serial(async () => b.draftEstimate(await ensureDraft())),
@@ -182,21 +176,18 @@ function useDexSellDraft(
     throw { code: "invalid_argument", message: "Unsigned PSBT is not supported for DEX swaps.", data: null };
   }, []);
 
+  const attempted = useRef(new Set<number>());
   const broadcast = useCallback(
     (d: number, prepared: number) => {
-      const p = b.draftBroadcast(d, prepared).then(async (outcome) => {
-        try {
-          await onBroadcastRef.current(outcome.txid);
-        } catch {
-          // Order recording failed non-fatally; transaction itself was broadcast.
-        }
-        return outcome;
-      });
+      if (!deposit) return Promise.reject({ code: "send.cancelled", message: "The swap draft is not ready.", data: null });
+      const retry = attempted.current.has(prepared);
+      attempted.current.add(prepared);
+      const p = deposit.broadcast(d, prepared, retry);
       broadcastsRef.current.add(p);
-      void p.finally(() => broadcastsRef.current.delete(p));
+      void p.finally(() => broadcastsRef.current.delete(p)).catch(() => undefined);
       return p;
     },
-    [b],
+    [deposit],
   );
 
   const abandon = useCallback(
@@ -332,13 +323,17 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
           setPrefillBanner(null);
           setMode({ kind: "portal" });
         }}
-        onOrderCreated={(orderId) => {
+        onSent={(sent) => {
           setPrefillBanner(null);
           void client.invalidateQueries({ queryKey: ["dex", walletId, "orders"] });
-          setMode({ kind: "order", orderId });
+          setMode(modeAfterSend(sent));
         }}
       />
     );
+  }
+
+  if (mode.kind === "sent") {
+    return <SentUnrecordedView txid={mode.txid} onBack={() => setMode({ kind: "portal" })} />;
   }
 
   if (mode.kind === "buy") {
@@ -600,7 +595,7 @@ function SellFlow({
   setDestAddress,
   prefillBanner,
   onBackToPortal,
-  onOrderCreated,
+  onSent,
 }: {
   wallet: WalletSummary;
   network: NetworkInfo;
@@ -618,7 +613,7 @@ function SellFlow({
   setDestAddress: (v: string) => void;
   prefillBanner: DexPrefill | null;
   onBackToPortal: () => void;
-  onOrderCreated: (orderId: string) => void;
+  onSent: (sent: SellSent) => void;
 }) {
   const t = useT();
   const b = useBackend();
@@ -657,7 +652,16 @@ function SellFlow({
     staleTime: 15_000,
   });
 
+  // Each visit to Review, and each Refresh, asks for a new quote and pins the first answer.
   const [quoteNonce, setQuoteNonce] = useState(0);
+  const [reviewed, setReviewed] = useState<ReviewedSell | null>(null);
+  const [sent, setSent] = useState<SellSent | null>(null);
+  const sentRef = useRef<SellSent | null>(null);
+  const goStep = (next: "amount" | "destination" | "review") => {
+    setReviewed(null);
+    if (next === "review") setQuoteNonce((n) => n + 1);
+    setStep(next);
+  };
   const liveQuote = useQuery({
     queryKey: ["dex", walletId, "sell-live", asset?.id, amountText.trim(), destAddress.trim(), quoteNonce],
     queryFn: () =>
@@ -674,69 +678,47 @@ function SellFlow({
     gcTime: 0,
   });
 
-  const quote: DexQuote | null = liveQuote.data ?? null;
-  const lastRecordedOrder = useRef<string | null>(null);
+  const pinned = step === "review" ? pinReviewed(reviewed, liveQuote.data, asset, destAddress) : null;
+  useEffect(() => {
+    if (pinned && pinned !== reviewed) setReviewed(pinned);
+  }, [pinned, reviewed]);
+  const quote: DexQuote | null = pinned?.quote ?? null;
 
-  const onBroadcastSuccess = useCallback(
-    async (txid: string) => {
-      if (!quote || !asset || !quote.depositAddress) return;
-      const recorded = await b.dexRecordSellOrder(walletId, {
-        provider: quote.provider,
-        assetId: asset.id,
-        symbol: asset.symbol,
-        chain: asset.chain,
-        fromAmount: quote.fromAmount,
-        expectedToAmount: quote.expectedToAmount,
-        toAddress: destAddress.trim(),
-        depositAddress: quote.depositAddress,
-        depositMemo: quote.depositMemo,
-        dashTxid: txid,
-        expiresAt: quote.expiresAt,
-      });
-      lastRecordedOrder.current = recorded.id;
-    },
-    [asset, b, destAddress, quote, walletId],
-  );
-
-  const draft = useDexSellDraft(
-    walletId,
-    locked,
-    step === "review" ? (quote?.depositAddress ?? null) : null,
-    step === "review" ? duffs : null,
-    step === "review" ? (quote?.depositMemo ?? null) : null,
-    step === "review" ? (quote?.expiresAt ?? null) : null,
-    onBroadcastSuccess,
-  );
+  const onDepositSent = useCallback((s: SellSent) => {
+    sentRef.current = s;
+    setSent(s);
+  }, []);
+  const draft = useDexSellDraft(walletId, locked, pinned, onDepositSent);
   const quoteIsLive = useQuoteLive(quote?.expiresAt);
 
-  const sheets = usePaySheets(`dexSell:${walletId}:${quote?.depositAddress ?? "none"}:${quoteNonce}`, walletId, draft, () => {
+  const sheets = usePaySheets(`dexSell:${walletId}:${pinned ? sellKey(pinned) : "none"}:${quoteNonce}`, walletId, draft, () => {
     // Wait for ResultSheet dismissal (`onDone`) before switching away from SellFlow.
   });
   const { phase } = sheets;
   const confirmBtn = useRef<HTMLButtonElement>(null);
 
   const spec = useMemo(() => {
-    if (step !== "review" || !quote?.depositAddress || duffs === null || wallet.watchOnly) return null;
+    if (!pinned || wallet.watchOnly) return null;
     return draftSpec(
       {
-        address: quote.depositAddress,
-        amount: duffs,
+        address: pinned.depositAddress,
+        amount: pinned.amountDuffs,
         subtractFeeFromAmount: false,
         label: "Dash DEX",
         message: null,
       },
       DEFAULT_ADVANCED,
     );
-  }, [step, quote?.depositAddress, duffs, wallet.watchOnly]);
+  }, [pinned, wallet.watchOnly]);
 
   const { estimate, general, ready } = useEstimate(
     walletId,
     draft,
     spec,
     DEFAULT_ADVANCED,
-    locked || sheets.held || !quote?.depositAddress,
+    locked || sheets.held || !pinned || sent !== null,
     shown,
-    `dex:${quote?.depositAddress ?? ""}:${quote?.depositMemo ?? ""}:${quoteNonce}`,
+    `dex:${pinned ? sellKey(pinned) : ""}:${quoteNonce}`,
   );
 
   const txProblem = general ?? (estimate.isError ? failureText(estimate.error, shown.chain, shown.amountUnit) : null);
@@ -840,7 +822,7 @@ function SellFlow({
                 variant="filledBlue"
                 data-testid="dex-sell-next-dest"
                 disabled={!asset || asset.halted || duffs === null || amountProblem !== null || wallet.watchOnly}
-                onClick={() => setStep("destination")}
+                onClick={() => goStep("destination")}
               >
                 {t("dex.sell.continueToAddress")}
               </DashButton>
@@ -875,12 +857,12 @@ function SellFlow({
           </div>
 
           <div className="dex-actions">
-            <DashButton variant="tintedGray" onClick={() => setStep("amount")}>{t("dex.sell.back")}</DashButton>
+            <DashButton variant="tintedGray" onClick={() => goStep("amount")}>{t("dex.sell.back")}</DashButton>
             <DashButton
               variant="filledBlue"
               data-testid="dex-sell-next-review"
               disabled={addrError !== null || wallet.watchOnly}
-              onClick={() => setStep("review")}
+              onClick={() => goStep("review")}
             >
               {t("dex.sell.continueToReview")}
             </DashButton>
@@ -892,13 +874,13 @@ function SellFlow({
         <section className="card-l1 dex-panel" data-testid="dex-sell-review">
           <div className="dex-panel-head">
             <h2>{t("dex.sell.stepReview")}</h2>
-            <DashButton variant="tintedGray" size="small" disabled={liveQuote.isFetching} onClick={() => setQuoteNonce((n) => n + 1)}>
+            <DashButton variant="tintedGray" size="small" disabled={liveQuote.isFetching || sheets.held || sent !== null} onClick={() => goStep("review")}>
               {t("dex.sell.refreshQuote")}
             </DashButton>
           </div>
 
-          {liveQuote.isPending && <LoadingState testId="dex-sell-quoting" text={t("dex.sell.quoting")} />}
-          {liveQuote.isError && (
+          {!quote && liveQuote.isFetching && <LoadingState testId="dex-sell-quoting" text={t("dex.sell.quoting")} />}
+          {!quote && liveQuote.isError && (
             <p className="form-problem" role="alert">{errText(liveQuote.error, t("dex.sell.quoteError"))}</p>
           )}
 
@@ -920,16 +902,14 @@ function SellFlow({
                 )}
                 <DetailRow label={t("dex.sell.estimatedTime")}>{fmtDuration(quote.estimatedSeconds)}</DetailRow>
                 <DetailRow label={t("dex.order.destination")}>
-                  <span className="dex-mono" data-testid="dex-sell-dest-shown">{destAddress.trim()}</span>
+                  <span className="dex-mono" data-testid="dex-sell-dest-shown">{pinned?.toAddress}</span>
                 </DetailRow>
-                {quote.depositAddress && (
-                  <DetailRow label={t("dex.sell.depositAddress")}>
-                    <span className="dex-mono">{quote.depositAddress}</span>
-                  </DetailRow>
-                )}
-                {quote.depositMemo && (
+                <DetailRow label={t("dex.sell.depositAddress")}>
+                  <span className="dex-mono" data-testid="dex-sell-deposit-shown">{pinned?.depositAddress}</span>
+                </DetailRow>
+                {pinned?.memo && (
                   <DetailRow label={t("dex.sell.depositMemo")}>
-                    <span className="dex-mono">{quote.depositMemo}</span>
+                    <span className="dex-mono">{pinned.memo}</span>
                   </DetailRow>
                 )}
                 <DetailRow label={t("dex.sell.networkFee")}>
@@ -950,16 +930,16 @@ function SellFlow({
 
           <div className="dex-actions">
             <div className="dex-actions-end">
-              <DashButton variant="tintedGray" onClick={() => setStep("destination")}>{t("dex.sell.back")}</DashButton>
-              <DashButton variant="plainBlue" size="small" onClick={() => setStep("amount")}>{t("dex.sell.stepAmount")}</DashButton>
+              <DashButton variant="tintedGray" disabled={sent !== null} onClick={() => goStep("destination")}>{t("dex.sell.back")}</DashButton>
+              <DashButton variant="plainBlue" size="small" disabled={sent !== null} onClick={() => goStep("amount")}>{t("dex.sell.stepAmount")}</DashButton>
             </div>
             <DashButton
               ref={confirmBtn}
               variant="filledBlue"
               data-testid="dex-sell-confirm"
-              disabled={!quote || !quoteIsLive || !spec || !ready || !estimate.data || wallet.watchOnly}
+              disabled={!quote || !quoteIsLive || !spec || !ready || !estimate.data || wallet.watchOnly || sent !== null}
               onClick={() => {
-                if (!spec || !estimate.data || !quote || !quoteLive(quote.expiresAt, Date.now())) return;
+                if (!spec || !estimate.data || !quote || sentRef.current || !quoteLive(quote.expiresAt, Date.now())) return;
                 const confirmed = {
                   ...confirmedOf(spec.recipient, estimate.data, spec.change),
                   hasSwapMemo: quote.requiresMemo,
@@ -998,11 +978,7 @@ function SellFlow({
           onRetry={sheets.retry}
           onDone={(show) => {
             sheets.done(show);
-            if (lastRecordedOrder.current) {
-              const id = lastRecordedOrder.current;
-              lastRecordedOrder.current = null;
-              onOrderCreated(id);
-            }
+            if (sentRef.current) onSent(sentRef.current);
           }}
         />
       )}
@@ -1378,6 +1354,31 @@ function BuyDepositPanel({
             {t("dex.order.refresh")}
           </DashButton>
         </div>
+      </div>
+    </section>
+  );
+}
+
+/** A swap whose deposit was sent but whose order record could not be saved: it says so and
+ * offers no second payment. */
+function SentUnrecordedView({ txid, onBack }: { txid: string; onBack: () => void }) {
+  const t = useT();
+  return (
+    <section className="card-l1 dex-panel" data-testid="dex-sell-sent-unrecorded">
+      <div className="dex-panel-head">
+        <h2>{t("dex.sent.title")}</h2>
+      </div>
+      <div className="dex-banner dex-banner-warn" role="alert">{t("dex.sent.unrecorded")}</div>
+      <div className="dex-detail-rows">
+        <DetailRow label={t("dex.order.dashTx")}>
+          <span className="dex-mono" data-testid="dex-sell-sent-txid">{txid}</span>
+        </DetailRow>
+      </div>
+      <div className="dex-actions">
+        <DashButton variant="tintedGray" data-testid="dex-sell-sent-back" onClick={onBack}>{t("dex.sent.back")}</DashButton>
+        <DashButton variant="tintedBlue" size="small" onClick={() => navigate("activity", { detail: txid })}>
+          {t("dex.sent.showTransaction")}
+        </DashButton>
       </div>
     </section>
   );
