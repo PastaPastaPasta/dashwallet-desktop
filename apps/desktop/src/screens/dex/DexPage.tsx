@@ -1010,11 +1010,12 @@ function SellFlow({
               </div>
 
               <div className="dex-detail-rows">
-                {prefillBanner?.externalAmount && (
-                  <DetailRow label={t("dex.sell.requestedFromPay")}>
-                    <span data-testid="dex-sell-requested-from-pay">{prefillBanner.externalAmount} {prefillBanner.symbol}</span>
-                  </DetailRow>
-                )}
+                {prefillBanner?.externalAmount &&
+                  (asset.id === prefillBanner.assetId || asset.symbol === prefillBanner.symbol) && (
+                    <DetailRow label={t("dex.sell.requestedFromPay")}>
+                      <span data-testid="dex-sell-requested-from-pay">{prefillBanner.externalAmount} {prefillBanner.symbol}</span>
+                    </DetailRow>
+                  )}
                 <DetailRow label={t("dex.sell.provider")}>
                   {quote.provider === "near" ? t("dex.route.near") : t("dex.route.maya")}
                 </DetailRow>
@@ -1041,6 +1042,7 @@ function SellFlow({
               </div>
 
               {prefillBanner?.externalAmount &&
+                (asset.id === prefillBanner.assetId || asset.symbol === prefillBanner.symbol) &&
                 Number.isFinite(Number(quote.expectedToAmount)) &&
                 Number.isFinite(Number(prefillBanner.externalAmount)) &&
                 Number(quote.expectedToAmount) < Number(prefillBanner.externalAmount) && (

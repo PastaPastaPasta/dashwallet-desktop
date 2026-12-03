@@ -448,6 +448,7 @@ export function Pay({
     catalog: dexCatalog.data,
     catalogPending: dexCatalog.isLoading,
     asset: externalCatalogAsset,
+    assetId: externalChoice?.assetId ?? "",
     assetSymbol: externalChoice?.symbol ?? "",
     isMainnet: network.kind === "mainnet",
     discreet,

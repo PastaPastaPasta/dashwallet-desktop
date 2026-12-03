@@ -61,6 +61,7 @@ export function useExternalPayAmount({
   catalog,
   catalogPending,
   asset,
+  assetId,
   assetSymbol,
   isMainnet,
   discreet,
@@ -75,6 +76,7 @@ export function useExternalPayAmount({
   catalog: DexCatalog | undefined;
   catalogPending: boolean;
   asset: DexAsset | null;
+  assetId: string;
   assetSymbol: string;
   isMainnet: boolean;
   discreet: boolean;
@@ -89,7 +91,7 @@ export function useExternalPayAmount({
   const fiatReady = pricing.fiatPrice !== null;
   const assetReady = isMainnet && pricing.dashPriceUsd !== null && pricing.assetPriceUsd !== null;
 
-  const assetKey = asset?.id ?? assetSymbol;
+  const assetKey = assetId || assetSymbol;
   const [prevKey, setPrevKey] = useState<string | null>(externalKey);
   const [prevAssetKey, setPrevAssetKey] = useState<string>(assetKey);
   const [unit, setUnit] = useState<ExternalUnit>(() => (initialExternalAmount ? "asset" : "dash"));

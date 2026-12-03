@@ -192,6 +192,19 @@ for (const theme of THEMES) {
   });
 }
 
+test("Pay preserves payment URI amount after DEX catalog loads", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "dark", "&network=mainnet"));
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-recipient").locator("input").fill("bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4?amount=0.001");
+  await expect(page.getByTestId("pay-external-banner")).toBeVisible();
+  await expect(page.getByTestId("pay-unit-asset")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.001");
+  await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
+  await page.getByTestId("pay-continue-dex").click();
+  await expect(page.getByTestId("dex-sell-review")).toBeVisible();
+  await expect(page.getByTestId("dex-sell-requested-from-pay")).toHaveText("0.001 BTC");
+});
+
 test("Swap shows Mainnet-only gate on testnet", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "dark", "&network=testnet"));
   await page.getByTestId("sidebar-swap").click();
