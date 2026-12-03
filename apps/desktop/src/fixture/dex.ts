@@ -3,7 +3,7 @@ import type { AppError } from "../api/generated/AppError";
 import type { DexAsset } from "../api/generated/DexAsset";
 import type { DexCatalog } from "../api/generated/DexCatalog";
 import type { DexOrder } from "../api/generated/DexOrder";
-import { validateDexAddress } from "../dex/address";
+import { EVM_CHOICES, validateDexAddress } from "../dex/address";
 import type { Handlers } from "./handlers";
 import type { World } from "./scenarios";
 
@@ -12,6 +12,8 @@ const fail = (message: string): AppError => ({ code: "invalid_argument", message
 const DASH_PRICE_USD = 32.5;
 const NEAR_DASH_DEPOSIT = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
 const MAYA_DASH_VAULT = "Xj1x4W7mX7a9f3vG2h5k8n2p4q6r8s1t2u";
+const evmChoiceId = (chain: string, symbol: string) =>
+  EVM_CHOICES.find((c) => c.chain === chain && c.symbol === symbol)!.assetId;
 
 const FIXTURE_ASSETS: DexAsset[] = [
   {
@@ -45,7 +47,7 @@ const FIXTURE_ASSETS: DexAsset[] = [
     exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
   },
   {
-    id: "ETH.USDC-0XFIXTURE00000000000000000000000000000001",
+    id: evmChoiceId("ETH", "USDC"),
     symbol: "USDC",
     name: "Fixture USDC on ETH",
     chain: "ETH",
@@ -60,7 +62,7 @@ const FIXTURE_ASSETS: DexAsset[] = [
     exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
   },
   {
-    id: "ARB.USDC-0XFIXTURE00000000000000000000000000000002",
+    id: evmChoiceId("ARB", "USDC"),
     symbol: "USDC",
     name: "Fixture USDC on ARB",
     chain: "ARB",
@@ -68,7 +70,7 @@ const FIXTURE_ASSETS: DexAsset[] = [
     decimals: 6,
     priceUsd: 1,
     nearAssetId: "nep141:arb-fixture-usdc.omft.near",
-    mayaAssetId: "ARB.USDC-0XFIXTURE00000000000000000000000000000002",
+    mayaAssetId: evmChoiceId("ARB", "USDC"),
     supportsBuy: true,
     supportsSell: true,
     halted: false,
@@ -209,6 +211,41 @@ function nextStatus(status: DexOrder["status"]): DexOrder["status"] {
   }
 }
 
+function reconcileFixtureBuyOrders(orders: DexOrder[], walletId: string, world: World) {
+  const wallet = world.wallets.find((w) => w.summary.walletId === walletId);
+  if (!wallet) return;
+  const claimed = new Set<string>();
+  for (const o of orders) {
+    if (o.direction === "buy" && o.status !== "awaitingDeposit" && o.status !== "pending" && o.status !== "swapping") {
+      if (o.dashTxid) claimed.add(o.dashTxid.toLowerCase());
+      if (o.outboundTxHash) claimed.add(o.outboundTxHash.toLowerCase());
+    }
+  }
+  for (const order of orders) {
+    if (order.direction !== "buy" || (order.status !== "awaitingDeposit" && order.status !== "pending" && order.status !== "swapping")) {
+      continue;
+    }
+    const expDuffs = Math.round(Number(order.expectedToAmount) * 1e8);
+    if (!Number.isFinite(expDuffs) || expDuffs <= 0) continue;
+    const hit = wallet.rows.find(
+      (r) =>
+        r.amount > 0 &&
+        r.address === order.toAddress &&
+        (r.status.instantLocked || r.status.confirmations > 0) &&
+        !claimed.has(r.txid.toLowerCase()) &&
+        r.amount >= Math.floor(expDuffs * 0.9) &&
+        r.amount <= Math.ceil(expDuffs * 1.1),
+    );
+    if (hit) {
+      claimed.add(hit.txid.toLowerCase());
+      order.status = "completed";
+      order.dashTxid = hit.txid;
+      order.actualToAmount = fmtAmount(hit.amount / 1e8, 8);
+      order.updatedAt = Math.floor(Date.now() / 1000);
+    }
+  }
+}
+
 export function dexHandlers(send: Handlers): Handlers {
   return {
     dex_assets: (_, { world }): DexCatalog => {
@@ -325,7 +362,9 @@ export function dexHandlers(send: Handlers): Handlers {
 
     dex_orders: ({ walletId }, { world }) => {
       const state = dexState(world);
-      return [...walletOrders(state, walletId)];
+      const list = walletOrders(state, walletId);
+      reconcileFixtureBuyOrders(list, walletId, world);
+      return [...list];
     },
 
     dex_refresh_order: ({ walletId, orderId }, { world }) => {
@@ -337,6 +376,9 @@ export function dexHandlers(send: Handlers): Handlers {
       order.updatedAt = Math.floor(Date.now() / 1000);
       if (order.status === "completed") {
         order.actualToAmount = order.expectedToAmount;
+        if (order.direction === "buy") {
+          order.dashTxid = "cd".repeat(32);
+        }
         order.outboundTxHash = "ab".repeat(32);
       }
       return { ...order };

@@ -1,12 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isAppError } from "../../api/backend";
 import type { DexAsset } from "../../api/generated/DexAsset";
 import type { DexOrder } from "../../api/generated/DexOrder";
 import type { DexQuote } from "../../api/generated/DexQuote";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { WalletSummary } from "../../api/generated/WalletSummary";
-import { useBackend, useBalance, useLockStatus } from "../../api/queries";
+import { keys, useBackend, useBalance, useDexAssets, useLockStatus } from "../../api/queries";
 import { closeSendDraft } from "../../api/send";
 import { navigate, ui, useUi, type DexPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
@@ -16,8 +16,11 @@ import { LoadingState } from "../../components/history";
 import { QrCode, QrPlaceholder } from "../../components/qr";
 import { showToast } from "../../components/toast";
 import { validateDexAddress } from "../../dex/address";
+import { dashStringToDuffs, normalizeDecimalInput } from "../../dex/amount";
+import { AssetIcon } from "../../dex/AssetIcon";
 import { quoteLive } from "../../dex/expiry";
-import { dashStringToDuffs, modeAfterSend, pinReviewed, SellDeposit, sellKey, type ReviewedSell, type SellSent } from "../../dex/sell";
+import { resolveCatalogAsset } from "../../dex/link";
+import { modeAfterSend, pinReviewed, SellDeposit, sellKey, type ReviewedSell, type SellSent } from "../../dex/sell";
 import { buildDepositUri } from "../../dex/uri";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -37,6 +40,7 @@ type Mode =
   | { kind: "sent"; txid: string };
 
 const ACTIVE_STATUSES = new Set<DexOrder["status"]>(["awaitingDeposit", "pending", "swapping"]);
+const ACTIVE_ORDER_POLL_MS = 5_000;
 const POLL_INTERVAL_MS = 30_000;
 
 function errText(e: unknown, fallback: string): string {
@@ -70,11 +74,6 @@ function fmtCountdown(expiresAt: number | null, nowSec: number): string | null {
   const m = Math.floor(diff / 60);
   const s = diff % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
-}
-
-function resolveCatalogAsset(assets: DexAsset[], targetId: string): DexAsset | null {
-  const upper = targetId.toUpperCase();
-  return assets.find((a) => a.id.toUpperCase() === upper) ?? null;
 }
 
 /** False once the quote's expiry passes; re-renders at that moment. */
@@ -225,8 +224,9 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   const client = useQueryClient();
   const { walletId } = wallet;
   const dexPrefill = useUi((s) => s.dexPrefill);
+  const dexOrderId = useUi((s) => s.dexOrderId);
 
-  const [mode, setMode] = useState<Mode>({ kind: "portal" });
+  const [mode, setMode] = useState<Mode>(() => (dexOrderId ? { kind: "order", orderId: dexOrderId } : { kind: "portal" }));
   const [sellAssetId, setSellAssetId] = useState("BTC.BTC");
   const [sellAmount, setSellAmount] = useState("");
   const [sellAddress, setSellAddress] = useState("");
@@ -237,15 +237,10 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   const [buyRefund, setBuyRefund] = useState("");
   const [buyActiveOrderId, setBuyActiveOrderId] = useState<string | null>(null);
 
-  const catalog = useQuery({
-    queryKey: ["dex", walletId, "assets"],
-    queryFn: () => b.dexAssets(walletId),
-    staleTime: 60_000,
-    retry: false,
-  });
+  const catalog = useDexAssets(walletId);
 
   const ordersQuery = useQuery({
-    queryKey: ["dex", walletId, "orders"],
+    queryKey: keys.dexOrders(walletId),
     queryFn: () => b.dexOrders(walletId),
     staleTime: 15_000,
     retry: false,
@@ -259,43 +254,120 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   // Consume prefill handed off from the Pay screen (external crypto address + DASH amount).
   useEffect(() => {
     if (!dexPrefill) return;
-    if (catalog.isPending) return;
-    const matched = resolveCatalogAsset(assets, dexPrefill.assetId);
+    if (catalog.isLoading) return;
+    const matched = resolveCatalogAsset(assets, dexPrefill.assetId, dexPrefill);
     setSellAssetId(matched?.id ?? dexPrefill.assetId);
     setSellAmount(duffsToDashString(dexPrefill.dashDuffs));
     setSellAddress(dexPrefill.address);
     setPrefillBanner(dexPrefill);
-    setMode({ kind: "sell", step: matched ? "review" : "amount" });
+    setMode({ kind: "sell", step: matched && !matched.halted && matched.supportsSell ? "review" : "amount" });
     ui.set({ dexPrefill: null });
-  }, [dexPrefill, catalog.isPending, assets]);
+  }, [dexPrefill, catalog.isLoading, assets]);
 
-  // Background 30-second status polling for active swap orders while on Swap.
-  const activeIds = useMemo(
-    () => orders.filter((o) => ACTIVE_STATUSES.has(o.status)).map((o) => o.id),
-    [orders],
+  // Open a specific swap order directly when deep-linked from Transaction details.
+  useEffect(() => {
+    if (!dexOrderId) return;
+    setMode({ kind: "order", orderId: dexOrderId });
+    ui.set({ dexOrderId: null });
+  }, [dexOrderId]);
+
+  // Live 5-second status polling for the currently watched active swap order,
+  // plus 30-second background polling for any other active swap orders while on Swap.
+  // Also keep polling recent Buy orders completed heuristically (no provider outboundTxHash yet)
+  // so NEAR's authoritative payout hash or refund status reconciles automatically.
+  const needsProviderPoll = useCallback(
+    (o: DexOrder) =>
+      ACTIVE_STATUSES.has(o.status) ||
+      (o.direction === "buy" &&
+        o.provider === "near" &&
+        o.status === "completed" &&
+        !o.outboundTxHash &&
+        Math.floor(Date.now() / 1000) - o.createdAt < 86_400),
+    [],
   );
-  const refreshActiveOrders = useCallback(async () => {
-    if (activeIds.length === 0) return;
-    await Promise.allSettled(activeIds.map((id) => b.dexRefreshOrder(walletId, id)));
-    await client.invalidateQueries({ queryKey: ["dex", walletId, "orders"] });
-  }, [activeIds, b, client, walletId]);
+
+  const watchedActiveOrderId = useMemo(() => {
+    if (mode.kind === "order") {
+      const o = orders.find((x) => x.id === mode.orderId);
+      return o && needsProviderPoll(o) ? o.id : null;
+    }
+    if (mode.kind === "buy" && mode.step === "deposit" && buyActiveOrderId) {
+      const o = orders.find((x) => x.id === buyActiveOrderId);
+      return o && needsProviderPoll(o) ? o.id : null;
+    }
+    return null;
+  }, [mode, orders, buyActiveOrderId, needsProviderPoll]);
+
+  const inFlightOrders = useRef(new Set<string>());
+  const refreshSingleOrder = useCallback(
+    async (orderId: string) => {
+      if (inFlightOrders.current.has(orderId)) return;
+      inFlightOrders.current.add(orderId);
+      try {
+        await b.dexRefreshOrder(walletId, orderId);
+        await client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
+      } finally {
+        inFlightOrders.current.delete(orderId);
+      }
+    },
+    [b, client, walletId],
+  );
+
+  const refreshWatchedRef = useRef<() => Promise<void>>(async () => {});
+  refreshWatchedRef.current = async () => {
+    if (!watchedActiveOrderId) return;
+    try {
+      await refreshSingleOrder(watchedActiveOrderId);
+    } catch {
+      // Next tick retries quietly; user can also click Refresh status.
+    }
+  };
 
   useEffect(() => {
-    if (activeIds.length === 0) return;
+    if (!watchedActiveOrderId) return;
     const id = window.setInterval(() => {
-      void refreshActiveOrders();
+      void refreshWatchedRef.current();
+    }, ACTIVE_ORDER_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [watchedActiveOrderId]);
+
+  const otherActiveIds = useMemo(
+    () => orders.filter((o) => needsProviderPoll(o) && o.id !== watchedActiveOrderId).map((o) => o.id),
+    [orders, watchedActiveOrderId, needsProviderPoll],
+  );
+  const otherActiveIdsKey = otherActiveIds.join(",");
+  const bgInFlight = useRef(false);
+  const refreshActiveOrders = useCallback(async () => {
+    if (otherActiveIds.length === 0 || bgInFlight.current) return;
+    bgInFlight.current = true;
+    try {
+      await Promise.allSettled(otherActiveIds.map((id) => refreshSingleOrder(id)));
+    } finally {
+      bgInFlight.current = false;
+    }
+  }, [otherActiveIds, refreshSingleOrder]);
+  const refreshActiveRef = useRef(refreshActiveOrders);
+  refreshActiveRef.current = refreshActiveOrders;
+
+  useEffect(() => {
+    if (!otherActiveIdsKey) return;
+    const id = window.setInterval(() => {
+      void refreshActiveRef.current();
     }, POLL_INTERVAL_MS);
     return () => window.clearInterval(id);
-  }, [activeIds.length, refreshActiveOrders]);
+  }, [otherActiveIdsKey]);
 
   if (mode.kind === "order") {
     const order = orders.find((o) => o.id === mode.orderId);
-    const asset = order ? resolveCatalogAsset(assets, order.assetId) : null;
+    const asset = order ? resolveCatalogAsset(assets, order.assetId, order) : null;
     return (
       <OrderDetailView
+        key={mode.orderId}
         walletId={walletId}
         order={order ?? null}
+        loading={ordersQuery.isPending}
         asset={asset}
+        onRefreshOrder={refreshSingleOrder}
         onBack={() => setMode({ kind: "portal" })}
       />
     );
@@ -307,7 +379,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
         wallet={wallet}
         network={network}
         assets={assets}
-        catalogPending={catalog.isPending}
+        catalogPending={catalog.isLoading}
         nearError={nearError}
         onRetryCatalog={() => void catalog.refetch()}
         step={mode.step}
@@ -325,7 +397,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
         }}
         onSent={(sent) => {
           setPrefillBanner(null);
-          void client.invalidateQueries({ queryKey: ["dex", walletId, "orders"] });
+          void client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
           setMode(modeAfterSend(sent));
         }}
       />
@@ -342,7 +414,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
       <BuyFlow
         walletId={walletId}
         assets={assets}
-        catalogPending={catalog.isPending}
+        catalogPending={catalog.isLoading}
         nearError={nearError}
         onRetryCatalog={() => void catalog.refetch()}
         step={mode.step}
@@ -356,9 +428,10 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
         activeOrder={activeOrder}
         onOrderCreated={(orderId) => {
           setBuyActiveOrderId(orderId);
-          void client.invalidateQueries({ queryKey: ["dex", walletId, "orders"] });
+          void client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
           setMode({ kind: "buy", step: "deposit" });
         }}
+        onRefreshOrder={refreshSingleOrder}
         onBackToPortal={() => {
           setBuyActiveOrderId(null);
           setMode({ kind: "portal" });
@@ -459,7 +532,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
                   data-testid={`dex-order-${order.id}`}
                   onClick={() => setMode({ kind: "order", orderId: order.id })}
                 >
-                  <span className="dex-monogram" aria-hidden="true">{order.symbol.slice(0, 4)}</span>
+                  <AssetIcon symbol={order.symbol} chain={order.chain} size={36} />
                   <span className="dex-order-main">
                     <span className="dex-order-title">
                       {order.direction === "buy"
@@ -516,7 +589,8 @@ function AssetPicker({
         <span className="dex-field-label">{label}</span>
         {selected && (
           <span className="dex-selected-pill" data-testid="dex-selected-asset">
-            {selected.symbol} · {selected.chainName}
+            <AssetIcon symbol={selected.symbol} chain={selected.chain} size={18} showNetwork={false} />
+            <span>{selected.symbol} · {selected.chainName}</span>
           </span>
         )}
       </div>
@@ -550,7 +624,7 @@ function AssetPicker({
                   data-testid={`dex-asset-${a.id}`}
                   onClick={() => onSelect(a.id)}
                 >
-                  <span className="dex-monogram" aria-hidden="true">{a.symbol.slice(0, 4)}</span>
+                  <AssetIcon symbol={a.symbol} chain={a.chain} size={36} />
                   <span className="dex-asset-meta">
                     <span className="dex-asset-sym-row">
                       <span className="dex-asset-sym">{a.symbol}</span>
@@ -637,17 +711,22 @@ function SellFlow({
         ? t("dex.sell.exceedsBalance")
         : null;
 
+  const normalizedDebouncedSell = useMemo(() => normalizeDecimalInput(debouncedAmount), [debouncedAmount]);
+  const normalizedSellAmount = useMemo(() => normalizeDecimalInput(amountText), [amountText]);
+
   const dryQuote = useQuery({
-    queryKey: ["dex", walletId, "sell-dry", asset?.id, debouncedAmount],
+    queryKey: ["dex", walletId, "sell-dry", asset?.id, normalizedDebouncedSell],
     queryFn: () =>
       b.dexQuote(walletId, {
         direction: "sell",
         assetId: asset!.id,
-        amount: debouncedAmount,
+        amount: normalizedDebouncedSell!,
         address: destAddress.trim() || null,
         dry: true,
       }),
-    enabled: step === "amount" && !!asset && !asset.halted && dashStringToDuffs(debouncedAmount) !== null && amountProblem === null,
+    enabled: step === "amount" && !!asset && !asset.halted && dashStringToDuffs(debouncedAmount) !== null && normalizedDebouncedSell !== null && amountProblem === null,
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[1] === walletId && prevQuery?.queryKey[3] === asset?.id && normalizedDebouncedSell !== null && amountProblem === null ? prev : undefined,
     retry: false,
     staleTime: 15_000,
   });
@@ -663,16 +742,16 @@ function SellFlow({
     setStep(next);
   };
   const liveQuote = useQuery({
-    queryKey: ["dex", walletId, "sell-live", asset?.id, amountText.trim(), destAddress.trim(), quoteNonce],
+    queryKey: ["dex", walletId, "sell-live", asset?.id, normalizedSellAmount, destAddress.trim(), quoteNonce],
     queryFn: () =>
       b.dexQuote(walletId, {
         direction: "sell",
         assetId: asset!.id,
-        amount: amountText.trim(),
+        amount: normalizedSellAmount!,
         address: destAddress.trim(),
         dry: false,
       }),
-    enabled: step === "review" && !!asset && duffs !== null && addrError === null && !wallet.watchOnly,
+    enabled: step === "review" && !!asset && duffs !== null && normalizedSellAmount !== null && addrError === null && !wallet.watchOnly,
     retry: false,
     staleTime: 0,
     gcTime: 0,
@@ -692,10 +771,20 @@ function SellFlow({
   const quoteIsLive = useQuoteLive(quote?.expiresAt);
 
   const sheets = usePaySheets(`dexSell:${walletId}:${pinned ? sellKey(pinned) : "none"}:${quoteNonce}`, walletId, draft, () => {
-    // Wait for ResultSheet dismissal (`onDone`) before switching away from SellFlow.
+    // Wait for ResultSheet dismissal (`onDone`) or direct recorded-order transition before leaving SellFlow.
   });
   const { phase } = sheets;
   const confirmBtn = useRef<HTMLButtonElement>(null);
+
+  // Transition directly from a recorded Sell broadcast into the unified Sell progress card
+  // without forcing an intermediate "Sent" modal dismissal. When recording failed (`orderId === null`),
+  // keep the ResultSheet visible and move to SentUnrecordedView on close.
+  useLayoutEffect(() => {
+    if (phase.kind === "result" && phase.outcome.kind === "sent" && sent?.orderId) {
+      sheets.done(false);
+      onSent(sent);
+    }
+  }, [phase, sheets, sent, onSent]);
 
   const spec = useMemo(() => {
     if (!pinned || wallet.watchOnly) return null;
@@ -792,20 +881,36 @@ function SellFlow({
                 value={amountText}
                 onChange={(e) => setAmountText(e.target.value)}
               />
-              {amountProblem && <p className="field-error" role="alert">{amountProblem}</p>}
+              <div className="dex-field-feedback">
+                {amountProblem && <p className="field-error" role="alert">{amountProblem}</p>}
+              </div>
             </div>
 
-            {dryQuote.isFetching && <p className="field-hint" role="status">{t("dex.sell.quoting")}</p>}
-            {dryQuote.isError && <p className="form-problem" role="alert">{errText(dryQuote.error, t("dex.sell.quoteError"))}</p>}
-            {dryQuote.data && asset && (
-              <div className="dex-quote-box" data-testid="dex-sell-dry-quote">
-                <span className="field-hint">{t("dex.sell.youReceive")}</span>
-                <span className="dex-quote-big">≈ {dryQuote.data.expectedToAmount} {asset.symbol}</span>
-                <span className="field-hint">
-                  {dryQuote.data.provider === "near" ? t("dex.route.near") : t("dex.route.maya")} · {fmtDuration(dryQuote.data.estimatedSeconds)}
-                </span>
-              </div>
-            )}
+            <div
+              className={`dex-quote-box${dryQuote.isFetching ? " is-loading" : ""}${!dryQuote.data && !dryQuote.isError ? " is-empty" : ""}`}
+              data-testid={dryQuote.data ? "dex-sell-dry-quote" : "dex-sell-quote-slot"}
+            >
+              <span className="field-hint">{t("dex.sell.youReceive")}</span>
+              {dryQuote.isError ? (
+                <p className="form-problem" role="alert">{errText(dryQuote.error, t("dex.sell.quoteError"))}</p>
+              ) : dryQuote.data && asset ? (
+                <>
+                  <span className="dex-quote-big">≈ {dryQuote.data.expectedToAmount} {asset.symbol}</span>
+                  <span className="field-hint">
+                    {dryQuote.isFetching
+                      ? t("dex.sell.quoting")
+                      : `${dryQuote.data.provider === "near" ? t("dex.route.near") : t("dex.route.maya")} · ${fmtDuration(dryQuote.data.estimatedSeconds)}`}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="dex-quote-big is-placeholder">— {asset?.symbol ?? ""}</span>
+                  <span className="field-hint" role="status">
+                    {dryQuote.isFetching ? t("dex.sell.quoting") : t("dex.sell.quotePlaceholder")}
+                  </span>
+                </>
+              )}
+            </div>
           </section>
 
           <section className="card-l1 dex-panel">
@@ -873,7 +978,10 @@ function SellFlow({
       {step === "review" && asset && (
         <section className="card-l1 dex-panel" data-testid="dex-sell-review">
           <div className="dex-panel-head">
-            <h2>{t("dex.sell.stepReview")}</h2>
+            <div className="dex-progress-head-left">
+              <AssetIcon symbol={asset.symbol} chain={asset.chain} size={32} />
+              <h2>{t("dex.sell.stepReview")}</h2>
+            </div>
             <DashButton variant="tintedGray" size="small" disabled={liveQuote.isFetching || sheets.held || sent !== null} onClick={() => goStep("review")}>
               {t("dex.sell.refreshQuote")}
             </DashButton>
@@ -886,7 +994,7 @@ function SellFlow({
 
           {quote && (
             <>
-              <div className="dex-quote-box">
+              <div className={`dex-quote-box${liveQuote.isFetching ? " is-loading" : ""}`}>
                 <span className="field-hint">{t("dex.sell.youSend")} → {t("dex.sell.youReceive")}</span>
                 <span className="dex-quote-big" data-testid="dex-sell-summary-line">
                   {quote.fromAmount} DASH → ≈ {quote.expectedToAmount} {asset.symbol}
@@ -894,6 +1002,16 @@ function SellFlow({
               </div>
 
               <div className="dex-detail-rows">
+                {prefillBanner?.externalAmount &&
+                  (asset.id.toUpperCase() === prefillBanner.assetId.toUpperCase() ||
+                    (!prefillBanner.assetId.includes("-") &&
+                      !asset.id.includes("-") &&
+                      asset.chain.toUpperCase() === prefillBanner.chain.toUpperCase() &&
+                      asset.symbol.toUpperCase() === prefillBanner.symbol.toUpperCase())) && (
+                    <DetailRow label={t("dex.sell.requestedFromPay")}>
+                      <span data-testid="dex-sell-requested-from-pay">{prefillBanner.externalAmount} {prefillBanner.symbol}</span>
+                    </DetailRow>
+                  )}
                 <DetailRow label={t("dex.sell.provider")}>
                   {quote.provider === "near" ? t("dex.route.near") : t("dex.route.maya")}
                 </DetailRow>
@@ -916,6 +1034,23 @@ function SellFlow({
                   {estimate.data ? shown.withUnit(estimate.data.fee) : t("dex.sell.preparing")}
                 </DetailRow>
               </div>
+
+              {prefillBanner?.externalAmount &&
+                (asset.id.toUpperCase() === prefillBanner.assetId.toUpperCase() ||
+                  (!prefillBanner.assetId.includes("-") &&
+                    !asset.id.includes("-") &&
+                    asset.chain.toUpperCase() === prefillBanner.chain.toUpperCase() &&
+                    asset.symbol.toUpperCase() === prefillBanner.symbol.toUpperCase())) &&
+                Number.isFinite(Number(quote.expectedToAmount)) &&
+                Number.isFinite(Number(prefillBanner.externalAmount)) &&
+                Number(quote.expectedToAmount) < Number(prefillBanner.externalAmount) && (
+                  <div className="dex-banner dex-banner-warn" role="status" data-testid="dex-sell-requested-shortfall">
+                    {t("dex.sell.requestedShortfall", {
+                      requested: prefillBanner.externalAmount,
+                      symbol: prefillBanner.symbol,
+                    })}
+                  </div>
+                )}
 
               <div className="dex-banner dex-banner-info">
                 {quote.provider === "near" ? t("dex.route.nearDesc") : t("dex.route.mayaDesc")}
@@ -968,7 +1103,7 @@ function SellFlow({
         />
       )}
       {phase.kind === "sending" && <SendingSheet sending={phase.sending} network={network} />}
-      {phase.kind === "result" && (
+      {phase.kind === "result" && !(phase.outcome.kind === "sent" && sent?.orderId) && (
         <ResultSheet
           outcome={phase.outcome}
           network={network}
@@ -1002,6 +1137,7 @@ function BuyFlow({
   setRefundAddress,
   activeOrder,
   onOrderCreated,
+  onRefreshOrder,
   onBackToPortal,
 }: {
   walletId: string;
@@ -1019,46 +1155,51 @@ function BuyFlow({
   setRefundAddress: (v: string) => void;
   activeOrder: DexOrder | null;
   onOrderCreated: (orderId: string) => void;
+  onRefreshOrder: (orderId: string) => Promise<void>;
   onBackToPortal: () => void;
 }) {
   const t = useT();
   const b = useBackend();
   const amountId = useId();
-  const client = useQueryClient();
   const buyAssets = useMemo(() => assets.filter((a) => a.supportsBuy), [assets]);
   const asset = useMemo(() => resolveCatalogAsset(buyAssets, assetId), [buyAssets, assetId]);
   const debouncedAmount = useDebounced(amountText.trim(), 350);
-  const validAmount = /^\d+(?:\.\d+)?$/.test(debouncedAmount) && Number(debouncedAmount) > 0;
+  const normalizedDebouncedBuy = useMemo(() => normalizeDecimalInput(debouncedAmount), [debouncedAmount]);
+  const normalizedBuyAmount = useMemo(() => normalizeDecimalInput(amountText), [amountText]);
+  const validAmount = normalizedBuyAmount !== null;
   const refundError = asset ? validateDexAddress(asset.chain, refundAddress) : null;
 
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [createdQuote, setCreatedQuote] = useState<DexQuote | null>(null);
 
   const dryQuote = useQuery({
-    queryKey: ["dex", walletId, "buy-dry", asset?.id, debouncedAmount],
+    queryKey: ["dex", walletId, "buy-dry", asset?.id, normalizedDebouncedBuy],
     queryFn: () =>
       b.dexQuote(walletId, {
         direction: "buy",
         assetId: asset!.id,
-        amount: debouncedAmount,
+        amount: normalizedDebouncedBuy!,
         address: refundAddress.trim() || null,
         dry: true,
       }),
-    enabled: step === "amount" && !!asset && validAmount,
+    enabled: step === "amount" && !!asset && normalizedDebouncedBuy !== null,
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[1] === walletId && prevQuery?.queryKey[3] === asset?.id && normalizedDebouncedBuy !== null ? prev : undefined,
     retry: false,
     staleTime: 15_000,
   });
 
   const handleCreateOrder = async () => {
-    if (!asset || refundError) return;
+    if (!asset || refundError || !normalizedBuyAmount) return;
     setCreating(true);
     setCreateError(null);
     try {
       const q = await b.dexQuote(walletId, {
         direction: "buy",
         assetId: asset.id,
-        amount: amountText.trim(),
+        amount: normalizedBuyAmount,
         address: refundAddress.trim(),
         dry: false,
       });
@@ -1072,13 +1213,15 @@ function BuyFlow({
     }
   };
 
+  const depositCompleted = activeOrder?.status === "completed";
+
   return (
     <div className="dex-stack" data-testid="dex-buy-flow">
       <div className="dex-panel-head">
         <div className="dex-steps" aria-label={t("dex.buy.title")}>
           <span className={`dex-step ${step === "amount" ? "is-active" : "is-done"}`}>1. {t("dex.buy.stepAmount")}</span>
           <span className={`dex-step ${step === "refund" ? "is-active" : step === "deposit" ? "is-done" : ""}`}>2. {t("dex.buy.stepRefund")}</span>
-          <span className={`dex-step ${step === "deposit" ? "is-active" : ""}`}>3. {t("dex.buy.stepDeposit")}</span>
+          <span className={`dex-step ${step === "deposit" ? (depositCompleted ? "is-done" : "is-active") : ""}`}>3. {t("dex.buy.stepDeposit")}</span>
         </div>
         <DashButton variant="tintedGray" size="small" onClick={onBackToPortal}>{t("dex.sell.backToPortal")}</DashButton>
       </div>
@@ -1115,17 +1258,31 @@ function BuyFlow({
               </div>
             )}
 
-            {dryQuote.isFetching && <p className="field-hint" role="status">{t("dex.sell.quoting")}</p>}
-            {dryQuote.isError && <p className="form-problem" role="alert">{errText(dryQuote.error, t("dex.sell.quoteError"))}</p>}
-            {dryQuote.data && (
-              <div className="dex-quote-box" data-testid="dex-buy-dry-quote">
-                <span className="field-hint">{t("dex.buy.youReceive")}</span>
-                <span className="dex-quote-big">≈ {dryQuote.data.expectedToAmount} DASH</span>
-                <span className="field-hint">
-                  {t("dex.route.near")} · {fmtDuration(dryQuote.data.estimatedSeconds)}
-                </span>
-              </div>
-            )}
+            <div
+              className={`dex-quote-box${dryQuote.isFetching ? " is-loading" : ""}${!dryQuote.data && !dryQuote.isError ? " is-empty" : ""}`}
+              data-testid={dryQuote.data ? "dex-buy-dry-quote" : "dex-buy-quote-slot"}
+            >
+              <span className="field-hint">{t("dex.buy.youReceive")}</span>
+              {dryQuote.isError ? (
+                <p className="form-problem" role="alert">{errText(dryQuote.error, t("dex.sell.quoteError"))}</p>
+              ) : dryQuote.data ? (
+                <>
+                  <span className="dex-quote-big">≈ {dryQuote.data.expectedToAmount} DASH</span>
+                  <span className="field-hint">
+                    {dryQuote.isFetching
+                      ? t("dex.sell.quoting")
+                      : `${t("dex.route.near")} · ${fmtDuration(dryQuote.data.estimatedSeconds)}`}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="dex-quote-big is-placeholder">— DASH</span>
+                  <span className="field-hint" role="status">
+                    {dryQuote.isFetching ? t("dex.sell.quoting") : t("dex.sell.quotePlaceholder")}
+                  </span>
+                </>
+              )}
+            </div>
           </section>
 
           <section className="card-l1 dex-panel">
@@ -1190,7 +1347,7 @@ function BuyFlow({
       )}
 
       {step === "deposit" && asset && (
-        <BuyDepositPanel
+        <BuyProgressCard
           walletId={walletId}
           asset={asset}
           order={activeOrder}
@@ -1200,11 +1357,15 @@ function BuyFlow({
           fallbackExpectedDash={createdQuote?.expectedToAmount ?? "0"}
           fallbackExpiresAt={createdQuote?.expiresAt ?? null}
           onRefresh={async () => {
-            if (activeOrder) {
-              await b.dexRefreshOrder(walletId, activeOrder.id);
-              await client.invalidateQueries({ queryKey: ["dex", walletId, "orders"] });
+            if (!activeOrder) return;
+            setRefreshError(null);
+            try {
+              await onRefreshOrder(activeOrder.id);
+            } catch (e) {
+              setRefreshError(errText(e, t("dex.sell.quoteError")));
             }
           }}
+          refreshError={refreshError}
           onBack={onBackToPortal}
         />
       )}
@@ -1212,7 +1373,7 @@ function BuyFlow({
   );
 }
 
-function BuyDepositPanel({
+function BuyProgressCard({
   walletId,
   asset,
   order,
@@ -1223,9 +1384,11 @@ function BuyDepositPanel({
   fallbackExpiresAt,
   onRefresh,
   onBack,
+  refreshError,
+  assetKnown = true,
 }: {
   walletId: string;
-  asset: DexAsset;
+  asset: Pick<DexAsset, "id" | "symbol" | "chain" | "chainName" | "decimals">;
   order: DexOrder | null;
   fallbackDepositAddress: string;
   fallbackDepositMemo: string | null;
@@ -1234,32 +1397,40 @@ function BuyDepositPanel({
   fallbackExpiresAt: number | null;
   onRefresh: () => Promise<void>;
   onBack: () => void;
+  refreshError?: string | null;
+  assetKnown?: boolean;
 }) {
   const t = useT();
   const b = useBackend();
   const depositAddress = order?.depositAddress ?? fallbackDepositAddress;
   const depositMemo = order?.depositMemo ?? fallbackDepositMemo;
   const fromAmount = order?.fromAmount ?? fallbackFromAmount;
-  const expectedDash = order?.actualToAmount ?? order?.expectedToAmount ?? fallbackExpectedDash;
+  const receivedDash = order?.actualToAmount ?? order?.expectedToAmount ?? fallbackExpectedDash;
   const expiresAt = order?.expiresAt ?? fallbackExpiresAt;
   const status = order?.status ?? "awaitingDeposit";
 
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
+    if (status !== "awaitingDeposit") return;
     const id = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1_000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [status]);
 
-  const countdown = fmtCountdown(expiresAt, nowSec);
+  const countdown = status === "awaitingDeposit" ? fmtCountdown(expiresAt, nowSec) : null;
+  const isAwaiting = status === "awaitingDeposit";
+  const isSwapping = status === "pending" || status === "swapping";
+  const isCompleted = status === "completed";
+  const isTerminalProblem = status === "expired" || status === "refunded" || status === "failed";
+
   const depositUri = useMemo(
-    () => buildDepositUri(asset, depositAddress, fromAmount, depositMemo),
-    [asset, depositAddress, fromAmount, depositMemo],
+    () => (assetKnown ? buildDepositUri(asset, depositAddress, fromAmount, depositMemo) : depositAddress),
+    [assetKnown, asset, depositAddress, fromAmount, depositMemo],
   );
   const qr = useQuery({
     queryKey: ["dex", walletId, "qr", depositUri],
     queryFn: () => b.qrMatrix(depositUri),
-    enabled: depositUri.length > 0,
+    enabled: isAwaiting && assetKnown && depositUri.length > 0,
     staleTime: Infinity,
   });
 
@@ -1268,65 +1439,188 @@ function BuyDepositPanel({
     showToast(t("dex.buy.copied"));
   };
 
+  const title = isCompleted
+    ? t("dex.buy.completedTitle")
+    : isSwapping
+      ? t("dex.buy.swappingTitle", { amount: fromAmount, symbol: asset.symbol })
+      : isTerminalProblem
+        ? `${t("dex.order.directionBuy")} · ${asset.symbol}`
+        : t("dex.buy.depositTitle", { amount: fromAmount, symbol: asset.symbol });
+
+  const subtitle = isCompleted
+    ? t("dex.buy.completedSubtitle", { amount: receivedDash })
+    : isSwapping
+      ? t("dex.buy.swappingSubtitle")
+      : isAwaiting
+        ? t("dex.buy.depositSubtitle", { chain: asset.chainName })
+        : status === "expired"
+          ? t("dex.buy.expired")
+          : order?.refundReason ?? t(`dex.order.status.${status}`);
+
+  const stage1State = isAwaiting ? "is-active" : isTerminalProblem && status === "expired" ? "is-stopped" : "is-done";
+  const stage2State = isSwapping
+    ? "is-active is-pulsing"
+    : isCompleted
+      ? "is-done"
+      : status === "failed"
+        ? "is-failed"
+        : status === "refunded"
+          ? "is-stopped"
+          : "";
+  const stage3State = isCompleted ? "is-done" : "";
+
+  const panelTestId = isAwaiting ? "dex-buy-deposit" : isSwapping ? "dex-buy-swapping" : "dex-order-detail";
+
   return (
-    <section className="card-l1 dex-panel" data-testid="dex-buy-deposit">
+    <section className="card-l1 dex-panel" data-testid={panelTestId} data-status={status}>
       <div className="dex-panel-head">
-        <h2>{t("dex.buy.depositTitle", { amount: fromAmount, symbol: asset.symbol })}</h2>
-        <span className={`dex-status-pill dex-status-${status}`}>{t(`dex.order.status.${status}`)}</span>
+        <div className="dex-progress-head-left">
+          <AssetIcon symbol={asset.symbol} chain={asset.chain} size={36} />
+          <h2>{title}</h2>
+        </div>
+        <div className="dex-progress-head-right">
+          {isAwaiting && countdown && (
+            <span className="dex-expiry-chip">{t("dex.buy.expiresIn", { time: countdown })}</span>
+          )}
+          <span className={`dex-status-pill dex-status-${status}`}>{t(`dex.order.status.${status}`)}</span>
+        </div>
       </div>
-      <p className="field-hint">{t("dex.buy.depositSubtitle", { chain: asset.chainName })}</p>
 
-      {status === "awaitingDeposit" && (
-        countdown ? (
-          <p className="field-hint">{t("dex.buy.expiresIn", { time: countdown })}</p>
-        ) : (
-          <div className="dex-banner dex-banner-warn">{t("dex.buy.expired")}</div>
-        )
+      <div className="dex-progress-track" role="list" aria-label={t("dex.buy.title")} data-testid="dex-buy-progress">
+        <span className={`dex-progress-node ${stage1State}`} role="listitem">
+          <span className="dex-progress-dot" aria-hidden="true">{stage1State === "is-done" ? "✓" : "1"}</span>
+          <span>{t("dex.buy.stageDeposit")}</span>
+        </span>
+        <span className={`dex-progress-line${stage1State === "is-done" ? " is-filled" : ""}`} aria-hidden="true" />
+        <span className={`dex-progress-node ${stage2State}`} role="listitem">
+          <span className="dex-progress-dot" aria-hidden="true">{stage2State === "is-done" ? "✓" : "2"}</span>
+          <span>{t("dex.buy.stageSwapping")}</span>
+        </span>
+        <span className={`dex-progress-line${isCompleted ? " is-filled" : ""}`} aria-hidden="true" />
+        <span className={`dex-progress-node ${stage3State}`} role="listitem">
+          <span className="dex-progress-dot" aria-hidden="true">{isCompleted ? "✓" : "3"}</span>
+          <span>{t("dex.buy.stageDone")}</span>
+        </span>
+      </div>
+
+      <p className="field-hint" data-testid={isCompleted ? "dex-buy-completed" : undefined}>{subtitle}</p>
+
+      {refreshError && <p className="form-problem" role="alert">{refreshError}</p>}
+      {isAwaiting && expiresAt !== null && !countdown && (
+        <div className="dex-banner dex-banner-warn" role="alert">{t("dex.buy.expired")}</div>
       )}
-
-      {depositMemo && (
+      {isAwaiting && depositMemo && (
         <div className="dex-banner dex-banner-warn">{t("dex.buy.memoWarning")}</div>
       )}
 
       <div className="dex-qr-layout">
-        <div className="dex-qr-frame">
-          {qr.data ? (
-            <QrCode matrix={qr.data} size={200} label={depositUri} testId="dex-buy-qr" />
-          ) : (
-            <QrPlaceholder size={200} label={depositUri} />
-          )}
-        </div>
+        {isAwaiting ? (
+          assetKnown ? (
+            <div className="dex-qr-frame">
+              {qr.data ? (
+                <QrCode matrix={qr.data} size={200} label={depositUri} testId="dex-buy-qr" />
+              ) : (
+                <QrPlaceholder size={200} label={depositUri} />
+              )}
+            </div>
+          ) : null
+        ) : isSwapping ? (
+          <div className="dex-stage-visual is-swapping" role="status">
+            <div className="dex-swap-pair">
+              <AssetIcon symbol={asset.symbol} chain={asset.chain} size={40} />
+              <span className="dex-swap-arrow" aria-hidden="true">→</span>
+              <AssetIcon symbol="DASH" chain="DASH" size={40} showNetwork={false} />
+            </div>
+            <span className="dex-stage-caption">{t("dex.buy.swappingBadge")}</span>
+            <span className="field-hint">≈ {receivedDash} DASH</span>
+          </div>
+        ) : isCompleted ? (
+          <div className="dex-stage-visual is-completed" role="status">
+            <span className="dex-stage-check" aria-hidden="true">✓</span>
+            <span className="dex-stage-caption">{t("dex.order.received")}</span>
+            <span className="dex-stage-amount">{receivedDash} DASH</span>
+          </div>
+        ) : (
+          <div className={`dex-stage-visual ${status === "failed" ? "is-failed" : "is-warn"}`} role="status">
+            <span className="dex-stage-alert" aria-hidden="true">!</span>
+            <span className="dex-stage-caption">{t(`dex.order.status.${status}`)}</span>
+          </div>
+        )}
 
         <div className="dex-detail-rows">
-          <DetailRow label={t("dex.buy.youReceive")}>≈ {expectedDash} DASH</DetailRow>
-          <DetailRow label={t("dex.order.deposit")}>
-            <span className="dex-mono" data-testid="dex-buy-deposit-addr">{depositAddress}</span>
-          </DetailRow>
-          {depositMemo && (
-            <DetailRow label={t("dex.order.memo")}>
-              <span className="dex-mono">{depositMemo}</span>
-            </DetailRow>
+          {isAwaiting ? (
+            <>
+              <DetailRow label={t("dex.buy.youReceive")}>≈ {receivedDash} DASH</DetailRow>
+              <DetailRow label={t("dex.order.deposit")}>
+                <span className="dex-mono" data-testid="dex-buy-deposit-addr">{depositAddress}</span>
+              </DetailRow>
+              {depositMemo && (
+                <DetailRow label={t("dex.order.memo")}>
+                  <span className="dex-mono">{depositMemo}</span>
+                </DetailRow>
+              )}
+              {order && (
+                <DetailRow label={t("dex.buy.receivingAddress")}>
+                  <span className="dex-mono">{order.toAddress}</span>
+                </DetailRow>
+              )}
+              <div className="dex-actions-end">
+                <DashButton variant="filledBlue" size="small" onClick={() => copyText(depositAddress)}>
+                  {t("dex.buy.copyAddress")}
+                </DashButton>
+                {depositUri !== depositAddress && (
+                  <DashButton variant="tintedBlue" size="small" onClick={() => copyText(depositUri)}>
+                    {t("dex.buy.copyUri")}
+                  </DashButton>
+                )}
+                {depositMemo && (
+                  <DashButton variant="tintedBlue" size="small" onClick={() => copyText(depositMemo)}>
+                    {t("dex.buy.copyMemo")}
+                  </DashButton>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <DetailRow label={status === "expired" ? t("dex.buy.youPay", { symbol: asset.symbol }) : t("dex.order.sent")}>
+                {fromAmount} {asset.symbol}
+              </DetailRow>
+              <DetailRow label={isCompleted ? t("dex.order.received") : t("dex.order.expected")}>
+                {isCompleted ? `${receivedDash} DASH` : `≈ ${receivedDash} DASH`}
+              </DetailRow>
+              <DetailRow label={t("dex.order.provider")}>
+                {t("dex.route.near")}
+              </DetailRow>
+              {order && (
+                <DetailRow label={t("dex.buy.receivingAddress")}>
+                  <span className="dex-mono">{order.toAddress}</span>
+                </DetailRow>
+              )}
+              {depositAddress && (
+                <DetailRow label={t("dex.order.deposit")}>
+                  <span className="dex-mono">{depositAddress}</span>
+                </DetailRow>
+              )}
+              {order?.refundAddress && (
+                <DetailRow label={t("dex.order.refund")}>
+                  <span className="dex-mono">{order.refundAddress}</span>
+                </DetailRow>
+              )}
+              {order?.dashTxid && (
+                <DetailRow label={t("dex.order.dashTx")}>
+                  <span className="dex-mono">{order.dashTxid}</span>
+                </DetailRow>
+              )}
+              {order?.outboundTxHash && (
+                <DetailRow label={t("dex.order.outboundTx")}>
+                  <span className="dex-mono">{order.outboundTxHash}</span>
+                </DetailRow>
+              )}
+              {order?.refundReason && (
+                <DetailRow label={t("dex.order.refundReason")}>{order.refundReason}</DetailRow>
+              )}
+            </>
           )}
-          {order && (
-            <DetailRow label={t("dex.buy.receivingAddress")}>
-              <span className="dex-mono">{order.toAddress}</span>
-            </DetailRow>
-          )}
-          <div className="dex-actions-end">
-            <DashButton variant="filledBlue" size="small" onClick={() => copyText(depositAddress)}>
-              {t("dex.buy.copyAddress")}
-            </DashButton>
-            {depositUri !== depositAddress && (
-              <DashButton variant="tintedBlue" size="small" onClick={() => copyText(depositUri)}>
-                {t("dex.buy.copyUri")}
-              </DashButton>
-            )}
-            {depositMemo && (
-              <DashButton variant="tintedBlue" size="small" onClick={() => copyText(depositMemo)}>
-                {t("dex.buy.copyMemo")}
-              </DashButton>
-            )}
-          </div>
         </div>
       </div>
 
@@ -1338,21 +1632,23 @@ function BuyDepositPanel({
               {t("dex.order.openExplorer")}
             </DashButton>
           )}
-          <DashButton
-            variant="tintedBlue"
-            size="small"
-            disabled={refreshing || !order}
-            onClick={async () => {
-              setRefreshing(true);
-              try {
-                await onRefresh();
-              } finally {
-                setRefreshing(false);
-              }
-            }}
-          >
-            {t("dex.order.refresh")}
-          </DashButton>
+          {ACTIVE_STATUSES.has(status) && (
+            <DashButton
+              variant="tintedBlue"
+              size="small"
+              disabled={refreshing || !order}
+              onClick={async () => {
+                setRefreshing(true);
+                try {
+                  await onRefresh();
+                } finally {
+                  setRefreshing(false);
+                }
+              }}
+            >
+              {t("dex.order.refresh")}
+            </DashButton>
+          )}
         </div>
       </div>
     </section>
@@ -1387,24 +1683,26 @@ function SentUnrecordedView({ txid, onBack }: { txid: string; onBack: () => void
 function OrderDetailView({
   walletId,
   order,
+  loading = false,
   asset,
+  onRefreshOrder,
   onBack,
 }: {
   walletId: string;
   order: DexOrder | null;
+  loading?: boolean;
   asset: DexAsset | null;
+  onRefreshOrder: (orderId: string) => Promise<void>;
   onBack: () => void;
 }) {
   const t = useT();
-  const b = useBackend();
-  const client = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!order) {
     return (
       <section className="card-l1 dex-panel">
-        <p className="field-hint">{t("dex.portal.noOrders")}</p>
+        {loading ? <LoadingState testId="dex-order-loading" text={t("dex.portal.loading")} /> : <p className="field-hint">{t("dex.portal.noOrders")}</p>}
         <DashButton variant="tintedGray" onClick={onBack}>{t("dex.order.close")}</DashButton>
       </section>
     );
@@ -1414,8 +1712,7 @@ function OrderDetailView({
     setRefreshing(true);
     setError(null);
     try {
-      await b.dexRefreshOrder(walletId, order.id);
-      await client.invalidateQueries({ queryKey: ["dex", walletId, "orders"] });
+      await onRefreshOrder(order.id);
     } catch (e) {
       setError(errText(e, t("dex.sell.quoteError")));
     } finally {
@@ -1423,11 +1720,19 @@ function OrderDetailView({
     }
   };
 
-  if (order.direction === "buy" && order.status === "awaitingDeposit" && asset) {
+  if (order.direction === "buy") {
+    const buyAsset = asset ?? {
+      id: order.assetId,
+      symbol: order.symbol,
+      chain: order.chain,
+      chainName: order.chain,
+      decimals: 8,
+    };
     return (
-      <BuyDepositPanel
+      <BuyProgressCard
         walletId={walletId}
-        asset={asset}
+        asset={buyAsset}
+        assetKnown={Boolean(asset && asset.supportsBuy && asset.nearAssetId !== null)}
         order={order}
         fallbackDepositAddress={order.depositAddress}
         fallbackDepositMemo={order.depositMemo}
@@ -1436,58 +1741,182 @@ function OrderDetailView({
         fallbackExpiresAt={order.expiresAt}
         onRefresh={refresh}
         onBack={onBack}
+        refreshError={error}
       />
     );
   }
 
+  const sellAsset = asset ?? {
+    id: order.assetId,
+    symbol: order.symbol,
+    chain: order.chain,
+    chainName: order.chain,
+    decimals: 8,
+  };
+
   return (
-    <section className="card-l1 dex-panel" data-testid="dex-order-detail">
+    <SellProgressCard
+      order={order}
+      asset={sellAsset}
+      refreshing={refreshing}
+      refreshError={error}
+      onRefresh={refresh}
+      onBack={onBack}
+    />
+  );
+}
+
+function SellProgressCard({
+  order,
+  asset,
+  refreshing,
+  refreshError,
+  onRefresh,
+  onBack,
+}: {
+  order: DexOrder;
+  asset: Pick<DexAsset, "id" | "symbol" | "chain" | "chainName" | "decimals">;
+  refreshing: boolean;
+  refreshError: string | null;
+  onRefresh: () => Promise<void>;
+  onBack: () => void;
+}) {
+  const t = useT();
+  const b = useBackend();
+  const { status } = order;
+  const toAmount = order.actualToAmount ?? order.expectedToAmount;
+  const providerName = order.provider === "near" ? t("dex.route.near") : t("dex.route.maya");
+
+  const isAwaiting = status === "awaitingDeposit";
+  const isPending = status === "pending";
+  const isSwapping = status === "swapping";
+  const isActive = isAwaiting || isPending || isSwapping;
+  const isCompleted = status === "completed";
+  const isTerminalProblem = status === "expired" || status === "refunded" || status === "failed";
+
+  const title = isCompleted
+    ? t("dex.sell.completedTitle")
+    : isActive
+      ? t("dex.sell.swappingTitle", { amount: order.fromAmount, symbol: order.symbol })
+      : `${t("dex.order.directionSell")} · ${order.symbol}`;
+
+  const subtitle = isCompleted
+    ? t("dex.sell.completedSubtitle", { amount: toAmount, symbol: order.symbol, chain: asset.chainName })
+    : isSwapping
+      ? t("dex.sell.swappingSubtitle", { symbol: order.symbol, chain: asset.chainName })
+      : isActive
+        ? t("dex.sell.pendingSubtitle", { provider: providerName, symbol: order.symbol })
+        : order.refundReason ?? t(`dex.order.status.${status}`);
+
+  const stage1State = isAwaiting ? "is-active" : status === "expired" ? "is-stopped" : "is-done";
+  const stage2State = isPending || isSwapping
+    ? "is-active is-pulsing"
+    : isCompleted
+      ? "is-done"
+      : status === "failed"
+        ? "is-failed"
+        : status === "refunded"
+          ? "is-stopped"
+          : "";
+  const stage3State = isCompleted ? "is-done" : "";
+
+  return (
+    <section className="card-l1 dex-panel" data-testid="dex-order-detail" data-status={status}>
       <div className="dex-panel-head">
-        <h2>{order.direction === "buy" ? t("dex.order.directionBuy") : t("dex.order.directionSell")} · {order.symbol}</h2>
-        <span className={`dex-status-pill dex-status-${order.status}`}>{t(`dex.order.status.${order.status}`)}</span>
+        <div className="dex-progress-head-left">
+          <AssetIcon symbol={order.symbol} chain={order.chain} size={36} />
+          <h2>{title}</h2>
+        </div>
+        <span className={`dex-status-pill dex-status-${status}`}>{t(`dex.order.status.${status}`)}</span>
       </div>
 
-      {error && <p className="form-problem" role="alert">{error}</p>}
+      <div className="dex-progress-track" role="list" aria-label={t("dex.sell.title")} data-testid="dex-sell-progress">
+        <span className={`dex-progress-node ${stage1State}`} role="listitem">
+          <span className="dex-progress-dot" aria-hidden="true">{stage1State === "is-done" ? "✓" : "1"}</span>
+          <span>{t("dex.sell.stageSent")}</span>
+        </span>
+        <span className={`dex-progress-line${stage1State === "is-done" ? " is-filled" : ""}`} aria-hidden="true" />
+        <span className={`dex-progress-node ${stage2State}`} role="listitem">
+          <span className="dex-progress-dot" aria-hidden="true">{stage2State === "is-done" ? "✓" : "2"}</span>
+          <span>{t("dex.sell.stageSwapping")}</span>
+        </span>
+        <span className={`dex-progress-line${isCompleted ? " is-filled" : ""}`} aria-hidden="true" />
+        <span className={`dex-progress-node ${stage3State}`} role="listitem">
+          <span className="dex-progress-dot" aria-hidden="true">{isCompleted ? "✓" : "3"}</span>
+          <span>{t("dex.sell.stageDone")}</span>
+        </span>
+      </div>
 
-      <div className="dex-detail-rows">
-        <DetailRow label={t("dex.order.sent")}>
-          {order.fromAmount} {order.direction === "buy" ? order.symbol : "DASH"}
-        </DetailRow>
-        <DetailRow label={order.actualToAmount ? t("dex.order.received") : t("dex.order.expected")}>
-          {order.actualToAmount ?? order.expectedToAmount} {order.direction === "buy" ? "DASH" : order.symbol}
-        </DetailRow>
-        <DetailRow label={t("dex.order.provider")}>
-          {order.provider === "near" ? t("dex.route.near") : t("dex.route.maya")}
-        </DetailRow>
-        <DetailRow label={t("dex.order.destination")}>
-          <span className="dex-mono">{order.toAddress}</span>
-        </DetailRow>
-        {order.refundAddress && (
-          <DetailRow label={t("dex.order.refund")}>
-            <span className="dex-mono">{order.refundAddress}</span>
+      <p className="field-hint" data-testid={isCompleted ? "dex-sell-completed" : undefined}>{subtitle}</p>
+
+      {refreshError && <p className="form-problem" role="alert">{refreshError}</p>}
+
+      <div className="dex-qr-layout">
+        {isActive ? (
+          <div className="dex-stage-visual is-swapping" role="status">
+            <div className="dex-swap-pair">
+              <AssetIcon symbol="DASH" chain="DASH" size={40} showNetwork={false} />
+              <span className="dex-swap-arrow" aria-hidden="true">→</span>
+              <AssetIcon symbol={order.symbol} chain={order.chain} size={40} />
+            </div>
+            <span className="dex-stage-caption">
+              {isSwapping ? t("dex.sell.swappingBadge", { symbol: order.symbol }) : t("dex.sell.pendingBadge")}
+            </span>
+            <span className="field-hint">≈ {toAmount} {order.symbol}</span>
+          </div>
+        ) : isCompleted ? (
+          <div className="dex-stage-visual is-completed" role="status">
+            <span className="dex-stage-check" aria-hidden="true">✓</span>
+            <span className="dex-stage-caption">{t("dex.sell.delivered")}</span>
+            <span className="dex-stage-amount">{toAmount} {order.symbol}</span>
+          </div>
+        ) : (
+          <div className={`dex-stage-visual ${status === "failed" ? "is-failed" : "is-warn"}`} role="status">
+            <span className="dex-stage-alert" aria-hidden="true">!</span>
+            <span className="dex-stage-caption">{t(`dex.order.status.${isTerminalProblem ? status : "failed"}`)}</span>
+          </div>
+        )}
+
+        <div className="dex-detail-rows">
+          <DetailRow label={t("dex.order.sent")}>
+            {order.fromAmount} DASH
           </DetailRow>
-        )}
-        <DetailRow label={t("dex.order.deposit")}>
-          <span className="dex-mono">{order.depositAddress}</span>
-        </DetailRow>
-        {order.depositMemo && (
-          <DetailRow label={t("dex.order.memo")}>
-            <span className="dex-mono">{order.depositMemo}</span>
+          <DetailRow label={isCompleted ? t("dex.sell.delivered") : t("dex.order.expected")}>
+            {isCompleted ? `${toAmount} ${order.symbol}` : `≈ ${toAmount} ${order.symbol}`}
           </DetailRow>
-        )}
-        {order.dashTxid && (
-          <DetailRow label={t("dex.order.dashTx")}>
-            <span className="dex-mono">{order.dashTxid}</span>
+          <DetailRow label={t("dex.order.provider")}>
+            {providerName}
           </DetailRow>
-        )}
-        {order.outboundTxHash && (
-          <DetailRow label={t("dex.order.outboundTx")}>
-            <span className="dex-mono">{order.outboundTxHash}</span>
+          <DetailRow label={t("dex.order.destination")}>
+            <span className="dex-mono">{order.toAddress}</span>
           </DetailRow>
-        )}
-        {order.refundReason && (
-          <DetailRow label={t("dex.order.refundReason")}>{order.refundReason}</DetailRow>
-        )}
+          {order.refundAddress && (
+            <DetailRow label={t("dex.order.refund")}>
+              <span className="dex-mono">{order.refundAddress}</span>
+            </DetailRow>
+          )}
+          <DetailRow label={t("dex.order.deposit")}>
+            <span className="dex-mono">{order.depositAddress}</span>
+          </DetailRow>
+          {order.depositMemo && (
+            <DetailRow label={t("dex.order.memo")}>
+              <span className="dex-mono">{order.depositMemo}</span>
+            </DetailRow>
+          )}
+          {order.dashTxid && (
+            <DetailRow label={t("dex.order.dashTx")}>
+              <span className="dex-mono">{order.dashTxid}</span>
+            </DetailRow>
+          )}
+          {order.outboundTxHash && (
+            <DetailRow label={t("dex.order.outboundTx")}>
+              <span className="dex-mono">{order.outboundTxHash}</span>
+            </DetailRow>
+          )}
+          {order.refundReason && (
+            <DetailRow label={t("dex.order.refundReason")}>{order.refundReason}</DetailRow>
+          )}
+        </div>
       </div>
 
       <div className="dex-actions">
@@ -1498,9 +1927,17 @@ function OrderDetailView({
               {t("dex.order.openExplorer")}
             </DashButton>
           )}
-          <DashButton variant="filledBlue" size="small" disabled={refreshing} onClick={() => void refresh()}>
-            {t("dex.order.refresh")}
-          </DashButton>
+          {ACTIVE_STATUSES.has(status) && (
+            <DashButton
+              variant="tintedBlue"
+              size="small"
+              data-testid="dex-order-refresh"
+              disabled={refreshing}
+              onClick={() => void onRefresh()}
+            >
+              {t("dex.order.refresh")}
+            </DashButton>
+          )}
         </div>
       </div>
     </section>

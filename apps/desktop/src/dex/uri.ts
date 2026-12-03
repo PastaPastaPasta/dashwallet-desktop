@@ -16,10 +16,10 @@ const EVM_CHAIN_IDS: Record<string, number> = {
 
 function decimalToBaseUnits(amount: string, decimals: number): string | null {
   const s = amount.trim();
-  if (!/^\d+(?:\.\d+)?$/.test(s)) return null;
-  const [whole, frac = ""] = s.split(".");
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)) return null;
+  const [whole = "", frac = ""] = s.split(".");
   const padded = (frac + "0".repeat(decimals)).slice(0, decimals);
-  const raw = (whole + padded).replace(/^0+/, "");
+  const raw = ((whole || "0") + padded).replace(/^0+/, "");
   return raw || null;
 }
 

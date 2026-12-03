@@ -4,7 +4,7 @@ import { errorMessage } from "../../api/backend";
 import type { ContactDetailInfo } from "../../api/generated/ContactDetailInfo";
 import type { ContactRecipient } from "../../api/generated/ContactRecipient";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import { keys, useBackend, useBalance, useLockStatus, usePlatformActivity, usePlainSpendable, usePoolBalances, useShieldedStatus, useWallets } from "../../api/queries";
+import { keys, useBackend, useBalance, useDexAssets, useLockStatus, usePlatformActivity, usePlainSpendable, usePoolBalances, useShieldedStatus, useWallets } from "../../api/queries";
 import { heldForRescan } from "../../app/rescanHold";
 import { RescanHoldAction } from "../RescanHoldAction";
 import { navigate, ui, useUi, type PayPrefill } from "../../app/ui";
@@ -12,6 +12,7 @@ import { useCoinJoinStatus } from "../../coinjoin/queries";
 import { corePools } from "../../format/homeBalance";
 import { Chip, DashButton } from "../../components/basics";
 import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
+import { resolveCatalogAsset } from "../../dex/link";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
 import { shortId } from "../../contacts/model";
 import { useDisplay } from "../../format/display";
@@ -24,6 +25,7 @@ import { Outcome as ActionLine } from "../tools/common";
 import { QuestionSheet } from "../../components/sheet";
 import { CoinControl } from "./CoinControl";
 import { ConfirmSheet } from "./ConfirmSheet";
+import { ExternalAmountFields, useExternalPayAmount } from "./ExternalAmountFields";
 import { FoundUser } from "./FoundUser";
 import { MoreRecipient, type MoreRow } from "./MoreRecipients";
 import { PayBanner } from "./PayBanner";
@@ -411,6 +413,8 @@ export function Pay({
     }
   });
 
+  const dexCatalog = useDexAssets(walletId, external !== null && network.kind === "mainnet");
+  const externalRawAvailable = useAvailable(walletId, DEFAULT_ADVANCED, sheets.held || external === null);
   const externalChoice = useMemo(() => {
     if (!external) return null;
     if (external.isEvm) {
@@ -418,6 +422,7 @@ export function Pay({
         assetId: external.assetId,
         symbol: external.symbol,
         chain: external.chain,
+        chainName: external.chainName,
         label: `${external.symbol} (${external.chainName})`,
       };
     }
@@ -425,17 +430,43 @@ export function Pay({
       assetId: external.assetId,
       symbol: external.symbol,
       chain: external.chain,
+      chainName: external.chainName,
       label: `${external.symbol} (${external.chainName})`,
     };
   }, [external, externalAssetId]);
+  const externalCatalogAsset = useMemo(
+    () => (externalChoice ? resolveCatalogAsset(dexCatalog.data?.assets ?? [], externalChoice.assetId, externalChoice) : null),
+    [dexCatalog.data?.assets, externalChoice],
+  );
+  const externalAvailable = plainOffer(externalRawAvailable, DEFAULT_ADVANCED.coins, core?.core, coinjoin?.state);
+  const externalAmount = useExternalPayAmount({
+    walletId,
+    externalKey: external ? `${external.address}:${external.externalAmount ?? ""}` : null,
+    initialExternalAmount: external?.externalAmount ?? null,
+    carryDashText: amount.text.trim(),
+    shown,
+    catalog: dexCatalog.data,
+    catalogPending: dexCatalog.isLoading,
+    asset: externalCatalogAsset,
+    assetId: externalChoice?.assetId ?? "",
+    assetSymbol: externalChoice?.symbol ?? "",
+    isMainnet: network.kind === "mainnet",
+    discreet,
+    available: externalAvailable,
+    offerMax: (most) => plainOffer(most, DEFAULT_ADVANCED.coins, core?.core, coinjoin?.state) ?? most,
+  });
   const externalBlocked = !external ? null
     : network.kind !== "mainnet" ? t("pay.external.mainnetOnly")
     : watchOnly ? t("pay.external.watchOnly")
-    : !amount.settled || typeof duffs !== "number" || duffs <= 0 ? t("pay.external.enterAmount")
-    : available != null && duffs > available ? t("pay.external.exceedsBalance")
-    : amount.fiat.error ?? amount.error ?? null;
+    : externalAmount.waitingForPrice ? t("pay.external.loadingPrice", { unit: externalAmount.activeUnitLabel })
+    : externalAmount.shownError ?? externalAmount.maxError
+    ?? (externalAmount.duffs === null || externalAmount.duffs <= 0
+      ? t("pay.external.enterAmount", { unit: externalAmount.activeUnitLabel })
+      : externalAvailable != null && externalAmount.duffs > externalAvailable
+        ? t("pay.external.exceedsBalance")
+        : null);
   const continueInDex = () => {
-    if (!external || !externalChoice || externalBlocked !== null || typeof duffs !== "number" || duffs <= 0) return;
+    if (!external || !externalChoice || externalBlocked !== null || externalAmount.duffs === null || externalAmount.duffs <= 0) return;
     navigate("swap", {
       dexPrefill: {
         direction: "sell",
@@ -443,8 +474,8 @@ export function Pay({
         chain: externalChoice.chain,
         symbol: externalChoice.symbol,
         address: external.address,
-        dashDuffs: duffs,
-        externalAmount: external.externalAmount,
+        dashDuffs: externalAmount.duffs,
+        externalAmount: externalAmount.unit === "asset" ? externalAmount.normalizedAssetAmount : null,
       },
     });
   };
@@ -496,12 +527,16 @@ export function Pay({
             onContact={pickContact}
             onFound={pickUser}
             onAddressBook={() => { scanner.dismiss(); setPicking(true); }}
-            onClear={() => { clearAddress(); focusRecipient(); }}
+            onClear={() => {
+              if (external) setAmountFrom("none", "");
+              clearAddress();
+              focusRecipient();
+            }}
           />
           {external && externalChoice && (
             <div className="pay-external-banner" data-testid="pay-external-banner">
               <div className="pay-external-head">
-                <Chip tone="info">{t("pay.external.detected", { chain: external.chainName, symbol: externalChoice.symbol })}</Chip>
+                <Chip tone="info">{t("pay.external.detected", { chain: externalChoice.chainName, symbol: externalChoice.symbol })}</Chip>
               </div>
               <p className="field-hint">{t("pay.external.subtitle", { symbol: externalChoice.symbol })}</p>
               {external.isEvm && (
@@ -522,7 +557,7 @@ export function Pay({
               )}
               {external.externalAmount && (
                 <p className="field-hint" data-testid="pay-external-uri-amount">
-                  {t("pay.external.uriAmountHint", { amount: external.externalAmount, symbol: externalChoice.symbol })}
+                  {t("pay.external.uriAmountHint", { amount: external.externalAmount, symbol: external.symbol })}
                 </p>
               )}
             </div>
@@ -545,6 +580,11 @@ export function Pay({
             <section className="pay-card card-l1">
               {platform ? (
                 <PayFromPlatform key={revision} walletId={walletId} network={network} to={address.address} amount={amount} onSent={clearAddressForm} recipientBusy={scanner.busy} recipientRevision={revision} inputRef={bindAmountField} />
+              ) : external ? (
+                <>
+                  <ExternalAmountFields shown={shown} amount={externalAmount} inputRef={bindAmountField} />
+                  {rescanHeld && <RescanHoldAction text={(externalAmount.error ?? externalAmount.maxError) === null} />}
+                </>
               ) : (
                 <>
                   {balance.active || shieldedTo ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} /> : (
@@ -555,7 +595,7 @@ export function Pay({
                     <FormField label={t("pay.contact.note")} hint={t("pay.contact.noteHint")}>
                       {(p) => <input {...p} data-testid="pay-note" value={note} autoComplete="off" onChange={(e) => setNote(e.target.value)} />}
                     </FormField>
-                  ) : !external ? (
+                  ) : (
                     <>
                       <FormField label={t("pay.toAddress.label")} hint={t("pay.toAddress.labelHint")}>
                         {(p) => <input {...p} data-testid="pay-label" value={label} autoComplete="off" onChange={(e) => setLabelFrom("user", e.target.value)} />}
@@ -564,7 +604,7 @@ export function Pay({
                         {(p) => <input {...p} data-testid="pay-message" value={message} autoComplete="off" onChange={(e) => setMessageFrom("user", e.target.value)} />}
                       </FormField>
                     </>
-                  ) : null}
+                  )}
                 </>
               )}
             </section>
@@ -609,13 +649,21 @@ export function Pay({
             )}
             {external ? (
               <div className="pay-footer" data-testid="pay-external-footer">
-                {externalBlocked && <p className="field-hint" role="status">{externalBlocked}</p>}
+                <div className="pay-footer-text" aria-live="polite">
+                  {externalBlocked && (
+                    <span className="field-hint" id="pay-external-reason" role="status">
+                      {externalBlocked}
+                    </span>
+                  )}
+                </div>
                 <DashButton
                   type="submit"
                   variant="filledBlue"
                   size="large"
                   data-testid="pay-continue-dex"
                   disabled={externalBlocked !== null}
+                  why={externalBlocked ?? undefined}
+                  whyId="pay-external-reason"
                 >
                   {t("pay.external.continueInDex")}
                 </DashButton>

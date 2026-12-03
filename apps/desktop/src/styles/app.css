@@ -5644,6 +5644,37 @@ button.bell-row-open:focus-visible {
   margin: 0;
 }
 
+.pay-external-amount-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--dw-space-s);
+}
+
+.pay-unit-segmented {
+  flex: none;
+}
+
+.pay-unit-segmented .segment {
+  min-width: 52px;
+  padding: var(--dw-space-xxs) var(--dw-space-s);
+  text-align: center;
+}
+
+.pay-unit-segmented .segment:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pay-external-feedback {
+  min-height: var(--dw-type-footnote-line);
+}
+
+.pay-external-feedback .field-error {
+  display: block;
+}
+
 /* ------------------------------------------------------------------ Protocol advisory */
 
 .protocol-advisory-banner {

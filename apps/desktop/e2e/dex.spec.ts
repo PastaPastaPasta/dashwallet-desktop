@@ -22,11 +22,20 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-start-sell")).toBeEnabled();
     await shot(page, `dex-portal-${theme}`);
 
-    // Sell Dash step 1: amount & asset picker
+    // Sell Dash step 1: amount & asset picker (no layout shift when quote loads, leading-decimal ".1", proper asset+network icons)
     await page.getByTestId("dex-start-sell").click();
     await expect(page.getByTestId("dex-sell-flow")).toBeVisible();
+    const sellSearch = page.getByLabel("Search by symbol, name, or network");
+    await expect(sellSearch).toBeVisible();
+    const sellSearchTopBefore = (await sellSearch.boundingBox())!.y;
+    await page.getByTestId("dex-sell-amount").fill(".1");
+    await expect(page.getByTestId("dex-sell-amount")).toHaveAttribute("aria-invalid", "false");
+    await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
+    const sellSearchTopAfter = (await sellSearch.boundingBox())!.y;
+    expect(Math.abs(sellSearchTopAfter - sellSearchTopBefore)).toBeLessThanOrEqual(2);
     await page.getByTestId("dex-sell-amount").fill("1.5");
     await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
+    await expect(page.locator('[data-asset-symbol="BTC"][data-asset-chain="BTC"]').first()).toBeVisible();
     await shot(page, `dex-sell-amount-${theme}`);
 
     // Sell Dash step 2 & 3 -> Confirm & broadcast
@@ -35,6 +44,11 @@ for (const theme of THEMES) {
     await page.getByTestId("dex-sell-next-review").click();
     await expect(page.getByTestId("dex-sell-summary-line")).toContainText("1.5 DASH");
     await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+    // Refreshing the quote keeps the review stable and re-enables Confirm & send cleanly
+    await page.getByRole("button", { name: "Refresh quote" }).click();
+    await expect(page.getByTestId("dex-sell-summary-line")).toContainText("1.5 DASH");
+    await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+    await expect(page.getByTestId("dex-sell-review")).not.toContainText("The swap draft is not ready.");
     await shot(page, `dex-sell-review-${theme}`);
 
     await page.getByTestId("dex-sell-confirm").click();
@@ -43,26 +57,79 @@ for (const theme of THEMES) {
     const pass = page.getByTestId("pay-confirm-passphrase");
     if (await pass.isVisible()) await pass.fill("demo");
     await page.getByTestId("pay-confirm-send").click();
-    await expect(page.getByTestId("pay-result-sent")).toBeVisible();
-    await page.getByTestId("pay-result-close").click();
-    await expect(page.getByTestId("dex-order-detail")).toBeVisible();
 
-    // Buy Dash: searching "btc" finds BTC and creates a deposit QR
+    // Transitions directly into the unified 3-stage Sell progress card (no redundant Sent modal)
+    await expect(page.getByTestId("dex-order-detail")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-progress")).toBeVisible();
+    await expect(page.getByTestId("dex-order-detail")).toHaveAttribute("data-status", "pending");
+    const sellTrackTopBefore = (await page.getByTestId("dex-sell-progress").boundingBox())!.y;
+    await shot(page, `dex-sell-pending-${theme}`);
+
+    // Advance pending -> swapping -> completed with zero layout shift on the progress track
+    await page.getByTestId("dex-order-refresh").click();
+    await expect(page.getByTestId("dex-order-detail")).toHaveAttribute("data-status", "swapping");
+    await expect(page.getByTestId("dex-order-detail")).toContainText("Expected");
+    const sellTrackTopSwapping = (await page.getByTestId("dex-sell-progress").boundingBox())!.y;
+    expect(Math.abs(sellTrackTopSwapping - sellTrackTopBefore)).toBeLessThanOrEqual(2);
+    await shot(page, `dex-sell-swapping-${theme}`);
+
+    await page.getByTestId("dex-order-refresh").click();
+    await expect(page.getByTestId("dex-order-detail")).toHaveAttribute("data-status", "completed");
+    await expect(page.getByTestId("dex-sell-completed")).toBeVisible();
+    await expect(page.getByTestId("dex-order-detail")).toContainText("Delivered");
+    const sellTrackTopDone = (await page.getByTestId("dex-sell-progress").boundingBox())!.y;
+    expect(Math.abs(sellTrackTopDone - sellTrackTopBefore)).toBeLessThanOrEqual(2);
+    await shot(page, `dex-sell-completed-${theme}`);
+
+    // Buy Dash: searching "btc" finds BTC, no layout shift when quote loads, and creates cohesive deposit progress
     await page.getByRole("button", { name: "Back" }).click();
     await page.getByTestId("dex-start-buy").click();
     await expect(page.getByTestId("dex-buy-flow")).toBeVisible();
-    await page.getByLabel("Search by symbol, name, or network").fill("btc");
+    const buySearch = page.getByLabel("Search by symbol, name, or network");
+    await buySearch.fill("btc");
     await expect(page.getByTestId("dex-asset-BTC.BTC")).toBeVisible();
+    const buySearchTopBefore = (await buySearch.boundingBox())!.y;
     await page.getByTestId("dex-buy-amount").fill("0.01");
     await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
+    const buySearchTopAfter = (await buySearch.boundingBox())!.y;
+    expect(Math.abs(buySearchTopAfter - buySearchTopBefore)).toBeLessThanOrEqual(2);
     await shot(page, `dex-buy-amount-${theme}`);
 
     await page.getByTestId("dex-buy-next-refund").click();
     await page.getByTestId("dex-buy-refund").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
     await page.getByTestId("dex-buy-create-order").click();
     await expect(page.getByTestId("dex-buy-deposit")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-progress")).toBeVisible();
     await expect(page.getByTestId("dex-buy-qr")).toBeVisible();
     await shot(page, `dex-buy-deposit-${theme}`);
+
+    // Receiving the Dash payout via InstantSend triggers historyChanged and marks the Buy order Completed automatically
+    await page.evaluate(() => {
+      const f = (window as unknown as { __dwFixture: { receivePayment: (duffs: number, walletId?: string, to?: string) => string } }).__dwFixture;
+      // 0.01 BTC at $95,000 / $32.50 * 0.994 ≈ 29.055385 DASH
+      f.receivePayment(2_905_538_500, undefined, "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T");
+    });
+    await expect(page.getByTestId("dex-buy-deposit")).toHaveCount(0);
+    await expect(page.getByTestId("dex-order-detail")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-progress")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-completed")).toBeVisible();
+    await expect(page.getByTestId("dex-order-detail")).toContainText("Completed");
+    await expect(page.getByTestId("dex-order-detail")).toContainText("29.055385 DASH");
+
+    // Activity links both the Buy receive row and the Sell send row to their Swaps and opens via "View swap"
+    await page.getByTestId("sidebar-activity").click();
+    const linkedSellRow = page.locator("button.tx-row", { hasText: "Swapped DASH →" }).first();
+    await expect(linkedSellRow).toBeVisible();
+    await expect(linkedSellRow).toContainText("Swap");
+    const linkedRow = page.locator("button.tx-row", { hasText: "Swapped 0.01 BTC → DASH" }).first();
+    await expect(linkedRow).toBeVisible();
+    await expect(linkedRow).toContainText("Swap");
+    await linkedRow.click();
+    await expect(page.getByTestId("tx-detail-swap")).toBeVisible();
+    await expect(page.getByTestId("tx-detail-swap")).toContainText("0.01 BTC → 29.055385 DASH");
+    await page.getByTestId("tx-detail-view-swap").click();
+    await expect(page.getByTestId("dex-order-detail")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-completed")).toBeVisible();
   });
 
   test(`Pay detects external crypto address and hands off pre-filled into Swap (${theme})`, async ({ page }) => {
@@ -82,7 +149,61 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-sell-dest-shown")).toHaveText("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
     await expect(page.getByTestId("dex-sell-summary-line")).toContainText("0.5 DASH");
   });
+
+  test(`Pay external crypto screen supports DASH, USD, and destination asset denominations (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-pay").click();
+    await page.getByTestId("pay-address").fill("0x60F5fbf16B71914B674fD28e68E3425b4C7Fb6FA");
+    await expect(page.getByTestId("pay-external-banner")).toBeVisible();
+    await page.getByTestId("pay-external-evm-select").selectOption("ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831");
+
+    await expect(page.getByTestId("pay-unit-dash")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("pay-unit-fiat")).toBeEnabled();
+    await expect(page.getByTestId("pay-unit-asset")).toBeEnabled();
+    await expect(page.getByTestId("pay-unit-asset")).toHaveText("USDC");
+    await expect(page.getByTestId("pay-subtract-fee")).toHaveCount(0);
+
+    // Denominate in destination asset (USDC): 32.5 USDC = 1 DASH at $32.50 fixture price
+    await page.getByTestId("pay-unit-asset").click();
+    await expect(page.getByTestId("pay-unit-asset")).toHaveAttribute("aria-pressed", "true");
+    const ctaBoxBefore = (await page.getByTestId("pay-continue-dex").boundingBox())!;
+    await page.getByTestId("pay-amount").fill("32.5");
+    await expect(page.getByTestId("pay-amount-other")).toContainText("1.00000000 DASH");
+    await expect(page.getByTestId("pay-external-available")).toContainText("USDC");
+    await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
+    const ctaBoxAfter = (await page.getByTestId("pay-continue-dex").boundingBox())!;
+    expect(Math.abs(ctaBoxAfter.x - ctaBoxBefore.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(ctaBoxAfter.y - ctaBoxBefore.y)).toBeLessThanOrEqual(1);
+    await shot(page, `pay-external-usdc-${theme}`);
+
+    // Switch to USD without losing precision
+    await page.getByTestId("pay-unit-fiat").click();
+    await expect(page.getByTestId("pay-unit-fiat")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("pay-amount")).toHaveValue("32.50");
+    await expect(page.getByTestId("pay-amount-other")).toContainText("1.00000000 DASH");
+    await expect(page.getByTestId("pay-amount-other")).toContainText("USDC");
+
+    // Continue in Dash DEX hands off 1 DASH to USDC on Arbitrum
+    await page.getByTestId("pay-continue-dex").click();
+    await expect(page.getByTestId("dex-sell-review")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-dest-shown")).toHaveText("0x60F5fbf16B71914B674fD28e68E3425b4C7Fb6FA");
+    await expect(page.getByTestId("dex-sell-summary-line")).toContainText("1 DASH");
+    await expect(page.getByTestId("dex-sell-summary-line")).toContainText("USDC");
+  });
 }
+
+test("Pay preserves payment URI amount after DEX catalog loads", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "dark", "&network=mainnet"));
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-recipient").locator("input").fill("bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4?amount=0.001");
+  await expect(page.getByTestId("pay-external-banner")).toBeVisible();
+  await expect(page.getByTestId("pay-unit-asset")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.001");
+  await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
+  await page.getByTestId("pay-continue-dex").click();
+  await expect(page.getByTestId("dex-sell-review")).toBeVisible();
+  await expect(page.getByTestId("dex-sell-requested-from-pay")).toHaveText("0.001 BTC");
+});
 
 for (const theme of THEMES) {
   test(`A swap whose order record fails to save says it was sent and offers no second payment (${theme})`, async ({ page }) => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detectExternalCrypto, validateDexAddress } from "./address";
+import { buildDepositUri } from "./uri";
 
 describe("detectExternalCrypto", () => {
   it("never matches Dash addresses, Dash URIs, or plain usernames", () => {
@@ -44,6 +45,14 @@ describe("detectExternalCrypto", () => {
       address: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
       externalAmount: "0.5",
     });
+
+    // Omitting chainId defaults to Ethereum mainnet; an explicit unsupported chainId (e.g. Sepolia 11155111) is rejected.
+    expect(
+      detectExternalCrypto("ethereum:0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045?value=500000000000000000"),
+    ).toMatchObject({ chain: "ETH", assetId: "ETH.ETH", externalAmount: "0.5" });
+    expect(
+      detectExternalCrypto("ethereum:0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045@11155111?value=500000000000000000"),
+    ).toBeNull();
   });
 
   it("hands off a known token request as that token, never as the native coin", () => {
@@ -99,7 +108,16 @@ describe("detectExternalCrypto", () => {
     expect(detectExternalCrypto("addr1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh")).toMatchObject({ chain: "ADA", assetId: "ADA.ADA" });
     expect(detectExternalCrypto("TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL")).toMatchObject({ chain: "TRON", assetId: "TRON.TRX" });
     expect(detectExternalCrypto("EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c")).toMatchObject({ chain: "TON", assetId: "TON.TON" });
-    expect(detectExternalCrypto("0x" + "ab".repeat(32))).toMatchObject({ chain: "SUI", assetId: "SUI.SUI" });
+    expect(
+      detectExternalCrypto("ton://transfer/EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c?amount=1500000000"),
+    ).toMatchObject({ chain: "TON", assetId: "TON.TON", externalAmount: "1.5" });
+    expect(
+      detectExternalCrypto("ton://transfer/EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c?amount=1500000000&text=exchange-memo"),
+    ).toBeNull();
+    const suiAddr = "0x" + "ab".repeat(32);
+    expect(detectExternalCrypto(suiAddr)).toMatchObject({ chain: "SUI", assetId: "SUI.SUI" });
+    const suiUri = buildDepositUri({ id: "SUI.SUI", chain: "SUI", decimals: 9 }, suiAddr, "1.2");
+    expect(detectExternalCrypto(suiUri)).toMatchObject({ chain: "SUI", assetId: "SUI.SUI", address: suiAddr, externalAmount: "1.2" });
     expect(detectExternalCrypto("thor1q2w3e4r5t6y7u8i9o0p1a2s3d4f5g6h7j8k9l0")).toMatchObject({ chain: "THOR", assetId: "THOR.RUNE" });
     expect(detectExternalCrypto("maya1q2w3e4r5t6y7u8i9o0p1a2s3d4f5g6h7j8k9l0")).toMatchObject({ chain: "MAYA", assetId: "MAYA.CACAO" });
     expect(detectExternalCrypto("alice.near")).toMatchObject({ chain: "NEAR", assetId: "NEAR.NEAR" });

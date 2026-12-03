@@ -114,6 +114,40 @@ describe("pending transfer labels", () => {
     expect(decorateActivityRow({ ...assetLock(lockTxid, "confirmed"), purpose: { kind: "shield" } }, errMap)).toEqual({ tag: "Shielded" });
     // A Core Unshield payout carries the Shielded tag.
     expect(decorateActivityRow({ ...assetLock("unshield1", "confirmed"), txType: "platformTransfer", amount: 99_999_810, label: "Unshield" }, errMap)).toEqual({ tag: "Shielded" });
+    // A Core receive matching a completed Buy swap carries the Swap title, asset icon, and Swap tag.
+    const buyOrder = {
+      id: "ord-swap",
+      direction: "buy" as const,
+      provider: "near" as const,
+      assetId: "USDC.ARB",
+      symbol: "USDC",
+      chain: "ARB",
+      fromAmount: "25",
+      expectedToAmount: "0.8145",
+      actualToAmount: "0.8145",
+      toAddress: "Xaddr",
+      refundAddress: "0xrefund",
+      depositAddress: "0xdep",
+      depositMemo: null,
+      dashTxid: "abc123",
+      outboundTxHash: null,
+      explorerUrl: null,
+      refundReason: null,
+      status: "completed" as const,
+      createdAt: 1000,
+      expiresAt: 2800,
+      updatedAt: 1010,
+    };
+    const receiveRow = { ...assetLock("ABC123", "confirmed"), txType: "recvWithAddress" as const, category: "received" as const, amount: 81_450_000 };
+    const swapMap = new Map([["abc123", buyOrder]]);
+    const decorated = decorateActivityRow(receiveRow, errMap, swapMap);
+    expect(decorated.title).toBe("Swapped 25 USDC → DASH");
+    expect(decorated.tag).toBe("Swap");
+    expect(decorated.leading).toBeDefined();
+    // Respects a custom user label while keeping the Swap icon and tag.
+    const labeled = decorateActivityRow({ ...receiveRow, label: "My swap" }, errMap, swapMap);
+    expect(labeled.title).toBeUndefined();
+    expect(labeled.tag).toBe("Swap");
   });
 
   it("titles SourceDetailSheet as Sent or Sending… while pending, and past-tense once done", () => {

@@ -2,7 +2,7 @@
 // facts (research 02 §4.6), the label editor, and Abandon / Resend where they apply (U-03 D15). With prices
 // (MP-01), what the payment was worth when first seen (its stamp, rates-engine §6) and its value now.
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, hasCode, isAppError } from "../api/backend";
 import type { NetworkKind } from "../api/generated/NetworkKind";
@@ -13,7 +13,7 @@ import type { TxDetails } from "../api/generated/TxDetails";
 import type { TxStatusInfo } from "../api/generated/TxStatusInfo";
 import type { WalletSummary } from "../api/generated/WalletSummary";
 import type { TxFiat } from "../api/generated/TxFiat";
-import { keys, useBackend, useTxDetail, useTxDetailExtras } from "../api/queries";
+import { keys, useBackend, useDexOrders, useTxDetail, useTxDetailExtras } from "../api/queries";
 import { useRestoredGate } from "../api/restoreGate";
 import { navigate, ui, useUi } from "../app/ui";
 import { AmountText, DashButton, Icon } from "../components/basics";
@@ -22,6 +22,8 @@ import { LoadingState } from "../components/history";
 import { Sheet } from "../components/sheet";
 import { CopyValue, DetailRow } from "../components/detail";
 import { findContact, subtitle } from "../contacts/model";
+import { AssetIcon } from "../dex/AssetIcon";
+import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid } from "../dex/link";
 import { droppedLine, invalidSourceDetail, recipientOf } from "../history/dropped";
 import { recordUnreadableText, unreadableWallet } from "../history/recordUnreadable";
 import { contactListQuery, useContactsOwner } from "../contacts/queries";
@@ -466,6 +468,9 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const backend = useBackend();
   const row = d.rows[0];
   const amount = d.rows.reduce((sum, r) => sum + r.amount, 0);
+  const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
+  const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
+  const dexOrder = dexOrders.get(normalizeDexTxid(d.txid));
   const icon = row ? txIcon(row.txType, d.status, amount) : "received";
   const headerIcon: UsedIcon = icon === "error" ? "txDetailError" : amount < 0 ? "txDetailSent" : "txDetailReceived";
   const date = rowDate(d);
@@ -478,7 +483,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const unit = display.name;
   // The DashPay contact of the record whose title and address the sheet shows (DP3-02 D24).
   const contact = contactName(row?.counterparty);
-  const what = row ? detailWhat({ ...row, amount }) : "Transaction";
+  const what = dexOrder ? dexOrderRowTitle(dexOrder) : row ? detailWhat({ ...row, amount }) : "Transaction";
   const who = row ? detailWho({ ...row, address: counterparty }) : null;
   const sub =
     contact && who === contact && row?.counterparty
@@ -494,7 +499,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   return (
     <>
       <div className="tx-detail-summary" data-testid="tx-detail-summary">
-        <Icon id={headerIcon} size={50} />
+        {dexOrder && !isProblem(d.status) ? <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={46} /> : <Icon id={headerIcon} size={50} />}
         {who && who !== what && (
           <p className="tx-detail-who" data-testid="tx-detail-who">
             <span className="tx-detail-who-name">{who}</span>
@@ -525,6 +530,27 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         <ExplorerButton txid={d.txid} kind={network.kind} />
       </div>
       <dl className="detail-list card-l1" data-testid="tx-detail-facts">
+        {dexOrder && (
+          <DetailRow label={t("dex.history.rowLabel")} testId="tx-detail-swap">
+            <span className="tx-detail-contact">
+              <AssetIcon symbol={dexOrder.symbol} chain={dexOrder.chain} size={24} />
+              <span className="tx-detail-contact-names">
+                <span className="tx-detail-contact-name">{dexOrderSummary(dexOrder)}</span>
+                <span className="contact-row-username">
+                  {dexOrder.provider === "near" ? t("dex.route.near") : t("dex.route.maya")} · {t(`dex.order.status.${dexOrder.status}`)}
+                </span>
+              </span>
+              <DashButton
+                variant="tintedBlue"
+                size="small"
+                data-testid="tx-detail-view-swap"
+                onClick={() => navigate("swap", { dexOrderId: dexOrder.id })}
+              >
+                {t("dex.history.viewSwap")}
+              </DashButton>
+            </span>
+          </DetailRow>
+        )}
         {contact && row?.counterparty && <ContactFact walletId={walletId} counterparty={row.counterparty} name={contact} sent={amount < 0} onView={onViewContact} />}
         {counterparty && (
           <DetailRow label={amount < 0 ? "To" : "Received with"}>
