@@ -39,7 +39,7 @@ echo "launched $exe (pid $pid)"
 n=0
 : >"$out/steps.tsv"
 shot() {
-  n=$((n + 1))
+  n=$(( $(cat "$out/.n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$out/.n"
   local f; f="$out/$(printf '%02d' "$n")-$1.png"
   caffeinate -u -t 1 >/dev/null 2>&1 || true
   local w; w=$("$bin/window-id" "$pid" 2>/dev/null || true)

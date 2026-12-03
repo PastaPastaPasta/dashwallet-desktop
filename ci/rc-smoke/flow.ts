@@ -115,7 +115,8 @@ async function main() {
   closeSync(log);
   const base = await driverReady(PORT);
   wd = new WebDriver(base, OUT);
-  const appArgs = ["--datadir", DATA, "--network", "testnet", "--window-size", "1280x800", "--theme", process.env.DW_SMOKE_THEME ?? "light"];
+  // As `--name=value` switches: Microsoft Edge WebDriver hands a WebView2 app its arguments only so.
+  const appArgs = [`--datadir=${DATA}`, "--network=testnet", "--window-size=1280x800", `--theme=${process.env.DW_SMOKE_THEME ?? "light"}`];
   await wd.start({ alwaysMatch: { "tauri:options": { application: APP, args: appArgs } } });
   console.log(`session ${wd.session}: ${APP} ${appArgs.join(" ")}`);
 

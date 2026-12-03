@@ -55,17 +55,23 @@ func poll<T>(_ seconds: Double, _ probe: () -> T?) -> T? {
 
 let pressable: Set<String> = ["AXButton", "AXCheckBox", "AXRadioButton", "AXLink", "AXMenuItem", "AXPopUpButton", "AXTab", "AXDisclosureTriangle"]
 
-func typeText(_ pid: pid_t, _ text: String) {
+func post(_ pid: pid_t, _ code: CGKeyCode, _ flags: CGEventFlags = [], unicode: UInt16? = nil) {
     let src = CGEventSource(stateID: .hidSystemState)
-    for ch in text.utf16 {
-        var c = ch
-        for down in [true, false] {
-            guard let ev = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: down) else { continue }
-            ev.keyboardSetUnicodeString(stringLength: 1, unicodeString: &c)
-            ev.postToPid(pid)
-            usleep(8_000)
-        }
+    for down in [true, false] {
+        guard let ev = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down) else { continue }
+        ev.flags = flags
+        if var c = unicode { ev.keyboardSetUnicodeString(stringLength: 1, unicodeString: &c) }
+        ev.postToPid(pid)
+        usleep(12_000)
     }
+}
+func typeText(_ pid: pid_t, _ text: String) {
+    for ch in text.utf16 { post(pid, 0, unicode: ch) }
+}
+/// Select all and delete in the focused field.
+func clearField(_ pid: pid_t) {
+    post(pid, 0, .maskCommand)
+    post(pid, 51)
 }
 
 func findField(_ pid: pid_t, _ spec: String) -> AXUIElement? {
@@ -122,20 +128,29 @@ case "set":
     AXUIElementSetAttributeValue(f, kAXFocusedAttribute as CFString, kCFBooleanTrue)
     usleep(200_000)
     let secure = subrole(f) == "AXSecureTextField"
-    let setErr = AXUIElementSetAttributeValue(f, kAXValueAttribute as CFString, a[4] as CFString)
-    usleep(300_000)
-    let got = str(f, kAXValueAttribute)
-    // A secure field may read back empty: then a successful set is taken as done.
-    if setErr != .success || !(got.count == a[4].count || (secure && got.isEmpty)) {
-        // Type it instead: clear, then each character.
+    // Key events, as a user types: the page's own input handlers see them. A secure field reads
+    // back as bullets of the same length.
+    let want = a[4].count
+    var how = "typed"
+    for attempt in 0..<3 {
         AXUIElementSetAttributeValue(f, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-        AXUIElementSetAttributeValue(f, kAXValueAttribute as CFString, "" as CFString)
-        typeText(pid, a[4])
-        usleep(300_000)
+        usleep(200_000)
+        clearField(pid)
+        if attempt < 2 {
+            typeText(pid, a[4])
+        } else {
+            // Last resort: set the value, then one key and its deletion so the page sees an input event.
+            how = "set+key"
+            AXUIElementSetAttributeValue(f, kAXValueAttribute as CFString, a[4] as CFString)
+            typeText(pid, " ")
+            post(pid, 51)
+        }
+        usleep(400_000)
+        if str(f, kAXValueAttribute).count == want { break }
     }
     let held = str(f, kAXValueAttribute)
-    print("set \(a[3]) (\(secure ? "secure" : role(f))): set=\(setErr.rawValue) length \(held.count)/\(a[4].count)")
-    if !secure && held.count != a[4].count { die("\(a[3]) holds \(held.count) characters, not \(a[4].count)") }
+    print("set \(a[3]) (\(secure ? "secure" : role(f))): \(how), length \(held.count)/\(want)")
+    if held.count != want { die("\(a[3]) holds \(held.count) characters, not \(want)") }
 case "texts":
     let r = re(a[3])
     for e in all(pid) where role(e) == "AXStaticText" {
