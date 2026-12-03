@@ -1221,9 +1221,11 @@ fn an_error_after_the_signature_is_checking_whatever_the_kind_says() {
 }
 
 /// BL-921: how a verified read of `SpentAssetLockTransactions` is read.
-/// No element is unspent, an empty item or an `AssetLockValue` with nothing
-/// left consumed, any other `AssetLockValue` partly used with its remaining
-/// credits (#402); nothing back, the key missing from the answer, an item
+/// An empty verified map (what `Drive::verify_elements_v0` returns when a
+/// single queried key is proved absent) or an explicit `None` element is
+/// unspent; an empty item or an `AssetLockValue` with nothing left is
+/// consumed; any other `AssetLockValue` is partly used with its remaining
+/// credits (#402); `None`, a non-empty map missing the queried key, an item
 /// that is not an `AssetLockValue`, or an element of another sort is no
 /// answer.
 #[test]
@@ -1244,7 +1246,7 @@ fn a_spent_read_follows_drives_asset_lock_tree() {
     assert_eq!(read_spent(None, &key), SpentRead::Unread);
     assert_eq!(
         read_spent(Some(&Elements::default()), &key),
-        SpentRead::Unread
+        SpentRead::Unspent
     );
     assert_eq!(read_spent(Some(&answer(None)), &key), SpentRead::Unspent);
     let used = answer(Some(Element::new_item(Vec::new())));
@@ -1357,4 +1359,10 @@ async fn a_spent_read_that_fails_hangs_or_has_no_proof_is_unread() {
     })
     .await;
     assert_eq!(used, SpentRead::Consumed);
+
+    let absent = read_fetched(true, at, &key, limit, || async {
+        Ok::<_, String>(Elements::default())
+    })
+    .await;
+    assert_eq!(absent, SpentRead::Unspent);
 }
