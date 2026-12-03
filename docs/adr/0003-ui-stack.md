@@ -228,6 +228,8 @@ same file.
    - It also sets it when the NVIDIA proprietary driver is present (`/proc/driver/nvidia/version`,
      `/sys/module/nvidia`, `/sys/bus/pci/drivers/nvidia` or a `/dev/nvidia<N>` device): the DMA-BUF
      renderer crashes there with "Could not create GBM EGL display" (#1341).
+   - It always sets it in the AppImage (`APPIMAGE` set): the bundled WebKitGTK would otherwise share
+     DMA-BUF buffers with the host's own GBM, Mesa and kernel driver, of any age (#1638).
    - A value the user set, `0` included, is kept.
    - Other machines with a GPU keep the default.
 5. **U3c at 1000×620**, not the configured 1280×820, for the reason given under U3c.

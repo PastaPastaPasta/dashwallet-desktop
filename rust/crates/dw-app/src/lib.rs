@@ -110,7 +110,7 @@ fn exit_on_signal<R: Runtime>(app: tauri::AppHandle<R>) {
 }
 
 /// WebKitGTK's DMA-BUF renderer is turned off (`WEBKIT_DISABLE_DMABUF_RENDERER=1`)
-/// in two cases, unless the user set the variable (any value, "0" included):
+/// in three cases, unless the user set the variable (any value, "0" included):
 ///
 /// - Without a DRM render node (a VM, a CI runner, remote X) it falls back to
 ///   software buffers that cost about a second before the first paint; the
@@ -121,6 +121,10 @@ fn exit_on_signal<R: Runtime>(app: tauri::AppHandle<R>) {
 ///   create GBM EGL display", so the window never draws. A hybrid laptop whose
 ///   display runs on the integrated GPU loses DMA-BUF too: slower, not broken.
 ///   Flatpak hides `/sys/module`; the other probes are visible there.
+/// - In the AppImage (`APPIMAGE` is set). It bundles Ubuntu 24.04's WebKitGTK,
+///   whose DMA-BUF buffers go through the host's own GBM, Mesa and kernel
+///   driver, of any age: a pairing no one tested (#1638). The .deb and the
+///   Flatpak use a WebKitGTK built for the graphics stack they run on.
 ///
 /// Other machines with a GPU keep the default.
 ///
@@ -151,7 +155,13 @@ pub unsafe fn webkit_renderer_defaults() {
                 })
             })
     };
-    if disable_dmabuf_renderer(std::env::var_os(VAR), has_render_node, has_nvidia) {
+    let in_appimage = std::env::var_os("APPIMAGE").is_some();
+    if disable_dmabuf_renderer(
+        std::env::var_os(VAR),
+        in_appimage,
+        has_render_node,
+        has_nvidia,
+    ) {
         // SAFETY: the caller guarantees that no other thread exists.
         unsafe { std::env::set_var(VAR, "1") };
     }
@@ -160,10 +170,11 @@ pub unsafe fn webkit_renderer_defaults() {
 #[cfg(any(target_os = "linux", test))]
 fn disable_dmabuf_renderer(
     user_value: Option<std::ffi::OsString>,
+    in_appimage: bool,
     has_render_node: impl FnOnce() -> bool,
     has_nvidia: impl FnOnce() -> bool,
 ) -> bool {
-    user_value.is_none() && (!has_render_node() || has_nvidia())
+    user_value.is_none() && (in_appimage || !has_render_node() || has_nvidia())
 }
 
 /// Milliseconds from the process's creation to now, from `/proc/self/stat`'s
@@ -516,6 +527,8 @@ fn app_builder<R: Runtime>(
                     window.center()?;
                 }
                 window.show()?;
+                #[cfg(all(target_os = "linux", not(test)))]
+                shell::webview_health::install(&window);
             }
             startup_phase(started, "window-ready");
             app.manage(state);
@@ -554,21 +567,32 @@ mod tests {
 
     #[test]
     fn dmabuf_renderer_is_off_without_a_render_node_or_with_nvidia() {
-        let probe = |v: bool| move || v;
-        assert!(disable_dmabuf_renderer(None, probe(false), probe(false)));
-        assert!(disable_dmabuf_renderer(None, probe(true), probe(true)));
-        assert!(!disable_dmabuf_renderer(None, probe(true), probe(false)));
+        let off = |node: bool, nvidia: bool| {
+            disable_dmabuf_renderer(None, false, move || node, move || nvidia)
+        };
+        assert!(off(false, false));
+        assert!(off(true, true));
+        assert!(!off(true, false));
+    }
+
+    #[test]
+    fn dmabuf_renderer_is_off_in_the_appimage_even_with_a_gpu() {
+        let unprobed = || -> bool { panic!("probed although the AppImage decides") };
+        assert!(disable_dmabuf_renderer(None, true, unprobed, unprobed));
     }
 
     #[test]
     fn a_user_set_dmabuf_value_wins() {
         let unprobed = || -> bool { panic!("probed although the user set the variable") };
         for value in ["0", "1", ""] {
-            assert!(!disable_dmabuf_renderer(
-                Some(value.into()),
-                unprobed,
-                unprobed
-            ));
+            for in_appimage in [false, true] {
+                assert!(!disable_dmabuf_renderer(
+                    Some(value.into()),
+                    in_appimage,
+                    unprobed,
+                    unprobed
+                ));
+            }
         }
     }
 

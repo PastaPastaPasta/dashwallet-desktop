@@ -20,6 +20,7 @@ pub mod quit;
 pub mod sleep;
 #[cfg(desktop)]
 pub mod tray;
+pub mod webview_health;
 
 use std::io::Write as _;
 use std::path::PathBuf;
