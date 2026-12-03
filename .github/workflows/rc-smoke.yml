@@ -5,8 +5,7 @@
 # throwaway testnet phrase of testnet-restore.json, a receive address, Swap, Shielded, and Pay up to
 # the review sheet (cancelled there; nothing is broadcast).
 #   macOS:   ci/rc-smoke/macos-flow.sh drives the app through the Accessibility API (ax.swift).
-#   Windows: ci/rc-smoke/flow.ts starts it with WebView2's DevTools port and drives it over
-#            WebDriver (msedgedriver attached via debuggerAddress).
+#   Windows: ci/rc-smoke/windows-flow.ps1 drives it through UI Automation.
 # Screenshots, the app log and a step summary land in the artifact rc-smoke-<os>.
 #
 #   gh workflow run rc-smoke.yml --ref ci/rc-smoke -f tag=v1.0.0-rc.8 -f sha=<commit>
@@ -128,55 +127,22 @@ jobs:
           $data = Join-Path $env:RUNNER_TEMP 'dw-launch-data'
           ci/github/windows-launch-screenshot.ps1 -Name 00-launch-installed -OutDir $env:OUT -Seconds 30 `
             -Exe $env:INSTALLED_EXE -ArgumentList @('--datadir', $data, '--network', 'testnet', '--window-size', '1280x800')
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: ${{ matrix.os == 'windows' }}
-        with:
-          node-version: 24
-      - name: An msedgedriver matching the WebView2 runtime
-        if: ${{ matrix.os == 'windows' }}
-        shell: pwsh
-        run: |
-          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
-          $v = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
-          Write-Host "WebView2 runtime $v"
-          $dir = Join-Path $env:RUNNER_TEMP 'edgedriver'
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          $driver = $null
-          foreach ($url in @("https://msedgedriver.microsoft.com/$v/edgedriver_win64.zip", "https://msedgedriver.azureedge.net/$v/edgedriver_win64.zip")) {
-            if (-not $v) { break }
-            try {
-              Invoke-WebRequest -Uri $url -OutFile "$dir\d.zip"
-              Expand-Archive "$dir\d.zip" -DestinationPath $dir -Force
-              $driver = "$dir\msedgedriver.exe"; break
-            } catch { Write-Host "no driver at ${url}: $_" }
-          }
-          if (-not $driver) { $driver = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'; Write-Host "::warning::using the image's EdgeDriver" }
-          & $driver --version
-          "NATIVE_DRIVER=$driver" | Out-File -FilePath $env:GITHUB_ENV -Append
-      # The launch check above ended the app by force; its WebView2 browser processes can outlive it
-      # and keep the profile, so a new app would join them without the DevTools port. End them, and
-      # also set the port through WebView2's AdditionalBrowserArguments policy for this exe only.
-      - name: End leftover WebView2 processes; DevTools port for the flow
+      # The launch check above ended the app by force; its WebView2 processes can outlive it and
+      # keep the profile busy for a while.
+      - name: End leftover app and WebView2 processes
         if: ${{ matrix.os == 'windows' }}
         shell: pwsh
         run: |
           Get-Process dashpay-desktop, msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, StartTime
           Stop-Process -Name dashpay-desktop, msedgewebview2 -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 10
-          Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id, ProcessName
-          $key = 'HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
-          New-Item -Path $key -Force | Out-Null
-          Set-ItemProperty -Path $key -Name 'dashpay-desktop.exe' -Value '--remote-debugging-port=9333'
-          Get-ItemProperty -Path $key
-      - name: Testnet flow on the installed app (WebDriver)
+      # The release build opens no WebView2 DevTools port (WebDriver cannot attach), so the flow uses
+      # UI Automation, which WebView2 exposes for the page.
+      - name: Testnet flow on the installed app (UI Automation)
         if: ${{ matrix.os == 'windows' }}
         timeout-minutes: 40
-        env:
-          DWCLI: unused
-          DW_LOG: info
-        run: |
-          DW_APP="$INSTALLED_EXE" DW_SMOKE_OUT="$OUT/flow" DW_NATIVE_DRIVER="$NATIVE_DRIVER" DW_ATTACH_PORT=9333 \
-            node ci/rc-smoke/flow.ts
+        shell: powershell
+        run: ci/rc-smoke/windows-flow.ps1 -Exe $env:INSTALLED_EXE -Out (Join-Path $env:OUT 'flow')
       - name: Desktop screenshot after the flow
         if: ${{ always() && matrix.os == 'windows' }}
         shell: pwsh

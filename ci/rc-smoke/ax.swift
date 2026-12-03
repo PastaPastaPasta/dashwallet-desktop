@@ -28,6 +28,11 @@ func label(_ e: AXUIElement) -> String {
     [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXHelpAttribute, kAXPlaceholderValueAttribute]
         .map { str(e, $0) }.filter { !$0.isEmpty }.joined(separator: " | ")
 }
+/// Whether any one of the element's texts matches, or all of them joined.
+func hit(_ r: NSRegularExpression, _ e: AXUIElement) -> Bool {
+    let parts = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXHelpAttribute, kAXPlaceholderValueAttribute].map { str(e, $0) }
+    return parts.contains { !$0.isEmpty && matches(r, $0) } || matches(r, label(e))
+}
 func enabled(_ e: AXUIElement) -> Bool { (attr(e, kAXEnabledAttribute) as? Bool) ?? true }
 
 func walk(_ e: AXUIElement, depth: Int = 0, _ visit: (AXUIElement, Int) -> Void) {
@@ -109,12 +114,12 @@ case "dump":
     print("\(lines.count) elements")
 case "wait":
     let r = re(a[3]), secs = a.count > 4 ? Double(a[4])! : 60
-    guard let hit = poll(secs, { all(pid).first { matches(r, label($0)) } }) else { die("timed out waiting for /\(a[3])/") }
-    print(label(hit))
+    guard let found = poll(secs, { all(pid).first { hit(r, $0) } }) else { die("timed out waiting for /\(a[3])/") }
+    print(label(found))
 case "press":
     let r = re(a[3]), secs = a.count > 4 ? Double(a[4])! : 60, want = a.count > 5 ? a[5] : nil
     let hit = poll(secs) { () -> AXUIElement? in
-        let els = all(pid).filter { matches(r, label($0)) }
+        let els = all(pid).filter { hit(r, $0) }
         let ranked = els.filter { want == nil ? pressable.contains(role($0)) : role($0) == want } + (want == nil ? els.filter { !pressable.contains(role($0)) } : [])
         return ranked.first { enabled($0) }
     }
@@ -160,8 +165,7 @@ case "texts":
 case "buttons":
     let r = re(a[3])
     for e in all(pid) where pressable.contains(role(e)) {
-        let l = label(e)
-        if matches(r, l) { print(l) }
+        if hit(r, e) { print(label(e)) }
     }
 default:
     die("unknown command \(a[1])")
