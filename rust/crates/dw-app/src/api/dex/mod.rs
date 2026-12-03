@@ -512,6 +512,7 @@ fn amount_matches_expected(got: u64, expected: u64) -> bool {
 
 const COMPLETED_BACKFILL_WINDOW_SECS: u64 = 7_200;
 const COMPLETED_BACKFILL_MAX_AGE_SECS: u64 = 86_400;
+const WALLET_MATCH_HEURISTIC_MAX_SECS: u64 = 86_400;
 
 fn needs_buy_reconcile(order: &DexOrder, now: u64) -> bool {
     if is_active_buy(order) {
@@ -626,6 +627,7 @@ fn reconcile_buy_orders(orders: &mut [DexOrder], received: &[TxRecord], now: u64
             .or_else(|| {
                 settled.iter().copied().find(|r| {
                     r.txid.eq_ignore_ascii_case(&norm_hash)
+                        && r.address.as_deref().is_none_or(|a| a == to_addr)
                         && !claimed.contains(&r.txid.to_ascii_lowercase())
                 })
             });
@@ -653,10 +655,14 @@ fn reconcile_buy_orders(orders: &mut [DexOrder], received: &[TxRecord], now: u64
         };
         let to_addr = orders[i].to_address.as_str();
         let created_at = orders[i].created_at;
-        let awaiting_deadline = (orders[i].status == DexOrderStatus::AwaitingDeposit)
-            .then_some(orders[i].expires_at)
-            .flatten()
-            .map(|d| d.saturating_add(WALLET_MATCH_EXPIRY_GRACE_SECS));
+        let match_deadline = if orders[i].status == DexOrderStatus::AwaitingDeposit {
+            orders[i]
+                .expires_at
+                .map(|d| d.saturating_add(WALLET_MATCH_EXPIRY_GRACE_SECS))
+                .unwrap_or_else(|| created_at.saturating_add(WALLET_MATCH_HEURISTIC_MAX_SECS))
+        } else {
+            created_at.saturating_add(WALLET_MATCH_HEURISTIC_MAX_SECS)
+        };
         let matched = settled
             .iter()
             .copied()
@@ -665,7 +671,7 @@ fn reconcile_buy_orders(orders: &mut [DexOrder], received: &[TxRecord], now: u64
                     && r.address.as_deref() == Some(to_addr)
                     && r.timestamp.is_some_and(|ts| {
                         ts.saturating_add(WALLET_MATCH_SKEW_SECS) >= created_at
-                            && awaiting_deadline.is_none_or(|end| ts <= end)
+                            && ts <= match_deadline
                     })
                     && amount_matches_expected(r.amount as u64, exp)
             })
@@ -1665,5 +1671,55 @@ mod tests {
         assert_eq!(changed, vec![0, 1]);
         assert_eq!(orders[0].dash_txid.as_deref(), Some("aabbcc"));
         assert_eq!(orders[1].dash_txid.as_deref(), Some("hist-tx-1"));
+    }
+
+    #[test]
+    fn pass_one_does_not_attribute_batched_output_for_different_address() {
+        let mut order = buy_order(
+            "ord-batch-miss",
+            DexOrderStatus::Swapping,
+            10_000,
+            "0.58540811",
+        );
+        order.outbound_tx_hash = Some("batched-tx".into());
+        let mut orders = vec![order];
+
+        let other_out = receive_record(
+            "batched-tx",
+            "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T",
+            12_345_678,
+            Some(10_020),
+            true,
+            0,
+        );
+        let changed = reconcile_buy_orders(&mut orders, &[other_out], 10_025);
+        assert!(changed.is_empty());
+        assert_eq!(orders[0].status, DexOrderStatus::Swapping);
+        assert_eq!(orders[0].actual_to_amount, None);
+    }
+
+    #[test]
+    fn stale_swapping_buy_order_does_not_claim_receive_after_heuristic_window() {
+        let mut orders = vec![buy_order(
+            "ord-stale",
+            DexOrderStatus::Swapping,
+            10_000,
+            "0.58540811",
+        )];
+        let late_tx = receive_record(
+            "late-unrelated",
+            BUY_ADDR,
+            58_540_811,
+            Some(10_000 + WALLET_MATCH_HEURISTIC_MAX_SECS + 60),
+            true,
+            1,
+        );
+        let changed = reconcile_buy_orders(
+            &mut orders,
+            &[late_tx],
+            10_000 + WALLET_MATCH_HEURISTIC_MAX_SECS + 120,
+        );
+        assert!(changed.is_empty());
+        assert_eq!(orders[0].status, DexOrderStatus::Swapping);
     }
 }

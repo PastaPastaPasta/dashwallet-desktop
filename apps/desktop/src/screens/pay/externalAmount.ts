@@ -125,15 +125,41 @@ export type ConvertedDuffs =
   | { kind: "tooSmall" }
   | { kind: "tooLarge" };
 
-export function assetAmountToDuffs(amount: number, assetPriceUsd: number, dashPriceUsd: number): ConvertedDuffs {
-  if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(assetPriceUsd) || assetPriceUsd <= 0 || !Number.isFinite(dashPriceUsd) || dashPriceUsd <= 0) {
-    return { kind: "tooSmall" };
+function toScaledDecimal(value: string | number): { mantissa: bigint; scale: number } | null {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value <= 0) return null;
   }
-  const raw = ((amount * assetPriceUsd) / dashPriceUsd) * 100_000_000;
-  if (!Number.isFinite(raw) || raw > Number.MAX_SAFE_INTEGER) return { kind: "tooLarge" };
-  const duffs = Math.round(raw);
-  if (duffs < 1) return { kind: "tooSmall" };
-  return { kind: "ok", duffs };
+  const raw = (typeof value === "number" ? String(value) : value).trim();
+  const m = /^([0-9]*)(?:\.([0-9]*))?(?:[eE]([+-]?[0-9]+))?$/.exec(raw);
+  if (!m) return null;
+  const whole = m[1] ?? "";
+  const frac = m[2] ?? "";
+  if (whole === "" && frac === "") return null;
+  const exp = m[3] ? Number.parseInt(m[3], 10) : 0;
+  if (!Number.isSafeInteger(exp) || Math.abs(exp) > 100) return null;
+  const digits = `${whole}${frac}`.replace(/^0+/, "");
+  if (digits === "") return null;
+  const netScale = frac.length - exp;
+  if (netScale >= 0) {
+    return { mantissa: BigInt(digits), scale: netScale };
+  }
+  return { mantissa: BigInt(digits) * 10n ** BigInt(-netScale), scale: 0 };
+}
+
+export function assetAmountToDuffs(amount: string | number, assetPriceUsd: number, dashPriceUsd: number): ConvertedDuffs {
+  const a = toScaledDecimal(amount);
+  const pAsset = toScaledDecimal(assetPriceUsd);
+  const pDash = toScaledDecimal(dashPriceUsd);
+  if (!a || !pAsset || !pDash) return { kind: "tooSmall" };
+  let num = a.mantissa * pAsset.mantissa * DUFFS_PER_DASH;
+  let den = pDash.mantissa;
+  const scaleDiff = a.scale + pAsset.scale - pDash.scale;
+  if (scaleDiff > 0) den *= 10n ** BigInt(scaleDiff);
+  else if (scaleDiff < 0) num *= 10n ** BigInt(-scaleDiff);
+  const rounded = (num + den / 2n) / den;
+  if (rounded < 1n) return { kind: "tooSmall" };
+  if (rounded > BigInt(Number.MAX_SAFE_INTEGER)) return { kind: "tooLarge" };
+  return { kind: "ok", duffs: Number(rounded) };
 }
 
 export function fiatAmountToDuffs(text: string, price: string, currency: string): { kind: "empty" } | { kind: "invalid" } | { kind: "zero" } | { kind: "tooSmall" } | { kind: "tooLarge" } | { kind: "ok"; duffs: number } {

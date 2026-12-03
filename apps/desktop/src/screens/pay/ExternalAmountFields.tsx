@@ -89,7 +89,9 @@ export function useExternalPayAmount({
   const fiatReady = pricing.fiatPrice !== null;
   const assetReady = isMainnet && pricing.dashPriceUsd !== null && pricing.assetPriceUsd !== null;
 
+  const assetKey = asset?.id ?? assetSymbol;
   const [prevKey, setPrevKey] = useState<string | null>(externalKey);
+  const [prevAssetKey, setPrevAssetKey] = useState<string>(assetKey);
   const [unit, setUnit] = useState<ExternalUnit>(() => (initialExternalAmount ? "asset" : "dash"));
   const [text, setText] = useState<string>(() => initialExternalAmount ?? carryDashText);
   const [pinned, setPinned] = useState<{ duffs: number; mode: "round" | "floor" } | null>(null);
@@ -101,6 +103,7 @@ export function useExternalPayAmount({
 
   if (prevKey !== externalKey) {
     setPrevKey(externalKey);
+    setPrevAssetKey(assetKey);
     if (externalKey === null) {
       setUnit("dash");
       setText("");
@@ -115,6 +118,12 @@ export function useExternalPayAmount({
       setUnit("dash");
       setText(carryDashText);
       setPinned(null);
+      setMaxError(null);
+    }
+  } else if (prevAssetKey !== assetKey) {
+    setPrevAssetKey(assetKey);
+    if (unit === "asset" && pinned === null) {
+      setText("");
       setMaxError(null);
     }
   }
@@ -175,7 +184,7 @@ export function useExternalPayAmount({
       if (pricing.dashPriceUsd === null || pricing.assetPriceUsd === null) {
         waitingForPrice = catalogPending && isMainnet;
       } else {
-        const converted = assetAmountToDuffs(parsed.value, pricing.assetPriceUsd, pricing.dashPriceUsd);
+        const converted = assetAmountToDuffs(parsed.normalized, pricing.assetPriceUsd, pricing.dashPriceUsd);
         if (converted.kind === "ok") duffs = converted.duffs;
         else if (converted.kind === "tooSmall") error = t("pay.external.amountTooSmall");
         else error = ENTRY_TEXT.tooLarge;

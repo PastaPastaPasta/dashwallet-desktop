@@ -165,5 +165,7 @@ describe("externalAmount", () => {
     expect(parseDisplayUnitAmount("5.5", "duffs")).toEqual({ kind: "invalid" });
     expect(parseDisplayUnitAmount("0", "dash")).toEqual({ kind: "zero" });
     expect(parseDisplayUnitAmount("", "dash")).toEqual({ kind: "empty" });
+    expect(assetAmountToDuffs("0.3", 1, 30)).toEqual({ kind: "ok", duffs: 1_000_000 });
+    expect(assetAmountToDuffs("1.005", 1, 10)).toEqual({ kind: "ok", duffs: 10_050_000 });
   });
 });

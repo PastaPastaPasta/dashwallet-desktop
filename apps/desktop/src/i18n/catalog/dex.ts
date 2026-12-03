@@ -72,6 +72,8 @@ export const dex = {
     completedTitle: "Swap complete",
     completedSubtitle: "Delivered {amount} {symbol} to your {chain} address.",
     delivered: "Delivered",
+    requestedFromPay: "Requested in Pay",
+    requestedShortfall: "Quoted delivery is below the {requested} {symbol} entered in Pay because of swap fees and slippage. Adjust the DASH amount if the recipient requires the exact amount.",
   },
   buy: {
     title: "Buy Dash",
