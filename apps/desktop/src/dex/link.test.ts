@@ -75,9 +75,13 @@ describe("dex history linking", () => {
     expect(
       resolveCatalogAsset([bridged], "ARB.USDC-0XFF970A61A04B1CA14834A43F5DE4533EBDDB5CC8", { chain: "ARB", symbol: "USDC" })?.id,
     ).toBe(bridged.id);
-    // Unique contract-less catalog entry (e.g. fixture or native) resolves cleanly.
+    // Never fall back to a contract-less entry when the target specifies a smart-contract suffix.
     expect(
-      resolveCatalogAsset([base], "ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831", { chain: "ARB", symbol: "USDC" })?.id,
+      resolveCatalogAsset([base], "ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831", { chain: "ARB", symbol: "USDC" }),
+    ).toBeNull();
+    // Unique contract-less catalog entry resolves only when the target itself has no contract suffix.
+    expect(
+      resolveCatalogAsset([base], "ARB.USDC_ALIAS", { chain: "ARB", symbol: "USDC" })?.id,
     ).toBe("ARB.USDC");
     // Ambiguous matches return null.
     expect(resolveCatalogAsset([base, bridged], "ARB.USDC", { chain: "ARB", symbol: "USDC" })?.id).toBe("ARB.USDC");

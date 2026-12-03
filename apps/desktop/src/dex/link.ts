@@ -10,15 +10,14 @@ export function resolveCatalogAsset(
   const upper = targetId.toUpperCase();
   const exact = assets.find((a) => a.id.toUpperCase() === upper);
   if (exact) return exact;
-  if (fallback?.chain && fallback?.symbol) {
+  if (fallback?.chain && fallback?.symbol && !upper.includes("-")) {
     const chain = fallback.chain.toUpperCase();
     const symbol = fallback.symbol.toUpperCase();
-    const targetHasContract = upper.includes("-");
     const matches = assets.filter(
       (a) =>
         a.chain.toUpperCase() === chain
         && a.symbol.toUpperCase() === symbol
-        && (!targetHasContract || !a.id.includes("-")),
+        && !a.id.includes("-"),
     );
     if (matches.length === 1) return matches[0];
   }

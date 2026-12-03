@@ -239,9 +239,10 @@ export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
         }
         const recipient = addr;
         if (!/^0x[0-9a-fA-F]{40}$/.test(recipient)) return null;
-        const evm = (chainId && EVM_CHAIN_BY_ID[chainId]) || null;
         const val = amount ?? weiToDecimal(params.get("value"));
-        if (evm) {
+        if (chainId !== undefined) {
+          const evm = EVM_CHAIN_BY_ID[chainId];
+          if (!evm) return null;
           return makeMatch(evm.chain, evm.chainName, evm.symbol, evm.assetId, recipient, val, true);
         }
         return makeMatch("ETH", "Ethereum / EVM", "ETH", "ETH.ETH", recipient, val, true);
@@ -289,12 +290,16 @@ export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
       }
       case "ton": {
         const addr = body.replace(/^transfer\//i, "");
-        const m = matchBareAddress(addr, amount ?? weiToDecimal(params.get("amount"), 9));
+        const rawAmt = params.get("amount")?.trim() ?? null;
+        const tonAmount = rawAmt && /^\d+$/.test(rawAmt) ? weiToDecimal(rawAmt, 9) : amount;
+        const m = matchBareAddress(addr, tonAmount);
         return m && m.chain === "TON" ? m : null;
       }
       case "sui": {
         const receiver = params.get("receiver")?.trim() || body;
-        const m = matchBareAddress(receiver, amount ?? weiToDecimal(params.get("amount"), 9));
+        const rawAmt = params.get("amount")?.trim() ?? null;
+        const suiAmount = rawAmt && /^\d+$/.test(rawAmt) ? weiToDecimal(rawAmt, 9) : amount;
+        const m = matchBareAddress(receiver, suiAmount);
         return m && m.chain === "SUI" ? m : null;
       }
       case "near": {

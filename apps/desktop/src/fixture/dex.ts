@@ -3,7 +3,7 @@ import type { AppError } from "../api/generated/AppError";
 import type { DexAsset } from "../api/generated/DexAsset";
 import type { DexCatalog } from "../api/generated/DexCatalog";
 import type { DexOrder } from "../api/generated/DexOrder";
-import { validateDexAddress } from "../dex/address";
+import { EVM_CHOICES, validateDexAddress } from "../dex/address";
 import type { Handlers } from "./handlers";
 import type { World } from "./scenarios";
 
@@ -12,6 +12,8 @@ const fail = (message: string): AppError => ({ code: "invalid_argument", message
 const DASH_PRICE_USD = 32.5;
 const NEAR_DASH_DEPOSIT = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
 const MAYA_DASH_VAULT = "Xj1x4W7mX7a9f3vG2h5k8n2p4q6r8s1t2u";
+const evmChoiceId = (chain: string, symbol: string) =>
+  EVM_CHOICES.find((c) => c.chain === chain && c.symbol === symbol)!.assetId;
 
 const FIXTURE_ASSETS: DexAsset[] = [
   {
@@ -45,7 +47,7 @@ const FIXTURE_ASSETS: DexAsset[] = [
     exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
   },
   {
-    id: "ETH.USDC",
+    id: evmChoiceId("ETH", "USDC"),
     symbol: "USDC",
     name: "Fixture USDC on ETH",
     chain: "ETH",
@@ -60,7 +62,7 @@ const FIXTURE_ASSETS: DexAsset[] = [
     exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
   },
   {
-    id: "ARB.USDC",
+    id: evmChoiceId("ARB", "USDC"),
     symbol: "USDC",
     name: "Fixture USDC on ARB",
     chain: "ARB",
@@ -68,7 +70,7 @@ const FIXTURE_ASSETS: DexAsset[] = [
     decimals: 6,
     priceUsd: 1,
     nearAssetId: "nep141:arb-fixture-usdc.omft.near",
-    mayaAssetId: "ARB.USDC",
+    mayaAssetId: evmChoiceId("ARB", "USDC"),
     supportsBuy: true,
     supportsSell: true,
     halted: false,

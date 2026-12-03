@@ -94,6 +94,7 @@ export function useExternalPayAmount({
   const assetKey = assetId || assetSymbol;
   const [prevKey, setPrevKey] = useState<string | null>(externalKey);
   const [prevAssetKey, setPrevAssetKey] = useState<string>(assetKey);
+  const [prevFiatCurrency, setPrevFiatCurrency] = useState<string>(pricing.fiatCurrency);
   const [unit, setUnit] = useState<ExternalUnit>(() => (initialExternalAmount ? "asset" : "dash"));
   const [text, setText] = useState<string>(() => initialExternalAmount ?? carryDashText);
   const [pinned, setPinned] = useState<{ duffs: number; mode: "round" | "floor" } | null>(null);
@@ -106,6 +107,7 @@ export function useExternalPayAmount({
   if (prevKey !== externalKey) {
     setPrevKey(externalKey);
     setPrevAssetKey(assetKey);
+    setPrevFiatCurrency(pricing.fiatCurrency);
     if (externalKey === null) {
       setUnit("dash");
       setText("");
@@ -125,6 +127,12 @@ export function useExternalPayAmount({
   } else if (prevAssetKey !== assetKey) {
     setPrevAssetKey(assetKey);
     if (unit === "asset" && pinned === null) {
+      setText("");
+      setMaxError(null);
+    }
+  } else if (prevFiatCurrency !== pricing.fiatCurrency) {
+    setPrevFiatCurrency(pricing.fiatCurrency);
+    if (unit === "fiat" && pinned === null) {
       setText("");
       setMaxError(null);
     }

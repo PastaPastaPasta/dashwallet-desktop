@@ -1011,7 +1011,9 @@ function SellFlow({
 
               <div className="dex-detail-rows">
                 {prefillBanner?.externalAmount &&
-                  (asset.id === prefillBanner.assetId || asset.symbol === prefillBanner.symbol) && (
+                  (asset.id === prefillBanner.assetId ||
+                    (asset.chain.toUpperCase() === prefillBanner.chain.toUpperCase() &&
+                      asset.symbol.toUpperCase() === prefillBanner.symbol.toUpperCase())) && (
                     <DetailRow label={t("dex.sell.requestedFromPay")}>
                       <span data-testid="dex-sell-requested-from-pay">{prefillBanner.externalAmount} {prefillBanner.symbol}</span>
                     </DetailRow>
@@ -1042,7 +1044,9 @@ function SellFlow({
               </div>
 
               {prefillBanner?.externalAmount &&
-                (asset.id === prefillBanner.assetId || asset.symbol === prefillBanner.symbol) &&
+                (asset.id === prefillBanner.assetId ||
+                  (asset.chain.toUpperCase() === prefillBanner.chain.toUpperCase() &&
+                    asset.symbol.toUpperCase() === prefillBanner.symbol.toUpperCase())) &&
                 Number.isFinite(Number(quote.expectedToAmount)) &&
                 Number.isFinite(Number(prefillBanner.externalAmount)) &&
                 Number(quote.expectedToAmount) < Number(prefillBanner.externalAmount) && (
@@ -1394,6 +1398,7 @@ function BuyProgressCard({
   onRefresh,
   onBack,
   refreshError,
+  assetKnown = true,
 }: {
   walletId: string;
   asset: Pick<DexAsset, "id" | "symbol" | "chain" | "chainName" | "decimals">;
@@ -1406,6 +1411,7 @@ function BuyProgressCard({
   onRefresh: () => Promise<void>;
   onBack: () => void;
   refreshError?: string | null;
+  assetKnown?: boolean;
 }) {
   const t = useT();
   const b = useBackend();
@@ -1431,13 +1437,13 @@ function BuyProgressCard({
   const isTerminalProblem = status === "expired" || status === "refunded" || status === "failed";
 
   const depositUri = useMemo(
-    () => buildDepositUri(asset, depositAddress, fromAmount, depositMemo),
-    [asset, depositAddress, fromAmount, depositMemo],
+    () => (assetKnown ? buildDepositUri(asset, depositAddress, fromAmount, depositMemo) : depositAddress),
+    [assetKnown, asset, depositAddress, fromAmount, depositMemo],
   );
   const qr = useQuery({
     queryKey: ["dex", walletId, "qr", depositUri],
     queryFn: () => b.qrMatrix(depositUri),
-    enabled: isAwaiting && depositUri.length > 0,
+    enabled: isAwaiting && assetKnown && depositUri.length > 0,
     staleTime: Infinity,
   });
 
@@ -1522,13 +1528,15 @@ function BuyProgressCard({
 
       <div className="dex-qr-layout">
         {isAwaiting ? (
-          <div className="dex-qr-frame">
-            {qr.data ? (
-              <QrCode matrix={qr.data} size={200} label={depositUri} testId="dex-buy-qr" />
-            ) : (
-              <QrPlaceholder size={200} label={depositUri} />
-            )}
-          </div>
+          assetKnown ? (
+            <div className="dex-qr-frame">
+              {qr.data ? (
+                <QrCode matrix={qr.data} size={200} label={depositUri} testId="dex-buy-qr" />
+              ) : (
+                <QrPlaceholder size={200} label={depositUri} />
+              )}
+            </div>
+          ) : null
         ) : isSwapping ? (
           <div className="dex-stage-visual is-swapping" role="status">
             <div className="dex-swap-pair">
@@ -1712,6 +1720,7 @@ function OrderDetailView({
       <BuyProgressCard
         walletId={walletId}
         asset={buyAsset}
+        assetKnown={asset !== undefined}
         order={order}
         fallbackDepositAddress={order.depositAddress}
         fallbackDepositMemo={order.depositMemo}
