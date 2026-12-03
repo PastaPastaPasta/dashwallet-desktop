@@ -116,7 +116,7 @@ describe("mix an amount: the bounds said plainly before the move starts", () => 
   });
 
   it("has no Core bound until the balance, the status and the plain spendable read are all in", () => {
-    const balance: Balances = { confirmed: 5 * COIN, unconfirmed: 0, immature: 0, locked: 0, total: 5 * COIN, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
+    const balance: Balances = { confirmed: 5 * COIN, unconfirmed: 0, restoreHeld: 0, immature: 0, locked: 0, total: 5 * COIN, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
     expect(mixCore(balance, status(), undefined)).toBeNull();
     expect(mixCore(undefined, status(), 5 * COIN)).toBeNull();
     expect(mixCore(balance, undefined, 5 * COIN)).toBeNull();

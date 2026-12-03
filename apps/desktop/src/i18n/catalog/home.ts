@@ -50,7 +50,9 @@ export const home = {
   /** The Core row's subtitle: what is still arriving, and what is held. Parts joined by `separator`. */
   core: {
     pending: "{amount} pending",
-    pendingDetail: "Unconfirmed, including change from your sends",
+    pendingExcluded: "{amount} held",
+    pendingDetail: "Unconfirmed funds are shown in your balance, not spendable yet",
+    pendingExcludedDetail: "Unproven or restore-held funds are excluded from your balance until confirmed",
     immature: "{amount} immature",
     locked: "{amount} locked",
     separator: " · ",

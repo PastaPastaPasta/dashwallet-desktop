@@ -69,10 +69,10 @@ describe("a withheld coin is in no balance the app shows (condition (a))", () =>
     expect(home.total).toBeLessThan(b.confirmed + b.unconfirmed + CHANGE);
     expect(b.total).toBe(b.confirmed + b.unconfirmed + b.immature + b.locked);
     const fmt = (duffs: number) => String(duffs);
-    expect(coreSubtitle(b, fmt, "Dash wallet")).toBe(`${b.unconfirmed + CHANGE} pending`);
+    expect(coreSubtitle(b, fmt, "Dash wallet")).toBe(`${b.unconfirmed} pending · ${CHANGE} held`);
     const none: Balances = { ...b, unconfirmed: 0, withheld: CHANGE };
     expect(homeBalance(none, "absent", "absent").pools.core).toBe(b.confirmed);
-    expect(coreSubtitle(none, fmt, "Dash wallet")).toBe(`${CHANGE} pending`);
+    expect(coreSubtitle(none, fmt, "Dash wallet")).toBe(`${CHANGE} held`);
   });
 
   it("Send's available amount leaves it out", async () => {

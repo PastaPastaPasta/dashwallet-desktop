@@ -26,17 +26,33 @@ import {
 } from "./homeBalance";
 
 const COIN = 100_000_000;
-const core: Balances = { confirmed: 3 * COIN, unconfirmed: COIN, immature: 0, locked: 0, total: 4 * COIN, coinjoin: 2 * COIN, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
+const core: Balances = { confirmed: 3 * COIN, unconfirmed: COIN, restoreHeld: 0, immature: 0, locked: 0, total: 4 * COIN, coinjoin: 2 * COIN, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
 const fmt = (duffs: number) => (duffs / COIN).toFixed(2);
 
 describe("Home's balance", () => {
-  it("includes Core unconfirmed in the hero total and Core amount while keeping withheld out and spendable pools confirmed-only", () => {
+  it("includes Core unconfirmed in the hero total and Core amount while keeping withheld and restoreHeld out and spendable pools confirmed-only", () => {
     const withPending = { ...core, coinjoin: 0, withheld: COIN / 2 };
     const b = homeBalance(withPending, 5 * COIN, COIN / 2);
     expect(b.pools.core).toBe(4 * COIN);
     expect(b.total).toBe(9.5 * COIN);
     expect(corePools(withPending).core).toBe(3 * COIN);
-    expect(coreSubtitle(withPending, fmt, "Dash wallet")).toBe("1.50 pending");
+    expect(coreSubtitle(withPending, fmt, "Dash wallet")).toBe("1.00 pending · 0.50 held");
+    expect(coreDetails(withPending, fmt)).toBe(
+      "Unconfirmed funds are shown in your balance, not spendable yet · Unproven or restore-held funds are excluded from your balance until confirmed",
+    );
+
+    const withRestoreHold = { ...core, coinjoin: 0, unconfirmed: 2 * COIN, restoreHeld: 1.5 * COIN };
+    const r = homeBalance(withRestoreHold, 0, 0);
+    expect(r.pools.core).toBe(3.5 * COIN);
+    expect(r.total).toBe(3.5 * COIN);
+    expect(corePools(withRestoreHold).core).toBe(3 * COIN);
+    expect(coreSubtitle(withRestoreHold, fmt, "Dash wallet")).toBe("0.50 pending · 1.50 held");
+
+    const onlyRestoreHold = { ...core, coinjoin: 0, unconfirmed: COIN, restoreHeld: COIN };
+    const ro = homeBalance(onlyRestoreHold, 0, 0);
+    expect(ro.pools.core).toBe(3 * COIN);
+    expect(ro.total).toBe(3 * COIN);
+    expect(coreSubtitle(onlyRestoreHold, fmt, "Dash wallet")).toBe("1.00 held");
   });
 
   it("moves the CoinJoin pool out of Core without changing the hero total, as Mixing until a status says what is fully mixed", () => {
@@ -84,14 +100,14 @@ describe("Home's balance", () => {
   });
 
   it("keeps immature and locked funds out of the hero and the Core row", () => {
-    const b = homeBalance({ confirmed: COIN, unconfirmed: 0, immature: 2 * COIN, locked: 3 * COIN, total: 6 * COIN, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false }, 0, 0);
+    const b = homeBalance({ confirmed: COIN, unconfirmed: 0, restoreHeld: 0, immature: 2 * COIN, locked: 3 * COIN, total: 6 * COIN, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false }, 0, 0);
     expect(b.total).toBe(COIN);
     expect(b.pools.core).toBe(COIN);
   });
 
   it("names what is pending, immature and locked under the Core row", () => {
     expect(coreSubtitle(core, fmt, "Dash wallet")).toBe("1.00 pending");
-    expect(coreDetails(core, fmt)).toBe("Unconfirmed, including change from your sends");
+    expect(coreDetails(core, fmt)).toBe("Unconfirmed funds are shown in your balance, not spendable yet");
     const held = { ...core, unconfirmed: 0, immature: 2 * COIN, locked: 10 * COIN };
     expect(coreSubtitle(held, fmt, "Dash wallet")).toBe("2.00 immature · 10.00 locked");
     expect(coreSubtitle({ ...held, immature: 0, locked: 0 }, fmt, "Dash wallet")).toBe("Dash wallet");

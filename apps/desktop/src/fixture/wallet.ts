@@ -203,6 +203,7 @@ export function buildRows(variant: HistoryVariant, plainWords = false): TxRow[] 
 export const FUNDED_BALANCES: Balances = {
   confirmed: 3_019_698_287,
   unconfirmed: 20_000_000,
+  restoreHeld: 0,
   immature: 0,
   locked: 0,
   total: 3_039_698_287,
@@ -214,7 +215,7 @@ export const FUNDED_BALANCES: Balances = {
   heldAwaiting: false,
 };
 
-export const ZERO_BALANCES: Balances = { confirmed: 0, unconfirmed: 0, immature: 0, locked: 0, total: 0, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
+export const ZERO_BALANCES: Balances = { confirmed: 0, unconfirmed: 0, restoreHeld: 0, immature: 0, locked: 0, total: 0, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
 
 /** Caught up at the fixture tip. */
 export function caughtUp(): SyncStatus {

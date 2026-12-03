@@ -17,7 +17,7 @@ import { setRestoreFinishing } from "../api/restoreGate";
 import { isRestored } from "../api/storeOpen";
 import { CoinTable } from "../components/coins";
 import { display } from "../format/display";
-import { coreSubtitle } from "../format/homeBalance";
+import { coreSubtitle, homeBalance } from "../format/homeBalance";
 import { installFixture } from "../fixture/index";
 import { FIXTURE_WALLET_ID as W, RESTORE_HELD_TXID as P } from "../fixture/scenarios";
 import { DEFAULT_PREFS, ui } from "../app/ui";
@@ -98,9 +98,13 @@ describe("a coin a restored payment still holds (H1)", () => {
     const held = await heldCoin();
     const b = (await cmd.balance(W))!;
     expect(b.unconfirmed).toBe(before.unconfirmed + held.amount);
+    expect(b.restoreHeld).toBe(held.amount);
     const spendable = (await coinsOf()).filter((u) => notSelectable(u) === null).reduce((n, u) => n + u.amount, 0);
     expect(b.confirmed).toBe(spendable);
-    expect(coreSubtitle(b, (d) => String(d), "Dash wallet")).toBe(t("home.core.pending", { amount: String(before.unconfirmed + held.amount) }));
+    expect(homeBalance(b, "absent", "absent").pools.core).toBe(b.confirmed + before.unconfirmed);
+    expect(coreSubtitle(b, (d) => String(d), "Dash wallet")).toBe(
+      `${t("home.core.pending", { amount: String(before.unconfirmed) })}${t("home.core.separator")}${t("home.core.pendingExcluded", { amount: String(held.amount) })}`,
+    );
   });
 
   it("a coin the engine doesn't hold is offered", () => {

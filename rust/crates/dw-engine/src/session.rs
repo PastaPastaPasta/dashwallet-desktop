@@ -91,6 +91,9 @@ impl FromStr for WalletId {
 pub struct WalletBalances {
     pub confirmed: u64,
     pub unconfirmed: u64,
+    /// Part of `unconfirmed` held back by restore holds on inputs or outputs
+    /// from before a store restore: excluded from Home's displayed total.
+    pub restore_held: u64,
     pub immature: u64,
     pub locked: u64,
     pub total: u64,

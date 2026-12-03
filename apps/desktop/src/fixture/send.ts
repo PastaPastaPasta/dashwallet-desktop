@@ -948,6 +948,8 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
         for (const u of w.coins.filter((c) => isChange(c) && c.pendingUnproven)) {
           moveBalance(w, -u.amount, "unconfirmed");
           moveBalance(w, u.amount);
+          const b = w.summary.balances;
+          if (b && b.restoreHeld > 0) w.summary.balances = { ...b, restoreHeld: Math.max(0, b.restoreHeld - u.amount) };
         }
         w.coins = [...w.coins.filter((u) => !isChange(u)), ...mine.spent.map((u) => ({ ...u, reserved: false, spendable: true }))];
         delete ctx.world.send.sent[txid];

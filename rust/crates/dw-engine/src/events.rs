@@ -494,6 +494,7 @@ impl WalletState {
         WalletBalances {
             confirmed: b.confirmed() - held,
             unconfirmed: b.unconfirmed().saturating_add(held),
+            restore_held: held,
             immature: b.immature(),
             locked: b.locked(),
             total: b.total(),
@@ -4281,7 +4282,23 @@ mod tests {
             "the restore-held coin counts confirmed: {b:?}"
         );
         assert_eq!(b.unconfirmed, COIN, "{b:?}");
+        assert_eq!(b.restore_held, COIN, "{b:?}");
         assert_eq!(b.total, 3 * COIN, "{b:?}");
+    }
+
+    #[test]
+    fn balances_reports_restore_held_separately_from_unconfirmed_receipts() {
+        const COIN: u64 = 100_000_000;
+        let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        hub.update_wallet_state(W, |s| {
+            s.balance = WalletCoreBalance::new(3 * COIN, COIN / 2, 0, 0);
+            s.restore_held = 2 * COIN;
+        });
+        let b = hub.wallet_state(&W).unwrap().balances();
+        assert_eq!(b.confirmed, COIN);
+        assert_eq!(b.unconfirmed, 2 * COIN + COIN / 2);
+        assert_eq!(b.restore_held, 2 * COIN);
+        assert_eq!(b.unconfirmed - b.restore_held, COIN / 2);
     }
 
     /// A wallet's Platform addresses are synced once its own pass succeeded
