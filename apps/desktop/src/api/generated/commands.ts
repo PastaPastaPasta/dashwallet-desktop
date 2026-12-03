@@ -4140,7 +4140,8 @@ export function dexOrders(walletId: string): Promise<Array<DexOrder>> {
 }
 
 /**
- * Refreshes a persisted DEX order's live status from NEAR Intents or Maya Protocol.
+ * Refreshes a persisted DEX order's live status from NEAR Intents or Maya Protocol,
+ * completing Buy orders as soon as the wallet receives the Dash payout.
  */
 export function dexRefreshOrder(walletId: string, orderId: string): Promise<DexOrder> {
   return invoke<DexOrder>("dex_refresh_order", { walletId, orderId });

@@ -12,7 +12,7 @@ import { mark } from "../app/startup";
 import { navigate, openPayForm, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
-import { useBackend, useBalance, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
+import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, Icon, NetworkCapsule, VisuallyHidden } from "../components/basics";
 import { historyEmptyCopy, listDisplay, type ListArrival } from "../components/emptyStates";
@@ -26,6 +26,7 @@ import { useDisplay } from "../format/display";
 import { RatesConsentCard } from "../fiat/consent";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
+import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, shieldedRow } from "../history/sourceRows";
 import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
@@ -416,6 +417,8 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const platform = usePlatformActivity(walletId);
   const shielded = useShieldedHistory(walletId);
   const shieldedStatus = useShieldedStatus(walletId);
+  const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
+  const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const pendingShields = useMemo(
     () => pendingShieldDispatches(shieldedStatus.data, shieldedStatus.isError),
     [shieldedStatus.data, shieldedStatus.isError],
@@ -427,7 +430,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const discreet = useUi((s) => s.discreet);
   const coreRows = recent.data?.pages[0]?.rows ?? [];
   const rows = useMemo(() => mergeActivity(coreRows, false, extra).slice(0, RECENT_COUNT), [coreRows, extra]);
-  const decorate = (row: TxRow) => decorateActivityRow(row, pendingShields);
+  const decorate = (row: TxRow) => decorateActivityRow(row, pendingShields, dexOrders);
   const ctx = useRowContext(network);
   const historyList = listDisplay({
     rowCount: rows.length,

@@ -126,4 +126,13 @@ export const dex = {
       expired: "Expired",
     },
   },
+  history: {
+    tag: "Swap",
+    buyTitle: "Swapped {amount} {symbol} → DASH",
+    sellTitle: "Swapped DASH → {amount} {symbol}",
+    sellPendingTitle: "Swapping DASH → {amount} {symbol}",
+    sellOtherTitle: "Swap DASH → {amount} {symbol}",
+    viewSwap: "View swap",
+    rowLabel: "Swap",
+  },
 } as const satisfies Tree;

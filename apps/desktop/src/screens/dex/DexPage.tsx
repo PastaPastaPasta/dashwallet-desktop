@@ -227,8 +227,9 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   const client = useQueryClient();
   const { walletId } = wallet;
   const dexPrefill = useUi((s) => s.dexPrefill);
+  const dexOrderId = useUi((s) => s.dexOrderId);
 
-  const [mode, setMode] = useState<Mode>({ kind: "portal" });
+  const [mode, setMode] = useState<Mode>(() => (dexOrderId ? { kind: "order", orderId: dexOrderId } : { kind: "portal" }));
   const [sellAssetId, setSellAssetId] = useState("BTC.BTC");
   const [sellAmount, setSellAmount] = useState("");
   const [sellAddress, setSellAddress] = useState("");
@@ -271,6 +272,13 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
     ui.set({ dexPrefill: null });
   }, [dexPrefill, catalog.isPending, assets]);
 
+  // Open a specific swap order directly when deep-linked from Transaction details.
+  useEffect(() => {
+    if (!dexOrderId) return;
+    setMode({ kind: "order", orderId: dexOrderId });
+    ui.set({ dexOrderId: null });
+  }, [dexOrderId]);
+
   // Background 30-second status polling for active swap orders while on Swap.
   const activeIds = useMemo(
     () => orders.filter((o) => ACTIVE_STATUSES.has(o.status)).map((o) => o.id),
@@ -300,6 +308,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
       <OrderDetailView
         walletId={walletId}
         order={order ?? null}
+        loading={ordersQuery.isPending}
         asset={asset}
         onBack={() => setMode({ kind: "portal" })}
       />
@@ -1561,11 +1570,13 @@ function BuyProgressCard({
 function OrderDetailView({
   walletId,
   order,
+  loading = false,
   asset,
   onBack,
 }: {
   walletId: string;
   order: DexOrder | null;
+  loading?: boolean;
   asset: DexAsset | null;
   onBack: () => void;
 }) {
@@ -1578,7 +1589,7 @@ function OrderDetailView({
   if (!order) {
     return (
       <section className="card-l1 dex-panel">
-        <p className="field-hint">{t("dex.portal.noOrders")}</p>
+        {loading ? <LoadingState testId="dex-order-loading" text={t("dex.portal.loading")} /> : <p className="field-hint">{t("dex.portal.noOrders")}</p>}
         <DashButton variant="tintedGray" onClick={onBack}>{t("dex.order.close")}</DashButton>
       </section>
     );

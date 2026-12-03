@@ -510,6 +510,40 @@ fn amount_matches_expected(got: u64, expected: u64) -> bool {
     got >= min && got <= max
 }
 
+const COMPLETED_BACKFILL_WINDOW_SECS: u64 = 7_200;
+const COMPLETED_BACKFILL_MAX_AGE_SECS: u64 = 86_400;
+
+fn needs_buy_reconcile(order: &DexOrder, now: u64) -> bool {
+    if is_active_buy(order) {
+        return true;
+    }
+    if order.direction != DexDirection::Buy
+        || order.status != DexOrderStatus::Completed
+        || order.dash_txid.is_some()
+    {
+        return false;
+    }
+    order
+        .outbound_tx_hash
+        .as_deref()
+        .is_some_and(|h| !normalize_txid(h).is_empty())
+        || now <= order.created_at.saturating_add(COMPLETED_BACKFILL_MAX_AGE_SECS)
+}
+
+fn normalize_txid(raw: &str) -> String {
+    raw.trim()
+        .strip_prefix("0x")
+        .or_else(|| raw.trim().strip_prefix("0X"))
+        .unwrap_or(raw.trim())
+        .to_ascii_lowercase()
+}
+
+fn amount_matches_tight(got: u64, expected: u64) -> bool {
+    let min = (expected.saturating_mul(99) / 100).max(1);
+    let max = (expected.saturating_mul(101) / 100).max(1);
+    got >= min && got <= max
+}
+
 fn buy_match_priority(order: &DexOrder) -> (u8, std::cmp::Reverse<u64>) {
     let stage = match order.status {
         DexOrderStatus::Swapping => 0,
@@ -528,19 +562,37 @@ fn apply_wallet_receipt(order: &mut DexOrder, record: &TxRecord, now: u64) {
 }
 
 fn reconcile_buy_orders(orders: &mut [DexOrder], received: &[TxRecord], now: u64) -> Vec<usize> {
+    let mut changed = Vec::new();
+
+    // First backfill dash_txid on already-Completed Buy orders that only recorded outbound_tx_hash.
+    for (i, o) in orders.iter_mut().enumerate() {
+        if o.direction == DexDirection::Buy
+            && o.status == DexOrderStatus::Completed
+            && o.dash_txid.is_none()
+            && let Some(norm) = o
+                .outbound_tx_hash
+                .as_deref()
+                .map(normalize_txid)
+                .filter(|s| !s.is_empty())
+        {
+            o.dash_txid = Some(norm);
+            changed.push(i);
+        }
+    }
+
     let settled: Vec<&TxRecord> = received.iter().filter(|r| is_settled_receive(r)).collect();
     if settled.is_empty() {
-        return Vec::new();
+        return changed;
     }
 
     let mut claimed: HashSet<String> = HashSet::new();
     for o in orders.iter() {
         if o.direction == DexDirection::Buy && !is_active_status(o.status) {
             if let Some(txid) = &o.dash_txid {
-                claimed.insert(txid.to_ascii_lowercase());
+                claimed.insert(normalize_txid(txid));
             }
             if let Some(hash) = &o.outbound_tx_hash {
-                claimed.insert(hash.to_ascii_lowercase());
+                claimed.insert(normalize_txid(hash));
             }
         }
     }
@@ -552,8 +604,6 @@ fn reconcile_buy_orders(orders: &mut [DexOrder], received: &[TxRecord], now: u64
         .collect();
     active_indices.sort_by_key(|&i| (buy_match_priority(&orders[i]), i));
 
-    let mut changed = Vec::new();
-
     // Pass 1: exact txid match when NEAR already reported a destination tx hash.
     for &i in &active_indices {
         let known_hash = orders[i]
@@ -563,18 +613,19 @@ fn reconcile_buy_orders(orders: &mut [DexOrder], received: &[TxRecord], now: u64
         let Some(hash) = known_hash else {
             continue;
         };
+        let norm_hash = normalize_txid(hash);
         let to_addr = orders[i].to_address.as_str();
         let matched = settled
             .iter()
             .copied()
             .find(|r| {
-                r.txid.eq_ignore_ascii_case(hash)
+                r.txid.eq_ignore_ascii_case(&norm_hash)
                     && r.address.as_deref() == Some(to_addr)
                     && !claimed.contains(&r.txid.to_ascii_lowercase())
             })
             .or_else(|| {
                 settled.iter().copied().find(|r| {
-                    r.txid.eq_ignore_ascii_case(hash)
+                    r.txid.eq_ignore_ascii_case(&norm_hash)
                         && !claimed.contains(&r.txid.to_ascii_lowercase())
                 })
             });
@@ -631,6 +682,43 @@ fn reconcile_buy_orders(orders: &mut [DexOrder], received: &[TxRecord], now: u64
         }
     }
 
+    // Pass 3: tightly backfill dash_txid on recent Completed Buy orders missing a txid,
+    // oldest-first and only when there is a unique matching receive within the creation window.
+    let mut backfill_indices: Vec<usize> = orders
+        .iter()
+        .enumerate()
+        .filter_map(|(i, o)| {
+            (o.direction == DexDirection::Buy
+                && o.status == DexOrderStatus::Completed
+                && o.dash_txid.is_none())
+            .then_some(i)
+        })
+        .collect();
+    backfill_indices.sort_by_key(|&i| (orders[i].created_at, i));
+    for i in backfill_indices {
+        let Some(exp) = expected_duffs(&orders[i]) else {
+            continue;
+        };
+        let to_addr = orders[i].to_address.as_str();
+        let start = orders[i].created_at;
+        let end = start.saturating_add(COMPLETED_BACKFILL_WINDOW_SECS);
+        let mut candidates = settled.iter().copied().filter(|r| {
+            !claimed.contains(&r.txid.to_ascii_lowercase())
+                && r.address.as_deref() == Some(to_addr)
+                && r.timestamp.is_some_and(|ts| {
+                    ts.saturating_add(WALLET_MATCH_SKEW_SECS) >= start && ts <= end
+                })
+                && amount_matches_tight(r.amount as u64, exp)
+        });
+        if let Some(rec) = candidates.next()
+            && candidates.next().is_none()
+        {
+            claimed.insert(rec.txid.to_ascii_lowercase());
+            orders[i].dash_txid = Some(rec.txid.clone());
+            changed.push(i);
+        }
+    }
+
     changed
 }
 
@@ -655,6 +743,12 @@ fn apply_near_status(order: &mut DexOrder, env: NearStatusEnvelope) {
         }
         if let Some(dest_tx) = details.destination_chain_tx_hashes.first() {
             order.outbound_tx_hash = Some(dest_tx.hash.clone());
+            if order.direction == DexDirection::Buy && order.dash_txid.is_none() {
+                let norm = normalize_txid(&dest_tx.hash);
+                if !norm.is_empty() {
+                    order.dash_txid = Some(norm);
+                }
+            }
             if let Some(url) = &dest_tx.explorer_url {
                 order.explorer_url = Some(url.clone());
             }
@@ -1056,9 +1150,10 @@ commands! {
         let (session, _) = open_mainnet(&state).await?;
         let store = DexStore::new(Arc::clone(&session), wid);
         let mut orders = store.list().await?;
-        if orders.iter().any(is_active_buy) {
+        let now = now_secs();
+        if orders.iter().any(|o| needs_buy_reconcile(o, now)) {
             let received = load_received_history(&session, wid).await;
-            for idx in reconcile_buy_orders(&mut orders, &received, now_secs()) {
+            for idx in reconcile_buy_orders(&mut orders, &received, now) {
                 store.save(&orders[idx]).await?;
             }
         }
@@ -1162,7 +1257,7 @@ commands! {
             ProviderPoll::Maya(None) => {}
         }
 
-        if is_active_buy(&orders[idx]) {
+        if needs_buy_reconcile(&orders[idx], now) {
             let received = load_received_history(&session, wid).await;
             for i in reconcile_buy_orders(&mut orders, &received, now) {
                 if i != idx {
@@ -1546,5 +1641,29 @@ mod tests {
         assert_eq!(changed, vec![0]);
         assert_eq!(orders[0].status, DexOrderStatus::Completed);
         assert_eq!(orders[0].actual_to_amount.as_deref(), Some("0.58540811"));
+    }
+
+    #[test]
+    fn completed_buy_orders_backfill_dash_txid_from_near_or_history() {
+        let mut from_near = buy_order("ord-near", DexOrderStatus::Completed, 10_000, "0.58540811");
+        from_near.outbound_tx_hash = Some("0xAABBCC".into());
+
+        let mut from_hist = buy_order("ord-hist", DexOrderStatus::Completed, 11_000, "0.81451535");
+        from_hist.actual_to_amount = Some("0.81451535".into());
+        from_hist.updated_at = 11_060;
+
+        let mut orders = vec![from_near, from_hist];
+        let received = vec![receive_record(
+            "hist-tx-1",
+            BUY_ADDR,
+            81_451_535,
+            Some(11_030),
+            true,
+            2,
+        )];
+        let changed = reconcile_buy_orders(&mut orders, &received, 12_000);
+        assert_eq!(changed, vec![0, 1]);
+        assert_eq!(orders[0].dash_txid.as_deref(), Some("aabbcc"));
+        assert_eq!(orders[1].dash_txid.as_deref(), Some("hist-tx-1"));
     }
 }

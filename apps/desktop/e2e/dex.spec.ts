@@ -90,6 +90,21 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-buy-completed")).toBeVisible();
     await expect(page.getByTestId("dex-order-detail")).toContainText("Completed");
     await expect(page.getByTestId("dex-order-detail")).toContainText("29.055385 DASH");
+
+    // Activity links both the Buy receive row and the Sell send row to their Swaps and opens via "View swap"
+    await page.getByTestId("sidebar-activity").click();
+    const linkedSellRow = page.locator("button.tx-row", { hasText: "Swapping DASH →" }).first();
+    await expect(linkedSellRow).toBeVisible();
+    await expect(linkedSellRow).toContainText("Swap");
+    const linkedRow = page.locator("button.tx-row", { hasText: "Swapped 0.01 BTC → DASH" }).first();
+    await expect(linkedRow).toBeVisible();
+    await expect(linkedRow).toContainText("Swap");
+    await linkedRow.click();
+    await expect(page.getByTestId("tx-detail-swap")).toBeVisible();
+    await expect(page.getByTestId("tx-detail-swap")).toContainText("0.01 BTC → 29.055385 DASH");
+    await page.getByTestId("tx-detail-view-swap").click();
+    await expect(page.getByTestId("dex-order-detail")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-completed")).toBeVisible();
   });
 
   test(`Pay detects external crypto address and hands off pre-filled into Swap (${theme})`, async ({ page }) => {

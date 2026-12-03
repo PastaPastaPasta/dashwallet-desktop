@@ -160,7 +160,7 @@ export function AssetIcon({
 }) {
   const assetSrc = resolveAssetBadge(symbol);
   const chainSrc = resolveChainBadge(chain);
-  const badgeSize = Math.max(14, Math.round(size * 0.44));
+  const badgeSize = Math.max(11, Math.round(size * 0.44));
 
   return (
     <span

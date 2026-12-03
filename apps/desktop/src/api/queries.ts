@@ -919,3 +919,14 @@ export function useProtocolCompatibility() {
   const b = useBackend();
   return useQuery({ queryKey: keys.protocolCompatibility, queryFn: () => b.protocolCompatibility() });
 }
+
+export function useDexOrders(walletId: string, enabled = true) {
+  const b = useBackend();
+  return useQuery({
+    queryKey: keys.dexOrders(walletId),
+    queryFn: () => (typeof b.dexOrders === "function" ? b.dexOrders(walletId) : Promise.resolve([])),
+    enabled,
+    staleTime: 15_000,
+    retry: false,
+  });
+}

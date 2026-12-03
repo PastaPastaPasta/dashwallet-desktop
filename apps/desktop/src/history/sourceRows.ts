@@ -5,6 +5,8 @@
 // source tag. They open their own details sheet, built from the activity record (they have no Core
 // transaction), and CSV export stays the Core history.
 
+import { createElement } from "react";
+import type { DexOrder } from "../api/generated/DexOrder";
 import type { TxRow } from "../api/generated/TxRow";
 import type { PendingDispatch } from "../api/generated/PendingDispatch";
 import type { PlatformActivity } from "../api/generated/PlatformActivity";
@@ -12,6 +14,8 @@ import type { ShieldedActivity } from "../api/generated/ShieldedActivity";
 import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
 import { creditsToDuffs } from "../api/pending";
 import type { RowDecor } from "../components/history";
+import { AssetIcon } from "../dex/AssetIcon";
+import { dexOrderRowTitle, normalizeDexTxid } from "../dex/link";
 import { contactName, isProblem, TxTitle } from "../format/tx";
 import { t } from "../i18n";
 import { pendingDispatchLabel } from "../transfer/dispatch";
@@ -270,10 +274,25 @@ export function pendingShieldDispatches(status: ShieldedStatus | null | undefine
   return new Map(status.pendingShields.map((lock) => [lock.txid, lock.pendingDispatch ?? "queued"]));
 }
 
-export function decorateActivityRow(row: ActivityRow, pendingShields: ReadonlyMap<string, PendingDispatch>): RowDecor {
+export function decorateActivityRow(
+  row: ActivityRow,
+  pendingShields: ReadonlyMap<string, PendingDispatch>,
+  dexOrders?: ReadonlyMap<string, DexOrder>,
+): RowDecor {
   const dispatch = pendingShields.get(row.txid);
   if (row.txType === "assetLock" && dispatch !== undefined && !isProblem(row.status)) {
     return { title: pendingDispatchLabel(dispatch), note: TxTitle.chipPending };
+  }
+  if (!rowSource(row) && dexOrders && dexOrders.size > 0) {
+    const swap = dexOrders.get(normalizeDexTxid(row.txid));
+    if (swap) {
+      const hasCustomLabel = !!row.label && row.label !== "Dash DEX";
+      return {
+        ...(hasCustomLabel ? {} : { title: dexOrderRowTitle(swap) }),
+        ...(isProblem(row.status) ? {} : { leading: createElement(AssetIcon, { symbol: swap.symbol, chain: swap.chain, size: 30 }) }),
+        tag: t("dex.history.tag"),
+      };
+    }
   }
   return decorateSource(row);
 }

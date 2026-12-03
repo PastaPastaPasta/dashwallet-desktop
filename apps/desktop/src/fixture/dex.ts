@@ -379,7 +379,7 @@ export function dexHandlers(send: Handlers): Handlers {
               address: depositAddress,
               amount: amountDuffs,
               subtractFeeFromAmount: false,
-              label: "Fixture DEX deposit",
+              label: null,
               message: null,
             },
           ],
