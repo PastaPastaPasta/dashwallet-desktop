@@ -364,6 +364,9 @@ impl LaunchInfo {
 pub struct Balances {
     pub confirmed: u64,
     pub unconfirmed: u64,
+    /// Part of `unconfirmed` held back by restore holds on inputs or outputs
+    /// from before a store restore: excluded from Home's displayed total.
+    pub restore_held: u64,
     pub immature: u64,
     pub locked: u64,
     pub total: u64,
@@ -395,6 +398,7 @@ impl From<WalletBalances> for Balances {
         let WalletBalances {
             confirmed,
             unconfirmed,
+            restore_held,
             immature,
             locked,
             total,
@@ -408,6 +412,7 @@ impl From<WalletBalances> for Balances {
         Balances {
             confirmed,
             unconfirmed,
+            restore_held,
             immature,
             locked,
             total,

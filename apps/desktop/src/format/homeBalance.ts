@@ -1,5 +1,6 @@
-// Home totals confirmed Core, spendable Shielded and movable Platform funds. The breakdown keeps
-// supported pools visible through zero balances, loading and failed reads.
+// Home totals confirmed and pending (unconfirmed) Core, spendable Shielded and movable Platform
+// funds. The breakdown keeps supported pools visible through zero balances, loading and failed
+// reads. Pending Core funds stay out of spendable balances in `corePools`.
 
 import type { PlatformActivity } from "../api/generated/PlatformActivity";
 import type { Balances } from "../api/generated/Balances";
@@ -156,14 +157,30 @@ export function corePools(balance: Balances, status?: CoinJoinStatus, plainSpend
   return { core, mixing: mixing > 0 ? mixing : ("absent" as const), mixed: used ? mixed : ("absent" as const) };
 }
 
+/** Pending Core receipts shown in Home's balance (excluding restore-held coins). */
+export function homeCorePending(core: Balances): number {
+  return Math.max(0, core.unconfirmed - Math.max(0, core.restoreHeld));
+}
+
+/** Pending/held Core funds kept out of Home's balance (unproven withheld + restore-held). */
+export function homeCoreExcludedPending(core: Balances): number {
+  const restoreHeld = Math.min(Math.max(0, core.unconfirmed), Math.max(0, core.restoreHeld));
+  return Math.max(0, core.withheld) + restoreHeld;
+}
+
 export function homeBalance(core: Balances, shielded: PoolReading, platform: PoolReading, status?: CoinJoinStatus): HomeBalance {
-  const pools = { ...corePools(core, status), shielded, platform };
+  const split = corePools(core, status);
+  const pools = { ...split, core: split.core + homeCorePending(core), shielded, platform };
   return { total: pools.core + [pools.mixing, pools.mixed, shielded, platform].filter(known).reduce((sum, amount) => sum + amount, 0), pools };
 }
 
 export function corePending(core: Balances, fmt: (duffs: number) => string): string {
-  const amount = core.unconfirmed + core.withheld;
-  return amount > 0 ? t("home.core.pending", { amount: fmt(amount) }) : "";
+  const included = homeCorePending(core);
+  const excluded = homeCoreExcludedPending(core);
+  const parts: string[] = [];
+  if (included > 0) parts.push(t("home.core.pending", { amount: fmt(included) }));
+  if (excluded > 0) parts.push(t("home.core.pendingExcluded", { amount: fmt(excluded) }));
+  return parts.join(t("home.core.separator"));
 }
 
 /** Details for Core's non-spendable buckets. */
@@ -177,7 +194,8 @@ export function coreSubtitle(core: Balances, fmt: (duffs: number) => string, fal
 /** Details for Core's pending and non-spendable buckets. */
 export function coreDetails(core: Balances, fmt: (duffs: number) => string): string {
   const parts: string[] = [];
-  if (core.unconfirmed + core.withheld > 0) parts.push(t("home.core.pendingDetail"));
+  if (homeCorePending(core) > 0) parts.push(t("home.core.pendingDetail"));
+  if (homeCoreExcludedPending(core) > 0) parts.push(t("home.core.pendingExcludedDetail"));
   if (core.immature > 0) parts.push(t("home.core.immature", { amount: fmt(core.immature) }));
   if (core.locked > 0) parts.push(t("home.core.locked", { amount: fmt(core.locked) }));
   return parts.join(t("home.core.separator"));
