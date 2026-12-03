@@ -400,8 +400,9 @@ then merges the blob reports into the one HTML report of the `ui-playwright` art
 fails it. On a pull request that changes no UI it skips with the shards. The hosted runners vary: the same
 tests ran up to 1.46 times slower from one main run to the next (runs 45024214518 and 45031111418, a
 Rust-only change). Shard 1, which also runs the visual baselines, took 36 minutes on a fast runner
-(dispatch run 45107623759), about 52 on a slow one; each shard's `timeout-minutes` is 105, about twice
-that. Playwright's per-test and per-expect timeouts still fail a hung test within minutes. The visual
+(dispatch run 45107623759), about 52 on a slow one. By rc.8 the suite had grown: on a slow runner shard 1
+ran its 2299 tests in an hour and hit the old 105-minute limit 13 seconds into the visual baselines (main
+run 47042876397). Each shard's `timeout-minutes` is now 150, about twice a slow run. Playwright's per-test and per-expect timeouts still fail a hung test within minutes. The visual
 baselines run once, in shard 1.
 
 **Visual baselines.** `e2e/visual.spec.ts` compares the four gate screens in light and dark against
