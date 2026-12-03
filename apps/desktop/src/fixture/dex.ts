@@ -167,6 +167,8 @@ const sellQuoteKey = (depositAddress: string, amountDuffs: number, memo: string 
 
 const toDuffs = (amount: string) => Math.round(Number(amount) * 1e8);
 
+const ALREADY_PAID = "A payment for this swap quote is already recorded.";
+
 const states = new WeakMap<World, DexState>();
 
 function dexState(world: World): DexState {
@@ -345,7 +347,7 @@ export function dexHandlers(send: Handlers): Handlers {
       if (expiresAt <= Math.floor(Date.now() / 1000)) throw fail("This swap quote has expired. Refresh the quote and try again.");
       const key = sellQuoteKey(depositAddress, amountDuffs, memo, expiresAt);
       if (!state.quotes.has(key)) throw fail("This swap quote changed. Review the swap again.");
-      if (state.paid.has(key)) throw fail("This swap was already sent. Its deposit address must not be paid again.");
+      if (state.paid.has(key)) throw fail(ALREADY_PAID);
       const handle = send.new_tx_draft!({ walletId }, ctx);
       state.drafts.set(handle, key);
       send.draft_set_recipients!(
@@ -372,7 +374,7 @@ export function dexHandlers(send: Handlers): Handlers {
       const tx = ctx.world.send.prepared[prepared];
       if (key === undefined || !tx || tx.draft !== draft) throw fail("This draft is not a swap deposit.");
       const paid = state.paid.get(key);
-      if (paid && paid !== tx.summary.txid) throw fail("This swap was already sent. Its deposit address must not be paid again.");
+      if (paid && paid !== tx.summary.txid) throw fail(ALREADY_PAID);
       state.paid.set(key, tx.summary.txid);
       try {
         return send.draft_broadcast!({ draft, prepared }, ctx);
