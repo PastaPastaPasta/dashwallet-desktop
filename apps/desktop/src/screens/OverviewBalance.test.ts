@@ -39,14 +39,15 @@ it("renders the same three cells with pending on each reporting pool and when it
   };
   const arriving = render(true);
   const settled = render(false);
+  expect(arriving).toContain('title="30.29698287 tDASH"');
+  expect(settled).toContain('title="30.19698287 tDASH"');
   for (const html of [arriving, settled]) {
     expect(html).toContain('data-testid="hero-breakdown"');
-    expect(html).toContain('title="30.19698287 tDASH"');
     expect(html.match(/data-testid="breakdown-(core|shielded|platform)"/g)).toHaveLength(3);
   }
   const cell = (pool: string) => new RegExp('data-testid="breakdown-' + pool + '"[^>]*>(.*?)</div>').exec(arriving)?.[1];
   expect(cell("core")).toContain("0.10 pending");
-  expect(cell("core")).toMatch(/role="tooltip"[^>]*>Unconfirmed, including change from your sends</);
+  expect(cell("core")).toMatch(/role="tooltip"[^>]*>Unconfirmed funds are included in your balance</);
   expect(cell("shielded")).toMatch(/role="tooltip"[^>]*>Pending history \(in \+ out\): 0\.4960919 tDASH</);
   expect(cell("shielded")).toContain('<span class="breakdown-subtitle"></span>');
   expect(cell("platform")).toContain('<span class="breakdown-subtitle"></span>');

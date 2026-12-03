@@ -214,9 +214,9 @@ test.describe("balances", () => {
   for (const theme of THEMES) {
     test(`Home shows every balance exactly, never cut to two decimals (${theme})`, async ({ page }) => {
       await open(page, "funded", theme);
-      await expect(page.getByTestId("hero")).toContainText("31.84698287");
-      await expect(page.getByTestId("hero")).toContainText("30.19698287");
-      await expect(page.getByTestId("hero")).not.toHaveText(/(^|[^\d.])31\.84([^\d]|$)/);
+      await expect(page.getByTestId("hero")).toContainText("32.04698287");
+      await expect(page.getByTestId("hero")).toContainText("30.39698287");
+      await expect(page.getByTestId("hero")).not.toHaveText(/(^|[^\d.])32\.04([^\d]|$)/);
       await shot(page, `${theme}-home-exact-balance`);
     });
   }
@@ -1281,8 +1281,8 @@ test.describe("Home balance", () => {
       await expect(page.getByTestId("breakdown-core")).toContainText("Core");
       await expect(page.getByTestId("breakdown-shielded")).toContainText("Shielded");
       await expect(page.getByTestId("breakdown-platform")).toContainText("Platform");
-      // Core 30.19698287 + Shielded 1.25 + Platform 0.4 (the fixture's), the exact sum.
-      await expect(page.getByTestId("hero-amount")).toContainText("31.84698287");
+      // Core 30.39698287 (confirmed + unconfirmed) + Shielded 1.25 + Platform 0.4, the exact sum.
+      await expect(page.getByTestId("hero-amount")).toContainText("32.04698287");
       await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
       await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
       await shot(page, `${theme}-home-pools`);
@@ -1293,7 +1293,7 @@ test.describe("Home balance", () => {
 
   test("leaves a pool without a command out of the hero and the breakdown", async ({ page }) => {
     await open(page, "pools-absent");
-    await expect(page.getByTestId("hero-amount")).toContainText("30.19698287");
+    await expect(page.getByTestId("hero-amount")).toContainText("30.39698287");
     await expect(page.getByTestId("hero-breakdown").locator(".breakdown-cell")).toHaveCount(1);
     await expect(page.getByTestId("breakdown-core")).toContainText("0.20 pending");
     await shot(page, "light-home-pools-absent");

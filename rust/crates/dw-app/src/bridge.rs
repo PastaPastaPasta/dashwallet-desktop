@@ -1002,6 +1002,7 @@ mod tests {
                     balances: Some(WalletBalances {
                         confirmed: u64::MAX,
                         unconfirmed: u64::MAX,
+                        restore_held: u64::MAX,
                         immature: u64::MAX,
                         locked: u64::MAX,
                         total: u64::MAX,

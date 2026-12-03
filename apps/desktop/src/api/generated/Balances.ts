@@ -3,7 +3,12 @@
 /**
  * Balance buckets in duffs.
  */
-export type Balances = { confirmed: number, unconfirmed: number, immature: number, locked: number, total: number,
+export type Balances = { confirmed: number, unconfirmed: number,
+/**
+ * Part of `unconfirmed` held back by restore holds on inputs or outputs
+ * from before a store restore: excluded from Home's displayed total.
+ */
+restoreHeld: number, immature: number, locked: number, total: number,
 /**
  * The fully mixed CoinJoin balance once computed; before that, the
  * spendable balance of the CoinJoin accounts.

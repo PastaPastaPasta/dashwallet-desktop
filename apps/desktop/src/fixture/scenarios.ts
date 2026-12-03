@@ -678,7 +678,7 @@ function withRestoreHold(w: World, stillRestored: boolean): World {
   const b = wallet.summary.balances!;
   wallet.summary = {
     ...wallet.summary,
-    balances: { ...b, confirmed: b.confirmed - spent.amount, unconfirmed: b.unconfirmed + change.amount, total: b.total + row.amount },
+    balances: { ...b, confirmed: b.confirmed - spent.amount, unconfirmed: b.unconfirmed + change.amount, restoreHeld: b.restoreHeld + change.amount, total: b.total + row.amount },
   };
   w.restored = stillRestored;
   w.send.sent[RESTORE_HELD_TXID] = { walletId: wallet.summary.walletId, spent: [spent], change: change.outpoint };

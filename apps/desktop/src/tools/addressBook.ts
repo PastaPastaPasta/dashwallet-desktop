@@ -89,6 +89,12 @@ const byLabel = (a: AddressBookEntry, b: AddressBookEntry) => a.label.localeComp
 
 type Api = Pick<Backend, "addressBook" | "saveAddressBookEntry" | "deleteAddressBookEntry" | "classifyAddress">;
 
+/** The label earlier builds gave a swap deposit address they saved as a payee. A deposit address
+ * pays an old quote, so the picker never offers such an entry for a payment. */
+export const SWAP_DEPOSIT_LABEL = "Dash DEX";
+
+const offeredToPay = (e: AddressBookEntry) => !(e.purpose === "send" && e.label === SWAP_DEPOSIT_LABEL);
+
 export class AddressBookModel extends Model {
   purpose: AddressPurposeName;
   search = "";
@@ -135,7 +141,9 @@ export class AddressBookModel extends Model {
   /** The current list, filtered and sorted by label. */
   get entries(): AddressBookEntry[] {
     const match = wildcard(this.search);
-    return (this.all ?? []).filter((e) => e.purpose === this.purpose && (this.search === "" || match(e.label) || match(e.address))).sort(byLabel);
+    return (this.all ?? [])
+      .filter((e) => e.purpose === this.purpose && (!this.selectionMode || offeredToPay(e)) && (this.search === "" || match(e.label) || match(e.address)))
+      .sort(byLabel);
   }
 
   labelText(e: AddressBookEntry): string {

@@ -6,7 +6,7 @@ import type { AddressClass } from "../api/generated/AddressClass";
 import type { AddressPurposeName } from "../api/generated/AddressPurposeName";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { appError, WALLET_A } from "../onboarding/testWorld";
-import { AddressBookModel, AddressBookText, wildcard } from "./addressBook";
+import { AddressBookModel, AddressBookText, SWAP_DEPOSIT_LABEL, wildcard } from "./addressBook";
 
 const ALICE = "yAliceAddress0000000000000000000001";
 const BOB = "yBobAddress0000000000000000000000002";
@@ -153,6 +153,20 @@ describe("Address Book (QT-095…098)", () => {
     const plain = (await model()).m;
     plain.choose(plain.entries[0]);
     expect(plain.chosen).toBeNull();
+  });
+
+  it("never offers a saved swap deposit address as a payee, and still lists it to delete", async () => {
+    const DEPOSIT = "XswapDeposit00000000000000000000004";
+    const b = book();
+    await b.api.saveAddressBookEntry(WALLET_A, DEPOSIT, SWAP_DEPOSIT_LABEL, "send", false);
+    const picker = new AddressBookModel(b.api, WALLET_A, "mainnet", "send", true);
+    await picker.load();
+    expect(picker.entries.map((e) => e.address)).toEqual([ALICE, BOB]);
+    picker.setSearch("*DEX*");
+    expect(picker.entries).toEqual([]);
+    const tools = new AddressBookModel(b.api, WALLET_A, "mainnet", "send");
+    await tools.load();
+    expect(tools.entries.map((e) => e.address)).toEqual([ALICE, BOB, DEPOSIT]);
   });
 
   it("engineDuplicateCodeMapsToDashQtText", async () => {

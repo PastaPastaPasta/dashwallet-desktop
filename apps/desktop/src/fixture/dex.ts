@@ -156,7 +156,20 @@ const FIXTURE_ASSETS: DexAsset[] = [
 type DexState = {
   orders: Map<string, DexOrder[]>;
   seq: number;
+  /** Live Sell quotes issued, by `sellQuoteKey`. */
+  quotes: Set<string>;
+  /** Sell deposit drafts: draft handle → quote key. */
+  drafts: Map<number, string>;
+  /** The transaction that paid each quote (the engine's invoice binding). */
+  paid: Map<string, string>;
 };
+
+const sellQuoteKey = (depositAddress: string, amountDuffs: number, memo: string | null, expiresAt: number) =>
+  [depositAddress.trim(), amountDuffs, memo?.trim() ?? "", expiresAt].join("\n");
+
+const toDuffs = (amount: string) => Math.round(Number(amount) * 1e8);
+
+const ALREADY_PAID = "A payment for this swap quote is already recorded.";
 
 const states = new WeakMap<World, DexState>();
 
@@ -166,7 +179,7 @@ function dexState(world: World): DexState {
   }
   let s = states.get(world);
   if (!s) {
-    s = { orders: new Map(), seq: 0 };
+    s = { orders: new Map(), seq: 0, quotes: new Set(), drafts: new Map(), paid: new Map() };
     states.set(world, s);
   }
   return s;
@@ -327,6 +340,8 @@ export function dexHandlers(send: Handlers): Handlers {
       const provider = isMayaOnly ? "maya" : "near";
       const destAddr = request.address?.trim() || asset.exampleAddress || "";
       const memo = isMayaOnly ? `=:${asset.id}:${destAddr}:${Math.floor(minOut * 1e8)}/1/0` : null;
+      const depositAddress = isMayaOnly ? MAYA_DASH_VAULT : NEAR_DASH_DEPOSIT;
+      if (!request.dry) state.quotes.add(sellQuoteKey(depositAddress, toDuffs(fmtAmount(amt, 8)), memo, expiresAt));
 
       return {
         direction: "sell",
@@ -338,7 +353,7 @@ export function dexHandlers(send: Handlers): Handlers {
         estimatedSeconds: isMayaOnly ? 120 : 35,
         feeSummary: isMayaOnly ? `0.02 ${asset.symbol}` : null,
         requiresMemo: memo !== null,
-        depositAddress: request.dry ? null : isMayaOnly ? MAYA_DASH_VAULT : NEAR_DASH_DEPOSIT,
+        depositAddress: request.dry ? null : depositAddress,
         depositMemo: request.dry ? null : memo,
         expiresAt,
         orderId: null,
@@ -369,10 +384,14 @@ export function dexHandlers(send: Handlers): Handlers {
       return { ...order };
     },
 
-    dex_prepare_sell_draft: ({ walletId, depositAddress, amountDuffs, expiresAt }, ctx) => {
-      dexState(ctx.world);
+    dex_prepare_sell_draft: ({ walletId, depositAddress, amountDuffs, memo, expiresAt }, ctx) => {
+      const state = dexState(ctx.world);
       if (expiresAt <= Math.floor(Date.now() / 1000)) throw fail("This swap quote has expired. Refresh the quote and try again.");
+      const key = sellQuoteKey(depositAddress, amountDuffs, memo, expiresAt);
+      if (!state.quotes.has(key)) throw fail("This swap quote changed. Review the swap again.");
+      if (state.paid.has(key)) throw fail(ALREADY_PAID);
       const handle = send.new_tx_draft!({ walletId }, ctx);
+      state.drafts.set(handle, key);
       send.draft_set_recipients!(
         {
           draft: handle,
@@ -391,8 +410,26 @@ export function dexHandlers(send: Handlers): Handlers {
       return handle;
     },
 
+    dex_sell_broadcast: ({ draft, prepared }, ctx) => {
+      const state = dexState(ctx.world);
+      const key = state.drafts.get(draft);
+      const tx = ctx.world.send.prepared[prepared];
+      if (key === undefined || !tx || tx.draft !== draft) throw fail("This draft is not a swap deposit.");
+      const paid = state.paid.get(key);
+      if (paid && paid !== tx.summary.txid) throw fail(ALREADY_PAID);
+      state.paid.set(key, tx.summary.txid);
+      try {
+        return send.draft_broadcast!({ draft, prepared }, ctx);
+      } catch (e) {
+        if (!tx.handedOver) state.paid.delete(key);
+        throw e;
+      }
+    },
+
     dex_record_sell_order: ({ walletId, input }, { world }) => {
       const state = dexState(world);
+      const key = sellQuoteKey(input.depositAddress, toDuffs(input.fromAmount), input.depositMemo, input.expiresAt ?? 0);
+      if (state.paid.get(key) !== input.dashTxid) throw fail("The swap order does not match the sent transaction.");
       const now = Math.floor(Date.now() / 1000);
       const order: DexOrder = {
         id: input.dashTxid,

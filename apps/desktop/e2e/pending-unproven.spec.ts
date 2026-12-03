@@ -25,8 +25,8 @@ test.describe("A withheld coin", () => {
     test(`Home shows it pending, Coin Selection says why, and the payment's details explain it (${theme})`, async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("pending-unproven", theme));
-      // The fixture's unconfirmed 0.20 plus the withheld 0.74999774.
-      await expect(page.getByTestId("breakdown-core")).toContainText("0.94999774 pending");
+      // The fixture's unconfirmed 0.20 is included in Home's balance; the withheld 0.74999774 is held out.
+      await expect(page.getByTestId("breakdown-core")).toContainText("0.20 pending · 0.74999774 held");
       await shot(page, "home", theme);
 
       await page.getByTestId("sidebar-pay").click();
