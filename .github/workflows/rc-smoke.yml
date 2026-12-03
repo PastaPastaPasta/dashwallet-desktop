@@ -5,7 +5,8 @@
 # throwaway testnet phrase of testnet-restore.json, a receive address, Swap, Shielded, and Pay up to
 # the review sheet (cancelled there; nothing is broadcast).
 #   macOS:   ci/rc-smoke/macos-flow.sh drives the app through the Accessibility API (ax.swift).
-#   Windows: ci/rc-smoke/flow.ts drives it over WebDriver (tauri-driver + msedgedriver, WebView2).
+#   Windows: ci/rc-smoke/flow.ts starts it with WebView2's DevTools port and drives it over
+#            WebDriver (msedgedriver attached via debuggerAddress).
 # Screenshots, the app log and a step summary land in the artifact rc-smoke-<os>.
 #
 #   gh workflow run rc-smoke.yml --ref ci/rc-smoke -f tag=v1.0.0-rc.8 -f sha=<commit>
@@ -131,11 +132,10 @@ jobs:
         if: ${{ matrix.os == 'windows' }}
         with:
           node-version: 24
-      - name: tauri-driver and an msedgedriver matching the WebView2 runtime
+      - name: An msedgedriver matching the WebView2 runtime
         if: ${{ matrix.os == 'windows' }}
         shell: pwsh
         run: |
-          cargo install tauri-driver --version 2.1.0 --locked
           $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
           $v = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
           Write-Host "WebView2 runtime $v"
@@ -153,7 +153,6 @@ jobs:
           if (-not $driver) { $driver = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'; Write-Host "::warning::using the image's EdgeDriver" }
           & $driver --version
           "NATIVE_DRIVER=$driver" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "TAURI_DRIVER_EXE=$((Get-Command tauri-driver).Source)" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Testnet flow on the installed app (WebDriver)
         if: ${{ matrix.os == 'windows' }}
         timeout-minutes: 40
@@ -161,7 +160,7 @@ jobs:
           DWCLI: unused
           DW_LOG: info
         run: |
-          DW_APP="$INSTALLED_EXE" DW_SMOKE_OUT="$OUT/flow" TAURI_DRIVER="$TAURI_DRIVER_EXE" DW_NATIVE_DRIVER="$NATIVE_DRIVER" \
+          DW_APP="$INSTALLED_EXE" DW_SMOKE_OUT="$OUT/flow" DW_NATIVE_DRIVER="$NATIVE_DRIVER" DW_ATTACH_PORT=9333 \
             node ci/rc-smoke/flow.ts
       - name: Desktop screenshot after the flow
         if: ${{ always() && matrix.os == 'windows' }}

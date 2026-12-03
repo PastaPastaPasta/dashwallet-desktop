@@ -87,7 +87,7 @@ create_wallet() {
   "$ax" press "$pid" '^Continue$' 30 AXButton || return 1
   "$ax" wait "$pid" '^Your recovery phrase$' 90 || return 1
   sleep 1
-  words=(); while IFS= read -r w; do words+=("$w"); done < <("$ax" texts "$pid" '^[a-z]{3,8}$')
+  words=(); while IFS= read -r w; do words+=("$w"); done < <("$ax" texts "$pid" '^[a-z]{3,8}$' | LC_ALL=C grep -E '^[a-z]{3,8}$')
   [[ ${#words[@]} -eq 12 ]] || { echo "read ${#words[@]} phrase words, not 12"; return 1; }
   "$ax" press "$pid" '^I have written down my recovery phrase$' 30 || return 1
   "$ax" press "$pid" '^Continue$' 30 AXButton || return 1

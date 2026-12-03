@@ -1,5 +1,6 @@
-// Installed-app release smoke on testnet, driven over W3C WebDriver (tauri-driver; on Windows it
-// runs msedgedriver against the app's WebView2). Drives the installed binary DW_APP, not a build.
+// Installed-app release smoke on testnet, driven over W3C WebDriver. Drives the installed binary
+// DW_APP, not a build: through tauri-driver, or with DW_ATTACH_PORT (Windows) by starting the app
+// with WebView2's DevTools port open and attaching msedgedriver to it.
 //
 //   DW_APP=<installed exe> DWCLI=unused DW_SMOKE_OUT=<dir> TAURI_DRIVER=<tauri-driver> \
 //     DW_NATIVE_DRIVER=<msedgedriver> node ci/rc-smoke/flow.ts
@@ -108,16 +109,44 @@ const press = (css: string, ms = STEP_MS) => poll(ms, css, async () => {
 });
 
 let driver: ChildProcess | undefined;
+let app: ChildProcess | undefined;
 async function main() {
-  const log = openSync(join(OUT, "tauri-driver.log"), "w");
-  const args = ["--port", String(PORT), ...(NATIVE ? ["--native-driver", NATIVE] : [])];
-  driver = spawn(DRIVER, args, { stdio: ["ignore", log, log], env: { ...process.env, DW_LOG: process.env.DW_LOG ?? "info" } });
-  closeSync(log);
-  const base = await driverReady(PORT);
-  wd = new WebDriver(base, OUT);
   // As `--name=value` switches: Microsoft Edge WebDriver hands a WebView2 app its arguments only so.
   const appArgs = [`--datadir=${DATA}`, "--network=testnet", "--window-size=1280x800", `--theme=${process.env.DW_SMOKE_THEME ?? "light"}`];
-  await wd.start({ alwaysMatch: { "tauri:options": { application: APP, args: appArgs } } });
+  const log = openSync(join(OUT, "driver.log"), "w");
+  const attach = process.env.DW_ATTACH_PORT;
+  if (attach) {
+    // Attach mode (Windows): the installed app is started as a user starts it, with WebView2's
+    // DevTools port open (WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS), and msedgedriver attaches to it.
+    const appLog = openSync(join(OUT, "app.log"), "w");
+    app = spawn(APP, appArgs, {
+      stdio: ["ignore", appLog, appLog],
+      env: { ...process.env, DW_LOG: process.env.DW_LOG ?? "info", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${attach}` },
+    });
+    closeSync(appLog);
+    let exited: number | null = null;
+    app.on("exit", (c) => (exited = c ?? -1));
+    app.on("error", (e) => {
+      console.log(`cannot start the app: ${e.message}`);
+      exited = -1;
+    });
+    const version = await poll(180_000, "the app's WebView2 DevTools port", async () => {
+      if (exited !== null) throw new Error(`the app exited with ${exited}`);
+      return fetch(`http://127.0.0.1:${attach}/json/version`).then((r) => (r.ok ? r.json() : undefined), () => undefined);
+    });
+    console.log(`app ${app.pid} up; DevTools: ${JSON.stringify(version)}`);
+    driver = spawn(NATIVE ?? "msedgedriver", [`--port=${PORT}`], { stdio: ["ignore", log, log] });
+    driver.on("error", (e) => console.log(`cannot start msedgedriver: ${e.message}`));
+    closeSync(log);
+    wd = new WebDriver(await driverReady(PORT), OUT);
+    await wd.start({ alwaysMatch: { browserName: "webview2", "ms:edgeOptions": { debuggerAddress: `127.0.0.1:${attach}` } } });
+  } else {
+    const args = ["--port", String(PORT), ...(NATIVE ? ["--native-driver", NATIVE] : [])];
+    driver = spawn(DRIVER, args, { stdio: ["ignore", log, log], env: { ...process.env, DW_LOG: process.env.DW_LOG ?? "info" } });
+    closeSync(log);
+    wd = new WebDriver(await driverReady(PORT), OUT);
+    await wd.start({ alwaysMatch: { "tauri:options": { application: APP, args: appArgs } } });
+  }
   console.log(`session ${wd.session}: ${APP} ${appArgs.join(" ")}`);
 
   await step("first-launch", async () => {
@@ -309,6 +338,7 @@ try {
     // gone
   }
   driver?.kill();
+  app?.kill();
   if (steps.some((s) => s.ok === false)) code = 1;
   save();
   console.log(readFileSync(join(OUT, "summary.md"), "utf8"));
