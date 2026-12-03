@@ -98,7 +98,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
     () => (withExtra ? dedupeCoreWithdrawals(coreRows, filterExtra(extra, { dateFrom: range.dateFrom, dateTo: range.dateTo, minAmount })) : []),
     [withExtra, coreRows, extra, range.dateFrom, range.dateTo, minAmount],
   );
-  const rows = useMemo(() => mergeActivity(coreRows, !!history.hasNextPage, extraShown), [coreRows, history.hasNextPage, extraShown]);
+  const rows = useMemo(() => mergeActivity(coreRows, !!history.hasNextPage, extraShown, false), [coreRows, history.hasNextPage, extraShown]);
   const filtered = activityFiltersApplied({ categoryId: category.id, text, date, minAmount }) || routeFilter !== null;
   const routeLoading = routeFilter !== null && rows.length === 0 && !!history.hasNextPage && !history.isFetchNextPageError;
   const searchRef = useRef<HTMLInputElement>(null);

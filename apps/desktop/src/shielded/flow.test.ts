@@ -619,4 +619,34 @@ describe("background Shielded balance refresh and optimistic UI", () => {
     expect(settled).toHaveBeenCalledWith(undefined);
     stop();
   });
+
+  it("preserves a dismissed background refresh outcome if refreshShielded finishes pending", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    let finish!: (outcome: ShieldOutcome) => void;
+    api.shieldFromCore.mockImplementation(() => new Promise<ShieldOutcome>((resolve) => (finish = resolve)));
+
+    flow.begin("add");
+    flow.next({ kind: "add", duffs: 100_000 });
+    const going = flow.run({ maxDuffs: 101_000, maxCredits: "0" }, false, undefined, {
+      deltaDuffs: 90_000,
+      amountCredits: "90000000",
+      baselineDuffs: 500_000,
+    });
+    await vi.waitFor(() => expect(api.shieldFromCore).toHaveBeenCalled());
+    const progressId = api.shieldFromCore.mock.calls[0][3]!;
+    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "running" } });
+    finish(APPLIED);
+    await going;
+    // Close between command reply and final refreshShielded event.
+    flow.close();
+    expect(flow.unseen).toBe(false);
+    expect(flow.refreshingInBackground).toBe(true);
+
+    // Late refresh failure surfaces balanceUnavailable + unseen indicator.
+    flow.recordProgress({ progressId, stage: "refreshShielded", status: { kind: "pending" } });
+    expect(flow.refreshingInBackground).toBe(false);
+    expect(flow.displayStep).toBe("balanceUnavailable");
+    expect(flow.unseen).toBe(true);
+  });
 });

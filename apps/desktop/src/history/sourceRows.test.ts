@@ -15,7 +15,7 @@ import type { ShieldedActivity } from "../api/generated/ShieldedActivity";
 import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
 import { BackendContext, keys } from "../api/queries";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
-import { activityRowTitle, decorateActivityRow, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle } from "./sourceRows";
+import { activityRowTitle, decorateActivityRow, dedupeCoreWithdrawals, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
 
 const act = (id: string, over: Partial<PlatformActivity> = {}): PlatformActivity => ({
@@ -432,9 +432,13 @@ describe("merging into Activity", () => {
     const platformMove = platformRow(act("m1", { kind: "moveToCore", state: "done", to: "XreuseAddr", expectedDuffs: 50_000_000, credits: "50000000000", at: 2990 }));
     expect(ids(mergeActivity([corePayout], false, [platformMove]))).toEqual(["core-move"]);
 
-    // Newer withdrawal to the same reused address whose payout hasn't arrived yet is NOT hidden by an older payout.
-    const newerMove = platformRow(act("m2", { kind: "moveToCore", state: "done", to: "XreuseAddr", expectedDuffs: 50_000_000, credits: "50000000000", at: 9000 }));
+    // Newer withdrawal to the same reused address whose payout hasn't arrived yet is NOT hidden by an older payout,
+    // even when both moves occur within minutes of each other and extra is pre-deduped before mergeActivity.
+    const newerMove = platformRow(act("m2", { kind: "moveToCore", state: "done", to: "XreuseAddr", expectedDuffs: 50_000_000, credits: "50000000000", at: 3200 }));
     expect(ids(mergeActivity([corePayout], false, [newerMove, platformMove]))).toEqual(["platform:moveToCore:m2", "core-move"]);
+    const preDeduped = dedupeCoreWithdrawals([corePayout], [newerMove, platformMove]);
+    expect(ids(preDeduped)).toEqual(["platform:moveToCore:m2"]);
+    expect(ids(mergeActivity([corePayout], false, preDeduped, false))).toEqual(["platform:moveToCore:m2", "core-move"]);
 
     // Small Unshield where the carved fee exceeds 10% (1,190 -> 1,000 duffs) still collapses.
     const smallCore: TxRow = { ...core("core-small", 4000), txType: "platformTransfer", category: "platform", amount: 1_000, address: "XsmallAddr", label: "Unshield" };

@@ -2009,11 +2009,15 @@ impl NetworkSession {
         let appdb = Arc::clone(appdb);
         let shield_locks = self.leases.shield_lock_txids(wallet);
         let settled_shields = match &shield_locks {
-            Some(locks) if !locks.is_empty() => self
-                .leases
-                .top_ups_settled(wallet)
-                .await
-                .unwrap_or_default(),
+            Some(locks) if !locks.is_empty() => match self.leases.top_ups_settled(wallet).await {
+                Ok(settled) => settled,
+                Err(e) => {
+                    tracing::warn!(
+                        "labels: could not read settled shield top-ups for {wallet}: {e}"
+                    );
+                    HashSet::new()
+                }
+            },
             _ => HashSet::new(),
         };
         tokio::task::spawn_blocking(move || {
@@ -2024,23 +2028,36 @@ impl NetworkSession {
             {
                 use crate::platform::LockKindId;
                 use crate::platform::unfinished_locks::{Mark, read_marks};
-                let settled_marks: HashSet<_> =
-                    read_marks(&appdb, wallet, LockKindId::Shielded, Mark::Settled)?
-                        .into_iter()
-                        .map(|o| o.txid)
-                        .collect();
-                let remaining: HashSet<_> =
-                    read_marks(&appdb, wallet, LockKindId::Shielded, Mark::Remaining)?
-                        .into_iter()
-                        .map(|o| o.txid)
-                        .collect();
-                for txid in locks {
-                    if (settled_shields.contains(&txid) || settled_marks.contains(&txid))
-                        && !remaining.contains(&txid)
-                    {
-                        purpose
-                            .entry(txid.to_string())
-                            .or_insert(crate::history::TxPurpose::Shield);
+                match (
+                    read_marks(&appdb, wallet, LockKindId::Shielded, Mark::Settled),
+                    read_marks(&appdb, wallet, LockKindId::Shielded, Mark::Remaining),
+                ) {
+                    (Ok(settled_rows), Ok(remaining_rows)) => {
+                        let settled_marks: HashSet<_> =
+                            settled_rows.into_iter().map(|o| o.txid).collect();
+                        let remaining: HashSet<_> =
+                            remaining_rows.into_iter().map(|o| o.txid).collect();
+                        for txid in locks {
+                            if (settled_shields.contains(&txid) || settled_marks.contains(&txid))
+                                && !remaining.contains(&txid)
+                            {
+                                purpose
+                                    .entry(txid.to_string())
+                                    .or_insert(crate::history::TxPurpose::Shield);
+                            }
+                        }
+                    }
+                    (settled_res, remaining_res) => {
+                        if let Err(e) = settled_res {
+                            tracing::warn!(
+                                "labels: could not read settled shielded marks for {w}: {e}"
+                            );
+                        }
+                        if let Err(e) = remaining_res {
+                            tracing::warn!(
+                                "labels: could not read remaining shielded marks for {w}: {e}"
+                            );
+                        }
                     }
                 }
             }

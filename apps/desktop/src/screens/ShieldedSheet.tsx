@@ -217,7 +217,9 @@ function optimisticMoveOf(q: ShieldedQuoteView, status: ShieldedStatus | null): 
   if (q.kind === "add") {
     return { deltaDuffs: creditsToDuffs(q.quote.credits), amountCredits: q.quote.credits, baselineDuffs };
   }
-  return { deltaDuffs: -creditsToDuffs(q.quote.totalCredits), amountCredits: q.quote.credits, baselineDuffs };
+  const amountCredits =
+    q.quote.expectedDuffs !== null ? String(BigInt(q.quote.expectedDuffs) * CREDITS_PER_DUFF) : q.quote.credits;
+  return { deltaDuffs: -creditsToDuffs(q.quote.totalCredits), amountCredits, baselineDuffs };
 }
 
 function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; walletId: string; status: ShieldedStatus | null; fmt: ReturnType<typeof useFormats> }) {

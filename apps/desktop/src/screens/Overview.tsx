@@ -465,7 +465,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
           <BalanceHero
             walletId={walletId}
             balances={balance.data ?? null}
-            shielded={pools.shielded}
+            shielded={pools.shieldedDisplay ?? pools.shielded}
             shieldedPendingCredits={pools.shieldedPendingCredits}
             shieldedHold={pools.shieldedHold}
             platform={pools.platform}

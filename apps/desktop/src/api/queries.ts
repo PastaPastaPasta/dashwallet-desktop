@@ -491,12 +491,13 @@ export function usePoolBalances(walletId: string) {
   const platform = usePlatformAddresses(walletId);
   const optimisticMove = useOptimisticShieldedMove(walletId);
   const baseShielded = poolReading(shielded, shieldedReading);
-  const shieldedBalance: PoolReading =
+  const shieldedDisplay: PoolReading =
     typeof baseShielded === "number" && optimisticMove !== null
       ? applyOptimisticShielded(baseShielded, optimisticMove)
       : baseShielded;
   return {
-    shielded: shieldedBalance,
+    shielded: baseShielded,
+    shieldedDisplay,
     // Amount of pending activity in both directions. Open shield locks have their own journal.
     shieldedPendingCredits: shielded.data?.active ? shielded.data.pending : "0",
     shieldedHold: shieldedHold(shielded.data),

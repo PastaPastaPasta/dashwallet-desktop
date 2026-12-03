@@ -570,7 +570,7 @@ export class ShieldedFlow extends Model {
 
   /** A result that came while the sheet was hidden, not yet seen. */
   get unseen(): boolean {
-    return !this.open && !this.running && (this.step === "done" || this.step === "refused");
+    return !this.open && !this.running && !this.refreshingInBackground && (this.step === "done" || this.step === "refused");
   }
 
   get displayStep(): ShieldedStep | "confirmedRefreshing" | "checkActivity" | "balanceUnavailable" {
@@ -706,7 +706,7 @@ export class ShieldedFlow extends Model {
 
   /** Hides the sheet; a running call goes on and its result waits. A result seen is dropped. */
   close() {
-    const seen = this.open && this.displayStep !== "running";
+    const seen = this.open && this.displayStep !== "running" && !this.refreshingInBackground;
     if (this.open && this.refreshingInBackground) this.dismissedWhileRefreshing = true;
     this.open = false;
     if (!this.running) {
