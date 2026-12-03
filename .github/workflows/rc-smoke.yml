@@ -1,0 +1,185 @@
+# Installed-app smoke of a published release candidate on GitHub-hosted macOS and Windows runners.
+# It tests the downloaded release assets, not a build: checksum against the release's SHA256SUMS,
+# install (dmg copy into /Applications; silent per-user NSIS), launch with a screenshot, then a
+# testnet flow on the installed binary (ci/rc-smoke/): first launch, create a wallet, restore the
+# throwaway testnet phrase of testnet-restore.json, a receive address, Swap, Shielded, and Pay up to
+# the review sheet (cancelled there; nothing is broadcast).
+#   macOS:   ci/rc-smoke/macos-flow.sh drives the app through the Accessibility API (ax.swift).
+#   Windows: ci/rc-smoke/flow.ts drives it over WebDriver (tauri-driver + msedgedriver, WebView2).
+# Screenshots, the app log and a step summary land in the artifact rc-smoke-<os>.
+#
+#   gh workflow run rc-smoke.yml --ref ci/rc-smoke -f tag=v1.0.0-rc.8 -f sha=<commit>
+name: RC installed-app smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to test
+        type: string
+        default: v1.0.0-rc.8
+      sha:
+        description: Commit the tag must point at
+        type: string
+        default: b1aecbff48e0cda7d47f4d619553df9b64886c55
+  push:
+    branches: [ci/rc-smoke]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TAG: ${{ inputs.tag || 'v1.0.0-rc.8' }}
+  EXPECTED_SHA: ${{ inputs.sha || 'b1aecbff48e0cda7d47f4d619553df9b64886c55' }}
+  REPO: ${{ github.repository }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  smoke:
+    name: Installed ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos, windows]
+    runs-on: ${{ fromJSON('{"macos":"macos-latest","windows":"windows-latest"}')[matrix.os] }}
+    timeout-minutes: 75
+    env:
+      MATRIX_OS: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the release assets and verify them against SHA256SUMS
+        run: |
+          out="$RUNNER_TEMP/rc-smoke"; mkdir -p "$out" "$RUNNER_TEMP/assets"
+          echo "OUT=$out" >> "$GITHUB_ENV"
+          tag_sha=$(gh api "repos/$REPO/commits/$TAG" --jq .sha)
+          echo "$TAG -> $tag_sha"
+          [[ "$tag_sha" == "$EXPECTED_SHA" ]] || { echo "::error::$TAG points at $tag_sha, not $EXPECTED_SHA"; exit 1; }
+          gh release view "$TAG" -R "$REPO" --json isPrerelease,publishedAt,url | tee "$out/release.json"
+          case "$MATRIX_OS" in
+            macos) pattern='*-macos-universal.dmg' ;;
+            windows) pattern='*-windows-x64-setup.exe' ;;
+          esac
+          cd "$RUNNER_TEMP/assets"
+          gh release download "$TAG" -R "$REPO" -p "$pattern" -p SHA256SUMS
+          file=$(ls $pattern)
+          line=$(grep -E "^[0-9a-f]{64}  $file\$" SHA256SUMS) || { echo "::error::$file is not in SHA256SUMS"; exit 1; }
+          if command -v sha256sum >/dev/null; then echo "$line" | sha256sum -c - ; else echo "$line" | shasum -a 256 -c - ; fi | tee "$out/checksum.txt"
+          cp SHA256SUMS "$out/"
+          echo "ASSET=$(pwd)/$file" >> "$GITHUB_ENV"
+
+      # ---------------------------------------------------------------- macOS
+      - name: Install the dmg (mount, copy into /Applications)
+        if: ${{ matrix.os == 'macos' }}
+        run: |
+          mnt="$RUNNER_TEMP/dmg-mnt"; mkdir -p "$mnt"
+          hdiutil attach "$ASSET" -mountpoint "$mnt" -nobrowse -readonly
+          ls -la "$mnt"
+          rm -rf "/Applications/DashPay Desktop.app"
+          cp -R "$mnt/DashPay Desktop.app" /Applications/
+          hdiutil detach "$mnt"
+          app="/Applications/DashPay Desktop.app"
+          echo "APP=$app" >> "$GITHUB_ENV"
+          { lipo -archs "$app/Contents/MacOS/dashpay-desktop"
+            defaults read "$app/Contents/Info.plist" CFBundleShortVersionString
+            codesign --verify --deep --strict --verbose=2 "$app" 2>&1
+            codesign -dv "$app" 2>&1 | grep -E "Authority|Identifier|TeamIdentifier|Timestamp"
+            spctl --assess --type execute --verbose=4 "$app" 2>&1
+            xcrun stapler validate "$app" 2>&1
+          } | tee "$OUT/install-macos.txt"
+      - name: Launch the installed app (30 s, window, screenshot)
+        if: ${{ matrix.os == 'macos' }}
+        env:
+          DWD_SHOT_SETTLE: "10"
+        run: |
+          data=$(mktemp -d)
+          ci/github/macos-launch-screenshot.sh 00-launch-installed "$OUT" 30 "$APP" --datadir "$data" --network testnet --window-size 1280x800
+      - name: Testnet flow on the installed app (Accessibility API)
+        if: ${{ matrix.os == 'macos' }}
+        timeout-minutes: 40
+        run: ci/rc-smoke/macos-flow.sh "$APP" "$OUT/flow"
+
+      # ---------------------------------------------------------------- Windows
+      # As release.yml: per user and silent into a private directory (/D= last, unquoted); the
+      # installer starts the app when it finishes, which is stopped before the checks.
+      - name: Install the NSIS installer (silent)
+        if: ${{ matrix.os == 'windows' }}
+        run: |
+          dest="$RUNNER_TEMP\\dw-install"
+          exe="$(cygpath -u "$dest")/dashpay-desktop.exe"
+          MSYS2_ARG_CONV_EXCL='*' "$ASSET" /S "/D=$dest" >/dev/null 2>&1 </dev/null &
+          for _ in $(seq 120); do [[ -f "$exe" ]] && break; sleep 1; done
+          [[ -f "$exe" ]] || { echo "::error::the installer left no dashpay-desktop.exe in $dest"; exit 1; }
+          sleep 15
+          taskkill //IM dashpay-desktop.exe //F || true
+          sleep 3
+          ls -la "$(cygpath -u "$dest")" | tee "$OUT/install-windows.txt"
+          echo "INSTALLED_EXE=$dest\\dashpay-desktop.exe" >> "$GITHUB_ENV"
+      - name: Launch the installed app (30 s, window, screenshot)
+        if: ${{ matrix.os == 'windows' }}
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP 'dw-launch-data'
+          ci/github/windows-launch-screenshot.ps1 -Name 00-launch-installed -OutDir $env:OUT -Seconds 30 `
+            -Exe $env:INSTALLED_EXE -ArgumentList @('--datadir', $data, '--network', 'testnet', '--window-size', '1280x800')
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: ${{ matrix.os == 'windows' }}
+        with:
+          node-version: 24
+      - name: tauri-driver and an msedgedriver matching the WebView2 runtime
+        if: ${{ matrix.os == 'windows' }}
+        shell: pwsh
+        run: |
+          cargo install tauri-driver --version 2.1.0 --locked
+          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $v = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
+          Write-Host "WebView2 runtime $v"
+          $dir = Join-Path $env:RUNNER_TEMP 'edgedriver'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $driver = $null
+          foreach ($url in @("https://msedgedriver.microsoft.com/$v/edgedriver_win64.zip", "https://msedgedriver.azureedge.net/$v/edgedriver_win64.zip")) {
+            if (-not $v) { break }
+            try {
+              Invoke-WebRequest -Uri $url -OutFile "$dir\d.zip"
+              Expand-Archive "$dir\d.zip" -DestinationPath $dir -Force
+              $driver = "$dir\msedgedriver.exe"; break
+            } catch { Write-Host "no driver at ${url}: $_" }
+          }
+          if (-not $driver) { $driver = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'; Write-Host "::warning::using the image's EdgeDriver" }
+          & $driver --version
+          "NATIVE_DRIVER=$driver" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "TAURI_DRIVER_EXE=$((Get-Command tauri-driver).Source)" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Testnet flow on the installed app (WebDriver)
+        if: ${{ matrix.os == 'windows' }}
+        timeout-minutes: 40
+        env:
+          DWCLI: unused
+          DW_LOG: info
+        run: |
+          DW_APP="$INSTALLED_EXE" DW_SMOKE_OUT="$OUT/flow" TAURI_DRIVER="$TAURI_DRIVER_EXE" DW_NATIVE_DRIVER="$NATIVE_DRIVER" \
+            node ci/rc-smoke/flow.ts
+      - name: Desktop screenshot after the flow
+        if: ${{ always() && matrix.os == 'windows' }}
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save((Join-Path $env:OUT 'zz-desktop-end.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+
+      - name: Summary
+        if: always()
+        run: |
+          { echo "## $MATRIX_OS: $TAG (installed release asset)"; echo; cat "$OUT/checksum.txt" 2>/dev/null; echo; cat "$OUT/flow/summary.md" 2>/dev/null; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rc-smoke-${{ matrix.os }}
+          path: ${{ runner.temp }}/rc-smoke/
+          if-no-files-found: warn
