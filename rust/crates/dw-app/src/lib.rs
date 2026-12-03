@@ -121,7 +121,7 @@ fn exit_on_signal<R: Runtime>(app: tauri::AppHandle<R>) {
 ///   create GBM EGL display", so the window never draws. A hybrid laptop whose
 ///   display runs on the integrated GPU loses DMA-BUF too: slower, not broken.
 ///   Flatpak hides `/sys/module`; the other probes are visible there.
-/// - In the AppImage (`APPIMAGE` is set). It bundles Ubuntu 24.04's WebKitGTK,
+/// - In the AppImage ([`shell::appimage::current`]). It bundles Ubuntu 24.04's WebKitGTK,
 ///   whose DMA-BUF buffers go through the host's own GBM, Mesa and kernel
 ///   driver, of any age: a pairing no one tested (#1638). The .deb and the
 ///   Flatpak use a WebKitGTK built for the graphics stack they run on.
@@ -155,7 +155,12 @@ pub unsafe fn webkit_renderer_defaults() {
                 })
             })
     };
-    let in_appimage = std::env::var_os("APPIMAGE").is_some();
+    let in_appimage = shell::appimage::current(
+        std::env::var_os("APPIMAGE").map(Into::into),
+        std::env::var_os("APPDIR").map(Into::into),
+        std::env::current_exe().ok(),
+    )
+    .is_some();
     if disable_dmabuf_renderer(
         std::env::var_os(VAR),
         in_appimage,
@@ -485,7 +490,10 @@ fn app_builder<R: Runtime>(
         // Start-up breakdown for U5, next to the renderer's own marks (`startup_mark`).
         .on_page_load(move |_, payload| {
             let mark = match payload.event() {
-                tauri::webview::PageLoadEvent::Started => "page-load-started",
+                tauri::webview::PageLoadEvent::Started => {
+                    shell::webview_health::page_load_started();
+                    "page-load-started"
+                }
                 tauri::webview::PageLoadEvent::Finished => "page-load-finished",
             };
             startup_phase(started, mark);

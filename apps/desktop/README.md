@@ -102,8 +102,9 @@ kernel driver the host has (#1638). A value you set yourself always wins: `0` ke
 any other value turns it off.
 
 If the web view's process dies (WebKitGTK does not restart it, so the window would keep only its menu bar),
-the app reloads the page. If it died before the page drew its first frame, the reload turns GPU compositing
-off; if compositing was already off, the launch ends with a dialog that says so (`shell/webview_health.rs`).
+the app reloads the page. If it died before the page drew its first frame, or within a minute of the last death,
+the reload turns GPU compositing off; if compositing was already off, the launch ends with a dialog that says so
+(`shell/webview_health.rs`).
 
 The gate harness that measured G-UI (Xvfb + AT-SPI, the UIA walk, `ci/gate/`) stays on branch
 `dw/g-02-tauri-measure`. Results and method: [ADR 0003](../../docs/adr/0003-ui-stack.md).
