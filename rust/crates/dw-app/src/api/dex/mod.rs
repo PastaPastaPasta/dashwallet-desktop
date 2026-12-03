@@ -601,7 +601,7 @@ fn deposit_recipient(quote: &SellQuote) -> Recipient {
         address: quote.deposit_address.clone(),
         amount: quote.amount_duffs,
         subtract_fee_from_amount: false,
-        label: None,
+        label: Some("Dash DEX".into()),
         message: None,
     }
 }

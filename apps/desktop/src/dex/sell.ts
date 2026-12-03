@@ -122,7 +122,7 @@ export class SellDeposit {
     try {
       outcome = await this.api.dexSellBroadcast(draft, prepared);
     } catch (e) {
-      if (isReleased(e)) sentQuotes.delete(this.key);
+      if (!retry && isReleased(e)) sentQuotes.delete(this.key);
       throw e;
     }
     this.#sent = { txid: outcome.txid, orderId: null };
@@ -140,5 +140,5 @@ export class SellDeposit {
 /** A refusal after which the transaction never reached the network. */
 function isReleased(e: unknown): boolean {
   const code = (e as { code?: unknown } | null)?.code;
-  return code === "send.no_peers" || code === "send.broadcast_rejected" || code === "send.cancelled" || code === "send.prepared_tx_spent" || code === "invalid_argument";
+  return code === "send.no_peers" || code === "send.broadcast_rejected" || code === "send.cancelled";
 }

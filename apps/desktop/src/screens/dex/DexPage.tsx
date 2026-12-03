@@ -691,7 +691,7 @@ function SellFlow({
   const draft = useDexSellDraft(walletId, locked, pinned, onDepositSent);
   const quoteIsLive = useQuoteLive(quote?.expiresAt);
 
-  const sheets = usePaySheets(`dexSell:${walletId}:${pinned?.depositAddress ?? "none"}:${quoteNonce}`, walletId, draft, () => {
+  const sheets = usePaySheets(`dexSell:${walletId}:${pinned ? sellKey(pinned) : "none"}:${quoteNonce}`, walletId, draft, () => {
     // Wait for ResultSheet dismissal (`onDone`) before switching away from SellFlow.
   });
   const { phase } = sheets;
