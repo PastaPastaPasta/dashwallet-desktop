@@ -84,6 +84,36 @@ for (const theme of THEMES) {
   });
 }
 
+for (const theme of THEMES) {
+  test(`A swap whose order record fails to save says it was sent and offers no second payment (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+    await page.evaluate(() => window.__dwFixture!.fail("dex_record_sell_order", "none"));
+
+    await page.getByTestId("dex-sell-confirm").click();
+    const pass = page.getByTestId("pay-confirm-passphrase");
+    if (await pass.isVisible()) await pass.fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+    await page.getByTestId("pay-result-close").click();
+
+    await expect(page.getByTestId("dex-sell-sent-unrecorded")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-sent-txid")).toHaveText(/^[0-9a-f]{64}$/);
+    await expect(page.getByTestId("dex-sell-review")).toHaveCount(0);
+    await expect(page.getByTestId("dex-sell-confirm")).toHaveCount(0);
+    await shot(page, `dex-sell-sent-unrecorded-${theme}`);
+
+    await page.getByTestId("dex-sell-sent-back").click();
+    await expect(page.getByTestId("dex-portal")).toBeVisible();
+  });
+}
+
 test("Swap shows Mainnet-only gate on testnet", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "dark", "&network=testnet"));
   await page.getByTestId("sidebar-swap").click();

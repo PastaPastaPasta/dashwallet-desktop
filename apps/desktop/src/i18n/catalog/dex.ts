@@ -116,4 +116,10 @@ export const dex = {
       expired: "Expired",
     },
   },
+  sent: {
+    title: "Swap sent",
+    unrecorded: "Your Dash was sent to the swap, but this wallet could not save the swap's record, so it is not listed under Recent swaps. Do not send to the deposit address again.",
+    back: "Back to Swap",
+    showTransaction: "Show transaction",
+  },
 } as const satisfies Tree;

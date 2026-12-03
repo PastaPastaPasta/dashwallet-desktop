@@ -10,6 +10,7 @@
     "allow-dex-orders",
     "allow-dex-refresh-order",
     "allow-dex-prepare-sell-draft",
+    "allow-dex-sell-broadcast",
     "allow-dex-record-sell-order",
     "allow-dex-open-explorer"
   ]
