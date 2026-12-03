@@ -40,9 +40,18 @@ use std::time::Duration;
 
 use dashcore::{OutPoint, Txid};
 use dw_appdb::{AppDb, AppDbError};
+use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
 
 use crate::history::WalletHistory;
 use crate::{EngineError, NetworkSession, WalletId};
+
+/// Values held back by restore holds, split by the key-wallet balance bucket
+/// each held coin lives in (`confirmed` vs native `unconfirmed`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct RestoreHeld {
+    pub confirmed: u64,
+    pub unconfirmed: u64,
+}
 
 /// Settings key prefix (wallet scope) of a restore hold; the value is the
 /// wallet's inputs of the payment, comma-separated outpoints.
@@ -521,64 +530,78 @@ impl WalletHistory {
         (held.into_keys().collect(), inputs)
     }
 
-    /// A bound on what the holds in effect keep out of the confirmed
-    /// bucket, from the history alone (the exact figure is read from the
+    /// A bound on what the holds in effect keep back, split by bucket,
+    /// from the history alone (the exact figure is read from the
     /// manager's coins, [`SessionHub::restore_held_in`]): each held
     /// payment's outputs to the wallet that no live transaction of the
-    /// history spends and that key-wallet may count confirmed. That is
-    /// every such output of an InstantSend-locked payment, and the change of
-    /// one whose inputs are all the wallet's (key-wallet's trusted change,
-    /// whatever its parents).
-    pub(crate) fn restore_held_value(&self) -> u64 {
+    /// history spends. Outputs key-wallet may count confirmed (every
+    /// output of an InstantSend-locked payment, and the change of one
+    /// whose inputs are all the wallet's) go to `confirmed`; other
+    /// unspent outputs of held payments go to `unconfirmed`.
+    pub(crate) fn restore_held_value(&self) -> RestoreHeld {
         let held = self.restore_holds_in_effect();
         if held.is_empty() {
-            return 0;
+            return RestoreHeld::default();
         }
         let spent: HashSet<OutPoint> = (self.txs.values())
             .filter(|e| !e.is_abandoned())
             .flat_map(|e| e.tx.input.iter().map(|i| i.previous_output))
             .collect();
-        (held.keys())
-            .filter_map(|t| Some((t, self.txs.get(t)?, self.own_outputs.get(t)?)))
-            .map(|(t, e, outs)| {
-                let locked = crate::history::instant_locked(e);
-                let trusted = !e.tx.input.is_empty() && e.own_inputs.len() == e.tx.input.len();
-                (outs.iter())
-                    .filter(|(n, (_, change))| {
-                        (locked || (trusted && *change)) && !spent.contains(&OutPoint::new(*t, **n))
-                    })
-                    .map(|(_, (v, _))| *v)
-                    .sum::<u64>()
-            })
-            .sum()
+        let mut out = RestoreHeld::default();
+        for (t, e, outs) in
+            (held.keys()).filter_map(|t| Some((t, self.txs.get(t)?, self.own_outputs.get(t)?)))
+        {
+            let locked = crate::history::instant_locked(e);
+            let trusted = !e.tx.input.is_empty() && e.own_inputs.len() == e.tx.input.len();
+            for (n, (v, change)) in outs {
+                if spent.contains(&OutPoint::new(*t, *n)) {
+                    continue;
+                }
+                if locked || (trusted && *change) {
+                    out.confirmed = out.confirmed.saturating_add(*v);
+                } else {
+                    out.unconfirmed = out.unconfirmed.saturating_add(*v);
+                }
+            }
+        }
+        out
     }
 }
 
 impl crate::events::SessionHub {
-    /// What the restore holds keep out of the confirmed bucket of `core`,
-    /// wallet `id`'s state in the manager: the held coins it counts there
-    /// (key-wallet's `update_balance` rule), less those `excluded` already
-    /// keeps out of every bucket (`crate::withhold`).
+    /// What the restore holds keep back in `core`, wallet `id`'s state in
+    /// the manager, split by key-wallet's `update_balance` bucket
+    /// (`confirmed` vs native `unconfirmed`), less those `excluded`
+    /// already keeps out of every bucket (`crate::withhold`).
     pub(crate) fn restore_held_in(
         &self,
         id: WalletId,
         core: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
         excluded: &crate::withhold::Excluded,
-    ) -> u64 {
+    ) -> RestoreHeld {
         let (txids, inputs) = self.history.read_wallet(&id, |h| h.restore_held_coins());
         if txids.is_empty() && inputs.is_empty() {
-            return 0;
+            return RestoreHeld::default();
         }
-        (core.accounts.all_funding_accounts().into_iter())
-            .flat_map(|a| a.utxos.iter())
-            .filter(|(o, u)| {
-                (txids.contains(&o.txid) || inputs.contains(*o))
-                    && !excluded.coins.contains_key(*o)
-                    && !u.is_locked
-                    && (u.is_confirmed || u.is_instantlocked || u.is_trusted)
-            })
-            .map(|(_, u)| u.txout.value)
-            .sum()
+        let height = core.last_processed_height();
+        let mut out = RestoreHeld::default();
+        for (o, u) in
+            (core.accounts.all_funding_accounts().into_iter()).flat_map(|a| a.utxos.iter())
+        {
+            if !(txids.contains(&o.txid) || inputs.contains(o))
+                || excluded.coins.contains_key(o)
+                || u.is_locked
+                || !u.is_mature(height)
+            {
+                continue;
+            }
+            if u.is_confirmed || u.is_instantlocked || u.is_trusted {
+                out.confirmed = out.confirmed.saturating_add(u.txout.value);
+            } else {
+                out.unconfirmed = out.unconfirmed.saturating_add(u.txout.value);
+            }
+        }
+        out
     }
 
     /// Writes the holds H3 builds for `wallet` that don't exist yet, in one

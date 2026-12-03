@@ -408,9 +408,9 @@ pub(crate) struct WalletState {
     /// it or below replays those blocks (`note_rewind`). Its replay record
     /// keeps the hold across a restart (`crate::replay_record`).
     pub replay_cancelled: Option<u32>,
-    /// What the restore holds keep out of the spendable balance
-    /// (`restore_gate`, H1): shown pending instead.
-    pub restore_held: u64,
+    /// What the restore holds keep out of the spendable and displayed
+    /// pending balances (`restore_gate`, H1).
+    pub restore_held: crate::restore_gate::RestoreHeld,
     /// The wallet is being opened and its stored replay not yet resumed:
     /// spends wait (`NetworkSession::load_wallet`).
     pub loading: bool,
@@ -490,10 +490,12 @@ impl WalletState {
                     .sum()
             })
         };
-        let held = self.restore_held.min(b.confirmed());
+        let held_confirmed = self.restore_held.confirmed.min(b.confirmed());
+        let held_unconfirmed = self.restore_held.unconfirmed.min(b.unconfirmed());
         WalletBalances {
-            confirmed: b.confirmed() - held,
-            unconfirmed: b.unconfirmed().saturating_add(held),
+            confirmed: b.confirmed() - held_confirmed,
+            unconfirmed: b.unconfirmed().saturating_add(held_confirmed),
+            restore_held: held_confirmed.saturating_add(held_unconfirmed),
             immature: b.immature(),
             locked: b.locked(),
             total: b.total(),
@@ -2114,7 +2116,7 @@ impl SessionHub {
         balance: &WalletCoreBalance,
         accounts: &BTreeMap<AccountType, WalletCoreBalance>,
         excluded: Option<crate::withhold::Excluded>,
-        restore_held: Option<u64>,
+        restore_held: Option<crate::restore_gate::RestoreHeld>,
     ) {
         let changed = self.write_balances(id, balance, accounts, excluded, restore_held);
         self.reread_if_locked(id, balance, accounts);
@@ -2576,20 +2578,25 @@ impl SessionHub {
         }
         let (txids, inputs) = self.history.read_wallet(&id, |h| h.restore_held_coins());
         self.update_wallet_state(id, |s| {
-            let restore_held: u64 = (gone.iter())
+            let (mut held_confirmed, mut held_unconfirmed) = (0u64, 0u64);
+            for share in (gone.iter())
                 .filter(|o| txids.contains(&o.txid) || inputs.contains(*o))
                 .filter_map(|o| s.excluded.rescan_share(o))
-                .map(|share| share.confirmed())
-                .sum();
+            {
+                held_confirmed = held_confirmed.saturating_add(share.confirmed());
+                held_unconfirmed = held_unconfirmed.saturating_add(share.unconfirmed());
+            }
             s.excluded.release_rescan(&gone);
-            s.restore_held = s.restore_held.saturating_add(restore_held);
+            s.restore_held.confirmed = s.restore_held.confirmed.saturating_add(held_confirmed);
+            s.restore_held.unconfirmed =
+                s.restore_held.unconfirmed.saturating_add(held_unconfirmed);
         });
         self.pump.mark_balances(id);
     }
 
     /// `excluded`: the excluded coins' share read with the balances;
     /// `None` keeps the last one (an event's snapshot). `restore_held`:
-    /// what the restore holds keep out of the confirmed bucket, read from
+    /// what the restore holds keep back, split by bucket, read from
     /// the manager's coins; `None` (an event's snapshot) keeps the last
     /// reading, raised to the history's bound until the coins are read
     /// again.
@@ -2599,18 +2606,21 @@ impl SessionHub {
         balance: &WalletCoreBalance,
         accounts: &BTreeMap<AccountType, WalletCoreBalance>,
         excluded: Option<crate::withhold::Excluded>,
-        restore_held: Option<u64>,
+        restore_held: Option<crate::restore_gate::RestoreHeld>,
     ) -> bool {
         let waiting = (excluded.as_ref()).map_or_else(BTreeSet::new, |e| e.waiting());
         let bound = match restore_held {
-            Some(_) => 0,
+            Some(_) => crate::restore_gate::RestoreHeld::default(),
             None => self.history.read_wallet(&id, |h| h.restore_held_value()),
         };
         let changed = {
             let mut map = self.wallets.write().unwrap_or_else(|p| p.into_inner());
             let state = map.entry(id).or_default();
             let before = state.balances();
-            state.restore_held = restore_held.unwrap_or(state.restore_held.max(bound));
+            state.restore_held = restore_held.unwrap_or(crate::restore_gate::RestoreHeld {
+                confirmed: state.restore_held.confirmed.max(bound.confirmed),
+                unconfirmed: state.restore_held.unconfirmed.max(bound.unconfirmed),
+            });
             state.balance = *balance;
             for (t, b) in accounts {
                 state.accounts.insert(*t, *b);
@@ -2640,12 +2650,15 @@ impl SessionHub {
             let Some(state) = map.get_mut(&id) else {
                 return;
             };
-            if !in_effect && state.restore_held == 0 {
+            if !in_effect && state.restore_held == crate::restore_gate::RestoreHeld::default() {
                 return;
             }
             let before = state.balances();
             state.restore_held = if in_effect {
-                state.restore_held.max(held)
+                crate::restore_gate::RestoreHeld {
+                    confirmed: state.restore_held.confirmed.max(held.confirmed),
+                    unconfirmed: state.restore_held.unconfirmed.max(held.unconfirmed),
+                }
             } else {
                 held
             };
@@ -4281,7 +4294,84 @@ mod tests {
             "the restore-held coin counts confirmed: {b:?}"
         );
         assert_eq!(b.unconfirmed, COIN, "{b:?}");
+        assert_eq!(b.restore_held, COIN, "{b:?}");
         assert_eq!(b.total, 3 * COIN, "{b:?}");
+    }
+
+    #[test]
+    fn balances_reports_restore_held_separately_from_unconfirmed_receipts() {
+        const COIN: u64 = 100_000_000;
+        let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        hub.update_wallet_state(W, |s| {
+            s.balance = WalletCoreBalance::new(3 * COIN, COIN / 2 + COIN / 4, 0, 0);
+            s.restore_held = crate::restore_gate::RestoreHeld {
+                confirmed: 2 * COIN,
+                unconfirmed: COIN / 4,
+            };
+        });
+        let b = hub.wallet_state(&W).unwrap().balances();
+        assert_eq!(b.confirmed, COIN);
+        assert_eq!(b.unconfirmed, 2 * COIN + COIN / 2 + COIN / 4);
+        assert_eq!(b.restore_held, 2 * COIN + COIN / 4);
+        assert_eq!(b.unconfirmed - b.restore_held, COIN / 2);
+    }
+
+    #[test]
+    fn restore_held_in_includes_held_utxos_already_in_unconfirmed_bucket() {
+        use dashcore::{ScriptBuf, TxOut};
+        use key_wallet::Utxo;
+        use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+
+        const COIN: u64 = 100_000_000;
+        let wallet = key_wallet::Wallet::new_random(
+            dashcore::Network::Regtest,
+            key_wallet::wallet::initialization::WalletAccountCreationOptions::Default,
+        )
+        .unwrap();
+        let mut core = ManagedWalletInfo::from_wallet(&wallet, 0);
+        let addr = core
+            .first_bip44_managed_account_mut()
+            .unwrap()
+            .next_receive_address(None)
+            .unwrap();
+        let held_tx = Txid::from_byte_array([7; 32]);
+        let plain_tx = Txid::from_byte_array([8; 32]);
+        let make = |txid: Txid, vout: u32, value: u64, confirmed: bool| {
+            let outpoint = OutPoint::new(txid, vout);
+            let mut u = Utxo::new(
+                outpoint,
+                TxOut {
+                    value,
+                    script_pubkey: ScriptBuf::new(),
+                },
+                addr.clone(),
+                if confirmed { 10 } else { 0 },
+                false,
+            );
+            u.is_confirmed = confirmed;
+            (outpoint, u)
+        };
+        let (o_held_conf, u_held_conf) = make(held_tx, 0, 2 * COIN, true);
+        let (o_held_unconf, u_held_unconf) = make(held_tx, 1, COIN / 4, false);
+        let (o_plain_unconf, u_plain_unconf) = make(plain_tx, 0, COIN / 2, false);
+        let acct = core.accounts.standard_bip44_accounts.get_mut(&0).unwrap();
+        acct.utxos.insert(o_held_conf, u_held_conf);
+        acct.utxos.insert(o_held_unconf, u_held_unconf);
+        acct.utxos.insert(o_plain_unconf, u_plain_unconf);
+        core.update_balance();
+
+        let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        hub.history.with_wallet(W, |h| {
+            h.load_incomplete = true;
+            h.restore_holds.insert(held_tx, BTreeSet::new());
+        });
+        hub.apply_balance_read(W, &core);
+
+        let b = hub.wallet_state(&W).unwrap().balances();
+        assert_eq!(b.confirmed, 0, "{b:?}");
+        assert_eq!(b.unconfirmed, 2 * COIN + COIN / 4 + COIN / 2, "{b:?}");
+        assert_eq!(b.restore_held, 2 * COIN + COIN / 4, "{b:?}");
+        assert_eq!(b.unconfirmed - b.restore_held, COIN / 2, "{b:?}");
     }
 
     /// A wallet's Platform addresses are synced once its own pass succeeded

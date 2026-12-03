@@ -155,7 +155,7 @@ test.describe("Pay from Platform", () => {
     const platform = page.getByTestId("breakdown-platform");
     await expect(platform.locator(".amount-number")).toHaveText("0.40");
     await expect(platform.locator(".breakdown-subtitle")).toHaveText("Outgoing pending · cached balance");
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("31.84698287 tDASH");
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
     // Transfer from Platform waits, says why, and links to Activity.
     expect(await platformMoveWhy(page)).toBeTruthy();
     await openTransfer(page, "platformToCore");
@@ -172,7 +172,7 @@ test.describe("Pay from Platform", () => {
     await page.getByTestId("sidebar-home").click();
     await expect(platform.locator(".amount-number")).toHaveText("0.389935");
     await expect(platform.locator(".breakdown-subtitle")).toBeEmpty();
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("31.83691787 tDASH");
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.03691787 tDASH");
   });
 
   test("a send that did not go through in time says it may still go through, keeps the form, and shows in Activity", async ({ page }) => {
