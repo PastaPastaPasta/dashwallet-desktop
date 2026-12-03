@@ -280,11 +280,23 @@ export function listedPools(pools: Pools, end: "from" | "to" = "from", from: Poo
   return ["core", ...(end === "from" && pools.mixed ? (["mixed"] as const) : []), ...(end === "to" && from === "core" ? (["mixing"] as const) : []), ...(pools.shielded ? (["shielded"] as const) : []), ...(pools.platform ? (["platform"] as const) : [])];
 }
 
-/** The route the shortcut opens: to Shielded, or to Platform when Shielded is not active or this
- * build cannot spend from it (then to Shielded, held, only when Platform is not there). `null`:
- * neither is there, and `noRouteText` says why; `undefined`: not known until the pools are read. */
+/** The route the shortcut opens: Shielded → Dash wallet when funds exist only in Shielded, else
+ * Dash wallet → Shielded, or → Platform when Shielded is not active or this build cannot spend
+ * from it (then to Shielded, held, only when Platform is not there). `null`: neither is there, and
+ * `noRouteText` says why; `undefined`: not known until the pools are read. */
 export function defaultRoute(pools: Pools): RouteId | null | undefined {
-  if (pools.shielded?.active && !pools.shielded.spendsOff) return "coreToShielded";
+  if (pools.shielded?.active && !pools.shielded.spendsOff) {
+    if (!pools.shielded.syncing && (pools.shielded.duffs ?? 0) > 0) {
+      if (pools.core === null) return undefined;
+      const coreEmpty = pools.core === 0 && (pools.coreBalance === undefined || pools.coreBalance === 0);
+      const mixedEmpty = !pools.mixed || (pools.mixed.duffs === 0 && pools.mixed.movable === 0);
+      if (coreEmpty && mixedEmpty) {
+        if (pools.platform === undefined) return undefined;
+        if (pools.platform === null || pools.platform.duffs === 0) return "shieldedToCore";
+      }
+    }
+    return "coreToShielded";
+  }
   if (pools.shielded === undefined) return undefined;
   if (pools.platform) return "coreToPlatform";
   if (pools.platform === undefined) return undefined;

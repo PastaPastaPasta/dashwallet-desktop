@@ -382,11 +382,13 @@ pub struct TxRecord {
 }
 
 /// What a Dash Platform funding transaction paid for, read from the
-/// wallet's registration records (never from the chain).
+/// wallet's registration and dispatch-journal records (never from the chain).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TxPurpose {
     /// The lock funded the registration of this username.
     UsernameRegistration { username: String },
+    /// The lock funded a transfer into Shielded (`shield/<k>/funding`).
+    Shield,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -3615,6 +3617,7 @@ fn matches(r: &TxRecord, f: &HistoryFilter, text: Option<&str>) -> bool {
                 TxPurpose::UsernameRegistration { username } => {
                     username.to_lowercase().contains(text)
                 }
+                TxPurpose::Shield => "added to shielded".contains(text),
             });
         if !hit {
             return false;
@@ -4804,6 +4807,27 @@ mod tests {
         let (records, ..) = records_of(&locked, &f.history[&locked], &f.view(5), &labels);
         assert!(!records.is_empty());
         assert!(records.iter().all(|r| r.purpose.as_ref() == Some(&purpose)));
+    }
+
+    #[test]
+    fn shield_purpose_reaches_the_record_and_matches_its_display_title_in_search() {
+        let mut f = Fixture::new();
+        let locked = f.add(entry(
+            tx(vec![foreign_input(8)], vec![out(3_000, &hash_addr(1))]),
+            TransactionContext::Mempool,
+        ));
+        let labels = Labels {
+            purpose: HashMap::from([(locked.to_string(), TxPurpose::Shield)]),
+            ..Labels::default()
+        };
+        let (records, ..) = records_of(&locked, &f.history[&locked], &f.view(5), &labels);
+        assert!(!records.is_empty());
+        assert!(records.iter().all(|r| r.purpose == Some(TxPurpose::Shield)));
+        let r = &records[0];
+        let filter = HistoryFilter::default();
+        assert!(matches(r, &filter, Some("added to shielded")));
+        assert!(matches(r, &filter, Some("shielded")));
+        assert!(!matches(r, &filter, Some("unrelated")));
     }
 
     #[test]

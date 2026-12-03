@@ -1,7 +1,7 @@
 // Server state lives in TanStack Query. Keys mirror the dw-app commands, so an engine
 // signal names exactly the queries to refetch (events.ts).
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { FundAmount } from "./generated/FundAmount";
 import type { Backend } from "./backend";
@@ -19,7 +19,7 @@ import { freshLockStatus, lockGeneration, seedLockStatus } from "./lockGate";
 import { creditsToDuffs, fundAmount } from "./pending";
 import { isRestored } from "./storeOpen";
 import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncDisplay";
-import type { ShieldedRequest } from "../shielded/flow";
+import { applyOptimisticShielded, onOptimisticShieldedChange, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
 import type { DashPayStatus } from "./generated/DashPayStatus";
 import type { HistoryRequest } from "./generated/HistoryRequest";
 import type { IdentitySummary } from "./generated/IdentitySummary";
@@ -477,12 +477,27 @@ export function poolReading<T>(q: { data: T | undefined; isError: boolean }, rea
  * not ready (the account not scanned yet) is still loading. */
 export const shieldedReading = (s: ShieldedStatus | null): PoolReading => (s === null || !s.active ? "absent" : s.ready ? creditsToDuffs(s.balance) : "loading");
 
+export function useOptimisticShieldedMove(walletId: string): OptimisticShieldedMove | null {
+  return useSyncExternalStore(
+    onOptimisticShieldedChange,
+    () => optimisticShieldedMove(walletId),
+    () => null,
+  );
+}
+
 /** The shielded and Platform balances in duffs, or why there is none (`PoolReading`). */
 export function usePoolBalances(walletId: string) {
   const shielded = useShieldedStatus(walletId);
   const platform = usePlatformAddresses(walletId);
+  const optimisticMove = useOptimisticShieldedMove(walletId);
+  const baseShielded = poolReading(shielded, shieldedReading);
+  const shieldedDisplay: PoolReading =
+    typeof baseShielded === "number" && optimisticMove !== null
+      ? applyOptimisticShielded(baseShielded, optimisticMove)
+      : baseShielded;
   return {
-    shielded: poolReading(shielded, shieldedReading),
+    shielded: baseShielded,
+    shieldedDisplay,
     // Amount of pending activity in both directions. Open shield locks have their own journal.
     shieldedPendingCredits: shielded.data?.active ? shielded.data.pending : "0",
     shieldedHold: shieldedHold(shielded.data),

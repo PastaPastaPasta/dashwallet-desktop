@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending";
-import { keys, shieldedDuffs, shieldedHold, useBackend, useShieldedBind, useRereadWhenBound, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo } from "../api/queries";
+import { keys, shieldedDuffs, shieldedHold, useBackend, useShieldedBind, useRereadWhenBound, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo, type ShieldedQuoteView } from "../api/queries";
 import { useDebounced } from "../app/useDebounced";
 import { ui, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
@@ -18,7 +18,7 @@ import { percentText } from "../format/sync";
 import { useT } from "../i18n";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
 import { useModel } from "../onboarding/model";
-import { isCode, pendingSpendOutcome, SHIELDED_COPY as C, shieldedCanChange, shieldedErrorText, shieldedFor, type ShieldedFlow } from "../shielded/flow";
+import { isCode, pendingSpendOutcome, SHIELDED_COPY as C, shieldedCanChange, shieldedErrorText, shieldedFor, type OptimisticShieldedMove, type ShieldedFlow } from "../shielded/flow";
 import { sendMax, sendMaxLine } from "../shielded/sendMax";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff, spendsOffText } from "../shielded/spends";
 import { SHIELDED_SYNC_COPY, scanShare, shieldedReceiveGate, shieldedSyncing, shieldedSyncText, shieldedWait, shieldedWaitText } from "../shielded/syncing";
@@ -212,6 +212,16 @@ function Row({ label, value, testId, total, address }: { label: string; value: s
   );
 }
 
+function optimisticMoveOf(q: ShieldedQuoteView, status: ShieldedStatus | null): OptimisticShieldedMove {
+  const baselineDuffs = status?.active && status.ready ? creditsToDuffs(status.balance) : undefined;
+  if (q.kind === "add") {
+    return { deltaDuffs: creditsToDuffs(q.quote.credits), amountCredits: q.quote.credits, baselineDuffs };
+  }
+  const amountCredits =
+    q.quote.expectedDuffs !== null ? String(BigInt(q.quote.expectedDuffs) * CREDITS_PER_DUFF) : q.quote.credits;
+  return { deltaDuffs: -creditsToDuffs(q.quote.totalCredits), amountCredits, baselineDuffs };
+}
+
 function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; walletId: string; status: ShieldedStatus | null; fmt: ReturnType<typeof useFormats> }) {
   const tr = useT();
   const quote = useShieldedQuote(walletId, flow.request);
@@ -288,7 +298,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
         <DashButton variant="tintedGray" size="large" data-testid="shielded-back" disabled={flow.running} onClick={() => flow.back()}>
           {C.confirm.back}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" data-testid="shielded-go" why={spendBlocked ? spendsOffText(kind) : syncing ? shieldedWaitText(status) : quote.isError ? C.confirm.quoteFailed : flow.running ? C.running.title : C.confirm.quoting} disabled={!q || quote.isError || quote.isFetching || flow.running || syncing || spendBlocked} onClick={() => q && (unrecorded ? setAsking(true) : void flow.run(q.quote.grant, false, q.kind === "add" ? q.quote.max?.coinSet : undefined))}>
+        <DashButton variant="filledBlue" size="large" data-testid="shielded-go" why={spendBlocked ? spendsOffText(kind) : syncing ? shieldedWaitText(status) : quote.isError ? C.confirm.quoteFailed : flow.running ? C.running.title : C.confirm.quoting} disabled={!q || quote.isError || quote.isFetching || flow.running || syncing || spendBlocked} onClick={() => q && (unrecorded ? setAsking(true) : void flow.run(q.quote.grant, false, q.kind === "add" ? q.quote.max?.coinSet : undefined, optimisticMoveOf(q, status)))}>
           {C.confirm.go}
         </DashButton>
       </div>
@@ -307,7 +317,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
               data-testid="shielded-unrecorded-go"
               onClick={() => {
                 setAsking(false);
-                void flow.run(q.quote.grant, true);
+                void flow.run(q.quote.grant, true, undefined, optimisticMoveOf(q, status));
               }}
             >
               {C.unrecorded.go[kind === "send" ? "send" : "out"]}
@@ -369,6 +379,38 @@ function Outcome({ flow, fmt, steps }: { flow: ShieldedFlow; fmt: ReturnType<typ
   );
 }
 
+function ConfirmedRefreshing({ flow, fmt, steps }: { flow: ShieldedFlow; fmt: ReturnType<typeof useFormats>; steps: ShieldedFlow["moveSteps"] }) {
+  const tr = useT();
+  const outcomeId = useId();
+  const title = flow.kind === "add" ? C.done.add.title : C.done.out.title;
+  const amount = flow.optimisticAmountCredits ? fmt.credits(flow.optimisticAmountCredits) : null;
+  const text = !amount
+    ? tr("transfer.shielded.done.backgroundRefresh")
+    : flow.kind === "add"
+    ? tr("transfer.shielded.done.backgroundAdd", { amount })
+    : flow.kind === "toPlatform"
+    ? tr("transfer.shielded.done.backgroundToPlatform", { amount })
+    : tr("transfer.shielded.done.backgroundOut", { amount });
+  return (
+    <div>
+      <div role="status">
+        <p className="topup-title" id={`${outcomeId}-title`} data-testid="shielded-confirmed-title">
+          {title}
+        </p>
+        <p className="sheet-text shielded-outcome-text" id={`${outcomeId}-text`} data-testid="shielded-confirmed-text">
+          {text}
+        </p>
+      </div>
+      <MoveSteps steps={steps} testId="shielded-progress" />
+      <div className="sheet-actions">
+        <DashButton variant="filledBlue" size="large" data-testid="shielded-done" data-result-action aria-describedby={`${outcomeId}-title ${outcomeId}-text`} onClick={() => flow.close()}>
+          {C.close}
+        </DashButton>
+      </div>
+    </div>
+  );
+}
+
 /** The steps of a Shielded move: its form, confirmation, progress and outcome. */
 export function ShieldedBody({ flow, walletId, network, status }: { flow: ShieldedFlow; walletId: string; network: NetworkInfo; status: ShieldedStatus | null }) {
   useModel(flow);
@@ -396,6 +438,7 @@ export function ShieldedBody({ flow, walletId, network, status }: { flow: Shield
           )}
         </div>
       ))}
+      {step === "confirmedRefreshing" && <ConfirmedRefreshing flow={flow} fmt={fmt} steps={steps} />}
       {step === "done" && <Outcome flow={flow} fmt={fmt} steps={steps} />}
       {(step === "checkActivity" || step === "balanceUnavailable") && (
         <>

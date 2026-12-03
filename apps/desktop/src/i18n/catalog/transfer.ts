@@ -394,6 +394,10 @@ export const transfer = {
     },
     done: {
       add: { title: "Added to Shielded", text: "Your Shielded balance is now {balance}." },
+      backgroundAdd: "Confirmed by Dash Platform. About {amount} was added to Shielded while your final balance refreshes in the background.",
+      backgroundOut: "Confirmed by Dash Platform. About {amount} is on its way to your Dash wallet while your Shielded balance refreshes in the background.",
+      backgroundToPlatform: "Confirmed by Dash Platform. About {amount} was moved to your Platform address while your Shielded balance refreshes in the background.",
+      backgroundRefresh: "Confirmed by Dash Platform. Your Shielded balance is refreshing in the background.",
       waiting: { title: "Locked, not applied yet", text: "Your Dash is locked and waiting for the network's confirmation. Finish it from Unfinished transfers on Home: nothing is lost." },
       /** `text`: the Shielded and CoinJoin move results, which have no Check again button: it names Home's Unfinished
        * transfers card and its button. `row`: Home's row, beside its `card.checkAgain` button. Keep "Check again" and the
