@@ -11,13 +11,14 @@
 //! fully-mixed send page take none of it.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use dashcore::{OutPoint, ScriptBuf, Transaction, TxIn, TxOut, Txid};
 use dw_coinjoin::client::MixingWallet;
 use dw_vault::{Credential, GrantPurpose};
 
 use super::own_spend_disk_tests::{FUNDED_AT, TIP, foreign, funding};
-use super::{engine_wallet, mempool, mined, reopen, rows};
+use super::{engine_wallet, instant_lock, mempool, mined, reopen, rows};
 use crate::coinjoin::SweepDestination;
 use crate::coinjoin::sweep_test_hooks::{Broadcast, Hooks};
 use crate::history::TxStatusKind;
@@ -1345,4 +1346,51 @@ fn coinjoin_locked_round_coin_counts_across_a_restart() {
     mined(&engine, &session, id, TIP + 1, vec![round]);
     assert_eq!(shown(&engine, &session, id), before, "mined");
     assert_eq!(in_round(&session, id), 0);
+}
+
+/// #1753: a block that confirms the wallet's InstantSend-locked CoinJoin
+/// coins changes no balance (a lock already counts them confirmed), so no
+/// host reads the status again; the status (the Move mixed coins card)
+/// still follows the block. A coin fence held when the block lands delays
+/// the update and does not drop it.
+#[test]
+fn a_block_confirming_coinjoin_coins_refreshes_an_unwatched_status() {
+    let (_dir, engine, session, id) = engine_wallet();
+    session.hub.tracker().set_tip_height(TIP);
+    mined(&engine, &session, id, TIP, vec![foreign()]);
+    let s = Arc::clone(&session);
+    let to = engine
+        .block_on(
+            session.on_runtime(async move { s.reserve_coinjoin_addresses(id, 1, false).await }),
+        )
+        .unwrap();
+    let paid = funding(44, &to, DENOM);
+    mempool(&engine, &session, id, &paid);
+    instant_lock(&engine, &session, id, &paid);
+    let status = session.coinjoin_status(id).unwrap();
+    assert_eq!(status.balances.coinjoin_account, 0);
+    session.unwatch_coinjoin_status(id);
+    let balance = || session.hub.wallet_state(&id).unwrap().balance;
+    let locked = balance();
+    let account = || {
+        let status = session.cached_coinjoin_status(id).expect("cached");
+        status.balances.coinjoin_account
+    };
+
+    let fence = engine.block_on(session.coin_fence(id)).unwrap();
+    session.hub.tracker().set_tip_height(TIP + 1);
+    mined(&engine, &session, id, TIP + 1, vec![paid]);
+    assert_eq!(balance(), locked, "the block moves no balance");
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(account(), 0, "the refresh waits for the held fence");
+
+    drop(fence);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while account() != DENOM {
+        assert!(
+            Instant::now() < deadline,
+            "the confirmed coin never reached the status"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }

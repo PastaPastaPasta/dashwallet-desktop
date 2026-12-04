@@ -76,6 +76,8 @@ test("the keyboard reaches the scan start group and arrows select A block height
     await page.getByTestId("restore-scan-genesis").focus();
   } else {
     await page.keyboard.press("Tab");
+    await expect(page.getByTestId("restore-bip39-reveal")).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(page.getByTestId("restore-core-compat")).toBeFocused();
     await page.keyboard.press("Tab");
   }

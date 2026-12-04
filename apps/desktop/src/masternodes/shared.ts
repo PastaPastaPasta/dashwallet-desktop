@@ -17,6 +17,7 @@ import type { SharedWarning } from "../api/generated/SharedWarning";
 import type { Standby } from "../api/generated/Standby";
 import type { UnreadableSession } from "../api/generated/UnreadableSession";
 import { t } from "../i18n";
+import { serviceError, type Ports } from "./registration";
 
 export const COIN = 100_000_000;
 export const SHARE_TOTAL = 1_000 * COIN;
@@ -576,6 +577,12 @@ export function isIpv4Service(text: string): boolean {
   return octets.every((o, i) => o <= 255 && String(o) === m[i + 1]) && port >= 1 && port <= 65_535;
 }
 
+/** Step 2's server address: the wallet's own IPv4 form, then the register wizard's checks for a
+ * routable address (not on regtest) and another network's port. */
+export function setupServiceError(service: string, ports: Ports): string | null {
+  return service.trim() !== "" && !isIpv4Service(service) ? t("masternodes.register.error.serviceIpv4") : serviceError(service, ports);
+}
+
 /** Labels for a warning's share numbers. */
 export function shareLabels(s: SharedSession | null, shares: readonly number[]): string {
   return shares.map((i) => s?.rows.find((r) => r.index === i)?.label ?? t("masternodes.shared.session.share") + ` ${i + 1}`).join(", ");
@@ -613,6 +620,7 @@ interface SharedErrorData {
   share?: number | null;
   stage?: string;
   needed?: number | null;
+  available?: number;
   fee?: number;
 }
 
@@ -646,6 +654,9 @@ export function sharedErrorText(e: unknown, ctx: { network: string; session?: Sh
       return t("masternodes.shared.error.notFound");
     case "send.grant_exceeded":
       return t("masternodes.shared.error.grantExceeded");
+    case "send.amount_exceeds_balance":
+    case "send.amount_with_fee_exceeds_balance":
+      return (data.kind === "duffs" || data.kind === "fee") && data.available != null ? t("masternodes.shared.error.notEnoughAvailable", { available: ctx.dash(data.available) }) : t("masternodes.shared.error.notEnough");
     case "app.file_read":
       return t("masternodes.shared.error.fileRead");
     case "app.file_too_large":
