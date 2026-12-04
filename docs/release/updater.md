@@ -15,7 +15,8 @@ these allow it:
    candidate feed instead ([the release-candidate track](#the-release-candidate-track)). Every other build (main,
    pull requests, dry runs, dev, local) has no feed: no updater plugin at all, and Settings ▸ About says that this
    build does not update itself and links to the releases page.
-2. **The install.** A Flatpak is updated by Flatpak, and a .deb or .rpm by the system's package manager. A macOS app
+2. **The install.** The Flatpak bundle has no update source and a .deb or .rpm installed from a file has no package
+   repository, so the user installs the next one by hand from the releases page, which Settings links to. A macOS app
    run from the disk image or from a translocated path cannot replace itself: Settings asks the user to move it to
    Applications first. Any app under `/Volumes/` counts as the disk image, so one installed on a writable external
    drive is asked to move too; that is the conservative choice. The AppImage, the Windows installer (NSIS) and the

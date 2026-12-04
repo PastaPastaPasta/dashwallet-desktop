@@ -350,6 +350,17 @@
   border-style: dashed;
 }
 
+.dex-quote-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-s);
+}
+
+.dex-quote-error .form-problem {
+  margin: 0;
+}
+
 .dex-quote-big {
   font-size: var(--dw-type-title3-size);
   font-weight: var(--dw-type-title3-weight);

@@ -244,23 +244,39 @@ fn a_consumed_or_settled_lock_is_finished() {
     assert_eq!(ev.state(&settled), None);
 }
 
-/// A lock without a proof has nothing to apply yet, whatever else is
-/// known of it.
+/// This device's lock without a proof has nothing to apply yet, whatever
+/// else is known of it. A restored one (#1717: a restore reads a lock mined
+/// before its ChainLock back with none) reads Checking until a proved read
+/// shows it unused, then Ready: its finish waits for the proof.
 #[test]
 fn a_lock_without_a_proof_is_confirming() {
     for status in [LockStatus::Built, LockStatus::Broadcast] {
         let l = lock(1, status);
         let ev = Ev {
+            own: HashSet::from([l.outpoint.txid]),
             unknown: txids([l.outpoint.txid]),
             readiness: Readiness::NotActive("shielded.not_active".into()),
             ..Ev::default()
         };
         assert_eq!(
             ev.state(&l),
-            Some((LockOrigin::Restored, UnfinishedState::Confirming)),
+            Some((LockOrigin::ThisDevice, UnfinishedState::Confirming)),
             "{status:?}"
         );
     }
+    let l = lock(1, LockStatus::Broadcast);
+    assert_eq!(
+        Ev::default().state(&l),
+        Some((LockOrigin::Restored, UnfinishedState::Checking))
+    );
+    let unspent = Ev {
+        unspent: HashSet::from([l.outpoint]),
+        ..Ev::default()
+    };
+    assert_eq!(
+        unspent.state(&l),
+        Some((LockOrigin::Restored, UnfinishedState::Ready))
+    );
 }
 
 #[test]
@@ -851,17 +867,18 @@ fn a_lock_at_another_output_cannot_be_finished_in_this_version() {
 }
 
 /// Opus minor-3: a restore files another device's in-flight lock as
-/// `InstantSendLocked` with no proof; it lists Confirming, and a finish
-/// waits rather than redeeming the grant for the library's refusal.
+/// `InstantSendLocked` with no proof; it lists Checking (#1717), and a
+/// finish with no proved read of Platform neither waits nor redeems the
+/// grant for the library's refusal.
 #[test]
-fn a_restored_instant_send_row_without_its_proof_is_confirming() {
+fn a_restored_instant_send_row_without_its_proof_is_checking() {
     let unproved = KindLock {
         proof: false,
         ..alone(&lock(1, LockStatus::InstantSendLocked))
     };
     assert_eq!(
         Ev::default().state_of(&unproved),
-        Some((LockOrigin::Restored, UnfinishedState::Confirming))
+        Some((LockOrigin::Restored, UnfinishedState::Checking))
     );
     let proved = alone(&lock(1, LockStatus::InstantSendLocked));
     assert_eq!(
@@ -881,9 +898,10 @@ fn a_restored_instant_send_row_without_its_proof_is_confirming() {
     };
     assert_eq!(
         block_on(finish(&kind, unproved.info.outpoint, lease)).unwrap(),
-        LockFinish::ProofWaiting
+        LockFinish::Checking
     );
     assert!(!asked.load(Ordering::SeqCst));
+    assert_eq!(kind.applies.load(Ordering::SeqCst), 0);
 }
 
 /// A lock worth less than the apply's minimum lists apart, too small to

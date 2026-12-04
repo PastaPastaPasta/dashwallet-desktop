@@ -311,8 +311,9 @@ pub(crate) fn conformance(rig: &impl Rig) {
     assert!(!rig.marks().1.holds(&row(&d)));
 
     // What can be read beforehand asks for no lease and applies nothing:
-    // a row without its proof, whatever its status says, and a credit
-    // output other than the payload's first.
+    // a row without its proof, whatever its status says (a restored one
+    // lists Checking: Platform may already have used it, #1717), and a
+    // credit output other than the payload's first.
     let unproved = tracked(
         &proved_tx(0xB1, 1),
         0,
@@ -325,13 +326,19 @@ pub(crate) fn conformance(rig: &impl Rig) {
     rig.track(vec![unproved.clone(), c0.clone(), c1.clone()]);
     assert_eq!(
         state(rig, unproved.out_point),
-        Some(UnfinishedState::Confirming)
+        Some(UnfinishedState::Checking)
     );
     assert_eq!(state(rig, c0.out_point), Some(UnfinishedState::Ready));
     assert_eq!(state(rig, c1.out_point), Some(UnfinishedState::Unsupported));
     let applies = rig.applies();
     let (waiting, asked) = rig.finish(unproved.out_point);
-    assert_eq!(waiting.unwrap(), LockFinish::ProofWaiting);
+    assert!(
+        matches!(
+            waiting.unwrap(),
+            LockFinish::ProofWaiting | LockFinish::Checking
+        ),
+        "no proof, and no proved answer that it is used"
+    );
     assert!(!asked);
     let (unsupported, asked) = rig.finish(c1.out_point);
     assert_eq!(

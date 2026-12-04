@@ -1009,11 +1009,35 @@ mod tests {
         let metainfo = include_str!("../linux/org.dash.wallet.desktop.metainfo.xml");
         assert!(metainfo.contains("<id>org.dash.wallet.desktop</id>"));
         assert!(metainfo.contains("<name>DashPay Desktop</name>"));
+        let package_metainfo = include_str!("../linux/deb/org.dash.wallet.desktop.metainfo.xml");
+        assert_eq!(
+            package_metainfo,
+            metainfo.replace(
+                "<launchable type=\"desktop-id\">org.dash.wallet.desktop.desktop</launchable>",
+                "<launchable type=\"desktop-id\">dashpay-desktop.desktop</launchable>",
+            )
+        );
+        assert_ne!(package_metainfo, metainfo);
+        for package in [deb, rpm] {
+            assert_eq!(
+                package["files"],
+                serde_json::json!({
+                    "/usr/share/metainfo/org.dash.wallet.desktop.metainfo.xml":
+                        "linux/deb/org.dash.wallet.desktop.metainfo.xml"
+                })
+            );
+        }
 
         let flatpak_path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../packaging/flatpak/org.dash.wallet.desktop.yml");
         let flatpak = std::fs::read_to_string(&flatpak_path).unwrap();
         assert!(flatpak.contains("id: org.dash.wallet.desktop"));
         assert!(flatpak.contains("usr/share/applications/dashpay-desktop.desktop"));
+        assert!(flatpak.contains("--talk-name=org.kde.StatusNotifierWatcher"));
+        assert!(
+            flatpak.contains(
+                "shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json"
+            )
+        );
     }
 }

@@ -57,8 +57,11 @@ The binaries are not notarized (macOS) or signed (Windows), so each OS warns on 
 - **Windows.** Run the installer. When SmartScreen says "Windows protected your PC", choose **More info ▸
   Run anyway**. It installs for the current user. Windows needs the WebView2 runtime, which Windows 11 and
   current Windows 10 already have.
-- **Linux AppImage.** `chmod +x *.AppImage && ./*.AppImage`. Needs WebKitGTK 4.1
-  (for example Ubuntu 24.04 or Debian 12) and FUSE 2, or run it with `--appimage-extract-and-run`.
+- **Linux AppImage.** Mark the download as a program before you open it: in Files, right-click the AppImage ▸
+  **Properties** and turn on **Executable as Program**, then double-click it; or run
+  `chmod +x *.AppImage && ./*.AppImage`. Until it is marked, double-clicking opens Disks at **Restore Disk Image**
+  on Fedora and does nothing on Ubuntu. Needs WebKitGTK 4.1 (for example Ubuntu 24.04 or Debian 12) and FUSE 2,
+  or run it with `--appimage-extract-and-run`.
 - **Linux .deb.** `sudo apt install ./*.deb` (Debian, Ubuntu). It registers the `dash:`, `pay:`,
   `dashwallet:` and `dashpay:` links.
 - **Linux Flatpak.** `flatpak install --user ./*.flatpak`, then `flatpak run org.dash.wallet.desktop` or
