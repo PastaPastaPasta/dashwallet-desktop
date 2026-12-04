@@ -461,7 +461,7 @@ export function RegisterSheet({
           </label>
           <label className={`mg-field ${errors.service ? "has-error" : ""}`}>
             {t(`${R}.operator.service`)}
-            <input data-testid="reg-service" className="mono" value={d.service} placeholder={`203.0.113.7:${ports.own}`} autoComplete="off" spellCheck={false} onChange={(e) => set({ service: e.target.value })} {...fieldProps("service")} />
+            <input data-testid="reg-service" className="mono" value={d.service} placeholder={`a.b.c.d:${ports.own}`} autoComplete="off" spellCheck={false} onChange={(e) => set({ service: e.target.value })} {...fieldProps("service")} />
             <span className="mg-field-help">{self ? t(`${R}.operator.serviceHelpSelf`, { port: String(ports.own) }) : t(`${R}.operator.serviceHelp`)}</span>
             {fieldError("service")}
           </label>

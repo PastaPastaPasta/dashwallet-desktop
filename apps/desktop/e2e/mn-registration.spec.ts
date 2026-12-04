@@ -373,7 +373,7 @@ test("field errors: an IPv6 or bad IPv4 service, a bad operator key, the voting 
   await page.getByTestId("reg-operator-key").fill("abc");
   await page.getByTestId("reg-service").fill("203.0.113.300:19999");
   await next(page);
-  await expect(page.getByTestId("reg-error-service")).toHaveText("Use an IPv4 address and port, like 203.0.113.7:19999. IPv6 and Tor addresses aren't supported yet.");
+  await expect(page.getByTestId("reg-error-service")).toHaveText("Use an IPv4 address and port, in the form a.b.c.d:port. IPv6 and Tor addresses aren't supported yet.");
   await expect(page.getByTestId("reg-error-operatorKey")).toHaveText("Enter a BLS public key: 96 hexadecimal characters.");
   await expect(page.getByTestId("reg-service")).toHaveAttribute("aria-invalid", "true");
   await page.getByTestId("reg-service").fill("[2001:db8::7]:19999");

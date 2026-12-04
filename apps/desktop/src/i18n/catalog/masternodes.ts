@@ -787,7 +787,7 @@ export const masternodes = {
       useWallet: "Use this wallet's key",
       service: "Server address (IP and port)",
       serviceHelp: "Ask your operator for it. A masternode registered without an address earns nothing until the operator adds one.",
-      serviceHelpSelf: "Your server's public IPv4 address and port, for example 203.0.113.7:{port}.",
+      serviceHelpSelf: "Your server's public IPv4 address and port, in the form a.b.c.d:{port}.",
       share: "Operator's share of payouts",
       shareHelp: "The operator gets this share of every payout once they set their payout address from the server; until then it stays with you. Leave it at 0 unless you agreed on a share.",
       nodeId: "Platform node ID",
@@ -882,7 +882,7 @@ export const masternodes = {
     role: { owner: "owner", voting: "voting", operator: "operator", platform_node: "Platform node" },
     error: {
       serviceMissing: "Enter the server's IP address and port.",
-      serviceIpv4: "Use an IPv4 address and port, like 203.0.113.7:19999. IPv6 and Tor addresses aren't supported yet.",
+      serviceIpv4: "Use an IPv4 address and port, in the form a.b.c.d:port. IPv6 and Tor addresses aren't supported yet.",
       /** A well-formed IPv4 address in a private, local or reserved range: the network can't reach it. */
       serviceNotPublic: "The network can't reach this address: it's private, local or reserved. Use your server's public IPv4 address.",
       servicePort: "{port} is the {otherNetwork} port. This wallet is on {network}, where masternodes use {own}.",

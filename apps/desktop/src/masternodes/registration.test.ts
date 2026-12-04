@@ -102,8 +102,9 @@ describe("field checks", () => {
       expect(serviceError(bad, ports), bad).toBe(t(`${R}.error.serviceNotPublic`));
     for (const ok of ["172.32.0.1:19999", "100.128.0.1:19999", "192.169.0.1:19999", "46.101.77.13:19999"]) expect(serviceError(ok, ports), ok).toBeNull();
     expect(serviceError("192.168.1.10:19899", { own: 19899, other: null, network: "Regtest", routable: false })).toBeNull();
-    // Neither error asks for the address the user typed.
-    expect(t(`${R}.error.serviceNotPublic`)).not.toContain("203.0.113.7");
+    // No error or help line suggests an address the network refuses (issue 1658).
+    const lines = [t(`${R}.error.serviceNotPublic`), t(`${R}.error.serviceIpv4`), t(`${R}.operator.serviceHelpSelf`, { port: "19999" })];
+    for (const line of lines) expect(line).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
   });
 
   it("reads the operator's share as basis points, 0 to 100% with two decimals", () => {
