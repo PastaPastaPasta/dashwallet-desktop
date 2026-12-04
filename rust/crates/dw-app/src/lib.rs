@@ -455,7 +455,17 @@ pub fn run() {
     if let Err(e) = shell::tray::install(app.handle()) {
         eprintln!("dw-app: tray icon: {e}");
     }
-    app.run(|handle, event| {
+    #[cfg(target_os = "linux")]
+    let mut restarting = false;
+    app.run(move |handle, event| {
+        #[cfg(target_os = "linux")]
+        if let RunEvent::ExitRequested {
+            code: Some(tauri::RESTART_EXIT_CODE),
+            ..
+        } = &event
+        {
+            restarting = true;
+        }
         // macOS hands a clicked link to the running app as an event.
         #[cfg(target_os = "macos")]
         if let RunEvent::Opened { urls } = &event {
@@ -473,6 +483,13 @@ pub fn run() {
             if let Err(e) = tauri::async_runtime::block_on(state.shutdown_engine()) {
                 eprintln!("dashpay-desktop: engine shutdown: {e}");
             }
+        }
+        // An AppImage restarts off its old mount; elsewhere Tauri restarts.
+        #[cfg(target_os = "linux")]
+        if let RunEvent::Exit = event
+            && restarting
+        {
+            shell::appimage::restart(handle);
         }
     });
 }
@@ -1022,11 +1039,35 @@ mod tests {
         let metainfo = include_str!("../linux/org.dash.wallet.desktop.metainfo.xml");
         assert!(metainfo.contains("<id>org.dash.wallet.desktop</id>"));
         assert!(metainfo.contains("<name>DashPay Desktop</name>"));
+        let package_metainfo = include_str!("../linux/deb/org.dash.wallet.desktop.metainfo.xml");
+        assert_eq!(
+            package_metainfo,
+            metainfo.replace(
+                "<launchable type=\"desktop-id\">org.dash.wallet.desktop.desktop</launchable>",
+                "<launchable type=\"desktop-id\">dashpay-desktop.desktop</launchable>",
+            )
+        );
+        assert_ne!(package_metainfo, metainfo);
+        for package in [deb, rpm] {
+            assert_eq!(
+                package["files"],
+                serde_json::json!({
+                    "/usr/share/metainfo/org.dash.wallet.desktop.metainfo.xml":
+                        "linux/deb/org.dash.wallet.desktop.metainfo.xml"
+                })
+            );
+        }
 
         let flatpak_path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../packaging/flatpak/org.dash.wallet.desktop.yml");
         let flatpak = std::fs::read_to_string(&flatpak_path).unwrap();
         assert!(flatpak.contains("id: org.dash.wallet.desktop"));
         assert!(flatpak.contains("usr/share/applications/dashpay-desktop.desktop"));
+        assert!(flatpak.contains("--talk-name=org.kde.StatusNotifierWatcher"));
+        assert!(
+            flatpak.contains(
+                "shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json"
+            )
+        );
     }
 }

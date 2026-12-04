@@ -115,7 +115,7 @@ export const settings = {
     releasesPage: "Open the releases page",
     unavailable: {
       notInThisBuild: "This build of DashPay Desktop does not update itself. New versions are published on the releases page.",
-      flatpak: "This copy of DashPay Desktop was installed with Flatpak, which keeps it up to date: use your software center or run “flatpak update”.",
+      flatpak: "This copy of DashPay Desktop was installed from a Flatpak bundle, which does not update itself. To update it, download the new bundle from the releases page and install it the way you installed this one, for example with “flatpak install --user”. Your wallets are kept.",
       packageManager: "This copy of DashPay Desktop was installed from a package. Install the new package from the releases page to update it.",
       notInstalled: "This copy of DashPay Desktop is not run from an installed app, so it cannot update itself. New versions are published on the releases page.",
       moveToApplications: "DashPay Desktop is running from the disk image or a temporary location, so it cannot update itself. Move it to the Applications folder and open it from there.",
@@ -202,6 +202,10 @@ export const settings = {
     removeBackupQuestion:
       "Remove the wallet {name} from this computer? Its keys, history and settings are deleted. Only a wallet backup or export made before removal can restore it. Make one before removing the wallet.",
     removeWatchOnlyQuestion: "Remove the watch-only wallet {name} from this computer? Its history and settings are deleted. Its extended public key adds it again.",
+    /** Above the Remove question of an open wallet whose balance (Home's total) is above zero. */
+    removeFunded: "{name} holds {amount}. Once it is removed, only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring these funds back.",
+    removeFundedBackup: "{name} holds {amount}. Once it is removed, only a wallet backup or export made beforehand can bring these funds back.",
+    removeFundedWatchOnly: "{name} watches {amount}. Removing it does not move these funds: their keys are not on this computer.",
     removed: "{name} was removed.",
     removeHeldTitle: "This wallet can't be removed yet",
     removeHeldInFlight: "A Shielded payment from this wallet may still be going through, so nothing was removed. Try again once it has confirmed.",

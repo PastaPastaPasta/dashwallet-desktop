@@ -41,7 +41,7 @@ export const components = {
     status: "Status",
     amount: "Amount ({unit})",
     party: "Address / Label",
-    mixed: "Mixed, {rounds} rounds",
+    mixingRounds: { one: "{count} mixing round", other: "{count} mixing rounds" },
     change: "Change",
     use: "Use {amount} {unit} at {party}",
     useAll: "Use every coin at {address}",

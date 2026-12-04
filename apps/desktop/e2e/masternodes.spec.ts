@@ -240,10 +240,28 @@ test("states: empty, collateral coin, syncing, failed, watch-only", async ({ pag
   await expect(page.getByTestId("mn-retry")).toBeVisible();
   await open(page, "mn-watchonly");
   await expect(page.getByTestId("mn-notice-watch-only")).toContainText("Watch-only wallet.");
+  // The banner gives Set up its reason; the header repeats nothing (issue 1666).
+  await expect(page.getByTestId("mn-set-up")).toBeDisabled();
+  await expect(page.getByTestId("mn-set-up")).toHaveAccessibleDescription(/Voting, registering and changing keys need the wallet that holds the keys/);
+  await expect(page.getByTestId("mn-actions").locator(".dash-button-why")).toHaveCount(0);
+  // The list height line keeps a gap above the content (issue 1666).
+  const lineBottom = await page.getByTestId("mn-list-slot").evaluate((e) => e.getBoundingClientRect().bottom);
+  const noticeTop = await page.getByTestId("mn-notice-watch-only").evaluate((e) => e.getBoundingClientRect().top);
+  expect(noticeTop - lineBottom).toBeGreaterThanOrEqual(8);
   await row(page, HOME).click();
   await expect(page.getByTestId("mn-roles")).toContainText("Owner key (watched)");
   await expect(page.getByTestId("mn-vote")).toBeDisabled();
   await expect(pane(page)).toContainText("Voting needs the wallet that holds the voting keys");
+});
+
+test("watch-only with a failed list read: the notice still gives Set up its reason (issue 1666)", async ({ page }) => {
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await page.goto(fixtureUrl("mn-watchonly-list-failed", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.getByTestId("sidebar-masternodes").click();
+  await expect(page.getByTestId("mn-list-failed")).toBeVisible();
+  await expect(page.getByTestId("mn-notice-watch-only")).toBeVisible();
+  await expect(page.getByTestId("mn-set-up")).toHaveAccessibleDescription(/need the wallet that holds the keys/);
 });
 
 test("the open tab is kept in the settings", async ({ page }) => {

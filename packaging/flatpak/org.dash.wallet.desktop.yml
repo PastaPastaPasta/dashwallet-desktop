@@ -3,13 +3,22 @@ runtime: org.gnome.Platform
 runtime-version: "51"
 sdk: org.gnome.Sdk
 command: dashpay-desktop
+# The SDK's CMake would install the AppIndicator libraries to /app/lib64, which neither pkg-config nor
+# the loader searches.
+build-options:
+  libdir: /app/lib
 finish-args:
   - --share=network
   - --share=ipc
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
+  # The tray icon: the desktop's StatusNotifierWatcher (AppIndicator), which registers it.
+  - --talk-name=org.kde.StatusNotifierWatcher
 modules:
+  # The tray's AppIndicator library, which the GNOME runtime lacks (Flathub's shared module, fetched
+  # by ci/github/flatpak-bundle.sh).
+  - shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json
   - name: dashpay-desktop
     buildsystem: simple
     build-options:
@@ -18,7 +27,8 @@ modules:
       - type: file
         path: dashpay-desktop.deb
       - type: file
-        path: ../../rust/crates/dw-app/linux/org.dash.wallet.desktop.metainfo.xml
+        # Written by ci/github/flatpak-bundle.sh with the release version.
+        path: org.dash.wallet.desktop.metainfo.xml
     build-commands:
       - ar x dashpay-desktop.deb
       - tar -xf data.tar.*

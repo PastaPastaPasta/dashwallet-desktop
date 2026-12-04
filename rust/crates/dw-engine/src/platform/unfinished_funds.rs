@@ -267,6 +267,12 @@ impl<L: FundLib> LockKind for FundLocks<'_, L> {
             .unspent()
     }
 
+    async fn wait_proof(&self, outpoint: OutPoint) -> bool {
+        (self.session)
+            .proved_unless_closed(self.lib.wait_proof(outpoint, locks::PROOF_WAIT))
+            .await
+    }
+
     async fn apply(
         &self,
         outpoint: OutPoint,
