@@ -343,7 +343,7 @@ test("IOS-068 contested: I accept before paying, then voting has begun", async (
   await payFromDashWallet(page);
   await chooseName(page, "alice");
   await expect(page.getByTestId("registration-fee")).toHaveText("0.2500226 tDASH");
-  await expect(page.getByTestId("registration-cost")).toContainText("The network votes on this username for about two weeks");
+  await expect(page.getByTestId("registration-cost")).toContainText("The network votes on this username for 1 hour 30 minutes");
   await expect(page.getByTestId("registration-pay")).toBeDisabled();
   await page.getByTestId("registration-accept").check();
   await page.getByTestId("registration-pay").click();
