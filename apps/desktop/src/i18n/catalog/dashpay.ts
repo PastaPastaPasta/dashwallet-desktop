@@ -481,8 +481,13 @@ export const dashpay = {
   /** Credits as My Profile and the top-up and withdraw sheets show them. `credits` is a number of credits. */
   credits: {
     only: "{amount}",
-    /** What a balance buys. `requests` and `updates` are counts. */
-    estimate: "≈ {requests} contact requests · {updates} profile updates",
+    /** What a balance buys: `requests` is `contactRequests` and `updates` is `profileUpdates`. */
+    estimate: "≈ {requests} · {updates}",
+    contactRequests: { one: "{count} contact request", other: "{count} contact requests" },
+    profileUpdates: { one: "{count} profile update", other: "{count} profile updates" },
+    /** `n` is masked (discreet mode) or "—" (the cost not known). */
+    contactRequestsHidden: "{n} contact requests",
+    profileUpdatesHidden: "{n} profile updates",
     pendingFirst: "Finish the pending top-up first.",
     title: "Platform balance",
     unknown: "Platform balance unknown",
@@ -549,7 +554,7 @@ export const dashpay = {
       votesFor: "Votes for you",
       others: "Other requests",
       /** `others` is how many other requests there are; `count` their votes. */
-      othersValue: { other: "{others}, {count} votes" },
+      othersValue: { one: "{others}, {count} vote", other: "{others}, {count} votes" },
       /** Their votes not known. */
       othersUnknown: "{others}, — votes",
       block: "Votes to block",
@@ -668,6 +673,9 @@ export const dashpay = {
       /** `unit` is the unit's name ("tDASH"). */
       fieldUnit: "Amount ({unit})",
       below: "The smallest top-up is {min}.",
+      /** `available` is what the chosen source holds, with its unit. */
+      over: "Not enough here: {available} available.",
+      overHidden: "Not enough here.",
       invalid: "Enter an amount.",
       first: "Enter an amount first.",
       next: "Continue",

@@ -31,7 +31,7 @@ zeroize = { workspace = true }
 # Static OpenSSL for reqwest's native-tls on Linux, so the app needs no
 # runtime libssl (DESIGN-opus §1.9; upstream U4 moves Linux to rustls).
 [target.'cfg(target_os = "linux")'.dependencies]
-openssl = { version = "0.10", features = ["vendored"] }
+openssl = { version = "0.10.82", features = ["vendored"] }
 
 [dev-dependencies]
 # Cheap Argon2id parameters for test vaults (debug builds only, never mainnet/testnet).

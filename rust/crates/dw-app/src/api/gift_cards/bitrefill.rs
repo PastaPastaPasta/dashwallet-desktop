@@ -160,6 +160,7 @@ impl Bitrefill {
     }
 
     pub(super) fn at(base: Url) -> Result<Self, AppError> {
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = Client::builder()
             .user_agent(USER_AGENT)
