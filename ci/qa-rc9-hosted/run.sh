@@ -134,12 +134,17 @@ restore_fixture() {
   wait_access '^AXButton$' '^Restore wallet$' || return 1
   echo "Submitted the fixture restore options."
   access > "$out/rc8-protection-form-access.txt"
-  wait_access '^AX(TextField|SecureTextField)$' '[Pp]assphrase' || return 1
+  wait_access '^AX(TextField|SecureTextField)$' '^New passphrase$' || return 1
   printf '%s' "$secret" | "$input" paste
-  "$input" key 48
+  wait_access '^AX(TextField|SecureTextField)$' '^Repeat the passphrase$' || return 1
   printf '%s' "$secret" | "$input" paste
   wait_access '^AXButton$' '^Continue$' || return 1
-  wait_access '^AXButton$' '^Open wallet$' || return 1
+  sleep 5
+  access > "$out/rc8-after-passphrase-access.txt"
+  if ! wait_access '^AXButton$' '^Open wallet$'; then
+    access > "$out/rc8-fixture-stopped-access.txt"
+    return 1
+  fi
   echo 'Created the RC8 passphrase-protected testnet wallet through GUI input.'
   sleep 5
   snap rc8-testnet-home
@@ -147,6 +152,7 @@ restore_fixture() {
 }
 unlock_fixture() {
   if [[ ! -e "$work/wallet-passphrase" ]]; then return 1; fi
+  access > "$out/rc9-before-unlock-access.txt"
   wait_access '^AX(TextField|SecureTextField)$' '[Pp]assphrase' || return 1
   "$input" paste < "$work/wallet-passphrase"
   wait_access '^AXButton$' '^Unlock$' || return 1
