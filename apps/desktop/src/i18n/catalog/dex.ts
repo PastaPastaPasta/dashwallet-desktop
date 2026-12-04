@@ -111,7 +111,7 @@ export const dex = {
     copied: "Copied",
     memoWarning: "Include this exact memo or tag with your deposit so the swap can complete.",
     expiresIn: "Expires in {time}",
-    expired: "This deposit window expired. Start a new Buy order for a fresh quote.",
+    expired: "This deposit window expired. Do not send to this deposit address. If you already sent, Refresh status: the swap still completes or is refunded to your refund address. Otherwise start a new Buy order.",
     receivingAddress: "Receiving DASH address",
     unavailable: "Buy Dash requires NEAR Intents markets, which could not be loaded.",
   },

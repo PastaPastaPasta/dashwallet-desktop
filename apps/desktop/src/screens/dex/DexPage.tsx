@@ -562,9 +562,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
                       {order.provider === "near" ? t("dex.route.near") : t("dex.route.maya")} · {order.chain}
                     </span>
                   </span>
-                  <span className={`dex-status-pill dex-status-${order.status}`}>
-                    {t(`dex.order.status.${order.status}`)}
-                  </span>
+                  <OrderStatusPill status={buyDepositStatus(order.status, order.expiresAt, Math.floor(Date.now() / 1000))} />
                 </button>
               </li>
             ))}
@@ -1630,7 +1628,7 @@ function BuyProgressCard({
                   <span className="dex-mono">{order.toAddress}</span>
                 </DetailRow>
               )}
-              {depositAddress && (
+              {depositAddress && status !== "expired" && (
                 <DetailRow label={t("dex.order.deposit")}>
                   <span className="dex-mono">{depositAddress}</span>
                 </DetailRow>
@@ -1687,6 +1685,11 @@ function BuyProgressCard({
       </div>
     </section>
   );
+}
+
+function OrderStatusPill({ status }: { status: DexOrder["status"] }) {
+  const t = useT();
+  return <span className={`dex-status-pill dex-status-${status}`}>{t(`dex.order.status.${status}`)}</span>;
 }
 
 /** A swap whose deposit was sent but whose order record could not be saved: it says so and

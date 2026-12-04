@@ -153,8 +153,13 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-buy-qr")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Copy address" })).toHaveCount(0);
     await expect(page.getByTestId("dex-order-detail")).toContainText("This deposit window expired.");
+    await expect(page.getByTestId("dex-order-detail").getByText("Deposit address", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Refresh status" })).toBeVisible();
     await shot(page, `dex-buy-deposit-expired-${theme}`);
+
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(page.getByTestId("dex-portal")).toBeVisible();
+    await expect(page.locator(".dex-order-row").first()).toContainText("Expired");
   });
 
   test(`Buy refund field rejects a Bitcoin address with a mistyped character (${theme})`, async ({ page }) => {
