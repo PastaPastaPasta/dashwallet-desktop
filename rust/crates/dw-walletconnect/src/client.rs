@@ -405,6 +405,7 @@ impl WalletConnectClient {
         inner.seen_ids.clear();
         inner.answered_requests.clear();
         inner.outbox.clear();
+        inner.replies_in_flight = 0;
     }
 
     /// Whether any pairing or session topic needs a relay connection.
@@ -654,10 +655,16 @@ impl WalletConnectClient {
         }
     }
 
+    /// Whether the retry task should go on; when not, it gives up its slot
+    /// under the same lock so a reply queued right after starts a new one.
     async fn outbox_pending(&self) -> bool {
         let mut inner = self.inner.lock().await;
         inner.retain_live_outbox(unix_seconds());
-        inner.config.enabled && !inner.outbox.is_empty()
+        let pending = inner.config.enabled && !inner.outbox.is_empty();
+        if !pending {
+            inner.outbox_retry = None;
+        }
+        pending
     }
 
     fn encode_reply(

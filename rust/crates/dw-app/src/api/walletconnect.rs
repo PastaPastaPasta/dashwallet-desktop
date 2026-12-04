@@ -1052,15 +1052,19 @@ fn wallet_ids(session: &NetworkSession) -> Result<Vec<WalletId>, AppError> {
 
 /// Saves each wallet's sessions to its own file, sealed with that wallet's
 /// seed, and removes the file of a wallet left with none. Wallets in
-/// `blocked` keep their unreadable file untouched.
+/// `blocked` keep their unreadable file untouched, and sessions of a wallet
+/// without a seed in the open vault are not saved.
 fn save_sealed_state(
     session: &NetworkSession,
     blocked: &HashSet<WalletId>,
     state: &PersistedState,
 ) -> Result<(), AppError> {
+    let vault_open = is_vault_open(session);
     let mut saved = Ok(());
     for wallet in wallet_ids(session)? {
-        if blocked.contains(&wallet) {
+        if blocked.contains(&wallet)
+            || (vault_open && !session.vault().has_wallet_secret(&wallet.0))
+        {
             continue;
         }
         let owner = hex::encode(wallet.0);
@@ -2936,4 +2940,36 @@ mod tests {
         });
         assert_eq!(std::fs::read(&path).unwrap(), before);
     }
+
+    #[test]
+    fn a_watch_only_wallets_session_never_blocks_saving_the_others() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        let seeded = new_wallet(&demo);
+        let xpub = demo.ok(
+            "account_xpub",
+            serde_json::json!({ "walletId": seeded, "account": 0 }),
+        )["xpub"]
+            .clone();
+        let watched = demo
+            .ok(
+                "import_watch_only",
+                serde_json::json!({ "xpub": xpub, "options": { "name": "Watched" } }),
+            )
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+        let mut both = PersistedState::empty();
+        both.sessions = vec![wallet_session(1, &seeded), wallet_session(2, &watched)];
+
+        save_sealed_state(&session, &HashSet::new(), &both).unwrap();
+        assert!(!state_path(&session, &parse_wallet_id(&watched).unwrap()).exists());
+        assert_eq!(topics(&load_sealed_state(&session).unwrap().state), [hex::encode([1u8; 32])]);
+    }
+
 }
