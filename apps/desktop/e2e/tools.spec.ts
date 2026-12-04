@@ -73,7 +73,7 @@ test.describe("Information", () => {
     await expect(page.getByTestId("tools-information")).toContainText("Requires full-node data source");
     // The DashPay card is DP6-03's (e2e/dashpay-info.spec.ts).
     await expect(page.getByTestId("information-dashpay")).toBeVisible();
-    await expect(page.getByTestId("information-traffic-not-yet")).toContainText("Coming soon.");
+    await expect(page.getByTestId("information-traffic-not-yet").locator("p")).toHaveText("Network traffic details are coming soon.");
     expect(errors).toEqual([]);
   });
 });
@@ -217,7 +217,7 @@ test.describe("Repair", () => {
     await page.getByTestId("repair-confirm-ok").click();
     await authorize(page);
     await expect(page.getByTestId("repair-outcome")).toBeVisible();
-    await expect(page.getByTestId("repair-asset-locks-not-yet")).toContainText("Coming soon.");
+    await expect(page.getByTestId("repair-asset-locks-not-yet").locator("p")).toHaveText("Sending or cancelling unfinished transfers is coming soon.");
   });
 
   test("DP109_D10: Finish transfers resumes stranded asset locks under a platformOp grant and reports them", async ({ page }) => {
@@ -319,6 +319,18 @@ test.describe("Address Book", () => {
 });
 
 test.describe("Sign/Verify", () => {
+  test("Sign Message shows the full address at minimum window width", async ({ page }) => {
+    await page.setViewportSize({ width: 920, height: 600 });
+    await open(page);
+    await tools(page, "signVerify");
+    await fontsReady(page);
+    const address = page.getByTestId("sign-address");
+    await address.fill(PAYEE);
+    await address.press("Tab");
+    await expect(page.getByTestId("sign-choose")).toBeFocused();
+    expect(await address.evaluate((field) => field.scrollWidth <= field.clientWidth)).toBe(true);
+  });
+
   test("QT099_QT100_QT097: sign with a receiving address from the book, then verify", async ({ page }) => {
     await open(page);
     await tools(page, "signVerify");
@@ -451,7 +463,7 @@ test.describe("PSBT", () => {
     const saved = await world(page, (w) => w.tools.files.saved.at(-1)!);
     expect(saved).toMatchObject({ purpose: "psbt", data: FOREIGN });
     expect(saved.path).toMatch(/\.psbt$/);
-    await expect(page.getByTestId("psbt-external-signer-not-yet")).toContainText("Coming soon.");
+    await expect(page.getByTestId("psbt-external-signer-not-yet").locator("p")).toHaveText("Signing with a hardware wallet is coming soon.");
   });
 
   test("QT076_QT077_D18: Pay's Create Unsigned copies the PSBT and opens it here", async ({ page }) => {
