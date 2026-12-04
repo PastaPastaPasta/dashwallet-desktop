@@ -289,6 +289,8 @@ pub struct SessionProposeParams {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionProposal {
+    #[serde(skip)]
+    pub handle: u64,
     pub id: u64,
     pub pairing_topic: String,
     pub required_namespaces: BTreeMap<String, NamespaceProposal>,
@@ -661,6 +663,7 @@ mod tests {
         expiry_timestamp: u64,
     ) -> SessionProposal {
         SessionProposal {
+            handle: 0,
             id: 42,
             pairing_topic: "ab".repeat(32),
             required_namespaces: required,

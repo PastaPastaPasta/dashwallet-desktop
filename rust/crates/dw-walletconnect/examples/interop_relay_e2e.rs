@@ -360,13 +360,7 @@ async fn main() {
         match ev {
             WalletEvent::ProposalReceived(proposal) => {
                 client
-                    .approve_proposal(
-                        &proposal.pairing_topic,
-                        proposal.id,
-                        None,
-                        &[fixture_identity.to_owned()],
-                        &[],
-                    )
+                    .approve_proposal(proposal.handle, None, &[fixture_identity.to_owned()], &[])
                     .await
                     .unwrap();
             }

@@ -152,6 +152,19 @@ struct Inner {
 }
 
 impl Inner {
+    fn take_proposal(&mut self, handle: u64, now: u64) -> Result<SessionProposal, Error> {
+        self.proposals.retain(|_, p| p.expiry_timestamp > now);
+        let key = self
+            .proposals
+            .iter()
+            .find(|(_, p)| p.handle == handle)
+            .map(|(k, _)| k.clone())
+            .ok_or_else(|| Error::Protocol("unknown proposal".into()))?;
+        self.proposals
+            .remove(&key)
+            .ok_or_else(|| Error::Protocol("unknown proposal".into()))
+    }
+
     fn reply_slots_used(&self) -> usize {
         self.requests.len() + self.outbox.len() + self.replies_in_flight
     }
@@ -277,6 +290,14 @@ impl WalletConnectClient {
                 regular_rx: events_rx,
             },
         ))
+    }
+
+    fn new_proposal_handle(&self) -> u64 {
+        crate::crypto::random_bytes::<8>()
+            .map(|b| u64::from_le_bytes(*b))
+            .ok()
+            .filter(|h| *h != 0)
+            .unwrap_or_else(|| self.next_rpc_id.fetch_add(1, Ordering::Relaxed))
     }
 
     fn emit_event(&self, event: WalletEvent) {
@@ -655,13 +676,12 @@ impl WalletConnectClient {
             .and_then(|s| s.wallet_id.clone())
     }
 
-    /// Approves a pending proposal by `(pairing_topic, proposal_id)`: derives
+    /// Approves the pending proposal the wallet issued `handle` for: derives
     /// the X25519 session key & topic, subscribes to the session topic, replies
     /// to `wc_sessionPropose`, and sends `wc_sessionSettle`.
     pub async fn approve_proposal(
         &self,
-        pairing_topic: &str,
-        proposal_id: u64,
+        handle: u64,
         wallet_id: Option<String>,
         identity_ids: &[String],
         core_addresses: &[String],
@@ -671,10 +691,7 @@ impl WalletConnectClient {
         let (proposal, pairing_sym_key, metadata, relay) = {
             let mut inner = self.inner.lock().await;
             inner.ensure_ready()?;
-            let proposal = inner
-                .proposals
-                .remove(&(pairing_topic.to_owned(), proposal_id))
-                .ok_or_else(|| Error::Protocol("unknown proposal".into()))?;
+            let proposal = inner.take_proposal(handle, now)?;
             let pairing_sym_key = inner
                 .pairings
                 .get(&proposal.pairing_topic)
@@ -897,19 +914,14 @@ impl WalletConnectClient {
         }
     }
 
-    /// Rejects a pending proposal with WalletConnect error 5000 (`User rejected`).
-    pub async fn reject_proposal(
-        &self,
-        pairing_topic: &str,
-        proposal_id: u64,
-    ) -> Result<(), Error> {
+    /// Rejects the pending proposal the wallet issued `handle` for, with
+    /// WalletConnect error 5000 (`User rejected`).
+    pub async fn reject_proposal(&self, handle: u64) -> Result<(), Error> {
+        let now = unix_seconds();
         let (proposal, pairing_sym_key, relay) = {
             let mut inner = self.inner.lock().await;
             inner.ensure_ready()?;
-            let proposal = inner
-                .proposals
-                .remove(&(pairing_topic.to_owned(), proposal_id))
-                .ok_or_else(|| Error::Protocol("unknown proposal".into()))?;
+            let proposal = inner.take_proposal(handle, now)?;
             let sym_key = inner
                 .pairings
                 .get(&proposal.pairing_topic)
@@ -1300,6 +1312,7 @@ impl WalletConnectClient {
                             }
                         };
                         let proposal = SessionProposal {
+                            handle: self.new_proposal_handle(),
                             id,
                             pairing_topic: data.topic.clone(),
                             required_namespaces: parsed.required_namespaces,
@@ -2053,11 +2066,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_stale_proposal_handle_never_selects_a_later_proposal_with_the_same_key() {
+        let (client, _events) =
+            WalletConnectClient::new(test_client_config("ws://127.0.0.1:1".into()), None).unwrap();
+        let first = client.new_proposal_handle();
+        let second = client.new_proposal_handle();
+        assert_ne!(first, second);
+        let key = ("dd".repeat(32), 9);
+        let proposal = |handle| SessionProposal {
+            handle,
+            id: 9,
+            pairing_topic: key.0.clone(),
+            required_namespaces: BTreeMap::new(),
+            optional_namespaces: BTreeMap::new(),
+            relays: vec![],
+            proposer: Proposer {
+                public_key: "ee".repeat(32),
+                metadata: test_peer(),
+            },
+            expiry_timestamp: unix_seconds() + 300,
+            verify_status: VerifyStatus::Unverified,
+        };
+        let mut inner = client.inner.lock().await;
+        let now = unix_seconds();
+        inner.proposals.insert(key.clone(), proposal(first));
+        assert_eq!(inner.take_proposal(first, now).unwrap().handle, first);
+        inner.proposals.insert(key.clone(), proposal(second));
+        assert!(inner.take_proposal(first, now).is_err());
+        assert!(inner.proposals.contains_key(&key));
+        assert_eq!(inner.take_proposal(second, now).unwrap().handle, second);
+    }
+
+    #[tokio::test]
     async fn approve_without_a_relay_keeps_the_proposal_and_adds_no_session() {
         let (client, _events) =
             WalletConnectClient::new(test_client_config("ws://127.0.0.1:1".into()), None).unwrap();
         let pairing_topic = "dd".repeat(32);
         let proposal = SessionProposal {
+            handle: 77,
             id: 9,
             pairing_topic: pairing_topic.clone(),
             required_namespaces: BTreeMap::new(),
@@ -2083,12 +2129,7 @@ mod tests {
             );
             inner.proposals.insert((pairing_topic.clone(), 9), proposal);
         }
-        assert!(
-            client
-                .approve_proposal(&pairing_topic, 9, None, &[], &[])
-                .await
-                .is_err()
-        );
+        assert!(client.approve_proposal(77, None, &[], &[]).await.is_err());
         let inner = client.inner.lock().await;
         assert!(inner.proposals.contains_key(&(pairing_topic, 9)));
         assert!(inner.sessions.is_empty());
@@ -2163,6 +2204,7 @@ mod tests {
             inner.proposals.insert(
                 (pairing_topic.clone(), 9),
                 SessionProposal {
+                    handle: 77,
                     id: 9,
                     pairing_topic: pairing_topic.clone(),
                     required_namespaces: required,
@@ -2179,10 +2221,9 @@ mod tests {
         }
 
         let approving = client.clone();
-        let topic = pairing_topic.clone();
         let approval = tokio::spawn(async move {
             approving
-                .approve_proposal(&topic, 9, Some("wallet-a".into()), &[], &[])
+                .approve_proposal(77, Some("wallet-a".into()), &[], &[])
                 .await
         });
 

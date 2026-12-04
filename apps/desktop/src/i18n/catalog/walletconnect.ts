@@ -56,6 +56,7 @@ export const walletconnect = {
     reject: "Reject",
     rejecting: "Rejecting…",
     actionFailed: "Could not complete this connection request.",
+    gone: "That connection request is no longer pending, so nothing was approved. Review the current requests again.",
   },
   verify: {
     verified: "Verified domain",

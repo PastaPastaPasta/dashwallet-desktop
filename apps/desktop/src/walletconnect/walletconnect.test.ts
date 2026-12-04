@@ -102,11 +102,7 @@ describe("WalletConnect fixture IPC lifecycle", () => {
     expect(proposals[0].chains).toContain(DASHEVO_TESTNET_CHAIN);
     expect(proposals[0].methods).toEqual(["dashevo_getIdentities", "dashevo_appConnect"]);
 
-    const session = await b.walletconnectApproveProposal(
-      proposals[0].pairingTopic,
-      proposals[0].id,
-      FIXTURE_WALLET_ID,
-    );
+    const session = await b.walletconnectApproveProposal(proposals[0].handle, FIXTURE_WALLET_ID);
     expect(session.name).toBe("Fixture Dash Testnet Dapp");
     expect(await b.walletconnectProposals()).toHaveLength(0);
     expect(await b.walletconnectSessions()).toHaveLength(1);
@@ -115,21 +111,22 @@ describe("WalletConnect fixture IPC lifecycle", () => {
     expect(await b.walletconnectSessions()).toHaveLength(0);
   });
 
-  it("rejects a proposal cleanly by (pairingTopic, id)", async () => {
+  it("rejects a proposal cleanly by its handle", async () => {
     await savePrefs(b, fixture.world.launch, { walletConnectNetworks: ["testnet"] });
     await b.walletconnectPair(VALID_URI);
     const [proposal] = await b.walletconnectProposals();
-    await b.walletconnectRejectProposal(proposal.pairingTopic, proposal.id);
+    await b.walletconnectRejectProposal(proposal.handle);
     expect(await b.walletconnectProposals()).toHaveLength(0);
     expect(await b.walletconnectSessions()).toHaveLength(0);
   });
 
-  it("disambiguates proposals with the same id across different pairing topics", async () => {
+  it("binds approval to the wallet-issued handle, not the dapp's proposal id", async () => {
     await savePrefs(b, fixture.world.launch, { walletConnectNetworks: ["testnet"] });
     fixture.world.walletConnect = {
       configured: true,
       proposals: [
         {
+          handle: "9001",
           id: "77",
           pairingTopic: "aa".repeat(32),
           name: "Dapp A",
@@ -142,6 +139,7 @@ describe("WalletConnect fixture IPC lifecycle", () => {
           expiresAt: Math.floor(Date.now() / 1000) + 300,
         },
         {
+          handle: "9002",
           id: "77",
           pairingTopic: "bb".repeat(32),
           name: "Dapp B",
@@ -155,12 +153,15 @@ describe("WalletConnect fixture IPC lifecycle", () => {
         },
       ],
     };
-    const approved = await b.walletconnectApproveProposal("aa".repeat(32), "77", FIXTURE_WALLET_ID);
+    const approved = await b.walletconnectApproveProposal("9001", FIXTURE_WALLET_ID);
     expect(approved.name).toBe("Dapp A");
     const remaining = await b.walletconnectProposals();
     expect(remaining).toHaveLength(1);
     expect(remaining[0].pairingTopic).toBe("bb".repeat(32));
     expect(remaining[0].name).toBe("Dapp B");
+    await expect(b.walletconnectApproveProposal("9001", FIXTURE_WALLET_ID)).rejects.toMatchObject({
+      code: "invalid_argument",
+    });
   });
 
   it("surfaces persistenceBlocked and clears it via walletconnectResetSavedSessions", async () => {

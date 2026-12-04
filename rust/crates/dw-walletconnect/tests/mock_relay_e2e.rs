@@ -596,8 +596,7 @@ async fn full_sign_v2_lifecycle_and_refusals() {
     let identity_id = "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx".to_owned();
     let settled_summary = wallet
         .approve_proposal(
-            &proposal.pairing_topic,
-            proposal.id,
+            proposal.handle,
             Some("wallet-a".into()),
             std::slice::from_ref(&identity_id),
             &[],
@@ -1044,7 +1043,7 @@ async fn proposals_keyed_by_pairing_topic_do_not_collide_or_overwrite() {
 
     // Approving (pairing_a, 4242) leaves (pairing_b, 4242) intact.
     wallet
-        .approve_proposal(&pairing_a.topic, shared_id, Some("w1".into()), &[], &[])
+        .approve_proposal(stored_a.handle, Some("w1".into()), &[], &[])
         .await
         .unwrap();
     let remaining = wallet.pending_proposals().await.unwrap();
@@ -1053,10 +1052,7 @@ async fn proposals_keyed_by_pairing_topic_do_not_collide_or_overwrite() {
     assert_eq!(remaining[0].proposer.metadata.name, "Dapp B");
 
     // Rejecting (pairing_b, 4242) clears the last proposal.
-    wallet
-        .reject_proposal(&pairing_b.topic, shared_id)
-        .await
-        .unwrap();
+    wallet.reject_proposal(remaining[0].handle).await.unwrap();
     assert!(wallet.pending_proposals().await.unwrap().is_empty());
 }
 
@@ -1120,7 +1116,7 @@ async fn type1_envelope_rejected_on_session_and_replayed_request_dropped() {
         }
     };
     let summary = wallet
-        .approve_proposal(&proposal.pairing_topic, proposal.id, None, &[], &[])
+        .approve_proposal(proposal.handle, None, &[], &[])
         .await
         .unwrap();
 
@@ -1405,15 +1401,15 @@ async fn session_delete_delivered_under_event_flood() {
         .await
         .unwrap();
 
-    loop {
+    let handle = loop {
         if let WalletEvent::ProposalReceived(p) = next_wallet_event(&mut wallet_events).await {
             assert_eq!(p.id, propose_id);
-            break;
+            break p.handle;
         }
-    }
+    };
 
     let settled = wallet
-        .approve_proposal(&pairing.topic, propose_id, None, &["id-1".into()], &[])
+        .approve_proposal(handle, None, &["id-1".into()], &[])
         .await
         .unwrap();
     let resp = dapp.recv_decrypted(&pairing.topic, &pairing.sym_key).await;

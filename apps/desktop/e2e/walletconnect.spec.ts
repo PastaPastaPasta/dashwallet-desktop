@@ -113,6 +113,27 @@ test("WalletConnect keeps every dismissed proposal closed until Review reopens i
   await expect(sheet).toBeVisible();
 });
 
+test("WalletConnect never moves an open proposal sheet onto a different dapp's proposal", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=testnet"));
+  await page.getByTestId("sidebar-settings").click();
+  await wcToggle(page).check();
+  await page.getByTestId("sidebar-walletConnect").click();
+  await page.getByTestId("walletconnect-uri").fill(VALID_WC_URI);
+  await page.getByTestId("walletconnect-pair").click();
+  const sheet = page.getByTestId("walletconnect-proposal-sheet");
+  await expect(page.getByTestId("wc-proposal-name")).toHaveText("Fixture Dash Testnet Dapp");
+
+  await page.evaluate(() => window.__dwFixture!.replaceWalletConnectProposals());
+  await expect(page.getByTestId("walletconnect-proposal-gone")).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId("walletconnect-proposal-item")).toHaveCount(1);
+  await expect(page.getByTestId("walletconnect-no-sessions")).toBeVisible();
+
+  await page.getByTestId("wc-proposal-review").first().click();
+  await expect(page.getByTestId("wc-proposal-name")).toHaveText("Other Fixture Dapp");
+  await expect(page.getByTestId("walletconnect-proposal-gone")).toHaveCount(0);
+});
+
 test("WalletConnect shows a load failure with a retry instead of the setup hint", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=testnet"));
   await page.getByTestId("sidebar-settings").click();

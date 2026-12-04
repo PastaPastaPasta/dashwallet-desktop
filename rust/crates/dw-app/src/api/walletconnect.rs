@@ -99,6 +99,7 @@ pub struct WalletConnectPairing {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct WalletConnectProposal {
+    pub handle: String,
     pub id: String,
     pub pairing_topic: String,
     pub name: String,
@@ -738,6 +739,7 @@ fn clean_text(raw: &str, max_bytes: usize) -> String {
 fn proposal_dto(p: &SessionProposal) -> Option<WalletConnectProposal> {
     let plan = validate_proposal(p, dw_walletconnect::unix_seconds()).ok()?;
     Some(WalletConnectProposal {
+        handle: p.handle.to_string(),
         id: p.id.to_string(),
         pairing_topic: p.pairing_topic.clone(),
         name: clean_text(&p.proposer.metadata.name, 128),
@@ -1215,10 +1217,11 @@ async fn handle_session_request(
     }
 }
 
-fn parse_proposal_id(id: &str) -> Result<u64, AppError> {
-    id.trim()
+fn parse_proposal_handle(handle: &str) -> Result<u64, AppError> {
+    handle
+        .trim()
         .parse::<u64>()
-        .map_err(|_| AppError::invalid_argument("invalid proposal id"))
+        .map_err(|_| AppError::invalid_argument("invalid proposal handle"))
 }
 
 commands! {
@@ -1283,7 +1286,7 @@ commands! {
         Ok(proposals.iter().filter_map(proposal_dto).collect())
     }
 
-    /// Approves a pending proposal from the Rust inbox using the wallet's
+    /// Approves the pending proposal with the wallet-issued `proposal_handle`, using the wallet's
     /// public testnet identity ids (no keys, no signatures).
     #[facade(
         "NetworkSession::vault",
@@ -1293,12 +1296,11 @@ commands! {
     )]
     fn walletconnect_approve_proposal(
         state,
-        pairing_topic: String,
-        proposal_id: String,
+        proposal_handle: String,
         wallet_id: String,
     ) -> WalletConnectSession {
         let session = active(&state).await?;
-        let id = parse_proposal_id(&proposal_id)?;
+        let handle = parse_proposal_handle(&proposal_handle)?;
         let wid = parse_wallet_id(&wallet_id)?;
         let known = session
             .wallet_infos()
@@ -1316,8 +1318,7 @@ commands! {
         let client = state.walletconnect.ensure_client(&state, &session).await?;
         let settled = client
             .approve_proposal(
-                &pairing_topic,
-                id,
+                handle,
                 Some(hex::encode(wid.0)),
                 &identity_ids,
                 &[],
@@ -1328,18 +1329,14 @@ commands! {
         Ok(session_dto(&settled))
     }
 
-    /// Rejects a pending proposal from the Rust inbox with error 5000.
+    /// Rejects the pending proposal with the wallet-issued `proposal_handle` (error 5000).
     #[facade("NetworkSession::vault", "Vault::status")]
-    fn walletconnect_reject_proposal(
-        state,
-        pairing_topic: String,
-        proposal_id: String,
-    ) -> () {
+    fn walletconnect_reject_proposal(state, proposal_handle: String) -> () {
         let session = active(&state).await?;
-        let id = parse_proposal_id(&proposal_id)?;
+        let handle = parse_proposal_handle(&proposal_handle)?;
         let client = state.walletconnect.ensure_client(&state, &session).await?;
         client
-            .reject_proposal(&pairing_topic, id)
+            .reject_proposal(handle)
             .await
             .map_err(|e| AppError::invalid_argument(e.to_string()))?;
         Ok(())

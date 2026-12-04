@@ -4212,18 +4212,18 @@ export function walletconnectProposals(): Promise<Array<WalletConnectProposal>> 
 }
 
 /**
- * Approves a pending proposal from the Rust inbox using the wallet's
+ * Approves the pending proposal with the wallet-issued `proposal_handle`, using the wallet's
  * public testnet identity ids (no keys, no signatures).
  */
-export function walletconnectApproveProposal(pairingTopic: string, proposalId: string, walletId: string): Promise<WalletConnectSession> {
-  return invoke<WalletConnectSession>("walletconnect_approve_proposal", { pairingTopic, proposalId, walletId });
+export function walletconnectApproveProposal(proposalHandle: string, walletId: string): Promise<WalletConnectSession> {
+  return invoke<WalletConnectSession>("walletconnect_approve_proposal", { proposalHandle, walletId });
 }
 
 /**
- * Rejects a pending proposal from the Rust inbox with error 5000.
+ * Rejects the pending proposal with the wallet-issued `proposal_handle` (error 5000).
  */
-export function walletconnectRejectProposal(pairingTopic: string, proposalId: string): Promise<null> {
-  return invoke<null>("walletconnect_reject_proposal", { pairingTopic, proposalId });
+export function walletconnectRejectProposal(proposalHandle: string): Promise<null> {
+  return invoke<null>("walletconnect_reject_proposal", { proposalHandle });
 }
 
 /**
@@ -4853,8 +4853,8 @@ export type CommandArgs = {
   walletconnect_status: {  };
   walletconnect_pair: { uri: string };
   walletconnect_proposals: {  };
-  walletconnect_approve_proposal: { pairingTopic: string; proposalId: string; walletId: string };
-  walletconnect_reject_proposal: { pairingTopic: string; proposalId: string };
+  walletconnect_approve_proposal: { proposalHandle: string; walletId: string };
+  walletconnect_reject_proposal: { proposalHandle: string };
   walletconnect_sessions: {  };
   walletconnect_disconnect: { topic: string };
   walletconnect_retry_save: {  };

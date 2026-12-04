@@ -24,6 +24,7 @@ export interface WalletConnectWorld {
 
 interface InternalState {
   nextId: number;
+  nextHandle: number;
   persistenceBlocked: boolean;
   saveFailed: boolean;
   proposals: WalletConnectProposal[];
@@ -37,6 +38,7 @@ function stateOf(world: World): InternalState {
   if (!st) {
     st = {
       nextId: 1001,
+      nextHandle: 5001,
       persistenceBlocked: world.walletConnect?.persistenceBlocked ?? false,
       saveFailed: world.walletConnect?.saveFailed ?? false,
       proposals: [...(world.walletConnect?.proposals ?? [])],
@@ -67,6 +69,26 @@ function active(world: World): InternalState {
   return stateOf(world);
 }
 
+/** The dapp withdraws every pending proposal and a different dapp proposes, as a relay delivery would. */
+export function replaceWalletConnectProposals(world: World): void {
+  const st = stateOf(world);
+  st.proposals = [
+    {
+      handle: String(st.nextHandle++),
+      id: String(st.nextId++),
+      pairingTopic: "fe".repeat(32),
+      name: "Other Fixture Dapp",
+      description: "A different dapp that proposed after the first one went away.",
+      url: "https://other-dapp.fixture.invalid",
+      icon: null,
+      verifyStatus: "unverified",
+      chains: [DASHEVO_TESTNET_CHAIN],
+      methods: [METHOD_GET_IDENTITIES],
+      expiresAt: Math.floor(Date.now() / 1000) + 300,
+    },
+  ];
+}
+
 export function walletConnectHandlers(): Handlers {
   return {
     walletconnect_status: (_, { world }) => {
@@ -92,6 +114,7 @@ export function walletConnectHandlers(): Handlers {
       const topic = uri.trim().slice(3, 67).toLowerCase();
       const id = String(st.nextId++);
       st.proposals.push({
+        handle: String(st.nextHandle++),
         id,
         pairingTopic: topic,
         name: "Fixture Dash Testnet Dapp",
@@ -106,9 +129,9 @@ export function walletConnectHandlers(): Handlers {
       return { topic, relayProtocol: "irn" };
     },
     walletconnect_proposals: (_, { world }) => [...active(world).proposals],
-    walletconnect_approve_proposal: ({ pairingTopic, proposalId }, { world }) => {
+    walletconnect_approve_proposal: ({ proposalHandle }, { world }) => {
       const st = active(world);
-      const idx = st.proposals.findIndex((p) => p.pairingTopic === pairingTopic && p.id === proposalId);
+      const idx = st.proposals.findIndex((p) => p.handle === proposalHandle);
       if (idx < 0) throw fail("unknown proposal");
       const [proposal] = st.proposals.splice(idx, 1);
       const session: WalletConnectSession = {
@@ -124,9 +147,9 @@ export function walletConnectHandlers(): Handlers {
       st.sessions.push(session);
       return session;
     },
-    walletconnect_reject_proposal: ({ pairingTopic, proposalId }, { world }) => {
+    walletconnect_reject_proposal: ({ proposalHandle }, { world }) => {
       const st = active(world);
-      const idx = st.proposals.findIndex((p) => p.pairingTopic === pairingTopic && p.id === proposalId);
+      const idx = st.proposals.findIndex((p) => p.handle === proposalHandle);
       if (idx < 0) throw fail("unknown proposal");
       st.proposals.splice(idx, 1);
       return null;

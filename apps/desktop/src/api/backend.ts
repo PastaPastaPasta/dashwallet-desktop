@@ -970,8 +970,8 @@ export interface Backend {
   walletconnectStatus(): Promise<WalletConnectStatus>;
   walletconnectPair(uri: string): Promise<WalletConnectPairing>;
   walletconnectProposals(): Promise<WalletConnectProposal[]>;
-  walletconnectApproveProposal(pairingTopic: string, proposalId: string, walletId: string): Promise<WalletConnectSession>;
-  walletconnectRejectProposal(pairingTopic: string, proposalId: string): Promise<null>;
+  walletconnectApproveProposal(proposalHandle: string, walletId: string): Promise<WalletConnectSession>;
+  walletconnectRejectProposal(proposalHandle: string): Promise<null>;
   walletconnectSessions(): Promise<WalletConnectSession[]>;
   walletconnectDisconnect(topic: string): Promise<null>;
   walletconnectResetSavedSessions(): Promise<null>;

@@ -76,8 +76,9 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
   const [pairError, setPairError] = useState<string | null>(null);
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
-  const [selectedProposalKey, setSelectedProposalKey] = useState<string | null>(null);
-  const [dismissedProposalKeys, setDismissedProposalKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [openProposalHandle, setOpenProposalHandle] = useState<string | null>(null);
+  const [dismissedProposalHandles, setDismissedProposalHandles] = useState<ReadonlySet<string>>(() => new Set());
+  const [proposalGone, setProposalGone] = useState(false);
   const [proposalBusy, setProposalBusy] = useState<"approve" | "reject" | null>(null);
   const [proposalError, setProposalError] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
@@ -88,12 +89,23 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
 
   const proposals = proposalsQuery.data ?? [];
   const sessions = sessionsQuery.data ?? [];
-  const proposalKey = (p: WalletConnectProposal) => `${p.pairingTopic}:${p.id}`;
-
   const activeProposal: WalletConnectProposal | null =
-    proposals.find((p) => proposalKey(p) === selectedProposalKey) ??
-    proposals.find((p) => !dismissedProposalKeys.has(proposalKey(p))) ??
-    null;
+    openProposalHandle === null ? null : (proposals.find((p) => p.handle === openProposalHandle) ?? null);
+  const nextProposal = proposals.find((p) => !dismissedProposalHandles.has(p.handle)) ?? null;
+
+  useEffect(() => {
+    if (!proposalsQuery.isSuccess || proposalBusy !== null) return;
+    if (openProposalHandle !== null && activeProposal === null) {
+      setDismissedProposalHandles((handles) => new Set(handles).add(openProposalHandle));
+      setOpenProposalHandle(null);
+      setProposalError(null);
+      setProposalGone(true);
+      return;
+    }
+    if (openProposalHandle === null && nextProposal !== null && !proposalGone) {
+      setOpenProposalHandle(nextProposal.handle);
+    }
+  }, [proposalsQuery.isSuccess, proposalBusy, openProposalHandle, activeProposal, nextProposal, proposalGone]);
 
   async function handlePair(event: FormEvent) {
     event.preventDefault();
@@ -104,6 +116,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
     }
     setPairing(true);
     setPairError(null);
+    setProposalGone(false);
     try {
       await backend.walletconnectPair(trimmed);
       setUri("");
@@ -119,8 +132,9 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
     setProposalBusy("approve");
     setProposalError(null);
     try {
-      await backend.walletconnectApproveProposal(proposal.pairingTopic, proposal.id, wallet.walletId);
-      setSelectedProposalKey(null);
+      await backend.walletconnectApproveProposal(proposal.handle, wallet.walletId);
+      setDismissedProposalHandles((handles) => new Set(handles).add(proposal.handle));
+      setOpenProposalHandle(null);
       await queryClient.invalidateQueries({ queryKey: ["walletconnect", network.dirName] });
     } catch (cause) {
       setProposalError(walletConnectError(cause, t("walletconnect.proposal.actionFailed")));
@@ -133,8 +147,9 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
     setProposalBusy("reject");
     setProposalError(null);
     try {
-      await backend.walletconnectRejectProposal(proposal.pairingTopic, proposal.id);
-      setSelectedProposalKey(null);
+      await backend.walletconnectRejectProposal(proposal.handle);
+      setDismissedProposalHandles((handles) => new Set(handles).add(proposal.handle));
+      setOpenProposalHandle(null);
       await queryClient.invalidateQueries({ queryKey: ["walletconnect", network.dirName] });
     } catch (cause) {
       setProposalError(walletConnectError(cause, t("walletconnect.proposal.actionFailed")));
@@ -353,6 +368,12 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
         </form>
       </section>
 
+      {proposalGone && (
+        <p className="sheet-warning" role="status" data-testid="walletconnect-proposal-gone">
+          {t("walletconnect.proposal.gone")}
+        </p>
+      )}
+
       {proposalsQuery.isError && (
         <section className="card-l1 wc-panel" data-testid="walletconnect-proposals-error">
           <div className="wc-notice-row">
@@ -371,7 +392,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
           <h2>{t("walletconnect.pendingTitle")}</h2>
           <ul className="wc-list">
             {proposals.map((proposal) => (
-              <li key={proposalKey(proposal)} className="wc-card" data-testid="walletconnect-proposal-item">
+              <li key={proposal.handle} className="wc-card" data-testid="walletconnect-proposal-item">
                 <div className="wc-card-head">
                   <div className="wc-peer">
                     <span className="wc-avatar" aria-hidden="true">
@@ -391,7 +412,8 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
                     data-testid="wc-proposal-review"
                     onClick={() => {
                       setProposalError(null);
-                      setSelectedProposalKey(proposalKey(proposal));
+                      setProposalGone(false);
+                      setOpenProposalHandle(proposal.handle);
                     }}
                   >
                     {t("walletconnect.reviewProposal")}
@@ -476,15 +498,16 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
 
       {activeProposal && (
         <ProposalSheet
+          key={activeProposal.handle}
           proposal={activeProposal}
           busy={proposalBusy}
           error={proposalError}
           onApprove={() => void handleApprove(activeProposal)}
           onReject={() => void handleReject(activeProposal)}
           onClose={() => {
-            const key = proposalKey(activeProposal);
-            setSelectedProposalKey(null);
-            setDismissedProposalKeys((keys) => new Set(keys).add(key));
+            const handle = activeProposal.handle;
+            setOpenProposalHandle(null);
+            setDismissedProposalHandles((handles) => new Set(handles).add(handle));
           }}
         />
       )}
