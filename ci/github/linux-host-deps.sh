@@ -23,7 +23,8 @@ case "${1:?usage: $0 rust|tauri|flatpak|swiftcrossui|mingw}" in
   # Ubuntu 24.04 calls the WebDriver package webkit2gtk-driver (26.04: webkitgtk-webdriver).
   # dbus and xdg-utils: second launches and links the OS opens (U-01, ci/github/deep-links.sh).
   tauri) packages=("${webkit[@]}" "${gui[@]}" xdotool imagemagick webkit2gtk-driver dbus xdg-utils) ;;
-  flatpak) packages=(flatpak flatpak-builder "${gui[@]}" imagemagick dbus) ;;
+  # elfutils: eu-strip, which flatpak-builder runs on the modules it builds from source (libdbusmenu).
+  flatpak) packages=(flatpak flatpak-builder elfutils "${gui[@]}" imagemagick dbus) ;;
   swiftcrossui) packages=(libgtk-4-dev "${gui[@]}" gsettings-desktop-schemas adwaita-icon-theme fonts-dejavu-core) ;;
   mingw) packages=(gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64) ;;
   *) echo "unknown package set $1" >&2; exit 2 ;;
