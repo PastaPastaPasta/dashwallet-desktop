@@ -85,10 +85,10 @@ dw-vault = { path = "crates/dw-vault" }
 # ---- third party ----
 uniffi = { version = "=0.32.2" }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
-thiserror = "2"
+thiserror = "2.0.21"
 tracing = "0.1"
 hex = "0.4"
-zeroize = "1"
+zeroize = "1.9.0"
 tempfile = "3"
 
 # The platform pin asks for rs-tenderdash-abci v1.8.0, whose proto compiler builds with zip 8

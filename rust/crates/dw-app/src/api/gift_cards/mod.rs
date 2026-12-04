@@ -927,7 +927,7 @@ fn check_active(state: &AppState, session: &Arc<NetworkSession>) -> Result<(), A
         .iter()
         .any(|n| n == "mainnet")
     {
-        return Err(fail("Enable experimental gift cards in Settings first."));
+        return Err(fail("Enable experimental PiggyCards gift cards in Settings first."));
     }
     if !matches!(
         session.vault().status().state,
