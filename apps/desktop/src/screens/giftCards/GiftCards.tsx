@@ -7,7 +7,7 @@ import type { GiftOrder } from "../../api/generated/GiftOrder";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { WalletSummary } from "../../api/generated/WalletSummary";
 import { useBackend } from "../../api/queries";
-import { useUi } from "../../app/ui";
+import { navigate, useUi } from "../../app/ui";
 import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
@@ -22,7 +22,9 @@ import {
   forgetSignedOutOrders,
   formatDiscountBps,
   formatMoney,
+  matchesMerchantSearch,
   merchantInitials,
+  merchantSearchKey,
   mergeMerchants,
   SUPPORTED_COUNTRIES,
   type ProviderId,
@@ -43,6 +45,11 @@ type ActiveOrder = {
   initialBitrefillOrder?: BitrefillOrder;
 };
 
+function openGiftCardSettings() {
+  navigate("settings", { settingsTab: "general" });
+  requestAnimationFrame(() => document.querySelector('[data-testid="settings-gift-cards"]')?.scrollIntoView({ block: "start" }));
+}
+
 function problem(error: unknown, fallback: string): string {
   return isAppError(error) ? error.message : fallback;
 }
@@ -58,7 +65,12 @@ export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; netw
   if (!piggySupported && !ctxEnabled && !bitrefillSupported) {
     return (
       <Page route="explore">
-        <p className="placeholder card-l1">{t("giftCards.unavailable")}</p>
+        <div className="gift-banner" data-testid="gift-unavailable">
+          <p>{t("giftCards.unavailable")}</p>
+          <DashButton variant="tintedBlue" size="small" onClick={openGiftCardSettings}>
+            {t("giftCards.openSettings")}
+          </DashButton>
+        </div>
       </Page>
     );
   }
@@ -313,15 +325,23 @@ function UnifiedGiftCards({
     ],
   );
 
+  const searchKeys = useMemo(
+    () => new Map(allMerchants.map((m) => [m.key, merchantSearchKey(m.name)])),
+    [allMerchants],
+  );
+
   const visibleMerchants = useMemo(() => {
-    const q = search.trim().toLocaleLowerCase();
-    const filtered = q
-      ? allMerchants.filter((m) => m.name.toLocaleLowerCase().includes(q))
-      : allMerchants.slice();
+    const query = search.trim();
+    const q = merchantSearchKey(query);
+    const filtered = !query
+      ? allMerchants.slice()
+      : q
+        ? allMerchants.filter((m) => searchKeys.get(m.key)!.includes(q))
+        : allMerchants.filter((m) => matchesMerchantSearch(m.name, query));
     filtered.sort((a, b) => {
       if (q) {
-        const aStarts = a.name.toLocaleLowerCase().startsWith(q);
-        const bStarts = b.name.toLocaleLowerCase().startsWith(q);
+        const aStarts = searchKeys.get(a.key)!.startsWith(q);
+        const bStarts = searchKeys.get(b.key)!.startsWith(q);
         if (aStarts !== bStarts) return aStarts ? -1 : 1;
       }
       if (sortBy === "discount" && b.bestDiscountBps !== a.bestDiscountBps) {
@@ -330,7 +350,7 @@ function UnifiedGiftCards({
       return a.name.localeCompare(b.name);
     });
     return filtered;
-  }, [allMerchants, search, sortBy]);
+  }, [allMerchants, searchKeys, search, sortBy]);
 
   const selectedMerchant: UnifiedMerchant | null = useMemo(
     () => (selectedKey ? allMerchants.find((m) => m.key === selectedKey) ?? null : null),

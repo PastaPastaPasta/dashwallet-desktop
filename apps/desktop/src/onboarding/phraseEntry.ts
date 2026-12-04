@@ -17,6 +17,9 @@ export const PhraseText = {
   get coreOnly() {
     return t("onboarding.phrase.coreOnly");
   },
+  get coreConfirm() {
+    return t("onboarding.phrase.coreConfirm");
+  },
   unknownWords(positions: number[]): string {
     const words = listed(positions.map((p) => p + 1));
     return t("onboarding.phrase.unknownWords", { words, count: positions.length });

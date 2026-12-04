@@ -452,7 +452,7 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
             </div>
           )}
           {done && (
-            <div role="status">
+            <div role="status" className="topup-outcome">
               <p className="topup-title" id={`${outcomeId}-title`} data-testid="topup-outcome-title">
                 {done.title}
               </p>

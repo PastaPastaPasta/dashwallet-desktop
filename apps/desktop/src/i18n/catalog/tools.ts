@@ -12,7 +12,6 @@ export const tools = {
     coinSelection: "Coin Selection",
   },
   common: {
-    comingSoon: "Coming soon.",
     noWalletTitle: "No wallet on this network yet",
     noWalletMessage: "Create or restore a wallet to use this tool.",
     createWallet: "Create a wallet",

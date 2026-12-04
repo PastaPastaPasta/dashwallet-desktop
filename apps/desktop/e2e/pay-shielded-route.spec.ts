@@ -27,6 +27,15 @@ test.describe("a Shielded address in Pay to", () => {
     await expect(page.getByTestId("shielded-amount")).toHaveValue("0.2");
   });
 
+  test("the footer says why Review waits, and the page's Send from Shielded opens filled in (#1720)", async ({ page }) => {
+    await payTo(page, "funded", SHIELDED_ADDRESS, "0.2");
+    await expect(page.getByTestId("pay-incomplete")).toHaveText("This is a shielded address. Pay it from your Shielded balance with Send from Shielded.");
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    await page.getByTestId("shielded-send").click();
+    await expect(page.getByTestId("shielded-to")).toHaveValue(SHIELDED_ADDRESS);
+    await expect(page.getByTestId("shielded-amount")).toHaveValue("0.2");
+  });
+
   test("as an added recipient, says to pay it on its own with Send from Shielded", async ({ page }) => {
     await payTo(page, "funded", "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
     await page.getByTestId("pay-add-recipient").click();
