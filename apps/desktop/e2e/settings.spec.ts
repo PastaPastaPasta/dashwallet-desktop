@@ -710,6 +710,24 @@ test.describe("About", () => {
     await page.getByTestId("settings-link-issues").click();
     await expect(page.getByTestId("settings-link-failed")).toContainText("https://github.com/PastaPastaPasta/dashwallet-desktop/issues");
   });
+
+  test("a Flatpak bundle offers the releases page, and says when the browser can't open it", async ({ page }) => {
+    for (const fail of ["", "&fail=open_releases_page:link"]) {
+      const errors = trackPageErrors(page);
+      await page.goto(fixtureUrl("funded", "light", `&updates=flatpak${fail}`));
+      await page.getByTestId("toolbar").waitFor();
+      await command(page, { kind: "navigate", route: "settings" });
+      await page.getByTestId("settings-tabs-about").click();
+      await expect(page.getByTestId("settings-updates-unavailable-flatpak")).toContainText("does not update itself");
+      await page.getByTestId("settings-updates-releases").click();
+      if (fail) await expect(page.getByTestId("settings-updates-problem")).toHaveText("The browser could not be opened.");
+      else {
+        await expect.poll(() => world(page, (w) => w.releasesOpened ?? 0)).toBe(1);
+        await expect(page.getByTestId("settings-updates-problem")).toHaveCount(0);
+      }
+      expect(errors).toEqual([]);
+    }
+  });
 });
 
 test.describe("axe", () => {
