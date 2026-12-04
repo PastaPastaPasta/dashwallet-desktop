@@ -22,4 +22,9 @@ contact?: TxCounterparty,
 /**
  * Set on a spend whose outcome is held open, or a refusal released.
  */
-refusal?: ShieldedRefusal, };
+refusal?: ShieldedRefusal,
+/**
+ * The Core transaction (txid) of a shield or a withdrawal a scan
+ * rebuilt after a restore or a restart, when its notes match one.
+ */
+coreTxid?: string, };
