@@ -165,6 +165,8 @@ case "$os" in
     grep -qF "<launchable type=\"desktop-id\">$(basename "$desktop")</launchable>" "$metainfo" || fail "the metainfo launches $(grep '<launchable' "$metainfo")"
     if command -v appstreamcli > /dev/null; then
       appstreamcli validate-tree --no-net "$root" || fail "appstreamcli rejects the .deb's metainfo"
+    else
+      echo "::warning::deep-links: appstreamcli is not installed; the .deb's metainfo was not validated"
     fi
     export XDG_DATA_HOME="$work/share" XDG_CONFIG_HOME="$work/config" HOME="$work/home"
     mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME" "$HOME"
