@@ -138,8 +138,8 @@ export function RegisterSheet({
     if (!refuse(keys.error)) setGeneral(errorText(keys.error));
   }, [keys.isError, keys.error]);
 
-  const cap = op && step === "prove" ? op.debit : op && op.state.kind === "not_sent" ? op.debit : figures ? registerCap(figures) : null;
-  const credential = useCredential(wallet.walletId, t(`${R}.review.ask`), cap, sends);
+  // A masternode operation always asks on an encrypted vault: the signing window never covers it.
+  const credential = useCredential(wallet.walletId, t(`${R}.review.ask`), null, sends);
 
   const mounted = useRef(true);
   useEffect(() => {
@@ -162,7 +162,7 @@ export function RegisterSheet({
   const next = async () => {
     setGeneral(null);
     if (step === "review") return external ? prepare() : register();
-    const e = stepErrors(step, d, ports, allCoins, keys.data?.owner.address ?? null);
+    const e = stepErrors(step, d, ports, allCoins, keys.data?.owner.address ?? null, wallet.balances?.confirmed ?? null);
     setErrors(e);
     if (Object.keys(e).length > 0) return;
     setReviewed(null);
@@ -324,9 +324,9 @@ export function RegisterSheet({
     );
   const amount = (duffs: number) => <AmountText text={shown.full(duffs)} unitName={shown.name} />;
   const dash = collateralDash(d.kind);
-  const choice = (name: string, value: string, checked: boolean, onPick: () => void, title: ReactNode, text: ReactNode, testId: string, disabled = false) => (
+  const choice = (name: string, value: string, checked: boolean, onPick: () => void, title: ReactNode, text: ReactNode, testId: string, disabled = false, field?: Field) => (
     <label className="mg-choice" data-testid={testId}>
-      <input type="radio" name={`${id}-${name}`} value={value} checked={checked} disabled={disabled} onChange={onPick} />
+      <input type="radio" name={`${id}-${name}`} value={value} checked={checked} disabled={disabled} onChange={onPick} {...(field && fieldProps(field))} />
       <span className="mg-choice-text">
         <strong>{title}</strong>
         <span className="mg-small mg-muted">{text}</span>
@@ -366,7 +366,10 @@ export function RegisterSheet({
               {wallet.balances && t.rich(`${R}.collateral.available`, { amount: amount(wallet.balances.confirmed) })}
             </>,
             "reg-collateral-fund-new",
+            false,
+            d.collateral === "fund_new" ? "fundNew" : undefined,
           )}
+          {d.collateral === "fund_new" && fieldError("fundNew")}
           {choice("collateral", "existing", d.collateral === "existing", () => set({ collateral: "existing" }), t(`${R}.collateral.existing`, { amount: dash }), t(`${R}.collateral.existingText`, { amount: dash }), "reg-collateral-existing")}
           {d.collateral === "existing" && (
             <div className="mg-coins" data-testid="reg-coins" {...fieldProps("outpoint")}>
@@ -652,8 +655,8 @@ export function RegisterSheet({
         <div className="mg-wizard">
           {step !== "done" && (
             <ol className="mg-steps" aria-label={t(`${R}.setUp`)}>
-              {STEPS.map((s, i) => (
-                <li key={s} data-n={i + 1} className={i < index || proving ? "is-done" : undefined} aria-current={s === step ? "step" : undefined}>
+              {(count > STEPS.length ? [...STEPS, "prove" as const] : STEPS).map((s, i) => (
+                <li key={s} data-n={i + 1} className={i < index || (proving && s !== "prove") ? "is-done" : undefined} aria-current={s === step ? "step" : undefined}>
                   {t(`${R}.steps.${s}`)}
                 </li>
               ))}
