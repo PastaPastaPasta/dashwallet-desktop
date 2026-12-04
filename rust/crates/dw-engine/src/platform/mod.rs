@@ -118,6 +118,7 @@ pub(crate) mod shielded_pool;
 pub(crate) mod shielded_release;
 #[cfg(test)]
 pub(crate) mod shielded_tests;
+mod shielded_unsent;
 pub mod signers;
 mod startup;
 mod startup_status;
