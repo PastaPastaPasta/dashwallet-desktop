@@ -338,7 +338,7 @@ function Outcome({ flow, fmt, steps }: { flow: ShieldedFlow; fmt: ReturnType<typ
   let text: string;
   if (r.kind === "shield") {
     const s = r.outcome.state;
-    if (s.kind === "applied") ({ title, text } = { title: C.done.add.title, text: C.done.add.text(fmt.credits(s.balance)) });
+    if (s.kind === "applied") ({ title, text } = C.done.add);
     else if (s.kind === "proofWaiting") return null;
     else if (s.kind === "consumptionUnknown") ({ title, text } = C.done.checking);
     else {
