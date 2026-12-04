@@ -51,9 +51,11 @@ pub enum UpdateAvailability {
     Available,
     /// Built without the updater signing key: no feed, no public key.
     NotInThisBuild,
-    /// Installed with Flatpak, which updates it.
+    /// Installed from a Flatpak bundle, which has no update source: the
+    /// next bundle is installed by hand.
     Flatpak,
-    /// Installed from a .deb or .rpm: the system's package manager updates it.
+    /// Installed from a .deb or .rpm file, which has no package repository:
+    /// the next package is installed by hand.
     PackageManager,
     /// Not run from an installed bundle (a development build, an extracted
     /// AppImage).
@@ -266,8 +268,9 @@ fn is_rc(pre: &semver::Prerelease) -> bool {
 
 /// The version updates are compared with: the version the release
 /// workflow stamped (`1.0.0-rc.6`), when it is this package's `X.Y.Z`.
-/// A candidate's bundles all say `X.Y.Z`, so without the stamp it would
-/// never be offered the next candidate, nor `X.Y.Z` itself.
+/// A candidate's macOS and Linux bundles say `X.Y.Z` (a Windows one says
+/// `X.Y.Z-rc.N`, for its installer), so without the stamp they would never
+/// be offered the next candidate, nor `X.Y.Z` itself.
 pub fn running_version(package: &Version, stamped: &str) -> Version {
     match Version::parse(stamped) {
         Ok(v) if (v.major, v.minor, v.patch) == (package.major, package.minor, package.patch) => v,

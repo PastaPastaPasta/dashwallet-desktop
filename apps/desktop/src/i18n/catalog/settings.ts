@@ -115,7 +115,7 @@ export const settings = {
     releasesPage: "Open the releases page",
     unavailable: {
       notInThisBuild: "This build of DashPay Desktop does not update itself. New versions are published on the releases page.",
-      flatpak: "This copy of DashPay Desktop was installed with Flatpak, which keeps it up to date: use your software center or run “flatpak update”.",
+      flatpak: "This copy of DashPay Desktop was installed from a Flatpak bundle, which does not update itself. To update it, download the new bundle from the releases page and install it the way you installed this one, for example with “flatpak install --user”. Your wallets are kept.",
       packageManager: "This copy of DashPay Desktop was installed from a package. Install the new package from the releases page to update it.",
       notInstalled: "This copy of DashPay Desktop is not run from an installed app, so it cannot update itself. New versions are published on the releases page.",
       moveToApplications: "DashPay Desktop is running from the disk image or a temporary location, so it cannot update itself. Move it to the Applications folder and open it from there.",

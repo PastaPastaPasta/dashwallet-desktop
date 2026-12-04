@@ -120,6 +120,9 @@ export interface SourceRow {
   label: string;
   /** The balance with its unit; `null` while unread or in discreet mode. */
   balance: string | null;
+  /** What it holds, in duffs; `null` while unread. A top-up's fee is checked on Confirm. For Platform this is the whole
+   * balance, not `duffs`, which keeps back the withdrawal fee reserve a top-up does not need. */
+  duffs: number | null;
   /** Why this source cannot pay now; `null` when it can. */
   reason: string | null;
 }
@@ -156,9 +159,15 @@ export function topUpSources(i: SourceInputs): SourceRow[] {
             ? SOURCE_COPY.shieldedEmpty
             : null;
   return [
-    { source: "core", label: SOURCE_COPY.core, balance: shown(i.coreDuffs), reason: i.coreHeld ? RESCAN_HOLD_TEXT.text : null },
-    { source: "platform", label: SOURCE_COPY.platform, balance: shown(typeof p === "object" ? p?.duffs : undefined), reason: platformReason },
-    { source: "shielded", label: SOURCE_COPY.shielded, balance: shown(i.shieldedDuffs), reason: shieldedReason },
+    { source: "core", label: SOURCE_COPY.core, balance: shown(i.coreDuffs), duffs: i.coreDuffs ?? null, reason: i.coreHeld ? RESCAN_HOLD_TEXT.text : null },
+    {
+      source: "platform",
+      label: SOURCE_COPY.platform,
+      balance: shown(typeof p === "object" ? p?.duffs : undefined),
+      duffs: typeof p === "object" && p !== null ? creditsToDuffs(p.credits) : null,
+      reason: platformReason,
+    },
+    { source: "shielded", label: SOURCE_COPY.shielded, balance: shown(i.shieldedDuffs), duffs: i.shieldedDuffs ?? null, reason: shieldedReason },
   ];
 }
 

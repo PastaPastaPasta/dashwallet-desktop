@@ -132,6 +132,24 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-buy-completed")).toBeVisible();
   });
 
+  test(`Buy refund field rejects a Bitcoin address with a mistyped character (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-buy").click();
+    await page.getByLabel("Search by symbol, name, or network").fill("btc");
+    await page.getByTestId("dex-asset-BTC.BTC").click();
+    await page.getByTestId("dex-buy-amount").fill("0.0002");
+    await page.getByTestId("dex-buy-next-refund").click();
+    await page.getByTestId("dex-buy-refund").fill("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdx");
+    await expect(page.getByText("This Bitcoin address has a typo. Check it and try again.")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-create-order")).toBeDisabled();
+    await shot(page, `dex-buy-refund-typo-${theme}`);
+
+    await page.getByTestId("dex-buy-refund").fill("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq");
+    await expect(page.getByText("This Bitcoin address has a typo. Check it and try again.")).toHaveCount(0);
+    await expect(page.getByTestId("dex-buy-create-order")).toBeEnabled();
+  });
+
   test(`Pay detects external crypto address and hands off pre-filled into Swap (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-pay").click();
@@ -192,6 +210,27 @@ for (const theme of THEMES) {
   });
 }
 
+for (const theme of THEMES) {
+  test(`Sell shows an estimate for an amount above the balance and keeps Continue disabled (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await expect(page.getByTestId("dex-sell-flow")).toBeVisible();
+
+    await page.getByTestId("dex-sell-amount").fill("100000");
+    await expect(page.getByTestId("dex-sell-amount")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("dex-sell-flow")).toContainText("Amount exceeds your available balance.");
+    await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("BTC");
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+    await shot(page, `dex-sell-over-balance-${theme}`);
+
+    await page.getByTestId("dex-sell-amount").fill("abc");
+    await expect(page.getByTestId("dex-sell-quote-slot")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+  });
+}
+
 test("Pay preserves payment URI amount after DEX catalog loads", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "dark", "&network=mainnet"));
   await page.getByTestId("sidebar-pay").click();
@@ -232,6 +271,137 @@ for (const theme of THEMES) {
 
     await page.getByTestId("dex-sell-sent-back").click();
     await expect(page.getByTestId("dex-portal")).toBeVisible();
+  });
+}
+
+for (const theme of THEMES) {
+  test(`Buy below the swap minimum shows it in BTC and keeps Continue off (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-buy").click();
+    await page.getByLabel("Search by symbol, name, or network").fill("btc");
+    await expect(page.getByTestId("dex-asset-BTC.BTC")).toBeVisible();
+
+    await page.getByTestId("dex-buy-amount").fill("0.00001");
+    await expect(page.getByTestId("dex-buy-quote-slot").getByRole("alert")).toHaveText("The minimum for this swap is 0.000083 BTC.");
+    await expect(page.getByTestId("dex-buy-next-refund")).toBeDisabled();
+    await shot(page, `dex-buy-below-min-${theme}`);
+
+    await page.getByTestId("dex-buy-amount").fill("0.0001");
+    await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-next-refund")).toBeEnabled();
+
+    await page.getByTestId("dex-buy-next-refund").click();
+    await page.getByTestId("dex-buy-refund").fill("0x1234");
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByTestId("dex-buy-amount").fill("0.0002");
+    await expect(page.getByTestId("dex-buy-dry-quote")).toContainText("≈ 0.581108 DASH");
+    await expect(page.getByTestId("dex-buy-next-refund")).toBeEnabled();
+  });
+}
+
+for (const theme of THEMES) {
+  test(`Sell keeps Continue off while the quote for the amount fails (${theme})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1360 });
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.evaluate(() => window.__dwFixture!.fail("dex_quote", "none"));
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await expect(page.getByTestId("dex-sell-quote-slot").getByRole("alert")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+    await shot(page, `dex-sell-quote-failed-${theme}`);
+
+    await page.evaluate(() => window.__dwFixture!.fail("dex_quote", null));
+    await page.getByTestId("dex-sell-quote-slot").getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
+  });
+}
+
+for (const theme of THEMES) {
+  test(`A failed status refresh clears once a later status check succeeds (${theme})`, async ({ page }) => {
+    await page.clock.install();
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+    await page.getByTestId("dex-sell-confirm").click();
+    const pass = page.getByTestId("pay-confirm-passphrase");
+    if (await pass.isVisible()) await pass.fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(page.getByTestId("dex-sell-progress")).toBeVisible();
+    await page.evaluate(() => window.__dwFixture!.fail("dex_refresh_order", "none"));
+
+    const detail = page.getByTestId("dex-order-detail");
+    const status = await detail.getAttribute("data-status");
+    await page.getByTestId("dex-order-refresh").click();
+    const refreshError = detail.getByRole("alert").filter({ hasText: "fixture: an internal error with no data" });
+    await expect(refreshError).toBeVisible();
+    await shot(page, `dex-order-refresh-failed-${theme}`);
+
+    await page.evaluate(() => window.__dwFixture!.fail("dex_refresh_order", null));
+    await page.clock.runFor(5_000);
+    await expect(detail).not.toHaveAttribute("data-status", status!);
+    await expect(refreshError).toHaveCount(0);
+    await shot(page, `dex-order-refresh-recovered-${theme}`);
+  });
+}
+
+for (const theme of THEMES) {
+  test(`Swap amount fields say what is wrong with the amount (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    const sellAmount = page.getByTestId("dex-sell-amount");
+    const sellSearch = page.getByLabel("Search by symbol, name, or network");
+    await expect(sellSearch).toBeVisible();
+    const sellSearchTop = (await sellSearch.boundingBox())!.y;
+    const sellError = page.getByTestId("dex-sell-flow").locator(".field-error");
+
+    await sellAmount.fill("1,5");
+    await expect(sellError).toHaveText("Use a dot (.) as the decimal separator, with no commas.");
+    await expect(sellAmount).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+    expect(Math.abs((await sellSearch.boundingBox())!.y - sellSearchTop)).toBeLessThanOrEqual(2);
+    await shot(page, `dex-sell-amount-comma-${theme}`);
+
+    await sellAmount.fill("0.000000001");
+    await expect(sellError).toHaveText("DASH has at most 8 decimal places.");
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+    await expect(page.getByTestId("dex-sell-quote-slot")).toBeVisible();
+    expect(Math.abs((await sellSearch.boundingBox())!.y - sellSearchTop)).toBeLessThanOrEqual(2);
+    await shot(page, `dex-sell-amount-decimals-${theme}`);
+
+    await sellAmount.fill("abc");
+    await expect(sellError).toHaveText("Enter a number.");
+    await sellAmount.fill("0");
+    await expect(sellError).toHaveText("Enter an amount greater than 0.");
+
+    await page.getByTestId("dex-sell-flow").getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByTestId("dex-start-buy").click();
+    await page.getByLabel("Search by symbol, name, or network").fill("usdc");
+    await page.getByTestId(`dex-asset-ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831`).click();
+    const buyAmount = page.getByTestId("dex-buy-amount");
+    await buyAmount.fill("5.1234567");
+    const buyError = page.getByTestId("dex-buy-flow").locator(".field-error");
+    await expect(buyError).toHaveText("USDC has at most 6 decimal places.");
+    await expect(buyAmount).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("dex-buy-next-refund")).toBeDisabled();
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId("dex-buy-quote-slot")).toBeVisible();
+    await shot(page, `dex-buy-amount-decimals-${theme}`);
+
+    await buyAmount.fill("abc");
+    await expect(buyError).toHaveText("Enter a number.");
+    await buyAmount.fill("5.123456");
+    await expect(buyError).toHaveCount(0);
+    await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-next-refund")).toBeEnabled();
   });
 }
 

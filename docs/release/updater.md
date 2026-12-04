@@ -15,7 +15,8 @@ these allow it:
    candidate feed instead ([the release-candidate track](#the-release-candidate-track)). Every other build (main,
    pull requests, dry runs, dev, local) has no feed: no updater plugin at all, and Settings ▸ About says that this
    build does not update itself and links to the releases page.
-2. **The install.** A Flatpak is updated by Flatpak, and a .deb or .rpm by the system's package manager. A macOS app
+2. **The install.** The Flatpak bundle has no update source and a .deb or .rpm installed from a file has no package
+   repository, so the user installs the next one by hand from the releases page, which Settings links to. A macOS app
    run from the disk image or from a translocated path cannot replace itself: Settings asks the user to move it to
    Applications first. Any app under `/Volumes/` counts as the disk image, so one installed on a writable external
    drive is asked to move too; that is the conservative choice. The AppImage, the Windows installer (NSIS) and the
@@ -37,6 +38,15 @@ shut down the same way before the installer starts. The busy check runs at the c
 done, just before the engine closes. If something started meanwhile, the download is kept and the card says the
 update is ready to install, with why it waits. If the installer then fails to start, DashPay Desktop shows its window
 again (Tauri hid it, and removed the tray icon, before the installer ran) and asks for a restart, over every screen.
+
+An AppImage is updated in place: the new release replaces the file at the same path and keeps its name, because
+desktop entries, shortcuts and the link handler's entry point at that path. Its restart starts the new file with the
+AppImage runtime's variables (`APPIMAGE`, `APPDIR`, `OWD`, `ARGV0`) and every entry on the old image's mount (the
+bundle's hooks add them to `LD_LIBRARY_PATH`, `XDG_DATA_DIRS`, `PATH` and others) removed, in the directory the app
+was started from, and without inheriting any descriptor (the runtime passes the app the pipe its mount lives by; the app marks it
+close-on-exec at start, so a browser it opens does not hold the mount either), so
+the old image is unmounted once the old process ends (`shell::appimage::restart`). The update
+that installs this version still restarts the old way: its restart is the previous version's.
 
 What is checked (`rust/crates/dw-app/src/updates.rs`):
 

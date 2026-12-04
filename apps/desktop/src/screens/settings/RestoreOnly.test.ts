@@ -27,9 +27,11 @@ function render(tab: Tab, restored: boolean | undefined): string {
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, createElement(tab, { network: TESTNET }))));
 }
 
+const Backups: Tab = () => createElement(BackupsTab, { activeWalletId: null });
+
 const ENTRY_POINTS: [string, Tab, string][] = [
-  ["Backups ▸ Import a wallet file", BackupsTab, "settings-import-file"],
-  ["Backups ▸ Import keys", BackupsTab, "settings-import-keys"],
+  ["Backups ▸ Import a wallet file", Backups, "settings-import-file"],
+  ["Backups ▸ Import keys", Backups, "settings-import-keys"],
   ["Wallets ▸ Add watch-only", WalletsTab, "settings-add-watch-only"],
 ];
 
@@ -48,7 +50,7 @@ describe("Settings while RESTORED is set", () => {
   it("keeps the phrase way in and everything that adds no wallet", () => {
     const wallets = render(WalletsTab, true);
     for (const id of ["settings-add-wallet", "settings-recovery-phrase", "settings-wallets"]) expect(wallets, id).toContain(`data-testid="${id}"`);
-    const backups = render(BackupsTab, true);
+    const backups = render(Backups, true);
     expect(backups).not.toContain('data-testid="settings-import-card"');
     expect(backups).toContain('data-testid="settings-automatic-backups"');
   });
