@@ -543,6 +543,22 @@ commands! {
     ) -> ConnectDone {
         let links = &state.shell.inbox.connect;
         let dashpay = state.dashpay(&wallet_id).await?;
+        if let Some(crate::shell::links::ConnectLink {
+            return_channel: crate::shell::links::ConnectReturnChannel::WalletConnect(reply),
+            started: false,
+            answer: None,
+            ..
+        }) = links.get(&link_id)
+            && !state
+                .walletconnect
+                .request_is_live(&reply.session_topic, reply.request_id)
+                .await
+        {
+            if links.decline(&link_id) {
+                state.shell.inbox.drop_pre_routed(&link_id);
+            }
+            return Err(engine::ConnectError::Stale.into());
+        }
         let link = links.start(&link_id).ok_or(engine::ConnectError::Answered)?;
         let done = dashpay.app_connect_approve(link.uri.clone(), choice.into(), grant).await;
         if done.as_ref().is_err_and(engine::ConnectError::keeps_open) {

@@ -77,7 +77,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [selectedProposalKey, setSelectedProposalKey] = useState<string | null>(null);
-  const [dismissedProposalKey, setDismissedProposalKey] = useState<string | null>(null);
+  const [dismissedProposalKeys, setDismissedProposalKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [proposalBusy, setProposalBusy] = useState<"approve" | "reject" | null>(null);
   const [proposalError, setProposalError] = useState<string | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
@@ -90,7 +90,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
 
   const activeProposal: WalletConnectProposal | null =
     proposals.find((p) => proposalKey(p) === selectedProposalKey) ??
-    proposals.find((p) => proposalKey(p) !== dismissedProposalKey) ??
+    proposals.find((p) => !dismissedProposalKeys.has(proposalKey(p))) ??
     null;
 
   async function handlePair(event: FormEvent) {
@@ -102,7 +102,6 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
     }
     setPairing(true);
     setPairError(null);
-    setDismissedProposalKey(null);
     try {
       await backend.walletconnectPair(trimmed);
       setUri("");
@@ -189,7 +188,22 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
 
   const status = statusQuery.data;
 
-  if (!status || !status.configured) {
+  if (!status) {
+    return (
+      <Page route="walletConnect">
+        <section className="card-l1 wc-panel" data-testid="walletconnect-load-error">
+          <p className="form-problem" role="alert">
+            {t("walletconnect.loadFailed")}
+          </p>
+          <DashButton variant="tintedBlue" size="small" data-testid="walletconnect-retry" onClick={() => void statusQuery.refetch()}>
+            {t("walletconnect.retry")}
+          </DashButton>
+        </section>
+      </Page>
+    );
+  }
+
+  if (!status.configured) {
     return (
       <Page route="walletConnect">
         <section className="card-l1 wc-panel" data-testid="walletconnect-not-configured">
@@ -202,6 +216,18 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
 
   return (
     <Page route="walletConnect">
+      {statusQuery.isError && (
+        <section className="card-l1 wc-panel" data-testid="walletconnect-status-refresh-error">
+          <div className="wc-notice-row">
+            <p className="form-problem" role="alert">
+              {t("walletconnect.loadFailed")}
+            </p>
+            <DashButton variant="tintedBlue" size="small" data-testid="walletconnect-status-retry" onClick={() => void statusQuery.refetch()}>
+              {t("walletconnect.retry")}
+            </DashButton>
+          </div>
+        </section>
+      )}
       {status.persistenceBlocked && (
         <section className="card-l1 wc-panel" data-testid="walletconnect-persistence-blocked">
           <div className="wc-notice-row">
@@ -295,6 +321,19 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
         </form>
       </section>
 
+      {proposalsQuery.isError && (
+        <section className="card-l1 wc-panel" data-testid="walletconnect-proposals-error">
+          <div className="wc-notice-row">
+            <p className="form-problem" role="alert">
+              {t("walletconnect.proposalsLoadFailed")}
+            </p>
+            <DashButton variant="tintedBlue" size="small" onClick={() => void proposalsQuery.refetch()}>
+              {t("walletconnect.retry")}
+            </DashButton>
+          </div>
+        </section>
+      )}
+
       {proposals.length > 0 && (
         <section className="card-l1 wc-panel" data-testid="walletconnect-proposals">
           <h2>{t("walletconnect.pendingTitle")}</h2>
@@ -339,7 +378,18 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
             {sessionError}
           </p>
         )}
-        {sessions.length === 0 ? (
+        {sessionsQuery.isError ? (
+          <div className="wc-notice-row" data-testid="walletconnect-sessions-error">
+            <p className="form-problem" role="alert">
+              {t("walletconnect.sessionsLoadFailed")}
+            </p>
+            <DashButton variant="tintedBlue" size="small" onClick={() => void sessionsQuery.refetch()}>
+              {t("walletconnect.retry")}
+            </DashButton>
+          </div>
+        ) : active && sessionsQuery.isPending ? (
+          <LoadingState testId="walletconnect-sessions-loading" text={t("walletconnect.loading")} />
+        ) : sessions.length === 0 ? (
           <p className="field-hint" data-testid="walletconnect-no-sessions">
             {t("walletconnect.noSessions")}
           </p>
@@ -361,7 +411,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
                     variant="plainRed"
                     size="small"
                     data-testid="wc-session-disconnect"
-                    disabled={disconnecting === session.topic}
+                    disabled={disconnecting !== null}
                     onClick={() => void handleDisconnect(session.topic)}
                   >
                     {disconnecting === session.topic
@@ -400,8 +450,9 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
           onApprove={() => void handleApprove(activeProposal)}
           onReject={() => void handleReject(activeProposal)}
           onClose={() => {
+            const key = proposalKey(activeProposal);
             setSelectedProposalKey(null);
-            setDismissedProposalKey(proposalKey(activeProposal));
+            setDismissedProposalKeys((keys) => new Set(keys).add(key));
           }}
         />
       )}

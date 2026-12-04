@@ -20,7 +20,7 @@ use dw_vault::LockState;
 use dw_walletconnect::{
     AppConnectParams, AppConnectResult, ClientConfig, GetIdentitiesResult, IdentityInfo,
     METHOD_APP_CONNECT, METHOD_GET_IDENTITIES, PersistedState, SessionProposal, SessionSummary,
-    VerifyStatus, WC_ERR_UNSUPPORTED_METHODS, WC_ERR_USER_REJECTED, WalletConnectClient,
+    VerifyStatus, WC_ERR_EXPIRED, WC_ERR_UNSUPPORTED_METHODS, WC_ERR_USER_REJECTED, WalletConnectClient,
     WalletEvent, validate_proposal,
 };
 use serde::{Deserialize, Serialize};
@@ -46,6 +46,7 @@ const STATE_FILE: &str = "state.sealed";
 const SEAL_PURPOSE: &str = "walletconnect.v1";
 const MAX_STATE_BYTES: u64 = 2 * 1024 * 1024;
 const APP_CONNECT_TIMEOUT: Duration = Duration::from_secs(300);
+const APP_CONNECT_DEADLINE_MARGIN_SECS: u64 = 30;
 const CHANGED_COALESCE_WINDOW: Duration = Duration::from_millis(100);
 const SESSION_REQUEST_RATE_WINDOW: Duration = Duration::from_secs(60);
 const SESSION_REQUEST_RATE_MAX: usize = 4;
@@ -268,6 +269,7 @@ pub(crate) struct WalletConnectHost {
     reveal: Arc<dyn Fn() + Send + Sync>,
     request_limiter: Arc<SessionRequestRateLimiter>,
     reveal_throttle: Arc<RevealThrottle>,
+    save_lock: Arc<AsyncMutex<()>>,
 }
 
 impl WalletConnectHost {
@@ -286,6 +288,7 @@ impl WalletConnectHost {
                 SESSION_REQUEST_RATE_MAX,
             )),
             reveal_throttle: Arc::new(RevealThrottle::new(REVEAL_MIN_INTERVAL)),
+            save_lock: Arc::new(AsyncMutex::new(())),
         }
     }
 
@@ -334,12 +337,28 @@ impl WalletConnectHost {
 
     async fn stop_and_clear(&self) {
         let prev = self.live.lock().await.take();
+        if let Some(live) = &prev {
+            live.client.clear_memory().await;
+        }
         self.request_limiter.clear_all();
         self.shell.inbox.decline_walletconnect(None);
         if let Some(live) = prev {
             live.pump_abort.abort();
             live.changed.abort();
-            live.client.clear_memory().await;
+        }
+    }
+
+    /// Whether a WalletConnect App Connect request can still be approved: it
+    /// waits for a reply and has more than the margin left before its deadline.
+    pub(crate) async fn request_is_live(&self, topic: &str, request_id: u64) -> bool {
+        let client = self.live.lock().await.as_ref().map(|l| l.client.clone());
+        match client {
+            Some(client) => {
+                client
+                    .request_is_live(topic, request_id, APP_CONNECT_DEADLINE_MARGIN_SECS)
+                    .await
+            }
+            None => false,
         }
     }
 
@@ -371,8 +390,7 @@ impl WalletConnectHost {
         {
             live.persistence_blocked.store(false, Ordering::Release);
             if sealing_wallet(session).is_some() {
-                let snap = live.client.snapshot_state().await;
-                let _ = save_sealed_state(session, &snap);
+                save_snapshot(&self.save_lock, &live.client, session).await;
             }
             live.changed.mark_changed();
         } else {
@@ -386,14 +404,22 @@ impl WalletConnectHost {
         state: &AppState,
         session: &Arc<NetworkSession>,
     ) -> Result<WalletConnectClient, AppError> {
+        let mut guard = self.live.lock().await;
+        if state.window_network() != DashNetwork::Testnet
+            || !matches!(session.network(), DashNetwork::Testnet)
+            || !is_flag_enabled(&state.data_root)
+            || !is_vault_open(session)
+        {
+            return Err(AppError::invalid_argument(
+                "WalletConnect is not available right now.",
+            ));
+        }
         let config = ClientConfig::from_env(true);
         if !config.is_configured() {
             return Err(AppError::invalid_argument(
                 "WalletConnect is not configured",
             ));
         }
-
-        let mut guard = self.live.lock().await;
         let session_dir = session.data_dir().to_path_buf();
         if let Some(live) = guard.as_ref() {
             if live.session_dir == session_dir && live.client.is_enabled().await {
@@ -439,6 +465,7 @@ impl WalletConnectHost {
         let blocked_for_pump = Arc::clone(&persistence_blocked);
         let limiter_for_pump = Arc::clone(&self.request_limiter);
         let reveal_throttle_for_pump = Arc::clone(&self.reveal_throttle);
+        let save_lock_for_pump = Arc::clone(&self.save_lock);
 
         let pump = tokio::spawn(async move {
             while let Some(event) = events.recv().await {
@@ -453,15 +480,15 @@ impl WalletConnectHost {
                         shell_for_pump.inbox.decline_walletconnect(Some(&topic));
                         limiter_for_pump.clear_session(&topic);
                         if !blocked_for_pump.load(Ordering::Acquire) {
-                            let snap = client_for_pump.snapshot_state().await;
-                            let _ = save_sealed_state(&session_for_pump, &snap);
+                            save_snapshot(&save_lock_for_pump, &client_for_pump, &session_for_pump)
+                                .await;
                         }
                         changed_for_pump.mark_changed();
                     }
                     WalletEvent::SessionSettled(_) | WalletEvent::StateChanged => {
                         if !blocked_for_pump.load(Ordering::Acquire) {
-                            let snap = client_for_pump.snapshot_state().await;
-                            let _ = save_sealed_state(&session_for_pump, &snap);
+                            save_snapshot(&save_lock_for_pump, &client_for_pump, &session_for_pump)
+                                .await;
                         }
                         changed_for_pump.mark_changed();
                     }
@@ -502,9 +529,20 @@ impl WalletConnectHost {
             .filter(|l| !l.persistence_blocked.load(Ordering::Acquire))
             .map(|l| l.client.clone());
         if let Some(client) = target {
-            let snap = client.snapshot_state().await;
-            let _ = save_sealed_state(session, &snap);
+            save_snapshot(&self.save_lock, &client, session).await;
         }
+    }
+}
+
+async fn save_snapshot(
+    save_lock: &AsyncMutex<()>,
+    client: &WalletConnectClient,
+    session: &NetworkSession,
+) {
+    let _saving = save_lock.lock().await;
+    let snap = client.snapshot_state().await;
+    if let Err(e) = save_sealed_state(session, &snap) {
+        tracing::warn!(error = %e.message, "could not save WalletConnect state");
     }
 }
 
@@ -690,6 +728,11 @@ fn save_sealed_state(session: &NetworkSession, state: &PersistedState) -> Result
         .map_err(|e| AppError::invalid_argument(format!("walletconnect dir: {e}")))?;
     let encoded =
         serde_json::to_vec(&envelope).map_err(|e| AppError::invalid_argument(e.to_string()))?;
+    if encoded.len() as u64 > MAX_STATE_BYTES {
+        return Err(AppError::invalid_argument(
+            "WalletConnect state is too large to save",
+        ));
+    }
     let mut temp = tempfile::NamedTempFile::new_in(&dir)
         .map_err(|e| AppError::invalid_argument(e.to_string()))?;
     temp.write_all(&encoded)
@@ -823,6 +866,16 @@ async fn await_app_connect_outcome(
     }
 }
 
+/// How long an App Connect request may wait for the user: the usual timeout,
+/// cut short so an approval cannot start within the margin of the dapp's
+/// deadline. `None` when that time is already up.
+fn app_connect_wait(expires_at: u64, now: u64) -> Option<Duration> {
+    let left = expires_at
+        .checked_sub(now)?
+        .checked_sub(APP_CONNECT_DEADLINE_MARGIN_SECS)?;
+    (left > 0).then(|| APP_CONNECT_TIMEOUT.min(Duration::from_secs(left)))
+}
+
 fn parse_app_connect_uri(params: &Value) -> Option<String> {
     if let Ok(p) = serde_json::from_value::<AppConnectParams>(params.clone()) {
         return Some(p.uri);
@@ -879,6 +932,13 @@ async fn handle_session_request(
                     .await;
                 return;
             }
+            let Some(wait) = app_connect_wait(req.expires_at, dw_walletconnect::unix_seconds())
+            else {
+                let _ = client
+                    .respond_request_err(&req.topic, req.id, WC_ERR_EXPIRED, "Request expired")
+                    .await;
+                return;
+            };
             let Some(uri) = parse_app_connect_uri(&req.params) else {
                 let _ = client
                     .respond_request_err(&req.topic, req.id, -32602, "Missing uri parameter")
@@ -900,6 +960,18 @@ async fn handle_session_request(
                     return;
                 }
             };
+            if !client.is_enabled().await
+                || !is_flag_enabled(data_root)
+                || !is_vault_open(session)
+            {
+                if shell.inbox.connect.decline(&link_id) {
+                    shell.inbox.drop_pre_routed(&link_id);
+                }
+                let _ = client
+                    .respond_request_err(&req.topic, req.id, WC_ERR_USER_REJECTED, "User rejected")
+                    .await;
+                return;
+            }
             reveal_throttle.try_reveal(now, reveal.as_ref());
             emit_shell(ShellEvent::LinksPending);
 
@@ -912,7 +984,7 @@ async fn handle_session_request(
                     &shell_reply.inbox,
                     &link_id,
                     rx,
-                    APP_CONNECT_TIMEOUT,
+                    wait,
                 )
                 .await
                 {
@@ -1320,6 +1392,19 @@ mod tests {
     }
 
     #[test]
+    fn app_connect_wait_keeps_a_margin_before_the_dapp_deadline() {
+        let now = 1_000_000;
+        assert_eq!(app_connect_wait(now + 900, now), Some(APP_CONNECT_TIMEOUT));
+        assert_eq!(
+            app_connect_wait(now + 100, now),
+            Some(Duration::from_secs(100 - APP_CONNECT_DEADLINE_MARGIN_SECS))
+        );
+        assert_eq!(app_connect_wait(now + APP_CONNECT_DEADLINE_MARGIN_SECS, now), None);
+        assert_eq!(app_connect_wait(now + 10, now), None);
+        assert_eq!(app_connect_wait(now.saturating_sub(5), now), None);
+    }
+
+    #[test]
     fn await_app_connect_outcome_declines_unstarted_and_preserves_started() {
         let inbox = Inbox::default();
         let uri = sample_testnet_connect_uri();
@@ -1493,6 +1578,57 @@ mod tests {
         assert!(approved_wallet_id(&session, Some(&hex::encode([0x99u8; 32]))).is_none());
         assert!(collect_public_identities(&session, None).is_empty());
         assert!(collect_public_identities(&session, Some(&hex::encode([0x99u8; 32]))).is_empty());
+    }
+
+    #[test]
+    fn ensure_client_rechecks_the_flag_and_save_refuses_unloadable_state() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+
+        let host = WalletConnectHost::new(
+            Arc::new(Shell::new(None)),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+        );
+        let err = tauri::async_runtime::block_on(host.ensure_client(&state, &session))
+            .err()
+            .expect("flag is off");
+        assert_eq!(err.message, "WalletConnect is not available right now.");
+        assert!(tauri::async_runtime::block_on(host.live.lock()).is_none());
+
+        let saved = PersistedState::empty(Zeroizing::new([0x44; 32]));
+        save_sealed_state(&session, &saved).unwrap();
+        let path = state_path(&session);
+        let before = std::fs::read(&path).unwrap();
+
+        let mut huge = PersistedState::empty(Zeroizing::new([0x45; 32]));
+        let big_text = "x".repeat(60 * 1024);
+        for i in 0..40u8 {
+            huge.sessions.push(dw_walletconnect::PersistedSession {
+                topic: hex::encode([i; 32]),
+                pairing_topic: hex::encode([i.wrapping_add(100); 32]),
+                sym_key: Zeroizing::new([i; 32]),
+                peer_public_key: hex::encode([i; 32]),
+                peer: dw_walletconnect::Metadata {
+                    name: "Dapp".into(),
+                    description: big_text.clone(),
+                    url: "https://dapp.example".into(),
+                    icons: vec![],
+                },
+                namespaces: std::collections::BTreeMap::new(),
+                expiry: dw_walletconnect::unix_seconds() + 3600,
+                wallet_id: None,
+            });
+        }
+        assert!(save_sealed_state(&session, &huge).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert!(matches!(load_sealed_state(&session), LoadedState::Loaded(_)));
     }
 
     #[test]

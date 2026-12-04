@@ -91,3 +91,37 @@ test("WalletConnect surfaces unreadable saved sessions and resets after confirma
   await page.getByTestId("wc-reset-confirm").click();
   await expect(page.getByTestId("walletconnect-persistence-blocked")).toHaveCount(0);
 });
+
+test("WalletConnect keeps every dismissed proposal closed until Review reopens it", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=testnet"));
+  await page.getByTestId("sidebar-settings").click();
+  await wcToggle(page).check();
+  await page.getByTestId("sidebar-walletConnect").click();
+  const sheet = page.getByTestId("walletconnect-proposal-sheet");
+
+  for (const uri of [VALID_WC_URI, `wc:${"ef".repeat(32)}@2?relay-protocol=irn&symKey=${"cd".repeat(32)}`]) {
+    await page.getByTestId("walletconnect-uri").fill(uri);
+    await page.getByTestId("walletconnect-pair").click();
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await expect(sheet).toHaveCount(0);
+  }
+  await expect(page.getByTestId("walletconnect-proposal-item")).toHaveCount(2);
+  await expect(sheet).toHaveCount(0);
+
+  await page.getByTestId("wc-proposal-review").first().click();
+  await expect(sheet).toBeVisible();
+});
+
+test("WalletConnect shows a load failure with a retry instead of the setup hint", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=testnet"));
+  await page.getByTestId("sidebar-settings").click();
+  await wcToggle(page).check();
+  await page.evaluate(() => window.__dwFixture!.fail("walletconnect_status", "rpc"));
+  await page.getByTestId("sidebar-walletConnect").click();
+  await expect(page.getByTestId("walletconnect-load-error")).toBeVisible();
+  await expect(page.getByTestId("walletconnect-not-configured")).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.fail("walletconnect_status", null));
+  await page.getByTestId("walletconnect-retry").click();
+  await expect(page.getByTestId("walletconnect-pair-card")).toBeVisible();
+});
