@@ -254,6 +254,16 @@ test("states: empty, collateral coin, syncing, failed, watch-only", async ({ pag
   await expect(pane(page)).toContainText("Voting needs the wallet that holds the voting keys");
 });
 
+test("watch-only with a failed list read: the notice still gives Set up its reason (issue 1666)", async ({ page }) => {
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await page.goto(fixtureUrl("mn-watchonly-list-failed", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.getByTestId("sidebar-masternodes").click();
+  await expect(page.getByTestId("mn-list-failed")).toBeVisible();
+  await expect(page.getByTestId("mn-notice-watch-only")).toBeVisible();
+  await expect(page.getByTestId("mn-set-up")).toHaveAccessibleDescription(/need the wallet that holds the keys/);
+});
+
 test("the open tab is kept in the settings", async ({ page }) => {
   await open(page, "mn-list");
   await page.getByTestId("masternodes-tabs-names").click();
