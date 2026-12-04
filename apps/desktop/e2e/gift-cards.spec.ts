@@ -28,6 +28,7 @@ async function quote(page: Page, theme: Theme, cents = 2500) {
   await signIn(page, theme);
   await page.getByLabel("Search merchants").fill("Groceries");
   await expect(page.getByTestId("gift-merchant-fixture books")).toHaveCount(0);
+  await expect(page.getByText("1 merchant", { exact: true })).toBeVisible();
   await page.getByTestId("gift-merchant-fixture groceries").click();
   await page.getByTestId(`gift-amount-${cents}`).click();
   await page.getByTestId("gift-quote-submit").click();
@@ -84,12 +85,23 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("ctx-account-panel")).toBeVisible();
     await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
     await page.getByRole("button", { name: "Send login code" }).click();
+    await expect(page.getByLabel("Verification code", { exact: true })).toHaveValue("");
+    await page.getByLabel("Verification code", { exact: true }).fill("123456");
+    await page.getByRole("button", { name: "Start over" }).click();
+    await expect(page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true })).toHaveValue("");
+    await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+    await page.getByRole("button", { name: "Send login code" }).click();
     await page.getByLabel("Verification code", { exact: true }).fill("123456");
     await page.getByRole("button", { name: "Verify" }).click();
     await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
 
     // Custom amount mode also works cleanly and transitions straight into fulfillment without a blocking ResultSheet.
     await page.getByTestId("gift-mode-custom").click();
+    await expect(page.getByText("From $5.00 to $250.00", { exact: true })).toBeVisible();
+    await page.getByTestId("gift-custom-input").fill("3");
+    await expect(page.getByText("The smallest amount is $5.00.", { exact: true })).toBeVisible();
+    await page.getByTestId("gift-custom-input").fill("12.345");
+    await expect(page.getByText("Use at most two decimal places.", { exact: true })).toBeVisible();
     await page.getByTestId("gift-custom-input").fill("37.50");
     await expect(page.getByTestId("gift-summary")).toContainText("$37.50");
     await page.getByTestId("gift-quote-submit").click();
