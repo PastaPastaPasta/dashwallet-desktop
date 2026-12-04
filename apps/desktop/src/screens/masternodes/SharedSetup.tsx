@@ -151,7 +151,7 @@ export function SharedSetup({ wallet, network, onClose, onCreated }: { wallet: W
   };
 
   const field = (key: string, label: string, input: ReactNode, help?: string) => (
-    <div className="form-field" key={key}>
+    <div className="mg-field" key={key}>
       <label htmlFor={`${id}-${key}`}>{label}</label>
       {input}
       {help && <span className="mg-field-help">{help}</span>}
@@ -161,7 +161,10 @@ export function SharedSetup({ wallet, network, onClose, onCreated }: { wallet: W
   const body: Record<Step, ReactNode> = {
     shares: (
       <>
-        <div className="mg-choices" role="group" aria-label={t(`${P}.typeHeading`)}>
+        <div className="mg-choices" role="radiogroup" aria-labelledby={`${id}-type-title`}>
+          <span id={`${id}-type-title`} className="mg-section-title">
+            {t(`${P}.typeHeading`)}
+          </span>
           <label className="mg-choice" data-testid="sh-setup-type-regular">
             <input type="radio" name={`${id}-type`} checked readOnly />
             <span className="mg-choice-text">
@@ -180,11 +183,11 @@ export function SharedSetup({ wallet, network, onClose, onCreated }: { wallet: W
         <ol className="sh-setup-rows" data-testid="sh-setup-rows">
           {rows.map((r, i) => (
             <li key={i} className="sh-setup-row" data-testid={`sh-setup-row-${i}`}>
-              <div className="form-field">
+              <div className="mg-field">
                 <label htmlFor={`${id}-label-${i}`}>{i === 0 ? t(`${P}.you`, { name: t(`${P}.label`) }) : t(`${P}.label`)}</label>
                 <input id={`${id}-label-${i}`} data-testid={`sh-setup-label-${i}`} value={r.label} maxLength={64} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />
               </div>
-              <div className="form-field">
+              <div className="mg-field">
                 <label htmlFor={`${id}-amount-${i}`}>{t(`${P}.amount`)}</label>
                 <input id={`${id}-amount-${i}`} inputMode="decimal" data-testid={`sh-setup-amount-${i}`} value={r.amount} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} />
               </div>
@@ -211,8 +214,10 @@ export function SharedSetup({ wallet, network, onClose, onCreated }: { wallet: W
     masternode: (
       <>
         {field("service", t(`${P}.service`), <input id={`${id}-service`} data-testid="sh-setup-service" placeholder="203.0.113.7:19999" value={service} onChange={(e) => setService(e.target.value)} />, t(`${P}.serviceHelp`))}
-        <fieldset className="mg-choices" data-testid="sh-setup-operator">
-          <legend className="mg-section-title">{t(`${P}.operator`)}</legend>
+        <div className="mg-choices" role="radiogroup" aria-labelledby={`${id}-operator-title`} data-testid="sh-setup-operator">
+          <span id={`${id}-operator-title`} className="mg-section-title">
+            {t(`${P}.operator`)}
+          </span>
           <label className="mg-choice">
             <input type="radio" name={`${id}-operator`} checked={operator === "given"} onChange={() => setOperator("given")} />
             <span className="mg-choice-text">{t(`${P}.operatorGiven`)}</span>
@@ -224,12 +229,14 @@ export function SharedSetup({ wallet, network, onClose, onCreated }: { wallet: W
               <span className="mg-muted mg-small">{t(`${P}.operatorSelfText`)}</span>
             </span>
           </label>
-        </fieldset>
+        </div>
         {operator === "given" &&
           field("operatorKey", t(`${P}.operatorKey`), <input id={`${id}-operatorKey`} className="mono" data-testid="sh-setup-operator-key" spellCheck={false} autoComplete="off" value={operatorKey} onChange={(e) => setOperatorPublic(e.target.value)} />, t(`${P}.operatorKeyHelp`))}
         {field("operatorShare", t(`${P}.operatorShare`), <input id={`${id}-operatorShare`} inputMode="decimal" data-testid="sh-setup-operator-share" value={operatorShare} onChange={(e) => setOperatorShare(e.target.value)} />, t(`${P}.operatorShareHelp`))}
-        <fieldset className="mg-choices" data-testid="sh-setup-voting">
-          <legend className="mg-section-title">{t(`${P}.votes`)}</legend>
+        <div className="mg-choices" role="radiogroup" aria-labelledby={`${id}-voting-title`} data-testid="sh-setup-voting">
+          <span id={`${id}-voting-title`} className="mg-section-title">
+            {t(`${P}.votes`)}
+          </span>
           <label className="mg-choice">
             <input type="radio" name={`${id}-voting`} checked={voting === "wallet"} onChange={() => setVoting("wallet")} />
             <span className="mg-choice-text">{t(`${P}.votesWallet`)}</span>
@@ -238,7 +245,7 @@ export function SharedSetup({ wallet, network, onClose, onCreated }: { wallet: W
             <input type="radio" name={`${id}-voting`} data-testid="sh-setup-voting-address" checked={voting === "address"} onChange={() => setVoting("address")} />
             <span className="mg-choice-text">{t(`${P}.votesAddress`)}</span>
           </label>
-        </fieldset>
+        </div>
         {voting === "address" && field("votingAddress", t(`${P}.votesAddressLabel`), <input id={`${id}-votingAddress`} data-testid="sh-setup-voting-address-input" spellCheck={false} value={votingAddress} onChange={(e) => setVotingAddress(e.target.value)} />)}
         {field("runBy", t("masternodes.shared.session.runBy"), <input id={`${id}-runBy`} data-testid="sh-setup-run-by" maxLength={64} value={runBy} onChange={(e) => setRunBy(e.target.value)} />, t(`${P}.runByHelp`))}
       </>
@@ -279,15 +286,17 @@ export function SharedSetup({ wallet, network, onClose, onCreated }: { wallet: W
             : t("masternodes.shared.funding.estimate", { amount: dash((shares[0]?.amount ?? 0) + DEFAULT_FEE) })}
         </p>
         <p className="mg-muted mg-small">{t("masternodes.shared.funding.feeYours", { fee: dash(DEFAULT_FEE) })}</p>
-        <fieldset className="mg-choices" data-testid="sh-setup-reward">
-          <legend className="mg-section-title">{t(`${P}.reward`)}</legend>
+        <div className="mg-choices" role="radiogroup" aria-labelledby={`${id}-reward-title`} data-testid="sh-setup-reward">
+          <span id={`${id}-reward-title`} className="mg-section-title">
+            {t(`${P}.reward`)}
+          </span>
           {(["new_address", "refund", "address"] as const).map((k) => (
             <label className="mg-choice" key={k}>
               <input type="radio" name={`${id}-reward`} data-testid={`sh-setup-reward-${k}`} checked={reward === k} onChange={() => setReward(k)} />
               <span className="mg-choice-text">{t(`${P}.${k === "new_address" ? "rewardNew" : k === "refund" ? "rewardRefund" : "rewardOther"}`)}</span>
             </label>
           ))}
-        </fieldset>
+        </div>
         {reward === "address" && field("rewardAddress", t(`${P}.rewardAddressLabel`), <input id={`${id}-rewardAddress`} data-testid="sh-setup-reward-address" spellCheck={false} value={rewardAddress} onChange={(e) => setRewardAddress(e.target.value)} />)}
         <p className="mg-muted mg-small">{t(`${P}.nothingSent`)}</p>
         <p className="mg-muted mg-small" data-testid="sh-reservation-note">
@@ -346,7 +355,7 @@ export function SharedSetup({ wallet, network, onClose, onCreated }: { wallet: W
             </div>
           </div>
         </div>
-        <footer className="mg-sheet-footer">
+        <footer className="mg-sheet-footer mg-sheet-footer-sticky">
           <span className="mg-sheet-footer-note">{t(`${P}.stepOf`, { step: String(index + 1), total: String(STEPS.length) })}</span>
           <span className="mg-actions">
             {step === "invite" ? null : index > 0 ? (

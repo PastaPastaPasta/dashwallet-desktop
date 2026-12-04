@@ -88,6 +88,20 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 
+  test(`shared masternode ${theme}: the setup's footer stays in view on its longest step (issue 1665)`, async ({ page }) => {
+    const errors = await open(page, "sh-capability-active", theme);
+    await page.getByTestId("mn-shared").click();
+    await page.getByTestId("sh-start-continue").click();
+    await page.getByTestId("sh-setup-label-1").fill("Bob");
+    await page.getByTestId("sh-setup-continue").click();
+    await expect(page.getByTestId("sh-setup-step-masternode")).toBeVisible();
+    await page.getByTestId("sh-setup-voting-address").check();
+    await expect(page.getByTestId("sh-setup-continue")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("sh-setup-back")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("sh-setup").locator("fieldset, legend")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
   for (const [how, delay] of [["click", ""], ["Enter", ""], ["copy, then click", ""], ["copy, then click", "&delay=400"], ["twice", ""], ["twice", "&delay=100"], ["twice", "&delay=400"]] as const) {
     test(`shared masternode ${theme}: Done (${how}${delay ? `, engine ${delay.split("=")[1]} ms` : ""}) after Create invitation opens the session, never Discard`, async ({ page }) => {
       test.setTimeout(60_000);
