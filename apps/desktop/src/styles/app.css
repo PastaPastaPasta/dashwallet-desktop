@@ -1163,8 +1163,9 @@ input[type="radio"]:disabled {
   max-width: var(--dw-layout-content-max-width);
 }
 
-/* Page's `fill`: the content under the header takes the rest of the window's height, so list and
-   detail panes reach the status bar instead of stopping at their content. */
+/* Page's `fill`: the content under the header takes exactly the rest of the window's height, so
+   list and detail panes reach the status bar instead of stopping at their content, and a long list
+   scrolls inside its pane. A pane sets its own min-height; below it the page scrolls as usual. */
 .page.page-filled {
   display: flex;
   flex-direction: column;
@@ -1172,17 +1173,18 @@ input[type="radio"]:disabled {
 
 .page-column.page-fill {
   display: flex;
-  flex: 1 0 auto;
+  flex: 1 1 auto;
   flex-direction: column;
   box-sizing: border-box;
   width: 100%;
+  min-height: 0;
   max-width: calc(var(--dw-layout-page-max-width) + 2 * var(--dw-layout-page-padding-h));
   padding-bottom: var(--dw-layout-page-padding-top);
 }
 
 .page-fill-body {
   display: flex;
-  flex: 1 0 auto;
+  flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
 }
