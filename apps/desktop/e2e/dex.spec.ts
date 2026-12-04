@@ -132,6 +132,31 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-buy-completed")).toBeVisible();
   });
 
+  test(`A Buy deposit screen stops asking for a deposit once its window closes (${theme})`, async ({ page }) => {
+    await page.clock.install();
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-buy").click();
+    await page.getByLabel("Search by symbol, name, or network").fill("btc");
+    await page.getByTestId("dex-buy-amount").fill("0.01");
+    await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
+    await page.getByTestId("dex-buy-next-refund").click();
+    await page.getByTestId("dex-buy-refund").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-buy-create-order").click();
+    await expect(page.getByTestId("dex-buy-qr")).toBeVisible();
+    // The provider has not reported the window closed: the order on disk still awaits its deposit.
+    await page.evaluate(() => window.__dwFixture!.fail("dex_refresh_order", "none"));
+    await page.clock.fastForward("30:01");
+
+    await expect(page.getByTestId("dex-order-detail")).toHaveAttribute("data-status", "expired");
+    await expect(page.getByTestId("dex-buy-deposit")).toHaveCount(0);
+    await expect(page.getByTestId("dex-buy-qr")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Copy address" })).toHaveCount(0);
+    await expect(page.getByTestId("dex-order-detail")).toContainText("This deposit window expired.");
+    await expect(page.getByRole("button", { name: "Refresh status" })).toBeVisible();
+    await shot(page, `dex-buy-deposit-expired-${theme}`);
+  });
+
   test(`Buy refund field rejects a Bitcoin address with a mistyped character (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-swap").click();

@@ -18,7 +18,7 @@ import { showToast } from "../../components/toast";
 import { validateDexAddress } from "../../dex/address";
 import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput } from "../../dex/amount";
 import { AssetIcon } from "../../dex/AssetIcon";
-import { quoteLive } from "../../dex/expiry";
+import { buyDepositStatus, quoteLive } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
 import { modeAfterSend, pinReviewed, SellDeposit, sellKey, type ReviewedSell, type SellSent } from "../../dex/sell";
 import { buildDepositUri } from "../../dex/uri";
@@ -1443,9 +1443,10 @@ function BuyProgressCard({
   const fromAmount = order?.fromAmount ?? fallbackFromAmount;
   const receivedDash = order?.actualToAmount ?? order?.expectedToAmount ?? fallbackExpectedDash;
   const expiresAt = order?.expiresAt ?? fallbackExpiresAt;
-  const status = order?.status ?? "awaitingDeposit";
+  const orderStatus = order?.status ?? "awaitingDeposit";
 
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const status = buyDepositStatus(orderStatus, expiresAt, nowSec);
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     if (status !== "awaitingDeposit") return;
@@ -1542,9 +1543,6 @@ function BuyProgressCard({
       <p className="field-hint" data-testid={isCompleted ? "dex-buy-completed" : undefined}>{subtitle}</p>
 
       {refreshError && <p className="form-problem" role="alert">{refreshError}</p>}
-      {isAwaiting && expiresAt !== null && !countdown && (
-        <div className="dex-banner dex-banner-warn" role="alert">{t("dex.buy.expired")}</div>
-      )}
       {isAwaiting && depositMemo && (
         <div className="dex-banner dex-banner-warn">{t("dex.buy.memoWarning")}</div>
       )}
@@ -1668,7 +1666,7 @@ function BuyProgressCard({
               {t("dex.order.openExplorer")}
             </DashButton>
           )}
-          {ACTIVE_STATUSES.has(status) && (
+          {ACTIVE_STATUSES.has(orderStatus) && (
             <DashButton
               variant="tintedBlue"
               size="small"
