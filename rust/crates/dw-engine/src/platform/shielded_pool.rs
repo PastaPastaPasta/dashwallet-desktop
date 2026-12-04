@@ -2050,8 +2050,8 @@ pub(crate) fn shield_pool_fee(version: &PlatformVersion) -> Result<u64, Shielded
 /// A shield lock Platform has not been seen to take.
 pub(super) struct OpenShield {
     pub(super) lock: LockInfo,
-    /// It may be taken: Platform said so unproved, or a restore read it
-    /// back from the chain (`RecoveredFromChain`).
+    /// It may be taken: Platform said so unproved, or a restore read this
+    /// device's lock back from the chain (`RecoveredFromChain`).
     pub(super) consumption_unknown: bool,
 }
 
@@ -2071,12 +2071,17 @@ pub(super) async fn open_shields(lib: &impl ShieldedLib) -> Result<Vec<OpenShiel
         .filter(|l| !settled.contains(&l.outpoint.txid))
         .filter(|l| !partly_used.contains(&l.outpoint))
         .filter_map(|lock| {
+            // Another wallet's or an earlier install's, whatever its status:
+            // the recovery's (`unfinished_shields`), which reads Platform's
+            // proved state of it. A restore reads one back
+            // `RecoveredFromChain`, or with no proof when it saw the block
+            // before its ChainLock, which a later resume can turn
+            // `ChainLocked` (#1717).
+            if !ours.contains(&lock.outpoint.txid) {
+                return None;
+            }
             let consumption_unknown = match lock.status {
                 LockStatus::Consumed => return None,
-                // Another wallet's or an earlier install's: history.
-                LockStatus::RecoveredFromChain if !ours.contains(&lock.outpoint.txid) => {
-                    return None;
-                }
                 LockStatus::RecoveredFromChain => true,
                 _ => unknown.contains(&lock.outpoint.txid),
             };

@@ -18,7 +18,8 @@ import { shortId } from "../../contacts/model";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
-import { shieldedSpendsOff } from "../../shielded/spends";
+import { shieldedFor } from "../../shielded/flow";
+import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../../shielded/spends";
 import { ShieldedPayButton } from "../ShieldedSheet";
 import { AddressBookPicker } from "../tools/AddressBook";
 import { Outcome as ActionLine } from "../tools/common";
@@ -202,6 +203,11 @@ export function Pay({
     focusRecipient();
   };
   const focusRecipient = () => requestAnimationFrame(() => recipientField.current?.focus());
+  const chooseSaved = (address: string, name: string) => {
+    changeRecipient(address);
+    if (labelOrigin.current === "none" && name) setLabelFrom("link", name);
+    focusRecipient();
+  };
   const pickContact = (picked: PickedPayee) => {
     if (owner.kind !== "identity") return;
     clearAddress();
@@ -362,6 +368,13 @@ export function Pay({
   const hold = locked || held || sheets.held || balance.active || scanner.busy;
   const { estimate, general, notice: estimateNotice, fieldError, ready: estimated, offer } = useEstimate(walletId, draft, spec, advanced, hold, shown, revision);
   const ready = estimated && !amount.fiat.error;
+  const shieldedFlow = shieldedFor(b, walletId);
+  const shieldedPayTo = shieldedTo ? address.address : null;
+  const shieldedPayText = typeof duffs === "number" && duffs > 0 ? amount.text.trim() : "";
+  useEffect(() => {
+    shieldedFlow.offerPayTo(shieldedPayTo === null ? null : { to: shieldedPayTo, text: shieldedPayText });
+    return () => shieldedFlow.offerPayTo(null);
+  }, [shieldedFlow, shieldedPayTo, shieldedPayText]);
   const notice = sheets.notice ?? estimateNotice;
   const specKey = spec && JSON.stringify([revision, spec]);
   const tryAgain = () => {
@@ -527,6 +540,7 @@ export function Pay({
             onContact={pickContact}
             onFound={pickUser}
             onAddressBook={() => { scanner.dismiss(); setPicking(true); }}
+            onSaved={chooseSaved}
             onClear={() => {
               if (external) setAmountFrom("none", "");
               clearAddress();
@@ -565,7 +579,7 @@ export function Pay({
           {linkUsername !== null && <p className="placeholder-note" data-testid="pay-username">{t("pay.toAddress.linkUsername", { username: `@${linkUsername}` })}</p>}
           {shieldedTo && !scanner.busy && (
             <div className="pay-shielded-route">
-              <ShieldedPayButton walletId={walletId} status={shieldedRoute} to={address.address} text={typeof duffs === "number" && duffs > 0 ? amount.text.trim() : ""} />
+              <ShieldedPayButton walletId={walletId} status={shieldedRoute} to={address.address} text={shieldedPayText} />
             </div>
           )}
         </section>
@@ -678,6 +692,7 @@ export function Pay({
                 shown={shown}
                 ready={balance.active ? balance.ready : ready}
                 incomplete={balance.active ? balance.incomplete : !spec}
+                hint={shieldedTo ? (spendsOff ? SHIELDED_SPENDS_COPY.unavailable : t("pay.address.shieldedRoute")) : null}
                 reviewRef={reviewButton}
               />
             )}
@@ -687,10 +702,8 @@ export function Pay({
       {contact === null && !platform && <HeldPlatformSend walletId={walletId} network={network} />}
       {picking && (
         <AddressBookPicker walletId={walletId} network={network} purpose="send" onChoose={(address, name) => {
-          changeRecipient(address);
-          if (labelOrigin.current === "none" && name) setLabelFrom("link", name);
+          chooseSaved(address, name);
           setPicking(false);
-          focusRecipient();
         }} onClose={() => setPicking(false)} />
       )}
       {phase.kind === "confirm" && (
