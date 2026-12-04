@@ -212,6 +212,8 @@ pub fn install(appimage: Option<(PathBuf, PathBuf)>) {
     let Some((appimage, appdir)) = appimage else {
         return;
     };
+    #[cfg(target_os = "linux")]
+    close_on_exec();
     let Some(applications) = dirs::data_dir().map(|d| d.join("applications")) else {
         return;
     };
@@ -288,7 +290,8 @@ unsafe extern "C" {
 
 /// Marks every descriptor above stderr close-on-exec. The AppImage runtime
 /// hands the app the read end of the pipe its mount lives by, without the
-/// flag: its mount stays while any process holds it.
+/// flag: its mount stays while any process holds it, such as a browser the
+/// app opened or the restarted image.
 #[cfg(target_os = "linux")]
 fn close_on_exec() {
     let Ok(dir) = std::fs::read_dir("/proc/self/fd") else {

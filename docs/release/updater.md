@@ -42,7 +42,8 @@ An AppImage is updated in place: the new release replaces the file at the same p
 desktop entries, shortcuts and the link handler's entry point at that path. Its restart starts the new file with the
 AppImage runtime's variables (`APPIMAGE`, `APPDIR`, `OWD`, `ARGV0`) and every entry on the old image's mount (the
 bundle's hooks add them to `LD_LIBRARY_PATH`, `XDG_DATA_DIRS`, `PATH` and others) removed, in the directory the app
-was started from, and without inheriting any descriptor (the runtime passes the app the pipe its mount lives by), so
+was started from, and without inheriting any descriptor (the runtime passes the app the pipe its mount lives by; the app marks it
+close-on-exec at start, so a browser it opens does not hold the mount either), so
 the old image is unmounted once the old process ends (`shell::appimage::restart`). The update
 that installs this version still restarts the old way: its restart is the previous version's.
 
