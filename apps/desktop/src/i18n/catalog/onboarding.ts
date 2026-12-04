@@ -141,7 +141,9 @@ export const onboarding = {
   },
   phrase: {
     wordCount: "Recovery phrases have 12, 15, 18, 21 or 24 words.",
-    coreOnly: "This recovery phrase only passes Dash Core's legacy checksum. It will be restored with Dash Core compatibility.",
+    coreOnly:
+      "A word is probably wrong. This recovery phrase fails the standard check and passes only Dash Core's older, weaker one. Compare every word with your written copy.",
+    coreConfirm: "This recovery phrase came from Dash Core (dash-qt). Restore it with Dash Core compatibility.",
     unknownWords: { one: "Word {words} is not in the word list.", other: "Words {words} are not in the word list." },
   },
   forgot: {

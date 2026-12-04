@@ -163,12 +163,13 @@ function Step({
               setRestoreText(text);
               void model.updateRestoreText(text);
             }}
+            coreConfirm={{ checked: model.coreConfirmed, onChange: (on) => model.setCoreConfirmed(on) }}
           />
           <DashButton
             variant="filledBlue"
             size="large"
             fill
-            disabled={!model.entry.valid}
+            disabled={!model.canContinueRestore}
             data-testid="restore-continue"
             onClick={() => model.continueRestore()}
           >
