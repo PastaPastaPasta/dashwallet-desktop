@@ -30,6 +30,8 @@ export const components = {
     suggestions: "Suggestions",
     valid: "The recovery phrase is valid.",
     bip39: "BIP39 passphrase (optional)",
+    showBip39: "Show BIP39 passphrase",
+    hideBip39: "Hide BIP39 passphrase",
     wallets: "Wallets",
     index: "{count}",
   },

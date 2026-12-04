@@ -17,6 +17,7 @@ import { FormField } from "../pay/form";
 import { CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
 import { MerchantLogo } from "./MerchantLogo";
 import {
+  amountProblem,
   chipMoney,
   computeDiscountBreakdown,
   formatDiscountBps,
@@ -317,6 +318,19 @@ export function PurchasePane({
   };
 
   const [showAllFixed, setShowAllFixed] = useState(false);
+  const rangeText = options.range
+    ? options.range.wholeDollarsOnly
+      ? t("giftCards.wholeDollarsOnly", { min: chipMoney(options.range.min, currency), max: chipMoney(options.range.max, currency) })
+      : t("giftCards.range", { min: formatMoney(options.range.min, currency), max: formatMoney(options.range.max, currency) })
+    : null;
+  const typedProblem = options.range ? amountProblem(customInput, options.range, currency) : null;
+  const amountWhy =
+    options.range && typedProblem
+      ? t(`giftCards.amountProblem.${typedProblem}`, {
+          min: formatMoney(options.range.min, currency),
+          max: formatMoney(options.range.max, currency),
+        })
+      : rangeText;
   const maxDiscountBps =
     piggyFailed || ctxAnyFailed
       ? options.bestDiscountBps
@@ -484,11 +498,7 @@ export function PurchasePane({
           {activeMode === "custom" && options.range && (
             <FormField
               label={t("giftCards.value", { currency })}
-              hint={t(options.range.wholeDollarsOnly ? "giftCards.wholeDollarsOnly" : "giftCards.range", {
-                min: formatPlainAmount(options.range.min, currency),
-                max: formatPlainAmount(options.range.max, currency),
-                currency,
-              })}
+              hint={rangeText ?? undefined}
             >
               {(p) => (
                 <>
@@ -658,12 +668,8 @@ export function PurchasePane({
             className="gift-cta-full"
             disabled={busy || comparingRates || !chosen || wallet.watchOnly || (needsBitrefillGuestEmail && !guestEmail.trim())}
             why={
-              !busy && !comparingRates && !wallet.watchOnly && activeMode === "custom" && customInput.trim() !== "" && !chosen && options.range
-                ? t(options.range.wholeDollarsOnly ? "giftCards.wholeDollarsOnly" : "giftCards.range", {
-                    min: formatMoney(options.range.min, currency),
-                    max: formatMoney(options.range.max, currency),
-                    currency,
-                  })
+              !busy && !comparingRates && !wallet.watchOnly && activeMode === "custom" && customInput.trim() !== "" && !chosen
+                ? amountWhy ?? undefined
                 : undefined
             }
             data-testid="gift-quote-submit"
