@@ -44,8 +44,9 @@ drive = { git = "https://github.com/PastaPastaPasta/platform", rev = "7f0a1b0c37
 # `dpns-contract`: the provider serves the DPNS contract that the contested-name
 # vote-state proofs need (DP1-03), as rs-sdk-ffi (the iOS build) enables it;
 # `dashpay-contract`: the DashPay contract that a broadcast contactRequest's
-# proof is verified against (DP2-02).
-rs-sdk-trusted-context-provider = { git = "https://github.com/PastaPastaPasta/platform", rev = "7f0a1b0c378c23057d1cc060b61a094fda8f0bc9", features = ["dpns-contract", "dashpay-contract"] }
+# proof is verified against (DP2-02); `withdrawals-contract`: the withdrawals
+# contract a Shielded withdrawal's execution proof is checked against (#1715).
+rs-sdk-trusted-context-provider = { git = "https://github.com/PastaPastaPasta/platform", rev = "7f0a1b0c378c23057d1cc060b61a094fda8f0bc9", features = ["dpns-contract", "dashpay-contract", "withdrawals-contract"] }
 # DIP-15 DashPay crypto (ECDH, account reference, contactInfo AES) for the
 # vault's Platform signers; the same functions platform-wallet calls.
 platform-encryption = { git = "https://github.com/PastaPastaPasta/platform", rev = "7f0a1b0c378c23057d1cc060b61a094fda8f0bc9" }
@@ -84,10 +85,10 @@ dw-vault = { path = "crates/dw-vault" }
 # ---- third party ----
 uniffi = { version = "=0.32.2" }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
-thiserror = "2"
+thiserror = "2.0.21"
 tracing = "0.1"
 hex = "0.4"
-zeroize = "1"
+zeroize = "1.9.0"
 tempfile = "3"
 
 # The platform pin asks for rs-tenderdash-abci v1.8.0, whose proto compiler builds with zip 8

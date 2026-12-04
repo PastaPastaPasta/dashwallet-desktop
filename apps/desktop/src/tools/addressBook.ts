@@ -38,8 +38,12 @@ export const AddressBookText = {
     return t("tools.addressBook.entryNotFound");
   },
   invalidAddress: (a: string) => t("tools.addressBook.invalidAddress", { address: a }),
-  existsAsReceiving: (a: string, label: string) => t("tools.addressBook.existsAsReceiving", { address: a, label }),
-  alreadyInBook: (a: string, label: string) => t("tools.addressBook.alreadyInBook", { address: a, label }),
+  otherNetwork: (a: string) => t("tools.addressBook.otherNetwork", { address: a }),
+  // dash-qt quotes the label even when it is empty; `""` reads as a fault, so that case leaves it out.
+  existsAsReceiving: (a: string, label: string) =>
+    label === "" ? t("tools.addressBook.existsAsReceivingUnlabeled", { address: a }) : t("tools.addressBook.existsAsReceiving", { address: a, label }),
+  alreadyInBook: (a: string, label: string) =>
+    label === "" ? t("tools.addressBook.alreadyInBookUnlabeled", { address: a }) : t("tools.addressBook.alreadyInBook", { address: a, label }),
 };
 
 /** dash-qt's wildcard filter: `*` any run, `?` one character, case-insensitive, anywhere in the
@@ -178,7 +182,10 @@ export class AddressBookModel extends Model {
     const known = (this.all ?? []).find((e) => e.address === a);
     if (!replace) {
       const kind = await this.api.classifyAddress(this.network, a).catch(() => null);
-      if (kind?.kind !== "core") return this.#fail(AddressBookText.invalidAddress(a));
+      if (kind?.kind !== "core") {
+        const otherNetwork = kind?.kind === "invalid" && kind.problem.kind === "invalidBase58Prefix";
+        return this.#fail(otherNetwork ? AddressBookText.otherNetwork(a) : AddressBookText.invalidAddress(a));
+      }
       if (known) return this.#fail(known.purpose === "receive" ? AddressBookText.existsAsReceiving(a, known.label) : AddressBookText.alreadyInBook(a, known.label));
     }
     const purpose = replace ? (known?.purpose ?? this.purpose) : "send";
