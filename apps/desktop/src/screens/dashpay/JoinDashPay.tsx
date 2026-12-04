@@ -21,6 +21,7 @@ import { useNamesRead, useRegistrations, useShieldedReadiness, useStatusInputs, 
 import { temporaryOutcome } from "../../dashpay/instantOffer";
 import { isExistingNamePair, namedModel, pendingModel, screenModel, type ScreenActionKind } from "../../dashpay/registration";
 import { COPY, isWaitingForSync, JOIN_COPY, joinModel, shieldedFunds, type CardActionKind } from "../../dashpay/status";
+import { PROFILE_COPY } from "../../dashpay/profile";
 import { findFriends, openEditProfile } from "../../dashpay/welcome";
 import { wizardFor } from "../../dashpay/wizard";
 import { known } from "../../format/homeBalance";
@@ -126,6 +127,8 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   // An instant username registered this session from credits (D13) while the own vote runs.
   const instantFor =
     wiz.named?.result.kind === "registered" && wiz.mode.kind === "credits" && wiz.mode.instant === true && status?.kind === "contestPending" ? status.label : null;
+  // Add username on an existing identity: not a join (#1776).
+  const pageTitle = (row ? isExistingNamePair(row) : wiz.mode.kind === "credits" && wiz.mode.extra === true) ? PROFILE_COPY.addUsername : undefined;
   const shown = row?.draft;
   useEffect(() => {
     if (shown !== undefined) wiz.adopt(shown);
@@ -199,7 +202,8 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         leave();
         if (returnTo === "settings") return navigate("settings", { settingsTab: "advanced" });
         if (returnTo === "profile" || (row && isExistingNamePair(row))) return navigate("profile");
-        return;
+        // A new join's vote: Home's voting card, not the Join page's pitch (#1701).
+        return navigate("home");
       }
       case "profile":
         leave();
@@ -227,7 +231,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
 
   if (wiz.step !== null)
     return (
-      <Page route="joinDashPay">
+      <Page route="joinDashPay" title={pageTitle}>
         {wiz.step === "confirm" && wiz.mode.kind === "invitation" ? (
           <ClaimConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} network={network.kind} />
         ) : (
@@ -249,7 +253,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   if (wiz.named) {
     const extra = wiz.mode.kind === "credits" && wiz.mode.extra === true ? { returnTo: wiz.mode.returnTo } : undefined;
     return (
-      <Page route="joinDashPay">
+      <Page route="joinDashPay" title={pageTitle}>
         <RegistrationScreen wiz={wiz} model={namedModel(wiz.named.label, wiz.named.result, inputs.date, instantFor, extra)} onAction={onScreenAction} inputs={inputs} share={share} />
       </Page>
     );
@@ -257,7 +261,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   // Started this session, its row not read yet (D23): never the Join page, which offers Create.
   if (wiz.draft !== null && !row)
     return (
-      <Page route="joinDashPay">
+      <Page route="joinDashPay" title={pageTitle}>
         <RegistrationScreen wiz={wiz} model={pendingModel(rows.isError)} onAction={onScreenAction} inputs={inputs} />
       </Page>
     );
@@ -272,7 +276,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
       temporary: temporaryOutcome(row, namesRead),
     });
     return (
-      <Page route="joinDashPay">
+      <Page route="joinDashPay" title={pageTitle}>
         <RegistrationScreen wiz={wiz} model={screen} phase={row.phase} waiting={row.waiting} claim={row.invitation !== null} fromPlatform={row.fromPlatform} onAction={onScreenAction} inputs={inputs} share={share} />
       </Page>
     );

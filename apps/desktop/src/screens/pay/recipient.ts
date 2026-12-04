@@ -1,4 +1,5 @@
 import type { Backend } from "../../api/backend";
+import type { AddressBookEntry } from "../../api/generated/AddressBookEntry";
 import type { ContactList } from "../../api/generated/ContactList";
 import type { PaymentUri } from "../../api/generated/PaymentUri";
 import type { UserHit } from "../../api/generated/UserHit";
@@ -89,6 +90,16 @@ export function recipientSuggestions(list: ContactList, hits: UserHit[] | undefi
     ...pickerGroups(list).flatMap((group) => group.rows.map((payee) => ({ kind: "contact" as const, payee, group: group.id }))),
     ...pickerHits(hits, list).shown.map((hit) => ({ kind: "user" as const, hit })),
   ];
+}
+
+/** The sending address-book entries whose label holds `name` (case ignored), those starting with it
+ * first, at most three: a name typed into Pay to that is a saved address's label. */
+export function savedMatches(entries: readonly AddressBookEntry[], name: string): AddressBookEntry[] {
+  const typed = name.trim().toLocaleLowerCase();
+  if (!typed) return [];
+  const hits = entries.filter((e) => e.purpose === "send" && e.label.toLocaleLowerCase().includes(typed));
+  const starts = (e: AddressBookEntry) => (e.label.toLocaleLowerCase().startsWith(typed) ? 0 : 1);
+  return hits.sort((a, b) => starts(a) - starts(b)).slice(0, 3);
 }
 
 export type RecipientEntry = { text: string; address: AddressRecipient | null; revision: number };
