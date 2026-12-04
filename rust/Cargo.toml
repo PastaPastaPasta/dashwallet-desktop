@@ -44,8 +44,9 @@ drive = { git = "https://github.com/PastaPastaPasta/platform", rev = "7f0a1b0c37
 # `dpns-contract`: the provider serves the DPNS contract that the contested-name
 # vote-state proofs need (DP1-03), as rs-sdk-ffi (the iOS build) enables it;
 # `dashpay-contract`: the DashPay contract that a broadcast contactRequest's
-# proof is verified against (DP2-02).
-rs-sdk-trusted-context-provider = { git = "https://github.com/PastaPastaPasta/platform", rev = "7f0a1b0c378c23057d1cc060b61a094fda8f0bc9", features = ["dpns-contract", "dashpay-contract"] }
+# proof is verified against (DP2-02); `withdrawals-contract`: the withdrawals
+# contract a Shielded withdrawal's execution proof is checked against (#1715).
+rs-sdk-trusted-context-provider = { git = "https://github.com/PastaPastaPasta/platform", rev = "7f0a1b0c378c23057d1cc060b61a094fda8f0bc9", features = ["dpns-contract", "dashpay-contract", "withdrawals-contract"] }
 # DIP-15 DashPay crypto (ECDH, account reference, contactInfo AES) for the
 # vault's Platform signers; the same functions platform-wallet calls.
 platform-encryption = { git = "https://github.com/PastaPastaPasta/platform", rev = "7f0a1b0c378c23057d1cc060b61a094fda8f0bc9" }
