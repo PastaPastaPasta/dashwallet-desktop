@@ -1689,6 +1689,9 @@ export const masternodes = {
       fileRead: "Couldn't read this file.",
       fileNotMessage: "This file isn't a shared-masternode message.",
       grantExceeded: "The amount changed. Check the figures again.",
+      /** Your coins: the wallet can't cover this wallet's share and the network fee. */
+      notEnough: "This wallet doesn't have enough coins for your share and the network fee.",
+      notEnoughAmounts: "This wallet doesn't have enough coins for your share and the network fee: {needed} needed, {available} available.",
       notFound: "This session isn't in this wallet any more.",
       /** MG's ruling: the binding's refusal of a send on mainnet. */
       mainnet_send_off: "This version sends shared-masternode transactions on test networks only.",

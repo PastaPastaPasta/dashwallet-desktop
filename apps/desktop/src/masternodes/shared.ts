@@ -613,6 +613,7 @@ interface SharedErrorData {
   share?: number | null;
   stage?: string;
   needed?: number | null;
+  available?: number;
   fee?: number;
 }
 
@@ -646,6 +647,11 @@ export function sharedErrorText(e: unknown, ctx: { network: string; session?: Sh
       return t("masternodes.shared.error.notFound");
     case "send.grant_exceeded":
       return t("masternodes.shared.error.grantExceeded");
+    case "send.amount_exceeds_balance":
+    case "send.amount_with_fee_exceeds_balance":
+      return data.kind === "duffs" && data.needed != null && data.available != null
+        ? t("masternodes.shared.error.notEnoughAmounts", { needed: ctx.dash(data.needed), available: ctx.dash(data.available) })
+        : t("masternodes.shared.error.notEnough");
     case "app.file_read":
       return t("masternodes.shared.error.fileRead");
     case "app.file_too_large":

@@ -307,6 +307,12 @@ describe("sign and send copy", () => {
     expect(sharedErrorText(err("masternodes.shared_message", { kind: "sharedMessage", reason: "conflict", share: null }), ctx)).toContain("conflicts");
     expect(sharedErrorText(err("masternodes.unsupported", { kind: "unsupported", feature: "v24", field: null }), ctx)).not.toContain("{code}");
     expect(sharedErrorText(err("send.grant_exceeded"), ctx)).toBe("The amount changed. Check the figures again.");
+    // Issue 1663: never the raw code.
+    expect(sharedErrorText(err("send.amount_exceeds_balance", { kind: "duffs", needed: 50_000_100_000, available: 999_999_416 }), ctx)).toBe(
+      "This wallet doesn't have enough coins for your share and the network fee: 50000100000 needed, 999999416 available.",
+    );
+    expect(sharedErrorText(err("send.amount_exceeds_balance"), ctx)).toBe("This wallet doesn't have enough coins for your share and the network fee.");
+    expect(sharedErrorText(err("send.amount_with_fee_exceeds_balance", { kind: "fee", fee: 1000 }), ctx)).toBe("This wallet doesn't have enough coins for your share and the network fee.");
   });
 });
 

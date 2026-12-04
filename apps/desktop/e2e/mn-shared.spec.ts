@@ -88,6 +88,28 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 
+  test(`shared masternode ${theme}: Create invitation without the coins names what's needed, never the raw code (issue 1663)`, async ({ page }) => {
+    const errors = await open(page, "sh-capability-active", theme);
+    await page.evaluate(`(() => { window.__dwFixture.world.masternodes.fundingAvailable = 999_999_416; })()`);
+    await page.getByTestId("mn-shared").click();
+    await page.getByTestId("sh-start-continue").click();
+    await page.getByTestId("sh-setup-label-1").fill("Bob");
+    await page.getByTestId("sh-setup-continue").click();
+    await page.getByTestId("sh-setup-service").fill("203.0.113.30:19999");
+    await page.getByTestId("sh-setup-operator-self").check();
+    await page.getByTestId("sh-setup-continue").click();
+    await expect(page.getByTestId("sh-setup-step-exit")).toBeVisible();
+    await page.getByTestId("sh-setup-continue").click();
+    await expect(page.getByTestId("sh-setup-estimate")).toBeVisible();
+    await page.getByTestId("sh-setup-continue").click();
+    const problems = page.getByTestId("sh-setup-problems");
+    await expect(problems).toContainText("This wallet doesn't have enough coins for your share and the network fee:");
+    await expect(problems).toContainText("9.99999416");
+    await expect(problems).not.toContainText("send.");
+    await expect(page.getByTestId("sh-setup-step-coins")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
   for (const [how, delay] of [["click", ""], ["Enter", ""], ["copy, then click", ""], ["copy, then click", "&delay=400"], ["twice", ""], ["twice", "&delay=100"], ["twice", "&delay=400"]] as const) {
     test(`shared masternode ${theme}: Done (${how}${delay ? `, engine ${delay.split("=")[1]} ms` : ""}) after Create invitation opens the session, never Discard`, async ({ page }) => {
       test.setTimeout(60_000);
