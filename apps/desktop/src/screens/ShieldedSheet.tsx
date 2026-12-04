@@ -201,13 +201,14 @@ function FormStep({ flow, network, status }: { flow: ShieldedFlow; network: Netw
   );
 }
 
-/** A confirm row; an amount reads right-aligned in tabular digits, so the decimals line up; an `address` does not. */
-function Row({ label, value, testId, total, address }: { label: string; value: string; testId: string; total?: boolean; address?: boolean }) {
+/** A confirm row; an amount reads right-aligned in tabular digits, so the decimals line up; an `address` does not, and
+ * `text` (the user's memo) also takes its own direction. */
+function Row({ label, value, testId, total, address, text }: { label: string; value: string; testId: string; total?: boolean; address?: boolean; text?: boolean }) {
   return (
     <div className={`detail-row ${total ? "topup-total" : ""}`}>
       <dt className="detail-label">{label}</dt>
-      <dd className={`detail-value ${address ? "verbatim" : "detail-amount"}`} data-testid={testId}>
-        <bdi dir="ltr">{value}</bdi>
+      <dd className={`detail-value ${address ? "verbatim" : text ? "" : "detail-amount"}`} data-testid={testId}>
+        <bdi dir={text ? "auto" : "ltr"}>{value}</bdi>
       </dd>
     </div>
   );
@@ -266,6 +267,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
               <Row label={C.confirm.total} value={credits(q.quote.totalCredits)} testId="shielded-quote-total" total />
               {q.quote.expectedDuffs !== null && <Row label={C.confirm.receive} value={duffs(q.quote.expectedDuffs)} testId="shielded-quote-receive" />}
               {flow.request?.kind === "send" && <Row label={C.confirm.to} value={flow.request.to} testId="shielded-quote-to" address />}
+              {flow.request?.kind === "send" && flow.request.memo && <Row label={C.confirm.memo} value={flow.request.memo} testId="shielded-quote-memo" text />}
             </>
           )}
         </dl>
@@ -612,7 +614,7 @@ export function ShieldedSendLink({ walletId, network }: { walletId: string; netw
   return (
     <>
       <p className="pay-shielded" data-testid="pay-shielded">
-        <DashButton variant="plainBlue" size="medium" data-testid="shielded-send" disabled={why !== null} why={why} onClick={() => flow.begin("send")}>
+        <DashButton variant="plainBlue" size="medium" data-testid="shielded-send" disabled={why !== null} why={why} onClick={() => (flow.payTo ? flow.sendTo(flow.payTo.to, flow.payTo.text) : flow.begin("send"))}>
           {C.titles.send}
         </DashButton>
       </p>

@@ -591,6 +591,12 @@ input[type="radio"]:disabled {
   box-shadow: var(--dw-shadow-card);
 }
 
+@media (width < 980px) {
+  .page-tools .tab {
+    padding-inline: var(--dw-space-s);
+  }
+}
+
 .pay-form {
   display: flex;
   flex-direction: column;
@@ -626,6 +632,23 @@ input[type="radio"]:disabled {
 .form-field input.mono {
   font-family: var(--dw-font-mono);
   font-size: var(--dw-type-footnote-size);
+}
+
+.field-reveal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.form-field .field-reveal input {
+  padding-inline-end: calc(var(--dw-space-xs) + 28px + var(--dw-space-xs));
+}
+
+.field-reveal-button {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--dw-space-xs);
+  margin-block: auto;
 }
 
 .add-contact {
@@ -2038,6 +2061,17 @@ input[type="radio"]:disabled {
   color: var(--dw-role-text-secondary);
 }
 
+.empty-state-note {
+  max-width: var(--dw-layout-form-max-width);
+  margin: 0;
+  padding: var(--dw-space-sm) var(--dw-space-m);
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-role-warning-tint);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
 .loading-state {
   display: flex;
   align-items: center;
@@ -3234,7 +3268,9 @@ input[type="radio"]:disabled {
   flex: 1 1 100%;
   block-size: var(--dw-type-footnote-line);
   gap: var(--dw-space-m);
-  overflow: auto;
+  /* WebKitGTK counts the empty grid's column gap as sideways overflow and flashes a horizontal
+     scrollbar over the page, and over a sheet opened with it (Show in Activity). */
+  overflow: hidden auto;
 }
 
 .tx-filter-notes .field-error {
@@ -3369,6 +3405,10 @@ input[type="radio"]:disabled {
   place-items: center;
   background: var(--dw-role-hero);
   color: var(--dw-role-text-on-hero);
+}
+
+.lock-screen .sheet {
+  color: var(--dw-role-text-primary);
 }
 
 .lock-column {
@@ -4273,6 +4313,13 @@ input[type="radio"]:disabled {
   max-width: var(--dw-layout-form-max-width);
 }
 
+.sign-address-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--dw-space-s);
+}
+
 .tool-card .detail-list {
   padding: 0;
 }
@@ -4283,10 +4330,6 @@ input[type="radio"]:disabled {
   align-items: center;
   justify-content: space-between;
   gap: var(--dw-space-s);
-}
-
-.tool-owner {
-  color: var(--dw-role-text-tertiary);
 }
 
 .tool-banner {
@@ -6400,6 +6443,12 @@ button.bell-row-open:focus-visible {
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);
+}
+
+/* The outcome's text and its actions are one block in the sheet body: keep the buttons, and their
+   focus ring, clear of the text. */
+.topup-outcome .sheet-actions {
+  margin-top: var(--dw-space-l);
 }
 
 .topup-total .detail-value {

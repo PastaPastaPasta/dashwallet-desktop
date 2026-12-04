@@ -7,6 +7,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { errorMessage, hasCode } from "../../api/backend";
+import type { NetworkKind } from "../../api/generated/NetworkKind";
 import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
 import { navigate, ui } from "../../app/ui";
@@ -14,7 +15,7 @@ import { DashButton } from "../../components/basics";
 import { CopyValue } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import { CLAIM_COPY, claimErrorText, claimModel, handleOf, recipientLines, type ClaimActionKind, type ClaimEntry, type InviterCard } from "../../dashpay/claim";
-import { dashpayKeys, useClaimQuote, useInvitationStatus, useUsernameCheck } from "../../dashpay/queries";
+import { dashpayKeys, useClaimQuote, useInvitationStatus, useUsernameCheck, useVoteFor } from "../../dashpay/queries";
 import { REG_COPY } from "../../dashpay/registration";
 import { isWaitingForSync, type StatusInputs } from "../../dashpay/status";
 import type { RegistrationWizard } from "../../dashpay/wizard";
@@ -141,7 +142,7 @@ export function ClaimScreen({
 
 /** C11: step 2 of a claim: the name, what pays (the invitation), who the request goes to and
  * what it carries (D6), its opt-out (D7), then Claim under the claim quote's grant (D9). */
-export function ClaimConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs }) {
+export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkKind }) {
   const tr = useT();
   useModel(wiz);
   const id = useId();
@@ -151,6 +152,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationW
   const asking = wiz.requestInviter && inviter !== null;
   const quote = useClaimQuote(walletId, wiz.label, mode?.linkId ?? "", asking, wiz.temporaryLabel);
   const contested = useUsernameCheck(wiz.label).data?.contested ?? false;
+  const voteFor = useVoteFor(walletId, wiz.label, network);
   const recipient = recipientLines(inviter);
   const handle = inviter ? handleOf(inviter) : "";
   const waitingForSync = isWaitingForSync(inputs.status);
@@ -168,7 +170,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs }: { wiz: RegistrationW
           {hasCode(quote.error, "registration.funding_insufficient") ? claimErrorText(quote.error, inputs.amount) : REG_COPY.confirm.quoteFailed}
         </p>
       )}
-      {contested && <p className="registration-line">{REG_COPY.confirm.contested}</p>}
+      {contested && <p className="registration-line">{REG_COPY.confirm.contested(voteFor)}</p>}
       {recipient && (
         <div className="claim-recipient" data-testid="claim-recipient">
           <label className="registration-accept">

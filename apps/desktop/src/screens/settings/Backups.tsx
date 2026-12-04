@@ -39,14 +39,15 @@ function useKeptSheet<M>(sheet: NonNullable<BackupsSheet>, make: () => M, holds:
 
 const KEEP_CHOICES = Array.from({ length: 11 }, (_, i) => i);
 
-export function BackupsTab() {
+export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }) {
   const wallets = useWallets();
   const [sheet, setSheet] = useState<BackupsSheet>(() => keptAcrossLock<Kept<unknown>>(SLOT)?.sheet ?? null);
-  const [walletId, setWalletId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ activeWalletId: string | null; walletId: string | null }>({ activeWalletId, walletId: null });
+  if (selection.activeWalletId !== activeWalletId) setSelection({ activeWalletId, walletId: null });
   const id = useId();
   const restoreOnly = useRestored().data === true;
   const own = (wallets.data ?? []).filter((w) => !w.watchOnly);
-  const chosen = own.find((w) => w.walletId === walletId) ?? own[0];
+  const chosen = own.find((w) => w.walletId === selection.walletId) ?? own.find((w) => w.walletId === activeWalletId) ?? own[0];
   return (
     <>
       <SettingsCard title="Back up and export" testId="settings-backup-card">
@@ -59,7 +60,13 @@ export function BackupsTab() {
                 <label className="settings-row-title" htmlFor={`${id}-wallet`}>
                   Wallet
                 </label>
-                <select id={`${id}-wallet`} className="settings-select" data-testid="settings-backup-wallet" value={chosen?.walletId} onChange={(e) => setWalletId(e.target.value)}>
+                <select
+                  id={`${id}-wallet`}
+                  className="settings-select"
+                  data-testid="settings-backup-wallet"
+                  value={chosen?.walletId ?? ""}
+                  onChange={(e) => setSelection({ activeWalletId, walletId: e.target.value })}
+                >
                   {own.map((w) => (
                     <option key={w.walletId} value={w.walletId}>
                       {walletDisplayName(w)}
@@ -451,7 +458,7 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
             ))}
           </div>
           <div className="form-field">
-            <label htmlFor={`${id}-keys`}>{KEY_KINDS.find((k) => k.kind === kind)!.label}</label>
+            <label htmlFor={`${id}-keys`}>{kind === "hdSeed" ? "HD seed (128 hex digits)" : KEY_KINDS.find((k) => k.kind === kind)!.label}</label>
             <textarea
               id={`${id}-keys`}
               className="mono settings-textarea"
