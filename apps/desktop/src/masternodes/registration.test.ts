@@ -9,25 +9,25 @@ import type { CollateralCoin } from "../api/generated/CollateralCoin";
 import type { MnRegistrationPreview } from "../api/generated/MnRegistrationPreview";
 import type { ProTxKeys } from "../api/generated/ProTxKeys";
 import { t } from "../i18n";
-import { collateralNote, HELD_CALLS, registrationSends, SENDING_CALLS, buildRequest, registrationCalls, coinsFor, finalAction, newDraft, normalOutpoint, refusalOf, registerCap, samePreview, serviceError, shareBasisPoints, stepErrors, type Ports, type RegDraft } from "./registration";
+import { collateralNote, HELD_CALLS, registrationSends, SENDING_CALLS, buildRequest, registrationCalls, coinsFor, finalAction, newDraft, normalOutpoint, notPublic, refusalOf, registerCap, samePreview, serviceError, shareBasisPoints, stepErrors, type Ports, type RegDraft } from "./registration";
 
 const R = "masternodes.register";
 const COIN = 100_000_000;
 const TX = "ab".repeat(32);
-const ports: Ports = { own: 19999, other: { port: 9999, network: "Mainnet" }, network: "Testnet" };
+const ports: Ports = { own: 19999, other: { port: 9999, network: "Mainnet" }, network: "Testnet", publicOnly: true };
 const keys: ProTxKeys = {
   owner: { index: 3, address: "yOwnerAddress", publicKey: null, nodeId: null },
   voting: { index: 4, address: "yVotingAddress", publicKey: null, nodeId: null },
   operator: { index: 5, address: null, publicKey: "b".repeat(96), nodeId: null },
   platformNode: { index: 6, address: null, publicKey: null, nodeId: "d".repeat(40) },
 };
-const draft = (patch: Partial<RegDraft> = {}): RegDraft => ({ ...newDraft(), service: "203.0.113.7:19999", operatorKey: "8".repeat(96), ...patch });
+const draft = (patch: Partial<RegDraft> = {}): RegDraft => ({ ...newDraft(), service: "1.2.3.4:19999", operatorKey: "8".repeat(96), ...patch });
 const coin = (outpoint: string, patch: Partial<CollateralCoin> = {}): CollateralCoin => ({ outpoint, address: "yCoin", amount: 1000 * COIN, kind: "regular", confirmations: 10, userLocked: false, ...patch });
 const preview = (patch: Partial<MnRegistrationPreview> = {}): MnRegistrationPreview => ({
   terms: {
     masternodeType: "regular",
     version: 2,
-    service: "203.0.113.7:19999",
+    service: "1.2.3.4:19999",
     ownerAddress: "yOwnerAddress",
     ownerIndex: 3,
     votingAddress: "yVotingAddress",
@@ -54,7 +54,7 @@ describe("buildRequest", () => {
     expect(buildRequest(draft({ operatorShare: "5" }), keys)).toEqual({
       kind: "regular",
       collateral: { kind: "fund_new" },
-      service: "203.0.113.7:19999",
+      service: "1.2.3.4:19999",
       operator: { kind: "given", publicKey: "8".repeat(96) },
       operatorReward: 500,
       ownerIndex: 3,
@@ -91,10 +91,44 @@ describe("buildRequest", () => {
 
 describe("field checks", () => {
   it("accepts IPv4 with a port only (G3) and names another network's port", () => {
-    expect(serviceError("203.0.113.7:19999", ports)).toBeNull();
+    expect(serviceError("1.2.3.4:19999", ports)).toBeNull();
     expect(serviceError("", ports)).toBe(t(`${R}.error.serviceMissing`));
-    for (const bad of ["203.0.113.7", "[2001:db8::1]:19999", "abc.onion:19999", "300.0.0.1:19999", "203.0.113.7:0"]) expect(serviceError(bad, ports)).toBe(t(`${R}.error.serviceIpv4`));
-    expect(serviceError("203.0.113.7:9999", ports)).toBe(t(`${R}.error.servicePort`, { port: "9999", otherNetwork: "Mainnet", network: "Testnet", own: "19999" }));
+    for (const bad of ["1.2.3.4", "[2001:db8::1]:19999", "abc.onion:19999", "300.0.0.1:19999", "1.2.3.4:0"]) expect(serviceError(bad, ports)).toBe(t(`${R}.error.serviceIpv4`));
+    expect(serviceError("1.2.3.4:9999", ports)).toBe(t(`${R}.error.servicePort`, { port: "9999", otherNetwork: "Mainnet", network: "Testnet", own: "19999" }));
+  });
+
+  it("refuses an address the network can't reach, and says why (issue 1658)", () => {
+    const why = (ip: string) => notPublic(ip.split(".").map(Number));
+    for (const ip of ["10.0.0.1", "172.16.0.1", "172.31.255.255", "192.168.1.10"]) expect(why(ip)).toBe("private");
+    for (const ip of ["0.0.0.0", "0.1.2.3", "127.0.0.1", "169.254.10.20"]) expect(why(ip)).toBe("local");
+    for (const ip of ["100.64.0.1", "100.127.255.254"]) expect(why(ip)).toBe("shared");
+    for (const ip of ["192.0.2.1", "198.51.100.7", "203.0.113.7"]) expect(why(ip)).toBe("example");
+    for (const ip of ["198.18.0.1", "198.19.255.1", "224.0.0.1", "239.255.255.250", "240.0.0.1", "255.255.255.255"]) expect(why(ip)).toBe("reserved");
+    for (const ip of ["1.2.3.4", "8.8.8.8", "9.255.255.255", "11.0.0.1", "100.63.255.255", "100.128.0.1", "126.255.255.255", "128.0.0.1", "169.253.0.1", "172.15.0.1", "172.32.0.1", "192.0.3.1", "192.167.0.1", "198.17.0.1", "198.20.0.1", "198.51.101.1", "203.0.114.1", "223.255.255.255"]) expect(why(ip)).toBeNull();
+
+    expect(serviceError("192.168.1.10:19999", ports)).toBe("Use your server's public IPv4 address. 192.168.1.10 is a private address the network can't reach.");
+    expect(serviceError(" 203.0.113.7:19999 ", ports)).toBe(t(`${R}.error.notPublic.example`, { ip: "203.0.113.7" }));
+    expect(serviceError("127.0.0.1:19999", ports)).toBe(t(`${R}.error.notPublic.local`, { ip: "127.0.0.1" }));
+    expect(serviceError("100.64.1.2:19999", ports)).toBe(t(`${R}.error.notPublic.shared`, { ip: "100.64.1.2" }));
+    expect(serviceError("239.1.1.1:19999", ports)).toBe(t(`${R}.error.notPublic.reserved`, { ip: "239.1.1.1" }));
+    expect(serviceError("192.168.1.10:9999", ports)).toBe(t(`${R}.error.notPublic.private`, { ip: "192.168.1.10" }));
+    expect(serviceError("192.168.1.10", ports)).toBe(t(`${R}.error.serviceIpv4`));
+    expect(stepErrors("operator", draft({ service: "10.1.2.3:19999" }), ports, [], null)).toEqual({ service: t(`${R}.error.notPublic.private`, { ip: "10.1.2.3" }) });
+
+    const regtest: Ports = { own: 19899, other: null, network: "Regtest", publicOnly: false };
+    for (const s of ["127.0.0.1:19899", "192.168.1.10:19899", "203.0.113.7:19899"]) expect(serviceError(s, regtest)).toBeNull();
+    expect(serviceError("127.0.0.1", regtest)).toBe(t(`${R}.error.serviceIpv4`));
+    expect(serviceError("0.0.0.0:19899", regtest)).toBe(t(`${R}.error.notPublic.local`, { ip: "0.0.0.0" }));
+    expect(serviceError("255.255.255.255:19899", regtest)).toBe(t(`${R}.error.notPublic.reserved`, { ip: "255.255.255.255" }));
+  });
+
+  it("gives the format, not an address the check refuses, in the field's copy", () => {
+    for (const key of [`${R}.operator.servicePlaceholder`, `${R}.operator.serviceHelpSelf`, `${R}.error.serviceIpv4`] as const) {
+      const copy = t(key, { port: "19999", network: "Testnet" });
+      for (const ip of copy.match(/\d{1,3}(?:\.\d{1,3}){3}/g) ?? []) expect(notPublic(ip.split(".").map(Number))).toBeNull();
+      expect(copy).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
+    }
+    expect(t(`${R}.operator.servicePlaceholder`, { port: "19999" })).toBe("IP address:19999");
   });
 
   it("reads the operator's share as basis points, 0 to 100% with two decimals", () => {
@@ -152,6 +186,18 @@ describe("refusals go to their step and field (§1.6)", () => {
     expect(refused("protx-dup")).toEqual({ step: "operator", field: null, text: t(`${R}.refused.pendingDup`) });
     expect(refused("bad-protx-payee-reuse")).toEqual({ step: "keys", field: "payoutAddress", text: t(`${R}.refused.payeeReuse`) });
     expect(refused("bad-protx-something")?.step).toBe("review");
+  });
+
+  it("names an unreachable address as one, not as a format error (issue 1658)", () => {
+    const at = (reason: string, service: string) => refusalOf(err("masternodes.protx_refused", { kind: "reason", reason }), "regular", service);
+    expect(at("bad-protx-netinfo-addr-unroutable", "192.168.1.10:19999")).toEqual({ step: "operator", field: "service", text: t(`${R}.error.notPublic.private`, { ip: "192.168.1.10" }) });
+    expect(at("bad-protx-netinfo-addr-unroutable", "203.0.113.7:19999")?.text).toBe(t(`${R}.error.notPublic.example`, { ip: "203.0.113.7" }));
+    expect(at("bad-protx-netinfo-addr", "0.0.0.0:19999")?.text).toBe(t(`${R}.error.notPublic.local`, { ip: "0.0.0.0" }));
+    expect(at("bad-protx-netinfo-addr-unroutable", "1.2.3.4:19999")).toEqual({ step: "operator", field: "service", text: t(`${R}.error.notPublic.unknown`) });
+    expect(refused("bad-protx-netinfo-addr-unroutable")?.text).toBe(t(`${R}.error.notPublic.unknown`));
+    for (const reason of ["bad-protx-netinfo-addr-type", "bad-protx-netinfo-bad", "bad-protx-netinfo-entry", "bad-protx-netinfo-port"]) {
+      expect(at(reason, "192.168.1.10:19999")).toEqual({ step: "operator", field: "service", text: t(`${R}.error.serviceIpv4`) });
+    }
   });
 
   it("names the role of exhausted keys, 20 for owner and voting, 100 for operator and node", () => {

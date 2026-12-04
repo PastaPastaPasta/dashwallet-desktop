@@ -176,17 +176,47 @@ export interface Ports {
   /** A port that belongs to another network, and its name. */
   other: { port: number; network: string } | null;
   network: string;
+  /** Core's `RequireRoutableExternalIP`: every network but regtest takes public addresses only. */
+  publicOnly: boolean;
 }
 
-/** Step 3's server address (G3: IPv4 only, the wallet's own forms). */
+export type NotPublic = "private" | "local" | "shared" | "example" | "reserved";
+
+/** Why the network can't reach an IPv4 address, or `null` for a public one. Core's `IsRoutable`
+ * (RFC 1918, 2544, 3927, 5737, 6598, 0/8, 127/8), plus multicast, 240/4 and broadcast. */
+export function notPublic([a, b, c]: readonly number[]): NotPublic | null {
+  if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return "private";
+  if (a === 0 || a === 127 || (a === 169 && b === 254)) return "local";
+  if (a === 100 && b >= 64 && b <= 127) return "shared";
+  if ((a === 192 && b === 0 && c === 2) || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113)) return "example";
+  if ((a === 198 && (b === 18 || b === 19)) || a >= 224) return "reserved";
+  return null;
+}
+
+/** An IPv4 address and port in the wallet's own form, or `null`. */
+function parseService(s: string): { ip: number[]; port: number } | null {
+  const m = IPV4_PORT.exec(s.trim());
+  const ip = m ? m.slice(1, 5).map(Number) : [];
+  return m && ip.every((o) => o <= 255) ? { ip, port: Number(m[5]) } : null;
+}
+
+/** 0.0.0.0 and 255.255.255.255: Core's `IsValid` refuses them on every network, regtest too. */
+const unspecified = (ip: readonly number[]) => ip.every((o) => o === 0) || ip.every((o) => o === 255);
+
+/** The field text for an address the network can't reach. */
+function notPublicText(service: string): string {
+  const ip = parseService(service)?.ip;
+  const why = ip && notPublic(ip);
+  return ip && why ? t(`${P}.error.notPublic.${why}`, { ip: ip.join(".") }) : t(`${P}.error.notPublic.unknown`);
+}
+
+/** Step 3's server address (G3: IPv4 only, the wallet's own forms; public, as Core's netinfo takes). */
 export function serviceError(service: string, ports: Ports): string | null {
-  const s = service.trim();
-  if (s === "") return t(`${P}.error.serviceMissing`);
-  const m = IPV4_PORT.exec(s);
-  if (!m || m.slice(1, 5).some((o) => Number(o) > 255)) return t(`${P}.error.serviceIpv4`);
-  const p = Number(m[5]);
-  if (p < 1 || p > 65535) return t(`${P}.error.serviceIpv4`);
-  if (ports.other && p === ports.other.port) return t(`${P}.error.servicePort`, { port: String(p), otherNetwork: ports.other.network, network: ports.network, own: String(ports.own) });
+  if (service.trim() === "") return t(`${P}.error.serviceMissing`);
+  const a = parseService(service);
+  if (!a || a.port < 1 || a.port > 65535) return t(`${P}.error.serviceIpv4`);
+  if ((ports.publicOnly || unspecified(a.ip)) && notPublic(a.ip)) return notPublicText(service);
+  if (ports.other && a.port === ports.other.port) return t(`${P}.error.servicePort`, { port: String(a.port), otherNetwork: ports.other.network, network: ports.network, own: String(ports.own) });
   return null;
 }
 
@@ -257,8 +287,11 @@ export interface Refusal {
 const ROLES = ["owner", "voting", "operator", "platform_node"] as const;
 const role = (e: AppError) => ROLES.find((r) => e.data?.kind === "keyRole" && e.data.role === r) ?? "owner";
 
+/** Core's netinfo reasons for an address it can't reach: unroutable, or 0.0.0.0 and 255.255.255.255. */
+const UNREACHABLE = ["bad-protx-netinfo-addr-unroutable", "bad-protx-netinfo-addr"];
+
 /** Where a registration refusal shows (§1.6): the step and field it belongs to, or `null` to show it on the current step. */
-export function refusalOf(e: unknown, kind: MasternodeTypeName = "regular"): Refusal | null {
+export function refusalOf(e: unknown, kind: MasternodeTypeName = "regular", service = ""): Refusal | null {
   if (!isAppError(e)) return null;
   const reason = e.data?.kind === "reason" ? e.data.reason : null;
   switch (e.code) {
@@ -269,6 +302,7 @@ export function refusalOf(e: unknown, kind: MasternodeTypeName = "regular"): Ref
       if (reason === "protx-dup") return { step: "operator", field: null, text: t(`${P}.refused.pendingDup`) };
       if (reason === PAYEE_REUSE) return { step: "keys", field: "payoutAddress", text: t(`${P}.refused.payeeReuse`) };
       if (reason === "bad-protx-operator-reward") return { step: "operator", field: "operatorShare", text: t(`${P}.error.share`) };
+      if (reason && UNREACHABLE.includes(reason)) return { step: "operator", field: "service", text: notPublicText(service) };
       if (reason?.startsWith("bad-protx-netinfo")) return { step: "operator", field: "service", text: t(`${P}.error.serviceIpv4`) };
       if (reason?.startsWith("bad-protx-collateral")) return { step: "collateral", field: null, text: t(`${P}.refused.collateral`, { amount: collateralDash(kind) }) };
       return { step: "review", field: null, text: t(`${P}.refused.rules`, { reason: reason ?? e.message }) };

@@ -54,12 +54,17 @@ const attr = (el: string, name: string) => el.match(new RegExp(` ${name}="([^"]*
 const byId = (html: string, id: string) => html.match(new RegExp(`id="${id}"[^>]*>([^<]*)<`))?.[1] ?? null;
 
 describe("shared masternode Start or join", () => {
-  it("asks one question first: Start one or Join or continue, Step 1 of 3", () => {
+  it("asks one question first: Start one or Join or continue; with Start one it promises no later steps (issue 1667)", () => {
     const html = landing(TESTNET);
     expect(html).toContain('data-testid="sh-start-step-choose"');
     expect(html).toContain(t(`${P}.landing.start`));
     expect(html).toContain(t(`${P}.landing.join`));
-    expect(html).toContain(t(`${P}.setup.stepOf`, { step: "1", total: "3" }));
+    expect(html).not.toContain(t(`${P}.setup.stepOf`, { step: "1", total: "3" }));
+    expect(html).not.toContain(`>${t(`${P}.landing.steps.terms`)}</li>`);
+    // Where Join is the choice, the stepper and the count name Terms and Message.
+    const join = landing(MAINNET);
+    expect(join).toContain(t(`${P}.setup.stepOf`, { step: "1", total: "3" }));
+    expect(join).toContain(`>${t(`${P}.landing.steps.terms`)}</li>`);
     expect(radio(html, "sh-start-one")).toContain("checked");
     expect(radio(html, "sh-start-one"), "the sheet opens on the chosen radio").toContain("data-autofocus");
     expect(radio(html, "sh-start-one")).not.toContain("disabled");
