@@ -7,6 +7,7 @@ import type { CollateralCoin } from "../api/generated/CollateralCoin";
 import type { MnRegistrationPreview } from "../api/generated/MnRegistrationPreview";
 import type { MnRegistrationRequest } from "../api/generated/MnRegistrationRequest";
 import type { MasternodeTypeName } from "../api/generated/MasternodeTypeName";
+import type { NetworkKind } from "../api/generated/NetworkKind";
 import type { ProTxKeys } from "../api/generated/ProTxKeys";
 import { t } from "../i18n";
 import { DUP_NODE, DUP_SERVICE, PAYEE_REUSE } from "./protxReasons";
@@ -178,6 +179,14 @@ export interface Ports {
   network: string;
   /** Core's `RequireRoutableExternalIP`: every network but regtest takes public addresses only. */
   publicOnly: boolean;
+}
+
+/** The masternode port of each network, and the one an address from another network would carry. */
+const PORT: Record<NetworkKind, number> = { mainnet: 9999, testnet: 19999, devnet: 19799, regtest: 19899 };
+
+export function portsOf(kind: NetworkKind, name: (k: NetworkKind) => string): Ports {
+  const other: NetworkKind | null = kind === "mainnet" ? "testnet" : kind === "testnet" ? "mainnet" : null;
+  return { own: PORT[kind], other: other ? { port: PORT[other], network: name(other) } : null, network: name(kind), publicOnly: kind !== "regtest" };
 }
 
 export type NotPublic = "private" | "local" | "shared" | "example" | "reserved";

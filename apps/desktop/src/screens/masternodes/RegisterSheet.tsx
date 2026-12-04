@@ -13,7 +13,6 @@ import type { CollateralCoin } from "../../api/generated/CollateralCoin";
 import type { MnRegistrationPreview } from "../../api/generated/MnRegistrationPreview";
 import type { MasternodeTypeName } from "../../api/generated/MasternodeTypeName";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { NetworkKind } from "../../api/generated/NetworkKind";
 import type { ProTxKeys } from "../../api/generated/ProTxKeys";
 import type { ProTxOperation } from "../../api/generated/ProTxOperation";
 import type { WalletSummary } from "../../api/generated/WalletSummary";
@@ -36,6 +35,7 @@ import {
   coinsFor,
   collateralDash,
   newDraft,
+  portsOf,
   refusalOf,
   registerCap,
   samePreview,
@@ -43,7 +43,6 @@ import {
   STEPS,
   type Field,
   type FieldErrors,
-  type Ports,
   type RegDraft,
   type Step,
   collateralNote,
@@ -55,14 +54,6 @@ import { failureText } from "../pay/model";
 import { CredentialField, useCredential } from "./credential";
 
 const R = "masternodes.register";
-
-/** The masternode port of each network, and the one an address from another network would carry. */
-const PORT: Record<NetworkKind, number> = { mainnet: 9999, testnet: 19999, devnet: 19799, regtest: 19899 };
-
-export function portsOf(kind: NetworkKind, name: (k: NetworkKind) => string): Ports {
-  const other: NetworkKind | null = kind === "mainnet" ? "testnet" : kind === "testnet" ? "mainnet" : null;
-  return { own: PORT[kind], other: other ? { port: PORT[other], network: name(other) } : null, network: name(kind), publicOnly: kind !== "regtest" };
-}
 
 export function RegisterSheet({
   wallet,

@@ -1525,7 +1525,6 @@ export const masternodes = {
         operator_invalid: "An operator public key is 96 hexadecimal characters.",
         operatorShare: "Enter a percentage from 0 to 100, with at most two decimals.",
         address: "Enter an address.",
-        service: "Use an IPv4 address and port, like 203.0.113.7:19999. IPv6 and Tor addresses aren't supported yet.",
       },
     },
     /** A confirmed shared masternode in My masternodes (MG-10 §2.4, §2.8; UX-SPEC §4.25.8 "After registration"). */

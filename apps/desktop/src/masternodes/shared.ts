@@ -17,6 +17,7 @@ import type { SharedWarning } from "../api/generated/SharedWarning";
 import type { Standby } from "../api/generated/Standby";
 import type { UnreadableSession } from "../api/generated/UnreadableSession";
 import { t } from "../i18n";
+import { serviceError, type Ports } from "./registration";
 
 export const COIN = 100_000_000;
 export const SHARE_TOTAL = 1_000 * COIN;
@@ -574,6 +575,12 @@ export function isIpv4Service(text: string): boolean {
   const octets = m.slice(1, 5).map(Number);
   const port = Number(m[5]);
   return octets.every((o, i) => o <= 255 && String(o) === m[i + 1]) && port >= 1 && port <= 65_535;
+}
+
+/** Step 2's server address: the wallet's own IPv4 form, then the register wizard's checks for a
+ * routable address (not on regtest) and another network's port. */
+export function setupServiceError(service: string, ports: Ports): string | null {
+  return service.trim() !== "" && !isIpv4Service(service) ? t("masternodes.register.error.serviceIpv4") : serviceError(service, ports);
 }
 
 /** Labels for a warning's share numbers. */
