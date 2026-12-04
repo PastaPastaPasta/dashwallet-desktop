@@ -139,6 +139,7 @@ struct Inner {
     auth_key: RelayAuthKey,
     pairings: BTreeMap<String, PersistedPairing>,
     sessions: BTreeMap<String, PersistedSession>,
+    pending_sessions: BTreeMap<String, PersistedSession>,
     proposals: BTreeMap<(String, u64), SessionProposal>,
     requests: BTreeMap<(String, u64), SessionRequest>,
     seen_ids: HashMap<String, VecDeque<u64>>,
@@ -238,6 +239,7 @@ impl WalletConnectClient {
             auth_key,
             pairings,
             sessions,
+            pending_sessions: BTreeMap::new(),
             proposals: BTreeMap::new(),
             requests: BTreeMap::new(),
             seen_ids: HashMap::new(),
@@ -328,6 +330,7 @@ impl WalletConnectClient {
             RelayAuthKey::generate().unwrap_or_else(|_| RelayAuthKey::from_seed([0; 32]));
         inner.pairings.clear();
         inner.sessions.clear();
+        inner.pending_sessions.clear();
         inner.proposals.clear();
         inner.requests.clear();
         inner.seen_ids.clear();
@@ -373,6 +376,7 @@ impl WalletConnectClient {
                 .pairings
                 .keys()
                 .chain(inner.sessions.keys())
+                .chain(inner.pending_sessions.keys())
                 .cloned()
                 .collect();
             (
@@ -712,7 +716,9 @@ impl WalletConnectClient {
             if let Some(pairing) = inner.pairings.get_mut(&proposal.pairing_topic) {
                 pairing.peer_metadata = Some(proposal.proposer.metadata.clone());
             }
-            inner.sessions.insert(session_topic.clone(), session);
+            inner
+                .pending_sessions
+                .insert(session_topic.clone(), session);
         }
 
         let sub_id = match relay.subscribe(&session_topic).await {
@@ -795,6 +801,15 @@ impl WalletConnectClient {
 
         let evicted = {
             let mut inner = self.inner.lock().await;
+            let Some(session) = inner.pending_sessions.remove(&session_topic) else {
+                drop(inner);
+                self.abandon_session(&relay, &session_topic, Some(&sub_id))
+                    .await;
+                return Err(Error::Protocol(
+                    "session was removed during approval".into(),
+                ));
+            };
+            inner.sessions.insert(session_topic.clone(), session);
             let oldest = (inner.sessions.len() > MAX_SESSIONS)
                 .then(|| {
                     inner
@@ -843,6 +858,7 @@ impl WalletConnectClient {
         {
             let mut inner = self.inner.lock().await;
             inner.sessions.remove(topic);
+            inner.pending_sessions.remove(topic);
             inner.subscriptions.remove(topic);
             inner.requests.retain(|(t, _), _| t != topic);
             inner.seen_ids.remove(topic);
@@ -1179,7 +1195,11 @@ impl WalletConnectClient {
             if !inner.config.enabled {
                 return;
             }
-            let kind = if let Some(s) = inner.sessions.get(&data.topic) {
+            let kind = if let Some(s) = inner
+                .sessions
+                .get(&data.topic)
+                .or_else(|| inner.pending_sessions.get(&data.topic))
+            {
                 Some(TopicKind::Session {
                     sym_key: s.sym_key.clone(),
                     peer: s.peer.clone(),
@@ -1360,6 +1380,7 @@ impl WalletConnectClient {
                     {
                         let mut inner = self.inner.lock().await;
                         inner.sessions.remove(&data.topic);
+                        inner.pending_sessions.remove(&data.topic);
                         inner.requests.retain(|(t, _), _| t != &data.topic);
                         inner.seen_ids.remove(&data.topic);
                         inner.answered_requests.remove(&data.topic);
@@ -1494,6 +1515,7 @@ impl WalletConnectClient {
                         let sub_id = {
                             let mut inner = self.inner.lock().await;
                             inner.sessions.remove(&data.topic);
+                            inner.pending_sessions.remove(&data.topic);
                             inner.requests.retain(|(t, _), _| t != &data.topic);
                             inner.seen_ids.remove(&data.topic);
                             inner.answered_requests.remove(&data.topic);
@@ -2046,6 +2068,121 @@ mod tests {
         let inner = client.inner.lock().await;
         assert!(inner.proposals.contains_key(&(pairing_topic, 9)));
         assert!(inner.sessions.is_empty());
+    }
+
+    async fn spawn_settle_holding_relay(release: tokio::sync::watch::Receiver<bool>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let release = release.clone();
+                tokio::spawn(async move {
+                    let Ok(ws) = accept_async(stream).await else {
+                        return;
+                    };
+                    let (mut sink, mut rx) = ws.split();
+                    while let Some(Ok(Message::Text(text))) = rx.next().await {
+                        let Ok(JsonRpcMessage::Request { id, method, params }) =
+                            JsonRpcMessage::parse(text.as_bytes())
+                        else {
+                            continue;
+                        };
+                        if method == "irn_publish" && params["tag"] == TAG_SESSION_SETTLE {
+                            let _ = release.clone().wait_for(|v| *v).await;
+                        }
+                        let reply = if method == "irn_subscribe" {
+                            serde_json::json!({ "id": id, "jsonrpc": "2.0", "result": "sub-1" })
+                        } else {
+                            serde_json::json!({ "id": id, "jsonrpc": "2.0", "result": true })
+                        };
+                        if sink
+                            .send(Message::Text(reply.to_string().into()))
+                            .await
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        format!("ws://127.0.0.1:{}", addr.port())
+    }
+
+    #[tokio::test]
+    async fn an_unsettled_session_stays_out_of_listings_and_saved_state() {
+        let (release_tx, release_rx) = tokio::sync::watch::channel(false);
+        let url = spawn_settle_holding_relay(release_rx).await;
+        let (client, _events) = WalletConnectClient::new(test_client_config(url), None).unwrap();
+        let pairing_topic = "dd".repeat(32);
+        let (_, peer_pub) = generate_x25519_keypair().unwrap();
+        let mut required = BTreeMap::new();
+        required.insert(
+            DASHEVO_TESTNET_CHAIN.to_owned(),
+            crate::protocol::NamespaceProposal {
+                chains: vec![],
+                methods: vec![METHOD_APP_CONNECT.to_owned()],
+                events: vec![],
+            },
+        );
+        {
+            let mut inner = client.inner.lock().await;
+            inner.pairings.insert(
+                pairing_topic.clone(),
+                PersistedPairing {
+                    topic: pairing_topic.clone(),
+                    sym_key: Zeroizing::new([3u8; 32]),
+                    expiry: unix_seconds() + 3600,
+                    peer_metadata: None,
+                },
+            );
+            inner.proposals.insert(
+                (pairing_topic.clone(), 9),
+                SessionProposal {
+                    id: 9,
+                    pairing_topic: pairing_topic.clone(),
+                    required_namespaces: required,
+                    optional_namespaces: BTreeMap::new(),
+                    relays: vec![],
+                    proposer: Proposer {
+                        public_key: hex::encode(peer_pub),
+                        metadata: test_peer(),
+                    },
+                    expiry_timestamp: unix_seconds() + 300,
+                    verify_status: VerifyStatus::Unverified,
+                },
+            );
+        }
+
+        let approving = client.clone();
+        let topic = pairing_topic.clone();
+        let approval = tokio::spawn(async move {
+            approving
+                .approve_proposal(&topic, 9, Some("wallet-a".into()), &[], &[])
+                .await
+        });
+
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while client.inner.lock().await.pending_sessions.is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!approval.is_finished());
+        assert!(client.sessions().await.unwrap().is_empty());
+        assert!(client.snapshot_state().await.sessions.is_empty());
+
+        release_tx.send(true).unwrap();
+        let summary = approval.await.unwrap().unwrap();
+        let listed = client.sessions().await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].topic, summary.topic);
+        let saved = client.snapshot_state().await;
+        assert_eq!(saved.sessions.len(), 1);
+        assert_eq!(saved.sessions[0].topic, summary.topic);
+        assert!(client.inner.lock().await.pending_sessions.is_empty());
     }
 
     fn pending_request(topic: &str, id: u64, expires_at: u64) -> SessionRequest {
