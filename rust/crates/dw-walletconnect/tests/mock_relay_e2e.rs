@@ -660,6 +660,7 @@ async fn full_sign_v2_lifecycle_and_refusals() {
             request: SessionRequestPayload {
                 method: METHOD_GET_IDENTITIES.into(),
                 params: Value::Array(vec![]),
+                expiry_timestamp: None,
             },
         },
     );
@@ -719,6 +720,7 @@ async fn full_sign_v2_lifecycle_and_refusals() {
                     uri: connect_uri.clone(),
                 })
                 .unwrap(),
+                expiry_timestamp: None,
             },
         },
     );
@@ -777,6 +779,7 @@ async fn full_sign_v2_lifecycle_and_refusals() {
             request: SessionRequestPayload {
                 method: METHOD_APP_CONNECT.into(),
                 params: serde_json::to_value(AppConnectParams { uri: connect_uri }).unwrap(),
+                expiry_timestamp: None,
             },
         },
     );
@@ -824,6 +827,7 @@ async fn full_sign_v2_lifecycle_and_refusals() {
             request: SessionRequestPayload {
                 method: "dashevo_signStateTransition".into(),
                 params: json!({}),
+                expiry_timestamp: None,
             },
         },
     );
@@ -1132,6 +1136,7 @@ async fn type1_envelope_rejected_on_session_and_replayed_request_dropped() {
             request: SessionRequestPayload {
                 method: METHOD_GET_IDENTITIES.into(),
                 params: Value::Array(vec![]),
+                expiry_timestamp: None,
             },
         },
     );
@@ -1200,6 +1205,7 @@ async fn type1_envelope_rejected_on_session_and_replayed_request_dropped() {
             request: SessionRequestPayload {
                 method: METHOD_GET_IDENTITIES.into(),
                 params: Value::Array(vec![]),
+                expiry_timestamp: None,
             },
         },
     );

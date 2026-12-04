@@ -16,9 +16,12 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use crate::Error;
 use crate::crypto::RelayAuthKey;
-use crate::protocol::{JsonRpcMessage, JsonRpcRequest, JsonRpcResult, TAG_SESSION_DELETE};
+use crate::protocol::{JsonRpcMessage, JsonRpcRequest, TAG_SESSION_DELETE};
 
 const RPC_TIMEOUT: Duration = Duration::from_secs(15);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const OUTBOUND_QUEUE_FULL: &str = "relay outbound queue full";
+const WRITER_CLOSED: &str = "relay writer closed";
 const MAX_WS_MESSAGE_BYTES: usize = 64 * 1024;
 const RELAY_EVENT_QUEUE_CAP: usize = 256;
 const RELAY_PRIORITY_EVENT_QUEUE_CAP: usize = 64;
@@ -119,6 +122,16 @@ impl RelayClient {
         auth_key: &RelayAuthKey,
         now_secs: u64,
     ) -> Result<(Self, RelayEventReceiver), Error> {
+        Self::connect_within(relay_url, project_id, auth_key, now_secs, CONNECT_TIMEOUT).await
+    }
+
+    async fn connect_within(
+        relay_url: &str,
+        project_id: &str,
+        auth_key: &RelayAuthKey,
+        now_secs: u64,
+        connect_timeout: Duration,
+    ) -> Result<(Self, RelayEventReceiver), Error> {
         if project_id.trim().is_empty() {
             return Err(Error::MissingProjectId);
         }
@@ -133,9 +146,13 @@ impl RelayClient {
         let ws_config = WebSocketConfig::default()
             .max_message_size(Some(MAX_WS_MESSAGE_BYTES))
             .max_frame_size(Some(MAX_WS_MESSAGE_BYTES));
-        let (ws, _) = connect_async_with_config(parsed.as_str(), Some(ws_config), false)
-            .await
-            .map_err(|e| Error::Relay(e.to_string()))?;
+        let (ws, _) = tokio::time::timeout(
+            connect_timeout,
+            connect_async_with_config(parsed.as_str(), Some(ws_config), false),
+        )
+        .await
+        .map_err(|_| Error::Relay("relay connection timed out".into()))?
+        .map_err(|e| Error::Relay(e.to_string()))?;
 
         let (mut sink, mut stream) = ws.split();
         let (out_tx, mut out_rx) = mpsc::channel::<Message>(RELAY_OUTBOUND_QUEUE_CAP);
@@ -159,6 +176,29 @@ impl RelayClient {
             while let Some(item) = stream.next().await {
                 match item {
                     Ok(Message::Text(text)) => {
+                        if let Some((ack_id, sub)) = parse_subscription(text.as_bytes()) {
+                            let accepted = if sub.data.tag == TAG_SESSION_DELETE {
+                                priority_tx.try_send(sub.data).is_ok()
+                            } else {
+                                events_tx.try_send(sub.data).is_ok()
+                            };
+                            if accepted {
+                                let ack = json!({ "id": ack_id, "jsonrpc": "2.0", "result": true });
+                                if let Err(err) =
+                                    out_tx_reader.try_send(Message::Text(ack.to_string().into()))
+                                {
+                                    tracing::warn!(
+                                        error = %err,
+                                        "dropping relay subscription ack (outbound queue full)"
+                                    );
+                                }
+                            } else {
+                                tracing::warn!(
+                                    "dropping relay subscription event (channel full; not acked)"
+                                );
+                            }
+                            continue;
+                        }
                         match JsonRpcMessage::parse(text.as_bytes()) {
                             Ok(JsonRpcMessage::Result { id, result }) => {
                                 if let Some(tx) = pending_reader.lock().await.remove(&id) {
@@ -173,38 +213,7 @@ impl RelayClient {
                                     ))));
                                 }
                             }
-                            Ok(JsonRpcMessage::Request { id, method, params }) => {
-                                if method == "irn_subscription"
-                                    && let Ok(sub) =
-                                        serde_json::from_value::<RelaySubscriptionParams>(params)
-                                {
-                                    // Never await on the events channels here: RPC replies
-                                    // share this reader loop and must not head-of-line block.
-                                    // Route session deletes to the priority queue and only ack
-                                    // the relay when the frame was accepted into a queue.
-                                    let accepted = if sub.data.tag == TAG_SESSION_DELETE {
-                                        priority_tx.try_send(sub.data).is_ok()
-                                    } else {
-                                        events_tx.try_send(sub.data).is_ok()
-                                    };
-                                    if accepted {
-                                        if let Ok(ack) =
-                                            serde_json::to_string(&JsonRpcResult::new(id, true))
-                                            && let Err(err) =
-                                                out_tx_reader.try_send(Message::Text(ack.into()))
-                                        {
-                                            tracing::warn!(
-                                                error = %err,
-                                                "dropping relay subscription ack (outbound queue full)"
-                                            );
-                                        }
-                                    } else {
-                                        tracing::warn!(
-                                            "dropping relay subscription event (channel full; not acked)"
-                                        );
-                                    }
-                                }
-                            }
+                            Ok(JsonRpcMessage::Request { .. }) => {}
                             Err(e) => {
                                 tracing::debug!(error = %e, "ignoring malformed relay frame");
                             }
@@ -253,8 +262,8 @@ impl RelayClient {
         if let Err(err) = self.out_tx.try_send(Message::Text(text.into())) {
             self.pending.lock().await.remove(&id);
             let reason = match err {
-                mpsc::error::TrySendError::Full(_) => "relay outbound queue full",
-                mpsc::error::TrySendError::Closed(_) => "relay writer closed",
+                mpsc::error::TrySendError::Full(_) => OUTBOUND_QUEUE_FULL,
+                mpsc::error::TrySendError::Closed(_) => WRITER_CLOSED,
             };
             return Err(Error::Relay(reason.into()));
         }
@@ -320,6 +329,26 @@ impl RelayClient {
             h.abort();
         }
     }
+}
+
+/// True when `err` means the message never left this process, so the caller
+/// can retry the same message.
+pub(crate) fn is_unsent(err: &Error) -> bool {
+    matches!(err, Error::Relay(reason) if reason == OUTBOUND_QUEUE_FULL || reason == WRITER_CLOSED)
+}
+
+fn parse_subscription(bytes: &[u8]) -> Option<(Value, RelaySubscriptionParams)> {
+    let mut value: Value = serde_json::from_slice(bytes).ok()?;
+    let obj = value.as_object_mut()?;
+    if obj.get("method").and_then(Value::as_str) != Some("irn_subscription") {
+        return None;
+    }
+    let id = obj.get("id")?.clone();
+    if !(id.is_u64() || id.is_string()) {
+        return None;
+    }
+    let params = serde_json::from_value(obj.remove("params")?).ok()?;
+    Some((id, params))
 }
 
 /// Helper to build a JSON-RPC ack payload for tests.
@@ -548,6 +577,99 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn subscription_with_string_id_is_delivered_and_acked_with_same_id() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let ws = accept_async(stream).await.unwrap();
+            let (mut sink, mut rx) = ws.split();
+            for id in [json!("sub-msg-1"), json!(7)] {
+                let push = json!({
+                    "id": id,
+                    "jsonrpc": "2.0",
+                    "method": "irn_subscription",
+                    "params": {
+                        "id": "sub-1",
+                        "data": {
+                            "topic": "aa".repeat(32),
+                            "message": "payload",
+                            "publishedAt": 1,
+                            "tag": 1108
+                        }
+                    }
+                });
+                sink.send(Message::Text(push.to_string().into()))
+                    .await
+                    .unwrap();
+            }
+            let mut acked = Vec::new();
+            while acked.len() < 2 {
+                let Some(Ok(Message::Text(text))) = rx.next().await else {
+                    break;
+                };
+                let v: Value = serde_json::from_str(&text).unwrap();
+                if v.get("result") == Some(&json!(true)) {
+                    acked.push(v["id"].clone());
+                }
+            }
+            acked
+        });
+
+        let auth = RelayAuthKey::generate().unwrap();
+        let (relay, mut events_rx) = RelayClient::connect(
+            &format!("ws://127.0.0.1:{}", addr.port()),
+            "test-project",
+            &auth,
+            1_800_000_000,
+        )
+        .await
+        .unwrap();
+
+        for _ in 0..2 {
+            let ev = tokio::time::timeout(Duration::from_secs(2), events_rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(ev.message, "payload");
+        }
+        let acked = tokio::time::timeout(Duration::from_secs(2), server)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(acked, vec![json!("sub-msg-1"), json!(7)]);
+        relay.close().await;
+    }
+
+    #[tokio::test]
+    async fn connect_times_out_when_websocket_upgrade_never_completes() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let _server = tokio::spawn(async move {
+            let (_stream, _) = listener.accept().await.unwrap();
+            std::future::pending::<()>().await;
+        });
+        let auth = RelayAuthKey::generate().unwrap();
+        let url = format!("ws://127.0.0.1:{}", addr.port());
+        let connect = RelayClient::connect_within(
+            &url,
+            "test-project",
+            &auth,
+            1_800_000_000,
+            Duration::from_millis(200),
+        );
+        let err = match connect.await {
+            Ok(_) => panic!("connect must time out"),
+            Err(err) => err,
+        };
+        assert!(
+            matches!(err, Error::Relay(ref s) if s.contains("timed out")),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn outbound_queue_rejects_when_full() {
         let (out_tx, _stalled_out_rx) = mpsc::channel::<Message>(RELAY_OUTBOUND_QUEUE_CAP);
         for _ in 0..RELAY_OUTBOUND_QUEUE_CAP {
@@ -569,6 +691,7 @@ mod tests {
             matches!(err, Error::Relay(ref s) if s.contains("outbound queue full")),
             "unexpected error: {err:?}"
         );
+        assert!(is_unsent(&err));
         assert!(
             relay.pending.lock().await.is_empty(),
             "failed enqueue must clean up pending map"

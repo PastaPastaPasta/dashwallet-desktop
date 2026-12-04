@@ -276,6 +276,12 @@ pub struct SessionRequestPayload {
     pub method: String,
     #[serde(default)]
     pub params: Value,
+    #[serde(
+        rename = "expiryTimestamp",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub expiry_timestamp: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
