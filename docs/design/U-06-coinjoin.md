@@ -47,7 +47,7 @@ matches wins.
 | S11 | `error` | `state = idle`, `stopReason` `sessionClosed` or `walletUnloaded` (today dw-engine sets neither: a closed wallet's read fails as S2; kept for the engine's reasons) | "Mixing stopped" | "The network session closed." / "The wallet was closed." | Start Mixing | yes, until dismissed |
 | S12 | `tooLittle` | `unavailable = insufficientFunds` | "Not Started" | "CoinJoin requires at least 0.00140001 tDASH to use." | Start (disabled) | none |
 | S13 | `done` | `state = idle`, completion ≥ 100 % | "Fully Mixed" | — | Start Mixing | none |
-| S14 | `off` | otherwise (idle, never started, stopped by the user or by turning CoinJoin off) | "Not Started" | — | Start Mixing | none |
+| S14 | `off` | otherwise (idle, never started, stopped by the user or by turning CoinJoin off) | "Not Started" before any mixing progress; "Mixing stopped" after the user's Stop or once there is progress (a restart or a turn-off mid-mix, #1683) | — | Start Mixing | none |
 
 Every state with a status shows the percentage (`progress.overallPercent`, dash-qt's QT-042 formula, floored) and
 "Mixed X of Y" (`balances.fullyMixed`, at most Y, of `amountAndRounds.amount`, D3) — masked in discreet mode, as Android
