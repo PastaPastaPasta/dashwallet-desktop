@@ -192,6 +192,27 @@ for (const theme of THEMES) {
   });
 }
 
+for (const theme of THEMES) {
+  test(`Sell shows an estimate for an amount above the balance and keeps Continue disabled (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await expect(page.getByTestId("dex-sell-flow")).toBeVisible();
+
+    await page.getByTestId("dex-sell-amount").fill("100000");
+    await expect(page.getByTestId("dex-sell-amount")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("dex-sell-flow")).toContainText("Amount exceeds your available balance.");
+    await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("BTC");
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+    await shot(page, `dex-sell-over-balance-${theme}`);
+
+    await page.getByTestId("dex-sell-amount").fill("abc");
+    await expect(page.getByTestId("dex-sell-quote-slot")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+  });
+}
+
 test("Pay preserves payment URI amount after DEX catalog loads", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "dark", "&network=mainnet"));
   await page.getByTestId("sidebar-pay").click();
