@@ -28,6 +28,7 @@ async function quote(page: Page, theme: Theme, cents = 2500) {
   await signIn(page, theme);
   await page.getByLabel("Search merchants").fill("Groceries");
   await expect(page.getByTestId("gift-merchant-fixture books")).toHaveCount(0);
+  await expect(page.getByText("1 merchant", { exact: true })).toBeVisible();
   await page.getByTestId("gift-merchant-fixture groceries").click();
   await page.getByTestId(`gift-amount-${cents}`).click();
   await page.getByTestId("gift-quote-submit").click();
