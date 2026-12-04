@@ -964,19 +964,25 @@ impl WalletConnectClient {
             }
             Err(err) => Err(err),
         };
-        if let Err(err) = settle_sent {
+        if let Err(err) = settle_sent
+            && !self.withdraw_settle(&session_topic).await
+        {
             self.abandon_session(&relay, &session_topic, Some(&sub_id))
                 .await;
             return Err(err);
         }
-        match tokio::time::timeout(SETTLE_ACK_TIMEOUT, ack_rx).await {
-            Ok(Ok(true)) => {}
-            Ok(Ok(false)) => {
+        let answer = match tokio::time::timeout(SETTLE_ACK_TIMEOUT, ack_rx).await {
+            Ok(Ok(accepted)) => Some(accepted),
+            Ok(Err(_)) | Err(_) => self.withdraw_settle(&session_topic).await.then_some(true),
+        };
+        match answer {
+            Some(true) => {}
+            Some(false) => {
                 self.abandon_session(&relay, &session_topic, Some(&sub_id))
                     .await;
                 return Err(Error::Protocol("the dapp refused the session".into()));
             }
-            Ok(Err(_)) | Err(_) => {
+            None => {
                 Self::publish_session_delete(
                     &relay,
                     &session_topic,
@@ -993,62 +999,107 @@ impl WalletConnectClient {
                 ));
             }
         }
-
-        let evicted = {
-            let mut inner = self.inner.lock().await;
-            let Some(session) = inner.pending_sessions.remove(&session_topic) else {
-                drop(inner);
-                self.abandon_session(&relay, &session_topic, Some(&sub_id))
-                    .await;
-                return Err(Error::Protocol(
-                    "session was removed during approval".into(),
-                ));
-            };
-            inner.sessions.insert(session_topic.clone(), session);
-            let oldest = (inner.sessions.len() > MAX_SESSIONS)
-                .then(|| {
-                    inner
-                        .sessions
-                        .iter()
-                        .filter(|(topic, _)| **topic != session_topic)
-                        .min_by_key(|(_, s)| s.expiry)
-                        .map(|(k, _)| k.clone())
-                })
-                .flatten();
-            let evicted_sub = oldest
-                .as_ref()
-                .and_then(|oldest| inner.subscriptions.remove(oldest));
-            if let Some(oldest) = &oldest {
-                inner.sessions.remove(oldest);
-                inner.seen_ids.remove(oldest);
-                inner.answered_requests.remove(oldest);
-                inner.requests.retain(|(t, _), _| t != oldest);
-                inner.outbox.retain(|(t, _), _| t != oldest);
-            }
-            oldest.map(|topic| (topic, evicted_sub))
-        };
-        if let Some((topic, sub_id)) = evicted {
-            if let Some(sub_id) = sub_id {
-                let _ = relay.unsubscribe(&topic, &sub_id).await;
-            }
-            self.emit_event(WalletEvent::SessionDeleted { topic });
+        if !self
+            .inner
+            .lock()
+            .await
+            .sessions
+            .contains_key(&session_topic)
+        {
+            self.abandon_session(&relay, &session_topic, Some(&sub_id))
+                .await;
+            return Err(Error::Protocol(
+                "session was removed during approval".into(),
+            ));
         }
-
-        self.emit_event(WalletEvent::SessionSettled(summary.clone()));
-        self.emit_event(WalletEvent::StateChanged);
         Ok(summary)
     }
 
-    async fn settle_answered(&self, topic: &str, id: u64, accepted: bool) {
+    /// Stops waiting for the settle answer on `topic`; whether the dapp's
+    /// acceptance already committed the session.
+    async fn withdraw_settle(&self, topic: &str) -> bool {
         let mut inner = self.inner.lock().await;
-        if inner
-            .settle_waiters
-            .get(topic)
-            .is_some_and(|(settle_id, _)| *settle_id == id)
-            && let Some((_, tx)) = inner.settle_waiters.remove(topic)
-        {
+        inner.settle_waiters.remove(topic);
+        inner.sessions.contains_key(topic)
+    }
+
+    /// Commits the pending session on `topic` once the dapp accepts its
+    /// settlement, before any later frame for the topic is handled.
+    async fn settle_answered(&self, topic: &str, id: u64, accepted: bool) {
+        let (settled, evicted, relay) = {
+            let mut inner = self.inner.lock().await;
+            if !inner.config.enabled
+                || !inner
+                    .settle_waiters
+                    .get(topic)
+                    .is_some_and(|(settle_id, _)| *settle_id == id)
+            {
+                return;
+            }
+            let Some((_, tx)) = inner.settle_waiters.remove(topic) else {
+                return;
+            };
+            let promoted = if accepted {
+                Self::promote_session(&mut inner, topic)
+            } else {
+                None
+            };
             let _ = tx.send(accepted);
+            let Some((settled, evicted)) = promoted else {
+                return;
+            };
+            (settled, evicted, inner.relay.clone())
+        };
+        if let Some((topic, sub_id)) = evicted {
+            if let (Some(relay), Some(sub_id)) = (relay, sub_id) {
+                let unsubscribed = topic.clone();
+                self.spawn_reply(async move {
+                    let _ = relay.unsubscribe(&unsubscribed, &sub_id).await;
+                });
+            }
+            self.emit_event(WalletEvent::SessionDeleted { topic });
         }
+        self.emit_event(WalletEvent::SessionSettled(settled));
+        self.emit_event(WalletEvent::StateChanged);
+    }
+
+    /// Moves the pending session on `topic` into `sessions`, evicting the
+    /// oldest one past the cap; the settled summary and the evicted topic
+    /// with its subscription.
+    #[allow(clippy::type_complexity)]
+    fn promote_session(
+        inner: &mut Inner,
+        topic: &str,
+    ) -> Option<(SessionSummary, Option<(String, Option<String>)>)> {
+        let session = inner.pending_sessions.remove(topic)?;
+        let summary = SessionSummary {
+            topic: session.topic.clone(),
+            peer: session.peer.clone(),
+            namespaces: session.namespaces.clone(),
+            expiry: session.expiry,
+            wallet_id: session.wallet_id.clone(),
+        };
+        inner.sessions.insert(topic.to_owned(), session);
+        let oldest = (inner.sessions.len() > MAX_SESSIONS)
+            .then(|| {
+                inner
+                    .sessions
+                    .iter()
+                    .filter(|(t, _)| t.as_str() != topic)
+                    .min_by_key(|(_, s)| s.expiry)
+                    .map(|(k, _)| k.clone())
+            })
+            .flatten();
+        let evicted = oldest.map(|oldest| {
+            let sub_id = inner.subscriptions.remove(&oldest);
+            inner.sessions.remove(&oldest);
+            inner.seen_ids.remove(&oldest);
+            inner.answered_requests.remove(&oldest);
+            inner.requests.retain(|(t, _), _| *t != oldest);
+            inner.outbox.retain(|(t, _), _| *t != oldest);
+            (oldest, sub_id)
+        });
+        Some((summary, evicted))
     }
 
     async fn publish_session_delete(
@@ -2570,6 +2621,63 @@ mod tests {
         drop(release_tx);
     }
 
+    #[tokio::test]
+    async fn a_request_sent_right_after_the_settle_ack_is_admitted() {
+        let (release_tx, release_rx) = tokio::sync::watch::channel(false);
+        let url = spawn_settle_holding_relay(release_rx).await;
+        let (client, mut events) = WalletConnectClient::new(test_client_config(url), None).unwrap();
+        let approval = start_approval(&client).await;
+        let (topic, settle_id) = awaiting_settle_answer(&client).await;
+        let sym_key = client.inner.lock().await.pending_sessions[&topic]
+            .sym_key
+            .clone();
+
+        answer_settle(&client, &topic, &JsonRpcResult::new(settle_id, true)).await;
+        let request = JsonRpcRequest::new(
+            41,
+            "wc_sessionRequest",
+            SessionRequestParams {
+                request: crate::protocol::SessionRequestPayload {
+                    method: METHOD_APP_CONNECT.into(),
+                    params: Value::Null,
+                    expiry_timestamp: None,
+                },
+                chain_id: DASHEVO_TESTNET_CHAIN.into(),
+            },
+        );
+        client
+            .handle_relay_data(RelaySubscriptionData {
+                topic: topic.clone(),
+                message: encrypt_type0(&sym_key, &serde_json::to_vec(&request).unwrap()).unwrap(),
+                published_at: 0,
+                tag: 1108,
+            })
+            .await;
+        assert!(!approval.is_finished());
+        assert!(
+            client
+                .inner
+                .lock()
+                .await
+                .requests
+                .contains_key(&(topic.clone(), 41))
+        );
+
+        release_tx.send(true).unwrap();
+        assert_eq!(approval.await.unwrap().unwrap().topic, topic);
+        let (mut settled, mut requested) = (0, 0);
+        while let Ok(Some(event)) =
+            tokio::time::timeout(Duration::from_millis(100), events.recv()).await
+        {
+            match event {
+                WalletEvent::SessionSettled(s) if s.topic == topic => settled += 1,
+                WalletEvent::SessionRequest(r) if r.id == 41 => requested += 1,
+                _ => {}
+            }
+        }
+        assert_eq!((settled, requested), (1, 1));
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_reservation_is_ordered_against_removal_of_its_request() {
         let topic = "aa".repeat(32);
@@ -3606,16 +3714,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_acknowledgement_before_disabling_never_activates_the_session() {
+    async fn an_acknowledgement_after_disabling_never_activates_the_session() {
         let (_release_tx, release_rx) = tokio::sync::watch::channel(true);
         let url = spawn_settle_holding_relay(release_rx).await;
         let (client, _events) = WalletConnectClient::new(test_client_config(url), None).unwrap();
         let approval = start_approval(&client).await;
         let (topic, settle_id) = awaiting_settle_answer(&client).await;
+        let sym_key = client.inner.lock().await.pending_sessions[&topic]
+            .sym_key
+            .clone();
 
-        answer_settle(&client, &topic, &JsonRpcResult::new(settle_id, true)).await;
         client.set_enabled(false).await;
         client.set_enabled(true).await;
+        let ack = serde_json::to_vec(&JsonRpcResult::new(settle_id, true)).unwrap();
+        client
+            .handle_relay_data(RelaySubscriptionData {
+                topic: topic.clone(),
+                message: encrypt_type0(&sym_key, &ack).unwrap(),
+                published_at: 0,
+                tag: TAG_SESSION_SETTLE_RESP,
+            })
+            .await;
 
         assert!(approval.await.unwrap().is_err());
         let inner = client.inner.lock().await;
