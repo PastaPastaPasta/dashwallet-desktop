@@ -68,11 +68,9 @@ export function UpdatesCard() {
       ) : view.kind === "unavailable" ? (
         <div className="settings-row" data-testid={`settings-updates-unavailable-${view.reason}`}>
           <Hint>{unavailableText(view.reason)}</Hint>
-          {view.reason !== "flatpak" && (
-            <DashButton variant="plainBlue" size="small" data-testid="settings-updates-releases" onClick={() => void model.openReleases()}>
-              {t("settings.updates.releasesPage")}
-            </DashButton>
-          )}
+          <DashButton variant="plainBlue" size="small" data-testid="settings-updates-releases" onClick={() => void model.openReleases()}>
+            {t("settings.updates.releasesPage")}
+          </DashButton>
         </div>
       ) : view.kind !== "loading" ? (
         <>
