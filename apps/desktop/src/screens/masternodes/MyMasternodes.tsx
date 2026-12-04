@@ -68,6 +68,9 @@ interface MyMasternodesProps {
   onTrackClose: () => void;
 }
 
+/** The watch-only notice, which also gives Set up a masternode its reason (MasternodesPage). */
+export const WATCH_ONLY_NOTICE_ID = "mn-watch-only-reason";
+
 /** In progress's open sheet lives here, beside the list's layouts: a list read that switches them
  * (failed to loaded, or back) keeps it open. So do Track and Add key. */
 export function MyMasternodes(props: MyMasternodesProps) {
@@ -156,10 +159,23 @@ function MyMasternodesBody({
       {ops.isPending ? <LoadingState testId="mn-ops-loading" text={MnText.opsLoading} /> : <InProgressGroup ops={work} wallet={wallet} network={network} actions={actions} />}
     </>
   );
-  if (list.isPending) return <LoadingState testId="mn-loading" text={MnText.loading} />;
+  // Shown in every state: it also gives Set up a masternode its reason (MasternodesPage).
+  const watchNotice = wallet.watchOnly && (
+    <Notice tone="info" testId="mn-notice-watch-only" id={WATCH_ONLY_NOTICE_ID}>
+      <strong>{MnText.watchOnly}</strong> {MnText.watchOnlyText}
+    </Notice>
+  );
+  if (list.isPending)
+    return (
+      <>
+        {watchNotice}
+        <LoadingState testId="mn-loading" text={MnText.loading} />
+      </>
+    );
   if (list.isError)
     return (
       <>
+        {watchNotice}
         <Notice
           tone="warning"
           testId="mn-list-failed"
@@ -175,11 +191,6 @@ function MyMasternodesBody({
       </>
     );
   const o = list.data;
-  const watchNotice = wallet.watchOnly && (
-    <Notice tone="info" testId="mn-notice-watch-only">
-      <strong>{MnText.watchOnly}</strong> {MnText.watchOnlyText}
-    </Notice>
-  );
   if (isEmpty(o) && inProgress(work).length === 0 && conflicted(work).length === 0)
     return (
       <>

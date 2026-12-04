@@ -140,9 +140,9 @@ export function MoreMenu({ items, testId }: { items: MenuItem[]; testId: string 
 }
 
 /** An info or warning notice with an optional action at its end. */
-export function Notice({ tone, testId, children, action }: { tone: "info" | "warning"; testId: string; children: ReactNode; action?: ReactNode }) {
+export function Notice({ tone, testId, children, action, id }: { tone: "info" | "warning"; testId: string; children: ReactNode; action?: ReactNode; id?: string }) {
   return (
-    <div className={`mg-notice mg-notice-${tone} ${action ? "mg-notice-row" : ""}`} role={tone === "info" ? undefined : "status"} data-testid={testId}>
+    <div id={id} className={`mg-notice mg-notice-${tone} ${action ? "mg-notice-row" : ""}`} role={tone === "info" ? undefined : "status"} data-testid={testId}>
       <span>{children}</span>
       {action}
     </div>
