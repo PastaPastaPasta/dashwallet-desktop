@@ -45,6 +45,7 @@ use crate::state::{AppState, parse_wallet_id};
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
 
 const STATE_DIR: &str = "walletconnect";
+const LEGACY_STATE_FILE: &str = "state.sealed";
 const SEAL_PURPOSE: &str = "walletconnect.v1";
 const MAX_STATE_BYTES: u64 = 2 * 1024 * 1024;
 const APP_CONNECT_TIMEOUT: Duration = Duration::from_secs(300);
@@ -675,17 +676,30 @@ impl WalletConnectHost {
         self.save_failed.load(Ordering::Acquire)
     }
 
-    /// Deletes the saved sessions of `wallet` once it is removed.
+    /// Deletes the saved sessions of `wallet` once it is removed, and
+    /// disconnects its live ones without waiting for the relay.
     pub(crate) async fn wallet_removed(&self, session: &NetworkSession, wallet: WalletId) {
         let _saving = self.save_lock.lock().await;
         if let Err(e) = remove_state_file(session, &state_file(&wallet)) {
             tracing::warn!(error = %e, "could not delete a removed wallet's WalletConnect sessions");
         }
-        if let Some(live) = self.live.lock().await.as_ref() {
+        let Some(client) = self.live.lock().await.as_ref().map(|live| {
             live.persistence_blocked
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .remove(&wallet);
+            live.client.clone()
+        }) else {
+            return;
+        };
+        let owner = hex::encode(wallet.0);
+        for s in client.sessions().await.unwrap_or_default() {
+            if s.wallet_id.as_deref() == Some(owner.as_str()) {
+                let client = client.clone();
+                tokio::spawn(async move {
+                    let _ = client.disconnect_session(&s.topic).await;
+                });
+            }
         }
     }
 }
@@ -1182,7 +1196,11 @@ struct LoadedState {
 
 /// The sessions in every wallet's saved file its seed opens. A file that
 /// cannot be read or opened stays in place and blocks saves for its wallet.
+/// The unreleased single `state.sealed` file is deleted.
 fn load_sealed_state(session: &NetworkSession) -> Result<LoadedState, AppError> {
+    if let Err(e) = remove_state_file(session, LEGACY_STATE_FILE) {
+        tracing::warn!(error = %e, "could not delete the old WalletConnect state file");
+    }
     let mut loaded = LoadedState {
         state: PersistedState::empty(),
         blocked: HashSet::new(),
@@ -3111,5 +3129,85 @@ mod tests {
             assert_eq!(topics(&load_sealed_state(&session).unwrap().state), [hex::encode([2u8; 32])]);
             host.stop_and_clear().await;
         });
+    }
+
+    #[test]
+    fn removing_a_wallet_disconnects_its_live_sessions_without_waiting_for_the_relay() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        let (a, b) = (new_wallet(&demo), new_wallet(&demo));
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+        let (topic_a, key_a) = (hex::encode([1u8; 32]), [1u8; 32]);
+        let mut both = app_connect_session_state(&topic_a, key_a, &a);
+        both.sessions.push(wallet_session(2, &b));
+        let (url, published, release) = spawn_holding_relay(topic_a.clone(), key_a);
+
+        let (client, _events) = tauri::async_runtime::block_on(async {
+            let (client, events) = WalletConnectClient::new(test_config(url), Some(both)).unwrap();
+            client.connect().await.unwrap();
+            *state.walletconnect.live.lock().await =
+                Some(test_live(client.clone(), Arc::downgrade(&session)));
+            (client, events)
+        });
+
+        let wipe = demo.ok(
+            "authorize",
+            serde_json::json!({
+                "purpose": { "kind": "wipe" },
+                "walletId": a,
+                "credential": { "kind": "unencrypted" },
+            }),
+        );
+        let started = Instant::now();
+        demo.ok(
+            "remove_wallet",
+            serde_json::json!({ "walletId": a, "grantId": wipe["id"] }),
+        );
+        assert!(started.elapsed() < Duration::from_secs(2));
+
+        let params = published.recv_timeout(Duration::from_secs(5)).expect("wc_sessionDelete");
+        assert_eq!(params["topic"], topic_a);
+        assert_eq!(params["tag"], 1112);
+        let plain = dw_walletconnect::decrypt_type0(&key_a, params["message"].as_str().unwrap()).unwrap();
+        let delete: Value = serde_json::from_slice(&plain).unwrap();
+        assert_eq!(delete["method"], "wc_sessionDelete");
+        assert_eq!(delete["params"]["code"], 6000);
+        assert_eq!(
+            tauri::async_runtime::block_on(client.sessions())
+                .unwrap()
+                .into_iter()
+                .map(|s| s.topic)
+                .collect::<Vec<_>>(),
+            [hex::encode([2u8; 32])]
+        );
+        drop(release);
+        tauri::async_runtime::block_on(state.walletconnect.stop_and_clear());
+    }
+
+    #[test]
+    fn the_unreleased_single_state_file_is_deleted_on_load() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        let w = new_wallet(&demo);
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+        let mut saved = PersistedState::empty();
+        saved.sessions = vec![wallet_session(1, &w)];
+        save_sealed_state(&session, &HashSet::new(), &saved).unwrap().durable().unwrap();
+        write_state_file(&session, LEGACY_STATE_FILE, b"old").unwrap().durable().unwrap();
+        let legacy = session.data_dir().join(STATE_DIR).join(LEGACY_STATE_FILE);
+        assert!(legacy.exists());
+
+        let loaded = load_sealed_state(&session).unwrap();
+        assert!(!legacy.exists());
+        assert!(loaded.blocked.is_empty());
+        assert_eq!(topics(&loaded.state), [hex::encode([1u8; 32])]);
     }
 }

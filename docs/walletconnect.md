@@ -56,7 +56,9 @@ unsupported method returns WalletConnect error `5101`.
   wallet, sealed with that wallet's seed through
   `dw_vault::Vault::seal_wallet_data`, at
   `<testnet-data-dir>/walletconnect/state-<wallet id>.sealed`. Removing a
-  wallet deletes its file. Pairings and the relay auth key stay in memory.
+  wallet deletes its file and disconnects its live sessions (the dapp gets
+  `wc_sessionDelete` with code `6000`, sent without holding up the removal).
+  Pairings and the relay auth key stay in memory.
   No unsealed WalletConnect key material is written to disk.
 - If the directory sync after a save fails, the new file is already in place:
   a disconnect still takes effect, and the page reports the save as failed so
