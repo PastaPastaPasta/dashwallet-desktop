@@ -63,9 +63,24 @@ unsupported method returns WalletConnect error `5101`.
 - If the directory sync after a save fails, the new file is already in place:
   a disconnect still takes effect, and the page reports the save as failed so
   "Save again" can sync it.
+- A wallet's file is reported unreadable, with a reset that deletes it,
+  only when the file itself is bad: not an owner-only regular file, of an
+  invalid size, or one its seed cannot open. Any other read failure is
+  retried on the next sync, never offered for reset, and reported as a
+  failed save until it is read.
 - Locking the vault, closing or switching the network, or turning off the
-  experimental setting immediately closes the relay connection and drops all
-  in-memory WalletConnect session keys and pending proposals.
+  experimental setting immediately closes the relay connection, declines
+  every request no approval started, and drops pending proposals and the
+  session keys of every session.
+- One exception outlives that teardown, and closing the approving wallet:
+  a request whose App Connect approval already started, or whose reply was
+  not delivered yet, keeps its session's symmetric key in memory, and the
+  wallet opens a relay connection of its own (with a fresh relay auth key)
+  to send that one reply, after the lock or with the setting off. The key
+  is dropped once the reply is delivered or the request's deadline passes,
+  at most 900 seconds (the WalletConnect request TTL) after the request
+  arrived. An approval that fails after teardown sends the dapp
+  `User rejected` (`5000`) on that path instead of reopening the request.
 - To verify wire-level compatibility offline against Reown's pinned JS SDK
   (`@walletconnect/sign-client@2.26.1`, `@walletconnect/utils`,
   `@walletconnect/relay-auth`, `@walletconnect/core`) — both primitive
