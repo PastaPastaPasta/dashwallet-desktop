@@ -4275,10 +4275,6 @@ input[type="radio"]:disabled {
   gap: var(--dw-space-s);
 }
 
-.tool-owner {
-  color: var(--dw-role-text-tertiary);
-}
-
 .tool-banner {
   margin: 0;
   padding: var(--dw-space-sm) var(--dw-space-m);
