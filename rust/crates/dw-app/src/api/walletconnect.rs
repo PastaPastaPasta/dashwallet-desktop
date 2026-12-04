@@ -480,6 +480,7 @@ impl WalletConnectHost {
     ) -> Result<WalletConnectClient, AppError> {
         let mut guard = self.live.lock().await;
         if state.window_network() != DashNetwork::Testnet
+            || !session.is_open()
             || !matches!(session.network(), DashNetwork::Testnet)
             || !is_flag_enabled(&state.data_root)
             || !is_vault_open(session)
@@ -2093,6 +2094,43 @@ mod tests {
         settings::write(&state.data_root, &ui).unwrap();
         tauri::async_runtime::block_on(host.sync_settings(&state));
         assert_eq!(resumes.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn ensure_client_refuses_a_session_closed_after_its_command_started() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::launched(|launch, _| {
+            launch.network = DashNetwork::Testnet;
+            launch.sync = Some(false);
+            launch.no_platform = true;
+            launch.spv_peers = vec!["127.0.0.1:1".into()];
+            launch.dapi_addresses = vec!["https://127.0.0.1:1".into()];
+        });
+        demo.ok("open_network", serde_json::json!({}));
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
+        let state = demo.handle().state::<AppState>();
+        state.set_window_network(DashNetwork::Testnet);
+        let session = state.session_now().expect("session open");
+        let mut ui = settings::read(&state.data_root);
+        ui.wallet_connect_networks = vec!["testnet".into()];
+        settings::write(&state.data_root, &ui).unwrap();
+        let host = WalletConnectHost::new(
+            Arc::new(Shell::new(None)),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+        );
+        assert!(is_vault_open(&session));
+        assert!(matches!(session.network(), DashNetwork::Testnet));
+
+        assert_eq!(demo.ok("close_network", serde_json::json!({})), true);
+        assert!(is_vault_open(&session));
+        let err = tauri::async_runtime::block_on(host.ensure_client(&state, &session))
+            .err()
+            .expect("closed session");
+        assert_eq!(err.message, "WalletConnect is not available right now.");
+        assert!(tauri::async_runtime::block_on(host.live.lock()).is_none());
     }
 
     #[cfg(unix)]
