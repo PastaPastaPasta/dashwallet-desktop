@@ -222,6 +222,56 @@ pub fn install(appimage: Option<(PathBuf, PathBuf)>) {
     });
 }
 
+/// The variant of the theme the bundle's GTK hook pinned, whose
+/// `GTK_THEME` this process removed ([`hook_theme`]).
+static UNPINNED_DARK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// `Some(dark)` when `gtk_theme` is the bundle's GTK hook's: from the colour
+/// scheme at launch it sets `Adwaita:dark` or `Adwaita:light`, unless the
+/// user names a theme in `APPIMAGE_GTK_THEME`. While `GTK_THEME` is set GTK
+/// ignores `gtk-application-prefer-dark-theme`, so the title bar and menus
+/// kept the launch's scheme: a later switch to dark, and the app's own
+/// theme, reached only the web view.
+pub fn hook_theme(
+    gtk_theme: Option<&std::ffi::OsStr>,
+    user_theme: Option<&std::ffi::OsStr>,
+) -> Option<bool> {
+    if user_theme.is_some() {
+        return None;
+    }
+    match gtk_theme?.to_str()? {
+        "Adwaita:dark" => Some(true),
+        "Adwaita:light" => Some(false),
+        _ => None,
+    }
+}
+
+/// Records that the hook's `GTK_THEME` was removed, with its variant.
+pub fn unpinned_theme(dark: bool) {
+    let _ = UNPINNED_DARK.set(dark);
+}
+
+/// On the main thread, after GTK's start: the hook's Adwaita, set as the
+/// application's choice, which the desktop's theme name does not replace
+/// (the bundle carries no other theme). Its dark variant follows
+/// `gtk-application-prefer-dark-theme`, which Tao sets from the colour
+/// scheme as it changes and the app sets from its own theme. Nothing
+/// when the hook's theme was kept ([`unpinned_theme`]).
+#[cfg(target_os = "linux")]
+pub fn pin_gtk_theme() {
+    use gtk::prelude::GtkSettingsExt;
+    let Some(&dark) = UNPINNED_DARK.get() else {
+        return;
+    };
+    let Some(settings) = gtk::Settings::default() else {
+        return;
+    };
+    settings.set_gtk_theme_name(Some("Adwaita"));
+    if dark {
+        settings.set_gtk_application_prefer_dark_theme(true);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,5 +374,22 @@ mod tests {
         for h in ["dash-qt.desktop", "Dash Wallet.desktop", "Dash"] {
             assert!(!ours(h), "{h}");
         }
+    }
+
+    /// Only the hook's own two values, and not when the user chose a theme
+    /// for the AppImage.
+    #[test]
+    fn only_the_hooks_pinned_theme_is_removed() {
+        let t = |gtk: Option<&str>, user: Option<&str>| {
+            hook_theme(gtk.map(AsRef::as_ref), user.map(AsRef::as_ref))
+        };
+        assert_eq!(t(Some("Adwaita:dark"), None), Some(true));
+        assert_eq!(t(Some("Adwaita:light"), None), Some(false));
+        assert_eq!(t(Some("Adwaita:dark"), Some("Adwaita:dark")), None);
+        assert_eq!(t(Some("Yaru:dark"), Some("Yaru:dark")), None);
+        for other in ["Adwaita", "Adwaita-dark", "Yaru-dark", ""] {
+            assert_eq!(t(Some(other), None), None, "{other}");
+        }
+        assert_eq!(t(None, None), None);
     }
 }
