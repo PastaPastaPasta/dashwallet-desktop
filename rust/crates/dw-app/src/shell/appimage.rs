@@ -280,16 +280,22 @@ mod tests {
     /// entry's `StartupWMClass`) and shows the icon at its absolute path.
     #[test]
     fn the_entry_names_the_window_class_and_icon() {
-        let icon = Path::new("/home/a/.local/share").join(ICON);
-        let e = entry(Path::new("/a/Dash.AppImage"), Some(&icon), &["dash"]).unwrap();
+        let icon = format!("/home/a/.local/share/{ICON}");
+        let e = entry(
+            Path::new("/a/Dash.AppImage"),
+            Some(Path::new(&icon)),
+            &["dash"],
+        )
+        .unwrap();
         assert!(e.contains("\nStartupWMClass=dashpay-desktop\n"));
         assert!(e.contains(
             "\nIcon=/home/a/.local/share/icons/hicolor/256x256/apps/dashpay-desktop-appimage.png\n"
         ));
         let deb = include_str!("../../linux/dashpay-desktop.desktop");
         assert!(deb.contains("\nExec={{exec}} %u\nStartupWMClass={{exec}}\n"));
-        let conf = include_str!("../../tauri.linux.conf.json");
-        assert!(conf.contains(&format!("\"productName\": \"{WM_CLASS}\"")));
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        assert_eq!(conf["mainBinaryName"], WM_CLASS);
 
         let odd = entry(
             Path::new("/a/Dash.AppImage"),
