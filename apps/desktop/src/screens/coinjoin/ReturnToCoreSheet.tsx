@@ -49,7 +49,7 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
   return (
     <>
       <Sheet title={RETURN_COPY.title} width="small" testId="return-to-core-sheet" onClose={() => flow.close()}>
-        <div data-testid="return-to-core-body" data-step={step} data-outcome={outcome?.kind}>
+        <div className="coinjoin-move-body" data-testid="return-to-core-body" data-step={step} data-outcome={outcome?.kind}>
           {step === "plan" && (
             <p className="sheet-text" role="status">
               {RETURN_COPY.planning}
@@ -118,7 +118,7 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
             </div>
           )}
           {outcome && (
-            <div role="status">
+            <div role="status" className="coinjoin-move-outcome">
               <p className="topup-title" id={`${outcomeId}-title`} data-testid="return-to-core-outcome-title">
                 {outcome.title}
               </p>

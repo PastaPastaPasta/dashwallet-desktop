@@ -79,6 +79,7 @@ for (const theme of THEMES) {
     await authorize(page);
     await expect(body(page)).toHaveAttribute("data-outcome", "shielded");
     await expect(page.getByTestId("move-mixed-outcome-title")).toHaveText("Added to Shielded");
+    await expect(page.getByTestId("move-mixed-outcome-text")).toHaveText("Your Shielded balance on Home updates after sync.");
     expect(await seriousAxeViolations(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
