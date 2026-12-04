@@ -107,8 +107,7 @@ export function RecipientField({
   const local = usePayPicker(walletId, browsing || localQuery ? identity : null, browsing ? "" : localText);
   const frequent = useFrequentContacts(walletId, browsing ? identity : null);
   const remote = useNetworkSearch(walletId, identity ?? "", identity && lookup === prefix ? lookup : null);
-  // The placeholder offers names: a typed name can be a saved address's label, with or without an identity.
-  const savedBook = useQuery({ queryKey: ["pay-saved-addresses", walletId], queryFn: () => b.addressBook(walletId, "send"), enabled: search !== "" && !disabled, retry: false });
+  const savedBook = useQuery({ queryKey: ["pay-saved-addresses", walletId], queryFn: () => b.addressBook(walletId, "send"), enabled: search !== "" && !disabled, staleTime: 0, retry: false });
   const saved = search ? savedMatches(savedBook.data ?? [], search.replace(/^@/, "")) : [];
   const listing = browsing || localText === localQuery.replace(/^@/, "") ? pickerListing({ data: local.data, placeholder: local.isPlaceholderData, failed: local.isError }) : null;
   const remoteReady = prefix === null || (lookup === prefix && !remote.isFetching && !remote.isPending);
@@ -171,7 +170,7 @@ export function RecipientField({
     network: prefix !== null,
     networkState: !listing || !remoteReady ? "loading" : remote.isError ? "error" : "done",
     hits: networkHits?.count ?? 0,
-    none: namesFinished && prefix !== null ? "anyone" : null,
+    none: namesFinished && prefix !== null && saved.length === 0 ? "anyone" : null,
   });
   const contactLinkNeedsOwner = parsed.kind === "userLink" && identity === null;
   const invalid = fallbackMatched ? null

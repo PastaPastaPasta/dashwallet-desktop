@@ -127,11 +127,12 @@ for (const scenario of ["dashpay-registered", "funded"]) {
     const field = page.getByRole("combobox", { name: "Pay to" });
     const amount = page.getByTestId("pay-amount");
     const before = await amount.boundingBox();
-    await field.fill("shop");
+    await field.fill("Bob's shop");
     const saved = page.getByRole("group", { name: "Saved addresses" }).getByRole("option");
     await expect(saved).toHaveCount(1);
     await expect(saved).toContainText("Bob's shop");
     await expect(page.locator(".pay-recipient-feedback .field-error")).toHaveCount(0);
+    await expect(page.getByTestId("pay-search-announce")).not.toHaveText("No one found");
     expect(await amount.boundingBox()).toEqual(before);
     expect(await seriousAxeViolations(page)).toEqual([]);
     await saved.click();
