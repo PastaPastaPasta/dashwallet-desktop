@@ -274,6 +274,7 @@ impl From<TxRecord> for TxRow {
             counterparty,
             fiat_then,
             purpose,
+            spend_depth: _,
         } = r;
         TxRow {
             txid,
