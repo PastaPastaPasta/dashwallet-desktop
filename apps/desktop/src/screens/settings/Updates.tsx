@@ -54,10 +54,10 @@ export function UpdatesCard() {
   const problem = model.problem ?? notSaved;
   return (
     <SettingsCard title={t("settings.updates.title")} testId="settings-updates">
-      {view.kind === "unavailable" && view.reason === "noStableFeed" ? (
+      {view.kind === "unavailable" ? (
         <>
           {track}
-          <div className="settings-row" data-testid="settings-updates-unavailable-noStableFeed">
+          <div className="settings-row" data-testid={`settings-updates-unavailable-${view.reason}`}>
             <Hint>{unavailableText(view.reason)}</Hint>
             <DashButton variant="plainBlue" size="small" data-testid="settings-updates-releases" onClick={() => void model.openReleases()}>
               {t("settings.updates.releasesPage")}
@@ -65,13 +65,6 @@ export function UpdatesCard() {
           </div>
           <Problem text={problem} testId="settings-updates-problem" />
         </>
-      ) : view.kind === "unavailable" ? (
-        <div className="settings-row" data-testid={`settings-updates-unavailable-${view.reason}`}>
-          <Hint>{unavailableText(view.reason)}</Hint>
-          <DashButton variant="plainBlue" size="small" data-testid="settings-updates-releases" onClick={() => void model.openReleases()}>
-            {t("settings.updates.releasesPage")}
-          </DashButton>
-        </div>
       ) : view.kind !== "loading" ? (
         <>
           <label className="checkbox-row">
