@@ -120,20 +120,25 @@ test("a late payment link cannot replace a contact selected while it was resolvi
   await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.01");
 });
 
-test("a name that is a saved address's label offers that address instead of calling it invalid", async ({ page }) => {
-  const field = await pay(page);
-  const amount = page.getByTestId("pay-amount");
-  const before = await amount.boundingBox();
-  await field.fill("shop");
-  const offer = page.getByTestId("pay-saved-match");
-  await expect(offer).toHaveCount(1);
-  await expect(offer).toContainText("Bob's shop");
-  await expect(page.locator(".pay-recipient-feedback .field-error")).toHaveCount(0);
-  expect(await amount.boundingBox()).toEqual(before);
-  await offer.click();
-  await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
-  await expect(page.getByTestId("pay-label")).toHaveValue("Bob's shop");
-});
+for (const scenario of ["dashpay-registered", "funded"]) {
+  test(`a name that is a saved address's label is offered with the suggestions, not called invalid (${scenario})`, async ({ page }) => {
+    await page.goto(fixtureUrl(scenario, "light"));
+    await page.getByTestId("sidebar-pay").click();
+    const field = page.getByRole("combobox", { name: "Pay to" });
+    const amount = page.getByTestId("pay-amount");
+    const before = await amount.boundingBox();
+    await field.fill("shop");
+    const saved = page.getByRole("group", { name: "Saved addresses" }).getByRole("option");
+    await expect(saved).toHaveCount(1);
+    await expect(saved).toContainText("Bob's shop");
+    await expect(page.locator(".pay-recipient-feedback .field-error")).toHaveCount(0);
+    expect(await amount.boundingBox()).toEqual(before);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await saved.click();
+    await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
+    await expect(page.getByTestId("pay-label")).toHaveValue("Bob's shop");
+  });
+}
 
 test("an invalid address reports the existing inline error without moving the form", async ({ page }) => {
   const field = await pay(page);

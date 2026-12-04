@@ -5,7 +5,7 @@ import { useBackend } from "../../api/queries";
 import { navigate } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
-import { NETWORK_DEBOUNCE_MS, networkPrefix, relationTitle, SEARCH_DEBOUNCE_MS } from "../../contacts/model";
+import { initials, NETWORK_DEBOUNCE_MS, networkPrefix, relationTitle, SEARCH_DEBOUNCE_MS } from "../../contacts/model";
 import { useNetworkSearch, useScreenScanMode } from "../../contacts/queries";
 import { shortAddress } from "../../format/tx";
 import { useT } from "../../i18n";
@@ -109,14 +109,14 @@ export function RecipientField({
   const remote = useNetworkSearch(walletId, identity ?? "", identity && lookup === prefix ? lookup : null);
   // The placeholder offers names: a typed name can be a saved address's label, with or without an identity.
   const savedBook = useQuery({ queryKey: ["pay-saved-addresses", walletId], queryFn: () => b.addressBook(walletId, "send"), enabled: search !== "" && !disabled, retry: false });
-  const saved = search && localText === search.replace(/^@/, "") ? savedMatches(savedBook.data ?? [], search) : [];
+  const saved = search ? savedMatches(savedBook.data ?? [], search.replace(/^@/, "")) : [];
   const listing = browsing || localText === localQuery.replace(/^@/, "") ? pickerListing({ data: local.data, placeholder: local.isPlaceholderData, failed: local.isError }) : null;
   const remoteReady = prefix === null || (lookup === prefix && !remote.isFetching && !remote.isPending);
   const hits = remoteReady && !remote.isError && !browsing && search !== "" ? remote.data : undefined;
   const networkHits = listing ? pickerHits(hits, listing) : null;
   const options = listing ? recipientSuggestions(listing, hits) : [];
   const fallbackMatched = addressFallback && options.length > 0;
-  const open = !disabled && (browsing || (!selectedUser && !address && popup === "search" && identity !== null && (search !== "" || fallbackMatched)));
+  const open = !disabled && (browsing || (!selectedUser && !address && popup === "search" && ((identity !== null && (search !== "" || fallbackMatched)) || saved.length > 0)));
 
   const recent = open && browsing ? (frequent.data ?? []) : [];
   const optionRows = [
@@ -130,6 +130,14 @@ export function RecipientField({
       const payee = payeeOf({ contact: hit.identity, alias: null, displayName: hit.displayName, username: hit.username });
       return { key: hit.identity, payee, unverified: hit.unverified, reason: hit.relation === "stranger" ? null : relationTitle(hit.relation), group: "network", pick: () => onFound(hit) };
     }),
+    ...(browsing ? [] : saved).map((e) => ({
+      key: `saved-${e.address}`,
+      payee: { contact: "", letters: initials(e.label), name: e.label, sub: shortAddress(e.address) },
+      unverified: false,
+      reason: null,
+      group: "saved",
+      pick: () => onSaved(e.address, e.label),
+    })),
   ];
 
   useEffect(() => {
@@ -170,7 +178,7 @@ export function RecipientField({
     : resolved?.kind === "invalid" ? resolved.error
     : check && check === checked && resolution.isError ? errorMessage(resolution.error)
     : contactLinkNeedsOwner ? t("pay.error.noIdentity")
-    : namesFinished && saved.length === 0 ? t("pay.error.invalidAddress")
+    : namesFinished && saved.length === 0 && !savedBook.isPending ? t("pay.error.invalidAddress")
     : null;
   useEffect(() => onValidation(text, invalid), [text, invalid, onValidation]);
   const error = addressError ?? invalid;
@@ -214,6 +222,7 @@ export function RecipientField({
     contacts: t("pay.contact.groups.contacts"),
     requests: t("pay.contact.groups.requests"),
     network: t("pay.recipient.network"),
+    saved: t("pay.recipient.saved"),
   };
 
   return (
@@ -320,12 +329,12 @@ export function RecipientField({
                         id={`${id}-option-${row.key}`}
                         role="option"
                         aria-selected={activeRow?.key === row.key}
-                        data-testid={group === "recent" ? "pay-frequent-chip" : group === "network" ? "network-row" : "pay-picker-row"}
-                        data-contact={row.payee.contact}
+                        data-testid={group === "recent" ? "pay-frequent-chip" : group === "network" ? "network-row" : group === "saved" ? "pay-saved-row" : "pay-picker-row"}
+                        data-contact={row.payee.contact || undefined}
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => select(row)}
                       >
-                        <Avatar letters={row.payee.letters} identity={row.payee.contact} />
+                        <Avatar letters={row.payee.letters} identity={row.payee.contact || null} />
                         <span>
                           <span className={group === "recent" ? "pay-frequent-name" : "contact-row-name"}>{row.payee.name}</span>
                           {row.payee.sub && <span className="contact-row-username"> {row.payee.sub}</span>}
@@ -380,16 +389,7 @@ export function RecipientField({
       </div>
       <VisuallyHidden><span role="status" data-testid="pay-search-announce">{announce}</span></VisuallyHidden>
       <div id={`${id}-feedback`} className="pay-recipient-feedback" aria-live="polite" data-testid="pay-scan">
-        {error ? <span className="field-error">{error}</span> : saved.length > 0 ? (
-          <span className="pay-saved-matches" data-testid="pay-saved-matches">
-            {t("pay.recipient.saved")}
-            {saved.map((e) => (
-              <DashButton key={e.address} variant="plainBlue" size="small" data-testid="pay-saved-match" disabled={disabled} onClick={() => { close(); onSaved(e.address, e.label); }}>
-                {t("pay.recipient.savedEntry", { label: e.label, address: shortAddress(e.address) })}
-              </DashButton>
-            ))}
-          </span>
-        ) : shieldedHint ? <span className="field-hint">{t("pay.address.shieldedRoute")}</span> : (
+        {error ? <span className="field-error">{error}</span> : shieldedHint ? <span className="field-hint">{t("pay.address.shieldedRoute")}</span> : (
           scan.kind === "reading" || scan.kind === "capturing" ? (
             <span className="pay-scan-hint" data-testid="pay-scan-status">{t(scan.kind === "reading" ? "pay.scan.reading" : "pay.scan.capturing")}</span>
           ) : scan.kind === "failed" ? (
