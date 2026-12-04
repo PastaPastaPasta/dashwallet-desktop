@@ -2804,6 +2804,47 @@ mod tests {
         });
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_write_left_unsynced_before_a_lock_is_written_again_after_it() {
+        let (_demo, session, w) = wc_demo(1);
+        let a = &w[0];
+        seed_file(&session, a, &[1, 2]);
+        tauri::async_runtime::block_on(async {
+            let (host, client) = live_host(&session).await;
+            sync(&host, &session, &client).await;
+            store::FAIL_DIR_SYNC.set(true);
+            let disconnected = host.disconnect(&session, &client, &topic(1)).await;
+            store::FAIL_DIR_SYNC.set(false);
+            disconnected.unwrap();
+            assert!(host.save_failed());
+
+            host.stop_and_clear().await;
+            let (unlocked, _) =
+                WalletConnectClient::new(test_config("ws://127.0.0.1:1".into()), None).unwrap();
+            *host.live.lock().await = Some(test_live(unlocked.clone(), Arc::downgrade(&session)));
+            assert_eq!(
+                status(&host, &session, a).await,
+                Some(store::Status::Unflushed)
+            );
+            assert!(host.save_failed());
+
+            store::FAIL_DIR_SYNC.set(true);
+            sync(&host, &session, &unlocked).await;
+            store::FAIL_DIR_SYNC.set(false);
+            assert_eq!(
+                status(&host, &session, a).await,
+                Some(store::Status::Unflushed)
+            );
+            assert!(host.save_failed());
+
+            sync(&host, &session, &unlocked).await;
+            assert!(!host.save_failed());
+            assert_eq!(live_topics(&unlocked).await, [topic(2)]);
+            assert_eq!(saved(&session, a), Some(vec![topic(2)]));
+        });
+    }
+
     #[test]
     fn closing_the_approving_wallet_keeps_its_file_in_step_with_its_dapps() {
         let (demo, session, w) = wc_demo(2);

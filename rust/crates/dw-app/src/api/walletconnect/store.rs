@@ -38,6 +38,10 @@ pub(super) enum Status {
     /// A file this client has not read: the wallet is closed or not yet
     /// loaded. Never written or deleted by a save.
     Unread,
+    /// Like `Unread`, for a file whose last write, by an earlier client, was
+    /// not durable. The next sync writes what it holds again, and the save
+    /// is reported failed until that write is durable.
+    Unflushed,
     /// An open wallet whose file could not be read for a reason other than
     /// the file itself. Like `Unread`, but its sessions cannot be saved
     /// until the next sync reads it.
@@ -104,8 +108,10 @@ impl SessionStore {
         {
             inv.client = Some(client.clone());
             for status in inv.wallets.values_mut() {
-                if matches!(status, Status::Loaded { .. }) {
-                    *status = Status::Unread;
+                match status {
+                    Status::Loaded { saved: Some(_) } => *status = Status::Unread,
+                    Status::Loaded { saved: None } => *status = Status::Unflushed,
+                    _ => {}
                 }
             }
         }
@@ -140,7 +146,10 @@ impl Drop for Locked<'_> {
         let failed = (wallets.clone()).any(|s| {
             matches!(
                 s,
-                Status::Retired | Status::Unavailable | Status::Loaded { saved: None }
+                Status::Retired
+                    | Status::Unavailable
+                    | Status::Unflushed
+                    | Status::Loaded { saved: None }
             )
         });
         let blocked = wallets.clone().any(|s| *s == Status::Blocked);
@@ -215,6 +224,21 @@ impl Locked<'_> {
             .wallet_load_states()
             .map_err(|e| AppError::invalid_argument(format!("could not list the wallets: {e}")))?;
         let mut synced = Synced::default();
+        for wallet in self.ids(|s| *s == Status::Unflushed) {
+            let status = match read_wallet(self.session, &wallet) {
+                Ok(saved) => {
+                    let saved = saved.unwrap_or_else(PersistedState::empty);
+                    match write_wallet(self.session, &wallet, &saved) {
+                        Ok(Replaced::Durable) => Status::Unread,
+                        _ => continue,
+                    }
+                }
+                Err(Unreadable::Unavailable) => continue,
+                Err(Unreadable::Corrupt) => Status::Blocked,
+            };
+            synced.changed = true;
+            self.wallets().insert(wallet, status);
+        }
         for wallet in states.iter().filter(|w| w.loaded).map(|w| w.wallet_id) {
             let status = self.inv().wallets.get(&wallet).cloned();
             if !matches!(status, None | Some(Status::Unread | Status::Unavailable)) {
