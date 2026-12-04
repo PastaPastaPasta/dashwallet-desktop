@@ -3361,6 +3361,10 @@ input[type="radio"]:disabled {
   color: var(--dw-role-text-on-hero);
 }
 
+.lock-screen .sheet {
+  color: var(--dw-role-text-primary);
+}
+
 .lock-column {
   display: flex;
   flex-direction: column;
