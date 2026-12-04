@@ -4033,8 +4033,8 @@ fn bytes_whose_bundle_differs_are_refused() {
 
 /// #1716: the hook marks a spend started before anything else and removes
 /// the mark once its artifact is written, before `Ok`. A refusal before the
-/// artifact removes the mark and the staged details again. A re-send waits
-/// while a mark stands.
+/// artifact removes the mark and the staged details again. A mark a stop
+/// left after the artifact is removed before a re-send is admitted.
 #[test]
 fn the_start_mark_stands_only_until_the_artifact_is_written() {
     let h = Hooked::new();
@@ -4095,8 +4095,6 @@ fn the_start_mark_stands_only_until_the_artifact_is_written() {
             .unwrap();
     };
     set(Some("1"));
-    let refused = h.admit(SHIELDED_ACCOUNT, 1, payload.st_hash).unwrap_err();
-    assert!(refused.contains("start mark"), "{refused}");
-    set(None);
     assert_eq!(h.admit(SHIELDED_ACCOUNT, 1, payload.st_hash), Ok(()));
+    assert_eq!(h.setting(mark), None, "gone before the re-send");
 }

@@ -18,9 +18,11 @@
 //! 0.1 build saved before any hook existed has none, nor has any record
 //! once the journal is lost and recreated. So the hook marks each spend
 //! started in app.sqlite before it reads anything else ([`mark_started`]),
-//! and removes the mark durably only after the artifact is written and
-//! before it lets the spend go; `admit` refuses a re-send while the mark
-//! stands. A standing mark proves the hook never let the spend go.
+//! and removes the mark durably right after the artifact is written, before
+//! anything records the spend as leaving and before it lets the spend go;
+//! `admit` removes a mark a stop left the same way before it lets a re-send
+//! go. A standing mark with no artifact proves the hook never let the spend
+//! go.
 //!
 //! [`release`] frees the notes of such a spend, after a pass, only when all
 //! of these hold: its start mark stands; the journal holds no artifact of its

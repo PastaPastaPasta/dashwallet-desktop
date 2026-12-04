@@ -3618,13 +3618,6 @@ impl ShieldedDispatch for EngineDispatch {
         let artifact = (session.leases.shielded_artifact(wallet, activity_id).await)
             .map_err(|e| refused(format!("the artifact could not be read: {e}")))?
             .ok_or_else(|| refused("the spend has no artifact"))?;
-        // Never let go of by `dispatch` while its start mark stands.
-        let started = super::shielded_unsent::started(&session, wallet, vec![st_hash]).await;
-        if started.is_none_or(|s| !s.is_empty()) {
-            return Err(refused(
-                "the spend's start mark stands or could not be read",
-            ));
-        }
         let accepted = artifact.origin == ArtifactOrigin::Dispatched
             && artifact.st_hash == Some(st_hash)
             && artifact.disposition.is_none()
@@ -3676,7 +3669,12 @@ impl ShieldedDispatch for EngineDispatch {
                 ));
             }
         }
-        Ok(())
+        // A start mark a stop left after the artifact goes before the
+        // re-send, as `dispatch` removes it before the first: while one
+        // stands, the spend was never let go of (#1716).
+        (super::shielded_unsent::clear_started(&session, wallet, st_hash))
+            .await
+            .map_err(|e| refused(format!("the spend's start mark was not removed: {e}")))
     }
 }
 
@@ -3871,6 +3869,17 @@ impl EngineDispatch {
             Ok(false) => return Err(refused("the activity already has an artifact")),
             Err(e) => return Err(refused(format!("the artifact was not written: {e}"))),
         }
+        // The start mark goes once the artifact stands, before anything
+        // records the spend as leaving: while it stands, the spend was never
+        // let go of ([`super::shielded_unsent`]).
+        if let Err(e) =
+            super::shielded_unsent::clear_started(&session, wallet, payload.st_hash).await
+        {
+            self.refuse_written(&session, wallet, payload.st_hash).await;
+            return Err(refused(format!(
+                "the spend's start mark was not removed: {e}"
+            )));
+        }
         let accepted = async {
             // A contact payout's dispatch is recorded beside its row before the
             // library may send it (C-funding P6); refused unsent if not.
@@ -3911,14 +3920,6 @@ impl EngineDispatch {
             Ok(())
         }
         .await;
-        // The start mark goes before the spend may leave: while it stands,
-        // the spend was never let go of ([`super::shielded_unsent`]).
-        let accepted = match accepted {
-            Ok(()) => (super::shielded_unsent::clear_started(&session, wallet, payload.st_hash))
-                .await
-                .map_err(|e| refused(format!("the spend's start mark was not removed: {e}"))),
-            other => other,
-        };
         if accepted.is_err() {
             self.refuse_written(&session, wallet, payload.st_hash).await;
         }
