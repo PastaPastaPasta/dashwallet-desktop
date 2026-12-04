@@ -1,0 +1,33 @@
+dw-app: startup before-run 3550
+dw-app: startup args 27
+dw-app: startup data-root 89
+dw-app: startup portal 252
+dw-app: startup built 3144
+dw-app: startup instance 3145
+libEGL warning: failed to get driver name for fd -1
+
+libEGL warning: MESA-LOADER: failed to retrieve device information
+
+libEGL warning: failed to get driver name for fd -1
+
+MESA: error: ZINK: failed to choose pdev
+libEGL warning: egl: failed to create dri2 screen
+dw-app: startup setup 53481
+dw-app: startup window-ready 53481
+dw-app: engine-build 338
+dw-app: startup engine-ready 53820
+libEGL warning: egl: failed to create dri2 screen
+libEGL warning: DRI2: failed to create screen
+libEGL warning: egl: failed to create dri2 screen
+libEGL warning: DRI2: failed to create screen
+dw-app: startup page-load-started 55129
+dw-app: startup page-load-finished 55502
+dw-app: startup shell 62848
+dw-app: web view stopped (Crashed); reloading
+libEGL warning: egl: failed to create dri2 screen
+libEGL warning: DRI2: failed to create screen
+libEGL warning: egl: failed to create dri2 screen
+libEGL warning: DRI2: failed to create screen
+dw-app: startup page-load-started 71617
+dw-app: startup page-load-finished 71672
+dw-app: startup shell 72263

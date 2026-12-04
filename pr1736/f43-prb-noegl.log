@@ -1,0 +1,16 @@
+dw-app: startup before-run 510
+dw-app: startup args 9
+dw-app: startup data-root 37
+dw-app: startup portal 84
+dw-app: startup built 308
+dw-app: startup instance 308
+dw-app: startup setup 578
+dw-app: startup window-ready 581
+dw-app: engine-build 109
+dw-app: startup engine-ready 691
+
+(dashpay-desktop:4073): Gtk-CRITICAL **: 07:44:30.461: gtk_widget_get_scale_factor: assertion 'GTK_IS_WIDGET (widget)' failed
+
+(dashpay-desktop:4073): Gtk-CRITICAL **: 07:44:30.462: gtk_widget_get_scale_factor: assertion 'GTK_IS_WIDGET (widget)' failed
+Could not create default EGL display: EGL_BAD_PARAMETER. Aborting...
+dw-app: web view stopped (Crashed) before drawing or again, without GPU compositing; quitting

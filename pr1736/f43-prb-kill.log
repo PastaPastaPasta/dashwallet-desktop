@@ -1,0 +1,38 @@
+dw-app: startup before-run 610
+dw-app: startup args 16
+dw-app: startup data-root 88
+dw-app: startup portal 179
+dw-app: startup built 531
+dw-app: startup instance 531
+Fontconfig warning: using without calling FcInit()
+libEGL warning: failed to get driver name for fd -1
+
+libEGL warning: MESA-LOADER: failed to retrieve device information
+
+libEGL warning: failed to get driver name for fd -1
+
+MESA: error: ZINK: failed to choose pdev
+libEGL warning: egl: failed to create dri2 screen
+dw-app: startup setup 1950
+dw-app: startup window-ready 1955
+dw-app: engine-build 160
+dw-app: startup engine-ready 2118
+
+(dashpay-desktop:2604): Gtk-CRITICAL **: 07:43:16.317: gtk_widget_get_scale_factor: assertion 'GTK_IS_WIDGET (widget)' failed
+
+(dashpay-desktop:2604): Gtk-CRITICAL **: 07:43:16.317: gtk_widget_get_scale_factor: assertion 'GTK_IS_WIDGET (widget)' failed
+libEGL warning: egl: failed to create dri2 screen
+libEGL warning: DRI2: failed to create screen
+libEGL warning: egl: failed to create dri2 screen
+libEGL warning: DRI2: failed to create screen
+dw-app: startup page-load-started 3066
+dw-app: startup page-load-finished 3619
+dw-app: startup shell 4681
+dw-app: web view stopped (Crashed); reloading
+libEGL warning: egl: failed to create dri2 screen
+libEGL warning: DRI2: failed to create screen
+libEGL warning: egl: failed to create dri2 screen
+libEGL warning: DRI2: failed to create screen
+dw-app: startup page-load-started 12954
+dw-app: startup page-load-finished 13020
+dw-app: startup shell 13344

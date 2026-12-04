@@ -1,0 +1,12 @@
+dw-app: startup before-run 530
+dw-app: startup args 8
+dw-app: startup data-root 32
+dw-app: startup portal 88
+dw-app: startup built 235
+dw-app: startup instance 235
+dw-app: startup setup 446
+dw-app: startup window-ready 449
+dw-app: engine-build 92
+dw-app: startup engine-ready 541
+Could not create default EGL display: EGL_BAD_PARAMETER. Aborting...
+dw-app: web view stopped (Crashed) before drawing or again, without GPU compositing; quitting

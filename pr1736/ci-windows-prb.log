@@ -1,0 +1,11 @@
+dw-app: startup args 0
+dw-app: startup data-root 7
+dw-app: startup built 13
+dw-app: startup instance 15
+dw-app: startup setup 6773
+dw-app: startup window-ready 6790
+dw-app: engine-build 5
+dw-app: startup engine-ready 6807
+dw-app: startup page-load-started 6862
+dw-app: startup page-load-finished 7002
+dw-app: startup shell 7104
