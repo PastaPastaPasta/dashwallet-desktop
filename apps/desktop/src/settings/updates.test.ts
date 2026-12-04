@@ -65,12 +65,13 @@ describe("unavailable", () => {
     expect(feedReads()).toBe(0);
   });
 
-  it("a Flatpak points at Flatpak and reads no feed", async () => {
+  it("a Flatpak bundle points at the releases page and reads no feed", async () => {
     install("flatpak", "0.3.0");
     const model = new UpdatesModel(b);
     await model.load();
     expect(model.view).toEqual({ kind: "unavailable", reason: "flatpak" });
-    expect(unavailableText("flatpak")).toMatch(/Flatpak/);
+    expect(unavailableText("flatpak")).toMatch(/does not update itself.*releases page/);
+    expect(unavailableText("flatpak")).not.toMatch(/flatpak update/);
     expect(await automaticCheck(model, ON)).toBeNull();
     expect(feedReads()).toBe(0);
   });

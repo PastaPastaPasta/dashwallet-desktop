@@ -23,16 +23,19 @@ export function useNowSecs(): number {
  * the tail of the click that opened it. */
 const REPEAT_CLICK_MS = 1000;
 
-/** A wizard's Continue: the second click of a double click lands on the next step's Continue, so
- * a repeat click soon after the step appeared is dropped. Single clicks and Enter (`detail` 0)
- * always count, and so does a repeat click on a step that was already showing. */
+/** A wizard's Continue, Back or Cancel: the second click of a double click lands on the button now
+ * under the pointer on the step it opened, so a repeat click soon after the step appeared is
+ * dropped (prevented, and `true` returned for a button that acts in its handler). Single clicks and
+ * Enter (`detail` 0) always count, and so does a repeat click on a step that was already showing. */
 export function useOneStepPerClick(step: string) {
   const shownAt = useRef(0);
   useEffect(() => {
     shownAt.current = performance.now();
   }, [step]);
-  return (e: { detail: number; preventDefault: () => void }) => {
-    if (e.detail > 1 && performance.now() - shownAt.current < REPEAT_CLICK_MS) e.preventDefault();
+  return (e: { detail: number; preventDefault: () => void }): boolean => {
+    const dropped = e.detail > 1 && performance.now() - shownAt.current < REPEAT_CLICK_MS;
+    if (dropped) e.preventDefault();
+    return dropped;
   };
 }
 
