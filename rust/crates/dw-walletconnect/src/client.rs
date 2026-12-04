@@ -55,6 +55,9 @@ enum Reply {
 struct PendingReply {
     expires_at: u64,
     reply: Reply,
+    /// The encrypted envelope a send already tried, resent byte for byte so
+    /// the relay drops it as a duplicate if the first attempt did arrive.
+    envelope: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -515,7 +518,7 @@ impl WalletConnectClient {
     /// request and session are still live; drops the rest.
     async fn flush_outbox(&self) {
         loop {
-            let (relay, topic, id, sym_key, pending) = {
+            let (relay, topic, id, pending) = {
                 let mut inner = self.inner.lock().await;
                 let Some(relay) = inner.relay.clone() else {
                     return;
@@ -534,17 +537,24 @@ impl WalletConnectClient {
                     inner.outbox.remove(&(topic, id));
                     continue;
                 };
-                let Some(pending) = inner.outbox.remove(&(topic.clone(), id)) else {
+                let Some(mut pending) = inner.outbox.remove(&(topic.clone(), id)) else {
                     continue;
                 };
+                if pending.envelope.is_none() {
+                    match Self::encode_reply(&sym_key, id, &pending.reply) {
+                        Ok(envelope) => pending.envelope = Some(envelope),
+                        Err(_) => continue,
+                    }
+                }
                 inner.replies_in_flight += 1;
-                (relay, topic, id, sym_key, pending)
+                (relay, topic, id, pending)
             };
-            let sent = Self::send_reply(&relay, &topic, &sym_key, id, &pending.reply).await;
+            let envelope = pending.envelope.as_deref().unwrap_or_default();
+            let sent = Self::publish_reply(&relay, &topic, envelope).await;
             let mut inner = self.inner.lock().await;
             inner.replies_in_flight = inner.replies_in_flight.saturating_sub(1);
             if let Err(err) = sent
-                && Self::never_left(&err)
+                && Self::may_resend(&err)
             {
                 if inner.config.enabled && inner.sessions.contains_key(&topic) {
                     inner.outbox.insert((topic, id), pending);
@@ -554,37 +564,37 @@ impl WalletConnectClient {
         }
     }
 
-    async fn send_reply(
-        relay: &RelayClient,
-        topic: &str,
+    fn encode_reply(
         sym_key: &Zeroizing<[u8; 32]>,
         id: u64,
         reply: &Reply,
-    ) -> Result<(), Error> {
-        match reply {
-            Reply::Ok(result) => {
-                let resp = JsonRpcResult::new(id, result.clone());
-                let plain =
-                    serde_json::to_vec(&resp).map_err(|e| Error::Protocol(e.to_string()))?;
-                let env = encrypt_type0(sym_key, &plain)?;
-                relay
-                    .publish(topic, &env, TTL_REQUEST, TAG_SESSION_REQUEST_RESP, false)
-                    .await
-            }
+    ) -> Result<String, Error> {
+        let plain = match reply {
+            Reply::Ok(result) => serde_json::to_vec(&JsonRpcResult::new(id, result.clone())),
             Reply::Err { code, message } => {
-                Self::publish_error(
-                    relay,
-                    topic,
-                    sym_key,
-                    id,
-                    *code,
-                    message,
-                    TAG_SESSION_REQUEST_RESP,
-                    TTL_REQUEST,
-                )
-                .await
+                serde_json::to_vec(&JsonRpcFailure::new(id, *code, message))
             }
         }
+        .map_err(|e| Error::Protocol(e.to_string()))?;
+        encrypt_type0(sym_key, &plain)
+    }
+
+    async fn publish_reply(relay: &RelayClient, topic: &str, envelope: &str) -> Result<(), Error> {
+        relay
+            .publish(
+                topic,
+                envelope,
+                TTL_REQUEST,
+                TAG_SESSION_REQUEST_RESP,
+                false,
+            )
+            .await
+    }
+
+    /// Whether a reply that failed with `err` may be sent again: it never
+    /// left, or it left without an acknowledgement (resent as the same bytes).
+    fn may_resend(err: &Error) -> bool {
+        Self::never_left(err) || crate::relay::is_unacknowledged(err)
     }
 
     fn never_left(err: &Error) -> bool {
@@ -1108,7 +1118,7 @@ impl WalletConnectClient {
         reply: Reply,
         require_ready: bool,
     ) -> Result<(), Error> {
-        let (sym_key, relay, expires_at) = {
+        let (envelope, relay, expires_at) = {
             let mut inner = self.inner.lock().await;
             if require_ready {
                 inner.ensure_ready()?;
@@ -1127,24 +1137,28 @@ impl WalletConnectClient {
             if matches!(reply, Reply::Ok(_)) && (req.expires_at <= now || session.expiry <= now) {
                 return Ok(());
             }
-            let sym_key = session.sym_key.clone();
+            let envelope = Self::encode_reply(&session.sym_key, request_id, &reply)?;
             inner.replies_in_flight += 1;
-            (sym_key, inner.relay.clone(), req.expires_at)
+            (envelope, inner.relay.clone(), req.expires_at)
         };
         let sent = match &relay {
-            Some(relay) => Self::send_reply(relay, topic, &sym_key, request_id, &reply).await,
+            Some(relay) => Self::publish_reply(relay, topic, &envelope).await,
             None => Err(Error::Relay(NOT_CONNECTED.into())),
         };
         let queued = {
             let mut inner = self.inner.lock().await;
             inner.replies_in_flight = inner.replies_in_flight.saturating_sub(1);
-            let live = matches!(&sent, Err(err) if Self::never_left(err))
+            let live = matches!(&sent, Err(err) if Self::may_resend(err))
                 && inner.config.enabled
                 && inner.sessions.contains_key(topic);
             if live {
                 inner.outbox.insert(
                     (topic.to_owned(), request_id),
-                    PendingReply { expires_at, reply },
+                    PendingReply {
+                        expires_at,
+                        reply,
+                        envelope: Some(envelope),
+                    },
                 );
             }
             live
@@ -2819,6 +2833,7 @@ mod tests {
                 PendingReply {
                     expires_at: now + 300,
                     reply: Reply::Ok(serde_json::json!({"status": "ok"})),
+                    envelope: None,
                 },
             );
             inner.outbox.insert(
@@ -2826,6 +2841,7 @@ mod tests {
                 PendingReply {
                     expires_at: now + 2,
                     reply: Reply::Ok(serde_json::json!({"status": "ok"})),
+                    envelope: None,
                 },
             );
         }
@@ -2855,6 +2871,113 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_reply_cut_off_before_its_ack_is_resent_as_the_same_envelope() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let published = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let published_server = Arc::clone(&published);
+        tokio::spawn(async move {
+            let mut connection = 0;
+            while let Ok((stream, _)) = listener.accept().await {
+                connection += 1;
+                let cut_off = connection == 1;
+                let published = Arc::clone(&published_server);
+                tokio::spawn(async move {
+                    let Ok(ws) = accept_async(stream).await else {
+                        return;
+                    };
+                    let (mut sink, mut rx) = ws.split();
+                    while let Some(Ok(Message::Text(text))) = rx.next().await {
+                        let Ok(JsonRpcMessage::Request { id, method, params }) =
+                            JsonRpcMessage::parse(text.as_bytes())
+                        else {
+                            continue;
+                        };
+                        let is_reply =
+                            method == "irn_publish" && params["tag"] == TAG_SESSION_REQUEST_RESP;
+                        if is_reply {
+                            published.lock().unwrap().push(params);
+                            if cut_off {
+                                return;
+                            }
+                        }
+                        let result = if method == "irn_subscribe" {
+                            serde_json::json!("sub-1")
+                        } else {
+                            serde_json::json!(true)
+                        };
+                        let reply =
+                            serde_json::json!({ "id": id, "jsonrpc": "2.0", "result": result });
+                        if sink
+                            .send(Message::Text(reply.to_string().into()))
+                            .await
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+
+        let topic = "aa".repeat(32);
+        let now = unix_seconds();
+        let state = one_session_state(&topic, &Zeroizing::new([1u8; 32]), now + 3600);
+        let (client, _events) =
+            WalletConnectClient::new(test_client_config(url), Some(state)).unwrap();
+        client.connect().await.unwrap();
+        client
+            .inner
+            .lock()
+            .await
+            .requests
+            .insert((topic.clone(), 5), pending_request(&topic, 5, now + 300));
+
+        assert!(
+            client
+                .respond_request_ok(&topic, 5, serde_json::json!({"status": "ok"}))
+                .await
+                .is_err()
+        );
+        assert!(
+            client
+                .inner
+                .lock()
+                .await
+                .outbox
+                .contains_key(&(topic.clone(), 5))
+        );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while client.inner.lock().await.relay.is_some() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        client.connect().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while published.lock().unwrap().len() < 2 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the reply is sent again after reconnecting");
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !client.inner.lock().await.outbox.is_empty() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+
+        let published = published.lock().unwrap().clone();
+        assert_eq!(published.len(), 2);
+        assert_eq!(published[0]["message"], published[1]["message"]);
+        assert_eq!(client.inner.lock().await.replies_in_flight, 0);
+        client.disconnect_relay().await;
+    }
+
+    #[tokio::test]
     async fn queued_replies_hold_request_slots_so_every_admitted_request_can_queue() {
         let topic = "aa".repeat(32);
         let sym_key = Zeroizing::new([1u8; 32]);
@@ -2872,6 +2995,7 @@ mod tests {
                     PendingReply {
                         expires_at: now + 300,
                         reply: Reply::Ok(Value::Null),
+                        envelope: None,
                     },
                 );
             }

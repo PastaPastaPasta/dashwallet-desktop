@@ -22,6 +22,9 @@ const RPC_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const OUTBOUND_QUEUE_FULL: &str = "relay outbound queue full";
 const WRITER_CLOSED: &str = "relay writer closed";
+const CONNECTION_CLOSED: &str = "relay connection closed";
+const CLOSED_BEFORE_REPLY: &str = "relay closed before reply";
+const RPC_TIMED_OUT: &str = "relay request timed out";
 const MAX_WS_MESSAGE_BYTES: usize = 64 * 1024;
 const RELAY_EVENT_QUEUE_CAP: usize = 256;
 const RELAY_PRIORITY_EVENT_QUEUE_CAP: usize = 64;
@@ -101,7 +104,9 @@ struct UnsubscribeParams<'a> {
     id: &'a str,
 }
 
-type PendingMap = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, Error>>>>>;
+/// Waiters for relay replies; `None` once the reader has stopped, so no new
+/// request waits for a reply that cannot come.
+type PendingMap = Arc<Mutex<Option<HashMap<u64, oneshot::Sender<Result<Value, Error>>>>>>;
 
 /// Active connection to a WalletConnect v2 `irn` relay.
 #[derive(Clone)]
@@ -159,7 +164,7 @@ impl RelayClient {
         let (priority_tx, priority_rx) =
             mpsc::channel::<RelaySubscriptionData>(RELAY_PRIORITY_EVENT_QUEUE_CAP);
         let (events_tx, events_rx) = mpsc::channel::<RelaySubscriptionData>(RELAY_EVENT_QUEUE_CAP);
-        let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
+        let pending: PendingMap = Arc::new(Mutex::new(Some(HashMap::new())));
 
         let writer_handle = tokio::spawn(async move {
             while let Some(msg) = out_rx.recv().await {
@@ -201,12 +206,22 @@ impl RelayClient {
                         }
                         match JsonRpcMessage::parse(text.as_bytes()) {
                             Ok(JsonRpcMessage::Result { id, result }) => {
-                                if let Some(tx) = pending_reader.lock().await.remove(&id) {
+                                let tx = pending_reader
+                                    .lock()
+                                    .await
+                                    .as_mut()
+                                    .and_then(|m| m.remove(&id));
+                                if let Some(tx) = tx {
                                     let _ = tx.send(Ok(result));
                                 }
                             }
                             Ok(JsonRpcMessage::Error { id, error }) => {
-                                if let Some(tx) = pending_reader.lock().await.remove(&id) {
+                                let tx = pending_reader
+                                    .lock()
+                                    .await
+                                    .as_mut()
+                                    .and_then(|m| m.remove(&id));
+                                if let Some(tx) = tx {
                                     let _ = tx.send(Err(Error::Relay(format!(
                                         "relay error {}: {}",
                                         error.code, error.message
@@ -232,9 +247,9 @@ impl RelayClient {
                     }
                 }
             }
-            let mut map = pending_reader.lock().await;
-            for (_, tx) in map.drain() {
-                let _ = tx.send(Err(Error::Relay("relay connection closed".into())));
+            let waiting = pending_reader.lock().await.take().unwrap_or_default();
+            for (_, tx) in waiting {
+                let _ = tx.send(Err(Error::Relay(CONNECTION_CLOSED.into())));
             }
         });
 
@@ -258,9 +273,16 @@ impl RelayClient {
         let req = JsonRpcRequest::new(id, method, params);
         let text = serde_json::to_string(&req).map_err(|e| Error::Protocol(e.to_string()))?;
         let (tx, rx) = oneshot::channel();
-        self.pending.lock().await.insert(id, tx);
+        match self.pending.lock().await.as_mut() {
+            Some(waiting) => {
+                waiting.insert(id, tx);
+            }
+            None => return Err(Error::Relay(WRITER_CLOSED.into())),
+        }
         if let Err(err) = self.out_tx.try_send(Message::Text(text.into())) {
-            self.pending.lock().await.remove(&id);
+            if let Some(waiting) = self.pending.lock().await.as_mut() {
+                waiting.remove(&id);
+            }
             let reason = match err {
                 mpsc::error::TrySendError::Full(_) => OUTBOUND_QUEUE_FULL,
                 mpsc::error::TrySendError::Closed(_) => WRITER_CLOSED,
@@ -269,10 +291,12 @@ impl RelayClient {
         }
         match tokio::time::timeout(RPC_TIMEOUT, rx).await {
             Ok(Ok(result)) => result,
-            Ok(Err(_)) => Err(Error::Relay("relay closed before reply".into())),
+            Ok(Err(_)) => Err(Error::Relay(CLOSED_BEFORE_REPLY.into())),
             Err(_) => {
-                self.pending.lock().await.remove(&id);
-                Err(Error::Relay("relay request timed out".into()))
+                if let Some(waiting) = self.pending.lock().await.as_mut() {
+                    waiting.remove(&id);
+                }
+                Err(Error::Relay(RPC_TIMED_OUT.into()))
             }
         }
     }
@@ -335,6 +359,13 @@ impl RelayClient {
 /// can retry the same message.
 pub(crate) fn is_unsent(err: &Error) -> bool {
     matches!(err, Error::Relay(reason) if reason == OUTBOUND_QUEUE_FULL || reason == WRITER_CLOSED)
+}
+
+/// True when `err` leaves unknown whether the relay took the message: it
+/// left this process but no acknowledgement came back.
+pub(crate) fn is_unacknowledged(err: &Error) -> bool {
+    matches!(err, Error::Relay(reason)
+        if reason == CONNECTION_CLOSED || reason == CLOSED_BEFORE_REPLY || reason == RPC_TIMED_OUT)
 }
 
 fn parse_subscription(bytes: &[u8]) -> Option<(Value, RelaySubscriptionParams)> {
@@ -677,7 +708,7 @@ mod tests {
         }
         let relay = RelayClient {
             out_tx,
-            pending: Arc::new(Mutex::new(HashMap::new())),
+            pending: Arc::new(Mutex::new(Some(HashMap::new()))),
             next_id: Arc::new(AtomicU64::new(crate::protocol::rpc_id_seed())),
             reader_abort: Arc::new(Mutex::new(None)),
             writer_abort: Arc::new(Mutex::new(None)),
@@ -693,7 +724,12 @@ mod tests {
         );
         assert!(is_unsent(&err));
         assert!(
-            relay.pending.lock().await.is_empty(),
+            relay
+                .pending
+                .lock()
+                .await
+                .as_ref()
+                .is_some_and(HashMap::is_empty),
             "failed enqueue must clean up pending map"
         );
     }
