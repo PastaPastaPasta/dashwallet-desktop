@@ -294,15 +294,24 @@ unsafe extern "C" {
 /// app opened or the restarted image.
 #[cfg(target_os = "linux")]
 fn close_on_exec() {
+    mark_close_on_exec(&open_fds());
+}
+
+/// This process's descriptors above stderr.
+#[cfg(target_os = "linux")]
+fn open_fds() -> Vec<c_int> {
     let Ok(dir) = std::fs::read_dir("/proc/self/fd") else {
-        return;
+        return Vec::new();
     };
-    let fds: Vec<c_int> = dir
-        .flatten()
+    dir.flatten()
         .filter_map(|e| e.file_name().to_str()?.parse().ok())
         .filter(|&fd| fd > 2)
-        .collect();
-    for fd in fds {
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn mark_close_on_exec(fds: &[c_int]) {
+    for &fd in fds {
         // SAFETY: only the descriptor's flags change; one closed meanwhile
         // fails with EBADF.
         unsafe {
@@ -540,7 +549,9 @@ mod tests {
             assert_eq!(unsafe { fcntl(fd, F_SETFD, 0) }, 0);
             assert_eq!(cloexec(fd), 0);
         }
-        close_on_exec();
+        let open = open_fds();
+        assert!(fds.iter().all(|fd| open.contains(fd)), "{open:?}");
+        mark_close_on_exec(&fds);
         for fd in fds {
             assert_ne!(cloexec(fd), 0);
         }
