@@ -38,6 +38,10 @@ for (const theme of THEMES) {
     await signIn(page, theme);
     const groceries = page.getByTestId("gift-merchant-fixture groceries");
     const books = page.getByTestId("gift-merchant-fixture books");
+    await page.getByLabel("Search merchants").fill("FIXTURE-groceries");
+    await expect(groceries).toBeVisible();
+    await expect(books).toHaveCount(0);
+    await page.getByLabel("Search merchants").fill("");
     const logo = groceries.locator("img");
     await expect(logo).toHaveAttribute("src", /^data:image\/png;base64,/);
     await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBeGreaterThan(0);

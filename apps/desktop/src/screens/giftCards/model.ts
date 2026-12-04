@@ -215,6 +215,22 @@ export function merchantMatchKey(raw: string): string {
   return Object.hasOwn(MANUAL_ALIASES, cleaned) ? MANUAL_ALIASES[cleaned] : cleaned;
 }
 
+function foldForSearch(text: string): string {
+  return text.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+}
+
+/** A merchant name or a search with case, accents, punctuation and spaces removed. */
+export function merchantSearchKey(text: string): string {
+  return foldForSearch(text).replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+/** Whether a merchant name matches a search, ignoring case, accents, punctuation and spaces.
+ * A search of punctuation alone is matched as typed. */
+export function matchesMerchantSearch(name: string, query: string): boolean {
+  const key = merchantSearchKey(query);
+  return key ? merchantSearchKey(name).includes(key) : foldForSearch(name).includes(foldForSearch(query).trim());
+}
+
 export function merchantInitials(name: string): string {
   const words = name
     .normalize("NFKC")

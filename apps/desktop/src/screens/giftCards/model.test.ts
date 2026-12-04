@@ -19,6 +19,7 @@ import {
   formatPlainAmount,
   fulfillmentProgressPercent,
   merchantMatchKey,
+  matchesMerchantSearch,
   mergeMerchants,
   parseCents,
   paymentSent,
@@ -82,6 +83,23 @@ describe("gift card merchant normalization & merging", () => {
       [],
     );
     expect(findMerchantForOrder("Amazon digital gift card 5 USD (Instant Delivery)", merged)?.key).toBe("amazon");
+  });
+});
+
+describe("merchant search", () => {
+  const matches = matchesMerchantSearch;
+
+  it("ignores punctuation, spacing, case and accents", () => {
+    expect(matches("Applebee's", "applebees")).toBe(true);
+    expect(matches("1-800-Flowers.com", "1800 flowers")).toBe(true);
+    expect(matches("BURGER KING", "burger king")).toBe(true);
+    expect(matches("Café Rio", "cafe")).toBe(true);
+    expect(matches("Barnes & Noble", "barnes and")).toBe(false);
+  });
+
+  it("still matches a search made only of punctuation", () => {
+    expect(matches("Barnes & Noble", "&")).toBe(true);
+    expect(matches("Applebee's", "&")).toBe(false);
   });
 });
 

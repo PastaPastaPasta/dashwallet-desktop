@@ -22,7 +22,9 @@ import {
   forgetSignedOutOrders,
   formatDiscountBps,
   formatMoney,
+  matchesMerchantSearch,
   merchantInitials,
+  merchantSearchKey,
   mergeMerchants,
   SUPPORTED_COUNTRIES,
   type ProviderId,
@@ -314,14 +316,15 @@ function UnifiedGiftCards({
   );
 
   const visibleMerchants = useMemo(() => {
-    const q = search.trim().toLocaleLowerCase();
-    const filtered = q
-      ? allMerchants.filter((m) => m.name.toLocaleLowerCase().includes(q))
+    const query = search.trim();
+    const q = merchantSearchKey(query);
+    const filtered = query
+      ? allMerchants.filter((m) => matchesMerchantSearch(m.name, query))
       : allMerchants.slice();
     filtered.sort((a, b) => {
       if (q) {
-        const aStarts = a.name.toLocaleLowerCase().startsWith(q);
-        const bStarts = b.name.toLocaleLowerCase().startsWith(q);
+        const aStarts = merchantSearchKey(a.name).startsWith(q);
+        const bStarts = merchantSearchKey(b.name).startsWith(q);
         if (aStarts !== bStarts) return aStarts ? -1 : 1;
       }
       if (sortBy === "discount" && b.bestDiscountBps !== a.bestDiscountBps) {
