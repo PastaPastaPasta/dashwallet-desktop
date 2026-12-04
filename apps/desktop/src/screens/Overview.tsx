@@ -28,7 +28,7 @@ import { RatesConsentCard } from "../fiat/consent";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
-import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, shieldedRow } from "../history/sourceRows";
+import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, shieldedRow, withShieldedLegs } from "../history/sourceRows";
 import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
 import { firstShownRows } from "../format/tx";
@@ -437,7 +437,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   }, [platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError]);
   const discreet = useUi((s) => s.discreet);
   const pages = recent.data?.pages;
-  const coreRows = useMemo(() => pages?.flatMap((p) => p.rows) ?? [], [pages]);
+  const coreRows = useMemo(() => withShieldedLegs(pages?.flatMap((p) => p.rows) ?? [], shielded.data), [pages, shielded.data]);
   const more = !!recent.hasNextPage;
   const merged = useMemo(() => mergeActivity(coreRows, more, extra), [coreRows, more, extra]);
   const rows = useMemo(() => firstShownRows(merged, RECENT_COUNT), [merged]);

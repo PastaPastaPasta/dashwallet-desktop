@@ -947,6 +947,11 @@ pub struct ShieldedActivity {
     #[ts(optional)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<ShieldedRefusal>,
+    /// The Core transaction (txid) of a shield or a withdrawal a scan
+    /// rebuilt after a restore or a restart, when its notes match one.
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_txid: Option<String>,
 }
 
 impl From<engine::ShieldedActivity> for ShieldedActivity {
@@ -964,6 +969,7 @@ impl From<engine::ShieldedActivity> for ShieldedActivity {
             created_at,
             contact,
             refusal,
+            core_txid,
         } = a;
         ShieldedActivity {
             id,
@@ -980,6 +986,7 @@ impl From<engine::ShieldedActivity> for ShieldedActivity {
             created_at,
             contact: contact.map(Into::into),
             refusal: refusal.map(Into::into),
+            core_txid,
         }
     }
 }
