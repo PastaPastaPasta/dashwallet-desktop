@@ -157,6 +157,9 @@ struct Inner {
     pump_abort: Option<tokio::task::AbortHandle>,
     pair_claims: HashMap<String, u64>,
     next_pair_claim: u64,
+    /// Bumped whenever the client is disabled or cleared, so a connect that
+    /// started earlier never installs or keeps its relay.
+    epoch: u64,
 }
 
 /// A relay connection that is closed when dropped unless [`Self::keep`] takes
@@ -208,6 +211,11 @@ impl Inner {
             .get(topic)
             .filter(|s| s.expiry > now)
             .map(|s| s.sym_key.clone())
+    }
+
+    fn disable(&mut self) {
+        self.config.enabled = false;
+        self.epoch += 1;
     }
 
     fn ensure_ready(&self) -> Result<(), Error> {
@@ -311,6 +319,7 @@ impl WalletConnectClient {
             pump_abort: None,
             pair_claims: HashMap::new(),
             next_pair_claim: 0,
+            epoch: 0,
         };
         Ok((
             Self {
@@ -362,8 +371,10 @@ impl WalletConnectClient {
 
     pub async fn set_enabled(&self, enabled: bool) {
         let mut inner = self.inner.lock().await;
-        inner.config.enabled = enabled;
-        if !enabled {
+        if enabled {
+            inner.config.enabled = true;
+        } else {
+            inner.disable();
             Self::stop_relay_locked(&mut inner).await;
             inner.proposals.clear();
             inner.requests.clear();
@@ -396,7 +407,7 @@ impl WalletConnectClient {
     /// closes the relay connection (e.g. on vault lock).
     pub async fn clear_memory(&self) {
         let mut inner = self.inner.lock().await;
-        inner.config.enabled = false;
+        inner.disable();
         Self::stop_relay_locked(&mut inner).await;
         inner.auth_key =
             RelayAuthKey::generate().unwrap_or_else(|_| RelayAuthKey::from_seed([0; 32]));
@@ -436,7 +447,7 @@ impl WalletConnectClient {
     ) {
         let (relay, envelopes) = {
             let mut inner = self.inner.lock().await;
-            inner.config.enabled = false;
+            inner.disable();
             let Some(relay) = inner.relay.clone() else {
                 return;
             };
@@ -496,7 +507,7 @@ impl WalletConnectClient {
     pub async fn connect(&self) -> Result<(), Error> {
         let _connecting = self.connect_lock.lock().await;
         self.prune_expired().await;
-        let (relay_url, project_id, auth_key, topics) = {
+        let (relay_url, project_id, auth_key, topics, epoch) = {
             let inner = self.inner.lock().await;
             inner.ensure_ready()?;
             if inner.relay.is_some() {
@@ -516,6 +527,7 @@ impl WalletConnectClient {
                 inner.config.project_id.clone().unwrap_or_default(),
                 inner.auth_key.clone(),
                 topics,
+                inner.epoch,
             )
         };
 
@@ -525,17 +537,17 @@ impl WalletConnectClient {
 
         let mut subs = HashMap::new();
         for topic in topics {
+            self.ensure_epoch(epoch).await?;
             subs.insert(topic.clone(), relay.get().subscribe(&topic).await?);
         }
 
         {
             let mut inner = self.inner.lock().await;
-            if !inner.config.enabled || inner.relay.is_some() {
-                return if inner.config.enabled {
-                    Ok(())
-                } else {
-                    Err(Error::Disabled)
-                };
+            if !inner.config.enabled || inner.epoch != epoch {
+                return Err(Error::Disabled);
+            }
+            if inner.relay.is_some() {
+                return Ok(());
             }
             let generation = self.next_relay_generation.fetch_add(1, Ordering::Relaxed);
             inner.relay = Some(relay.keep());
@@ -570,6 +582,15 @@ impl WalletConnectClient {
         }
         self.flush_outbox().await;
         Ok(())
+    }
+
+    async fn ensure_epoch(&self, epoch: u64) -> Result<(), Error> {
+        let inner = self.inner.lock().await;
+        if inner.config.enabled && inner.epoch == epoch {
+            Ok(())
+        } else {
+            Err(Error::Disabled)
+        }
     }
 
     /// Sends replies that could not leave earlier, one at a time, while their
@@ -2784,6 +2805,75 @@ mod tests {
             .await
             .expect("the socket of the cancelled connect is closed")
             .unwrap();
+        assert!(client.inner.lock().await.relay.is_none());
+    }
+
+    #[tokio::test]
+    async fn clearing_during_a_connect_closes_its_relay_and_stops_subscribing() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let subscribes = Arc::new(AtomicUsize::new(0));
+        let subscribes_server = Arc::clone(&subscribes);
+        let (subscribing_tx, subscribing_rx) = tokio::sync::oneshot::channel::<()>();
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+        let (closed_tx, closed_rx) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (mut sink, mut rx) = accept_async(stream).await.unwrap().split();
+            let mut subscribing = Some(subscribing_tx);
+            let mut release = Some(release_rx);
+            while let Some(Ok(Message::Text(text))) = rx.next().await {
+                let Ok(JsonRpcMessage::Request { id, method, .. }) =
+                    JsonRpcMessage::parse(text.as_bytes())
+                else {
+                    continue;
+                };
+                if method == "irn_subscribe" {
+                    subscribes_server.fetch_add(1, Ordering::SeqCst);
+                    if let Some(tx) = subscribing.take() {
+                        let _ = tx.send(());
+                    }
+                    if let Some(release) = release.take() {
+                        let _ = release.await;
+                    }
+                }
+                let reply = serde_json::json!({ "id": id, "jsonrpc": "2.0", "result": "sub-1" });
+                if sink
+                    .send(Message::Text(reply.to_string().into()))
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            let _ = closed_tx.send(());
+        });
+
+        let mut state = one_session_state(
+            &"aa".repeat(32),
+            &Zeroizing::new([1u8; 32]),
+            unix_seconds() + 3600,
+        );
+        let mut second = state.sessions[0].clone();
+        second.topic = "ab".repeat(32);
+        state.sessions.push(second);
+        let (client, _events) =
+            WalletConnectClient::new(test_client_config(url), Some(state)).unwrap();
+        let connecting = client.clone();
+        let connect = tokio::spawn(async move { connecting.connect().await });
+        tokio::time::timeout(Duration::from_secs(5), subscribing_rx)
+            .await
+            .unwrap()
+            .unwrap();
+
+        client.clear_memory().await;
+        release_tx.send(()).unwrap();
+        assert!(matches!(connect.await.unwrap(), Err(Error::Disabled)));
+        tokio::time::timeout(Duration::from_secs(5), closed_rx)
+            .await
+            .expect("the socket of the cleared connect is closed")
+            .unwrap();
+        assert_eq!(subscribes.load(Ordering::SeqCst), 1);
         assert!(client.inner.lock().await.relay.is_none());
     }
 
