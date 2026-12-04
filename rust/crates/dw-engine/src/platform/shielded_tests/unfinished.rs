@@ -805,7 +805,10 @@ fn a_shield_refused_after_a_penalty_lists_what_is_left() {
     })
     .unwrap();
     let open: Vec<_> = open.iter().map(|o| o.lock.outpoint).collect();
-    assert_eq!(open, [plain], "a partly used lock is no pending shield");
+    assert!(
+        open.is_empty(),
+        "a restored lock, partly used or not, is no pending shield: {open:?}"
+    );
 
     let applies = rig.applies();
     for at in [left, small] {
@@ -1259,6 +1262,11 @@ fn finish_transfers_runs_each_lock_once_and_reports_the_kind() {
     assert_eq!(
         state_of(&fx, &lib),
         [(LockOrigin::Restored, UnfinishedState::Checking)]
+    );
+    assert_eq!(
+        lib.proof_waits.load(Ordering::SeqCst),
+        0,
+        "the bulk waits for no proof"
     );
 }
 
@@ -1958,6 +1966,18 @@ fn a_restore_reads_a_shield_platform_already_applied_as_finished() {
         0,
         "no proof waited for"
     );
+
+    // A later resume may give the library's row a proof (`ChainLocked`): it
+    // is still no pending shield, and its used mark keeps it off the card.
+    let upgraded = Arc::new(FakeShielded {
+        locks: vec![LockInfo {
+            status: LockStatus::ChainLocked,
+            ..applied.clone()
+        }],
+        ..FakeShielded::default()
+    });
+    assert!(pending_of(&fx, &upgraded).is_empty());
+    assert!(listed(&fx, &upgraded).unwrap().is_empty());
 }
 
 /// A restored shield with no proof that Platform proves unused still lists,

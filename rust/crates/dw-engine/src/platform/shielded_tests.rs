@@ -1188,7 +1188,14 @@ impl ShieldedLib for FakeShielded {
             let (session, wallet) = self.funder();
             return session.leases.shield_lock_txids(wallet);
         }
-        self.own.clone()
+        // A lock a shield step here funded is the journal's, as the real
+        // funding records it.
+        let funded = self.funded.lock().unwrap().clone();
+        (self.own.clone()).map(|own| {
+            own.into_iter()
+                .chain(funded.iter().map(|l| l.outpoint.txid))
+                .collect()
+        })
     }
 
     async fn unknown_locks(&self) -> HashSet<Txid> {
@@ -1912,9 +1919,10 @@ fn the_status_reads_the_ledger_pending_rows_and_open_shields() {
         settled: Mutex::new(HashSet::from([lock(5, LockStatus::ChainLocked)
             .outpoint
             .txid])),
-        own: Some(HashSet::from([lock(3, LockStatus::Broadcast)
-            .outpoint
-            .txid])),
+        own: Some(HashSet::from([
+            lock(1, LockStatus::InstantSendLocked).outpoint.txid,
+            lock(3, LockStatus::Broadcast).outpoint.txid,
+        ])),
         ..FakeShielded::default()
     });
     let status = run(&fx, &lib, |_, lib| async move {

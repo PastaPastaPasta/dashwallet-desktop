@@ -970,15 +970,17 @@ impl ApplyAuthority for FundedLease {
 /// `lease_of` gives: the lease's funding signer, narrowed to the lock's
 /// credit key ([`LockKeySigner`]), and one call permit sign the kind's
 /// `FromExistingAssetLock` of the same outpoint. It funds and builds
-/// nothing and waits for no missing proof (the library's bounded
-/// InstantSend → ChainLock fallback still runs). A tracked lock first
+/// nothing. It waits for a missing proof only for a restored lock that
+/// Platform's proved state shows unused, bounded ([`PROOF_WAIT`]); the
+/// library's bounded InstantSend → ChainLock fallback still runs. A
+/// tracked lock first
 /// waits on the kind's start-up hold ([`LockKind::await_start_up`]). Read
 /// again under the kind's wallet lock: a lock finished meanwhile is not
 /// applied again.
 ///
 /// `lease_of` is called only once every refusal the runner and the kind
-/// can read beforehand has passed: no proof ([`LockFinish::ProofWaiting`]),
-/// `vout` ≠ 0, a lock below the apply's minimum ([`LockKind::minimum`]),
+/// can read beforehand has passed: no proof ([`LockFinish::ProofWaiting`];
+/// for a restored lock, Platform's proved state read first), `vout` ≠ 0, a lock below the apply's minimum ([`LockKind::minimum`]),
 /// the kind not ready. Those keep the grant. A refusal inside the
 /// apply before its signature (the library's own checks, the prover, a
 /// call permit refused) comes after the lease, so the grant it redeemed is
@@ -1004,7 +1006,7 @@ where
     if (kind.locks().await.iter()).any(|l| l.info.outpoint == outpoint) {
         kind.await_start_up().await;
     }
-    Ok(run(kind, outpoint, lease_of)
+    Ok(run(kind, outpoint, true, lease_of)
         .await?
         .unwrap_or(LockFinish::Applied))
 }
@@ -1013,14 +1015,15 @@ where
 pub(crate) const PROOF_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// A finish of a restored lock with no proof (only those list other than
-/// Confirming, [`classify`]): Platform's proved state first, with no lease
-/// and no signature, so a lock Platform already used is told so at once
-/// and never waited for or applied again (#1717); then, unused, its proof,
-/// bounded. `None` once the proof came: the apply runs.
+/// Confirming, [`classify`]) reads Platform's proved state first, with no
+/// lease and no signature, so a lock Platform already used is told so at
+/// once and never waited for or applied again (#1717). `None` when it is
+/// unused: the finish may wait for its proof.
 async fn proofless(kind: &impl LockKind, outpoint: OutPoint) -> Option<LockFinish> {
     let read = kind.check(outpoint).await;
     tracing::info!(%outpoint, kind = ?kind.id(), ?read, "a restored lock with no proof was checked");
     match read {
+        SpentRead::Unspent => None,
         SpentRead::Consumed if kind.reported_locks().await.contains(&outpoint) => {
             Some(LockFinish::ReportedUsed)
         }
@@ -1031,17 +1034,17 @@ async fn proofless(kind: &impl LockKind, outpoint: OutPoint) -> Option<LockFinis
                 error: PARTLY_USED.into(),
             })
         }
-        SpentRead::Unspent if kind.wait_proof(outpoint).await => None,
-        SpentRead::Unspent => Some(LockFinish::ProofWaiting),
         _ => Some(LockFinish::Checking),
     }
 }
 
 /// [`finish`]; `None` when the lock was already finished when read under
-/// the kind's lock (nothing ran).
+/// the kind's lock (nothing ran). Without `wait_proof` (the bulk), a
+/// restored lock with no proof is read but not waited for.
 async fn run<K, F, Fut, A>(
     kind: &K,
     outpoint: OutPoint,
+    wait_proof: bool,
     lease_of: F,
 ) -> Result<Option<LockFinish>, PlatformError>
 where
@@ -1111,6 +1114,9 @@ where
     if let Readiness::NotActive(code) | Readiness::Held(code) = readiness {
         return Ok(Some(LockFinish::NotApplied { error: code }));
     }
+    if !lock.proved() && !(wait_proof && kind.wait_proof(outpoint).await) {
+        return Ok(Some(LockFinish::ProofWaiting));
+    }
     if let Some(result) = kind.before_apply(outpoint, &unfinished).await {
         return Ok(Some(result));
     }
@@ -1178,7 +1184,7 @@ where
 /// device's own Checking lock, one of its own with no proof, of a kind not
 /// active, at `vout` ≠ 0 or below the apply's minimum is pending, not tried
 /// (a Checking lock's own "Check again" tries it); a restored one with no
-/// proof is read first and waits for its proof only when unused; one
+/// proof is read, and not waited for; one
 /// Platform reported already used is counted in `already_used`, not tried. A lock another finish settled
 /// meanwhile counts in no field.
 pub(crate) async fn finish_kind(
@@ -1223,7 +1229,8 @@ pub(crate) async fn finish_kind(
                 if !std::mem::replace(&mut waited, true) {
                     kind.await_start_up().await;
                 }
-                match run(kind, outpoint, || async { Ok(lease.clone()) }).await {
+                let lease_of = || async { Ok(lease.clone()) };
+                match run(kind, outpoint, false, lease_of).await {
                     // Finished meanwhile (another finish): not this run's.
                     Ok(None) => continue,
                     Ok(Some(finished)) => Some(Ok(finished)),
