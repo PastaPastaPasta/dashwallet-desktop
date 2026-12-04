@@ -722,9 +722,11 @@ function SellFlow({
   const debouncedAmount = useDebounced(amountText.trim(), 350);
   const addrError = asset ? validateDexAddress(asset.chain, destAddress) : null;
 
+  const amountFormatProblem = amountText.trim() ? amountProblemText(t, amountText, "DASH", 8) : null;
+  const amountInvalid = amountText.trim() !== "" && (amountFormatProblem !== null || duffs === null);
   const amountProblem = !amountText.trim()
     ? null
-    : amountProblemText(t, amountText, "DASH", 8) ??
+    : amountFormatProblem ??
       (duffs === null || (spendable !== null && duffs > spendable) ? t("dex.sell.exceedsBalance") : null);
 
   const normalizedDebouncedSell = useMemo(() => normalizeDecimalInput(debouncedAmount), [debouncedAmount]);
@@ -740,9 +742,9 @@ function SellFlow({
         address: destAddress.trim() || null,
         dry: true,
       }),
-    enabled: step === "amount" && !!asset && !asset.halted && dashStringToDuffs(debouncedAmount) !== null && normalizedDebouncedSell !== null && amountProblem === null,
+    enabled: step === "amount" && !!asset && !asset.halted && dashStringToDuffs(debouncedAmount) !== null && normalizedDebouncedSell !== null && !amountInvalid,
     placeholderData: (prev, prevQuery) =>
-      prevQuery?.queryKey[1] === walletId && prevQuery?.queryKey[3] === asset?.id && normalizedDebouncedSell !== null && amountProblem === null ? prev : undefined,
+      prevQuery?.queryKey[1] === walletId && prevQuery?.queryKey[3] === asset?.id && normalizedDebouncedSell !== null && !amountInvalid ? prev : undefined,
     retry: false,
     staleTime: 15_000,
   });
