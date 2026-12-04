@@ -600,7 +600,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
     ? { ...saved, stage: { kind: "sent" }, next: "wait", discardable: false, txid: sentOperation.txid }
     : saved;
   const debit = s?.debit ?? 0;
-  const credential = useCredential(wallet.walletId, t(`${P}.session.ask`), 0);
+  const credential = useCredential(wallet.walletId, t(`${P}.session.ask`), null);
   const sync = useSyncStatus();
   const nodes = useMasternodes(wallet.walletId, !!s && s.kind !== "registration");
   const ops = useMasternodeOperations(wallet.walletId, s?.kind === "dissolve_together");

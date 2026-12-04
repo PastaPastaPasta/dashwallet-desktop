@@ -147,8 +147,8 @@ export function RegisterSheet({
     if (!refuse(keys.error)) setGeneral(errorText(keys.error));
   }, [keys.isError, keys.error]);
 
-  const cap = op && step === "prove" ? op.debit : op && op.state.kind === "not_sent" ? op.debit : figures ? registerCap(figures) : null;
-  const credential = useCredential(wallet.walletId, t(`${R}.review.ask`), cap, sends);
+  // A masternode operation always asks on an encrypted vault: the signing window never covers it.
+  const credential = useCredential(wallet.walletId, t(`${R}.review.ask`), null, sends);
 
   const mounted = useRef(true);
   useEffect(() => {
