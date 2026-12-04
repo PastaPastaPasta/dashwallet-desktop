@@ -357,6 +357,7 @@ export const transfer = {
       gain: "Added to Shielded",
       receive: "You receive about",
       to: "To",
+      memo: "Memo",
       slow: "Making the private proof takes up to a minute. Keep DashPay Desktop open.",
       slowFirst: "The first Shielded payment after starting takes longer: the prover is still getting ready.",
       back: "Back",

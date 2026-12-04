@@ -364,7 +364,7 @@ export function dexHandlers(send: Handlers): Handlers {
       const state = dexState(world);
       const list = walletOrders(state, walletId);
       reconcileFixtureBuyOrders(list, walletId, world);
-      return [...list];
+      return list.map((o) => ({ ...o }));
     },
 
     dex_refresh_order: ({ walletId, orderId }, { world }) => {

@@ -278,6 +278,20 @@ mod tests {
         assert_eq!(overlay, base);
     }
 
+    /// On a display smaller than 1280×820 the first window shrinks to the
+    /// work area before `center` places it, so its title bar and sidebar
+    /// stay on screen. Tauri leaves the title bar out of the height on macOS
+    /// and Linux: 56 physical pixels is 28 points at a 2× scale.
+    #[test]
+    fn the_main_window_fits_a_small_display() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        assert_eq!(
+            config["app"]["windows"][0]["preventOverflow"],
+            serde_json::json!({ "width": 0, "height": 56 })
+        );
+    }
+
     /// The queued links as `take_links` routes them without a session.
     fn routed(shell: &super::super::Shell) -> Vec<super::super::links::LinkRoute> {
         shell

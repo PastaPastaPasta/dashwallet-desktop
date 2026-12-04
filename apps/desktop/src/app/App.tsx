@@ -229,7 +229,7 @@ function WalletChrome({
     else if (route === "masternodes") content = <Overview key={wallet.walletId} walletId={wallet.walletId} network={network} onOpen={open} />;
     else content = <Transactions key={wallet.walletId} walletId={wallet.walletId} network={network} onOpen={open} />;
   } else if (route === "tools") content = <ToolsPage wallet={wallet ?? null} wallets={wallets.data ?? []} network={network} noWallet={walletsLoading ?? walletsError} />;
-  else if (route === "settings") content = <SettingsPage network={network} />;
+  else if (route === "settings") content = <SettingsPage network={network} activeWalletId={wallet?.walletId ?? null} />;
 
 
   // The bell's popover once the main identity is known; before that the bell opens its page.
@@ -432,7 +432,7 @@ function Shell() {
     // Whose avatars every list may show (DP4-03 D12): the window's wallet, others' only with
     // "Load contact pictures" on.
     <PictureScope.Provider value={pictures}>
-      <ReceivedToaster network={network} />
+      <ReceivedToaster network={network} walletId={wallet?.walletId} wallets={wallets.data} />
       {!locked && (
         <WalletChrome
           wallets={wallets}
