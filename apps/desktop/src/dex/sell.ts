@@ -103,6 +103,15 @@ const ALREADY_SENT: AppError = { code: "send.cancelled", message: "This swap was
 /** Quotes whose deposit this window broadcast or is broadcasting. */
 const sentQuotes = new Set<string>();
 
+/** Per wallet, the last deposit that went, or may have, with no order record: Swap opens on it
+ * until it is acknowledged, even when the page that sent it went (a lock, a navigation). */
+const unsettled = new Map<string, Extract<SellMode, { kind: "sent" }>>();
+
+export const unsettledSell = (walletId: string): Extract<SellMode, { kind: "sent" }> | null => unsettled.get(walletId) ?? null;
+
+/** The deposit's page was read: Swap no longer opens on it. */
+export const acknowledgeSell = (walletId: string) => void unsettled.delete(walletId);
+
 /** The deposit of one reviewed quote: broadcast once at most, its order saved from that quote. */
 export class SellDeposit {
   readonly key: string;
@@ -126,21 +135,25 @@ export class SellDeposit {
     if (this.#sent || sentQuotes.has(this.key)) throw ALREADY_SENT;
   }
 
-  /** `retry`: the same prepared transaction again, after an unknown outcome. */
-  async broadcast(draft: number, prepared: number, retry = false): Promise<BroadcastOutcome> {
+  /** `txid`: the prepared transaction's. `retry`: the same prepared transaction again, after an
+   * unknown outcome. */
+  async broadcast(draft: number, prepared: number, txid: string, retry = false): Promise<BroadcastOutcome> {
     if (this.#sent || (!retry && sentQuotes.has(this.key))) throw ALREADY_SENT;
     sentQuotes.add(this.key);
     let outcome: BroadcastOutcome;
     try {
       outcome = await this.api.dexSellBroadcast(draft, prepared);
     } catch (e) {
-      if (!retry && isReleased(e)) sentQuotes.delete(this.key);
+      if (retry || !isReleased(e)) unsettled.set(this.walletId, { kind: "sent", txid, known: false });
+      else sentQuotes.delete(this.key);
       throw e;
     }
     this.#sent = { txid: outcome.txid, orderId: null };
+    unsettled.set(this.walletId, { kind: "sent", txid: outcome.txid, known: true });
     try {
       const order = await this.api.dexRecordSellOrder(this.walletId, recordInput(this.reviewed, outcome.txid));
       this.#sent = { txid: outcome.txid, orderId: order.id };
+      unsettled.delete(this.walletId);
     } catch {
       // Sent all the same: the flow says the record is missing and offers no second payment.
     }

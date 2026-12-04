@@ -302,6 +302,35 @@ for (const theme of THEMES) {
     await page.getByTestId("dex-sell-sent-back").click();
     await expect(page.getByTestId("dex-portal")).toBeVisible();
   });
+
+  test(`A lock while a swap's unknown outcome is shown still opens Swap on it after unlock (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+    await page.evaluate(() => (window.__dwFixture!.world.send.broadcast = "unknown"));
+    await page.getByTestId("dex-sell-confirm").click();
+    const pass = page.getByTestId("pay-confirm-passphrase");
+    if (await pass.isVisible()) await pass.fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(page.getByTestId("pay-result-unknown")).toBeVisible();
+
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+    await expect(page.getByTestId("lock-field")).toBeVisible();
+    await page.getByTestId("lock-field").fill("demo");
+    await page.getByTestId("lock-field").press("Enter");
+    await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+    await page.getByTestId("sidebar-swap").click();
+
+    await expect(page.getByTestId("dex-sell-sent-unknown")).toBeVisible();
+    await expect(page.getByTestId("dex-portal")).toHaveCount(0);
+    await page.getByTestId("dex-sell-sent-back").click();
+    await expect(page.getByTestId("dex-portal")).toBeVisible();
+  });
 }
 
 for (const theme of THEMES) {
