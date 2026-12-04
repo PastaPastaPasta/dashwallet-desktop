@@ -220,7 +220,7 @@ export function WithdrawSheet({ flow, walletId, network, costs }: { flow: Withdr
             </div>
           )}
           {step === "done" && outcome && (
-            <div role="status">
+            <div role="status" className="topup-outcome">
               <p className="topup-title" id={`${outcomeId}-title`} data-testid="withdraw-outcome-title">
                 {C.done.title}
               </p>
