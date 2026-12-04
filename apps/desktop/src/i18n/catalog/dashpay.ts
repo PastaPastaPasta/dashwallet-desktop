@@ -666,6 +666,9 @@ export const dashpay = {
       /** `unit` is the unit's name ("tDASH"). */
       fieldUnit: "Amount ({unit})",
       below: "The smallest top-up is {min}.",
+      /** `available` is what the chosen source holds, with its unit. */
+      over: "Not enough here: {available} available.",
+      overHidden: "Not enough here.",
       invalid: "Enter an amount.",
       first: "Enter an amount first.",
       next: "Continue",

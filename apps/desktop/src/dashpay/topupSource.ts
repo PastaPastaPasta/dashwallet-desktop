@@ -120,6 +120,8 @@ export interface SourceRow {
   label: string;
   /** The balance with its unit; `null` while unread or in discreet mode. */
   balance: string | null;
+  /** What it holds that a top-up can take, in duffs; `null` while unread (#1699). */
+  duffs: number | null;
   /** Why this source cannot pay now; `null` when it can. */
   reason: string | null;
 }
@@ -156,9 +158,15 @@ export function topUpSources(i: SourceInputs): SourceRow[] {
             ? SOURCE_COPY.shieldedEmpty
             : null;
   return [
-    { source: "core", label: SOURCE_COPY.core, balance: shown(i.coreDuffs), reason: i.coreHeld ? RESCAN_HOLD_TEXT.text : null },
-    { source: "platform", label: SOURCE_COPY.platform, balance: shown(typeof p === "object" ? p?.duffs : undefined), reason: platformReason },
-    { source: "shielded", label: SOURCE_COPY.shielded, balance: shown(i.shieldedDuffs), reason: shieldedReason },
+    { source: "core", label: SOURCE_COPY.core, balance: shown(i.coreDuffs), duffs: i.coreDuffs ?? null, reason: i.coreHeld ? RESCAN_HOLD_TEXT.text : null },
+    {
+      source: "platform",
+      label: SOURCE_COPY.platform,
+      balance: shown(typeof p === "object" ? p?.duffs : undefined),
+      duffs: typeof p === "object" && p !== null ? p.duffs : null,
+      reason: platformReason,
+    },
+    { source: "shielded", label: SOURCE_COPY.shielded, balance: shown(i.shieldedDuffs), duffs: i.shieldedDuffs ?? null, reason: shieldedReason },
   ];
 }
 
