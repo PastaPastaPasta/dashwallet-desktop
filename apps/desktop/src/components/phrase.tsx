@@ -105,11 +105,14 @@ export function PhraseInput({
   entry,
   text,
   onChange,
+  coreConfirm,
 }: {
   testId: string;
   entry: PhraseEntry;
   text: string;
   onChange: (text: string) => void;
+  /** Asks the user to say a phrase that passes only Dash Core's weak checksum came from Dash Core. */
+  coreConfirm?: { checked: boolean; onChange: (on: boolean) => void };
 }) {
   const t = useT();
   const id = useId();
@@ -162,12 +165,28 @@ export function PhraseInput({
           <p className="form-problem" data-testid={`${testId}-problem`}>
             {problem}
           </p>
+        ) : entry.valid && entry.coreOnly ? (
+          <p id={`${id}-core-only`} className="sheet-warning" data-testid={`${testId}-core-only`}>
+            {PhraseText.coreOnly}
+          </p>
         ) : entry.valid ? (
           <p className="form-ok" data-testid={`${testId}-valid`}>
-            {entry.coreOnly ? PhraseText.coreOnly : t("components.phrase.valid")}
+            {t("components.phrase.valid")}
           </p>
         ) : null}
       </div>
+      {coreConfirm && entry.valid && entry.coreOnly && (
+        <label className="check-row">
+          <input
+            type="checkbox"
+            data-testid={`${testId}-core-confirm`}
+            aria-describedby={`${id}-core-only`}
+            checked={coreConfirm.checked}
+            onChange={(e) => coreConfirm.onChange(e.target.checked)}
+          />
+          {PhraseText.coreConfirm}
+        </label>
+      )}
     </div>
   );
 }
