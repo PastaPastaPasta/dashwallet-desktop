@@ -215,6 +215,22 @@ export function merchantMatchKey(raw: string): string {
   return Object.hasOwn(MANUAL_ALIASES, cleaned) ? MANUAL_ALIASES[cleaned] : cleaned;
 }
 
+function foldForSearch(text: string): string {
+  return text.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+}
+
+/** A merchant name or a search with case, accents, punctuation and spaces removed. */
+export function merchantSearchKey(text: string): string {
+  return foldForSearch(text).replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+/** Whether a merchant name matches a search, ignoring case, accents, punctuation and spaces.
+ * A search of punctuation alone is matched as typed. */
+export function matchesMerchantSearch(name: string, query: string): boolean {
+  const key = merchantSearchKey(query);
+  return key ? merchantSearchKey(name).includes(key) : foldForSearch(name).includes(foldForSearch(query).trim());
+}
+
 export function merchantInitials(name: string): string {
   const words = name
     .normalize("NFKC")
@@ -601,9 +617,31 @@ export function chipDollars(cents: number): string {
   return chipMoney(cents, "USD");
 }
 
+const CURRENCY_PREFIX_RE = /^[$€£¥₹₱₩₪฿₫₺₴₦₲₵₡\s]+/;
+
 export function parseCents(text: string): number | null {
-  const trimmed = text.trim().replace(/^[$€£¥₹₱₩₪฿₫₺₴₦₲₵₡\s]+/, "");
+  const trimmed = text.trim().replace(CURRENCY_PREFIX_RE, "");
   return /^\d{1,7}(\.\d{1,2})?$/.test(trimmed) ? Math.round(Number(trimmed) * 100) : null;
+}
+
+export type AmountProblem = "invalid" | "decimals" | "tooLow" | "tooHigh" | "whole";
+
+/** Why a typed amount is outside a merchant's range, or null when it is inside. */
+export function amountProblem(
+  text: string,
+  range: { min: number; max: number; wholeDollarsOnly: boolean },
+  currency = "USD",
+): AmountProblem | null {
+  const typed = /^(\d+)(?:\.(\d+))?$/.exec(text.trim().replace(CURRENCY_PREFIX_RE, ""));
+  if (!typed) return "invalid";
+  const fraction = typed[2] ?? "";
+  const wholeOnly = range.wholeDollarsOnly || minorUnits(currency.trim().toUpperCase() || "USD") === 0;
+  if (wholeOnly && /[1-9]/.test(fraction)) return "whole";
+  if (fraction.length > 2) return "decimals";
+  const cents = Number(typed[1]) * 100 + Number(fraction.padEnd(2, "0"));
+  if (cents < range.min) return "tooLow";
+  if (cents > range.max) return "tooHigh";
+  return null;
 }
 
 export function discountedCents(cents: number, discountBps: number): number {
