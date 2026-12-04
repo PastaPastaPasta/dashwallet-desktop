@@ -947,8 +947,8 @@ impl AvatarRuntime {
         })
     }
 
-    /// The profile of an identity the wallet holds nothing of, from
-    /// Platform, kept [`REMOTE_PROFILE_LIFE`] (D14). Reads of one identity
+    /// The profile of an identity the wallet holds nothing of, or holds
+    /// with no profile (D43), from Platform, kept [`REMOTE_PROFILE_LIFE`] (D14). Reads of one identity
     /// share one Platform read, its failure too (kept
     /// [`REMOTE_FAILURE_LIFE`], in the toggle's epoch it was read in: D38),
     /// and at most [`REMOTE_READS`] run at once (D35). None starts or
@@ -1141,7 +1141,8 @@ impl NetworkSession {
                 let known = self
                     .known_profile(wallet_id, &user, &owners)
                     .map_err(PlatformError::from)?;
-                match held_profile(known) {
+                // A held user without a profile is read too (D43).
+                match known.flatten() {
                     Some(profile) => Some(profile),
                     None => avatars.remote_profile(net, user, &ticket).await?,
                 }
@@ -1156,14 +1157,6 @@ impl NetworkSession {
             .await?;
         Ok(png.map(|png| AvatarImage { png, size }))
     }
-}
-
-/// The profile the contacts model answers for another user, or `None` to
-/// read it from Platform (D14): the model holds no such user, or holds one
-/// with no profile. The library fetches profiles only for contacts and
-/// incoming requests, so a request this wallet sent shows none (#1700).
-pub(super) fn held_profile(known: Option<Option<Profile>>) -> Option<Profile> {
-    known.flatten()
 }
 
 /// An answer of `avatar`, not yet delivered (D40).
