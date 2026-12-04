@@ -368,6 +368,10 @@ pub trait EventSink: Send + Sync + 'static {
 /// processed.
 pub(crate) const LIVE_DEPTH: u32 = 2;
 
+/// What a wallet's CoinJoin status was computed at (`coinjoin.rs`): its
+/// tip once scanned to the network's, and its balance.
+pub(crate) type CoinMark = (Option<u32>, WalletCoreBalance);
+
 /// Whether a transaction first seen in `context` is learned live, the
 /// network's best height being `network_tip`. A block above that height is
 /// not: the reading is behind, and may be a whole scan behind.
@@ -2208,6 +2212,17 @@ impl SessionHub {
     /// session ([`Self::truncations`]).
     pub(crate) fn truncations(&self) -> u64 {
         self.truncations.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// The wallet's [`CoinMark`]: a block that confirms its coins moves the
+    /// tip, and a payment, or a lock that settles one, moves the balance.
+    /// Until its scan reaches the network's tip the tip is left out, so a
+    /// catch-up's every block does not count, and reaching it does.
+    pub(crate) fn coin_mark(&self, id: &WalletId) -> Option<CoinMark> {
+        (self.wallets.read())
+            .unwrap_or_else(|p| p.into_inner())
+            .get(id)
+            .map(|s| (s.scanned_to_tip().then(|| s.tip()), s.balance))
     }
 
     pub(crate) fn wallet_state(&self, id: &WalletId) -> Option<WalletState> {
