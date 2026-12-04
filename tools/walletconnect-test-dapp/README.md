@@ -19,7 +19,8 @@ committed).
 
 ```bash
 cp .env.example .env
-# Fill in VITE_WC_PROJECT_ID
+# Fill in VITE_WC_PROJECT_ID, and for dashevo_appConnect also
+# VITE_APP_CONNECT_APP_ID and VITE_APP_CONNECT_GROUP_ID
 pnpm install
 pnpm dev
 ```
@@ -34,6 +35,12 @@ callback (`cb`) are derived from `window.location.origin` by default so they
 always match. When hosting the built dapp on a real HTTPS domain, set
 `VITE_WC_DAPP_URL` (for example `https://wc-test.example.org`) in `.env` to
 override the origin.
+
+`dashevo_appConnect` needs a testnet App Connect contract and group that share an
+owner (`VITE_APP_CONNECT_APP_ID`, `VITE_APP_CONNECT_GROUP_ID`). Every request
+generates a fresh secp256k1 key pair in the browser and keeps the secret key in
+memory only; the repository's fixture keys are used only by the offline interop
+check below.
 
 ## Offline Reown SDK ↔ Rust Interop Check
 

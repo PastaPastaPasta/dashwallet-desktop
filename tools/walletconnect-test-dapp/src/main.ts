@@ -1,6 +1,6 @@
 import SignClient from "@walletconnect/sign-client";
 import QRCode from "qrcode";
-import { buildTestnetAppConnectUri } from "./appConnect";
+import { buildTestnetAppConnectRequest } from "./appConnect";
 
 type SessionStruct = ReturnType<SignClient["session"]["getAll"]>[number];
 
@@ -16,6 +16,7 @@ const root = document.getElementById("app")!;
 let client: SignClient | null = null;
 let session: SessionStruct | null = null;
 let pairingUri = "";
+let appConnectSecretKey: Uint8Array | null = null;
 const logs: string[] = [];
 
 function appendLog(line: string) {
@@ -99,10 +100,12 @@ async function callGetIdentities() {
 async function callAppConnect() {
   if (!client || !session) return;
   try {
-    const uri = buildTestnetAppConnectUri(
+    const request = buildTestnetAppConnectRequest(
       "DashPay WC Test Dapp",
       `${dappOrigin}/connect`,
     );
+    appConnectSecretKey = request.appEphemeralSecretKey;
+    const uri = request.uri;
     appendLog(`Sending dashevo_appConnect (${uri.slice(0, 48)}…)`);
     const result = await client.request({
       topic: session.topic,
@@ -114,7 +117,7 @@ async function callAppConnect() {
     });
     appendLog(`dashevo_appConnect => ${JSON.stringify(result, null, 2)}`);
   } catch (err) {
-    appendLog(`dashevo_appConnect error: ${JSON.stringify(err)}`);
+    appendLog(`dashevo_appConnect error: ${err instanceof Error ? err.message : JSON.stringify(err)}`);
   }
 }
 

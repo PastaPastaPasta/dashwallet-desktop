@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@noble/curves':
+        specifier: 1.9.7
+        version: 1.9.7
       '@walletconnect/sign-client':
         specifier: 2.26.1
         version: 2.26.1(typescript@5.8.3)

@@ -11,6 +11,7 @@
     "interop": "node scripts/interop-check.mjs"
   },
   "dependencies": {
+    "@noble/curves": "1.9.7",
     "@walletconnect/sign-client": "2.26.1",
     "qrcode": "1.5.4"
   },

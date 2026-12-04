@@ -1,3 +1,5 @@
+import { secp256k1 } from "@noble/curves/secp256k1";
+
 // Builds a valid DashPay Connect v2 testnet request URI (`dashpay://connect?v=2&n=t&r=...`)
 // matching the binary wire codec in `rust/crates/dw-uri/src/connect.rs` and
 // `rust/crates/dw-uri/testdata/app_connect/app-connect-vectors.json`.
@@ -42,27 +44,42 @@ function base64UrlEncode(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-// Valid compressed secp256k1 point from `rust/crates/dw-uri/testdata/app_connect/app-connect-vectors.json`.
-const FIXTURE_APP_EPH_PUB_HEX =
-  "03e83cb927e85f96ae50a95ca3be21cc7a3755139a941b15d99b01af4fecf0d270";
-// Fixture appId & groupId from `app-connect-vectors.json`.
-const FIXTURE_APP_ID_HEX =
-  "f8833c7a2d58ab816c24ae915fe2aa94676588b467ba1e9f2b24c1a3df7fdb78";
-const FIXTURE_GROUP_ID_HEX =
-  "b0590e59269c6885acf71d27ddfce85187e2cc9736c42e958127cd35be6d38e8";
+const HEX_32 = /^[0-9a-f]{64}$/;
+
+function configuredId(name: string, value: string | undefined): string {
+  const hex = (value ?? "").trim().toLowerCase();
+  if (!HEX_32.test(hex)) {
+    throw new Error(`Set ${name} in .env to a 32-byte hex id of a testnet App Connect contract or group.`);
+  }
+  return hex;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export interface AppConnectRequest {
+  uri: string;
+  appEphemeralSecretKey: Uint8Array;
+}
 
 /**
- * Builds a syntactically valid DashPay Connect v2 testnet request URI using
- * the repo's App Connect v2 TLV codec and test-vector public key/ids, with a
- * fresh `createdAtMs` and 7-day `expiresAtMs`.
+ * Builds a DashPay Connect v2 testnet request URI with a fresh secp256k1
+ * ephemeral key pair for this request, and the app and group ids from
+ * `VITE_APP_CONNECT_APP_ID` and `VITE_APP_CONNECT_GROUP_ID`.
  *
+ * The secret key stays in memory with the caller; it is never logged or stored.
  * When `callbackUrl` is provided, appends `&cb=...` so the wallet can verify
  * that the callback host matches the WalletConnect session's peer origin.
  */
-export function buildTestnetAppConnectUri(
+export function buildTestnetAppConnectRequest(
   label = "WC Test Dapp",
   callbackUrl?: string,
-): string {
+): AppConnectRequest {
+  const appIdHex = configuredId("VITE_APP_CONNECT_APP_ID", import.meta.env.VITE_APP_CONNECT_APP_ID);
+  const groupIdHex = configuredId("VITE_APP_CONNECT_GROUP_ID", import.meta.env.VITE_APP_CONNECT_GROUP_ID);
+  const appEphemeralSecretKey = secp256k1.utils.randomSecretKey();
+  const appEphemeralPubHex = bytesToHex(secp256k1.getPublicKey(appEphemeralSecretKey, true));
   const nowMs = BigInt(Date.now());
   const expiresMs = nowMs + 7n * 24n * 60n * 60n * 1000n;
   const labelBytes = Array.from(new TextEncoder().encode(label));
@@ -71,9 +88,9 @@ export function buildTestnetAppConnectUri(
   // Version byte = 2
   out.push(0x02);
   // 33-byte compressed app ephemeral public key
-  out.push(...hexToBytes(FIXTURE_APP_EPH_PUB_HEX));
+  out.push(...hexToBytes(appEphemeralPubHex));
   // 32-byte app id
-  out.push(...hexToBytes(FIXTURE_APP_ID_HEX));
+  out.push(...hexToBytes(appIdHex));
   // Length-prefixed UTF-8 label
   writeVarUint(out, labelBytes.length);
   out.push(...labelBytes);
@@ -82,7 +99,7 @@ export function buildTestnetAppConnectUri(
   const binding: number[] = [];
   binding.push(BOUNDS_GROUP);
   binding.push(LEVEL_HIGH);
-  binding.push(...hexToBytes(FIXTURE_GROUP_ID_HEX));
+  binding.push(...hexToBytes(groupIdHex));
   writeU64BE(binding, 100_000_000n);
   writeU64BE(binding, expiresMs);
   writeTlv(out, TAG_AUTH_BINDING, binding);
@@ -94,6 +111,6 @@ export function buildTestnetAppConnectUri(
 
   const base = `dashpay://connect?v=2&n=t&r=${base64UrlEncode(new Uint8Array(out))}`;
   const trimmedCb = callbackUrl?.trim();
-  if (!trimmedCb) return base;
-  return `${base}&cb=${encodeURIComponent(trimmedCb)}`;
+  const uri = trimmedCb ? `${base}&cb=${encodeURIComponent(trimmedCb)}` : base;
+  return { uri, appEphemeralSecretKey };
 }
