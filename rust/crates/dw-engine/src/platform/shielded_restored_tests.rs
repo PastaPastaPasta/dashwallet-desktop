@@ -441,3 +441,251 @@ fn rows_no_leg_explains_stay_as_they_are_beside_a_match() {
     assert!(r.rows.contains(&other));
     assert!(!r.legs.contains_key(&other.id));
 }
+
+/// The issue's restore of the shield alone: its note as an undated
+/// self-transfer.
+fn a_restored_shield(n: u8) -> ShieldedActivityEntry {
+    scanned(
+        Kind::ShieldedSpend,
+        Direction::SelfTransfer,
+        ADDED,
+        &[n],
+        &[],
+    )
+}
+
+#[test]
+fn a_top_up_of_the_shields_amount_leaves_the_shield_as_it_was() {
+    // An identity top-up locked 0.2 an hour before the shield's 0.2: either
+    // lock could have paid the note in, so neither reads as the shield.
+    let notes = [note(10, ADDED, false, None)];
+    let rows = vec![a_restored_shield(10)];
+    let legs = CoreLegs {
+        shields: vec![
+            shield_leg(1, LOCK, LOCKED_AT - 3600),
+            shield_leg(5, LOCK, LOCKED_AT),
+        ],
+        unlocks: Vec::new(),
+    };
+    let r = restore(rows.clone(), &notes, &legs, &Testnet);
+    assert_eq!(r.rows, rows);
+    assert!(r.legs.is_empty());
+}
+
+#[test]
+fn two_shields_of_one_amount_take_their_locks_in_order() {
+    let notes = [note(10, ADDED, false, None), note(12, ADDED, false, None)];
+    let rows = vec![a_restored_shield(10), a_restored_shield(12)];
+    let legs = CoreLegs {
+        shields: vec![
+            shield_leg(1, LOCK, LOCKED_AT + 60),
+            shield_leg(5, LOCK, LOCKED_AT),
+        ],
+        unlocks: Vec::new(),
+    };
+    let r = restore(rows, &notes, &legs, &Testnet);
+    let shield = |at: u64, n: u8| {
+        (
+            Kind::ShieldFromAssetLock,
+            Direction::In,
+            ADDED,
+            at * 1000,
+            Some(txid(n)),
+        )
+    };
+    assert_eq!(shown(&r), [shield(LOCKED_AT + 60, 1), shield(LOCKED_AT, 5)]);
+    assert_eq!(r.rows[0].note_cmxs, [[12; 32]]);
+    assert_eq!(r.rows[1].note_cmxs, [[10; 32]]);
+}
+
+#[test]
+fn a_shield_the_device_recorded_keeps_the_earlier_lock_of_its_amount() {
+    let mut recorded = a_restored_shield(10);
+    recorded.kind = Kind::ShieldFromAssetLock;
+    recorded.direction = Direction::In;
+    recorded.created_at_ms = LOCKED_AT * 1000;
+    // The library records no position; its note has one.
+    recorded.min_note_position = None;
+    let notes = [note(10, ADDED, false, None), note(12, ADDED, false, None)];
+    let rows = vec![recorded.clone(), a_restored_shield(12)];
+    let legs = CoreLegs {
+        shields: vec![
+            shield_leg(1, LOCK, LOCKED_AT + 60),
+            shield_leg(5, LOCK, LOCKED_AT),
+        ],
+        unlocks: Vec::new(),
+    };
+    let r = restore(rows, &notes, &legs, &Testnet);
+    assert_eq!(r.rows.len(), 2);
+    assert!(r.rows.contains(&recorded));
+    assert_eq!(r.legs.len(), 1);
+    let made = r.rows.iter().find(|e| e.id != recorded.id).unwrap();
+    assert_eq!(made.created_at_ms, (LOCKED_AT + 60) * 1000);
+    assert_eq!(r.legs[&made.id], txid(1));
+}
+
+#[test]
+fn two_unlocks_of_the_withdrawals_amount_leave_its_spend_as_it_was() {
+    // A Platform withdrawal paid the same credits to the wallet: either
+    // unlock could be the round trip's, so neither reads as its withdrawal.
+    let notes = [note(10, ADDED, true, None), note(11, 0, false, Some(10))];
+    let rows = vec![scanned(
+        Kind::ShieldedSpend,
+        Direction::Out,
+        0,
+        &[10, 11],
+        &[10],
+    )];
+    let legs = CoreLegs {
+        unlocks: vec![
+            unlock_leg(2, UNLOCKED, UNLOCKED_AT),
+            unlock_leg(4, UNLOCKED, UNLOCKED_AT - 600),
+        ],
+        ..round_trip_legs()
+    };
+    let r = restore(rows, &notes, &legs, &Testnet);
+    assert!(r.rows.iter().all(|e| e.kind != Kind::Withdrawal));
+    assert_eq!(r.legs.values().collect::<Vec<_>>(), [&txid(1)]);
+}
+
+#[test]
+fn two_spends_either_of_which_paid_the_unlock_leave_both_as_they_were() {
+    let notes = [note(10, ADDED, true, None), note(12, ADDED, true, None)];
+    let rows = vec![a_restored_shield(10), a_restored_shield(12)];
+    let legs = CoreLegs {
+        shields: vec![
+            shield_leg(1, LOCK, LOCKED_AT),
+            shield_leg(3, LOCK, LOCKED_AT + 60),
+        ],
+        unlocks: vec![unlock_leg(2, UNLOCKED, UNLOCKED_AT)],
+    };
+    let r = restore(rows, &notes, &legs, &Testnet);
+    assert!(r.rows.iter().all(|e| e.kind == Kind::ShieldFromAssetLock));
+    let mut matched: Vec<Txid> = r.legs.values().copied().collect();
+    matched.sort();
+    assert_eq!(matched, [txid(1), txid(3)]);
+}
+
+/// A withdrawal of note 30's `value` the device recorded, to the round
+/// trip's address.
+fn a_recorded_withdrawal(value: u64) -> ShieldedActivityEntry {
+    ShieldedActivityEntry {
+        fee: Some(WITHDRAW_FEE),
+        counterparty: Some(vec![0x76, 0xa9, 2]),
+        created_at_ms: (UNLOCKED_AT + 600) * 1000,
+        ..scanned(
+            Kind::Withdrawal,
+            Direction::Out,
+            value - WITHDRAW_FEE,
+            &[],
+            &[30],
+        )
+    }
+}
+
+/// The round trip's legs, and a second unlock to its address of `credits`.
+fn legs_beside_an_unlock_of(credits: u64) -> CoreLegs {
+    let mut legs = round_trip_legs();
+    legs.unlocks.push(CoreLeg {
+        txid: txid(6),
+        ..unlock_leg(2, credits, UNLOCKED_AT + 600)
+    });
+    legs
+}
+
+fn round_trip_beside(
+    recorded: &ShieldedActivityEntry,
+    value: u64,
+) -> (Vec<ShieldedActivityEntry>, [ShieldedNote; 3]) {
+    let notes = [
+        note(10, ADDED, true, None),
+        note(11, 0, false, Some(10)),
+        note(30, value, true, None),
+    ];
+    let rows = vec![
+        recorded.clone(),
+        scanned(Kind::ShieldedSpend, Direction::Out, 0, &[10, 11], &[10]),
+    ];
+    (rows, notes)
+}
+
+#[test]
+fn a_withdrawal_the_device_recorded_keeps_its_own_unlock() {
+    // Moved 0.1 back this session to the round trip's address: its unlock
+    // sorts after the round trip's, which stays the round trip's.
+    let value = 10_000_000_000;
+    let recorded = a_recorded_withdrawal(value);
+    let (rows, notes) = round_trip_beside(&recorded, value);
+    let legs = legs_beside_an_unlock_of(value - WITHDRAW_FEE - CARVE);
+    let r = restore(rows, &notes, &legs, &Testnet);
+    assert!(r.rows.contains(&recorded));
+    let [first, round_trip @ ..] = &shown(&r)[..] else {
+        panic!("no rows");
+    };
+    assert_eq!(
+        first,
+        &(
+            Kind::Withdrawal,
+            Direction::Out,
+            value - WITHDRAW_FEE,
+            (UNLOCKED_AT + 600) * 1000,
+            None
+        )
+    );
+    assert_eq!(round_trip, the_original());
+}
+
+#[test]
+fn a_withdrawal_the_device_recorded_of_the_same_amount_keeps_both_unlocks() {
+    // The same 0.1983586 moved back this session to the same address:
+    // either unlock could be the round trip's, so neither is.
+    let recorded = a_recorded_withdrawal(ADDED);
+    let (rows, notes) = round_trip_beside(&recorded, ADDED);
+    let mut legs = legs_beside_an_unlock_of(UNLOCKED);
+    legs.shields.push(shield_leg(3, LOCK, LOCKED_AT + 300));
+    let r = restore(rows, &notes, &legs, &Testnet);
+    assert!(r.rows.contains(&recorded));
+    assert_eq!(
+        (r.rows.iter())
+            .filter(|e| e.kind == Kind::Withdrawal)
+            .count(),
+        1
+    );
+    let mut matched: Vec<Txid> = r.legs.values().copied().collect();
+    matched.sort();
+    assert_eq!(matched, [txid(1), txid(3)]);
+}
+
+#[test]
+fn a_withdrawal_the_device_recorded_with_no_fee_keeps_every_unlock_to_its_address() {
+    let value = 10_000_000_000;
+    let mut recorded = a_recorded_withdrawal(value);
+    recorded.fee = None;
+    let (rows, notes) = round_trip_beside(&recorded, value);
+    let legs = legs_beside_an_unlock_of(value - WITHDRAW_FEE - CARVE);
+    let r = restore(rows, &notes, &legs, &Testnet);
+    assert!(r.rows.contains(&recorded));
+    assert_eq!(r.legs.values().collect::<Vec<_>>(), [&txid(1)]);
+}
+
+#[test]
+fn a_spend_two_unlocks_could_have_taken_leaves_both_as_they_were() {
+    // Note 10 alone would pay one unlock, notes 10 and 20 the other: which
+    // withdrawal spent note 10 is a guess.
+    let more = 3_000_000_000;
+    let notes = [note(10, ADDED, true, None), note(20, more, true, None)];
+    let rows = vec![
+        scanned(Kind::ShieldedSpend, Direction::Out, ADDED, &[], &[10]),
+        scanned(Kind::ShieldedSpend, Direction::Out, more, &[], &[20]),
+    ];
+    let legs = CoreLegs {
+        shields: Vec::new(),
+        unlocks: vec![
+            unlock_leg(2, UNLOCKED, UNLOCKED_AT),
+            unlock_leg(4, UNLOCKED + more, UNLOCKED_AT + 600),
+        ],
+    };
+    let r = restore(rows.clone(), &notes, &legs, &Testnet);
+    assert_eq!(r.rows, rows);
+    assert!(r.legs.is_empty());
+}

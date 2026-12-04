@@ -7,16 +7,19 @@
 //! Core transactions were its legs.
 //!
 //! The wallet's Core legs pin those notes down, each to the credit:
-//! - a note one of the wallet's shield locks paid in, less exactly
-//!   Platform's pool fee, is that shield, dated by its lock;
+//! - a note one of the wallet's asset locks paid in, less exactly
+//!   Platform's pool fee, is that shield, dated by its lock, when the locks
+//!   of that value are as many as the shields of it (earlier locks take
+//!   earlier notes);
 //! - spends whose value less their change one of the wallet's asset unlocks
 //!   received, less exactly Platform's withdrawal fee and the payout's Core
-//!   fee, are that withdrawal, dated by its unlock.
+//!   fee, are that withdrawal, dated by its unlock, when no other spends or
+//!   unlock fit the same value.
 //!
 //! The scan's rows keep only what neither explains. Display only: nothing
 //! here is stored, and the rows a device recorded itself stay as they are.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use dashcore::Txid;
 use platform_wallet::wallet::shielded::{
@@ -24,8 +27,8 @@ use platform_wallet::wallet::shielded::{
     ShieldedDirection as Direction, ShieldedNote, compute_activity_id, sort_activity_for_display,
 };
 
-/// The most spends one withdrawal is matched across, and the most spends
-/// left unmatched for which more than one is tried.
+/// The most spends one withdrawal is matched across, and the most unmatched
+/// spends for which sets of more than one are tried.
 const MAX_SPENDS: usize = 3;
 const MAX_SPENDS_SEARCHED: usize = 20;
 
@@ -131,6 +134,7 @@ pub(crate) fn restore(
         .collect();
     let by_nullifier: HashMap<[u8; 32], &ShieldedNote> =
         notes.iter().map(|n| (n.nullifier, n)).collect();
+    let by_cmx: HashMap<[u8; 32], &ShieldedNote> = notes.iter().map(|n| (n.cmx, n)).collect();
     let parent =
         |n: &ShieldedNote| rho(n).filter(|r| by_nullifier.get(r).is_some_and(|p| p.cmx != n.cmx));
     let free: Vec<&ShieldedNote> = (notes.iter())
@@ -147,50 +151,68 @@ pub(crate) fn restore(
     let mut explained_nullifiers: HashSet<[u8; 32]> = HashSet::new();
     let mut made: Vec<(ShieldedActivityEntry, Txid)> = Vec::new();
 
-    // Shields: each lock takes a note it paid in. A shield the device
-    // recorded keeps its lock before a note of the scan's of the same value.
+    // Shields: the locks of one credit value take the notes they paid in
+    // only when they are as many as those notes and the shields of that value
+    // the device recorded. Any other lock of that value (an identity's
+    // registration or top-up, a Platform address's funding) leaves them all as
+    // they are. Earlier locks take earlier notes.
     let incoming: Vec<&ShieldedNote> = (free.iter().copied())
         .filter(|n| parent(n).is_none() && n.value > 0)
         .collect();
-    let recorded_shields: Vec<u64> = (entries.iter())
+    let recorded_shields: Vec<&ShieldedActivityEntry> = (entries.iter())
         .filter(|e| !scanned(e) && e.kind == Kind::ShieldFromAssetLock)
-        .map(|e| e.amount)
         .collect();
-    let mut pairs: Vec<(bool, usize, usize)> = Vec::new();
-    for (l, leg) in legs.shields.iter().enumerate() {
-        let values = (incoming.iter().map(|n| n.value)).chain(recorded_shields.iter().copied());
-        for (c, value) in values.enumerate() {
-            if leg.credits.checked_sub(value) == Some(fees.shield()) {
-                pairs.push((c < incoming.len(), l, c));
+    let mut locks_by_value: BTreeMap<u64, Vec<&CoreLeg>> = BTreeMap::new();
+    for leg in &legs.shields {
+        if let Some(value) = leg.credits.checked_sub(fees.shield()) {
+            locks_by_value.entry(value).or_default().push(leg);
+        }
+    }
+    for (value, mut locks) in locks_by_value {
+        let mut paid_in: Vec<(Option<u64>, Option<&ShieldedNote>)> = (incoming.iter())
+            .filter(|n| n.value == value)
+            .map(|n| (Some(n.position), Some(*n)))
+            .collect();
+        paid_in.extend(
+            (recorded_shields.iter())
+                .filter(|e| e.amount == value)
+                .map(|e| {
+                    let own = e.note_cmxs.iter().filter_map(|c| by_cmx.get(c));
+                    (own.map(|n| n.position).min(), None)
+                }),
+        );
+        let unordered = paid_in.iter().any(|(position, _)| position.is_none());
+        if unordered || paid_in.len() != locks.len() || paid_in.iter().all(|(_, n)| n.is_none()) {
+            continue;
+        }
+        locks.sort_by_key(|l| (l.at, l.txid));
+        paid_in.sort_by_key(|(position, _)| *position);
+        for (leg, (_, note)) in locks.into_iter().zip(paid_in) {
+            if let Some(note) = note {
+                explained_cmxs.insert(note.cmx);
+                made.push((shield_row(note, leg), leg.txid));
             }
         }
     }
-    pairs.sort_unstable();
-    let (mut locks_taken, mut notes_taken) = (HashSet::new(), HashSet::new());
-    for (_, l, c) in pairs {
-        if locks_taken.contains(&l) || notes_taken.contains(&c) {
-            continue;
-        }
-        locks_taken.insert(l);
-        notes_taken.insert(c);
-        let Some(note) = incoming.get(c) else {
-            continue;
-        };
-        let leg = &legs.shields[l];
-        explained_cmxs.insert(note.cmx);
-        made.push((shield_row(note, leg), leg.txid));
-    }
 
-    // Withdrawals: each recorded withdrawal keeps one unlock to its address.
-    // Each other unlock output takes the spends that paid it, fewest first.
+    // Withdrawals: each recorded withdrawal keeps the unlocks to its address
+    // its amount and fee paid; all of them when none is, or when it records
+    // no fee these fees give.
     let mut unlocks_taken: HashSet<usize> = HashSet::new();
     for e in (entries.iter()).filter(|e| !scanned(e) && e.kind == Kind::Withdrawal) {
         let to = e.counterparty.as_deref();
-        if let Some(u) = (0..legs.unlocks.len())
-            .find(|u| !unlocks_taken.contains(u) && to == Some(legs.unlocks[*u].script.as_slice()))
-        {
-            unlocks_taken.insert(u);
-        }
+        let unlocked = e.fee.and_then(|fee| {
+            let out = e.amount.checked_add(fee)?;
+            let (charged, unlocked) = fees.withdrawal(out, e.spent_nullifiers.len())?;
+            (charged == fee).then_some(unlocked)
+        });
+        let to_it: Vec<usize> = (0..legs.unlocks.len())
+            .filter(|&u| to == Some(legs.unlocks[u].script.as_slice()))
+            .collect();
+        let paid: Vec<usize> = (to_it.iter().copied())
+            .filter(|&u| unlocked == Some(legs.unlocks[u].credits))
+            .collect();
+        unlocks_taken.extend(if paid.is_empty() { to_it } else { paid });
     }
     let spends: Vec<Spend<'_>> = (notes.iter())
         .filter(|n| n.is_spent && !held_nullifiers.contains(&n.nullifier))
@@ -199,44 +221,51 @@ pub(crate) fn restore(
             change: children.get(&note.nullifier).cloned().unwrap_or_default(),
         })
         .collect();
-    let mut spent_taken: HashSet<usize> = HashSet::new();
-    for size in 1..=MAX_SPENDS {
-        let left: Vec<usize> = (0..spends.len())
-            .filter(|i| !spent_taken.contains(i))
-            .collect();
-        if left.len() < size || (size > 1 && left.len() > MAX_SPENDS_SEARCHED) {
+    // An unlock value one set of spends alone could have paid, and one
+    // unlock alone received, is that set's withdrawal; a spend two such sets
+    // share stays as it is.
+    let mut paying: HashMap<u64, Vec<(Vec<usize>, u64, u64)>> = HashMap::new();
+    for size in 1..=MAX_SPENDS.min(spends.len()) {
+        if size > 1 && spends.len() > MAX_SPENDS_SEARCHED {
             break;
         }
-        for picks in subsets(left.len(), size) {
-            let set: Vec<usize> = picks.iter().map(|&p| left[p]).collect();
-            if set.iter().any(|i| spent_taken.contains(i)) {
-                continue;
-            }
+        for set in subsets(spends.len(), size) {
             let out: u64 = set.iter().map(|&i| spends[i].out()).sum();
-            let Some((fee, unlocked)) = fees.withdrawal(out, size) else {
-                continue;
-            };
-            let Some(u) = (0..legs.unlocks.len())
-                .find(|u| !unlocks_taken.contains(u) && legs.unlocks[*u].credits == unlocked)
-            else {
-                continue;
-            };
-            unlocks_taken.insert(u);
-            spent_taken.extend(set.iter().copied());
-            let taken: Vec<&Spend<'_>> = set.iter().map(|&i| &spends[i]).collect();
-            for s in &taken {
-                explained_nullifiers.insert(s.note.nullifier);
-                explained_cmxs.extend(s.change.iter().map(|c| c.cmx));
+            if let Some((fee, unlocked)) = fees.withdrawal(out, size) {
+                paying.entry(unlocked).or_default().push((set, out, fee));
             }
-            let leg = &legs.unlocks[u];
-            made.push((withdrawal_row(&taken, leg, out, fee), leg.txid));
         }
+    }
+    let mut found: Vec<(usize, Vec<usize>, u64, u64)> = Vec::new();
+    for (unlocked, sets) in paying {
+        let [(set, out, fee)] = &sets[..] else {
+            continue;
+        };
+        let mut paid = (0..legs.unlocks.len())
+            .filter(|u| !unlocks_taken.contains(u) && legs.unlocks[*u].credits == unlocked);
+        if let (Some(u), None) = (paid.next(), paid.next()) {
+            found.push((u, set.clone(), *out, *fee));
+        }
+    }
+    let mut sets_per_spend: HashMap<usize, usize> = HashMap::new();
+    for i in found.iter().flat_map(|(_, set, ..)| set) {
+        *sets_per_spend.entry(*i).or_default() += 1;
+    }
+    found.retain(|(_, set, ..)| set.iter().all(|i| sets_per_spend[i] == 1));
+    found.sort_unstable();
+    for (u, set, out, fee) in found {
+        let taken: Vec<&Spend<'_>> = set.iter().map(|&i| &spends[i]).collect();
+        for s in &taken {
+            explained_nullifiers.insert(s.note.nullifier);
+            explained_cmxs.extend(s.change.iter().map(|c| c.cmx));
+        }
+        let leg = &legs.unlocks[u];
+        made.push((withdrawal_row(&taken, leg, out, fee), leg.txid));
     }
 
     if made.is_empty() {
         return Restored::as_they_are(entries);
     }
-    let by_cmx: HashMap<[u8; 32], &ShieldedNote> = notes.iter().map(|n| (n.cmx, n)).collect();
     let mut rows: Vec<ShieldedActivityEntry> = (entries.into_iter())
         .filter_map(|e| {
             residual(
