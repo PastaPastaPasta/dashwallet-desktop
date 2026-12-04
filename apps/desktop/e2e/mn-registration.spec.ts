@@ -138,6 +138,23 @@ test("hosted regular, FundNew: Type → Review, which can register on testnet; 0
   expect(errors).toEqual([]);
 });
 
+test("Send it from this wallet without the collateral stops on Collateral and says what to do (issue 1662)", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await page.goto(fixtureUrl("reg", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(`(() => { const b = window.__dwFixture.world.wallets[0].summary.balances; b.confirmed = 999_999_416; b.total = 999_999_416; })()`);
+  await page.getByTestId("sidebar-masternodes").click();
+  await setUp(page);
+  await page.getByTestId("reg-kind-evonode").click();
+  await next(page);
+  await expect(page.getByTestId("reg-collateral-fund-new")).toContainText("Available: 9.99999416");
+  await next(page);
+  await expect(step(page, "collateral")).toBeVisible();
+  await expect(page.getByTestId("reg-error-fundNew")).toHaveText("This wallet doesn't have 4,000 Dash to send. Choose an output already in this wallet, or one in another wallet.");
+  expect(errors).toEqual([]);
+});
+
 test("self-run evonode with an entered Platform node ID: the intro names only the operator keypair", async ({ page }) => {
   const errors = await open(page, "reg");
   await setUp(page);

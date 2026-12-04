@@ -171,7 +171,7 @@ export function RegisterSheet({
   const next = async () => {
     setGeneral(null);
     if (step === "review") return external ? prepare() : register();
-    const e = stepErrors(step, d, ports, allCoins, keys.data?.owner.address ?? null);
+    const e = stepErrors(step, d, ports, allCoins, keys.data?.owner.address ?? null, wallet.balances?.confirmed ?? null);
     setErrors(e);
     if (Object.keys(e).length > 0) return;
     setReviewed(null);
@@ -376,6 +376,7 @@ export function RegisterSheet({
             </>,
             "reg-collateral-fund-new",
           )}
+          {d.collateral === "fund_new" && fieldError("fundNew")}
           {choice("collateral", "existing", d.collateral === "existing", () => set({ collateral: "existing" }), t(`${R}.collateral.existing`, { amount: dash }), t(`${R}.collateral.existingText`, { amount: dash }), "reg-collateral-existing")}
           {d.collateral === "existing" && (
             <div className="mg-coins" data-testid="reg-coins" {...fieldProps("outpoint")}>

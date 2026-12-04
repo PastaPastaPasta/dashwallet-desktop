@@ -162,7 +162,7 @@ export function buildRequest(d: RegDraft, keys: ProTxKeys | undefined): MnRegist
 
 // ---------------------------------------------------------------- field checks before any call
 
-export type Field = "outpoint" | "externalOutpoint" | "externalAddress" | "service" | "operatorKey" | "operatorShare" | "nodeId" | "p2pPort" | "httpPort" | "votingAddress" | "payoutAddress" | "signature";
+export type Field = "fundNew" | "outpoint" | "externalOutpoint" | "externalAddress" | "service" | "operatorKey" | "operatorShare" | "nodeId" | "p2pPort" | "httpPort" | "votingAddress" | "payoutAddress" | "signature";
 export type FieldErrors = Partial<Record<Field, string>>;
 
 const IPV4_PORT = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{1,5})$/;
@@ -197,9 +197,12 @@ function portError(s: string): string | null {
 }
 
 /** The errors a step's fields have before Continue may call anything. */
-export function stepErrors(step: Step, d: RegDraft, ports: Ports, coins: readonly CollateralCoin[], ownerAddress: string | null): FieldErrors {
+/** `confirmed`: the wallet's confirmed balance in duffs, or `null` while it isn't read. Below the
+ * collateral, Send it from this wallet can't be funded, whatever the fee. */
+export function stepErrors(step: Step, d: RegDraft, ports: Ports, coins: readonly CollateralCoin[], ownerAddress: string | null, confirmed: number | null = null): FieldErrors {
   const e: FieldErrors = {};
   if (step === "collateral") {
+    if (d.collateral === "fund_new" && confirmed !== null && confirmed < collateralDash(d.kind) * COIN) e.fundNew = t(`${P}.error.fundNewShort`, { amount: collateralDash(d.kind) });
     if (d.collateral === "existing" && d.outpoint === "") e.outpoint = t(`${P}.error.pickCoin`);
     if (d.collateral === "external") {
       if (!OUTPOINT.test(d.externalOutpoint.trim())) e.externalOutpoint = t(`${P}.error.outpoint`);
