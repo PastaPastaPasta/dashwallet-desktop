@@ -137,6 +137,8 @@ jobs:
           osslsigncode --version
       - name: Check Linux package version ordering and Debian upgrades
         run: ci/github/linux-package-version-test.sh
+      - name: Check the Windows installer version of a release candidate
+        run: ci/github/windows-package-version-test.sh
       - run: ci/github/release-publish-test.sh
       - run: ci/github/linux-host-deps-test.sh
 
