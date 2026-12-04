@@ -35,7 +35,16 @@ body {
   background: var(--dw-role-canvas);
   -webkit-font-smoothing: antialiased;
   font-synthesis: none;
+  /* Inter's contextual alternates draw "2x9" as "2×9", which changes what an address reads (#1719). */
+  font-variant-ligatures: no-contextual;
   overflow: hidden;
+}
+
+input,
+textarea,
+select,
+button {
+  font-variant-ligatures: inherit;
 }
 
 h1,
