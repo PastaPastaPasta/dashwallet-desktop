@@ -217,10 +217,21 @@ describe("the card's state (D2)", () => {
 describe("the rows (D4, D5)", () => {
   it("F23: the scan verdict names every bring-up outcome", () => {
     for (const startup of Object.keys(STARTUP_TEXT) as StartupStatus[]) {
-      const row = dashpayInfo(inputs({ sync: sync({ startup }) })).rows[0];
+      const row = dashpayInfo(inputs({ status: undefined, sync: sync({ startup }) })).rows[0];
       expect(row).toEqual({ title: "Identity scan", ...STARTUP_TEXT[startup] });
     }
     expect(STARTUP_TEXT.ready.value).toBe("Complete: identity found");
+  });
+
+  it("#1705: a scan that found no identity reads as found once the status names one", () => {
+    const row = (startup: StartupStatus, status: DashPayInfoInputs["status"]) => dashpayInfo(inputs({ status, sync: sync({ startup }) })).rows[0];
+    const contest = { kind: "contestPending", identity: "A", label: "alice", endsAt: null, votePollMs: null } as const;
+    for (const startup of ["noIdentity", "partialNoIdentity"] as const) {
+      expect(row(startup, READY).value).toBe("Complete: identity found");
+      expect(row(startup, contest).value).toBe("Complete: identity found");
+      expect(row(startup, { kind: "noIdentity", reason: null })).toEqual({ title: "Identity scan", ...STARTUP_TEXT[startup] });
+    }
+    expect(row("discoveryFailed", READY)).toEqual({ title: "Identity scan", ...STARTUP_TEXT.discoveryFailed });
   });
 
   it("D4: the last pass is a dash until one reports, then its end and its findings", () => {

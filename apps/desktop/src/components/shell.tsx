@@ -13,7 +13,7 @@ import { useShownMainName } from "../dashpay/queries";
 import { namesState, type NamesState } from "../dashpay/status";
 import { walletAvatarLetter, walletDisplayName } from "../format/walletName";
 import { useT, type Translate } from "../i18n";
-import { ExperimentalBadge } from "./basics";
+import { ExperimentalBadge, EyeIcon } from "./basics";
 import { WalletName } from "./walletName";
 import { barSync, type SyncItem } from "../format/syncItems";
 import { Avatar } from "../screens/contacts/Avatar";
@@ -139,16 +139,6 @@ export function Sidebar({ joined, requests, masternodes, explore }: { joined: bo
         {item(SETTINGS)}
       </ul>
     </nav>
-  );
-}
-
-function EyeIcon({ hidden }: { hidden: boolean }) {
-  return (
-    <svg viewBox="0 0 20 20" aria-hidden="true" className="toolbar-icon">
-      <path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10Z" />
-      <circle cx="10" cy="10" r="2.5" />
-      {hidden && <path d="M3 17 17 3" />}
-    </svg>
   );
 }
 

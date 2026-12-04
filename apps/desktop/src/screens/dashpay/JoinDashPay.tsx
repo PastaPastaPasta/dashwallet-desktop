@@ -199,7 +199,8 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         leave();
         if (returnTo === "settings") return navigate("settings", { settingsTab: "advanced" });
         if (returnTo === "profile" || (row && isExistingNamePair(row))) return navigate("profile");
-        return;
+        // A new join's vote: Home's voting card, not the Join page's pitch (#1701).
+        return navigate("home");
       }
       case "profile":
         leave();
@@ -229,7 +230,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
     return (
       <Page route="joinDashPay">
         {wiz.step === "confirm" && wiz.mode.kind === "invitation" ? (
-          <ClaimConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} />
+          <ClaimConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} network={network.kind} />
         ) : (
           <WizardSteps wiz={wiz} walletId={walletId} inputs={inputs} network={network} onCore={continueFromCore} />
         )}
