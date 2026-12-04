@@ -59,7 +59,7 @@ export function SignVerifyTab({ grants, walletId, network }: { grants: GrantMode
         >
           <Field label={t("tools.signVerify.address")}>
             {(id) => (
-              <span className="tool-inline-form">
+              <span className="sign-address-row">
                 <input
                   id={id}
                   className="tool-field mono"
