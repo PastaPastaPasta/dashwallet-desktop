@@ -193,30 +193,30 @@ export function notPublic([a, b, c]: readonly number[]): NotPublic | null {
   return null;
 }
 
-const octets = (s: string): number[] | null => {
+/** An IPv4 address and port in the wallet's own form, or `null`. */
+function parseService(s: string): { ip: number[]; port: number } | null {
   const m = IPV4_PORT.exec(s.trim());
-  const ip = m ? m.slice(1, 5).map(Number) : null;
-  return ip && ip.every((o) => o <= 255) ? ip : null;
-};
+  const ip = m ? m.slice(1, 5).map(Number) : [];
+  return m && ip.every((o) => o <= 255) ? { ip, port: Number(m[5]) } : null;
+}
+
+/** 0.0.0.0 and 255.255.255.255: Core's `IsValid` refuses them on every network, regtest too. */
+const unspecified = (ip: readonly number[]) => ip.every((o) => o === 0) || ip.every((o) => o === 255);
 
 /** The field text for an address the network can't reach. */
 function notPublicText(service: string): string {
-  const ip = octets(service);
+  const ip = parseService(service)?.ip;
   const why = ip && notPublic(ip);
   return ip && why ? t(`${P}.error.notPublic.${why}`, { ip: ip.join(".") }) : t(`${P}.error.notPublic.unknown`);
 }
 
 /** Step 3's server address (G3: IPv4 only, the wallet's own forms; public, as Core's netinfo takes). */
 export function serviceError(service: string, ports: Ports): string | null {
-  const s = service.trim();
-  if (s === "") return t(`${P}.error.serviceMissing`);
-  const m = IPV4_PORT.exec(s);
-  const ip = octets(s);
-  if (!m || !ip) return t(`${P}.error.serviceIpv4`);
-  const p = Number(m[5]);
-  if (p < 1 || p > 65535) return t(`${P}.error.serviceIpv4`);
-  if (ports.publicOnly && notPublic(ip)) return notPublicText(s);
-  if (ports.other && p === ports.other.port) return t(`${P}.error.servicePort`, { port: String(p), otherNetwork: ports.other.network, network: ports.network, own: String(ports.own) });
+  if (service.trim() === "") return t(`${P}.error.serviceMissing`);
+  const a = parseService(service);
+  if (!a || a.port < 1 || a.port > 65535) return t(`${P}.error.serviceIpv4`);
+  if ((ports.publicOnly || unspecified(a.ip)) && notPublic(a.ip)) return notPublicText(service);
+  if (ports.other && a.port === ports.other.port) return t(`${P}.error.servicePort`, { port: String(a.port), otherNetwork: ports.other.network, network: ports.network, own: String(ports.own) });
   return null;
 }
 

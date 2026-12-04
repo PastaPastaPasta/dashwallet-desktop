@@ -118,6 +118,8 @@ describe("field checks", () => {
     const regtest: Ports = { own: 19899, other: null, network: "Regtest", publicOnly: false };
     for (const s of ["127.0.0.1:19899", "192.168.1.10:19899", "203.0.113.7:19899"]) expect(serviceError(s, regtest)).toBeNull();
     expect(serviceError("127.0.0.1", regtest)).toBe(t(`${R}.error.serviceIpv4`));
+    expect(serviceError("0.0.0.0:19899", regtest)).toBe(t(`${R}.error.notPublic.local`, { ip: "0.0.0.0" }));
+    expect(serviceError("255.255.255.255:19899", regtest)).toBe(t(`${R}.error.notPublic.reserved`, { ip: "255.255.255.255" }));
   });
 
   it("gives the format, not an address the check refuses, in the field's copy", () => {
