@@ -16,14 +16,14 @@ import { LoadingState } from "../../components/history";
 import { QrCode, QrPlaceholder } from "../../components/qr";
 import { showToast } from "../../components/toast";
 import { validateDexAddress } from "../../dex/address";
-import { dashStringToDuffs, normalizeDecimalInput } from "../../dex/amount";
+import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput } from "../../dex/amount";
 import { AssetIcon } from "../../dex/AssetIcon";
 import { quoteLive } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
 import { modeAfterSend, pinReviewed, SellDeposit, sellKey, type ReviewedSell, type SellSent } from "../../dex/sell";
 import { buildDepositUri } from "../../dex/uri";
 import { useDisplay } from "../../format/display";
-import { useT } from "../../i18n";
+import { useT, type Translate } from "../../i18n";
 import { Page } from "../Routes";
 import { ConfirmSheet } from "../pay/ConfirmSheet";
 import { draftSpec, FormField, useEstimate, usePaySheets } from "../pay/form";
@@ -45,6 +45,21 @@ const POLL_INTERVAL_MS = 30_000;
 
 function errText(e: unknown, fallback: string): string {
   return isAppError(e) ? e.message : fallback;
+}
+
+function amountProblemText(t: Translate, text: string, symbol: string, decimals: number): string | null {
+  switch (dexAmountProblem(text, decimals)) {
+    case null:
+      return null;
+    case "notNumber":
+      return t("dex.amount.notNumber");
+    case "comma":
+      return t("dex.amount.comma");
+    case "tooManyDecimals":
+      return t("dex.amount.tooManyDecimals", { symbol, count: decimals });
+    case "notPositive":
+      return t("dex.amount.notPositive");
+  }
 }
 
 function duffsToDashString(duffs: number): string {
@@ -705,11 +720,8 @@ function SellFlow({
 
   const amountProblem = !amountText.trim()
     ? null
-    : duffs === null
-      ? t("dex.sell.invalidAmount")
-      : spendable !== null && duffs > spendable
-        ? t("dex.sell.exceedsBalance")
-        : null;
+    : amountProblemText(t, amountText, "DASH", 8) ??
+      (duffs === null || (spendable !== null && duffs > spendable) ? t("dex.sell.exceedsBalance") : null);
 
   const normalizedDebouncedSell = useMemo(() => normalizeDecimalInput(debouncedAmount), [debouncedAmount]);
   const normalizedSellAmount = useMemo(() => normalizeDecimalInput(amountText), [amountText]);
@@ -1166,7 +1178,9 @@ function BuyFlow({
   const debouncedAmount = useDebounced(amountText.trim(), 350);
   const normalizedDebouncedBuy = useMemo(() => normalizeDecimalInput(debouncedAmount), [debouncedAmount]);
   const normalizedBuyAmount = useMemo(() => normalizeDecimalInput(amountText), [amountText]);
-  const validAmount = normalizedBuyAmount !== null;
+  const amountProblem = asset ? amountProblemText(t, amountText, asset.symbol, asset.decimals) : null;
+  const debouncedProblem = asset ? dexAmountProblem(debouncedAmount, asset.decimals) : null;
+  const validAmount = normalizedBuyAmount !== null && amountProblem === null;
   const refundError = asset ? validateDexAddress(asset.chain, refundAddress) : null;
 
   const [creating, setCreating] = useState(false);
@@ -1184,15 +1198,15 @@ function BuyFlow({
         address: refundAddress.trim() || null,
         dry: true,
       }),
-    enabled: step === "amount" && !!asset && normalizedDebouncedBuy !== null,
+    enabled: step === "amount" && !!asset && normalizedDebouncedBuy !== null && debouncedProblem === null && amountProblem === null,
     placeholderData: (prev, prevQuery) =>
-      prevQuery?.queryKey[1] === walletId && prevQuery?.queryKey[3] === asset?.id && normalizedDebouncedBuy !== null ? prev : undefined,
+      prevQuery?.queryKey[1] === walletId && prevQuery?.queryKey[3] === asset?.id && normalizedDebouncedBuy !== null && amountProblem === null ? prev : undefined,
     retry: false,
     staleTime: 15_000,
   });
 
   const handleCreateOrder = async () => {
-    if (!asset || refundError || !normalizedBuyAmount) return;
+    if (!asset || refundError || !normalizedBuyAmount || amountProblem) return;
     setCreating(true);
     setCreateError(null);
     try {
@@ -1252,9 +1266,13 @@ function BuyFlow({
                   data-testid="dex-buy-amount"
                   inputMode="decimal"
                   placeholder="0.00"
+                  aria-invalid={!!amountProblem}
                   value={amountText}
                   onChange={(e) => setAmountText(e.target.value)}
                 />
+                <div className="dex-field-feedback">
+                  {amountProblem && <p className="field-error" role="alert">{amountProblem}</p>}
+                </div>
               </div>
             )}
 
