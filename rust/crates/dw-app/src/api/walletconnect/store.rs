@@ -39,8 +39,8 @@ pub(super) enum Status {
     /// loaded. Never written or deleted by a save.
     Unread,
     /// Like `Unread`, for a file whose last write, by an earlier client, was
-    /// not durable. The next sync writes what it holds again, and the save
-    /// is reported failed until that write is durable.
+    /// not durable. The next sync loads it, if its wallet is open, and
+    /// writes it again; the save is reported failed until a write is durable.
     Unflushed,
     /// An open wallet whose file could not be read for a reason other than
     /// the file itself. Like `Unread`, but its sessions cannot be saved
@@ -224,13 +224,25 @@ impl Locked<'_> {
             .wallet_load_states()
             .map_err(|e| AppError::invalid_argument(format!("could not list the wallets: {e}")))?;
         let mut synced = Synced::default();
+        let open: Vec<WalletId> = (states.iter().filter(|w| w.loaded))
+            .map(|w| w.wallet_id)
+            .collect();
+        let closed: Vec<WalletId> = (states.iter().filter(|w| !w.loaded))
+            .map(|w| w.wallet_id)
+            .collect();
         for wallet in self.ids(|s| *s == Status::Unflushed) {
+            if open.contains(&wallet) {
+                continue;
+            }
             let status = match read_wallet(self.session, &wallet) {
                 Ok(saved) => {
                     let saved = saved.unwrap_or_else(PersistedState::empty);
                     match write_wallet(self.session, &wallet, &saved) {
                         Ok(Replaced::Durable) => Status::Unread,
-                        _ => continue,
+                        _ => {
+                            tracing::warn!("could not write a closed wallet's WalletConnect sessions again");
+                            continue;
+                        }
                     }
                 }
                 Err(Unreadable::Unavailable) => continue,
@@ -239,9 +251,14 @@ impl Locked<'_> {
             synced.changed = true;
             self.wallets().insert(wallet, status);
         }
-        for wallet in states.iter().filter(|w| w.loaded).map(|w| w.wallet_id) {
-            let status = self.inv().wallets.get(&wallet).cloned();
-            if !matches!(status, None | Some(Status::Unread | Status::Unavailable)) {
+        let mut rewrite = Vec::new();
+        for wallet in open {
+            let before = self.inv().wallets.get(&wallet).cloned();
+            let unflushed = before == Some(Status::Unflushed);
+            if !matches!(
+                before,
+                None | Some(Status::Unread | Status::Unavailable | Status::Unflushed)
+            ) {
                 continue;
             }
             let status = match read_wallet(self.session, &wallet) {
@@ -255,23 +272,43 @@ impl Locked<'_> {
                             .map_err(client_error)?;
                         synced.restored = true;
                     }
-                    Status::Loaded { saved: Some(saved) }
+                    if unflushed {
+                        rewrite.push(wallet);
+                        Status::Loaded { saved: None }
+                    } else {
+                        Status::Loaded { saved: Some(saved) }
+                    }
                 }
+                Err(Unreadable::Unavailable) if unflushed => Status::Unflushed,
                 Err(Unreadable::Unavailable) => Status::Unavailable,
                 Err(Unreadable::Corrupt) => Status::Blocked,
             };
-            synced.changed |=
-                matches!(status, Status::Blocked | Status::Unavailable) || synced.restored;
+            synced.changed |= before.as_ref() != Some(&status)
+                && matches!(status, Status::Blocked | Status::Unavailable);
             self.wallets().insert(wallet, status);
         }
-        let closed: Vec<WalletId> = states
-            .iter()
-            .filter(|w| !w.loaded)
-            .map(|w| w.wallet_id)
+        synced.changed |= synced.restored;
+        if !rewrite.is_empty()
+            && let Some(snapshot) = client.snapshot_if_enabled().await
+        {
+            for wallet in rewrite {
+                if matches!(self.publish(&wallet, &snapshot), Ok(Replaced::Durable)) {
+                    synced.changed = true;
+                }
+            }
+        }
+        let unavailable: Vec<WalletId> = (closed.iter())
+            .filter(|w| self.inv().wallets.get(w) == Some(&Status::Unavailable))
+            .copied()
             .collect();
-        for wallet in &closed {
-            if self.inv().wallets.get(wallet) == Some(&Status::Unavailable) {
-                self.wallets().insert(*wallet, Status::Unread);
+        if !unavailable.is_empty()
+            && let Some(snapshot) = client.snapshot_if_enabled().await
+        {
+            for wallet in unavailable {
+                if own_sessions(&snapshot, &wallet).sessions.is_empty() {
+                    self.wallets().insert(wallet, Status::Unread);
+                    synced.changed = true;
+                }
             }
         }
         let closing = self.ids(|s| matches!(s, Status::Loaded { .. }));
@@ -329,10 +366,10 @@ impl Locked<'_> {
     }
 
     /// Saves `after` for the wallet that approved a session being
-    /// disconnected: its file only, whatever other files hold. A wallet
-    /// whose file is unreadable or retired never saved the session or is
-    /// never loaded again, and a removed one has no file, so nothing is
-    /// written; any other wallet refuses.
+    /// disconnected: its file only, whatever other files hold. A removed
+    /// wallet has no file, and one whose file is unreadable or retired never
+    /// saved the session or is never loaded again, so nothing is written;
+    /// any other wallet refuses.
     pub(super) fn save_disconnect(
         &mut self,
         owner: Option<&str>,
@@ -344,10 +381,19 @@ impl Locked<'_> {
         let wallet = owner
             .and_then(|o| crate::state::parse_wallet_id(o).ok())
             .ok_or_else(refused)?;
+        let registered = (self.session.wallet_load_states())
+            .map_err(|e| AppError::invalid_argument(format!("could not list the wallets: {e}")))?
+            .iter()
+            .any(|w| w.wallet_id == wallet);
+        if !registered {
+            return Ok(Replaced::Durable);
+        }
         match self.inv().wallets.get(&wallet).cloned() {
             Some(Status::Loaded { .. }) => self.publish(&wallet, after),
             Some(Status::Blocked | Status::Retired) => Ok(Replaced::Durable),
-            None if !open_wallets(self.session)?.contains(&wallet) => Ok(Replaced::Durable),
+            Some(Status::Unavailable | Status::Unflushed) => Err(AppError::invalid_argument(
+                "the saved sessions of the wallet that approved this app could not be read yet; try again",
+            )),
             _ => Err(refused()),
         }
     }

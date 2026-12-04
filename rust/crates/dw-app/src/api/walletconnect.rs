@@ -2375,6 +2375,55 @@ mod tests {
     }
 
     #[test]
+    fn an_approval_left_open_after_its_wallet_closed_answers_its_entry() {
+        let topic = hex::encode([7u8; 32]);
+        let sym_key = [9u8; 32];
+        let (url, _published, _release) = spawn_holding_relay(topic.clone(), sym_key);
+        let shell = Arc::new(Shell::new(None));
+        let host = WalletConnectHost::new(Arc::clone(&shell), Arc::new(|_| {}), Arc::new(|| {}));
+        tauri::async_runtime::block_on(async {
+            let (client, _events) = WalletConnectClient::new(
+                test_config(url),
+                Some(app_connect_session_state(&topic, sym_key, TEST_WC_WALLET)),
+            )
+            .unwrap();
+            client.connect().await.unwrap();
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while !client.request_is_live(&topic, 5, 0).await {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("the relay delivers the request");
+            *host.live.lock().await = Some(test_live(client.clone(), Weak::new()));
+            let (link_id, _rx) = shell
+                .inbox
+                .deliver_walletconnect_app_connect(
+                    &sample_testnet_connect_uri(),
+                    "https://dapp.example",
+                    "Dapp",
+                    topic.clone(),
+                    5,
+                    TEST_WC_WALLET.into(),
+                )
+                .unwrap();
+            assert!(
+                host.reserve_live_request(&topic, 5, || shell.inbox.connect.start(&link_id))
+                    .await
+                    .flatten()
+                    .is_some()
+            );
+            client.forget_wallet_sessions(TEST_WC_WALLET).await;
+
+            assert!(!host.reopen_app_connect(&topic, 5, &link_id).await);
+            let link = shell.inbox.connect.get(&link_id).unwrap();
+            assert!(link.started);
+            assert_eq!(link.answer, Some(dw_uri::connect::Status::Stale));
+            host.stop_and_clear().await;
+        });
+    }
+
+    #[test]
     fn a_replaced_clients_retry_never_takes_the_replacements_slot() {
         let host = WalletConnectHost::new(
             Arc::new(Shell::new(None)),
@@ -2695,7 +2744,8 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let (host, client) = live_host(&session).await;
             store::FAIL_READ.set(true);
-            sync(&host, &session, &client).await;
+            assert!(sync(&host, &session, &client).await.changed);
+            assert!(!sync(&host, &session, &client).await.changed);
             store::FAIL_READ.set(false);
             assert_eq!(
                 status(&host, &session, a).await,
@@ -2832,16 +2882,25 @@ mod tests {
             store::FAIL_DIR_SYNC.set(true);
             sync(&host, &session, &unlocked).await;
             store::FAIL_DIR_SYNC.set(false);
+            assert_eq!(live_topics(&unlocked).await, [topic(2)]);
             assert_eq!(
                 status(&host, &session, a).await,
-                Some(store::Status::Unflushed)
+                Some(store::Status::Loaded { saved: None })
             );
             assert!(host.save_failed());
 
-            sync(&host, &session, &unlocked).await;
+            host.persist(&session).await.unwrap();
             assert!(!host.save_failed());
-            assert_eq!(live_topics(&unlocked).await, [topic(2)]);
             assert_eq!(saved(&session, a), Some(vec![topic(2)]));
+
+            host.stop_and_clear().await;
+            std::fs::remove_file(state_path(&session, &parse_wallet_id(a).unwrap())).unwrap();
+            let (relocked, _) =
+                WalletConnectClient::new(test_config("ws://127.0.0.1:1".into()), None).unwrap();
+            *host.live.lock().await = Some(test_live(relocked.clone(), Arc::downgrade(&session)));
+            sync(&host, &session, &relocked).await;
+            assert!(live_topics(&relocked).await.is_empty());
+            assert!(!host.save_failed());
         });
     }
 
@@ -3196,7 +3255,7 @@ mod tests {
         let (demo, session, w) = wc_demo(2);
         let (a, b) = (&w[0], &w[1]);
         let wa = parse_wallet_id(a).unwrap();
-        seed_file(&session, a, &[1]);
+        seed_file(&session, a, &[1, 3]);
         seed_file(&session, b, &[2]);
         tauri::async_runtime::block_on(async {
             let (host, client) = live_host(&session).await;
@@ -3213,6 +3272,7 @@ mod tests {
                 "remove_wallet",
                 serde_json::json!({ "walletId": a, "grantId": wipe["id"] }),
             );
+            host.disconnect(&session, &client, &topic(3)).await.unwrap();
             let mut store = host.store.lock(&session, Some(&client)).await.unwrap();
             store.remove_wallet(&wa).unwrap();
             drop(store);

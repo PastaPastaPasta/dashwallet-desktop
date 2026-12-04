@@ -402,6 +402,12 @@ mod unix_impl {
                     "cache entry is a link",
                 ));
             }
+            Err(Errno::ACCESS) => {
+                return Err(super::invalid_entry(
+                    io::ErrorKind::PermissionDenied,
+                    "cache entry is not readable by its owner",
+                ));
+            }
             fd => fd?,
         };
         let file = std::fs::File::from(fd);
@@ -914,6 +920,12 @@ mod tests {
             std::fs::create_dir(dir.join("sub")).unwrap();
             let err = cache.read_file_checked("sub", MAX).err().unwrap();
             assert!(is_invalid_entry(&err), "{err}");
+            if !rustix::process::geteuid().is_root() {
+                chmod(&dir.join("logo.png"), 0o000);
+                let err = cache.read_file_checked("logo.png", MAX).err().unwrap();
+                assert!(is_invalid_entry(&err), "{err}");
+                chmod(&dir.join("logo.png"), 0o640);
+            }
             let err = cache.read_file_checked("missing", MAX).err().unwrap();
             assert!(!is_invalid_entry(&err), "{err}");
             let err = PrivateCacheDir::open(&dir.join("logo.png"), false)
