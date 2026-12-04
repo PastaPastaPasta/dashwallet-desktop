@@ -76,6 +76,28 @@ const KNOWN: &[(&str, &str, &str, &str)] = &[(
     "47a179cf made the unset per-wallet setting read as off; a 0.1.0 wallet that never changed it was on",
 )];
 
+/// Release answers that a later build deliberately corrected: (tag, command,
+/// path prefix, why, naming the fix). Only a difference that is the fix
+/// working belongs here, where the release's answer was the old defect; a
+/// difference that is a defect of this build goes to [`KNOWN`]. As there,
+/// each entry must still occur and excuses only the paths it prefixes, so
+/// scope it to the rows or fields the fix changed, and end the prefix at a
+/// `.` so that `rows[1].` does not also take `rows[10]`.
+const CORRECTED: &[(&str, &str, &str, &str)] = &[
+    (
+        "v0.2.0",
+        "history_page",
+        "calls[24] {\"walletId\":\"0ff35f248c69653efce8336ce14b78e29cd3bbaf4162c42246259850af2c2add\",\"request\":{\"sort\":\"oldestFirst\",\"cursor\":null,\"limit\":100,\"categories\":[],\"text\":null}}.rows[0].",
+        "#1814 lists a spend after a same-time wallet transaction it spends: Savings a349d09c spends Opening deposit f2f9e1c3:1 in block 102 at the same time, so the deposit comes first; the release broke the tie by txid",
+    ),
+    (
+        "v0.2.0",
+        "history_page",
+        "calls[24] {\"walletId\":\"0ff35f248c69653efce8336ce14b78e29cd3bbaf4162c42246259850af2c2add\",\"request\":{\"sort\":\"oldestFirst\",\"cursor\":null,\"limit\":100,\"categories\":[],\"text\":null}}.rows[1].",
+        "#1814: the other row of the same swap; tx_detail calls[25] and calls[27] still check both full rows",
+    ),
+];
+
 /// Releases whose snapshot predates `fundedSignatures` and `dashd.deposits`.
 /// Their deposits and dashd's fee are read from the recorded transactions
 /// instead ([`dashd_from_transactions`]).
@@ -676,19 +698,15 @@ fn every_release_data_root_opens_with_the_same_answers() {
                     .map(|d| (format!("draft_prepare (open {n})"), d)),
             );
         }
-        let known: Vec<_> = KNOWN.iter().filter(|k| k.0 == tag).collect();
-        for k in &known {
-            assert!(
-                found
-                    .iter()
-                    .any(|(cmd, path)| cmd == k.1 && path.starts_with(k.2)),
-                "{tag}: the known defect at {} {} no longer occurs ({}): remove it from KNOWN",
-                k.1,
-                k.2,
-                k.3
-            );
-        }
-        found.retain(|(cmd, path)| !known.iter().any(|k| cmd == k.1 && path.starts_with(k.2)));
+        let mut stale = excuse(&tag, KNOWN, "known defect", "KNOWN", &mut found);
+        stale.extend(excuse(
+            &tag,
+            CORRECTED,
+            "corrected answer",
+            "CORRECTED",
+            &mut found,
+        ));
+        assert!(stale.is_empty(), "{}", stale.join("\n"));
         report.extend(
             found
                 .into_iter()
@@ -700,6 +718,32 @@ fn every_release_data_root_opens_with_the_same_answers() {
         "this build answers differently from the release that wrote the data root:\n{}",
         report.join("\n")
     );
+}
+
+/// Takes out of `found` each difference that an entry of `list` (named
+/// `list_name`) for `tag` excuses: the same command and a path starting with
+/// the entry's. Returns one problem for each such entry that excused nothing.
+fn excuse(
+    tag: &str,
+    list: &[(&str, &str, &str, &str)],
+    what: &str,
+    list_name: &str,
+    found: &mut Vec<(String, String)>,
+) -> Vec<String> {
+    let entries: Vec<_> = list.iter().filter(|e| e.0 == tag).collect();
+    let excused =
+        |cmd: &str, path: &str, e: &(&str, &str, &str, &str)| cmd == e.1 && path.starts_with(e.2);
+    let stale = (entries.iter())
+        .filter(|e| !found.iter().any(|(cmd, path)| excused(cmd, path, e)))
+        .map(|e| {
+            format!(
+                "{tag}: the {what} at {} {} no longer occurs ({}): remove it from {list_name}",
+                e.1, e.2, e.3
+            )
+        })
+        .collect();
+    found.retain(|(cmd, path)| !entries.iter().any(|e| excused(cmd, path, e)));
+    stale
 }
 
 /// Releases whose wallets with keys are replayed from their birth at the
@@ -1444,6 +1488,64 @@ fn a_call_that_fails_on_one_open_and_answers_on_the_other_differs() {
     assert_eq!(
         compare_opens(&answered(json!("a")), &answered(json!("b"))).len(),
         1
+    );
+}
+
+#[test]
+fn an_excused_difference_that_no_longer_occurs_fails_and_only_its_paths_are_excused() {
+    const LIST: &[(&str, &str, &str, &str)] = &[
+        ("v9", "history_page", "calls[1] {}.rows[0].", "a fix"),
+        ("v9", "history_page", "calls[2] {}.rows[0].", "a fix gone"),
+        ("v8", "history_page", "calls[1] {}.rows[1].", "another tag"),
+    ];
+    let diff = |cmd: &str, path: &str| (cmd.to_string(), path.to_string());
+    let mut found = vec![
+        diff(
+            "history_page",
+            "calls[1] {}.rows[0].txid: release a, this build b",
+        ),
+        diff(
+            "history_page",
+            "calls[1] {}.rows[0].label: release a, this build b",
+        ),
+        diff(
+            "history_page",
+            "calls[1] {}.rows[1].txid: release b, this build a",
+        ),
+        diff("history_page", "calls[1] {}.rows[0]: missing"),
+        diff(
+            "tx_detail",
+            "calls[1] {}.rows[0].txid: release a, this build b",
+        ),
+    ];
+    let stale = excuse("v9", LIST, "corrected answer", "CORRECTED", &mut found);
+    assert_eq!(
+        stale,
+        [
+            "v9: the corrected answer at history_page calls[2] {}.rows[0]. no longer occurs (a fix gone): remove it from CORRECTED"
+        ]
+    );
+    assert_eq!(
+        found,
+        [
+            diff(
+                "history_page",
+                "calls[1] {}.rows[1].txid: release b, this build a"
+            ),
+            diff("history_page", "calls[1] {}.rows[0]: missing"),
+            diff(
+                "tx_detail",
+                "calls[1] {}.rows[0].txid: release a, this build b"
+            ),
+        ]
+    );
+    assert!(CORRECTED.iter().all(|e| e.2.ends_with('.')));
+    let mut none = Vec::new();
+    assert_eq!(
+        excuse("v8", LIST, "known defect", "KNOWN", &mut none),
+        [
+            "v8: the known defect at history_page calls[1] {}.rows[1]. no longer occurs (another tag): remove it from KNOWN"
+        ]
     );
 }
 
