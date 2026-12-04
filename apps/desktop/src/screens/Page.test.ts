@@ -14,3 +14,16 @@ it("renders the title and all actions in the header before the page content", ()
 it("omits the actions group when there are no actions", () => {
   expect(renderToStaticMarkup(createElement(Page, { route: "settings" }))).not.toContain("top-intro-actions");
 });
+
+it("centres a form page's column at the form width and leaves other pages at the page width", () => {
+  expect(renderToStaticMarkup(createElement(Page, { route: "pay", width: "form" }))).toContain('<div class="page-column page-width-form">');
+  expect(renderToStaticMarkup(createElement(Page, { route: "coinJoin", width: "content" }))).toContain('<div class="page-column page-width-content">');
+  expect(renderToStaticMarkup(createElement(Page, { route: "settings" }))).toContain('<div class="page-column">');
+});
+
+it("wraps a filling page's content so it takes the window's height", () => {
+  const html = renderToStaticMarkup(createElement(Page, { route: "contacts", fill: true }, "List"));
+  expect(html).toContain('<main class="page page-contacts page-filled"');
+  expect(html).toContain('<div class="page-column page-fill">');
+  expect(html).toContain('<div class="page-fill-body">List</div>');
+});
