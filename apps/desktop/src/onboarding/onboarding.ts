@@ -109,6 +109,8 @@ export class OnboardingModel extends Model {
   #coreCompatChosen = false;
 
   walletId: string | null = null;
+  /** The wallet just made was imported with a BIP39 passphrase (the ready step says it's needed). */
+  withBip39Passphrase = false;
   /** How many wallets the file restored (a backup can hold several). */
   restoredCount = 0;
   /** What a Dash Core file's import left out: keys outside its HD wallet, and scripts. */
@@ -520,8 +522,10 @@ export class OnboardingModel extends Model {
         lookahead: null,
       });
       if (this.#stale) return;
+      const withBip39Passphrase = this.#bip39 !== null;
       this.#clear();
       this.walletId = id;
+      this.withBip39Passphrase = withBip39Passphrase;
       this.#go("done");
     } catch (e) {
       if (this.#stale) return;
@@ -672,5 +676,6 @@ export class OnboardingModel extends Model {
     this.entry.clear();
     this.failure = null;
     this.walletId = null;
+    this.withBip39Passphrase = false;
   }
 }

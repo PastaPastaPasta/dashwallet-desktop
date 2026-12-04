@@ -242,7 +242,7 @@ function Done({ model, network, onDone }: { model: OnboardingModel; network: Net
         {model.flow === "file" && model.restoredCount > 1
           ? t("onboarding.ready.restoredMany", { count: model.restoredCount })
           : model.flow === "create"
-            ? t("onboarding.ready.created")
+            ? t(model.withBip39Passphrase ? "onboarding.ready.createdWithBip39" : "onboarding.ready.created")
             : t("onboarding.ready.restored")}
       </p>
       {model.restoredSkipped && (

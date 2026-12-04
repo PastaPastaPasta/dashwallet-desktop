@@ -79,6 +79,7 @@ for (const theme of THEMES)
     await page.getByTestId("onboarding-phrase-continue").click();
     await verify(page, CREATED_12);
     await expect(page.getByTestId("onboarding-done")).toBeVisible();
+    await expect(page.getByTestId("onboarding-done")).toContainText("You need both to restore this wallet.");
     expect(await calls(page)).toEqual(expect.arrayContaining(["create_vault", "import_wallet"]));
     expect(errors).toEqual([]);
   });
