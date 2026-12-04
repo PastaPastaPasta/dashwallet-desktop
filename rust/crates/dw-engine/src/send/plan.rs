@@ -201,11 +201,29 @@ pub(crate) fn plan_with(
                 .iter()
                 .filter(|u| u.is_spendable(height))
                 .collect();
+            let base = base_without_budget(&lens);
             least_over(&spendable, total_out, subtract, |n| {
-                fee_for(rate, shapes(&lens, change_len, n).without_change)
+                fee_for(rate, base + INPUT_SIZE * n)
             })
         }
         _ => None,
+    };
+    // A subtract-fee recipient the chosen set leaves with dust may still be
+    // paid from the set branch-and-bound picks.
+    let least = match least {
+        Some(found) => match use_all(
+            found.clone(),
+            outputs,
+            &lens,
+            total_out,
+            rate,
+            change_len,
+            no_change,
+        ) {
+            Err(PlanError::AmountTooSmallAfterFee { .. }) => None,
+            planned => return planned,
+        },
+        None => None,
     };
     let inputs: Vec<Utxo> = match (choice, least) {
         (_, Some(found)) => found,
@@ -273,14 +291,14 @@ pub(crate) fn plan_with(
 const LEAST_OVER_BUDGET: u32 = 100_000;
 
 /// For a payment with no change output (a CoinJoin payment), whose left-over
-/// is all fee: the candidates that cover `total_out` and the fee (`fee_of`
-/// input count; the fee comes out of the amounts with `subtract`) with the
-/// least left beyond that fee, fewer inputs on a tie. Branch-and-bound only
-/// accepts a surplus up to the cost of a change output, which a set of
-/// denominations (1 duff per 0.001 Dash above the round amount) rarely
-/// meets, and its fallback takes the largest coins. Equal values are tried
-/// once per count.
-/// `None` when nothing covers it within the budget.
+/// is all fee: the candidates that cover `total_out` (and, without
+/// `subtract`, the size fee `fee_of` input count) at the lowest fee paid,
+/// fewer inputs on a tie. The fee paid is the left-over, or the size fee
+/// when the left-over is smaller and the recipients pay the rest. Branch-and-
+/// bound only accepts a surplus up to the cost of a change output, which a
+/// set of denominations (1 duff per 0.001 Dash above the round amount)
+/// rarely meets, and its fallback takes the largest coins. Equal values are
+/// tried once per count. `None` when nothing covers it within the budget.
 fn least_over(
     candidates: &[&Utxo],
     total_out: u64,
@@ -298,24 +316,31 @@ fn least_over(
         best: Option<(u64, Vec<usize>)>,
     }
     impl<F: Fn(usize) -> Option<u64>> Search<'_, F> {
+        fn beaten(&self, cost: u64, inputs: usize) -> bool {
+            self.best
+                .as_ref()
+                .is_some_and(|(c, b)| (*c, b.len()) <= (cost, inputs))
+        }
+
         fn run(&mut self, i: usize, sum: u64) {
-            if self.budget == 0 || self.best.as_ref().is_some_and(|(w, _)| *w == 0) {
+            if self.budget == 0 {
                 return;
             }
             self.budget -= 1;
             let n = self.picked.len();
             let Some(fee) = (self.fee_of)(n) else { return };
+            // Every further input adds to the size fee: nothing deeper can
+            // pay less than this branch already must.
+            if self.beaten(fee, n) {
+                return;
+            }
             let need = self
                 .total_out
                 .saturating_add(if self.subtract { 0 } else { fee });
             if n > 0 && sum >= need {
-                let waste = (sum - self.total_out).saturating_sub(fee);
-                let better = self
-                    .best
-                    .as_ref()
-                    .is_none_or(|(w, b)| waste < *w || (waste == *w && n < b.len()));
-                if better {
-                    self.best = Some((waste, self.picked.clone()));
+                let cost = (sum - self.total_out).max(fee);
+                if !self.beaten(cost, n) {
+                    self.best = Some((cost, self.picked.clone()));
                 }
                 return;
             }
@@ -843,6 +868,31 @@ mod tests {
         let (values, plan) = mixed(110_000_000, true);
         assert_eq!(values, vec![TENTH, ONE]);
         assert_eq!(plan.amounts, vec![110_000_000]);
+        // Subtract fee: the set that leaves the recipient the most, not the
+        // one whose left-over is below its size fee.
+        let ten = [coin(1, ONE)]
+            .into_iter()
+            .chain((10..20).map(|seed| coin(seed, TENTH)))
+            .collect::<Vec<_>>();
+        let pay = |outputs: &[PlanOutput]| {
+            plan_with(
+                InputChoice::Select(&ten),
+                outputs,
+                rate1(),
+                P2PKH,
+                1000,
+                true,
+            )
+        };
+        let whole = pay(&[out(9, 100_000_000, true)]).unwrap();
+        assert_eq!(whole.inputs.len(), 1);
+        assert_eq!(whole.amounts, vec![100_000_000]);
+        assert_eq!(whole.fee, 1_000);
+        // A subtract-fee recipient whose share the left-over covers is paid
+        // in full, not refused for dust.
+        let split = pay(&[out(9, 100_000_000, false), out(8, 700, true)]).unwrap();
+        assert_eq!(split.inputs.len(), 1);
+        assert_eq!(split.amounts, vec![100_000_000, 700]);
         // A normal payment still selects as before.
         let normal = plan_with(
             InputChoice::Select(&coins),
