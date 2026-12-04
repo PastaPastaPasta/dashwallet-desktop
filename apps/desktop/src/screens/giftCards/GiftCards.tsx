@@ -7,7 +7,7 @@ import type { GiftOrder } from "../../api/generated/GiftOrder";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { WalletSummary } from "../../api/generated/WalletSummary";
 import { useBackend } from "../../api/queries";
-import { useUi } from "../../app/ui";
+import { navigate, useUi } from "../../app/ui";
 import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
@@ -58,7 +58,12 @@ export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; netw
   if (!piggySupported && !ctxEnabled && !bitrefillSupported) {
     return (
       <Page route="explore">
-        <p className="placeholder card-l1">{t("giftCards.unavailable")}</p>
+        <div className="gift-banner" data-testid="gift-unavailable">
+          <p>{t("giftCards.unavailable")}</p>
+          <DashButton variant="tintedBlue" size="small" onClick={() => navigate("settings", { settingsTab: "general" })}>
+            {t("giftCards.openSettings")}
+          </DashButton>
+        </div>
       </Page>
     );
   }
