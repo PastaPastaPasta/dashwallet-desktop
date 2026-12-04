@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import type { NetworkKind } from "../api/generated/NetworkKind";
 import type { SharedNextName } from "../api/generated/SharedNextName";
 import type { SharedSession } from "../api/generated/SharedSession";
 import { coordinatorSession, participantSession } from "../fixture/shared";
@@ -28,6 +29,7 @@ import {
   sendOffer,
   sessionNeedsAction,
   setupOff,
+  setupServiceError,
   setupSteps,
   sharedErrorText,
   sharedSendsOn,
@@ -44,6 +46,7 @@ import {
   wayOutShown,
   wayOutTxids,
 } from "./shared";
+import { portsOf } from "./registration";
 
 const shares = (...amounts: number[]) => amounts.map((a, i) => ({ label: `P${i}`, amount: a * COIN }));
 
@@ -76,6 +79,55 @@ describe("shared masternode setup checks", () => {
     expect(isIpv4Service("203.0.113.7:19999")).toBe(true);
     expect(isIpv4Service("203.0.113.07:19999")).toBe(false);
     expect(isIpv4Service("203.0.113.7")).toBe(false);
+  });
+});
+
+describe("the setup's server address refuses what the registration wizard refuses (issue 1813)", () => {
+  const R = "masternodes.register.error";
+  const name = (k: NetworkKind) => t(`network.${k}`);
+  const testnet = portsOf("testnet", name);
+
+  it("refuses a private, local, shared, documentation or reserved address, and says why", () => {
+    expect(setupServiceError("192.168.1.10:19999", testnet)).toBe("Use your server's public IPv4 address. 192.168.1.10 is a private address the network can't reach.");
+    for (const [service, why] of [
+      ["10.0.0.5:19999", "private"],
+      ["172.16.0.1:19999", "private"],
+      ["127.0.0.1:19999", "local"],
+      ["169.254.3.4:19999", "local"],
+      ["100.64.0.1:19999", "shared"],
+      ["203.0.113.7:19999", "example"],
+      ["198.18.0.1:19999", "reserved"],
+      ["224.0.0.1:19999", "reserved"],
+      ["255.255.255.255:19999", "reserved"],
+    ] as const)
+      expect(setupServiceError(service, testnet), service).toBe(t(`${R}.notPublic.${why}`, { ip: service.split(":")[0] }));
+    for (const kind of ["mainnet", "devnet"] as const) expect(setupServiceError("192.168.1.10:9999", portsOf(kind, name)), kind).toBe(t(`${R}.notPublic.private`, { ip: "192.168.1.10" }));
+  });
+
+  it("passes a public address in the wallet's own form, and names the other network's port", () => {
+    expect(setupServiceError(" 1.2.3.4:19999 ", testnet)).toBeNull();
+    expect(setupServiceError("46.101.77.13:9999", portsOf("mainnet", name))).toBeNull();
+    expect(setupServiceError("1.2.3.4:9999", testnet)).toBe(t(`${R}.servicePort`, { port: "9999", otherNetwork: name("mainnet"), network: name("testnet"), own: "19999" }));
+    expect(setupServiceError("1.2.3.4:19999", portsOf("mainnet", name))).toBe(t(`${R}.servicePort`, { port: "19999", otherNetwork: name("testnet"), network: name("mainnet"), own: "9999" }));
+  });
+
+  it("keeps the format check: IPv4 and port only, no leading zeros, in the form's words", () => {
+    expect(setupServiceError("", testnet)).toBe(t(`${R}.serviceMissing`));
+    for (const bad of ["1.2.3.4", "1.2.3.04:19999", "010.0.0.5:19999", "[2001:db8::1]:19999", "abc.onion:19999", "300.0.0.1:19999", "1.2.3.4:0"]) expect(setupServiceError(bad, testnet), bad).toBe(t(`${R}.serviceIpv4`));
+    expect(t(`${R}.serviceIpv4`)).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
+  });
+
+  it("takes a local address on regtest, but never 0.0.0.0 or 255.255.255.255", () => {
+    const regtest = portsOf("regtest", name);
+    for (const s of ["127.0.0.1:19899", "192.168.1.10:19899", "10.0.0.5:19899"]) expect(setupServiceError(s, regtest), s).toBeNull();
+    expect(setupServiceError("0.0.0.0:19899", regtest)).toBe(t(`${R}.notPublic.local`, { ip: "0.0.0.0" }));
+    expect(setupServiceError("255.255.255.255:19899", regtest)).toBe(t(`${R}.notPublic.reserved`, { ip: "255.255.255.255" }));
+  });
+
+  it("shows the form, not an address, in the setup's copy", () => {
+    const flat = flatten(en);
+    for (const [key, value] of flat) if (key.startsWith("masternodes.shared.setup.")) expect(String(value), key).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
+    expect(readFileSync(new URL("../screens/masternodes/SharedSetup.tsx", import.meta.url), "utf8")).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
   });
 });
 
