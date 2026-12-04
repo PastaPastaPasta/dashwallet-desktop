@@ -159,6 +159,8 @@ export const dex = {
   sent: {
     title: "Swap sent",
     unrecorded: "Your Dash was sent to the swap, but this wallet could not save the swap's record, so it is not listed under Recent swaps. Do not send to the deposit address again.",
+    unknownTitle: "Swap may have been sent",
+    unknown: "This wallet could not confirm whether your Dash reached the network. Check the transaction before you start another swap, and do not send to the deposit address again.",
     back: "Back to Swap",
     showTransaction: "Show transaction",
   },
