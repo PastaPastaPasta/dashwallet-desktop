@@ -1362,8 +1362,6 @@ impl WalletConnectClient {
             if require_ready {
                 inner.ensure_ready()?;
             }
-            let now = unix_seconds();
-            let key = (topic.to_owned(), request_id);
             let Some(req) = inner.requests.remove(&key) else {
                 return Ok(());
             };
@@ -1421,22 +1419,32 @@ impl WalletConnectClient {
         detached: DetachedReply,
         reply: &Reply,
     ) -> Result<(), Error> {
-        let envelope = Self::encode_reply(&detached.sym_key, request_id, reply)?;
-        let auth_key = RelayAuthKey::generate()?;
-        let (relay, _rx) =
-            RelayClient::connect(&relay_url, &project_id, &auth_key, unix_seconds()).await?;
-        let relay = ClosingRelay(Some(relay));
-        Self::publish_reply(relay.get(), topic, &envelope).await
+        let sent = async {
+            let envelope = Self::encode_reply(&detached.sym_key, request_id, reply)?;
+            let auth_key = RelayAuthKey::generate()?;
+            let (relay, _rx) =
+                RelayClient::connect(&relay_url, &project_id, &auth_key, unix_seconds()).await?;
+            let relay = ClosingRelay(Some(relay));
+            Self::publish_reply(relay.get(), topic, &envelope).await
+        }
+        .await;
+        if let Err(err) = &sent {
+            tracing::warn!(error = %err, "could not answer a WalletConnect request after teardown");
+        }
+        sent
     }
 
     /// Disconnects an active session by sending `wc_sessionDelete` (6000),
     /// unsubscribing from its topic, and dropping its pending requests.
     pub async fn disconnect_session(&self, topic: &str) -> Result<(), Error> {
+        if self.inner.lock().await.relay.is_none() {
+            let _ = self.connect().await;
+        }
         self.disconnect_session_saved(topic, |_| Ok(())).await
     }
 
-    /// Like [`Self::disconnect_session`], but first connects when no relay is
-    /// installed, so the dapp can be told, and hands `save` the state
+    /// Like [`Self::disconnect_session`], without connecting first, and
+    /// handing `save` the state
     /// without the session, under the lock that teardown also takes. The
     /// session is removed only once `save` succeeds, so a lock or teardown
     /// while the relay is told cannot leave a saved copy that restores it.
@@ -1445,9 +1453,6 @@ impl WalletConnectClient {
         topic: &str,
         save: impl FnOnce(&PersistedState) -> Result<(), String>,
     ) -> Result<(), Error> {
-        if self.inner.lock().await.relay.is_none() {
-            let _ = self.connect().await;
-        }
         let (session, sub_id, relay) = {
             let mut inner = self.inner.lock().await;
             inner.ensure_ready()?;

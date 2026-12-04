@@ -59,6 +59,9 @@ const RECONNECT_BASE_DELAY: Duration = Duration::from_secs(1);
 const RECONNECT_MAX_DELAY: Duration = Duration::from_secs(30);
 const RECONNECT_MAX_ATTEMPTS: u32 = 8;
 const DENIAL_GRACE: Duration = Duration::from_secs(2);
+/// How long a disconnect waits to reach the relay, so the dapp can be told,
+/// before it removes the session anyway.
+const DISCONNECT_CONNECT_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -425,14 +428,16 @@ impl WalletConnectHost {
     }
 
     /// Like [`Self::stop_and_clear`], but keeps a client whose session is open
-    /// with its vault unlocked again by the time this runs, so a late clear
-    /// queued by a lock never retires the client an unlock resumed.
+    /// with its encrypted vault unlocked again by the time this runs, so a
+    /// late clear queued by a lock never retires the client an unlock resumed.
     async fn clear_unless_reopened(&self) {
         let mut guard = self.live.lock().await;
         if guard
             .as_ref()
             .and_then(|live| live.session.upgrade())
-            .is_some_and(|session| session.is_open() && is_vault_open(&session))
+            .is_some_and(|session| {
+                session.is_open() && session.vault().status().state == LockState::Unlocked
+            })
         {
             return;
         }
@@ -661,6 +666,7 @@ impl WalletConnectHost {
         client: &WalletConnectClient,
         topic: &str,
     ) -> Result<(), AppError> {
+        let _ = tokio::time::timeout(DISCONNECT_CONNECT_WAIT, client.connect()).await;
         let _saving = self.save_lock.lock().await;
         let blocked = self
             .live
@@ -681,8 +687,9 @@ impl WalletConnectHost {
                 if let Ok(dw_fs::Replaced::Unsynced(e)) = &saved {
                     tracing::warn!(error = %e, "a WalletConnect disconnect was saved but not synced");
                 }
-                let durable = matches!(saved, Ok(dw_fs::Replaced::Durable));
-                self.save_failed.store(!durable, Ordering::Release);
+                if !matches!(saved, Ok(dw_fs::Replaced::Durable)) {
+                    self.save_failed.store(true, Ordering::Release);
+                }
                 saved.map(drop).map_err(|e| e.message)
             })
             .await
@@ -1098,27 +1105,27 @@ fn remove_state_files(session: &NetworkSession, wallets: &[WalletId]) -> std::io
     }
     #[cfg(not(unix))]
     {
-    let _ = wallets;
-    let names = state_dir(session, false).and_then(|dir| {
-        let mut names = Vec::new();
-        for entry in std::fs::read_dir(dir)? {
-            let entry = entry?;
-            if entry.file_type()?.is_file()
-                && let Some(name) = entry.file_name().to_str()
-            {
-                names.push(name.to_owned());
+        let _ = wallets;
+        let names = state_dir(session, false).and_then(|dir| {
+            let mut names = Vec::new();
+            for entry in std::fs::read_dir(dir)? {
+                let entry = entry?;
+                if entry.file_type()?.is_file()
+                    && let Some(name) = entry.file_name().to_str()
+                {
+                    names.push(name.to_owned());
+                }
             }
-        }
-        Ok(names)
-    });
-    let names = match names {
-        Ok(names) => names,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
-    };
-    names
-        .iter()
-        .try_for_each(|name| remove_state_file(session, name).map(drop))
+            Ok(names)
+        });
+        let names = match names {
+            Ok(names) => names,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        names
+            .iter()
+            .try_for_each(|name| remove_state_file(session, name).map(drop))
     }
 }
 
@@ -3268,7 +3275,7 @@ mod tests {
 
         let demo = crate::ipc_tests::Demo::new();
         demo.open();
-        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        demo.ok("create_vault", serde_json::json!({ "passphrase": "correct horse" }));
         new_wallet(&demo);
         let state = demo.handle().state::<AppState>();
         let session = state.session_now().expect("session open");
@@ -3287,6 +3294,9 @@ mod tests {
                 state: LockStateName::Locked,
             });
             tokio::time::sleep(Duration::from_millis(100)).await;
+            assert!(host.live.lock().await.is_some());
+            assert!(client.is_enabled().await);
+            host.clear_unless_reopened().await;
             assert!(host.live.lock().await.is_some());
             assert!(client.is_enabled().await);
 
