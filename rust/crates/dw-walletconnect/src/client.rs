@@ -154,6 +154,32 @@ struct Inner {
     pump_abort: Option<tokio::task::AbortHandle>,
 }
 
+/// A relay connection that is closed when dropped unless [`Self::keep`] takes
+/// it, so a cancelled or failed `connect` never leaves its socket open.
+struct ClosingRelay(Option<RelayClient>);
+
+impl ClosingRelay {
+    fn get(&self) -> &RelayClient {
+        self.0
+            .as_ref()
+            .expect("relay is held until kept or dropped")
+    }
+
+    fn keep(mut self) -> RelayClient {
+        self.0.take().expect("relay is held until kept or dropped")
+    }
+}
+
+impl Drop for ClosingRelay {
+    fn drop(&mut self) {
+        if let Some(relay) = self.0.take()
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            runtime.spawn(async move { relay.close().await });
+        }
+    }
+}
+
 impl Inner {
     fn take_proposal(&mut self, handle: u64, now: u64) -> Result<SessionProposal, Error> {
         self.proposals.retain(|_, p| p.expiry_timestamp > now);
@@ -434,24 +460,16 @@ impl WalletConnectClient {
 
         let (relay, mut rx) =
             RelayClient::connect(&relay_url, &project_id, &auth_key, unix_seconds()).await?;
+        let relay = ClosingRelay(Some(relay));
 
         let mut subs = HashMap::new();
         for topic in topics {
-            match relay.subscribe(&topic).await {
-                Ok(sub_id) => {
-                    subs.insert(topic, sub_id);
-                }
-                Err(err) => {
-                    relay.close().await;
-                    return Err(err);
-                }
-            }
+            subs.insert(topic.clone(), relay.get().subscribe(&topic).await?);
         }
 
         {
             let mut inner = self.inner.lock().await;
             if !inner.config.enabled || inner.relay.is_some() {
-                relay.close().await;
                 return if inner.config.enabled {
                     Ok(())
                 } else {
@@ -459,7 +477,7 @@ impl WalletConnectClient {
                 };
             }
             let generation = self.next_relay_generation.fetch_add(1, Ordering::Relaxed);
-            inner.relay = Some(relay);
+            inner.relay = Some(relay.keep());
             inner.relay_generation = generation;
             inner.subscriptions = subs;
             let this = self.clone();
@@ -2494,6 +2512,47 @@ mod tests {
             .unwrap();
         assert_eq!(written, Some(0));
         assert!(client.snapshot_state().await.sessions.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_connect_closes_its_relay_socket() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let (subscribing_tx, subscribing_rx) = tokio::sync::oneshot::channel::<()>();
+        let (closed_tx, closed_rx) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let ws = accept_async(stream).await.unwrap();
+            let (_sink, mut rx) = ws.split();
+            let mut subscribing = Some(subscribing_tx);
+            while let Some(Ok(message)) = rx.next().await {
+                if matches!(message, Message::Close(_)) {
+                    break;
+                }
+                if let Some(tx) = subscribing.take() {
+                    let _ = tx.send(());
+                }
+            }
+            let _ = closed_tx.send(());
+        });
+
+        let topic = "aa".repeat(32);
+        let state = one_session_state(&topic, &Zeroizing::new([1u8; 32]), unix_seconds() + 3600);
+        let (client, _events) =
+            WalletConnectClient::new(test_client_config(url), Some(state)).unwrap();
+        let connecting = client.clone();
+        let task = tokio::spawn(async move { connecting.connect().await });
+        tokio::time::timeout(Duration::from_secs(5), subscribing_rx)
+            .await
+            .unwrap()
+            .unwrap();
+        task.abort();
+        client.clear_memory().await;
+        tokio::time::timeout(Duration::from_secs(5), closed_rx)
+            .await
+            .expect("the socket of the cancelled connect is closed")
+            .unwrap();
+        assert!(client.inner.lock().await.relay.is_none());
     }
 
     fn pending_request(topic: &str, id: u64, expires_at: u64) -> SessionRequest {
