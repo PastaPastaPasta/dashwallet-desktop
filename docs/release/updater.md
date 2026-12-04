@@ -38,6 +38,13 @@ done, just before the engine closes. If something started meanwhile, the downloa
 update is ready to install, with why it waits. If the installer then fails to start, DashPay Desktop shows its window
 again (Tauri hid it, and removed the tray icon, before the installer ran) and asks for a restart, over every screen.
 
+An AppImage is updated in place: the new release replaces the file at the same path and keeps its name, because
+desktop entries, shortcuts and the link handler's entry point at that path. Its restart starts the new file with the
+AppImage runtime's variables (`APPIMAGE`, `APPDIR`, `OWD`, `ARGV0`) and every entry on the old image's mount (the
+bundle's hooks add them to `LD_LIBRARY_PATH`, `XDG_DATA_DIRS`, `PATH` and others) removed, in the directory the app
+was started from, so the old image is unmounted once the old process ends (`shell::appimage::restart`). The update
+that installs this version still restarts the old way: its restart is the previous version's.
+
 What is checked (`rust/crates/dw-app/src/updates.rs`):
 
 - The signature, against the public key built into the app. Each artifact is signed by the Tauri CLI, and the

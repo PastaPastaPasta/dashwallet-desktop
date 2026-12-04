@@ -7,6 +7,7 @@
 //! default (`xdg-mime`). A link a browser opens then starts the AppImage or
 //! reaches the running one.
 
+use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -222,6 +223,85 @@ pub fn install(appimage: Option<(PathBuf, PathBuf)>) {
     });
 }
 
+/// What the AppImage runtime sets for its own mount; the new image's
+/// runtime sets them again for its own.
+const RUNTIME_VARS: [&str; 4] = ["APPIMAGE", "APPDIR", "OWD", "ARGV0"];
+
+/// The environment a restarted AppImage starts with: `vars` without the
+/// runtime's variables, and without every entry that lies under `appdir`
+/// (the mount that goes when this process ends, as given and canonical)
+/// in the variables the bundle's hooks extend (`LD_LIBRARY_PATH`,
+/// `XDG_DATA_DIRS`, ...). A variable left with no entry goes.
+pub fn restart_env(
+    vars: impl IntoIterator<Item = (OsString, OsString)>,
+    appdir: &Path,
+) -> Vec<(OsString, OsString)> {
+    let canonical = std::fs::canonicalize(appdir).unwrap_or_else(|_| appdir.to_owned());
+    let mounted = |p: &Path| p.starts_with(appdir) || p.starts_with(&canonical);
+    vars.into_iter()
+        .filter(|(k, _)| !RUNTIME_VARS.iter().any(|v| k == v))
+        .filter_map(|(k, v)| {
+            let paths: Vec<PathBuf> = std::env::split_paths(&v).collect();
+            if !paths.iter().any(|p| mounted(p)) {
+                return Some((k, v));
+            }
+            let kept: Vec<PathBuf> = paths
+                .into_iter()
+                .filter(|p| !p.as_os_str().is_empty() && !mounted(p))
+                .collect();
+            if kept.is_empty() {
+                return None;
+            }
+            std::env::join_paths(kept).ok().map(|v| (k, v))
+        })
+        .collect()
+}
+
+/// The directory a restarted AppImage starts in: where this one was
+/// started (`$OWD`), unless that is gone or on its mount; else `home`.
+pub fn restart_dir(owd: Option<OsString>, appdir: &Path, home: Option<PathBuf>) -> PathBuf {
+    let canonical = std::fs::canonicalize(appdir).unwrap_or_else(|_| appdir.to_owned());
+    owd.map(PathBuf::from)
+        .filter(|d| {
+            d.is_absolute()
+                && d.is_dir()
+                && !d.starts_with(appdir)
+                && !d.starts_with(&canonical)
+                && std::fs::canonicalize(d).is_ok_and(|c| !c.starts_with(&canonical))
+        })
+        .or(home)
+        .unwrap_or_else(|| "/".into())
+}
+
+/// The restart of an AppImage ([`current`]), in place of Tauri's: that one
+/// starts the updated file with this process's environment and directory,
+/// which point at this image's mount, so the new process kept the old
+/// image mounted until it quit. Returns when this is no AppImage.
+pub fn restart<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) {
+    use tauri::Manager;
+    let env = handle.env();
+    let Some((appimage, appdir)) = current(
+        env.appimage.map(Into::into),
+        env.appdir.map(Into::into),
+        std::env::current_exe().ok(),
+    ) else {
+        return;
+    };
+    let dir = restart_dir(std::env::var_os("OWD"), &appdir, dirs::home_dir());
+    let vars = restart_env(std::env::vars_os(), &appdir);
+    handle.cleanup_before_exit();
+    if let Err(e) = Command::new(&appimage)
+        .args(env.args_os.iter().skip(1))
+        .env_clear()
+        .envs(vars)
+        .current_dir(dir)
+        .spawn()
+    {
+        eprintln!("dw-app: AppImage restart: {e}");
+    }
+    std::process::exit(0);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,5 +404,79 @@ mod tests {
         for h in ["dash-qt.desktop", "Dash Wallet.desktop", "Dash"] {
             assert!(!ours(h), "{h}");
         }
+    }
+    /// The restarted image gets neither the runtime's variables nor any
+    /// entry on the old mount; everything else passes unchanged.
+    #[cfg(unix)]
+    #[test]
+    fn a_restart_drops_the_old_mount_from_the_environment() {
+        let appdir = Path::new("/tmp/.mount_dashpaOLD");
+        let vars = [
+            ("APPIMAGE", "/home/a/Dash.AppImage"),
+            ("APPDIR", "/tmp/.mount_dashpaOLD"),
+            ("OWD", "/home/a"),
+            ("ARGV0", "./Dash.AppImage"),
+            ("PWD", "/tmp/.mount_dashpaOLD/usr"),
+            (
+                "LD_LIBRARY_PATH",
+                "/tmp/.mount_dashpaOLD/usr/lib/:/opt/lib:/tmp/.mount_dashpaOLD/lib/:",
+            ),
+            ("PERLLIB", "/tmp/.mount_dashpaOLD/usr/share/perl5/:"),
+            (
+                "XDG_DATA_DIRS",
+                "/tmp/.mount_dashpaOLD/usr/share:/usr/share",
+            ),
+            (
+                "GDK_PIXBUF_MODULE_FILE",
+                "/tmp/.mount_dashpaOLD/usr/lib/loaders.cache",
+            ),
+            ("PATH", "/tmp/.mount_dashpaOLD/usr/bin:/usr/bin:/bin"),
+            ("HOME", "/home/a"),
+            ("MANPATH", ":/usr/share/man"),
+            ("SIBLING", "/tmp/.mount_dashpaOLDER/usr/lib"),
+        ]
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)));
+        let env = restart_env(vars, appdir);
+        let get = |k: &str| {
+            env.iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.to_str().unwrap())
+        };
+        for k in RUNTIME_VARS.into_iter().chain(["PWD", "PERLLIB"]) {
+            assert_eq!(get(k), None, "{k}");
+        }
+        assert_eq!(get("GDK_PIXBUF_MODULE_FILE"), None);
+        assert_eq!(get("LD_LIBRARY_PATH"), Some("/opt/lib"));
+        assert_eq!(get("XDG_DATA_DIRS"), Some("/usr/share"));
+        assert_eq!(get("PATH"), Some("/usr/bin:/bin"));
+        assert_eq!(get("HOME"), Some("/home/a"));
+        assert_eq!(get("MANPATH"), Some(":/usr/share/man"));
+        assert_eq!(get("SIBLING"), Some("/tmp/.mount_dashpaOLDER/usr/lib"));
+        assert_eq!(env.len(), 6);
+    }
+
+    #[test]
+    fn a_restart_starts_where_the_app_was_started_off_the_mount() {
+        let started = tempfile::tempdir().unwrap();
+        let mount = tempfile::tempdir().unwrap();
+        let home = Some(PathBuf::from("/home/a"));
+        let dir = |owd: Option<&Path>| {
+            restart_dir(
+                owd.map(|d| d.as_os_str().into()),
+                mount.path(),
+                home.clone(),
+            )
+        };
+        assert_eq!(dir(Some(started.path())), started.path());
+        assert_eq!(dir(Some(&mount.path().join("."))), Path::new("/home/a"));
+        std::fs::create_dir(mount.path().join("usr")).unwrap();
+        assert_eq!(dir(Some(&mount.path().join("usr"))), Path::new("/home/a"));
+        assert_eq!(
+            dir(Some(&started.path().join("gone"))),
+            Path::new("/home/a")
+        );
+        assert_eq!(dir(Some(Path::new("relative"))), Path::new("/home/a"));
+        assert_eq!(dir(None), Path::new("/home/a"));
+        assert_eq!(restart_dir(None, mount.path(), None), Path::new("/"));
     }
 }
