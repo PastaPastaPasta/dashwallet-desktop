@@ -159,6 +159,13 @@ case "$os" in
       grep -qE "^MimeType=(.*;)?x-scheme-handler/$scheme(;|$)" "$desktop" || fail "$desktop does not claim x-scheme-handler/$scheme"
     done
     grep -q '^Exec=.* %u$' "$desktop" || fail "$desktop does not pass the link (%u): $(grep '^Exec=' "$desktop")"
+    # Software centres show the AppStream metainfo's name, developer, license and icon (launchable).
+    metainfo="$root/usr/share/metainfo/org.dash.wallet.desktop.metainfo.xml"
+    [[ -f $metainfo ]] || fail "no AppStream metainfo in $bundle"
+    grep -qF "<launchable type=\"desktop-id\">$(basename "$desktop")</launchable>" "$metainfo" || fail "the metainfo launches $(grep '<launchable' "$metainfo")"
+    if command -v appstreamcli > /dev/null; then
+      appstreamcli validate-tree --no-net "$root" || fail "appstreamcli rejects the .deb's metainfo"
+    fi
     export XDG_DATA_HOME="$work/share" XDG_CONFIG_HOME="$work/config" HOME="$work/home"
     mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME" "$HOME"
     # Register the extracted desktop entry in the isolated XDG profile.
