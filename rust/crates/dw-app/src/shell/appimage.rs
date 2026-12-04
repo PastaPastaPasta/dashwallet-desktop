@@ -273,10 +273,36 @@ pub fn restart_dir(owd: Option<OsString>, appdir: &Path, home: Option<PathBuf>) 
         .unwrap_or_else(|| "/".into())
 }
 
+/// Marks every descriptor above stderr close-on-exec. The AppImage runtime
+/// hands the app the read end of the pipe its mount lives by, without the
+/// flag: its mount stays while any process holds it.
+#[cfg(target_os = "linux")]
+fn close_on_exec() {
+    let Ok(dir) = std::fs::read_dir("/proc/self/fd") else {
+        return;
+    };
+    let fds: Vec<libc::c_int> = dir
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+        .filter(|&fd| fd > 2)
+        .collect();
+    for fd in fds {
+        // SAFETY: only the descriptor's flags change; one closed meanwhile
+        // fails with EBADF.
+        unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFD);
+            if flags >= 0 {
+                libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
+            }
+        }
+    }
+}
+
 /// The restart of an AppImage ([`current`]), in place of Tauri's: that one
-/// starts the updated file with this process's environment and directory,
-/// which point at this image's mount, so the new process kept the old
-/// image mounted until it quit. Returns when this is no AppImage.
+/// starts the updated file with this process's environment, directory and
+/// descriptors, which hold this image's mount, so the new process kept the
+/// old image mounted until it quit. Returns when this is no AppImage.
+#[cfg(target_os = "linux")]
 pub fn restart<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) {
     use tauri::Manager;
     let env = handle.env();
@@ -290,10 +316,12 @@ pub fn restart<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) {
     let dir = restart_dir(std::env::var_os("OWD"), &appdir, dirs::home_dir());
     let vars = restart_env(std::env::vars_os(), &appdir);
     handle.cleanup_before_exit();
+    close_on_exec();
     if let Err(e) = Command::new(&appimage)
         .args(env.args_os.iter().skip(1))
         .env_clear()
         .envs(vars)
+        .env("PWD", &dir)
         .current_dir(dir)
         .spawn()
     {
@@ -405,6 +433,7 @@ mod tests {
             assert!(!ours(h), "{h}");
         }
     }
+
     /// The restarted image gets neither the runtime's variables nor any
     /// entry on the old mount; everything else passes unchanged.
     #[cfg(unix)]
@@ -478,5 +507,25 @@ mod tests {
         assert_eq!(dir(Some(Path::new("relative"))), Path::new("/home/a"));
         assert_eq!(dir(None), Path::new("/home/a"));
         assert_eq!(restart_dir(None, mount.path(), None), Path::new("/"));
+    }
+
+    /// The runtime's keepalive pipe reaches the app without close-on-exec;
+    /// a restarted image must not inherit it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_restart_passes_no_descriptor_on() {
+        let mut fds = [0; 2];
+        // SAFETY: a valid two-element array for pipe(2).
+        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+        // SAFETY: F_GETFD on the descriptors just opened.
+        let cloexec = |fd| unsafe { libc::fcntl(fd, libc::F_GETFD) } & libc::FD_CLOEXEC;
+        assert_eq!(cloexec(fds[0]), 0);
+        close_on_exec();
+        assert_ne!(cloexec(fds[0]), 0);
+        assert_ne!(cloexec(fds[1]), 0);
+        for fd in fds {
+            // SAFETY: closes the descriptors this test opened.
+            unsafe { libc::close(fd) };
+        }
     }
 }

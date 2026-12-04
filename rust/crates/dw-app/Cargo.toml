@@ -102,6 +102,9 @@ zbus = "5"
 # The main web view's web-process-terminated signal (shell/webview_health.rs):
 # wry's own WebKitGTK binding.
 webkit2gtk = { version = "2.0", features = ["v2_20"] }
+# An AppImage's restart marks the inherited descriptors close-on-exec
+# (shell/appimage.rs).
+libc = "0.2"
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 # The dialog of a launch the instance lock refuses (issue 399), shown before
