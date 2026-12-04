@@ -213,10 +213,10 @@ pub struct CoinJoinBalances {
     /// held by a coordinator hand-off (`Legacy`, `FinalInputs`, `Collateral`):
     /// what "Return to Core" (`return_from_mixing`) can recover.
     pub held_from_mixing: u64,
-    /// What mixing could still use of the confirmed, unlocked plain coins
-    /// (not on the CoinJoin account, not denominated): the funds a target
-    /// raise can earmark and denominate. Dust, collateral-sized coins and
-    /// coins off the BIP44 account are not in it.
+    /// What mixing could still use of the confirmed or InstantSend-locked,
+    /// unlocked plain coins (not on the CoinJoin account, not denominated):
+    /// the funds a target raise can earmark and denominate. Dust,
+    /// collateral-sized coins and coins off the BIP44 account are not in it.
     pub plain_mixable: u64,
 }
 
@@ -5516,7 +5516,11 @@ mod tests {
         instant_locked.coin.utxo.is_instantlocked = true;
         let mut unconfirmed = coin(2, DASH, false, not_denominated, false, B);
         unconfirmed.coin.utxo.is_confirmed = false;
-        let coins = vec![instant_locked, unconfirmed];
+        let mut trusted_change = coin(3, DASH, false, not_denominated, false, C);
+        trusted_change.coin.is_change = true;
+        trusted_change.coin.utxo.is_confirmed = false;
+        trusted_change.coin.utxo.is_trusted = true;
+        let coins = vec![instant_locked, unconfirmed, trusted_change];
         let (b, _) = compute_balances(&coins, dashcore::Network::Testnet, 4, 200);
         assert_eq!(b.plain_mixable, 3 * DASH);
         assert_eq!(running_mixing(&coins, 1000), 3 * DASH);
