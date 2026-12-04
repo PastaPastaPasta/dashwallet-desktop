@@ -388,8 +388,11 @@ export const tools = {
     receivingNotDeletable: "Receiving addresses cannot be deleted.",
     entryNotFound: "This address is not in the address book.",
     invalidAddress: 'The entered address "{address}" is not a valid Dash address.',
+    otherNetwork: 'The entered address "{address}" is not valid on this network.',
     existsAsReceiving: 'Address "{address}" already exists as a receiving address with label "{label}" and so cannot be added as a sending address.',
+    existsAsReceivingUnlabeled: 'Address "{address}" already exists as one of your receiving addresses and so cannot be added as a sending address.',
     alreadyInBook: 'The entered address "{address}" is already in the address book with label "{label}".',
+    alreadyInBookUnlabeled: 'The entered address "{address}" is already in the address book.',
   },
   signVerify: {
     signTitle: "Sign Message",
