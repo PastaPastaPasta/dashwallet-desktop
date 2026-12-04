@@ -28,7 +28,7 @@ export interface Credential {
 }
 
 /** `windowAmount`: what the grant would charge the signing window, in duffs, or `null` for a grant
- * the window never issues (a vote), which always asks on an encrypted vault. `active` false (a held
+ * the window never issues (a vote or a masternode operation), which always asks on an encrypted vault. `active` false (a held
  * sheet that can sign nothing): no lock or policy read, and never ready. */
 export function useCredential(walletId: string, ask: string, windowAmount: number | bigint | null, active = true): Credential {
   const b = useBackend();

@@ -751,6 +751,10 @@ export function sharedHandlers({ wallet, grant, useGrant }: { wallet: (w: World,
       if (n < 2 || n > 8 || request.shares.some((s) => s.amount < 100 * COIN) || request.shares.reduce((a, s) => a + s.amount, 0) !== SHARE_TOTAL)
         throw fail("invalid_argument", "shares: 2–8 of at least 100 Dash summing to 1,000");
       if (labels.some((l) => !l) || new Set(labels).size !== n) throw fail("invalid_argument", "labels must be non-empty and unique");
+      // The engine reserves this wallet's share and the fee from its coins, and refuses when they don't
+      // cover it, naming only what is available (dw-app error/nested.rs: `needed: None`).
+      const available = world.masternodes.fundingAvailable;
+      if (available != null && request.shares[0].amount + request.fee > available) throw fail("send.amount_exceeds_balance", "amount exceeds balance", { kind: "duffs", needed: null, available });
       const rows = request.shares.map((s, i) => shareRow(i, s.label.trim(), s.amount / COIN, i === 0 ? { mine: true } : { ownerAddress: null, refundAddress: null, contributed: false }));
       const s = session(SH_COORD, "coordinator", {
         rows,
