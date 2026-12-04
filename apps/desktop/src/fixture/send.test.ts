@@ -403,7 +403,9 @@ describe("fixture text helpers", () => {
     expect(parseAmount("1 000.5", "dash")).toBe(100_050_000_000);
     expect(parseAmount(".5", "dash")).toBe(50_000_000);
     expect(parseAmount("0.123456789", "dash")).toBeNull();
-    expect(parseAmount("-1", "dash")).toBeNull();
+    expect(parseAmount("-1", "dash")).toBe(-100_000_000);
+    expect(parseAmount("+1", "dash")).toBe(100_000_000);
+    expect(parseAmount("-", "dash")).toBe(0);
     expect(parseAmount("1.2.3", "dash")).toBeNull();
     expect(parseAmount("", "dash")).toBeNull();
   });
