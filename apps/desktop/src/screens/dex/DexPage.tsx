@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isAppError } from "../../api/backend";
 import type { DexAsset } from "../../api/generated/DexAsset";
 import type { DexOrder } from "../../api/generated/DexOrder";
@@ -20,7 +20,7 @@ import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput } from "../.
 import { AssetIcon } from "../../dex/AssetIcon";
 import { buyDepositStatus, buyRefreshOffered, quoteLive } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
-import { acknowledgeSell, modeAfterResult, modeAfterSend, pinReviewed, SellDeposit, sellKey, unsettledSell, type ReviewedSell, type SellMode, type SellSent } from "../../dex/sell";
+import { acknowledgeSell, modeAfterResult, modeAfterSend, pinReviewed, SellDeposit, sellKey, subscribeUnsettledSells, unsettledSell, type ReviewedSell, type SellMode, type SellSent } from "../../dex/sell";
 import { buildDepositUri } from "../../dex/uri";
 import { useDisplay } from "../../format/display";
 import { useT, type Translate } from "../../i18n";
@@ -243,7 +243,12 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   const dexPrefill = useUi((s) => s.dexPrefill);
   const dexOrderId = useUi((s) => s.dexOrderId);
 
-  const [mode, setMode] = useState<Mode>(() => (dexOrderId ? { kind: "order", orderId: dexOrderId } : unsettledSell(walletId) ?? { kind: "portal" }));
+  const [mode, setMode] = useState<Mode>(() => (dexOrderId ? { kind: "order", orderId: dexOrderId } : { kind: "portal" }));
+  const unsettled = useSyncExternalStore(subscribeUnsettledSells, () => unsettledSell(walletId));
+  // A deposit's page may have gone before its order was saved: the list re-reads when it settles.
+  useEffect(() => {
+    void client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
+  }, [client, walletId, unsettled]);
   const [sellAssetId, setSellAssetId] = useState("BTC.BTC");
   const [sellAmount, setSellAmount] = useState("");
   const [sellAddress, setSellAddress] = useState("");
@@ -272,8 +277,12 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   useEffect(() => {
     if (!dexPrefill) return;
     if (catalog.isLoading) return;
-    // A deposit that may have gone is read first; the handoff waits behind it.
-    if (mode.kind === "sent") return;
+    // A deposit that may have gone is read first: a handoff while one is unread is dropped, not
+    // kept for later (or for another wallet).
+    if (unsettled || mode.kind === "sent") {
+      ui.set({ dexPrefill: null });
+      return;
+    }
     const matched = resolveCatalogAsset(assets, dexPrefill.assetId, dexPrefill);
     setSellAssetId(matched?.id ?? dexPrefill.assetId);
     setSellAmount(duffsToDashString(dexPrefill.dashDuffs));
@@ -281,7 +290,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
     setPrefillBanner(dexPrefill);
     setMode({ kind: "sell", step: matched && !matched.halted && matched.supportsSell ? "review" : "amount" });
     ui.set({ dexPrefill: null });
-  }, [dexPrefill, catalog.isLoading, assets, mode.kind]);
+  }, [dexPrefill, catalog.isLoading, assets, mode.kind, unsettled]);
 
   // Open a specific swap order directly when deep-linked from Transaction details.
   useEffect(() => {
@@ -432,11 +441,16 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
         txid={mode.txid}
         known={mode.known}
         onBack={() => {
-          acknowledgeSell(walletId);
+          acknowledgeSell(walletId, mode.txid);
           setMode({ kind: "portal" });
         }}
       />
     );
+  }
+
+  // The portal is the way into every new swap: an unread deposit that may have gone stands in its place.
+  if (mode.kind === "portal" && unsettled) {
+    return <SentUnrecordedView key={unsettled.txid} txid={unsettled.txid} known={unsettled.known} onBack={() => acknowledgeSell(walletId, unsettled.txid)} />;
   }
 
   if (mode.kind === "buy") {

@@ -333,6 +333,39 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-portal")).toBeVisible();
   });
 
+  test(`A lock while a swap deposit is broadcasting opens Swap on it after unlock, and no new swap starts (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dex_sell_broadcast"));
+    await page.getByTestId("dex-sell-confirm").click();
+    const pass = page.getByTestId("pay-confirm-passphrase");
+    if (await pass.isVisible()) await pass.fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(page.getByRole("button", { name: "Sending…" })).toBeVisible();
+
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+    await expect(page.getByTestId("lock-field")).toBeVisible();
+    await page.getByTestId("lock-field").fill("demo");
+    await page.getByTestId("lock-field").press("Enter");
+    await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+    await page.getByTestId("sidebar-swap").click();
+    await expect(page.getByTestId("dex-sell-sent-unknown")).toBeVisible();
+    await expect(page.getByTestId("dex-portal")).toHaveCount(0);
+    await expect(page.getByTestId("dex-start-sell")).toHaveCount(0);
+
+    // The broadcast lands and its order is saved: the swap is listed, and the portal is back.
+    await release.evaluate((r) => r());
+    await expect(page.getByTestId("dex-portal")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-sent-unknown")).toHaveCount(0);
+    await expect(page.locator(".dex-order-row").first()).toContainText("1.5 DASH");
+  });
+
   test(`A lock while a swap's unknown outcome is shown still opens Swap on it after unlock (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-swap").click();
