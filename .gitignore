@@ -17,5 +17,6 @@ Artifacts/
 *.xcodeproj/
 # SwiftPM / Xcode derived data from local builds
 .derived/
-# The .deb ci/github/flatpak-bundle.sh copies next to the manifest
+# The .deb and the stamped metainfo ci/github/flatpak-bundle.sh writes next to the manifest
 packaging/flatpak/dashpay-desktop.deb
+packaging/flatpak/org.dash.wallet.desktop.metainfo.xml

@@ -51,9 +51,11 @@ pub enum UpdateAvailability {
     Available,
     /// Built without the updater signing key: no feed, no public key.
     NotInThisBuild,
-    /// Installed with Flatpak, which updates it.
+    /// Installed from a Flatpak bundle, which has no update source: the
+    /// next bundle is installed by hand.
     Flatpak,
-    /// Installed from a .deb or .rpm: the system's package manager updates it.
+    /// Installed from a .deb or .rpm file, which has no package repository:
+    /// the next package is installed by hand.
     PackageManager,
     /// Not run from an installed bundle (a development build, an extracted
     /// AppImage).

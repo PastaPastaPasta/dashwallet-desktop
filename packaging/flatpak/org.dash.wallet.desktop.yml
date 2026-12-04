@@ -27,7 +27,8 @@ modules:
       - type: file
         path: dashpay-desktop.deb
       - type: file
-        path: ../../rust/crates/dw-app/linux/org.dash.wallet.desktop.metainfo.xml
+        # Written by ci/github/flatpak-bundle.sh with the release version.
+        path: org.dash.wallet.desktop.metainfo.xml
     build-commands:
       - ar x dashpay-desktop.deb
       - tar -xf data.tar.*
