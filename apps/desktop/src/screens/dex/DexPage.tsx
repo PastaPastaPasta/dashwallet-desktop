@@ -299,12 +299,14 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   }, [mode, orders, buyActiveOrderId, needsProviderPoll]);
 
   const inFlightOrders = useRef(new Set<string>());
+  const [refreshOks, setRefreshOks] = useState<Record<string, number>>({});
   const refreshSingleOrder = useCallback(
     async (orderId: string) => {
       if (inFlightOrders.current.has(orderId)) return;
       inFlightOrders.current.add(orderId);
       try {
         await b.dexRefreshOrder(walletId, orderId);
+        setRefreshOks((prev) => ({ ...prev, [orderId]: (prev[orderId] ?? 0) + 1 }));
         await client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
       } finally {
         inFlightOrders.current.delete(orderId);
@@ -368,6 +370,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
         loading={ordersQuery.isPending}
         asset={asset}
         onRefreshOrder={refreshSingleOrder}
+        refreshOk={refreshOks[mode.orderId] ?? 0}
         onBack={() => setMode({ kind: "portal" })}
       />
     );
@@ -432,6 +435,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
           setMode({ kind: "buy", step: "deposit" });
         }}
         onRefreshOrder={refreshSingleOrder}
+        refreshOk={buyActiveOrderId ? refreshOks[buyActiveOrderId] ?? 0 : 0}
         onBackToPortal={() => {
           setBuyActiveOrderId(null);
           setMode({ kind: "portal" });
@@ -1138,6 +1142,7 @@ function BuyFlow({
   activeOrder,
   onOrderCreated,
   onRefreshOrder,
+  refreshOk,
   onBackToPortal,
 }: {
   walletId: string;
@@ -1156,6 +1161,7 @@ function BuyFlow({
   activeOrder: DexOrder | null;
   onOrderCreated: (orderId: string) => void;
   onRefreshOrder: (orderId: string) => Promise<void>;
+  refreshOk: number;
   onBackToPortal: () => void;
 }) {
   const t = useT();
@@ -1171,7 +1177,7 @@ function BuyFlow({
 
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [refreshFailure, setRefreshFailure] = useState<{ text: string; refreshOk: number } | null>(null);
   const [createdQuote, setCreatedQuote] = useState<DexQuote | null>(null);
 
   const dryQuote = useQuery({
@@ -1358,14 +1364,14 @@ function BuyFlow({
           fallbackExpiresAt={createdQuote?.expiresAt ?? null}
           onRefresh={async () => {
             if (!activeOrder) return;
-            setRefreshError(null);
+            setRefreshFailure(null);
             try {
               await onRefreshOrder(activeOrder.id);
             } catch (e) {
-              setRefreshError(errText(e, t("dex.sell.quoteError")));
+              setRefreshFailure({ text: errText(e, t("dex.sell.quoteError")), refreshOk });
             }
           }}
-          refreshError={refreshError}
+          refreshError={refreshFailure?.refreshOk === refreshOk ? refreshFailure.text : null}
           onBack={onBackToPortal}
         />
       )}
@@ -1686,6 +1692,7 @@ function OrderDetailView({
   loading = false,
   asset,
   onRefreshOrder,
+  refreshOk,
   onBack,
 }: {
   walletId: string;
@@ -1693,11 +1700,13 @@ function OrderDetailView({
   loading?: boolean;
   asset: DexAsset | null;
   onRefreshOrder: (orderId: string) => Promise<void>;
+  refreshOk: number;
   onBack: () => void;
 }) {
   const t = useT();
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [refreshFailure, setRefreshFailure] = useState<{ text: string; refreshOk: number } | null>(null);
+  const error = refreshFailure?.refreshOk === refreshOk ? refreshFailure.text : null;
 
   if (!order) {
     return (
@@ -1710,11 +1719,11 @@ function OrderDetailView({
 
   const refresh = async () => {
     setRefreshing(true);
-    setError(null);
+    setRefreshFailure(null);
     try {
       await onRefreshOrder(order.id);
     } catch (e) {
-      setError(errText(e, t("dex.sell.quoteError")));
+      setRefreshFailure({ text: errText(e, t("dex.sell.quoteError")), refreshOk });
     } finally {
       setRefreshing(false);
     }
