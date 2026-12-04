@@ -350,10 +350,12 @@ test.describe("Wallets", () => {
   test("the Remove wallet sheet says what a funded wallet holds, and nothing for an empty one", async ({ page }) => {
     await settings(page, "wallets", "two-wallets");
     await page.getByTestId(`${A}-remove`).click();
-    await expect(page.getByTestId("settings-remove-funded")).toContainText(/ holds \d[\d.,\s]*tDASH\. Removing it deletes its keys from this computer/);
+    await expect(page.getByTestId("settings-remove-funded")).toContainText(/ holds \d[\d.,\s]*tDASH\. Once it is removed, only its recovery phrase/);
     await page.getByTestId("settings-remove-sheet").getByRole("button", { name: "Close" }).click();
     await page.getByTestId(`${B}-remove`).click();
     await expect(page.getByTestId("settings-remove-passphrase-field")).toBeVisible();
+    const balanceRead = (id: string) => (JSON.parse(window.__dwCachedText!())[0] as [unknown[], unknown][]).some(([key, data]) => key[0] === "balance" && key[1] === id && data != null);
+    await expect.poll(() => page.evaluate(balanceRead, SECOND_WALLET_ID)).toBe(true);
     await expect(page.getByTestId("settings-remove-funded")).toHaveCount(0);
   });
 

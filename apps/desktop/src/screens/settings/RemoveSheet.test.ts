@@ -9,6 +9,7 @@ import type { Backend } from "../../api/backend";
 import type { Balances } from "../../api/generated/Balances";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { PlatformAddressBalance } from "../../api/generated/PlatformAddressBalance";
+import type { ShieldedStatus } from "../../api/generated/ShieldedStatus";
 import { BackendContext, keys } from "../../api/queries";
 import { ui } from "../../app/ui";
 import type { WalletRow } from "../../settings/wallets";
@@ -25,11 +26,14 @@ const ID = "a".repeat(64);
 const ROW: WalletRow = { walletId: ID, name: "Wallet 1", customName: null, dpnsUsername: null, loaded: true, loadOnStartup: true, watchOnly: false, hasMnemonic: true, legacyIssued: false };
 const EMPTY: Balances = { confirmed: 0, unconfirmed: 0, restoreHeld: 0, immature: 0, locked: 0, total: 0, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
 
-function render({ row = ROW, balances, platform = null }: { row?: WalletRow; balances?: Balances; platform?: number | null }): string {
+type Render = { row?: WalletRow; balances?: Balances; shielded?: ShieldedStatus | null | "unread"; platform?: number | null | "unread" };
+
+function render({ row = ROW, balances, shielded = null, platform = null }: Render): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   if (balances) client.setQueryData(keys.balance(ID), balances);
-  client.setQueryData(keys.shieldedStatus(ID), null);
-  client.setQueryData(keys.platformAddresses(ID), platform === null ? null : ({ credits: String(platform * 1000), movableCredits: String(platform * 1000), duffs: platform } as PlatformAddressBalance));
+  if (shielded !== "unread") client.setQueryData(keys.shieldedStatus(ID), shielded);
+  if (platform !== "unread")
+    client.setQueryData(keys.platformAddresses(ID), platform === null ? null : ({ credits: String(platform * 1000), movableCredits: String(platform * 1000), duffs: platform } as PlatformAddressBalance));
   const backend = { kind: "fixture", locale: "en-US" } as unknown as Backend;
   const sheet = createElement(RemoveSheet, { row, displayName: row.name, network: TESTNET, onClose: () => {} });
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, sheet)));
@@ -43,8 +47,9 @@ describe("Remove wallet on a funded wallet", () => {
   it("says what an open wallet holds, in the display unit, before the question", () => {
     const html = render({ balances: { ...EMPTY, confirmed: 319_999_774, total: 319_999_774 } });
     expect(funded(html)).toBe(
-      "Wallet 1 holds 3.19999774 tDASH. Removing it deletes its keys from this computer; only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring the funds back.",
+      "Wallet 1 holds 3.19999774 tDASH. Once it is removed, only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring these funds back.",
     );
+    expect(html).toMatch(/data-testid="settings-remove-funded"><bdi>Wallet 1<\/bdi> holds /);
     expect(html.indexOf("settings-remove-funded")).toBeLessThan(html.indexOf("Remove the wallet"));
     expect(html).toContain("Remove the wallet <bdi>Wallet 1</bdi> from this computer?");
   });
@@ -56,7 +61,7 @@ describe("Remove wallet on a funded wallet", () => {
 
   it("follows the question's recovery material", () => {
     const balances = { ...EMPTY, confirmed: 100_000_000, total: 100_000_000 };
-    expect(funded(render({ row: { ...ROW, hasMnemonic: false }, balances }))).toMatch(/only a wallet backup or export made before removal can bring the funds back\.$/);
+    expect(funded(render({ row: { ...ROW, hasMnemonic: false }, balances }))).toMatch(/only a wallet backup or export made beforehand can bring these funds back\.$/);
     const watch = funded(render({ row: { ...ROW, watchOnly: true, hasMnemonic: false }, balances }));
     expect(watch).toBe("Wallet 1 watches 1.00 tDASH. Removing it does not move these funds: their keys are not on this computer.");
   });
@@ -66,6 +71,16 @@ describe("Remove wallet on a funded wallet", () => {
     const line = funded(render({ balances: { ...EMPTY, confirmed: 100_000_000, total: 100_000_000 } }));
     expect(line).toMatch(/^Wallet 1 holds #\.## tDASH\./);
     expect(line).not.toContain("1.00 tDASH");
+  });
+
+  it("says nothing while a part of Home's total is unread or not ready, or Core is catching up", () => {
+    const balances = { ...EMPTY, confirmed: 1_000_000, total: 1_000_000 };
+    const notReady = { active: true, ready: false, balance: "0", pending: "0", held: "0", heldSpends: [], pendingShields: [] } as unknown as ShieldedStatus;
+    expect(funded(render({ balances }))).toMatch(/^Wallet 1 holds 0\.01 tDASH\./);
+    expect(funded(render({ balances, shielded: notReady }))).toBeNull();
+    expect(funded(render({ balances, shielded: "unread" }))).toBeNull();
+    expect(funded(render({ balances, platform: "unread" }))).toBeNull();
+    expect(funded(render({ balances: { ...balances, catchingUp: true } }))).toBeNull();
   });
 
   it("says nothing of an empty wallet, one not read yet, or a closed one", () => {

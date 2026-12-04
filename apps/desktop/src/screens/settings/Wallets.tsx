@@ -5,7 +5,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import { keys, useBackend, useBalance, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
+import { keys, settledBalance, useBackend, useBalance, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
 import { ui, useUi } from "../../app/ui";
 import { AmountText, Chip, DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
@@ -296,14 +296,16 @@ export function RemoveSheet({ row, displayName, network, onClose }: { row: Walle
   );
 }
 
-/** What the wallet holds, as Home's total counts it; nothing while that is zero or not read yet. */
+/** What the wallet holds, as Home's total counts it; nothing while that is zero, or while a part
+ * of it is still being read or could not be read (a partial total is not what it holds). */
 function RemoveFunded({ row, displayName, network }: { row: WalletRow; displayName: string; network: NetworkInfo }) {
   const t = useT();
-  const balance = useBalance(row.walletId);
-  const pools = usePoolBalances(row.walletId);
+  const balance = settledBalance(useBalance(row.walletId).data ?? null);
+  const { shieldedDisplay: shielded, platform } = usePoolBalances(row.walletId);
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  const total = balance.data ? homeBalance(balance.data, pools.shieldedDisplay, pools.platform).total : 0;
+  const partial = [shielded, platform].some((r) => r === "loading" || r === "failed");
+  const total = balance && !partial ? homeBalance(balance, shielded, platform).total : 0;
   if (total <= 0) return null;
   const amount = <AmountText text={discreet ? shown.masked() : shown.compact(total)} unitName={shown.name} glyph={false} />;
   return (
