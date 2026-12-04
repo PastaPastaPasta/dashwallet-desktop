@@ -169,6 +169,7 @@ function FormStep({ flow, network, status }: { flow: ShieldedFlow; network: Netw
           <label className="form-field">
             {C.form.to}
             <input
+              className="verbatim"
               data-testid="shielded-to"
               spellCheck={false}
               autoComplete="off"
@@ -205,7 +206,7 @@ function Row({ label, value, testId, total, address }: { label: string; value: s
   return (
     <div className={`detail-row ${total ? "topup-total" : ""}`}>
       <dt className="detail-label">{label}</dt>
-      <dd className={`detail-value ${address ? "" : "detail-amount"}`} data-testid={testId}>
+      <dd className={`detail-value ${address ? "verbatim" : "detail-amount"}`} data-testid={testId}>
         <bdi dir="ltr">{value}</bdi>
       </dd>
     </div>

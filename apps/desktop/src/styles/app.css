@@ -35,16 +35,7 @@ body {
   background: var(--dw-role-canvas);
   -webkit-font-smoothing: antialiased;
   font-synthesis: none;
-  /* Inter's contextual alternates draw "2x9" as "2×9", which changes what an address reads (#1719). */
-  font-variant-ligatures: no-contextual;
   overflow: hidden;
-}
-
-input,
-textarea,
-select,
-button {
-  font-variant-ligatures: inherit;
 }
 
 h1,
@@ -145,6 +136,16 @@ input[type="radio"]:disabled {
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+
+/* Inter's contextual alternates draw "2x9" as "2×9": text the user checks character by character keeps its own glyphs. */
+.verbatim,
+.mono,
+.identifier,
+.address-full,
+.address-cell,
+.withdraw-to {
+  font-variant-ligatures: no-contextual;
 }
 
 .mono {

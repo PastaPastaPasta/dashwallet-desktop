@@ -27,6 +27,17 @@ test.describe("a Shielded address in Pay to", () => {
     await expect(page.getByTestId("shielded-amount")).toHaveValue("0.2");
   });
 
+  test("keeps an x between digits as typed in Pay to and on the Send from Shielded confirm", async ({ page }) => {
+    const ligatures = (testId: string) => page.getByTestId(testId).evaluate((el) => getComputedStyle(el).fontVariantLigatures);
+    await payTo(page, "funded", SHIELDED_ADDRESS, "0.2");
+    expect(await ligatures("pay-address")).toContain("no-contextual");
+    await page.getByTestId("pay-shielded-route").click();
+    expect(await ligatures("shielded-to")).toContain("no-contextual");
+    await page.getByTestId("shielded-next").click();
+    await expect(page.getByTestId("shielded-quote-to")).toHaveText(SHIELDED_ADDRESS);
+    expect(await ligatures("shielded-quote-to")).toContain("no-contextual");
+  });
+
   test("as an added recipient, says to pay it on its own with Send from Shielded", async ({ page }) => {
     await payTo(page, "funded", "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
     await page.getByTestId("pay-add-recipient").click();
