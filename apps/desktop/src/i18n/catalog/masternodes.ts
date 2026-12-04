@@ -904,6 +904,8 @@ export const masternodes = {
       outpoint: "Enter the transaction ID and output index, for example 5d0e…7b42:1.",
       address: "Enter an address.",
       collateralInWallet: "This output is in this wallet: choose Use a {amount} Dash output already in this wallet.",
+      /** Send it from this wallet, with less than the collateral confirmed. */
+      fundNewShort: "This wallet doesn't have {amount} Dash to send. Choose an output already in this wallet, or one in another wallet.",
       votingIsOwner: "The voting address can't be the owner address.",
     },
     refused: {
