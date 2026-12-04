@@ -662,7 +662,9 @@ async fn save_snapshot(
     session: &NetworkSession,
 ) -> Result<(), AppError> {
     let _saving = save_lock.lock().await;
-    let snap = client.snapshot_state().await;
+    let Some(snap) = client.snapshot_if_enabled().await else {
+        return Ok(());
+    };
     let saved = save_sealed_state(session, &snap);
     if let Err(e) = &saved {
         tracing::warn!(error = %e.message, "could not save WalletConnect state");
@@ -1964,6 +1966,83 @@ mod tests {
         assert!(save_sealed_state(&session, &huge).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), before);
         assert!(matches!(load_sealed_state(&session), LoadedState::Loaded(_)));
+    }
+
+    #[test]
+    fn a_save_queued_before_teardown_keeps_the_saved_sessions() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+
+        let mut saved = PersistedState::empty(Zeroizing::new([0x46; 32]));
+        saved.sessions.push(dw_walletconnect::PersistedSession {
+            topic: hex::encode([7u8; 32]),
+            pairing_topic: hex::encode([8u8; 32]),
+            sym_key: Zeroizing::new([9u8; 32]),
+            peer_public_key: hex::encode([7u8; 32]),
+            peer: dw_walletconnect::Metadata {
+                name: "Dapp".into(),
+                description: String::new(),
+                url: "https://dapp.example".into(),
+                icons: vec![],
+            },
+            namespaces: std::collections::BTreeMap::new(),
+            expiry: dw_walletconnect::unix_seconds() + 3600,
+            wallet_id: None,
+        });
+        save_sealed_state(&session, &saved).unwrap();
+
+        let host = Arc::new(WalletConnectHost::new(
+            Arc::new(Shell::new(None)),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+        ));
+        tauri::async_runtime::block_on(async {
+            let cfg = ClientConfig {
+                enabled: true,
+                project_id: Some("unit-test".into()),
+                relay_url: dw_walletconnect::DEFAULT_RELAY_URL.into(),
+                metadata: dw_walletconnect::wallet_metadata(),
+            };
+            let LoadedState::Loaded(restored) = load_sealed_state(&session) else {
+                panic!("saved state loads");
+            };
+            let (client, _) = WalletConnectClient::new(cfg, Some(restored)).unwrap();
+            let pump = tokio::spawn(std::future::pending::<()>());
+            let changed = Arc::new(ChangedCoalescer::new(
+                Arc::new(|_| {}),
+                CHANGED_COALESCE_WINDOW,
+            ));
+            *host.live.lock().await = Some(LiveWalletConnect {
+                client,
+                pump_abort: pump.abort_handle(),
+                changed,
+                persistence_blocked: Arc::new(AtomicBool::new(false)),
+                session_dir: session.data_dir().to_path_buf(),
+                reconnect: Arc::default(),
+            });
+
+            let holding = host.save_lock.lock().await;
+            let saving_host = Arc::clone(&host);
+            let saving_session = Arc::clone(&session);
+            let queued =
+                tokio::spawn(async move { saving_host.persist(&saving_session).await });
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            host.stop_and_clear().await;
+            drop(holding);
+            queued.await.unwrap().unwrap();
+        });
+
+        let LoadedState::Loaded(after) = load_sealed_state(&session) else {
+            panic!("saved state still loads");
+        };
+        assert_eq!(after.sessions.len(), 1);
+        assert_eq!(after.sessions[0].topic, hex::encode([7u8; 32]));
     }
 
     #[test]
