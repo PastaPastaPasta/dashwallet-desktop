@@ -1209,7 +1209,7 @@ fn compute_balances(
         let u = &c.coin.utxo;
         !c.coin.coinjoin_account
             && !c.denominated()
-            && u.is_confirmed
+            && c.final_enough()
             && !u.is_locked
             && u.is_mature(height)
     });
@@ -1262,11 +1262,11 @@ fn compute_balances(
 }
 
 /// The Mixing figure for a status: the pool's not-fully-mixed part,
-/// plus, while the mixer runs, the confirmed plain coins it will take
-/// up to the target. The target's room above the fully mixed balance
+/// plus, while the mixer runs, the confirmed or InstantSend-locked plain
+/// coins it will take up to the target. The target's room above the fully mixed balance
 /// goes first to unfinished denominations the mixer can use. The rest
-/// goes to confirmed, unlocked plain coins. Stopping mixing returns the
-/// earmarked plain coins to Core.
+/// goes to confirmed or InstantSend-locked, unlocked plain coins.
+/// Stopping mixing returns the earmarked plain coins to Core.
 fn mixing_balance(b: &CoinJoinBalances, target_duffs: u64, running: bool) -> u64 {
     let pool_rest = b.pool_balance.saturating_sub(b.mixed_balance);
     if !running {
@@ -5506,6 +5506,20 @@ mod tests {
             unconfirmed,
         ];
         assert_eq!(running_mixing(&coins, 1000), 5 * DASH);
+    }
+
+    #[test]
+    fn instant_locked_plain_coins_are_mixable_before_they_are_mined() {
+        let not_denominated = rounds::ROUNDS_NOT_DENOMINATED;
+        let mut instant_locked = coin(1, 3 * DASH, false, not_denominated, false, A);
+        instant_locked.coin.utxo.is_confirmed = false;
+        instant_locked.coin.utxo.is_instantlocked = true;
+        let mut unconfirmed = coin(2, DASH, false, not_denominated, false, B);
+        unconfirmed.coin.utxo.is_confirmed = false;
+        let coins = vec![instant_locked, unconfirmed];
+        let (b, _) = compute_balances(&coins, dashcore::Network::Testnet, 4, 200);
+        assert_eq!(b.plain_mixable, 3 * DASH);
+        assert_eq!(running_mixing(&coins, 1000), 3 * DASH);
     }
 
     #[test]
