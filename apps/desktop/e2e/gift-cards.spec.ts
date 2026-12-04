@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureUrl, THEMES, type Theme } from "./helpers";
 
-const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental gift cards" });
+const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental PiggyCards gift cards" });
 const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental CTX gift cards" });
 const bitrefillToggle = (page: Page) => page.getByRole("checkbox", { name: "Enable experimental Bitrefill gift cards" });
 
@@ -212,9 +212,10 @@ for (const network of ["testnet", "regtest"]) {
     await expect(piggyToggle(page)).not.toBeChecked();
     await piggyToggle(page).check();
     await page.getByTestId("sidebar-explore").click();
-    await expect(page.getByText("Gift card purchases are available on mainnet.")).toBeVisible();
+    await expect(page.getByTestId("gift-unavailable")).toContainText("On this network, turn on CTX gift cards in Settings.");
     expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("gift_card_account");
-    await page.getByTestId("sidebar-settings").click();
+    await page.getByTestId("gift-unavailable").getByRole("button", { name: "Open Settings" }).click();
+    await expect(ctxToggle(page)).toBeInViewport();
     await piggyToggle(page).uncheck();
     await expect(page.getByTestId("sidebar-explore")).toHaveCount(0);
   });
