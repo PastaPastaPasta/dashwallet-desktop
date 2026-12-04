@@ -404,7 +404,7 @@ test.describe("Pay from Platform", () => {
     await page.getByTestId("pay-amount").fill("0.000001");
     await expect(page.getByTestId("pay-problem")).toContainText("must be at least");
     await page.getByTestId("pay-address").fill(SHIELDED);
-    await expect(page.getByText("This is a shielded address.")).toBeVisible();
+    await expect(page.getByTestId("pay-recipient").getByText("This is a shielded address.")).toBeVisible();
     await expect(page.getByTestId("platform-send-intro")).toHaveCount(0);
   });
 });

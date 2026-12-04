@@ -15,9 +15,21 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-if [[ -n "${DW_BUILD_VERSION:-}" && $(uname -s) == Linux ]]; then
-  rpm_config=$("$here/linux-package-version.sh" rpm-config "$DW_BUILD_VERSION")
-  [[ -z "$rpm_config" ]] || set -- "$@" --config "$rpm_config"
+if [[ -n "${DW_BUILD_VERSION:-}" ]]; then
+  case $(uname -s) in
+    Linux)
+      rpm_config=$("$here/linux-package-version.sh" rpm-config "$DW_BUILD_VERSION")
+      [[ -z "$rpm_config" ]] || set -- "$@" --config "$rpm_config"
+      ;;
+    MINGW* | MSYS* | CYGWIN*)
+      # The NSIS installer writes the bundle version to Apps & features and semver-compares it with the
+      # installed copy's, so a candidate carries its full version: 1.0.0-rc.9 upgrades 1.0.0-rc.8, and
+      # 1.0.0 upgrades both. The exe's numeric file version stays X.Y.Z.0.
+      if [[ "$DW_BUILD_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+        set -- "$@" --config "{\"version\":\"$DW_BUILD_VERSION\"}"
+      fi
+      ;;
+  esac
 fi
 
 if [[ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]]; then

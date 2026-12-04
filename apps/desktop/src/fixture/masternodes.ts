@@ -456,7 +456,7 @@ const changed = ({ world, emit }: Ctx) => emit({ kind: "masternodes", network: w
 export const REG_FEE: Record<MasternodeTypeName, number> = { regular: 453, evonode: 567 };
 export const REG_FEE_DRIFT = 120;
 /** Inputs the fixture refuses as Core would (MG-10 §5.1 `reg-*`). */
-export const DUP_SERVICE = "203.0.113.66:19999";
+export const DUP_SERVICE = "1.2.3.66:19999";
 export const DUP_OPERATOR_KEY = "dd".repeat(48);
 /** An operator key a pending operation of the wallet names: `protx-dup` with that operation. */
 export const PENDING_DUP_OPERATOR_KEY = "ee".repeat(48);
@@ -1316,6 +1316,12 @@ export function masternodesScenarios(base: Base) {
     "mn-list-failed": (t: ThemeName | null) => mnBase(base, t, (m) => (m.listFails = true)),
     "mn-watchonly": (t: ThemeName | null) =>
       mnBase(base, t, (_, w) => {
+        w.wallets[0].summary = { ...w.wallets[0].summary, watchOnly: true };
+      }),
+    /** Watch-only, and the list read fails: the watch-only notice still shows. */
+    "mn-watchonly-list-failed": (t: ThemeName | null) =>
+      mnBase(base, t, (m, w) => {
+        m.listFails = true;
         w.wallets[0].summary = { ...w.wallets[0].summary, watchOnly: true };
       }),
     /** Unlocked for mixing only (a locked vault is under the lock screen): no attached keys shown;
