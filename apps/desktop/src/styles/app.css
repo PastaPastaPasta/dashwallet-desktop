@@ -4611,6 +4611,24 @@ input[type="radio"]:disabled {
   /* Keep room for the contact name before wrapping the request actions to the next line. */
   flex: 1 1 260px;
   min-width: 0;
+  container: request-row / inline-size;
+}
+
+/* #1703: a narrow request row puts its chips and note under the name, so the name and the
+   username keep the row's width. */
+@container request-row (inline-size < 420px) {
+  .contact-row > .contact-avatar {
+    grid-row: 1 / span 2;
+  }
+
+  .contact-row > .contact-row-text,
+  .contact-row > .contact-row-trailing {
+    grid-column: 2 / -1;
+  }
+
+  .contact-row > .contact-row-trailing {
+    justify-content: flex-start;
+  }
 }
 
 .contact-row-actions {
