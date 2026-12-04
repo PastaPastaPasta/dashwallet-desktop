@@ -1,34 +1,43 @@
 #!/usr/bin/env bash
-# GitHub Actions (Windows, before `tauri build --bundles nsis`): put the NSIS toolset where the
-# Tauri bundler looks for it, %LOCALAPPDATA%\tauri\NSIS, so the bundler finds every required file
-# and skips its own download. The bundler fetches both files once, with no retry, and a bad
-# response fails the build with "hash mismatch of downloaded file".
+# GitHub Actions (Windows, before `tauri build --bundles nsis`): put the NSIS toolset and the
+# nsis_tauri_utils plugin where the Tauri bundler looks for them, under %LOCALAPPDATA%\tauri, so the
+# bundler finds them and skips its own downloads. The bundler fetches each file once, with no retry,
+# and a bad response fails the build with "hash mismatch of downloaded file".
 #
-# URLs, SHA-1 pins, required files and layout are tauri-bundler 2.10.6's (the version
-# @tauri-apps/cli 2.12.6 pins), src/bundle/windows/nsis/mod.rs: NSIS_URL/NSIS_SHA1, NSIS_EXE_SHA1,
-# NSIS_TAURI_UTILS_URL/NSIS_TAURI_UTILS_SHA1, NSIS_REQUIRED_FILES, get_and_extract_nsis. The tools
+# URLs, pins and layout are tauri-bundler 2.11.0's (the version @tauri-apps/cli 2.13.0 pins),
+# src/bundle/windows/nsis/mod.rs: NSIS_CACHE_DIRECTORY, NSIS_URL/NSIS_SHA1, NSIS_EXE_SHA1,
+# NSIS_PLUGINS (url, sha256, dll_sha256), get_and_extract_nsis and prepare_nsis_plugins. The tools
 # directory is dirs::cache_dir()/tauri, since tauri.conf.json leaves bundle.useLocalToolsDir off.
 # A CLI bump needs these checked against its bundler; until then this script fails.
+#
+# This bundler uses a `makensis.exe` on PATH before its own toolset (NsisToolchain::detect), so the
+# script exports NSIS_PATH, which it reads first, to the pinned toolset for the later steps.
 #
 # With PINNED_CACHE_DIR set, the downloads are read from there when the Actions cache restored
 # them, and downloaded into it otherwise. Every file is checked against its pin on every use, and
 # nothing that fails its pin is ever placed.
 set -euo pipefail
 
-cli_version=2.12.6
+cli_version=2.13.0
 nsis_version=3.13
 nsis_url=https://github.com/tauri-apps/binary-releases/releases/download/nsis-$nsis_version/nsis-$nsis_version.zip
 nsis_sha1=db14f8af2ea346b786c6ae19343f61aaf5e09b8e
 # The bundler re-downloads the whole toolset unless NSIS.exe has this SHA-1 (NSIS_EXE_SHA1).
 nsis_exe_sha1=6d45d4e8ccf18fe1fdac9164058f356102a2ecf2
-utils_url=https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.5.3/nsis_tauri_utils.dll
-utils_sha1=75197fee3c6a814fe035788d1c34ead39349b860
+utils_version=0.6.1
+utils_url=https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v$utils_version/nsis_tauri_utils.zip
+utils_sha256=83aede92017ac290a7f2bd606b01950cab2c0e88093d5f2dc9d2ae83bd94db96
+# The extracted DLLs the bundler checks before it downloads the plugin again (dll_sha256).
+utils_dlls=(
+  x86-unicode:fc918620b9b0cf5166bf2d341e961c60a10b27161f668225e6bff41e5371a8b9
+  x86-ansi:f4987cf181a1b52dcdce0fc0ce5e1674bee9b6d10bda9bfd69e136b36d517014
+  amd64-unicode:5dc24f5ceb783d7e90bfbe62548cfbb059b1cb9ad7618cbdbfa28fa5d3b992d6
+)
 required=(
   makensis.exe
   Bin/makensis.exe
   Stubs/lzma-x86-unicode
   Stubs/lzma_solid-x86-unicode
-  Plugins/x86-unicode/additional/nsis_tauri_utils.dll
   Include/MUI2.nsh
   Include/FileFunc.nsh
   Include/x64.nsh
@@ -48,18 +57,20 @@ if [[ "$installed" != "$cli_version" ]]; then
 fi
 
 tools="$(cygpath -u "${LOCALAPPDATA:?}")/tauri"
-nsis="$tools/NSIS"
+nsis="$tools/NSIS-$nsis_version"
+plugin="$tools/NSIS-plugins/nsis_tauri_utils-$utils_version"
 cache=$(cygpath -u "${PINNED_CACHE_DIR:-${RUNNER_TEMP:?}/tauri-nsis}")
 mkdir -p "$cache"
 
 sha1() { local h; h=$(sha1sum < "$1"); echo "${h%% *}"; }
+sha256() { local h; h=$(sha256sum < "$1"); echo "${h%% *}"; }
 
-# fetch NAME URL SHA1: $cache/NAME from the Actions cache when it matches SHA1, else downloaded
+# fetch NAME URL ALGO HASH: $cache/NAME from the Actions cache when it matches HASH, else downloaded
 # (curl retries failed requests; a failed or mismatched download is tried twice more).
 fetch() {
   local file="$cache/$1" actual attempt
-  if [[ -f "$file" && "$(sha1 "$file")" == "$3" ]]; then
-    echo "tauri-nsis-tools: $1 from the Actions cache, SHA-1 matches the pin"
+  if [[ -f "$file" && "$("$3" "$file")" == "$4" ]]; then
+    echo "tauri-nsis-tools: $1 from the Actions cache, $3 matches the pin"
     return
   fi
   rm -f "$file"
@@ -69,32 +80,38 @@ fetch() {
       echo "::warning::tauri-nsis-tools: download of $1 from $2 failed (attempt $attempt)"
       continue
     fi
-    actual=$(sha1 "$file.part")
-    if [[ "$actual" == "$3" ]]; then
+    actual=$("$3" "$file.part")
+    if [[ "$actual" == "$4" ]]; then
       mv "$file.part" "$file"
-      echo "tauri-nsis-tools: $1 downloaded from $2 (attempt $attempt), SHA-1 matches the pin"
+      echo "tauri-nsis-tools: $1 downloaded from $2 (attempt $attempt), $3 matches the pin"
       return
     fi
     rm -f "$file.part"
-    echo "::warning::tauri-nsis-tools: SHA-1 mismatch for $1 from $2 (attempt $attempt): $actual, pinned $3"
+    echo "::warning::tauri-nsis-tools: $3 mismatch for $1 from $2 (attempt $attempt): $actual, pinned $4"
   done
-  echo "::error::tauri-nsis-tools: $1 from $2 : no download in three attempts matched its pinned SHA-1 $3" >&2
+  echo "::error::tauri-nsis-tools: $1 from $2 : no download in three attempts matched its pinned $3 $4" >&2
   exit 1
 }
 
-fetch "nsis-$nsis_version.zip" "$nsis_url" "$nsis_sha1"
-fetch nsis_tauri_utils.dll "$utils_url" "$utils_sha1"
+fetch "nsis-$nsis_version.zip" "$nsis_url" sha1 "$nsis_sha1"
+fetch "nsis_tauri_utils-$utils_version.zip" "$utils_url" sha256 "$utils_sha256"
 
-rm -rf "$nsis" "$tools/nsis-$nsis_version"
-mkdir -p "$tools"
 # Windows' own tar (bsdtar) reads zip archives; Git Bash's GNU tar does not.
-"$(cygpath -u "${SYSTEMROOT:?}")/System32/tar.exe" -xf "$(cygpath -w "$cache/nsis-$nsis_version.zip")" -C "$(cygpath -w "$tools")"
+unzip() { "$(cygpath -u "${SYSTEMROOT:?}")/System32/tar.exe" -xf "$(cygpath -w "$1")" -C "$(cygpath -w "$2")"; }
+
+rm -rf "$nsis" "$tools/nsis-$nsis_version" "$plugin"
+mkdir -p "$tools" "$plugin"
+unzip "$cache/nsis-$nsis_version.zip" "$tools"
 mv "$tools/nsis-$nsis_version" "$nsis"
-mkdir -p "$nsis/Plugins/x86-unicode/additional"
-cp "$cache/nsis_tauri_utils.dll" "$nsis/Plugins/x86-unicode/additional/nsis_tauri_utils.dll"
+unzip "$cache/nsis_tauri_utils-$utils_version.zip" "$plugin"
 
 for f in "${required[@]}"; do
   [[ -f "$nsis/$f" ]] || { echo "::error::tauri-nsis-tools: $nsis/$f is missing after extraction" >&2; exit 1; }
 done
 [[ "$(sha1 "$nsis/NSIS.exe")" == "$nsis_exe_sha1" ]] || { echo "::error::tauri-nsis-tools: $nsis/NSIS.exe does not match the bundler's NSIS_EXE_SHA1 $nsis_exe_sha1" >&2; exit 1; }
-echo "tauri-nsis-tools: NSIS $nsis_version and nsis_tauri_utils 0.5.3 in $(cygpath -w "$nsis"), all ${#required[@]} required files present"
+for entry in "${utils_dlls[@]}"; do
+  dll="$plugin/Plugins/${entry%%:*}/nsis_tauri_utils.dll"
+  [[ -f "$dll" && "$(sha256 "$dll")" == "${entry#*:}" ]] || { echo "::error::tauri-nsis-tools: $dll is missing or does not match the bundler's dll_sha256" >&2; exit 1; }
+done
+echo "NSIS_PATH=$(cygpath -w "$nsis")" >> "${GITHUB_ENV:?}"
+echo "tauri-nsis-tools: NSIS $nsis_version in $(cygpath -w "$nsis") (NSIS_PATH) and nsis_tauri_utils $utils_version in $(cygpath -w "$plugin"), all pins match"
