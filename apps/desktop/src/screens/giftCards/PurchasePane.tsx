@@ -17,6 +17,7 @@ import { FormField } from "../pay/form";
 import { CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
 import { MerchantLogo } from "./MerchantLogo";
 import {
+  amountProblem,
   chipMoney,
   computeDiscountBreakdown,
   formatDiscountBps,
@@ -485,9 +486,8 @@ export function PurchasePane({
             <FormField
               label={t("giftCards.value", { currency })}
               hint={t(options.range.wholeDollarsOnly ? "giftCards.wholeDollarsOnly" : "giftCards.range", {
-                min: formatPlainAmount(options.range.min, currency),
-                max: formatPlainAmount(options.range.max, currency),
-                currency,
+                min: formatMoney(options.range.min, currency),
+                max: formatMoney(options.range.max, currency),
               })}
             >
               {(p) => (
@@ -659,11 +659,15 @@ export function PurchasePane({
             disabled={busy || comparingRates || !chosen || wallet.watchOnly || (needsBitrefillGuestEmail && !guestEmail.trim())}
             why={
               !busy && !comparingRates && !wallet.watchOnly && activeMode === "custom" && customInput.trim() !== "" && !chosen && options.range
-                ? t(options.range.wholeDollarsOnly ? "giftCards.wholeDollarsOnly" : "giftCards.range", {
-                    min: formatMoney(options.range.min, currency),
-                    max: formatMoney(options.range.max, currency),
-                    currency,
-                  })
+                ? (() => {
+                    const range = options.range;
+                    const min = formatMoney(range.min, currency);
+                    const max = formatMoney(range.max, currency);
+                    const problem = amountProblem(customInput, range);
+                    return problem
+                      ? t(`giftCards.amountProblem.${problem}`, { min, max })
+                      : t(range.wholeDollarsOnly ? "giftCards.wholeDollarsOnly" : "giftCards.range", { min, max });
+                  })()
                 : undefined
             }
             data-testid="gift-quote-submit"

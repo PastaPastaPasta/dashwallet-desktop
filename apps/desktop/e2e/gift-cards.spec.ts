@@ -90,6 +90,11 @@ for (const theme of THEMES) {
 
     // Custom amount mode also works cleanly and transitions straight into fulfillment without a blocking ResultSheet.
     await page.getByTestId("gift-mode-custom").click();
+    await expect(page.getByText("From $5.00 to $250.00", { exact: true })).toBeVisible();
+    await page.getByTestId("gift-custom-input").fill("3");
+    await expect(page.getByText("The smallest amount is $5.00.", { exact: true })).toBeVisible();
+    await page.getByTestId("gift-custom-input").fill("12.345");
+    await expect(page.getByText("Use at most two decimal places.", { exact: true })).toBeVisible();
     await page.getByTestId("gift-custom-input").fill("37.50");
     await expect(page.getByTestId("gift-summary")).toContainText("$37.50");
     await page.getByTestId("gift-quote-submit").click();

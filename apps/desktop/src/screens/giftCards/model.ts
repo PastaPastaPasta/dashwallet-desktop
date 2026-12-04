@@ -606,6 +606,21 @@ export function parseCents(text: string): number | null {
   return /^\d{1,7}(\.\d{1,2})?$/.test(trimmed) ? Math.round(Number(trimmed) * 100) : null;
 }
 
+export type AmountProblem = "invalid" | "decimals" | "tooLow" | "tooHigh" | "whole";
+
+/** Why a typed amount is outside a merchant's range, or null when it is inside. */
+export function amountProblem(
+  text: string,
+  range: { min: number; max: number; wholeDollarsOnly: boolean },
+): AmountProblem | null {
+  const cents = parseCents(text);
+  if (cents === null) return /^[^.]*\.\d{3,}$/.test(text.trim()) ? "decimals" : "invalid";
+  if (cents < range.min) return "tooLow";
+  if (cents > range.max) return "tooHigh";
+  if (range.wholeDollarsOnly && cents % 100 !== 0) return "whole";
+  return null;
+}
+
 export function discountedCents(cents: number, discountBps: number): number {
   const clamped = Math.max(-9_999, Math.min(9_999, Math.round(discountBps)));
   if (clamped === 0) return cents;
