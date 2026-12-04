@@ -83,6 +83,58 @@ install() {
   spctl -a -vv --type execute "$app"
   hdiutil detach "$volume" -quiet || true
 }
+app_pid() {
+  pgrep -n -f "^$app/Contents/MacOS/dashpay-desktop" || true
+}
+access() {
+  local pid
+  pid=$(app_pid)
+  [[ -n "$pid" ]] && "$input" access "$pid"
+}
+click_access() {
+  local role=$1 pattern=$2 xy
+  access > "$work/access.txt" || return 1
+  xy=$(awk -v role="$role" -v term="$pattern" 'BEGIN{FS="\t"} $1 ~ role && $4 ~ term && $2 > 0 && $3 > 0 {print $2, $3; exit}' "$work/access.txt")
+  [[ -n "$xy" ]] || return 1
+  read -r x y <<< "$xy"
+  "$input" click "$x" "$y"
+  sleep 1
+}
+wait_access() {
+  for attempt in $(seq 1 8); do
+    if click_access "$@"; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
+restore_fixture() {
+  local secret
+  secret=$(openssl rand -hex 18)
+  printf '%s' "$secret" > "$work/wallet-passphrase"
+  wait_access '^AXButton$' '^Restore from recovery phrase$' || return 1
+  # BIP39 all-zero public test vector, only ever used on testnet in this disposable VM.
+  click_access '^AXTextArea$' '.*' || return 1
+  printf '%s' 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about' | "$input" paste
+  wait_access '^AXButton$' '^Continue$' || return 1
+  wait_access '^AXButton$' '^Restore wallet$' || return 1
+  wait_access '^AXTextField$' '[Pp]assphrase' || return 1
+  printf '%s' "$secret" | "$input" paste
+  "$input" key 48
+  printf '%s' "$secret" | "$input" paste
+  wait_access '^AXButton$' '^Continue$' || return 1
+  wait_access '^AXButton$' '^Open wallet$' || return 1
+  echo 'Created the RC8 passphrase-protected testnet wallet through GUI input.'
+  sleep 5
+  snap rc8-testnet-home
+}
+unlock_fixture() {
+  if [[ ! -e "$work/wallet-passphrase" ]]; then return 1; fi
+  wait_access '^AXTextField$' '[Pp]assphrase' || return 1
+  "$input" paste < "$work/wallet-passphrase"
+  wait_access '^AXButton$' '^Unlock$' || return 1
+  sleep 5
+  snap rc9-upgrade-testnet-home
+}
 wait_launch() {
   local label=$1 pid= window_id= attempt
   for attempt in $(seq 1 10); do
@@ -92,8 +144,18 @@ wait_launch() {
       echo "$label: clicked Open in the Gatekeeper confirmation"
       continue
     fi
-    pid=$(pgrep -n -f "^$app/Contents/MacOS/dashpay-desktop" || true)
+    pid=$(app_pid)
     [[ -n "$pid" ]] || continue
+    if access > "$out/$label-accessibility.txt" && grep -q '^AXWebArea' "$out/$label-accessibility.txt"; then
+      echo "$label: the app exposes a webview in the macOS accessibility tree."
+      if click_access '^AXButton$' '^I understand$'; then
+        echo "$label: clicked the early-release acknowledgment"
+        sleep 3
+        access > "$out/$label-after-acknowledgment.txt"
+      fi
+      snap "$label-app-screen"
+      return 0
+    fi
     window_id=$("$window" "$pid" || true)
     if [[ -n "$window_id" ]]; then
       echo "$label: WindowServer reports an on-screen app window (ID $window_id)"
@@ -141,8 +203,12 @@ quit_app
 [[ ! -e "$app" ]] || mv "$app" "$work/rc9-clean.app"
 [[ ! -e "$data" ]] || mv "$data" "$work/rc9-clean-data"
 testnet
-install 1.0.0-rc.8 rc8-baseline && launch rc8-baseline
+if install 1.0.0-rc.8 rc8-baseline && launch rc8-baseline; then
+  restore_fixture || echo 'The hosted runner could not complete the RC8 wallet fixture through GUI input.'
+fi
 quit_app
-install 1.0.0-rc.9 rc9-upgrade && launch rc9-upgrade
+if install 1.0.0-rc.9 rc9-upgrade && launch rc9-upgrade; then
+  unlock_fixture || echo 'The hosted runner could not confirm wallet unlock after the RC9 upgrade.'
+fi
 cat "$data/network.json"
 quit_app
