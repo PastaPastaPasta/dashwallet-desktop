@@ -180,6 +180,10 @@ describe("onboarding view model: create", () => {
       { mnemonic: PHRASE, bip39Passphrase: "25th word", options: { name: null, birthHeight: null, coreCompat: false, lookahead: null } },
     ]);
     expect(model.bip39Passphrase).toBe("");
+    expect(model.step).toBe("done");
+    expect(model.withBip39Passphrase).toBe(true);
+    await model.startCreate();
+    expect(model.withBip39Passphrase).toBe(false);
   });
 
   it("createKeepsTheBIP39PassphraseThroughARefusedVaultPassphrase", async () => {
@@ -215,6 +219,7 @@ describe("onboarding view model: create", () => {
     model.confirmWrittenDown();
     await solve(model);
     expect(world.imports.map((i) => i.bip39Passphrase)).toEqual([null]);
+    expect(model.withBip39Passphrase).toBe(false);
   });
 
   it("IOS010_skippingEncryptionCreatesAnUnencryptedVault", async () => {
