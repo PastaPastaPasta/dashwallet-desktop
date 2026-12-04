@@ -39,7 +39,7 @@ export const giftCards = {
   chooseValue: "Select an amount",
   range: "From {min} to {max}",
   amountProblem: {
-    invalid: "Enter an amount as a number, like 25 or 25.50.",
+    invalid: "Enter the amount as a number.",
     decimals: "Use at most two decimal places.",
     tooLow: "The smallest amount is {min}.",
     tooHigh: "The largest amount is {max}.",

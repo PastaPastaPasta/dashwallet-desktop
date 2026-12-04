@@ -96,12 +96,19 @@ describe("typed amount outside the range", () => {
     expect(amountProblem("abc", range)).toBe("invalid");
     expect(amountProblem("-5", range)).toBe("invalid");
     expect(amountProblem("12.5", { ...range, wholeDollarsOnly: true })).toBe("whole");
+    expect(amountProblem("12.345", { ...range, wholeDollarsOnly: true })).toBe("whole");
+    expect(amountProblem("1500.5", { min: 100_000, max: 1_000_000, wholeDollarsOnly: false }, "JPY")).toBe("whole");
+    expect(amountProblem("12345678", range)).toBe("tooHigh");
+    expect(amountProblem("abc.123", range)).toBe("invalid");
+    expect(amountProblem("12.500", range)).toBe("decimals");
   });
 
   it("finds nothing wrong with an amount in the range", () => {
     expect(amountProblem("12.34", range)).toBeNull();
     expect(amountProblem("$5", range)).toBeNull();
     expect(amountProblem("1000", range)).toBeNull();
+    expect(amountProblem("12.00", { ...range, wholeDollarsOnly: true })).toBeNull();
+    expect(amountProblem("1500.00", { min: 100_000, max: 1_000_000, wholeDollarsOnly: false }, "JPY")).toBeNull();
   });
 });
 
