@@ -22,7 +22,9 @@ import {
   forgetSignedOutOrders,
   formatDiscountBps,
   formatMoney,
+  matchesMerchantSearch,
   merchantInitials,
+  merchantSearchKey,
   mergeMerchants,
   SUPPORTED_COUNTRIES,
   type ProviderId,
@@ -323,15 +325,23 @@ function UnifiedGiftCards({
     ],
   );
 
+  const searchKeys = useMemo(
+    () => new Map(allMerchants.map((m) => [m.key, merchantSearchKey(m.name)])),
+    [allMerchants],
+  );
+
   const visibleMerchants = useMemo(() => {
-    const q = search.trim().toLocaleLowerCase();
-    const filtered = q
-      ? allMerchants.filter((m) => m.name.toLocaleLowerCase().includes(q))
-      : allMerchants.slice();
+    const query = search.trim();
+    const q = merchantSearchKey(query);
+    const filtered = !query
+      ? allMerchants.slice()
+      : q
+        ? allMerchants.filter((m) => searchKeys.get(m.key)!.includes(q))
+        : allMerchants.filter((m) => matchesMerchantSearch(m.name, query));
     filtered.sort((a, b) => {
       if (q) {
-        const aStarts = a.name.toLocaleLowerCase().startsWith(q);
-        const bStarts = b.name.toLocaleLowerCase().startsWith(q);
+        const aStarts = searchKeys.get(a.key)!.startsWith(q);
+        const bStarts = searchKeys.get(b.key)!.startsWith(q);
         if (aStarts !== bStarts) return aStarts ? -1 : 1;
       }
       if (sortBy === "discount" && b.bestDiscountBps !== a.bestDiscountBps) {
@@ -340,7 +350,7 @@ function UnifiedGiftCards({
       return a.name.localeCompare(b.name);
     });
     return filtered;
-  }, [allMerchants, search, sortBy]);
+  }, [allMerchants, searchKeys, search, sortBy]);
 
   const selectedMerchant: UnifiedMerchant | null = useMemo(
     () => (selectedKey ? allMerchants.find((m) => m.key === selectedKey) ?? null : null),

@@ -20,6 +20,7 @@ import {
   formatPlainAmount,
   fulfillmentProgressPercent,
   merchantMatchKey,
+  matchesMerchantSearch,
   mergeMerchants,
   parseCents,
   paymentSent,
@@ -109,6 +110,23 @@ describe("typed amount outside the range", () => {
     expect(amountProblem("1000", range)).toBeNull();
     expect(amountProblem("12.00", { ...range, wholeDollarsOnly: true })).toBeNull();
     expect(amountProblem("1500.00", { min: 100_000, max: 1_000_000, wholeDollarsOnly: false }, "JPY")).toBeNull();
+  });
+});
+
+describe("merchant search", () => {
+  const matches = matchesMerchantSearch;
+
+  it("ignores punctuation, spacing, case and accents", () => {
+    expect(matches("Applebee's", "applebees")).toBe(true);
+    expect(matches("1-800-Flowers.com", "1800 flowers")).toBe(true);
+    expect(matches("BURGER KING", "burger king")).toBe(true);
+    expect(matches("Café Rio", "cafe")).toBe(true);
+    expect(matches("Barnes & Noble", "barnes and")).toBe(false);
+  });
+
+  it("still matches a search made only of punctuation", () => {
+    expect(matches("Barnes & Noble", "&")).toBe(true);
+    expect(matches("Applebee's", "&")).toBe(false);
   });
 });
 
