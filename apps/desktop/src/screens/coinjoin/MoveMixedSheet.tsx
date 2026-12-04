@@ -53,7 +53,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
     step !== "done"
       ? null
       : flow.shielded
-        ? { kind: "shielded" as const, ...shieldResultText(flow.shielded, credits) }
+        ? { kind: "shielded" as const, ...shieldResultText(flow.shielded) }
         : result && flow.combined
           ? { ...combineResultText(result, amount), combined: true }
           : result
@@ -102,7 +102,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
   return (
     <>
       <Sheet title={MOVE_COPY.title} width="small" testId="move-mixed-sheet" onClose={() => flow.close()}>
-        <div data-testid="move-mixed-body" data-step={step} data-destination={flow.destination} data-outcome={outcome?.kind}>
+        <div className="coinjoin-move-body" data-testid="move-mixed-body" data-step={step} data-destination={flow.destination} data-outcome={outcome?.kind}>
           {step === "plan" && (
             <p className="sheet-text" role="status">
               {MOVE_COPY.planning}
@@ -176,7 +176,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
             </div>
           )}
           {outcome && (
-            <div role="status">
+            <div role="status" className="coinjoin-move-outcome">
               <p className="topup-title" id={`${outcomeId}-title`} data-testid="move-mixed-outcome-title">
                 {outcome.title}
               </p>
