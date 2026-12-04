@@ -78,6 +78,8 @@ export const onboarding = {
     /** A backup that held several wallets. */
     restoredMany: "{count} wallets were restored. DashPay Desktop now scans the blockchain for their transactions. This can take a while.",
     created: "Keep your recovery phrase safe. It is the only way to restore this wallet.",
+    /** Created with a BIP39 passphrase: the phrase alone restores a different, empty wallet. */
+    createdWithBip39: "Keep your recovery phrase and your BIP39 passphrase safe. You need both to restore this wallet.",
     listFailed: "The wallet was saved, but the list of wallets could not be read.",
     retry: "Try again",
     open: "Open wallet",
@@ -143,7 +145,9 @@ export const onboarding = {
   },
   phrase: {
     wordCount: "Recovery phrases have 12, 15, 18, 21 or 24 words.",
-    coreOnly: "This recovery phrase only passes Dash Core's legacy checksum. It will be restored with Dash Core compatibility.",
+    coreOnly:
+      "A word is probably wrong. This recovery phrase fails the standard check and passes only Dash Core's older, weaker one. Compare every word with your written copy.",
+    coreConfirm: "This recovery phrase came from Dash Core (dash-qt). Restore it with Dash Core compatibility.",
     unknownWords: { one: "Word {words} is not in the word list.", other: "Words {words} are not in the word list." },
   },
   forgot: {
