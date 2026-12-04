@@ -147,6 +147,7 @@ export const home = {
     tryAgain: "Try again",
     loading: "Loading transactions",
     seeAll: "See all transactions",
+    bip39Restored: "This wallet was restored with a BIP39 passphrase. A wrong passphrase gives an empty wallet: if you expected funds here, remove it and restore again with the exact passphrase.",
   },
   /** The Unfinished transfers sheet: a lock's transaction ID, copied. */
   unfinished: { copyTxid: "Copy transaction ID" },
