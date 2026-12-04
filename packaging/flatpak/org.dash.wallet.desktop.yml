@@ -3,6 +3,10 @@ runtime: org.gnome.Platform
 runtime-version: "51"
 sdk: org.gnome.Sdk
 command: dashpay-desktop
+# The SDK's CMake would install the AppIndicator libraries to /app/lib64, which neither pkg-config nor
+# the loader searches.
+build-options:
+  libdir: /app/lib
 finish-args:
   - --share=network
   - --share=ipc

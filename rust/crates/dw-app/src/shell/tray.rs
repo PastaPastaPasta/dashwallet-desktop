@@ -66,9 +66,13 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 /// The tray's icon is a file that the desktop's tray, outside the sandbox,
 /// reads by path. In a Flatpak only `$XDG_RUNTIME_DIR/app/$FLATPAK_ID` is the
 /// same directory inside and outside; the default under `$XDG_RUNTIME_DIR` is
-/// private to the sandbox.
+/// private to the sandbox. A host process may inherit `FLATPAK_ID` from a
+/// Flatpak terminal, so the sandbox's own `/.flatpak-info` decides.
 #[cfg(target_os = "linux")]
 fn flatpak_icon_dir() -> Option<std::path::PathBuf> {
+    if !std::path::Path::new("/.flatpak-info").is_file() {
+        return None;
+    }
     let id = std::env::var_os("FLATPAK_ID")?;
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
     Some(

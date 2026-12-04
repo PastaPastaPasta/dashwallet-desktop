@@ -191,7 +191,8 @@ the network once the cache holds them:
   for the update, 180 s for the download) so that a WebKitGTK security update published since the entry
   was saved reaches the AppImage, and installs the verified cached set only when that download fails. That fallback writes `apt: cache fallback used` to the run summary, so a release built from the cache can be found by searching for that line. The `flatpak` and `swiftcrossui` sets are not cached, to spare the repository's
   cache budget for rust-cache.
-- Still downloaded live: Rust toolchains (rustup), the Flatpak job's packages and Flathub runtime, the
+- Still downloaded live: Rust toolchains (rustup), the Flatpak job's packages and Flathub runtime, Flathub's
+  shared modules at a pinned commit and the sources they pin (the tray's AppIndicator libraries), the
   `swiftcrossui` set, Swift through swiftly or `compnerd/gha-setup-swift`, the Windows App Runtime
   installer, nightly's `dash_hash` and Docker base images, plus cargo's registry and git sources when
   rust-cache has none. On a miss, each cache above downloads as before.
@@ -583,6 +584,10 @@ Flatpak limits (PK-01):
 
 - The sandbox has no access to the system secret store (no `--talk-name=org.freedesktop.secrets`), so a wallet in
   the Flatpak needs a passphrase. The secret-store option fails closed, and onboarding asks for a passphrase.
+- The tray needs an AppIndicator library, which the GNOME runtime lacks: the manifest builds Flathub's
+  libayatana-appindicator shared module, and `--talk-name=org.kde.StatusNotifierWatcher` lets it reach the
+  desktop's tray. dw-app writes the tray icon under `$XDG_RUNTIME_DIR/app/$FLATPAK_ID`, the one runtime
+  directory the desktop outside the sandbox can read.
 - `checksums` waits on the Flatpak job, so a Flathub outage or a slow runtime pull holds up every main and tag
   publish. `flatpak-bundle.sh` retries once.
 - `packaging/flatpak` is a self-hosted manifest and is not on Flathub. Submitting it needs a `url` + `sha256`

@@ -998,5 +998,11 @@ mod tests {
         let flatpak = std::fs::read_to_string(&flatpak_path).unwrap();
         assert!(flatpak.contains("id: org.dash.wallet.desktop"));
         assert!(flatpak.contains("usr/share/applications/dashpay-desktop.desktop"));
+        assert!(flatpak.contains("--talk-name=org.kde.StatusNotifierWatcher"));
+        assert!(
+            flatpak.contains(
+                "shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json"
+            )
+        );
     }
 }

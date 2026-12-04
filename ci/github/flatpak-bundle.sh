@@ -24,7 +24,8 @@ trap 'rm -f "$dir/dashpay-desktop.deb"' EXIT
 shared_modules=34add58f536223b780a3c9f077980cdaa51fc81f
 rm -rf "$dir/shared-modules"
 git init -q "$dir/shared-modules"
-git -C "$dir/shared-modules" fetch -q --depth 1 https://github.com/flathub/shared-modules.git "$shared_modules"
+fetch() { git -C "$dir/shared-modules" fetch -q --depth 1 https://github.com/flathub/shared-modules.git "$shared_modules"; }
+fetch || { echo "flatpak-bundle: shared-modules fetch failed; retrying once" >&2; sleep 10; fetch; }
 git -C "$dir/shared-modules" -c advice.detachedHead=false checkout -q FETCH_HEAD
 
 build() {
