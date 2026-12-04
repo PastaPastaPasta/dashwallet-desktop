@@ -721,7 +721,7 @@ function SellFlow({
         direction: "sell",
         assetId: asset!.id,
         amount: normalizedDebouncedSell!,
-        address: destAddress.trim() || null,
+        address: addrError === null ? destAddress.trim() : null,
         dry: true,
       }),
     enabled: step === "amount" && !!asset && !asset.halted && dashStringToDuffs(debouncedAmount) !== null && normalizedDebouncedSell !== null && amountProblem === null,
@@ -892,7 +892,12 @@ function SellFlow({
             >
               <span className="field-hint">{t("dex.sell.youReceive")}</span>
               {dryQuote.isError ? (
-                <p className="form-problem" role="alert">{errText(dryQuote.error, t("dex.sell.quoteError"))}</p>
+                <div className="dex-quote-error">
+                  <p className="form-problem" role="alert">{errText(dryQuote.error, t("dex.sell.quoteError"))}</p>
+                  <DashButton variant="tintedBlue" size="small" disabled={dryQuote.isFetching} onClick={() => void dryQuote.refetch()}>
+                    {t("dex.portal.retry")}
+                  </DashButton>
+                </div>
               ) : dryQuote.data && asset ? (
                 <>
                   <span className="dex-quote-big">≈ {dryQuote.data.expectedToAmount} {asset.symbol}</span>
@@ -926,7 +931,7 @@ function SellFlow({
               <DashButton
                 variant="filledBlue"
                 data-testid="dex-sell-next-dest"
-                disabled={!asset || asset.halted || duffs === null || amountProblem !== null || wallet.watchOnly}
+                disabled={!asset || asset.halted || duffs === null || amountProblem !== null || dryQuote.isError || wallet.watchOnly}
                 onClick={() => goStep("destination")}
               >
                 {t("dex.sell.continueToAddress")}
@@ -1181,7 +1186,7 @@ function BuyFlow({
         direction: "buy",
         assetId: asset!.id,
         amount: normalizedDebouncedBuy!,
-        address: refundAddress.trim() || null,
+        address: refundError === null ? refundAddress.trim() : null,
         dry: true,
       }),
     enabled: step === "amount" && !!asset && normalizedDebouncedBuy !== null,
@@ -1264,7 +1269,12 @@ function BuyFlow({
             >
               <span className="field-hint">{t("dex.buy.youReceive")}</span>
               {dryQuote.isError ? (
-                <p className="form-problem" role="alert">{errText(dryQuote.error, t("dex.sell.quoteError"))}</p>
+                <div className="dex-quote-error">
+                  <p className="form-problem" role="alert">{errText(dryQuote.error, t("dex.sell.quoteError"))}</p>
+                  <DashButton variant="tintedBlue" size="small" disabled={dryQuote.isFetching} onClick={() => void dryQuote.refetch()}>
+                    {t("dex.portal.retry")}
+                  </DashButton>
+                </div>
               ) : dryQuote.data ? (
                 <>
                   <span className="dex-quote-big">≈ {dryQuote.data.expectedToAmount} DASH</span>
@@ -1299,7 +1309,7 @@ function BuyFlow({
               <DashButton
                 variant="filledBlue"
                 data-testid="dex-buy-next-refund"
-                disabled={!asset || !validAmount}
+                disabled={!asset || !validAmount || dryQuote.isError}
                 onClick={() => setStep("refund")}
               >
                 {t("dex.buy.continueToRefund")}
