@@ -268,6 +268,59 @@ for (const theme of THEMES) {
   });
 }
 
+for (const theme of THEMES) {
+  test(`Swap amount fields say what is wrong with the amount (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    const sellAmount = page.getByTestId("dex-sell-amount");
+    const sellSearch = page.getByLabel("Search by symbol, name, or network");
+    await expect(sellSearch).toBeVisible();
+    const sellSearchTop = (await sellSearch.boundingBox())!.y;
+    const sellError = page.getByTestId("dex-sell-flow").locator(".field-error");
+
+    await sellAmount.fill("1,5");
+    await expect(sellError).toHaveText("Use a dot (.) as the decimal separator, with no commas.");
+    await expect(sellAmount).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+    expect(Math.abs((await sellSearch.boundingBox())!.y - sellSearchTop)).toBeLessThanOrEqual(2);
+    await shot(page, `dex-sell-amount-comma-${theme}`);
+
+    await sellAmount.fill("0.000000001");
+    await expect(sellError).toHaveText("DASH has at most 8 decimal places.");
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+    await expect(page.getByTestId("dex-sell-quote-slot")).toBeVisible();
+    expect(Math.abs((await sellSearch.boundingBox())!.y - sellSearchTop)).toBeLessThanOrEqual(2);
+    await shot(page, `dex-sell-amount-decimals-${theme}`);
+
+    await sellAmount.fill("abc");
+    await expect(sellError).toHaveText("Enter a number.");
+    await sellAmount.fill("0");
+    await expect(sellError).toHaveText("Enter an amount greater than 0.");
+
+    await page.getByTestId("dex-sell-flow").getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByTestId("dex-start-buy").click();
+    await page.getByLabel("Search by symbol, name, or network").fill("usdc");
+    await page.getByTestId(`dex-asset-ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831`).click();
+    const buyAmount = page.getByTestId("dex-buy-amount");
+    await buyAmount.fill("5.1234567");
+    const buyError = page.getByTestId("dex-buy-flow").locator(".field-error");
+    await expect(buyError).toHaveText("USDC has at most 6 decimal places.");
+    await expect(buyAmount).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("dex-buy-next-refund")).toBeDisabled();
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId("dex-buy-quote-slot")).toBeVisible();
+    await shot(page, `dex-buy-amount-decimals-${theme}`);
+
+    await buyAmount.fill("abc");
+    await expect(buyError).toHaveText("Enter a number.");
+    await buyAmount.fill("5.123456");
+    await expect(buyError).toHaveCount(0);
+    await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-next-refund")).toBeEnabled();
+  });
+}
+
 test("Swap shows Mainnet-only gate on testnet", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "dark", "&network=testnet"));
   await page.getByTestId("sidebar-swap").click();
