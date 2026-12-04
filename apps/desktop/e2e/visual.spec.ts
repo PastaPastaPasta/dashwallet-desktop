@@ -1456,7 +1456,7 @@ for (const theme of THEMES) {
     await page.getByTestId("reg-collateral-fund-new").click();
     await page.getByTestId("reg-continue").click();
     await page.getByTestId("reg-operator-key").fill("ab".repeat(48));
-    await page.getByTestId("reg-service").fill("203.0.113.20:19999");
+    await page.getByTestId("reg-service").fill("1.2.3.20:19999");
     await page.getByTestId("reg-share").fill("2.5");
     await page.getByTestId("reg-share").blur();
     await shootStep(page, "reg-operator", theme);
@@ -1478,7 +1478,7 @@ for (const theme of THEMES) {
     await page.getByTestId("reg-step-collateral").waitFor();
     await page.getByTestId("reg-continue").click();
     await expect(page.getByTestId("reg-node-wallet")).not.toHaveText("…");
-    await page.getByTestId("reg-service").fill("203.0.113.20:19999");
+    await page.getByTestId("reg-service").fill("1.2.3.20:19999");
     await page.getByTestId("reg-service").blur();
     await shootStep(page, "reg-operator-evo", theme);
   });

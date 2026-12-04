@@ -26,6 +26,29 @@ const row = (page: Page, name: string) => page.getByTestId("contact-row").filter
 const search = (page: Page) => page.getByRole("searchbox", { name: "Search contacts or a username" });
 const deliver = (page: Page, routes: LinkRoute[]) => page.evaluate((r) => window.__dwFixture!.deliverLinks(r), routes);
 
+test("#1703: a request row beside the pane keeps the sender's name and username whole", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("dashpay-registered", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(() => {
+    const grace = window.__dwFixture!.world.dashpay!.contacts.find((c) => c.summary.displayName === "Grace Hopper")!.summary;
+    grace.displayName = "BL-162 2026-11-22T19:15";
+    grace.unverified = true;
+  });
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
+  const request = row(page, "BL-162");
+  await request.click();
+  await expect(page.getByTestId("contact-detail")).toBeVisible();
+  await expect(request.getByTestId("contact-chip-unverified")).toBeVisible();
+  await expect(request.locator(".contact-row-note")).toHaveText("Request received");
+  for (const part of [".contact-row-name", ".contact-row-username"]) {
+    const cut = await request.locator(part).evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(cut, part).toBe(false);
+  }
+  expect(errors).toEqual([]);
+});
+
 test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the rows' names, chips and notes", async ({ page }) => {
   const errors = await openContacts(page);
   await expect(page.getByTestId("page-contacts").locator("h2.contacts-group-title")).toHaveText([

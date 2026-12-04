@@ -178,6 +178,10 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
         : t(row.status.kind === "confirmed" ? "activity.sourceDetail.status.confirmed" : row.status.kind === "notAccepted" ? "activity.sourceDetail.status.notAccepted" : "activity.sourceDetail.status.pending");
   const problem = !replaced && !unknown && !isMayLandRow(row) && isProblem(row.status);
   const fee = found.record.feeCredits;
+  const hasFacts =
+    fee !== null ||
+    row.blockHeight !== null ||
+    (found.source === "shielded" ? !!found.record.memo || !!found.record.counterparty : !!found.record.address || !!found.record.to);
   const refusal = found.source === "shielded" ? found.record.refusal : undefined;
   const refusalText =
     refusal === "held"
@@ -224,45 +228,47 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
           {t("activity.sourceDetail.pendingShieldedSpend")}
         </p>
       )}
-      <dl className="detail-list card-l1" data-testid="source-detail-facts">
-        {found.source === "shielded" ? (
-          <>
-            {found.record.memo && (
-              <DetailRow label={t("activity.sourceDetail.memo")} testId="source-detail-memo">
-                <bdi>{found.record.memo}</bdi>
-              </DetailRow>
-            )}
-            {found.record.counterparty && (
-              <DetailRow label={t(found.record.direction === "in" ? "activity.sourceDetail.from" : "activity.sourceDetail.to")} testId="source-detail-counterparty">
-                <Address value={found.record.counterparty} />
-              </DetailRow>
-            )}
-          </>
-        ) : (
-          <>
-            {found.record.address && (
-              <DetailRow label={t("activity.sourceDetail.platformAddress")} testId="source-detail-address">
-                <Address value={found.record.address} />
-              </DetailRow>
-            )}
-            {found.record.to && (
-              <DetailRow label={t("activity.sourceDetail.to")} testId="source-detail-to">
-                <Address value={found.record.to} />
-              </DetailRow>
-            )}
-          </>
-        )}
-        {fee !== null && (
-          <DetailRow label={t(found.source === "platform" && found.record.estimated ? "activity.sourceDetail.feeEstimated" : "activity.sourceDetail.fee")} testId="source-detail-fee">
-            <AmountText text={display.full(creditsToDuffs(fee))} unitName={unit} glyph={false} />
-          </DetailRow>
-        )}
-        {row.blockHeight !== null && (
-          <DetailRow label={t("activity.sourceDetail.platformBlock")} testId="source-detail-block">
-            {row.blockHeight.toLocaleString(backend.locale)}
-          </DetailRow>
-        )}
-      </dl>
+      {hasFacts && (
+        <dl className="detail-list card-l1" data-testid="source-detail-facts">
+          {found.source === "shielded" ? (
+            <>
+              {found.record.memo && (
+                <DetailRow label={t("activity.sourceDetail.memo")} testId="source-detail-memo">
+                  <bdi>{found.record.memo}</bdi>
+                </DetailRow>
+              )}
+              {found.record.counterparty && (
+                <DetailRow label={t(found.record.direction === "in" ? "activity.sourceDetail.from" : "activity.sourceDetail.to")} testId="source-detail-counterparty">
+                  <Address value={found.record.counterparty} />
+                </DetailRow>
+              )}
+            </>
+          ) : (
+            <>
+              {found.record.address && (
+                <DetailRow label={t("activity.sourceDetail.platformAddress")} testId="source-detail-address">
+                  <Address value={found.record.address} />
+                </DetailRow>
+              )}
+              {found.record.to && (
+                <DetailRow label={t("activity.sourceDetail.to")} testId="source-detail-to">
+                  <Address value={found.record.to} />
+                </DetailRow>
+              )}
+            </>
+          )}
+          {fee !== null && (
+            <DetailRow label={t(found.source === "platform" && found.record.estimated ? "activity.sourceDetail.feeEstimated" : "activity.sourceDetail.fee")} testId="source-detail-fee">
+              <AmountText text={display.full(creditsToDuffs(fee))} unitName={unit} glyph={false} />
+            </DetailRow>
+          )}
+          {row.blockHeight !== null && (
+            <DetailRow label={t("activity.sourceDetail.platformBlock")} testId="source-detail-block">
+              {row.blockHeight.toLocaleString(backend.locale)}
+            </DetailRow>
+          )}
+        </dl>
+      )}
       {found.source === "platform" && <HeldActions record={found.record} walletId={walletId} network={network} />}
     </>
   );

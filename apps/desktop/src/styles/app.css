@@ -138,6 +138,16 @@ input[type="radio"]:disabled {
   border: 0;
 }
 
+/* Inter's contextual alternates draw "2x9" as "2×9": text the user checks character by character keeps its own glyphs. */
+.verbatim,
+.mono,
+.identifier,
+.address-full,
+.address-cell,
+.withdraw-to {
+  font-variant-ligatures: no-contextual;
+}
+
 .mono {
   font-family: var(--dw-font-mono);
   font-size: var(--dw-type-footnote-size);
@@ -3258,7 +3268,9 @@ input[type="radio"]:disabled {
   flex: 1 1 100%;
   block-size: var(--dw-type-footnote-line);
   gap: var(--dw-space-m);
-  overflow: auto;
+  /* WebKitGTK counts the empty grid's column gap as sideways overflow and flashes a horizontal
+     scrollbar over the page, and over a sheet opened with it (Show in Activity). */
+  overflow: hidden auto;
 }
 
 .tx-filter-notes .field-error {
@@ -4301,6 +4313,13 @@ input[type="radio"]:disabled {
   max-width: var(--dw-layout-form-max-width);
 }
 
+.sign-address-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--dw-space-s);
+}
+
 .tool-card .detail-list {
   padding: 0;
 }
@@ -4592,6 +4611,24 @@ input[type="radio"]:disabled {
   /* Keep room for the contact name before wrapping the request actions to the next line. */
   flex: 1 1 260px;
   min-width: 0;
+  container: request-row / inline-size;
+}
+
+/* #1703: a narrow request row puts its chips and note under the name, so the name and the
+   username keep the row's width. */
+@container request-row (inline-size < 420px) {
+  .contact-row > .contact-avatar {
+    grid-row: 1 / span 2;
+  }
+
+  .contact-row > .contact-row-text,
+  .contact-row > .contact-row-trailing {
+    grid-column: 2 / -1;
+  }
+
+  .contact-row > .contact-row-trailing {
+    justify-content: flex-start;
+  }
 }
 
 .contact-row-actions {
@@ -5496,6 +5533,15 @@ button.bell-row-open:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-l);
+}
+
+/* Move mixed coins and Return to Core: the text, figures and actions of each step are spaced apart,
+   so the actions and their focus ring stay clear of the text above them. */
+.coinjoin-move-body,
+.coinjoin-move-outcome {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
 }
 
 .transfer-running {
@@ -6426,6 +6472,12 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-subhead-medium-line);
 }
 
+/* The outcome's text and its actions are one block in the sheet body: keep the buttons, and their
+   focus ring, clear of the text. */
+.topup-outcome .sheet-actions {
+  margin-top: var(--dw-space-l);
+}
+
 .topup-total .detail-value {
   font-weight: var(--dw-type-subhead-medium-weight);
 }
@@ -7179,6 +7231,11 @@ button.bell-row-open:focus-visible {
   display: none;
 }
 
+/* A row holding only an empty problem line leaves no gap above the actions. */
+.mg-sheet-footer-credential:has(> .form-problem:only-child:empty) {
+  display: none;
+}
+
 /* Under it, the note shrinks so the actions keep the right end of the same row. */
 .mg-sheet-footer-sticky .mg-sheet-footer-note {
   flex: 1 1 0;
@@ -7332,6 +7389,11 @@ button.bell-row-open:focus-visible {
 .mg-small {
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
+}
+
+/* A note that follows other text on its own line, so it never runs into the sentence before it. */
+.mg-note-line {
+  display: block;
 }
 
 .mg-stack {
