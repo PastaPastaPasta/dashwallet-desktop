@@ -5,6 +5,7 @@
 
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
+import { noteBip39Restore } from "../app/bip39Restore";
 import type { LockStateName } from "../api/generated/LockStateName";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import { t } from "../i18n";
@@ -514,6 +515,7 @@ export class OnboardingModel extends Model {
       }
     }
     if (this.flow === "file") return this.#finishFile();
+    const withBip39 = this.flow === "restore" && !!this.#bip39;
     try {
       const id = await this.api.importWallet(phrase!, this.#bip39, {
         name: null,
@@ -521,6 +523,7 @@ export class OnboardingModel extends Model {
         coreCompat: this.options.coreCompat,
         lookahead: null,
       });
+      if (withBip39) noteBip39Restore(id);
       if (this.#stale) return;
       const withBip39Passphrase = this.#bip39 !== null;
       this.#clear();
