@@ -33,6 +33,7 @@ const STATES: [scenario: string, state: string, headline: string][] = [
   ["dashpay-starting", "starting", "Looking for your DashPay identity…"],
   ["dashpay-info-bringup-running", "starting", "DashPay is starting"],
   ["dashpay-info-identity-incomplete", "running", "Quorum keys verified by SPV"],
+  ["dashpay-info-registered-here", "running", "Quorum keys verified by SPV"],
   ["dashpay-not-started", "notStarted", "DashPay has not started"],
   ["dashpay-no-identity", "notSetUp", "No DashPay identity on this wallet"],
   ["dashpay-info-no-identity-proven", "notSetUp", "No DashPay identity on this wallet"],
@@ -63,6 +64,14 @@ test("F23: Running lists the scan verdict, the last pass, the queue, the loops a
   await expect(rows.locator(".detail-row", { hasText: "Contacts and payments loop" })).toContainText("Running · last run 11:59:55 · next 12:00:10");
   await expect(rows).toContainText("SPV (verified masternode list)");
   await expect(c.getByTestId("information-dashpay-sync-now")).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
+test("#1705: a username registered this session reads as found, not as the scan's no identity", async ({ page }) => {
+  const { errors } = await card(page, "dashpay-info-registered-here");
+  const scan = page.getByTestId("information-dashpay-rows").locator(".detail-row", { hasText: "Identity scan" });
+  await expect(scan).toContainText("Complete: identity found");
+  await expect(scan).not.toContainText("no identity");
   expect(errors).toEqual([]);
 });
 

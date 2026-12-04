@@ -8,6 +8,7 @@ import type { Backend } from "../api/backend";
 import type { DashPayStatus } from "../api/generated/DashPayStatus";
 import type { NameAvailability } from "../api/generated/NameAvailability";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
+import type { NetworkKind } from "../api/generated/NetworkKind";
 import type { RegistrationQuote } from "../api/generated/RegistrationQuote";
 import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
 import { useDebounced } from "../app/useDebounced";
@@ -19,7 +20,7 @@ import { isSyncing, syncPercent } from "../format/sync";
 import type { PaySource, PayWithInputs } from "./payWith";
 import { AVAILABILITY_DEBOUNCE_MS, isRunning } from "./registration";
 import { AvailabilityChecker, needsAvailability, suggest } from "./instantName";
-import { canShowName, contestRow, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
+import { canShowName, contestRow, voteDuration, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
 import { QUOTE_REQUEST, READINESS_FAILED, type StatusInputs } from "./status";
 import { coreRequest, existingIdentityRequest, invitationRequest, platformRequest, shieldedRequest } from "./wizard";
 
@@ -85,6 +86,19 @@ export function useNameChecks(walletId: string, label: string) {
   // answer is `pending`, which every reader checks first.
   const answer = availability.isError ? ({ kind: "unknown" } as const) : availability.data;
   return { check: check.data, availability: answer, pending: settled !== label || availability.isFetching };
+}
+
+/** How long the network votes on `label`, as the instant-username offer says it: the engine's
+ * period from the name step's availability answer, else the network's table. It only subscribes
+ * to that answer (no read of its own), which keeps it in the cache while Confirm shows. */
+export function useVoteFor(walletId: string, label: string, network: NetworkKind): string {
+  const b = useBackend();
+  const availability = useQuery<NameAvailability>({
+    queryKey: dashpayKeys.availability(walletId, label),
+    queryFn: () => b.nameAvailability(walletId, label),
+    enabled: false,
+  }).data;
+  return voteDuration(network, availability?.kind === "available" ? availability.votePollMs : undefined);
 }
 
 /** The instant form's reads (D4 reversed): the offline checklist of `candidate` at once, its
