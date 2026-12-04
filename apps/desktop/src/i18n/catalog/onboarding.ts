@@ -78,6 +78,8 @@ export const onboarding = {
     /** A backup that held several wallets. */
     restoredMany: "{count} wallets were restored. DashPay Desktop now scans the blockchain for their transactions. This can take a while.",
     created: "Keep your recovery phrase safe. It is the only way to restore this wallet.",
+    /** Created with a BIP39 passphrase: the phrase alone restores a different, empty wallet. */
+    createdWithBip39: "Keep your recovery phrase and your BIP39 passphrase safe. You need both to restore this wallet.",
     listFailed: "The wallet was saved, but the list of wallets could not be read.",
     retry: "Try again",
     open: "Open wallet",
@@ -137,6 +139,8 @@ export const onboarding = {
     finish: "Restore wallet",
     birthDateInFuture: "The wallet creation date cannot be in the future.",
     birthDateMissing: "Enter a valid wallet creation date, or choose The beginning.",
+    /** Before the date field is touched: nothing is wrong yet. */
+    datePick: "Choose the date the wallet was created.",
     firstBlockSlow: "This can take a long time. If this recovery phrase belongs to a watch-only wallet already in DashPay Desktop, sending from that wallet is unavailable until the scan finishes.",
   },
   phrase: {

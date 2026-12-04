@@ -297,7 +297,14 @@ test("IOS-069 D5: a custom amount below the floor is refused before Continue; a 
   await page.getByTestId("topup-other-field").fill("0.001");
   await expect(page.getByTestId("topup-amount-problem")).toContainText("The smallest top-up is 0.01");
   await expect(page.getByTestId("topup-next")).toBeDisabled();
+  // #1699: the field's problem is the one line; more than the wallet holds is said here, not on Confirm.
+  await expect(sheet(page).locator(".dash-button-why")).toHaveCount(0);
+  await page.getByTestId("topup-other-field").fill("100000");
+  await expect(page.getByTestId("topup-amount-problem")).toHaveText(/^Not enough here: .+ available\.$/);
+  await expect(page.getByTestId("topup-next")).toBeDisabled();
+  await expect(page.getByTestId("topup-other")).not.toContainText("≈");
   await page.getByTestId("topup-preset-10000000").click();
+  await expect(page.getByTestId("topup-amount-problem")).toBeEmpty();
   await page.getByTestId("topup-next").click();
   await expect(page.getByTestId("topup-quote")).toContainText("Top-up fee");
   await expect(sheet(page)).toContainText("You have chosen to top up your identity.");

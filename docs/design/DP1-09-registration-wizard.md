@@ -69,8 +69,10 @@ steps); the progress and result screens have none. Width `formMaxWidth` (640).
 2. **Confirm** (`registration-confirm`): "You have chosen @x as your username. Please note that the username can NOT be
    changed once it is registered." (Android `new_account_confirm_message`); the cost from `registration_quote` for
    that label: "Upgrade fee" with the lock + fee in Dash (D2), and the line "Part of it becomes credits that pay for
-   contacts and profile changes."; for a contested label, "The network votes on this username: about two weeks. If
-   it is not approved, the payment is not returned; your identity keeps its credits." (D4); a shortfall line when the
+   contacts and profile changes."; for a contested label, "The network votes on this username for {duration}. If
+   it is not approved, the payment is not returned; your identity keeps its credits." (D4), where {duration} is the
+   vote period the instant-username offer gives (`voteDuration`; "about two weeks" only when unknown, #1698); a
+   shortfall line when the
    quote's total exceeds the wallet's balance (D5); the check "I accept" (Android `new_account_confirm_accept`);
    Back and "Confirm & pay". Confirm asks for the grant the quote names (`platformOp{maxDuffs, maxCredits}`) through
    U-05's `GrantModel` (the passphrase sheet when needed), then `start_registration`.
