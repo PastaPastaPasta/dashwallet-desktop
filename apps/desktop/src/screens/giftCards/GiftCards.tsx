@@ -43,6 +43,11 @@ type ActiveOrder = {
   initialBitrefillOrder?: BitrefillOrder;
 };
 
+function openGiftCardSettings() {
+  navigate("settings", { settingsTab: "general" });
+  requestAnimationFrame(() => document.querySelector('[data-testid="settings-gift-cards"]')?.scrollIntoView({ block: "start" }));
+}
+
 function problem(error: unknown, fallback: string): string {
   return isAppError(error) ? error.message : fallback;
 }
@@ -60,7 +65,7 @@ export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; netw
       <Page route="explore">
         <div className="gift-banner" data-testid="gift-unavailable">
           <p>{t("giftCards.unavailable")}</p>
-          <DashButton variant="tintedBlue" size="small" onClick={() => navigate("settings", { settingsTab: "general" })}>
+          <DashButton variant="tintedBlue" size="small" onClick={openGiftCardSettings}>
             {t("giftCards.openSettings")}
           </DashButton>
         </div>

@@ -203,7 +203,7 @@ for (const network of ["testnet", "regtest"]) {
     await expect(page.getByTestId("gift-unavailable")).toContainText("On this network, turn on CTX gift cards in Settings.");
     expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("gift_card_account");
     await page.getByTestId("gift-unavailable").getByRole("button", { name: "Open Settings" }).click();
-    await expect(ctxToggle(page)).toBeVisible();
+    await expect(ctxToggle(page)).toBeInViewport();
     await piggyToggle(page).uncheck();
     await expect(page.getByTestId("sidebar-explore")).toHaveCount(0);
   });
