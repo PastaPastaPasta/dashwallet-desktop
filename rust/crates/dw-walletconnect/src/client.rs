@@ -1143,9 +1143,27 @@ impl WalletConnectClient {
     /// Disconnects an active session by sending `wc_sessionDelete` (6000),
     /// unsubscribing from its topic, and dropping its pending requests.
     pub async fn disconnect_session(&self, topic: &str) -> Result<(), Error> {
+        self.disconnect_session_saved(topic, |_| Ok(())).await
+    }
+
+    /// Like [`Self::disconnect_session`], but first hands `save` the state
+    /// without the session, under the lock that teardown also takes. The
+    /// session is removed only once `save` succeeds, so a lock or teardown
+    /// while the relay is told cannot leave a saved copy that restores it.
+    pub async fn disconnect_session_saved(
+        &self,
+        topic: &str,
+        save: impl FnOnce(&PersistedState) -> Result<(), String>,
+    ) -> Result<(), Error> {
         let (session, sub_id, relay) = {
             let mut inner = self.inner.lock().await;
             inner.ensure_ready()?;
+            if !inner.sessions.contains_key(topic) {
+                return Err(Error::Protocol("unknown session".into()));
+            }
+            let mut after = inner.snapshot();
+            after.sessions.retain(|s| s.topic != topic);
+            save(&after).map_err(Error::Storage)?;
             let session = inner
                 .sessions
                 .remove(topic)
@@ -2449,6 +2467,33 @@ mod tests {
                 .await
                 .is_none()
         );
+    }
+
+    #[tokio::test]
+    async fn a_disconnect_saves_under_the_teardown_lock_before_forgetting_the_session() {
+        let topic = "aa".repeat(32);
+        let state = one_session_state(&topic, &Zeroizing::new([1u8; 32]), unix_seconds() + 3600);
+        let (client, _events) =
+            WalletConnectClient::new(test_client_config("ws://127.0.0.1:1".into()), Some(state))
+                .unwrap();
+
+        let refused = client
+            .disconnect_session_saved(&topic, |_| Err("disk full".into()))
+            .await;
+        assert!(matches!(refused, Err(Error::Storage(_))));
+        assert_eq!(client.snapshot_state().await.sessions.len(), 1);
+
+        let mut written = None;
+        client
+            .disconnect_session_saved(&topic, |after| {
+                assert!(client.inner.try_lock().is_err());
+                written = Some(after.sessions.len());
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert_eq!(written, Some(0));
+        assert!(client.snapshot_state().await.sessions.is_empty());
     }
 
     fn pending_request(topic: &str, id: u64, expires_at: u64) -> SessionRequest {

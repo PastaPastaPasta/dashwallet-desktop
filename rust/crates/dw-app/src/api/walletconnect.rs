@@ -614,6 +614,39 @@ impl WalletConnectHost {
         }
     }
 
+    /// Saves the state without `topic` before the client forgets it, so the
+    /// disconnect is on disk before any relay wait a lock could interrupt.
+    async fn disconnect(
+        &self,
+        session: &Arc<NetworkSession>,
+        client: &WalletConnectClient,
+        topic: &str,
+    ) -> Result<(), AppError> {
+        let _saving = self.save_lock.lock().await;
+        let blocked = self
+            .live
+            .lock()
+            .await
+            .as_ref()
+            .is_some_and(|l| l.persistence_blocked.load(Ordering::Acquire));
+        client
+            .disconnect_session_saved(topic, |after| {
+                if blocked {
+                    return Ok(());
+                }
+                let saved = save_sealed_state(session, after);
+                self.save_failed.store(saved.is_err(), Ordering::Release);
+                saved.map_err(|e| e.message)
+            })
+            .await
+            .map_err(|e| match e {
+                dw_walletconnect::Error::Storage(message) => AppError::invalid_argument(format!(
+                    "the app was not disconnected, because the change could not be saved: {message}"
+                )),
+                e => AppError::invalid_argument(e.to_string()),
+            })
+    }
+
     fn save_failed(&self) -> bool {
         self.save_failed.load(Ordering::Acquire)
     }
@@ -1365,18 +1398,9 @@ commands! {
     fn walletconnect_disconnect(state, topic: String) -> () {
         let session = active(&state).await?;
         let client = state.walletconnect.ensure_client(&state, &session).await?;
-        client
-            .disconnect_session(&topic)
-            .await
-            .map_err(|e| AppError::invalid_argument(e.to_string()))?;
+        state.walletconnect.disconnect(&session, &client, &topic).await?;
         state.shell.inbox.decline_walletconnect(Some(&topic));
         state.walletconnect.request_limiter.clear_session(&topic);
-        state.walletconnect.persist(&session).await.map_err(|e| {
-            AppError::invalid_argument(format!(
-                "the app was disconnected, but the change could not be saved: {}",
-                e.message
-            ))
-        })?;
         Ok(())
     }
 
@@ -2042,6 +2066,86 @@ mod tests {
         };
         assert_eq!(after.sessions.len(), 1);
         assert_eq!(after.sessions[0].topic, hex::encode([7u8; 32]));
+    }
+
+    #[test]
+    fn a_disconnect_is_saved_before_the_session_is_forgotten() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+        let topic = hex::encode([7u8; 32]);
+
+        let mut saved = PersistedState::empty(Zeroizing::new([0x46; 32]));
+        saved.sessions.push(dw_walletconnect::PersistedSession {
+            topic: topic.clone(),
+            pairing_topic: hex::encode([8u8; 32]),
+            sym_key: Zeroizing::new([9u8; 32]),
+            peer_public_key: hex::encode([7u8; 32]),
+            peer: dw_walletconnect::Metadata {
+                name: "Dapp".into(),
+                description: String::new(),
+                url: "https://dapp.example".into(),
+                icons: vec![],
+            },
+            namespaces: std::collections::BTreeMap::new(),
+            expiry: dw_walletconnect::unix_seconds() + 3600,
+            wallet_id: None,
+        });
+        save_sealed_state(&session, &saved).unwrap();
+
+        let host = Arc::new(WalletConnectHost::new(
+            Arc::new(Shell::new(None)),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+        ));
+        tauri::async_runtime::block_on(async {
+            let cfg = ClientConfig {
+                enabled: true,
+                project_id: Some("unit-test".into()),
+                relay_url: dw_walletconnect::DEFAULT_RELAY_URL.into(),
+                metadata: dw_walletconnect::wallet_metadata(),
+            };
+            let LoadedState::Loaded(restored) = load_sealed_state(&session) else {
+                panic!("saved state loads");
+            };
+            let (client, _) = WalletConnectClient::new(cfg, Some(restored)).unwrap();
+            let pump = tokio::spawn(std::future::pending::<()>());
+            *host.live.lock().await = Some(LiveWalletConnect {
+                client: client.clone(),
+                pump_abort: pump.abort_handle(),
+                changed: Arc::new(ChangedCoalescer::new(
+                    Arc::new(|_| {}),
+                    CHANGED_COALESCE_WINDOW,
+                )),
+                persistence_blocked: Arc::new(AtomicBool::new(false)),
+                session_dir: session.data_dir().to_path_buf(),
+                reconnect: Arc::default(),
+            });
+
+            let refused = client
+                .disconnect_session_saved(&topic, |_| Err("disk full".into()))
+                .await;
+            assert!(matches!(refused, Err(dw_walletconnect::Error::Storage(_))));
+            assert_eq!(client.snapshot_state().await.sessions.len(), 1);
+
+            host.disconnect(&session, &client, &topic).await.unwrap();
+            let LoadedState::Loaded(on_disk) = load_sealed_state(&session) else {
+                panic!("saved state loads");
+            };
+            assert!(on_disk.sessions.is_empty());
+            host.stop_and_clear().await;
+            assert!(!host.save_failed());
+        });
+
+        let LoadedState::Loaded(after) = load_sealed_state(&session) else {
+            panic!("saved state still loads");
+        };
+        assert!(after.sessions.is_empty());
     }
 
     #[test]
