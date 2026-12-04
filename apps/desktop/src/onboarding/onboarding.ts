@@ -104,8 +104,13 @@ export class OnboardingModel extends Model {
   scanHeight = "";
   birthDateError: string | null = null;
   options: RestoreOptions = { birthHeight: null, coreCompat: false };
+  /** The user said a phrase that passes only Dash Core's weak checksum came from Dash Core. */
+  coreConfirmed = false;
+  #coreCompatChosen = false;
 
   walletId: string | null = null;
+  /** The wallet just made was imported with a BIP39 passphrase (the ready step says it's needed). */
+  withBip39Passphrase = false;
   /** How many wallets the file restored (a backup can hold several). */
   restoredCount = 0;
   /** What a Dash Core file's import left out: keys outside its HD wallet, and scripts. */
@@ -271,6 +276,8 @@ export class OnboardingModel extends Model {
       this.flow = "restore";
       // Scan from genesis by default (review H-5); no lookahead: the engine's default.
       this.options = { birthHeight: 0, coreCompat: false };
+      this.coreConfirmed = false;
+      this.#coreCompatChosen = false;
       this.scanStart = "genesis";
       this.scanDate = "";
       this.scanHeight = "";
@@ -311,13 +318,25 @@ export class OnboardingModel extends Model {
   /** Checks the typed phrase (D7). */
   async updateRestoreText(text: string) {
     await this.entry.update(text, () => {
-      if (this.entry.coreOnly) this.options = { ...this.options, coreCompat: true };
+      this.coreConfirmed = false;
+      this.options = { ...this.options, coreCompat: this.#coreCompatChosen || this.entry.coreOnly };
       this.changed();
     });
   }
 
+  /** A phrase that passes only Dash Core's weak checksum is usually a typo: Continue waits until
+   * the user says it came from Dash Core. */
+  setCoreConfirmed(on: boolean) {
+    this.coreConfirmed = on;
+    this.changed();
+  }
+
+  get canContinueRestore(): boolean {
+    return this.entry.valid && (!this.entry.coreOnly || this.coreConfirmed);
+  }
+
   continueRestore() {
-    if (this.step !== "restorePhrase" || !this.entry.valid) return;
+    if (this.step !== "restorePhrase" || !this.canContinueRestore) return;
     this.#go("restoreOptions");
   }
 
@@ -333,6 +352,7 @@ export class OnboardingModel extends Model {
 
   /** Dash Core compatibility (QT-104); stays on for a phrase that passes only Core's checksum. */
   setCoreCompatible(on: boolean) {
+    this.#coreCompatChosen = on;
     this.options = { ...this.options, coreCompat: on || this.entry.coreOnly };
     this.changed();
   }
@@ -385,7 +405,7 @@ export class OnboardingModel extends Model {
   }
 
   async finishRestore() {
-    if (this.step !== "restoreOptions" || this.birthDateError !== null) return;
+    if (this.step !== "restoreOptions" || this.birthDateError !== null || !this.canContinueRestore) return;
     if (this.vaultState === "noVault") this.#go("choosePassphrase");
     else await this.#exclusive(() => this.#finish());
   }
@@ -502,8 +522,10 @@ export class OnboardingModel extends Model {
         lookahead: null,
       });
       if (this.#stale) return;
+      const withBip39Passphrase = this.#bip39 !== null;
       this.#clear();
       this.walletId = id;
+      this.withBip39Passphrase = withBip39Passphrase;
       this.#go("done");
     } catch (e) {
       if (this.#stale) return;
@@ -654,5 +676,6 @@ export class OnboardingModel extends Model {
     this.entry.clear();
     this.failure = null;
     this.walletId = null;
+    this.withBip39Passphrase = false;
   }
 }

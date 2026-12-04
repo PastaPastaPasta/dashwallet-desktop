@@ -3361,6 +3361,10 @@ input[type="radio"]:disabled {
   color: var(--dw-role-text-on-hero);
 }
 
+.lock-screen .sheet {
+  color: var(--dw-role-text-primary);
+}
+
 .lock-column {
   display: flex;
   flex-direction: column;
@@ -4273,10 +4277,6 @@ input[type="radio"]:disabled {
   align-items: center;
   justify-content: space-between;
   gap: var(--dw-space-s);
-}
-
-.tool-owner {
-  color: var(--dw-role-text-tertiary);
 }
 
 .tool-banner {
