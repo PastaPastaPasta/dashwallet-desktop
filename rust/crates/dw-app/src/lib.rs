@@ -155,20 +155,48 @@ pub unsafe fn webkit_renderer_defaults() {
                 })
             })
     };
-    let in_appimage = shell::appimage::current(
-        std::env::var_os("APPIMAGE").map(Into::into),
-        std::env::var_os("APPDIR").map(Into::into),
-        std::env::current_exe().ok(),
-    )
-    .is_some();
     if disable_dmabuf_renderer(
         std::env::var_os(VAR),
-        in_appimage,
+        in_appimage(),
         has_render_node,
         has_nvidia,
     ) {
         // SAFETY: the caller guarantees that no other thread exists.
         unsafe { std::env::set_var(VAR, "1") };
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn in_appimage() -> bool {
+    shell::appimage::current(
+        std::env::var_os("APPIMAGE").map(Into::into),
+        std::env::var_os("APPDIR").map(Into::into),
+        std::env::current_exe().ok(),
+    )
+    .is_some()
+}
+
+/// In the AppImage, the bundle's GTK hook pins `GTK_THEME`
+/// ([`shell::appimage::hook_theme`]); it is removed here, and the window's
+/// setup pins the same Adwaita through GtkSettings instead, whose dark
+/// variant then follows the colour scheme and the app's theme.
+///
+/// # Safety
+///
+/// As [`webkit_renderer_defaults`]: no other thread may exist.
+#[cfg(target_os = "linux")]
+pub unsafe fn gtk_theme_defaults() {
+    if !in_appimage() {
+        return;
+    }
+    let pinned = shell::appimage::hook_theme(
+        std::env::var_os("GTK_THEME").as_deref(),
+        std::env::var_os("APPIMAGE_GTK_THEME").as_deref(),
+    );
+    if let Some(dark) = pinned {
+        // SAFETY: the caller guarantees that no other thread exists.
+        unsafe { std::env::remove_var("GTK_THEME") };
+        shell::appimage::unpinned_theme(dark);
     }
 }
 
@@ -540,6 +568,8 @@ fn app_builder<R: Runtime>(
             })?;
             // After the state: it resolves the saved network choice.
             let title = window_title(&state.window_network());
+            #[cfg(all(target_os = "linux", not(test)))]
+            shell::appimage::pin_gtk_theme();
             if let Some(window) = app.get_webview_window("main") {
                 window.set_title(&title)?;
                 if let Some(theme) = theme {
