@@ -2594,7 +2594,7 @@ mod tests {
             let cfg = ClientConfig {
                 enabled: true,
                 project_id: Some("unit-test".into()),
-                relay_url: dw_walletconnect::DEFAULT_RELAY_URL.into(),
+                relay_url: "ws://127.0.0.1:1".into(),
                 metadata: dw_walletconnect::wallet_metadata(),
             };
             let restored = load_sealed_state(&session).unwrap().state;
