@@ -20,6 +20,10 @@
         "minWidth": 920,
         "minHeight": 600,
         "center": true,
+        "preventOverflow": {
+          "width": 0,
+          "height": 56
+        },
         "dragDropEnabled": false
       }
     ],
@@ -117,7 +121,11 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "installerHooks": "windows/installer-hooks.nsh"
+        "installerHooks": "windows/installer-hooks.nsh",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "windows/installer-sidebar.bmp",
+        "headerImage": "windows/installer-header.bmp"
       }
     },
     "linux": {
