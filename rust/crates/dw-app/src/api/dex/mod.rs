@@ -12,8 +12,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dashcore::hashes::sha256;
 use dw_engine::{
-    ChangePolicy, CoinSource, DashNetwork, HistoryFilter, HistoryQuery, HistorySort, NetworkSession, PreparedOutput,
-    Recipient, TxCategory, TxRecord, TxStatusKind, TxType, WalletId,
+    ChangePolicy, CoinSource, DashNetwork, EngineError, FeeMode, HistoryFilter, HistoryQuery, HistorySort, NetworkSession, PreparedOutput,
+    PreparedSummary, Recipient, SendFailure, TxCategory, TxRecord, TxStatusKind, TxType, WalletId,
 };
 use dw_vault::LockState;
 use serde::{Deserialize, Serialize};
@@ -44,6 +44,14 @@ const WALLET_MATCH_HISTORY_LIMIT: u32 = 200;
 /// How long an issued Sell quote stays known after it expires, so a draft
 /// made from it can still be broadcast or recorded once.
 const SELL_QUOTE_GRACE_SECS: u64 = 86_400;
+/// The fee a Sell deposit may pay beyond twice the minimum relay fee for
+/// its size: change below Dash Core's dust threshold for a P2PKH output
+/// (546 duffs) goes to the fee.
+const SELL_FEE_DUST_ALLOWANCE: u64 = 546;
+/// The fee rate the pre-signing reset sets: `FeeMode::Recommended` pays the
+/// minimum relay fee on SPV.
+const SELL_FEE_PER_KB: u64 = 1_000;
+const SELL_CONF_TARGET: u32 = 6;
 
 pub(crate) struct Dex {
     clients: OnceLock<Result<DexClients, AppError>>,
@@ -1021,7 +1029,37 @@ pub(crate) async fn check_sell_before_prepare(
     d.set_swap_memo(quote.memo.map(String::into_bytes))?;
     d.set_change(ChangePolicy::Auto)?;
     d.set_source(CoinSource::Any)?;
+    d.set_fee(FeeMode::Recommended { target_blocks: SELL_CONF_TARGET })?;
     Ok(())
+}
+
+/// Refuses a deposit whose fee is more than a recommended-rate fee for its
+/// size and a dust change: what a CoinJoin-only source or a raised fee rate
+/// set between the pre-signing reset and signing would pay.
+fn check_sell_fee(summary: &PreparedSummary) -> Result<(), AppError> {
+    let normal = u64::from(summary.size_bytes)
+        .saturating_mul(SELL_FEE_PER_KB)
+        .div_ceil(1000);
+    if summary.fee > normal.saturating_mul(2).saturating_add(SELL_FEE_DUST_ALLOWANCE) {
+        return Err(fail("The swap deposit pays more fee than expected. Review the swap again."));
+    }
+    Ok(())
+}
+
+/// A hand-off the quote's expiry cut short says the quote expired, not that
+/// a lease's deadline passed.
+fn name_the_quote(e: EngineError, expires_at: u64, now_secs: u64) -> EngineError {
+    match e {
+        EngineError::Send(SendFailure::BroadcastUnknown { reason })
+            if now_secs >= expires_at && reason.contains("deadline passed") =>
+        {
+            SendFailure::BroadcastUnknown {
+                reason: "the swap quote expired during the hand-off".into(),
+            }
+            .into()
+        }
+        e => e,
+    }
 }
 
 /// When the engine must have handed a Sell deposit to the network: the
@@ -1611,9 +1649,11 @@ commands! {
         let d = state.sends.for_payment(draft, Some(key))?;
         let tx = send::prepared_of(&state, draft, prepared)?;
         quote.check_outputs(&tx.summary().outputs)?;
+        check_sell_fee(tx.summary())?;
         refuse_paid(&session, key, Some(&tx.summary().txid)).await?;
         let deadline = sell_deadline(quote.expires_at, now_secs(), tokio::time::Instant::now());
-        Ok(send::broadcast_before(&state, d, tx, prepared, key, deadline).await?.into())
+        let sent = send::broadcast_before(&state, d, tx, prepared, key, deadline).await;
+        Ok(sent.map_err(|e| name_the_quote(e, quote.expires_at, now_secs()))?.into())
     }
 
     /// Persists a broadcast Sell order and (for NEAR Intents) submits the tx hash to
@@ -2040,6 +2080,54 @@ mod tests {
         }
         state.dex.quotes().clear();
         assert!(check(&paid).is_err(), "a quote this app did not issue has no terms to record");
+    }
+
+    fn summary(fee: u64, size_bytes: u32) -> PreparedSummary {
+        PreparedSummary {
+            txid: PAID_TXID.into(),
+            fee,
+            fee_rate_per_kb: fee.saturating_mul(1000) / u64::from(size_bytes),
+            size_bytes,
+            inputs: Vec::new(),
+            outputs: vec![output(Some(DEPOSIT), 150_000_000, false, false)],
+            total_sent: 150_000_000,
+            external_sent: 150_000_000,
+            total_debit: 150_000_000 + fee,
+        }
+    }
+
+    #[test]
+    fn a_sell_deposit_pays_no_more_than_a_recommended_fee_and_a_dust_change() {
+        check_sell_fee(&summary(226, 226)).unwrap();
+        check_sell_fee(&summary(226 + 545, 226)).unwrap();
+        check_sell_fee(&summary(2 * 226 + SELL_FEE_DUST_ALLOWANCE, 226)).unwrap();
+        // A CoinJoin-only source pays everything above the deposit as fee.
+        for fee in [2 * 226 + SELL_FEE_DUST_ALLOWANCE + 1, 50_000, dw_engine::MAX_TX_FEE] {
+            let err = check_sell_fee(&summary(fee, 226)).unwrap_err();
+            assert!(err.message.contains("more fee than expected"), "{fee}: {}", err.message);
+        }
+    }
+
+    #[test]
+    fn a_hand_off_cut_by_the_quotes_expiry_names_the_quote() {
+        let cut = || -> EngineError {
+            SendFailure::BroadcastUnknown {
+                reason: "the lease's deadline passed during the hand-off".into(),
+            }
+            .into()
+        };
+        let reason = |e: EngineError| match e {
+            EngineError::Send(SendFailure::BroadcastUnknown { reason }) => reason,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(reason(name_the_quote(cut(), 1_000, 1_000)), "the swap quote expired during the hand-off");
+        assert!(reason(name_the_quote(cut(), 1_000, 999)).contains("lease"), "a lease cut before expiry keeps its reason");
+        let other = SendFailure::BroadcastUnknown { reason: "no answer from the network".into() }.into();
+        assert_eq!(reason(name_the_quote(other, 1_000, 2_000)), "no answer from the network");
+        assert!(matches!(
+            name_the_quote(SendFailure::Cancelled.into(), 1_000, 2_000),
+            EngineError::Send(SendFailure::Cancelled)
+        ));
     }
 
     #[test]
