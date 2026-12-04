@@ -70,7 +70,7 @@ fn indicator_available() -> bool {
         "libayatana-appindicator3.so",
         "libappindicator3.so",
     ]
-    .iter()
+    .into_iter()
     // SAFETY: loading a system library runs its initialisers; these are the
     // libraries the tray would load anyway.
     .any(|name| unsafe { libloading::Library::new(name) }.is_ok())

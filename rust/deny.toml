@@ -3,11 +3,6 @@
 
 [advisories]
 ignore = [
-    # proc-macro-error 1.0.4 is unmaintained (no safe upgrade exists). It is a build-time
-    # proc-macro of glib-macros 0.18, reached only through the gtk3 stack of tauri/wry on
-    # Linux (gtk, libappindicator, tray-icon), so it never runs in the app. Drop this entry
-    # when tauri moves to gtk4 or a glib that no longer uses it.
-    { id = "RUSTSEC-2024-0370", reason = "unmaintained build-time proc-macro in the gtk3/tauri stack, no safe upgrade" },
     # zvariant, zbus_names and zvariant_derive are unmaintained because zbus 6 absorbed them.
     # They come in with zbus 5, which dw-app and dw-desktop use for the session bus and the
     # screen-capture portal on Linux, and which tauri-plugin-single-instance requires (^5.9,
