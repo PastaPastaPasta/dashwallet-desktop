@@ -112,7 +112,7 @@ export interface FixtureOptions {
   mainnetLook?: boolean;
   /** `wcConfigured=yes|no`: whether DW_WALLETCONNECT_PROJECT_ID is configured in the fixture world. */
   wcConfigured?: boolean;
-  /** `wcPersistenceBlocked=yes|no`: simulate an unreadable WalletConnect `state.sealed` file. */
+  /** `wcPersistenceBlocked=yes|no`: simulate an unreadable saved WalletConnect state file. */
   wcPersistenceBlocked?: boolean;
 }
 

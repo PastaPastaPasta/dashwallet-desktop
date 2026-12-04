@@ -246,10 +246,8 @@ impl Inner {
 
     fn snapshot(&self) -> PersistedState {
         PersistedState {
-            version: 1,
-            relay_auth_seed: Zeroizing::new(*self.auth_key.seed()),
-            pairings: self.pairings.values().cloned().collect(),
             sessions: self.sessions.values().cloned().collect(),
+            ..PersistedState::empty()
         }
     }
 
@@ -293,33 +291,16 @@ impl WalletConnectClient {
         config: ClientConfig,
         persisted: Option<PersistedState>,
     ) -> Result<(Self, WalletEventReceiver), Error> {
-        let (auth_key, pairings, sessions) = match persisted {
-            Some(state) => {
-                let auth_key = RelayAuthKey::from_seed(*state.relay_auth_seed);
-                let now = unix_seconds();
-                let pairings = state
-                    .pairings
-                    .into_iter()
-                    .filter(|p| p.expiry > now)
-                    .map(|p| (p.topic.clone(), p))
-                    .collect();
-                let sessions = state
-                    .sessions
-                    .into_iter()
-                    .filter(|s| s.expiry > now)
-                    .map(|s| (s.topic.clone(), s))
-                    .collect();
-                (auth_key, pairings, sessions)
-            }
-            None => (RelayAuthKey::generate()?, BTreeMap::new(), BTreeMap::new()),
-        };
+        let auth_key = RelayAuthKey::generate()?;
+        let sessions =
+            persisted.map_or_else(BTreeMap::new, |state| live_sessions(state, unix_seconds()));
 
         let (events_tx, events_rx) = mpsc::channel(WALLET_EVENT_QUEUE_CAP);
         let (critical_events_tx, critical_rx) = mpsc::channel(WALLET_CRITICAL_EVENT_QUEUE_CAP);
         let inner = Inner {
             config,
             auth_key,
-            pairings,
+            pairings: BTreeMap::new(),
             sessions,
             pending_sessions: BTreeMap::new(),
             settle_waiters: BTreeMap::new(),
@@ -403,21 +384,7 @@ impl WalletConnectClient {
     /// Replaces in-memory state with a restored `PersistedState` (e.g. after
     /// unlocking the vault).
     pub async fn load_state(&self, state: PersistedState) {
-        let now = unix_seconds();
-        let mut inner = self.inner.lock().await;
-        inner.auth_key = RelayAuthKey::from_seed(*state.relay_auth_seed);
-        inner.pairings = state
-            .pairings
-            .into_iter()
-            .filter(|p| p.expiry > now)
-            .map(|p| (p.topic.clone(), p))
-            .collect();
-        inner.sessions = state
-            .sessions
-            .into_iter()
-            .filter(|s| s.expiry > now)
-            .map(|s| (s.topic.clone(), s))
-            .collect();
+        self.inner.lock().await.sessions = live_sessions(state, unix_seconds());
     }
 
     /// Erases all in-memory keys, sessions, pairings, disables the client, and
@@ -2027,6 +1994,15 @@ impl WalletConnectClient {
     }
 }
 
+fn live_sessions(state: PersistedState, now: u64) -> BTreeMap<String, PersistedSession> {
+    state
+        .sessions
+        .into_iter()
+        .filter(|s| s.expiry > now)
+        .map(|s| (s.topic.clone(), s))
+        .collect()
+}
+
 pub fn unix_seconds() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -2204,8 +2180,6 @@ mod tests {
         );
         let persisted = PersistedState {
             version: 1,
-            relay_auth_seed: Zeroizing::new([7u8; 32]),
-            pairings: vec![],
             sessions: vec![PersistedSession {
                 topic: topic.clone(),
                 pairing_topic: "bb".repeat(32),
@@ -2325,8 +2299,6 @@ mod tests {
         );
         PersistedState {
             version: 1,
-            relay_auth_seed: Zeroizing::new([7u8; 32]),
-            pairings: vec![],
             sessions: vec![PersistedSession {
                 topic: topic.to_owned(),
                 pairing_topic: "bb".repeat(32),
@@ -3603,17 +3575,14 @@ mod tests {
         let topic = "aa".repeat(32);
         let sym_key = Zeroizing::new([1u8; 32]);
         let state = one_session_state(&topic, &sym_key, unix_seconds() + 3600);
-        let restored_seed = *state.relay_auth_seed;
         let (client, _events) =
             WalletConnectClient::new(test_client_config("ws://127.0.0.1:1".into()), Some(state))
                 .unwrap();
+        let seed = *client.inner.lock().await.auth_key.seed();
         assert!(client.has_topics().await);
         client.clear_memory().await;
         assert!(!client.has_topics().await);
-        assert_ne!(
-            *client.snapshot_state().await.relay_auth_seed,
-            restored_seed
-        );
+        assert_ne!(*client.inner.lock().await.auth_key.seed(), seed);
         assert!(matches!(client.connect().await, Err(Error::Disabled)));
     }
 

@@ -45,10 +45,12 @@ unsupported method returns WalletConnect error `5101`.
 
 ## Persistence & Offline Interop Check
 
-- WalletConnect pairings, active sessions, symmetric keys, and relay auth keys
-  are persisted solely through `dw_vault::Vault::seal_wallet_data` at
-  `<testnet-data-dir>/walletconnect/state.sealed`. No unsealed WalletConnect
-  key material is written to disk.
+- Active sessions and their symmetric keys are persisted per approving
+  wallet, sealed with that wallet's seed through
+  `dw_vault::Vault::seal_wallet_data`, at
+  `<testnet-data-dir>/walletconnect/state-<wallet id>.sealed`. Removing a
+  wallet deletes its file. Pairings and the relay auth key stay in memory.
+  No unsealed WalletConnect key material is written to disk.
 - Locking the vault, closing or switching the network, or turning off the
   experimental setting immediately closes the relay connection and drops all
   in-memory WalletConnect session keys and pending proposals.

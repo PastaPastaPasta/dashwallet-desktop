@@ -4250,7 +4250,7 @@ export function walletconnectRetrySave(): Promise<null> {
 }
 
 /**
- * Deletes an unreadable saved WalletConnect state file (`state.sealed`)
+ * Deletes the saved WalletConnect state files, including unreadable ones,
  * and clears the persistence block so new sessions can be saved again.
  */
 export function walletconnectResetSavedSessions(): Promise<null> {

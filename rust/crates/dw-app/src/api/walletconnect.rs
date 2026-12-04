@@ -31,7 +31,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 use ts_rs::TS;
-use zeroize::Zeroizing;
 
 use crate::bridge::AppEvent;
 use crate::dto::platform::LockProgress;
@@ -46,7 +45,6 @@ use crate::state::{AppState, parse_wallet_id};
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
 
 const STATE_DIR: &str = "walletconnect";
-const STATE_FILE: &str = "state.sealed";
 const SEAL_PURPOSE: &str = "walletconnect.v1";
 const MAX_STATE_BYTES: u64 = 2 * 1024 * 1024;
 const APP_CONNECT_TIMEOUT: Duration = Duration::from_secs(300);
@@ -135,7 +133,6 @@ pub struct WalletConnectSession {
 #[derive(Serialize, Deserialize)]
 struct SealedEnvelope {
     version: u32,
-    wallet_id: String,
     sealed: String,
 }
 
@@ -269,7 +266,8 @@ struct LiveWalletConnect {
     client: WalletConnectClient,
     pump_abort: tokio::task::AbortHandle,
     changed: Arc<ChangedCoalescer>,
-    persistence_blocked: Arc<AtomicBool>,
+    /// Wallets whose saved file could not be opened; saves leave it alone.
+    persistence_blocked: Arc<StdMutex<HashSet<WalletId>>>,
     /// The network session this client was restored for; a session closed
     /// and reopened over the same directory is a different one.
     session: Weak<NetworkSession>,
@@ -298,7 +296,7 @@ pub(crate) struct WalletConnectHost {
     reveal: Arc<dyn Fn() + Send + Sync>,
     request_limiter: Arc<SessionRequestRateLimiter>,
     reveal_throttle: Arc<RevealThrottle>,
-    save_lock: Arc<AsyncMutex<HashSet<WalletId>>>,
+    save_lock: Arc<AsyncMutex<()>>,
     save_failed: Arc<AtomicBool>,
     resume_hook: std::sync::OnceLock<Arc<dyn Fn() + Send + Sync>>,
     denial_grace: Duration,
@@ -320,7 +318,7 @@ impl WalletConnectHost {
                 SESSION_REQUEST_RATE_MAX,
             )),
             reveal_throttle: Arc::new(RevealThrottle::new(REVEAL_MIN_INTERVAL)),
-            save_lock: Arc::new(AsyncMutex::new(HashSet::new())),
+            save_lock: Arc::default(),
             save_failed: Arc::new(AtomicBool::new(false)),
             resume_hook: std::sync::OnceLock::new(),
             denial_grace: DENIAL_GRACE,
@@ -465,31 +463,26 @@ impl WalletConnectHost {
         if let Some(live) = guard.as_ref()
             && live.serves(session)
         {
-            return live.persistence_blocked.load(Ordering::Acquire);
+            return !blocked_wallets(&live.persistence_blocked).is_empty();
         }
         drop(guard);
-        matches!(load_sealed_state(session), LoadedState::Failed)
+        load_sealed_state(session).map_or(true, |loaded| !loaded.blocked.is_empty())
     }
 
     async fn reset_saved_sessions(&self, session: &Arc<NetworkSession>) -> Result<(), AppError> {
-        let removing = self.save_lock.lock().await;
-        match remove_state_file(session) {
-            Ok(()) => {}
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(AppError::invalid_argument(format!(
-                    "could not remove saved WalletConnect state: {e}"
-                )));
-            }
-        }
+        let _saving = self.save_lock.lock().await;
+        remove_state_files(session).map_err(|e| {
+            AppError::invalid_argument(format!("could not remove saved WalletConnect state: {e}"))
+        })?;
         let guard = self.live.lock().await;
         if let Some(live) = guard.as_ref()
             && live.serves(session)
         {
-            live.persistence_blocked.store(false, Ordering::Release);
-            if sealing_wallet(session, &removing).is_some() {
-                save_snapshot_locked(&removing, &self.save_failed, &live.client, session).await?;
-            }
+            live.persistence_blocked
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
+            save_snapshot_locked(&HashSet::new(), &self.save_failed, &live.client, session).await?;
             live.changed.mark_changed();
         } else {
             (self.emit_shell)(ShellEvent::WalletConnectChanged);
@@ -526,19 +519,15 @@ impl WalletConnectHost {
             self.retire(guard.take()).await;
         }
 
-        let (persisted, persistence_blocked) = match load_sealed_state(session) {
-            LoadedState::Loaded(s) => (Some(s), false),
-            LoadedState::Missing => (None, false),
-            LoadedState::Failed => {
-                tracing::warn!(
-                    "existing WalletConnect sealed state could not be loaded; refusing to overwrite it"
-                );
-                (None, true)
-            }
-        };
-        let is_blocked = persistence_blocked;
-        let persistence_blocked = Arc::new(AtomicBool::new(persistence_blocked));
-        let (client, mut events) = WalletConnectClient::new(config, persisted)
+        let loaded = load_sealed_state(session)?;
+        let is_blocked = !loaded.blocked.is_empty();
+        if is_blocked {
+            tracing::warn!(
+                "saved WalletConnect state could not be loaded; refusing to overwrite it"
+            );
+        }
+        let persistence_blocked = Arc::new(StdMutex::new(loaded.blocked));
+        let (client, mut events) = WalletConnectClient::new(config, Some(loaded.state))
             .map_err(|e| AppError::invalid_argument(e.to_string()))?;
 
         let changed = Arc::new(ChangedCoalescer::new(
@@ -578,27 +567,25 @@ impl WalletConnectHost {
                     WalletEvent::SessionDeleted { topic } => {
                         shell_for_pump.inbox.decline_walletconnect(Some(&topic));
                         limiter_for_pump.clear_session(&topic);
-                        if !blocked_for_pump.load(Ordering::Acquire) {
-                            let _ = save_snapshot(
-                                &save_lock_for_pump,
-                                &save_failed_for_pump,
-                                &client_for_pump,
-                                &session_for_pump,
-                            )
-                            .await;
-                        }
+                        let _ = save_snapshot(
+                            &save_lock_for_pump,
+                            &save_failed_for_pump,
+                            &client_for_pump,
+                            &session_for_pump,
+                            &blocked_for_pump,
+                        )
+                        .await;
                         changed_for_pump.mark_changed();
                     }
                     WalletEvent::SessionSettled(_) | WalletEvent::StateChanged => {
-                        if !blocked_for_pump.load(Ordering::Acquire) {
-                            let _ = save_snapshot(
-                                &save_lock_for_pump,
-                                &save_failed_for_pump,
-                                &client_for_pump,
-                                &session_for_pump,
-                            )
-                            .await;
-                        }
+                        let _ = save_snapshot(
+                            &save_lock_for_pump,
+                            &save_failed_for_pump,
+                            &client_for_pump,
+                            &session_for_pump,
+                            &blocked_for_pump,
+                        )
+                        .await;
                         changed_for_pump.mark_changed();
                     }
                     WalletEvent::SessionRequest(req) => {
@@ -636,11 +623,10 @@ impl WalletConnectHost {
             .lock()
             .await
             .as_ref()
-            .filter(|l| !l.persistence_blocked.load(Ordering::Acquire))
-            .map(|l| l.client.clone());
+            .map(|l| (l.client.clone(), Arc::clone(&l.persistence_blocked)));
         match target {
-            Some(client) => {
-                save_snapshot(&self.save_lock, &self.save_failed, &client, session).await
+            Some((client, blocked)) => {
+                save_snapshot(&self.save_lock, &self.save_failed, &client, session, &blocked).await
             }
             None => Ok(()),
         }
@@ -654,19 +640,17 @@ impl WalletConnectHost {
         client: &WalletConnectClient,
         topic: &str,
     ) -> Result<(), AppError> {
-        let removing = self.save_lock.lock().await;
+        let _saving = self.save_lock.lock().await;
         let blocked = self
             .live
             .lock()
             .await
             .as_ref()
-            .is_some_and(|l| l.persistence_blocked.load(Ordering::Acquire));
+            .map(|l| blocked_wallets(&l.persistence_blocked))
+            .unwrap_or_default();
         client
             .disconnect_session_saved(topic, |after| {
-                if blocked {
-                    return Ok(());
-                }
-                let saved = save_sealed_state(session, &removing, after);
+                let saved = save_sealed_state(session, &blocked, after);
                 self.save_failed.store(saved.is_err(), Ordering::Release);
                 saved.map_err(|e| e.message)
             })
@@ -683,27 +667,23 @@ impl WalletConnectHost {
         self.save_failed.load(Ordering::Acquire)
     }
 
-    /// Moves the saved state off `wallet` before it is removed; no save seals
-    /// to it again until [`Self::removed`].
-    pub(crate) async fn reseal_without(&self, session: &NetworkSession, wallet: WalletId) {
-        let resealed = {
-            let mut removing = self.save_lock.lock().await;
-            removing.insert(wallet);
-            reseal_state_without(session, &removing, &wallet)
-        };
-        if let Err(e) = resealed {
-            tracing::warn!(error = %e.message, "could not move WalletConnect state off a removed wallet");
-            self.save_failed.store(true, Ordering::Release);
-            match self.live.lock().await.as_ref() {
-                Some(live) => live.changed.mark_changed(),
-                None => (self.emit_shell)(ShellEvent::WalletConnectChanged),
-            }
+    /// Deletes the saved sessions of `wallet` once it is removed.
+    pub(crate) async fn wallet_removed(&self, session: &NetworkSession, wallet: WalletId) {
+        let _saving = self.save_lock.lock().await;
+        if let Err(e) = remove_state_file(session, &state_file(&wallet)) {
+            tracing::warn!(error = %e, "could not delete a removed wallet's WalletConnect sessions");
+        }
+        if let Some(live) = self.live.lock().await.as_ref() {
+            live.persistence_blocked
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&wallet);
         }
     }
+}
 
-    pub(crate) async fn removed(&self, wallet: WalletId) {
-        self.save_lock.lock().await.remove(&wallet);
-    }
+fn blocked_wallets(blocked: &StdMutex<HashSet<WalletId>>) -> HashSet<WalletId> {
+    blocked.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 fn reconnect_delay(attempt: u32) -> Option<Duration> {
@@ -746,17 +726,18 @@ fn spawn_reconnect(
 }
 
 async fn save_snapshot(
-    save_lock: &AsyncMutex<HashSet<WalletId>>,
+    save_lock: &AsyncMutex<()>,
     save_failed: &AtomicBool,
     client: &WalletConnectClient,
     session: &NetworkSession,
+    blocked: &StdMutex<HashSet<WalletId>>,
 ) -> Result<(), AppError> {
-    let removing = save_lock.lock().await;
-    save_snapshot_locked(&removing, save_failed, client, session).await
+    let _saving = save_lock.lock().await;
+    save_snapshot_locked(&blocked_wallets(blocked), save_failed, client, session).await
 }
 
 async fn save_snapshot_locked(
-    removing: &HashSet<WalletId>,
+    blocked: &HashSet<WalletId>,
     save_failed: &AtomicBool,
     client: &WalletConnectClient,
     session: &NetworkSession,
@@ -764,7 +745,7 @@ async fn save_snapshot_locked(
     let Some(snap) = client.snapshot_if_enabled().await else {
         return Ok(());
     };
-    let saved = save_sealed_state(session, removing, &snap);
+    let saved = save_sealed_state(session, blocked, &snap);
     if let Err(e) = &saved {
         tracing::warn!(error = %e.message, "could not save WalletConnect state");
     }
@@ -922,9 +903,13 @@ async fn active(state: &AppState) -> Result<Arc<NetworkSession>, AppError> {
     Ok(session)
 }
 
+fn state_file(wallet: &WalletId) -> String {
+    format!("state-{}.sealed", hex::encode(wallet.0))
+}
+
 #[cfg(test)]
-fn state_path(session: &NetworkSession) -> PathBuf {
-    session.data_dir().join(STATE_DIR).join(STATE_FILE)
+fn state_path(session: &NetworkSession, wallet: &WalletId) -> PathBuf {
+    session.data_dir().join(STATE_DIR).join(state_file(wallet))
 }
 
 /// The app-owned WalletConnect directory, opened once without following a
@@ -938,16 +923,16 @@ fn open_state_dir(session: &NetworkSession, create: bool) -> std::io::Result<dw_
     dw_fs::PrivateCacheDir::open(&session.data_dir().join(STATE_DIR), create)
 }
 
-fn write_state_file(session: &NetworkSession, bytes: &[u8]) -> std::io::Result<()> {
+fn write_state_file(session: &NetworkSession, name: &str, bytes: &[u8]) -> std::io::Result<()> {
     use std::sync::atomic::AtomicU64;
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let tmp = format!(
-        "{STATE_FILE}.{}.{}.tmp",
+        "{name}.{}.{}.tmp",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     );
     #[cfg(unix)]
-    return open_state_dir(session, true)?.replace_file(&tmp, STATE_FILE, bytes);
+    return open_state_dir(session, true)?.replace_file(&tmp, name, bytes);
     #[cfg(not(unix))]
     {
         let dir = state_dir(session, true)?;
@@ -957,7 +942,7 @@ fn write_state_file(session: &NetworkSession, bytes: &[u8]) -> std::io::Result<(
             file.write_all(bytes)?;
             file.sync_all()?;
             drop(file);
-            dw_fs::rename_write_through(&tmp, &dir.join(STATE_FILE), true)
+            dw_fs::rename_write_through(&tmp, &dir.join(name), true)
         })();
         if written.is_err() {
             let _ = std::fs::remove_file(&tmp);
@@ -966,12 +951,12 @@ fn write_state_file(session: &NetworkSession, bytes: &[u8]) -> std::io::Result<(
     }
 }
 
-/// The saved state file's bytes; `NotFound` when the folder or file is
+/// A saved state file's bytes; `NotFound` when the folder or file is
 /// missing, `InvalidData` when it is empty or larger than the loader takes.
-fn read_state_file(session: &NetworkSession) -> std::io::Result<Vec<u8>> {
+fn read_state_file(session: &NetworkSession, name: &str) -> std::io::Result<Vec<u8>> {
     #[cfg(unix)]
     {
-        match open_state_dir(session, false)?.read_file_checked(STATE_FILE, MAX_STATE_BYTES)? {
+        match open_state_dir(session, false)?.read_file_checked(name, MAX_STATE_BYTES)? {
             dw_fs::CacheRead::Hit(bytes, _) => Ok(bytes),
             dw_fs::CacheRead::InvalidSize(_) => Err(std::io::Error::new(
                 ErrorKind::InvalidData,
@@ -981,7 +966,7 @@ fn read_state_file(session: &NetworkSession) -> std::io::Result<Vec<u8>> {
     }
     #[cfg(not(unix))]
     {
-        let file = dw_fs::open_owner_only(&state_dir(session, false)?.join(STATE_FILE))?;
+        let file = dw_fs::open_owner_only(&state_dir(session, false)?.join(name))?;
         let mut raw = Vec::new();
         file.take(MAX_STATE_BYTES + 1).read_to_end(&mut raw)?;
         if raw.is_empty() || raw.len() as u64 > MAX_STATE_BYTES {
@@ -994,12 +979,45 @@ fn read_state_file(session: &NetworkSession) -> std::io::Result<Vec<u8>> {
     }
 }
 
-/// Removes the saved state file; `NotFound` when there is none.
-fn remove_state_file(session: &NetworkSession) -> std::io::Result<()> {
+/// Removes a saved state file; a missing one is not an error.
+fn remove_state_file(session: &NetworkSession, name: &str) -> std::io::Result<()> {
     #[cfg(unix)]
-    return open_state_dir(session, false)?.unlink_regular(STATE_FILE);
+    let removed = open_state_dir(session, false).and_then(|dir| dir.unlink_regular(name));
     #[cfg(not(unix))]
-    std::fs::remove_file(state_dir(session, false)?.join(STATE_FILE))
+    let removed = state_dir(session, false).and_then(|dir| std::fs::remove_file(dir.join(name)));
+    match removed {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        removed => removed,
+    }
+}
+
+/// Removes every file in the WalletConnect folder.
+fn remove_state_files(session: &NetworkSession) -> std::io::Result<()> {
+    #[cfg(unix)]
+    let names = open_state_dir(session, false)
+        .and_then(|dir| dir.list_regular_files())
+        .map(|files| files.into_iter().map(|(name, _)| name).collect::<Vec<_>>());
+    #[cfg(not(unix))]
+    let names = state_dir(session, false).and_then(|dir| {
+        let mut names = Vec::new();
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            if entry.file_type()?.is_file()
+                && let Some(name) = entry.file_name().to_str()
+            {
+                names.push(name.to_owned());
+            }
+        }
+        Ok(names)
+    });
+    let names = match names {
+        Ok(names) => names,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    names
+        .iter()
+        .try_for_each(|name| remove_state_file(session, name))
 }
 
 /// The WalletConnect directory by path, refused when something other than a
@@ -1025,69 +1043,58 @@ fn state_dir(session: &NetworkSession, create: bool) -> std::io::Result<PathBuf>
     Ok(dir)
 }
 
-fn sealing_wallet(session: &NetworkSession, removing: &HashSet<WalletId>) -> Option<WalletId> {
-    let infos = session.wallet_infos().ok()?;
-    infos
-        .into_iter()
-        .map(|w| w.wallet_id)
-        .filter(|id| !removing.contains(id))
-        .find(|id| session.vault().has_wallet_secret(&id.0))
+fn wallet_ids(session: &NetworkSession) -> Result<Vec<WalletId>, AppError> {
+    session
+        .wallet_infos()
+        .map(|infos| infos.into_iter().map(|w| w.wallet_id).collect())
+        .map_err(|e| AppError::invalid_argument(format!("could not list the wallets: {e}")))
 }
 
+/// Saves each wallet's sessions to its own file, sealed with that wallet's
+/// seed, and removes the file of a wallet left with none. Wallets in
+/// `blocked` keep their unreadable file untouched.
 fn save_sealed_state(
     session: &NetworkSession,
-    removing: &HashSet<WalletId>,
+    blocked: &HashSet<WalletId>,
     state: &PersistedState,
 ) -> Result<(), AppError> {
-    let Some(wallet_id) = sealing_wallet(session, removing) else {
-        return Ok(());
-    };
-    let plain: Zeroizing<Vec<u8>> = state
-        .to_zeroizing_json()
-        .map_err(|e| AppError::invalid_argument(e.to_string()))?;
-    write_sealed(session, wallet_id, &plain)
-}
-
-/// Seals the saved state, when `wallet` holds it, to a wallet not in `removing`.
-fn reseal_state_without(
-    session: &NetworkSession,
-    removing: &HashSet<WalletId>,
-    wallet: &WalletId,
-) -> Result<(), AppError> {
-    let raw = match read_state_file(session) {
-        Ok(raw) => raw,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(AppError::invalid_argument(format!("walletconnect state: {e}"))),
-    };
-    let Ok(envelope) = serde_json::from_slice::<SealedEnvelope>(&raw) else {
-        return Ok(());
-    };
-    if envelope.version != 1 || envelope.wallet_id != hex::encode(wallet.0) {
-        return Ok(());
+    let mut saved = Ok(());
+    for wallet in wallet_ids(session)? {
+        if blocked.contains(&wallet) {
+            continue;
+        }
+        let owner = hex::encode(wallet.0);
+        let own = PersistedState {
+            sessions: state
+                .sessions
+                .iter()
+                .filter(|s| s.wallet_id.as_deref() == Some(owner.as_str()))
+                .cloned()
+                .collect(),
+            ..PersistedState::empty()
+        };
+        let written = if own.sessions.is_empty() {
+            remove_state_file(session, &state_file(&wallet))
+                .map_err(|e| AppError::invalid_argument(format!("walletconnect state: {e}")))
+        } else {
+            own.to_zeroizing_json()
+                .map_err(|e| AppError::invalid_argument(e.to_string()))
+                .and_then(|plain| write_sealed(session, &wallet, &plain))
+        };
+        if saved.is_ok() {
+            saved = written;
+        }
     }
-    let Some(next) = sealing_wallet(session, removing) else {
-        return Err(AppError::invalid_argument(
-            "no other wallet can hold the WalletConnect state",
-        ));
-    };
-    let sealed = BASE64
-        .decode(&envelope.sealed)
-        .map_err(|_| AppError::invalid_argument("could not open WalletConnect state"))?;
-    let plain = session
-        .vault()
-        .open_wallet_data(&wallet.0, SEAL_PURPOSE, &sealed)
-        .map_err(|_| AppError::invalid_argument("could not open WalletConnect state"))?;
-    write_sealed(session, next, &plain)
+    saved
 }
 
-fn write_sealed(session: &NetworkSession, wallet_id: WalletId, plain: &[u8]) -> Result<(), AppError> {
+fn write_sealed(session: &NetworkSession, wallet: &WalletId, plain: &[u8]) -> Result<(), AppError> {
     let sealed = session
         .vault()
-        .seal_wallet_data(&wallet_id.0, SEAL_PURPOSE, plain)
+        .seal_wallet_data(&wallet.0, SEAL_PURPOSE, plain)
         .map_err(|_| AppError::invalid_argument("could not seal WalletConnect state"))?;
     let envelope = SealedEnvelope {
         version: 1,
-        wallet_id: hex::encode(wallet_id.0),
         sealed: BASE64.encode(sealed),
     };
     let encoded =
@@ -1097,50 +1104,58 @@ fn write_sealed(session: &NetworkSession, wallet_id: WalletId, plain: &[u8]) -> 
             "WalletConnect state is too large to save",
         ));
     }
-    write_state_file(session, &encoded)
+    write_state_file(session, &state_file(wallet), &encoded)
         .map_err(|e| AppError::invalid_argument(format!("walletconnect state: {e}")))
 }
 
-enum LoadedState {
-    Loaded(PersistedState),
-    Missing,
-    Failed,
+fn open_sealed(session: &NetworkSession, wallet: &WalletId, raw: &[u8]) -> Option<PersistedState> {
+    let envelope = serde_json::from_slice::<SealedEnvelope>(raw).ok()?;
+    if envelope.version != 1 {
+        return None;
+    }
+    let sealed = BASE64.decode(&envelope.sealed).ok()?;
+    let plain = session
+        .vault()
+        .open_wallet_data(&wallet.0, SEAL_PURPOSE, &sealed)
+        .ok()?;
+    PersistedState::from_json_slice(&plain).ok()
 }
 
-fn load_sealed_state(session: &NetworkSession) -> LoadedState {
-    let raw = match read_state_file(session) {
-        Ok(raw) => raw,
-        Err(e) if e.kind() == ErrorKind::NotFound => return LoadedState::Missing,
-        Err(e) => {
-            tracing::warn!(error = %e, "could not read WalletConnect sealed state");
-            return LoadedState::Failed;
-        }
+struct LoadedState {
+    state: PersistedState,
+    /// Wallets whose saved file could not be read or opened.
+    blocked: HashSet<WalletId>,
+}
+
+/// The sessions in every wallet's saved file its seed opens. A file that
+/// cannot be read or opened stays in place and blocks saves for its wallet.
+fn load_sealed_state(session: &NetworkSession) -> Result<LoadedState, AppError> {
+    let mut loaded = LoadedState {
+        state: PersistedState::empty(),
+        blocked: HashSet::new(),
     };
-    let Ok(envelope) = serde_json::from_slice::<SealedEnvelope>(&raw) else {
-        return LoadedState::Failed;
-    };
-    if envelope.version != 1 {
-        return LoadedState::Failed;
+    for wallet in wallet_ids(session)? {
+        let opened = match read_state_file(session, &state_file(&wallet)) {
+            Ok(raw) => open_sealed(session, &wallet, &raw),
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => {
+                tracing::warn!(error = %e, "could not read WalletConnect sealed state");
+                None
+            }
+        };
+        let Some(state) = opened else {
+            loaded.blocked.insert(wallet);
+            continue;
+        };
+        let owner = hex::encode(wallet.0);
+        loaded.state.sessions.extend(
+            state
+                .sessions
+                .into_iter()
+                .filter(|s| s.wallet_id.as_deref() == Some(owner.as_str())),
+        );
     }
-    let Ok(wallet_bytes) = hex::decode(&envelope.wallet_id) else {
-        return LoadedState::Failed;
-    };
-    let Ok(wallet_arr) = <[u8; 32]>::try_from(wallet_bytes) else {
-        return LoadedState::Failed;
-    };
-    let Ok(sealed) = BASE64.decode(&envelope.sealed) else {
-        return LoadedState::Failed;
-    };
-    let Ok(plain) = session
-        .vault()
-        .open_wallet_data(&wallet_arr, SEAL_PURPOSE, &sealed)
-    else {
-        return LoadedState::Failed;
-    };
-    match PersistedState::from_json_slice(&plain) {
-        Ok(state) => LoadedState::Loaded(state),
-        Err(_) => LoadedState::Failed,
-    }
+    Ok(loaded)
 }
 
 fn approved_wallet_id(
@@ -1546,7 +1561,7 @@ commands! {
         state.walletconnect.persist(&session).await
     }
 
-    /// Deletes an unreadable saved WalletConnect state file (`state.sealed`)
+    /// Deletes the saved WalletConnect state files, including unreadable ones,
     /// and clears the persistence block so new sessions can be saved again.
     #[facade("NetworkSession::vault", "Vault::status")]
     fn walletconnect_reset_saved_sessions(state) -> () {
@@ -1558,6 +1573,9 @@ commands! {
 
 #[cfg(test)]
 mod tests {
+    use zeroize::Zeroizing;
+
+    const STATE_FILE: &str = "state-test.sealed";
     use super::*;
 
     const TEST_WC_WALLET: &str =
@@ -1874,24 +1892,22 @@ mod tests {
 
         let state = demo.handle().state::<AppState>();
         let session = state.session_now().expect("session open");
+        let wallet = parse_wallet_id(&w1).unwrap();
 
-        // Missing file -> Missing.
-        assert!(matches!(load_sealed_state(&session), LoadedState::Missing));
+        let empty = load_sealed_state(&session).unwrap();
+        assert!(empty.state.sessions.is_empty() && empty.blocked.is_empty());
 
-        // Valid sealed round-trip -> Loaded.
-        let initial = PersistedState::empty(Zeroizing::new([0x44; 32]));
+        let initial = app_connect_session_state(&hex::encode([7u8; 32]), [9u8; 32], &w1);
         save_sealed_state(&session, &HashSet::new(), &initial).unwrap();
-        assert!(matches!(
-            load_sealed_state(&session),
-            LoadedState::Loaded(_)
-        ));
+        let loaded = load_sealed_state(&session).unwrap();
+        assert_eq!(loaded.state.sessions.len(), 1);
+        assert!(loaded.blocked.is_empty());
 
-        // Write corrupt bytes to state.sealed -> Failed, and persistence_blocked
-        // prevents persist() from overwriting it with empty state.
-        let path = state_path(&session);
+        // A corrupt file blocks its wallet, and persist() leaves it alone.
+        let path = state_path(&session, &wallet);
         let corrupt = b"corrupt-sealed-state-must-not-be-clobbered";
         std::fs::write(&path, corrupt).unwrap();
-        assert!(matches!(load_sealed_state(&session), LoadedState::Failed));
+        assert_eq!(load_sealed_state(&session).unwrap().blocked, HashSet::from([wallet]));
 
         let host = Arc::new(WalletConnectHost::new(
             Arc::new(Shell::new(None)),
@@ -1915,7 +1931,7 @@ mod tests {
                 client,
                 pump_abort: pump.abort_handle(),
                 changed,
-                persistence_blocked: Arc::new(AtomicBool::new(true)),
+                persistence_blocked: Arc::new(StdMutex::new(HashSet::from([wallet]))),
                 session: Arc::downgrade(&session),
                 reconnect: Arc::default(),
             });
@@ -1923,14 +1939,11 @@ mod tests {
             host.persist(&session).await.unwrap();
             assert_eq!(std::fs::read(&path).unwrap(), corrupt);
 
-            // Resetting saved sessions deletes the corrupt file, clears the
-            // block, and writes a fresh readable sealed state.
+            // Resetting saved sessions deletes the corrupt file and clears the block.
             host.reset_saved_sessions(&session).await.unwrap();
             assert!(!host.is_persistence_blocked(&session).await);
-            assert!(matches!(
-                load_sealed_state(&session),
-                LoadedState::Loaded(_)
-            ));
+            assert!(!path.exists());
+            assert!(load_sealed_state(&session).unwrap().blocked.is_empty());
             host.stop_and_clear().await;
         });
 
@@ -1958,20 +1971,24 @@ mod tests {
         let demo = crate::ipc_tests::Demo::new();
         demo.open();
         demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
-        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
+        let w = demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }))["walletId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let wallet = parse_wallet_id(&w).unwrap();
         let state = demo.handle().state::<AppState>();
         let session = state.session_now().expect("session open");
 
         let elsewhere = tempfile::tempdir().unwrap();
-        let outside = elsewhere.path().join(STATE_FILE);
+        let outside = elsewhere.path().join(state_file(&wallet));
         std::fs::write(&outside, b"not ours").unwrap();
         let dir = session.data_dir().join(STATE_DIR);
         let _ = std::fs::remove_dir_all(&dir);
         std::os::unix::fs::symlink(elsewhere.path(), &dir).unwrap();
 
-        let initial = PersistedState::empty(Zeroizing::new([0x55; 32]));
+        let initial = app_connect_session_state(&hex::encode([7u8; 32]), [9u8; 32], &w);
         assert!(save_sealed_state(&session, &HashSet::new(), &initial).is_err());
-        assert!(matches!(load_sealed_state(&session), LoadedState::Failed));
+        assert_eq!(load_sealed_state(&session).unwrap().blocked, HashSet::from([wallet]));
         assert_eq!(std::fs::read(&outside).unwrap(), b"not ours");
 
         let host = Arc::new(WalletConnectHost::new(
@@ -1998,7 +2015,7 @@ mod tests {
                     Arc::new(|_| {}),
                     CHANGED_COALESCE_WINDOW,
                 )),
-                persistence_blocked: Arc::new(AtomicBool::new(false)),
+                persistence_blocked: Arc::default(),
                 session: Arc::downgrade(&session),
                 reconnect: Arc::default(),
             });
@@ -2008,10 +2025,7 @@ mod tests {
             std::fs::remove_file(&dir).unwrap();
             host.persist(&session).await.unwrap();
             assert!(!host.save_failed());
-            assert!(matches!(
-                load_sealed_state(&session),
-                LoadedState::Loaded(_)
-            ));
+            assert!(load_sealed_state(&session).unwrap().blocked.is_empty());
             host.stop_and_clear().await;
         });
     }
@@ -2027,13 +2041,8 @@ mod tests {
 
     #[test]
     fn one_reconnect_loop_runs_per_client_and_teardown_stops_it() {
-        let mut persisted = PersistedState::empty(Zeroizing::new([0x22; 32]));
-        persisted.pairings.push(dw_walletconnect::PersistedPairing {
-            topic: "ab".repeat(32),
-            sym_key: Zeroizing::new([0x33; 32]),
-            expiry: dw_walletconnect::unix_seconds() + 3600,
-            peer_metadata: None,
-        });
+        let persisted =
+            app_connect_session_state(&"ab".repeat(32), [0x33; 32], &hex::encode([0x22u8; 32]));
         let cfg = ClientConfig {
             enabled: true,
             project_id: Some("unit-test".into()),
@@ -2050,7 +2059,7 @@ mod tests {
                     Arc::new(|_| {}),
                     CHANGED_COALESCE_WINDOW,
                 )),
-                persistence_blocked: Arc::new(AtomicBool::new(false)),
+                persistence_blocked: Arc::default(),
                 session: Weak::new(),
                 reconnect: Arc::default(),
             };
@@ -2080,7 +2089,10 @@ mod tests {
         let demo = crate::ipc_tests::Demo::new();
         demo.open();
         demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
-        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
+        let w = demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }))["walletId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
         let state = demo.handle().state::<AppState>();
         let session = state.session_now().expect("session open");
 
@@ -2095,12 +2107,12 @@ mod tests {
         assert_eq!(err.message, "WalletConnect is not available right now.");
         assert!(tauri::async_runtime::block_on(host.live.lock()).is_none());
 
-        let saved = PersistedState::empty(Zeroizing::new([0x44; 32]));
+        let saved = app_connect_session_state(&hex::encode([7u8; 32]), [9u8; 32], &w);
         save_sealed_state(&session, &HashSet::new(), &saved).unwrap();
-        let path = state_path(&session);
+        let path = state_path(&session, &parse_wallet_id(&w).unwrap());
         let before = std::fs::read(&path).unwrap();
 
-        let mut huge = PersistedState::empty(Zeroizing::new([0x45; 32]));
+        let mut huge = PersistedState::empty();
         let big_text = "x".repeat(60 * 1024);
         for i in 0..40u8 {
             huge.sessions.push(dw_walletconnect::PersistedSession {
@@ -2116,12 +2128,12 @@ mod tests {
                 },
                 namespaces: std::collections::BTreeMap::new(),
                 expiry: dw_walletconnect::unix_seconds() + 3600,
-                wallet_id: None,
+                wallet_id: Some(w.clone()),
             });
         }
         assert!(save_sealed_state(&session, &HashSet::new(), &huge).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), before);
-        assert!(matches!(load_sealed_state(&session), LoadedState::Loaded(_)));
+        assert_eq!(load_sealed_state(&session).unwrap().state.sessions.len(), 1);
     }
 
     #[test]
@@ -2142,7 +2154,7 @@ mod tests {
                     Arc::new(|_| {}),
                     CHANGED_COALESCE_WINDOW,
                 )),
-                persistence_blocked: Arc::new(AtomicBool::new(false)),
+                persistence_blocked: Arc::default(),
                 session: Arc::downgrade(&first),
                 reconnect: Arc::default(),
             }
@@ -2243,7 +2255,7 @@ mod tests {
         demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
         let state = demo.handle().state::<AppState>();
         let session = state.session_now().expect("session open");
-        write_state_file(&session, b"first").unwrap();
+        write_state_file(&session, STATE_FILE, b"first").unwrap();
 
         let opened = open_state_dir(&session, false).unwrap();
         let dir = session.data_dir().join(STATE_DIR);
@@ -2262,9 +2274,9 @@ mod tests {
             b"not ours"
         );
 
-        assert!(write_state_file(&session, b"third").is_err());
-        assert!(read_state_file(&session).is_err_and(|e| e.kind() != ErrorKind::NotFound));
-        assert!(remove_state_file(&session).is_err_and(|e| e.kind() != ErrorKind::NotFound));
+        assert!(write_state_file(&session, STATE_FILE, b"third").is_err());
+        assert!(read_state_file(&session, STATE_FILE).is_err_and(|e| e.kind() != ErrorKind::NotFound));
+        assert!(remove_state_file(&session, STATE_FILE).is_err_and(|e| e.kind() != ErrorKind::NotFound));
         assert_eq!(
             std::fs::read(elsewhere.path().join(STATE_FILE)).unwrap(),
             b"not ours"
@@ -2278,11 +2290,14 @@ mod tests {
         let demo = crate::ipc_tests::Demo::new();
         demo.open();
         demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
-        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
+        let w = demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }))["walletId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
         let state = demo.handle().state::<AppState>();
         let session = state.session_now().expect("session open");
 
-        let mut saved = PersistedState::empty(Zeroizing::new([0x46; 32]));
+        let mut saved = PersistedState::empty();
         saved.sessions.push(dw_walletconnect::PersistedSession {
             topic: hex::encode([7u8; 32]),
             pairing_topic: hex::encode([8u8; 32]),
@@ -2296,7 +2311,7 @@ mod tests {
             },
             namespaces: std::collections::BTreeMap::new(),
             expiry: dw_walletconnect::unix_seconds() + 3600,
-            wallet_id: None,
+            wallet_id: Some(w.clone()),
         });
         save_sealed_state(&session, &HashSet::new(), &saved).unwrap();
 
@@ -2312,9 +2327,7 @@ mod tests {
                 relay_url: dw_walletconnect::DEFAULT_RELAY_URL.into(),
                 metadata: dw_walletconnect::wallet_metadata(),
             };
-            let LoadedState::Loaded(restored) = load_sealed_state(&session) else {
-                panic!("saved state loads");
-            };
+            let restored = load_sealed_state(&session).unwrap().state;
             let (client, _) = WalletConnectClient::new(cfg, Some(restored)).unwrap();
             let pump = tokio::spawn(std::future::pending::<()>());
             let changed = Arc::new(ChangedCoalescer::new(
@@ -2325,7 +2338,7 @@ mod tests {
                 client,
                 pump_abort: pump.abort_handle(),
                 changed,
-                persistence_blocked: Arc::new(AtomicBool::new(false)),
+                persistence_blocked: Arc::default(),
                 session: Arc::downgrade(&session),
                 reconnect: Arc::default(),
             });
@@ -2338,9 +2351,7 @@ mod tests {
             queued.await.unwrap();
         });
 
-        let LoadedState::Loaded(after) = load_sealed_state(&session) else {
-            panic!("saved state still loads");
-        };
+        let after = load_sealed_state(&session).unwrap().state;
         assert_eq!(after.sessions.len(), 1);
         assert_eq!(after.sessions[0].topic, hex::encode([7u8; 32]));
     }
@@ -2352,12 +2363,15 @@ mod tests {
         let demo = crate::ipc_tests::Demo::new();
         demo.open();
         demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
-        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
+        let w = demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }))["walletId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
         let state = demo.handle().state::<AppState>();
         let session = state.session_now().expect("session open");
         let topic = hex::encode([7u8; 32]);
 
-        let mut saved = PersistedState::empty(Zeroizing::new([0x46; 32]));
+        let mut saved = PersistedState::empty();
         saved.sessions.push(dw_walletconnect::PersistedSession {
             topic: topic.clone(),
             pairing_topic: hex::encode([8u8; 32]),
@@ -2371,7 +2385,7 @@ mod tests {
             },
             namespaces: std::collections::BTreeMap::new(),
             expiry: dw_walletconnect::unix_seconds() + 3600,
-            wallet_id: None,
+            wallet_id: Some(w.clone()),
         });
         save_sealed_state(&session, &HashSet::new(), &saved).unwrap();
 
@@ -2387,9 +2401,7 @@ mod tests {
                 relay_url: dw_walletconnect::DEFAULT_RELAY_URL.into(),
                 metadata: dw_walletconnect::wallet_metadata(),
             };
-            let LoadedState::Loaded(restored) = load_sealed_state(&session) else {
-                panic!("saved state loads");
-            };
+            let restored = load_sealed_state(&session).unwrap().state;
             let (client, _) = WalletConnectClient::new(cfg, Some(restored)).unwrap();
             let pump = tokio::spawn(std::future::pending::<()>());
             *host.live.lock().await = Some(LiveWalletConnect {
@@ -2399,7 +2411,7 @@ mod tests {
                     Arc::new(|_| {}),
                     CHANGED_COALESCE_WINDOW,
                 )),
-                persistence_blocked: Arc::new(AtomicBool::new(false)),
+                persistence_blocked: Arc::default(),
                 session: Arc::downgrade(&session),
                 reconnect: Arc::default(),
             });
@@ -2423,17 +2435,13 @@ mod tests {
             .expect("disconnect and reset take the locks in one order");
             disconnected.unwrap();
             reset.unwrap();
-            let LoadedState::Loaded(on_disk) = load_sealed_state(&session) else {
-                panic!("saved state loads");
-            };
+            let on_disk = load_sealed_state(&session).unwrap().state;
             assert!(on_disk.sessions.is_empty());
             host.stop_and_clear().await;
             assert!(!host.save_failed());
         });
 
-        let LoadedState::Loaded(after) = load_sealed_state(&session) else {
-            panic!("saved state still loads");
-        };
+        let after = load_sealed_state(&session).unwrap().state;
         assert!(after.sessions.is_empty());
     }
 
@@ -2449,13 +2457,8 @@ mod tests {
             Arc::new(|| {}),
         ));
 
-        let mut persisted = PersistedState::empty(Zeroizing::new([0x22; 32]));
-        persisted.pairings.push(dw_walletconnect::PersistedPairing {
-            topic: "ab".repeat(32),
-            sym_key: Zeroizing::new([0x33; 32]),
-            expiry: dw_walletconnect::unix_seconds() + 3600,
-            peer_metadata: None,
-        });
+        let persisted =
+            app_connect_session_state(&"ab".repeat(32), [0x33; 32], &hex::encode([0x22u8; 32]));
         let cfg = ClientConfig {
             enabled: true,
             project_id: Some("unit-test".into()),
@@ -2489,11 +2492,11 @@ mod tests {
                 client,
                 pump_abort: pump.abort_handle(),
                 changed,
-                persistence_blocked: Arc::new(AtomicBool::new(false)),
+                persistence_blocked: Arc::default(),
                 session: Weak::new(),
                 reconnect: Arc::default(),
             });
-            assert_eq!(client_check.snapshot_state().await.pairings.len(), 1);
+            assert_eq!(client_check.snapshot_state().await.sessions.len(), 1);
         });
 
         let resumes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -2543,7 +2546,7 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
             assert!(host.live.lock().await.is_none());
-            assert!(client_check.snapshot_state().await.pairings.is_empty());
+            assert!(client_check.snapshot_state().await.sessions.is_empty());
             assert!(!client_check.is_enabled().await);
             assert_eq!(
                 pending_rx.try_recv().unwrap(),
@@ -2564,7 +2567,7 @@ mod tests {
                 Arc::new(|_| {}),
                 CHANGED_COALESCE_WINDOW,
             )),
-            persistence_blocked: Arc::new(AtomicBool::new(false)),
+            persistence_blocked: Arc::default(),
             session,
             reconnect: Arc::default(),
         }
@@ -2579,7 +2582,7 @@ mod tests {
         }
     }
 
-    fn app_connect_session_state(topic: &str, sym_key: [u8; 32]) -> PersistedState {
+    fn app_connect_session_state(topic: &str, sym_key: [u8; 32], wallet: &str) -> PersistedState {
         let mut namespaces = std::collections::BTreeMap::new();
         namespaces.insert(
             dw_walletconnect::DASHEVO_NAMESPACE.to_owned(),
@@ -2590,7 +2593,7 @@ mod tests {
                 events: vec![],
             },
         );
-        let mut state = PersistedState::empty(Zeroizing::new([0x47; 32]));
+        let mut state = PersistedState::empty();
         state.sessions.push(dw_walletconnect::PersistedSession {
             topic: topic.to_owned(),
             pairing_topic: hex::encode([8u8; 32]),
@@ -2604,7 +2607,7 @@ mod tests {
             },
             namespaces,
             expiry: dw_walletconnect::unix_seconds() + 3600,
-            wallet_id: None,
+            wallet_id: Some(wallet.to_owned()),
         });
         state
     }
@@ -2702,7 +2705,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let (client, _events) = WalletConnectClient::new(
                 test_config(url),
-                Some(app_connect_session_state(&topic, sym_key)),
+                Some(app_connect_session_state(&topic, sym_key, TEST_WC_WALLET)),
             )
             .unwrap();
             client.connect().await.unwrap();
@@ -2749,7 +2752,7 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let (client, _events) = WalletConnectClient::new(
                 test_config(url),
-                Some(app_connect_session_state(&topic, sym_key)),
+                Some(app_connect_session_state(&topic, sym_key, TEST_WC_WALLET)),
             )
             .unwrap();
             client.connect().await.unwrap();
@@ -2805,112 +2808,132 @@ mod tests {
         });
     }
 
+    fn new_wallet(demo: &crate::ipc_tests::Demo) -> String {
+        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }))["walletId"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    fn wallet_session(n: u8, wallet: &str) -> dw_walletconnect::PersistedSession {
+        app_connect_session_state(&hex::encode([n; 32]), [n; 32], wallet)
+            .sessions
+            .remove(0)
+    }
+
+    fn topics(state: &PersistedState) -> Vec<String> {
+        let mut topics: Vec<String> = state.sessions.iter().map(|s| s.topic.clone()).collect();
+        topics.sort();
+        topics
+    }
+
     #[test]
-    fn removing_the_sealing_wallet_keeps_the_saved_sessions_readable() {
+    fn each_wallet_seals_only_its_own_sessions_and_all_of_them_restore() {
         use tauri::Manager as _;
 
         let demo = crate::ipc_tests::Demo::new();
         demo.open();
         demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
-        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
-        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
+        let (a, b) = (new_wallet(&demo), new_wallet(&demo));
+        let (wa, wb) = (parse_wallet_id(&a).unwrap(), parse_wallet_id(&b).unwrap());
         let state = demo.handle().state::<AppState>();
         let session = state.session_now().expect("session open");
-        let topic = hex::encode([7u8; 32]);
-        save_sealed_state(&session, &HashSet::new(), &app_connect_session_state(&topic, [9u8; 32])).unwrap();
-        let sealed_to = |session: &NetworkSession| {
-            serde_json::from_slice::<SealedEnvelope>(&read_state_file(session).unwrap())
-                .unwrap()
-                .wallet_id
-        };
-        let sealer = sealed_to(&session);
+        let mut both = PersistedState::empty();
+        both.sessions = vec![wallet_session(1, &a), wallet_session(2, &b)];
+        save_sealed_state(&session, &HashSet::new(), &both).unwrap();
+
+        let file_a = read_state_file(&session, &state_file(&wa)).unwrap();
+        let file_b = read_state_file(&session, &state_file(&wb)).unwrap();
+        assert_eq!(topics(&open_sealed(&session, &wa, &file_a).unwrap()), [hex::encode([1u8; 32])]);
+        assert_eq!(topics(&open_sealed(&session, &wb, &file_b).unwrap()), [hex::encode([2u8; 32])]);
+        assert!(open_sealed(&session, &wb, &file_a).is_none());
+        assert!(open_sealed(&session, &wa, &file_b).is_none());
+
+        let restored = load_sealed_state(&session).unwrap();
+        assert!(restored.blocked.is_empty());
+        assert_eq!(topics(&restored.state), [hex::encode([1u8; 32]), hex::encode([2u8; 32])]);
+
+        both.sessions.retain(|s| s.wallet_id.as_deref() == Some(b.as_str()));
+        save_sealed_state(&session, &HashSet::new(), &both).unwrap();
+        assert!(!state_path(&session, &wa).exists());
+        assert_eq!(topics(&load_sealed_state(&session).unwrap().state), [hex::encode([2u8; 32])]);
+    }
+
+    #[test]
+    fn removing_a_wallet_deletes_only_its_saved_sessions() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        let (a, b) = (new_wallet(&demo), new_wallet(&demo));
+        let (wa, wb) = (parse_wallet_id(&a).unwrap(), parse_wallet_id(&b).unwrap());
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+        let mut both = PersistedState::empty();
+        both.sessions = vec![wallet_session(1, &a), wallet_session(2, &b)];
+        save_sealed_state(&session, &HashSet::new(), &both).unwrap();
 
         let wipe = demo.ok(
             "authorize",
             serde_json::json!({
                 "purpose": { "kind": "wipe" },
-                "walletId": sealer,
+                "walletId": a,
                 "credential": { "kind": "unencrypted" },
             }),
         );
         demo.ok(
             "remove_wallet",
-            serde_json::json!({ "walletId": sealer, "grantId": wipe["id"] }),
+            serde_json::json!({ "walletId": a, "grantId": wipe["id"] }),
         );
 
-        assert_ne!(sealed_to(&session), sealer);
-        let LoadedState::Loaded(after) = load_sealed_state(&session) else {
-            panic!("saved sessions open after the sealing wallet is removed");
-        };
-        assert_eq!(after.sessions.len(), 1);
-        assert_eq!(after.sessions[0].topic, topic);
-    }
-
-    fn sealed_wallet(session: &NetworkSession) -> String {
-        serde_json::from_slice::<SealedEnvelope>(&read_state_file(session).unwrap())
-            .unwrap()
-            .wallet_id
+        assert!(!state_path(&session, &wa).exists());
+        assert!(state_path(&session, &wb).exists());
+        let restored = load_sealed_state(&session).unwrap();
+        assert!(restored.blocked.is_empty());
+        assert_eq!(topics(&restored.state), [hex::encode([2u8; 32])]);
     }
 
     #[test]
-    fn saves_skip_a_wallet_being_removed_and_unknown_versions_stay_untouched() {
+    fn a_disconnect_that_cannot_list_the_wallets_is_refused_and_keeps_the_saved_session() {
         use tauri::Manager as _;
 
-        let demo = crate::ipc_tests::Demo::new();
-        demo.open();
-        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
-        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
-        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
-        let state = demo.handle().state::<AppState>();
-        let session = state.session_now().expect("session open");
-        let saved = app_connect_session_state(&hex::encode([7u8; 32]), [9u8; 32]);
-        save_sealed_state(&session, &HashSet::new(), &saved).unwrap();
-        let sealer = parse_wallet_id(&sealed_wallet(&session)).unwrap();
-
-        let mut envelope: SealedEnvelope =
-            serde_json::from_slice(&read_state_file(&session).unwrap()).unwrap();
-        envelope.version = 2;
-        let future = serde_json::to_vec(&envelope).unwrap();
-        write_state_file(&session, &future).unwrap();
-        let removing = HashSet::from([sealer]);
-        reseal_state_without(&session, &removing, &sealer).unwrap();
-        assert_eq!(read_state_file(&session).unwrap(), future);
-
-        save_sealed_state(&session, &HashSet::new(), &saved).unwrap();
-        tauri::async_runtime::block_on(async {
-            state.walletconnect.reseal_without(&session, sealer).await;
-            assert_ne!(sealed_wallet(&session), hex::encode(sealer.0));
-            let removing = state.walletconnect.save_lock.lock().await;
-            save_sealed_state(&session, &removing, &saved).unwrap();
-            drop(removing);
-            assert_ne!(sealed_wallet(&session), hex::encode(sealer.0));
-            assert!(!state.walletconnect.save_failed());
-
-            state.walletconnect.removed(sealer).await;
-            assert!(state.walletconnect.save_lock.lock().await.is_empty());
+        let demo = crate::ipc_tests::Demo::launched(|launch, _| {
+            launch.network = DashNetwork::Testnet;
+            launch.sync = Some(false);
+            launch.no_platform = true;
+            launch.spv_peers = vec!["127.0.0.1:1".into()];
+            launch.dapi_addresses = vec!["https://127.0.0.1:1".into()];
         });
-    }
-
-    #[test]
-    fn a_reseal_with_no_other_wallet_reports_a_failed_save() {
-        use tauri::Manager as _;
-
-        let demo = crate::ipc_tests::Demo::new();
-        demo.open();
+        demo.ok("open_network", serde_json::json!({}));
         demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
-        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
+        let w = new_wallet(&demo);
         let state = demo.handle().state::<AppState>();
         let session = state.session_now().expect("session open");
-        save_sealed_state(
-            &session,
-            &HashSet::new(),
-            &app_connect_session_state(&hex::encode([7u8; 32]), [9u8; 32]),
-        )
-        .unwrap();
-        let sealer = parse_wallet_id(&sealed_wallet(&session)).unwrap();
+        let topic = hex::encode([1u8; 32]);
+        let saved = app_connect_session_state(&topic, [1u8; 32], &w);
+        save_sealed_state(&session, &HashSet::new(), &saved).unwrap();
+        let path = state_path(&session, &parse_wallet_id(&w).unwrap());
+        let before = std::fs::read(&path).unwrap();
 
-        tauri::async_runtime::block_on(state.walletconnect.reseal_without(&session, sealer));
-        assert!(state.walletconnect.save_failed());
-        assert_eq!(sealed_wallet(&session), hex::encode(sealer.0));
+        let host = WalletConnectHost::new(
+            Arc::new(Shell::new(None)),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+        );
+        tauri::async_runtime::block_on(async {
+            let (client, _events) =
+                WalletConnectClient::new(test_config("ws://127.0.0.1:1".into()), Some(saved))
+                    .unwrap();
+            *host.live.lock().await = Some(test_live(client.clone(), Arc::downgrade(&session)));
+
+            assert_eq!(demo.ok("close_network", serde_json::json!({})), true);
+            assert!(session.wallet_infos().is_err());
+            assert!(host.disconnect(&session, &client, &topic).await.is_err());
+            assert!(host.save_failed());
+            assert_eq!(client.snapshot_state().await.sessions.len(), 1);
+            host.stop_and_clear().await;
+        });
+        assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 }

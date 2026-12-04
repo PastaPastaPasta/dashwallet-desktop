@@ -1,4 +1,4 @@
-//! Encrypted persistence for WalletConnect pairings, sessions and relay auth key.
+//! Encrypted persistence for WalletConnect sessions.
 //!
 //! All symmetric keys and X25519/Ed25519 secrets are wrapped in [`Zeroizing`]
 //! so they are erased on drop. `PersistedState` is also serde-serializable so
@@ -70,23 +70,19 @@ impl std::fmt::Debug for PersistedSession {
     }
 }
 
+/// Saved sessions. Pairings and the relay auth key stay in memory: pairings
+/// are short-lived and a fresh relay key per launch is fine.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct PersistedState {
     pub version: u32,
-    #[serde(with = "hex_key_32")]
-    pub relay_auth_seed: Zeroizing<[u8; 32]>,
-    #[serde(default)]
-    pub pairings: Vec<PersistedPairing>,
     #[serde(default)]
     pub sessions: Vec<PersistedSession>,
 }
 
 impl PersistedState {
-    pub fn empty(relay_auth_seed: Zeroizing<[u8; 32]>) -> Self {
+    pub fn empty() -> Self {
         Self {
             version: STORE_VERSION,
-            relay_auth_seed,
-            pairings: Vec::new(),
             sessions: Vec::new(),
         }
     }
@@ -108,9 +104,6 @@ impl PersistedState {
         }
         for session in &mut state.sessions {
             session.peer = session.peer.clone().bounded();
-        }
-        for pairing in &mut state.pairings {
-            pairing.peer_metadata = pairing.peer_metadata.take().map(Metadata::bounded);
         }
         Ok(state)
     }
@@ -217,17 +210,26 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("wc.bin");
         let store = EncryptedStore::new([0x11; 32]);
-        let mut state = PersistedState::empty(Zeroizing::new([0x22; 32]));
-        state.pairings.push(PersistedPairing {
+        let mut state = PersistedState::empty();
+        state.sessions.push(PersistedSession {
             topic: "ab".repeat(32),
+            pairing_topic: "cd".repeat(32),
             sym_key: Zeroizing::new([0x33; 32]),
+            peer_public_key: "ef".repeat(32),
+            peer: Metadata {
+                name: "Dapp".into(),
+                description: String::new(),
+                url: "https://dapp.example".into(),
+                icons: vec![],
+            },
+            namespaces: BTreeMap::new(),
             expiry: 2_000_000_000,
-            peer_metadata: None,
+            wallet_id: None,
         });
         store.save(&path, &state).unwrap();
         let loaded = store.load(&path).unwrap();
-        assert_eq!(loaded.pairings.len(), 1);
-        assert_eq!(*loaded.pairings[0].sym_key, [0x33; 32]);
+        assert_eq!(loaded.sessions.len(), 1);
+        assert_eq!(*loaded.sessions[0].sym_key, [0x33; 32]);
 
         // Tamper with ciphertext -> load must fail.
         let mut raw = std::fs::read(&path).unwrap();
