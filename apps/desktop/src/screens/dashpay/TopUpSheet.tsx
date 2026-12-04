@@ -139,7 +139,12 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
           ? TOPUP_COPY.amount.below(amount(min))
           : null;
   const max = choice.kind === "max";
-  const duffs = choice.kind === "preset" ? choice.duffs : choice.kind === "other" && otherProblem === null ? otherDuffs : null;
+  const chosen = choice.kind === "preset" ? choice.duffs : choice.kind === "other" && otherProblem === null ? otherDuffs : null;
+  // More than the source holds is said here, not first on Confirm; the fee is Confirm's.
+  const held = sources.rows.find((r) => r.source === flow.source)?.duffs ?? null;
+  const over = chosen !== null && held !== null && chosen > held;
+  const problem = otherProblem ?? (over && held !== null ? TOPUP_COPY.amount.over(discreet ? null : amount(held)) : null);
+  const duffs = over ? null : chosen;
   // From Platform or Shielded the identity gains the amount itself; the fee is taken besides it.
   const buys = (d: number) => (costs ? estimateText(platform || shielded ? BigInt(d) * CREDITS_PER_DUFF : topUpCredits(d, costs), costs) : null);
   const payable = canPay(sources.rows, flow.source);
@@ -167,7 +172,7 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
         <label className="topup-choice" data-testid="topup-other">
           <input type="radio" name={`${id}-amount`} checked={choice.kind === "other"} onChange={() => flow.choose({ kind: "other", text: "" })} />
           <span className="topup-choice-amount">{TOPUP_COPY.amount.other}</span>
-          {otherDuffs !== null && otherProblem === null && buys(otherDuffs) && <span className="topup-choice-buys">{buys(otherDuffs)}</span>}
+          {otherDuffs !== null && problem === null && buys(otherDuffs) && <span className="topup-choice-buys">{buys(otherDuffs)}</span>}
         </label>
         {flow.source === "platform" && (
           <label className="topup-choice" data-testid="topup-max">
@@ -185,20 +190,20 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
             autoFocus
             placeholder={shown.placeholder}
             value={choice.text}
-            aria-invalid={otherProblem !== null}
+            aria-invalid={problem !== null}
             aria-describedby={`${id}-problem`}
             onChange={(e) => flow.choose({ kind: "other", text: e.target.value })}
           />
         </label>
       )}
       <p className="form-problem" id={`${id}-problem`} role="alert" data-testid="topup-amount-problem">
-        {otherProblem}
+        {problem}
       </p>
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" type="button" data-testid="topup-cancel" onClick={() => flow.close()}>
           {TOPUP_COPY.amount.cancel}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" type="submit" data-testid="topup-next" disabled={!payable || (duffs === null && !max)} why={payable ? TOPUP_COPY.amount.first : null}>
+        <DashButton variant="filledBlue" size="large" type="submit" data-testid="topup-next" disabled={!payable || (duffs === null && !max)} why={payable && problem === null ? TOPUP_COPY.amount.first : null}>
           {TOPUP_COPY.amount.next}
         </DashButton>
       </div>

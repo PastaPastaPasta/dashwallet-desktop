@@ -25,6 +25,7 @@ import {
   budgetView,
   clockView,
   createdToast,
+  governanceErrorText,
   GovText,
   isEnded,
   listState,
@@ -101,9 +102,10 @@ export function MasternodesPage({ wallet, network }: { wallet: WalletSummary; ne
   const mineBelow = (mine.data?.length ?? 0) > 0 && <MineList walletId={walletId} network={network} mine={mine.data!} heading />;
   let body;
   if (sync.isPending || info.isPending) body = <LoadingState testId="governance-loading" text={t("masternodes.governance.page.loading")} />;
-  else if (sync.isError || info.isError)
-    body = <EmptyState testId="governance-error" title={t("masternodes.governance.page.readFailed")} message={errorMessage(sync.error ?? info.error)} />;
-  else if (state?.kind === "disabled")
+  else if (sync.isError || info.isError) {
+    const error = sync.error ?? info.error;
+    body = <EmptyState testId="governance-error" title={t("masternodes.governance.page.readFailed")} message={governanceErrorText(error) ?? errorMessage(error)} />;
+  } else if (state?.kind === "disabled")
     body = (
       <>
         <Notice
