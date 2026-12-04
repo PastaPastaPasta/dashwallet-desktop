@@ -202,7 +202,8 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         leave();
         if (returnTo === "settings") return navigate("settings", { settingsTab: "advanced" });
         if (returnTo === "profile" || (row && isExistingNamePair(row))) return navigate("profile");
-        return;
+        // A new join's vote: Home's voting card, not the Join page's pitch (#1701).
+        return navigate("home");
       }
       case "profile":
         leave();

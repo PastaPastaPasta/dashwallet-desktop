@@ -52,7 +52,12 @@ export const PROFILE_COPY = withTable(
     credits: withTable(cr("", ["title", "unknown", "unknownLine", "updating", "topUp", "toppingUp", "pendingFirst", "unseen", "showResult"]), {
       /** m3: the balance while the cost table, which turns it into Dash, is not read. */
       creditsOnly: (amount: string) => t("dashpay.credits.only", { amount }),
-      estimate: (requests: string, updates: string) => t("dashpay.credits.estimate", { requests, updates }),
+      /** A count, or the mask or "—" in its place. */
+      estimate: (requests: number | string, updates: number | string) =>
+        t("dashpay.credits.estimate", {
+          requests: typeof requests === "number" ? t("dashpay.credits.contactRequests", { count: requests }) : t("dashpay.credits.contactRequestsHidden", { n: requests }),
+          updates: typeof updates === "number" ? t("dashpay.credits.profileUpdates", { count: updates }) : t("dashpay.credits.profileUpdatesHidden", { n: updates }),
+        }),
       low: cr("low", ["title", "text"]),
       empty: cr("empty", ["title", "text"]),
     }),
@@ -176,9 +181,6 @@ export function primaryErrorText(e: unknown): string {
 /** Credits as duffs (D6): what they would buy back, rounded down. */
 export const creditsToDuffs = (credits: string | bigint, costs: Pick<CostTable, "creditsPerDuff">) => Number(BigInt(credits) / BigInt(costs.creditsPerDuff));
 
-/** A count of credits, grouped as the formatting locale groups it. */
-export const creditCount = (credits: string | bigint) => new Intl.NumberFormat(formatLocale(undefined)).format(BigInt(credits));
-
 /** A Platform amount in the wallet's configured display unit. */
 export const platformAmount = (credits: string | bigint, amount: (duffs: number) => string) =>
   amount(creditsToDuffsUp(credits));
@@ -187,7 +189,7 @@ export const platformAmount = (credits: string | bigint, amount: (duffs: number)
  * `credits` pay for. */
 export function estimateText(credits: string | bigint, costs: CostTable): string {
   const c = BigInt(credits);
-  const n = (cost: string) => (BigInt(cost) > 0n ? creditCount(c / BigInt(cost)) : "—");
+  const n = (cost: string) => (BigInt(cost) > 0n ? Number(c / BigInt(cost)) : "—");
   return PROFILE_COPY.credits.estimate(n(costs.contactRequest), n(costs.profileUpdate));
 }
 

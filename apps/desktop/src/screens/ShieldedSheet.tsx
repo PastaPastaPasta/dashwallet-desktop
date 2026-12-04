@@ -169,6 +169,7 @@ function FormStep({ flow, network, status }: { flow: ShieldedFlow; network: Netw
           <label className="form-field">
             {C.form.to}
             <input
+              className="verbatim"
               data-testid="shielded-to"
               spellCheck={false}
               autoComplete="off"
@@ -206,7 +207,7 @@ function Row({ label, value, testId, total, address, text }: { label: string; va
   return (
     <div className={`detail-row ${total ? "topup-total" : ""}`}>
       <dt className="detail-label">{label}</dt>
-      <dd className={`detail-value ${address || text ? "" : "detail-amount"}`} data-testid={testId}>
+      <dd className={`detail-value ${address ? "verbatim" : text ? "" : "detail-amount"}`} data-testid={testId}>
         <bdi dir={text ? "auto" : "ltr"}>{value}</bdi>
       </dd>
     </div>
@@ -340,7 +341,7 @@ function Outcome({ flow, fmt, steps }: { flow: ShieldedFlow; fmt: ReturnType<typ
   let text: string;
   if (r.kind === "shield") {
     const s = r.outcome.state;
-    if (s.kind === "applied") ({ title, text } = { title: C.done.add.title, text: C.done.add.text(fmt.credits(s.balance)) });
+    if (s.kind === "applied") ({ title, text } = C.done.add);
     else if (s.kind === "proofWaiting") return null;
     else if (s.kind === "consumptionUnknown") ({ title, text } = C.done.checking);
     else {
