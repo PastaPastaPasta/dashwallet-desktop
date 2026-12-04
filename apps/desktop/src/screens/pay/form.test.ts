@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { acknowledge, beginPayment, beginRetry, dismissNotice, draftClosed, keptPayment, outliving, payAttempt, payFormKey, resetKeptPayments } from "./form";
+import { acknowledge, amountFieldError, beginPayment, beginRetry, dismissNotice, draftClosed, keptPayment, outliving, payAttempt, payFormKey, resetKeptPayments } from "./form";
 import type { Outcome, PayNotice } from "./model";
 
 const KEY = payFormKey("w");
@@ -8,6 +8,16 @@ const unknown: Outcome = { kind: "unknown", text: "No answer.", retry: true, txi
 const sent: Outcome = { kind: "sent", txid: "cd".repeat(32), amount: 5, fee: 1 };
 
 afterEach(resetKeptPayments);
+
+describe("the amount field's error", () => {
+  it("says a zero or negative amount must be larger than 0, and that unparsed text is not an amount", () => {
+    expect(amountFieldError(0, "not an amount")).toBe("The amount to pay must be larger than 0.");
+    expect(amountFieldError(-100_000_000, "not an amount")).toBe("The amount to pay must be larger than 0.");
+    expect(amountFieldError(null, "not an amount")).toBe("not an amount");
+    expect(amountFieldError(1, "not an amount")).toBeNull();
+    expect(amountFieldError(undefined, "not an amount")).toBeNull();
+  });
+});
 
 describe("a payment that outlives its form", () => {
   it("keeps each form's payment apart", () => {

@@ -353,6 +353,12 @@ test("IOS-068 contested: I accept before paying, then voting has begun", async (
   await expect(screen(page).locator("h2")).toHaveText("Voting for your username has begun");
   await page.getByTestId("toolbar-wallet-picker").click();
   await expect(page.getByTestId("toolbar-menu-profile")).toContainText("Pending");
+  await page.keyboard.press("Escape");
+  // #1701: Done goes Home, to the voting card, not back to the Join page.
+  await page.getByTestId("registration-done").click();
+  await expect(page.getByTestId("page-home")).toBeVisible();
+  await expect(page.getByTestId("dashpay-card")).toHaveAttribute("data-state", "voting");
+  await expect(page.getByTestId("page-joinDashPay")).toHaveCount(0);
 });
 
 test("IOS-068 failures: a retryable stop continues the same registration; a refused name keeps the identity and pays the next one from credits", async ({ page }) => {
