@@ -333,6 +333,12 @@ describe("shielded activity rows", () => {
     const sent = shieldedRow(shield("b", { kind: "sent", direction: "out", credits: "10000000000", counterparty: "tdash1zxyz" }));
     expect(sent).toMatchObject({ txType: "sendToAddress", amount: -10_000_000, address: "tdash1zxyz" });
     expect(sourceRowTitle(sent)).toBe("Sent from Shielded");
+    const sentWithFee = shieldedRow(shield("b2", { kind: "sent", direction: "out", credits: "50000000000", feeCredits: "114140000", counterparty: "tdash1zxyz" }));
+    expect(sentWithFee.amount).toBe(-50_114_140);
+    const refused = shieldedRow(shield("b3", { kind: "sent", direction: "out", status: "failed", refusal: "released", credits: "50000000000", feeCredits: "114140000" }));
+    expect(refused.amount).toBe(-50_000_000);
+    const addWithFee = shieldedRow(shield("c2", { kind: "shieldFromCore", direction: "selfTransfer", credits: "85000000000", feeCredits: "10000000" }));
+    expect(addWithFee.amount).toBe(85_000_000);
     const add = shieldedRow(shield("c", { kind: "shieldFromCore", direction: "selfTransfer" }));
     expect(add).toMatchObject({ txType: "platformTransfer", category: "platform" });
     expect(sourceRowTitle(add)).toBe("Added to Shielded");
