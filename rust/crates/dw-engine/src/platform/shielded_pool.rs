@@ -128,7 +128,7 @@ use dash_sdk::query_types::{NoParamQuery, ShieldedNotesCount};
 use dashcore::{Address, Network, OutPoint, Txid};
 use dpp::address_funds::{OrchardAddress, PlatformAddress};
 use dpp::balances::credits::CREDITS_PER_DUFF;
-use dpp::shielded::compute_minimum_shielded_fee;
+use dpp::shielded::{compute_minimum_shielded_fee, compute_shielded_withdrawal_fee};
 use dpp::version::PlatformVersion;
 use dw_appdb::dispatch::{
     ArtifactKind, ArtifactOrigin, ArtifactSettled, ArtifactStatus, NewShieldedArtifact,
@@ -175,6 +175,7 @@ use super::shielded::{
     ShieldedStatus, ShieldedSyncInfo, UnrecordedSpend, UnresolvedSpend, UnshieldToPlatformOutcome,
     move_progress,
 };
+use super::shielded_restored::{CoreLeg, CoreLegs, Fees, Restored, restore, scanned};
 use super::withdrawal::{Rules, expected_duffs};
 use crate::session::Manager;
 use crate::{EngineError, MoveStage, NetworkSession, PlatformChange, WalletId};
@@ -355,6 +356,11 @@ pub(crate) trait ShieldedLib: Send + Sync {
         offset: u32,
         limit: u32,
     ) -> impl Future<Output = Result<Vec<ShieldedActivityEntry>, PlatformError>> + Send;
+    /// The wallet's shield locks and asset-unlock outputs in its Core
+    /// history, the legs [`history`] dates restored rows by.
+    fn core_legs(&self) -> impl Future<Output = CoreLegs> + Send {
+        async { CoreLegs::default() }
+    }
     /// A sync pass of every bound wallet now, past the caught-up cooldown,
     /// Returns the pass outcome, including a local history hold.
     /// `PassOutcome::Ran` means this pass scanned this wallet.
@@ -1061,14 +1067,52 @@ pub(crate) async fn history(
     let network = lib.network();
     let clock = lib.rest_clock().await.ok();
     let now = crate::events::unix_now();
-    Ok((lib.activity(offset, limit).await?.into_iter())
+    let entries = lib.activity(0, u32::MAX).await?;
+    let fees = (PlatformVersion::get(lib.protocol_version()).ok()).and_then(|version| {
+        Some(PlatformFees {
+            version,
+            shield: shield_pool_fee(version).ok()?,
+        })
+    });
+    let restored = match fees {
+        // Rows the notes cannot be read against show as the library has them.
+        Some(fees) if entries.iter().any(scanned) => match lib.all_notes().await {
+            Ok(notes) => restore(entries, &notes, &lib.core_legs().await, &fees),
+            Err(_) => Restored::as_they_are(entries),
+        },
+        _ => Restored::as_they_are(entries),
+    };
+    Ok((restored.rows.into_iter())
+        .skip(offset as usize)
+        .take(limit as usize)
         .map(|e| {
             let seen = clock.as_ref().and_then(|c| first_seen(c, &e, now));
+            let core = restored.legs.get(&e.id).map(Txid::to_string);
             let mut row = activity(e, network);
             row.created_at = row.created_at.or(seen);
+            row.core_txid = core;
             row
         })
         .collect())
+}
+
+/// Platform's fees at `version`, as a scan's rows are matched against the
+/// Core legs.
+struct PlatformFees<'a> {
+    version: &'a PlatformVersion,
+    shield: u64,
+}
+
+impl Fees for PlatformFees<'_> {
+    fn shield(&self) -> u64 {
+        self.shield
+    }
+
+    fn withdrawal(&self, out: u64, spends: usize) -> Option<(u64, u64)> {
+        let fee = compute_shielded_withdrawal_fee(spends.max(MIN_ACTIONS), self.version).ok()?;
+        let duffs = super::withdrawal::expected_duffs(out.checked_sub(fee)?, self.version).ok()?;
+        Some((fee, duffs.saturating_mul(CREDITS_PER_DUFF)))
+    }
 }
 
 /// When the engine first saw an incoming row's notes, from the rest clock,
@@ -1166,6 +1210,7 @@ pub(crate) fn activity(e: ShieldedActivityEntry, network: Network) -> ShieldedAc
         created_at: (e.created_at_ms != 0).then_some(e.created_at_ms / 1000),
         contact: None,
         refusal: None,
+        core_txid: None,
     }
 }
 
@@ -4264,6 +4309,50 @@ impl ShieldedLib for PwShielded {
     ) -> Result<Vec<ShieldedActivityEntry>, PlatformError> {
         let store = self.coordinator.store().read().await;
         (store.get_activity(self.subwallet(), offset as usize, limit as usize)).map_err(store_error)
+    }
+
+    async fn core_legs(&self) -> CoreLegs {
+        use dashcore::blockdata::transaction::special_transaction::{
+            TransactionPayload, TransactionType,
+        };
+        // Every lock the wallet funded, not only the tracked ones: the
+        // library stops tracking a lock its shield consumed.
+        let mut legs = (self.pw.session.hub.history).read(&self.pw.wallet_id, |txs| {
+            let timed = || {
+                (txs.iter())
+                    .filter_map(|(txid, e)| Some((*txid, e, crate::history::timestamp_of(e)?)))
+            };
+            let shields = timed()
+                .filter_map(|(txid, e, at)| match &e.tx.special_transaction_payload {
+                    Some(TransactionPayload::AssetLockPayloadType(p)) => Some(CoreLeg {
+                        txid,
+                        credits: (p.credit_outputs.iter())
+                            .map(|o| o.value)
+                            .sum::<u64>()
+                            .saturating_mul(CREDITS_PER_DUFF),
+                        at,
+                        script: Vec::new(),
+                    }),
+                    _ => None,
+                })
+                .collect();
+            let unlocks = timed()
+                .filter(|(_, e, _)| matches!(e.tx.tx_type(), TransactionType::AssetUnlock))
+                .flat_map(|(txid, e, at)| {
+                    (e.tx.output.iter()).map(move |o| CoreLeg {
+                        txid,
+                        credits: o.value.saturating_mul(CREDITS_PER_DUFF),
+                        at,
+                        script: o.script_pubkey.to_bytes(),
+                    })
+                })
+                .collect();
+            CoreLegs { shields, unlocks }
+        });
+        legs.shields.sort_by_key(|l| l.txid);
+        legs.unlocks
+            .sort_by(|a, b| (a.txid, &a.script).cmp(&(b.txid, &b.script)));
+        legs
     }
 
     async fn sync_now(&self) -> PassOutcome {

@@ -56,6 +56,7 @@ use super::shielded::{
 use super::shielded_pool::{
     self as pool, Applied, Ledger, MAX_LOCK_INPUTS, ShieldedLib, SpendError, SyncState, on_pool,
 };
+use super::shielded_restored::{CoreLeg, CoreLegs};
 use super::unfinished_locks::SpentRead;
 use super::withdrawal::{Rules, expected_duffs};
 use crate::{DashNetwork, ImportOptions, NetworkSession};
@@ -426,6 +427,8 @@ pub(crate) struct FakeShielded {
     holds: Mutex<Vec<pool::Hold>>,
     /// Every note, spent ones too; `notes` when `None`.
     all_notes: Mutex<Option<Vec<ShieldedNote>>>,
+    /// The wallet's Core legs of moves to and from the pool.
+    pub(super) legs: CoreLegs,
     /// `all_notes` cannot be read.
     notes_unreadable: AtomicBool,
     /// How many times `all_notes` was read.
@@ -657,6 +660,7 @@ impl Default for FakeShielded {
             held: Mutex::default(),
             holds: Mutex::default(),
             all_notes: Mutex::default(),
+            legs: CoreLegs::default(),
             notes_unreadable: AtomicBool::new(false),
             notes_reads: AtomicU32::new(0),
             after_failure: Mutex::default(),
@@ -1292,6 +1296,10 @@ impl ShieldedLib for FakeShielded {
             });
         }
         Ok(self.holds.lock().unwrap().clone())
+    }
+
+    async fn core_legs(&self) -> CoreLegs {
+        self.legs.clone()
     }
 
     async fn all_notes(&self) -> Result<Vec<ShieldedNote>, PlatformError> {
@@ -7008,3 +7016,94 @@ mod core_max_lib_tests;
 
 #[path = "shielded_store_drain_tests.rs"]
 mod store_drain_tests;
+
+/// Issue 283: after a restore or a restart the scan's undated spend of a
+/// round trip's notes shows as the shield and the withdrawal the Core legs
+/// paid, dated by them, each naming its Core transaction. The amounts are
+/// the testnet round trip's, to the credit, at Platform's fees now.
+#[test]
+fn history_rebuilds_a_rescanned_round_trip_from_its_core_legs() {
+    let fx = Fixture::new(0);
+    let (lock, added, withdrawn, unlocked) = (
+        20_000_000_000,
+        19_835_860_000,
+        19_609_380_000,
+        19_609_190_000,
+    );
+    let mut shielded = ShieldedNote {
+        is_spent: true,
+        note_data: vec![0; 115],
+        ..note(1, added)
+    };
+    shielded.note_data[51..83].copy_from_slice(&[7; 32]);
+    let mut change = ShieldedNote {
+        note_data: vec![0; 115],
+        ..note(2, 0)
+    };
+    change.note_data[51..83].copy_from_slice(&shielded.nullifier);
+    let to = core_address(5).script_pubkey().to_bytes();
+    let (lock_tx, unlock_tx) = (
+        Txid::from_byte_array([1; 32]),
+        Txid::from_byte_array([2; 32]),
+    );
+    let legs = CoreLegs {
+        shields: vec![CoreLeg {
+            txid: lock_tx,
+            credits: lock,
+            at: 1_796_361_900,
+            script: Vec::new(),
+        }],
+        unlocks: vec![CoreLeg {
+            txid: unlock_tx,
+            credits: unlocked,
+            at: 1_796_362_020,
+            script: to,
+        }],
+    };
+    let scan = ShieldedActivityEntry {
+        note_cmxs: vec![shielded.cmx, change.cmx],
+        spent_nullifiers: vec![shielded.nullifier],
+        min_note_position: Some(1),
+        ..entry(Kind::ShieldedSpend, 0, Status::Confirmed)
+    };
+    let history = |legs: CoreLegs| {
+        let lib = Arc::new(FakeShielded {
+            activity: vec![scan.clone()],
+            all_notes: Mutex::new(Some(vec![shielded.clone(), change.clone()])),
+            legs,
+            ..FakeShielded::default()
+        });
+        run(&fx, &lib, |_, lib| async move {
+            pool::history(&*lib, 0, 500).await.unwrap()
+        })
+    };
+    let shown = history(legs);
+    let rows: Vec<_> = (shown.iter())
+        .map(|a| (a.kind, a.credits, a.created_at, a.core_txid.clone()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (
+                ShieldedActivityKind::Withdrawal,
+                withdrawn,
+                Some(1_796_362_020),
+                Some(unlock_tx.to_string())
+            ),
+            (
+                ShieldedActivityKind::ShieldFromCore,
+                added,
+                Some(1_796_361_900),
+                Some(lock_tx.to_string())
+            ),
+        ]
+    );
+    assert_eq!(shown[0].counterparty, Some(core_address(5).to_string()));
+    assert_eq!(shown[0].fee_credits, Some(added - withdrawn));
+    // With no leg the scan's row shows as before.
+    let before = history(CoreLegs::default());
+    assert_eq!(
+        (before.len(), before[0].kind, before[0].core_txid.as_deref()),
+        (1, ShieldedActivityKind::Spend, None)
+    );
+}

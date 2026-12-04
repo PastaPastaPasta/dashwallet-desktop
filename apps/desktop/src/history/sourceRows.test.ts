@@ -15,8 +15,9 @@ import type { ShieldedActivity } from "../api/generated/ShieldedActivity";
 import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
 import { BackendContext, keys } from "../api/queries";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
-import { activityRowTitle, decorateActivityRow, dedupeCoreWithdrawals, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle } from "./sourceRows";
+import { activityRowTitle, decorateActivityRow, dedupeCoreWithdrawals, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
+import { TxTitle, txTitle } from "../format/tx";
 
 const act = (id: string, over: Partial<PlatformActivity> = {}): PlatformActivity => ({
   id,
@@ -513,5 +514,36 @@ describe("findSourceRecord", () => {
     expect(findSourceRecord("shielded:received:pa-1", platform, shielded)).toBeNull();
     expect(findSourceRecord("shielded:received:sh-9", platform, shielded)).toBeNull();
     expect(findSourceRecord("platform:incoming:pa-1", undefined, shielded)).toBeNull();
+  });
+});
+
+describe("a rescanned Shielded round trip (issue 283)", () => {
+  const lock: TxRow = { ...core("lock1", 900, -20_000_263), txType: "assetLock", category: "sent" };
+  const unlock: TxRow = { ...core("unlock1", 1200, 19_609_190), txType: "platformTransfer", category: "received", address: "yUnshield" };
+  const history = [
+    shield("w1", { kind: "withdrawal", direction: "out", credits: "19609190000", feeCredits: "226670000", counterparty: "yUnshield", createdAt: 1200, coreTxid: "unlock1" }),
+    shield("s1", { kind: "shieldFromCore", credits: "19835860000", createdAt: 900, coreTxid: "lock1" }),
+  ];
+
+  it("reads the Core legs as the device that made them did", () => {
+    const [shown, unlocked, other] = withShieldedLegs([lock, unlock, core("pay1", 100)], history);
+    expect(shown.purpose).toEqual({ kind: "shield" });
+    expect(txTitle(shown)).toBe(TxTitle.shield);
+    expect(decorateActivityRow(shown, new Map())).toEqual({ tag: "Shielded" });
+    expect(txTitle(unlocked)).toBe(SourceRowText.unshield);
+    expect(decorateActivityRow(unlocked, new Map())).toEqual({ tag: "Shielded" });
+    expect(other).toEqual(core("pay1", 100));
+  });
+
+  it("keeps what the wallet already says of a row", () => {
+    const labeled = { ...unlock, label: "Rent" };
+    const named: TxRow = { ...lock, purpose: { kind: "usernameRegistration", username: "alice" } };
+    expect(withShieldedLegs([labeled, named], history)).toEqual([labeled, named]);
+  });
+
+  it("leaves Core rows as they are without a rescanned leg", () => {
+    const rows = [lock, unlock];
+    expect(withShieldedLegs(rows, undefined)).toBe(rows);
+    expect(withShieldedLegs(rows, history.map(({ coreTxid: _, ...a }) => a))).toBe(rows);
   });
 });

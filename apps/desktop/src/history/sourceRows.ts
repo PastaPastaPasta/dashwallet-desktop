@@ -51,6 +51,8 @@ export const SourceRowText = {
   shieldedReceived: "Received in Shielded",
   shieldedSent: "Sent from Shielded",
   shieldedPaid: "Paid from Shielded",
+  /** The Core side of a withdrawal from Shielded, as the engine labels its address. */
+  unshield: "Unshield",
   /** A payment to a DashPay contact from the Platform balance (C-funding P10). */
   contactPayment: "Paid from Platform",
   /** The cancel of a held move to the Dash wallet: a send to the wallet's own Platform address. */
@@ -316,6 +318,25 @@ const decorateSource = (row: ActivityRow): RowDecor => {
   };
 };
 
+/** Core `rows` with what a rescanned Shielded history says of them (issue 283): the asset lock
+ * of a shield reads as the shield, the asset unlock of a withdrawal as the unshield, as on the
+ * device that made them, whose records a restore or a restart does not carry. */
+export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActivity[] | null | undefined): TxRow[] {
+  const shields = new Set<string>();
+  const unlocks = new Set<string>();
+  for (const a of shielded ?? []) {
+    if (!a.coreTxid) continue;
+    if (a.kind === "shieldFromCore") shields.add(a.coreTxid);
+    else if (a.kind === "withdrawal") unlocks.add(a.coreTxid);
+  }
+  if (shields.size === 0 && unlocks.size === 0) return rows;
+  return rows.map((r) => {
+    if (r.txType === "assetLock" && !r.purpose && shields.has(r.txid)) return { ...r, purpose: { kind: "shield" } };
+    if (r.txType === "platformTransfer" && r.amount > 0 && !r.label && unlocks.has(r.txid)) return { ...r, label: SourceRowText.unshield };
+    return r;
+  });
+}
+
 export function pendingShieldDispatches(status: ShieldedStatus | null | undefined, isError: boolean): Map<string, PendingDispatch> {
   if (isError || !status) return new Map();
   return new Map(status.pendingShields.map((lock) => [lock.txid, lock.pendingDispatch ?? "queued"]));
@@ -333,7 +354,7 @@ export function decorateActivityRow(
   if (row.txType === "assetLock" && row.purpose?.kind === "shield") {
     return { tag: SOURCE_TAG.shielded };
   }
-  if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && row.label === "Unshield") {
+  if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && row.label === SourceRowText.unshield) {
     return { tag: SOURCE_TAG.shielded };
   }
   if (!rowSource(row) && dexOrders && dexOrders.size > 0) {

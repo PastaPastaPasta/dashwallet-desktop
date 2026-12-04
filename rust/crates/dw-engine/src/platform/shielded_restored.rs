@@ -1,0 +1,393 @@
+//! Shielded rows a restore or a restart rebuilds (issue 283).
+//!
+//! The library keeps the pool's activity in memory, so after a restore or a
+//! restart every row comes from its scan. The scan dates nothing and groups
+//! notes by the batch that found them, so one Core -> Shielded -> Core round
+//! trip can read as an undated spend of any amount, and nothing says which
+//! Core transactions were its legs.
+//!
+//! The wallet's Core legs pin those notes down, each to the credit:
+//! - a note one of the wallet's shield locks paid in, less exactly
+//!   Platform's pool fee, is that shield, dated by its lock;
+//! - spends whose value less their change one of the wallet's asset unlocks
+//!   received, less exactly Platform's withdrawal fee and the payout's Core
+//!   fee, are that withdrawal, dated by its unlock.
+//!
+//! The scan's rows keep only what neither explains. Display only: nothing
+//! here is stored, and the rows a device recorded itself stay as they are.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use dashcore::Txid;
+use platform_wallet::wallet::shielded::{
+    ShieldedActivityEntry, ShieldedActivityKind as Kind, ShieldedActivityStatus as Status,
+    ShieldedDirection as Direction, ShieldedNote, compute_activity_id, sort_activity_for_display,
+};
+
+/// The most spends one withdrawal is matched across, and the most spends
+/// left unmatched for which more than one is tried.
+const MAX_SPENDS: usize = 3;
+const MAX_SPENDS_SEARCHED: usize = 20;
+
+/// One Core transaction of the wallet that moved value to or from the pool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CoreLeg {
+    pub(crate) txid: Txid,
+    /// A shield lock's credit output, or an unlock output's value, in
+    /// credits.
+    pub(crate) credits: u64,
+    /// The transaction's display time (UNIX seconds), as Core history shows it.
+    pub(crate) at: u64,
+    /// An unlock output's script; empty for a lock.
+    pub(crate) script: Vec<u8>,
+}
+
+/// The wallet's shield locks and asset-unlock outputs.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CoreLegs {
+    pub(crate) shields: Vec<CoreLeg>,
+    pub(crate) unlocks: Vec<CoreLeg>,
+}
+
+/// Platform's fees, in credits.
+pub(crate) trait Fees {
+    /// What a shield from Core takes from its lock.
+    fn shield(&self) -> u64;
+    /// What a withdrawal of `out` credits from `spends` notes takes as
+    /// Platform's fee, and what its unlock pays on Core.
+    fn withdrawal(&self, out: u64, spends: usize) -> Option<(u64, u64)>;
+}
+
+/// The rows to show, sorted for display, and the Core transaction of each
+/// row this module matched to a leg, by row id.
+#[derive(Debug, Default)]
+pub(crate) struct Restored {
+    pub(crate) rows: Vec<ShieldedActivityEntry>,
+    pub(crate) legs: HashMap<[u8; 32], Txid>,
+}
+
+impl Restored {
+    pub(crate) fn as_they_are(rows: Vec<ShieldedActivityEntry>) -> Self {
+        Self {
+            rows,
+            legs: HashMap::new(),
+        }
+    }
+}
+
+/// A row the scan derived: the library records every row of its own with
+/// the time it made it.
+pub(crate) fn scanned(e: &ShieldedActivityEntry) -> bool {
+    e.created_at_ms == 0
+}
+
+/// A row this module leaves as it is, whose notes are its own: one the
+/// device recorded, or a scan's row other than a receipt or a spend (a send
+/// to another address).
+fn kept(e: &ShieldedActivityEntry) -> bool {
+    !scanned(e) || !matches!(e.kind, Kind::Received | Kind::ShieldedSpend)
+}
+
+/// The nullifier a note's `rho` names: the note an action spent beside
+/// this output (`orchard::Note` bytes: recipient 43, value 8, rho 32).
+fn rho(note: &ShieldedNote) -> Option<[u8; 32]> {
+    note.note_data.get(51..83)?.try_into().ok()
+}
+
+/// One spend of a note no recorded row holds, with the notes the scan links
+/// to it as change.
+struct Spend<'a> {
+    note: &'a ShieldedNote,
+    change: Vec<&'a ShieldedNote>,
+}
+
+impl Spend<'_> {
+    /// What left the pool: the note less its change.
+    fn out(&self) -> u64 {
+        let change: u64 = self.change.iter().map(|c| c.value).sum();
+        self.note.value.saturating_sub(change)
+    }
+}
+
+/// `entries` (the library's rows, sorted for display) with the scan's rows
+/// reconciled against the wallet's `notes` and Core `legs` at `fees`.
+pub(crate) fn restore(
+    entries: Vec<ShieldedActivityEntry>,
+    notes: &[ShieldedNote],
+    legs: &CoreLegs,
+    fees: &impl Fees,
+) -> Restored {
+    if !entries.iter().any(scanned) {
+        return Restored::as_they_are(entries);
+    }
+    let recorded = entries.iter().filter(|e| kept(e));
+    let held_cmxs: HashSet<[u8; 32]> = recorded
+        .clone()
+        .flat_map(|e| e.note_cmxs.iter().copied())
+        .collect();
+    let held_nullifiers: HashSet<[u8; 32]> = recorded
+        .clone()
+        .flat_map(|e| e.spent_nullifiers.iter().copied())
+        .collect();
+    let by_nullifier: HashMap<[u8; 32], &ShieldedNote> =
+        notes.iter().map(|n| (n.nullifier, n)).collect();
+    let parent =
+        |n: &ShieldedNote| rho(n).filter(|r| by_nullifier.get(r).is_some_and(|p| p.cmx != n.cmx));
+    let free: Vec<&ShieldedNote> = (notes.iter())
+        .filter(|n| !held_cmxs.contains(&n.cmx))
+        .collect();
+
+    let mut explained_cmxs: HashSet<[u8; 32]> = HashSet::new();
+    let mut explained_nullifiers: HashSet<[u8; 32]> = HashSet::new();
+    let mut made: Vec<(ShieldedActivityEntry, Txid)> = Vec::new();
+
+    // Shields: each lock takes a note it paid in. A shield the device
+    // recorded keeps its lock before a note of the scan's of the same value.
+    let incoming: Vec<&ShieldedNote> = (free.iter().copied())
+        .filter(|n| parent(n).is_none() && n.value > 0)
+        .collect();
+    let recorded_shields: Vec<u64> = (entries.iter())
+        .filter(|e| !scanned(e) && e.kind == Kind::ShieldFromAssetLock)
+        .map(|e| e.amount)
+        .collect();
+    let mut pairs: Vec<(bool, usize, usize)> = Vec::new();
+    for (l, leg) in legs.shields.iter().enumerate() {
+        let values = (incoming.iter().map(|n| n.value)).chain(recorded_shields.iter().copied());
+        for (c, value) in values.enumerate() {
+            if leg.credits.checked_sub(value) == Some(fees.shield()) {
+                pairs.push((c < incoming.len(), l, c));
+            }
+        }
+    }
+    pairs.sort_unstable();
+    let (mut locks_taken, mut notes_taken) = (HashSet::new(), HashSet::new());
+    for (_, l, c) in pairs {
+        if locks_taken.contains(&l) || notes_taken.contains(&c) {
+            continue;
+        }
+        locks_taken.insert(l);
+        notes_taken.insert(c);
+        let Some(note) = incoming.get(c) else {
+            continue;
+        };
+        let leg = &legs.shields[l];
+        explained_cmxs.insert(note.cmx);
+        made.push((shield_row(note, leg), leg.txid));
+    }
+
+    // Withdrawals: an unlock a recorded withdrawal paid is that one's. Each
+    // other unlock output takes the spends that paid it, fewest first.
+    let mut unlocks_taken: HashSet<usize> = (legs.unlocks.iter().enumerate())
+        .filter(|(_, leg)| {
+            entries.iter().any(|e| {
+                !scanned(e)
+                    && e.kind == Kind::Withdrawal
+                    && e.counterparty.as_deref() == Some(leg.script.as_slice())
+            })
+        })
+        .map(|(u, _)| u)
+        .collect();
+    let spends: Vec<Spend<'_>> = (notes.iter())
+        .filter(|n| n.is_spent && !held_nullifiers.contains(&n.nullifier))
+        .map(|note| Spend {
+            note,
+            change: (free.iter().copied())
+                .filter(|c| parent(c) == Some(note.nullifier))
+                .collect(),
+        })
+        .collect();
+    let mut spent_taken: HashSet<usize> = HashSet::new();
+    for size in 1..=MAX_SPENDS {
+        let left: Vec<usize> = (0..spends.len())
+            .filter(|i| !spent_taken.contains(i))
+            .collect();
+        if left.len() < size || (size > 1 && left.len() > MAX_SPENDS_SEARCHED) {
+            break;
+        }
+        for picks in subsets(left.len(), size) {
+            let set: Vec<usize> = picks.iter().map(|&p| left[p]).collect();
+            if set.iter().any(|i| spent_taken.contains(i)) {
+                continue;
+            }
+            let out: u64 = set.iter().map(|&i| spends[i].out()).sum();
+            let Some((fee, unlocked)) = fees.withdrawal(out, size) else {
+                continue;
+            };
+            let Some(u) = (0..legs.unlocks.len())
+                .find(|u| !unlocks_taken.contains(u) && legs.unlocks[*u].credits == unlocked)
+            else {
+                continue;
+            };
+            unlocks_taken.insert(u);
+            spent_taken.extend(set.iter().copied());
+            let taken: Vec<&Spend<'_>> = set.iter().map(|&i| &spends[i]).collect();
+            for s in &taken {
+                explained_nullifiers.insert(s.note.nullifier);
+                explained_cmxs.extend(s.change.iter().map(|c| c.cmx));
+            }
+            let leg = &legs.unlocks[u];
+            made.push((withdrawal_row(&taken, leg, out, fee), leg.txid));
+        }
+    }
+
+    if made.is_empty() {
+        return Restored::as_they_are(entries);
+    }
+    // Zero-value notes are padding: never a receipt of their own.
+    explained_cmxs.extend(notes.iter().filter(|n| n.value == 0).map(|n| n.cmx));
+    let by_cmx: HashMap<[u8; 32], &ShieldedNote> = notes.iter().map(|n| (n.cmx, n)).collect();
+    let mut rows: Vec<ShieldedActivityEntry> = (entries.into_iter())
+        .filter_map(|e| {
+            residual(
+                e,
+                &by_cmx,
+                &by_nullifier,
+                &explained_cmxs,
+                &explained_nullifiers,
+            )
+        })
+        .collect();
+    let mut matched = HashMap::new();
+    for (row, txid) in made {
+        matched.insert(row.id, txid);
+        rows.push(row);
+    }
+    sort_activity_for_display(&mut rows);
+    Restored {
+        rows,
+        legs: matched,
+    }
+}
+
+/// Every `size`-element subset of `0..n`, in lexicographic order.
+fn subsets(n: usize, size: usize) -> Vec<Vec<usize>> {
+    fn go(start: usize, n: usize, size: usize, cur: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+        if cur.len() == size {
+            out.push(cur.clone());
+            return;
+        }
+        for i in start..n {
+            cur.push(i);
+            go(i + 1, n, size, cur, out);
+            cur.pop();
+        }
+    }
+    let mut out = Vec::new();
+    go(0, n, size, &mut Vec::with_capacity(size), &mut out);
+    out
+}
+
+/// The row of a shield from Core, as the device that made it records one:
+/// its id is the note's (the shield's only output), its time the lock's.
+fn shield_row(note: &ShieldedNote, leg: &CoreLeg) -> ShieldedActivityEntry {
+    ShieldedActivityEntry {
+        id: compute_activity_id(&[note.cmx]),
+        kind: Kind::ShieldFromAssetLock,
+        direction: Direction::In,
+        amount: note.value,
+        fee: None,
+        counterparty: None,
+        memo: None,
+        block_height: None,
+        status: Status::Confirmed,
+        created_at_ms: leg.at.saturating_mul(1000),
+        min_note_position: Some(note.position),
+        note_cmxs: vec![note.cmx],
+        spent_nullifiers: Vec::new(),
+    }
+}
+
+/// The row of a withdrawal of `out` credits to the wallet's Core address,
+/// as the device that made it records one: the amount withdrawn, Platform's
+/// fee, and, when it had change, the change outputs' id.
+fn withdrawal_row(
+    spends: &[&Spend<'_>],
+    leg: &CoreLeg,
+    out: u64,
+    fee: u64,
+) -> ShieldedActivityEntry {
+    let change: Vec<[u8; 32]> = spends
+        .iter()
+        .flat_map(|s| s.change.iter().map(|c| c.cmx))
+        .collect();
+    let nullifiers: Vec<[u8; 32]> = spends.iter().map(|s| s.note.nullifier).collect();
+    ShieldedActivityEntry {
+        id: compute_activity_id(if change.is_empty() {
+            &nullifiers
+        } else {
+            &change
+        }),
+        kind: Kind::Withdrawal,
+        direction: Direction::Out,
+        amount: out.saturating_sub(fee),
+        fee: Some(fee),
+        counterparty: Some(leg.script.clone()),
+        memo: None,
+        block_height: None,
+        status: Status::Confirmed,
+        created_at_ms: leg.at.saturating_mul(1000),
+        min_note_position: spends
+            .iter()
+            .flat_map(|s| &s.change)
+            .map(|c| c.position)
+            .min(),
+        note_cmxs: change,
+        spent_nullifiers: nullifiers,
+    }
+}
+
+/// What is left of a scan's receipt or spend row once the Core legs explain
+/// some of its notes: the row as it was when they explain none, no row when
+/// they explain all of it, a receipt when only received notes are left.
+fn residual(
+    mut e: ShieldedActivityEntry,
+    by_cmx: &HashMap<[u8; 32], &ShieldedNote>,
+    by_nullifier: &HashMap<[u8; 32], &ShieldedNote>,
+    explained_cmxs: &HashSet<[u8; 32]>,
+    explained_nullifiers: &HashSet<[u8; 32]>,
+) -> Option<ShieldedActivityEntry> {
+    if kept(&e) {
+        return Some(e);
+    }
+    let own: BTreeSet<[u8; 32]> = (e.note_cmxs.iter().copied())
+        .filter(|c| by_cmx.contains_key(c))
+        .collect();
+    let touched = own.iter().any(|c| explained_cmxs.contains(c))
+        || e.spent_nullifiers
+            .iter()
+            .any(|n| explained_nullifiers.contains(n));
+    if !touched {
+        return Some(e);
+    }
+    let kept: Vec<[u8; 32]> = (own.into_iter())
+        .filter(|c| !explained_cmxs.contains(c))
+        .collect();
+    let spent: Vec<[u8; 32]> = (e.spent_nullifiers.iter().copied())
+        .filter(|n| !explained_nullifiers.contains(n))
+        .collect();
+    if kept.is_empty() && spent.is_empty() {
+        return None;
+    }
+    let value = |c: &[u8; 32]| by_cmx.get(c).map_or(0, |n| n.value);
+    let received: u64 = kept.iter().map(value).sum();
+    if spent.is_empty() {
+        e.kind = Kind::Received;
+        e.direction = Direction::In;
+        e.amount = received;
+    } else {
+        let paid: u64 = (spent.iter())
+            .map(|n| by_nullifier.get(n).map_or(0, |n| n.value))
+            .sum();
+        e.kind = Kind::ShieldedSpend;
+        e.direction = Direction::Out;
+        e.amount = paid.saturating_sub(received);
+    }
+    e.min_note_position = kept
+        .iter()
+        .filter_map(|c| by_cmx.get(c))
+        .map(|n| n.position)
+        .min();
+    e.note_cmxs = kept;
+    e.spent_nullifiers = spent;
+    Some(e)
+}

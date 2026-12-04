@@ -116,6 +116,9 @@ mod shielded_import_tests;
 pub(crate) mod shielded_payout;
 pub(crate) mod shielded_pool;
 pub(crate) mod shielded_release;
+pub(crate) mod shielded_restored;
+#[cfg(test)]
+mod shielded_restored_tests;
 #[cfg(test)]
 pub(crate) mod shielded_tests;
 pub mod signers;
