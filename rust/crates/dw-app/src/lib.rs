@@ -1042,10 +1042,15 @@ mod tests {
         let package_metainfo = include_str!("../linux/deb/org.dash.wallet.desktop.metainfo.xml");
         assert_eq!(
             package_metainfo,
-            metainfo.replace(
-                "<launchable type=\"desktop-id\">org.dash.wallet.desktop.desktop</launchable>",
-                "<launchable type=\"desktop-id\">dashpay-desktop.desktop</launchable>",
-            )
+            metainfo
+                .replace(
+                    "<launchable type=\"desktop-id\">org.dash.wallet.desktop.desktop</launchable>",
+                    "<launchable type=\"desktop-id\">dashpay-desktop.desktop</launchable>",
+                )
+                .replace(
+                    "  <!-- ci/github/flatpak-bundle.sh adds the release it builds (ci/github/flatpak-metainfo.sh). -->\n",
+                    "",
+                )
         );
         assert_ne!(package_metainfo, metainfo);
         for package in [deb, rpm] {
