@@ -95,6 +95,7 @@ for (const theme of THEMES)
     await page.getByTestId("onboarding-phrase-continue").click();
     await verify(page, CREATED_12);
     await expect(page.getByTestId("onboarding-done")).toBeVisible();
+    await expect(page.getByTestId("onboarding-done")).toContainText("You need both to restore this wallet.");
     expect(await calls(page)).toEqual(expect.arrayContaining(["create_vault", "import_wallet"]));
     expect(errors).toEqual([]);
   });
@@ -104,6 +105,8 @@ test("create: passphrase first, the phrase, verify with a wrong word, then the w
   await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
   // First run: nothing to cancel.
   await expect(page.getByTestId("onboarding-cancel")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
   // The window is content-protected for the whole flow, before any phrase shows (D15, IOS-006).
   await expect.poll(() => secretShown(page)).toBe(true);
   await page.getByTestId("onboarding-create").click();
@@ -199,13 +202,18 @@ test("restore: live checks, suggestions, Dash Core only, options, passphrase las
   await expect(page.getByTestId("restore-continue")).toBeDisabled();
 
   await input.fill(CORE_ONLY_PHRASE);
-  await expect(page.getByTestId("restore-valid")).toContainText("Dash Core's legacy checksum");
+  await expect(page.getByTestId("restore-core-only")).toContainText("A word is probably wrong");
+  await expect(page.getByTestId("restore-continue")).toBeDisabled();
+  await page.getByTestId("restore-core-confirm").check();
+  await expect(page.getByTestId("restore-continue")).toBeEnabled();
   await input.fill(`  ${SECOND_PHRASE.toUpperCase()}  `);
   await expect(page.getByTestId("restore-valid")).toHaveText("The recovery phrase is valid.");
   await expect.poll(() => secretShown(page)).toBe(true);
   await page.getByTestId("restore-continue").click();
 
   await expect(page.getByTestId("onboarding-restoreOptions")).toBeVisible();
+  // #1652: the corrected phrase no longer carries the forced Dash Core compatibility.
+  await expect(page.getByTestId("restore-core-compat")).not.toBeChecked();
   await expect(page.getByTestId("restore-scan-start")).toHaveText("The scan starts at the first block.");
   await emptyPools(page);
   const bip39 = page.getByTestId("restore-bip39");
@@ -272,7 +280,7 @@ test("restore into a vault that has no wallet yet: no passphrase step", async ({
   await expect(page.getByTestId("history-empty-bip39")).toHaveCount(0);
 });
 
-test("Add Wallet: the menu and Settings open it over the shell, Cancel closes it, the lock drops it", async ({ page }) => {
+test("Add Wallet: the menu and Settings open it over the shell, Cancel and Escape close it, the lock drops it", async ({ page }) => {
   await open(page, "funded");
   await command(page, { kind: "addWallet" });
   await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
@@ -282,6 +290,10 @@ test("Add Wallet: the menu and Settings open it over the shell, Cancel closes it
 
   await command(page, { kind: "navigate", route: "settings" });
   await page.getByTestId("settings-tabs-wallets").click();
+  await page.getByTestId("settings-add-wallet").click();
+  await expect(page.getByTestId("onboarding-welcome").locator("h1")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("onboarding")).toHaveCount(0);
   await page.getByTestId("settings-add-wallet").click();
   await page.getByTestId("onboarding-restore").click();
   await page.getByTestId("restore-input").fill(SECOND_PHRASE);
@@ -578,7 +590,9 @@ const AXE_SURFACES: Record<string, (page: Page, theme: Theme) => Promise<void>> 
     await page.getByTestId("restore-problem").waitFor();
     await axe(page);
     await page.getByTestId("restore-input").fill(CORE_ONLY_PHRASE);
-    await page.getByTestId("restore-valid").waitFor();
+    await page.getByTestId("restore-core-only").waitFor();
+    await axe(page);
+    await page.getByTestId("restore-core-confirm").check();
     await page.getByTestId("restore-continue").click();
     await page.getByTestId("restore-scan-date").check();
     await axe(page);

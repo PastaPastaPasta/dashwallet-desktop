@@ -71,7 +71,17 @@ export function Onboarding({
   }, [step, ready, model.file?.step]);
 
   return (
-    <div className="onboarding" data-testid="onboarding" inert={inert}>
+    <div
+      className="onboarding"
+      data-testid="onboarding"
+      inert={inert}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || step !== "welcome" || !onCancel) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onCancel();
+      }}
+    >
       <div className="onboarding-panel">
         <header className="onboarding-header">
           <span className="onboarding-header-side">
@@ -163,12 +173,13 @@ function Step({
               setRestoreText(text);
               void model.updateRestoreText(text);
             }}
+            coreConfirm={{ checked: model.coreConfirmed, onChange: (on) => model.setCoreConfirmed(on) }}
           />
           <DashButton
             variant="filledBlue"
             size="large"
             fill
-            disabled={!model.entry.valid}
+            disabled={!model.canContinueRestore}
             data-testid="restore-continue"
             onClick={() => model.continueRestore()}
           >
@@ -231,7 +242,7 @@ function Done({ model, network, onDone }: { model: OnboardingModel; network: Net
         {model.flow === "file" && model.restoredCount > 1
           ? t("onboarding.ready.restoredMany", { count: model.restoredCount })
           : model.flow === "create"
-            ? t("onboarding.ready.created")
+            ? t(model.withBip39Passphrase ? "onboarding.ready.createdWithBip39" : "onboarding.ready.created")
             : t("onboarding.ready.restored")}
       </p>
       {model.restoredSkipped && (
@@ -701,6 +712,8 @@ function RestoreOptions({ model }: { model: OnboardingModel }) {
   const id = useId();
   const scan = model.scanStart;
   const { birthHeight, coreCompat } = model.options;
+  const [dateTouched, setDateTouched] = useState(false);
+  const datePending = scan === "date" && model.scanDate === "" && !dateTouched;
   return (
     <>
       <Title>{t("onboarding.options.title")}</Title>
@@ -741,7 +754,11 @@ function RestoreOptions({ model }: { model: OnboardingModel }) {
             aria-label={t("onboarding.options.dateLabel")}
             data-testid="restore-date"
             value={model.scanDate}
-            onChange={(e) => model.setScanDate(e.target.value)}
+            onChange={(e) => {
+              setDateTouched(true);
+              model.setScanDate(e.target.value);
+            }}
+            onBlur={() => setDateTouched(true)}
           />
         )}
         <label className="check-row">
@@ -760,7 +777,11 @@ function RestoreOptions({ model }: { model: OnboardingModel }) {
             onChange={(e) => model.setScanHeight(e.target.value)}
           />
         )}
-        {model.birthDateError ? (
+        {datePending ? (
+          <p className="form-hint" data-testid="restore-date-hint">
+            {t("onboarding.options.datePick")}
+          </p>
+        ) : model.birthDateError ? (
           <p className="form-problem" role="alert">
             {model.birthDateError}
           </p>
