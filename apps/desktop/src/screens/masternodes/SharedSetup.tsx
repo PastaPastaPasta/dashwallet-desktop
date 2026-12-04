@@ -73,7 +73,7 @@ export function SharedSetup({
   const balance = useBalance(wallet.walletId);
   const id = useId();
   const [step, setStep] = useState<Step>("shares");
-  const clickContinue = useOneStepPerClick(step);
+  const oneStepPerClick = useOneStepPerClick(step);
   const [rows, setRows] = useState<Row[]>([
     { label: walletDisplayName(wallet), amount: "500" },
     { label: "", amount: "500" },
@@ -377,15 +377,15 @@ export function SharedSetup({
           <span className="mg-sheet-footer-note">{t(`${P}.stepOf`, { step: String(index + 1), total: String(STEPS.length) })}</span>
           <span className="mg-actions">
             {step === "invite" ? null : index > 0 ? (
-              <DashButton variant="tintedGray" size="medium" data-testid="sh-setup-back" disabled={busy} onClick={() => setStep(STEPS[index - 1])}>
+              <DashButton variant="tintedGray" size="medium" data-testid="sh-setup-back" disabled={busy} onClick={(e) => oneStepPerClick(e) || setStep(STEPS[index - 1])}>
                 {t(`${P}.back`)}
               </DashButton>
             ) : (
-              <DashButton variant="tintedGray" size="medium" data-testid="sh-setup-cancel" onClick={onBack ?? onClose}>
+              <DashButton variant="tintedGray" size="medium" data-testid="sh-setup-cancel" onClick={(e) => oneStepPerClick(e) || (onBack ?? onClose)()}>
                 {t(`${P}.cancel`)}
               </DashButton>
             )}
-            <DashButton type="submit" variant="filledBlue" size="medium" data-testid="sh-setup-continue" disabled={busy} onClick={clickContinue}>
+            <DashButton type="submit" variant="filledBlue" size="medium" data-testid="sh-setup-continue" disabled={busy} onClick={oneStepPerClick}>
               {step === "coins" ? t(`${P}.create`) : step === "invite" ? t(`${P}.done`) : t(`${P}.next`)}
             </DashButton>
           </span>
