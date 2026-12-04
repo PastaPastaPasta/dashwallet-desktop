@@ -25,6 +25,14 @@ cp "$deb" "$dir/dashpay-desktop.deb"
 "$here/flatpak-metainfo.sh" "$here/../../rust/crates/dw-app/linux/$app_id.metainfo.xml" "$version" \
   "$(git -C "$here" log -1 --format=%cs)" > "$dir/$app_id.metainfo.xml"
 
+# Flathub's shared modules (the tray's libayatana-appindicator) at a pinned commit, next to the manifest.
+shared_modules=34add58f536223b780a3c9f077980cdaa51fc81f
+rm -rf "$dir/shared-modules"
+git init -q "$dir/shared-modules"
+fetch() { git -C "$dir/shared-modules" fetch -q --depth 1 https://github.com/flathub/shared-modules.git "$shared_modules"; }
+fetch || { echo "flatpak-bundle: shared-modules fetch failed; retrying once" >&2; sleep 10; fetch; }
+git -C "$dir/shared-modules" -c advice.detachedHead=false checkout -q FETCH_HEAD
+
 build() {
   flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
   flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \
