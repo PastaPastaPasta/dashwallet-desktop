@@ -5,14 +5,15 @@ import { useBackend } from "../../api/queries";
 import { navigate } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
-import { NETWORK_DEBOUNCE_MS, networkPrefix, relationTitle, SEARCH_DEBOUNCE_MS } from "../../contacts/model";
+import { initials, NETWORK_DEBOUNCE_MS, networkPrefix, relationTitle, SEARCH_DEBOUNCE_MS } from "../../contacts/model";
 import { useNetworkSearch, useScreenScanMode } from "../../contacts/queries";
+import { shortAddress } from "../../format/tx";
 import { useT } from "../../i18n";
 import { Avatar } from "../contacts/Avatar";
 import { noOwner, payeeOf, pickerHits, pickerListing, searchAnnouncement, type Payee } from "./contact";
 import { useFrequentContacts, usePayPicker } from "./contactQueries";
 import { SETTLE_MS } from "./form";
-import { bareSolanaAllowed, directRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, type AddressRecipient, type FoundHit } from "./recipient";
+import { bareSolanaAllowed, directRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, savedMatches, type AddressRecipient, type FoundHit } from "./recipient";
 import type { ExternalCryptoMatch } from "../../dex/address";
 import type { PayScanModel } from "./scan";
 import type { ContactsOwner } from "../../contacts/model";
@@ -41,12 +42,14 @@ type Props = {
   onContact: (contact: PickedPayee) => void;
   onFound: (hit: FoundHit, input?: string) => void;
   onAddressBook: () => void;
+  /** A saved address offered for a typed name that is its label, chosen as Address Book… does. */
+  onSaved: (address: string, label: string) => void;
   onClear: () => void;
 };
 
 export function RecipientField({
   walletId, network, owner, retryOwner, inputRef, text, address, external = null, contact, found, disabled,
-  addressError, shieldedHint, onText, onValidation, onAddress, onExternal, scanner, onContact, onFound, onAddressBook, onClear,
+  addressError, shieldedHint, onText, onValidation, onAddress, onExternal, scanner, onContact, onFound, onAddressBook, onSaved, onClear,
 }: Props) {
   const t = useT();
   const b = useBackend();
@@ -104,13 +107,15 @@ export function RecipientField({
   const local = usePayPicker(walletId, browsing || localQuery ? identity : null, browsing ? "" : localText);
   const frequent = useFrequentContacts(walletId, browsing ? identity : null);
   const remote = useNetworkSearch(walletId, identity ?? "", identity && lookup === prefix ? lookup : null);
+  const savedBook = useQuery({ queryKey: ["pay-saved-addresses", walletId], queryFn: () => b.addressBook(walletId, "send"), enabled: search !== "" && !disabled, staleTime: 0, retry: false });
+  const saved = search ? savedMatches(savedBook.data ?? [], search.replace(/^@/, "")) : [];
   const listing = browsing || localText === localQuery.replace(/^@/, "") ? pickerListing({ data: local.data, placeholder: local.isPlaceholderData, failed: local.isError }) : null;
   const remoteReady = prefix === null || (lookup === prefix && !remote.isFetching && !remote.isPending);
   const hits = remoteReady && !remote.isError && !browsing && search !== "" ? remote.data : undefined;
   const networkHits = listing ? pickerHits(hits, listing) : null;
   const options = listing ? recipientSuggestions(listing, hits) : [];
   const fallbackMatched = addressFallback && options.length > 0;
-  const open = !disabled && (browsing || (!selectedUser && !address && popup === "search" && identity !== null && (search !== "" || fallbackMatched)));
+  const open = !disabled && (browsing || (!selectedUser && !address && popup === "search" && ((identity !== null && (search !== "" || fallbackMatched)) || saved.length > 0)));
 
   const recent = open && browsing ? (frequent.data ?? []) : [];
   const optionRows = [
@@ -124,6 +129,14 @@ export function RecipientField({
       const payee = payeeOf({ contact: hit.identity, alias: null, displayName: hit.displayName, username: hit.username });
       return { key: hit.identity, payee, unverified: hit.unverified, reason: hit.relation === "stranger" ? null : relationTitle(hit.relation), group: "network", pick: () => onFound(hit) };
     }),
+    ...(browsing ? [] : saved).map((e) => ({
+      key: `saved-${e.address}`,
+      payee: { contact: "", letters: initials(e.label), name: e.label, sub: shortAddress(e.address) },
+      unverified: false,
+      reason: null,
+      group: "saved",
+      pick: () => onSaved(e.address, e.label),
+    })),
   ];
 
   useEffect(() => {
@@ -157,14 +170,14 @@ export function RecipientField({
     network: prefix !== null,
     networkState: !listing || !remoteReady ? "loading" : remote.isError ? "error" : "done",
     hits: networkHits?.count ?? 0,
-    none: namesFinished && prefix !== null ? "anyone" : null,
+    none: namesFinished && prefix !== null && saved.length === 0 ? "anyone" : null,
   });
   const contactLinkNeedsOwner = parsed.kind === "userLink" && identity === null;
   const invalid = fallbackMatched ? null
     : resolved?.kind === "invalid" ? resolved.error
     : check && check === checked && resolution.isError ? errorMessage(resolution.error)
     : contactLinkNeedsOwner ? t("pay.error.noIdentity")
-    : namesFinished ? t("pay.error.invalidAddress")
+    : namesFinished && saved.length === 0 && !savedBook.isPending ? t("pay.error.invalidAddress")
     : null;
   useEffect(() => onValidation(text, invalid), [text, invalid, onValidation]);
   const error = addressError ?? invalid;
@@ -208,6 +221,7 @@ export function RecipientField({
     contacts: t("pay.contact.groups.contacts"),
     requests: t("pay.contact.groups.requests"),
     network: t("pay.recipient.network"),
+    saved: t("pay.recipient.saved"),
   };
 
   return (
@@ -315,12 +329,12 @@ export function RecipientField({
                         id={`${id}-option-${row.key}`}
                         role="option"
                         aria-selected={activeRow?.key === row.key}
-                        data-testid={group === "recent" ? "pay-frequent-chip" : group === "network" ? "network-row" : "pay-picker-row"}
-                        data-contact={row.payee.contact}
+                        data-testid={group === "recent" ? "pay-frequent-chip" : group === "network" ? "network-row" : group === "saved" ? "pay-saved-row" : "pay-picker-row"}
+                        data-contact={row.payee.contact || undefined}
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => select(row)}
                       >
-                        <Avatar letters={row.payee.letters} identity={row.payee.contact} />
+                        <Avatar letters={row.payee.letters} identity={row.payee.contact || null} />
                         <span>
                           <span className={group === "recent" ? "pay-frequent-name" : "contact-row-name"}>{row.payee.name}</span>
                           {row.payee.sub && <span className="contact-row-username"> {row.payee.sub}</span>}
