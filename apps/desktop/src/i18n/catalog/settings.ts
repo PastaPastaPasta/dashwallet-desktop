@@ -202,6 +202,10 @@ export const settings = {
     removeBackupQuestion:
       "Remove the wallet {name} from this computer? Its keys, history and settings are deleted. Only a wallet backup or export made before removal can restore it. Make one before removing the wallet.",
     removeWatchOnlyQuestion: "Remove the watch-only wallet {name} from this computer? Its history and settings are deleted. Its extended public key adds it again.",
+    /** Above the Remove question of an open wallet whose balance (Home's total) is above zero. */
+    removeFunded: "{name} holds {amount}. Once it is removed, only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring these funds back.",
+    removeFundedBackup: "{name} holds {amount}. Once it is removed, only a wallet backup or export made beforehand can bring these funds back.",
+    removeFundedWatchOnly: "{name} watches {amount}. Removing it does not move these funds: their keys are not on this computer.",
     removed: "{name} was removed.",
     removeHeldTitle: "This wallet can't be removed yet",
     removeHeldInFlight: "A Shielded payment from this wallet may still be going through, so nothing was removed. Try again once it has confirmed.",

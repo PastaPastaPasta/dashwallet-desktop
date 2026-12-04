@@ -1698,6 +1698,7 @@ mod tests {
             counterparty: None,
             fiat_then: None,
             purpose: None,
+            spend_depth: 0,
         }
     }
 

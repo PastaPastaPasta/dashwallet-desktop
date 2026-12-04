@@ -191,7 +191,8 @@ the network once the cache holds them:
   for the update, 180 s for the download) so that a WebKitGTK security update published since the entry
   was saved reaches the AppImage, and installs the verified cached set only when that download fails. That fallback writes `apt: cache fallback used` to the run summary, so a release built from the cache can be found by searching for that line. The `flatpak` and `swiftcrossui` sets are not cached, to spare the repository's
   cache budget for rust-cache.
-- Still downloaded live: Rust toolchains (rustup), the Flatpak job's packages and Flathub runtime, the
+- Still downloaded live: Rust toolchains (rustup), the Flatpak job's packages and Flathub runtime, Flathub's
+  shared modules at a pinned commit and the sources they pin (the tray's AppIndicator libraries), the
   `swiftcrossui` set, Swift through swiftly or `compnerd/gha-setup-swift`, the Windows App Runtime
   installer, nightly's `dash_hash` and Docker base images, plus cargo's registry and git sources when
   rust-cache has none. On a miss, each cache above downloads as before.
@@ -566,7 +567,7 @@ On a tag `v*`, the 02:47 UTC schedule and a dispatch; a push to `main` no longer
 | macOS | `macos-latest` | `pnpm tauri build --target universal-apple-darwin --bundles dmg`: `macos-universal.dmg`, ad-hoc signed (`signingIdentity "-"` in `tauri.conf.json`), not notarized | 45 min (build 42) |
 | Windows | `windows-latest` | `pnpm tauri build --bundles nsis`: `windows-x64-setup.exe`, unsigned | 33 min (build 28) |
 | Linux | `ubuntu-24.04` | `pnpm tauri build --bundles appimage,deb`: `linux-x86_64.AppImage`, `linux-amd64.deb` | 16 min (build 13) |
-| Linux Flatpak | `ubuntu-24.04` | `flatpak-builder` from the linux job's `.deb` (`packaging/flatpak`, `ci/github/flatpak-bundle.sh`): `linux-x86_64.flatpak`; a `cmp` checks its binary is the `.deb`'s, then `flatpak run` takes the launch check | 12 min (apt 9, build 2) |
+| Linux Flatpak | `ubuntu-24.04` | `flatpak-builder` from the linux job's `.deb` (`packaging/flatpak`, `ci/github/flatpak-bundle.sh`, which gives the metainfo the version as its release): `linux-x86_64.flatpak`; a `cmp` checks its binary is the `.deb`'s, `flatpak info` its version, then `flatpak run` takes the launch check | 12 min (apt 9, build 2) |
 
 Each job then launches the built app for 30 s on an empty `--datadir` with `--network regtest --no-platform
 --dapi https://127.0.0.1:1 --window-size 960x640` (nothing syncs, nothing leaves the runner), fails if the
@@ -583,6 +584,10 @@ Flatpak limits (PK-01):
 
 - The sandbox has no access to the system secret store (no `--talk-name=org.freedesktop.secrets`), so a wallet in
   the Flatpak needs a passphrase. The secret-store option fails closed, and onboarding asks for a passphrase.
+- The tray needs an AppIndicator library, which the GNOME runtime lacks: the manifest builds Flathub's
+  libayatana-appindicator shared module, and `--talk-name=org.kde.StatusNotifierWatcher` lets it reach the
+  desktop's tray. dw-app writes the tray icon under `$XDG_RUNTIME_DIR/app/$FLATPAK_ID`, the one runtime
+  directory the desktop outside the sandbox can read.
 - `checksums` waits on the Flatpak job, so a Flathub outage or a slow runtime pull holds up every main and tag
   publish. `flatpak-bundle.sh` retries once.
 - `packaging/flatpak` is a self-hosted manifest and is not on Flathub. Submitting it needs a `url` + `sha256`

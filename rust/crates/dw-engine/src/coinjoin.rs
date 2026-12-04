@@ -73,6 +73,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::coins::{CoinFence, WalletCoin, now_secs};
+use crate::events::CoinMark;
 use crate::history::TxEntry;
 use crate::send::SpendOwner;
 use crate::{EngineError, EngineEvent, NetworkSession, WalletId};
@@ -213,10 +214,10 @@ pub struct CoinJoinBalances {
     /// held by a coordinator hand-off (`Legacy`, `FinalInputs`, `Collateral`):
     /// what "Return to Core" (`return_from_mixing`) can recover.
     pub held_from_mixing: u64,
-    /// What mixing could still use of the confirmed, unlocked plain coins
-    /// (not on the CoinJoin account, not denominated): the funds a target
-    /// raise can earmark and denominate. Dust, collateral-sized coins and
-    /// coins off the BIP44 account are not in it.
+    /// What mixing could still use of the confirmed or InstantSend-locked,
+    /// unlocked plain coins (not on the CoinJoin account, not denominated):
+    /// the funds a target raise can earmark and denominate. Dust,
+    /// collateral-sized coins and coins off the BIP44 account are not in it.
     pub plain_mixable: u64,
 }
 
@@ -600,6 +601,9 @@ pub(crate) struct CoinJoinRuntime {
     settings_write: tokio::sync::Mutex<()>,
     mixers: Mutex<HashMap<WalletId, Mixer>>,
     status: RwLock<HashMap<WalletId, CoinJoinStatus>>,
+    /// The wallet's coin mark (`EventHub::coin_mark`) each cached status
+    /// was computed at.
+    computed_at: Mutex<HashMap<WalletId, Option<CoinMark>>>,
     queues: Mutex<QueueManager>,
     picker: Mutex<PeerPicker>,
     /// Wallets whose status a host asked for recently (UNIX seconds).
@@ -625,6 +629,7 @@ impl CoinJoinRuntime {
             settings_write: tokio::sync::Mutex::new(()),
             mixers: Mutex::new(HashMap::new()),
             status: RwLock::new(HashMap::new()),
+            computed_at: Mutex::new(HashMap::new()),
             queues: Mutex::new(QueueManager::default()),
             picker: Mutex::new(PeerPicker::default()),
             watched: Mutex::new(HashMap::new()),
@@ -1209,7 +1214,7 @@ fn compute_balances(
         let u = &c.coin.utxo;
         !c.coin.coinjoin_account
             && !c.denominated()
-            && u.is_confirmed
+            && c.final_enough()
             && !u.is_locked
             && u.is_mature(height)
     });
@@ -1262,11 +1267,11 @@ fn compute_balances(
 }
 
 /// The Mixing figure for a status: the pool's not-fully-mixed part,
-/// plus, while the mixer runs, the confirmed plain coins it will take
-/// up to the target. The target's room above the fully mixed balance
+/// plus, while the mixer runs, the confirmed or InstantSend-locked plain
+/// coins it will take up to the target. The target's room above the fully mixed balance
 /// goes first to unfinished denominations the mixer can use. The rest
-/// goes to confirmed, unlocked plain coins. Stopping mixing returns the
-/// earmarked plain coins to Core.
+/// goes to confirmed or InstantSend-locked, unlocked plain coins.
+/// Stopping mixing returns the earmarked plain coins to Core.
 fn mixing_balance(b: &CoinJoinBalances, target_duffs: u64, running: bool) -> u64 {
     let pool_rest = b.pool_balance.saturating_sub(b.mixed_balance);
     if !running {
@@ -1699,6 +1704,7 @@ impl NetworkSession {
         fence: &CoinFence,
     ) -> Result<CoinJoinStatus, EngineError> {
         let wallet_id = fence.wallet_id();
+        let mark = self.hub.coin_mark(&wallet_id);
         let view = self.mix_view(fence).await?;
         self.hub.set_fully_mixed(
             wallet_id,
@@ -1710,7 +1716,23 @@ impl NetworkSession {
             .write()
             .unwrap_or_else(|p| p.into_inner())
             .insert(wallet_id, status.clone());
+        (self.coinjoin.computed_at.lock())
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(wallet_id, mark);
         Ok(status)
+    }
+
+    /// Wallets whose cached status a block or lock has moved past since:
+    /// one that confirms coins changes no balance total, so no host reads
+    /// the status again (#1753).
+    fn coinjoin_status_behind(&self) -> Vec<WalletId> {
+        let computed = (self.coinjoin.computed_at.lock())
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        (computed.into_iter())
+            .filter(|(id, mark)| self.hub.coin_mark(id) != *mark)
+            .map(|(id, _)| id)
+            .collect()
     }
 
     fn status_from_view(&self, wallet_id: WalletId, view: &MixView) -> CoinJoinStatus {
@@ -1809,14 +1831,17 @@ impl NetworkSession {
 
     /// Recomputes one wallet's status and emits `CoinJoin` when it changed.
     /// Skipped while the wallet's coin fence is held (a build, a funding
-    /// call, "Move mixed coins"): the cached status stays, and the
-    /// refresher's next tick reads it again, so a held fence stalls no other
-    /// wallet's status and no caller (`coins.rs`).
+    /// call, "Move mixed coins"): the cached status and its coin mark stay,
+    /// and the refresher's next tick reads it again, so a held fence stalls
+    /// no other wallet's status and no caller (`coins.rs`).
     pub(crate) async fn refresh_coinjoin_status(&self, wallet_id: WalletId) {
         let fence = match self.try_coin_fence(wallet_id).await {
             Ok(Some(fence)) => fence,
             Ok(None) => return,
             Err(e) => {
+                (self.coinjoin.computed_at.lock())
+                    .unwrap_or_else(|p| p.into_inner())
+                    .remove(&wallet_id);
                 tracing::debug!(%wallet_id, error = %e, "CoinJoin status refresh failed");
                 return;
             }
@@ -1852,8 +1877,9 @@ impl NetworkSession {
         }
     }
 
-    /// Starts the once-a-second status refresher: wallets that mix or whose
-    /// status was asked for in the last minute.
+    /// Starts the once-a-second status refresher: wallets that mix, whose
+    /// status was asked for in the last minute, or whose cached status a
+    /// block or lock has moved past.
     fn ensure_coinjoin_refresher(self: &Arc<Self>) {
         let mut slot = self
             .coinjoin
@@ -1868,9 +1894,14 @@ impl NetworkSession {
             loop {
                 tokio::time::sleep(TICK).await;
                 let Some(this) = weak.upgrade() else { return };
-                let Ok(_op) = this.try_enter() else { return };
+                let Ok(_op) = this.try_enter() else {
+                    if this.gate.is_closed() {
+                        return;
+                    }
+                    continue;
+                };
                 let now = now_secs();
-                let ids: Vec<WalletId> = {
+                let mut ids: HashSet<WalletId> = {
                     let mut watched = this
                         .coinjoin
                         .watched
@@ -1885,8 +1916,9 @@ impl NetworkSession {
                             .filter(|(_, m)| m.mixing)
                             .map(|(id, _)| *id),
                     );
-                    ids.into_iter().collect()
+                    ids
                 };
+                ids.extend(this.coinjoin_status_behind());
                 for id in ids {
                     this.refresh_coinjoin_status(id).await;
                 }
@@ -2021,6 +2053,9 @@ impl NetworkSession {
         self.coinjoin
             .status
             .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&wallet_id);
+        (self.coinjoin.computed_at.lock())
             .unwrap_or_else(|p| p.into_inner())
             .remove(&wallet_id);
     }
@@ -4511,6 +4546,24 @@ pub(crate) async fn test_pause(pause: Option<Arc<crate::coins::TestPause>>) {
 }
 
 #[cfg(test)]
+impl NetworkSession {
+    /// Tests: the wallet's status was last asked for over a minute ago.
+    pub(crate) fn unwatch_coinjoin_status(&self, wallet_id: WalletId) {
+        (self.coinjoin.watched.lock())
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&wallet_id);
+    }
+
+    /// Tests: the cached status, read without asking for it.
+    pub(crate) fn cached_coinjoin_status(&self, wallet_id: WalletId) -> Option<CoinJoinStatus> {
+        (self.coinjoin.status.read())
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&wallet_id)
+            .cloned()
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn sweep_hooks(session: &NetworkSession) -> sweep_test_hooks::Hooks {
     (session.coinjoin.sweep_hooks.lock())
         .unwrap_or_else(|p| p.into_inner())
@@ -5506,6 +5559,24 @@ mod tests {
             unconfirmed,
         ];
         assert_eq!(running_mixing(&coins, 1000), 5 * DASH);
+    }
+
+    #[test]
+    fn instant_locked_plain_coins_are_mixable_before_they_are_mined() {
+        let not_denominated = rounds::ROUNDS_NOT_DENOMINATED;
+        let mut instant_locked = coin(1, 3 * DASH, false, not_denominated, false, A);
+        instant_locked.coin.utxo.is_confirmed = false;
+        instant_locked.coin.utxo.is_instantlocked = true;
+        let mut unconfirmed = coin(2, DASH, false, not_denominated, false, B);
+        unconfirmed.coin.utxo.is_confirmed = false;
+        let mut trusted_change = coin(3, DASH, false, not_denominated, false, C);
+        trusted_change.coin.is_change = true;
+        trusted_change.coin.utxo.is_confirmed = false;
+        trusted_change.coin.utxo.is_trusted = true;
+        let coins = vec![instant_locked, unconfirmed, trusted_change];
+        let (b, _) = compute_balances(&coins, dashcore::Network::Testnet, 4, 200);
+        assert_eq!(b.plain_mixable, 3 * DASH);
+        assert_eq!(running_mixing(&coins, 1000), 3 * DASH);
     }
 
     #[test]

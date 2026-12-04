@@ -1318,6 +1318,12 @@ export function masternodesScenarios(base: Base) {
       mnBase(base, t, (_, w) => {
         w.wallets[0].summary = { ...w.wallets[0].summary, watchOnly: true };
       }),
+    /** Watch-only, and the list read fails: the watch-only notice still shows. */
+    "mn-watchonly-list-failed": (t: ThemeName | null) =>
+      mnBase(base, t, (m, w) => {
+        m.listFails = true;
+        w.wallets[0].summary = { ...w.wallets[0].summary, watchOnly: true };
+      }),
     /** Unlocked for mixing only (a locked vault is under the lock screen): no attached keys shown;
      * Club's registration is held here, so it reads `vault_locked`. */
     "mn-locked": (t: ThemeName | null) =>
