@@ -553,6 +553,24 @@ for (const theme of THEMES) {
   });
 }
 
+test("the shared setup refuses a private server address and shows the address's form (issue 1813)", async ({ page }) => {
+  const errors = await open(page, "sh-capability-active", "light");
+  await page.getByTestId("mn-shared").click();
+  await page.getByTestId("sh-start-continue").click();
+  await page.getByTestId("sh-setup-label-1").fill("Bob");
+  await page.getByTestId("sh-setup-continue").click();
+  await expect(page.getByTestId("sh-setup-service")).toHaveAttribute("placeholder", "a.b.c.d:port");
+  await page.getByTestId("sh-setup-service").fill("192.168.1.10:19999");
+  await page.getByTestId("sh-setup-operator-self").check();
+  await page.getByTestId("sh-setup-continue").click();
+  await expect(page.getByTestId("sh-setup-step-masternode")).toBeVisible();
+  await expect(page.getByTestId("sh-setup-problems")).toContainText("The network can't reach this address: it's private, local or reserved. Use your server's public IPv4 address.");
+  await page.getByTestId("sh-setup-service").fill("203.0.113.30:19999");
+  await page.getByTestId("sh-setup-continue").click();
+  await expect(page.getByTestId("sh-setup-step-exit")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("Start or join: one step at a time, Back returns, sessions in progress on the first step, no serious axe violations", async ({ page }) => {
   const errors = await open(page, "sh-participant-approve", "light");
   await page.getByTestId("mn-shared").click();

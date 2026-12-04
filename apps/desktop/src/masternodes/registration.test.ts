@@ -9,7 +9,7 @@ import type { CollateralCoin } from "../api/generated/CollateralCoin";
 import type { MnRegistrationPreview } from "../api/generated/MnRegistrationPreview";
 import type { ProTxKeys } from "../api/generated/ProTxKeys";
 import { t } from "../i18n";
-import { collateralNote, HELD_CALLS, registrationSends, SENDING_CALLS, buildRequest, registrationCalls, coinsFor, finalAction, newDraft, normalOutpoint, refusalOf, registerCap, samePreview, serviceError, shareBasisPoints, stepErrors, type Ports, type RegDraft } from "./registration";
+import { privateService, collateralNote, HELD_CALLS, registrationSends, SENDING_CALLS, buildRequest, registrationCalls, coinsFor, finalAction, newDraft, normalOutpoint, refusalOf, registerCap, samePreview, serviceError, shareBasisPoints, stepErrors, type Ports, type RegDraft } from "./registration";
 
 const R = "masternodes.register";
 const COIN = 100_000_000;
@@ -95,6 +95,11 @@ describe("field checks", () => {
     expect(serviceError("", ports)).toBe(t(`${R}.error.serviceMissing`));
     for (const bad of ["203.0.113.7", "[2001:db8::1]:19999", "abc.onion:19999", "300.0.0.1:19999", "203.0.113.7:0"]) expect(serviceError(bad, ports)).toBe(t(`${R}.error.serviceIpv4`));
     expect(serviceError("203.0.113.7:9999", ports)).toBe(t(`${R}.error.servicePort`, { port: "9999", otherNetwork: "Mainnet", network: "Testnet", own: "19999" }));
+  });
+
+  it("names a well-formed private address for the shared setup (issue 1813)", () => {
+    for (const bad of ["192.168.1.10:19999", "10.0.0.5:19999", "127.0.0.1:19999"]) expect(privateService(bad), bad).toBe(true);
+    for (const ok of ["46.101.77.13:19999", "203.0.113.7:19999", "192.168.1.10", "nonsense"]) expect(privateService(ok), ok).toBe(false);
   });
 
   it("refuses a private, local or reserved address before any call, except on regtest (issue 1658)", () => {

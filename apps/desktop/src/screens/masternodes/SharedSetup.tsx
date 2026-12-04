@@ -19,6 +19,7 @@ import { showToast } from "../../components/toast";
 import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { useMasternodesRefresh } from "../../masternodes/queries";
+import { privateService } from "../../masternodes/registration";
 import {
   COIN,
   DEFAULT_FEE,
@@ -91,7 +92,7 @@ export function SharedSetup({ wallet, network, onClose, onCreated }: { wallet: W
   const problems: Record<Step, string[]> = {
     shares: shareErrors(shares).map((e) => t(`${P}.error.${e}`)),
     masternode: [
-      ...(isIpv4Service(service) ? [] : [t(`${P}.error.service`)]),
+      ...(!isIpv4Service(service) ? [t(`${P}.error.service`)] : network.kind !== "regtest" && privateService(service) ? [t("masternodes.register.error.serviceNotPublic")] : []),
       ...(operator === "given" && keyProblem ? [t(keyProblem === "secret" ? `${P}.error.operator_secret` : `${P}.error.operator_invalid`)] : []),
       ...(operatorBp === null ? [t(`${P}.error.operatorShare`)] : []),
       ...(voting === "address" && votingAddress.trim() === "" ? [t(`${P}.error.address`)] : []),
@@ -210,7 +211,7 @@ export function SharedSetup({ wallet, network, onClose, onCreated }: { wallet: W
     ),
     masternode: (
       <>
-        {field("service", t(`${P}.service`), <input id={`${id}-service`} data-testid="sh-setup-service" placeholder="203.0.113.7:19999" value={service} onChange={(e) => setService(e.target.value)} />, t(`${P}.serviceHelp`))}
+        {field("service", t(`${P}.service`), <input id={`${id}-service`} data-testid="sh-setup-service" placeholder="a.b.c.d:port" value={service} onChange={(e) => setService(e.target.value)} />, t(`${P}.serviceHelp`))}
         <fieldset className="mg-choices" data-testid="sh-setup-operator">
           <legend className="mg-section-title">{t(`${P}.operator`)}</legend>
           <label className="mg-choice">

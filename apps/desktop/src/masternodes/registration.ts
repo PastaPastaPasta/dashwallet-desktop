@@ -187,6 +187,12 @@ function notPublic([a, b]: number[]): boolean {
   return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19));
 }
 
+/** A well-formed `a.b.c.d:port` in one of `notPublic`'s ranges: the shared setup's check (issue 1813). */
+export function privateService(service: string): boolean {
+  const m = IPV4_PORT.exec(service.trim());
+  return !!m && notPublic(m.slice(1, 5).map(Number));
+}
+
 /** Step 3's server address (G3: IPv4 only, the wallet's own forms). */
 export function serviceError(service: string, ports: Ports): string | null {
   const s = service.trim();
