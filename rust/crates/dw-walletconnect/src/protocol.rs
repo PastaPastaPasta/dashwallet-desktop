@@ -213,6 +213,31 @@ pub struct Metadata {
     pub icons: Vec<String>,
 }
 
+pub const MAX_METADATA_NAME: usize = 128;
+pub const MAX_METADATA_TEXT: usize = 512;
+pub const MAX_METADATA_ICONS: usize = 4;
+
+fn clip(s: &mut String, max: usize) {
+    if let Some((cut, _)) = s.char_indices().nth(max) {
+        s.truncate(cut);
+    }
+}
+
+impl Metadata {
+    /// The peer metadata the wallet keeps: every field clipped, so stored
+    /// sessions and pairings stay well under the state file limit.
+    pub fn bounded(mut self) -> Self {
+        clip(&mut self.name, MAX_METADATA_NAME);
+        clip(&mut self.description, MAX_METADATA_TEXT);
+        clip(&mut self.url, MAX_METADATA_TEXT);
+        self.icons.truncate(MAX_METADATA_ICONS);
+        for icon in &mut self.icons {
+            clip(icon, MAX_METADATA_TEXT);
+        }
+        self
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proposer {
     #[serde(rename = "publicKey")]
@@ -602,6 +627,26 @@ pub fn validate_session_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn peer_metadata_is_bounded() {
+        let m = Metadata {
+            name: "n".repeat(10_000),
+            description: "d".repeat(10_000),
+            url: "u".repeat(10_000),
+            icons: vec!["i".repeat(10_000); 50],
+        }
+        .bounded();
+        assert_eq!(m.name.chars().count(), MAX_METADATA_NAME);
+        assert_eq!(m.description.chars().count(), MAX_METADATA_TEXT);
+        assert_eq!(m.url.chars().count(), MAX_METADATA_TEXT);
+        assert_eq!(m.icons.len(), MAX_METADATA_ICONS);
+        assert!(
+            m.icons
+                .iter()
+                .all(|i| i.chars().count() == MAX_METADATA_TEXT)
+        );
+    }
 
     #[test]
     fn rpc_ids_meet_the_relay_minimum() {

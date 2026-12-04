@@ -17,6 +17,7 @@ const fail = (message: string): AppError => ({ code: "invalid_argument", message
 export interface WalletConnectWorld {
   configured?: boolean;
   persistenceBlocked?: boolean;
+  saveFailed?: boolean;
   proposals?: WalletConnectProposal[];
   sessions?: WalletConnectSession[];
 }
@@ -24,6 +25,7 @@ export interface WalletConnectWorld {
 interface InternalState {
   nextId: number;
   persistenceBlocked: boolean;
+  saveFailed: boolean;
   proposals: WalletConnectProposal[];
   sessions: WalletConnectSession[];
 }
@@ -36,6 +38,7 @@ function stateOf(world: World): InternalState {
     st = {
       nextId: 1001,
       persistenceBlocked: world.walletConnect?.persistenceBlocked ?? false,
+      saveFailed: world.walletConnect?.saveFailed ?? false,
       proposals: [...(world.walletConnect?.proposals ?? [])],
       sessions: [...(world.walletConnect?.sessions ?? [])],
     };
@@ -78,6 +81,7 @@ export function walletConnectHandlers(): Handlers {
         networkSupported,
         active: isActive,
         persistenceBlocked: isActive && stateOf(world).persistenceBlocked,
+        saveFailed: isActive && stateOf(world).saveFailed,
       };
     },
     walletconnect_pair: ({ uri }, { world }) => {
@@ -138,6 +142,10 @@ export function walletConnectHandlers(): Handlers {
     walletconnect_reset_saved_sessions: (_, { world }) => {
       const st = active(world);
       st.persistenceBlocked = false;
+      return null;
+    },
+    walletconnect_retry_save: (_, { world }) => {
+      active(world).saveFailed = false;
       return null;
     },
   };

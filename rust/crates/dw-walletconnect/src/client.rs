@@ -1253,7 +1253,10 @@ impl WalletConnectClient {
                             required_namespaces: parsed.required_namespaces,
                             optional_namespaces: parsed.optional_namespaces,
                             relays: parsed.relays,
-                            proposer: parsed.proposer,
+                            proposer: Proposer {
+                                metadata: parsed.proposer.metadata.bounded(),
+                                ..parsed.proposer
+                            },
                             expiry_timestamp: parsed.expiry_timestamp.unwrap_or_else(|| {
                                 now.saturating_add(DEFAULT_PROPOSAL_EXPIRY_SECS)
                             }),

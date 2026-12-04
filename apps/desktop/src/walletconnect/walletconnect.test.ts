@@ -64,6 +64,7 @@ describe("WalletConnect fixture IPC lifecycle", () => {
       networkSupported: true,
       active: false,
       persistenceBlocked: false,
+      saveFailed: false,
     });
     await expect(b.walletconnectPair(VALID_URI)).rejects.toMatchObject({ code: "invalid_argument" });
 
@@ -175,5 +176,13 @@ describe("WalletConnect fixture IPC lifecycle", () => {
     expect((await b.walletconnectStatus()).persistenceBlocked).toBe(true);
     await b.walletconnectResetSavedSessions();
     expect((await b.walletconnectStatus()).persistenceBlocked).toBe(false);
+  });
+
+  it("surfaces saveFailed and clears it via walletconnectRetrySave", async () => {
+    await savePrefs(b, fixture.world.launch, { walletConnectNetworks: ["testnet"] });
+    fixture.world.walletConnect = { saveFailed: true };
+    expect((await b.walletconnectStatus()).saveFailed).toBe(true);
+    await b.walletconnectRetrySave();
+    expect((await b.walletconnectStatus()).saveFailed).toBe(false);
   });
 });

@@ -83,6 +83,8 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
+  const [savingAgain, setSavingAgain] = useState(false);
+  const [saveAgainError, setSaveAgainError] = useState<string | null>(null);
 
   const proposals = proposalsQuery.data ?? [];
   const sessions = sessionsQuery.data ?? [];
@@ -151,6 +153,19 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
       setSessionError(walletConnectError(cause, t("walletconnect.disconnectFailed")));
     } finally {
       setDisconnecting(null);
+    }
+  }
+
+  async function handleRetrySave() {
+    setSavingAgain(true);
+    setSaveAgainError(null);
+    try {
+      await backend.walletconnectRetrySave();
+      await queryClient.invalidateQueries({ queryKey: ["walletconnect", network.dirName] });
+    } catch (cause) {
+      setSaveAgainError(walletConnectError(cause, t("walletconnect.retrySaveFailed")));
+    } finally {
+      setSavingAgain(false);
     }
   }
 
@@ -226,6 +241,23 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
               {t("walletconnect.retry")}
             </DashButton>
           </div>
+        </section>
+      )}
+      {status.saveFailed && (
+        <section className="card-l1 wc-panel" data-testid="walletconnect-save-failed">
+          <div className="wc-notice-row">
+            <p className="form-problem" role="alert">
+              {t("walletconnect.saveFailed")}
+            </p>
+            <DashButton variant="tintedBlue" size="small" data-testid="wc-retry-save" disabled={savingAgain} onClick={() => void handleRetrySave()}>
+              {savingAgain ? t("walletconnect.retryingSave") : t("walletconnect.retrySave")}
+            </DashButton>
+          </div>
+          {saveAgainError && (
+            <p className="form-problem" role="alert" data-testid="wc-retry-save-error">
+              {saveAgainError}
+            </p>
+          )}
         </section>
       )}
       {status.persistenceBlocked && (

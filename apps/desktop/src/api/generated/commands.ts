@@ -4242,6 +4242,14 @@ export function walletconnectDisconnect(topic: string): Promise<null> {
 }
 
 /**
+ * Saves the current WalletConnect sessions again after a failed save,
+ * so a disconnected app cannot come back after a restart.
+ */
+export function walletconnectRetrySave(): Promise<null> {
+  return invoke<null>("walletconnect_retry_save");
+}
+
+/**
  * Deletes an unreadable saved WalletConnect state file (`state.sealed`)
  * and clears the persistence block so new sessions can be saved again.
  */
@@ -4849,6 +4857,7 @@ export type CommandArgs = {
   walletconnect_reject_proposal: { pairingTopic: string; proposalId: string };
   walletconnect_sessions: {  };
   walletconnect_disconnect: { topic: string };
+  walletconnect_retry_save: {  };
   walletconnect_reset_saved_sessions: {  };
   update_status: {  };
   check_for_update: {  };
@@ -5343,6 +5352,7 @@ export type CommandResults = {
   walletconnect_reject_proposal: null;
   walletconnect_sessions: Array<WalletConnectSession>;
   walletconnect_disconnect: null;
+  walletconnect_retry_save: null;
   walletconnect_reset_saved_sessions: null;
   update_status: UpdateStatus;
   check_for_update: UpdateStatus;
@@ -5839,6 +5849,7 @@ export const COMMANDS: Record<CommandName, string> = {
   walletconnect_reject_proposal: "walletconnect",
   walletconnect_sessions: "walletconnect",
   walletconnect_disconnect: "walletconnect",
+  walletconnect_retry_save: "walletconnect",
   walletconnect_reset_saved_sessions: "walletconnect",
   update_status: "updates",
   check_for_update: "updates",

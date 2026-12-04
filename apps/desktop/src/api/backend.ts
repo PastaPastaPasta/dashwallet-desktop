@@ -975,6 +975,7 @@ export interface Backend {
   walletconnectSessions(): Promise<WalletConnectSession[]>;
   walletconnectDisconnect(topic: string): Promise<null>;
   walletconnectResetSavedSessions(): Promise<null>;
+  walletconnectRetrySave(): Promise<null>;
   /** Subscribes to engine events; returns the unsubscribe function. */
   onEvent(listener: (event: AppEvent) => void): Promise<() => void>;
   /** Subscribes to the shell's events (menus, tray, deep links). */

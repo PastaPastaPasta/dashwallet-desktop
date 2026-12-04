@@ -81,6 +81,9 @@ pub struct WalletConnectStatus {
     pub network_supported: bool,
     pub active: bool,
     pub persistence_blocked: bool,
+    /// The last change could not be saved: a disconnected dapp may come back
+    /// after a restart until a save succeeds.
+    pub save_failed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -270,6 +273,7 @@ pub(crate) struct WalletConnectHost {
     request_limiter: Arc<SessionRequestRateLimiter>,
     reveal_throttle: Arc<RevealThrottle>,
     save_lock: Arc<AsyncMutex<()>>,
+    save_failed: Arc<AtomicBool>,
 }
 
 impl WalletConnectHost {
@@ -289,6 +293,7 @@ impl WalletConnectHost {
             )),
             reveal_throttle: Arc::new(RevealThrottle::new(REVEAL_MIN_INTERVAL)),
             save_lock: Arc::new(AsyncMutex::new(())),
+            save_failed: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -374,8 +379,11 @@ impl WalletConnectHost {
     }
 
     async fn reset_saved_sessions(&self, session: &Arc<NetworkSession>) -> Result<(), AppError> {
-        let path = state_path(session);
-        match std::fs::remove_file(&path) {
+        let removed = match state_dir(session, false) {
+            Ok(dir) => std::fs::remove_file(dir.join(STATE_FILE)),
+            Err(e) => Err(e),
+        };
+        match removed {
             Ok(()) => {}
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(e) => {
@@ -390,7 +398,7 @@ impl WalletConnectHost {
         {
             live.persistence_blocked.store(false, Ordering::Release);
             if sealing_wallet(session).is_some() {
-                save_snapshot(&self.save_lock, &live.client, session).await;
+                save_snapshot(&self.save_lock, &self.save_failed, &live.client, session).await?;
             }
             live.changed.mark_changed();
         } else {
@@ -466,6 +474,7 @@ impl WalletConnectHost {
         let limiter_for_pump = Arc::clone(&self.request_limiter);
         let reveal_throttle_for_pump = Arc::clone(&self.reveal_throttle);
         let save_lock_for_pump = Arc::clone(&self.save_lock);
+        let save_failed_for_pump = Arc::clone(&self.save_failed);
 
         let pump = tokio::spawn(async move {
             while let Some(event) = events.recv().await {
@@ -480,15 +489,25 @@ impl WalletConnectHost {
                         shell_for_pump.inbox.decline_walletconnect(Some(&topic));
                         limiter_for_pump.clear_session(&topic);
                         if !blocked_for_pump.load(Ordering::Acquire) {
-                            save_snapshot(&save_lock_for_pump, &client_for_pump, &session_for_pump)
-                                .await;
+                            let _ = save_snapshot(
+                                &save_lock_for_pump,
+                                &save_failed_for_pump,
+                                &client_for_pump,
+                                &session_for_pump,
+                            )
+                            .await;
                         }
                         changed_for_pump.mark_changed();
                     }
                     WalletEvent::SessionSettled(_) | WalletEvent::StateChanged => {
                         if !blocked_for_pump.load(Ordering::Acquire) {
-                            save_snapshot(&save_lock_for_pump, &client_for_pump, &session_for_pump)
-                                .await;
+                            let _ = save_snapshot(
+                                &save_lock_for_pump,
+                                &save_failed_for_pump,
+                                &client_for_pump,
+                                &session_for_pump,
+                            )
+                            .await;
                         }
                         changed_for_pump.mark_changed();
                     }
@@ -520,7 +539,7 @@ impl WalletConnectHost {
         Ok(client)
     }
 
-    async fn persist(&self, session: &Arc<NetworkSession>) {
+    async fn persist(&self, session: &Arc<NetworkSession>) -> Result<(), AppError> {
         let target = self
             .live
             .lock()
@@ -528,22 +547,33 @@ impl WalletConnectHost {
             .as_ref()
             .filter(|l| !l.persistence_blocked.load(Ordering::Acquire))
             .map(|l| l.client.clone());
-        if let Some(client) = target {
-            save_snapshot(&self.save_lock, &client, session).await;
+        match target {
+            Some(client) => {
+                save_snapshot(&self.save_lock, &self.save_failed, &client, session).await
+            }
+            None => Ok(()),
         }
+    }
+
+    fn save_failed(&self) -> bool {
+        self.save_failed.load(Ordering::Acquire)
     }
 }
 
 async fn save_snapshot(
     save_lock: &AsyncMutex<()>,
+    save_failed: &AtomicBool,
     client: &WalletConnectClient,
     session: &NetworkSession,
-) {
+) -> Result<(), AppError> {
     let _saving = save_lock.lock().await;
     let snap = client.snapshot_state().await;
-    if let Err(e) = save_sealed_state(session, &snap) {
+    let saved = save_sealed_state(session, &snap);
+    if let Err(e) = &saved {
         tracing::warn!(error = %e.message, "could not save WalletConnect state");
     }
+    save_failed.store(saved.is_err(), Ordering::Release);
+    saved
 }
 
 fn sanitize_url(raw: &str) -> String {
@@ -695,8 +725,59 @@ async fn active(state: &AppState) -> Result<Arc<NetworkSession>, AppError> {
     Ok(session)
 }
 
+#[cfg(test)]
 fn state_path(session: &NetworkSession) -> PathBuf {
     session.data_dir().join(STATE_DIR).join(STATE_FILE)
+}
+
+/// The app-owned WalletConnect directory, refused when something other than a
+/// real directory (a symlink, a file) sits at its name, so no save, read or
+/// reset lands outside the network's data folder. `create` makes it 0700 when
+/// missing; otherwise a missing one is `NotFound`.
+fn state_dir(session: &NetworkSession, create: bool) -> std::io::Result<PathBuf> {
+    let dir = session.data_dir().join(STATE_DIR);
+    match std::fs::symlink_metadata(&dir) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "the WalletConnect folder is not a plain directory",
+            ));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound && create => {}
+        Err(e) => return Err(e),
+    }
+    if create {
+        dw_fs::create_owned_dir(session.data_dir(), Path::new(STATE_DIR))?;
+    }
+    Ok(dir)
+}
+
+/// Writes `bytes` to the state file through an owner-only temporary file in
+/// the same directory, then renames it over the old one.
+fn replace_state_file(dir: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::sync::atomic::AtomicU64;
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let tmp = dir.join(format!(
+        "{STATE_FILE}.{}.{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let written = (|| {
+        let mut file = dw_fs::create_new_owner_only(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        let destination = dir.join(STATE_FILE);
+        #[cfg(windows)]
+        return dw_fs::rename_write_through(&tmp, &destination, true);
+        #[cfg(not(windows))]
+        std::fs::rename(&tmp, destination)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
 }
 
 fn sealing_wallet(session: &NetworkSession) -> Option<WalletId> {
@@ -723,9 +804,6 @@ fn save_sealed_state(session: &NetworkSession, state: &PersistedState) -> Result
         wallet_id: hex::encode(wallet_id.0),
         sealed: BASE64.encode(sealed),
     };
-    let dir = session.data_dir().join(STATE_DIR);
-    dw_fs::create_private_dir(&dir)
-        .map_err(|e| AppError::invalid_argument(format!("walletconnect dir: {e}")))?;
     let encoded =
         serde_json::to_vec(&envelope).map_err(|e| AppError::invalid_argument(e.to_string()))?;
     if encoded.len() as u64 > MAX_STATE_BYTES {
@@ -733,16 +811,10 @@ fn save_sealed_state(session: &NetworkSession, state: &PersistedState) -> Result
             "WalletConnect state is too large to save",
         ));
     }
-    let mut temp = tempfile::NamedTempFile::new_in(&dir)
-        .map_err(|e| AppError::invalid_argument(e.to_string()))?;
-    temp.write_all(&encoded)
-        .map_err(|e| AppError::invalid_argument(e.to_string()))?;
-    temp.as_file()
-        .sync_all()
-        .map_err(|e| AppError::invalid_argument(e.to_string()))?;
-    temp.persist(state_path(session))
-        .map_err(|e| AppError::invalid_argument(e.to_string()))?;
-    Ok(())
+    let dir = state_dir(session, true)
+        .map_err(|e| AppError::invalid_argument(format!("walletconnect dir: {e}")))?;
+    replace_state_file(&dir, &encoded)
+        .map_err(|e| AppError::invalid_argument(format!("walletconnect state: {e}")))
 }
 
 enum LoadedState {
@@ -752,8 +824,15 @@ enum LoadedState {
 }
 
 fn load_sealed_state(session: &NetworkSession) -> LoadedState {
-    let path = state_path(session);
-    let file = match dw_fs::open_owner_only(&path) {
+    let dir = match state_dir(session, false) {
+        Ok(dir) => dir,
+        Err(e) if e.kind() == ErrorKind::NotFound => return LoadedState::Missing,
+        Err(e) => {
+            tracing::warn!(error = %e, "WalletConnect folder refused");
+            return LoadedState::Failed;
+        }
+    };
+    let file = match dw_fs::open_owner_only(&dir.join(STATE_FILE)) {
         Ok(f) => f,
         Err(e) if e.kind() == ErrorKind::NotFound => return LoadedState::Missing,
         Err(e) => {
@@ -1068,11 +1147,13 @@ commands! {
         } else {
             false
         };
+        let save_failed = active && state.walletconnect.save_failed();
         Ok(WalletConnectStatus {
             enabled,
             configured,
             network_supported,
             active,
+            save_failed,
             persistence_blocked,
         })
     }
@@ -1086,7 +1167,7 @@ commands! {
             .pair(&uri)
             .await
             .map_err(|e| AppError::invalid_argument(e.to_string()))?;
-        state.walletconnect.persist(&session).await;
+        let _ = state.walletconnect.persist(&session).await;
         Ok(WalletConnectPairing {
             topic: pairing.topic,
             relay_protocol: pairing.relay_protocol,
@@ -1146,7 +1227,7 @@ commands! {
             )
             .await
             .map_err(|e| AppError::invalid_argument(e.to_string()))?;
-        state.walletconnect.persist(&session).await;
+        let _ = state.walletconnect.persist(&session).await;
         Ok(session_dto(&settled))
     }
 
@@ -1194,8 +1275,22 @@ commands! {
             .map_err(|e| AppError::invalid_argument(e.to_string()))?;
         state.shell.inbox.decline_walletconnect(Some(&topic));
         state.walletconnect.request_limiter.clear_session(&topic);
-        state.walletconnect.persist(&session).await;
+        state.walletconnect.persist(&session).await.map_err(|e| {
+            AppError::invalid_argument(format!(
+                "the app was disconnected, but the change could not be saved: {}",
+                e.message
+            ))
+        })?;
         Ok(())
+    }
+
+    /// Saves the current WalletConnect sessions again after a failed save,
+    /// so a disconnected app cannot come back after a restart.
+    #[facade("NetworkSession::vault", "Vault::status")]
+    fn walletconnect_retry_save(state) -> () {
+        let session = active(&state).await?;
+        state.walletconnect.ensure_client(&state, &session).await?;
+        state.walletconnect.persist(&session).await
     }
 
     /// Deletes an unreadable saved WalletConnect state file (`state.sealed`)
@@ -1571,7 +1666,7 @@ mod tests {
                 session_dir: session.data_dir().to_path_buf(),
             });
             assert!(host.is_persistence_blocked(&session).await);
-            host.persist(&session).await;
+            host.persist(&session).await.unwrap();
             assert_eq!(std::fs::read(&path).unwrap(), corrupt);
 
             // Resetting saved sessions deletes the corrupt file, clears the
@@ -1599,6 +1694,71 @@ mod tests {
         assert!(approved_wallet_id(&session, Some(&hex::encode([0x99u8; 32]))).is_none());
         assert!(collect_public_identities(&session, None).is_empty());
         assert!(collect_public_identities(&session, Some(&hex::encode([0x99u8; 32]))).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_redirected_walletconnect_folder_is_refused_and_a_failed_save_is_reported() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+
+        let elsewhere = tempfile::tempdir().unwrap();
+        let outside = elsewhere.path().join(STATE_FILE);
+        std::fs::write(&outside, b"not ours").unwrap();
+        let dir = session.data_dir().join(STATE_DIR);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::os::unix::fs::symlink(elsewhere.path(), &dir).unwrap();
+
+        let initial = PersistedState::empty(Zeroizing::new([0x55; 32]));
+        assert!(save_sealed_state(&session, &initial).is_err());
+        assert!(matches!(load_sealed_state(&session), LoadedState::Failed));
+        assert_eq!(std::fs::read(&outside).unwrap(), b"not ours");
+
+        let host = Arc::new(WalletConnectHost::new(
+            Arc::new(Shell::new(None)),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+        ));
+        tauri::async_runtime::block_on(async {
+            assert!(host.reset_saved_sessions(&session).await.is_err());
+            assert_eq!(std::fs::read(&outside).unwrap(), b"not ours");
+
+            let cfg = ClientConfig {
+                enabled: true,
+                project_id: Some("unit-test".into()),
+                relay_url: dw_walletconnect::DEFAULT_RELAY_URL.into(),
+                metadata: dw_walletconnect::wallet_metadata(),
+            };
+            let (client, _) = WalletConnectClient::new(cfg, None).unwrap();
+            let pump = tokio::spawn(std::future::pending::<()>());
+            *host.live.lock().await = Some(LiveWalletConnect {
+                client,
+                pump_abort: pump.abort_handle(),
+                changed: Arc::new(ChangedCoalescer::new(
+                    Arc::new(|_| {}),
+                    CHANGED_COALESCE_WINDOW,
+                )),
+                persistence_blocked: Arc::new(AtomicBool::new(false)),
+                session_dir: session.data_dir().to_path_buf(),
+            });
+            assert!(host.persist(&session).await.is_err());
+            assert!(host.save_failed());
+
+            std::fs::remove_file(&dir).unwrap();
+            host.persist(&session).await.unwrap();
+            assert!(!host.save_failed());
+            assert!(matches!(
+                load_sealed_state(&session),
+                LoadedState::Loaded(_)
+            ));
+            host.stop_and_clear().await;
+        });
     }
 
     #[test]

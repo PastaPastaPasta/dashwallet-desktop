@@ -98,13 +98,19 @@ impl PersistedState {
     }
 
     pub fn from_json_slice(bytes: &[u8]) -> Result<Self, Error> {
-        let state: Self =
+        let mut state: Self =
             serde_json::from_slice(bytes).map_err(|e| Error::Storage(e.to_string()))?;
         if state.version != STORE_VERSION {
             return Err(Error::Storage(format!(
                 "unsupported state version {}",
                 state.version
             )));
+        }
+        for session in &mut state.sessions {
+            session.peer = session.peer.clone().bounded();
+        }
+        for pairing in &mut state.pairings {
+            pairing.peer_metadata = pairing.peer_metadata.take().map(Metadata::bounded);
         }
         Ok(state)
     }
