@@ -20,6 +20,13 @@ mkdir -p "$work" "$(dirname "$out")"
 cp "$deb" "$dir/dashpay-desktop.deb"
 trap 'rm -f "$dir/dashpay-desktop.deb"' EXIT
 
+# Flathub's shared modules (the tray's libayatana-appindicator) at a pinned commit, next to the manifest.
+shared_modules=34add58f536223b780a3c9f077980cdaa51fc81f
+rm -rf "$dir/shared-modules"
+git init -q "$dir/shared-modules"
+git -C "$dir/shared-modules" fetch -q --depth 1 https://github.com/flathub/shared-modules.git "$shared_modules"
+git -C "$dir/shared-modules" -c advice.detachedHead=false checkout -q FETCH_HEAD
+
 build() {
   flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
   flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \

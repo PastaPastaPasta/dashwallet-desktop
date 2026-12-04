@@ -9,7 +9,12 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
+  # The tray icon: the desktop's StatusNotifierWatcher (AppIndicator), which registers it.
+  - --talk-name=org.kde.StatusNotifierWatcher
 modules:
+  # The tray's AppIndicator library, which the GNOME runtime lacks (Flathub's shared module, fetched
+  # by ci/github/flatpak-bundle.sh).
+  - shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json
   - name: dashpay-desktop
     buildsystem: simple
     build-options:

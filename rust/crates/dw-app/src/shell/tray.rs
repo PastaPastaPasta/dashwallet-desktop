@@ -56,8 +56,32 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
+    if let Some(dir) = flatpak_icon_dir() {
+        tray = tray.temp_dir_path(dir);
+    }
     tray.build(app)?;
     Ok(())
+}
+
+/// The tray's icon is a file that the desktop's tray, outside the sandbox,
+/// reads by path. In a Flatpak only `$XDG_RUNTIME_DIR/app/$FLATPAK_ID` is the
+/// same directory inside and outside; the default under `$XDG_RUNTIME_DIR` is
+/// private to the sandbox.
+#[cfg(target_os = "linux")]
+fn flatpak_icon_dir() -> Option<std::path::PathBuf> {
+    let id = std::env::var_os("FLATPAK_ID")?;
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
+    Some(
+        std::path::Path::new(&runtime)
+            .join("app")
+            .join(id)
+            .join("tray-icon"),
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
+fn flatpak_icon_dir() -> Option<std::path::PathBuf> {
+    None
 }
 
 /// Whether libappindicator-sys will find a library: it panics when it
