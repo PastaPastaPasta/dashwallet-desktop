@@ -194,7 +194,7 @@ pub(crate) fn plan_with(
     let lens: Vec<usize> = outputs.iter().map(|o| o.script.len()).collect();
 
     // A payment with no change output pays whatever is left over as fee:
-    // take the coins that leave the least, before branch-and-bound.
+    // first try the coins that pay the least fee, before branch-and-bound.
     let least = match choice {
         InputChoice::Select(candidates) if no_change => {
             let spendable: Vec<&Utxo> = candidates
@@ -210,31 +210,23 @@ pub(crate) fn plan_with(
     };
     // A subtract-fee recipient the chosen set leaves with dust may still be
     // paid from the set branch-and-bound picks.
-    let least = match least {
-        Some(found) => match use_all(
-            found.clone(),
-            outputs,
-            &lens,
-            total_out,
-            rate,
-            change_len,
-            no_change,
+    if let Some(found) = least {
+        match use_all(
+            found, outputs, &lens, total_out, rate, change_len, no_change,
         ) {
-            Err(PlanError::AmountTooSmallAfterFee { .. }) => None,
+            Err(PlanError::AmountTooSmallAfterFee { .. }) => {}
             planned => return planned,
-        },
-        None => None,
-    };
-    let inputs: Vec<Utxo> = match (choice, least) {
-        (_, Some(found)) => found,
-        (InputChoice::UseAll(coins), None) => {
+        }
+    }
+    let inputs: Vec<Utxo> = match choice {
+        InputChoice::UseAll(coins) => {
             let available = coins.iter().map(Utxo::value).sum::<u64>();
             if total_out > available {
                 return Err(PlanError::AmountExceedsBalance { available });
             }
             coins.to_vec()
         }
-        (InputChoice::Select(candidates), None) => {
+        InputChoice::Select(candidates) => {
             let spendable: Vec<&Utxo> = candidates
                 .iter()
                 .filter(|u| u.is_spendable(height))
