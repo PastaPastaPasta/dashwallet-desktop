@@ -403,7 +403,8 @@ impl WalletConnectHost {
     }
 
     pub(crate) async fn sync_settings(&self, state: &AppState) {
-        let on = state.window_network() == DashNetwork::Testnet
+        let on = PLATFORM_SUPPORTED
+            && state.window_network() == DashNetwork::Testnet
             && settings::read(&state.data_root)
                 .wallet_connect_networks
                 .iter()
@@ -496,7 +497,8 @@ impl WalletConnectHost {
         session: &Arc<NetworkSession>,
     ) -> Result<WalletConnectClient, AppError> {
         let mut guard = self.live.lock().await;
-        if state.window_network() != DashNetwork::Testnet
+        if !PLATFORM_SUPPORTED
+            || state.window_network() != DashNetwork::Testnet
             || !session.is_open()
             || !matches!(session.network(), DashNetwork::Testnet)
             || !is_flag_enabled(&state.data_root)
@@ -859,6 +861,10 @@ fn session_dto(s: &SessionSummary) -> WalletConnectSession {
     }
 }
 
+/// Off on Windows, where the state folder is checked by path and its ACLs are
+/// not, so another account could redirect the saved-session files.
+const PLATFORM_SUPPORTED: bool = cfg!(not(windows));
+
 fn is_flag_enabled(data_root: &Path) -> bool {
     settings::read(data_root)
         .wallet_connect_networks
@@ -874,6 +880,11 @@ fn is_vault_open(session: &NetworkSession) -> bool {
 }
 
 async fn active(state: &AppState) -> Result<Arc<NetworkSession>, AppError> {
+    if !PLATFORM_SUPPORTED {
+        return Err(AppError::invalid_argument(
+            "WalletConnect is not available right now.",
+        ));
+    }
     if state.window_network() != DashNetwork::Testnet {
         return Err(AppError::invalid_argument(
             "WalletConnect is available on testnet only.",
@@ -1417,7 +1428,8 @@ commands! {
     /// Never opens a relay connection.
     #[facade()]
     fn walletconnect_status(state) -> WalletConnectStatus {
-        let network_supported = state.window_network() == DashNetwork::Testnet;
+        let network_supported =
+            PLATFORM_SUPPORTED && state.window_network() == DashNetwork::Testnet;
         let enabled = network_supported && is_flag_enabled(&state.data_root);
         let configured = ClientConfig::from_env(true).is_configured();
         let session_now = state.session_now();
@@ -1579,6 +1591,7 @@ commands! {
 mod tests {
     use zeroize::Zeroizing;
 
+    #[cfg(unix)]
     const STATE_FILE: &str = "state-test.sealed";
     use super::*;
 
@@ -2173,6 +2186,7 @@ mod tests {
         live.abort_tasks();
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn turning_the_flag_on_restores_saved_sessions() {
         use tauri::Manager as _;
@@ -2245,6 +2259,54 @@ mod tests {
         let err = tauri::async_runtime::block_on(host.ensure_client(&state, &session))
             .err()
             .expect("closed session");
+        assert_eq!(err.message, "WalletConnect is not available right now.");
+        assert!(tauri::async_runtime::block_on(host.live.lock()).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn walletconnect_is_unavailable_on_windows() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::launched(|launch, _| {
+            launch.network = DashNetwork::Testnet;
+            launch.sync = Some(false);
+            launch.no_platform = true;
+            launch.spv_peers = vec!["127.0.0.1:1".into()];
+            launch.dapi_addresses = vec!["https://127.0.0.1:1".into()];
+        });
+        demo.ok("open_network", serde_json::json!({}));
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        let state = demo.handle().state::<AppState>();
+        state.set_window_network(DashNetwork::Testnet);
+        let session = state.session_now().expect("session open");
+        let mut ui = settings::read(&state.data_root);
+        ui.wallet_connect_networks = vec!["testnet".into()];
+        settings::write(&state.data_root, &ui).unwrap();
+
+        let status: WalletConnectStatus =
+            serde_json::from_value(demo.ok("walletconnect_status", serde_json::json!({}))).unwrap();
+        assert!(!status.network_supported && !status.enabled && !status.active);
+        let err = demo
+            .call("walletconnect_sessions", serde_json::json!({}))
+            .unwrap_err();
+        assert_eq!(err["message"], "WalletConnect is not available right now.");
+
+        let host = WalletConnectHost::new(
+            Arc::new(Shell::new(None)),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+        );
+        let resumes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let resumes_hook = Arc::clone(&resumes);
+        host.set_resume_hook(Arc::new(move || {
+            resumes_hook.fetch_add(1, Ordering::SeqCst);
+        }));
+        tauri::async_runtime::block_on(host.sync_settings(&state));
+        assert_eq!(resumes.load(Ordering::SeqCst), 0);
+        let err = tauri::async_runtime::block_on(host.ensure_client(&state, &session))
+            .err()
+            .expect("unavailable on Windows");
         assert_eq!(err.message, "WalletConnect is not available right now.");
         assert!(tauri::async_runtime::block_on(host.live.lock()).is_none());
     }

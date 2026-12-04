@@ -6,6 +6,13 @@ read-only Dash Core testnet chain `bip122:00000bafbc94add76cb75e2ec9289483` with
 no methods). Enable it per network in Settings, then paste a `wc:` v2 pairing
 URI.
 
+WalletConnect is unavailable on Windows. There the app checks the
+`walletconnect` folder by path, not through an open directory handle, and does
+not check its ACLs, so another account could redirect the saved-session
+files. On Windows the Settings toggle is hidden, the status reports the
+feature unsupported, no relay client is ever built and every WalletConnect
+command refuses.
+
 ## Configuration
 
 - The relay project ID is read at runtime from `DW_WALLETCONNECT_PROJECT_ID`.

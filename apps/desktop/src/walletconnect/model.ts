@@ -7,6 +7,11 @@ export const BIP122_TESTNET_CHAIN = "bip122:00000bafbc94add76cb75e2ec9289483";
 export const METHOD_GET_IDENTITIES = "dashevo_getIdentities";
 export const METHOD_APP_CONNECT = "dashevo_appConnect";
 
+/** WalletConnect is unavailable on Windows; the backend refuses it there too. */
+export function walletConnectPlatformSupported(userAgent: string = typeof navigator === "undefined" ? "" : navigator.userAgent): boolean {
+  return !/Windows/i.test(userAgent);
+}
+
 /** Quick client-side syntax check before sending a pairing URI over IPC. */
 export function isPlausiblePairingUri(raw: string): boolean {
   const s = raw.trim();

@@ -13,6 +13,7 @@ import {
   methodDisplayName,
   peerInitial,
   verifyStatusText,
+  walletConnectPlatformSupported,
 } from "./model";
 
 const VALID_URI = `wc:${"ab".repeat(32)}@2?relay-protocol=irn&symKey=${"cd".repeat(32)}`;
@@ -25,6 +26,12 @@ describe("WalletConnect UI model", () => {
     expect(isPlausiblePairingUri(`wc:${"ab".repeat(32)}@2?relay-protocol=waku&symKey=${"cd".repeat(32)}`)).toBe(false);
     expect(isPlausiblePairingUri(`wc:${"ab".repeat(32)}@2?relay-protocol=irn&symKey=nothex`)).toBe(false);
     expect(isPlausiblePairingUri("wc:short@2?relay-protocol=irn&symKey=aa")).toBe(false);
+  });
+
+  it("is unavailable on Windows", () => {
+    expect(walletConnectPlatformSupported("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")).toBe(false);
+    expect(walletConnectPlatformSupported("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15")).toBe(true);
+    expect(walletConnectPlatformSupported("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15")).toBe(true);
   });
 
   it("formats chain, method, verification status and peer initial", () => {

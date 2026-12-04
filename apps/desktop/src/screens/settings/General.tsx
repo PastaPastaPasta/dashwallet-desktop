@@ -28,6 +28,7 @@ import { SettingsDashPayCard } from "../dashpay/MyProfile";
 import { Done, Hint, NotYetRow, pendingText, Problem, SettingsCard } from "./parts";
 import { LocalCurrencyCard } from "./LocalCurrency";
 import { PrivacyCard } from "./Privacy";
+import { walletConnectPlatformSupported } from "../../walletconnect/model";
 
 const THEMES: { theme: ThemeName | null; label: "themeSystem" | "themeLight" | "themeDark"; id: string }[] = [
   { theme: null, label: "themeSystem", id: "system" },
@@ -201,24 +202,26 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
         <Hint>{t("giftCards.bitrefillSettingHint")}</Hint>
       </SettingsCard>
       <WalletCard />
-      <SettingsCard title={t("walletconnect.title")} testId="settings-walletconnect">
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
-            data-testid="settings-walletconnect-toggle"
-            disabled={network.kind !== "testnet"}
-            checked={network.kind === "testnet" && prefs.walletConnectNetworks.includes("testnet")}
-            aria-describedby={`${id}-walletconnect-hint`}
-            onChange={(e) => void save({
-              walletConnectNetworks: e.target.checked
-                ? [...prefs.walletConnectNetworks.filter((name) => name !== "testnet"), "testnet"]
-                : prefs.walletConnectNetworks.filter((name) => name !== "testnet"),
-            })}
-          />
-          {t("walletconnect.enable")}
-        </label>
-        <Hint id={`${id}-walletconnect-hint`}>{t("walletconnect.settingHint")}</Hint>
-      </SettingsCard>
+      {walletConnectPlatformSupported() && (
+        <SettingsCard title={t("walletconnect.title")} testId="settings-walletconnect">
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              data-testid="settings-walletconnect-toggle"
+              disabled={network.kind !== "testnet"}
+              checked={network.kind === "testnet" && prefs.walletConnectNetworks.includes("testnet")}
+              aria-describedby={`${id}-walletconnect-hint`}
+              onChange={(e) => void save({
+                walletConnectNetworks: e.target.checked
+                  ? [...prefs.walletConnectNetworks.filter((name) => name !== "testnet"), "testnet"]
+                  : prefs.walletConnectNetworks.filter((name) => name !== "testnet"),
+              })}
+            />
+            {t("walletconnect.enable")}
+          </label>
+          <Hint id={`${id}-walletconnect-hint`}>{t("walletconnect.settingHint")}</Hint>
+        </SettingsCard>
+      )}
       <DustCard />
       <PrivacyCard />
       <NetworkCard />
