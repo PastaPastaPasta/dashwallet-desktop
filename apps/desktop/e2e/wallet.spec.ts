@@ -120,6 +120,60 @@ test.describe("Home", () => {
     await expect(page.getByTestId("settings-backup")).toBeVisible();
   });
 
+  test("Home → Back up defaults the Backups picker to the active eligible wallet", async ({ page }) => {
+    const errors = await open(page, "two-wallets");
+    const [firstId, secondId] = await world(page, (w) => w.wallets.map((x) => x.summary.walletId));
+    await selectWallet(page, { label: "Savings" });
+    await page.getByTestId("shortcut-backup").click();
+    await expect(page.getByTestId("settings-tabs-backups")).toHaveAttribute("aria-selected", "true");
+    const picker = page.getByTestId("settings-backup-wallet");
+    await expect(picker).toHaveValue(secondId);
+
+    // Back up opens for the active wallet (Savings).
+    await page.getByTestId("settings-backup").click();
+    await expect(page.getByTestId("settings-backup-sheet")).toContainText("Back up Savings");
+    await page.getByRole("button", { name: "Close" }).click();
+
+    // An explicit eligible override in the picker is preserved.
+    await picker.selectOption(firstId);
+    await expect(picker).toHaveValue(firstId);
+    await page.getByTestId("settings-backup").click();
+    await expect(page.getByTestId("settings-backup-sheet")).toContainText("Back up Main");
+    await page.getByRole("button", { name: "Close" }).click();
+    await expect(picker).toHaveValue(firstId);
+
+    // Leaving and returning to the Backups tab starts from the active wallet again.
+    await page.getByTestId("settings-tabs-general").click();
+    await page.getByTestId("settings-tabs-backups").click();
+    await expect(picker).toHaveValue(secondId);
+
+    // Switching the active wallet in the toolbar updates the picker without reviving a prior override.
+    await picker.selectOption(firstId);
+    await expect(picker).toHaveValue(firstId);
+    await selectWallet(page, { label: "Main" });
+    await expect(picker).toHaveValue(firstId);
+    await selectWallet(page, { label: "Savings" });
+    await expect(picker).toHaveValue(secondId);
+
+    // When the active wallet is watch-only, Backups falls back to the first eligible wallet.
+    const watchOnlyId = "c3".repeat(32);
+    await page.evaluate((id) => {
+      const f = window.__dwFixture!;
+      const w = f.world;
+      w.wallets.push({
+        ...w.wallets[1],
+        summary: { ...w.wallets[1].summary, walletId: id, name: "Watch only", customName: "Watch only", watchOnly: true, hasMnemonic: false },
+      });
+      f.emit({ kind: "walletCreated", network: w.launch.network.dirName, walletId: id });
+    }, watchOnlyId);
+    await selectWallet(page, { label: "Watch only" });
+    await page.getByTestId("sidebar-home").click();
+    await page.getByTestId("shortcut-backup").click();
+    await expect(page.getByTestId("settings-tabs-backups")).toHaveAttribute("aria-selected", "true");
+    await expect(picker).toHaveValue(firstId);
+    expect(errors).toEqual([]);
+  });
+
   test("an empty wallet offers Receive", async ({ page }) => {
     await open(page, "empty-activity");
     await page.getByTestId("history-empty-receive").click();

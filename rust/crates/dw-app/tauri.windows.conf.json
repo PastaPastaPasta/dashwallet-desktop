@@ -9,6 +9,10 @@
         "minWidth": 920,
         "minHeight": 600,
         "center": true,
+        "preventOverflow": {
+          "width": 0,
+          "height": 56
+        },
         "dragDropEnabled": false,
         "create": false
       }
