@@ -1,0 +1,9 @@
+screen 0 frame 0,0 1024x768 visible 0,59 1024x684 menubar 25 scale 1.0 visible-top-left-coords x 0..1024 y 25..709
+window 48 layer 0 onscreen false at 0.0,0.0 size 1024.0x24.0 title ""
+window 47 layer 0 onscreen false at 0.0,0.0 size 1024.0x24.0 title ""
+window 46 layer 0 onscreen false at 0.0,0.0 size 1024.0x24.0 title ""
+window 45 layer 0 onscreen false at 0.0,0.0 size 1024.0x24.0 title ""
+window 44 layer 25 onscreen 1 at 787.0,0.0 size 34.0x24.0 title "Item-0"
+window 50 layer 0 onscreen false at 0.0,268.0 size 500.0x500.0 title ""
+window 49 layer 0 onscreen 1 at 0.0,53.0 size 1024.0x625.0 title "DashPay Desktop — Testnet"
+after-head-light: main window id 49

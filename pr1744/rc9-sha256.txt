@@ -1,0 +1,2 @@
+dashpay-desktop-1.0.0-rc.9-macos-universal.dmg: OK
+353730fe90d0c8d0582d14ebf37e78b06ae02ae26a156cfd13565e9de9db16ab  dashpay-desktop-1.0.0-rc.9-macos-universal.dmg
