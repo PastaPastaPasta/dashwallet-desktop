@@ -6426,6 +6426,12 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-subhead-medium-line);
 }
 
+/* The outcome's text and its actions are one block in the sheet body: keep the buttons, and their
+   focus ring, clear of the text. */
+.topup-outcome .sheet-actions {
+  margin-top: var(--dw-space-l);
+}
+
 .topup-total .detail-value {
   font-weight: var(--dw-type-subhead-medium-weight);
 }
