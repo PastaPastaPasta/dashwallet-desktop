@@ -1056,14 +1056,31 @@ impl WalletConnectClient {
     /// Whether `(topic, request_id)` is still waiting for a reply with at
     /// least `margin_secs` left before its request and session deadlines.
     pub async fn request_is_live(&self, topic: &str, request_id: u64, margin_secs: u64) -> bool {
+        self.reserve_live_request(topic, request_id, margin_secs, || ())
+            .await
+            .is_some()
+    }
+
+    /// Runs `reserve` only while `(topic, request_id)` is live, holding the
+    /// lock every removal of that request takes, so a delete, expiry or
+    /// teardown is ordered entirely before or entirely after the reservation.
+    /// `None` when the request is no longer live.
+    pub async fn reserve_live_request<R>(
+        &self,
+        topic: &str,
+        request_id: u64,
+        margin_secs: u64,
+        reserve: impl FnOnce() -> R,
+    ) -> Option<R> {
         let inner = self.inner.lock().await;
         let cutoff = unix_seconds().saturating_add(margin_secs);
-        inner.config.enabled
+        let live = inner.config.enabled
             && inner
                 .requests
                 .get(&(topic.to_owned(), request_id))
                 .is_some_and(|r| r.expires_at > cutoff)
-            && inner.sessions.get(topic).is_some_and(|s| s.expiry > cutoff)
+            && inner.sessions.get(topic).is_some_and(|s| s.expiry > cutoff);
+        live.then(reserve)
     }
 
     async fn respond(
@@ -2391,6 +2408,47 @@ mod tests {
         assert!(inner.settle_waiters.is_empty());
         assert!(!inner.subscriptions.contains_key(&topic));
         drop(release_tx);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_reservation_is_ordered_against_removal_of_its_request() {
+        let topic = "aa".repeat(32);
+        let state = one_session_state(&topic, &Zeroizing::new([1u8; 32]), unix_seconds() + 3600);
+        let (client, _events) =
+            WalletConnectClient::new(test_client_config("ws://127.0.0.1:1".into()), Some(state))
+                .unwrap();
+        client.inner.lock().await.requests.insert(
+            (topic.clone(), 5),
+            pending_request(&topic, 5, unix_seconds() + 600),
+        );
+
+        let removing = client.clone();
+        let removal_topic = topic.clone();
+        let reserved = client
+            .reserve_live_request(&topic, 5, 60, || {
+                assert!(removing.inner.try_lock().is_err());
+                let removal = std::thread::spawn(move || {
+                    tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .unwrap()
+                        .block_on(removing.respond_request_err(&removal_topic, 5, 5000, "gone"))
+                });
+                std::thread::sleep(Duration::from_millis(50));
+                assert!(!removal.is_finished());
+                removal
+            })
+            .await
+            .expect("live request is reserved");
+        let _ = reserved.join().unwrap();
+
+        assert!(!client.request_is_live(&topic, 5, 60).await);
+        assert!(
+            client
+                .reserve_live_request(&topic, 5, 60, || ())
+                .await
+                .is_none()
+        );
     }
 
     fn pending_request(topic: &str, id: u64, expires_at: u64) -> SessionRequest {

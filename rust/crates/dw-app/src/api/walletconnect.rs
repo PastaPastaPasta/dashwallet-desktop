@@ -405,18 +405,20 @@ impl WalletConnectHost {
         }
     }
 
-    /// Whether a WalletConnect App Connect request can still be approved: it
-    /// waits for a reply and has more than the margin left before its deadline.
-    pub(crate) async fn request_is_live(&self, topic: &str, request_id: u64) -> bool {
-        let client = self.live.lock().await.as_ref().map(|l| l.client.clone());
-        match client {
-            Some(client) => {
-                client
-                    .request_is_live(topic, request_id, APP_CONNECT_DEADLINE_MARGIN_SECS)
-                    .await
-            }
-            None => false,
-        }
+    /// Runs `reserve` while a WalletConnect App Connect request can still be
+    /// approved (it waits for a reply with more than the margin left before its
+    /// deadline), ordered against the client's removal of that request.
+    /// `None` when it can no longer be approved.
+    pub(crate) async fn reserve_live_request<R>(
+        &self,
+        topic: &str,
+        request_id: u64,
+        reserve: impl FnOnce() -> R,
+    ) -> Option<R> {
+        let client = self.live.lock().await.as_ref().map(|l| l.client.clone())?;
+        client
+            .reserve_live_request(topic, request_id, APP_CONNECT_DEADLINE_MARGIN_SECS, reserve)
+            .await
     }
 
     async fn is_persistence_blocked(&self, session: &NetworkSession) -> bool {
