@@ -661,8 +661,8 @@ export function RegisterSheet({
         <div className="mg-wizard">
           {step !== "done" && (
             <ol className="mg-steps" aria-label={t(`${R}.setUp`)}>
-              {STEPS.map((s, i) => (
-                <li key={s} data-n={i + 1} className={i < index || proving ? "is-done" : undefined} aria-current={s === step ? "step" : undefined}>
+              {(count > STEPS.length ? [...STEPS, "prove" as const] : STEPS).map((s, i) => (
+                <li key={s} data-n={i + 1} className={i < index || (proving && s !== "prove") ? "is-done" : undefined} aria-current={s === step ? "step" : undefined}>
                   {t(`${R}.steps.${s}`)}
                 </li>
               ))}

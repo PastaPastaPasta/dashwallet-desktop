@@ -254,6 +254,10 @@ test("External: Review names the other wallet's coin; Continue saves it and open
   await page.getByTestId("reg-external-outpoint").fill(EXTERNAL_OUTPOINT.replace(/-(\d+)$/, ":$1"));
   await page.getByTestId("reg-external-address").fill(EXTERNAL_ADDRESS);
   await next(page);
+  // The stepper lists the Prove step the footer counts (issue 1661).
+  const stepper = sheet(page).locator(".mg-steps li");
+  await expect(stepper).toHaveText(["Type", "Collateral", "Operator", "Keys and payout", "Review", "Prove"]);
+  await expect(sheet(page)).toContainText("Step 3 of 6");
   await page.getByTestId("reg-operator-key").fill(OPERATOR_KEY);
   await page.getByTestId("reg-service").fill(SERVICE);
   await next(page);
@@ -268,6 +272,7 @@ test("External: Review names the other wallet's coin; Continue saves it and open
   expect(await seriousAxeViolations(page)).toEqual([]);
   await page.getByTestId("reg-continue").click();
   await expect(step(page, "prove")).toBeVisible();
+  await expect(stepper.last()).toHaveAttribute("aria-current", "step");
   await expect(page.getByTestId("reg-submit")).toBeVisible();
   await expect(page.getByTestId("reg-send-off")).toHaveCount(0);
   await expect(page.getByTestId("mn-group-in-progress")).toBeVisible();

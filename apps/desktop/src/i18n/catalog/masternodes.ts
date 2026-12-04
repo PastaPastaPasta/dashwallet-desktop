@@ -734,7 +734,7 @@ export const masternodes = {
     titleRegular: "Set up a masternode",
     titleEvonode: "Set up an evonode",
     stepOf: "Step {step} of {count}",
-    steps: { type: "Type", collateral: "Collateral", operator: "Operator", keys: "Keys and payout", review: "Review" },
+    steps: { type: "Type", collateral: "Collateral", operator: "Operator", keys: "Keys and payout", review: "Review", prove: "Prove" },
     cancel: "Cancel",
     back: "Back",
     continue: "Continue",
