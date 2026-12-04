@@ -451,7 +451,7 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
             ))}
           </div>
           <div className="form-field">
-            <label htmlFor={`${id}-keys`}>{KEY_KINDS.find((k) => k.kind === kind)!.label}</label>
+            <label htmlFor={`${id}-keys`}>{kind === "hdSeed" ? "HD seed (128 hex digits)" : KEY_KINDS.find((k) => k.kind === kind)!.label}</label>
             <textarea
               id={`${id}-keys`}
               className="mono settings-textarea"

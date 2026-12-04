@@ -18,3 +18,17 @@ export function dashStringToDuffs(text: string): number | null {
   const val = Number(whole || "0") * 100_000_000 + Number(padded);
   return Number.isSafeInteger(val) && val > 0 ? val : null;
 }
+
+export type DexAmountProblem = "notNumber" | "comma" | "tooManyDecimals" | "notPositive";
+
+export function dexAmountProblem(text: string, decimals: number): DexAmountProblem | null {
+  const s = text.trim();
+  if (!s) return null;
+  const negative = s.startsWith("-");
+  const body = negative ? s.slice(1) : s;
+  if (body.includes(",") && /^[\d.,]*\d[\d.,]*$/.test(body)) return "comma";
+  if (!POSITIVE_DECIMAL_RE.test(body)) return "notNumber";
+  if (negative) return "notPositive";
+  if ((body.split(".")[1] ?? "").length > decimals) return "tooManyDecimals";
+  return /[1-9]/.test(body) ? null : "notPositive";
+}
