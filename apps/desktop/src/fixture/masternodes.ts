@@ -456,7 +456,7 @@ const changed = ({ world, emit }: Ctx) => emit({ kind: "masternodes", network: w
 export const REG_FEE: Record<MasternodeTypeName, number> = { regular: 453, evonode: 567 };
 export const REG_FEE_DRIFT = 120;
 /** Inputs the fixture refuses as Core would (MG-10 §5.1 `reg-*`). */
-export const DUP_SERVICE = "203.0.113.66:19999";
+export const DUP_SERVICE = "1.2.3.66:19999";
 export const DUP_OPERATOR_KEY = "dd".repeat(48);
 /** An operator key a pending operation of the wallet names: `protx-dup` with that operation. */
 export const PENDING_DUP_OPERATOR_KEY = "ee".repeat(48);

@@ -801,7 +801,8 @@ impl NetworkSession {
 
     /// Whether the contacts read holds `user` under one of `owners`, with
     /// its profile (DP4-02 D14): `None` when it holds no such user, or the
-    /// read is stale with no snapshot yet.
+    /// read is stale with no snapshot yet. A held user's profile is `None`
+    /// where the library fetched none, as for a sent request (D43).
     pub(super) fn known_profile(
         &self,
         id: WalletId,
