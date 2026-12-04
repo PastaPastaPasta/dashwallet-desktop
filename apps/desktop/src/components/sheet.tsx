@@ -12,7 +12,7 @@
 // A sheet opened from inside the shell (Pay, Receive) renders into App's sheet layer, above the
 // shell and below the lock screen, and the shell goes inert while it is open (U-03 D22).
 
-import { createContext, useContext, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "../i18n";
 import { DashButton } from "./basics";
@@ -125,6 +125,14 @@ export function watchResultAction(panel: HTMLElement, placed: { current: Element
   return () => watch.disconnect();
 }
 
+/** Clears the selection when it is in `panel`, as the sheet closes and before its nodes go. A click on
+ * the sheet's text (its Details summary) leaves a caret there; removing it under that caret while a
+ * screen reader or another AT-SPI client reads the window aborts WebKitGTK's web process (issue 1635). */
+export function dropSelectionIn(panel: Node, selection: Selection | null) {
+  if (!selection || selection.rangeCount === 0) return;
+  if (panel.contains(selection.anchorNode) || panel.contains(selection.focusNode)) selection.removeAllRanges();
+}
+
 export function Sheet({
   title,
   onClose,
@@ -180,6 +188,13 @@ export function Sheet({
   }, [focusKey]);
   // A step inside the sheet that shows a result moves focus to its marked action.
   useEffect(() => (panel.current ? watchResultAction(panel.current, placed) : undefined), []);
+  // A layout effect's cleanup runs before React removes the sheet's nodes; a passive one's, after.
+  useLayoutEffect(() => {
+    const el = panel.current;
+    return () => {
+      if (el) dropSelectionIn(el, el.ownerDocument.getSelection());
+    };
+  }, []);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
