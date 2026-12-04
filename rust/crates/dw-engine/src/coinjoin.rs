@@ -400,6 +400,22 @@ pub(crate) fn read_handoffs(
     Ok(handoffs)
 }
 
+/// Of `coins`, those this wallet signed into a mixing round's final
+/// transaction: a stored handoff record that is no collateral's
+/// ([`CoinJoinHandoff::FinalInputs`], as [`read_handoffs`] reads it).
+pub(crate) fn signed_into_round(
+    db: &AppDb,
+    scope: &str,
+    coins: impl IntoIterator<Item = OutPoint>,
+) -> Result<BTreeSet<OutPoint>, AppDbError> {
+    let coins: Vec<_> = coins.into_iter().map(|o| (o, None, false)).collect();
+    Ok(read_handoffs(db, scope, &coins)?
+        .into_iter()
+        .filter(|(_, h)| matches!(h, CoinJoinHandoff::FinalInputs))
+        .map(|(o, _)| o)
+        .collect())
+}
+
 fn tracked_origin_key(template: Txid) -> String {
     format!("{TRACKED_ORIGIN_PREFIX}{template}")
 }
@@ -1149,15 +1165,15 @@ fn anonymizable_balance<'a>(
 
 /// Core's balances over `coins` (wallet/coinjoin.cpp:500-580). An
 /// excluded coin (`crate::withhold`) counts in none.
-fn compute_balances(
-    coins: &[MixViewCoin],
+fn compute_balances<'a>(
+    coins: impl IntoIterator<Item = &'a MixViewCoin>,
     network: dashcore::Network,
     rounds_target: u32,
     height: u32,
 ) -> (CoinJoinBalances, f32) {
     let view = MixView {
         height,
-        coins: (coins.iter())
+        coins: (coins.into_iter())
             .filter(|c| c.coin.excluded.is_none())
             .cloned()
             .collect(),
@@ -1571,31 +1587,35 @@ impl NetworkSession {
             })
             .collect();
         let mut calc = RoundsCalculator::new(&txs);
-        let coins: Vec<MixViewCoin> = snapshot
-            .coins
-            .into_iter()
-            .map(|coin| {
-                let path = paths.get(&coin.utxo.address).cloned();
-                let denominated = coin.counted_denomination;
-                let rounds = if denominated {
-                    calc.rounds(&coin.utxo.outpoint)
-                } else if is_collateral_amount(coin.utxo.value()) {
-                    rounds::ROUNDS_COLLATERAL
-                } else {
-                    rounds::ROUNDS_NOT_DENOMINATED
-                };
-                let fully_mixed = denominated
-                    && rounds::is_fully_mixed(rounds, settings.rounds, &coin.utxo.outpoint, &salt);
-                MixViewCoin {
-                    path,
-                    coin,
-                    rounds,
-                    fully_mixed,
-                }
-            })
-            .collect();
-        let (mut balances, average_rounds) =
-            compute_balances(&coins, network, settings.rounds, snapshot.height);
+        let mut view_coin = |coin: WalletCoin| {
+            let path = paths.get(&coin.utxo.address).cloned();
+            let denominated = coin.counted_denomination;
+            let rounds = if denominated {
+                calc.rounds(&coin.utxo.outpoint)
+            } else if is_collateral_amount(coin.utxo.value()) {
+                rounds::ROUNDS_COLLATERAL
+            } else {
+                rounds::ROUNDS_NOT_DENOMINATED
+            };
+            let fully_mixed = denominated
+                && rounds::is_fully_mixed(rounds, settings.rounds, &coin.utxo.outpoint, &salt);
+            MixViewCoin {
+                path,
+                coin,
+                rounds,
+                fully_mixed,
+            }
+        };
+        let coins: Vec<MixViewCoin> = snapshot.coins.into_iter().map(&mut view_coin).collect();
+        // Coins signed into a round the network locked before the wallet
+        // saw it count in the balances, never among the coins to spend.
+        let in_round: Vec<MixViewCoin> = snapshot.in_round.into_iter().map(view_coin).collect();
+        let (mut balances, average_rounds) = compute_balances(
+            coins.iter().chain(&in_round),
+            network,
+            settings.rounds,
+            snapshot.height,
+        );
         balances.used |= history.values().any(|entry| {
             entry.tx.output.iter().any(|o| {
                 owned
