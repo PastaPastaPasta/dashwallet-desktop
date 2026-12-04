@@ -236,6 +236,39 @@ for (const theme of THEMES) {
 }
 
 for (const theme of THEMES) {
+  test(`A failed status refresh clears once a later status check succeeds (${theme})`, async ({ page }) => {
+    await page.clock.install();
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+    await page.getByTestId("dex-sell-confirm").click();
+    const pass = page.getByTestId("pay-confirm-passphrase");
+    if (await pass.isVisible()) await pass.fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(page.getByTestId("dex-sell-progress")).toBeVisible();
+    await page.evaluate(() => window.__dwFixture!.fail("dex_refresh_order", "none"));
+
+    const detail = page.getByTestId("dex-order-detail");
+    const status = await detail.getAttribute("data-status");
+    await page.getByTestId("dex-order-refresh").click();
+    const refreshError = detail.getByRole("alert").filter({ hasText: "fixture: an internal error with no data" });
+    await expect(refreshError).toBeVisible();
+    await shot(page, `dex-order-refresh-failed-${theme}`);
+
+    await page.evaluate(() => window.__dwFixture!.fail("dex_refresh_order", null));
+    await page.clock.runFor(5_000);
+    await expect(detail).not.toHaveAttribute("data-status", status!);
+    await expect(refreshError).toHaveCount(0);
+    await shot(page, `dex-order-refresh-recovered-${theme}`);
+  });
+}
+
+for (const theme of THEMES) {
   test(`Swap amount fields say what is wrong with the amount (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-swap").click();
