@@ -40,6 +40,8 @@ test("extra username registration and primary-name chooser: availability, credit
   // Step 1: Add a username (no Pay with / source step).
   await page.getByTestId("profile-add-username").click();
   await expect(page.getByTestId("page-joinDashPay")).toBeVisible();
+  // #1776: the page is Add username, not Join DashPay.
+  await expect(page.getByTestId("page-header").getByRole("heading", { level: 1 })).toHaveText("Add username");
   await expect(page.getByTestId("registration-step")).toHaveText("Step 1 of 2 · Add a username");
   await expect(page.getByTestId("registration-name").getByRole("heading", { level: 2 })).toHaveText("Add a Dash username");
   const field = page.getByTestId("registration-name-field");
@@ -168,6 +170,7 @@ test("contested extra username: shows voting notice, contest-fund credit preview
 
   await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "voting");
   await expect(page.getByTestId("registration-screen").getByRole("heading", { level: 2 })).toHaveText("Voting for your username has begun");
+  await expect(page.getByTestId("page-header").getByRole("heading", { level: 1 })).toHaveText("Add username");
   expect(await assetLocks(page)).toBe(locksBefore);
 
   // Done returns to My Profile showing the contest card while @alice stays primary.

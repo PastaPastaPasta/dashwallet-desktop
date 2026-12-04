@@ -68,6 +68,11 @@ describe("Pay with (C3-8)", () => {
 
   it("discreet mode shows no balances", () => {
     expect(topUpSources(inputs({ discreet: true })).map((r) => r.balance)).toEqual([null, null, null]);
+    // #1699: what each holds for the amount step, kept in discreet mode.
+    expect(topUpSources(inputs({ discreet: true })).map((r) => r.duffs)).toEqual([150_000_000, 40_000_000, 2_000_000]);
+    expect(topUpSources(inputs({ coreDuffs: undefined, platform: "unread", shieldedDuffs: undefined })).map((r) => r.duffs)).toEqual([null, null, null]);
+    const reserved = { ...addresses("40400000000", 40_000_000), movableCredits: "40400000000" };
+    expect(topUpSources(inputs({ platform: reserved }))[1].duffs).toBe(40_400_000);
   });
 
   it("Platform is disabled with its reason: no address funds here, mainnet, nothing a top-up can take, or a hold", () => {

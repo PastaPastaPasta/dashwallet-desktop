@@ -11,4 +11,4 @@ description = "Test helpers shared by the workspace's test suites (dev-dependenc
 tempfile = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc = "0.2.191"
