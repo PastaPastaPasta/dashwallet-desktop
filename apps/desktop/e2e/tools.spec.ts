@@ -319,6 +319,18 @@ test.describe("Address Book", () => {
 });
 
 test.describe("Sign/Verify", () => {
+  test("Sign Message shows the full address at minimum window width", async ({ page }) => {
+    await page.setViewportSize({ width: 920, height: 600 });
+    await open(page);
+    await tools(page, "signVerify");
+    await fontsReady(page);
+    const address = page.getByTestId("sign-address");
+    await address.fill(PAYEE);
+    await address.press("Tab");
+    await expect(page.getByTestId("sign-choose")).toBeFocused();
+    expect(await address.evaluate((field) => field.scrollWidth <= field.clientWidth)).toBe(true);
+  });
+
   test("QT099_QT100_QT097: sign with a receiving address from the book, then verify", async ({ page }) => {
     await open(page);
     await tools(page, "signVerify");
