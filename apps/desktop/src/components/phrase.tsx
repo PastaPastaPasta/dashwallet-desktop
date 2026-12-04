@@ -9,7 +9,7 @@ import type { PhraseEntry } from "../onboarding/phraseEntry";
 import { PhraseText } from "../onboarding/phraseEntry";
 import { completeWord, partialWord } from "../onboarding/words";
 import { t as tNow, useT } from "../i18n";
-import { DashButton } from "./basics";
+import { DashButton, EyeIcon } from "./basics";
 import { WalletName } from "./walletName";
 
 export const ProtectionText = {
@@ -172,35 +172,65 @@ export function PhraseInput({
   );
 }
 
-/** The BIP39 passphrase ("25th word") of a restored phrase; optional. */
+/** The BIP39 passphrase ("25th word") of a restored phrase; optional. `revealable` adds a show/hide
+ * toggle, hidden again whenever the field mounts. */
 export function Bip39Field({
   testId,
   value,
   onChange,
   autoFocus = false,
   hint,
+  revealable = false,
 }: {
   testId: string;
   value: string;
   onChange: (text: string) => void;
   autoFocus?: boolean;
   hint?: string;
+  revealable?: boolean;
 }) {
   const t = useT();
   const id = useId();
+  const [shown, setShown] = useState(false);
+  const visible = revealable && shown;
+  const input = (
+    <input
+      id={id}
+      type={visible ? "text" : "password"}
+      autoComplete="off"
+      autoCapitalize="off"
+      autoCorrect="off"
+      spellCheck={false}
+      data-testid={testId}
+      data-autofocus={autoFocus || undefined}
+      value={value}
+      aria-describedby={hint ? `${id}-hint` : undefined}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
   return (
     <div className="form-field">
       <label htmlFor={id}>{t("components.phrase.bip39")}</label>
-      <input
-        id={id}
-        type="password"
-        autoComplete="off"
-        data-testid={testId}
-        data-autofocus={autoFocus || undefined}
-        value={value}
-        aria-describedby={hint ? `${id}-hint` : undefined}
-        onChange={(e) => onChange(e.target.value)}
-      />
+      {revealable ? (
+        <div className="field-reveal">
+          {input}
+          <button
+            type="button"
+            className="toolbar-button field-reveal-button"
+            data-testid={`${testId}-reveal`}
+            aria-controls={id}
+            aria-pressed={shown}
+            aria-label={t("components.phrase.showBip39")}
+            title={t(shown ? "components.phrase.hideBip39" : "components.phrase.showBip39")}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setShown(!shown)}
+          >
+            <EyeIcon hidden={!shown} />
+          </button>
+        </div>
+      ) : (
+        input
+      )}
       {hint && (
         <span id={`${id}-hint`} className="form-hint">
           {hint}

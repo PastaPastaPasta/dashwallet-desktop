@@ -618,6 +618,23 @@ input[type="radio"]:disabled {
   font-size: var(--dw-type-footnote-size);
 }
 
+.field-reveal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.form-field .field-reveal input {
+  padding-inline-end: calc(var(--dw-space-xs) + 28px + var(--dw-space-xs));
+}
+
+.field-reveal-button {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--dw-space-xs);
+  margin-block: auto;
+}
+
 .add-contact {
   display: flex;
   flex-direction: column;
@@ -2026,6 +2043,17 @@ input[type="radio"]:disabled {
 .empty-state-message {
   max-width: var(--dw-layout-form-max-width);
   color: var(--dw-role-text-secondary);
+}
+
+.empty-state-note {
+  max-width: var(--dw-layout-form-max-width);
+  margin: 0;
+  padding: var(--dw-space-sm) var(--dw-space-m);
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-role-warning-tint);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
 }
 
 .loading-state {

@@ -707,6 +707,7 @@ function RestoreOptions({ model }: { model: OnboardingModel }) {
       <Bip39Field
         testId="restore-bip39"
         autoFocus
+        revealable
         hint={t("onboarding.options.bip39Hint")}
         value={model.bip39Passphrase}
         onChange={(text) => model.setBip39Passphrase(text)}
