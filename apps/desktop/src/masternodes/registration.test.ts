@@ -141,6 +141,11 @@ describe("field checks", () => {
 
   it("checks each step's fields before any call", () => {
     expect(stepErrors("collateral", draft({ collateral: "existing" }), ports, [], null)).toEqual({ outpoint: t(`${R}.error.pickCoin`) });
+    // Issue 1662: Send it from this wallet needs the collateral confirmed; an unread balance doesn't block.
+    expect(stepErrors("collateral", draft({ kind: "evonode" }), ports, [], null, 999_999_416)).toEqual({ fundNew: t(`${R}.error.fundNewShort`, { amount: 4000 }) });
+    expect(stepErrors("collateral", draft(), ports, [], null, 1000 * 100_000_000)).toEqual({});
+    expect(stepErrors("collateral", draft(), ports, [], null, null)).toEqual({});
+    expect(stepErrors("collateral", draft({ collateral: "existing", outpoint: "x" }), ports, [], null, 0)).toEqual({});
     expect(stepErrors("collateral", draft({ collateral: "external", externalOutpoint: "nope" }), ports, [], null)).toEqual({ externalOutpoint: t(`${R}.error.outpoint`), externalAddress: t(`${R}.error.address`) });
     expect(stepErrors("collateral", draft({ collateral: "external", externalOutpoint: `${TX}:1`, externalAddress: "y" }), ports, [coin(`${TX}-1`)], null)).toEqual({
       externalOutpoint: t(`${R}.error.collateralInWallet`, { amount: 1000 }),
