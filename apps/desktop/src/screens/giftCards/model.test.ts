@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import {
+  amountProblem,
   bitrefillPlaceholder,
   chipDollars,
   chipMoney,
@@ -19,6 +20,7 @@ import {
   formatPlainAmount,
   fulfillmentProgressPercent,
   merchantMatchKey,
+  matchesMerchantSearch,
   mergeMerchants,
   parseCents,
   paymentSent,
@@ -82,6 +84,49 @@ describe("gift card merchant normalization & merging", () => {
       [],
     );
     expect(findMerchantForOrder("Amazon digital gift card 5 USD (Instant Delivery)", merged)?.key).toBe("amazon");
+  });
+});
+
+describe("typed amount outside the range", () => {
+  const range = { min: 500, max: 100_000, wholeDollarsOnly: false };
+
+  it("says what is wrong with the amount", () => {
+    expect(amountProblem("3", range)).toBe("tooLow");
+    expect(amountProblem("2000", range)).toBe("tooHigh");
+    expect(amountProblem("12.345", range)).toBe("decimals");
+    expect(amountProblem("abc", range)).toBe("invalid");
+    expect(amountProblem("-5", range)).toBe("invalid");
+    expect(amountProblem("12.5", { ...range, wholeDollarsOnly: true })).toBe("whole");
+    expect(amountProblem("12.345", { ...range, wholeDollarsOnly: true })).toBe("whole");
+    expect(amountProblem("1500.5", { min: 100_000, max: 1_000_000, wholeDollarsOnly: false }, "JPY")).toBe("whole");
+    expect(amountProblem("12345678", range)).toBe("tooHigh");
+    expect(amountProblem("abc.123", range)).toBe("invalid");
+    expect(amountProblem("12.500", range)).toBe("decimals");
+  });
+
+  it("finds nothing wrong with an amount in the range", () => {
+    expect(amountProblem("12.34", range)).toBeNull();
+    expect(amountProblem("$5", range)).toBeNull();
+    expect(amountProblem("1000", range)).toBeNull();
+    expect(amountProblem("12.00", { ...range, wholeDollarsOnly: true })).toBeNull();
+    expect(amountProblem("1500.00", { min: 100_000, max: 1_000_000, wholeDollarsOnly: false }, "JPY")).toBeNull();
+  });
+});
+
+describe("merchant search", () => {
+  const matches = matchesMerchantSearch;
+
+  it("ignores punctuation, spacing, case and accents", () => {
+    expect(matches("Applebee's", "applebees")).toBe(true);
+    expect(matches("1-800-Flowers.com", "1800 flowers")).toBe(true);
+    expect(matches("BURGER KING", "burger king")).toBe(true);
+    expect(matches("Café Rio", "cafe")).toBe(true);
+    expect(matches("Barnes & Noble", "barnes and")).toBe(false);
+  });
+
+  it("still matches a search made only of punctuation", () => {
+    expect(matches("Barnes & Noble", "&")).toBe(true);
+    expect(matches("Applebee's", "&")).toBe(false);
   });
 });
 

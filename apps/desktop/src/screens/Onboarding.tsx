@@ -71,7 +71,17 @@ export function Onboarding({
   }, [step, ready, model.file?.step]);
 
   return (
-    <div className="onboarding" data-testid="onboarding" inert={inert}>
+    <div
+      className="onboarding"
+      data-testid="onboarding"
+      inert={inert}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || step !== "welcome" || !onCancel) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onCancel();
+      }}
+    >
       <div className="onboarding-panel">
         <header className="onboarding-header">
           <span className="onboarding-header-side">

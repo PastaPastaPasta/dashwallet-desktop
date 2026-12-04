@@ -42,7 +42,7 @@ export const FilesText = {
       : `${n} address-book labels were not imported.`,
   scriptsNotImported: (n: number) => (n === 1 ? "1 script was not imported." : `${n} scripts were not imported.`),
   /** QT-108. */
-  invalidSeedHex: "An HD seed is 32 to 128 hexadecimal digits.",
+  invalidSeedHex: "Enter a 64-byte HD seed (128 hexadecimal digits).",
   invalidXprv: "This is not an extended private key (tprv or xprv) of this network.",
   invalidDescriptors: "Paste the whole output of listdescriptors true.",
   /** QT-109. */
@@ -365,7 +365,7 @@ export function keyMaterial(kind: KeyKind, text: string): KeyMaterialInput | str
   const t = text.trim();
   switch (kind) {
     case "hdSeed":
-      return /^([0-9a-fA-F]{2}){16,64}$/.test(t) ? { kind, seedHex: t } : FilesText.invalidSeedHex;
+      return /^[0-9a-fA-F]{128}$/.test(t) ? { kind, seedHex: t } : FilesText.invalidSeedHex;
     case "xprv":
       return /^[tx]prv[1-9A-HJ-NP-Za-km-z]+$/.test(t) ? { kind, xprv: t } : FilesText.invalidXprv;
     case "descriptors":
