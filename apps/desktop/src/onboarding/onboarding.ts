@@ -104,6 +104,9 @@ export class OnboardingModel extends Model {
   scanHeight = "";
   birthDateError: string | null = null;
   options: RestoreOptions = { birthHeight: null, coreCompat: false };
+  /** The user said a phrase that passes only Dash Core's weak checksum came from Dash Core. */
+  coreConfirmed = false;
+  #coreCompatChosen = false;
 
   walletId: string | null = null;
   /** How many wallets the file restored (a backup can hold several). */
@@ -271,6 +274,8 @@ export class OnboardingModel extends Model {
       this.flow = "restore";
       // Scan from genesis by default (review H-5); no lookahead: the engine's default.
       this.options = { birthHeight: 0, coreCompat: false };
+      this.coreConfirmed = false;
+      this.#coreCompatChosen = false;
       this.scanStart = "genesis";
       this.scanDate = "";
       this.scanHeight = "";
@@ -311,13 +316,25 @@ export class OnboardingModel extends Model {
   /** Checks the typed phrase (D7). */
   async updateRestoreText(text: string) {
     await this.entry.update(text, () => {
-      if (this.entry.coreOnly) this.options = { ...this.options, coreCompat: true };
+      this.coreConfirmed = false;
+      this.options = { ...this.options, coreCompat: this.#coreCompatChosen || this.entry.coreOnly };
       this.changed();
     });
   }
 
+  /** A phrase that passes only Dash Core's weak checksum is usually a typo: Continue waits until
+   * the user says it came from Dash Core. */
+  setCoreConfirmed(on: boolean) {
+    this.coreConfirmed = on;
+    this.changed();
+  }
+
+  get canContinueRestore(): boolean {
+    return this.entry.valid && (!this.entry.coreOnly || this.coreConfirmed);
+  }
+
   continueRestore() {
-    if (this.step !== "restorePhrase" || !this.entry.valid) return;
+    if (this.step !== "restorePhrase" || !this.canContinueRestore) return;
     this.#go("restoreOptions");
   }
 
@@ -333,6 +350,7 @@ export class OnboardingModel extends Model {
 
   /** Dash Core compatibility (QT-104); stays on for a phrase that passes only Core's checksum. */
   setCoreCompatible(on: boolean) {
+    this.#coreCompatChosen = on;
     this.options = { ...this.options, coreCompat: on || this.entry.coreOnly };
     this.changed();
   }
@@ -385,7 +403,7 @@ export class OnboardingModel extends Model {
   }
 
   async finishRestore() {
-    if (this.step !== "restoreOptions" || this.birthDateError !== null) return;
+    if (this.step !== "restoreOptions" || this.birthDateError !== null || !this.canContinueRestore) return;
     if (this.vaultState === "noVault") this.#go("choosePassphrase");
     else await this.#exclusive(() => this.#finish());
   }

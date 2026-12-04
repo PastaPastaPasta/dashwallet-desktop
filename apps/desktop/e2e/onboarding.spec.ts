@@ -185,13 +185,18 @@ test("restore: live checks, suggestions, Dash Core only, options, passphrase las
   await expect(page.getByTestId("restore-continue")).toBeDisabled();
 
   await input.fill(CORE_ONLY_PHRASE);
-  await expect(page.getByTestId("restore-valid")).toContainText("Dash Core's legacy checksum");
+  await expect(page.getByTestId("restore-core-only")).toContainText("A word is probably wrong");
+  await expect(page.getByTestId("restore-continue")).toBeDisabled();
+  await page.getByTestId("restore-core-confirm").check();
+  await expect(page.getByTestId("restore-continue")).toBeEnabled();
   await input.fill(`  ${SECOND_PHRASE.toUpperCase()}  `);
   await expect(page.getByTestId("restore-valid")).toHaveText("The recovery phrase is valid.");
   await expect.poll(() => secretShown(page)).toBe(true);
   await page.getByTestId("restore-continue").click();
 
   await expect(page.getByTestId("onboarding-restoreOptions")).toBeVisible();
+  // #1652: the corrected phrase no longer carries the forced Dash Core compatibility.
+  await expect(page.getByTestId("restore-core-compat")).not.toBeChecked();
   await expect(page.getByTestId("restore-scan-start")).toHaveText("The scan starts at the first block.");
   await page.getByTestId("restore-bip39").fill("twenty-fifth");
   await page.getByTestId("restore-scan-height").check();
@@ -535,7 +540,9 @@ const AXE_SURFACES: Record<string, (page: Page, theme: Theme) => Promise<void>> 
     await page.getByTestId("restore-problem").waitFor();
     await axe(page);
     await page.getByTestId("restore-input").fill(CORE_ONLY_PHRASE);
-    await page.getByTestId("restore-valid").waitFor();
+    await page.getByTestId("restore-core-only").waitFor();
+    await axe(page);
+    await page.getByTestId("restore-core-confirm").check();
     await page.getByTestId("restore-continue").click();
     await page.getByTestId("restore-scan-date").check();
     await axe(page);
