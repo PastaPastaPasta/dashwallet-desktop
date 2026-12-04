@@ -140,7 +140,7 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
           : null;
   const max = choice.kind === "max";
   const chosen = choice.kind === "preset" ? choice.duffs : choice.kind === "other" && otherProblem === null ? otherDuffs : null;
-  // More than the source holds is said here, not first on Confirm (#1699); the fee is Confirm's.
+  // More than the source holds is said here, not first on Confirm; the fee is Confirm's.
   const held = sources.rows.find((r) => r.source === flow.source)?.duffs ?? null;
   const over = chosen !== null && held !== null && chosen > held;
   const problem = otherProblem ?? (over && held !== null ? TOPUP_COPY.amount.over(discreet ? null : amount(held)) : null);

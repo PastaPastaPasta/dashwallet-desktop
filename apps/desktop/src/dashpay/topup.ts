@@ -86,7 +86,7 @@ export const TOPUP_COPY = withTable(messageTable("dashpay.topUp", ["title", "don
     },
     fieldUnit: (unit: string) => t("dashpay.topUp.amount.fieldUnit", { unit }),
     below: (min: string) => t("dashpay.topUp.amount.below", { min }),
-    /** The chosen source holds less than the amount (#1699); `null` in discreet mode. */
+    /** The chosen source holds less than the amount; `null` in discreet mode. */
     over: (available: string | null) => (available === null ? t("dashpay.topUp.amount.overHidden") : t("dashpay.topUp.amount.over", { available })),
   }),
   confirm: withTable(top("confirm", ["message", "amount", "fee", "total", "quoting", "back", "pay"]), {
