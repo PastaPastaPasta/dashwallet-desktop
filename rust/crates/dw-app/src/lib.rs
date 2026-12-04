@@ -427,7 +427,17 @@ pub fn run() {
     if let Err(e) = shell::tray::install(app.handle()) {
         eprintln!("dw-app: tray icon: {e}");
     }
-    app.run(|handle, event| {
+    #[cfg(target_os = "linux")]
+    let mut restarting = false;
+    app.run(move |handle, event| {
+        #[cfg(target_os = "linux")]
+        if let RunEvent::ExitRequested {
+            code: Some(tauri::RESTART_EXIT_CODE),
+            ..
+        } = &event
+        {
+            restarting = true;
+        }
         // macOS hands a clicked link to the running app as an event.
         #[cfg(target_os = "macos")]
         if let RunEvent::Opened { urls } = &event {
@@ -445,6 +455,13 @@ pub fn run() {
             if let Err(e) = tauri::async_runtime::block_on(state.shutdown_engine()) {
                 eprintln!("dashpay-desktop: engine shutdown: {e}");
             }
+        }
+        // An AppImage restarts off its old mount; elsewhere Tauri restarts.
+        #[cfg(target_os = "linux")]
+        if let RunEvent::Exit = event
+            && restarting
+        {
+            shell::appimage::restart(handle);
         }
     });
 }
