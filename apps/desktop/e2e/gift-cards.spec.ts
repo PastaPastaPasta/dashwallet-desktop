@@ -85,6 +85,12 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("ctx-account-panel")).toBeVisible();
     await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
     await page.getByRole("button", { name: "Send login code" }).click();
+    await expect(page.getByLabel("Verification code", { exact: true })).toHaveValue("");
+    await page.getByLabel("Verification code", { exact: true }).fill("123456");
+    await page.getByRole("button", { name: "Start over" }).click();
+    await expect(page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true })).toHaveValue("");
+    await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+    await page.getByRole("button", { name: "Send login code" }).click();
     await page.getByLabel("Verification code", { exact: true }).fill("123456");
     await page.getByRole("button", { name: "Verify" }).click();
     await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
