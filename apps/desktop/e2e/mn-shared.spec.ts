@@ -553,6 +553,22 @@ for (const theme of THEMES) {
   });
 }
 
+test("Start one: the setup's Cancel returns to Start or join, its × closes the whole flow (issue 1667)", async ({ page }) => {
+  const errors = await open(page, "sh-capability-active", "light");
+  await page.getByTestId("mn-shared").click();
+  await expect(page.getByTestId("sh-start").locator(".mg-steps li")).toHaveText(["Start or join"]);
+  await page.getByTestId("sh-start-continue").click();
+  await expect(page.getByTestId("sh-setup-step-shares")).toBeVisible();
+  await page.getByTestId("sh-setup-cancel").click();
+  await expect(page.getByTestId("sh-start-step-choose")).toBeVisible();
+  await page.getByTestId("sh-start-continue").click();
+  await expect(page.getByTestId("sh-setup-step-shares")).toBeVisible();
+  await page.getByTestId("sh-setup").getByRole("button", { name: "Close" }).click();
+  await expect(page.getByTestId("sh-setup")).toHaveCount(0);
+  await expect(page.getByTestId("sh-start")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("Start or join: one step at a time, Back returns, sessions in progress on the first step, no serious axe violations", async ({ page }) => {
   const errors = await open(page, "sh-participant-approve", "light");
   await page.getByTestId("mn-shared").click();
@@ -560,9 +576,10 @@ test("Start or join: one step at a time, Back returns, sessions in progress on t
   await expect(page.getByTestId("sh-in-progress").getByRole("button")).not.toHaveCount(0);
   await expect(page.getByTestId("sh-paste")).toHaveCount(0);
   await expect(page.getByTestId("sh-facts")).toHaveCount(0);
-  await expect(page.getByTestId("sh-start")).toContainText("Step 1 of 3");
+  await expect(page.getByTestId("sh-start")).not.toContainText("Step 1 of 3");
   expect(await seriousAxeViolations(page)).toEqual([]);
   await page.getByTestId("sh-join").click();
+  await expect(page.getByTestId("sh-start")).toContainText("Step 1 of 3");
   await page.getByTestId("sh-start-continue").click();
   await expect(page.getByTestId("sh-start-step-terms")).toBeVisible();
   await expect(page.getByTestId("sh-start")).toContainText("Step 2 of 3");
