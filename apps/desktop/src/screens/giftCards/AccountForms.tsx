@@ -292,6 +292,7 @@ export function CtxAccountPanel({
         </>
       ) : loginEmail ? (
         <form
+          key="code"
           onSubmit={(e) => {
             e.preventDefault();
             const code = new FormData(e.currentTarget).get("code");
@@ -314,6 +315,7 @@ export function CtxAccountPanel({
         </form>
       ) : (
         <form
+          key="email"
           onSubmit={async (e) => {
             e.preventDefault();
             const email = new FormData(e.currentTarget).get("email")?.toString().trim() ?? "";
