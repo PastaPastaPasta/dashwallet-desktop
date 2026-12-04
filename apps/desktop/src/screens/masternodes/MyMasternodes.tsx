@@ -68,6 +68,9 @@ interface MyMasternodesProps {
   onTrackClose: () => void;
 }
 
+/** The watch-only notice, which also gives Set up a masternode its reason (MasternodesPage). */
+export const WATCH_ONLY_NOTICE_ID = "mn-watch-only-reason";
+
 /** In progress's open sheet lives here, beside the list's layouts: a list read that switches them
  * (failed to loaded, or back) keeps it open. So do Track and Add key. */
 export function MyMasternodes(props: MyMasternodesProps) {
@@ -176,7 +179,7 @@ function MyMasternodesBody({
     );
   const o = list.data;
   const watchNotice = wallet.watchOnly && (
-    <Notice tone="info" testId="mn-notice-watch-only">
+    <Notice tone="info" testId="mn-notice-watch-only" id={WATCH_ONLY_NOTICE_ID}>
       <strong>{MnText.watchOnly}</strong> {MnText.watchOnlyText}
     </Notice>
   );

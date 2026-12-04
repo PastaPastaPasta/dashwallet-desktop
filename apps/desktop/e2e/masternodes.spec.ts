@@ -240,6 +240,14 @@ test("states: empty, collateral coin, syncing, failed, watch-only", async ({ pag
   await expect(page.getByTestId("mn-retry")).toBeVisible();
   await open(page, "mn-watchonly");
   await expect(page.getByTestId("mn-notice-watch-only")).toContainText("Watch-only wallet.");
+  // The banner gives Set up its reason; the header repeats nothing (issue 1666).
+  await expect(page.getByTestId("mn-set-up")).toBeDisabled();
+  await expect(page.getByTestId("mn-set-up")).toHaveAccessibleDescription(/Voting, registering and changing keys need the wallet that holds the keys/);
+  await expect(page.getByTestId("mn-actions").locator(".dash-button-why")).toHaveCount(0);
+  // The list height line keeps a gap above the content (issue 1666).
+  const lineBottom = await page.getByTestId("mn-list-slot").evaluate((e) => e.getBoundingClientRect().bottom);
+  const noticeTop = await page.getByTestId("mn-notice-watch-only").evaluate((e) => e.getBoundingClientRect().top);
+  expect(noticeTop - lineBottom).toBeGreaterThanOrEqual(8);
   await row(page, HOME).click();
   await expect(page.getByTestId("mn-roles")).toContainText("Owner key (watched)");
   await expect(page.getByTestId("mn-vote")).toBeDisabled();
