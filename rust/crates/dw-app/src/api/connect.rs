@@ -583,7 +583,16 @@ commands! {
         let link = reserved.ok_or(engine::ConnectError::Answered)?;
         let done = dashpay.app_connect_approve(link.uri.clone(), choice.into(), grant).await;
         if done.as_ref().is_err_and(engine::ConnectError::keeps_open) {
-            links.unstart(&link_id);
+            match &link.return_channel {
+                crate::shell::links::ConnectReturnChannel::WalletConnect(reply) => {
+                    (state.walletconnect)
+                        .release_request(&reply.session_topic, reply.request_id, || {
+                            links.unstart(&link_id)
+                        })
+                        .await;
+                }
+                crate::shell::links::ConnectReturnChannel::DeepLink => links.unstart(&link_id),
+            }
         }
         let done = answered(links, &link_id, &link, done)?;
         links.complete(&link_id, done.identity.clone(), done.keys_added.clone());

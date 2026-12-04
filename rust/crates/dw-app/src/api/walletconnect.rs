@@ -433,14 +433,8 @@ impl WalletConnectHost {
     async fn retire(&self, prev: Option<LiveWalletConnect>) {
         if let Some(live) = &prev {
             live.abort_tasks();
-            let links = &self.shell.inbox.connect;
             live.client
-                .decline_pending_requests(
-                    WC_ERR_USER_REJECTED,
-                    "User rejected",
-                    self.denial_grace,
-                    |topic, id| links.walletconnect_started(topic, id),
-                )
+                .decline_pending_requests(WC_ERR_USER_REJECTED, "User rejected", self.denial_grace)
                 .await;
             live.client.clear_memory().await;
         }
@@ -448,20 +442,41 @@ impl WalletConnectHost {
         self.shell.inbox.decline_walletconnect(None);
     }
 
-    /// Runs `reserve` while a WalletConnect App Connect request can still be
-    /// approved (it waits for a reply with more than the margin left before its
-    /// deadline), ordered against the client's removal of that request.
-    /// `None` when it can no longer be approved.
+    /// Reserves a WalletConnect App Connect request for an approval while it
+    /// can still be approved (pending, with more than the margin left before
+    /// its deadline): runs `reserve` under the client's lock, and the client
+    /// holds the request reserved when it returns `Some`, so teardown keeps
+    /// it for the approval's answer instead of declining it. `None` when it
+    /// can no longer be approved.
     pub(crate) async fn reserve_live_request<R>(
         &self,
         topic: &str,
         request_id: u64,
-        reserve: impl FnOnce() -> R,
-    ) -> Option<R> {
+        reserve: impl FnOnce() -> Option<R>,
+    ) -> Option<Option<R>> {
         let client = self.live.lock().await.as_ref().map(|l| l.client.clone())?;
         client
             .reserve_live_request(topic, request_id, APP_CONNECT_DEADLINE_MARGIN_SECS, reserve)
             .await
+    }
+
+    /// Reopens a request after an approval that left it open: runs `release`
+    /// (which reopens its inbox entry) and returns the request to pending in
+    /// one step under the client's lock, so no approval or teardown sees one
+    /// reopened without the other.
+    pub(crate) async fn release_request(
+        &self,
+        topic: &str,
+        request_id: u64,
+        release: impl FnOnce(),
+    ) {
+        let client = self.live.lock().await.as_ref().map(|l| l.client.clone());
+        match client {
+            Some(client) => {
+                client.release_request(topic, request_id, release).await;
+            }
+            None => release(),
+        }
     }
 
     async fn live_client(&self, session: &NetworkSession) -> Option<WalletConnectClient> {
@@ -2225,6 +2240,69 @@ mod tests {
 
             assert!(published.try_recv().is_err());
             assert!(shell.inbox.connect.started(&link_id).is_some());
+        });
+    }
+
+    #[test]
+    fn teardown_declines_an_app_connect_whose_approval_left_it_open() {
+        let topic = hex::encode([7u8; 32]);
+        let sym_key = [9u8; 32];
+        let (url, published, _release) = spawn_holding_relay(topic.clone(), sym_key);
+        let shell = Arc::new(Shell::new(None));
+        let mut host =
+            WalletConnectHost::new(Arc::clone(&shell), Arc::new(|_| {}), Arc::new(|| {}));
+        host.denial_grace = Duration::from_millis(200);
+        tauri::async_runtime::block_on(async {
+            let (client, _events) = WalletConnectClient::new(
+                test_config(url),
+                Some(app_connect_session_state(&topic, sym_key, TEST_WC_WALLET)),
+            )
+            .unwrap();
+            client.connect().await.unwrap();
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while !client.request_is_live(&topic, 5, 0).await {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("the relay delivers the request");
+            *host.live.lock().await = Some(test_live(client.clone(), Weak::new()));
+            let (link_id, _rx) = shell
+                .inbox
+                .deliver_walletconnect_app_connect(
+                    &sample_testnet_connect_uri(),
+                    "https://dapp.example",
+                    "Dapp",
+                    topic.clone(),
+                    5,
+                    TEST_WC_WALLET.into(),
+                )
+                .unwrap();
+            let link = host
+                .reserve_live_request(&topic, 5, || shell.inbox.connect.start(&link_id))
+                .await
+                .flatten();
+            assert!(link.is_some());
+            assert_eq!(
+                host.reserve_live_request(&topic, 5, || Some(())).await,
+                Some(None)
+            );
+            host.release_request(&topic, 5, || shell.inbox.connect.unstart(&link_id))
+                .await;
+
+            host.stop_and_clear().await;
+
+            let denial = published
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the reopened request is declined over the relay");
+            let plain =
+                dw_walletconnect::decrypt_type0(&sym_key, denial["message"].as_str().unwrap())
+                    .unwrap();
+            assert!(matches!(
+                dw_walletconnect::JsonRpcMessage::parse(&plain).unwrap(),
+                dw_walletconnect::JsonRpcMessage::Error { id: 5, error } if error.code == WC_ERR_USER_REJECTED
+            ));
+            assert!(shell.inbox.connect.get(&link_id).unwrap().answer.is_some());
         });
     }
 

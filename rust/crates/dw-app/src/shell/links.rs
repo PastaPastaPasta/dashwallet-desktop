@@ -585,17 +585,6 @@ impl ConnectLinks {
         declined_ids
     }
 
-    /// Whether an approval of the WalletConnect request `request_id` on
-    /// `session_topic` started.
-    pub fn walletconnect_started(&self, session_topic: &str, request_id: u64) -> bool {
-        let links = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        links.iter().any(|(_, l)| {
-            l.started
-                && matches!(&l.return_channel, ConnectReturnChannel::WalletConnect(r)
-                    if r.session_topic == session_topic && r.request_id == request_id)
-        })
-    }
-
     pub fn forget(&self, id: &str) {
         let removed = {
             let mut links = self.0.lock().unwrap_or_else(|e| e.into_inner());

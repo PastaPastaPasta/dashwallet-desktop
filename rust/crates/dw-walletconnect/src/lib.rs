@@ -19,6 +19,7 @@ pub mod crypto;
 pub mod persistence;
 pub mod protocol;
 pub mod relay;
+mod requests;
 pub mod uri;
 
 use thiserror::Error;
