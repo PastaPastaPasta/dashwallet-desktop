@@ -1050,7 +1050,7 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
           ctx.emit({ kind: "platform", network, walletId, change: { domain: "identities" } });
         }
         if (temp !== null && !dp.temporaryRefused && row.identity !== null) {
-          dp.identities = dp.identities.map((i) => (i.identity === row.identity ? { ...i, names: [...i.names, temp], mainName: temp } : i));
+          dp.identities = dp.identities.map((i) => (i.identity === row.identity ? { ...i, names: [...i.names, temp], mainName: existing ? (i.mainName ?? temp) : temp } : i));
           rememberRegisteredName(dp, row.identity, temp);
           ctx.emit({ kind: "platform", network, walletId, change: { domain: "names" } });
         }
@@ -1066,7 +1066,8 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
       // DP5-02 D15: the request to the inviter, last; refused for good, the row is done anyway.
       if (row.invitation?.inviter) row.invitation = { ...row.invitation, requestFailure: dp.requestRefusal ?? null };
       end(ctx, walletId, dp, row, d);
-      if (!existing)
+      // BL-153 D6: an open contest of the main identity is pending beside the names it owns.
+      if (!existing || (row.contestEndsAt !== null && dp.identities.some((i) => i.identity === row.identity && i.isMain)))
         dp.status = row.contestEndsAt !== null
           ? { kind: "contestPending", identity: row.identity!, label: row.label, endsAt: row.contestEndsAt, votePollMs: ctx.world.launch.network.kind === "mainnet" ? 1_209_600_000 : 5_400_000 }
           : { kind: "ready", main: row.identity! };

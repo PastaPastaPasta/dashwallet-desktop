@@ -53,7 +53,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
     step !== "done"
       ? null
       : flow.shielded
-        ? { kind: "shielded" as const, ...shieldResultText(flow.shielded, credits) }
+        ? { kind: "shielded" as const, ...shieldResultText(flow.shielded) }
         : result && flow.combined
           ? { ...combineResultText(result, amount), combined: true }
           : result

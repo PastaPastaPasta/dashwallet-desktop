@@ -265,6 +265,7 @@ const SHORTCUTS: Record<string, ShellCommand> = {
   "4": { kind: "navigate", route: "contacts" },
   "5": { kind: "navigate", route: "activity" },
   "6": { kind: "navigate", route: "coinJoin" },
+  "7": { kind: "navigate", route: "swap" },
   o: { kind: "openUri" },
   l: { kind: "lock" },
   ",": { kind: "navigate", route: "settings" },
