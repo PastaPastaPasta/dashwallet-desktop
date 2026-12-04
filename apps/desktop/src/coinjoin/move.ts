@@ -264,10 +264,10 @@ export function moveErrorText(e: unknown, amount: (duffs: number) => string = St
 const RETRIED: ErrorCode[] = ["coinjoin.grant_invalid", "coinjoin.move_running", "coinjoin.vault_locked", "rescan_in_progress", SHIELDED_CODES.moveRunning, SHIELDED_CODES.coinsUnconfirmed, SHIELDED_CODES.coinsLocked, SHIELDED_CODES.coinsChanged];
 export const canRetry = (e: unknown) => RETRIED.some((c) => hasCode(e, c));
 
-/** The outcome of a move to Shielded, as an add to Shielded's (`credits` shows a credit figure). */
-export function shieldResultText(o: ShieldOutcome, credits: (c: string) => string): { title: string; text: string } {
+/** The outcome of a move to Shielded. */
+export function shieldResultText(o: ShieldOutcome): { title: string; text: string } {
   const s = o.state;
-  if (s.kind === "applied") return { title: SHIELDED_COPY.done.add.title, text: SHIELDED_COPY.done.add.text(credits(s.balance)) };
+  if (s.kind === "applied") return SHIELDED_COPY.done.add;
   if (s.kind === "proofWaiting") return SHIELDED_COPY.done.waiting;
   if (s.kind === "consumptionUnknown") return SHIELDED_COPY.done.checking;
   return { title: SHIELDED_COPY.done.notApplied.title, text: SHIELDED_COPY.done.notApplied.text(s.error) };

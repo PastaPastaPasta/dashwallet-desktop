@@ -2,7 +2,7 @@
 // EventTarget, and the result focus move with a stand-in MutationObserver and elements.
 
 import { describe, expect, it, vi } from "vitest";
-import { AUTOFOCUS, enterOnResult, FOCUSABLE, focusMoved, holdEnterRepeat, placeFocus, RESULT_ACTION, resultTakesFocus, watchResultAction } from "./sheet";
+import { AUTOFOCUS, dropSelectionIn, enterOnResult, FOCUSABLE, focusMoved, holdEnterRepeat, placeFocus, RESULT_ACTION, resultTakesFocus, watchResultAction } from "./sheet";
 
 const key = (type: "keydown" | "keyup", k: string, repeat = false) => Object.assign(new Event(type, { cancelable: true }), { key: k, repeat });
 
@@ -191,5 +191,28 @@ describe("where the sheet put focus", () => {
     expect(placed.current).toBe(close);
     focusMoved(fake(panel), panel, placed);
     expect(placed.current).toBe(null);
+  });
+});
+
+describe("dropSelectionIn (issue 1635)", () => {
+  const inside = {} as Node;
+  const outside = {} as Node;
+  const panel = { contains: (n: Node | null) => n === inside } as unknown as Node;
+  const selection = (anchorNode: Node | null, focusNode: Node | null = anchorNode, rangeCount = 1) =>
+    ({ anchorNode, focusNode, rangeCount, removeAllRanges: vi.fn() }) as unknown as Selection & { removeAllRanges: ReturnType<typeof vi.fn> };
+
+  it("clears a caret or a selection that starts or ends in the sheet", () => {
+    for (const s of [selection(inside), selection(inside, outside), selection(outside, inside)]) {
+      dropSelectionIn(panel, s);
+      expect(s.removeAllRanges).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("leaves a selection elsewhere in the page, or none, alone", () => {
+    for (const s of [selection(outside), selection(null, null, 0)]) {
+      dropSelectionIn(panel, s);
+      expect(s.removeAllRanges).not.toHaveBeenCalled();
+    }
+    expect(() => dropSelectionIn(panel, null)).not.toThrow();
   });
 });

@@ -787,7 +787,9 @@ export const masternodes = {
       useWallet: "Use this wallet's key",
       service: "Server address (IP and port)",
       serviceHelp: "Ask your operator for it. A masternode registered without an address earns nothing until the operator adds one.",
-      serviceHelpSelf: "Your server's public IPv4 address and port, for example 203.0.113.7:{port}.",
+      /** The server address field's placeholder: the format, not an address. */
+      servicePlaceholder: "IP address:{port}",
+      serviceHelpSelf: "Your server's public IPv4 address and its port, written as address:port. Masternodes on {network} use port {port}.",
       share: "Operator's share of payouts",
       shareHelp: "The operator gets this share of every payout once they set their payout address from the server; until then it stays with you. Leave it at 0 unless you agreed on a share.",
       nodeId: "Platform node ID",
@@ -882,7 +884,16 @@ export const masternodes = {
     role: { owner: "owner", voting: "voting", operator: "operator", platform_node: "Platform node" },
     error: {
       serviceMissing: "Enter the server's IP address and port.",
-      serviceIpv4: "Use an IPv4 address and port, like 203.0.113.7:19999. IPv6 and Tor addresses aren't supported yet.",
+      serviceIpv4: "Use an IPv4 address and port, written as address:port. IPv6 and Tor addresses aren't supported yet.",
+      /** `ip` is the address typed, without its port. */
+      notPublic: {
+        private: "Use your server's public IPv4 address. {ip} is a private address the network can't reach.",
+        local: "Use your server's public IPv4 address. {ip} is a local address the network can't reach.",
+        shared: "Use your server's public IPv4 address. {ip} is an internet provider's shared address the network can't reach.",
+        example: "Use your server's public IPv4 address. {ip} is set aside for examples in documentation, so no server has it.",
+        reserved: "Use your server's public IPv4 address. {ip} is a reserved address the network can't reach.",
+        unknown: "Use your server's public IPv4 address. The network can't reach this one.",
+      },
       servicePort: "{port} is the {otherNetwork} port. This wallet is on {network}, where masternodes use {own}.",
       port: "Enter a port from 1 to 65535.",
       samePorts: "The two Platform ports must differ.",

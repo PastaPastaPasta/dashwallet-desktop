@@ -208,7 +208,9 @@ export const SHIELDED_COPY = {
       get title() {
         return t("transfer.shielded.done.add.title");
       },
-      text: (balance: string) => t("transfer.shielded.done.add.text", { balance }),
+      get text() {
+        return t("transfer.shielded.done.add.text");
+      },
     },
     waiting: {
       get title() {
