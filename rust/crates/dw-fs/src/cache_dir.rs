@@ -50,6 +50,32 @@ fn check_names(tmp_name: &str, final_name: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Why [`PrivateCacheDir::open`] or [`PrivateCacheDir::read_file_checked`]
+/// refused the entry itself.
+#[derive(Debug)]
+struct InvalidEntry(&'static str);
+
+impl std::fmt::Display for InvalidEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for InvalidEntry {}
+
+#[cfg(unix)]
+fn invalid_entry(kind: io::ErrorKind, why: &'static str) -> io::Error {
+    io::Error::new(kind, InvalidEntry(why))
+}
+
+/// Whether a [`PrivateCacheDir::open`] or
+/// [`PrivateCacheDir::read_file_checked`] error refused the entry itself
+/// rather than failing to reach it: a link, a file that is not a sole
+/// owner-only regular file, or a folder that is not an owner-only directory.
+pub fn is_invalid_entry(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|inner| inner.is::<InvalidEntry>())
+}
+
 /// Stable identity of a verified regular file inside [`PrivateCacheDir`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct CacheEntryId {
@@ -289,13 +315,13 @@ mod unix_impl {
     fn verify_dir_stat(stat: &Stat) -> io::Result<()> {
         let euid = rustix::process::geteuid().as_raw();
         if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
-            return Err(io::Error::new(
+            return Err(super::invalid_entry(
                 io::ErrorKind::NotADirectory,
                 "not a directory",
             ));
         }
         if stat.st_uid != euid {
-            return Err(io::Error::new(
+            return Err(super::invalid_entry(
                 io::ErrorKind::PermissionDenied,
                 "directory owned by another user",
             ));
@@ -303,7 +329,7 @@ mod unix_impl {
         #[allow(clippy::unnecessary_cast)]
         let mode = stat.st_mode as u32;
         if mode & 0o077 != 0 {
-            return Err(io::Error::new(
+            return Err(super::invalid_entry(
                 io::ErrorKind::PermissionDenied,
                 "directory permissions too open",
             ));
@@ -349,6 +375,12 @@ mod unix_impl {
                 }
                 openat(&parent_fd, leaf, DIR_FLAGS, Mode::empty())?
             }
+            Err(Errno::LOOP | Errno::NOTDIR) => {
+                return Err(super::invalid_entry(
+                    io::ErrorKind::NotADirectory,
+                    "cache dir is not a directory",
+                ));
+            }
             Err(e) => return Err(e.into()),
         };
         let stat = fstat(&fd)?;
@@ -363,12 +395,20 @@ mod unix_impl {
     ) -> io::Result<CacheRead> {
         let flags =
             OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NOCTTY | OFlags::NONBLOCK | OFlags::CLOEXEC;
-        let fd = openat(dir_fd, name, flags, Mode::empty())?;
+        let fd = match openat(dir_fd, name, flags, Mode::empty()) {
+            Err(Errno::LOOP) => {
+                return Err(super::invalid_entry(
+                    io::ErrorKind::PermissionDenied,
+                    "cache entry is a link",
+                ));
+            }
+            fd => fd?,
+        };
         let file = std::fs::File::from(fd);
         let meta = file.metadata()?;
         let euid = rustix::process::geteuid().as_raw();
         if crate::not_sole(&meta).is_some() || meta.uid() != euid || meta.mode() & 0o077 != 0 {
-            return Err(io::Error::new(
+            return Err(super::invalid_entry(
                 io::ErrorKind::PermissionDenied,
                 "invalid owner-only cache file",
             ));
@@ -865,12 +905,30 @@ mod tests {
             chmod(&dir.join("logo.png"), 0o640);
             let err = cache.read_file_checked("logo.png", MAX).err().unwrap();
             assert_eq!(err.kind(), io::ErrorKind::PermissionDenied, "{err}");
+            assert!(is_invalid_entry(&err));
             symlink(dir.join("logo.png"), dir.join("link.png")).unwrap();
-            assert!(cache.read_file_checked("link.png", MAX).is_err());
+            let err = cache.read_file_checked("link.png", MAX).err().unwrap();
+            assert!(is_invalid_entry(&err), "{err}");
             assert!(cache.unlink_regular("link.png").is_err());
             assert!(dir.join("link.png").symlink_metadata().is_ok());
             std::fs::create_dir(dir.join("sub")).unwrap();
-            assert!(cache.read_file_checked("sub", MAX).is_err());
+            let err = cache.read_file_checked("sub", MAX).err().unwrap();
+            assert!(is_invalid_entry(&err), "{err}");
+            let err = cache.read_file_checked("missing", MAX).err().unwrap();
+            assert!(!is_invalid_entry(&err), "{err}");
+            let err = PrivateCacheDir::open(&dir.join("logo.png"), false)
+                .err()
+                .unwrap();
+            assert!(is_invalid_entry(&err), "{err}");
+            symlink(&dir, tmp.path().join("linked")).unwrap();
+            let err = PrivateCacheDir::open(&tmp.path().join("linked"), false)
+                .err()
+                .unwrap();
+            assert!(is_invalid_entry(&err), "{err}");
+            let err = PrivateCacheDir::open(&tmp.path().join("absent"), false)
+                .err()
+                .unwrap();
+            assert!(!is_invalid_entry(&err), "{err}");
             assert!(cache.unlink_regular("sub").is_err());
             assert_eq!(names(&cache), ["logo.png"]);
         }

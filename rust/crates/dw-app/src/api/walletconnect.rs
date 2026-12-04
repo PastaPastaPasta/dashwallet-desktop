@@ -2688,6 +2688,36 @@ mod tests {
     }
 
     #[test]
+    fn a_read_that_fails_without_a_bad_file_is_retried_and_never_reset() {
+        let (_demo, session, w) = wc_demo(1);
+        let a = &w[0];
+        seed_file(&session, a, &[1]);
+        tauri::async_runtime::block_on(async {
+            let (host, client) = live_host(&session).await;
+            store::FAIL_READ.set(true);
+            sync(&host, &session, &client).await;
+            store::FAIL_READ.set(false);
+            assert_eq!(
+                status(&host, &session, a).await,
+                Some(store::Status::Unavailable)
+            );
+            assert!(!host.is_persistence_blocked(&session).await);
+            assert!(host.save_failed());
+            host.reset_saved_sessions(&session, &client).await.unwrap();
+            assert_eq!(saved(&session, a), Some(vec![topic(1)]));
+            assert!(live_topics(&client).await.is_empty());
+
+            assert!(sync(&host, &session, &client).await.restored);
+            assert_eq!(live_topics(&client).await, [topic(1)]);
+            assert!(matches!(
+                status(&host, &session, a).await,
+                Some(store::Status::Loaded { saved: Some(_) })
+            ));
+            assert!(!host.save_failed());
+        });
+    }
+
+    #[test]
     fn a_reset_deletes_only_the_unreadable_files() {
         let (demo, session, w) = wc_demo(3);
         let (a, b, c) = (&w[0], &w[1], &w[2]);

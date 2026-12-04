@@ -38,7 +38,12 @@ pub(super) enum Status {
     /// A file this client has not read: the wallet is closed or not yet
     /// loaded. Never written or deleted by a save.
     Unread,
-    /// A file that could not be read or opened. Only a reset deletes it.
+    /// An open wallet whose file could not be read for a reason other than
+    /// the file itself. Like `Unread`, but its sessions cannot be saved
+    /// until the next sync reads it.
+    Unavailable,
+    /// A file proven unreadable: not a sole owner-only regular file, of an
+    /// invalid size, or one its seed cannot open. Only a reset deletes it.
     Blocked,
     /// The wallet was removed but its file could not be deleted. Never loaded;
     /// every later operation retries the deletion.
@@ -132,8 +137,12 @@ pub(super) struct Locked<'a> {
 impl Drop for Locked<'_> {
     fn drop(&mut self) {
         let wallets = self.inv().wallets.values();
-        let failed = (wallets.clone())
-            .any(|s| matches!(s, Status::Retired | Status::Loaded { saved: None }));
+        let failed = (wallets.clone()).any(|s| {
+            matches!(
+                s,
+                Status::Retired | Status::Unavailable | Status::Loaded { saved: None }
+            )
+        });
         let blocked = wallets.clone().any(|s| *s == Status::Blocked);
         self.store.save_failed.store(failed, Ordering::Release);
         self.store.blocked.store(blocked, Ordering::Release);
@@ -174,14 +183,18 @@ impl Locked<'_> {
     pub(super) fn is_blocked(&mut self) -> Result<bool, AppError> {
         if self.inv().client.is_none() {
             for wallet in open_wallets(self.session)? {
-                if matches!(self.inv().wallets.get(&wallet), None | Some(Status::Unread)) {
+                if matches!(
+                    self.inv().wallets.get(&wallet),
+                    None | Some(Status::Unread | Status::Unavailable)
+                ) {
                     let status = match read_wallet(self.session, &wallet) {
                         Ok(None) => {
                             self.wallets().remove(&wallet);
                             continue;
                         }
                         Ok(Some(_)) => Status::Unread,
-                        Err(()) => Status::Blocked,
+                        Err(Unreadable::Unavailable) => Status::Unavailable,
+                        Err(Unreadable::Corrupt) => Status::Blocked,
                     };
                     self.wallets().insert(wallet, status);
                 }
@@ -204,7 +217,7 @@ impl Locked<'_> {
         let mut synced = Synced::default();
         for wallet in states.iter().filter(|w| w.loaded).map(|w| w.wallet_id) {
             let status = self.inv().wallets.get(&wallet).cloned();
-            if !matches!(status, None | Some(Status::Unread)) {
+            if !matches!(status, None | Some(Status::Unread | Status::Unavailable)) {
                 continue;
             }
             let status = match read_wallet(self.session, &wallet) {
@@ -220,9 +233,11 @@ impl Locked<'_> {
                     }
                     Status::Loaded { saved: Some(saved) }
                 }
-                Err(()) => Status::Blocked,
+                Err(Unreadable::Unavailable) => Status::Unavailable,
+                Err(Unreadable::Corrupt) => Status::Blocked,
             };
-            synced.changed |= status == Status::Blocked || synced.restored;
+            synced.changed |=
+                matches!(status, Status::Blocked | Status::Unavailable) || synced.restored;
             self.wallets().insert(wallet, status);
         }
         let closed: Vec<WalletId> = states
@@ -230,6 +245,11 @@ impl Locked<'_> {
             .filter(|w| !w.loaded)
             .map(|w| w.wallet_id)
             .collect();
+        for wallet in &closed {
+            if self.inv().wallets.get(wallet) == Some(&Status::Unavailable) {
+                self.wallets().insert(*wallet, Status::Unread);
+            }
+        }
         let closing = self.ids(|s| matches!(s, Status::Loaded { .. }));
         let closing: Vec<WalletId> = closing.into_iter().filter(|w| closed.contains(w)).collect();
         if closing.is_empty() {
@@ -467,6 +487,20 @@ thread_local! {
     pub(super) static FAIL_DIR_SYNC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Makes this thread's state reads fail as a transient I/O error would.
+    pub(super) static FAIL_READ: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn injected_read(read: std::io::Result<dw_fs::CacheRead>) -> std::io::Result<dw_fs::CacheRead> {
+    #[cfg(test)]
+    if FAIL_READ.get() {
+        return Err(std::io::Error::other("injected read failure"));
+    }
+    read
+}
+
 fn injected(published: std::io::Result<Replaced>) -> std::io::Result<Replaced> {
     #[cfg(test)]
     if FAIL_DIR_SYNC.get() && published.is_ok() {
@@ -532,32 +566,48 @@ pub(super) fn write_wallet(
         .map_err(storage_error)
 }
 
-/// The sessions `wallet`'s file holds for it; `Ok(None)` without a file,
-/// `Err` when there is one its seed cannot read.
+/// Why a wallet's file could not be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Unreadable {
+    /// The file itself is bad; reading it again cannot help.
+    Corrupt,
+    /// Reading failed for another reason; a later read may succeed.
+    Unavailable,
+}
+
+/// The sessions `wallet`'s file holds for it; `Ok(None)` without a file.
 pub(super) fn read_wallet(
     session: &NetworkSession,
     wallet: &WalletId,
-) -> Result<Option<PersistedState>, ()> {
+) -> Result<Option<PersistedState>, Unreadable> {
     let read = open_state_dir(session, false)
-        .and_then(|dir| dir.read_file_checked(&state_file(wallet), MAX_STATE_BYTES));
+        .and_then(|dir| injected_read(dir.read_file_checked(&state_file(wallet), MAX_STATE_BYTES)));
     let raw = match read {
         Ok(dw_fs::CacheRead::Hit(raw, _)) => raw,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Ok(dw_fs::CacheRead::InvalidSize(_)) => return Err(()),
+        Ok(dw_fs::CacheRead::InvalidSize(_)) => return Err(Unreadable::Corrupt),
         Err(e) => {
             tracing::warn!(error = %e, "could not read WalletConnect sealed state");
-            return Err(());
+            return Err(if dw_fs::is_invalid_entry(&e) {
+                Unreadable::Corrupt
+            } else {
+                Unreadable::Unavailable
+            });
         }
     };
-    let envelope = serde_json::from_slice::<SealedEnvelope>(&raw).map_err(drop)?;
+    let envelope =
+        serde_json::from_slice::<SealedEnvelope>(&raw).map_err(|_| Unreadable::Corrupt)?;
     if envelope.version != 1 {
-        return Err(());
+        return Err(Unreadable::Corrupt);
     }
-    let sealed = BASE64.decode(&envelope.sealed).map_err(drop)?;
+    let sealed = BASE64.decode(&envelope.sealed).map_err(|_| Unreadable::Corrupt)?;
     let plain = session
         .vault()
         .open_wallet_data(&wallet.0, SEAL_PURPOSE, &sealed)
-        .map_err(drop)?;
-    let state = PersistedState::from_json_slice(&plain).map_err(drop)?;
+        .map_err(|e| match e {
+            dw_vault::VaultError::Corrupt(_) => Unreadable::Corrupt,
+            _ => Unreadable::Unavailable,
+        })?;
+    let state = PersistedState::from_json_slice(&plain).map_err(|_| Unreadable::Corrupt)?;
     Ok(Some(own_sessions(&state, wallet)))
 }
