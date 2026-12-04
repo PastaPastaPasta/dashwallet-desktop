@@ -1,7 +1,7 @@
 // The wipe sheet holds the shell while it is open (U-04 D38).
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyLink, linkProblem, runCommand, traceName } from "./shellBridge";
+import { applyLink, linkProblem, runCommand, shortcutFor, traceName } from "./shellBridge";
 import { ui } from "./ui";
 
 const initial = ui.get();
@@ -251,5 +251,16 @@ describe("App Connect links", () => {
     );
     expect(traceName(rejected("needsNewerWallet"))).toBe("rejected connect needsNewerWallet");
     expect(ui.get().appConnect).toBeNull();
+  });
+});
+
+// The View menu's section shortcuts, bound by the renderer where there is no menu bar.
+describe("section shortcuts", () => {
+  const key = (k: string) => ({ ctrlKey: true, metaKey: false, shiftKey: false, altKey: false, key: k });
+
+  it("Ctrl+7 opens Swap, as View ▸ Swap does", () => {
+    expect(shortcutFor(key("7"))).toEqual({ kind: "navigate", route: "swap" });
+    expect(shortcutFor(key("6"))).toEqual({ kind: "navigate", route: "coinJoin" });
+    expect(shortcutFor({ ...key("7"), ctrlKey: false })).toBeNull();
   });
 });

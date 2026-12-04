@@ -3,6 +3,7 @@
 // is off, the reason under Start one names starting only and Join is the choice; a watch-only wallet
 // can do neither, and step 1 says so. A double click on Continue moves one step.
 
+import { readFileSync } from "node:fs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -54,12 +55,17 @@ const attr = (el: string, name: string) => el.match(new RegExp(` ${name}="([^"]*
 const byId = (html: string, id: string) => html.match(new RegExp(`id="${id}"[^>]*>([^<]*)<`))?.[1] ?? null;
 
 describe("shared masternode Start or join", () => {
-  it("asks one question first: Start one or Join or continue, Step 1 of 3", () => {
+  it("asks one question first: Start one or Join or continue; with Start one it promises no later steps (issue 1667)", () => {
     const html = landing(TESTNET);
     expect(html).toContain('data-testid="sh-start-step-choose"');
     expect(html).toContain(t(`${P}.landing.start`));
     expect(html).toContain(t(`${P}.landing.join`));
-    expect(html).toContain(t(`${P}.setup.stepOf`, { step: "1", total: "3" }));
+    expect(html).not.toContain(t(`${P}.setup.stepOf`, { step: "1", total: "3" }));
+    expect(html).not.toContain(`>${t(`${P}.landing.steps.terms`)}</li>`);
+    // Where Join is the choice, the stepper and the count name Terms and Message.
+    const join = landing(MAINNET);
+    expect(join).toContain(t(`${P}.setup.stepOf`, { step: "1", total: "3" }));
+    expect(join).toContain(`>${t(`${P}.landing.steps.terms`)}</li>`);
     expect(radio(html, "sh-start-one")).toContain("checked");
     expect(radio(html, "sh-start-one"), "the sheet opens on the chosen radio").toContain("data-autofocus");
     expect(radio(html, "sh-start-one")).not.toContain("disabled");
@@ -191,7 +197,8 @@ describe("Continue moves one step per click", () => {
   const STEPS = ["choose", "terms", "invitation"] as const;
   let root: Root;
   let now: number;
-  let seen: { step: string; click: (detail: number) => void } | null;
+  let seen: { step: string; click: (detail: number) => void; back: (detail: number) => void } | null;
+  let closed: boolean;
 
   /** A wizard: a click that isn't prevented submits, and the submit moves one step on. */
   function Wizard() {
@@ -203,6 +210,12 @@ describe("Continue moves one step per click", () => {
         let prevented = false;
         onClick({ detail, preventDefault: () => (prevented = true) });
         if (!prevented) setStep((s) => STEPS[Math.min(STEPS.indexOf(s) + 1, STEPS.length - 1)]);
+      },
+      // Back, or step 1's Cancel, which acts in its handler unless the click is dropped.
+      back: (detail) => {
+        if (onClick({ detail, preventDefault: () => {} })) return;
+        if (step === "choose") closed = true;
+        else setStep(STEPS[STEPS.indexOf(step) - 1]);
       },
     };
     return null;
@@ -217,6 +230,7 @@ describe("Continue moves one step per click", () => {
   beforeEach(async () => {
     const noop = () => {};
     seen = null;
+    closed = false;
     now = 10_000;
     vi.spyOn(performance, "now").mockImplementation(() => now);
     vi.stubGlobal("window", { HTMLIFrameElement: class {} });
@@ -260,6 +274,43 @@ describe("Continue moves one step per click", () => {
   it("a repeat click on a step that was already showing counts: its first click hit a disabled Continue, which sends no click", async () => {
     await click(2);
     expect(seen!.step).toBe("terms");
+  });
+
+  it("a double click on Back moves one step back and never reaches step 1's Cancel (issue 1592)", async () => {
+    await click(1);
+    await click(1, 1_500);
+    expect(seen!.step).toBe("invitation");
+    await act(async () => {
+      now += 1_500;
+      seen!.back(1);
+    });
+    await act(async () => {
+      now += 150;
+      seen!.back(2);
+    });
+    expect(seen!.step).toBe("terms");
+    await act(async () => {
+      now += 1_500;
+      seen!.back(1);
+    });
+    await act(async () => {
+      now += 150;
+      seen!.back(2);
+    });
+    expect(seen!.step).toBe("choose");
+    expect(closed).toBe(false);
+  });
+
+  it("every footer button of both shared wizards goes through the guard (issue 1592)", () => {
+    const src = (f: string) => readFileSync(new URL(`./${f}`, import.meta.url), "utf8");
+    /** The source line that opens the button with this test id. */
+    const button = (s: string, id: string) => s.split("\n").find((l) => l.includes(`data-testid="${id}"`)) ?? "";
+    const landing = src("Shared.tsx");
+    const setup = src("SharedSetup.tsx");
+    for (const id of ["sh-start-back", "sh-start-cancel"]) expect(button(landing, id), id).toContain("oneStepPerClick(e)");
+    for (const id of ["sh-setup-back", "sh-setup-cancel"]) expect(button(setup, id), id).toContain("oneStepPerClick(e)");
+    expect(button(setup, "sh-setup-continue")).toContain("onClick={oneStepPerClick}");
+    expect(landing).toMatch(/"sh-start-continue"\}[\s\S]{0,200}onClick=\{oneStepPerClick\}/);
   });
 
   it("a repeat click right after the wizard opens is the tail of the click that opened it", async () => {

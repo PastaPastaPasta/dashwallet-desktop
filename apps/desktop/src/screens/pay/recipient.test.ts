@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ContactList } from "../../api/generated/ContactList";
 import type { ContactSummaryInfo } from "../../api/generated/ContactSummaryInfo";
 import type { UserHit } from "../../api/generated/UserHit";
-import { bareSolanaAllowed, editRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, type RecipientApi } from "./recipient";
+import { bareSolanaAllowed, editRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, savedMatches, type RecipientApi } from "./recipient";
 
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const hit: UserHit = { identity: "bob", username: "bob", displayName: "Bob Builder", relation: "contact", unverified: true, avatarUrl: null };
@@ -121,5 +121,26 @@ describe("Pay to", () => {
       { kind: "contact", payee: { contact: hit.identity, name: "Bobby" } },
       { kind: "user", hit: network },
     ]);
+  });
+});
+
+describe("Pay to, a saved address's label", () => {
+  const entry = (label: string, address: string, purpose: "send" | "receive" = "send") => ({ address, label, purpose, createdAt: null });
+  const BOOK = [entry("Alice", "yAlice"), entry("alice's shop", "yShop"), entry("Bob", "yBob"), entry("Alice (mine)", "yMine", "receive"), entry("", "yNone")];
+
+  it("finds the sending entries whose label holds the typed name, ignoring case, best match first", () => {
+    expect(savedMatches(BOOK, "alice").map((e) => e.address)).toEqual(["yAlice", "yShop"]);
+    expect(savedMatches(BOOK, " SHOP ").map((e) => e.address)).toEqual(["yShop"]);
+  });
+
+  it("finds nothing for an empty name, no match, or a receiving address", () => {
+    expect(savedMatches(BOOK, "")).toEqual([]);
+    expect(savedMatches(BOOK, "carol")).toEqual([]);
+    expect(savedMatches(BOOK, "mine")).toEqual([]);
+  });
+
+  it("offers at most three", () => {
+    const many = ["a1", "a2", "a3", "a4"].map((l) => entry(l, `y${l}`));
+    expect(savedMatches(many, "a")).toHaveLength(3);
   });
 });

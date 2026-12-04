@@ -145,6 +145,13 @@ test("sync off: the Disabled notice turns governance on", async ({ page }) => {
   await expect(page.getByTestId("proposal-list")).toBeVisible();
 });
 
+test("an unsynced governance read explains that proposals are still loading", async ({ page }) => {
+  await page.goto(fixtureUrl("governance", "light", "&fail=governance_info:governancePhase"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.getByTestId("sidebar-masternodes").click();
+  await expect(page.getByTestId("governance-error")).toContainText("Proposals are still loading. Try again once they finish.");
+});
+
 test("states: syncing, failed, no voting key, watch-only", async ({ page }) => {
   await open(page, "governance-syncing");
   await expect(page.getByTestId("governance-syncing")).toContainText("1,204 votes so far");
