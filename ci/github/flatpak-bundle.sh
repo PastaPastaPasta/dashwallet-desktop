@@ -11,7 +11,7 @@
 # (.gitignore covers what a killed run leaves).
 set -euo pipefail
 
-deb=$(realpath "${1:?usage: $0 DEB OUT_BUNDLE WORK_DIR}")
+deb=$(realpath "${1:?usage: $0 DEB OUT_BUNDLE WORK_DIR VERSION}")
 out=${2:?}
 work=${3:?}
 version=${4:?}

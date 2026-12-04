@@ -92,6 +92,7 @@ on:
       - .github/workflows/release-sign.yml
       - ci/**
       - packaging/**
+      - rust/crates/dw-app/linux/**
       - rust/crates/dw-app/tauri.conf.json
   schedule:
     - cron: "47 2 * * *"
