@@ -432,7 +432,7 @@ function Shell() {
     // Whose avatars every list may show (DP4-03 D12): the window's wallet, others' only with
     // "Load contact pictures" on.
     <PictureScope.Provider value={pictures}>
-      <ReceivedToaster network={network} />
+      <ReceivedToaster network={network} walletId={wallet?.walletId} wallets={wallets.data} />
       {!locked && (
         <WalletChrome
           wallets={wallets}
