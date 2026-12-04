@@ -28,6 +28,7 @@ pub(super) struct DexClients {
 
 impl DexClients {
     pub fn new() -> Result<Self, AppError> {
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = Client::builder()
             .user_agent("DashPayDesktop/1.0")
