@@ -18,7 +18,7 @@ import { showToast } from "../../components/toast";
 import { validateDexAddress } from "../../dex/address";
 import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput } from "../../dex/amount";
 import { AssetIcon } from "../../dex/AssetIcon";
-import { buyDepositStatus, quoteLive } from "../../dex/expiry";
+import { buyDepositStatus, buyRefreshOffered, quoteLive } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
 import { modeAfterSend, pinReviewed, SellDeposit, sellKey, type ReviewedSell, type SellSent } from "../../dex/sell";
 import { buildDepositUri } from "../../dex/uri";
@@ -1664,7 +1664,7 @@ function BuyProgressCard({
               {t("dex.order.openExplorer")}
             </DashButton>
           )}
-          {ACTIVE_STATUSES.has(orderStatus) && (
+          {buyRefreshOffered(orderStatus, status) && (
             <DashButton
               variant="tintedBlue"
               size="small"

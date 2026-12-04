@@ -15,3 +15,9 @@ export function swapQuoteRefused(draft: { dexSwap?: boolean; dexExpiresAt?: numb
 export function buyDepositStatus(status: DexOrderStatus, expiresAt: number | null, nowSec: number): DexOrderStatus {
   return status === "awaitingDeposit" && expiresAt !== null && expiresAt <= nowSec ? "expired" : status;
 }
+
+/** Whether the Buy deposit screen offers Refresh status: while the stored order is active, and for
+ * an expired one (shown or stored), so a deposit sent late can still be found. */
+export function buyRefreshOffered(orderStatus: DexOrderStatus, shown: DexOrderStatus): boolean {
+  return orderStatus === "awaitingDeposit" || orderStatus === "pending" || orderStatus === "swapping" || shown === "expired";
+}

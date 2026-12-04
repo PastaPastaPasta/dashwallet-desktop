@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buyDepositStatus, quoteLive, swapQuoteRefused } from "./expiry";
+import { buyDepositStatus, buyRefreshOffered, quoteLive, swapQuoteRefused } from "./expiry";
 
 const NOW = 1_700_000_000_000;
 
@@ -30,5 +30,15 @@ describe("swap quote expiry", () => {
     for (const funded of ["pending", "swapping", "completed", "refunded", "failed"] as const) {
       expect(buyDepositStatus(funded, now - 60, now)).toBe(funded);
     }
+  });
+
+  it("offers Refresh status for an expired Buy, stored as expired or past its window, so a late deposit is found", () => {
+    const now = NOW / 1000;
+    const stored = buyDepositStatus("expired", now - 7_200, now);
+    expect(stored).toBe("expired");
+    expect(buyRefreshOffered("expired", stored)).toBe(true);
+    expect(buyRefreshOffered("awaitingDeposit", buyDepositStatus("awaitingDeposit", now - 60, now))).toBe(true);
+    for (const active of ["awaitingDeposit", "pending", "swapping"] as const) expect(buyRefreshOffered(active, active)).toBe(true);
+    for (const done of ["completed", "refunded", "failed"] as const) expect(buyRefreshOffered(done, done)).toBe(false);
   });
 });
