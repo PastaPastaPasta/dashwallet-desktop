@@ -62,7 +62,7 @@ pub(super) fn b58(n: u8) -> String {
 }
 
 /// `sender` to `recipient`, made at `created_at` (UNIX ms).
-fn request(sender: u8, recipient: u8, created_at: u64) -> ContactRequest {
+pub(super) fn request(sender: u8, recipient: u8, created_at: u64) -> ContactRequest {
     ContactRequest::new(
         id(sender),
         id(recipient),

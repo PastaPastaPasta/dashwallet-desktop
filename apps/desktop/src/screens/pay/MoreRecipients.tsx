@@ -98,6 +98,7 @@ export function MoreRecipient({
         {(p) => (
           <input
             {...p}
+            className="verbatim"
             data-testid={`pay-more-${number}-address`}
             data-autofocus
             value={address}

@@ -132,6 +132,24 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-buy-completed")).toBeVisible();
   });
 
+  test(`Buy refund field rejects a Bitcoin address with a mistyped character (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-buy").click();
+    await page.getByLabel("Search by symbol, name, or network").fill("btc");
+    await page.getByTestId("dex-asset-BTC.BTC").click();
+    await page.getByTestId("dex-buy-amount").fill("0.0002");
+    await page.getByTestId("dex-buy-next-refund").click();
+    await page.getByTestId("dex-buy-refund").fill("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdx");
+    await expect(page.getByText("This Bitcoin address has a typo. Check it and try again.")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-create-order")).toBeDisabled();
+    await shot(page, `dex-buy-refund-typo-${theme}`);
+
+    await page.getByTestId("dex-buy-refund").fill("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq");
+    await expect(page.getByText("This Bitcoin address has a typo. Check it and try again.")).toHaveCount(0);
+    await expect(page.getByTestId("dex-buy-create-order")).toBeEnabled();
+  });
+
   test(`Pay detects external crypto address and hands off pre-filled into Swap (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-pay").click();

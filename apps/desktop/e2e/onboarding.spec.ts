@@ -23,6 +23,22 @@ const world = <T>(page: Page, read: (w: World) => T) =>
 const calls = (page: Page) => page.evaluate(() => window.__dwFixture!.calls);
 const secretShown = (page: Page) => page.evaluate(() => window.__dwFixture!.world.shellSync?.secretShown);
 
+/** The fixture's Shielded and Platform pools are the network's, not the wallet's: empties them, as a
+ * newly restored wallet that finds nothing has them. */
+async function emptyPools(page: Page) {
+  await page.evaluate(() => {
+    const { platform, shielded } = window.__dwFixture!.world.pending;
+    if (platform) {
+      platform.addresses = platform.addresses.map((a) => ({ ...a, credits: "0" }));
+      platform.activity = [];
+    }
+    if (shielded) {
+      shielded.balance = "0";
+      shielded.activity = [];
+    }
+  });
+}
+
 async function axe(page: Page) {
   await fontsReady(page);
   expect(await seriousAxeViolations(page)).toEqual([]);
@@ -199,7 +215,31 @@ test("restore: live checks, suggestions, Dash Core only, options, passphrase las
   // #1652: the corrected phrase no longer carries the forced Dash Core compatibility.
   await expect(page.getByTestId("restore-core-compat")).not.toBeChecked();
   await expect(page.getByTestId("restore-scan-start")).toHaveText("The scan starts at the first block.");
-  await page.getByTestId("restore-bip39").fill("twenty-fifth");
+  await emptyPools(page);
+  const bip39 = page.getByTestId("restore-bip39");
+  const reveal = page.getByTestId("restore-bip39-reveal");
+  await bip39.fill("twenty-fifth");
+  await expect(bip39).toHaveAttribute("type", "password");
+  await expect(reveal).toHaveAttribute("aria-pressed", "false");
+  await expect(reveal).toHaveAccessibleName("Show BIP39 passphrase");
+  await expect(reveal).toHaveAttribute("title", "Show BIP39 passphrase");
+  await bip39.focus();
+  await reveal.click();
+  await expect(bip39).toHaveAttribute("type", "text");
+  await expect(bip39).toBeFocused();
+  await expect(reveal).toHaveAttribute("aria-pressed", "true");
+  await expect(reveal).toHaveAccessibleName("Show BIP39 passphrase");
+  await expect(reveal).toHaveAttribute("title", "Hide BIP39 passphrase");
+  await reveal.press("Enter");
+  await expect(bip39).toHaveAttribute("type", "password");
+  await reveal.press("Space");
+  await expect(bip39).toHaveAttribute("type", "text");
+  // Leaving the step hides it again.
+  await page.getByTestId("onboarding-back").click();
+  await page.getByTestId("restore-continue").click();
+  await expect(bip39).toHaveValue("twenty-fifth");
+  await expect(bip39).toHaveAttribute("type", "password");
+  await expect(reveal).toHaveAttribute("aria-pressed", "false");
   await page.getByTestId("restore-scan-height").check();
   await page.getByTestId("restore-height").fill("1200");
   await expect(page.getByTestId("restore-scan-start")).toHaveText("The scan starts at block 1,200.");
@@ -219,16 +259,25 @@ test("restore: live checks, suggestions, Dash Core only, options, passphrase las
   expect(await world(page, (w) => Object.values(w.phrases))).toEqual([SECOND_PHRASE]);
   await page.getByTestId("onboarding-open").click();
   await expect(page.getByTestId("hero")).toBeVisible();
+  // Restored with a BIP39 passphrase and caught up with nothing found: a wrong passphrase is a likely cause.
+  await expect(page.getByTestId("history-empty-bip39")).toHaveText(
+    "This wallet was restored with a BIP39 passphrase. A wrong passphrase gives an empty wallet: if you expected funds here, remove it and restore again with the exact passphrase.",
+  );
 });
 
 test("restore into a vault that has no wallet yet: no passphrase step", async ({ page }) => {
   await open(page, "no-wallet-vault");
+  await emptyPools(page);
   await page.getByTestId("onboarding-restore").click();
   await page.getByTestId("restore-input").fill(MAIN_PHRASE);
   await page.getByTestId("restore-continue").click();
   await page.getByTestId("restore-finish").click();
   await expect(page.getByTestId("onboarding-done")).toBeVisible();
   expect(await calls(page)).not.toContain("create_vault");
+  // Restored without a BIP39 passphrase: an empty wallet gets no hint about one.
+  await page.getByTestId("onboarding-open").click();
+  await expect(page.getByTestId("history-empty")).toBeVisible();
+  await expect(page.getByTestId("history-empty-bip39")).toHaveCount(0);
 });
 
 test("Add Wallet: the menu and Settings open it over the shell, Cancel and Escape close it, the lock drops it", async ({ page }) => {

@@ -12,10 +12,11 @@ import { mark } from "../app/startup";
 import { navigate, openPayForm, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
+import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, Icon, NetworkCapsule, VisuallyHidden } from "../components/basics";
-import { historyEmptyCopy, listDisplay, type ListArrival } from "../components/emptyStates";
+import { historyEmptyCopy, listDisplay, optionalHistorySource, type ListArrival } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
 import { Sheet } from "../components/sheet";
 import type { UsedIcon } from "../components/icons";
@@ -386,7 +387,8 @@ function HomeFrequentOf({ walletId, identity }: { walletId: string; identity: st
 }
 
 /** Recent history with nothing in it yet. Only a caught-up wallet offers Receive. */
-function HistoryEmpty({ arrival, recheck }: { arrival: ListArrival; recheck: () => void }) {
+function HistoryEmpty({ arrival, recheck, bip39Hint = false }: { arrival: ListArrival; recheck: () => void; bip39Hint?: boolean }) {
+  const tr = useT();
   const copy = historyEmptyCopy({ arrival, home: true });
   return (
     <EmptyState
@@ -394,6 +396,7 @@ function HistoryEmpty({ arrival, recheck }: { arrival: ListArrival; recheck: () 
       art={copy.art}
       title={copy.title}
       message={copy.message}
+      note={bip39Hint ? { text: tr("home.history.bip39Restored"), testId: "history-empty-bip39" } : undefined}
       action={
         copy.action && (
           <DashButton variant="filledBlue" data-testid={copy.action.testId} onClick={() => (arrival === "settled" ? navigate("receive") : recheck())}>
@@ -440,6 +443,14 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
     refreshing: recent.isFetching,
     arrival,
   });
+  const bip39Hint =
+    historyList.kind === "empty" &&
+    showsBip39EmptyHint(restoredWithBip39(walletId), {
+      history: historyList,
+      core: balance.data,
+      pools: [pools.shielded, pools.platform],
+      extras: [optionalHistorySource(platform, platform.data?.length ?? 0), optionalHistorySource(shielded, shielded.data?.length ?? 0)],
+    });
   const syncing = !!sync.data && isSyncing(sync.data);
   const percent = sync.data ? syncPercent(sync.data) : null;
   const b = useBackend();
@@ -511,7 +522,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
           ) : historyList.kind === "arriving" && historyList.why !== "pending" ? (
             <HistoryEmpty arrival={historyList.why} recheck={recheck} />
           ) : historyList.kind === "empty" ? (
-            <HistoryEmpty arrival="settled" recheck={recheck} />
+            <HistoryEmpty arrival="settled" recheck={recheck} bip39Hint={bip39Hint} />
           ) : (
             <>
               <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" decorate={decorate} />
