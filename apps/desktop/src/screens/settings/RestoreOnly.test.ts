@@ -6,6 +6,7 @@ import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Backend } from "../../api/backend";
+import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { BackendContext, keys } from "../../api/queries";
 import { BackupsTab } from "./Backups";
 import { WalletsTab } from "./Wallets";
@@ -16,14 +17,17 @@ vi.mock("react", async (importOriginal) => {
   return { ...real, default: { ...real, useSyncExternalStore }, useSyncExternalStore };
 });
 
-function render(tab: FunctionComponent, restored: boolean | undefined): string {
+type Tab = FunctionComponent<{ network: NetworkInfo }>;
+const TESTNET: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
+
+function render(tab: Tab, restored: boolean | undefined): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   if (restored !== undefined) client.setQueryData(keys.restored, restored);
   const backend = { kind: "fixture", locale: "en-US" } as unknown as Backend;
-  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, createElement(tab))));
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, createElement(tab, { network: TESTNET }))));
 }
 
-const ENTRY_POINTS: [string, FunctionComponent, string][] = [
+const ENTRY_POINTS: [string, Tab, string][] = [
   ["Backups ▸ Import a wallet file", BackupsTab, "settings-import-file"],
   ["Backups ▸ Import keys", BackupsTab, "settings-import-keys"],
   ["Wallets ▸ Add watch-only", WalletsTab, "settings-add-watch-only"],

@@ -53,6 +53,15 @@ export function removeQuestionKey({ watchOnly, hasMnemonic, legacyIssued }: Pick
   return "settings.wallets.removeBackupQuestion" as const;
 }
 
+const FUNDED_KEY = {
+  "settings.wallets.removeQuestion": "settings.wallets.removeFunded",
+  "settings.wallets.removeBackupQuestion": "settings.wallets.removeFundedBackup",
+  "settings.wallets.removeWatchOnlyQuestion": "settings.wallets.removeFundedWatchOnly",
+} as const;
+
+/** The line that says what a funded wallet holds, worded like its Remove question. */
+export const removeFundedKey = (row: Pick<WalletRow, "watchOnly" | "hasMnemonic" | "legacyIssued">) => FUNDED_KEY[removeQuestionKey(row)];
+
 export interface WalletRow {
   walletId: string;
   name: string;

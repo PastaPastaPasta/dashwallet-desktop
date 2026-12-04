@@ -347,6 +347,16 @@ test.describe("Wallets", () => {
     }
   });
 
+  test("the Remove wallet sheet says what a funded wallet holds, and nothing for an empty one", async ({ page }) => {
+    await settings(page, "wallets", "two-wallets");
+    await page.getByTestId(`${A}-remove`).click();
+    await expect(page.getByTestId("settings-remove-funded")).toContainText(/ holds \d[\d.,\s]*tDASH\. Removing it deletes its keys from this computer/);
+    await page.getByTestId("settings-remove-sheet").getByRole("button", { name: "Close" }).click();
+    await page.getByTestId(`${B}-remove`).click();
+    await expect(page.getByTestId("settings-remove-passphrase-field")).toBeVisible();
+    await expect(page.getByTestId("settings-remove-funded")).toHaveCount(0);
+  });
+
   for (const [reason, text] of [
     ["inFlight", "A Shielded payment from this wallet may still be going through, so nothing was removed. Try again once it has confirmed."],
     [

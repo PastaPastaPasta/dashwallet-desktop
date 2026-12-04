@@ -4,24 +4,27 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
-import { keys, useBackend, useQrMatrix, useRestored, useWallets } from "../../api/queries";
-import { ui } from "../../app/ui";
-import { Chip, DashButton } from "../../components/basics";
+import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import { keys, useBackend, useBalance, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
+import { ui, useUi } from "../../app/ui";
+import { AmountText, Chip, DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { PassphrasePrompt } from "../../components/passphrase";
 import { QrCode } from "../../components/qr";
 import { Sheet } from "../../components/sheet";
 import { WalletName, walletNamePart } from "../../components/walletName";
+import { useDisplay } from "../../format/display";
+import { homeBalance } from "../../format/homeBalance";
 import { walletDisplayName, withoutRefusedNameCharacters } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
-import { RemoveWalletModel, removeQuestionKey, WalletsModel, WalletsText, WatchOnlyModel, type WalletRow } from "../../settings/wallets";
+import { RemoveWalletModel, removeFundedKey, removeQuestionKey, WalletsModel, WalletsText, WatchOnlyModel, type WalletRow } from "../../settings/wallets";
 import { useLockTimer } from "../LockScreen";
 import { Done, Hint, Problem, SettingsCard } from "./parts";
 
 type WalletSheet = { kind: "rename" | "remove" | "xpub"; row: WalletRow } | { kind: "watchOnly" } | null;
 
-export function WalletsTab() {
+export function WalletsTab({ network }: { network: NetworkInfo }) {
   const t = useT();
   const backend = useBackend();
   const client = useQueryClient();
@@ -81,7 +84,7 @@ export function WalletsTab() {
         )}
       </SettingsCard>
       {sheet?.kind === "rename" && <RenameSheet row={sheet.row} model={model} onClose={closeSheet} />}
-      {sheet?.kind === "remove" && <RemoveSheet row={sheet.row} displayName={walletDisplayName(sheet.row)} onClose={closeSheet} />}
+      {sheet?.kind === "remove" && <RemoveSheet row={sheet.row} displayName={walletDisplayName(sheet.row)} network={network} onClose={closeSheet} />}
       {sheet?.kind === "xpub" && <XpubSheet row={sheet.row} displayName={walletDisplayName(sheet.row)} onClose={() => setSheet(null)} />}
       {sheet?.kind === "watchOnly" && !restoreOnly && <WatchOnlySheet onClose={closeSheet} />}
     </>
@@ -222,7 +225,7 @@ function RenameSheet({ row, model, onClose }: { row: WalletRow; model: WalletsMo
   );
 }
 
-export function RemoveSheet({ row, displayName, onClose }: { row: WalletRow; displayName: string; onClose: (message?: string) => void }) {
+export function RemoveSheet({ row, displayName, network, onClose }: { row: WalletRow; displayName: string; network: NetworkInfo; onClose: (message?: string) => void }) {
   const t = useT();
   const backend = useBackend();
   const [model] = useState(() => new RemoveWalletModel(backend, row.walletId, row.loaded));
@@ -267,6 +270,7 @@ export function RemoveSheet({ row, displayName, onClose }: { row: WalletRow; dis
     );
   return (
     <Sheet title={t("settings.wallets.removeTitle")} width="medium" testId="settings-remove-sheet" focusKey={String(model.encrypted)} closable={!model.busy} onClose={() => onClose()}>
+      {row.loaded && <RemoveFunded row={row} displayName={displayName} network={network} />}
       <p className="sheet-warning" role="note">
         {t.rich(removeQuestionKey(row), { name: walletNamePart(displayName) })}
       </p>
@@ -289,6 +293,23 @@ export function RemoveSheet({ row, displayName, onClose }: { row: WalletRow; dis
         </>
       )}
     </Sheet>
+  );
+}
+
+/** What the wallet holds, as Home's total counts it; nothing while that is zero or not read yet. */
+function RemoveFunded({ row, displayName, network }: { row: WalletRow; displayName: string; network: NetworkInfo }) {
+  const t = useT();
+  const balance = useBalance(row.walletId);
+  const pools = usePoolBalances(row.walletId);
+  const shown = useDisplay(network);
+  const discreet = useUi((s) => s.discreet);
+  const total = balance.data ? homeBalance(balance.data, pools.shieldedDisplay, pools.platform).total : 0;
+  if (total <= 0) return null;
+  const amount = <AmountText text={discreet ? shown.masked() : shown.compact(total)} unitName={shown.name} glyph={false} />;
+  return (
+    <p className="sheet-warning" role="note" data-testid="settings-remove-funded">
+      {t.rich(removeFundedKey(row), { name: walletNamePart(displayName), amount })}
+    </p>
   );
 }
 

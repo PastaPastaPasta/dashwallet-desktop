@@ -1,0 +1,77 @@
+// Remove wallet says what an open wallet holds, as Home's total counts it, before the question;
+// an empty wallet, or one whose balance is not read, gets the question alone.
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Backend } from "../../api/backend";
+import type { Balances } from "../../api/generated/Balances";
+import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { PlatformAddressBalance } from "../../api/generated/PlatformAddressBalance";
+import { BackendContext, keys } from "../../api/queries";
+import { ui } from "../../app/ui";
+import type { WalletRow } from "../../settings/wallets";
+import { RemoveSheet } from "./Wallets";
+
+vi.mock("react", async (importOriginal) => {
+  const real = await importOriginal<typeof import("react")>();
+  const useSyncExternalStore: typeof real.useSyncExternalStore = (subscribe, get, server) => real.useSyncExternalStore(subscribe, get, server ?? get);
+  return { ...real, default: { ...real, useSyncExternalStore }, useSyncExternalStore };
+});
+
+const TESTNET: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
+const ID = "a".repeat(64);
+const ROW: WalletRow = { walletId: ID, name: "Wallet 1", customName: null, dpnsUsername: null, loaded: true, loadOnStartup: true, watchOnly: false, hasMnemonic: true, legacyIssued: false };
+const EMPTY: Balances = { confirmed: 0, unconfirmed: 0, restoreHeld: 0, immature: 0, locked: 0, total: 0, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
+
+function render({ row = ROW, balances, platform = null }: { row?: WalletRow; balances?: Balances; platform?: number | null }): string {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  if (balances) client.setQueryData(keys.balance(ID), balances);
+  client.setQueryData(keys.shieldedStatus(ID), null);
+  client.setQueryData(keys.platformAddresses(ID), platform === null ? null : ({ credits: String(platform * 1000), movableCredits: String(platform * 1000), duffs: platform } as PlatformAddressBalance));
+  const backend = { kind: "fixture", locale: "en-US" } as unknown as Backend;
+  const sheet = createElement(RemoveSheet, { row, displayName: row.name, network: TESTNET, onClose: () => {} });
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, sheet)));
+}
+
+const funded = (html: string) => html.match(/<p class="sheet-warning" role="note" data-testid="settings-remove-funded">(.*?)<\/p>/s)?.[1]?.replace(/<[^>]+>/g, "") ?? null;
+
+afterEach(() => ui.set({ discreet: false }));
+
+describe("Remove wallet on a funded wallet", () => {
+  it("says what an open wallet holds, in the display unit, before the question", () => {
+    const html = render({ balances: { ...EMPTY, confirmed: 319_999_774, total: 319_999_774 } });
+    expect(funded(html)).toBe(
+      "Wallet 1 holds 3.19999774 tDASH. Removing it deletes its keys from this computer; only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring the funds back.",
+    );
+    expect(html.indexOf("settings-remove-funded")).toBeLessThan(html.indexOf("Remove the wallet"));
+    expect(html).toContain("Remove the wallet <bdi>Wallet 1</bdi> from this computer?");
+  });
+
+  it("counts what Home counts: pending Core and Platform too", () => {
+    expect(funded(render({ balances: { ...EMPTY, unconfirmed: 50_000_000, total: 50_000_000 }, platform: 25_000_000 }))).toMatch(/^Wallet 1 holds 0\.75 tDASH\./);
+    expect(funded(render({ balances: EMPTY, platform: 10_000_000 }))).toMatch(/^Wallet 1 holds 0\.10 tDASH\./);
+  });
+
+  it("follows the question's recovery material", () => {
+    const balances = { ...EMPTY, confirmed: 100_000_000, total: 100_000_000 };
+    expect(funded(render({ row: { ...ROW, hasMnemonic: false }, balances }))).toMatch(/only a wallet backup or export made before removal can bring the funds back\.$/);
+    const watch = funded(render({ row: { ...ROW, watchOnly: true, hasMnemonic: false }, balances }));
+    expect(watch).toBe("Wallet 1 watches 1.00 tDASH. Removing it does not move these funds: their keys are not on this computer.");
+  });
+
+  it("masks the amount in discreet mode", () => {
+    ui.set({ discreet: true });
+    const line = funded(render({ balances: { ...EMPTY, confirmed: 100_000_000, total: 100_000_000 } }));
+    expect(line).toMatch(/^Wallet 1 holds #\.## tDASH\./);
+    expect(line).not.toContain("1.00 tDASH");
+  });
+
+  it("says nothing of an empty wallet, one not read yet, or a closed one", () => {
+    expect(funded(render({ balances: EMPTY }))).toBeNull();
+    expect(funded(render({}))).toBeNull();
+    expect(funded(render({ row: { ...ROW, loaded: false }, balances: { ...EMPTY, confirmed: 100_000_000, total: 100_000_000 } }))).toBeNull();
+    expect(render({ balances: EMPTY })).toContain("Remove the wallet <bdi>Wallet 1</bdi> from this computer?");
+  });
+});

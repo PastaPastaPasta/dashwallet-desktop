@@ -24,7 +24,7 @@ export function SettingsPage({ network }: { network: NetworkInfo }) {
       <Tabs label={t("routes.settings")} tabs={tabs} current={tab} onSelect={(settingsTab) => ui.set({ settingsTab })} testId="settings-tabs">
         {tab === "general" && <GeneralTab network={network} />}
         {tab === "security" && <SecurityTab />}
-        {tab === "wallets" && <WalletsTab />}
+        {tab === "wallets" && <WalletsTab network={network} />}
         {tab === "coinjoin" && <CoinJoinTab network={network} />}
         {tab === "backups" && <BackupsTab />}
         {tab === "advanced" && <AdvancedTab network={network} />}
