@@ -51,7 +51,6 @@ install() {
   sleep 6
   if [[ ! -d "$volume/DashPay Desktop.app" ]]; then
     echo "$label: Finder keyboard mount did not complete. Trying native hdiutil for coverage."
-    mkdir -p "$volume" 2>/dev/null || true
     hdiutil attach -readonly -noautoopen "$dmg" || return 1
     open "$volume"
     sleep 3
@@ -84,38 +83,45 @@ install() {
   spctl -a -vv --type execute "$app"
   hdiutil detach "$volume" -quiet || true
 }
+wait_launch() {
+  local label=$1 pid= window_id= attempt
+  for attempt in $(seq 1 10); do
+    sleep 3
+    snap "$label-launch-$attempt"
+    if click_text "$label-launch-$attempt" '^Open$'; then
+      echo "$label: clicked Open in the Gatekeeper confirmation"
+      continue
+    fi
+    pid=$(pgrep -n -f "^$app/Contents/MacOS/dashpay-desktop" || true)
+    [[ -n "$pid" ]] || continue
+    window_id=$("$window" "$pid" || true)
+    if [[ -n "$window_id" ]]; then
+      echo "$label: WindowServer reports an on-screen app window (ID $window_id)"
+      screencapture -x -o -l "$window_id" "$out/$label-app-window.png" || true
+      snap "$label-app-screen"
+      if click_text "$label-app-screen" '^I understand$'; then
+        sleep 3
+        snap "$label-welcome"
+      fi
+      return 0
+    fi
+  done
+  if [[ -n "$pid" ]]; then "$window" --list "$pid" > "$out/$label-windows.txt" || true; fi
+  return 1
+}
 launch() {
-  local label=$1 pid= window_id=
+  local label=$1
   open -R "$app"
   sleep 2
   "$input" key 31 cmd
-  sleep 5
-  snap "$label-05-first-open"
-  if click_text "$label-05-first-open" '^Open$'; then
-    sleep 4
-  fi
-  pid=$(pgrep -n -f "^$app/Contents/MacOS/dashpay-desktop" || true)
-  if [[ -z "$pid" ]]; then
-    echo "$label: Finder launch was not confirmed. Trying native LaunchServices."
-    open -a "$app" --stdout "$out/$label-stdout.txt" --stderr "$out/$label-stderr.txt"
-    sleep 8
-    snap "$label-06-launchservices"
-    if click_text "$label-06-launchservices" '^Open$'; then sleep 4; fi
-    pid=$(pgrep -n -f "^$app/Contents/MacOS/dashpay-desktop" || true)
-  else
-    echo "$label: Finder launched the expected installed path."
-  fi
-  if [[ -n "$pid" ]]; then
-    echo "$label: installed app process is running"
-    "$window" --list "$pid" > "$out/$label-windows.txt" || true
-    window_id=$("$window" "$pid" || true)
-    if [[ -n "$window_id" ]]; then screencapture -x -o -l "$window_id" "$out/$label-07-app-window.png" || true; fi
-  fi
-  snap "$label-08-app-screen"
-  if click_text "$label-08-app-screen" '^I understand$'; then
-    sleep 3
-    snap "$label-09-welcome"
-  fi
+  if wait_launch "$label-finder"; then return 0; fi
+  echo "$label: waiting on the first launch yielded no captured window. Sending a normal reopen."
+  open -a "$app" --stdout "$out/$label-stdout.txt" --stderr "$out/$label-stderr.txt"
+  if wait_launch "$label-reopen"; then return 0; fi
+  echo "$label: the normal window could not be confirmed. Trying a smaller requested window."
+  quit_app
+  open -a "$app" --stdout "$out/$label-small-stdout.txt" --stderr "$out/$label-small-stderr.txt" --args --window-size 980x680
+  wait_launch "$label-small"
 }
 quit_app() {
   "$input" key 12 cmd
