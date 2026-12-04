@@ -3258,7 +3258,9 @@ input[type="radio"]:disabled {
   flex: 1 1 100%;
   block-size: var(--dw-type-footnote-line);
   gap: var(--dw-space-m);
-  overflow: auto;
+  /* WebKitGTK counts the empty grid's column gap as sideways overflow and flashes a horizontal
+     scrollbar over the page, and over a sheet opened with it (Show in Activity). */
+  overflow: hidden auto;
 }
 
 .tx-filter-notes .field-error {
