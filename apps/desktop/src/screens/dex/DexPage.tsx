@@ -20,7 +20,7 @@ import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput } from "../.
 import { AssetIcon } from "../../dex/AssetIcon";
 import { quoteLive } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
-import { modeAfterSend, pinReviewed, SellDeposit, sellKey, type ReviewedSell, type SellSent } from "../../dex/sell";
+import { modeAfterResult, modeAfterSend, pinReviewed, SellDeposit, sellKey, type ReviewedSell, type SellMode, type SellSent } from "../../dex/sell";
 import { buildDepositUri } from "../../dex/uri";
 import { useDisplay } from "../../format/display";
 import { useT, type Translate } from "../../i18n";
@@ -36,8 +36,7 @@ type Mode =
   | { kind: "portal" }
   | { kind: "sell"; step: "amount" | "destination" | "review" }
   | { kind: "buy"; step: "amount" | "refund" | "deposit" }
-  | { kind: "order"; orderId: string }
-  | { kind: "sent"; txid: string };
+  | SellMode;
 
 const ACTIVE_STATUSES = new Set<DexOrder["status"]>(["awaitingDeposit", "pending", "swapping"]);
 const ACTIVE_ORDER_POLL_MS = 5_000;
@@ -413,17 +412,17 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
           setPrefillBanner(null);
           setMode({ kind: "portal" });
         }}
-        onSent={(sent) => {
+        onLeave={(next) => {
           setPrefillBanner(null);
           void client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
-          setMode(modeAfterSend(sent));
+          setMode(next);
         }}
       />
     );
   }
 
   if (mode.kind === "sent") {
-    return <SentUnrecordedView txid={mode.txid} onBack={() => setMode({ kind: "portal" })} />;
+    return <SentUnrecordedView txid={mode.txid} known={mode.known} onBack={() => setMode({ kind: "portal" })} />;
   }
 
   if (mode.kind === "buy") {
@@ -688,7 +687,7 @@ function SellFlow({
   setDestAddress,
   prefillBanner,
   onBackToPortal,
-  onSent,
+  onLeave,
 }: {
   wallet: WalletSummary;
   network: NetworkInfo;
@@ -706,7 +705,8 @@ function SellFlow({
   setDestAddress: (v: string) => void;
   prefillBanner: DexPrefill | null;
   onBackToPortal: () => void;
-  onSent: (sent: SellSent) => void;
+  /** The deposit was sent, or may have been: the flow leaves Review for `mode`. */
+  onLeave: (mode: SellMode) => void;
 }) {
   const t = useT();
   const b = useBackend();
@@ -800,9 +800,9 @@ function SellFlow({
   useLayoutEffect(() => {
     if (phase.kind === "result" && phase.outcome.kind === "sent" && sent?.orderId) {
       sheets.done(false);
-      onSent(sent);
+      onLeave(modeAfterSend(sent));
     }
-  }, [phase, sheets, sent, onSent]);
+  }, [phase, sheets, sent, onLeave]);
 
   const spec = useMemo(() => {
     if (!pinned || wallet.watchOnly) return null;
@@ -1135,8 +1135,9 @@ function SellFlow({
           retrying={phase.retrying}
           onRetry={sheets.retry}
           onDone={(show) => {
+            const next = modeAfterResult(sentRef.current, phase.outcome);
             sheets.done(show);
-            if (sentRef.current) onSent(sentRef.current);
+            if (next) onLeave(next);
           }}
         />
       )}
@@ -1691,16 +1692,16 @@ function BuyProgressCard({
   );
 }
 
-/** A swap whose deposit was sent but whose order record could not be saved: it says so and
- * offers no second payment. */
-function SentUnrecordedView({ txid, onBack }: { txid: string; onBack: () => void }) {
+/** A swap whose deposit was sent (`known`) or may have been, with no order record: it says so
+ * and offers no second payment. */
+function SentUnrecordedView({ txid, known, onBack }: { txid: string; known: boolean; onBack: () => void }) {
   const t = useT();
   return (
-    <section className="card-l1 dex-panel" data-testid="dex-sell-sent-unrecorded">
+    <section className="card-l1 dex-panel" data-testid={known ? "dex-sell-sent-unrecorded" : "dex-sell-sent-unknown"}>
       <div className="dex-panel-head">
-        <h2>{t("dex.sent.title")}</h2>
+        <h2>{known ? t("dex.sent.title") : t("dex.sent.unknownTitle")}</h2>
       </div>
-      <div className="dex-banner dex-banner-warn" role="alert">{t("dex.sent.unrecorded")}</div>
+      <div className="dex-banner dex-banner-warn" role="alert">{known ? t("dex.sent.unrecorded") : t("dex.sent.unknown")}</div>
       <div className="dex-detail-rows">
         <DetailRow label={t("dex.order.dashTx")}>
           <span className="dex-mono" data-testid="dex-sell-sent-txid">{txid}</span>

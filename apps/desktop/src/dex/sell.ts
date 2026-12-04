@@ -79,11 +79,23 @@ export function recordInput(r: ReviewedSell, txid: string): DexRecordSellInput {
 /** A broadcast deposit: `orderId` is `null` when its order record could not be saved. */
 export type SellSent = { txid: string; orderId: string | null };
 
-export type SellMode = { kind: "order"; orderId: string } | { kind: "sent"; txid: string };
+/** `known`: the deposit reached the network; otherwise it may have. */
+export type SellMode = { kind: "order"; orderId: string } | { kind: "sent"; txid: string; known: boolean };
 
 /** Where the flow goes once the deposit was sent: never back to Review. */
 export function modeAfterSend(sent: SellSent): SellMode {
-  return sent.orderId ? { kind: "order", orderId: sent.orderId } : { kind: "sent", txid: sent.txid };
+  return sent.orderId ? { kind: "order", orderId: sent.orderId } : { kind: "sent", txid: sent.txid, known: true };
+}
+
+/** What a closed result sheet reported for the deposit. */
+export type SellResult = { kind: "sent" | "unknown"; txid: string } | { kind: "failed" };
+
+/** Where the flow goes when the result sheet closes: back to Review (`null`) only when the deposit
+ * never left. One that may have reached the network leaves Review, so no new quote is paid. */
+export function modeAfterResult(sent: SellSent | null, result: SellResult): SellMode | null {
+  if (sent) return modeAfterSend(sent);
+  if (result.kind === "failed") return null;
+  return { kind: "sent", txid: result.txid, known: result.kind === "sent" };
 }
 
 const ALREADY_SENT: AppError = { code: "send.cancelled", message: "This swap was already sent. Its deposit address must not be paid again.", data: null };

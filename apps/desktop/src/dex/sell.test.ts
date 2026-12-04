@@ -3,7 +3,7 @@ import type { DexAsset } from "../api/generated/DexAsset";
 import type { DexOrder } from "../api/generated/DexOrder";
 import type { DexQuote } from "../api/generated/DexQuote";
 import type { DexRecordSellInput } from "../api/generated/DexRecordSellInput";
-import { modeAfterSend, pinReviewed, reviewSell, SellDeposit, type SellSent } from "./sell";
+import { modeAfterResult, modeAfterSend, pinReviewed, reviewSell, SellDeposit, type SellSent } from "./sell";
 
 const DEST = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
 const TXID = "ab".repeat(32);
@@ -60,7 +60,7 @@ describe("a Sell swap's deposit", () => {
 
     await expect(deposit.broadcast(1, 2)).resolves.toEqual({ txid: TXID });
     expect(sent).toEqual([{ txid: TXID, orderId: null }]);
-    expect(modeAfterSend(sent[0])).toEqual({ kind: "sent", txid: TXID });
+    expect(modeAfterSend(sent[0])).toEqual({ kind: "sent", txid: TXID, known: true });
 
     expect(refusal(() => deposit.refuseIfSent())).toMatchObject({ message: expect.stringContaining("already sent") });
     await expect(deposit.broadcast(1, 3)).rejects.toMatchObject({ message: expect.stringContaining("already sent") });
@@ -75,6 +75,13 @@ describe("a Sell swap's deposit", () => {
     await new SellDeposit(api(saved), "w", reviewSell(quote(), BTC, DEST)!, (s) => sent.push(s)).broadcast(1, 2);
     expect(sent).toEqual([{ txid: TXID, orderId: TXID }]);
     expect(modeAfterSend(sent[0])).toEqual({ kind: "order", orderId: TXID });
+  });
+
+  it("leaves Review when the result sheet closes on a deposit that may have reached the network", () => {
+    expect(modeAfterResult(null, { kind: "unknown", txid: TXID })).toEqual({ kind: "sent", txid: TXID, known: false });
+    expect(modeAfterResult(null, { kind: "sent", txid: TXID })).toEqual({ kind: "sent", txid: TXID, known: true });
+    expect(modeAfterResult({ txid: TXID, orderId: TXID }, { kind: "unknown", txid: TXID })).toEqual({ kind: "order", orderId: TXID });
+    expect(modeAfterResult(null, { kind: "failed" }), "a deposit that never left keeps Review").toBeNull();
   });
 
   it("may retry the same transaction after an unknown outcome, and is free again after a refusal that sent nothing", async () => {
