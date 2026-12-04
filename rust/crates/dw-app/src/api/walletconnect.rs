@@ -460,23 +460,31 @@ impl WalletConnectHost {
             .await
     }
 
-    /// Reopens a request after an approval that left it open: runs `release`
-    /// (which reopens its inbox entry) and returns the request to pending in
-    /// one step under the client's lock, so no approval or teardown sees one
-    /// reopened without the other.
-    pub(crate) async fn release_request(
+    /// Reopens the App Connect request of `link_id` after an approval that
+    /// left it open: the request returns to pending on the live client and
+    /// its inbox entry reopens in one step under the client's lock, so no
+    /// approval or teardown sees one reopened without the other. When the
+    /// request cannot reopen (teardown detached it, or no client holds it),
+    /// the entry is answered instead, so its waiter replies on the path the
+    /// request is still on; `false` then.
+    pub(crate) async fn reopen_app_connect(
         &self,
         topic: &str,
         request_id: u64,
-        release: impl FnOnce(),
-    ) {
+        link_id: &str,
+    ) -> bool {
+        let links = &self.shell.inbox.connect;
         let client = self.live.lock().await.as_ref().map(|l| l.client.clone());
-        match client {
+        let reopened = match client {
             Some(client) => {
-                client.release_request(topic, request_id, release).await;
+                (client.release_request(topic, request_id, || links.unstart(link_id))).await
             }
-            None => release(),
+            None => false,
+        };
+        if !reopened {
+            links.answer(link_id, dw_uri::connect::Status::Stale);
         }
+        reopened
     }
 
     async fn live_client(&self, session: &NetworkSession) -> Option<WalletConnectClient> {
@@ -2287,8 +2295,7 @@ mod tests {
                 host.reserve_live_request(&topic, 5, || Some(())).await,
                 Some(None)
             );
-            host.release_request(&topic, 5, || shell.inbox.connect.unstart(&link_id))
-                .await;
+            assert!(host.reopen_app_connect(&topic, 5, &link_id).await);
 
             host.stop_and_clear().await;
 
@@ -2303,6 +2310,67 @@ mod tests {
                 dw_walletconnect::JsonRpcMessage::Error { id: 5, error } if error.code == WC_ERR_USER_REJECTED
             ));
             assert!(shell.inbox.connect.get(&link_id).unwrap().answer.is_some());
+        });
+    }
+
+    #[test]
+    fn an_approval_left_open_after_teardown_answers_its_entry_instead_of_reopening_it() {
+        let topic = hex::encode([7u8; 32]);
+        let sym_key = [9u8; 32];
+        let (url, _published, _release) = spawn_holding_relay(topic.clone(), sym_key);
+        let shell = Arc::new(Shell::new(None));
+        let host = WalletConnectHost::new(Arc::clone(&shell), Arc::new(|_| {}), Arc::new(|| {}));
+        tauri::async_runtime::block_on(async {
+            let (client, _events) = WalletConnectClient::new(
+                test_config(url),
+                Some(app_connect_session_state(&topic, sym_key, TEST_WC_WALLET)),
+            )
+            .unwrap();
+            client.connect().await.unwrap();
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while !client.request_is_live(&topic, 5, 0).await {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("the relay delivers the request");
+            *host.live.lock().await = Some(test_live(client.clone(), Weak::new()));
+            let (link_id, rx) = shell
+                .inbox
+                .deliver_walletconnect_app_connect(
+                    &sample_testnet_connect_uri(),
+                    "https://dapp.example",
+                    "Dapp",
+                    topic.clone(),
+                    5,
+                    TEST_WC_WALLET.into(),
+                )
+                .unwrap();
+            assert!(
+                host.reserve_live_request(&topic, 5, || shell.inbox.connect.start(&link_id))
+                    .await
+                    .flatten()
+                    .is_some()
+            );
+            host.stop_and_clear().await;
+
+            assert!(!host.reopen_app_connect(&topic, 5, &link_id).await);
+
+            let link = shell.inbox.connect.get(&link_id).unwrap();
+            assert!(link.started);
+            assert_eq!(link.answer, Some(dw_uri::connect::Status::Stale));
+            assert!(shell.inbox.connect.start(&link_id).is_none());
+            let outcome = await_app_connect_outcome(
+                &shell.inbox,
+                &link_id,
+                rx,
+                Duration::from_secs(5),
+            )
+            .await;
+            assert!(matches!(
+                outcome,
+                ConnectOutcome::Rejected { code, .. } if code == WC_ERR_USER_REJECTED
+            ));
         });
     }
 

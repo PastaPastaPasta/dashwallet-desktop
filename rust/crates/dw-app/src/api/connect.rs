@@ -585,11 +585,12 @@ commands! {
         if done.as_ref().is_err_and(engine::ConnectError::keeps_open) {
             match &link.return_channel {
                 crate::shell::links::ConnectReturnChannel::WalletConnect(reply) => {
-                    (state.walletconnect)
-                        .release_request(&reply.session_topic, reply.request_id, || {
-                            links.unstart(&link_id)
-                        })
-                        .await;
+                    if !(state.walletconnect)
+                        .reopen_app_connect(&reply.session_topic, reply.request_id, &link_id)
+                        .await
+                    {
+                        return Err(engine::ConnectError::Stale.into());
+                    }
                 }
                 crate::shell::links::ConnectReturnChannel::DeepLink => links.unstart(&link_id),
             }

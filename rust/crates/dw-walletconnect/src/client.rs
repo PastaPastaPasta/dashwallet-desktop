@@ -1491,8 +1491,10 @@ impl WalletConnectClient {
     }
 
     /// Returns a reserved `(topic, request_id)` to pending after an approval
-    /// that ended without answering it, running `release` under the same
-    /// lock so the request reopens in one step with whatever `release` does.
+    /// that ended without answering it, and only then runs `release` under
+    /// the same lock, so the request reopens in one step with whatever
+    /// `release` does. `false`, without running `release`, when the request
+    /// cannot reopen here: teardown detached it, or it is gone.
     pub async fn release_request(
         &self,
         topic: &str,
@@ -1500,8 +1502,11 @@ impl WalletConnectClient {
         release: impl FnOnce(),
     ) -> bool {
         let mut inner = self.inner.lock().await;
-        release();
-        inner.requests.release(&(topic.to_owned(), request_id))
+        let released = inner.requests.release(&(topic.to_owned(), request_id));
+        if released {
+            release();
+        }
+        released
     }
 
     async fn respond(
@@ -4738,6 +4743,47 @@ mod tests {
             .map(|p| p["message"].clone())
             .collect();
         assert_eq!(sent[0], sent[1]);
+    }
+
+    #[tokio::test]
+    async fn a_request_detached_during_its_approval_is_not_reopened_and_its_refusal_is_delivered() {
+        let (url, _, published) = spawn_recording_relay(false).await;
+        let topic = "aa".repeat(32);
+        let sym_key = Zeroizing::new([1u8; 32]);
+        let now = unix_seconds();
+        let state = one_session_state(&topic, &sym_key, now + 3600);
+        let (client, _events) =
+            WalletConnectClient::new(test_client_config(url), Some(state)).unwrap();
+        client.connect().await.unwrap();
+        (client.inner.lock().await.requests).admit(pending_request(&topic, 5, now + 300));
+        assert_eq!(
+            client.reserve_live_request(&topic, 5, 0, || Some(())).await,
+            Some(Some(()))
+        );
+        client
+            .decline_pending_requests(
+                WC_ERR_USER_REJECTED,
+                "User rejected",
+                Duration::from_secs(5),
+            )
+            .await;
+        client.clear_memory().await;
+
+        let mut reopened = false;
+        assert!(!client.release_request(&topic, 5, || reopened = true).await);
+        assert!(!reopened);
+        assert!(published_replies(&published, &sym_key, 5).is_empty());
+
+        client
+            .respond_request_err(&topic, 5, WC_ERR_USER_REJECTED, "User rejected")
+            .await
+            .unwrap();
+        let replies = wait_until_delivered(&client, &published, &sym_key, 5).await;
+        assert_eq!(replies.len(), 1, "{replies:?}");
+        assert!(matches!(
+            &replies[0],
+            JsonRpcMessage::Error { error, .. } if error.code == WC_ERR_USER_REJECTED
+        ));
     }
 
     #[tokio::test]
