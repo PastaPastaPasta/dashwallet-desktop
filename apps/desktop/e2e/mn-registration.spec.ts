@@ -152,6 +152,12 @@ test("Send it from this wallet without the collateral stops on Collateral and sa
   await next(page);
   await expect(step(page, "collateral")).toBeVisible();
   await expect(page.getByTestId("reg-error-fundNew")).toHaveText("This wallet doesn't have 4,000 Dash to send. Choose an output already in this wallet, or one in another wallet.");
+  const radio = page.getByTestId("reg-collateral-fund-new").locator("input");
+  await expect(radio).toHaveAttribute("aria-invalid", "true");
+  await expect(radio).toHaveAccessibleDescription(/doesn't have 4,000 Dash to send/);
+  // Another choice: the radio no longer points at a line that isn't shown.
+  await page.getByTestId("reg-collateral-external").click();
+  await expect(radio).not.toHaveAttribute("aria-invalid", "true");
   expect(errors).toEqual([]);
 });
 

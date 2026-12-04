@@ -333,9 +333,9 @@ export function RegisterSheet({
     );
   const amount = (duffs: number) => <AmountText text={shown.full(duffs)} unitName={shown.name} />;
   const dash = collateralDash(d.kind);
-  const choice = (name: string, value: string, checked: boolean, onPick: () => void, title: ReactNode, text: ReactNode, testId: string, disabled = false) => (
+  const choice = (name: string, value: string, checked: boolean, onPick: () => void, title: ReactNode, text: ReactNode, testId: string, disabled = false, field?: Field) => (
     <label className="mg-choice" data-testid={testId}>
-      <input type="radio" name={`${id}-${name}`} value={value} checked={checked} disabled={disabled} onChange={onPick} />
+      <input type="radio" name={`${id}-${name}`} value={value} checked={checked} disabled={disabled} onChange={onPick} {...(field && fieldProps(field))} />
       <span className="mg-choice-text">
         <strong>{title}</strong>
         <span className="mg-small mg-muted">{text}</span>
@@ -375,6 +375,8 @@ export function RegisterSheet({
               {wallet.balances && t.rich(`${R}.collateral.available`, { amount: amount(wallet.balances.confirmed) })}
             </>,
             "reg-collateral-fund-new",
+            false,
+            d.collateral === "fund_new" ? "fundNew" : undefined,
           )}
           {d.collateral === "fund_new" && fieldError("fundNew")}
           {choice("collateral", "existing", d.collateral === "existing", () => set({ collateral: "existing" }), t(`${R}.collateral.existing`, { amount: dash }), t(`${R}.collateral.existingText`, { amount: dash }), "reg-collateral-existing")}
