@@ -424,7 +424,9 @@ function Shell() {
   });
   const pictures = usePictureScopeValue(wallet?.walletId);
   // A dialog asked for while locked, onboarding, or behind a sheet is dropped, not kept for later.
-  const shown = notice || locked || onboarding || sheet || layered || connectWallet ? null : dialog;
+  // About reads nothing of a wallet: it opens over onboarding and the lock screen too.
+  const overScreens = dialog === "about" && !(forgot && !onboarding);
+  const shown = notice || ((locked || onboarding) && !overScreens) || sheet || layered || connectWallet ? null : dialog;
   useEffect(() => {
     if (dialog !== shown) closeDialog();
   }, [dialog, shown]);
@@ -457,15 +459,15 @@ function Shell() {
         />
       )}
       {shown === "openUri" && <OpenUriSheet network={network.dirName} />}
-      {shown === "about" && <AboutSheet launch={launch} />}
       {shown === "recoveryPhrase" && <RecoveryPhraseSheet walletId={recoveryWallet ?? wallet?.walletId ?? null} onClose={closeDialog} />}
       {shown === "mnKeys" && wallet && <MasternodeKeysSheet key={wallet.walletId} walletId={wallet.walletId} watchOnly={wallet.watchOnly} role={mnKeysRole} onClose={closeDialog} />}
       {shown === "unlock" && <UnlockSheet onClose={closeDialog} />}
       {shown === "sync" && <SyncSheet walletId={wallet?.walletId ?? null} onClose={closeDialog} />}
       {shown === "savedLinks" && <SavedLinksSheet onClose={closeDialog} />}
-      {onboarding && <Onboarding network={network} inert={notice} onCancel={noWallet ? null : closeOnboarding} onDone={finishOnboarding} />}
+      {onboarding && <Onboarding network={network} inert={notice || shown === "about"} onCancel={noWallet ? null : closeOnboarding} onDone={finishOnboarding} />}
       {/* In place of the wallet's views, not over them: a locked window holds nothing of the wallet. */}
-      {locked && lockShown && <LockScreen network={network} walletId={lastWalletId} covered={forgot || notice} onForgot={() => ui.set({ forgotPassphrase: true })} />}
+      {locked && lockShown && <LockScreen network={network} walletId={lastWalletId} covered={forgot || notice || shown === "about"} onForgot={() => ui.set({ forgotPassphrase: true })} />}
+      {shown === "about" && <AboutSheet launch={launch} />}
       {/* Over the lock screen, and still open once the recovery unlocked the vault (U-02 D11). */}
       {forgot && !onboarding && !notice && <ForgotPassphraseSheet onClose={closeForgot} />}
       {/* Over everything, the lock screen too: the first thing a new install shows. */}
