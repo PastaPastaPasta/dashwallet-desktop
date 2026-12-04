@@ -139,6 +139,9 @@ export const dex = {
       expired: "Expired",
     },
   },
+  address: {
+    typo: "This {chain} address has a typo. Check it and try again.",
+  },
   history: {
     tag: "Swap",
     buyTitle: "Swapped {amount} {symbol} → DASH",
