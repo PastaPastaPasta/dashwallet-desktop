@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{ErrorKind, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::{Arc, Mutex as StdMutex, Weak};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -265,11 +265,17 @@ struct LiveWalletConnect {
     pump_abort: tokio::task::AbortHandle,
     changed: Arc<ChangedCoalescer>,
     persistence_blocked: Arc<AtomicBool>,
-    session_dir: PathBuf,
+    /// The network session this client was restored for; a session closed
+    /// and reopened over the same directory is a different one.
+    session: Weak<NetworkSession>,
     reconnect: Arc<StdMutex<Option<tokio::task::AbortHandle>>>,
 }
 
 impl LiveWalletConnect {
+    fn serves(&self, session: &NetworkSession) -> bool {
+        std::ptr::eq(self.session.as_ptr(), session)
+    }
+
     fn abort_tasks(&self) {
         self.pump_abort.abort();
         self.changed.abort();
@@ -323,7 +329,7 @@ impl WalletConnectHost {
     /// Restores saved sessions and connects the relay when WalletConnect is
     /// eligible (flag on, testnet, vault open, configured). Silent otherwise.
     pub(crate) async fn resume(&self, state: &AppState) {
-        let Some(session) = state.session_now() else {
+        let Ok(session) = state.session().await else {
             return;
         };
         let Ok(client) = self.ensure_client(state, &session).await else {
@@ -355,11 +361,13 @@ impl WalletConnectHost {
     /// (including auto-lock via `lock_vault_sync`, console `walletlock`, and
     /// revoking vault ops) or session close without blocking the engine thread.
     pub(crate) fn observe_engine_event(self: &Arc<Self>, event: &AppEvent) {
-        if let AppEvent::VaultLockState {
-            state: LockStateName::Unlocked | LockStateName::Unencrypted,
-            ..
-        } = event
-            && let Some(hook) = self.resume_hook.get()
+        if matches!(
+            event,
+            AppEvent::VaultLockState {
+                state: LockStateName::Unlocked | LockStateName::Unencrypted,
+                ..
+            } | AppEvent::SessionOpened { .. }
+        ) && let Some(hook) = self.resume_hook.get()
         {
             hook();
         }
@@ -388,7 +396,11 @@ impl WalletConnectHost {
                 .wallet_connect_networks
                 .iter()
                 .any(|n| n == "testnet");
-        if !on {
+        if on {
+            if let Some(hook) = self.resume_hook.get() {
+                hook();
+            }
+        } else {
             self.stop_and_clear().await;
         }
     }
@@ -424,7 +436,7 @@ impl WalletConnectHost {
     async fn is_persistence_blocked(&self, session: &NetworkSession) -> bool {
         let guard = self.live.lock().await;
         if let Some(live) = guard.as_ref()
-            && live.session_dir == session.data_dir()
+            && live.serves(session)
         {
             return live.persistence_blocked.load(Ordering::Acquire);
         }
@@ -448,7 +460,7 @@ impl WalletConnectHost {
         }
         let guard = self.live.lock().await;
         if let Some(live) = guard.as_ref()
-            && live.session_dir == session.data_dir()
+            && live.serves(session)
         {
             live.persistence_blocked.store(false, Ordering::Release);
             if sealing_wallet(session).is_some() {
@@ -482,9 +494,8 @@ impl WalletConnectHost {
                 "WalletConnect is not configured",
             ));
         }
-        let session_dir = session.data_dir().to_path_buf();
         if let Some(live) = guard.as_ref() {
-            if live.session_dir == session_dir && live.client.is_enabled().await {
+            if live.serves(session) && live.client.is_enabled().await {
                 return Ok(live.client.clone());
             }
             live.abort_tasks();
@@ -592,7 +603,7 @@ impl WalletConnectHost {
             pump_abort: pump.abort_handle(),
             changed,
             persistence_blocked,
-            session_dir,
+            session: Arc::downgrade(session),
             reconnect,
         });
         Ok(client)
@@ -1783,7 +1794,7 @@ mod tests {
                 pump_abort: pump.abort_handle(),
                 changed,
                 persistence_blocked: Arc::new(AtomicBool::new(true)),
-                session_dir: session.data_dir().to_path_buf(),
+                session: Arc::downgrade(&session),
                 reconnect: Arc::default(),
             });
             assert!(host.is_persistence_blocked(&session).await);
@@ -1866,7 +1877,7 @@ mod tests {
                     CHANGED_COALESCE_WINDOW,
                 )),
                 persistence_blocked: Arc::new(AtomicBool::new(false)),
-                session_dir: session.data_dir().to_path_buf(),
+                session: Arc::downgrade(&session),
                 reconnect: Arc::default(),
             });
             assert!(host.persist(&session).await.is_err());
@@ -1918,7 +1929,7 @@ mod tests {
                     CHANGED_COALESCE_WINDOW,
                 )),
                 persistence_blocked: Arc::new(AtomicBool::new(false)),
-                session_dir: PathBuf::from("/tmp/wc-reconnect-test"),
+                session: Weak::new(),
                 reconnect: Arc::default(),
             };
             spawn_reconnect(&live.reconnect, &client);
@@ -1992,6 +2003,70 @@ mod tests {
     }
 
     #[test]
+    fn a_reopened_session_over_the_same_folder_is_not_the_live_clients_session() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        let state = demo.handle().state::<AppState>();
+        let first = state.session_now().expect("session open");
+        let (client, _) = WalletConnectClient::new(ClientConfig::from_env(true), None).unwrap();
+        let live = tauri::async_runtime::block_on(async {
+            LiveWalletConnect {
+                client,
+                pump_abort: tokio::spawn(std::future::pending::<()>()).abort_handle(),
+                changed: Arc::new(ChangedCoalescer::new(
+                    Arc::new(|_| {}),
+                    CHANGED_COALESCE_WINDOW,
+                )),
+                persistence_blocked: Arc::new(AtomicBool::new(false)),
+                session: Arc::downgrade(&first),
+                reconnect: Arc::default(),
+            }
+        });
+        assert!(live.serves(&first));
+
+        assert_eq!(demo.ok("close_network", serde_json::json!({})), true);
+        demo.open();
+        let reopened = state.session_now().expect("session reopened");
+        assert_eq!(reopened.data_dir(), first.data_dir());
+        assert!(!live.serves(&reopened));
+        live.abort_tasks();
+    }
+
+    #[test]
+    fn turning_the_flag_on_restores_saved_sessions() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        let state = demo.handle().state::<AppState>();
+        state.set_window_network(DashNetwork::Testnet);
+        let host = WalletConnectHost::new(
+            Arc::new(Shell::new(None)),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+        );
+        let resumes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let resumes_hook = Arc::clone(&resumes);
+        host.set_resume_hook(Arc::new(move || {
+            resumes_hook.fetch_add(1, Ordering::SeqCst);
+        }));
+
+        let mut ui = settings::read(&state.data_root);
+        ui.wallet_connect_networks = vec!["testnet".into()];
+        settings::write(&state.data_root, &ui).unwrap();
+        tauri::async_runtime::block_on(host.sync_settings(&state));
+        assert_eq!(resumes.load(Ordering::SeqCst), 1);
+
+        ui.wallet_connect_networks.clear();
+        settings::write(&state.data_root, &ui).unwrap();
+        tauri::async_runtime::block_on(host.sync_settings(&state));
+        assert_eq!(resumes.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
     fn a_save_queued_before_teardown_keeps_the_saved_sessions() {
         use tauri::Manager as _;
 
@@ -2046,7 +2121,7 @@ mod tests {
                 pump_abort: pump.abort_handle(),
                 changed,
                 persistence_blocked: Arc::new(AtomicBool::new(false)),
-                session_dir: session.data_dir().to_path_buf(),
+                session: Arc::downgrade(&session),
                 reconnect: Arc::default(),
             });
 
@@ -2123,7 +2198,7 @@ mod tests {
                     CHANGED_COALESCE_WINDOW,
                 )),
                 persistence_blocked: Arc::new(AtomicBool::new(false)),
-                session_dir: session.data_dir().to_path_buf(),
+                session: Arc::downgrade(&session),
                 reconnect: Arc::default(),
             });
 
@@ -2201,7 +2276,7 @@ mod tests {
                 pump_abort: pump.abort_handle(),
                 changed,
                 persistence_blocked: Arc::new(AtomicBool::new(false)),
-                session_dir: PathBuf::from("/tmp/wc-lock-test"),
+                session: Weak::new(),
                 reconnect: Arc::default(),
             });
             assert_eq!(client_check.snapshot_state().await.pairings.len(), 1);
@@ -2226,6 +2301,10 @@ mod tests {
             state: LockState::Unlocked,
         });
         assert_eq!(resumes.load(Ordering::SeqCst), 1);
+        sink.emit(EngineEvent::SessionOpened {
+            network: DashNetwork::Testnet,
+        });
+        assert_eq!(resumes.load(Ordering::SeqCst), 2);
         tauri::async_runtime::block_on(async {
             tokio::time::sleep(Duration::from_millis(25)).await;
             assert!(host.live.lock().await.is_some());
