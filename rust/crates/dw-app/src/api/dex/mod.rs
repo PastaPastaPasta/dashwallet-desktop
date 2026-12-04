@@ -198,6 +198,25 @@ fn explain_near_quote_error(mut err: AppError, decimals: u8, symbol: &str) -> Ap
     err
 }
 
+fn explain_address_refusal(err: AppError, direction: DexDirection, chain: &str) -> AppError {
+    let message = err.message.to_ascii_lowercase();
+    let (refused, role) = match direction {
+        DexDirection::Buy => (message.contains("refundto is not valid"), "refund"),
+        DexDirection::Sell => (
+            message.contains("recipient is not valid")
+                || message.contains("bad destination address"),
+            "destination",
+        ),
+    };
+    if !refused {
+        return err;
+    }
+    fail(format!(
+        "That {role} address isn't a valid {} address. Check it and try again.",
+        chain_display_name(chain)
+    ))
+}
+
 fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1067,7 +1086,13 @@ commands! {
                 let resp = clients
                     .near_quote(&body)
                     .await
-                    .map_err(|e| explain_near_quote_error(e, asset.decimals, &asset.symbol))?;
+                    .map_err(|e| {
+                        explain_address_refusal(
+                            explain_near_quote_error(e, asset.decimals, &asset.symbol),
+                            DexDirection::Buy,
+                            &asset.chain,
+                        )
+                    })?;
                 let expected = resp
                     .quote
                     .amount_out_formatted
@@ -1310,16 +1335,17 @@ commands! {
                 }
 
                 // Surface the most informative provider error.
+                let explain = |e| explain_address_refusal(e, DexDirection::Sell, &asset.chain);
                 if let Some(Err(e)) = near_opt {
-                    return Err(e);
+                    return Err(explain(e));
                 }
                 if let Some(Err(e)) = maya_opt {
-                    return Err(e);
+                    return Err(explain(e));
                 }
                 if let Some(Ok(q)) = maya_opt
                     && let Some(err) = q.error
                 {
-                    return Err(fail(err));
+                    return Err(explain(fail(err)));
                 }
                 Err(fail("No swap route is currently available for this amount."))
             }
@@ -2166,6 +2192,44 @@ mod tests {
         assert_eq!(order.dash_txid, None);
         assert_eq!(order.actual_to_amount, None);
         assert_eq!(order.refund_reason.as_deref(), Some("slippage exceeded"));
+    }
+
+    #[test]
+    fn provider_address_refusals_read_as_plain_text() {
+        let explained = |message: &str, direction| {
+            explain_address_refusal(fail(message), direction, "BTC").message
+        };
+        assert_eq!(
+            explained("refundTo is not valid", DexDirection::Buy),
+            "That refund address isn't a valid Bitcoin address. Check it and try again."
+        );
+        let destination =
+            "That destination address isn't a valid Bitcoin address. Check it and try again.";
+        assert_eq!(explained("recipient is not valid", DexDirection::Sell), destination);
+        assert_eq!(
+            explained(
+                "bad destination address: unable to parse address: MAYAName doesn't exist: \
+                 bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdx / address format not supported",
+                DexDirection::Sell,
+            ),
+            destination
+        );
+        assert_eq!(
+            explain_address_refusal(fail("recipient is not valid"), DexDirection::Sell, "LTC").message,
+            "That destination address isn't a valid Litecoin address. Check it and try again."
+        );
+        assert_eq!(
+            explained("recipient is not valid", DexDirection::Buy),
+            "recipient is not valid"
+        );
+        assert_eq!(
+            explained("refundTo is not valid", DexDirection::Sell),
+            "refundTo is not valid"
+        );
+        assert_eq!(
+            explained("Amount is too low for bridge", DexDirection::Buy),
+            "Amount is too low for bridge"
+        );
     }
 
     #[test]
