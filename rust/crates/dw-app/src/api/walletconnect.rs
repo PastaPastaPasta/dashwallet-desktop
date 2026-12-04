@@ -3192,6 +3192,43 @@ mod tests {
     }
 
     #[test]
+    fn a_disconnect_racing_its_wallets_removal_succeeds() {
+        let (demo, session, w) = wc_demo(2);
+        let (a, b) = (&w[0], &w[1]);
+        let wa = parse_wallet_id(a).unwrap();
+        seed_file(&session, a, &[1]);
+        seed_file(&session, b, &[2]);
+        tauri::async_runtime::block_on(async {
+            let (host, client) = live_host(&session).await;
+            sync(&host, &session, &client).await;
+            let wipe = demo.ok(
+                "authorize",
+                serde_json::json!({
+                    "purpose": { "kind": "wipe" },
+                    "walletId": a,
+                    "credential": { "kind": "unencrypted" },
+                }),
+            );
+            demo.ok(
+                "remove_wallet",
+                serde_json::json!({ "walletId": a, "grantId": wipe["id"] }),
+            );
+            let mut store = host.store.lock(&session, Some(&client)).await.unwrap();
+            store.remove_wallet(&wa).unwrap();
+            drop(store);
+
+            host.disconnect(&session, &client, &topic(1)).await.unwrap();
+            assert_eq!(live_topics(&client).await, [topic(2)]);
+            assert!(!state_path(&session, &wa).exists());
+            assert_eq!(saved(&session, b), Some(vec![topic(2)]));
+            assert!(!host.save_failed());
+
+            let err = host.disconnect(&session, &client, &topic(9)).await.unwrap_err();
+            assert!(err.message.contains("unknown session"), "{}", err.message);
+        });
+    }
+
+    #[test]
     fn removing_a_wallet_deletes_only_its_saved_sessions() {
         let (demo, session, w) = wc_demo(2);
         let (a, b) = (&w[0], &w[1]);

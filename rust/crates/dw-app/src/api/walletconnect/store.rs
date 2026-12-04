@@ -331,19 +331,24 @@ impl Locked<'_> {
     /// Saves `after` for the wallet that approved a session being
     /// disconnected: its file only, whatever other files hold. A wallet
     /// whose file is unreadable or retired never saved the session or is
-    /// never loaded again, so nothing is written; any other wallet refuses.
+    /// never loaded again, and a removed one has no file, so nothing is
+    /// written; any other wallet refuses.
     pub(super) fn save_disconnect(
         &mut self,
         owner: Option<&str>,
         after: &PersistedState,
     ) -> Result<Replaced, AppError> {
-        let wallet = owner.and_then(|o| crate::state::parse_wallet_id(o).ok());
-        match wallet.and_then(|w| self.inv().wallets.get(&w).cloned().map(|s| (w, s))) {
-            Some((wallet, Status::Loaded { .. })) => self.publish(&wallet, after),
-            Some((_, Status::Blocked | Status::Retired)) => Ok(Replaced::Durable),
-            _ => Err(AppError::invalid_argument(
-                "the wallet that approved this app has no loaded sessions",
-            )),
+        let refused = || {
+            AppError::invalid_argument("the wallet that approved this app has no loaded sessions")
+        };
+        let wallet = owner
+            .and_then(|o| crate::state::parse_wallet_id(o).ok())
+            .ok_or_else(refused)?;
+        match self.inv().wallets.get(&wallet).cloned() {
+            Some(Status::Loaded { .. }) => self.publish(&wallet, after),
+            Some(Status::Blocked | Status::Retired) => Ok(Replaced::Durable),
+            None if !open_wallets(self.session)?.contains(&wallet) => Ok(Replaced::Durable),
+            _ => Err(refused()),
         }
     }
 
