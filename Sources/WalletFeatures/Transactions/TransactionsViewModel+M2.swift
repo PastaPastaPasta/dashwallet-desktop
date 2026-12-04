@@ -356,7 +356,7 @@ extension TransactionsViewModel {
             return [
                 TransactionLink(
                     title: L10n.TransactionsM2.insight,
-                    url: URL(string: "https://insight.testnet.networks.dash.org:3002/insight/tx/\(txid)")!),
+                    url: URL(string: "https://insight.testnet.networks.dash.org/insight/tx/\(txid)")!),
             ]
         case .regtest, .devnet, nil:
             return []

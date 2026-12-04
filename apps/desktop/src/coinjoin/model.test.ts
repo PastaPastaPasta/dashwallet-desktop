@@ -202,8 +202,14 @@ describe("coinjoinView", () => {
 
   it("S13 done and S14 off; a stop asked for or by Settings is not news", () => {
     expect(view(status({ progress: { ...status().progress, overallPercent: 100 } }))).toMatchObject({ state: "done", title: CoinJoinText.fullyMixed, onHome: false });
+    const fresh = { ...status().progress, overallPercent: 0, denominatedPercent: 0, partiallyMixedPercent: 0, mixedPercent: 0, averageRounds: 0 };
     for (const stopReason of [null, "disabled"] as const)
-      expect(view(status({ stopReason })), String(stopReason)).toMatchObject({ state: "off", title: CoinJoinText.notStarted, action: { kind: "start" }, onHome: false });
+      expect(view(status({ stopReason, progress: fresh })), String(stopReason)).toMatchObject({ state: "off", title: CoinJoinText.notStarted, action: { kind: "start" }, onHome: false });
+  });
+
+  it("#1683: idle with mixing progress (after a restart or a Settings turn-off) says Mixing stopped, as Home does", () => {
+    for (const stopReason of [null, "disabled"] as const)
+      expect(view(status({ stopReason })), String(stopReason)).toMatchObject({ state: "off", title: CoinJoinText.stopped, line: null, action: { kind: "start" }, onHome: false });
   });
 
   it("0.1.x row 25: after the user's own Stop the title is Mixing stopped, with no line, not on Home, Start offered", () => {
