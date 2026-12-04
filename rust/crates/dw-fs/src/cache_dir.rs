@@ -120,6 +120,25 @@ impl PrivateCacheDir {
         }
     }
 
+    /// Exclusively creates `tmp_name`, writes and syncs `bytes`, then renames
+    /// it over `final_name`, replacing whatever entry has that name (a symlink
+    /// there is replaced, never followed). If any step fails, removes only the
+    /// `tmp_name` created by this call.
+    pub fn replace_file(&self, tmp_name: &str, final_name: &str, bytes: &[u8]) -> io::Result<()> {
+        check_leaf(tmp_name)?;
+        check_leaf(final_name)?;
+        #[cfg(unix)]
+        return unix_impl::replace_file(&self.fd, tmp_name, final_name, bytes);
+        #[cfg(not(unix))]
+        {
+            let _ = (tmp_name, final_name, bytes);
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "descriptor-bound private cache directory is unsupported on this platform",
+            ))
+        }
+    }
+
     /// Lists regular, sole-linked, owner-owned files directly inside this
     /// directory along with their modification times.
     pub fn list_regular_files(&self) -> io::Result<Vec<(String, SystemTime)>> {
@@ -340,6 +359,29 @@ mod unix_impl {
         Ok(())
     }
 
+    pub(super) fn replace_file(
+        dir_fd: &OwnedFd,
+        tmp_name: &str,
+        final_name: &str,
+        bytes: &[u8],
+    ) -> io::Result<()> {
+        let flags =
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let fd = openat(dir_fd, tmp_name, flags, mode_0600())?;
+        let mut file = std::fs::File::from(fd);
+        let write_res = file.write_all(bytes).and_then(|()| file.sync_all());
+        drop(file);
+        let published = write_res.and_then(|()| {
+            rustix::fs::renameat(dir_fd, tmp_name, dir_fd, final_name).map_err(io::Error::from)
+        });
+        if let Err(e) = published {
+            let _ = unlinkat(dir_fd, tmp_name, AtFlags::empty());
+            return Err(e);
+        }
+        rustix::fs::fsync(dir_fd)?;
+        Ok(())
+    }
+
     pub(super) fn list_regular_files(dir_fd: &OwnedFd) -> io::Result<Vec<(String, SystemTime)>> {
         let dup = openat(dir_fd, ".", DIR_FLAGS, Mode::empty())?;
         let dir = Dir::read_from(dup)?;
@@ -509,6 +551,50 @@ mod tests {
             let file = tmp.path().join("file");
             std::fs::write(&file, b"x").unwrap();
             assert!(PrivateCacheDir::open(&file, true).is_err());
+        }
+
+        #[test]
+        fn a_replaced_entry_reads_back_and_a_symlink_in_its_place_is_not_followed() {
+            let tmp = dw_testutil::private_tempdir();
+            let (dir, cache) = cache(tmp.path());
+            cache.replace_file("tmp", "state", b"one").unwrap();
+            cache.replace_file("tmp", "state", b"two").unwrap();
+            assert!(matches!(
+                cache.read_file_checked("state", MAX).unwrap(),
+                CacheRead::Hit(bytes, _) if bytes == b"two"
+            ));
+            assert_eq!(mode(&dir.join("state")), 0o600);
+            assert!(!dir.join("tmp").exists());
+
+            let outside = tmp.path().join("outside");
+            std::fs::write(&outside, b"not ours").unwrap();
+            std::fs::remove_file(dir.join("state")).unwrap();
+            symlink(&outside, dir.join("state")).unwrap();
+            cache.replace_file("tmp", "state", b"three").unwrap();
+            assert_eq!(std::fs::read(&outside).unwrap(), b"not ours");
+            assert!(
+                !std::fs::symlink_metadata(dir.join("state"))
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
+        }
+
+        #[test]
+        fn a_directory_swapped_for_a_symlink_after_opening_keeps_its_operations_inside() {
+            let tmp = dw_testutil::private_tempdir();
+            let (dir, cache) = cache(tmp.path());
+            let moved = tmp.path().join("moved");
+            std::fs::rename(&dir, &moved).unwrap();
+            let elsewhere = tmp.path().join("elsewhere");
+            std::fs::create_dir(&elsewhere).unwrap();
+            symlink(&elsewhere, &dir).unwrap();
+
+            cache.replace_file("tmp", "state", b"bound").unwrap();
+            assert_eq!(std::fs::read(moved.join("state")).unwrap(), b"bound");
+            assert!(!elsewhere.join("state").exists());
+            cache.unlink_regular("state").unwrap();
+            assert!(!moved.join("state").exists());
         }
 
         #[test]

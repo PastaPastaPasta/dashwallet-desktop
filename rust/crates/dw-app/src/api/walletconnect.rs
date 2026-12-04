@@ -7,8 +7,12 @@
 //! return channel bound to the WalletConnect JSON-RPC request.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::io::{ErrorKind, Read as _, Write as _};
-use std::path::{Path, PathBuf};
+use std::io::ErrorKind;
+#[cfg(not(unix))]
+use std::io::{Read as _, Write as _};
+use std::path::Path;
+#[cfg(any(test, not(unix)))]
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, Weak};
 use std::time::{Duration, Instant};
@@ -445,11 +449,7 @@ impl WalletConnectHost {
     }
 
     async fn reset_saved_sessions(&self, session: &Arc<NetworkSession>) -> Result<(), AppError> {
-        let removed = match state_dir(session, false) {
-            Ok(dir) => std::fs::remove_file(dir.join(STATE_FILE)),
-            Err(e) => Err(e),
-        };
-        match removed {
+        match remove_state_file(session) {
             Ok(()) => {}
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(e) => {
@@ -875,10 +875,85 @@ fn state_path(session: &NetworkSession) -> PathBuf {
     session.data_dir().join(STATE_DIR).join(STATE_FILE)
 }
 
-/// The app-owned WalletConnect directory, refused when something other than a
-/// real directory (a symlink, a file) sits at its name, so no save, read or
-/// reset lands outside the network's data folder. `create` makes it 0700 when
-/// missing; otherwise a missing one is `NotFound`.
+/// The app-owned WalletConnect directory, opened once without following a
+/// symlink at its name and refused unless it is an owner-only directory; every
+/// read, write and removal then goes through that open directory, so swapping
+/// the folder for a link afterwards cannot move them outside the network's
+/// data folder. `create` makes it 0700 when missing; otherwise a missing one
+/// is `NotFound`.
+#[cfg(unix)]
+fn open_state_dir(session: &NetworkSession, create: bool) -> std::io::Result<dw_fs::PrivateCacheDir> {
+    dw_fs::PrivateCacheDir::open(&session.data_dir().join(STATE_DIR), create)
+}
+
+fn write_state_file(session: &NetworkSession, bytes: &[u8]) -> std::io::Result<()> {
+    use std::sync::atomic::AtomicU64;
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let tmp = format!(
+        "{STATE_FILE}.{}.{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    #[cfg(unix)]
+    return open_state_dir(session, true)?.replace_file(&tmp, STATE_FILE, bytes);
+    #[cfg(not(unix))]
+    {
+        let dir = state_dir(session, true)?;
+        let tmp = dir.join(tmp);
+        let written = (|| {
+            let mut file = dw_fs::create_new_owner_only(&tmp)?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+            drop(file);
+            dw_fs::rename_write_through(&tmp, &dir.join(STATE_FILE), true)
+        })();
+        if written.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        written
+    }
+}
+
+/// The saved state file's bytes; `NotFound` when the folder or file is
+/// missing, `InvalidData` when it is empty or larger than the loader takes.
+fn read_state_file(session: &NetworkSession) -> std::io::Result<Vec<u8>> {
+    #[cfg(unix)]
+    {
+        match open_state_dir(session, false)?.read_file_checked(STATE_FILE, MAX_STATE_BYTES)? {
+            dw_fs::CacheRead::Hit(bytes, _) => Ok(bytes),
+            dw_fs::CacheRead::InvalidSize(_) => Err(std::io::Error::new(
+                ErrorKind::InvalidData,
+                "WalletConnect state has an invalid size",
+            )),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let file = dw_fs::open_owner_only(&state_dir(session, false)?.join(STATE_FILE))?;
+        let mut raw = Vec::new();
+        file.take(MAX_STATE_BYTES + 1).read_to_end(&mut raw)?;
+        if raw.is_empty() || raw.len() as u64 > MAX_STATE_BYTES {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidData,
+                "WalletConnect state has an invalid size",
+            ));
+        }
+        Ok(raw)
+    }
+}
+
+/// Removes the saved state file; `NotFound` when there is none.
+fn remove_state_file(session: &NetworkSession) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return open_state_dir(session, false)?.unlink_regular(STATE_FILE);
+    #[cfg(not(unix))]
+    std::fs::remove_file(state_dir(session, false)?.join(STATE_FILE))
+}
+
+/// The WalletConnect directory by path, refused when something other than a
+/// real directory sits at its name. Platforms without directory descriptors
+/// only.
+#[cfg(not(unix))]
 fn state_dir(session: &NetworkSession, create: bool) -> std::io::Result<PathBuf> {
     let dir = session.data_dir().join(STATE_DIR);
     match std::fs::symlink_metadata(&dir) {
@@ -896,33 +971,6 @@ fn state_dir(session: &NetworkSession, create: bool) -> std::io::Result<PathBuf>
         dw_fs::create_owned_dir(session.data_dir(), Path::new(STATE_DIR))?;
     }
     Ok(dir)
-}
-
-/// Writes `bytes` to the state file through an owner-only temporary file in
-/// the same directory, then renames it over the old one.
-fn replace_state_file(dir: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::sync::atomic::AtomicU64;
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let tmp = dir.join(format!(
-        "{STATE_FILE}.{}.{}.tmp",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let written = (|| {
-        let mut file = dw_fs::create_new_owner_only(&tmp)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        drop(file);
-        let destination = dir.join(STATE_FILE);
-        #[cfg(windows)]
-        return dw_fs::rename_write_through(&tmp, &destination, true);
-        #[cfg(not(windows))]
-        std::fs::rename(&tmp, destination)
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    written
 }
 
 fn sealing_wallet(session: &NetworkSession) -> Option<WalletId> {
@@ -956,9 +1004,7 @@ fn save_sealed_state(session: &NetworkSession, state: &PersistedState) -> Result
             "WalletConnect state is too large to save",
         ));
     }
-    let dir = state_dir(session, true)
-        .map_err(|e| AppError::invalid_argument(format!("walletconnect dir: {e}")))?;
-    replace_state_file(&dir, &encoded)
+    write_state_file(session, &encoded)
         .map_err(|e| AppError::invalid_argument(format!("walletconnect state: {e}")))
 }
 
@@ -969,31 +1015,14 @@ enum LoadedState {
 }
 
 fn load_sealed_state(session: &NetworkSession) -> LoadedState {
-    let dir = match state_dir(session, false) {
-        Ok(dir) => dir,
+    let raw = match read_state_file(session) {
+        Ok(raw) => raw,
         Err(e) if e.kind() == ErrorKind::NotFound => return LoadedState::Missing,
         Err(e) => {
-            tracing::warn!(error = %e, "WalletConnect folder refused");
+            tracing::warn!(error = %e, "could not read WalletConnect sealed state");
             return LoadedState::Failed;
         }
     };
-    let file = match dw_fs::open_owner_only(&dir.join(STATE_FILE)) {
-        Ok(f) => f,
-        Err(e) if e.kind() == ErrorKind::NotFound => return LoadedState::Missing,
-        Err(e) => {
-            tracing::warn!(error = %e, "could not open WalletConnect sealed state");
-            return LoadedState::Failed;
-        }
-    };
-    let mut raw = Vec::new();
-    if file
-        .take(MAX_STATE_BYTES + 1)
-        .read_to_end(&mut raw)
-        .is_err()
-        || raw.len() as u64 > MAX_STATE_BYTES
-    {
-        return LoadedState::Failed;
-    }
     let Ok(envelope) = serde_json::from_slice::<SealedEnvelope>(&raw) else {
         return LoadedState::Failed;
     };
@@ -2064,6 +2093,44 @@ mod tests {
         settings::write(&state.data_root, &ui).unwrap();
         tauri::async_runtime::block_on(host.sync_settings(&state));
         assert_eq!(resumes.load(Ordering::SeqCst), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn state_file_operations_stay_in_the_folder_that_was_opened() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+        write_state_file(&session, b"first").unwrap();
+
+        let opened = open_state_dir(&session, false).unwrap();
+        let dir = session.data_dir().join(STATE_DIR);
+        let moved = session.data_dir().join("walletconnect-moved");
+        std::fs::rename(&dir, &moved).unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        std::fs::write(elsewhere.path().join(STATE_FILE), b"not ours").unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), &dir).unwrap();
+
+        opened.replace_file("tmp", STATE_FILE, b"second").unwrap();
+        assert_eq!(std::fs::read(moved.join(STATE_FILE)).unwrap(), b"second");
+        opened.unlink_regular(STATE_FILE).unwrap();
+        assert!(!moved.join(STATE_FILE).exists());
+        assert_eq!(
+            std::fs::read(elsewhere.path().join(STATE_FILE)).unwrap(),
+            b"not ours"
+        );
+
+        assert!(write_state_file(&session, b"third").is_err());
+        assert!(read_state_file(&session).is_err_and(|e| e.kind() != ErrorKind::NotFound));
+        assert!(remove_state_file(&session).is_err_and(|e| e.kind() != ErrorKind::NotFound));
+        assert_eq!(
+            std::fs::read(elsewhere.path().join(STATE_FILE)).unwrap(),
+            b"not ours"
+        );
     }
 
     #[test]
