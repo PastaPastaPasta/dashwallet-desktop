@@ -26,7 +26,9 @@ to `dashpay_avatar`.
 ## The read: `avatar(identity, size)`
 
 1. **The profile.** `profile(identity)` (DP4-01: an own identity, else a contact's profile the contacts model holds).
-   An identity neither knows (a search hit, an inviter) is read from Platform (`profile_document`, proved; D14) and
+   An identity neither knows (a search hit, an inviter), or one the model holds with no profile (a request this
+   wallet sent: the library fetches profiles only for contacts and incoming requests, #1700), is read from Platform
+   (`profile_document`, proved; D14) and
    kept in memory for 10 minutes; reads of one identity share one Platform read, at most 4 at once (D35). No profile,
    or one without an avatar, is `Ok(None)`.
 2. **The toggle** (D17). Off: `Ok(None)` for every identity that is not one of the wallet's own, before any read

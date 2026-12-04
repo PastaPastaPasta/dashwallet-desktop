@@ -1141,8 +1141,8 @@ impl NetworkSession {
                 let known = self
                     .known_profile(wallet_id, &user, &owners)
                     .map_err(PlatformError::from)?;
-                match known {
-                    Some(profile) => profile,
+                match held_profile(known) {
+                    Some(profile) => Some(profile),
                     None => avatars.remote_profile(net, user, &ticket).await?,
                 }
             }
@@ -1156,6 +1156,14 @@ impl NetworkSession {
             .await?;
         Ok(png.map(|png| AvatarImage { png, size }))
     }
+}
+
+/// The profile the contacts model answers for another user, or `None` to
+/// read it from Platform (D14): the model holds no such user, or holds one
+/// with no profile. The library fetches profiles only for contacts and
+/// incoming requests, so a request this wallet sent shows none (#1700).
+pub(super) fn held_profile(known: Option<Option<Profile>>) -> Option<Profile> {
+    known.flatten()
 }
 
 /// An answer of `avatar`, not yet delivered (D40).

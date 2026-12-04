@@ -26,7 +26,7 @@ use tokio::net::TcpListener;
 
 use super::avatar::{
     Admission, AvatarRuntime, CANDIDATE_WITHOUT_URL, Pictures, Pipeline, Target, UNKNOWN_CANDIDATE,
-    Whose,
+    Whose, held_profile,
 };
 use super::avatar_cache::ThumbDir;
 use super::avatar_dhash::mobile_dhash;
@@ -2083,6 +2083,17 @@ fn an_avatar_decode_that_panics_leaves_the_engine_unpoisoned() {
         assert!(rig.read(&profile).await.unwrap().is_some());
     }));
     assert!(!crate::engine_poisoned());
+}
+
+/// D14, #1700: a contact the model holds with no profile (a request this
+/// wallet sent; the library fetches none for it) is read from Platform, as a
+/// user the model does not hold is; one it holds a profile for is not.
+#[test]
+fn a_held_contact_without_a_profile_is_read_from_platform() {
+    let profile = profile_for("https://example.com/a.png", b"a");
+    assert_eq!(held_profile(None), None);
+    assert_eq!(held_profile(Some(None)), None);
+    assert_eq!(held_profile(Some(Some(profile.clone()))), Some(profile));
 }
 
 #[cfg(unix)]
