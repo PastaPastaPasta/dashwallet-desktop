@@ -293,7 +293,7 @@ test("an export the lock caught while it wrote the file says where it went after
   expect(errors).toEqual([]);
 });
 
-const SEED = "0f".repeat(32);
+const SEED = "0f".repeat(64);
 /** What the shell was last told: whether a view that shows or takes a secret is open. */
 const secretShown = (page: Page) => world(page, (w) => w.shellSync?.secretShown ?? false);
 

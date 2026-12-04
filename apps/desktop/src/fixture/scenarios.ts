@@ -2061,6 +2061,13 @@ const SCENARIOS = {
     w.dashpay.startup = { ...w.dashpay.startup, startup: "partialAccountsPending", contactAccountsPending: 3 };
     return w;
   },
+  /** A username registered in this session (#1705): the bring-up's outcome is still the scan's
+   * "no identity", and the status names the new identity. */
+  "dashpay-info-registered-here": (t) => {
+    const w = withSyncInfo(t, { source: "spv", trustedOnly: false });
+    w.dashpay.startup = { ...w.dashpay.startup, startup: "noIdentity" };
+    return w;
+  },
   /** SPV stopped: the loops do not run, so Sync now has nothing to run. */
   "dashpay-info-stopped": (t) => {
     const w = withSyncInfo(t, { source: "spv", trustedOnly: false });

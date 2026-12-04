@@ -176,6 +176,9 @@ export const SHIELDED_COPY = {
     get to() {
       return t("transfer.shielded.confirm.to");
     },
+    get memo() {
+      return t("transfer.shielded.confirm.memo");
+    },
     get slow() {
       return t("transfer.shielded.confirm.slow");
     },
