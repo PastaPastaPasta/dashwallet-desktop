@@ -652,9 +652,14 @@ jobs:
       - name: Allow unprivileged user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build the Flatpak bundle from the .deb
-        run: ci/github/flatpak-bundle.sh "$RUNNER_TEMP/linux/dashpay-desktop-$VERSION-linux-amd64.deb" "$RUNNER_TEMP/dist/dashpay-desktop-$VERSION-linux-x86_64.flatpak" "$RUNNER_TEMP/flatpak-build"
+        run: ci/github/flatpak-bundle.sh "$RUNNER_TEMP/linux/dashpay-desktop-$VERSION-linux-amd64.deb" "$RUNNER_TEMP/dist/dashpay-desktop-$VERSION-linux-x86_64.flatpak" "$RUNNER_TEMP/flatpak-build" "$VERSION"
       - name: Install the bundle
         run: flatpak install --user -y --noninteractive --bundle "$RUNNER_TEMP/dist/dashpay-desktop-$VERSION-linux-x86_64.flatpak"
+      - name: The Flatpak reports the release version
+        run: |
+          installed=$(flatpak info --user org.dash.wallet.desktop | sed -n 's/^ *Version: //p')
+          [[ "$installed" == "$VERSION" ]] || { echo "::error::flatpak info says Version $installed, expected $VERSION"; exit 1; }
+          echo "flatpak info: Version $installed"
       - name: The Flatpak ships the .deb's binary unchanged
         run: |
           cmp "$FLATPAK_USER_DIR/app/org.dash.wallet.desktop/current/active/files/bin/dashpay-desktop" \
