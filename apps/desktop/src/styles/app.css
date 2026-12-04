@@ -4301,6 +4301,13 @@ input[type="radio"]:disabled {
   max-width: var(--dw-layout-form-max-width);
 }
 
+.sign-address-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--dw-space-s);
+}
+
 .tool-card .detail-list {
   padding: 0;
 }
