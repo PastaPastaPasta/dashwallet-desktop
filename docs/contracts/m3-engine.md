@@ -130,7 +130,10 @@ Status of every call: **works** unless marked otherwise. "In-memory read" calls 
   the CoinJoin account's denominations that are not fully mixed: what mixing in this wallet can still finish.
   The desktop facade and `dwcli coinjoin-status` also report `pool_balance`, the confirmed part of the
   wallet balance held by CoinJoin accounts or in ordinary-account denominations. This includes
-  coins reserved by mixing and omits coins outside the confirmed bucket. The desktop facade's
+  coins reserved by mixing and omits coins outside the confirmed bucket. A coin the wallet signed
+  into a mixing round stays in it, and in `WalletBalances.confirmed`, after the network's InstantSend
+  lock of the round arrives and until the wallet sees the round's transaction, which then replaces it
+  with its outputs (#1682); nothing offers that coin for spending meanwhile. The desktop facade's
   `used` flag also sees past payments to CoinJoin accounts, so a wallet that spent its last coin
   in the pool can still show the pool.
   Both also split `pool_balance` for Home: `mixed_balance` is its fully mixed denominations (Mixed), and

@@ -496,7 +496,7 @@ impl WalletState {
     /// mempool and InstantSend payments seen while it runs.
     pub fn balances(&self) -> WalletBalances {
         use crate::withhold::Excluded;
-        let b = Excluded::subtract(&self.balance, Some(&self.excluded.balance));
+        let b = Excluded::subtract(&self.balance, Some(&self.excluded.shown_out()));
         // Before the CoinJoin view is computed: the CoinJoin accounts'
         // spendable balance (an upper bound of the fully mixed one).
         let coinjoin = if self.excluded.fork_restores_unknown {
@@ -4328,6 +4328,7 @@ mod tests {
                         (account, share, crate::ExclusionReason::ForkKeptLock),
                     ),
                 ]),
+                in_round: WalletCoreBalance::default(),
             };
         });
         assert_eq!(hub.wallet_state(&W).unwrap().balances().confirmed, COIN);

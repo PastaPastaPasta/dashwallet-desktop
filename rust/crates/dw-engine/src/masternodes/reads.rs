@@ -1071,6 +1071,7 @@ mod tests {
                 height: 100,
                 coins: Vec::new(),
                 excluded: Default::default(),
+                in_round: Vec::new(),
             },
             unspent: HashSet::new(),
             locked: HashSet::new(),
