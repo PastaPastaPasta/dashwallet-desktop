@@ -205,6 +205,27 @@ describe("pending transfer labels", () => {
     const pendingAdd = renderShielded({ ...shield("s5", { kind: "shieldFromCore", direction: "selfTransfer", status: "pending" }), pendingDispatch: "queued" });
     expect(pendingAdd).not.toContain('data-testid="source-detail-pending-note"');
   });
+
+  it("draws no facts card for a Shielded receipt with no memo, sender, fee or block (#1723)", () => {
+    const network: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
+    const render = (record: ShieldedActivity) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+      client.setQueryData(keys.shieldedHistory("w1"), [record]);
+      return renderToStaticMarkup(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(BackendContext.Provider, { value: { locale: "en-US" } as Backend }, createElement(SourceDetailSheet, { walletId: "w1", txid: shieldedRow(record).txid, network })),
+        ),
+      );
+    };
+    const bare = render(shield("r1", { memo: null, blockHeight: null }));
+    expect(bare).toContain('data-testid="source-detail-title"');
+    expect(bare).not.toContain('data-testid="source-detail-facts"');
+    const withBlock = render(shield("r2", { memo: null, blockHeight: 12 }));
+    expect(withBlock).toContain('data-testid="source-detail-facts"');
+    expect(withBlock).toContain('data-testid="source-detail-block"');
+  });
 });
 
 describe("platform activity rows", () => {
