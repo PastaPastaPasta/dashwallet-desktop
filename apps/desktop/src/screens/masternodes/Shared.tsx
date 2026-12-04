@@ -114,7 +114,7 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
   const startOff = off && t(`${P}.landing.startOff.${off}`, { network: networkName });
   const joinOff = off && t(`${P}.landing.joinOff.${off}`, { network: networkName });
   const choice = watchOnly ? null : startOff ? "join" : (picked ?? "start");
-  const clickContinue = useOneStepPerClick(step);
+  const oneStepPerClick = useOneStepPerClick(step);
   const choices = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Start's radio had focus and is now off: focus moves to the choice that's checked instead.
@@ -315,11 +315,11 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
           <span className="mg-sheet-footer-note">{path.length > 1 && t(`${P}.setup.stepOf`, { step: String(index + 1), total: String(path.length) })}</span>
           <span className="mg-actions">
             {index > 0 ? (
-              <DashButton variant="tintedGray" size="medium" data-testid="sh-start-back" disabled={busy} onClick={back}>
+              <DashButton variant="tintedGray" size="medium" data-testid="sh-start-back" disabled={busy} onClick={(e) => oneStepPerClick(e) || back()}>
                 {t(`${P}.setup.back`)}
               </DashButton>
             ) : (
-              <DashButton variant="tintedGray" size="medium" data-testid="sh-start-cancel" onClick={onClose}>
+              <DashButton variant="tintedGray" size="medium" data-testid="sh-start-cancel" onClick={(e) => oneStepPerClick(e) || onClose()}>
                 {t(`${P}.setup.cancel`)}
               </DashButton>
             )}
@@ -329,7 +329,7 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
               size="medium"
               data-testid={step === "invitation" ? "sh-read" : "sh-start-continue"}
               disabled={step === "choose" ? choice === null || startBlocked : step === "invitation" && readBlocked}
-              onClick={clickContinue}
+              onClick={oneStepPerClick}
             >
               {t(`${P}.setup.next`)}
             </DashButton>
@@ -579,6 +579,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   const b = useBackend();
   const refresh = useMasternodesRefresh();
   const { dash, networkName } = useSharedText(network);
+  const capability = useSharedCapability(wallet.walletId);
   const query = useSharedSession(wallet.walletId, open.id);
   /** The record a command returned, shown at once; the event re-reads the rest (§3.5). */
   const [latest, setLatest] = useState<SharedSession | null>(open.imported?.session ?? null);
@@ -645,6 +646,8 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   const mainnetOff = mainnetHoldsBack(s, network);
   const offSetup = setupOff(network);
   const setupDescribed = offSetup ? setupOffId : undefined;
+  // Join waits for v24, as the landing says (issue 1592): the engine would refuse it before then.
+  const v24Waits = !!capability.data && capability.data.v24 !== "active" ? t(`${P}.landing.joinOff.v24`, { network: networkName }) : null;
   const steps = setupSteps(s, sliceFor(network));
   const showWayOut = wayOutShown(s, v.row);
   const wayOutOpen = wayOut ?? showWayOut === "expanded";
@@ -1106,7 +1109,8 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
                 size="medium"
                 data-testid="sh-join-button"
                 aria-describedby={setupDescribed}
-                disabled={busy || wallet.watchOnly || !!offSetup || joinShare === null}
+                why={offSetup ? null : v24Waits}
+                disabled={busy || wallet.watchOnly || !!offSetup || !!v24Waits || joinShare === null}
                 onClick={() => void act(() => b.mnSharedJoin(wallet.walletId, s.id, { shareIndex: joinShare, reward: { kind: "refund" } }))}
               >
                 {t(`${P}.row.joinButton`, { amount: dash(joinRow?.amount ?? 0) })}
