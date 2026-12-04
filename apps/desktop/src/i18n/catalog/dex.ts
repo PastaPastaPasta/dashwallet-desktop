@@ -111,7 +111,7 @@ export const dex = {
     copied: "Copied",
     memoWarning: "Include this exact memo or tag with your deposit so the swap can complete.",
     expiresIn: "Expires in {time}",
-    expired: "This deposit window expired. Start a new Buy order for a fresh quote.",
+    expired: "This deposit window expired. Do not send to this deposit address. If you already sent, Refresh status: the swap still completes or is refunded to your refund address. Otherwise start a new Buy order.",
     receivingAddress: "Receiving DASH address",
     unavailable: "Buy Dash requires NEAR Intents markets, which could not be loaded.",
   },
@@ -159,6 +159,8 @@ export const dex = {
   sent: {
     title: "Swap sent",
     unrecorded: "Your Dash was sent to the swap, but this wallet could not save the swap's record, so it is not listed under Recent swaps. Do not send to the deposit address again.",
+    unknownTitle: "Swap may have been sent",
+    unknown: "This wallet could not confirm whether your Dash reached the network. Check the transaction before you start another swap, and do not send to the deposit address again.",
     back: "Back to Swap",
     showTransaction: "Show transaction",
   },

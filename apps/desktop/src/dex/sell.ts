@@ -79,17 +79,63 @@ export function recordInput(r: ReviewedSell, txid: string): DexRecordSellInput {
 /** A broadcast deposit: `orderId` is `null` when its order record could not be saved. */
 export type SellSent = { txid: string; orderId: string | null };
 
-export type SellMode = { kind: "order"; orderId: string } | { kind: "sent"; txid: string };
+/** `known`: the deposit reached the network; otherwise it may have. */
+export type SellMode = { kind: "order"; orderId: string } | { kind: "sent"; txid: string; known: boolean };
 
 /** Where the flow goes once the deposit was sent: never back to Review. */
 export function modeAfterSend(sent: SellSent): SellMode {
-  return sent.orderId ? { kind: "order", orderId: sent.orderId } : { kind: "sent", txid: sent.txid };
+  return sent.orderId ? { kind: "order", orderId: sent.orderId } : { kind: "sent", txid: sent.txid, known: true };
+}
+
+/** What a closed result sheet reported for the deposit. */
+export type SellResult = { kind: "sent" | "unknown"; txid: string } | { kind: "failed" };
+
+/** Where the flow goes when the result sheet closes: back to Review (`null`) only when the deposit
+ * never left. One that may have reached the network leaves Review, so no new quote is paid. */
+export function modeAfterResult(sent: SellSent | null, result: SellResult): SellMode | null {
+  if (sent) return modeAfterSend(sent);
+  if (result.kind === "failed") return null;
+  return { kind: "sent", txid: result.txid, known: result.kind === "sent" };
 }
 
 const ALREADY_SENT: AppError = { code: "send.cancelled", message: "This swap was already sent. Its deposit address must not be paid again.", data: null };
 
 /** Quotes whose deposit this window broadcast or is broadcasting. */
 const sentQuotes = new Set<string>();
+
+export type UnsettledSell = Extract<SellMode, { kind: "sent" }>;
+
+/** Per wallet, by txid: deposits handed to the broadcast, or sent, with no order record and not yet
+ * read. Swap shows the oldest in place of its portal, whatever page sent it (a lock or a
+ * navigation unmounts that page while the broadcast runs on). */
+const unsettled = new Map<string, readonly UnsettledSell[]>();
+const unsettledListeners = new Set<() => void>();
+
+function keepUnsettled(walletId: string, update: (list: readonly UnsettledSell[]) => readonly UnsettledSell[]) {
+  const list = update(unsettled.get(walletId) ?? []);
+  if (list.length > 0) unsettled.set(walletId, list);
+  else unsettled.delete(walletId);
+  unsettledListeners.forEach((l) => l());
+}
+
+const putUnsettled = (walletId: string, entry: UnsettledSell) =>
+  keepUnsettled(walletId, (list) => {
+    const i = list.findIndex((e) => e.txid === entry.txid);
+    return i < 0 ? [...list, entry] : list.map((e, j) => (j === i ? entry : e));
+  });
+
+const dropUnsettled = (walletId: string, txid: string) => keepUnsettled(walletId, (list) => list.filter((e) => e.txid !== txid));
+
+export const subscribeUnsettledSells = (listener: () => void) => {
+  unsettledListeners.add(listener);
+  return () => void unsettledListeners.delete(listener);
+};
+
+/** The oldest deposit of `walletId` Swap must show before it offers another swap. */
+export const unsettledSell = (walletId: string): UnsettledSell | null => unsettled.get(walletId)?.[0] ?? null;
+
+/** The page of the deposit `txid` was read. */
+export const acknowledgeSell = (walletId: string, txid: string) => dropUnsettled(walletId, txid);
 
 /** The deposit of one reviewed quote: broadcast once at most, its order saved from that quote. */
 export class SellDeposit {
@@ -114,21 +160,30 @@ export class SellDeposit {
     if (this.#sent || sentQuotes.has(this.key)) throw ALREADY_SENT;
   }
 
-  /** `retry`: the same prepared transaction again, after an unknown outcome. */
-  async broadcast(draft: number, prepared: number, retry = false): Promise<BroadcastOutcome> {
+  /** `txid`: the prepared transaction's. `retry`: the same prepared transaction again, after an
+   * unknown outcome. */
+  async broadcast(draft: number, prepared: number, txid: string, retry = false): Promise<BroadcastOutcome> {
     if (this.#sent || (!retry && sentQuotes.has(this.key))) throw ALREADY_SENT;
+    if (!txid) throw { code: "invalid_argument", message: "The swap deposit names no transaction.", data: null } satisfies AppError;
     sentQuotes.add(this.key);
+    putUnsettled(this.walletId, { kind: "sent", txid, known: false });
     let outcome: BroadcastOutcome;
     try {
       outcome = await this.api.dexSellBroadcast(draft, prepared);
     } catch (e) {
-      if (!retry && isReleased(e)) sentQuotes.delete(this.key);
+      if (!retry && isReleased(e)) {
+        sentQuotes.delete(this.key);
+        dropUnsettled(this.walletId, txid);
+      }
       throw e;
     }
     this.#sent = { txid: outcome.txid, orderId: null };
+    if (outcome.txid !== txid) dropUnsettled(this.walletId, txid);
+    putUnsettled(this.walletId, { kind: "sent", txid: outcome.txid, known: true });
     try {
       const order = await this.api.dexRecordSellOrder(this.walletId, recordInput(this.reviewed, outcome.txid));
       this.#sent = { txid: outcome.txid, orderId: order.id };
+      dropUnsettled(this.walletId, outcome.txid);
     } catch {
       // Sent all the same: the flow says the record is missing and offers no second payment.
     }
