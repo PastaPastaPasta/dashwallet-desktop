@@ -581,6 +581,12 @@ input[type="radio"]:disabled {
   box-shadow: var(--dw-shadow-card);
 }
 
+@media (width < 980px) {
+  .page-tools .tab {
+    padding-inline: var(--dw-space-s);
+  }
+}
+
 .pay-form {
   display: flex;
   flex-direction: column;
