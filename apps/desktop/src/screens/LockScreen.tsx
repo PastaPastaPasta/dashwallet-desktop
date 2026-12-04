@@ -112,8 +112,6 @@ function LockReportBody({ report }: { report: LockOutcome }) {
   );
 }
 
-/** `covered`: Forgot passphrase is open over it, so it takes no focus and is hidden from
- * assistive tech. */
 export function LockScreen({ network, walletId, covered = false, onForgot }: { network: NetworkInfo; walletId: string | null; covered?: boolean; onForgot: () => void }) {
   const t = useT();
   const model = useLockModel(useBackend());
@@ -125,9 +123,10 @@ export function LockScreen({ network, walletId, covered = false, onForgot }: { n
   const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
+    if (covered) return;
     if (!blocked) field.current?.focus();
     else if (disabled) root.current?.querySelector<HTMLElement>('[data-testid="lock-forgot"]')?.focus();
-  }, [blocked, disabled]);
+  }, [blocked, covered, disabled]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
