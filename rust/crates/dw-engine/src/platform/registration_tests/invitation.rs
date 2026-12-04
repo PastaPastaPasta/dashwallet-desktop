@@ -51,6 +51,100 @@ pub(super) enum ClaimScript {
     ReleasedThenUnconfirmed {
         retried: bool,
     },
+    /// The library's own refusal, read through `flow::claim_refusal`.
+    Refused(Refusal),
+}
+
+/// A claim the library refuses, as it reports it.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Refusal {
+    /// Its lookup found an identity at the lock's id, before the
+    /// broadcast: ours, an earlier claim whose answer was lost, or another
+    /// device's.
+    AlreadyClaimed { ours: bool },
+    /// Platform refused the lock as consumed and the library's lookup
+    /// found another identity there.
+    ClaimedOnBroadcast,
+    /// The wallet records the identity at the lock's id.
+    ClaimedByThisWallet,
+    /// Another identity holds the claim's keys: found by the lookup, or
+    /// refused by Platform after the broadcast.
+    KeysTaken { broadcast: bool },
+    /// The lookups cannot be verified yet; nothing was broadcast.
+    NotReady,
+}
+
+impl Refusal {
+    /// Whether the claim was signed and broadcast.
+    pub(super) fn broadcast(self) -> bool {
+        matches!(
+            self,
+            Self::ClaimedOnBroadcast | Self::KeysTaken { broadcast: true }
+        )
+    }
+
+    /// The library's error, and the identity at the lock's id on Platform.
+    pub(super) fn error(self) -> (platform_wallet::PlatformWalletError, Option<Identity>) {
+        use platform_wallet::PlatformWalletError as E;
+        let theirs = || landed(&BTreeMap::from([(0, key(0, 9)), (1, key(1, 8))]));
+        let at_lock = flow::identity_for(outpoint());
+        match self {
+            Self::AlreadyClaimed { ours } => (
+                E::InvitationAlreadyClaimed {
+                    identity_id: at_lock,
+                },
+                if ours { landed(&our_keys()) } else { theirs() },
+            ),
+            Self::ClaimedOnBroadcast => (
+                E::InvitationAlreadyClaimed {
+                    identity_id: at_lock,
+                },
+                theirs(),
+            ),
+            Self::ClaimedByThisWallet => (
+                E::InvitationClaimedByThisWallet {
+                    identity_id: at_lock,
+                },
+                landed(&our_keys()),
+            ),
+            Self::KeysTaken { broadcast } => (
+                E::InvitationKeysAlreadyRegistered {
+                    identity_id: (!broadcast).then(|| dpp::prelude::Identifier::from([0x4b; 32])),
+                    rejection: broadcast.then(|| keys_in_state(1)),
+                },
+                None,
+            ),
+            Self::NotReady => (E::InvitationNotReady(quorum_unverified()), None),
+        }
+    }
+}
+
+/// Platform's refusal of keys already in state (40207), as broadcast.
+fn keys_in_state(key_id: u32) -> dash_sdk::Error {
+    use dpp::consensus::state::identity::duplicated_identity_public_key_id_state_error::DuplicatedIdentityPublicKeyIdStateError;
+    use dpp::consensus::state::state_error::StateError;
+    refused(
+        StateError::DuplicatedIdentityPublicKeyIdStateError(
+            DuplicatedIdentityPublicKeyIdStateError::new(vec![key_id]),
+        )
+        .into(),
+    )
+}
+
+fn refused(cause: dpp::consensus::ConsensusError) -> dash_sdk::Error {
+    dash_sdk::Error::StateTransitionBroadcastError(dash_sdk::error::StateTransitionBroadcastError {
+        code: 1,
+        message: "refused".into(),
+        cause: Some(cause),
+    })
+}
+
+fn quorum_unverified() -> dash_sdk::Error {
+    dash_sdk::Error::ContextProviderError(
+        dash_context_provider::ContextProviderError::QuorumSourceUnavailable(
+            "quorum is not verified by SPV yet".into(),
+        ),
+    )
 }
 
 /// Another identity of the same seed (another device's).
@@ -783,7 +877,7 @@ fn a_consumed_lock_is_claimed_only_when_the_identity_is_not_ours() {
     // The lookups: again while nothing is found, three at most; a failed
     // lookup once.
     let f = fixture(false);
-    let lookups = |script: Vec<Result<Option<Identity>, PlatformError>>| {
+    let seen_lookups = |seen: bool, script: Vec<Result<Option<Identity>, PlatformError>>| {
         let script = Mutex::new(VecDeque::from(script));
         let calls = AtomicU32::new(0);
         let verdict = f.engine.block_on(flow::consumed_lookup(
@@ -793,19 +887,204 @@ fn a_consumed_lock_is_claimed_only_when_the_identity_is_not_ours() {
                 async move { next }
             },
             &ours,
+            seen,
         ));
         (verdict, calls.load(Ordering::SeqCst))
     };
+    let lookups = |script| seen_lookups(false, script);
     assert_eq!(
         lookups(vec![Ok(None), Ok(None), Ok(landed(&ours))]),
-        (adopted, 3)
+        (adopted.clone(), 3)
     );
     assert_eq!(
         lookups(vec![Ok(None), Ok(None), Ok(None)]),
         (claimed.clone(), 3)
     );
-    assert_eq!(lookups(vec![Err(PlatformError::Unavailable)]), (retried, 1));
-    assert_eq!(lookups(vec![Ok(landed(&theirs))]), (claimed, 1));
+    assert_eq!(
+        lookups(vec![Err(PlatformError::Unavailable)]),
+        (retried.clone(), 1)
+    );
+    assert_eq!(lookups(vec![Ok(landed(&theirs))]), (claimed.clone(), 1));
+    // The library saw an identity there: none found is a node behind it,
+    // never a verdict.
+    assert_eq!(
+        seen_lookups(true, vec![Ok(None), Ok(None), Ok(None)]),
+        (retried, 3)
+    );
+    assert_eq!(
+        seen_lookups(true, vec![Ok(None), Ok(landed(&ours))]),
+        (adopted, 2)
+    );
+    assert_eq!(seen_lookups(true, vec![Ok(landed(&theirs))]), (claimed, 1));
+}
+
+/// The library's refusals of a claim, read at the seam (funds review of
+/// the Platform bump): an identity at the lock's id is the engine's lookup
+/// to judge, taken keys stop the claim, a lookup not verified yet waits,
+/// and Platform's own refusals keep their earlier reading.
+#[test]
+fn the_librarys_claim_refusals_read_as_the_flows() {
+    use dpp::consensus::basic::BasicError;
+    use dpp::consensus::basic::identity::{
+        IdentityAssetLockStateTransitionReplayError,
+        IdentityAssetLockTransactionOutPointAlreadyConsumedError,
+    };
+    use flow::{ClaimError, ClaimRefusal, claim_refusal};
+    use platform_wallet::PlatformWalletError as E;
+    let own = outpoint();
+    let read = |e: E| claim_refusal(e, &own);
+    let error = |e: ClaimError| ClaimRefusal::Error(e);
+    for r in [
+        Refusal::AlreadyClaimed { ours: true },
+        Refusal::AlreadyClaimed { ours: false },
+        Refusal::ClaimedOnBroadcast,
+        Refusal::ClaimedByThisWallet,
+    ] {
+        assert_eq!(
+            read(r.error().0),
+            ClaimRefusal::Consumed { seen: true },
+            "{r:?}"
+        );
+    }
+    for r in [
+        Refusal::KeysTaken { broadcast: false },
+        Refusal::KeysTaken { broadcast: true },
+    ] {
+        assert_eq!(read(r.error().0), error(ClaimError::DuplicateKeys), "{r:?}");
+    }
+    assert_eq!(
+        read(Refusal::NotReady.error().0),
+        error(ClaimError::Failed(PlatformError::ContextUnavailable))
+    );
+    let consumed = |at: OutPoint| {
+        refused(
+            BasicError::IdentityAssetLockTransactionOutPointAlreadyConsumedError(
+                IdentityAssetLockTransactionOutPointAlreadyConsumedError::new(
+                    at.txid,
+                    at.vout as usize,
+                ),
+            )
+            .into(),
+        )
+    };
+    let replay = BasicError::IdentityAssetLockStateTransitionReplayError(
+        IdentityAssetLockStateTransitionReplayError::new(
+            own.txid,
+            own.vout as usize,
+            [0; 32].into(),
+        ),
+    );
+    let elsewhere = OutPoint::new(Txid::from_byte_array([0xcd; 32]), 0);
+    assert_eq!(
+        read(E::Sdk(consumed(own))),
+        ClaimRefusal::Consumed { seen: false }
+    );
+    assert_eq!(
+        read(E::Sdk(keys_in_state(0))),
+        error(ClaimError::DuplicateKeys)
+    );
+    assert_eq!(
+        read(E::Sdk(refused(replay.into()))),
+        error(ClaimError::DuplicateKeys)
+    );
+    assert_eq!(
+        read(E::InvitationNetworkMismatch {
+            invitation: dashcore::Network::Testnet,
+            wallet: dashcore::Network::Mainnet,
+        }),
+        error(ClaimError::Invalid)
+    );
+    assert_eq!(
+        read(E::AssetLockNotChainLocked("stale islock".into())),
+        error(ClaimError::NotChainLocked)
+    );
+    // Another lock's refusal, or a network failure, is no verdict.
+    assert!(matches!(
+        read(E::Sdk(consumed(elsewhere))),
+        ClaimRefusal::Error(ClaimError::Failed(_))
+    ));
+    assert_eq!(
+        read(E::Sdk(dash_sdk::Error::TimeoutReached(
+            Duration::from_secs(1),
+            "claim".into()
+        ))),
+        error(ClaimError::Failed(PlatformError::Timeout))
+    );
+}
+
+/// The flow behind each library refusal (funds review of the Platform
+/// bump): our own landed claim the lookup found is adopted, not failed as
+/// claimed and never sent again; another's is claimed for good; taken keys
+/// stop the row for good; a lookup not verified yet waits and claims again.
+#[test]
+fn the_librarys_claim_refusals_end_the_row_as_before() {
+    let f = fixture(false);
+    let run = |r: Refusal| {
+        let lib = f.fake();
+        lib.w().claim_script.push_back(ClaimScript::Refused(r));
+        let link_id = stash(&f);
+        let draft = f.insert(invitation_row(&link_id, Some(INVITER)));
+        let lease = claim_lease(&f);
+        f.drive(&lib, draft, Some(lease.clone()), false);
+        (lib, link_id, draft, lease)
+    };
+    let failed = |draft: i64| {
+        let row = f.row(draft);
+        (phase(&row), row.error.clone(), row.retryable)
+    };
+    for r in [
+        Refusal::AlreadyClaimed { ours: true },
+        Refusal::ClaimedByThisWallet,
+    ] {
+        let (lib, link_id, draft, lease) = run(r);
+        let row = f.row(draft);
+        assert!(phase(&row) >= Phase::IdentityRegistered, "{r:?} {row:?}");
+        assert_eq!(row.identity, Some(claimed_id()), "{r:?}");
+        f.drive(&lib, draft, Some(lease), true);
+        done(&f, draft);
+        assert_eq!(lib.w().claims, 1, "{r:?}: never claimed again");
+        assert!(!stashed(&f, &link_id), "{r:?}");
+    }
+    for r in [
+        Refusal::AlreadyClaimed { ours: false },
+        Refusal::ClaimedOnBroadcast,
+    ] {
+        let (lib, link_id, draft, _) = run(r);
+        assert_eq!(
+            failed(draft),
+            (
+                Phase::KeysPrepared,
+                Some("invitation.claimed".into()),
+                false
+            ),
+            "{r:?}"
+        );
+        assert_eq!(lib.w().identity_creates, 0, "{r:?}");
+        assert!(stashed(&f, &link_id), "{r:?}: the user dismisses it");
+    }
+    for r in [
+        Refusal::KeysTaken { broadcast: false },
+        Refusal::KeysTaken { broadcast: true },
+    ] {
+        let (lib, _, draft, _) = run(r);
+        assert_eq!(
+            failed(draft),
+            (
+                Phase::KeysPrepared,
+                Some("invitation.already_has_identity".into()),
+                false
+            ),
+            "{r:?}"
+        );
+        assert_eq!(lib.w().claims, 1, "{r:?}");
+    }
+    let (lib, _, draft, lease) = run(Refusal::NotReady);
+    let row = f.row(draft);
+    assert_eq!((phase(&row), row.error), (Phase::KeysPrepared, None));
+    f.drive(&lib, draft, Some(lease), true);
+    done(&f, draft);
+    let w = lib.w();
+    assert_eq!((w.claims, w.identity_creates), (2, 1));
 }
 
 /// Review m1 (D26): a claim refused as consumed whose identity the

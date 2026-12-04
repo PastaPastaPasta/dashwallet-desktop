@@ -1258,7 +1258,24 @@ impl RegistrationLib for Fake {
                 self.w().identity_creates += 1;
                 let keys = invitation::our_keys();
                 let landed = invitation::landed(&keys);
-                return flow::consumed_lookup(|| async { Ok(landed.clone()) }, &keys).await;
+                return flow::consumed_lookup(|| async { Ok(landed.clone()) }, &keys, false).await;
+            }
+            Some(ClaimScript::Refused(refusal)) => {
+                use dpp::identity::accessors::IdentityGettersV0 as _;
+                if refusal.broadcast() {
+                    permit.note_released();
+                }
+                let (error, at_lock) = refusal.error();
+                let keys = invitation::our_keys();
+                if at_lock.as_ref().is_some_and(|i| i.public_keys() == &keys) {
+                    self.w().identity_creates += 1;
+                }
+                return match flow::claim_refusal(error, &invitation::outpoint()) {
+                    flow::ClaimRefusal::Consumed { seen } => {
+                        flow::consumed_lookup(|| async { Ok(at_lock.clone()) }, &keys, seen).await
+                    }
+                    flow::ClaimRefusal::Error(e) => Err(e),
+                };
             }
             None => {}
         }
