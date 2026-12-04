@@ -27,6 +27,10 @@
 # -sbom-npm.cdx.json (the renderer's production dependencies), uploaded as `dist-sbom`
 # (ci/github/release-sbom.sh). The `checksums` job gathers all seven files, writes SHA256SUMS
 # (sha256sum format, file names only) and uploads one artifact, `release-v<version>`.
+# The Flatpak is the one package a release can go without: when its job fails (Flathub's remotes answering 503
+# held v1.0.0-rc.10 for hours), a keyless release candidate or a push to main still gets SHA256SUMS over the six
+# other files and publishes, with a warning in the run and a line in the release notes. A stable tag and a
+# signed candidate (whose signed manifests list the Flatpak) still stop there, as on any other job's failure.
 #
 # What publishes, by trigger (ci/github/release-publish.sh has the logic and refuses anything else;
 # ci/github/release-publish-test.sh tests it on every run):
@@ -688,10 +692,14 @@ jobs:
   checksums:
     name: SHA256SUMS
     needs: [decide, macos, macos-sign, windows, linux, flatpak, sbom]
-    # macos-sign is skipped unless a candidate is signed; any failure, macos-sign's included, still stops here.
-    if: ${{ !cancelled() && !failure() && needs.macos.result == 'success' && (needs.decide.outputs.sign_macos != 'true' || needs.macos-sign.result == 'success') }}
+    # Every result is checked by name, not with failure(), so that a failed Flatpak can pass: only on a push of
+    # main or of a keyless release candidate (publish, not stable_tag, not detached). macos-sign is skipped
+    # unless a candidate is signed; any other failure, macos-sign's included, still stops here.
+    if: ${{ !cancelled() && needs.decide.result == 'success' && needs.macos.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' && needs.sbom.result == 'success' && needs.macos-sign.result != 'failure' && (needs.decide.outputs.sign_macos != 'true' || needs.macos-sign.result == 'success') && (needs.flatpak.result == 'success' || ((needs.flatpak.result == 'failure' || needs.flatpak.result == 'cancelled') && github.event_name == 'push' && needs.decide.outputs.publish == 'true' && needs.decide.outputs.stable_tag != 'true' && needs.decide.outputs.detached != 'true')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      flatpak_missing: ${{ steps.sums.outputs.flatpak_missing }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -708,12 +716,25 @@ jobs:
           name: unsigned-macos-v${{ env.VERSION }}
           path: ${{ runner.temp }}/unsigned-macos
       - name: SHA256SUMS (file names only)
+        id: sums
         working-directory: ${{ runner.temp }}/release
+        env:
+          FLATPAK_RESULT: ${{ needs.flatpak.result }}
         run: |
+          if [[ "$FLATPAK_RESULT" == success ]]; then
+            want=7
+            echo "flatpak_missing=false" >> "$GITHUB_OUTPUT"
+          else
+            # Only a keyless candidate or main gets here (the job's if:). A bundle its failed job left is not shipped.
+            rm -f ./*.flatpak
+            want=6
+            echo "flatpak_missing=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::The flatpak job's result is $FLATPAK_RESULT: SHA256SUMS lists the six other files, and this build publishes without the Linux Flatpak"
+          fi
           ls -l
           # The list is taken before the redirect creates SHA256SUMS.
           mapfile -t files < <(find . -maxdepth 1 -mindepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
-          [[ ${#files[@]} -eq 7 ]] || { echo "::error::expected 7 files (dmg, exe, AppImage, deb, flatpak, two SBOMs)"; exit 1; }
+          [[ ${#files[@]} -eq $want ]] || { echo "::error::expected $want files (dmg, exe, AppImage, deb, two SBOMs, and the flatpak unless its job failed), found ${#files[@]}"; exit 1; }
           sha256sum "${files[@]}" > SHA256SUMS
           sha256sum -c SHA256SUMS
           cat SHA256SUMS
@@ -742,8 +763,10 @@ jobs:
     needs: [decide, checksums, script-tests, dashpay-desktop-rc-feed]
     # Two independent conditions: the trigger, and the decide job's verdict. The status checks are explicit
     # because macos-sign and dashpay-desktop-rc-feed are skipped on every run but a signed candidate, and a skipped
-    # ancestor skips a job whose `if` has no status function.
-    if: ${{ !cancelled() && !failure() && needs.checksums.result == 'success' && needs.script-tests.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && needs.decide.outputs.publish == 'true' && (needs.decide.outputs.rc_feed != 'true' || needs.dashpay-desktop-rc-feed.result == 'success') }}
+    # ancestor skips a job whose `if` has no status function. They name each job instead of using failure(), which
+    # also counts the flatpak job, an ancestor through checksums: checksums succeeds only when every build it
+    # needs did, the Flatpak's failure aside where its if: allows it.
+    if: ${{ !cancelled() && needs.decide.result == 'success' && needs.checksums.result == 'success' && needs.script-tests.result == 'success' && needs.dashpay-desktop-rc-feed.result != 'failure' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && needs.decide.outputs.publish == 'true' && (needs.decide.outputs.rc_feed != 'true' || needs.dashpay-desktop-rc-feed.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -805,6 +828,7 @@ jobs:
           DW_SIGNING_REQUIRED: ${{ vars.DW_SIGNING_REQUIRED }}
           DW_UPDATER_REQUIRED: ${{ vars.DW_UPDATER_REQUIRED }}
           DW_SIGN_RC: ${{ vars.DW_SIGN_RC }}
+          DW_FLATPAK_MISSING: ${{ needs.checksums.outputs.flatpak_missing == 'true' && '1' || '' }}
         run: |
           rc=0
           ci/github/release-publish.sh prepare || rc=$?
@@ -823,5 +847,6 @@ jobs:
           DW_SIGNING_REQUIRED: ${{ vars.DW_SIGNING_REQUIRED }}
           DW_UPDATER_REQUIRED: ${{ vars.DW_UPDATER_REQUIRED }}
           DW_SIGN_RC: ${{ vars.DW_SIGN_RC }}
+          DW_FLATPAK_MISSING: ${{ needs.checksums.outputs.flatpak_missing == 'true' && '1' || '' }}
           GH_TOKEN: ${{ github.token }}
         run: ci/github/release-publish.sh publish
