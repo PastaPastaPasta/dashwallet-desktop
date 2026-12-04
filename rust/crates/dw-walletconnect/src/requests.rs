@@ -14,10 +14,11 @@
 //! | `Answered { queued }`   | `start_send`                  | `Answered { sending }`                 |
 //! | `Pending` (attached)    | `detach` (teardown)           | gone, declined                         |
 //! | `Reserved`/`Answered`   | `detach` (teardown)           | same stage, detached                   |
+//! | `Pending` (attached)    | `detach_topics` (wallet closed)| gone, untold                          |
+//! | `Reserved`/`Answered`   | `detach_topics` (wallet closed)| same stage, detached                  |
 //! | any                     | `expire`, `drop_undeliverable`| gone                                   |
 //! | attached                | `drop_topic`, `clear_attached`| gone                                   |
 //! | attached, not answered  | `clear_unanswered`            | gone                                   |
-//! | any on a forgotten topic| `forget_topics`               | gone                                   |
 //!
 //! Every other transition is refused and leaves the entry as it was. A
 //! detached entry keeps its session key, so its reply still reaches the
@@ -259,9 +260,30 @@ impl Requests {
         &mut self,
         session_key: impl Fn(&str) -> Option<Zeroizing<[u8; 32]>>,
     ) -> Vec<RequestKey> {
+        self.detach_where(|_| true, session_key)
+    }
+
+    /// A wallet closed: [`Self::detach`] on its `topics` only, while their
+    /// sessions are still held, then drops what stayed attached there.
+    pub(crate) fn detach_topics(
+        &mut self,
+        topics: &[String],
+        session_key: impl Fn(&str) -> Option<Zeroizing<[u8; 32]>>,
+    ) {
+        self.detach_where(|topic| topics.iter().any(|t| t == topic), session_key);
+        for topic in topics {
+            self.drop_topic(topic);
+        }
+    }
+
+    fn detach_where(
+        &mut self,
+        on: impl Fn(&str) -> bool,
+        session_key: impl Fn(&str) -> Option<Zeroizing<[u8; 32]>>,
+    ) -> Vec<RequestKey> {
         let mut declined = Vec::new();
         self.0.retain(|key, e| {
-            if e.detached.is_some() {
+            if e.detached.is_some() || !on(&key.0) {
                 return true;
             }
             if e.stage == Stage::Pending {
@@ -290,11 +312,6 @@ impl Requests {
     pub(crate) fn drop_topic(&mut self, topic: &str) {
         self.0
             .retain(|(t, _), e| t != topic || e.detached.is_some());
-    }
-
-    /// Drops every entry on `topics`, detached or not.
-    pub(crate) fn forget_topics(&mut self, topics: &[String]) {
-        self.0.retain(|(t, _), _| !topics.contains(t));
     }
 
     pub(crate) fn remove(&mut self, key: &RequestKey) -> bool {
@@ -557,6 +574,35 @@ mod tests {
         r.drop_undeliverable(100, |_| false);
         assert_eq!(r.keys().cloned().collect::<Vec<_>>(), vec![key(2)]);
         assert!(r.detach(key_for).is_empty());
+    }
+
+    #[test]
+    fn closing_a_wallet_detaches_its_approved_and_answered_requests() {
+        let mut r = with(&[
+            (1, "pending"),
+            (2, "reserved"),
+            (3, "sending"),
+            (4, "queued"),
+        ]);
+        assert!(r.admit(SessionRequest {
+            topic: "other".into(),
+            ..request(5, 100)
+        }));
+        r.detach_topics(&["t".into()], |_| Some(Zeroizing::new([7u8; 32])));
+        assert_eq!(
+            r.keys().cloned().collect::<Vec<_>>(),
+            vec![("other".into(), 5), key(2), key(3), key(4)]
+        );
+        assert_eq!(stage(&r, 2), Some(Stage::Reserved));
+        assert!(!r.is_waiting(&key(2), 0));
+        assert!(r.is_waiting(&("other".into(), 5), 0));
+        assert_eq!(r.first_queued(Route::Detached), Some(key(4)));
+        assert_eq!(r.finish_send(&key(3), true, false), Some(Route::Detached));
+        assert!(r.answer(&key(2), ok(), "late".into()));
+
+        let mut r = with(&[(2, "reserved"), (4, "queued")]);
+        r.detach_topics(&["t".into()], |_| None);
+        assert!(r.is_empty());
     }
 
     #[test]

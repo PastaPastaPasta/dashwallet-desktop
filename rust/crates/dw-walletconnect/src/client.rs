@@ -424,7 +424,9 @@ impl WalletConnectClient {
     }
 
     /// Drops every session approved for `wallet_id`, with its pending
-    /// requests and replies, without telling the dapps; the topics dropped.
+    /// requests, without telling the dapps; the topics dropped. A request
+    /// an approval holds or a reply not sent yet is detached as teardown
+    /// does, so its one answer still reaches the dapp.
     pub async fn forget_wallet_sessions(&self, wallet_id: &str) -> Vec<String> {
         let _connecting = self.connect_lock.lock().await;
         let (relay, dropped) = {
@@ -435,10 +437,21 @@ impl WalletConnectClient {
                 .filter(|s| owned(s))
                 .map(|s| s.topic.clone())
                 .collect();
+            let now = unix_seconds();
+            let Inner {
+                requests, sessions, ..
+            } = &mut *inner;
+            requests.detach_topics(&topics, |topic| {
+                (sessions.get(topic))
+                    .filter(|s| s.expiry > now)
+                    .map(|s| s.sym_key.clone())
+            });
+            if inner.requests.has_queued(Route::Detached) {
+                self.schedule_detached_retry(&mut inner, Duration::ZERO);
+            }
             let dropped: Vec<_> = (topics.iter())
                 .map(|topic| (topic.clone(), inner.forget_session(topic)))
                 .collect();
-            inner.requests.forget_topics(&topics);
             (inner.relay.clone(), dropped)
         };
         if let Some(relay) = relay {
@@ -4784,6 +4797,51 @@ mod tests {
             &replies[0],
             JsonRpcMessage::Error { error, .. } if error.code == WC_ERR_USER_REJECTED
         ));
+    }
+
+    #[tokio::test]
+    async fn an_approval_running_when_its_wallet_closes_still_answers_the_dapp() {
+        let (url, _, published) = spawn_recording_relay(false).await;
+        let topic = "aa".repeat(32);
+        let sym_key = Zeroizing::new([1u8; 32]);
+        let now = unix_seconds();
+        let (client, _events) = WalletConnectClient::new(
+            test_client_config(url),
+            Some(owned_session_state(&topic, "wallet-a")),
+        )
+        .unwrap();
+        client.connect().await.unwrap();
+        {
+            let requests = &mut client.inner.lock().await.requests;
+            requests.admit(pending_request(&topic, 5, now + 300));
+            requests.admit(pending_request(&topic, 6, now + 300));
+        }
+        assert_eq!(
+            client.reserve_live_request(&topic, 5, 0, || Some(())).await,
+            Some(Some(()))
+        );
+
+        assert_eq!(
+            client.forget_wallet_sessions("wallet-a").await,
+            std::slice::from_ref(&topic)
+        );
+        {
+            let inner = client.inner.lock().await;
+            assert!(inner.sessions.is_empty());
+            assert!(!inner.requests.contains_key(&(topic.clone(), 6)));
+            assert!(!inner.requests.is_waiting(&(topic.clone(), 5), 0));
+        }
+        assert!(!client.release_request(&topic, 5, || {}).await);
+
+        let ok = serde_json::json!({"status": "ok"});
+        client
+            .respond_request_ok(&topic, 5, ok.clone())
+            .await
+            .unwrap();
+        let replies = wait_until_delivered(&client, &published, &sym_key, 5).await;
+        assert_eq!(replies.len(), 1, "{replies:?}");
+        assert!(matches!(&replies[0], JsonRpcMessage::Result { result, .. } if *result == ok));
+        assert!(published_replies(&published, &sym_key, 6).is_empty());
     }
 
     #[tokio::test]
