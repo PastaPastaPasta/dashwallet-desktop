@@ -4189,6 +4189,67 @@ export function dexOpenExplorer(url: string): Promise<null> {
 }
 
 /**
+ * Reports whether WalletConnect is supported on the window's network,
+ * enabled in Settings, and configured with `DW_WALLETCONNECT_PROJECT_ID`.
+ * Never opens a relay connection.
+ */
+export function walletconnectStatus(): Promise<WalletConnectStatus> {
+  return invoke<WalletConnectStatus>("walletconnect_status");
+}
+
+/**
+ * Pairs the wallet with a WalletConnect v2 `wc:` URI on testnet.
+ */
+export function walletconnectPair(uri: string): Promise<WalletConnectPairing> {
+  return invoke<WalletConnectPairing>("walletconnect_pair", { uri });
+}
+
+/**
+ * Lists validated pending session proposals held in the Rust inbox.
+ */
+export function walletconnectProposals(): Promise<Array<WalletConnectProposal>> {
+  return invoke<Array<WalletConnectProposal>>("walletconnect_proposals");
+}
+
+/**
+ * Approves a pending proposal from the Rust inbox using the wallet's
+ * public testnet identity ids (no keys, no signatures).
+ */
+export function walletconnectApproveProposal(pairingTopic: string, proposalId: string, walletId: string): Promise<WalletConnectSession> {
+  return invoke<WalletConnectSession>("walletconnect_approve_proposal", { pairingTopic, proposalId, walletId });
+}
+
+/**
+ * Rejects a pending proposal from the Rust inbox with error 5000.
+ */
+export function walletconnectRejectProposal(pairingTopic: string, proposalId: string): Promise<null> {
+  return invoke<null>("walletconnect_reject_proposal", { pairingTopic, proposalId });
+}
+
+/**
+ * Lists active WalletConnect sessions for the testnet window and ensures
+ * the relay connection is running while the flag is enabled.
+ */
+export function walletconnectSessions(): Promise<Array<WalletConnectSession>> {
+  return invoke<Array<WalletConnectSession>>("walletconnect_sessions");
+}
+
+/**
+ * Disconnects a WalletConnect session and removes its pending requests.
+ */
+export function walletconnectDisconnect(topic: string): Promise<null> {
+  return invoke<null>("walletconnect_disconnect", { topic });
+}
+
+/**
+ * Deletes an unreadable saved WalletConnect state file (`state.sealed`)
+ * and clears the persistence block so new sessions can be saved again.
+ */
+export function walletconnectResetSavedSessions(): Promise<null> {
+  return invoke<null>("walletconnect_reset_saved_sessions");
+}
+
+/**
  * Whether this copy can update itself, on which track, and where this
  * run is in finding and installing an update. Fetches nothing.
  */
@@ -4781,6 +4842,14 @@ export type CommandArgs = {
   dex_sell_broadcast: { draft: number; prepared: number };
   dex_record_sell_order: { walletId: string; input: DexRecordSellInput };
   dex_open_explorer: { url: string };
+  walletconnect_status: {  };
+  walletconnect_pair: { uri: string };
+  walletconnect_proposals: {  };
+  walletconnect_approve_proposal: { pairingTopic: string; proposalId: string; walletId: string };
+  walletconnect_reject_proposal: { pairingTopic: string; proposalId: string };
+  walletconnect_sessions: {  };
+  walletconnect_disconnect: { topic: string };
+  walletconnect_reset_saved_sessions: {  };
   update_status: {  };
   check_for_update: {  };
   install_update: { version: string };
@@ -5267,6 +5336,14 @@ export type CommandResults = {
   dex_sell_broadcast: BroadcastOutcome;
   dex_record_sell_order: DexOrder;
   dex_open_explorer: null;
+  walletconnect_status: WalletConnectStatus;
+  walletconnect_pair: WalletConnectPairing;
+  walletconnect_proposals: Array<WalletConnectProposal>;
+  walletconnect_approve_proposal: WalletConnectSession;
+  walletconnect_reject_proposal: null;
+  walletconnect_sessions: Array<WalletConnectSession>;
+  walletconnect_disconnect: null;
+  walletconnect_reset_saved_sessions: null;
   update_status: UpdateStatus;
   check_for_update: UpdateStatus;
   install_update: UpdateStatus;
@@ -5755,6 +5832,14 @@ export const COMMANDS: Record<CommandName, string> = {
   dex_sell_broadcast: "dex",
   dex_record_sell_order: "dex",
   dex_open_explorer: "dex",
+  walletconnect_status: "walletconnect",
+  walletconnect_pair: "walletconnect",
+  walletconnect_proposals: "walletconnect",
+  walletconnect_approve_proposal: "walletconnect",
+  walletconnect_reject_proposal: "walletconnect",
+  walletconnect_sessions: "walletconnect",
+  walletconnect_disconnect: "walletconnect",
+  walletconnect_reset_saved_sessions: "walletconnect",
   update_status: "updates",
   check_for_update: "updates",
   install_update: "updates",
