@@ -612,6 +612,17 @@ test("Start one: a double click on Continue opens the setup on its first step", 
   expect(errors).toEqual([]);
 });
 
+test("an invitation's Join waits for v24 and says why (issue 1592)", async ({ page }) => {
+  const errors = await open(page, "sh-participant-invited", "light");
+  await page.evaluate(`(() => { window.__dwFixture.world.shared.capability.v24 = "unknown"; })()`);
+  await page.getByTestId("mn-shared").click();
+  await page.getByTestId("sh-in-progress").getByRole("button").first().click();
+  await expect(page.getByTestId("sh-session")).toBeVisible();
+  await expect(page.getByTestId("sh-join-button")).toBeDisabled();
+  await expect(page.getByTestId("sh-join-button")).toHaveAccessibleDescription("Joining waits until this wallet has seen evidence that v24 is active on Testnet.");
+  expect(errors).toEqual([]);
+});
+
 test("a double click on Back moves one step back and never closes the sheet (issue 1592)", async ({ page }) => {
   const errors = await open(page, "sh-capability-active", "light");
   await page.getByTestId("mn-shared").click();
