@@ -7349,6 +7349,11 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-footnote-line);
 }
 
+/* A note that follows other text on its own line, so it never runs into the sentence before it. */
+.mg-note-line {
+  display: block;
+}
+
 .mg-stack {
   display: flex;
   flex-direction: column;

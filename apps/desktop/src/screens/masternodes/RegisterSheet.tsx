@@ -708,7 +708,7 @@ export function RegisterSheet({
             )}
             <span className="mg-sheet-footer-note">
               {step !== "done" && t(`${R}.stepOf`, { step: String(proving ? count : index + 1), count: String(count) })}
-              {reviewing && figures && <span className="mg-small mg-muted"> {d.collateral === "fund_new" ? t(`${R}.review.withCollateral`) : external ? t(`${R}.review.external`) : t(`${R}.review.onlyFee`)}</span>}
+              {reviewing && figures && <span className="mg-small mg-muted mg-note-line"> {d.collateral === "fund_new" ? t(`${R}.review.withCollateral`) : external ? t(`${R}.review.external`) : t(`${R}.review.onlyFee`)}</span>}
             </span>
             <span className="mg-actions">
               {step === "done" ? (
@@ -785,7 +785,7 @@ function Review({ d, p, amount }: { d: RegDraft; p: MnRegistrationPreview; amoun
             : d.collateral === "existing"
               ? t.rich(`${R}.review.collateralExisting`, { outpoint: <span className="mono">{outpoint}</span>, amount: amount(p.collateralAmount) })
               : t.rich(`${R}.review.collateralExternal`, { outpoint: <span className="mono">{outpoint}</span> })}
-          <span className="mg-small mg-muted" data-testid="reg-review-collateral-note"> {t(collateralNote(d.collateral))}</span>
+          <span className="mg-small mg-muted mg-note-line" data-testid="reg-review-collateral-note"> {t(collateralNote(d.collateral))}</span>
         </DetailRow>
         <DetailRow label={t(`${R}.review.server`)}>
           <span className="mono">{terms.service}</span>
