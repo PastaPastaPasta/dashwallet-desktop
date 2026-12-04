@@ -779,8 +779,13 @@ pub(crate) async fn status(lib: &impl ShieldedLib) -> Result<ShieldedStatus, Shi
         status.ready = true;
         status.balance = ledger.spendable;
         status.synced_index = ledger.synced_index;
+        // A held spend is in `held`, not pending.
+        let held: HashSet<String> = (status.held_spends.iter())
+            .map(|h| h.activity_id.clone())
+            .collect();
         status.pending = (lib.activity(0, MAX_HISTORY).await?.iter())
             .take_while(|e| e.status == Status::Pending)
+            .filter(|e| !held.contains(&hex::encode(e.id)))
             .map(principal_credits)
             .fold(0u64, u64::saturating_add);
     }
@@ -2869,11 +2874,29 @@ impl PwShielded {
             )
             .await
             .map_err(store_error)?;
+        // A spend the library saved and the engine never sent has no
+        // artifact: held while its record stands (#1716).
+        let unsent: HashSet<[u8; 32]> = if outstanding
+            .iter()
+            .any(|(_, id)| !eligible.contains_key(id))
+        {
+            (super::shielded_unsent::holds(&self.pw.session, &self.coordinator, self.pw.wallet_id)
+                .await
+                .into_iter())
+            .map(|h| h.activity)
+            .collect()
+        } else {
+            HashSet::new()
+        };
         let store = self.coordinator.store().read().await;
         let subwallet = self.subwallet();
         use dw_appdb::dispatch::ShieldedHistoryRefusal as Evidence;
         for (row, id) in outstanding {
             let Some(evidence) = eligible.get(&id) else {
+                if unsent.contains(&id) {
+                    row.refusal = Some(ShieldedRefusal::Held);
+                    row.status = ShieldedActivityStatus::Pending;
+                }
                 continue;
             };
             if *evidence == Evidence::DrainedHold
@@ -3536,8 +3559,155 @@ impl ShieldedDispatch for EngineDispatch {
     /// reserved for it, none of them is named by an imported spend whose
     /// outcome the journal has not recorded yet ([`undecided_import_note`]),
     /// and its artifact is in the dispatch journal when this returns `Ok`.
+    ///
+    /// The spend's row details are staged first, before any other read
+    /// (#1716): the library saved the spend's record (its notes' hold)
+    /// before it asked, so a kill from here on finds them after a restart
+    /// ([`super::shielded_unsent`]). A refusal before the artifact drops
+    /// them again.
     async fn dispatch(&self, payload: ShieldedDispatchPayload) -> Result<(), DispatchRefused> {
         move_progress::advance(MoveStage::PlatformSubmission);
+        let staged = self.stage_activity(&payload).await;
+        let (wallet, activity) = (WalletId(payload.wallet_id), payload.activity_id);
+        let accepted = self.accept(payload).await;
+        if accepted.is_err()
+            && let Some((session, st_hash)) = staged
+            && matches!(
+                session.leases.shielded_artifact(wallet, activity).await,
+                Ok(None)
+            )
+        {
+            clear_dispatch_activity(&session, wallet, st_hash).await;
+        }
+        accepted
+    }
+
+    /// Allows a pass's re-send only of a spend [`Self::dispatch`] accepted:
+    /// its artifact is in the journal under the wallet and the activity
+    /// with this hash, written by `dispatch` (not imported), and neither
+    /// settled nor archived; the wallet holds its background lease; the
+    /// session is open; a contact payout's dispatch is recorded beside its
+    /// row, as `dispatch` records it before the first send; an unshield's
+    /// pending `FromShielded` record is armed; its history row, when there
+    /// is one, does not read confirmed. An artifact or a record that is
+    /// missing, or a row that cannot be read, is refused.
+    async fn admit(
+        &self,
+        wallet_id: [u8; 32],
+        account_index: u32,
+        activity_id: [u8; 32],
+        st_hash: [u8; 32],
+    ) -> Result<(), DispatchRefused> {
+        let (session, coordinator) = self.open()?;
+        let subwallet = Self::account(wallet_id, account_index)?;
+        if (self.refused.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&st_hash)
+        {
+            return Err(refused("the hook refused the spend"));
+        }
+        let wallet = WalletId(wallet_id);
+        if session.leases.background(&wallet).is_none() {
+            return Err(refused("the wallet does not hold its background lease"));
+        }
+        let artifact = (session.leases.shielded_artifact(wallet, activity_id).await)
+            .map_err(|e| refused(format!("the artifact could not be read: {e}")))?
+            .ok_or_else(|| refused("the spend has no artifact"))?;
+        let accepted = artifact.origin == ArtifactOrigin::Dispatched
+            && artifact.st_hash == Some(st_hash)
+            && artifact.disposition.is_none()
+            && !artifact.acked
+            && matches!(
+                artifact.status,
+                ArtifactStatus::Registered | ArtifactStatus::Unresolved { unrecorded: false }
+            );
+        if !accepted {
+            return Err(refused("the spend's artifact does not allow a send"));
+        }
+        // A confirmed row is done, also before a pass reads it into the
+        // journal (its mark-spent failed and its record is kept).
+        let row = (coordinator.store().read().await)
+            .get_activity_by_entry_id(subwallet, &activity_id)
+            .map_err(|e| refused(format!("the spend's history row could not be read: {e}")))?;
+        if row.is_some_and(|e| e.status == Status::Confirmed) {
+            return Err(refused("the spend's history row reads confirmed"));
+        }
+        // A drained fork disposition's transition is held, never re-sent
+        // (DRAIN rev 4, "admit after the drain").
+        let drained = (session.leases.shielded_drain_names(wallet, st_hash).await)
+            .map_err(|e| refused(format!("the drained holds could not be read: {e}")))?;
+        if drained {
+            return Err(refused("a drained fork disposition names the spend"));
+        }
+        (session.payout_dispatch_recorded(wallet, st_hash).await).map_err(refused)?;
+        // A registration's create is recorded dispatched before it leaves,
+        // also when a stop cut off its record in `dispatch`.
+        if let (Some(ArtifactKind::IdentityCreate), Some(identity)) =
+            (artifact.kind, artifact.identity_id)
+        {
+            (super::registration_shielded::record_dispatch(&session, wallet, identity).await)
+                .map_err(|e| refused(format!("the create's dispatch was not recorded: {e}")))?;
+        }
+        // An unshield's record, written before its artifact, is armed before
+        // it leaves, also when a stop cut off its arming in `dispatch`.
+        if artifact.kind == Some(ArtifactKind::Unshield) {
+            let armed = (super::platform_moves::arm_from_shielded(
+                &session,
+                wallet,
+                (activity_id, st_hash),
+            )
+            .await)
+                .map_err(|e| refused(format!("the FromShielded record was not armed: {e}")))?;
+            if !armed {
+                return Err(refused(
+                    "the FromShielded record was not armed: it is gone or settled",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl EngineDispatch {
+    /// Stages the row details of the spend `payload` hands the hook
+    /// ([`record_dispatch_activity`]) when the library holds its record and
+    /// its pending row; the session it wrote under and the transition's hash
+    /// when it did. Best effort: [`Self::accept`] writes them again before
+    /// the artifact, and refuses the spend if it cannot.
+    async fn stage_activity(
+        &self,
+        payload: &ShieldedDispatchPayload,
+    ) -> Option<(Arc<NetworkSession>, [u8; 32])> {
+        let (session, coordinator) = self.open().ok()?;
+        let subwallet = Self::account(payload.wallet_id, payload.account_index).ok()?;
+        let st_hash = transition_hash(&payload.st_bytes);
+        if st_hash != payload.st_hash {
+            return None;
+        }
+        let row = {
+            let store = coordinator.store().read().await;
+            let saved = (store.pending_redrives(subwallet).ok()?.iter()).any(|r| {
+                r.activity_id == payload.activity_id && transition_hash(&r.st_bytes) == st_hash
+            });
+            if !saved {
+                return None;
+            }
+            store
+                .get_activity_by_entry_id(subwallet, &payload.activity_id)
+                .ok()??
+        };
+        let wallet = WalletId(payload.wallet_id);
+        match record_dispatch_activity(&session, wallet, st_hash, row).await {
+            Ok(()) => Some((session, st_hash)),
+            Err(e) => {
+                tracing::warn!(wallet_id = %wallet, error = %e, "the shielded spend's details were not staged early");
+                None
+            }
+        }
+    }
+
+    /// [`ShieldedDispatch::dispatch`]'s checks and writes, after the early stage.
+    async fn accept(&self, payload: ShieldedDispatchPayload) -> Result<(), DispatchRefused> {
         let (session, coordinator) = self.open()?;
         let subwallet = Self::account(payload.wallet_id, payload.account_index)?;
         if transition_hash(&payload.st_bytes) != payload.st_hash {
@@ -3728,91 +3898,6 @@ impl ShieldedDispatch for EngineDispatch {
             self.refuse_written(&session, wallet, payload.st_hash).await;
         }
         accepted
-    }
-
-    /// Allows a pass's re-send only of a spend [`Self::dispatch`] accepted:
-    /// its artifact is in the journal under the wallet and the activity
-    /// with this hash, written by `dispatch` (not imported), and neither
-    /// settled nor archived; the wallet holds its background lease; the
-    /// session is open; a contact payout's dispatch is recorded beside its
-    /// row, as `dispatch` records it before the first send; an unshield's
-    /// pending `FromShielded` record is armed; its history row, when there
-    /// is one, does not read confirmed. An artifact or a record that is
-    /// missing, or a row that cannot be read, is refused.
-    async fn admit(
-        &self,
-        wallet_id: [u8; 32],
-        account_index: u32,
-        activity_id: [u8; 32],
-        st_hash: [u8; 32],
-    ) -> Result<(), DispatchRefused> {
-        let (session, coordinator) = self.open()?;
-        let subwallet = Self::account(wallet_id, account_index)?;
-        if (self.refused.lock())
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(&st_hash)
-        {
-            return Err(refused("the hook refused the spend"));
-        }
-        let wallet = WalletId(wallet_id);
-        if session.leases.background(&wallet).is_none() {
-            return Err(refused("the wallet does not hold its background lease"));
-        }
-        let artifact = (session.leases.shielded_artifact(wallet, activity_id).await)
-            .map_err(|e| refused(format!("the artifact could not be read: {e}")))?
-            .ok_or_else(|| refused("the spend has no artifact"))?;
-        let accepted = artifact.origin == ArtifactOrigin::Dispatched
-            && artifact.st_hash == Some(st_hash)
-            && artifact.disposition.is_none()
-            && !artifact.acked
-            && matches!(
-                artifact.status,
-                ArtifactStatus::Registered | ArtifactStatus::Unresolved { unrecorded: false }
-            );
-        if !accepted {
-            return Err(refused("the spend's artifact does not allow a send"));
-        }
-        // A confirmed row is done, also before a pass reads it into the
-        // journal (its mark-spent failed and its record is kept).
-        let row = (coordinator.store().read().await)
-            .get_activity_by_entry_id(subwallet, &activity_id)
-            .map_err(|e| refused(format!("the spend's history row could not be read: {e}")))?;
-        if row.is_some_and(|e| e.status == Status::Confirmed) {
-            return Err(refused("the spend's history row reads confirmed"));
-        }
-        // A drained fork disposition's transition is held, never re-sent
-        // (DRAIN rev 4, "admit after the drain").
-        let drained = (session.leases.shielded_drain_names(wallet, st_hash).await)
-            .map_err(|e| refused(format!("the drained holds could not be read: {e}")))?;
-        if drained {
-            return Err(refused("a drained fork disposition names the spend"));
-        }
-        (session.payout_dispatch_recorded(wallet, st_hash).await).map_err(refused)?;
-        // A registration's create is recorded dispatched before it leaves,
-        // also when a stop cut off its record in `dispatch`.
-        if let (Some(ArtifactKind::IdentityCreate), Some(identity)) =
-            (artifact.kind, artifact.identity_id)
-        {
-            (super::registration_shielded::record_dispatch(&session, wallet, identity).await)
-                .map_err(|e| refused(format!("the create's dispatch was not recorded: {e}")))?;
-        }
-        // An unshield's record, written before its artifact, is armed before
-        // it leaves, also when a stop cut off its arming in `dispatch`.
-        if artifact.kind == Some(ArtifactKind::Unshield) {
-            let armed = (super::platform_moves::arm_from_shielded(
-                &session,
-                wallet,
-                (activity_id, st_hash),
-            )
-            .await)
-                .map_err(|e| refused(format!("the FromShielded record was not armed: {e}")))?;
-            if !armed {
-                return Err(refused(
-                    "the FromShielded record was not armed: it is gone or settled",
-                ));
-            }
-        }
-        Ok(())
     }
 }
 
@@ -4576,6 +4661,10 @@ impl ShieldedLib for PwShielded {
                 nullifiers,
             });
         }
+        holds.extend(
+            super::shielded_unsent::holds(&self.pw.session, &self.coordinator, self.pw.wallet_id)
+                .await,
+        );
         Ok(holds)
     }
 
@@ -4949,7 +5038,7 @@ pub(crate) struct PassPause {
 }
 
 /// Platform's hash of a state transition: SHA-256 of its serialized bytes.
-fn transition_hash(st_bytes: &[u8]) -> [u8; 32] {
+pub(super) fn transition_hash(st_bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(st_bytes).into()
 }
 
@@ -5232,6 +5321,7 @@ pub(crate) async fn keep_spend_rows(
     coordinator: &NetworkShieldedCoordinator,
     wallet: WalletId,
 ) -> bool {
+    super::shielded_unsent::keep_rows(session, coordinator, wallet).await;
     if !session.leases.journal_ready() {
         return true;
     }
@@ -5343,9 +5433,13 @@ fn dispatched_history_candidate(artifact: &dw_appdb::dispatch::ShieldedArtifact)
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
-struct DispatchActivity {
-    amount: u64,
-    fee: Option<u64>,
+pub(super) struct DispatchActivity {
+    pub(super) amount: u64,
+    pub(super) fee: Option<u64>,
+    /// When the hook first saw the spend (unix seconds); absent from records
+    /// written before it was kept.
+    #[serde(default)]
+    pub(super) at: Option<u64>,
 }
 
 pub(super) fn dispatch_activity_key(st_hash: [u8; 32]) -> String {
@@ -5361,6 +5455,7 @@ async fn record_dispatch_activity(
     let details = DispatchActivity {
         amount: entry.amount,
         fee: entry.fee,
+        at: Some(crate::events::unix_now()),
     };
     let value = serde_json::to_string(&details).map_err(|e| e.to_string())?;
     let key = dispatch_activity_key(st_hash);
@@ -5391,7 +5486,7 @@ pub(super) async fn clear_dispatch_activity(
     }
 }
 
-async fn dispatch_activity(
+pub(super) async fn dispatch_activity(
     session: &NetworkSession,
     wallet: WalletId,
     hashes: Vec<[u8; 32]>,
@@ -6377,6 +6472,11 @@ async fn pass(
                 release_orphaned_dispatches(session, &coordinator, evidence, orphaned).await
             {
                 tracing::warn!(error = %e, "orphaned shielded dispatches were not settled after the pass");
+            }
+            if let Err(e) =
+                super::shielded_unsent::release(session, &coordinator, evidence, &wallets).await
+            {
+                tracing::warn!(error = %e, "unsent shielded spends were not settled after the pass");
             }
         }
     }

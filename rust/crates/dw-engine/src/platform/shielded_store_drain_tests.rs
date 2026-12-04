@@ -1529,3 +1529,6 @@ fn a_drained_hold_alone_leaves_the_removal_and_stays_in_the_journal() {
     assert_eq!(o.holds(), vec![(0, nf(1))], "and at the next start");
     o.close();
 }
+
+#[path = "shielded_unsent_tests.rs"]
+mod unsent;
