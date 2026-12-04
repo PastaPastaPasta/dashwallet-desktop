@@ -398,6 +398,89 @@ impl WalletConnectClient {
         self.inner.lock().await.sessions = live_sessions(state, unix_seconds());
     }
 
+    /// Adds the live sessions of `state` this client does not hold yet and
+    /// subscribes them on the connected relay. A failed subscription drops
+    /// the relay, so the next [`Self::connect`] subscribes every topic;
+    /// `Err` only when the client is disabled or not configured.
+    pub async fn restore_sessions(&self, state: PersistedState) -> Result<(), Error> {
+        let _connecting = self.connect_lock.lock().await;
+        let (relay, generation, added) = {
+            let mut inner = self.inner.lock().await;
+            inner.ensure_ready()?;
+            let mut added = Vec::new();
+            for (topic, session) in live_sessions(state, unix_seconds()) {
+                if !inner.sessions.contains_key(&topic) {
+                    inner.sessions.insert(topic.clone(), session);
+                    added.push(topic);
+                }
+            }
+            (inner.relay.clone(), inner.relay_generation, added)
+        };
+        let Some(relay) = relay else {
+            return Ok(());
+        };
+        for topic in added {
+            let subscribed = relay.subscribe(&topic).await;
+            let mut inner = self.inner.lock().await;
+            if inner.relay.is_none() || inner.relay_generation != generation {
+                return Ok(());
+            }
+            match subscribed {
+                Ok(sub_id) => {
+                    inner.subscriptions.insert(topic, sub_id);
+                }
+                Err(e) => {
+                    tracing::debug!(error = %e, "a restored WalletConnect session could not subscribe");
+                    Self::stop_relay_locked(&mut inner).await;
+                    return Ok(());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Drops every session approved for `wallet_id`, with its pending
+    /// requests and replies, without telling the dapps; the topics dropped.
+    pub async fn forget_wallet_sessions(&self, wallet_id: &str) -> Vec<String> {
+        let _connecting = self.connect_lock.lock().await;
+        let (relay, dropped) = {
+            let mut inner = self.inner.lock().await;
+            let owned = |s: &PersistedSession| s.wallet_id.as_deref() == Some(wallet_id);
+            let topics: Vec<String> = (inner.sessions.values())
+                .chain(inner.pending_sessions.values())
+                .filter(|s| owned(s))
+                .map(|s| s.topic.clone())
+                .collect();
+            let mut dropped = Vec::new();
+            for topic in &topics {
+                inner.sessions.remove(topic);
+                inner.pending_sessions.remove(topic);
+                inner.settle_waiters.remove(topic);
+                inner.seen_ids.remove(topic);
+                inner.answered_requests.remove(topic);
+                dropped.push((topic.clone(), inner.subscriptions.remove(topic)));
+            }
+            let Inner {
+                requests,
+                outbox,
+                detached,
+                ..
+            } = &mut *inner;
+            requests.retain(|(t, _), _| !topics.contains(t));
+            outbox.retain(|(t, _), _| !topics.contains(t));
+            detached.retain(|(t, _), _| !topics.contains(t));
+            (inner.relay.clone(), dropped)
+        };
+        if let Some(relay) = relay {
+            for (topic, sub_id) in &dropped {
+                if let Some(sub_id) = sub_id {
+                    let _ = relay.unsubscribe(topic, sub_id).await;
+                }
+            }
+        }
+        dropped.into_iter().map(|(topic, _)| topic).collect()
+    }
+
     /// Erases all in-memory keys, sessions, pairings, disables the client, and
     /// closes the relay connection (e.g. on vault lock).
     pub async fn clear_memory(&self) {
@@ -2472,6 +2555,78 @@ mod tests {
         assert!(inner.relay.is_none());
         assert!(inner.subscriptions.is_empty());
         assert!(inner.pump_abort.is_none());
+    }
+
+    fn owned_session_state(topic: &str, wallet: &str) -> PersistedState {
+        let mut state = one_session_state(topic, &Zeroizing::new([1u8; 32]), unix_seconds() + 3600);
+        state.sessions[0].wallet_id = Some(wallet.into());
+        state
+    }
+
+    #[tokio::test]
+    async fn one_wallets_sessions_are_restored_and_forgotten_on_the_live_relay() {
+        let (url, _) = spawn_relay(false).await;
+        let (a, b) = ("aa".repeat(32), "bb".repeat(32));
+        let (client, _events) = WalletConnectClient::new(
+            test_client_config(url),
+            Some(owned_session_state(&a, "wallet-a")),
+        )
+        .unwrap();
+        client.connect().await.unwrap();
+
+        let mut expired = owned_session_state(&"cc".repeat(32), "wallet-b");
+        expired.sessions[0].expiry = unix_seconds() - 1;
+        let mut restored = owned_session_state(&b, "wallet-b");
+        restored.sessions.extend(expired.sessions);
+        restored
+            .sessions
+            .extend(owned_session_state(&a, "wallet-b").sessions);
+        client.restore_sessions(restored).await.unwrap();
+        {
+            let inner = client.inner.lock().await;
+            assert_eq!(inner.sessions.keys().collect::<Vec<_>>(), [&a, &b]);
+            assert_eq!(inner.sessions[&a].wallet_id.as_deref(), Some("wallet-a"));
+            assert!(inner.subscriptions.contains_key(&b));
+        }
+
+        assert_eq!(
+            client.forget_wallet_sessions("wallet-b").await,
+            [b.as_str()]
+        );
+        let inner = client.inner.lock().await;
+        assert_eq!(inner.sessions.keys().collect::<Vec<_>>(), [&a]);
+        assert!(!inner.subscriptions.contains_key(&b));
+        assert!(inner.subscriptions.contains_key(&a));
+    }
+
+    #[tokio::test]
+    async fn a_failed_restored_subscription_drops_the_relay_for_a_full_resubscribe() {
+        let b = "bb".repeat(32);
+        let refused = b.clone();
+        let (url, _) = spawn_relay_refusing(move |topic| topic == refused).await;
+        let (client, _events) = WalletConnectClient::new(test_client_config(url), None).unwrap();
+        client.connect().await.unwrap();
+        client
+            .restore_sessions(owned_session_state(&b, "w"))
+            .await
+            .unwrap();
+        let inner = client.inner.lock().await;
+        assert!(inner.relay.is_none());
+        assert!(inner.sessions.contains_key(&b));
+    }
+
+    #[tokio::test]
+    async fn a_disabled_client_restores_nothing() {
+        let (client, _events) =
+            WalletConnectClient::new(test_client_config("ws://127.0.0.1:1".into()), None).unwrap();
+        client.clear_memory().await;
+        assert!(matches!(
+            client
+                .restore_sessions(owned_session_state(&"bb".repeat(32), "w"))
+                .await,
+            Err(Error::Disabled)
+        ));
+        assert!(client.inner.lock().await.sessions.is_empty());
     }
 
     #[tokio::test]
