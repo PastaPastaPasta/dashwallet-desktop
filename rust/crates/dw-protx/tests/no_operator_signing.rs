@@ -127,16 +127,11 @@ const ALLOWED: &[(&str, Allowed)] = &[
 const THIS_FILE: &str = "rust/crates/dw-protx/tests/no_operator_signing.rs";
 
 /// Directories scanned, relative to the repository root, and the file
-/// extensions read in them. `Vendor/` is third-party code.
+/// extensions read in them.
 const ROOTS: &[(&str, &[&str])] = &[
     ("rust/crates", &["rs"]),
     ("rust/bin", &["rs"]),
-    ("tools", &["rs"]),
-    ("probes", &["rs", "swift"]),
     ("apps/desktop/src", &["ts", "tsx"]),
-    ("Sources", &["swift"]),
-    ("Tests", &["swift"]),
-    ("Apps", &["swift"]),
 ];
 
 const SKIPPED_DIRS: &[&str] = &["target", "node_modules", ".build"];

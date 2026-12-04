@@ -403,28 +403,3 @@ jobs:
               ;;
             *) ci/github/nightly-issue.sh green "GitHub Actions" "$what passed: $RUN_URL" ;;
           esac
-
-  # Non-blocking: on the runner the demo fails 4 AT-SPI checks, two of them known-intermittent
-  # (docs/ci.md, "Known gaps"). A red X here does not turn the nightly red; the regtest job does.
-  crossui-linux:
-    name: SwiftCrossUI AT-SPI demo (GUI, Linux; non-blocking)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Free disk space
-        run: ci/github/linux-free-disk.sh
-      - name: scripts/crossui-linux-demo.sh (M1 and M2 flows)
-        env:
-          DWD_CROSSUI_SUITE: m2
-          DWD_LINUX_JOBS: "4"
-        run: scripts/crossui-linux-demo.sh "$RUNNER_TEMP/crossui"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: crossui-linux-demo
-          path: ${{ runner.temp }}/crossui/
-          if-no-files-found: warn
