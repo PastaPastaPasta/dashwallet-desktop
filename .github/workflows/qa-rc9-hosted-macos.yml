@@ -1,0 +1,26 @@
+name: Published RC9 macOS packaging QA
+on:
+  push:
+    branches: [chore/qa-rc9-j-hosted-macos]
+permissions:
+  contents: read
+jobs:
+  dmg:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test the two published release candidates
+        run: bash ci/qa-rc9-hosted/run.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: published-rc9-${{ matrix.runner }}
+          path: ${{ runner.temp }}/qa-evidence
+          retention-days: 7
