@@ -54,6 +54,7 @@ fn serve_with(answer: impl Fn(&str) -> (&'static str, Vec<u8>) + Send + 'static)
 }
 
 fn install_tls() {
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 

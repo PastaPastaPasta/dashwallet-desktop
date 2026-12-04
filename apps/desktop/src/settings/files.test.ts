@@ -174,14 +174,15 @@ describe("import keys", () => {
   it("QT108_hdSeedHexGoesIntoAZeroingBuffer", async () => {
     // The renderer checks the shape; the engine wraps it in `Zeroizing` (KeyMaterialInput).
     expect(keyMaterial("hdSeed", "abc")).toBe(FilesText.invalidSeedHex);
-    expect(keyMaterial("hdSeed", ` ${"0F".repeat(32)} `)).toEqual({ kind: "hdSeed", seedHex: "0F".repeat(32) });
+    expect(keyMaterial("hdSeed", "0F".repeat(32))).toBe(FilesText.invalidSeedHex);
+    expect(keyMaterial("hdSeed", ` ${"0F".repeat(64)} `)).toEqual({ kind: "hdSeed", seedHex: "0F".repeat(64) });
     expect(keyMaterial("xprv", "xpub123")).toBe(FilesText.invalidXprv);
     expect(keyMaterial("descriptors", "[{")).toBe(FilesText.invalidDescriptors);
     const model = new ImportKeysModel(b);
     await model.run("hdSeed", "zz", "");
     expect(model.error).toBe(FilesText.invalidSeedHex);
     expect(fixture.calls).not.toContain("import_key_material");
-    await model.run("hdSeed", "0f".repeat(32), "Seeded");
+    await model.run("hdSeed", "0f".repeat(64), "Seeded");
     expect(model.done?.lines).toEqual([FilesText.imported(0)]);
   });
 

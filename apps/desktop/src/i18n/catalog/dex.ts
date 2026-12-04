@@ -27,6 +27,12 @@ export const dex = {
     nearDesc: "Standard Dash transaction to the swap deposit address.",
     mayaDesc: "Maya Protocol deposit with an OP_RETURN swap memo and change returned to your input address.",
   },
+  amount: {
+    notNumber: "Enter a number.",
+    comma: "Use a dot (.) as the decimal separator, with no commas.",
+    tooManyDecimals: { one: "{symbol} has at most {count} decimal place.", other: "{symbol} has at most {count} decimal places." },
+    notPositive: "Enter an amount greater than 0.",
+  },
   sell: {
     title: "Sell Dash",
     stepAmount: "Amount & asset",
@@ -59,7 +65,6 @@ export const dex = {
     quoteExpired: "This quote has expired. Refresh the quote to continue.",
     watchOnly: "This watch-only wallet cannot sign swap transactions.",
     prefilledBanner: "From Pay: {amount} DASH to your {asset} address.",
-    invalidAmount: "Enter an amount greater than 0.",
     exceedsBalance: "Amount exceeds your available balance.",
     stageSent: "Sent",
     stageSwapping: "Swapping",
@@ -138,6 +143,9 @@ export const dex = {
       failed: "Failed",
       expired: "Expired",
     },
+  },
+  address: {
+    typo: "This {chain} address has a typo. Check it and try again.",
   },
   history: {
     tag: "Swap",

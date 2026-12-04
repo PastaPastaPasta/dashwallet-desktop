@@ -76,6 +76,8 @@ test("the keyboard reaches the scan start group and arrows select A block height
     await page.getByTestId("restore-scan-genesis").focus();
   } else {
     await page.keyboard.press("Tab");
+    await expect(page.getByTestId("restore-bip39-reveal")).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(page.getByTestId("restore-core-compat")).toBeFocused();
     await page.keyboard.press("Tab");
   }
@@ -102,6 +104,12 @@ test("a restore from the first block warns that it is slow, and a missing date i
   await expect(slow).toHaveCount(0);
 
   await page.getByTestId("restore-scan-date").check();
+  // #1670: no error before the user has had a chance to pick a date; Restore still waits.
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByTestId("restore-date-hint")).toHaveText("Choose the date the wallet was created.");
+  await expect(page.getByTestId("restore-finish")).toBeDisabled();
+  await page.getByTestId("restore-date").focus();
+  await page.getByTestId("restore-date").blur();
   await expect(page.getByRole("alert")).toHaveText("Enter a valid wallet creation date, or choose The beginning.");
   await expect(page.getByTestId("restore-finish")).toBeDisabled();
   await expect(slow).toHaveCount(0);
