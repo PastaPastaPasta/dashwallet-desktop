@@ -1,0 +1,563 @@
+//! The one owner of saved WalletConnect sessions. Each wallet's sessions are
+//! sealed with its own seed in `walletconnect/state-<id>.sealed`; every read,
+//! write and removal runs under [`SessionStore`]'s lock against an inventory
+//! of what each wallet's file holds, through the folder's open descriptor.
+//! Unavailable on platforms without one.
+
+use std::collections::{BTreeSet, HashMap};
+use std::io::ErrorKind;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use dw_engine::{NetworkSession, WalletId};
+use dw_fs::{PrivateCacheDir, Replaced};
+use dw_walletconnect::{PersistedState, WalletConnectClient};
+use serde::{Deserialize, Serialize};
+use tokio::sync::{Mutex, MutexGuard};
+
+use crate::error::AppError;
+
+pub(super) const STATE_DIR: &str = "walletconnect";
+/// Marks removed wallets whose file is still there, outside the state
+/// folder so a folder that refuses changes cannot also refuse the mark.
+pub(super) const RETIRED_DIR: &str = "walletconnect-retired";
+const LEGACY_STATE_FILE: &str = "state.sealed";
+const SEAL_PURPOSE: &str = "walletconnect.v1";
+const MAX_STATE_BYTES: u64 = 2 * 1024 * 1024;
+
+/// The topics and expiries a wallet's file holds.
+type Fingerprint = BTreeSet<(String, u64)>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Status {
+    /// Its sessions are in the client. `saved` is what its file holds, `None`
+    /// until a write of the current sessions is durable.
+    Loaded { saved: Option<Fingerprint> },
+    /// A file this client has not read: the wallet is closed or not yet
+    /// loaded. Never written or deleted by a save.
+    Unread,
+    /// A file that could not be read or opened. Only a reset deletes it.
+    Blocked,
+    /// The wallet was removed but its file could not be deleted. Never loaded;
+    /// every later operation retries the deletion.
+    Retired,
+}
+
+#[derive(Serialize, Deserialize)]
+struct SealedEnvelope {
+    version: u32,
+    sealed: String,
+}
+
+struct Inventory {
+    session: Weak<NetworkSession>,
+    client: Option<WalletConnectClient>,
+    wallets: HashMap<WalletId, Status>,
+}
+
+#[derive(Default)]
+pub(super) struct SessionStore {
+    inventory: Mutex<Option<Inventory>>,
+    save_failed: AtomicBool,
+    blocked: AtomicBool,
+}
+
+/// What [`Locked::sync`] changed in the client.
+#[derive(Default)]
+pub(super) struct Synced {
+    pub(super) changed: bool,
+    pub(super) restored: bool,
+    pub(super) forgotten: Vec<String>,
+}
+
+impl SessionStore {
+    /// Takes the store's lock for `session`. With an enabled `client`,
+    /// `Loaded` refers to it: a different client than the last one starts
+    /// with nothing loaded. A disabled one was torn down and is never adopted.
+    pub(super) async fn lock<'a>(
+        &'a self,
+        session: &'a Arc<NetworkSession>,
+        client: Option<&WalletConnectClient>,
+    ) -> Result<Locked<'a>, AppError> {
+        let mut guard = self.inventory.lock().await;
+        let current = guard
+            .as_ref()
+            .is_some_and(|inv| Weak::ptr_eq(&inv.session, &Arc::downgrade(session)));
+        if !current {
+            *guard = Some(Inventory {
+                session: Arc::downgrade(session),
+                client: None,
+                wallets: scan(session).map_err(storage_error)?,
+            });
+        }
+        let inv = guard.as_mut().expect("inventory was just set");
+        if let Some(client) = client
+            && !inv.client.as_ref().is_some_and(|c| c.same_client(client))
+            && client.is_enabled().await
+        {
+            inv.client = Some(client.clone());
+            for status in inv.wallets.values_mut() {
+                if matches!(status, Status::Loaded { .. }) {
+                    *status = Status::Unread;
+                }
+            }
+        }
+        let mut locked = Locked {
+            guard,
+            session,
+            store: self,
+        };
+        locked.retry_retired();
+        Ok(locked)
+    }
+
+    pub(super) fn save_failed(&self) -> bool {
+        self.save_failed.load(Ordering::Acquire)
+    }
+
+    /// Whether a saved file could not be read, as of the last operation.
+    pub(super) fn blocked(&self) -> bool {
+        self.blocked.load(Ordering::Acquire)
+    }
+}
+
+pub(super) struct Locked<'a> {
+    guard: MutexGuard<'a, Option<Inventory>>,
+    session: &'a Arc<NetworkSession>,
+    store: &'a SessionStore,
+}
+
+impl Drop for Locked<'_> {
+    fn drop(&mut self) {
+        let wallets = self.inv().wallets.values();
+        let failed = (wallets.clone())
+            .any(|s| matches!(s, Status::Retired | Status::Loaded { saved: None }));
+        let blocked = wallets.clone().any(|s| *s == Status::Blocked);
+        self.store.save_failed.store(failed, Ordering::Release);
+        self.store.blocked.store(blocked, Ordering::Release);
+    }
+}
+
+impl Locked<'_> {
+    fn inv(&self) -> &Inventory {
+        self.guard
+            .as_ref()
+            .expect("a locked store has an inventory")
+    }
+
+    fn wallets(&mut self) -> &mut HashMap<WalletId, Status> {
+        &mut self
+            .guard
+            .as_mut()
+            .expect("a locked store has an inventory")
+            .wallets
+    }
+
+    #[cfg(test)]
+    pub(super) fn status(&self, wallet: &WalletId) -> Option<Status> {
+        self.inv().wallets.get(wallet).cloned()
+    }
+
+    fn ids(&self, keep: impl Fn(&Status) -> bool) -> Vec<WalletId> {
+        let wallets = &self.inv().wallets;
+        wallets
+            .iter()
+            .filter(|(_, s)| keep(s))
+            .map(|(w, _)| *w)
+            .collect()
+    }
+
+    /// Whether a wallet's saved file cannot be read. Without a client, the
+    /// open wallets' files are read first to find out.
+    pub(super) fn is_blocked(&mut self) -> Result<bool, AppError> {
+        if self.inv().client.is_none() {
+            for wallet in open_wallets(self.session)? {
+                if matches!(self.inv().wallets.get(&wallet), None | Some(Status::Unread)) {
+                    let status = match read_wallet(self.session, &wallet) {
+                        Ok(None) => {
+                            self.wallets().remove(&wallet);
+                            continue;
+                        }
+                        Ok(Some(_)) => Status::Unread,
+                        Err(()) => Status::Blocked,
+                    };
+                    self.wallets().insert(wallet, status);
+                }
+            }
+        }
+        Ok(self.inv().wallets.values().any(|s| *s == Status::Blocked))
+    }
+
+    /// Loads the saved sessions of every open wallet not loaded yet into the
+    /// client, and saves then drops from it those of every loaded wallet
+    /// that was closed. A removed wallet is left to [`Self::remove_wallet`].
+    pub(super) async fn sync(&mut self) -> Result<Synced, AppError> {
+        let Some(client) = self.inv().client.clone() else {
+            return Ok(Synced::default());
+        };
+        let states = self
+            .session
+            .wallet_load_states()
+            .map_err(|e| AppError::invalid_argument(format!("could not list the wallets: {e}")))?;
+        let mut synced = Synced::default();
+        for wallet in states.iter().filter(|w| w.loaded).map(|w| w.wallet_id) {
+            let status = self.inv().wallets.get(&wallet).cloned();
+            if !matches!(status, None | Some(Status::Unread)) {
+                continue;
+            }
+            let status = match read_wallet(self.session, &wallet) {
+                Ok(saved) => {
+                    let sessions = saved.unwrap_or_else(PersistedState::empty);
+                    let saved = fingerprint(&sessions);
+                    if !sessions.sessions.is_empty() {
+                        client
+                            .restore_sessions(sessions)
+                            .await
+                            .map_err(client_error)?;
+                        synced.restored = true;
+                    }
+                    Status::Loaded { saved: Some(saved) }
+                }
+                Err(()) => Status::Blocked,
+            };
+            synced.changed |= status == Status::Blocked || synced.restored;
+            self.wallets().insert(wallet, status);
+        }
+        let closed: Vec<WalletId> = states
+            .iter()
+            .filter(|w| !w.loaded)
+            .map(|w| w.wallet_id)
+            .collect();
+        let closing = self.ids(|s| matches!(s, Status::Loaded { .. }));
+        let closing: Vec<WalletId> = closing.into_iter().filter(|w| closed.contains(w)).collect();
+        if closing.is_empty() {
+            return Ok(synced);
+        }
+        let Some(snapshot) = client.snapshot_if_enabled().await else {
+            return Ok(synced);
+        };
+        for wallet in closing {
+            if !matches!(self.publish(&wallet, &snapshot), Ok(Replaced::Durable)) {
+                tracing::warn!("kept a closed wallet's WalletConnect sessions, as they could not be saved");
+                continue;
+            }
+            synced
+                .forgotten
+                .extend(client.forget_wallet_sessions(&hex::encode(wallet.0)).await);
+            self.wallets().insert(wallet, Status::Unread);
+            synced.changed = true;
+        }
+        Ok(synced)
+    }
+
+    /// Writes the file of every loaded wallet whose sessions changed since
+    /// its last durable write; `Err` while any change is not durable.
+    pub(super) async fn save(&mut self) -> Result<(), AppError> {
+        let Some(client) = self.inv().client.clone() else {
+            return Ok(());
+        };
+        let Some(snapshot) = client.snapshot_if_enabled().await else {
+            return Ok(());
+        };
+        let mut result = Ok(());
+        for wallet in self.ids(|s| matches!(s, Status::Loaded { .. })) {
+            let current = Some(fingerprint(&own_sessions(&snapshot, &wallet)));
+            if self.inv().wallets.get(&wallet) == Some(&Status::Loaded { saved: current }) {
+                continue;
+            }
+            match self.publish(&wallet, &snapshot) {
+                Ok(Replaced::Durable) => {}
+                Ok(Replaced::Unsynced(e)) => result = Err(storage_error(e)),
+                Err(e) => result = Err(e),
+            }
+        }
+        if result.is_ok() && !self.ids(|s| *s == Status::Retired).is_empty() {
+            result = Err(AppError::invalid_argument(
+                "the saved sessions of a removed wallet could not be deleted",
+            ));
+        }
+        if let Err(e) = &result {
+            tracing::warn!(error = %e.message, "could not save WalletConnect state");
+        }
+        result
+    }
+
+    /// Saves `after` for the wallet that approved a session being
+    /// disconnected: its file only, whatever other files hold. A wallet
+    /// whose file is unreadable or retired never saved the session or is
+    /// never loaded again, so nothing is written; any other wallet refuses.
+    pub(super) fn save_disconnect(
+        &mut self,
+        owner: Option<&str>,
+        after: &PersistedState,
+    ) -> Result<Replaced, AppError> {
+        let wallet = owner.and_then(|o| crate::state::parse_wallet_id(o).ok());
+        match wallet.and_then(|w| self.inv().wallets.get(&w).cloned().map(|s| (w, s))) {
+            Some((wallet, Status::Loaded { .. })) => self.publish(&wallet, after),
+            Some((_, Status::Blocked | Status::Retired)) => Ok(Replaced::Durable),
+            _ => Err(AppError::invalid_argument(
+                "the wallet that approved this app has no loaded sessions",
+            )),
+        }
+    }
+
+    /// Deletes every unreadable file, never following a link at its name.
+    /// Each one's wallet is unblocked only once its file is gone; the
+    /// client's sessions for it are saved by the next save.
+    pub(super) fn reset(&mut self) -> Result<(), AppError> {
+        let loaded = self.inv().client.is_some();
+        let mut result = Ok(());
+        for wallet in self.ids(|s| *s == Status::Blocked) {
+            match delete_entry(self.session, &state_file(&wallet)) {
+                Ok(_) if loaded => {
+                    self.wallets()
+                        .insert(wallet, Status::Loaded { saved: None });
+                }
+                Ok(_) => {
+                    self.wallets().remove(&wallet);
+                }
+                Err(e) => result = Err(storage_error(e)),
+            }
+        }
+        result
+    }
+
+    /// Deletes a removed wallet's file. When that fails, the wallet is
+    /// retired: marked so its file is never loaded until a retry deletes it.
+    pub(super) fn remove_wallet(&mut self, wallet: &WalletId) -> Result<(), AppError> {
+        self.wallets().remove(wallet);
+        let deleted = delete_entry(self.session, &state_file(wallet));
+        if matches!(deleted, Ok(Replaced::Durable)) {
+            return Ok(());
+        }
+        self.wallets().insert(*wallet, Status::Retired);
+        let marked = PrivateCacheDir::open(&self.session.data_dir().join(RETIRED_DIR), true)
+            .and_then(|dir| write_entry(&dir, &hex::encode(wallet.0), b"retired"));
+        match (deleted, marked) {
+            (_, Err(e)) => {
+                tracing::warn!(error = %e, "could not mark a removed wallet's WalletConnect sessions as retired");
+                Err(storage_error(e))
+            }
+            (Err(e), _) => Err(storage_error(e)),
+            (Ok(_), Ok(_)) => Err(AppError::invalid_argument(
+                "the removal of a wallet's WalletConnect sessions is not synced",
+            )),
+        }
+    }
+
+    fn retry_retired(&mut self) {
+        for wallet in self.ids(|s| *s == Status::Retired) {
+            if !matches!(
+                delete_entry(self.session, &state_file(&wallet)),
+                Ok(Replaced::Durable)
+            ) {
+                continue;
+            }
+            let unmarked = PrivateCacheDir::open(&self.session.data_dir().join(RETIRED_DIR), false)
+                .and_then(|dir| dir.remove_file(&hex::encode(wallet.0)));
+            if matches!(unmarked, Ok(Replaced::Durable)) || is_not_found(&unmarked) {
+                self.wallets().remove(&wallet);
+            }
+        }
+    }
+
+    /// Writes `wallet`'s sessions in `state` to its file, or deletes the file
+    /// when it has none, and records what the file now holds.
+    fn publish(&mut self, wallet: &WalletId, state: &PersistedState) -> Result<Replaced, AppError> {
+        let own = own_sessions(state, wallet);
+        let written = write_wallet(self.session, wallet, &own);
+        let saved = matches!(written, Ok(Replaced::Durable)).then(|| fingerprint(&own));
+        self.wallets().insert(*wallet, Status::Loaded { saved });
+        written
+    }
+}
+
+fn storage_error(e: std::io::Error) -> AppError {
+    AppError::invalid_argument(format!("walletconnect state: {e}"))
+}
+
+fn client_error(e: dw_walletconnect::Error) -> AppError {
+    AppError::invalid_argument(e.to_string())
+}
+
+fn is_not_found<T>(r: &std::io::Result<T>) -> bool {
+    r.as_ref().is_err_and(|e| e.kind() == ErrorKind::NotFound)
+}
+
+fn open_wallets(session: &NetworkSession) -> Result<Vec<WalletId>, AppError> {
+    session
+        .wallet_infos()
+        .map(|infos| infos.into_iter().map(|w| w.wallet_id).collect())
+        .map_err(|e| AppError::invalid_argument(format!("could not list the wallets: {e}")))
+}
+
+pub(super) fn state_file(wallet: &WalletId) -> String {
+    format!("state-{}.sealed", hex::encode(wallet.0))
+}
+
+fn wallet_of(name: &str, prefix: &str, suffix: &str) -> Option<WalletId> {
+    let hex = name.strip_prefix(prefix)?.strip_suffix(suffix)?;
+    let mut id = [0u8; 32];
+    hex::decode_to_slice(hex, &mut id).ok()?;
+    Some(WalletId(id))
+}
+
+/// The state folder, opened without following a link at its name and
+/// refused unless it is an owner-only directory, so a folder swapped for a
+/// link afterwards cannot move any operation outside the network's folder.
+fn open_state_dir(session: &NetworkSession, create: bool) -> std::io::Result<PrivateCacheDir> {
+    PrivateCacheDir::open(&session.data_dir().join(STATE_DIR), create)
+}
+
+fn listed(dir: std::io::Result<PrivateCacheDir>) -> std::io::Result<Vec<String>> {
+    match dir.and_then(|dir| dir.list_regular_files()) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        listed => Ok(listed?.into_iter().map(|(name, _)| name).collect()),
+    }
+}
+
+/// Every wallet with a saved file, unread, and every retired one. The
+/// unreleased single `state.sealed` file is deleted.
+fn scan(session: &NetworkSession) -> std::io::Result<HashMap<WalletId, Status>> {
+    if let Err(e) =
+        open_state_dir(session, false).and_then(|dir| dir.remove_file(LEGACY_STATE_FILE))
+        && e.kind() != ErrorKind::NotFound
+    {
+        tracing::warn!(error = %e, "could not delete the old WalletConnect state file");
+    }
+    let mut wallets = HashMap::new();
+    for name in listed(open_state_dir(session, false)).unwrap_or_default() {
+        if let Some(wallet) = wallet_of(&name, "state-", ".sealed") {
+            wallets.insert(wallet, Status::Unread);
+        }
+    }
+    let retired = PrivateCacheDir::open(&session.data_dir().join(RETIRED_DIR), false);
+    for name in listed(retired)? {
+        if let Some(wallet) = wallet_of(&name, "", "") {
+            wallets.insert(wallet, Status::Retired);
+        }
+    }
+    Ok(wallets)
+}
+
+fn own_sessions(state: &PersistedState, wallet: &WalletId) -> PersistedState {
+    let owner = hex::encode(wallet.0);
+    PersistedState {
+        sessions: (state.sessions.iter())
+            .filter(|s| s.wallet_id.as_deref() == Some(owner.as_str()))
+            .cloned()
+            .collect(),
+        ..PersistedState::empty()
+    }
+}
+
+fn fingerprint(state: &PersistedState) -> Fingerprint {
+    state
+        .sessions
+        .iter()
+        .map(|s| (s.topic.clone(), s.expiry))
+        .collect()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Makes this thread's state writes and deletions report a failed folder sync.
+    pub(super) static FAIL_DIR_SYNC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn injected(published: std::io::Result<Replaced>) -> std::io::Result<Replaced> {
+    #[cfg(test)]
+    if FAIL_DIR_SYNC.get() && published.is_ok() {
+        return Ok(Replaced::Unsynced(std::io::Error::other(
+            "injected directory sync failure",
+        )));
+    }
+    published
+}
+
+fn write_entry(dir: &PrivateCacheDir, name: &str, bytes: &[u8]) -> std::io::Result<Replaced> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let tmp = format!(
+        "{name}.{}.{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    injected(dir.replace_file(&tmp, name, bytes))
+}
+
+/// Unlinks whatever non-directory entry has `name` in the state folder, never
+/// following a link there, then syncs the folder; a missing one is not an error.
+fn delete_entry(session: &NetworkSession, name: &str) -> std::io::Result<Replaced> {
+    let dir = match open_state_dir(session, false) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Replaced::Durable),
+        dir => dir?,
+    };
+    match dir.remove_entry(name) {
+        Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    injected(dir.remove_file(name))
+}
+
+/// Seals `state` with `wallet`'s seed into its file, or deletes the file when
+/// `state` has no session.
+pub(super) fn write_wallet(
+    session: &NetworkSession,
+    wallet: &WalletId,
+    state: &PersistedState,
+) -> Result<Replaced, AppError> {
+    if state.sessions.is_empty() {
+        return delete_entry(session, &state_file(wallet)).map_err(storage_error);
+    }
+    let plain = state.to_zeroizing_json().map_err(client_error)?;
+    let sealed = session
+        .vault()
+        .seal_wallet_data(&wallet.0, SEAL_PURPOSE, &plain)
+        .map_err(|_| AppError::invalid_argument("could not seal WalletConnect state"))?;
+    let envelope = SealedEnvelope {
+        version: 1,
+        sealed: BASE64.encode(sealed),
+    };
+    let encoded =
+        serde_json::to_vec(&envelope).map_err(|e| AppError::invalid_argument(e.to_string()))?;
+    if encoded.len() as u64 > MAX_STATE_BYTES {
+        return Err(AppError::invalid_argument(
+            "WalletConnect state is too large to save",
+        ));
+    }
+    open_state_dir(session, true)
+        .and_then(|dir| write_entry(&dir, &state_file(wallet), &encoded))
+        .map_err(storage_error)
+}
+
+/// The sessions `wallet`'s file holds for it; `Ok(None)` without a file,
+/// `Err` when there is one its seed cannot read.
+pub(super) fn read_wallet(
+    session: &NetworkSession,
+    wallet: &WalletId,
+) -> Result<Option<PersistedState>, ()> {
+    let read = open_state_dir(session, false)
+        .and_then(|dir| dir.read_file_checked(&state_file(wallet), MAX_STATE_BYTES));
+    let raw = match read {
+        Ok(dw_fs::CacheRead::Hit(raw, _)) => raw,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Ok(dw_fs::CacheRead::InvalidSize(_)) => return Err(()),
+        Err(e) => {
+            tracing::warn!(error = %e, "could not read WalletConnect sealed state");
+            return Err(());
+        }
+    };
+    let envelope = serde_json::from_slice::<SealedEnvelope>(&raw).map_err(drop)?;
+    if envelope.version != 1 {
+        return Err(());
+    }
+    let sealed = BASE64.decode(&envelope.sealed).map_err(drop)?;
+    let plain = session
+        .vault()
+        .open_wallet_data(&wallet.0, SEAL_PURPOSE, &sealed)
+        .map_err(drop)?;
+    let state = PersistedState::from_json_slice(&plain).map_err(drop)?;
+    Ok(Some(own_sessions(&state, wallet)))
+}
