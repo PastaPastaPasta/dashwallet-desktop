@@ -90,6 +90,7 @@ export function PiggyAccountPanel({
         </div>
       ) : status.kind === "codeSent" ? (
         <form
+          key="code"
           className="gift-inline-auth-form"
           onSubmit={(e) => {
             e.preventDefault();
@@ -128,6 +129,7 @@ export function PiggyAccountPanel({
         </>
       ) : (
         <form
+          key="signup"
           onSubmit={(e) => {
             e.preventDefault();
             const fields = new FormData(e.currentTarget);
