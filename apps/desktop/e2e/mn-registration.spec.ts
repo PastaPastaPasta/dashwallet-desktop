@@ -138,6 +138,20 @@ test("hosted regular, FundNew: Type → Review, which can register on testnet; 0
   expect(errors).toEqual([]);
 });
 
+test("payment authentication off with the signing window open: Review shows the passphrase before Register (issue 1659)", async ({ page }) => {
+  const errors = await open(page, "reg");
+  // The engine's default: a payment under the window's limit needs no passphrase. A masternode
+  // operation still does, so the field must be there before the first click.
+  await page.evaluate(`(() => { const w = window.__dwFixture.world; w.paymentAuth = false; w.signingUntil = Date.now() + 5 * 60 * 1000; })()`);
+  await setUp(page);
+  await hostedToKeys(page);
+  await toReview(page);
+  await expect(page.getByTestId("reg-register")).toBeEnabled();
+  await expect(page.getByTestId("reg-passphrase")).toBeVisible();
+  await expect(page.getByTestId("reg-error")).toHaveText("");
+  expect(errors).toEqual([]);
+});
+
 test("self-run evonode with an entered Platform node ID: the intro names only the operator keypair", async ({ page }) => {
   const errors = await open(page, "reg");
   await setUp(page);
