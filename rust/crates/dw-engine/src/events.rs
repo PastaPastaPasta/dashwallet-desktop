@@ -92,8 +92,12 @@ pub enum EngineEvent {
     /// 100 ms as dash-qt batches its popups (QT-031…033). Never sent for
     /// status changes, so a transaction is named once: a payment seen in
     /// the mempool and then mined is in the batch of its mempool sighting
-    /// only. `catch_up`: SPV was not caught up when the batch was sent
-    /// (dash-qt shows no popups during initial sync).
+    /// only. One the wallet's own scan finds in an older block, not live,
+    /// before that scan has reached the network's tip (a restore, a rescan,
+    /// the catch-up after a start) is history and named in none
+    /// (`WalletState::scanned_to_tip`, #1668). `catch_up`: SPV was not
+    /// caught up when the batch was sent (dash-qt shows no popups during
+    /// initial sync).
     NewTransactions {
         network: DashNetwork,
         wallet_id: WalletId,
@@ -102,8 +106,8 @@ pub enum EngineEvent {
         /// mempool or with an InstantSend lock (dash-spv relays both during
         /// sync too), or in a block at most two blocks (`LIVE_DEPTH`) below the
         /// network's best height when the block was processed. The others
-        /// were found by the scan in older blocks, or with no best height
-        /// known yet.
+        /// are in older blocks, or in one processed with no best height
+        /// known, found once the wallet's scan had reached the tip.
         live: Vec<Txid>,
         catch_up: bool,
     },
@@ -403,6 +407,10 @@ pub(crate) struct WalletState {
     /// The highest filter checkpoint seen (lowered only by a fork): a
     /// replay that rewound the checkpoint is done once it is back here.
     pub scan_target: u32,
+    /// The filter checkpoint at which the scan last reached the network's
+    /// best height (at most `LIVE_DEPTH` below it), if it has since the hub
+    /// first heard of the wallet.
+    pub tip_checkpoint: Option<u32>,
     /// The checkpoint a replay `cancel_rescan` stopped had reached: what it
     /// re-credited above it stays in memory (and stored) until a rewind to
     /// it or below replays those blocks (`note_rewind`). Its replay record
@@ -454,6 +462,7 @@ impl WalletState {
         self.note_rewind(read.synced_height);
         *self = WalletState {
             scan_target: self.scan_target.max(read.synced_height),
+            tip_checkpoint: self.tip_checkpoint,
             replay_cancelled: self.replay_cancelled,
             loading: self.loading,
             fully_mixed: self.fully_mixed,
@@ -462,6 +471,14 @@ impl WalletState {
             restore_held: self.restore_held,
             ..read
         };
+    }
+
+    /// The scan reached the network's tip and was not rewound below that
+    /// checkpoint since. Before, it is catching up (a restore, a rescan, the
+    /// catch-up after a start): what it finds in an older block is history,
+    /// not news (`EngineEvent::NewTransactions`).
+    pub fn scanned_to_tip(&self) -> bool {
+        self.tip_checkpoint.is_some_and(|c| self.synced_height >= c)
     }
 
     /// The scan has not processed the birth block yet (review M-3): the
@@ -2209,6 +2226,14 @@ impl SessionHub {
             .insert(id, state);
     }
 
+    /// Whether wallet `id`'s scan reached the network's tip
+    /// (`WalletState::scanned_to_tip`).
+    fn scanned_to_tip(&self, id: &WalletId) -> bool {
+        (self.wallets.read().unwrap_or_else(|p| p.into_inner()))
+            .get(id)
+            .is_some_and(WalletState::scanned_to_tip)
+    }
+
     pub(crate) fn update_wallet_state<R>(
         &self,
         id: WalletId,
@@ -2787,12 +2812,16 @@ impl SessionHub {
     /// Advances the wallet's scan heights. Returns whether the wallet
     /// started or stopped catching up.
     fn update_heights(&self, id: WalletId, synced: Option<u32>, processed: Option<u32>) -> bool {
+        let tip = synced.and_then(|_| self.tracker().network_tip());
         let mut map = self.wallets.write().unwrap_or_else(|p| p.into_inner());
         let state = map.entry(id).or_default();
         let catching_up = state.catching_up();
         if let Some(h) = synced {
             state.synced_height = h;
             state.scan_target = state.scan_target.max(h);
+            if tip.is_some_and(|t| h.saturating_add(LIVE_DEPTH) >= t) {
+                state.tip_checkpoint = Some(h);
+            }
         }
         if let Some(h) = processed {
             state.processed_height = state.processed_height.max(h);
@@ -3094,7 +3123,9 @@ impl SessionHub {
                     .with_wallet_records(id, |h, locks| h.upsert_with_locks(record, now, locks))
                 {
                     let live = learned_live(&record.context, self.tracker().network_tip());
-                    self.pump.mark_new_txs(id, &[(record.txid, live)]);
+                    if live || self.scanned_to_tip(&id) {
+                        self.pump.mark_new_txs(id, &[(record.txid, live)]);
+                    }
                 }
                 if crate::history::is_wallets(record) {
                     self.pump.mark_history(id, Some(&[record.txid]));
@@ -3499,6 +3530,7 @@ impl SessionHub {
             } => {
                 let mut new = Vec::new();
                 let tip = self.tracker().network_tip();
+                let at_tip = self.scanned_to_tip(&id);
                 let changed: Vec<Txid> = self.history.with_wallet_records(id, |h, locks| {
                     inserted
                         .iter()
@@ -3506,7 +3538,10 @@ impl SessionHub {
                         .chain(matured)
                         .filter_map(|r| {
                             if h.upsert_with_locks(r, now, locks) {
-                                new.push((r.txid, learned_live(&r.context, tip)));
+                                let live = learned_live(&r.context, tip);
+                                if live || at_tip {
+                                    new.push((r.txid, live));
+                                }
                             }
                             crate::history::is_wallets(r).then_some(r.txid)
                         })
@@ -4619,6 +4654,7 @@ mod tests {
     fn only_the_wallets_own_records_are_marked_for_the_history_view() {
         use crate::masternodes::provider_fixtures::{coins, null, registration};
         let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        scanned_to(&hub, 110);
         let own = tx(1);
         let amount = dw_protx::params::collateral_amount(false);
         let [mined, seen] = [1, 2].map(|n| registration(null(0), false, n, coins(&[amount])));
@@ -4731,6 +4767,21 @@ mod tests {
         hub.pump.take_new_txs().remove(&W).unwrap_or_default()
     }
 
+    fn advanced(height: u32) -> WalletEvent {
+        WalletEvent::SyncHeightAdvanced {
+            wallet_id: W.0,
+            height,
+        }
+    }
+
+    /// Headers at `tip`, and wallet `W`'s scan there: what it finds in an
+    /// older block from now on is named.
+    fn scanned_to(hub: &SessionHub, tip: u32) {
+        hub.tracker().set_headers_syncing(tip, tip);
+        hub.apply_wallet_event(&advanced(tip));
+        hub.pump.take_wallet_marks();
+    }
+
     /// Issue #141: a payment relayed from the mempool, or with its
     /// InstantSend lock, while SPV is still catching up is live.
     #[test]
@@ -4753,12 +4804,14 @@ mod tests {
     }
 
     /// A block's transactions are live when the block is at most
-    /// `LIVE_DEPTH` below the peers' best height, whatever height the scan
-    /// is at; an older block's are the scan's findings, and so are those of
-    /// a block above that height, which the reading has not reached.
+    /// `LIVE_DEPTH` below the peers' best height; an older block's are not,
+    /// and neither are those of a block above that height, which the
+    /// reading has not reached. The wallet's scan is at the tip, so every
+    /// one is named.
     #[test]
     fn a_blocks_transactions_are_live_only_near_the_network_tip() {
         let hub = headers_at(600, 1000);
+        hub.apply_wallet_event(&advanced(1000));
         let [old, behind, near, tip, above] = [1, 2, 3, 4, 5].map(tx);
         hub.apply_wallet_event(&block_of(600, vec![in_block(&old, 600)], vec![]));
         hub.apply_wallet_event(&block_of(997, vec![in_block(&behind, 997)], vec![]));
@@ -4785,7 +4838,9 @@ mod tests {
         let (mined, relayed) = (tx(1), tx(2));
         hub.apply_wallet_event(&block_of(5, vec![in_block(&mined, 5)], vec![]));
         hub.apply_wallet_event(&detected(seen(&relayed, TransactionContext::Mempool)));
-        assert_eq!(new_txs(&hub).live_in_order(), [relayed.txid()]);
+        let batch = new_txs(&hub);
+        assert_eq!(batch.txids, [relayed.txid()]);
+        assert_eq!(batch.live_in_order(), [relayed.txid()]);
     }
 
     /// A payment seen in the mempool and then in its block is named once,
@@ -4801,23 +4856,91 @@ mod tests {
     }
 
     /// A wallet restored from its phrase scans years of blocks: none of its
-    /// old payments is live, and a payment relayed meanwhile is, in the
-    /// same batch.
+    /// old payments is named, and a payment relayed meanwhile is, live.
     #[test]
-    fn a_restore_scanning_years_of_history_finds_no_live_payment() {
+    fn a_restore_scanning_years_of_history_names_only_the_live_payment() {
         let hub = headers_at(2_400_000, 2_400_000);
-        let mut found = Vec::new();
         for (n, height) in (1..=40u8).zip((1_000_000..).step_by(35_000)) {
             let t = tx(n);
             hub.apply_wallet_event(&block_of(height, vec![in_block(&t, height)], vec![]));
-            found.push(t.txid());
+            hub.apply_wallet_event(&advanced(height));
         }
         let relayed = tx(100);
         hub.apply_wallet_event(&detected(seen(&relayed, TransactionContext::Mempool)));
-        found.push(relayed.txid());
         let batch = new_txs(&hub);
-        assert_eq!(batch.txids, found);
+        assert_eq!(batch.txids, [relayed.txid()]);
         assert_eq!(batch.live_in_order(), [relayed.txid()]);
+    }
+
+    /// #1668: a wallet restored into a session already at the tip finds
+    /// payments a few blocks old. They are history, however caught up SPV
+    /// is when the batch goes out. Once its scan reaches the tip, a payment
+    /// in a new block is named live, and one in an older block (a block
+    /// processed late) is named as before.
+    #[test]
+    fn a_restore_into_a_caught_up_session_names_its_old_payments_in_no_batch() {
+        let hub = headers_at(1000, 1000);
+        hub.apply_wallet_event(&advanced(900));
+        let [first, second, detected_old, relayed] = [1, 2, 3, 4].map(tx);
+        hub.apply_wallet_event(&block_of(994, vec![in_block(&first, 994)], vec![]));
+        hub.apply_wallet_event(&block_of(994, vec![in_block(&second, 994)], vec![]));
+        hub.apply_wallet_event(&detected(in_block(&detected_old, 995)));
+        hub.apply_wallet_event(&detected(seen(&relayed, TransactionContext::Mempool)));
+        hub.apply_wallet_event(&advanced(997));
+        assert!(!hub.wallet_state(&W).unwrap().scanned_to_tip());
+        let batch = new_txs(&hub);
+        assert_eq!(batch.txids, [relayed.txid()], "only the relayed payment");
+        assert_eq!(batch.live_in_order(), [relayed.txid()]);
+
+        hub.apply_wallet_event(&advanced(998));
+        assert!(hub.wallet_state(&W).unwrap().scanned_to_tip());
+        let (fresh, late) = (tx(5), tx(6));
+        hub.tracker().set_headers_syncing(1001, 1001);
+        hub.apply_wallet_event(&block_of(1001, vec![in_block(&fresh, 1001)], vec![]));
+        hub.apply_wallet_event(&advanced(1001));
+        hub.tracker().set_headers_syncing(1005, 1005);
+        hub.apply_wallet_event(&block_of(1002, vec![in_block(&late, 1002)], vec![]));
+        let batch = new_txs(&hub);
+        assert_eq!(batch.txids, [fresh.txid(), late.txid()]);
+        assert_eq!(batch.live_in_order(), [fresh.txid()]);
+    }
+
+    /// A rewind (a rescan, a fork, a reread checkpoint) puts the scan
+    /// behind again: what it finds in older blocks is history until its
+    /// checkpoint is back where it was at the tip.
+    #[test]
+    fn a_rewound_scan_finds_history_until_it_is_back_at_the_tip() {
+        let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        scanned_to(&hub, 1000);
+        hub.update_wallet_state(W, |s| s.synced_height = 500);
+        let (found, missed) = (tx(1), tx(2));
+        hub.apply_wallet_event(&block_of(700, vec![in_block(&found, 700)], vec![]));
+        hub.apply_wallet_event(&advanced(800));
+        assert!(!hub.wallet_state(&W).unwrap().scanned_to_tip());
+        assert_eq!(new_txs(&hub), NewTxs::default());
+
+        let read = WalletState {
+            synced_height: 1000,
+            ..WalletState::default()
+        };
+        hub.update_wallet_state(W, |s| s.take_core(read));
+        assert!(hub.wallet_state(&W).unwrap().scanned_to_tip());
+        hub.apply_wallet_event(&block_of(990, vec![in_block(&missed, 990)], vec![]));
+        assert_eq!(new_txs(&hub).txids, [missed.txid()]);
+    }
+
+    /// A checkpoint advance far below the tip does not reach it, and none
+    /// does before a best height is known.
+    #[test]
+    fn only_an_advance_near_a_known_tip_reaches_it() {
+        let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        hub.apply_wallet_event(&advanced(1000));
+        assert_eq!(hub.wallet_state(&W).unwrap().tip_checkpoint, None);
+        hub.tracker().set_headers_syncing(1000, 1003);
+        hub.apply_wallet_event(&advanced(1000));
+        assert_eq!(hub.wallet_state(&W).unwrap().tip_checkpoint, None);
+        hub.apply_wallet_event(&advanced(1001));
+        assert_eq!(hub.wallet_state(&W).unwrap().tip_checkpoint, Some(1001));
     }
 
     /// The reconcile's balance replaces an event's doubled one, and is

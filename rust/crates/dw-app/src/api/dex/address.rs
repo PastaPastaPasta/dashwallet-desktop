@@ -1,5 +1,8 @@
 //! Multi-chain address validation and chain metadata for Dash DEX.
 
+use bech32::Bech32;
+use bech32::primitives::decode::CheckedHrpstring;
+
 const BASE58: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
 fn is_base58(s: &str) -> bool {
@@ -67,7 +70,7 @@ pub(crate) fn validate_external_address(chain: &str, address: &str) -> Result<()
         ));
     }
 
-    let valid = match chain.as_str() {
+    let shape_ok = match chain.as_str() {
         "BTC" => validate_btc(addr),
         "LTC" => validate_ltc(addr),
         "DOGE" => {
@@ -107,14 +110,51 @@ pub(crate) fn validate_external_address(chain: &str, address: &str) -> Result<()
         _ => !addr.chars().any(char::is_whitespace) && addr.len() >= 10,
     };
 
-    if valid {
-        Ok(())
-    } else {
-        Err(format!(
+    if !shape_ok {
+        return Err(format!(
             "That doesn't look like a valid {} address.",
             chain_display_name(&chain)
-        ))
+        ));
     }
+    if !checksum_ok(&chain, addr) {
+        return Err(format!(
+            "That {} address has a typo. Check it and try again.",
+            chain_display_name(&chain)
+        ));
+    }
+    Ok(())
+}
+
+fn checksum_ok(chain: &str, addr: &str) -> bool {
+    match chain {
+        "BTC" => segwit_or_base58check_ok(addr, "bc"),
+        "LTC" => segwit_or_base58check_ok(addr, "ltc"),
+        "BCH" if addr.starts_with(['1', '3']) => base58check_len(addr) == Some(21),
+        "DOGE" | "TRON" => base58check_len(addr) == Some(21),
+        "ZEC" => base58check_len(addr) == Some(22),
+        "THOR" => bech32_ok(addr, "thor"),
+        "MAYA" => bech32_ok(addr, "maya"),
+        "KUJI" => bech32_ok(addr, "kujira"),
+        _ => true,
+    }
+}
+
+fn base58check_len(addr: &str) -> Option<usize> {
+    dashcore::base58::decode_check(addr).ok().map(|payload| payload.len())
+}
+
+fn segwit_or_base58check_ok(addr: &str, hrp: &str) -> bool {
+    let lower = addr.to_ascii_lowercase();
+    if lower.starts_with(&format!("{hrp}1")) {
+        bech32::segwit::decode(&lower).is_ok_and(|(h, _, _)| h.as_str() == hrp)
+    } else {
+        base58check_len(addr) == Some(21)
+    }
+}
+
+fn bech32_ok(addr: &str, hrp: &str) -> bool {
+    CheckedHrpstring::new::<Bech32>(&addr.to_ascii_lowercase())
+        .is_ok_and(|checked| checked.hrp().as_str() == hrp)
 }
 
 fn validate_btc(addr: &str) -> bool {
@@ -264,7 +304,7 @@ pub(crate) fn example_address(chain: &str) -> Option<&'static str> {
         "STRK" => Some("0x05dcaeae5fde9a4cdb44ea21cba29ad9e6e0c1e9ae7e7e2b6b2f0f6e2e3e4e5e6"),
         "ZEC" => Some("t1K79TgQbqu74d6rBmsMu2oFEXEwAmdYiT7"),
         "THOR" => Some("thor166n4w5039meulfa3p6ydg60ve6ueac7tlt0jws"),
-        "MAYA" => Some("maya1x9jj85ugrpf8j0nhq9p7c4qjn9a2ufnhmlvt5e"),
+        "MAYA" => Some("maya166n4w5039meulfa3p6ydg60ve6ueac7tlu37cq"),
         _ => None,
     }
 }
@@ -281,7 +321,7 @@ mod tests {
         assert!(validate_external_address("SOL", "DYw8jCTfwHNRJhhmFcbXvVDTqWMEVFBX6ZKUmG5CNSKK").is_ok());
         assert!(validate_external_address("NEAR", "alice.near").is_ok());
         assert!(validate_external_address("THOR", "thor166n4w5039meulfa3p6ydg60ve6ueac7tlt0jws").is_ok());
-        assert!(validate_external_address("MAYA", "maya1x9jj85ugrpf8j0nhq9p7c4qjn9a2ufnhmlvt5e").is_ok());
+        assert!(validate_external_address("MAYA", "maya166n4w5039meulfa3p6ydg60ve6ueac7tlu37cq").is_ok());
         assert!(validate_external_address("TRON", "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t").is_ok());
         assert!(validate_external_address("XRP", "rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh").is_ok());
 
@@ -291,5 +331,66 @@ mod tests {
         // EVM address rejected for non-EVM chain.
         assert!(validate_external_address("BTC", "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb1").is_err());
         assert!(validate_external_address("NEAR", "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb1").is_err());
+    }
+
+    #[test]
+    fn accepts_addresses_with_valid_checksums() {
+        for (chain, addr) in [
+            ("BTC", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"),
+            ("BTC", "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4"),
+            ("BTC", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"),
+            ("BTC", "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3"),
+            ("BTC", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"),
+            ("BTC", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"),
+            ("BTC", "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy"),
+            ("LTC", "ltc1qd5wm03t5kcdupjuyq5jffpuacnaqahvfsdu8smf8z0u0pqdqpatqsdrn8h"),
+            ("LTC", "LM2WMpR1Rp6j3Sa59cMXMs1SPzj9eXpGc1"),
+            ("LTC", "MGv9cSYnaRSTZNzYaN7bhbgmozoGkKBvCn"),
+            ("BCH", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"),
+            ("DOGE", "DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L"),
+            ("ZEC", "t1K79TgQbqu74d6rBmsMu2oFEXEwAmdYiT7"),
+            ("TRON", "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"),
+            ("THOR", "thor166n4w5039meulfa3p6ydg60ve6ueac7tlt0jws"),
+            ("MAYA", "maya166n4w5039meulfa3p6ydg60ve6ueac7tlu37cq"),
+            ("KUJI", "kujira166n4w5039meulfa3p6ydg60ve6ueac7tgy53k9"),
+        ] {
+            assert_eq!(validate_external_address(chain, addr), Ok(()), "{chain} {addr}");
+        }
+    }
+
+    #[test]
+    fn rejects_a_mistyped_character_as_a_typo() {
+        for (chain, addr) in [
+            ("BTC", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdx"),
+            ("BTC", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj2"),
+            ("BTC", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kemeawh"),
+            ("BTC", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqh2y7hd"),
+            ("BTC", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb"),
+            ("BTC", "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLz"),
+            ("LTC", "ltc1qd5wm03t5kcdupjuyq5jffpuacnaqahvfsdu8smf8z0u0pqdqpatqsdrn8g"),
+            ("LTC", "LM2WMpR1Rp6j3Sa59cMXMs1SPzj9eXpGc2"),
+            ("DOGE", "DH5yaieqoZN36fDVciNyRueRGvGLR3mr7M"),
+            ("ZEC", "t1K79TgQbqu74d6rBmsMu2oFEXEwAmdYiT8"),
+            ("TRON", "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6u"),
+            ("THOR", "thor166n4w5039meulfa3p6ydg60ve6ueac7tlt0jwq"),
+            ("MAYA", "maya1x9jj85ugrpf8j0nhq9p7c4qjn9a2ufnhmlvt5e"),
+        ] {
+            assert_eq!(
+                validate_external_address(chain, addr),
+                Err(format!(
+                    "That {} address has a typo. Check it and try again.",
+                    chain_display_name(chain)
+                )),
+                "{chain} {addr}"
+            );
+        }
+    }
+
+    #[test]
+    fn checksummed_example_addresses_validate() {
+        for chain in ["BTC", "LTC", "DOGE", "ZEC", "TRON", "THOR", "MAYA"] {
+            let addr = example_address(chain).expect("example");
+            assert_eq!(validate_external_address(chain, addr), Ok(()), "{chain} {addr}");
+        }
     }
 }
