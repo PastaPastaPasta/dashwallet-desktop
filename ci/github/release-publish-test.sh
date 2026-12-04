@@ -43,7 +43,8 @@ moved=$(git rev-parse HEAD)
 # A stateful fake gh. State in $FS: ids (id<TAB>name), data/<id>, ref (the continuous tag), mut (writes so far).
 # Faults: FAKE_FAIL_AT=k with FAKE_FAIL_MODE once (only write k fails), outage (write k and every later one
 # fails), lateerr (write k takes effect but reports an error), kill (the calling script is SIGKILLed instead
-# of doing write k) or killafter (after doing it).
+# of doing write k) or killafter (after doing it); FAKE_FAIL_MODE=multi with FAKE_FAIL_AT="k1 k2 ..." fails each.
+# FAKE_FAIL_DELETE=<name>: the first delete of the asset with that name fails.
 # FAKE_API_ERROR=releases|assets|ref makes that read fail with a 503. FAKE_NO_DIGEST=1 leaves the digest out.
 bin=$work/bin
 mkdir "$bin"
@@ -60,6 +61,7 @@ mutate() { # count a write; maybe fail or kill
   [[ -n "${FAKE_FAIL_AT:-}" ]] || return 0
   case "${FAKE_FAIL_MODE:-once}" in
     once) [[ $n -ne $FAKE_FAIL_AT ]] || { echo "gh: boom (HTTP 500)" >&2; exit 1; } ;;
+    multi) [[ " $FAKE_FAIL_AT " != *" $n "* ]] || { echo "gh: boom (HTTP 500)" >&2; exit 1; } ;;
     outage) [[ $n -lt $FAKE_FAIL_AT ]] || { echo "gh: boom (HTTP 500)" >&2; exit 1; } ;;
     lateerr) [[ $n -ne $FAKE_FAIL_AT ]] || LATE=1 ;;
     kill) [[ $n -ne $FAKE_FAIL_AT ]] || { kill -9 "$PPID"; exit 1; } ;;
@@ -145,8 +147,11 @@ PY
         awk -F'\t' -v id="$id" -v n="$name" 'BEGIN{OFS="\t"} $1==id{$2=n} {print}' "$FS/ids" > "$FS/ids.t" && mv "$FS/ids.t" "$FS/ids"
         finish ;;
       "DELETE releases/assets/"*)
-        mutate
         id=${path#releases/assets/}
+        if [[ -n "${FAKE_FAIL_DELETE:-}" && ! -e "$FS/delete-failed" && "$(awk -F'\t' -v id="$id" '$1==id{print $2}' "$FS/ids")" == "$FAKE_FAIL_DELETE" ]]; then
+          touch "$FS/delete-failed"; echo "gh: boom (HTTP 500)" >&2; exit 1
+        fi
+        mutate
         awk -F'\t' -v id="$id" '$1!=id' "$FS/ids" > "$FS/ids.t" && mv "$FS/ids.t" "$FS/ids"; rm -f "$FS/data/$id"
         finish ;;
       "GET git/ref/tags/continuous")
@@ -216,11 +221,13 @@ meta_gen() { if grep -q "commit $c2" "$FS/notes"; then echo new; else echo old; 
 meta_ok() { [[ "$(meta_gen)" == "$1" && "$(cat "$FS/ref")" == "$([[ $1 == new ]] && echo "$c2" || echo "$c1")" ]]; }
 # old | new | missing:<name> | mixed | badsums
 # GEN_OLD_NO_SBOM=1: the old generation is from before the SBOMs, so a missing SBOM counts as old.
+# GEN_NO_FLATPAK=1: leave the Flatpak out (a generation without one; gen_fp below).
 gen_of() {
   local n g="" one want have
   [[ -n "$(body SHA256SUMS)" ]] || { echo "missing:SHA256SUMS"; return; }
   for n in "${CN[@]}"; do
     [[ $n == SHA256SUMS ]] && continue
+    [[ -z "${GEN_NO_FLATPAK:-}" || $n != *.flatpak ]] || continue
     if [[ -z "$(body "$n")" ]]; then
       [[ -n "${GEN_OLD_NO_SBOM:-}" && $n == *sbom* ]] || { echo "missing:$n"; return; }
       one=old
@@ -396,6 +403,159 @@ check "a draft with the tag: fails, writes nothing" '[[ $status -ne 0 && $(write
 seed_old; echo x > "$work/x"; FS=$FS bash -c 'echo 200 > "$FS/next"; printf "200\tdashpay-desktop-continuous-linux-amd64.deb.new\n" >> "$FS/ids"; echo junk > "$FS/data/200"'
 FAKE_RELEASES="$tag" FAKE_API_ERROR=assets publish_only
 check "leftovers and an unreadable asset list: fails before any write" '[[ $status -ne 0 && $(writes) -eq 0 ]]'
+
+# --- a build without the Flatpak (its job failed; release.yml sets DW_FLATPAK_MISSING=1): a keyless candidate and
+# main publish the six other files, say so in the notes and on `continuous` retire the old generation's Flatpak.
+# A stable tag, a signed candidate and any other missing file are refused.
+FP=linux-x86_64.flatpak
+FPC=dashpay-desktop-continuous-$FP
+FP_NOTE="The Linux Flatpak is missing from this build"
+no_flatpak() { # no_flatpak SRC DST [SUFFIX]: SRC's files without the one ending in SUFFIX (the Flatpak), and their SHA256SUMS
+  rm -rf "$2"; cp -R "$1" "$2"; rm -f "$2"/*-"${3:-$FP}" "$2/SHA256SUMS" "$2/SHA256SUMS.asc"
+  (cd "$2" && sha256sum dashpay-desktop-* > SHA256SUMS)
+}
+notes_sum() { sha256sum < "$here/../../docs/release/0.1.0-notes.md" | cut -d' ' -f1; }
+notes_before=$(notes_sum)
+tag_bundles 0.1.0-rc.1; no_flatpak "$work/tagdist" "$work/nofp"; fs_reset
+DIST=$work/nofp DW_FLATPAK_MISSING=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+check "no Flatpak, release candidate: publishes the six files and SHA256SUMS (7 assets) as a prerelease" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 7 && ! -e "$OUT/attest/dashpay-desktop-0.1.0-rc.1-$FP" ]] && log_has "release create v0.1.0-rc.1 " && log_has "--prerelease" && ! log_has "$FP"'
+check "no Flatpak, release candidate: a ::warning:: in the run" 'grep -qF "::warning::v0.1.0-rc.1 publishes without the Linux Flatpak" "$work/prep.out"'
+check "no Flatpak, release candidate: the notes are the notes file plus one line naming the missing Flatpak; the file is unchanged" \
+  'log_has "--notes-file $OUT/release-notes.md" && sed "\$d" "$OUT/release-notes.md" | sed "\$d" | cmp -s - "$here/../../docs/release/0.1.0-notes.md" && tail -n 1 "$OUT/release-notes.md" | grep -qF "$FP_NOTE" && [[ $(notes_sum) == "$notes_before" ]]'
+DIST=$work/nofp DW_FLATPAK_MISSING=1 FAKE_RELEASES=v0.1.0-rc.1 FAKE_ASSET_COUNT=7 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+check "no Flatpak, release candidate, rerun: the complete 7-asset release is left as it is" '[[ $status -eq 0 ]] && ! log_has "release create"'
+fs_reset
+DIST=$work/tagdist FAKE_RELEASES=v0.1.0-rc.1 FAKE_ASSET_COUNT=7 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+check "the Flatpak back on a rerun over the 7-asset release: refused, never added, with a hint to publish the next build" \
+  '[[ $status -ne 0 && $(writes) -eq 0 ]] && ! log_has "release create" && grep -qF "publish the next build instead" "$work/pub.out"'
+fs_reset
+DIST=$work/nofp run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "no Flatpak without DW_FLATPAK_MISSING=1 (the flatpak job did not fail): refused"
+no_flatpak "$work/tagdist" "$work/nodeb" linux-amd64.deb; fs_reset
+DIST=$work/nodeb DW_FLATPAK_MISSING=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "six files with the .deb missing instead of the Flatpak: refused"
+check "the refusal names the missing file" 'grep -qF "without dashpay-desktop-0.1.0-rc.1-linux-amd64.deb" "$work/prep.out"'
+no_flatpak "$work/tagdist" "$work/nosbom" sbom-npm.cdx.json; fs_reset
+DIST=$work/nosbom DW_FLATPAK_MISSING=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "six files with an SBOM missing instead of the Flatpak: refused"
+cp "$work/nofp/SHA256SUMS" "$work/nofp.sums"; (cd "$work/tagdist" && sha256sum dashpay-desktop-*) > "$work/nofp/SHA256SUMS"; fs_reset
+DIST=$work/nofp DW_FLATPAK_MISSING=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "no Flatpak, but a SHA256SUMS that still lists one: refused"
+cp "$work/nofp.sums" "$work/nofp/SHA256SUMS"
+no_flatpak "$work/nofp" "$work/five" linux-amd64.deb; fs_reset
+DIST=$work/five DW_FLATPAK_MISSING=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "five files (the Flatpak and the .deb missing): refused"
+fs_reset
+DIST=$work/nofp DW_FLATPAK_MISSING=1 DW_SIGN_RC=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+refused "no Flatpak, signed release candidate (DW_SIGN_RC=1): refused"
+fs_reset
+DIST=$work/tagdist DW_FLATPAK_MISSING=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
+check "seven files (DW_FLATPAK_MISSING=1 or not): 8 assets with the Flatpak, notes file as it is, no warning" \
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 8 && ! -e "$OUT/release-notes.md" ]] && log_has "release create v0.1.0-rc.1 " && log_has "$FP" && log_has "--notes-file $here/../../docs/release/0.1.0-notes.md" && ! grep -qF "::warning::" "$work/prep.out"'
+tag_bundles 0.1.0; no_flatpak "$work/tagdist" "$work/nofp"; fs_reset
+DIST=$work/nofp DW_FLATPAK_MISSING=1 DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
+refused "no Flatpak, stable tag (even with DW_ALLOW_UNSIGNED_STABLE=1): refused, the Flatpak stays required"
+check "the stable refusal says only a keyless candidate or main publishes without it" 'grep -qF "only a keyless release candidate or main publishes without it" "$work/prep.out"'
+fs_reset
+DIST=$work/nofp DW_FLATPAK_MISSING=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
+refused "no Flatpak, stable tag (fail-closed default): refused"
+
+# main without the Flatpak: the first publish
+no_flatpak "$dist" "$work/maindist6"; fs_reset; unset FAKE_CONT_RELEASE
+DIST=$work/maindist6 DW_FLATPAK_MISSING=1 run push refs/heads/main "$c2" "$ver"
+check "no Flatpak, main: immutable prerelease and continuous with the six files, both notes naming the missing Flatpak" \
+  '[[ $status -eq 0 && $(wc -l < "$OUT/continuous/SHA256SUMS") -eq 6 && ! -e "$OUT/continuous/$FPC" ]] && log_has "release create $tag " && log_has "release create continuous " && ! log_has "$FP" && [[ $(grep -cF "$FP_NOTE" "$LOG") -eq 2 ]]'
+# gen_of, with GEN_FLATPAK_OPTIONAL=1: a generation may lack the Flatpak if its SHA256SUMS does not list it
+gen_fp() {
+  if [[ -z "$(body "$FPC")" ]] && ! body SHA256SUMS | grep -qF " $FPC"; then echo "$(GEN_NO_FLATPAK=1 gen_of)-nofp"; else gen_of; fi
+}
+# the old generation has the Flatpak, the new one none (seed_old), and the reverse (SEED_NO_FLATPAK)
+seed_nofp() {
+  seed_old
+  local id; id=$(awk -F'\t' -v n="$FPC" '$2==n{print $1}' "$FS/ids")
+  awk -F'\t' -v id="$id" '$1!=id' "$FS/ids" > "$FS/ids.t" && mv "$FS/ids.t" "$FS/ids"; rm -f "$FS/data/$id"
+  local sid; sid=$(awk -F'\t' '$2=="SHA256SUMS"{print $1}' "$FS/ids")
+  awk -v n="$FPC" '$2!=n' "$FS/data/$sid" > "$FS/data/$sid.t" && mv "$FS/data/$sid.t" "$FS/data/$sid"
+}
+seed_old
+DIST=$work/maindist6 DW_FLATPAK_MISSING=1 run push refs/heads/main "$c2" "$ver"
+check "no Flatpak, main over a generation with one: ends as the new six-file generation, the old Flatpak retired, nothing left over" \
+  '[[ $status -eq 0 && $(gen_fp) == new-nofp && $(leftovers) -eq 0 && -z "$(body "$FPC")" ]] && meta_ok new && grep -qF "$FP_NOTE" "$FS/notes"'
+check "no Flatpak, main: the old Flatpak is retired after the binaries and before SHA256SUMS" \
+  '[[ $(line_of "name=$FPC.old") -gt $(line_of "name=dashpay-desktop-continuous-linux-amd64.deb.old") && $(line_of "name=$FPC.old") -lt $(line_of "name=SHA256SUMS.old") ]]'
+seed_nofp
+DIST=$work/maindist6 DW_FLATPAK_MISSING=1 run push refs/heads/main "$c2" "$ver"
+check "no Flatpak, main over a generation without one: ends as the new six-file generation" \
+  '[[ $status -eq 0 && $(gen_fp) == new-nofp && $(leftovers) -eq 0 ]] && meta_ok new'
+seed_nofp
+run push refs/heads/main "$c2" "$ver"
+check "seven files, main over a generation without the Flatpak: adds it, ends as the complete new generation" \
+  '[[ $status -eq 0 && $(gen_of) == new && $(leftovers) -eq 0 && -n "$(body "$FPC")" ]] && meta_ok new'
+seed_old
+DIST=$work/maindist6 DW_FLATPAK_MISSING=1 FAKE_RELEASES="$tag" FAKE_ASSET_COUNT=7 DRY_RUN=1 run push refs/heads/main "$c2" "$ver"
+check "no Flatpak, main, dry run: names the Flatpak's retirement and writes nothing" '[[ $status -eq 0 && $(writes) -eq 0 ]] && grep -qF "rename $FPC to $FPC.old" "$work/pub.out"'
+# faults at every write of both kinds of change: the end state (after the next run, for an outage or a kill) is one
+# whole generation, with or without the Flatpak as its SHA256SUMS says, with no stray Flatpak
+if [[ "${DW_TEST_FAST:-}" != 1 ]]; then
+fp_matrix() { # fp_matrix LABEL SEED DIST OLD NEW [env...]: the fault matrix of one update from generation OLD to NEW
+  local label=$1 seed=$2 d=$3 og=$4 ng=$5 total_fp mode k s1 g1 g2 bad e; shift 5
+  export DIST=$d FAKE_RELEASES="$tag"; for e in "$@"; do export "${e?}"; done
+  $seed
+  run push refs/heads/main "$c2" "$ver"
+  total_fp=$(writes)
+  for mode in once lateerr outage kill killafter; do
+    bad=0
+    for ((k = 1; k <= total_fp; k++)); do
+      $seed
+      FAKE_FAIL_AT=$k FAKE_FAIL_MODE=$mode publish_only; s1=$status
+      g1=$(gen_fp)
+      if [[ $mode == once || $mode == lateerr ]]; then
+        if [[ $s1 -eq 0 ]]; then [[ $g1 == "$ng" ]] && meta_ok new || { echo "  $label $mode@$k: exit 0 but $g1"; bad=1; }
+        else [[ $g1 == "$og" && $(leftovers) -eq 0 ]] && meta_ok old || { echo "  $label $mode@$k: exit $s1, state $g1, leftovers $(leftovers)"; bad=1; }; fi
+      else
+        FAKE_UPLOAD_FAIL=1 publish_only
+        g2=$(gen_fp)
+        [[ $status -ne 0 && ( $g2 == "$og" || $g2 == "$ng" ) && $(leftovers) -eq 0 ]] && meta_ok "${g2%-nofp}" ||
+          { echo "  $label $mode@$k: recovery alone: exit $status, state $g2, leftovers $(leftovers)"; bad=1; }
+        publish_only
+        [[ $status -eq 0 && $(gen_fp) == "$ng" && $(leftovers) -eq 0 ]] && meta_ok new ||
+          { echo "  $label $mode@$k: next run exit $status, state $(gen_fp), leftovers $(leftovers)"; bad=1; }
+      fi
+    done
+    check "$label: faults ($mode) at each of the $total_fp writes end in one whole generation, no stray Flatpak" '[[ $bad -eq 0 ]]'
+  done
+  export DIST=$dist; unset FAKE_RELEASES; for e in "$@"; do unset "${e%%=*}"; done
+}
+fp_matrix "no Flatpak over one" seed_old "$work/maindist6" old new-nofp DW_FLATPAK_MISSING=1 FAKE_ASSET_COUNT=7
+fp_matrix "the Flatpak back over none" seed_nofp "$dist" old-nofp new
+# A fault in the rollback or the recovery itself: a failure at write k whose rollback then fails at k+1, and a kill
+# at k whose recovery then fails to delete the Flatpak once. The run after must still repair it.
+fp_double() { # fp_double LABEL SEED DIST OLD NEW [env...]
+  local label=$1 seed=$2 d=$3 og=$4 ng=$5 total_fp k g bad=0 e how; shift 5
+  export DIST=$d FAKE_RELEASES="$tag"; for e in "$@"; do export "${e?}"; done
+  $seed; run push refs/heads/main "$c2" "$ver"; total_fp=$(writes)
+  for ((k = 1; k <= total_fp; k++)); do
+    for how in multi kill; do
+      $seed
+      if [[ $how == multi ]]; then FAKE_FAIL_AT="$k $((k + 1))" FAKE_FAIL_MODE=multi publish_only
+      else FAKE_FAIL_AT=$k FAKE_FAIL_MODE=killafter publish_only; FAKE_FAIL_DELETE=$FPC FAKE_UPLOAD_FAIL=1 publish_only; fi
+      FAKE_UPLOAD_FAIL=1 publish_only
+      g=$(gen_fp)
+      [[ ( $g == "$og" || $g == "$ng" ) && $(leftovers) -eq 0 ]] && meta_ok "${g%-nofp}" ||
+        { echo "  $label $how@$k: the repair alone: exit $status, state $g, leftovers $(leftovers)"; bad=1; }
+      publish_only
+      [[ $status -eq 0 && $(gen_fp) == "$ng" && $(leftovers) -eq 0 ]] && meta_ok new ||
+        { echo "  $label $how@$k: next run exit $status, state $(gen_fp), leftovers $(leftovers)"; bad=1; }
+    done
+  done
+  check "$label: a fault in the rollback (at k, k+1) or in the recovery (a lost Flatpak delete) is repaired by the next run, at each of the $total_fp writes" '[[ $bad -eq 0 ]]'
+  export DIST=$dist; unset FAKE_RELEASES; for e in "$@"; do unset "${e%%=*}"; done
+}
+fp_double "no Flatpak over one" seed_old "$work/maindist6" old new-nofp DW_FLATPAK_MISSING=1 FAKE_ASSET_COUNT=7
+fp_double "the Flatpak back over none" seed_nofp "$dist" old-nofp new
+fi
+export DIST=$dist
 
 # --- the update feed (PK-03): release-feed.sh writes it, and only a stable release tag publishes it
 feed_of() { # stage the updater files of version $1 (any of the four names after it), run `feed`; sets $fs
@@ -2741,8 +2901,24 @@ assert mj and "name: ${{ needs.decide.outputs.sign_macos == 'true' && 'macos-uns
 assert re.search(r"- name: Remove the keychain and the API key\n\s+if: always\(\)\n\s+run: ci/release/ci-signing-keys.sh cleanup\n", job), "macos-sign must always clean up its keys"
 ck = re.search(r"(?m)^  checksums:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)
 assert ck and "    needs: [decide, macos, macos-sign, windows, linux, flatpak, sbom]\n" in ck.group(1), "checksums must need macos-sign"
-assert ("    if: ${{ !cancelled() && !failure() && needs.macos.result == 'success' && "
-        "(needs.decide.outputs.sign_macos != 'true' || needs.macos-sign.result == 'success') }}\n") in ck.group(1), "checksums must stop when macos-sign fails"
+ck_if = re.search(r"(?m)^    if: \$\{\{ (.*) \}\}$", ck.group(1))
+assert ck_if, "checksums has no if:"
+ck_if = ck_if.group(1)
+assert "failure()" not in ck_if.replace("!= 'failure'", "").replace("== 'failure'", ""), \
+    "checksums names each job's result instead of failure(), which the flatpak job's failure trips"
+for want in ("!cancelled()", "needs.decide.result == 'success'", "needs.macos.result == 'success'",
+             "needs.windows.result == 'success'", "needs.linux.result == 'success'", "needs.sbom.result == 'success'",
+             "needs.macos-sign.result != 'failure'",
+             "(needs.decide.outputs.sign_macos != 'true' || needs.macos-sign.result == 'success')",
+             "(needs.flatpak.result == 'success' || ((needs.flatpak.result == 'failure' || needs.flatpak.result == 'cancelled') && "
+             "github.event_name == 'push' && needs.decide.outputs.publish == 'true' && needs.decide.outputs.stable_tag != 'true' && "
+             "needs.decide.outputs.detached != 'true'))"):
+    assert want in ck_if, f"checksums if: lacks {want}"
+assert "flatpak_missing: ${{ steps.sums.outputs.flatpak_missing }}" in ck.group(1), "checksums must output flatpak_missing"
+assert 'if [[ "$FLATPAK_RESULT" == success ]]; then' in ck.group(1) and "rm -f ./*.flatpak" in ck.group(1) and "::warning::" in ck.group(1), \
+    "checksums must count 7 files after a Flatpak, 6 without (dropping a failed job's bundle) and warn"
+assert m.group(1).count("DW_FLATPAK_MISSING: ${{ needs.checksums.outputs.flatpak_missing == 'true' && '1' || '' }}\n") == 2, \
+    "prepare and publish must both get DW_FLATPAK_MISSING"
 # The candidate update feed: decide reads DW_RC_UPDATER and outputs rc_feed; every build embeds the candidate feed on
 # it; macos-sign packs the notarized app; dashpay-desktop-rc-feed alone holds the candidate key, in release-signing,
 # builds nothing, and gates publish, which hands its feed to release-publish.sh.
@@ -2775,7 +2951,9 @@ assert m.group(1).count("FEED: ${{ runner.temp }}/feed\n") == 2, "prepare and pu
 assert "group: release-publish-${{ needs.decide.outputs.rc_feed == 'true' && 'dashpay-desktop-rc-feed' || " in m.group(1), \
     "candidates with a feed must publish one at a time"
 # A skipped ancestor (macos-sign) skips a job whose `if` has no status function: publish states its own.
-assert ("    if: ${{ !cancelled() && !failure() && needs.checksums.result == 'success' && needs.script-tests.result == 'success' && "
+# It names each job instead of failure(), which the flatpak job (an ancestor through checksums) would trip.
+assert ("    if: ${{ !cancelled() && needs.decide.result == 'success' && needs.checksums.result == 'success' && "
+        "needs.script-tests.result == 'success' && needs.dashpay-desktop-rc-feed.result != 'failure' && "
         "github.event_name == 'push'") in m.group(1), "publish must not be skipped when macos-sign is skipped"
 PY
 check "r4688012522: release.yml maps DW_UPDATER_REQUIRED, DW_SIGNING_REQUIRED, DW_ALLOW_UNSIGNED_STABLE and DW_SIGN_RC on prepare and publish, passes DW_SIGN_RC to decide, gates signing inputs on detached and the updater on signed_stable; macos-sign is the only release-signing job and gates checksums" \
