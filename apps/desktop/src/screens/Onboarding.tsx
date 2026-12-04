@@ -65,13 +65,25 @@ export function Onboarding({
 
   // Each step starts on its first field, else its title, so screen readers hear the step.
   const body = useRef<HTMLElement>(null);
+  const focusStep = () => (body.current?.querySelector<HTMLElement>("[data-autofocus]") ?? body.current?.querySelector<HTMLElement>("h1"))?.focus();
+  useEffect(focusStep, [step, ready, model.file?.step]);
+  // A sheet over the flow (About) that closes with focus nowhere gives it back to the step.
   useEffect(() => {
-    const target = body.current?.querySelector<HTMLElement>("[data-autofocus]") ?? body.current?.querySelector<HTMLElement>("h1");
-    target?.focus();
-  }, [step, ready, model.file?.step]);
+    if (!inert && (document.activeElement === null || document.activeElement === document.body)) focusStep();
+  }, [inert]);
 
   return (
-    <div className="onboarding" data-testid="onboarding" inert={inert}>
+    <div
+      className="onboarding"
+      data-testid="onboarding"
+      inert={inert}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || step !== "welcome" || !onCancel) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onCancel();
+      }}
+    >
       <div className="onboarding-panel">
         <header className="onboarding-header">
           <span className="onboarding-header-side">
@@ -163,12 +175,13 @@ function Step({
               setRestoreText(text);
               void model.updateRestoreText(text);
             }}
+            coreConfirm={{ checked: model.coreConfirmed, onChange: (on) => model.setCoreConfirmed(on) }}
           />
           <DashButton
             variant="filledBlue"
             size="large"
             fill
-            disabled={!model.entry.valid}
+            disabled={!model.canContinueRestore}
             data-testid="restore-continue"
             onClick={() => model.continueRestore()}
           >
@@ -231,7 +244,7 @@ function Done({ model, network, onDone }: { model: OnboardingModel; network: Net
         {model.flow === "file" && model.restoredCount > 1
           ? t("onboarding.ready.restoredMany", { count: model.restoredCount })
           : model.flow === "create"
-            ? t("onboarding.ready.created")
+            ? t(model.withBip39Passphrase ? "onboarding.ready.createdWithBip39" : "onboarding.ready.created")
             : t("onboarding.ready.restored")}
       </p>
       {model.restoredSkipped && (
@@ -701,12 +714,15 @@ function RestoreOptions({ model }: { model: OnboardingModel }) {
   const id = useId();
   const scan = model.scanStart;
   const { birthHeight, coreCompat } = model.options;
+  const [dateTouched, setDateTouched] = useState(false);
+  const datePending = scan === "date" && model.scanDate === "" && !dateTouched;
   return (
     <>
       <Title>{t("onboarding.options.title")}</Title>
       <Bip39Field
         testId="restore-bip39"
         autoFocus
+        revealable
         hint={t("onboarding.options.bip39Hint")}
         value={model.bip39Passphrase}
         onChange={(text) => model.setBip39Passphrase(text)}
@@ -740,7 +756,11 @@ function RestoreOptions({ model }: { model: OnboardingModel }) {
             aria-label={t("onboarding.options.dateLabel")}
             data-testid="restore-date"
             value={model.scanDate}
-            onChange={(e) => model.setScanDate(e.target.value)}
+            onChange={(e) => {
+              setDateTouched(true);
+              model.setScanDate(e.target.value);
+            }}
+            onBlur={() => setDateTouched(true)}
           />
         )}
         <label className="check-row">
@@ -759,7 +779,11 @@ function RestoreOptions({ model }: { model: OnboardingModel }) {
             onChange={(e) => model.setScanHeight(e.target.value)}
           />
         )}
-        {model.birthDateError ? (
+        {datePending ? (
+          <p className="form-hint" data-testid="restore-date-hint">
+            {t("onboarding.options.datePick")}
+          </p>
+        ) : model.birthDateError ? (
           <p className="form-problem" role="alert">
             {model.birthDateError}
           </p>

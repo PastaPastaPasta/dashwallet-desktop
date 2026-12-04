@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { contrast } from "./contrast";
 import { authorize, fixtureUrl, fontsReady, moveFromPlatform, openTransfer, platformMoveWhy, selectWallet, THEMES, trackPageErrors, type Theme } from "./helpers";
@@ -251,12 +252,17 @@ test.describe("first-run notice", () => {
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
   });
 
-  test("covers the lock screen: the passphrase field takes no focus", async ({ page }) => {
+  test("focuses the passphrase after the notice is dismissed", async ({ page }) => {
     await open(page, "locked-first-run");
     await expect(page.getByTestId("pre-release-notice")).toBeVisible();
     await expect(page.getByTestId("lock-screen")).toHaveAttribute("inert", "");
     await expect(page.getByTestId("lock-field")).not.toBeFocused();
     await expect(page.getByTestId("pre-release-dismiss")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("lock-field")).toBeFocused();
+    await page.keyboard.type(FIXTURE_PASSPHRASE);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("lock-screen")).toHaveCount(0);
   });
 
   test("is not shown once it was dismissed", async ({ page }) => {
@@ -1119,6 +1125,7 @@ test.describe("Shielded", () => {
     await page.getByTestId("shielded-memo").fill("Lunch");
     await page.getByTestId("shielded-next").click();
     await expect(page.getByTestId("shielded-quote-to")).toHaveText("tdash1zabcdef");
+    await expect(page.getByTestId("shielded-quote-memo")).toHaveText("Lunch");
     await expect(page.getByTestId("shielded-slow")).toContainText("Making the private proof takes up to a minute");
     await shot(page, "light-shielded-send-quote");
     expect(await seriousAxeViolations(page)).toEqual([]);

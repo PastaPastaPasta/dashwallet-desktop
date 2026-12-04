@@ -37,7 +37,7 @@ const DETAIL_COLUMNS: CoinColumn[] = ["amount", "label", "address", "rounds", "d
 const NUMERIC = new Set<CoinColumn>(["amount", "rounds", "confirmations"]);
 
 function status(u: Utxo): string {
-  return notSelectable(u) ?? (u.coinjoinRounds !== null ? tNow("components.coins.mixed", { rounds: u.coinjoinRounds }) : u.isChange ? tNow("components.coins.change") : "");
+  return notSelectable(u) ?? (u.coinjoinRounds !== null ? tNow("components.coins.mixingRounds", { count: u.coinjoinRounds }) : u.isChange ? tNow("components.coins.change") : "");
 }
 
 const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }));

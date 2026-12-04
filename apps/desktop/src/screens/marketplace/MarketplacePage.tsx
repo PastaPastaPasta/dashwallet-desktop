@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { MarketplaceName } from "../../api/generated/MarketplaceName";
 import { creditsToDuffs } from "../../api/pending";
-import { errorMessage } from "../../api/backend";
 import { keys, mainIdentityOf, useBackend } from "../../api/queries";
 import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
@@ -146,7 +145,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
     body = (
       <EmptyState
         title={t("marketplace.error")}
-        message={errorMessage(read.error)}
+        message={t("marketplace.errors.platform")}
         testId="marketplace-error"
         action={
           <DashButton variant="plainBlue" size="small" onClick={() => read.refetch()}>
@@ -195,7 +194,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
           <EmptyState
             plain
             title={t("marketplace.error")}
-            message={errorMessage(read.error)}
+            message={t("marketplace.errors.platform")}
             testId="marketplace-error"
             action={
               <DashButton variant="plainBlue" size="small" onClick={() => (nextFailed ? read.fetchNextPage() : read.refetch())}>

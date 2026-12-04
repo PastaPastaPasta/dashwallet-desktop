@@ -12,6 +12,7 @@ const fail = (message: string): AppError => ({ code: "invalid_argument", message
 const DASH_PRICE_USD = 32.5;
 const NEAR_DASH_DEPOSIT = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
 const MAYA_DASH_VAULT = "Xj1x4W7mX7a9f3vG2h5k8n2p4q6r8s1t2u";
+const NEAR_BUY_MINIMUMS: Record<string, number> = { "BTC.BTC": 0.000083 };
 const evmChoiceId = (chain: string, symbol: string) =>
   EVM_CHOICES.find((c) => c.chain === chain && c.symbol === symbol)!.assetId;
 
@@ -270,7 +271,11 @@ export function dexHandlers(send: Handlers): Handlers {
 
       if (request.direction === "buy") {
         if (!asset.supportsBuy) throw fail("Buying Dash with this asset is not supported (Maya-only asset).");
-        if (!request.dry) {
+        const minimum = NEAR_BUY_MINIMUMS[asset.id];
+        if (minimum !== undefined && amt < minimum) {
+          throw fail(`The minimum for this swap is ${fmtAmount(minimum, asset.decimals)} ${asset.symbol}.`);
+        }
+        if (!request.dry || request.address?.trim()) {
           const err = validateDexAddress(asset.chain, request.address ?? "");
           if (err) throw fail(err);
         }
@@ -329,7 +334,7 @@ export function dexHandlers(send: Handlers): Handlers {
       }
 
       // Sell DASH -> external asset
-      if (!request.dry) {
+      if (!request.dry || request.address?.trim()) {
         const err = validateDexAddress(asset.chain, request.address ?? "");
         if (err) throw fail(err);
       }
@@ -364,7 +369,7 @@ export function dexHandlers(send: Handlers): Handlers {
       const state = dexState(world);
       const list = walletOrders(state, walletId);
       reconcileFixtureBuyOrders(list, walletId, world);
-      return [...list];
+      return list.map((o) => ({ ...o }));
     },
 
     dex_refresh_order: ({ walletId, orderId }, { world }) => {
