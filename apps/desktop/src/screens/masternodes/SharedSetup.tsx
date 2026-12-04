@@ -349,13 +349,15 @@ export function SharedSetup({ wallet, network, onClose, onCreated }: { wallet: W
           <div className="mg-step" data-testid={`sh-setup-step-${step}`}>
             <h3 className="mg-step-title">{t(`${P}.headings.${step}`)}</h3>
             {body[step]}
+          </div>
+        </div>
+        <footer className="mg-sheet-footer mg-sheet-footer-sticky">
+          <div className="mg-sheet-footer-credential">
             <div className="form-problem" role="alert" data-testid="sh-setup-problems">
               {showProblems && problems[step].map((p) => <p key={p}>{p}</p>)}
               {error && <p>{error}</p>}
             </div>
           </div>
-        </div>
-        <footer className="mg-sheet-footer mg-sheet-footer-sticky">
           <span className="mg-sheet-footer-note">{t(`${P}.stepOf`, { step: String(index + 1), total: String(STEPS.length) })}</span>
           <span className="mg-actions">
             {step === "invite" ? null : index > 0 ? (

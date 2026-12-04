@@ -99,6 +99,10 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("sh-setup-continue")).toBeInViewport({ ratio: 1 });
     await expect(page.getByTestId("sh-setup-back")).toBeInViewport({ ratio: 1 });
     await expect(page.getByTestId("sh-setup").locator("fieldset, legend")).toHaveCount(0);
+    // Continue with the step's fields empty: its problems show beside the buttons, not under them.
+    await page.getByTestId("sh-setup-continue").click();
+    await expect(page.getByTestId("sh-setup-problems")).not.toBeEmpty();
+    await expect(page.getByTestId("sh-setup-problems")).toBeInViewport({ ratio: 1 });
     expect(errors).toEqual([]);
   });
 

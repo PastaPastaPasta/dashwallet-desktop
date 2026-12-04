@@ -7194,6 +7194,11 @@ button.bell-row-open:focus-visible {
   display: none;
 }
 
+/* A row holding only an empty problem line leaves no gap above the actions. */
+.mg-sheet-footer-credential:has(> .form-problem:only-child:empty) {
+  display: none;
+}
+
 /* Under it, the note shrinks so the actions keep the right end of the same row. */
 .mg-sheet-footer-sticky .mg-sheet-footer-note {
   flex: 1 1 0;
