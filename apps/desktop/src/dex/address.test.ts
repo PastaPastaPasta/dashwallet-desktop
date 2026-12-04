@@ -131,4 +131,36 @@ describe("validateDexAddress", () => {
     expect(validateDexAddress("BTC", "Xj1x4W7mX7a9f3vG2h5k8n2p4q6r8s1t2u")).not.toBeNull();
     expect(validateDexAddress("THOR", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")).not.toBeNull();
   });
+
+  it("accepts Bech32 and Bech32m addresses whose checksum matches", () => {
+    for (const [chain, addr] of [
+      ["BTC", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"],
+      ["BTC", "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4"],
+      ["BTC", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"],
+      ["BTC", "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3"],
+      ["BTC", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"],
+      ["BTC", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"],
+      ["LTC", "ltc1qd5wm03t5kcdupjuyq5jffpuacnaqahvfsdu8smf8z0u0pqdqpatqsdrn8h"],
+      ["LTC", "LM2WMpR1Rp6j3Sa59cMXMs1SPzj9eXpGc1"],
+      ["THOR", "thor166n4w5039meulfa3p6ydg60ve6ueac7tlt0jws"],
+      ["MAYA", "maya166n4w5039meulfa3p6ydg60ve6ueac7tlu37cq"],
+    ]) {
+      expect(validateDexAddress(chain, addr), `${chain} ${addr}`).toBeNull();
+    }
+  });
+
+  it("rejects a Bech32 address with one mistyped character as a typo", () => {
+    for (const [chain, name, addr] of [
+      ["BTC", "Bitcoin", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdx"],
+      ["BTC", "Bitcoin", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5"],
+      ["BTC", "Bitcoin", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj2"],
+      ["BTC", "Bitcoin", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kemeawh"],
+      ["BTC", "Bitcoin", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqh2y7hd"],
+      ["LTC", "Litecoin", "ltc1qd5wm03t5kcdupjuyq5jffpuacnaqahvfsdu8smf8z0u0pqdqpatqsdrn8g"],
+      ["THOR", "THORChain", "thor166n4w5039meulfa3p6ydg60ve6ueac7tlt0jwq"],
+      ["MAYA", "Maya", "maya1x9jj85ugrpf8j0nhq9p7c4qjn9a2ufnhmlvt5e"],
+    ]) {
+      expect(validateDexAddress(chain, addr), `${chain} ${addr}`).toBe(`This ${name} address has a typo. Check it and try again.`);
+    }
+  });
 });

@@ -355,10 +355,12 @@ export const dashpay = {
       message: "You have chosen {username} as your username. Please note that the username can NOT be changed once it is registered.",
       fee: "Upgrade fee",
       credits: "Part of it becomes a Platform balance that pays for contacts and profile changes.",
+      /** `duration` is how long the vote runs, e.g. "2 weeks" or "1 hour 30 minutes". */
       contested:
-        "The network votes on this username for about two weeks. If it is not approved, the payment is not returned; your identity keeps its Platform balance and you can choose another username.",
+        "The network votes on this username for {duration}. If it is not approved, the payment is not returned; your identity keeps its Platform balance and you can choose another username.",
+      /** `duration` as in `contested`. */
       contestedCredits:
-        "The network votes on this username for about two weeks. If it is not approved, the Dash used to join the vote is not returned.",
+        "The network votes on this username for {duration}. If it is not approved, the Dash used to join the vote is not returned.",
       quoting: "Working out the cost…",
       quoteFailed: "Could not work out the cost.",
       shortfall: "You need at least {amount} to create this username.",
@@ -666,6 +668,9 @@ export const dashpay = {
       /** `unit` is the unit's name ("tDASH"). */
       fieldUnit: "Amount ({unit})",
       below: "The smallest top-up is {min}.",
+      /** `available` is what the chosen source holds, with its unit. */
+      over: "Not enough here: {available} available.",
+      overHidden: "Not enough here.",
       invalid: "Enter an amount.",
       first: "Enter an amount first.",
       next: "Continue",
