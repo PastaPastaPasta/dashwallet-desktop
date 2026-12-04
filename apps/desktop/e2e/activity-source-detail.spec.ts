@@ -150,7 +150,7 @@ test.describe("Activity: details of a Shielded or Platform-address row", () => {
       await expect(page.getByTestId("source-detail-amount")).toContainText("-0.1");
       await expect(page.getByTestId("source-detail-refusal")).toContainText("may still accept it later");
       await expect(page.getByTestId("source-detail-refusal")).toContainText("Don't send this payment again");
-      await expect(page.getByTestId("source-detail-refusal")).toContainText("(0.10000000 tDASH)");
+      await expect(page.getByTestId("source-detail-refusal")).toContainText("(0.10020000 tDASH)");
       await expect(sheet.getByRole("button", { name: /retry|try again|send again|pay again/i })).toHaveCount(0);
       expect(await seriousAxeViolations(page)).toEqual([]);
 

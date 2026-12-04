@@ -333,6 +333,35 @@ test("Add Wallet while unlocked for mixing only asks for the passphrase first (D
   await expect(page.getByTestId("onboarding-showPhrase")).toBeVisible();
 });
 
+test("Help ▸ About opens over Welcome and the lock screen; closing it gives the screen back", async ({ page }) => {
+  await open(page, "no-wallet");
+  const welcome = page.getByTestId("onboarding-welcome");
+  await expect(welcome).toBeVisible();
+  await command(page, { kind: "about" });
+  const about = page.getByTestId("about");
+  await expect(about).toBeVisible();
+  await expect(page.getByTestId("about-version")).toHaveText("0.1.0-dev.57.g1a2b3c4");
+  await expect(page.getByTestId("onboarding")).toHaveAttribute("inert", "");
+  await page.keyboard.press("Escape");
+  await expect(about).toHaveCount(0);
+  await expect(welcome).toBeVisible();
+  await expect(page.getByTestId("onboarding")).not.toHaveAttribute("inert");
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest("[data-testid=onboarding]"))).toBe(true);
+
+  await open(page, "locked");
+  await command(page, { kind: "about" });
+  await expect(about).toBeVisible();
+  await expect(page.getByTestId("lock-screen")).toHaveAttribute("inert", "");
+  await page.keyboard.press("Escape");
+  await expect(about).toHaveCount(0);
+  await expect(page.getByTestId("lock-field")).toBeFocused();
+  // Other dialogs asked for while locked are still dropped.
+  await command(page, { kind: "openUri" });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await expect(page.getByTestId("open-uri")).toHaveCount(0);
+  await expect(page.getByTestId("lock-screen")).not.toHaveAttribute("inert");
+});
+
 test("lock screen: attempts left, then the wait (IOS-012)", async ({ page }) => {
   await open(page, "locked");
   const field = page.getByTestId("lock-field");

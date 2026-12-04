@@ -25,29 +25,20 @@ export function UpdatesCard() {
     if (await save({ updateChannel: candidates ? "candidate" : "stable" })) await model.load();
   };
 
-  const track = status && (view.kind !== "unavailable" || view.reason === "noStableFeed") && (
+  const candidatesRow = status?.candidates && (
     <>
-      {status.candidates && (
-        <>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              data-testid="settings-updates-candidates"
-              checked={prefs.updateChannel === "candidate"}
-              disabled={channelLocked(view, model.busy)}
-              aria-describedby={candidatesHint}
-              onChange={(e) => void choose(e.target.checked)}
-            />
-            {t("settings.updates.candidates")}
-          </label>
-          <Hint id={candidatesHint}>{t("settings.updates.candidatesHint")}</Hint>
-        </>
-      )}
-      {view.kind !== "unavailable" && (
-        <p className="field-hint" data-testid={`settings-updates-channel-${status.channel}`}>
-          {channelText(status.channel)}
-        </p>
-      )}
+      <label className="checkbox-row">
+        <input
+          type="checkbox"
+          data-testid="settings-updates-candidates"
+          checked={prefs.updateChannel === "candidate"}
+          disabled={channelLocked(view, model.busy)}
+          aria-describedby={candidatesHint}
+          onChange={(e) => void choose(e.target.checked)}
+        />
+        {t("settings.updates.candidates")}
+      </label>
+      <Hint id={candidatesHint}>{t("settings.updates.candidatesHint")}</Hint>
     </>
   );
 
@@ -56,7 +47,7 @@ export function UpdatesCard() {
     <SettingsCard title={t("settings.updates.title")} testId="settings-updates">
       {view.kind === "unavailable" && view.reason === "noStableFeed" ? (
         <>
-          {track}
+          {candidatesRow}
           <div className="settings-row" data-testid="settings-updates-unavailable-noStableFeed">
             <Hint>{unavailableText(view.reason)}</Hint>
             <DashButton variant="plainBlue" size="small" data-testid="settings-updates-releases" onClick={() => void model.openReleases()}>
@@ -76,6 +67,8 @@ export function UpdatesCard() {
         </div>
       ) : view.kind !== "loading" ? (
         <>
+          {/* First, as without a stable feed: ticking it adds rows below it, never above. */}
+          {candidatesRow}
           <label className="checkbox-row">
             <input
               type="checkbox"
@@ -87,7 +80,11 @@ export function UpdatesCard() {
             {t("settings.updates.auto")}
           </label>
           <Hint id={hint}>{t("settings.updates.autoHint")}</Hint>
-          {track}
+          {status && (
+            <p className="field-hint" data-testid={`settings-updates-channel-${status.channel}`}>
+              {channelText(status.channel)}
+            </p>
+          )}
           {(view.kind === "idle" || view.kind === "checking" || view.kind === "upToDate" || view.kind === "found") && (
             <div className="settings-row">
               <DashButton variant="tintedBlue" size="small" data-testid="settings-updates-check" disabled={model.busy} onClick={() => void model.check()}>
