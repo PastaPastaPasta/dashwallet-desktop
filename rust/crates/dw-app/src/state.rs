@@ -630,6 +630,15 @@ impl AppState {
             apply_theme: Box::new(move |theme| {
                 if let Some(w) = window.get_webview_window("main") {
                     let _ = w.set_theme(theme.map(Into::into));
+                    // Tao turns GTK's dark preference off for "System"
+                    // rather than reading the desktop's colour scheme: a
+                    // dark desktop got a light window under Adwaita.
+                    #[cfg(target_os = "linux")]
+                    if theme.is_none()
+                        && let Ok(system) = w.theme()
+                    {
+                        let _ = w.set_theme(Some(system));
+                    }
                 }
             }),
             set_title: Box::new(move |title| {

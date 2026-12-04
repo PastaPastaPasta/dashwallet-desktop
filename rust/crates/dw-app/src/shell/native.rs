@@ -181,6 +181,7 @@ pub fn show_refusal(dialog: crate::instance::RefusalDialog) {
         if !gtk::is_initialized_main_thread() && gtk::init().is_err() {
             return;
         }
+        crate::shell::appimage::pin_gtk_theme();
         let message = gtk::MessageDialog::new(
             None::<&gtk::Window>,
             gtk::DialogFlags::MODAL,
