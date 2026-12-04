@@ -51,7 +51,20 @@ type Operator = "given" | "self";
 type Voting = "wallet" | "address";
 type Reward = RewardChoice["kind"];
 
-export function SharedSetup({ wallet, network, onClose, onCreated }: { wallet: WalletSummary; network: NetworkInfo; onClose: () => void; onCreated: (id: string) => void }) {
+/** `onClose` (× or Escape) ends the whole flow; `onBack`, when given, is step 1's Cancel, back to where the setup opened from. */
+export function SharedSetup({
+  wallet,
+  network,
+  onClose,
+  onBack,
+  onCreated,
+}: {
+  wallet: WalletSummary;
+  network: NetworkInfo;
+  onClose: () => void;
+  onBack?: () => void;
+  onCreated: (id: string) => void;
+}) {
   const t = useT();
   const b = useBackend();
   const refresh = useMasternodesRefresh();
@@ -365,7 +378,7 @@ export function SharedSetup({ wallet, network, onClose, onCreated }: { wallet: W
                 {t(`${P}.back`)}
               </DashButton>
             ) : (
-              <DashButton variant="tintedGray" size="medium" data-testid="sh-setup-cancel" onClick={onClose}>
+              <DashButton variant="tintedGray" size="medium" data-testid="sh-setup-cancel" onClick={onBack ?? onClose}>
                 {t(`${P}.cancel`)}
               </DashButton>
             )}
