@@ -109,6 +109,7 @@ pub const ITEMS: &[Item] = &[
         Some("CmdOrCtrl+6"),
         nav(Route::CoinJoin),
     ),
+    item("view.swap", "Swap", Some("CmdOrCtrl+7"), nav(Route::Swap)),
     item(
         "view.notifications",
         "Notifications",
@@ -323,6 +324,7 @@ fn bar(mac: bool) -> Vec<(&'static str, Vec<Entry>)> {
         Item("view.contacts"),
         Item("view.activity"),
         Item("view.coinjoin"),
+        Item("view.swap"),
         Separator,
         Item("view.notifications"),
         Item("view.profile"),
@@ -496,6 +498,7 @@ mod tests {
             Route::Contacts,
             Route::Activity,
             Route::CoinJoin,
+            Route::Swap,
             Route::Notifications,
             Route::Profile,
             Route::Settings,
@@ -579,5 +582,22 @@ mod tests {
             Action::Shell(ShellCommand::RecoveryPhrase)
         );
         assert!(find("nope").is_none());
+    }
+
+    #[test]
+    fn view_menu_opens_swap_in_both_layouts() {
+        let swap = find("view.swap").expect("a view.swap row");
+        assert_eq!(swap.action, nav(Route::Swap));
+        assert_eq!(swap.accelerator, Some("CmdOrCtrl+7"));
+        for mac in [true, false] {
+            let (_, view) = bar(mac)
+                .into_iter()
+                .find(|(title, _)| *title == "View")
+                .expect("a View menu");
+            assert!(
+                view.contains(&Entry::Item("view.swap")),
+                "mac={mac}: view.swap is not in the View menu"
+            );
+        }
     }
 }

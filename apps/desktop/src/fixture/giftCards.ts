@@ -172,7 +172,7 @@ const bitrefillStates = new WeakMap<World, BitrefillState>();
 
 function giftCards(world: World) {
   if (world.launch.network.kind !== "mainnet" || !world.settings.ui.giftCardsNetworks.includes("mainnet")) {
-    throw fail("Enable experimental gift cards on mainnet first.");
+    throw fail("Enable experimental PiggyCards gift cards on mainnet first.");
   }
   let state = states.get(world);
   if (!state) {
