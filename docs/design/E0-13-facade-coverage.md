@@ -405,8 +405,8 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `Rates::status` | dw-engine/src/rates/mod.rs | `rates_status` |
 | `TxDraft::abandon` | dw-engine/src/send/mod.rs | `draft_abandon` |
 | `TxDraft::broadcast` | dw-engine/src/send/mod.rs | `draft_broadcast` |
-| `TxDraft::broadcast_invoice` | dw-engine/src/send/mod.rs | `ctx_gift_card_broadcast`, `dex_sell_broadcast`, `gift_card_broadcast` |
-| `TxDraft::broadcast_invoice_before` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_broadcast` |
+| `TxDraft::broadcast_invoice` | dw-engine/src/send/mod.rs | `ctx_gift_card_broadcast`, `gift_card_broadcast` |
+| `TxDraft::broadcast_invoice_before` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_broadcast`, `dex_sell_broadcast` |
 | `TxDraft::create_unsigned` | dw-engine/src/send/psbt.rs | `draft_create_unsigned` |
 | `TxDraft::estimate` | dw-engine/src/send/mod.rs | `draft_estimate` |
 | `TxDraft::keep_out_of_address_book` | dw-engine/src/send/mod.rs | `dex_prepare_sell_draft` |
