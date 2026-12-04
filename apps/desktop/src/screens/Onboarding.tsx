@@ -712,6 +712,8 @@ function RestoreOptions({ model }: { model: OnboardingModel }) {
   const id = useId();
   const scan = model.scanStart;
   const { birthHeight, coreCompat } = model.options;
+  const [dateTouched, setDateTouched] = useState(false);
+  const datePending = scan === "date" && model.scanDate === "" && !dateTouched;
   return (
     <>
       <Title>{t("onboarding.options.title")}</Title>
@@ -751,7 +753,11 @@ function RestoreOptions({ model }: { model: OnboardingModel }) {
             aria-label={t("onboarding.options.dateLabel")}
             data-testid="restore-date"
             value={model.scanDate}
-            onChange={(e) => model.setScanDate(e.target.value)}
+            onChange={(e) => {
+              setDateTouched(true);
+              model.setScanDate(e.target.value);
+            }}
+            onBlur={() => setDateTouched(true)}
           />
         )}
         <label className="check-row">
@@ -770,7 +776,11 @@ function RestoreOptions({ model }: { model: OnboardingModel }) {
             onChange={(e) => model.setScanHeight(e.target.value)}
           />
         )}
-        {model.birthDateError ? (
+        {datePending ? (
+          <p className="form-hint" data-testid="restore-date-hint">
+            {t("onboarding.options.datePick")}
+          </p>
+        ) : model.birthDateError ? (
           <p className="form-problem" role="alert">
             {model.birthDateError}
           </p>

@@ -139,6 +139,8 @@ export const onboarding = {
     finish: "Restore wallet",
     birthDateInFuture: "The wallet creation date cannot be in the future.",
     birthDateMissing: "Enter a valid wallet creation date, or choose The beginning.",
+    /** Before the date field is touched: nothing is wrong yet. */
+    datePick: "Choose the date the wallet was created.",
     firstBlockSlow: "This can take a long time. If this recovery phrase belongs to a watch-only wallet already in DashPay Desktop, sending from that wallet is unavailable until the scan finishes.",
   },
   phrase: {
