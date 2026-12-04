@@ -1,14 +1,16 @@
 // Incoming payments in the shell (DEC-1058 #6): the app-wide "Received X DASH" toast, and the
 // bell's Payments section (popover and page). The rows are payments/received.ts's.
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { WalletSummary } from "../../api/generated/WalletSummary";
 import { useWalletGateClosed } from "../../api/lockGate";
 import { useBackend } from "../../api/queries";
 import { useUi } from "../../app/ui";
 import { showToast } from "../../components/toast";
 import { useDisplay, type Display } from "../../format/display";
 import { detailDate } from "../../format/tx";
+import { walletDisplayName } from "../../format/walletName";
 import { t, useT } from "../../i18n";
 import { exposedNow, markReceivedRead, onReceived, useReceived, type ReceivedPayment } from "../../payments/received";
 
@@ -17,18 +19,30 @@ export function receivedText(duffs: number, shown: Display, discreet: boolean): 
   return discreet ? t("notifications.received.discreet") : t("notifications.received.amount", { amount: `${shown.compact(duffs)} ${shown.name}` });
 }
 
-/** The toast for every payment that arrives, wherever the window is (one per batch, its total). It holds
- * both texts, so Discreet mode masks it while it is up; locking takes it down (App), and none comes while locked. */
-export function ReceivedToaster({ network }: { network: NetworkInfo }) {
+/** A batch's toast (a batch is one wallet's, `recordReceived`): its total, naming the wallet when it
+ * isn't `current`, the one on screen, since a payment between two of your wallets would otherwise read
+ * as money back to the one that sent it. */
+export function receivedToast(batch: readonly ReceivedPayment[], current: string | undefined, names: ReadonlyMap<string, string>, shown: Display): { text: string; discreet: string } {
+  const total = batch.reduce((n, p) => n + p.duffs, 0);
+  const walletId = batch[0]?.walletId;
+  const wallet = walletId === current ? undefined : walletId && names.get(walletId);
+  if (!wallet) return { text: receivedText(total, shown, false), discreet: receivedText(total, shown, true) };
+  return { text: t("notifications.received.amountIn", { amount: `${shown.compact(total)} ${shown.name}`, wallet }), discreet: t("notifications.received.discreetIn", { wallet }) };
+}
+
+/** The toast for every payment that arrives, wherever the window is (one per batch, its total). It holds both texts, so Discreet mode masks it while it is up; locking takes it down (App),
+ * and none comes while locked. */
+export function ReceivedToaster({ network, walletId, wallets }: { network: NetworkInfo; walletId: string | undefined; wallets: readonly WalletSummary[] | undefined }) {
   const shown = useDisplay(network);
   const locked = useWalletGateClosed();
+  const names = useMemo(() => new Map((wallets ?? []).map((w) => [w.walletId, walletDisplayName(w)])), [wallets]);
   useEffect(() => {
     if (locked) return;
     return onReceived((batch) => {
-      const total = batch.reduce((n, p) => n + p.duffs, 0);
-      showToast(receivedText(total, shown, false), undefined, receivedText(total, shown, true));
+      const toast = receivedToast(batch, walletId, names, shown);
+      showToast(toast.text, undefined, toast.discreet);
     });
-  }, [shown, locked]);
+  }, [shown, locked, walletId, names]);
   return null;
 }
 

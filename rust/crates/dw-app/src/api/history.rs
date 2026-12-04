@@ -368,7 +368,7 @@ pub(crate) fn insight_tx_url(network: &DashNetwork, txid: &str) -> Result<String
     let txid = parse_txid(txid)?;
     let base = match network {
         DashNetwork::Mainnet => "https://insight.dash.org/insight/tx/",
-        DashNetwork::Testnet => "https://insight.testnet.networks.dash.org:3002/insight/tx/",
+        DashNetwork::Testnet => "https://insight.testnet.networks.dash.org/insight/tx/",
         DashNetwork::Regtest | DashNetwork::Devnet { .. } => {
             return Err(AppError::invalid_argument("this network has no block explorer"));
         }
@@ -425,7 +425,7 @@ mod tests {
         );
         assert_eq!(
             insight_tx_url(&DashNetwork::Testnet, &txid).unwrap(),
-            format!("https://insight.testnet.networks.dash.org:3002/insight/tx/{txid}")
+            format!("https://insight.testnet.networks.dash.org/insight/tx/{txid}")
         );
         for network in [
             DashNetwork::Regtest,
