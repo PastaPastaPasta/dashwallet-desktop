@@ -170,6 +170,42 @@ test.describe("Layout stability across results and loading states", () => {
     expect(errors).toEqual([]);
   });
 
+  test("Settings ▸ About ▸ Updates on a candidate: ticking Get release candidates keeps it under the pointer", async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.goto(fixtureUrl("funded", "light", "&updates=available&updateCandidate=0.2.0-rc.2"));
+    await page.getByTestId("toolbar").waitFor();
+    await page.getByTestId("sidebar-settings").click();
+    await page.getByTestId("settings-tabs-about").click();
+    const candidates = page.getByTestId("settings-updates-candidates");
+    await expect(candidates).not.toBeChecked();
+    await expect(page.getByTestId("settings-updates-auto")).toHaveCount(0);
+    await page.getByTestId("settings-updates").scrollIntoViewIfNeeded();
+    await fontsReady(page);
+
+    const before = await candidates.boundingBox();
+    const x = before!.x + before!.width / 2;
+    const y = before!.y + before!.height / 2;
+    await page.mouse.click(x, y);
+    await expect(candidates).toBeChecked();
+    await expect(page.getByTestId("settings-updates-auto")).toBeVisible();
+    expect(await candidates.boundingBox()).toEqual(before);
+    const order = await page
+      .getByTestId("settings-updates")
+      .locator("input[type=checkbox]")
+      .evaluateAll((inputs) => inputs.map((i) => i.getAttribute("data-testid")));
+    expect(order).toEqual(["settings-updates-candidates", "settings-updates-auto"]);
+
+    // A second click at the same point turns release candidates off again, not automatic checks on.
+    await page.mouse.click(x, y);
+    await expect(candidates).not.toBeChecked();
+    await expect(page.getByTestId("settings-updates-auto")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.world.settings.ui.checkUpdatesAutomatically)).toBe(false);
+    expect(await page.evaluate(() => window.__dwFixture!.world.updates.requests)).toBe(0);
+
+    expect(errors).toEqual([]);
+  });
+
   for (const theme of THEMES) {
     test(`Receive Dash loading placeholder matches the QR slot size (${theme})`, async ({ page }) => {
       const errors = await open(page, "funded", theme);

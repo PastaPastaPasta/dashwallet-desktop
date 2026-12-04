@@ -65,10 +65,12 @@ export function Onboarding({
 
   // Each step starts on its first field, else its title, so screen readers hear the step.
   const body = useRef<HTMLElement>(null);
+  const focusStep = () => (body.current?.querySelector<HTMLElement>("[data-autofocus]") ?? body.current?.querySelector<HTMLElement>("h1"))?.focus();
+  useEffect(focusStep, [step, ready, model.file?.step]);
+  // A sheet over the flow (About) that closes with focus nowhere gives it back to the step.
   useEffect(() => {
-    const target = body.current?.querySelector<HTMLElement>("[data-autofocus]") ?? body.current?.querySelector<HTMLElement>("h1");
-    target?.focus();
-  }, [step, ready, model.file?.step]);
+    if (!inert && (document.activeElement === null || document.activeElement === document.body)) focusStep();
+  }, [inert]);
 
   return (
     <div

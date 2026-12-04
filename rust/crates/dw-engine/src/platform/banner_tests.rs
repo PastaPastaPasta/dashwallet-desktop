@@ -40,11 +40,10 @@ fn inputs() -> StatusInputs {
     }
 }
 
-fn main_identity(identity: &str, names: &[&str], temporary: Option<&str>) -> Option<MainIdentity> {
+fn main_identity(identity: &str, names: &[&str]) -> Option<MainIdentity> {
     Some(MainIdentity {
         identity: identity.into(),
         names: names.iter().map(|n| (*n).into()).collect(),
-        temporary: temporary.map(Into::into),
         // The library still lists the contest of `row`'s label.
         open_contests: vec!["Alice".into()],
     })
@@ -210,16 +209,10 @@ fn rules_an_identity_on_file_is_ready_unless_its_name_step_is_running() {
             ..inputs()
         })
     };
-    assert_eq!(
-        with(main_identity(ALICE, &["alice"], None), vec![]),
-        ready(ALICE)
-    );
+    assert_eq!(with(main_identity(ALICE, &["alice"]), vec![]), ready(ALICE));
     for phase in ["identity_registered", "name_requested"] {
         assert_eq!(
-            with(
-                main_identity(ALICE, &[], None),
-                vec![row(4, phase, Some(ALICE))]
-            ),
+            with(main_identity(ALICE, &[]), vec![row(4, phase, Some(ALICE))]),
             registering(4),
             "{phase}"
         );
@@ -227,7 +220,7 @@ fn rules_an_identity_on_file_is_ready_unless_its_name_step_is_running() {
     for phase in ["name_registered", "profile_created", "done"] {
         assert_eq!(
             with(
-                main_identity(ALICE, &["alice"], None),
+                main_identity(ALICE, &["alice"]),
                 vec![row(4, phase, Some(ALICE))]
             ),
             ready(ALICE),
@@ -237,21 +230,21 @@ fn rules_an_identity_on_file_is_ready_unless_its_name_step_is_running() {
     // A second identity's registration, or a flow failed for good.
     assert_eq!(
         with(
-            main_identity(ALICE, &["alice"], None),
+            main_identity(ALICE, &["alice"]),
             vec![row(4, "draft", None)]
         ),
         ready(ALICE)
     );
     assert_eq!(
         with(
-            main_identity(ALICE, &[], None),
+            main_identity(ALICE, &[]),
             vec![failed(row(4, "name_requested", Some(ALICE)), false)]
         ),
         ready(ALICE)
     );
     assert_eq!(
         with(
-            main_identity(ALICE, &[], None),
+            main_identity(ALICE, &[]),
             vec![failed(row(4, "name_requested", Some(ALICE)), true)]
         ),
         registering(4)
@@ -261,20 +254,20 @@ fn rules_an_identity_on_file_is_ready_unless_its_name_step_is_running() {
     let mut existing = row(4, "name_requested", Some(ALICE));
     existing.funding = Funding::ExistingIdentity.encode();
     assert_eq!(
-        with(main_identity(ALICE, &["bob"], None), vec![existing]),
+        with(main_identity(ALICE, &["bob"]), vec![existing]),
         ready(ALICE)
     );
     let mut nameless = row(4, "identity_registered", Some(ALICE));
     nameless.name_error = Some("names.taken".into());
     assert_eq!(
-        with(main_identity(ALICE, &[], None), vec![nameless]),
+        with(main_identity(ALICE, &[]), vec![nameless]),
         ready(ALICE)
     );
     // A watch-only wallet with an identity on file still has it.
     assert_eq!(
         derive_status(&StatusInputs {
             read_only: true,
-            main: main_identity(ALICE, &["alice"], None),
+            main: main_identity(ALICE, &["alice"]),
             ..inputs()
         }),
         ready(ALICE)
@@ -362,10 +355,10 @@ fn rules_a_snapshot_read_falls_back_to_identities_on_file() {
     );
 }
 
-/// D6: a contest is pending while the main identity shows no name but its
-/// temporary one, on a live read.
+/// D6: a contest is pending, on a live read, until the main identity shows
+/// its name; other names it owns do not hide it.
 #[test]
-fn rules_a_contest_is_pending_until_the_identity_shows_a_name() {
+fn rules_a_contest_is_pending_until_the_identity_shows_its_name() {
     let with = |main: Option<MainIdentity>, contests: Vec<ContestWatch>, rows| {
         derive_status(&StatusInputs {
             main,
@@ -376,41 +369,82 @@ fn rules_a_contest_is_pending_until_the_identity_shows_a_name() {
     };
     let open = || vec![watch(ALICE, "alice", 1_700, Some("open"))];
     assert_eq!(
-        with(main_identity(ALICE, &[], None), open(), vec![]),
+        with(main_identity(ALICE, &[]), open(), vec![]),
         contest("alice", Some(1_700))
+    );
+    // Its temporary name, or another name it owns (bought, or a name it
+    // held before contending for a second one).
+    for names in [&["alice007"][..], &["bob"], &["alice007", "bob"]] {
+        assert_eq!(
+            with(main_identity(ALICE, names), open(), vec![]),
+            contest("alice", Some(1_700))
+        );
+        assert_eq!(
+            with(
+                main_identity(ALICE, names),
+                vec![],
+                vec![row(6, "contested", Some(ALICE))]
+            ),
+            contest("alice", None)
+        );
+    }
+    // Beside a shown contested name, the other open contest; a won one
+    // does not count.
+    let dave = watch(ALICE, "dave", 1_900, Some("open"));
+    assert_eq!(
+        with(
+            main_identity(ALICE, &["alice"]),
+            vec![open().remove(0), dave.clone()],
+            vec![]
+        ),
+        contest("dave", Some(1_900))
     );
     assert_eq!(
         with(
-            main_identity(ALICE, &["alice007"], Some("alice007")),
-            open(),
+            main_identity(ALICE, &["alice"]),
+            vec![dave],
+            vec![row(6, "contested", Some(ALICE))]
+        ),
+        contest("dave", Some(1_900))
+    );
+    assert_eq!(
+        with(
+            main_identity(ALICE, &["bob"]),
+            vec![watch(ALICE, "alice", 1_700, Some("won:1:2"))],
             vec![]
         ),
-        contest("alice", Some(1_700))
+        ready(ALICE)
     );
     // An end not read yet; a row not looked at yet; an unplaced one.
     for state in [None, Some("unplaced:5")] {
         assert_eq!(
             with(
-                main_identity(ALICE, &[], None),
+                main_identity(ALICE, &[]),
                 vec![watch(ALICE, "alice", 0, state)],
                 vec![]
             ),
             contest("alice", None)
         );
     }
-    // Another name owned, a won contest, another identity's watch, a
-    // snapshot read: Ready.
+    // The contested name shown (any spelling), a won contest, another
+    // identity's watch, a snapshot read: Ready.
+    for names in [&["alice"][..], &["bob", "ALICE"]] {
+        assert_eq!(
+            with(main_identity(ALICE, names), open(), vec![]),
+            ready(ALICE)
+        );
+        assert_eq!(
+            with(
+                main_identity(ALICE, names),
+                vec![],
+                vec![row(6, "contested", Some(ALICE))]
+            ),
+            ready(ALICE)
+        );
+    }
     assert_eq!(
         with(
-            main_identity(ALICE, &["bob"], Some("alice007")),
-            open(),
-            vec![]
-        ),
-        ready(ALICE)
-    );
-    assert_eq!(
-        with(
-            main_identity(ALICE, &[], None),
+            main_identity(ALICE, &[]),
             vec![watch(ALICE, "alice", 1_700, Some("won:1:2"))],
             vec![]
         ),
@@ -418,7 +452,7 @@ fn rules_a_contest_is_pending_until_the_identity_shows_a_name() {
     );
     assert_eq!(
         with(
-            main_identity(ALICE, &[], None),
+            main_identity(ALICE, &[]),
             vec![watch(BOB, "alice", 1_700, None)],
             vec![]
         ),
@@ -426,7 +460,7 @@ fn rules_a_contest_is_pending_until_the_identity_shows_a_name() {
     );
     assert_eq!(
         derive_status(&StatusInputs {
-            main: main_identity(ALICE, &[], None),
+            main: main_identity(ALICE, &[]),
             contests: open(),
             live: false,
             ..inputs()
@@ -441,12 +475,12 @@ fn rules_a_contest_is_pending_until_the_identity_shows_a_name() {
         watch(ALICE, "alice", 3_000, Some("open")),
     ];
     assert_eq!(
-        with(main_identity(ALICE, &[], None), watches.clone(), vec![]),
+        with(main_identity(ALICE, &[]), watches.clone(), vec![]),
         contest("dave", Some(2_000))
     );
     assert_eq!(
         with(
-            main_identity(ALICE, &[], None),
+            main_identity(ALICE, &[]),
             watches,
             vec![row(6, "contested", Some(ALICE))]
         ),
@@ -455,7 +489,7 @@ fn rules_a_contest_is_pending_until_the_identity_shows_a_name() {
     // A contested registration before its watch row exists.
     assert_eq!(
         with(
-            main_identity(ALICE, &[], None),
+            main_identity(ALICE, &[]),
             vec![],
             vec![row(6, "contested", Some(ALICE))]
         ),
@@ -463,7 +497,7 @@ fn rules_a_contest_is_pending_until_the_identity_shows_a_name() {
     );
     // D20: its contest ended (the library no longer lists it) while its
     // profile step is parked: no longer pending.
-    let mut ended = main_identity(ALICE, &[], None);
+    let mut ended = main_identity(ALICE, &[]);
     ended.as_mut().unwrap().open_contests.clear();
     assert_eq!(
         with(ended, vec![], vec![row(6, "contested", Some(ALICE))]),
@@ -529,7 +563,7 @@ fn add_identity(engine: &Engine, s: &NetworkSession, id: WalletId, raw: [u8; 32]
 
 /// D1, D3, D5, D6 against what the session has on file: a new wallet, a
 /// restored one, the proven-absence marker, a registration row, an
-/// identity, a contest watch, the temporary name and a watch-only wallet.
+/// identity, a contest watch beside an owned name and a watch-only wallet.
 #[test]
 fn a_session_reads_the_status_from_what_is_on_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -601,15 +635,8 @@ fn a_session_reads_the_status_from_what_is_on_file() {
     add_identity(&engine, &s, restored, raw, &["alice007"]);
     assert_eq!(status(&s, restored), ready(&alice));
 
-    // Its contest watched, the temporary name its only one.
+    // Its contest watched, beside the name it owns.
     db.watch_contest(&wallet, &alice, "alice", 1_900_000_000)
-        .unwrap();
-    assert_eq!(
-        status(&s, restored),
-        ready(&alice),
-        "alice007 is not temporary yet"
-    );
-    db.set_dp_pref(&wallet, &alice, "temporary_name", Some("alice007"))
         .unwrap();
     assert!(
         matches!(
@@ -622,6 +649,11 @@ fn a_session_reads_the_status_from_what_is_on_file() {
             } if identity == &alice && label == "alice"
         ),
         "expected ContestPending for alice"
+    );
+    // The wallet list keeps the name it shows meanwhile.
+    assert_eq!(
+        s.verified_dpns_username(&restored).as_deref(),
+        Some("alice007")
     );
 
     // A watch-only wallet.

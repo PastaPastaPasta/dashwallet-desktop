@@ -354,7 +354,7 @@ describe("Shielded moves", () => {
       f.step = "done";
       f.result = { kind: "shield", outcome: { txid: TXID, state: { kind: "applied", balance: "29900000000" } } };
     });
-    soleResult(html, "shielded-done", "Added to Shielded Your Shielded balance is now 0.29900000 tDASH.");
+    soleResult(html, "shielded-done", "Added to Shielded Your Shielded balance on Home updates after sync.");
   });
 });
 
