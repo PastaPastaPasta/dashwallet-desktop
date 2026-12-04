@@ -90,6 +90,7 @@ export function PiggyAccountPanel({
         </div>
       ) : status.kind === "codeSent" ? (
         <form
+          key="code"
           className="gift-inline-auth-form"
           onSubmit={(e) => {
             e.preventDefault();
@@ -128,6 +129,7 @@ export function PiggyAccountPanel({
         </>
       ) : (
         <form
+          key="signup"
           onSubmit={(e) => {
             e.preventDefault();
             const fields = new FormData(e.currentTarget);
@@ -292,6 +294,7 @@ export function CtxAccountPanel({
         </>
       ) : loginEmail ? (
         <form
+          key="code"
           onSubmit={(e) => {
             e.preventDefault();
             const code = new FormData(e.currentTarget).get("code");
@@ -314,6 +317,7 @@ export function CtxAccountPanel({
         </form>
       ) : (
         <form
+          key="email"
           onSubmit={async (e) => {
             e.preventDefault();
             const email = new FormData(e.currentTarget).get("email")?.toString().trim() ?? "";
