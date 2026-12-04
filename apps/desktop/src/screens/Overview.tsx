@@ -31,6 +31,7 @@ import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, shieldedRow } from "../history/sourceRows";
 import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
+import { firstShownRows } from "../format/tx";
 import { CoinJoinCard } from "./coinjoin/CoinJoinCard";
 import { useCoinJoinStatus } from "../coinjoin/queries";
 import { DashPayCard, defaultCardAction, moveToDashWallet } from "./dashpay/DashPayCard";
@@ -53,8 +54,12 @@ import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
 import { SAVED_LINKS_KEY } from "./SavedLinks";
 
-/** dash-qt's overview shows this many recent transactions. */
+/** dash-qt's overview shows this many recent transactions; adjacent mixing rows fold into one. */
 const RECENT_COUNT = 5;
+/** Read enough history that a long mixing run still leaves Home its other recent rows; a run
+ * longer than this reads further pages, up to `RECENT_PAGES`. */
+const RECENT_READ = 100;
+const RECENT_PAGES = 5;
 const RECENT_FILTER: HistoryFilter = { categories: [], text: null, sort: "newestFirst" };
 const POOL_INFO = {
   core: { get title() { return t("home.poolInfo.core.title"); }, get text() { return t("home.poolInfo.core.text"); } },
@@ -416,7 +421,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const sync = useSyncStatus();
   const { arrival, recheck } = useWalletCatchUp(walletId);
   const hero = useHeroSync(walletId);
-  const recent = useHistory(walletId, RECENT_FILTER, RECENT_COUNT);
+  const recent = useHistory(walletId, RECENT_FILTER, RECENT_READ);
   const platform = usePlatformActivity(walletId);
   const shielded = useShieldedHistory(walletId);
   const shieldedStatus = useShieldedStatus(walletId);
@@ -431,8 +436,16 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
     return [...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...(shielded.data ?? []).map((a) => shieldedRow(a, held))];
   }, [platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError]);
   const discreet = useUi((s) => s.discreet);
-  const coreRows = recent.data?.pages[0]?.rows ?? [];
-  const rows = useMemo(() => mergeActivity(coreRows, false, extra).slice(0, RECENT_COUNT), [coreRows, extra]);
+  const pages = recent.data?.pages;
+  const coreRows = useMemo(() => pages?.flatMap((p) => p.rows) ?? [], [pages]);
+  const more = !!recent.hasNextPage;
+  const merged = useMemo(() => mergeActivity(coreRows, more, extra), [coreRows, more, extra]);
+  const rows = useMemo(() => firstShownRows(merged, RECENT_COUNT), [merged]);
+  const { isFetchingNextPage, isFetchNextPageError, fetchNextPage } = recent;
+  const short = more && rows.length === merged.length && (pages?.length ?? 0) < RECENT_PAGES;
+  useEffect(() => {
+    if (short && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage();
+  }, [short, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   const decorate = (row: TxRow) => decorateActivityRow(row, pendingShields, dexOrders);
   const ctx = useRowContext(network);
   const historyList = listDisplay({
