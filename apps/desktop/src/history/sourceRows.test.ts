@@ -205,6 +205,27 @@ describe("pending transfer labels", () => {
     const pendingAdd = renderShielded({ ...shield("s5", { kind: "shieldFromCore", direction: "selfTransfer", status: "pending" }), pendingDispatch: "queued" });
     expect(pendingAdd).not.toContain('data-testid="source-detail-pending-note"');
   });
+
+  it("draws no facts card for a Shielded receipt with no memo, sender, fee or block (#1723)", () => {
+    const network: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
+    const render = (record: ShieldedActivity) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+      client.setQueryData(keys.shieldedHistory("w1"), [record]);
+      return renderToStaticMarkup(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(BackendContext.Provider, { value: { locale: "en-US" } as Backend }, createElement(SourceDetailSheet, { walletId: "w1", txid: shieldedRow(record).txid, network })),
+        ),
+      );
+    };
+    const bare = render(shield("r1", { memo: null, blockHeight: null }));
+    expect(bare).toContain('data-testid="source-detail-title"');
+    expect(bare).not.toContain('data-testid="source-detail-facts"');
+    const withBlock = render(shield("r2", { memo: null, blockHeight: 12 }));
+    expect(withBlock).toContain('data-testid="source-detail-facts"');
+    expect(withBlock).toContain('data-testid="source-detail-block"');
+  });
 });
 
 describe("platform activity rows", () => {
@@ -333,6 +354,12 @@ describe("shielded activity rows", () => {
     const sent = shieldedRow(shield("b", { kind: "sent", direction: "out", credits: "10000000000", counterparty: "tdash1zxyz" }));
     expect(sent).toMatchObject({ txType: "sendToAddress", amount: -10_000_000, address: "tdash1zxyz" });
     expect(sourceRowTitle(sent)).toBe("Sent from Shielded");
+    const sentWithFee = shieldedRow(shield("b2", { kind: "sent", direction: "out", credits: "50000000000", feeCredits: "114140000", counterparty: "tdash1zxyz" }));
+    expect(sentWithFee.amount).toBe(-50_114_140);
+    const refused = shieldedRow(shield("b3", { kind: "sent", direction: "out", status: "failed", refusal: "released", credits: "50000000000", feeCredits: "114140000" }));
+    expect(refused.amount).toBe(-50_000_000);
+    const addWithFee = shieldedRow(shield("c2", { kind: "shieldFromCore", direction: "selfTransfer", credits: "85000000000", feeCredits: "10000000" }));
+    expect(addWithFee.amount).toBe(85_000_000);
     const add = shieldedRow(shield("c", { kind: "shieldFromCore", direction: "selfTransfer" }));
     expect(add).toMatchObject({ txType: "platformTransfer", category: "platform" });
     expect(sourceRowTitle(add)).toBe("Added to Shielded");

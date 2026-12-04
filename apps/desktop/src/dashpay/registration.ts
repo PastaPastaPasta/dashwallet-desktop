@@ -61,8 +61,10 @@ const username = (label: string) => ({ username: `@${label}` });
 export const REG_COPY = {
   header: (n: 1 | 2, title: string) => t("dashpay.registration.header", { n, title }),
   name: reg("name", ["step", "addStep", "title", "addTitle", "field", "contested", "votingLink", "instantTitle", "instantOnly", "syncWait", "next", "cancel"]),
-  confirm: withTable(reg("confirm", ["step", "title", "addTitle", "fee", "credits", "contested", "contestedCredits", "quoting", "quoteFailed", "accept", "syncWait", "pay", "register", "back"]), {
+  confirm: withTable(reg("confirm", ["step", "title", "addTitle", "fee", "credits", "quoting", "quoteFailed", "accept", "syncWait", "pay", "register", "back"]), {
     message: (label: string) => t("dashpay.registration.confirm.message", username(label)),
+    contested: (duration: string) => t("dashpay.registration.confirm.contested", { duration }),
+    contestedCredits: (duration: string) => t("dashpay.registration.confirm.contestedCredits", { duration }),
     shortfall: (amount: string) => t("dashpay.registration.confirm.shortfall", { amount }),
     fromCredits: (credits: string, amount: (duffs: number) => string) => t("dashpay.registration.confirm.fromCredits", { amount: amount(creditsToDuffs(credits)) }),
     fromPlatform: (total: string, funding: string, fee: string) => t("dashpay.registration.confirm.fromPlatform", { total, funding, fee }),
@@ -200,17 +202,23 @@ function shieldedLines(quote: RegistrationQuote, denomination: string, change: s
  * Shielded balance (F20), its denomination, and in discreet mode nothing that tells the balance
  * (its change, or that it is all spent). Neither balance quote has a shortfall: one the Platform
  * balance cannot pay is refused, and a Shielded one says why in its readiness. */
-export function confirmModel(quote: RegistrationQuote, amount: (duffs: number) => string, shieldedDuffs: number | null = null, discreet = false): ConfirmModel {
+export function confirmModel(
+  quote: RegistrationQuote,
+  amount: (duffs: number) => string,
+  voteFor: string,
+  shieldedDuffs: number | null = null,
+  discreet = false,
+): ConfirmModel {
   const r = quote.readiness;
   if (r !== null && r.denomination !== null) {
     const lines = shieldedLines(quote, r.denomination, r.change, amount, shieldedDuffs, discreet);
-    if (quote.contested) lines.push(REG_COPY.confirm.contested);
+    if (quote.contested) lines.push(REG_COPY.confirm.contested(voteFor));
     return { cost: amount(creditsToDuffs(r.denomination)), lines, shortfall: null };
   }
   const p = quote.platform;
   const cost = amount(p ? creditsToDuffsUp(BigInt(p.fundingCredits) + BigInt(p.feeCredits)) : quote.totalDuffs);
   const lines = [p ? REG_COPY.confirm.fromPlatform(cost, amount(creditsToDuffsUp(p.fundingCredits)), amount(creditsToDuffsUp(p.feeCredits))) : REG_COPY.confirm.credits];
-  if (quote.contested) lines.push(REG_COPY.confirm.contested);
+  if (quote.contested) lines.push(REG_COPY.confirm.contested(voteFor));
   return {
     cost,
     lines,
