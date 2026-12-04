@@ -13,7 +13,7 @@ export function explorerUrl(kind: NetworkKind, txid: string): string | null {
     case "mainnet":
       return `https://insight.dash.org/insight/tx/${txid}`;
     case "testnet":
-      return `https://insight.testnet.networks.dash.org:3002/insight/tx/${txid}`;
+      return `https://insight.testnet.networks.dash.org/insight/tx/${txid}`;
     case "regtest":
     case "devnet":
       return null;

@@ -95,6 +95,12 @@ describe("credits (IOS-069, AND-078)", () => {
     expect(m.estimate).toBe("≈ 1,961 contact requests · 1,537 profile updates");
   });
 
+  it("#1772: a count of one reads singular", () => {
+    expect(estimateText("120000000", COSTS)).toBe("≈ 1 contact request · 1 profile update");
+    expect(estimateText("0", COSTS)).toBe("≈ 0 contact requests · 0 profile updates");
+    expect(estimateText("120000000", { ...COSTS, contactRequest: "0" })).toBe("≈ — contact requests · 1 profile update");
+  });
+
   it("C2, C3 (D8): the low and empty warnings make Top up the primary action", () => {
     expect(creditsModel(alice({ creditLevel: "low", balance: "1000000000" }), credits())).toMatchObject({ warning: PROFILE_COPY.credits.low, topUp: { primary: true } });
     expect(creditsModel(alice({ creditLevel: "empty", balance: "4000000" }), credits())).toMatchObject({ warning: PROFILE_COPY.credits.empty, topUp: { primary: true } });
@@ -212,6 +218,7 @@ describe("the request card (IOS-068, AND-071)", () => {
       { label: "Abstained", value: "—" },
     ]);
     expect(tallyRows(contest({ contenders: [{ identity: "M", votes: null, isSelf: false }] }))[1].value).toBe("1, — votes");
+    expect(tallyRows(contest({ contenders: [{ identity: "M", votes: 1, isSelf: false }] }))[1].value).toBe("1, 1 vote");
   });
 
   it("R1, R2: open, the end or a notice, and the temporary name or an instant one (D13)", () => {

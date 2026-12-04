@@ -134,6 +134,8 @@ export const pay = {
     network: "Dash usernames",
     clear: "Clear recipient",
     checking: "Checking recipient…",
+    /** The suggestions' group of address-book entries whose label holds the typed name. */
+    saved: "Saved addresses",
   },
   toAddress: {
     form: "Pay to an address",

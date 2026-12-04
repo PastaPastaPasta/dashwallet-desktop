@@ -28,6 +28,7 @@ pub(super) struct DexClients {
 
 impl DexClients {
     pub fn new() -> Result<Self, AppError> {
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = Client::builder()
             .user_agent("DashPayDesktop/1.0")
@@ -378,7 +379,11 @@ pub(super) fn parse_near_tokens(raw: Vec<Value>) -> Vec<NearToken> {
     let mut out = Vec::with_capacity(raw.len());
     for entry in raw {
         match serde_json::from_value::<NearToken>(entry) {
-            Ok(tok) if !tok.asset_id.trim().is_empty() && !tok.symbol.trim().is_empty() => {
+            Ok(tok)
+                if !tok.asset_id.trim().is_empty()
+                    && !tok.symbol.trim().is_empty()
+                    && !tok.symbol.to_ascii_uppercase().contains("DEPRECATED") =>
+            {
                 out.push(tok);
             }
             Ok(_) => {}
@@ -758,6 +763,25 @@ mod tests {
         assert!((parsed[1].price - 36.97).abs() < 1e-6);
         assert_eq!(parsed[2].symbol, "TEST");
         assert_eq!(parsed[2].price, 0.0);
+    }
+
+    #[test]
+    fn near_tokens_parser_drops_deprecated_tokens() {
+        let payload: Vec<Value> = serde_json::from_str(
+            r#"[
+                {"assetId":"nep245:v2_1.omni.hot.tg:56_2CMMyVTGZkeyNZTSvS5sarzfir6g","decimals":18,"blockchain":"bsc","symbol":"USDT","price":1,"contractAddress":"0x55d398326f99059ff775485246999027b3197955"},
+                {"assetId":"nep141:bsc-0x55d398326f99059ff775485246999027b3197955.omft.near","decimals":18,"blockchain":"bsc","symbol":"USDT(DEPRECATED)","price":1,"contractAddress":"0x55d398326f99059ff775485246999027b3197955"},
+                {"assetId":"nep141:bsc.omft.near","decimals":18,"blockchain":"bsc","symbol":"BNB(DEPRECATED)","price":600},
+                {"assetId":"nep141:xpl.omft.near","decimals":18,"blockchain":"plasma","symbol":"XPL_(deprecated)","price":0.2},
+                {"assetId":"nep141:dash.omft.near","decimals":8,"blockchain":"dash","symbol":"DASH","price":36.97}
+            ]"#,
+        )
+        .unwrap();
+        let symbols: Vec<String> = parse_near_tokens(payload)
+            .into_iter()
+            .map(|t| t.symbol)
+            .collect();
+        assert_eq!(symbols, ["USDT", "DASH"]);
     }
 
     #[test]
