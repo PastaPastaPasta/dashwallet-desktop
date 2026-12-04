@@ -7,7 +7,7 @@ import type { GiftOrder } from "../../api/generated/GiftOrder";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import type { WalletSummary } from "../../api/generated/WalletSummary";
 import { useBackend } from "../../api/queries";
-import { useUi } from "../../app/ui";
+import { navigate, useUi } from "../../app/ui";
 import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";
 import { Sheet } from "../../components/sheet";
@@ -45,6 +45,11 @@ type ActiveOrder = {
   initialBitrefillOrder?: BitrefillOrder;
 };
 
+function openGiftCardSettings() {
+  navigate("settings", { settingsTab: "general" });
+  requestAnimationFrame(() => document.querySelector('[data-testid="settings-gift-cards"]')?.scrollIntoView({ block: "start" }));
+}
+
 function problem(error: unknown, fallback: string): string {
   return isAppError(error) ? error.message : fallback;
 }
@@ -60,7 +65,12 @@ export function GiftCardsPage({ wallet, network }: { wallet: WalletSummary; netw
   if (!piggySupported && !ctxEnabled && !bitrefillSupported) {
     return (
       <Page route="explore">
-        <p className="placeholder card-l1">{t("giftCards.unavailable")}</p>
+        <div className="gift-banner" data-testid="gift-unavailable">
+          <p>{t("giftCards.unavailable")}</p>
+          <DashButton variant="tintedBlue" size="small" onClick={openGiftCardSettings}>
+            {t("giftCards.openSettings")}
+          </DashButton>
+        </div>
       </Page>
     );
   }
