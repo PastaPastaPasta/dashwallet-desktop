@@ -32,8 +32,6 @@ pub(super) struct MainIdentity {
     pub(super) identity: String,
     /// The names it shows (owned by Platform's evidence).
     pub(super) names: Vec<String>,
-    /// Its temporary name, a contested registration's second name.
-    pub(super) temporary: Option<String>,
     /// The labels it still contends for, as the library lists them: the
     /// watch's end of a contest drops its label (D20).
     pub(super) open_contests: Vec<String>,
@@ -152,17 +150,18 @@ fn before_name(p: Phase) -> bool {
     )
 }
 
-/// The main identity's open contest, while it shows no name but its
-/// temporary one on a live read (D6): its label and end, `None` while
-/// the watch has not read it.
+/// The main identity's open contest for a name it does not show yet, on a
+/// live read (D6): its label and end, `None` while the watch has not read
+/// it. Other names the identity owns do not hide it.
 fn open_contest(i: &StatusInputs, m: &MainIdentity) -> Option<(String, Option<u64>)> {
-    let temporary = |n: &String| m.temporary.as_deref().is_some_and(|t| same_name(n, t));
-    if !i.live || !m.names.iter().all(temporary) {
+    if !i.live {
         return None;
     }
+    let shown = |label: &str| m.names.iter().any(|n| same_name(n, label));
     let open = |w: &&ContestWatch| {
         w.identity == m.identity
             && !matches!(Seen::parse(w.last_state.as_deref()), Seen::Won { .. })
+            && !shown(&w.label)
     };
     // A `Contested` flow whose contest the watch ended stays `Contested`
     // while its profile step is parked: only a contest still open counts.
@@ -170,6 +169,7 @@ fn open_contest(i: &StatusInputs, m: &MainIdentity) -> Option<(String, Option<u6
         r.identity.as_deref() == Some(m.identity.as_str())
             && in_progress(r) == Some(Phase::Contested)
             && m.open_contests.iter().any(|c| same_name(c, &r.label))
+            && !shown(&r.label)
     }));
     let label = match registered {
         Some(row) => row.label.clone(),
@@ -214,15 +214,15 @@ impl NetworkSession {
         let _op = self.try_enter()?;
         let startup = self.dashpay_startup(&id)?;
         let mut read = self.identity_read(id)?;
-        let main = read.summaries.into_iter().find(|s| s.is_main).map(|s| {
-            let prefs = read.names.remove(&s.identity);
-            MainIdentity {
-                temporary: prefs.and_then(|p| p.temporary),
+        let main = read
+            .summaries
+            .into_iter()
+            .find(|s| s.is_main)
+            .map(|s| MainIdentity {
                 open_contests: read.open_contests.remove(&s.identity).unwrap_or_default(),
                 identity: s.identity,
                 names: s.names,
-            }
-        });
+            });
         let db = self.live()?.appdb;
         let wallet = id.to_string();
         let (created_here, proven_until) = if main.is_none() && read.live {

@@ -341,8 +341,8 @@ pub struct LaunchInfo {
 }
 
 impl LaunchInfo {
-    /// `app_version`: the app's own (tauri.conf.json), which the update
-    /// feed is compared with.
+    /// `app_version`: the app's own (tauri.conf.json's, or a Windows
+    /// candidate's `X.Y.Z-rc.N`), which the update feed is compared with.
     pub fn new(opts: &LaunchOptions, network: &DashNetwork, app_version: &str) -> Self {
         LaunchInfo {
             selftest: opts.selftest.is_some(),

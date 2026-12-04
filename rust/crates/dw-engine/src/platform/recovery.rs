@@ -517,8 +517,6 @@ pub(super) struct IdentityRead {
     pub(super) summaries: Vec<IdentitySummary>,
     /// From the library, not the snapshot a sync pass left (DEC-138).
     pub(super) live: bool,
-    /// The main-name rows the read used, identity → rows.
-    pub(super) names: HashMap<String, MainNamePrefs>,
     /// The labels each identity still contends for, as the library lists
     /// them (`contested_dpns_names`), identity → labels.
     pub(super) open_contests: HashMap<String, Vec<String>>,
@@ -549,7 +547,7 @@ impl NetworkSession {
     }
 
     /// [`Self::identity_summaries`] with what `DashPay::status` also needs
-    /// of the same read: whether it was live, and the main-name rows.
+    /// of the same read: whether it was live, and the open contests.
     pub(super) fn identity_read(&self, id: WalletId) -> Result<IdentityRead, EngineError> {
         let _op = self.try_enter()?;
         self.require_wallet(&id)?;
@@ -577,7 +575,7 @@ impl NetworkSession {
             }
         };
         let choices = IdentityChoices {
-            names: names.clone(),
+            names,
             ..recovery.choices_of(&id)
         };
         let provenance = self.live()?.provenance;
@@ -608,7 +606,6 @@ impl NetworkSession {
         Ok(IdentityRead {
             summaries,
             live: current,
-            names,
             open_contests,
         })
     }
