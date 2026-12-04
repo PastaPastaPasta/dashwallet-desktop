@@ -7,12 +7,13 @@ import { useDebounced } from "../../app/useDebounced";
 import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
 import { NETWORK_DEBOUNCE_MS, networkPrefix, relationTitle, SEARCH_DEBOUNCE_MS } from "../../contacts/model";
 import { useNetworkSearch, useScreenScanMode } from "../../contacts/queries";
+import { shortAddress } from "../../format/tx";
 import { useT } from "../../i18n";
 import { Avatar } from "../contacts/Avatar";
 import { noOwner, payeeOf, pickerHits, pickerListing, searchAnnouncement, type Payee } from "./contact";
 import { useFrequentContacts, usePayPicker } from "./contactQueries";
 import { SETTLE_MS } from "./form";
-import { bareSolanaAllowed, directRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, type AddressRecipient, type FoundHit } from "./recipient";
+import { bareSolanaAllowed, directRecipient, parseRecipientInput, recipientSuggestions, resolveRecipient, savedMatches, type AddressRecipient, type FoundHit } from "./recipient";
 import type { ExternalCryptoMatch } from "../../dex/address";
 import type { PayScanModel } from "./scan";
 import type { ContactsOwner } from "../../contacts/model";
@@ -41,12 +42,14 @@ type Props = {
   onContact: (contact: PickedPayee) => void;
   onFound: (hit: FoundHit, input?: string) => void;
   onAddressBook: () => void;
+  /** A saved address offered for a typed name that is its label, chosen as Address Book… does. */
+  onSaved: (address: string, label: string) => void;
   onClear: () => void;
 };
 
 export function RecipientField({
   walletId, network, owner, retryOwner, inputRef, text, address, external = null, contact, found, disabled,
-  addressError, shieldedHint, onText, onValidation, onAddress, onExternal, scanner, onContact, onFound, onAddressBook, onClear,
+  addressError, shieldedHint, onText, onValidation, onAddress, onExternal, scanner, onContact, onFound, onAddressBook, onSaved, onClear,
 }: Props) {
   const t = useT();
   const b = useBackend();
@@ -104,6 +107,9 @@ export function RecipientField({
   const local = usePayPicker(walletId, browsing || localQuery ? identity : null, browsing ? "" : localText);
   const frequent = useFrequentContacts(walletId, browsing ? identity : null);
   const remote = useNetworkSearch(walletId, identity ?? "", identity && lookup === prefix ? lookup : null);
+  // The placeholder offers names: a typed name can be a saved address's label, with or without an identity.
+  const savedBook = useQuery({ queryKey: ["pay-saved-addresses", walletId], queryFn: () => b.addressBook(walletId, "send"), enabled: search !== "" && !disabled, retry: false });
+  const saved = search && localText === search.replace(/^@/, "") ? savedMatches(savedBook.data ?? [], search) : [];
   const listing = browsing || localText === localQuery.replace(/^@/, "") ? pickerListing({ data: local.data, placeholder: local.isPlaceholderData, failed: local.isError }) : null;
   const remoteReady = prefix === null || (lookup === prefix && !remote.isFetching && !remote.isPending);
   const hits = remoteReady && !remote.isError && !browsing && search !== "" ? remote.data : undefined;
@@ -164,7 +170,7 @@ export function RecipientField({
     : resolved?.kind === "invalid" ? resolved.error
     : check && check === checked && resolution.isError ? errorMessage(resolution.error)
     : contactLinkNeedsOwner ? t("pay.error.noIdentity")
-    : namesFinished ? t("pay.error.invalidAddress")
+    : namesFinished && saved.length === 0 ? t("pay.error.invalidAddress")
     : null;
   useEffect(() => onValidation(text, invalid), [text, invalid, onValidation]);
   const error = addressError ?? invalid;
@@ -374,7 +380,16 @@ export function RecipientField({
       </div>
       <VisuallyHidden><span role="status" data-testid="pay-search-announce">{announce}</span></VisuallyHidden>
       <div id={`${id}-feedback`} className="pay-recipient-feedback" aria-live="polite" data-testid="pay-scan">
-        {error ? <span className="field-error">{error}</span> : shieldedHint ? <span className="field-hint">{t("pay.address.shieldedRoute")}</span> : (
+        {error ? <span className="field-error">{error}</span> : saved.length > 0 ? (
+          <span className="pay-saved-matches" data-testid="pay-saved-matches">
+            {t("pay.recipient.saved")}
+            {saved.map((e) => (
+              <DashButton key={e.address} variant="plainBlue" size="small" data-testid="pay-saved-match" disabled={disabled} onClick={() => { close(); onSaved(e.address, e.label); }}>
+                {t("pay.recipient.savedEntry", { label: e.label, address: shortAddress(e.address) })}
+              </DashButton>
+            ))}
+          </span>
+        ) : shieldedHint ? <span className="field-hint">{t("pay.address.shieldedRoute")}</span> : (
           scan.kind === "reading" || scan.kind === "capturing" ? (
             <span className="pay-scan-hint" data-testid="pay-scan-status">{t(scan.kind === "reading" ? "pay.scan.reading" : "pay.scan.capturing")}</span>
           ) : scan.kind === "failed" ? (

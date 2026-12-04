@@ -202,6 +202,11 @@ export function Pay({
     focusRecipient();
   };
   const focusRecipient = () => requestAnimationFrame(() => recipientField.current?.focus());
+  const chooseSaved = (address: string, name: string) => {
+    changeRecipient(address);
+    if (labelOrigin.current === "none" && name) setLabelFrom("link", name);
+    focusRecipient();
+  };
   const pickContact = (picked: PickedPayee) => {
     if (owner.kind !== "identity") return;
     clearAddress();
@@ -527,6 +532,7 @@ export function Pay({
             onContact={pickContact}
             onFound={pickUser}
             onAddressBook={() => { scanner.dismiss(); setPicking(true); }}
+            onSaved={chooseSaved}
             onClear={() => {
               if (external) setAmountFrom("none", "");
               clearAddress();
@@ -687,10 +693,8 @@ export function Pay({
       {contact === null && !platform && <HeldPlatformSend walletId={walletId} network={network} />}
       {picking && (
         <AddressBookPicker walletId={walletId} network={network} purpose="send" onChoose={(address, name) => {
-          changeRecipient(address);
-          if (labelOrigin.current === "none" && name) setLabelFrom("link", name);
+          chooseSaved(address, name);
           setPicking(false);
-          focusRecipient();
         }} onClose={() => setPicking(false)} />
       )}
       {phase.kind === "confirm" && (

@@ -134,6 +134,10 @@ export const pay = {
     network: "Dash usernames",
     clear: "Clear recipient",
     checking: "Checking recipient…",
+    /** Before the saved addresses whose label holds the typed name. */
+    saved: "Saved addresses:",
+    /** `label` the address book's label, `address` the address shortened. */
+    savedEntry: "{label} ({address})",
   },
   toAddress: {
     form: "Pay to an address",
