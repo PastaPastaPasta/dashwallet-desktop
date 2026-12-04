@@ -159,7 +159,7 @@ export const giftCards = {
   closeDetail: "Close",
   backToMerchants: "Back to merchants",
   quoteValidFor: "Quote valid for {time}",
-  merchantCount: "{count} merchants",
+  merchantCount: { one: "{count} merchant", other: "{count} merchants" },
   piggyName: "PiggyCards",
   ctxName: "CTX",
   signInShort: "Sign in",
