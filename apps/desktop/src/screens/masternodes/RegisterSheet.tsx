@@ -61,7 +61,7 @@ const PORT: Record<NetworkKind, number> = { mainnet: 9999, testnet: 19999, devne
 
 export function portsOf(kind: NetworkKind, name: (k: NetworkKind) => string): Ports {
   const other: NetworkKind | null = kind === "mainnet" ? "testnet" : kind === "testnet" ? "mainnet" : null;
-  return { own: PORT[kind], other: other ? { port: PORT[other], network: name(other) } : null, network: name(kind) };
+  return { own: PORT[kind], other: other ? { port: PORT[other], network: name(other) } : null, network: name(kind), routable: kind !== "regtest" };
 }
 
 export function RegisterSheet({

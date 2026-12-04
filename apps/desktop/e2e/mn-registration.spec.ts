@@ -346,6 +346,22 @@ test("self-run with an operator key entered by hand: Sent offers no Masternode k
   expect(errors).toEqual([]);
 });
 
+test("a private server address is refused on Operator with why, not two steps later (issue 1658)", async ({ page }) => {
+  const errors = await open(page, "reg");
+  await setUp(page);
+  await next(page);
+  await next(page);
+  await page.getByTestId("reg-operator-key").fill(OPERATOR_KEY);
+  await page.getByTestId("reg-service").fill("192.168.1.10:19999");
+  await next(page);
+  await expect(step(page, "operator")).toBeVisible();
+  await expect(page.getByTestId("reg-error-service")).toHaveText("The network can't reach this address: it's private, local or reserved. Use your server's public IPv4 address.");
+  await page.getByTestId("reg-service").fill(SERVICE);
+  await next(page);
+  await expect(page.getByTestId("reg-owner")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("field errors: an IPv6 or bad IPv4 service, a bad operator key, the voting address set to the owner's", async ({ page }) => {
   const errors = await open(page, "reg");
   await setUp(page);

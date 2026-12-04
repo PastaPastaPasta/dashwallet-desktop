@@ -176,6 +176,15 @@ export interface Ports {
   /** A port that belongs to another network, and its name. */
   other: { port: number; network: string } | null;
   network: string;
+  /** The network refuses an address it can't route (every network but regtest, dw-protx `requires_routable`). */
+  routable: boolean;
+}
+
+/** dw-protx `is_routable`'s private, shared, link-local, benchmark and local ranges. The documentation
+ * ranges (RFC 5737) are left to the network's check, which reports them the same way
+ * (`bad-protx-netinfo-addr-unroutable`); the fixture uses them as stand-ins for public addresses. */
+function notPublic([a, b]: number[]): boolean {
+  return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19));
 }
 
 /** Step 3's server address (G3: IPv4 only, the wallet's own forms). */
@@ -187,6 +196,7 @@ export function serviceError(service: string, ports: Ports): string | null {
   const p = Number(m[5]);
   if (p < 1 || p > 65535) return t(`${P}.error.serviceIpv4`);
   if (ports.other && p === ports.other.port) return t(`${P}.error.servicePort`, { port: String(p), otherNetwork: ports.other.network, network: ports.network, own: String(ports.own) });
+  if (ports.routable && notPublic(m.slice(1, 5).map(Number))) return t(`${P}.error.serviceNotPublic`);
   return null;
 }
 
@@ -266,6 +276,7 @@ export function refusalOf(e: unknown, kind: MasternodeTypeName = "regular"): Ref
       if (reason === "protx-dup") return { step: "operator", field: null, text: t(`${P}.refused.pendingDup`) };
       if (reason === PAYEE_REUSE) return { step: "keys", field: "payoutAddress", text: t(`${P}.refused.payeeReuse`) };
       if (reason === "bad-protx-operator-reward") return { step: "operator", field: "operatorShare", text: t(`${P}.error.share`) };
+      if (reason === "bad-protx-netinfo-addr-unroutable") return { step: "operator", field: "service", text: t(`${P}.error.serviceNotPublic`) };
       if (reason?.startsWith("bad-protx-netinfo")) return { step: "operator", field: "service", text: t(`${P}.error.serviceIpv4`) };
       if (reason?.startsWith("bad-protx-collateral")) return { step: "collateral", field: null, text: t(`${P}.refused.collateral`, { amount: collateralDash(kind) }) };
       return { step: "review", field: null, text: t(`${P}.refused.rules`, { reason: reason ?? e.message }) };

@@ -883,6 +883,8 @@ export const masternodes = {
     error: {
       serviceMissing: "Enter the server's IP address and port.",
       serviceIpv4: "Use an IPv4 address and port, like 203.0.113.7:19999. IPv6 and Tor addresses aren't supported yet.",
+      /** A well-formed IPv4 address in a private, local or reserved range: the network can't reach it. */
+      serviceNotPublic: "The network can't reach this address: it's private, local or reserved. Use your server's public IPv4 address.",
       servicePort: "{port} is the {otherNetwork} port. This wallet is on {network}, where masternodes use {own}.",
       port: "Enter a port from 1 to 65535.",
       samePorts: "The two Platform ports must differ.",

@@ -14,7 +14,7 @@ import { collateralNote, HELD_CALLS, registrationSends, SENDING_CALLS, buildRequ
 const R = "masternodes.register";
 const COIN = 100_000_000;
 const TX = "ab".repeat(32);
-const ports: Ports = { own: 19999, other: { port: 9999, network: "Mainnet" }, network: "Testnet" };
+const ports: Ports = { own: 19999, other: { port: 9999, network: "Mainnet" }, network: "Testnet", routable: true };
 const keys: ProTxKeys = {
   owner: { index: 3, address: "yOwnerAddress", publicKey: null, nodeId: null },
   voting: { index: 4, address: "yVotingAddress", publicKey: null, nodeId: null },
@@ -97,6 +97,15 @@ describe("field checks", () => {
     expect(serviceError("203.0.113.7:9999", ports)).toBe(t(`${R}.error.servicePort`, { port: "9999", otherNetwork: "Mainnet", network: "Testnet", own: "19999" }));
   });
 
+  it("refuses a private, local or reserved address before any call, except on regtest (issue 1658)", () => {
+    for (const bad of ["192.168.1.10:19999", "10.0.0.5:19999", "172.16.0.1:19999", "172.31.255.1:19999", "127.0.0.1:19999", "0.0.0.1:19999", "169.254.3.4:19999", "100.64.0.1:19999", "198.18.0.1:19999"])
+      expect(serviceError(bad, ports), bad).toBe(t(`${R}.error.serviceNotPublic`));
+    for (const ok of ["172.32.0.1:19999", "100.128.0.1:19999", "192.169.0.1:19999", "46.101.77.13:19999"]) expect(serviceError(ok, ports), ok).toBeNull();
+    expect(serviceError("192.168.1.10:19899", { own: 19899, other: null, network: "Regtest", routable: false })).toBeNull();
+    // Neither error asks for the address the user typed.
+    expect(t(`${R}.error.serviceNotPublic`)).not.toContain("203.0.113.7");
+  });
+
   it("reads the operator's share as basis points, 0 to 100% with two decimals", () => {
     expect(shareBasisPoints("")).toBe(0);
     expect(shareBasisPoints("5")).toBe(500);
@@ -143,6 +152,8 @@ describe("refusals go to their step and field (§1.6)", () => {
   const refused = (reason: string) => refusalOf(err("masternodes.protx_refused", { kind: "reason", reason }));
   it("maps Core's reasons", () => {
     expect(refused("bad-protx-dup-netinfo-entry")).toEqual({ step: "operator", field: "service", text: t(`${R}.refused.dupService`) });
+    expect(refused("bad-protx-netinfo-addr-unroutable")).toEqual({ step: "operator", field: "service", text: t(`${R}.error.serviceNotPublic`) });
+    expect(refused("bad-protx-netinfo-port")).toEqual({ step: "operator", field: "service", text: t(`${R}.error.serviceIpv4`) });
     expect(refused("bad-protx-dup-key")).toEqual({ step: "operator", field: "operatorKey", text: t(`${R}.refused.dupKey`) });
     expect(refused("protx-dup")).toEqual({ step: "operator", field: null, text: t(`${R}.refused.pendingDup`) });
     expect(refused("bad-protx-payee-reuse")).toEqual({ step: "keys", field: "payoutAddress", text: t(`${R}.refused.payeeReuse`) });
