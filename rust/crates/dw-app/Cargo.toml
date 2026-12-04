@@ -105,7 +105,7 @@ webkit2gtk = { version = "2.0", features = ["v2_20"] }
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 # The dialog of a launch the instance lock refuses (issue 399), shown before
 # the event loop: the dialog plugin's own backend, with its features.
-rfd = { version = "0.16", default-features = false, features = ["common-controls-v6"] }
+rfd = { version = "0.17", default-features = false, features = ["common-controls-v6"] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 # U-01: a second launch hands its links to the running app and exits (not on
