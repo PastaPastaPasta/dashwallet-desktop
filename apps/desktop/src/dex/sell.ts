@@ -103,14 +103,39 @@ const ALREADY_SENT: AppError = { code: "send.cancelled", message: "This swap was
 /** Quotes whose deposit this window broadcast or is broadcasting. */
 const sentQuotes = new Set<string>();
 
-/** Per wallet, the last deposit that went, or may have, with no order record: Swap opens on it
- * until it is acknowledged, even when the page that sent it went (a lock, a navigation). */
-const unsettled = new Map<string, Extract<SellMode, { kind: "sent" }>>();
+export type UnsettledSell = Extract<SellMode, { kind: "sent" }>;
 
-export const unsettledSell = (walletId: string): Extract<SellMode, { kind: "sent" }> | null => unsettled.get(walletId) ?? null;
+/** Per wallet, by txid: deposits handed to the broadcast, or sent, with no order record and not yet
+ * read. Swap shows the oldest in place of its portal, whatever page sent it (a lock or a
+ * navigation unmounts that page while the broadcast runs on). */
+const unsettled = new Map<string, readonly UnsettledSell[]>();
+const unsettledListeners = new Set<() => void>();
 
-/** The deposit's page was read: Swap no longer opens on it. */
-export const acknowledgeSell = (walletId: string) => void unsettled.delete(walletId);
+function keepUnsettled(walletId: string, update: (list: readonly UnsettledSell[]) => readonly UnsettledSell[]) {
+  const list = update(unsettled.get(walletId) ?? []);
+  if (list.length > 0) unsettled.set(walletId, list);
+  else unsettled.delete(walletId);
+  unsettledListeners.forEach((l) => l());
+}
+
+const putUnsettled = (walletId: string, entry: UnsettledSell) =>
+  keepUnsettled(walletId, (list) => {
+    const i = list.findIndex((e) => e.txid === entry.txid);
+    return i < 0 ? [...list, entry] : list.map((e, j) => (j === i ? entry : e));
+  });
+
+const dropUnsettled = (walletId: string, txid: string) => keepUnsettled(walletId, (list) => list.filter((e) => e.txid !== txid));
+
+export const subscribeUnsettledSells = (listener: () => void) => {
+  unsettledListeners.add(listener);
+  return () => void unsettledListeners.delete(listener);
+};
+
+/** The oldest deposit of `walletId` Swap must show before it offers another swap. */
+export const unsettledSell = (walletId: string): UnsettledSell | null => unsettled.get(walletId)?.[0] ?? null;
+
+/** The page of the deposit `txid` was read. */
+export const acknowledgeSell = (walletId: string, txid: string) => dropUnsettled(walletId, txid);
 
 /** The deposit of one reviewed quote: broadcast once at most, its order saved from that quote. */
 export class SellDeposit {
@@ -139,21 +164,26 @@ export class SellDeposit {
    * unknown outcome. */
   async broadcast(draft: number, prepared: number, txid: string, retry = false): Promise<BroadcastOutcome> {
     if (this.#sent || (!retry && sentQuotes.has(this.key))) throw ALREADY_SENT;
+    if (!txid) throw { code: "invalid_argument", message: "The swap deposit names no transaction.", data: null } satisfies AppError;
     sentQuotes.add(this.key);
+    putUnsettled(this.walletId, { kind: "sent", txid, known: false });
     let outcome: BroadcastOutcome;
     try {
       outcome = await this.api.dexSellBroadcast(draft, prepared);
     } catch (e) {
-      if (retry || !isReleased(e)) unsettled.set(this.walletId, { kind: "sent", txid, known: false });
-      else sentQuotes.delete(this.key);
+      if (!retry && isReleased(e)) {
+        sentQuotes.delete(this.key);
+        dropUnsettled(this.walletId, txid);
+      }
       throw e;
     }
     this.#sent = { txid: outcome.txid, orderId: null };
-    unsettled.set(this.walletId, { kind: "sent", txid: outcome.txid, known: true });
+    if (outcome.txid !== txid) dropUnsettled(this.walletId, txid);
+    putUnsettled(this.walletId, { kind: "sent", txid: outcome.txid, known: true });
     try {
       const order = await this.api.dexRecordSellOrder(this.walletId, recordInput(this.reviewed, outcome.txid));
       this.#sent = { txid: outcome.txid, orderId: order.id };
-      unsettled.delete(this.walletId);
+      dropUnsettled(this.walletId, outcome.txid);
     } catch {
       // Sent all the same: the flow says the record is missing and offers no second payment.
     }
