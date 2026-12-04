@@ -155,20 +155,48 @@ pub unsafe fn webkit_renderer_defaults() {
                 })
             })
     };
-    let in_appimage = shell::appimage::current(
-        std::env::var_os("APPIMAGE").map(Into::into),
-        std::env::var_os("APPDIR").map(Into::into),
-        std::env::current_exe().ok(),
-    )
-    .is_some();
     if disable_dmabuf_renderer(
         std::env::var_os(VAR),
-        in_appimage,
+        in_appimage(),
         has_render_node,
         has_nvidia,
     ) {
         // SAFETY: the caller guarantees that no other thread exists.
         unsafe { std::env::set_var(VAR, "1") };
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn in_appimage() -> bool {
+    shell::appimage::current(
+        std::env::var_os("APPIMAGE").map(Into::into),
+        std::env::var_os("APPDIR").map(Into::into),
+        std::env::current_exe().ok(),
+    )
+    .is_some()
+}
+
+/// In the AppImage, the bundle's GTK hook pins `GTK_THEME`
+/// ([`shell::appimage::hook_theme`]); it is removed here, and the window's
+/// setup pins the same Adwaita through GtkSettings instead, whose dark
+/// variant then follows the colour scheme and the app's theme.
+///
+/// # Safety
+///
+/// As [`webkit_renderer_defaults`]: no other thread may exist.
+#[cfg(target_os = "linux")]
+pub unsafe fn gtk_theme_defaults() {
+    if !in_appimage() {
+        return;
+    }
+    let pinned = shell::appimage::hook_theme(
+        std::env::var_os("GTK_THEME").as_deref(),
+        std::env::var_os("APPIMAGE_GTK_THEME").as_deref(),
+    );
+    if let Some(dark) = pinned {
+        // SAFETY: the caller guarantees that no other thread exists.
+        unsafe { std::env::remove_var("GTK_THEME") };
+        shell::appimage::unpinned_theme(dark);
     }
 }
 
@@ -427,7 +455,17 @@ pub fn run() {
     if let Err(e) = shell::tray::install(app.handle()) {
         eprintln!("dw-app: tray icon: {e}");
     }
-    app.run(|handle, event| {
+    #[cfg(target_os = "linux")]
+    let mut restarting = false;
+    app.run(move |handle, event| {
+        #[cfg(target_os = "linux")]
+        if let RunEvent::ExitRequested {
+            code: Some(tauri::RESTART_EXIT_CODE),
+            ..
+        } = &event
+        {
+            restarting = true;
+        }
         // macOS hands a clicked link to the running app as an event.
         #[cfg(target_os = "macos")]
         if let RunEvent::Opened { urls } = &event {
@@ -445,6 +483,13 @@ pub fn run() {
             if let Err(e) = tauri::async_runtime::block_on(state.shutdown_engine()) {
                 eprintln!("dashpay-desktop: engine shutdown: {e}");
             }
+        }
+        // An AppImage restarts off its old mount; elsewhere Tauri restarts.
+        #[cfg(target_os = "linux")]
+        if let RunEvent::Exit = event
+            && restarting
+        {
+            shell::appimage::restart(handle);
         }
     });
 }
@@ -523,6 +568,8 @@ fn app_builder<R: Runtime>(
             })?;
             // After the state: it resolves the saved network choice.
             let title = window_title(&state.window_network());
+            #[cfg(all(target_os = "linux", not(test)))]
+            shell::appimage::pin_gtk_theme();
             if let Some(window) = app.get_webview_window("main") {
                 window.set_title(&title)?;
                 if let Some(theme) = theme {
@@ -992,11 +1039,35 @@ mod tests {
         let metainfo = include_str!("../linux/org.dash.wallet.desktop.metainfo.xml");
         assert!(metainfo.contains("<id>org.dash.wallet.desktop</id>"));
         assert!(metainfo.contains("<name>DashPay Desktop</name>"));
+        let package_metainfo = include_str!("../linux/deb/org.dash.wallet.desktop.metainfo.xml");
+        assert_eq!(
+            package_metainfo,
+            metainfo.replace(
+                "<launchable type=\"desktop-id\">org.dash.wallet.desktop.desktop</launchable>",
+                "<launchable type=\"desktop-id\">dashpay-desktop.desktop</launchable>",
+            )
+        );
+        assert_ne!(package_metainfo, metainfo);
+        for package in [deb, rpm] {
+            assert_eq!(
+                package["files"],
+                serde_json::json!({
+                    "/usr/share/metainfo/org.dash.wallet.desktop.metainfo.xml":
+                        "linux/deb/org.dash.wallet.desktop.metainfo.xml"
+                })
+            );
+        }
 
         let flatpak_path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../packaging/flatpak/org.dash.wallet.desktop.yml");
         let flatpak = std::fs::read_to_string(&flatpak_path).unwrap();
         assert!(flatpak.contains("id: org.dash.wallet.desktop"));
         assert!(flatpak.contains("usr/share/applications/dashpay-desktop.desktop"));
+        assert!(flatpak.contains("--talk-name=org.kde.StatusNotifierWatcher"));
+        assert!(
+            flatpak.contains(
+                "shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json"
+            )
+        );
     }
 }

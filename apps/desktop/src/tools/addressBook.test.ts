@@ -13,8 +13,13 @@ const BOB = "yBobAddress0000000000000000000000002";
 const SCRIPT = "8ScriptAddress00000000000000000003";
 const FRESH = "yFreshAddress000000000000000000009";
 
+const MAINNET = "XMainnetAddress00000000000000000004";
+
 const classify = async (_: string, text: string): Promise<AddressClass> =>
-  text.startsWith("8") ? { kind: "core", scriptHash: true } : text.startsWith("y") ? { kind: "core", scriptHash: false } : { kind: "invalid", problem: { kind: "notBech32mOrBase58" } };
+  text.startsWith("8") ? { kind: "core", scriptHash: true }
+  : text.startsWith("y") ? { kind: "core", scriptHash: false }
+  : text.startsWith("X") ? { kind: "invalid", problem: { kind: "invalidBase58Prefix" } }
+  : { kind: "invalid", problem: { kind: "notBech32mOrBase58" } };
 
 function book(saveError: unknown = null) {
   let entries: AddressBookEntry[] = [
@@ -100,12 +105,19 @@ describe("Address Book (QT-095…098)", () => {
     expect(m.error).toBe(AddressBookText.invalidAddress("garbage"));
   });
 
+  it("says an address of the other Dash network is not valid on this one, as Pay does", async () => {
+    const { m, saves } = await model();
+    expect(await m.save(MAINNET, "x", false)).toBe(false);
+    expect(m.error).toBe(`The entered address "${MAINNET}" is not valid on this network.`);
+    expect(saves).toEqual([]);
+  });
+
   it("QT098_duplicateMessagesMatchDashQt", async () => {
     const { m, saves } = await model();
     expect(await m.save(ALICE, "again", false)).toBe(false);
     expect(m.error).toBe(`The entered address "${ALICE}" is already in the address book with label "Alice".`);
     expect(await m.save(SCRIPT, "mine", false)).toBe(false);
-    expect(m.error).toBe(AddressBookText.existsAsReceiving(SCRIPT, ""));
+    expect(m.error).toBe(`Address "${SCRIPT}" already exists as one of your receiving addresses and so cannot be added as a sending address.`);
     expect(await m.save(ALICE, "Alice B.", true)).toBe(true);
     expect(saves.at(-1)?.[3]).toBe(true);
   });

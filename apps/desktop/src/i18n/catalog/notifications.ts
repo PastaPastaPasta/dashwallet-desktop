@@ -23,6 +23,9 @@ export const notifications = {
   received: {
     discreet: "Received a payment",
     amount: "Received {amount}",
+    /** A wallet other than the one on screen received: `wallet` is its name. */
+    discreetIn: "Received a payment in {wallet}",
+    amountIn: "Received {amount} in {wallet}",
   },
   event: {
     someone: "Someone",

@@ -121,6 +121,7 @@ pub(crate) mod shielded_restored;
 mod shielded_restored_tests;
 #[cfg(test)]
 pub(crate) mod shielded_tests;
+mod shielded_unsent;
 pub mod signers;
 mod startup;
 mod startup_status;

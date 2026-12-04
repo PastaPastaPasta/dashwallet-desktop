@@ -27,7 +27,7 @@
   <content_rating type="oars-1.1">
     <content_attribute id="money-purchasing">intense</content_attribute>
   </content_rating>
+  <!-- ci/github/flatpak-bundle.sh adds the release it builds (ci/github/flatpak-metainfo.sh). -->
   <releases>
-    <release version="0.1.0" date="2026-11-03"/>
   </releases>
 </component>

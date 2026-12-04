@@ -193,6 +193,31 @@ pub(crate) fn plan_with(
     let subtract = outputs.iter().any(|o| o.subtract_fee);
     let lens: Vec<usize> = outputs.iter().map(|o| o.script.len()).collect();
 
+    // A payment with no change output pays whatever is left over as fee:
+    // first try the coins that pay the least fee, before branch-and-bound.
+    let least = match choice {
+        InputChoice::Select(candidates) if no_change => {
+            let spendable: Vec<&Utxo> = candidates
+                .iter()
+                .filter(|u| u.is_spendable(height))
+                .collect();
+            let base = base_without_budget(&lens);
+            least_over(&spendable, total_out, subtract, |n| {
+                fee_for(rate, base + INPUT_SIZE * n)
+            })
+        }
+        _ => None,
+    };
+    // A subtract-fee recipient the chosen set leaves with dust may still be
+    // paid from the set branch-and-bound picks.
+    if let Some(found) = least {
+        match use_all(
+            found, outputs, &lens, total_out, rate, change_len, no_change,
+        ) {
+            Err(PlanError::AmountTooSmallAfterFee { .. }) => {}
+            planned => return planned,
+        }
+    }
     let inputs: Vec<Utxo> = match choice {
         InputChoice::UseAll(coins) => {
             let available = coins.iter().map(Utxo::value).sum::<u64>();
@@ -251,6 +276,106 @@ pub(crate) fn plan_with(
     }
     use_all(
         inputs, outputs, &lens, total_out, rate, change_len, no_change,
+    )
+}
+
+/// Nodes [`least_over`] visits before it settles for the best set found.
+const LEAST_OVER_BUDGET: u32 = 100_000;
+
+/// For a payment with no change output (a CoinJoin payment), whose left-over
+/// is all fee: the candidates that cover `total_out` (and, without
+/// `subtract`, the size fee `fee_of` input count) at the lowest fee paid,
+/// fewer inputs on a tie. The fee paid is the left-over, or the size fee
+/// when the left-over is smaller and the recipients pay the rest. Branch-and-
+/// bound only accepts a surplus up to the cost of a change output, which a
+/// set of denominations (1 duff per 0.001 Dash above the round amount)
+/// rarely meets, and its fallback takes the largest coins. Equal values are
+/// tried once per count. `None` when nothing covers it within the budget.
+fn least_over(
+    candidates: &[&Utxo],
+    total_out: u64,
+    subtract: bool,
+    fee_of: impl Fn(usize) -> Option<u64>,
+) -> Option<Vec<Utxo>> {
+    struct Search<'a, F> {
+        coins: Vec<&'a Utxo>,
+        suffix: Vec<u64>,
+        total_out: u64,
+        subtract: bool,
+        fee_of: F,
+        budget: u32,
+        picked: Vec<usize>,
+        best: Option<(u64, Vec<usize>)>,
+    }
+    impl<F: Fn(usize) -> Option<u64>> Search<'_, F> {
+        fn beaten(&self, cost: u64, inputs: usize) -> bool {
+            self.best
+                .as_ref()
+                .is_some_and(|(c, b)| (*c, b.len()) <= (cost, inputs))
+        }
+
+        fn run(&mut self, i: usize, sum: u64) {
+            if self.budget == 0 {
+                return;
+            }
+            self.budget -= 1;
+            let n = self.picked.len();
+            let Some(fee) = (self.fee_of)(n) else { return };
+            // Every further input adds to the size fee: nothing deeper can
+            // pay less than this branch already must.
+            if self.beaten(fee, n) {
+                return;
+            }
+            let need = self
+                .total_out
+                .saturating_add(if self.subtract { 0 } else { fee });
+            if n > 0 && sum >= need {
+                let cost = (sum - self.total_out).max(fee);
+                if !self.beaten(cost, n) {
+                    self.best = Some((cost, self.picked.clone()));
+                }
+                return;
+            }
+            if i == self.coins.len()
+                || n == MAX_INPUTS
+                || sum.saturating_add(self.suffix[i]) < self.total_out
+            {
+                return;
+            }
+            let value = self.coins[i].value();
+            self.picked.push(i);
+            self.run(i + 1, sum.saturating_add(value));
+            self.picked.pop();
+            let mut next = i + 1;
+            while next < self.coins.len() && self.coins[next].value() == value {
+                next += 1;
+            }
+            self.run(next, sum);
+        }
+    }
+    let mut coins = candidates.to_vec();
+    coins.sort_by_key(|u| std::cmp::Reverse(u.value()));
+    let mut suffix = vec![0u64; coins.len() + 1];
+    for i in (0..coins.len()).rev() {
+        suffix[i] = suffix[i + 1].saturating_add(coins[i].value());
+    }
+    let mut search = Search {
+        coins,
+        suffix,
+        total_out,
+        subtract,
+        fee_of,
+        budget: LEAST_OVER_BUDGET,
+        picked: Vec::new(),
+        best: None,
+    };
+    search.run(0, 0);
+    let (_, picked) = search.best?;
+    Some(
+        picked
+            .into_iter()
+            .map(|i| search.coins[i].clone())
+            .collect(),
     )
 }
 
@@ -688,6 +813,89 @@ mod tests {
             (p.inputs.len(), p.amounts, p.fee),
             (1, vec![9_999_908], 192)
         );
+    }
+
+    /// #1737: a mixed payment takes the denominations that leave the least
+    /// to fees (1.00001 + 0.100001 for 1.1), not the largest coins.
+    #[test]
+    fn a_mixed_payment_takes_the_denominations_closest_to_the_amount() {
+        const ONE: u64 = 100_001_000;
+        const TENTH: u64 = 10_000_100;
+        let coins = [
+            coin(1, ONE),
+            coin(2, ONE),
+            coin(3, TENTH),
+            coin(4, TENTH),
+            coin(5, TENTH),
+            coin(6, TENTH),
+        ];
+        let mixed = |amount, subtract| {
+            let p = plan_with(
+                InputChoice::Select(&coins),
+                &[out(9, amount, subtract)],
+                rate1(),
+                P2PKH,
+                1000,
+                true,
+            )
+            .unwrap();
+            let mut values: Vec<u64> = p.inputs.iter().map(Utxo::value).collect();
+            values.sort_unstable();
+            (values, super::super::finish(p, true, P2PKH).unwrap())
+        };
+        for (amount, inputs) in [
+            (110_000_000, vec![TENTH, ONE]),
+            (120_000_000, vec![TENTH, TENTH, ONE]),
+            (39_999_000, vec![TENTH; 4]),
+        ] {
+            let (values, plan) = mixed(amount, false);
+            assert_eq!(values, inputs, "{amount}");
+            assert_eq!(plan.change, None);
+            assert!(
+                plan.left_over(rate1()) < 2_000,
+                "{amount}: {}",
+                plan.left_over(rate1())
+            );
+        }
+        let (values, plan) = mixed(110_000_000, true);
+        assert_eq!(values, vec![TENTH, ONE]);
+        assert_eq!(plan.amounts, vec![110_000_000]);
+        // Subtract fee: the set that leaves the recipient the most, not the
+        // one whose left-over is below its size fee.
+        let ten = [coin(1, ONE)]
+            .into_iter()
+            .chain((10..20).map(|seed| coin(seed, TENTH)))
+            .collect::<Vec<_>>();
+        let pay = |outputs: &[PlanOutput]| {
+            plan_with(
+                InputChoice::Select(&ten),
+                outputs,
+                rate1(),
+                P2PKH,
+                1000,
+                true,
+            )
+        };
+        let whole = pay(&[out(9, 100_000_000, true)]).unwrap();
+        assert_eq!(whole.inputs.len(), 1);
+        assert_eq!(whole.amounts, vec![100_000_000]);
+        assert_eq!(whole.fee, 1_000);
+        // A subtract-fee recipient whose share the left-over covers is paid
+        // in full, not refused for dust.
+        let split = pay(&[out(9, 100_000_000, false), out(8, 700, true)]).unwrap();
+        assert_eq!(split.inputs.len(), 1);
+        assert_eq!(split.amounts, vec![100_000_000, 700]);
+        // A normal payment still selects as before.
+        let normal = plan_with(
+            InputChoice::Select(&coins),
+            &[out(9, 110_000_000, false)],
+            rate1(),
+            P2PKH,
+            1000,
+            false,
+        )
+        .unwrap();
+        assert!(normal.change.is_some() || normal.left_over(rate1()) < 546);
     }
 
     /// U-06b: a mixed payment's change and its output's fee are the fee

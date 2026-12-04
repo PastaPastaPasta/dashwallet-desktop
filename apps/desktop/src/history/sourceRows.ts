@@ -151,16 +151,18 @@ export function platformRow(a: PlatformActivity, all?: readonly PlatformActivity
  * a payment out unless the engine says it is a self-transfer; the rest are received or paid. A
  * spend the engine holds open (`refusal: held`: refused, or its outcome not known yet), or with no refusal whose
  * notes are held (`held`, the status's `heldSpends`), may still go through: unconfirmed, with its
- * amount, never "Not accepted". A released refusal reads as released whatever `held` says. */
+ * amount, never "Not accepted". A released refusal reads as released whatever `held` says. A payment out that was not refused
+ * shows what left the balance, its fee included, as a Core payment does (#1725). */
 export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): ActivityRow {
   const internal = a.kind === "shield" || a.kind === "shieldFromCore" || a.kind === "withdrawal" || a.direction === "selfTransfer";
-  const amount = creditsToDuffs(a.credits);
   const received = a.direction === "in";
   // The engine's refusal reads the library's holds with the journal, and a release is final: it
   // outranks the status's `heldSpends`, which may be from an earlier read.
   const failedSpend = a.status === "failed" && a.direction !== "in" && a.kind !== "shield" && a.kind !== "shieldFromCore";
   const mayLand = a.status !== "confirmed" && (a.refusal ? a.refusal === "held" : (held?.has(a.id) ?? failedSpend));
   const kind = a.status === "confirmed" ? "confirmed" : a.status === "failed" && !mayLand ? "notAccepted" : "unconfirmed";
+  const withFee = a.direction === "out" && !internal && kind !== "notAccepted" && a.feeCredits !== null;
+  const amount = creditsToDuffs((withFee ? BigInt(a.credits) + BigInt(a.feeCredits!) : BigInt(a.credits)).toString());
   return {
     ...base(`shielded:${a.kind}:${a.id}${mayLand ? MAY_LAND : ""}`, statusOf(kind), a.createdAt, a.direction === "out" ? -amount : amount),
     blockHeight: a.blockHeight,
@@ -252,8 +254,56 @@ const isSyntheticWithdrawal = (r: TxRow): boolean =>
 
 /** Suppresses confirmed synthetic Shielded/Platform withdrawal rows whose matching Core
  * `platformTransfer` payout is already present in `coreRows`, so one unshield/withdrawal renders
- * as a single activity entry instead of two unsigned rows. */
+ * as a single activity entry instead of two unsigned rows; and confirmed Shielded adds from Core
+ * whose Core asset lock is there (`dedupeCoreShields`). */
 export function dedupeCoreWithdrawals(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
+  return dedupeCoreShields(coreRows, dedupePayouts(coreRows, extra));
+}
+
+/** One closest-in-time pairing of `extra` rows with Core rows: drops each paired extra row. */
+function dropPaired(extra: TxRow[], pairs: { extraIdx: number; coreIdx: number; delta: number }[]): TxRow[] {
+  if (pairs.length === 0) return extra;
+  pairs.sort((a, b) => a.delta - b.delta || a.extraIdx - b.extraIdx || a.coreIdx - b.coreIdx);
+  const matchedExtra = new Set<number>();
+  const matchedCore = new Set<number>();
+  for (const p of pairs) {
+    if (matchedExtra.has(p.extraIdx) || matchedCore.has(p.coreIdx)) continue;
+    matchedExtra.add(p.extraIdx);
+    matchedCore.add(p.coreIdx);
+  }
+  return matchedExtra.size === 0 ? extra : extra.filter((_, idx) => !matchedExtra.has(idx));
+}
+
+/** The most a Shielded add's Core asset lock pays beyond the amount added: the fixed pool fee and the lock's own fee. */
+const SHIELD_FEES_MAX = 1_000_000;
+/** How long before and after its lock an add may be recorded (a lock can be finished later). */
+const SHIELD_BEFORE_LOCK_SECS = 600;
+const SHIELD_AFTER_LOCK_SECS = 86_400;
+/** A pairing with no time on either side goes after every timed one. */
+const UNTIMED = Number.MAX_SAFE_INTEGER;
+
+/** Drops confirmed Shielded adds from Core whose Core asset lock is listed: the lock covers the
+ * amount added plus at most `SHIELD_FEES_MAX`, and the add was recorded in the lock's window;
+ * closest in time first (#1718). */
+function dedupeCoreShields(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
+  if (extra.length === 0) return extra;
+  const locks = coreRows.flatMap((r, idx) => (r.txType === "assetLock" && r.purpose?.kind === "shield" && r.amount < 0 ? [{ idx, locked: -r.amount, timestamp: r.timestamp }] : []));
+  if (locks.length === 0) return extra;
+  const pairs: { extraIdx: number; coreIdx: number; delta: number }[] = [];
+  extra.forEach((r, extraIdx) => {
+    if (!r.txid.startsWith("shielded:shieldFromCore:") || r.status.kind !== "confirmed" || r.amount <= 0) return;
+    for (const lock of locks) {
+      const fees = lock.locked - r.amount;
+      if (fees < 0 || fees > SHIELD_FEES_MAX) continue;
+      const timed = lock.timestamp !== null && r.timestamp !== null;
+      if (timed && (r.timestamp! < lock.timestamp! - SHIELD_BEFORE_LOCK_SECS || r.timestamp! > lock.timestamp! + SHIELD_AFTER_LOCK_SECS)) continue;
+      pairs.push({ extraIdx, coreIdx: lock.idx, delta: timed ? Math.abs(r.timestamp! - lock.timestamp!) : UNTIMED });
+    }
+  });
+  return dropPaired(extra, pairs);
+}
+
+function dedupePayouts(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
   if (extra.length === 0 || coreRows.length === 0) return extra;
   const byAddress = new Map<string, { idx: number; amount: number; timestamp: number | null }[]>();
   for (let i = 0; i < coreRows.length; i++) {
@@ -280,16 +330,7 @@ export function dedupeCoreWithdrawals(coreRows: readonly TxRow[], extra: TxRow[]
       pairs.push({ extraIdx: ei, coreIdx: c.idx, delta });
     }
   }
-  if (pairs.length === 0) return extra;
-  pairs.sort((a, b) => a.delta - b.delta || a.extraIdx - b.extraIdx || a.coreIdx - b.coreIdx);
-  const matchedExtra = new Set<number>();
-  const matchedCore = new Set<number>();
-  for (const p of pairs) {
-    if (matchedExtra.has(p.extraIdx) || matchedCore.has(p.coreIdx)) continue;
-    matchedExtra.add(p.extraIdx);
-    matchedCore.add(p.coreIdx);
-  }
-  return matchedExtra.size === 0 ? extra : extra.filter((_, idx) => !matchedExtra.has(idx));
+  return dropPaired(extra, pairs);
 }
 
 /** Core's `rows` (newest first, `more`: further pages exist) with the other sources' `extra` rows

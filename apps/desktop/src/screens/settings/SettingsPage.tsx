@@ -15,7 +15,7 @@ import { WalletsTab } from "./Wallets";
 
 const SETTINGS_TABS: SettingsTab[] = ["general", "security", "wallets", "coinjoin", "backups", "advanced", "about"];
 
-export function SettingsPage({ network }: { network: NetworkInfo }) {
+export function SettingsPage({ network, activeWalletId }: { network: NetworkInfo; activeWalletId: string | null }) {
   const t = useT();
   const tab = useUi((s) => s.settingsTab);
   const tabs: Tab<SettingsTab>[] = SETTINGS_TABS.map((id) => ({ id, title: t(`settings.tabs.${id}`) }));
@@ -24,9 +24,9 @@ export function SettingsPage({ network }: { network: NetworkInfo }) {
       <Tabs label={t("routes.settings")} tabs={tabs} current={tab} onSelect={(settingsTab) => ui.set({ settingsTab })} testId="settings-tabs">
         {tab === "general" && <GeneralTab network={network} />}
         {tab === "security" && <SecurityTab />}
-        {tab === "wallets" && <WalletsTab />}
+        {tab === "wallets" && <WalletsTab network={network} />}
         {tab === "coinjoin" && <CoinJoinTab network={network} />}
-        {tab === "backups" && <BackupsTab />}
+        {tab === "backups" && <BackupsTab activeWalletId={activeWalletId} />}
         {tab === "advanced" && <AdvancedTab network={network} />}
         {tab === "about" && <AboutTab />}
       </Tabs>

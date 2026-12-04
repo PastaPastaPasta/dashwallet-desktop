@@ -12,10 +12,11 @@ import { mark } from "../app/startup";
 import { navigate, openPayForm, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
+import { restoredWithBip39, showsBip39EmptyHint } from "../app/bip39Restore";
 import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, Icon, NetworkCapsule, VisuallyHidden } from "../components/basics";
-import { historyEmptyCopy, listDisplay, type ListArrival } from "../components/emptyStates";
+import { historyEmptyCopy, listDisplay, optionalHistorySource, type ListArrival } from "../components/emptyStates";
 import { EmptyState, LoadingState, TxGroups, useRowContext } from "../components/history";
 import { Sheet } from "../components/sheet";
 import type { UsedIcon } from "../components/icons";
@@ -30,6 +31,7 @@ import { dexOrdersByTxid } from "../dex/link";
 import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, shieldedRow, withShieldedLegs } from "../history/sourceRows";
 import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
+import { firstShownRows } from "../format/tx";
 import { CoinJoinCard } from "./coinjoin/CoinJoinCard";
 import { useCoinJoinStatus } from "../coinjoin/queries";
 import { DashPayCard, defaultCardAction, moveToDashWallet } from "./dashpay/DashPayCard";
@@ -52,8 +54,12 @@ import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
 import { SAVED_LINKS_KEY } from "./SavedLinks";
 
-/** dash-qt's overview shows this many recent transactions. */
+/** dash-qt's overview shows this many recent transactions; adjacent mixing rows fold into one. */
 const RECENT_COUNT = 5;
+/** Read enough history that a long mixing run still leaves Home its other recent rows; a run
+ * longer than this reads further pages, up to `RECENT_PAGES`. */
+const RECENT_READ = 100;
+const RECENT_PAGES = 5;
 const RECENT_FILTER: HistoryFilter = { categories: [], text: null, sort: "newestFirst" };
 const POOL_INFO = {
   core: { get title() { return t("home.poolInfo.core.title"); }, get text() { return t("home.poolInfo.core.text"); } },
@@ -386,7 +392,8 @@ function HomeFrequentOf({ walletId, identity }: { walletId: string; identity: st
 }
 
 /** Recent history with nothing in it yet. Only a caught-up wallet offers Receive. */
-function HistoryEmpty({ arrival, recheck }: { arrival: ListArrival; recheck: () => void }) {
+function HistoryEmpty({ arrival, recheck, bip39Hint = false }: { arrival: ListArrival; recheck: () => void; bip39Hint?: boolean }) {
+  const tr = useT();
   const copy = historyEmptyCopy({ arrival, home: true });
   return (
     <EmptyState
@@ -394,6 +401,7 @@ function HistoryEmpty({ arrival, recheck }: { arrival: ListArrival; recheck: () 
       art={copy.art}
       title={copy.title}
       message={copy.message}
+      note={bip39Hint ? { text: tr("home.history.bip39Restored"), testId: "history-empty-bip39" } : undefined}
       action={
         copy.action && (
           <DashButton variant="filledBlue" data-testid={copy.action.testId} onClick={() => (arrival === "settled" ? navigate("receive") : recheck())}>
@@ -413,7 +421,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const sync = useSyncStatus();
   const { arrival, recheck } = useWalletCatchUp(walletId);
   const hero = useHeroSync(walletId);
-  const recent = useHistory(walletId, RECENT_FILTER, RECENT_COUNT);
+  const recent = useHistory(walletId, RECENT_FILTER, RECENT_READ);
   const platform = usePlatformActivity(walletId);
   const shielded = useShieldedHistory(walletId);
   const shieldedStatus = useShieldedStatus(walletId);
@@ -428,8 +436,16 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
     return [...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...(shielded.data ?? []).map((a) => shieldedRow(a, held))];
   }, [platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError]);
   const discreet = useUi((s) => s.discreet);
-  const coreRows = useMemo(() => withShieldedLegs(recent.data?.pages[0]?.rows ?? [], shielded.data), [recent.data, shielded.data]);
-  const rows = useMemo(() => mergeActivity(coreRows, false, extra).slice(0, RECENT_COUNT), [coreRows, extra]);
+  const pages = recent.data?.pages;
+  const coreRows = useMemo(() => withShieldedLegs(pages?.flatMap((p) => p.rows) ?? [], shielded.data), [pages, shielded.data]);
+  const more = !!recent.hasNextPage;
+  const merged = useMemo(() => mergeActivity(coreRows, more, extra), [coreRows, more, extra]);
+  const rows = useMemo(() => firstShownRows(merged, RECENT_COUNT), [merged]);
+  const { isFetchingNextPage, isFetchNextPageError, fetchNextPage } = recent;
+  const short = more && rows.length === merged.length && (pages?.length ?? 0) < RECENT_PAGES;
+  useEffect(() => {
+    if (short && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage();
+  }, [short, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   const decorate = (row: TxRow) => decorateActivityRow(row, pendingShields, dexOrders);
   const ctx = useRowContext(network);
   const historyList = listDisplay({
@@ -440,6 +456,14 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
     refreshing: recent.isFetching,
     arrival,
   });
+  const bip39Hint =
+    historyList.kind === "empty" &&
+    showsBip39EmptyHint(restoredWithBip39(walletId), {
+      history: historyList,
+      core: balance.data,
+      pools: [pools.shielded, pools.platform],
+      extras: [optionalHistorySource(platform, platform.data?.length ?? 0), optionalHistorySource(shielded, shielded.data?.length ?? 0)],
+    });
   const syncing = !!sync.data && isSyncing(sync.data);
   const percent = sync.data ? syncPercent(sync.data) : null;
   const b = useBackend();
@@ -511,7 +535,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
           ) : historyList.kind === "arriving" && historyList.why !== "pending" ? (
             <HistoryEmpty arrival={historyList.why} recheck={recheck} />
           ) : historyList.kind === "empty" ? (
-            <HistoryEmpty arrival="settled" recheck={recheck} />
+            <HistoryEmpty arrival="settled" recheck={recheck} bip39Hint={bip39Hint} />
           ) : (
             <>
               <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" decorate={decorate} />
