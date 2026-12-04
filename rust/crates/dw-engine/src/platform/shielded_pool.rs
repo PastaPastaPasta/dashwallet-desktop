@@ -3560,15 +3560,17 @@ impl ShieldedDispatch for EngineDispatch {
     /// outcome the journal has not recorded yet ([`undecided_import_note`]),
     /// and its artifact is in the dispatch journal when this returns `Ok`.
     ///
-    /// The spend's row details are staged first, before any other read
-    /// (#1716): the library saved the spend's record (its notes' hold)
-    /// before it asked, so a kill from here on finds them after a restart
-    /// ([`super::shielded_unsent`]). A refusal before the artifact drops
-    /// them again.
+    /// The spend is marked started and its row details are staged first,
+    /// before any other read (#1716): the library saved the spend's record
+    /// (its notes' hold) before it asked, so a kill from here on finds them
+    /// after a restart ([`super::shielded_unsent`]). The mark goes, durably,
+    /// only once the artifact is written and before `Ok`; a refusal before
+    /// the artifact drops both.
     async fn dispatch(&self, payload: ShieldedDispatchPayload) -> Result<(), DispatchRefused> {
         move_progress::advance(MoveStage::PlatformSubmission);
-        let staged = self.stage_activity(&payload).await;
         let (wallet, activity) = (WalletId(payload.wallet_id), payload.activity_id);
+        let _answering = self.session.upgrade().map(|s| Answering::new(s, activity));
+        let staged = self.stage_activity(&payload).await;
         let accepted = self.accept(payload).await;
         if accepted.is_err()
             && let Some((session, st_hash)) = staged
@@ -3578,6 +3580,9 @@ impl ShieldedDispatch for EngineDispatch {
             )
         {
             clear_dispatch_activity(&session, wallet, st_hash).await;
+            if let Err(e) = super::shielded_unsent::clear_started(&session, wallet, st_hash).await {
+                tracing::warn!(wallet_id = %wallet, error = %e, "a refused shielded spend's start mark was not removed");
+            }
         }
         accepted
     }
@@ -3613,6 +3618,13 @@ impl ShieldedDispatch for EngineDispatch {
         let artifact = (session.leases.shielded_artifact(wallet, activity_id).await)
             .map_err(|e| refused(format!("the artifact could not be read: {e}")))?
             .ok_or_else(|| refused("the spend has no artifact"))?;
+        // Never let go of by `dispatch` while its start mark stands.
+        let started = super::shielded_unsent::started(&session, wallet, vec![st_hash]).await;
+        if started.is_none_or(|s| !s.is_empty()) {
+            return Err(refused(
+                "the spend's start mark stands or could not be read",
+            ));
+        }
         let accepted = artifact.origin == ArtifactOrigin::Dispatched
             && artifact.st_hash == Some(st_hash)
             && artifact.disposition.is_none()
@@ -3669,10 +3681,11 @@ impl ShieldedDispatch for EngineDispatch {
 }
 
 impl EngineDispatch {
-    /// Stages the row details of the spend `payload` hands the hook
-    /// ([`record_dispatch_activity`]) when the library holds its record and
-    /// its pending row; the session it wrote under and the transition's hash
-    /// when it did. Best effort: [`Self::accept`] writes them again before
+    /// Marks the spend `payload` hands the hook started
+    /// ([`super::shielded_unsent::mark_started`]) when the library holds its
+    /// record, and stages its row details ([`record_dispatch_activity`]) when
+    /// it holds its pending row; the session and the transition's hash once
+    /// marked. Best effort: [`Self::accept`] stages the details again before
     /// the artifact, and refuses the spend if it cannot.
     async fn stage_activity(
         &self,
@@ -3694,16 +3707,20 @@ impl EngineDispatch {
             }
             store
                 .get_activity_by_entry_id(subwallet, &payload.activity_id)
-                .ok()??
+                .ok()
+                .flatten()
         };
         let wallet = WalletId(payload.wallet_id);
-        match record_dispatch_activity(&session, wallet, st_hash, row).await {
-            Ok(()) => Some((session, st_hash)),
-            Err(e) => {
-                tracing::warn!(wallet_id = %wallet, error = %e, "the shielded spend's details were not staged early");
-                None
-            }
+        if let Err(e) = super::shielded_unsent::mark_started(&session, wallet, st_hash).await {
+            tracing::warn!(wallet_id = %wallet, error = %e, "the shielded spend was not marked started");
+            return None;
         }
+        if let Some(row) = row
+            && let Err(e) = record_dispatch_activity(&session, wallet, st_hash, row).await
+        {
+            tracing::warn!(wallet_id = %wallet, error = %e, "the shielded spend's details were not staged early");
+        }
+        Some((session, st_hash))
     }
 
     /// [`ShieldedDispatch::dispatch`]'s checks and writes, after the early stage.
@@ -3894,10 +3911,42 @@ impl EngineDispatch {
             Ok(())
         }
         .await;
+        // The start mark goes before the spend may leave: while it stands,
+        // the spend was never let go of ([`super::shielded_unsent`]).
+        let accepted = match accepted {
+            Ok(()) => (super::shielded_unsent::clear_started(&session, wallet, payload.st_hash))
+                .await
+                .map_err(|e| refused(format!("the spend's start mark was not removed: {e}"))),
+            other => other,
+        };
         if accepted.is_err() {
             self.refuse_written(&session, wallet, payload.st_hash).await;
         }
         accepted
+    }
+}
+
+/// An activity in [`super::runtime`]'s `shielded_dispatching` while this
+/// lives.
+struct Answering {
+    session: Arc<NetworkSession>,
+    activity: [u8; 32],
+}
+
+impl Answering {
+    fn new(session: Arc<NetworkSession>, activity: [u8; 32]) -> Self {
+        (session.platform.shielded_dispatching.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(activity);
+        Self { session, activity }
+    }
+}
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        (self.session.platform.shielded_dispatching.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.activity);
     }
 }
 
@@ -5436,10 +5485,6 @@ fn dispatched_history_candidate(artifact: &dw_appdb::dispatch::ShieldedArtifact)
 pub(super) struct DispatchActivity {
     pub(super) amount: u64,
     pub(super) fee: Option<u64>,
-    /// When the hook first saw the spend (unix seconds); absent from records
-    /// written before it was kept.
-    #[serde(default)]
-    pub(super) at: Option<u64>,
 }
 
 pub(super) fn dispatch_activity_key(st_hash: [u8; 32]) -> String {
@@ -5455,7 +5500,6 @@ async fn record_dispatch_activity(
     let details = DispatchActivity {
         amount: entry.amount,
         fee: entry.fee,
-        at: Some(crate::events::unix_now()),
     };
     let value = serde_json::to_string(&details).map_err(|e| e.to_string())?;
     let key = dispatch_activity_key(st_hash);

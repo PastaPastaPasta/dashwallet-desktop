@@ -15,8 +15,7 @@ use platform_wallet::wallet::shielded::{
 };
 
 use super::super::super::shielded::{
-    ShieldedActivity, ShieldedActivityKind, ShieldedActivityStatus, ShieldedRefusal,
-    ShieldedStatus,
+    ShieldedActivity, ShieldedActivityKind, ShieldedActivityStatus, ShieldedRefusal, ShieldedStatus,
 };
 use super::super::super::shielded_release::{Proved, ReleaseNet};
 use super::super::super::trust::BoxFuture;
@@ -95,6 +94,30 @@ impl Opened {
                 .map(|r| r.activity_id)
                 .collect()
         })
+    }
+
+    /// Marks the spend of `hash` started, as the hook does first.
+    fn mark_started(&self, hash: [u8; 32]) {
+        let s = Arc::clone(&self.session);
+        self.engine
+            .block_on(super::super::super::shielded_unsent::mark_started(
+                &s,
+                main_wallet(),
+                hash,
+            ))
+            .unwrap();
+    }
+
+    fn started(&self, hash: [u8; 32]) -> bool {
+        let s = Arc::clone(&self.session);
+        self.engine
+            .block_on(super::super::super::shielded_unsent::started(
+                &s,
+                main_wallet(),
+                vec![hash],
+            ))
+            .unwrap()
+            .contains(&hash)
     }
 
     fn staged(&self, hash: [u8; 32]) -> Option<String> {
@@ -198,6 +221,7 @@ fn a_kill_between_the_hold_and_the_artifact_shows_a_held_row_after_restart() {
         published_nullifiers: vec![note.nullifier, [0xee; 32]],
     };
     let hook = EngineDispatch::new(&o.session, &c);
+    let s = Arc::clone(&o.session);
     o.engine.block_on(async move {
         let call = tokio::spawn(async move { hook.dispatch(payload).await });
         let waited = async {
@@ -207,6 +231,15 @@ fn a_kill_between_the_hold_and_the_artifact_shows_a_held_row_after_restart() {
         };
         (tokio::time::timeout(Duration::from_secs(30), waited).await)
             .expect("the hook reads the anchors");
+        let shown = on_pool(&s, main_wallet(), |_, lib| async move {
+            pool::status(&lib).await
+        })
+        .await
+        .unwrap();
+        assert!(
+            shown.held_spends.is_empty(),
+            "a spend the hook is answering for is not held"
+        );
         // The app is killed here: nothing after this point of the hook runs.
         call.abort();
         assert!(call.await.unwrap_err().is_cancelled());
@@ -217,11 +250,12 @@ fn a_kill_between_the_hold_and_the_artifact_shows_a_held_row_after_restart() {
         Ok(None),
         "the kill came before the artifact"
     );
-    assert!(o.staged(hash).is_some(), "the details were staged first");
+    assert!(o.started(hash), "the spend was marked started first");
+    assert!(o.staged(hash).is_some(), "and its details staged");
     drop(c);
     o.close();
 
-    let o = root.open();
+    let o = root.open_answering(pass_sdk(TREE, &[ANCHOR]));
     let c = o.bound();
     o.save_notes(&c, &[1, 2]);
     assert_eq!(o.selectable(&c), (vec![nf(2)], NOTE));
@@ -231,12 +265,26 @@ fn a_kill_between_the_hold_and_the_artifact_shows_a_held_row_after_restart() {
         (row.kind, row.credits, row.fee_credits),
         (ShieldedActivityKind::Withdrawal, AMOUNT, Some(FEE))
     );
+
+    // The mark proves the hook never let it go: a pass that reads its note
+    // unspent releases it.
+    assert!(o.pass());
+    assert_eq!(o.records(&c), Vec::<[u8; 32]>::new());
+    assert_eq!(o.selectable(&c), (vec![nf(1), nf(2)], 2 * NOTE));
+    assert!(o.status().held_spends.is_empty());
+    assert_eq!(
+        o.row(7).map(|r| (r.status, r.refusal)),
+        Some((ShieldedActivityStatus::Failed, None))
+    );
+    assert!(!o.started(hash) && o.staged(hash).is_none());
     o.close();
 }
 
-/// An install already in this state (rc.9: the record and nothing else of
-/// the spend) shows the held row after a restart, from the signed
-/// transition's public amount, and its held amount in the status.
+/// An install already in this state (rc.9 or a 0.1 store: the record and
+/// nothing else of the spend) shows the held row after each restart, from
+/// the signed transition's public amount, and its held amount in the
+/// status. Nothing proves it was never sent, so a pass that reads its note
+/// unspent still holds it.
 #[test]
 fn a_restart_shows_the_held_row_of_a_record_with_nothing_staged() {
     let root = Root::new(&[]).with_tree(TREE);
@@ -247,10 +295,14 @@ fn a_restart_shows_the_held_row_of_a_record_with_nothing_staged() {
     drop(c);
     o.close();
 
-    for _ in 0..2 {
-        let o = root.open();
+    for pass in [false, true] {
+        let o = root.open_answering(pass_sdk(TREE, &[ANCHOR]));
         let c = o.bound();
         o.save_notes(&c, &[1, 2]);
+        if pass {
+            assert!(o.pass());
+            assert_eq!(o.records(&c), vec![[8; 32]], "no start mark, no release");
+        }
         assert_eq!(o.selectable(&c), (vec![nf(2)], NOTE));
         assert_held(&o, 8, hash, NOTE);
         let row = o.row(8).unwrap();
@@ -263,17 +315,22 @@ fn a_restart_shows_the_held_row_of_a_record_with_nothing_staged() {
     }
 }
 
-/// A completed pass that reads every note of a spend never sent unspent
-/// releases them: the record retired, the notes spendable, the row failed,
-/// the staged details gone; a restart finds nothing held.
+/// A completed pass that reads every note of a spend the hook marked
+/// started, and never let go of, unspent releases them: the record retired,
+/// the notes spendable, the row failed, the mark gone; a restart finds
+/// nothing held.
 #[test]
 fn an_unsent_spend_is_released_after_a_pass_proves_its_notes_unspent() {
-    for kind in [ShieldedDispatchKind::Transfer, ShieldedDispatchKind::Withdraw] {
+    for kind in [
+        ShieldedDispatchKind::Transfer,
+        ShieldedDispatchKind::Withdraw,
+    ] {
         let root = Root::new(&[]).with_tree(TREE);
         let o = root.open();
         let c = o.bound();
         let (hash, record) = spend(9, &kind, &[1, 2], 0);
         o.save_record(&c, &record);
+        o.mark_started(hash);
         drop(c);
         o.close();
 
@@ -289,14 +346,17 @@ fn an_unsent_spend_is_released_after_a_pass_proves_its_notes_unspent() {
             "{kind:?}"
         );
         let status = o.status();
-        assert!(status.held_spends.is_empty() && status.held == 0, "{kind:?}");
+        assert!(
+            status.held_spends.is_empty() && status.held == 0,
+            "{kind:?}"
+        );
         let row = o.row(9).unwrap();
         assert_eq!(
             (row.status, row.refusal),
             (ShieldedActivityStatus::Failed, None),
             "{kind:?}"
         );
-        assert_eq!(o.staged(hash), None);
+        assert!(!o.started(hash), "{kind:?}");
         drop(c);
         o.close();
 
@@ -305,7 +365,10 @@ fn an_unsent_spend_is_released_after_a_pass_proves_its_notes_unspent() {
         o.save_notes(&c, &[1, 2, 3]);
         assert_eq!(o.selectable(&c).0, sorted(vec![nf(1), nf(2), nf(3)]));
         assert!(o.status().held_spends.is_empty());
-        assert!(o.row(9).is_none(), "nothing rebuilds a released spend's row");
+        assert!(
+            o.row(9).is_none(),
+            "nothing rebuilds a released spend's row"
+        );
         drop(c);
         o.close();
     }
@@ -321,10 +384,28 @@ fn an_unsent_spend_stays_held_while_its_release_is_not_proven() {
         identity_id: [0x44; 32],
     };
     let cases: [(&str, ShieldedDispatchKind, &[u64], u32, bool); 4] = [
-        ("a note not read", ShieldedDispatchKind::Transfer, &[1, 4], 0, false),
-        ("a re-send claimed", ShieldedDispatchKind::Transfer, &[1], 1, false),
+        (
+            "a note not read",
+            ShieldedDispatchKind::Transfer,
+            &[1, 4],
+            0,
+            false,
+        ),
+        (
+            "a re-send claimed",
+            ShieldedDispatchKind::Transfer,
+            &[1],
+            1,
+            false,
+        ),
         ("an identity top-up", identity, &[1], 0, false),
-        ("an artifact written", ShieldedDispatchKind::Transfer, &[1], 0, true),
+        (
+            "an artifact written",
+            ShieldedDispatchKind::Transfer,
+            &[1],
+            0,
+            true,
+        ),
     ];
     for (case, kind, positions, attempts, journaled) in cases {
         let root = Root::new(&[]).with_tree(TREE);
@@ -332,13 +413,19 @@ fn an_unsent_spend_stays_held_while_its_release_is_not_proven() {
         let c = o.bound();
         let (hash, record) = spend(10, &kind, positions, attempts);
         o.save_record(&c, &record);
+        o.mark_started(hash);
         if journaled {
             o.journal()
                 .execute(
                     "INSERT INTO shielded_artifact (wallet, activity, origin, st_hash, kind, \
                      anchor, status, at) VALUES (?1, ?2, 'dispatched', ?3, 'transfer', ?4, \
                      'registered', 1)",
-                    rusqlite::params![&main_wallet().0[..], &[10u8; 32][..], &hash[..], &ANCHOR[..]],
+                    rusqlite::params![
+                        &main_wallet().0[..],
+                        &[10u8; 32][..],
+                        &hash[..],
+                        &ANCHOR[..]
+                    ],
                 )
                 .unwrap();
         }
@@ -352,7 +439,10 @@ fn an_unsent_spend_stays_held_while_its_release_is_not_proven() {
         assert_eq!(o.records(&c), vec![[10; 32]], "{case}");
         assert_eq!(o.selectable(&c), (vec![nf(2)], NOTE), "{case}");
         if journaled {
-            assert!(o.status().held_spends.is_empty(), "{case}: pending, not held");
+            assert!(
+                o.status().held_spends.is_empty(),
+                "{case}: pending, not held"
+            );
             assert_eq!(
                 o.row(10).map(|r| r.status),
                 Some(ShieldedActivityStatus::Pending),
@@ -374,8 +464,9 @@ fn a_landed_spend_is_never_released_or_spent_twice() {
     let root = Root::new(&[]).with_tree(TREE);
     let o = root.open();
     let c = o.bound();
-    let (_, record) = spend(11, &ShieldedDispatchKind::Withdraw, &[1], 0);
+    let (hash, record) = spend(11, &ShieldedDispatchKind::Withdraw, &[1], 0);
     o.save_record(&c, &record);
+    o.mark_started(hash);
     drop(c);
     o.close();
 

@@ -109,7 +109,6 @@ pub(crate) mod runtime;
 mod runtime_tests;
 pub(crate) mod shield_drain;
 mod shielded;
-mod shielded_unsent;
 #[cfg(test)]
 mod shielded_close_tests;
 #[cfg(test)]
@@ -119,6 +118,7 @@ pub(crate) mod shielded_pool;
 pub(crate) mod shielded_release;
 #[cfg(test)]
 pub(crate) mod shielded_tests;
+mod shielded_unsent;
 pub mod signers;
 mod startup;
 mod startup_status;
