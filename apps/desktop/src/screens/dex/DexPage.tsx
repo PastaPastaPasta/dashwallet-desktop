@@ -281,6 +281,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
     // kept for later (or for another wallet).
     if (unsettled || mode.kind === "sent") {
       ui.set({ dexPrefill: null });
+      showToast(t("dex.sell.handoffDropped"));
       return;
     }
     const matched = resolveCatalogAsset(assets, dexPrefill.assetId, dexPrefill);
@@ -290,7 +291,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
     setPrefillBanner(dexPrefill);
     setMode({ kind: "sell", step: matched && !matched.halted && matched.supportsSell ? "review" : "amount" });
     ui.set({ dexPrefill: null });
-  }, [dexPrefill, catalog.isLoading, assets, mode.kind, unsettled]);
+  }, [dexPrefill, catalog.isLoading, assets, mode.kind, unsettled, t]);
 
   // Open a specific swap order directly when deep-linked from Transaction details.
   useEffect(() => {
@@ -450,7 +451,15 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
 
   // The portal is the way into every new swap: an unread deposit that may have gone stands in its place.
   if (mode.kind === "portal" && unsettled) {
-    return <SentUnrecordedView key={unsettled.txid} txid={unsettled.txid} known={unsettled.known} onBack={() => acknowledgeSell(walletId, unsettled.txid)} />;
+    return (
+      <SentUnrecordedView
+        key={unsettled.txid}
+        txid={unsettled.txid}
+        known={unsettled.known}
+        inFlight={unsettled.inFlight}
+        onBack={() => acknowledgeSell(walletId, unsettled.txid)}
+      />
+    );
   }
 
   if (mode.kind === "buy") {
@@ -1723,7 +1732,7 @@ function OrderStatusPill({ status }: { status: DexOrder["status"] }) {
 
 /** A swap whose deposit was sent (`known`) or may have been, with no order record: it says so
  * and offers no second payment. */
-function SentUnrecordedView({ txid, known, onBack }: { txid: string; known: boolean; onBack: () => void }) {
+function SentUnrecordedView({ txid, known, inFlight = false, onBack }: { txid: string; known: boolean; inFlight?: boolean; onBack: () => void }) {
   const t = useT();
   return (
     <section className="card-l1 dex-panel" data-testid={known ? "dex-sell-sent-unrecorded" : "dex-sell-sent-unknown"}>
@@ -1736,8 +1745,11 @@ function SentUnrecordedView({ txid, known, onBack }: { txid: string; known: bool
           <span className="dex-mono" data-testid="dex-sell-sent-txid">{txid}</span>
         </DetailRow>
       </div>
+      {inFlight && (
+        <p className="field-hint" role="status" data-testid="dex-sell-sent-in-flight">{t("dex.sent.stillSending")}</p>
+      )}
       <div className="dex-actions">
-        <DashButton variant="tintedGray" data-testid="dex-sell-sent-back" onClick={onBack}>{t("dex.sent.back")}</DashButton>
+        <DashButton variant="tintedGray" data-testid="dex-sell-sent-back" disabled={inFlight} onClick={onBack}>{t("dex.sent.back")}</DashButton>
         <DashButton variant="tintedBlue" size="small" onClick={() => navigate("activity", { detail: txid })}>
           {t("dex.sent.showTransaction")}
         </DashButton>

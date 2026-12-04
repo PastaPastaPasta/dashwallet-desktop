@@ -9,6 +9,8 @@ import type { BroadcastOutcome } from "../api/generated/BroadcastOutcome";
 import type { DexAsset } from "../api/generated/DexAsset";
 import type { DexQuote } from "../api/generated/DexQuote";
 import type { DexRecordSellInput } from "../api/generated/DexRecordSellInput";
+import { refusedWhileLocked } from "../api/lockGate";
+import { firstBroadcastNotSent } from "../screens/pay/model";
 
 export function dashStringToDuffs(text: string): number | null {
   const s = text.trim();
@@ -103,7 +105,8 @@ const ALREADY_SENT: AppError = { code: "send.cancelled", message: "This swap was
 /** Quotes whose deposit this window broadcast or is broadcasting. */
 const sentQuotes = new Set<string>();
 
-export type UnsettledSell = Extract<SellMode, { kind: "sent" }>;
+/** `inFlight`: its broadcast has not answered yet. */
+export type UnsettledSell = Extract<SellMode, { kind: "sent" }> & { inFlight: boolean };
 
 /** Per wallet, by txid: deposits handed to the broadcast, or sent, with no order record and not yet
  * read. Swap shows the oldest in place of its portal, whatever page sent it (a lock or a
@@ -166,20 +169,20 @@ export class SellDeposit {
     if (this.#sent || (!retry && sentQuotes.has(this.key))) throw ALREADY_SENT;
     if (!txid) throw { code: "invalid_argument", message: "The swap deposit names no transaction.", data: null } satisfies AppError;
     sentQuotes.add(this.key);
-    putUnsettled(this.walletId, { kind: "sent", txid, known: false });
+    putUnsettled(this.walletId, { kind: "sent", txid, known: false, inFlight: true });
     let outcome: BroadcastOutcome;
     try {
       outcome = await this.api.dexSellBroadcast(draft, prepared);
     } catch (e) {
-      if (!retry && isReleased(e)) {
+      if (!retry && notSent(e)) {
         sentQuotes.delete(this.key);
         dropUnsettled(this.walletId, txid);
-      }
+      } else putUnsettled(this.walletId, { kind: "sent", txid, known: false, inFlight: false });
       throw e;
     }
     this.#sent = { txid: outcome.txid, orderId: null };
     if (outcome.txid !== txid) dropUnsettled(this.walletId, txid);
-    putUnsettled(this.walletId, { kind: "sent", txid: outcome.txid, known: true });
+    putUnsettled(this.walletId, { kind: "sent", txid: outcome.txid, known: true, inFlight: false });
     try {
       const order = await this.api.dexRecordSellOrder(this.walletId, recordInput(this.reviewed, outcome.txid));
       this.#sent = { txid: outcome.txid, orderId: order.id };
@@ -192,8 +195,8 @@ export class SellDeposit {
   }
 }
 
-/** A refusal after which the transaction never reached the network. */
-function isReleased(e: unknown): boolean {
-  const code = (e as { code?: unknown } | null)?.code;
-  return code === "send.no_peers" || code === "send.broadcast_rejected" || code === "send.cancelled";
+/** A first broadcast's refusal after which the transaction never reached the network: what Pay's
+ * result sheet reports as not sent, or the window locked before the broadcast was asked. */
+function notSent(e: unknown): boolean {
+  return firstBroadcastNotSent(e) || refusedWhileLocked(e);
 }
