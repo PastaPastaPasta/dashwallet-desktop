@@ -242,6 +242,7 @@ export function RecipientField({
             <input
               id={id}
               ref={inputRef}
+              className="verbatim"
               data-testid="pay-address"
               value={text}
               role="combobox"
