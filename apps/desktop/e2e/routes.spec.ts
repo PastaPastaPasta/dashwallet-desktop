@@ -56,7 +56,7 @@ for (const theme of THEMES) {
         route === "explore" ? "&network=mainnet" : "");
       if (route === "explore") {
         await page.getByTestId("sidebar-settings").click();
-        await page.getByRole("checkbox", { name: "Enable experimental gift cards" }).check();
+        await page.getByRole("checkbox", { name: "Enable experimental PiggyCards gift cards" }).check();
         await expect(page.getByTestId("sidebar-explore")).toBeVisible();
       }
       await command(page, { kind: "navigate", route });

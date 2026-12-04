@@ -594,6 +594,44 @@ describe("onboarding view model: restore", () => {
     expect(model.options.coreCompat).toBe(true);
   });
 
+  it("a phrase that passes only Dash Core's checksum waits for the user to say it came from Dash Core", async () => {
+    const world = unlockedWorld();
+    world.checks.set(PHRASE, { wordCount: 12, unknownWordIndices: [], language: "english", checksum: "coreOnly" });
+    const model = make(world);
+    await model.startRestore();
+    await model.updateRestoreText(PHRASE);
+    expect(model.canContinueRestore).toBe(false);
+    model.continueRestore();
+    expect(model.step).toBe("restorePhrase");
+    model.setCoreConfirmed(true);
+    expect(model.canContinueRestore).toBe(true);
+    await model.updateRestoreText(`${PHRASE} `);
+    expect(model.coreConfirmed).toBe(false);
+    expect(model.canContinueRestore).toBe(false);
+    model.setCoreConfirmed(true);
+    model.continueRestore();
+    expect(model.step).toBe("restoreOptions");
+    await model.finishRestore();
+    expect(world.imports.map((i) => i.options.coreCompat)).toEqual([true]);
+  });
+
+  it("correcting a Dash Core-only phrase drops the forced Dash Core compatibility, but keeps the user's own choice", async () => {
+    const world = unlockedWorld();
+    world.checks.set("core only words", { wordCount: 12, unknownWordIndices: [], language: "english", checksum: "coreOnly" });
+    const model = make(world);
+    await model.startRestore();
+    await model.updateRestoreText("core only words");
+    expect(model.options.coreCompat).toBe(true);
+    await model.updateRestoreText(PHRASE);
+    expect(model.entry.coreOnly).toBe(false);
+    expect(model.options.coreCompat).toBe(false);
+    expect(model.canContinueRestore).toBe(true);
+    model.setCoreCompatible(true);
+    await model.updateRestoreText("core only words");
+    await model.updateRestoreText(PHRASE);
+    expect(model.options.coreCompat).toBe(true);
+  });
+
   it("QT104_restoreWithBIP39PassphraseCoreCompatAndBirthHeight", async () => {
     const world = new FakeWorld();
     world.status = status({ state: "unencrypted", encrypted: false });
