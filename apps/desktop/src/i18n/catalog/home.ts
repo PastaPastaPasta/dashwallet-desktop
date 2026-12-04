@@ -43,8 +43,8 @@ export const home = {
       text: "Shielded funds are private Platform funds. Payments from this pool hide the amount and the sender from the public Platform records.",
     },
     platform: {
-      title: "Platform balance",
-      text: "Platform funds pay for DashPay identities, contacts and profile changes. They can be moved back to the Dash wallet or into Shielded when the network allows it.",
+      title: "Platform addresses",
+      text: "Dash held at this wallet's Platform addresses. It can top up the Platform balance of your DashPay username, or be moved back to the Dash wallet or into Shielded when the network allows it. The Platform balance that pays for contacts and profile changes is in My Profile.",
     },
   },
   /** The Core row's subtitle: what is still arriving, and what is held. Parts joined by `separator`. */
@@ -147,6 +147,7 @@ export const home = {
     tryAgain: "Try again",
     loading: "Loading transactions",
     seeAll: "See all transactions",
+    bip39Restored: "This wallet was restored with a BIP39 passphrase. A wrong passphrase gives an empty wallet: if you expected funds here, remove it and restore again with the exact passphrase.",
   },
   /** The Unfinished transfers sheet: a lock's transaction ID, copied. */
   unfinished: { copyTxid: "Copy transaction ID" },

@@ -57,6 +57,7 @@ open = "5"
 iana-time-zone = "0.1.65"
 # Canonical data roots without Windows' `\\?\` prefix.
 dunce = "1"
+bech32 = { version = "0.11.1", default-features = false, features = ["alloc"] }
 dashcore = { workspace = true }
 dw-coinjoin = { workspace = true }
 dw-console = { workspace = true }
