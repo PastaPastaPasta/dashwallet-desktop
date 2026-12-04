@@ -266,6 +266,11 @@ test("IOS-069 P4: header, usernames, identity id with copy, credits and the cont
   await expect(page.getByTestId("profile-outcomes")).toContainText("@al — went to another user");
 });
 
+test("#1772: a balance that buys one of each reads singular", async ({ page }) => {
+  await openProfile(page, "dashpay-credits-one");
+  await expect(page.getByTestId("profile-credits-estimate")).toHaveText("≈ 1 contact request · 1 profile update");
+});
+
 test("DP4-02: the header shows the verified avatar; a failed read shows the initials", async ({ page }) => {
   const errors = await openProfile(page, "dashpay-avatar");
   const avatar = page.getByTestId("profile-header").locator(".contact-avatar");

@@ -2352,6 +2352,8 @@ const SCENARIOS = {
   // DP1-10: My Profile's credits block, top-ups and the request card.
   /** "alice" at or below the low threshold: the low warning and Home's card (C2, S19). */
   "dashpay-credits-low": (t) => withAlice(base(t), { balance: "1000000000", creditLevel: "low" }),
+  /** A balance that buys one contact request and one profile update (#1772). */
+  "dashpay-credits-one": (t) => withAlice(base(t), { balance: "120000000", creditLevel: "low" }),
   /** The balance not read yet (C4). */
   "dashpay-credits-unknown": (t) => withAlice(base(t), { balance: null, balanceAsOf: null, balanceStale: true, creditLevel: null }),
   /** The balance may be behind (C5). */
