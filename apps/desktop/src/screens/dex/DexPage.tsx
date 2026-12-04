@@ -18,7 +18,7 @@ import { showToast } from "../../components/toast";
 import { validateDexAddress } from "../../dex/address";
 import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput } from "../../dex/amount";
 import { AssetIcon } from "../../dex/AssetIcon";
-import { quoteLive } from "../../dex/expiry";
+import { buyDepositStatus, buyRefreshOffered, quoteLive } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
 import { acknowledgeSell, modeAfterResult, modeAfterSend, pinReviewed, SellDeposit, sellKey, subscribeUnsettledSells, unsettledSell, type ReviewedSell, type SellMode, type SellSent } from "../../dex/sell";
 import { buildDepositUri } from "../../dex/uri";
@@ -589,9 +589,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
                       {order.provider === "near" ? t("dex.route.near") : t("dex.route.maya")} · {order.chain}
                     </span>
                   </span>
-                  <span className={`dex-status-pill dex-status-${order.status}`}>
-                    {t(`dex.order.status.${order.status}`)}
-                  </span>
+                  <OrderStatusPill status={buyDepositStatus(order.status, order.expiresAt, Math.floor(Date.now() / 1000))} />
                 </button>
               </li>
             ))}
@@ -1472,9 +1470,10 @@ function BuyProgressCard({
   const fromAmount = order?.fromAmount ?? fallbackFromAmount;
   const receivedDash = order?.actualToAmount ?? order?.expectedToAmount ?? fallbackExpectedDash;
   const expiresAt = order?.expiresAt ?? fallbackExpiresAt;
-  const status = order?.status ?? "awaitingDeposit";
+  const orderStatus = order?.status ?? "awaitingDeposit";
 
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const status = buyDepositStatus(orderStatus, expiresAt, nowSec);
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     if (status !== "awaitingDeposit") return;
@@ -1571,9 +1570,6 @@ function BuyProgressCard({
       <p className="field-hint" data-testid={isCompleted ? "dex-buy-completed" : undefined}>{subtitle}</p>
 
       {refreshError && <p className="form-problem" role="alert">{refreshError}</p>}
-      {isAwaiting && expiresAt !== null && !countdown && (
-        <div className="dex-banner dex-banner-warn" role="alert">{t("dex.buy.expired")}</div>
-      )}
       {isAwaiting && depositMemo && (
         <div className="dex-banner dex-banner-warn">{t("dex.buy.memoWarning")}</div>
       )}
@@ -1661,7 +1657,7 @@ function BuyProgressCard({
                   <span className="dex-mono">{order.toAddress}</span>
                 </DetailRow>
               )}
-              {depositAddress && (
+              {depositAddress && status !== "expired" && (
                 <DetailRow label={t("dex.order.deposit")}>
                   <span className="dex-mono">{depositAddress}</span>
                 </DetailRow>
@@ -1697,7 +1693,7 @@ function BuyProgressCard({
               {t("dex.order.openExplorer")}
             </DashButton>
           )}
-          {ACTIVE_STATUSES.has(status) && (
+          {buyRefreshOffered(orderStatus, status) && (
             <DashButton
               variant="tintedBlue"
               size="small"
@@ -1718,6 +1714,11 @@ function BuyProgressCard({
       </div>
     </section>
   );
+}
+
+function OrderStatusPill({ status }: { status: DexOrder["status"] }) {
+  const t = useT();
+  return <span className={`dex-status-pill dex-status-${status}`}>{t(`dex.order.status.${status}`)}</span>;
 }
 
 /** A swap whose deposit was sent (`known`) or may have been, with no order record: it says so
