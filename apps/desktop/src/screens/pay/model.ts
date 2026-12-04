@@ -631,16 +631,16 @@ export async function settleNotSent(abandon: (() => Promise<unknown>) | null, no
   notSent();
 }
 
-/** The outcome of a failed broadcast of `prepared` (U-03 D10). Only a first attempt the engine
- * released, or one whose handle was already gone (never dispatched), is "not sent". Anything
- * else may have reached the network: it stays unknown, never abandoned, so the user is not
- * invited to pay twice. A retry is never released (the engine keeps an unknown transaction). */
 /** A first broadcast's refusal after which nothing was sent: the result sheet's "failed". */
 export function firstBroadcastNotSent(e: unknown, contact = false): boolean {
   const notSent = ["send.held_until_restart", "app.unknown_handle", ...RELEASED, UNRECORDED, ...(contact ? CONTACT_HELD : [])] as const;
   return notSent.some((c) => hasCode(e, c));
 }
 
+/** The outcome of a failed broadcast of `prepared` (U-03 D10). Only a first attempt the engine
+ * released, or one whose handle was already gone (never dispatched), is "not sent". Anything
+ * else may have reached the network: it stays unknown, never abandoned, so the user is not
+ * invited to pay twice. A retry is never released (the engine keeps an unknown transaction). */
 export function broadcastFailure(
   e: unknown,
   chain: Chain,
