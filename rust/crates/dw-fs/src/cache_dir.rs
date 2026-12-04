@@ -38,6 +38,18 @@ fn check_leaf(name: &str) -> io::Result<()> {
     Ok(())
 }
 
+fn check_names(tmp_name: &str, final_name: &str) -> io::Result<()> {
+    check_leaf(tmp_name)?;
+    check_leaf(final_name)?;
+    if tmp_name == final_name {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "staging and final names must differ",
+        ));
+    }
+    Ok(())
+}
+
 /// Stable identity of a verified regular file inside [`PrivateCacheDir`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct CacheEntryId {
@@ -55,7 +67,8 @@ pub enum CacheRead {
     InvalidSize(CacheEntryId),
 }
 
-/// How [`PrivateCacheDir::replace_file`] left `final_name` when it returned `Ok`.
+/// How [`PrivateCacheDir::replace_file`] or [`PrivateCacheDir::remove_file`]
+/// left the entry when it returned `Ok`.
 #[must_use]
 #[derive(Debug)]
 pub enum Replaced {
@@ -127,8 +140,7 @@ impl PrivateCacheDir {
         final_name: &str,
         bytes: &[u8],
     ) -> io::Result<()> {
-        check_leaf(tmp_name)?;
-        check_leaf(final_name)?;
+        check_names(tmp_name, final_name)?;
         #[cfg(unix)]
         return unix_impl::write_new_exclusive(&self.fd, tmp_name, final_name, bytes);
         #[cfg(not(unix))]
@@ -152,8 +164,7 @@ impl PrivateCacheDir {
         final_name: &str,
         bytes: &[u8],
     ) -> io::Result<Replaced> {
-        check_leaf(tmp_name)?;
-        check_leaf(final_name)?;
+        check_names(tmp_name, final_name)?;
         #[cfg(unix)]
         return unix_impl::replace_file(&self.fd, tmp_name, final_name, bytes);
         #[cfg(not(unix))]
@@ -183,6 +194,40 @@ impl PrivateCacheDir {
         check_leaf(name)?;
         #[cfg(unix)]
         return unix_impl::unlink_regular(&self.fd, name, None);
+        #[cfg(not(unix))]
+        {
+            let _ = name;
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "descriptor-bound private cache directory is unsupported on this platform",
+            ))
+        }
+    }
+
+    /// Unlinks a regular, sole-linked file directly inside this directory, if
+    /// one is there, then syncs the directory; [`Replaced::Unsynced`] when
+    /// only that sync failed.
+    pub fn remove_file(&self, name: &str) -> io::Result<Replaced> {
+        check_leaf(name)?;
+        #[cfg(unix)]
+        return unix_impl::remove_file(&self.fd, name);
+        #[cfg(not(unix))]
+        {
+            let _ = name;
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "descriptor-bound private cache directory is unsupported on this platform",
+            ))
+        }
+    }
+
+    /// Unlinks whatever non-directory entry has `name` directly inside this
+    /// directory (a symlink there is removed, never followed).
+    pub fn remove_entry(&self, name: &str) -> io::Result<()> {
+        check_leaf(name)?;
+        #[cfg(unix)]
+        return rustix::fs::unlinkat(&self.fd, name, rustix::fs::AtFlags::empty())
+            .map_err(io::Error::from);
         #[cfg(not(unix))]
         {
             let _ = name;
@@ -404,6 +449,17 @@ mod unix_impl {
         if let Err(e) = published {
             let _ = unlinkat(dir_fd, tmp_name, AtFlags::empty());
             return Err(e);
+        }
+        Ok(match sync_dir(dir_fd) {
+            Ok(()) => Replaced::Durable,
+            Err(e) => Replaced::Unsynced(e),
+        })
+    }
+
+    pub(super) fn remove_file(dir_fd: &OwnedFd, name: &str) -> io::Result<Replaced> {
+        match unlink_regular(dir_fd, name, None) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
         }
         Ok(match sync_dir(dir_fd) {
             Ok(()) => Replaced::Durable,
@@ -658,6 +714,64 @@ mod tests {
             std::fs::write(dir.join("tmp"), b"in the way").unwrap();
             assert!(cache.replace_file("tmp", "state", b"three").is_err());
             assert_eq!(std::fs::read(dir.join("state")).unwrap(), b"two");
+        }
+
+        #[test]
+        fn a_staging_name_equal_to_the_final_name_is_refused() {
+            let tmp = dw_testutil::private_tempdir();
+            let (dir, cache) = cache(tmp.path());
+            let err = cache.replace_file("state", "state", b"one").unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{err}");
+            let err = cache
+                .write_new_exclusive("state", "state", b"one")
+                .unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{err}");
+            assert!(!dir.join("state").exists());
+        }
+
+        #[test]
+        fn removing_a_file_syncs_the_directory_even_when_it_is_already_gone() {
+            let tmp = dw_testutil::private_tempdir();
+            let (dir, cache) = cache(tmp.path());
+            cache
+                .replace_file("tmp", "state", b"one")
+                .unwrap()
+                .durable()
+                .unwrap();
+
+            unix_impl::FAIL_DIR_SYNC.set(true);
+            let removed = cache.remove_file("state");
+            let absent = cache.remove_file("state");
+            unix_impl::FAIL_DIR_SYNC.set(false);
+            assert!(matches!(removed, Ok(Replaced::Unsynced(_))), "{removed:?}");
+            assert!(matches!(absent, Ok(Replaced::Unsynced(_))), "{absent:?}");
+            assert!(!dir.join("state").exists());
+            assert!(matches!(cache.remove_file("state"), Ok(Replaced::Durable)));
+
+            std::fs::write(tmp.path().join("other"), b"x").unwrap();
+            std::fs::hard_link(tmp.path().join("other"), dir.join("linked")).unwrap();
+            assert!(cache.remove_file("linked").is_err());
+            assert!(dir.join("linked").exists());
+        }
+
+        #[test]
+        fn removing_an_entry_unlinks_a_symlink_without_following_it() {
+            let tmp = dw_testutil::private_tempdir();
+            let (dir, cache) = cache(tmp.path());
+            let outside = tmp.path().join("outside");
+            std::fs::write(&outside, b"not ours").unwrap();
+            symlink(&outside, dir.join("state")).unwrap();
+            cache.remove_entry("state").unwrap();
+            assert!(std::fs::symlink_metadata(dir.join("state")).is_err());
+            assert_eq!(std::fs::read(&outside).unwrap(), b"not ours");
+
+            std::fs::create_dir(dir.join("sub")).unwrap();
+            assert!(cache.remove_entry("sub").is_err());
+            assert!(dir.join("sub").is_dir());
+            assert_eq!(
+                cache.remove_entry("state").unwrap_err().kind(),
+                io::ErrorKind::NotFound
+            );
         }
 
         #[test]
