@@ -121,12 +121,20 @@ restore_fixture() {
   secret=$(openssl rand -hex 18)
   printf '%s' "$secret" > "$work/wallet-passphrase"
   wait_access '^AXButton$' '^Restore from recovery phrase$' || return 1
+  echo "Opened RC8 Restore from recovery phrase."
+  access > "$out/rc8-restore-form-access.txt"
   # BIP39 all-zero public test vector, only ever used on testnet in this disposable VM.
-  click_access '^AXTextArea$' '.*' || return 1
+  if ! click_access '^AX(TextField|TextArea)$' '[Rr]ecovery phrase'; then
+    click_access '^AX(TextField|TextArea)$' '.*' || return 1
+  fi
   printf '%s' 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about' | "$input" paste
   wait_access '^AXButton$' '^Continue$' || return 1
+  echo "Accepted the fixture recovery phrase."
+  access > "$out/rc8-restore-options-access.txt"
   wait_access '^AXButton$' '^Restore wallet$' || return 1
-  wait_access '^AXTextField$' '[Pp]assphrase' || return 1
+  echo "Submitted the fixture restore options."
+  access > "$out/rc8-protection-form-access.txt"
+  wait_access '^AX(TextField|SecureTextField)$' '[Pp]assphrase' || return 1
   printf '%s' "$secret" | "$input" paste
   "$input" key 48
   printf '%s' "$secret" | "$input" paste
@@ -135,14 +143,16 @@ restore_fixture() {
   echo 'Created the RC8 passphrase-protected testnet wallet through GUI input.'
   sleep 5
   snap rc8-testnet-home
+  access > "$out/rc8-home-access.txt"
 }
 unlock_fixture() {
   if [[ ! -e "$work/wallet-passphrase" ]]; then return 1; fi
-  wait_access '^AXTextField$' '[Pp]assphrase' || return 1
+  wait_access '^AX(TextField|SecureTextField)$' '[Pp]assphrase' || return 1
   "$input" paste < "$work/wallet-passphrase"
   wait_access '^AXButton$' '^Unlock$' || return 1
   sleep 5
   snap rc9-upgrade-testnet-home
+  access > "$out/rc9-home-access.txt"
 }
 wait_launch() {
   local label=$1 pid= window_id= attempt

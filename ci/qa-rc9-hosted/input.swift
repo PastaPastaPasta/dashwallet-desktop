@@ -76,8 +76,9 @@ case "paste":
         let event = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: down)
         event?.flags = .maskCommand
         event?.post(tap: .cghidEventTap)
-        usleep(120_000)
+        usleep(180_000)
     }
+    usleep(700_000)
     NSPasteboard.general.clearContents()
 case "ocr":
     let path = URL(fileURLWithPath: args[1])
