@@ -31,6 +31,12 @@ export function ConnectAppSheet({
   const [model] = useState(() => new ConnectEntryModel(backend, network, onClose));
   useModel(model);
   useEffect(() => () => model.dispose(), [model]);
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input || model.busy || !model.problem) return;
+    const doc = input.ownerDocument;
+    if (doc.activeElement === doc.body) input.focus();
+  }, [model.busy, model.problem]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

@@ -11,4 +11,4 @@ description = "dash-qt BitcoinUnits amount formatting and parsing (DASH, mDASH, 
 
 [dev-dependencies]
 serde_json = "1"
-proptest = "1"
+proptest = "1.11.0"

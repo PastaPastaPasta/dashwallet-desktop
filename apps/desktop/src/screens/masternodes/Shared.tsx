@@ -155,7 +155,8 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
       <SharedSetup
         wallet={wallet}
         network={network}
-        onClose={() => setSetup(false)}
+        onClose={onClose}
+        onBack={() => setSetup(false)}
         onCreated={(id) => onOpen({ id, imported: null })}
       />
     );
@@ -177,6 +178,8 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
     );
 
   const index = LANDING.indexOf(step);
+  // Start one leaves for the setup's own steps: until Join is picked, step 1 promises no Terms or Message.
+  const path = step === "choose" && choice !== "join" ? LANDING.slice(0, 1) : LANDING;
   const startBlocked = choice === "start" && !capability.data;
   const readBlocked = busy || wallet.watchOnly || text.trim() === "";
   const next = () => {
@@ -295,7 +298,7 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
       >
         <div className="mg-wizard">
           <ol className="mg-steps" aria-label={t(`${P}.stages.label`)}>
-            {LANDING.map((s, i) => (
+            {path.map((s, i) => (
               <li key={s} data-n={i + 1} className={i < index ? "is-done" : undefined} aria-current={s === step ? "step" : undefined}>
                 {t(`${P}.landing.steps.${s}`)}
               </li>
@@ -309,7 +312,7 @@ export function SharedStartSheet({ wallet, network, onClose, onOpen }: { wallet:
           </div>
         </div>
         <footer className="mg-sheet-footer mg-sheet-footer-sticky">
-          <span className="mg-sheet-footer-note">{t(`${P}.setup.stepOf`, { step: String(index + 1), total: String(LANDING.length) })}</span>
+          <span className="mg-sheet-footer-note">{path.length > 1 && t(`${P}.setup.stepOf`, { step: String(index + 1), total: String(path.length) })}</span>
           <span className="mg-actions">
             {index > 0 ? (
               <DashButton variant="tintedGray" size="medium" data-testid="sh-start-back" disabled={busy} onClick={back}>

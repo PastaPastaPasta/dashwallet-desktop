@@ -41,7 +41,7 @@ describe("the Checking lines", () => {
   });
 
   it("go to the right screens: a move's result names Home, Home's row names its button", () => {
-    const result = shieldResultText({ txid: "aa".repeat(32), state: { kind: "consumptionUnknown" } }, (c) => c);
+    const result = shieldResultText({ txid: "aa".repeat(32), state: { kind: "consumptionUnknown" } });
     expect([result.title, result.text]).toEqual([SHIELDED_COPY.done.checking.title, SHIELDED_COPY.done.checking.text]);
     const row = fundRowView({ duffs: 50_000_000, state: "checking", consumptionUnknown: true }, String);
     expect(row).toEqual({ kind: "checking", text: FUND_COPY.done.checking.row, action: "checkAgain" });

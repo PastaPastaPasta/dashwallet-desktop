@@ -30,7 +30,7 @@ import { fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
 // ExistingUtxo and External), the D5 re-read, field errors and refusals by step, the In progress
 // group's states, and Release collateral / Lock it again, on the fixture.
 
-async function open(page: Page, scenario: string, theme: "light" | "dark" = "light", network?: "mainnet", extra = "") {
+async function open(page: Page, scenario: string, theme: "light" | "dark" = "light", network?: "mainnet" | "regtest", extra = "") {
   const errors = trackPageErrors(page);
   await page.clock.setFixedTime(FIXTURE_NOW);
   await page.goto(fixtureUrl(scenario, theme, (network ? `&network=${network}` : "") + extra));
@@ -46,7 +46,7 @@ const next = (page: Page) => page.getByTestId("reg-continue").click();
 
 /** An operator's BLS public key no masternode of the fixture uses. */
 const OPERATOR_KEY = "ab".repeat(48);
-const SERVICE = "203.0.113.20:19999";
+const SERVICE = "1.2.3.20:19999";
 
 async function setUp(page: Page) {
   await page.getByTestId("mn-set-up").click();
@@ -371,13 +371,13 @@ test("field errors: an IPv6 or bad IPv4 service, a bad operator key, the voting 
   await page.getByTestId("reg-operator-key").fill("abc");
   await page.getByTestId("reg-service").fill("203.0.113.300:19999");
   await next(page);
-  await expect(page.getByTestId("reg-error-service")).toHaveText("Use an IPv4 address and port, like 203.0.113.7:19999. IPv6 and Tor addresses aren't supported yet.");
+  await expect(page.getByTestId("reg-error-service")).toHaveText("Use an IPv4 address and port, written as address:port. IPv6 and Tor addresses aren't supported yet.");
   await expect(page.getByTestId("reg-error-operatorKey")).toHaveText("Enter a BLS public key: 96 hexadecimal characters.");
   await expect(page.getByTestId("reg-service")).toHaveAttribute("aria-invalid", "true");
   await page.getByTestId("reg-service").fill("[2001:db8::7]:19999");
   await next(page);
   await expect(page.getByTestId("reg-error-service")).toContainText("Use an IPv4 address and port");
-  await page.getByTestId("reg-service").fill("203.0.113.20:9999");
+  await page.getByTestId("reg-service").fill("1.2.3.20:9999");
   await next(page);
   await expect(page.getByTestId("reg-error-service")).toHaveText("9999 is the Mainnet port. This wallet is on Testnet, where masternodes use 19999.");
   await page.getByTestId("reg-share").fill("100.5");
@@ -393,6 +393,51 @@ test("field errors: an IPv6 or bad IPv4 service, a bad operator key, the voting 
   await next(page);
   await expect(page.getByTestId("reg-error-votingAddress")).toHaveText("The voting address can't be the owner address.");
   await expect(step(page, "keys")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("step 3 refuses a private, local or example address and says why, before any call (issue 1658)", async ({ page }) => {
+  const errors = await open(page, "reg");
+  await setUp(page);
+  await page.getByTestId("reg-runner-self").click();
+  await next(page);
+  await next(page);
+  await expect(step(page, "operator")).toBeVisible();
+  await expect(page.getByTestId("reg-service")).toHaveAttribute("placeholder", "IP address:19999");
+  await expect(page.getByTestId("reg-step-operator")).toContainText("Your server's public IPv4 address and its port, written as address:port. Masternodes on Testnet use port 19999.");
+  const from = await page.evaluate(() => window.__dwFixture!.calls.length);
+  for (const [service, text] of [
+    ["192.168.1.10:19999", "Use your server's public IPv4 address. 192.168.1.10 is a private address the network can't reach."],
+    ["203.0.113.7:19999", "Use your server's public IPv4 address. 203.0.113.7 is set aside for examples in documentation, so no server has it."],
+    ["127.0.0.1:19999", "Use your server's public IPv4 address. 127.0.0.1 is a local address the network can't reach."],
+    ["100.64.0.9:19999", "Use your server's public IPv4 address. 100.64.0.9 is an internet provider's shared address the network can't reach."],
+    ["224.0.0.1:19999", "Use your server's public IPv4 address. 224.0.0.1 is a reserved address the network can't reach."],
+  ]) {
+    await page.getByTestId("reg-service").fill(service);
+    await next(page);
+    await expect(page.getByTestId("reg-error-service")).toHaveText(text);
+    await expect(page.getByTestId("reg-service")).toHaveAttribute("aria-invalid", "true");
+    await expect(step(page, "operator")).toBeVisible();
+  }
+  const made = await page.evaluate((n) => window.__dwFixture!.calls.slice(n), from);
+  expect(made.filter((c) => c === "mn_preview_registration" || c === "mn_register")).toEqual([]);
+  await page.getByTestId("reg-service").fill(SERVICE);
+  await next(page);
+  await expect(page.getByTestId("reg-owner")).toBeVisible();
+  await expect(page.getByTestId("reg-error-service")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("regtest: step 3 takes a local address, as Core's regtest does", async ({ page }) => {
+  const errors = await open(page, "reg", "light", "regtest");
+  await setUp(page);
+  await next(page);
+  await next(page);
+  await expect(page.getByTestId("reg-service")).toHaveAttribute("placeholder", "IP address:19899");
+  await page.getByTestId("reg-operator-key").fill(OPERATOR_KEY);
+  await page.getByTestId("reg-service").fill("127.0.0.1:19899");
+  await next(page);
+  await expect(page.getByTestId("reg-owner")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -798,7 +843,7 @@ for (const theme of ["light", "dark"] as const)
     // A poll counts as the page's only if the page made it before the sheet opened.
     const pagePoll = (c: string) => PAGE_POLLS.includes(c) && opened.includes(c);
     await setUp(page);
-    await hostedToKeys(page, "203.0.113.20:9999");
+    await hostedToKeys(page, "1.2.3.20:9999");
     await toReview(page);
     await expectSendOff(page);
     await fontsReady(page);
@@ -824,7 +869,7 @@ test("mainnet: opening Set up after a failed list read doesn't read the list aga
 test("mainnet: Review ends with the send-off line and sends nothing", async ({ page }) => {
   const errors = await open(page, "reg", "light", "mainnet");
   await setUp(page);
-  await hostedToKeys(page, "203.0.113.20:9999");
+  await hostedToKeys(page, "1.2.3.20:9999");
   await toReview(page);
   await expectSendOff(page);
   await sheet(page).locator("form").evaluate((f: HTMLFormElement) => f.requestSubmit());
@@ -845,7 +890,7 @@ test("mainnet: an external review sends nothing and saves nothing", async ({ pag
   await page.getByTestId("reg-external-address").fill(EXTERNAL_ADDRESS);
   await next(page);
   await page.getByTestId("reg-operator-key").fill(OPERATOR_KEY);
-  await page.getByTestId("reg-service").fill("203.0.113.20:9999");
+  await page.getByTestId("reg-service").fill("1.2.3.20:9999");
   await next(page);
   await toReview(page);
   await expectSendOff(page);
