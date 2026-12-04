@@ -439,9 +439,11 @@ export function coinjoinView({ status, readFailed, readError, amount, masked, to
   if (u?.kind === "insufficientFunds")
     return { ...facts, state: "tooLittle", title: CoinJoinText.notStarted, line: CoinJoinText.minimumBalance(amount(u.minDuffs)), action: action("start", true) };
   if (full) return { ...facts, state: "done", title: CoinJoinText.fullyMixed, action: action("start") };
-  // After the user's own Stop the screen says so (0.1.x row 25); before any run, after a restart
-  // and after a Settings turn-off it is Not Started. No line, not on Home: it is not news.
-  return { ...facts, state: "off", title: status.stopReason === "userRequested" ? CoinJoinText.stopped : CoinJoinText.notStarted, action: action("start") };
+  // After the user's own Stop, or once the wallet has mixing progress (a restart or a Settings
+  // turn-off mid-mix), it says Mixing stopped as Home does (0.1.x row 25, issue 1683); before any run it
+  // is Not Started. No line, not on Home: it is not news.
+  const stopped = status.stopReason === "userRequested" || percent > 0;
+  return { ...facts, state: "off", title: stopped ? CoinJoinText.stopped : CoinJoinText.notStarted, action: action("start") };
 }
 
 /** What a screen reader hears when the view changes: the state, and why for a stop or a refusal.
