@@ -137,11 +137,12 @@ pub(crate) fn validate_name(name: &str) -> Result<String, EngineError> {
 }
 
 impl NetworkSession {
-    /// Verified DPNS username label of `id`'s main identity, without `.dash`.
+    /// Verified DPNS username label of `id`'s main identity, without `.dash`:
+    /// a name it shows, so not the label of a contest still open.
     pub(crate) fn verified_dpns_username(&self, id: &WalletId) -> Option<String> {
-        let status = self.dashpay_status_of(*id).ok()?;
-        let main_id = match status {
+        let main_id = match self.dashpay_status_of(*id).ok()? {
             crate::platform::DashPayStatus::Ready { main } => main,
+            crate::platform::DashPayStatus::ContestPending { identity, .. } => identity,
             _ => return None,
         };
         let summaries = self.identity_summaries(*id).ok()?;
