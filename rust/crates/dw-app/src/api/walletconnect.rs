@@ -398,7 +398,7 @@ impl WalletConnectHost {
         if should_clear {
             let host = Arc::clone(self);
             tauri::async_runtime::spawn(async move {
-                host.stop_and_clear().await;
+                host.clear_unless_reopened().await;
             });
         }
     }
@@ -421,6 +421,21 @@ impl WalletConnectHost {
 
     async fn stop_and_clear(&self) {
         let mut guard = self.live.lock().await;
+        self.retire(guard.take()).await;
+    }
+
+    /// Like [`Self::stop_and_clear`], but keeps a client whose session is open
+    /// with its vault unlocked again by the time this runs, so a late clear
+    /// queued by a lock never retires the client an unlock resumed.
+    async fn clear_unless_reopened(&self) {
+        let mut guard = self.live.lock().await;
+        if guard
+            .as_ref()
+            .and_then(|live| live.session.upgrade())
+            .is_some_and(|session| session.is_open() && is_vault_open(&session))
+        {
+            return;
+        }
         self.retire(guard.take()).await;
     }
 
@@ -473,7 +488,7 @@ impl WalletConnectHost {
 
     async fn reset_saved_sessions(&self, session: &Arc<NetworkSession>) -> Result<(), AppError> {
         let _saving = self.save_lock.lock().await;
-        remove_state_files(session).map_err(|e| {
+        remove_state_files(session, &wallet_ids(session)?).map_err(|e| {
             AppError::invalid_argument(format!("could not remove saved WalletConnect state: {e}"))
         })?;
         let guard = self.live.lock().await;
@@ -635,8 +650,9 @@ impl WalletConnectHost {
         }
     }
 
-    /// Saves the state without `topic` before the client forgets it, so the
-    /// disconnect is on disk before any relay wait a lock could interrupt. A
+    /// Saves the state without `topic` to its wallet's file before the client
+    /// forgets it, so the disconnect is on disk before any relay wait a lock
+    /// could interrupt and no other wallet's save can refuse it. A
     /// save that was published but not synced still forgets the session and
     /// marks the save failed, so a retry syncs the state without it.
     async fn disconnect(
@@ -653,9 +669,15 @@ impl WalletConnectHost {
             .as_ref()
             .map(|l| blocked_wallets(&l.persistence_blocked))
             .unwrap_or_default();
+        let owner = client.session_wallet_id(topic).await;
         client
             .disconnect_session_saved(topic, |after| {
-                let saved = save_sealed_state(session, &blocked, after);
+                let saved = wallet_ids(session).and_then(|wallets| {
+                    match wallets.iter().find(|w| owner == Some(hex::encode(w.0))) {
+                        Some(wallet) => save_wallet_state(session, &blocked, wallet, after),
+                        None => Ok(dw_fs::Replaced::Durable),
+                    }
+                });
                 if let Ok(dw_fs::Replaced::Unsynced(e)) = &saved {
                     tracing::warn!(error = %e, "a WalletConnect disconnect was saved but not synced");
                 }
@@ -679,6 +701,9 @@ impl WalletConnectHost {
     /// Deletes the saved sessions of `wallet` once it is removed, and
     /// disconnects its live ones without waiting for the relay.
     pub(crate) async fn wallet_removed(&self, session: &NetworkSession, wallet: WalletId) {
+        if !PLATFORM_SUPPORTED {
+            return;
+        }
         let _saving = self.save_lock.lock().await;
         if let Err(e) = remove_state_file(session, &state_file(&wallet)) {
             tracing::warn!(error = %e, "could not delete a removed wallet's WalletConnect sessions");
@@ -1033,25 +1058,47 @@ fn read_state_file(session: &NetworkSession, name: &str) -> std::io::Result<Vec<
     }
 }
 
-/// Removes a saved state file; a missing one is not an error.
-fn remove_state_file(session: &NetworkSession, name: &str) -> std::io::Result<()> {
+/// Removes a saved state file and syncs the folder; a missing one is not an
+/// error. [`dw_fs::Replaced::Unsynced`] when only the folder sync failed.
+fn remove_state_file(session: &NetworkSession, name: &str) -> std::io::Result<dw_fs::Replaced> {
     #[cfg(unix)]
-    let removed = open_state_dir(session, false).and_then(|dir| dir.unlink_regular(name));
+    let removed = open_state_dir(session, false).and_then(|dir| dir.remove_file(name));
     #[cfg(not(unix))]
-    let removed = state_dir(session, false).and_then(|dir| std::fs::remove_file(dir.join(name)));
+    let removed = state_dir(session, false)
+        .and_then(|dir| std::fs::remove_file(dir.join(name)))
+        .map(|()| dw_fs::Replaced::Durable);
     match removed {
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(dw_fs::Replaced::Durable),
+        #[cfg(test)]
+        Ok(_) if FAIL_DIR_SYNC.get() => Ok(dw_fs::Replaced::Unsynced(std::io::Error::other(
+            "injected directory sync failure",
+        ))),
         removed => removed,
     }
 }
 
-/// Removes every file in the WalletConnect folder.
-fn remove_state_files(session: &NetworkSession) -> std::io::Result<()> {
+/// Removes every file in the WalletConnect folder, and whatever sits at the
+/// state file name of one of `wallets`, without following a link there.
+fn remove_state_files(session: &NetworkSession, wallets: &[WalletId]) -> std::io::Result<()> {
     #[cfg(unix)]
-    let names = open_state_dir(session, false)
-        .and_then(|dir| dir.list_regular_files())
-        .map(|files| files.into_iter().map(|(name, _)| name).collect::<Vec<_>>());
+    {
+        let dir = match open_state_dir(session, false) {
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+            dir => dir?,
+        };
+        let listed = dir.list_regular_files()?.into_iter().map(|(name, _)| name);
+        let expected = wallets.iter().map(state_file);
+        for name in listed.chain(expected) {
+            match dir.remove_entry(&name) {
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                removed => removed?,
+            }
+        }
+        Ok(())
+    }
     #[cfg(not(unix))]
+    {
+    let _ = wallets;
     let names = state_dir(session, false).and_then(|dir| {
         let mut names = Vec::new();
         for entry in std::fs::read_dir(dir)? {
@@ -1071,7 +1118,8 @@ fn remove_state_files(session: &NetworkSession) -> std::io::Result<()> {
     };
     names
         .iter()
-        .try_for_each(|name| remove_state_file(session, name))
+        .try_for_each(|name| remove_state_file(session, name).map(drop))
+    }
 }
 
 /// The WalletConnect directory by path, refused when something other than a
@@ -1114,33 +1162,9 @@ fn save_sealed_state(
     blocked: &HashSet<WalletId>,
     state: &PersistedState,
 ) -> Result<dw_fs::Replaced, AppError> {
-    let vault_open = is_vault_open(session);
     let mut saved = Ok(dw_fs::Replaced::Durable);
     for wallet in wallet_ids(session)? {
-        if blocked.contains(&wallet)
-            || (vault_open && !session.vault().has_wallet_secret(&wallet.0))
-        {
-            continue;
-        }
-        let owner = hex::encode(wallet.0);
-        let own = PersistedState {
-            sessions: state
-                .sessions
-                .iter()
-                .filter(|s| s.wallet_id.as_deref() == Some(owner.as_str()))
-                .cloned()
-                .collect(),
-            ..PersistedState::empty()
-        };
-        let written = if own.sessions.is_empty() {
-            remove_state_file(session, &state_file(&wallet))
-                .map(|()| dw_fs::Replaced::Durable)
-                .map_err(|e| AppError::invalid_argument(format!("walletconnect state: {e}")))
-        } else {
-            own.to_zeroizing_json()
-                .map_err(|e| AppError::invalid_argument(e.to_string()))
-                .and_then(|plain| write_sealed(session, &wallet, &plain))
-        };
+        let written = save_wallet_state(session, blocked, &wallet, state);
         if matches!(
             (&saved, &written),
             (Ok(dw_fs::Replaced::Durable), _) | (Ok(_), Err(_))
@@ -1149,6 +1173,39 @@ fn save_sealed_state(
         }
     }
     saved
+}
+
+/// Saves the sessions of `wallet` in `state` to its own file, as
+/// [`save_sealed_state`] does for each wallet.
+fn save_wallet_state(
+    session: &NetworkSession,
+    blocked: &HashSet<WalletId>,
+    wallet: &WalletId,
+    state: &PersistedState,
+) -> Result<dw_fs::Replaced, AppError> {
+    if blocked.contains(wallet)
+        || (is_vault_open(session) && !session.vault().has_wallet_secret(&wallet.0))
+    {
+        return Ok(dw_fs::Replaced::Durable);
+    }
+    let owner = hex::encode(wallet.0);
+    let own = PersistedState {
+        sessions: state
+            .sessions
+            .iter()
+            .filter(|s| s.wallet_id.as_deref() == Some(owner.as_str()))
+            .cloned()
+            .collect(),
+        ..PersistedState::empty()
+    };
+    if own.sessions.is_empty() {
+        remove_state_file(session, &state_file(wallet))
+            .map_err(|e| AppError::invalid_argument(format!("walletconnect state: {e}")))
+    } else {
+        own.to_zeroizing_json()
+            .map_err(|e| AppError::invalid_argument(e.to_string()))
+            .and_then(|plain| write_sealed(session, wallet, &plain))
+    }
 }
 
 fn write_sealed(
@@ -1471,6 +1528,25 @@ async fn handle_session_request(
     }
 }
 
+/// Refuses a wallet that is unknown, or watch-only so its sessions could not
+/// be saved.
+fn check_approving_wallet(session: &NetworkSession, wid: &WalletId) -> Result<(), AppError> {
+    let known = session
+        .wallet_infos()
+        .map_err(|e| AppError::invalid_argument(e.to_string()))?
+        .into_iter()
+        .any(|w| w.wallet_id == *wid);
+    if !known {
+        return Err(AppError::invalid_argument("unknown wallet"));
+    }
+    if !session.vault().has_wallet_secret(&wid.0) {
+        return Err(AppError::invalid_argument(
+            "A watch-only wallet cannot connect to apps. Choose a wallet with a recovery phrase.",
+        ));
+    }
+    Ok(())
+}
+
 fn parse_proposal_handle(handle: &str) -> Result<u64, AppError> {
     handle
         .trim()
@@ -1557,14 +1633,7 @@ commands! {
         let session = active(&state).await?;
         let handle = parse_proposal_handle(&proposal_handle)?;
         let wid = parse_wallet_id(&wallet_id)?;
-        let known = session
-            .wallet_infos()
-            .map_err(|e| AppError::invalid_argument(e.to_string()))?
-            .into_iter()
-            .any(|w| w.wallet_id == wid);
-        if !known {
-            return Err(AppError::invalid_argument("unknown wallet"));
-        }
+        check_approving_wallet(&session, &wid)?;
         let identity_ids: Vec<String> = session
             .dashpay(wid)
             .identities()
@@ -2365,6 +2434,11 @@ mod tests {
             .expect("unavailable on Windows");
         assert_eq!(err.message, "WalletConnect is not available right now.");
         assert!(tauri::async_runtime::block_on(host.live.lock()).is_none());
+
+        let wallet = parse_wallet_id(&new_wallet(&demo)).unwrap();
+        write_state_file(&session, &state_file(&wallet), b"saved").unwrap().durable().unwrap();
+        tauri::async_runtime::block_on(host.wallet_removed(&session, wallet));
+        assert!(state_path(&session, &wallet).exists());
     }
 
     #[cfg(unix)]
@@ -3186,6 +3260,169 @@ mod tests {
         );
         drop(release);
         tauri::async_runtime::block_on(state.walletconnect.stop_and_clear());
+    }
+
+    #[test]
+    fn a_lock_clear_that_runs_after_an_unlock_keeps_the_resumed_client() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        new_wallet(&demo);
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+        let host = Arc::new(WalletConnectHost::new(
+            Arc::new(Shell::new(None)),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+        ));
+        tauri::async_runtime::block_on(async {
+            let (client, _events) =
+                WalletConnectClient::new(test_config("ws://127.0.0.1:1".into()), None).unwrap();
+            *host.live.lock().await = Some(test_live(client.clone(), Arc::downgrade(&session)));
+
+            host.observe_engine_event(&AppEvent::VaultLockState {
+                network: "testnet".into(),
+                state: LockStateName::Locked,
+            });
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert!(host.live.lock().await.is_some());
+            assert!(client.is_enabled().await);
+
+            assert_eq!(demo.ok("close_network", serde_json::json!({})), true);
+            host.observe_engine_event(&AppEvent::SessionClosed {
+                network: "testnet".into(),
+            });
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while host.live.lock().await.is_some() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("a closed session's client is retired");
+            assert!(!client.is_enabled().await);
+        });
+    }
+
+    #[test]
+    fn a_disconnect_saves_only_its_own_wallets_file() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        let (a, b) = (new_wallet(&demo), new_wallet(&demo));
+        let (wa, wb) = (parse_wallet_id(&a).unwrap(), parse_wallet_id(&b).unwrap());
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+        let mut both = PersistedState::empty();
+        both.sessions = vec![wallet_session(1, &a), wallet_session(2, &b)];
+        save_sealed_state(&session, &HashSet::new(), &both).unwrap().durable().unwrap();
+        let path_b = state_path(&session, &wb);
+        std::fs::remove_file(&path_b).unwrap();
+        std::fs::create_dir(&path_b).unwrap();
+        std::fs::write(path_b.join("keep"), b"x").unwrap();
+        assert!(save_sealed_state(&session, &HashSet::new(), &both).is_err());
+
+        let host = WalletConnectHost::new(
+            Arc::new(Shell::new(None)),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+        );
+        tauri::async_runtime::block_on(async {
+            let (client, _events) =
+                WalletConnectClient::new(test_config("ws://127.0.0.1:1".into()), Some(both))
+                    .unwrap();
+            *host.live.lock().await = Some(test_live(client.clone(), Arc::downgrade(&session)));
+
+            host.disconnect(&session, &client, &hex::encode([1u8; 32])).await.unwrap();
+            assert!(!host.save_failed());
+            assert_eq!(topics(&client.snapshot_state().await), [hex::encode([2u8; 32])]);
+            assert!(!state_path(&session, &wa).exists());
+            host.stop_and_clear().await;
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deleting_a_wallets_last_saved_session_reports_an_unsynced_folder() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        let w = new_wallet(&demo);
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+        let mut saved = PersistedState::empty();
+        saved.sessions = vec![wallet_session(1, &w)];
+        save_sealed_state(&session, &HashSet::new(), &saved).unwrap().durable().unwrap();
+
+        FAIL_DIR_SYNC.set(true);
+        let removed = save_sealed_state(&session, &HashSet::new(), &PersistedState::empty());
+        FAIL_DIR_SYNC.set(false);
+        assert!(matches!(removed, Ok(dw_fs::Replaced::Unsynced(_))), "{removed:?}");
+        assert!(!state_path(&session, &parse_wallet_id(&w).unwrap()).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_reset_removes_a_link_at_a_wallets_state_file_without_following_it() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        let w = parse_wallet_id(&new_wallet(&demo)).unwrap();
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+        let _ = open_state_dir(&session, true).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let target = outside.path().join("target");
+        std::fs::write(&target, b"not ours").unwrap();
+        std::os::unix::fs::symlink(&target, state_path(&session, &w)).unwrap();
+        assert!(load_sealed_state(&session).unwrap().blocked.contains(&w));
+
+        let host = WalletConnectHost::new(
+            Arc::new(Shell::new(None)),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+        );
+        tauri::async_runtime::block_on(host.reset_saved_sessions(&session)).unwrap();
+        assert!(std::fs::symlink_metadata(state_path(&session, &w)).is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"not ours");
+        assert!(load_sealed_state(&session).unwrap().blocked.is_empty());
+    }
+
+    #[test]
+    fn a_watch_only_wallet_cannot_approve_a_session() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        let seeded = new_wallet(&demo);
+        let xpub = demo.ok(
+            "account_xpub",
+            serde_json::json!({ "walletId": seeded, "account": 0 }),
+        )["xpub"]
+            .clone();
+        let watched = demo
+            .ok(
+                "import_watch_only",
+                serde_json::json!({ "xpub": xpub, "options": { "name": "Watched" } }),
+            )
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+
+        check_approving_wallet(&session, &parse_wallet_id(&seeded).unwrap()).unwrap();
+        let err =
+            check_approving_wallet(&session, &parse_wallet_id(&watched).unwrap()).unwrap_err();
+        assert!(err.message.contains("watch-only"), "{}", err.message);
     }
 
     #[test]
