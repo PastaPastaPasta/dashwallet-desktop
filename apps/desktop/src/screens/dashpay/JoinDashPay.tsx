@@ -128,7 +128,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const instantFor =
     wiz.named?.result.kind === "registered" && wiz.mode.kind === "credits" && wiz.mode.instant === true && status?.kind === "contestPending" ? status.label : null;
   // Add username on an existing identity: not a join (#1776).
-  const pageTitle = (wiz.mode.kind === "credits" && wiz.mode.extra === true) || (row !== undefined && isExistingNamePair(row)) ? PROFILE_COPY.addUsername : undefined;
+  const pageTitle = (row ? isExistingNamePair(row) : wiz.mode.kind === "credits" && wiz.mode.extra === true) ? PROFILE_COPY.addUsername : undefined;
   const shown = row?.draft;
   useEffect(() => {
     if (shown !== undefined) wiz.adopt(shown);
