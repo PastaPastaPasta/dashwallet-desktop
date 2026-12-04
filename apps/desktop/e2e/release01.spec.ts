@@ -1119,6 +1119,7 @@ test.describe("Shielded", () => {
     await page.getByTestId("shielded-memo").fill("Lunch");
     await page.getByTestId("shielded-next").click();
     await expect(page.getByTestId("shielded-quote-to")).toHaveText("tdash1zabcdef");
+    await expect(page.getByTestId("shielded-quote-memo")).toHaveText("Lunch");
     await expect(page.getByTestId("shielded-slow")).toContainText("Making the private proof takes up to a minute");
     await shot(page, "light-shielded-send-quote");
     expect(await seriousAxeViolations(page)).toEqual([]);
