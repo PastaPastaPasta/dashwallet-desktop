@@ -88,6 +88,8 @@ test("create: passphrase first, the phrase, verify with a wrong word, then the w
   await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
   // First run: nothing to cancel.
   await expect(page.getByTestId("onboarding-cancel")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
   // The window is content-protected for the whole flow, before any phrase shows (D15, IOS-006).
   await expect.poll(() => secretShown(page)).toBe(true);
   await page.getByTestId("onboarding-create").click();
@@ -223,7 +225,7 @@ test("restore into a vault that has no wallet yet: no passphrase step", async ({
   expect(await calls(page)).not.toContain("create_vault");
 });
 
-test("Add Wallet: the menu and Settings open it over the shell, Cancel closes it, the lock drops it", async ({ page }) => {
+test("Add Wallet: the menu and Settings open it over the shell, Cancel and Escape close it, the lock drops it", async ({ page }) => {
   await open(page, "funded");
   await command(page, { kind: "addWallet" });
   await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
@@ -233,6 +235,10 @@ test("Add Wallet: the menu and Settings open it over the shell, Cancel closes it
 
   await command(page, { kind: "navigate", route: "settings" });
   await page.getByTestId("settings-tabs-wallets").click();
+  await page.getByTestId("settings-add-wallet").click();
+  await expect(page.getByTestId("onboarding-welcome").locator("h1")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("onboarding")).toHaveCount(0);
   await page.getByTestId("settings-add-wallet").click();
   await page.getByTestId("onboarding-restore").click();
   await page.getByTestId("restore-input").fill(SECOND_PHRASE);
