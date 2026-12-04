@@ -149,16 +149,18 @@ export function platformRow(a: PlatformActivity, all?: readonly PlatformActivity
  * a payment out unless the engine says it is a self-transfer; the rest are received or paid. A
  * spend the engine holds open (`refusal: held`: refused, or its outcome not known yet), or with no refusal whose
  * notes are held (`held`, the status's `heldSpends`), may still go through: unconfirmed, with its
- * amount, never "Not accepted". A released refusal reads as released whatever `held` says. */
+ * amount, never "Not accepted". A released refusal reads as released whatever `held` says. A payment out that was not refused
+ * shows what left the balance, its fee included, as a Core payment does (#1725). */
 export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): ActivityRow {
   const internal = a.kind === "shield" || a.kind === "shieldFromCore" || a.kind === "withdrawal" || a.direction === "selfTransfer";
-  const amount = creditsToDuffs(a.credits);
   const received = a.direction === "in";
   // The engine's refusal reads the library's holds with the journal, and a release is final: it
   // outranks the status's `heldSpends`, which may be from an earlier read.
   const failedSpend = a.status === "failed" && a.direction !== "in" && a.kind !== "shield" && a.kind !== "shieldFromCore";
   const mayLand = a.status !== "confirmed" && (a.refusal ? a.refusal === "held" : (held?.has(a.id) ?? failedSpend));
   const kind = a.status === "confirmed" ? "confirmed" : a.status === "failed" && !mayLand ? "notAccepted" : "unconfirmed";
+  const withFee = a.direction === "out" && !internal && kind !== "notAccepted" && a.feeCredits !== null;
+  const amount = creditsToDuffs((withFee ? BigInt(a.credits) + BigInt(a.feeCredits!) : BigInt(a.credits)).toString());
   return {
     ...base(`shielded:${a.kind}:${a.id}${mayLand ? MAY_LAND : ""}`, statusOf(kind), a.createdAt, a.direction === "out" ? -amount : amount),
     blockHeight: a.blockHeight,

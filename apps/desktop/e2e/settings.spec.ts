@@ -651,10 +651,10 @@ test.describe("Backups", () => {
     await settings(page, "backups");
     await page.getByTestId("settings-import-keys").click();
     await page.getByTestId("settings-keys-hdSeed").click();
-    await page.getByTestId("settings-keys-text").fill("abc");
-    await page.getByTestId("settings-keys-import").click();
-    await expect(page.getByTestId("settings-keys-error")).toBeVisible();
     await page.getByTestId("settings-keys-text").fill("0f".repeat(32));
+    await page.getByTestId("settings-keys-import").click();
+    await expect(page.getByTestId("settings-keys-error")).toHaveText("Enter a 64-byte HD seed (128 hexadecimal digits).");
+    await page.getByTestId("settings-keys-text").fill("0f".repeat(64));
     await page.getByTestId("settings-keys-import").click();
     await expect(page.getByTestId("settings-import-done-0")).toBeVisible();
   });
