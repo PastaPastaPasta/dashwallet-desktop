@@ -18,7 +18,7 @@ use crate::Error;
 use crate::crypto::RelayAuthKey;
 use crate::protocol::{JsonRpcMessage, JsonRpcRequest, TAG_SESSION_DELETE};
 
-const RPC_TIMEOUT: Duration = Duration::from_secs(15);
+const RPC_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 15 });
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const OUTBOUND_QUEUE_FULL: &str = "relay outbound queue full";
 const WRITER_CLOSED: &str = "relay writer closed";

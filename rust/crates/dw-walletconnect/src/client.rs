@@ -43,6 +43,8 @@ const MAX_INFLIGHT_REPLY_TASKS: usize = 32;
 const PRUNE_INTERVAL: Duration = Duration::from_secs(60);
 /// How long approval waits for the dapp to acknowledge `wc_sessionSettle`.
 const SETTLE_ACK_TIMEOUT: Duration = Duration::from_secs(30);
+const OUTBOX_RETRY_BASE: Duration = Duration::from_secs(2);
+const OUTBOX_RETRY_MAX: Duration = Duration::from_secs(30);
 const NOT_CONNECTED: &str = "not connected to the WalletConnect relay";
 
 #[derive(Clone)]
@@ -160,6 +162,7 @@ struct Inner {
     /// Bumped whenever the client is disabled or cleared, so a connect that
     /// started earlier never installs or keeps its relay.
     epoch: u64,
+    outbox_retry: Option<tokio::task::AbortHandle>,
 }
 
 /// A relay connection that is closed when dropped unless [`Self::keep`] takes
@@ -216,6 +219,19 @@ impl Inner {
     fn disable(&mut self) {
         self.config.enabled = false;
         self.epoch += 1;
+        if let Some(retry) = self.outbox_retry.take() {
+            retry.abort();
+        }
+    }
+
+    /// Drops queued replies whose request or session is past its deadline.
+    fn retain_live_outbox(&mut self, now: u64) {
+        let Self {
+            outbox, sessions, ..
+        } = self;
+        outbox.retain(|(topic, _), p| {
+            p.expires_at > now && sessions.get(topic).is_some_and(|s| s.expiry > now)
+        });
     }
 
     fn ensure_ready(&self) -> Result<(), Error> {
@@ -320,6 +336,7 @@ impl WalletConnectClient {
             pair_claims: HashMap::new(),
             next_pair_claim: 0,
             epoch: 0,
+            outbox_retry: None,
         };
         Ok((
             Self {
@@ -603,12 +620,7 @@ impl WalletConnectClient {
                     return;
                 };
                 let now = unix_seconds();
-                let Inner {
-                    outbox, sessions, ..
-                } = &mut *inner;
-                outbox.retain(|(topic, _), p| {
-                    p.expires_at > now && sessions.get(topic).is_some_and(|s| s.expiry > now)
-                });
+                inner.retain_live_outbox(now);
                 let Some((topic, id)) = inner.outbox.keys().next().cloned() else {
                     return;
                 };
@@ -637,10 +649,48 @@ impl WalletConnectClient {
             {
                 if inner.config.enabled && inner.sessions.contains_key(&topic) {
                     inner.outbox.insert((topic, id), pending);
+                    self.schedule_outbox_retry(&mut inner);
                 }
                 return;
             }
         }
+    }
+
+    /// Starts the client's one retry loop for queued replies unless it runs.
+    fn schedule_outbox_retry(&self, inner: &mut Inner) {
+        if inner
+            .outbox_retry
+            .as_ref()
+            .is_some_and(|t| !t.is_finished())
+        {
+            return;
+        }
+        let this = self.clone();
+        let task = tokio::spawn(async move { this.retry_outbox().await });
+        inner.outbox_retry = Some(task.abort_handle());
+    }
+
+    /// Resends queued replies with backoff until none is left to send or the
+    /// client is disabled or cleared.
+    async fn retry_outbox(&self) {
+        let mut delay = OUTBOX_RETRY_BASE;
+        loop {
+            tokio::time::sleep(delay).await;
+            if !self.outbox_pending().await {
+                return;
+            }
+            self.flush_outbox().await;
+            if !self.outbox_pending().await {
+                return;
+            }
+            delay = delay.saturating_mul(2).min(OUTBOX_RETRY_MAX);
+        }
+    }
+
+    async fn outbox_pending(&self) -> bool {
+        let mut inner = self.inner.lock().await;
+        inner.retain_live_outbox(unix_seconds());
+        inner.config.enabled && !inner.outbox.is_empty()
     }
 
     fn encode_reply(
@@ -3282,6 +3332,88 @@ mod tests {
         assert_eq!(published.len(), 2);
         assert_eq!(published[0]["message"], published[1]["message"]);
         assert_eq!(client.inner.lock().await.replies_in_flight, 0);
+        client.disconnect_relay().await;
+    }
+
+    #[tokio::test]
+    async fn a_reply_the_open_relay_dropped_twice_is_retried_until_it_lands() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let published = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let published_server = Arc::clone(&published);
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (mut sink, mut rx) = accept_async(stream).await.unwrap().split();
+            while let Some(Ok(Message::Text(text))) = rx.next().await {
+                let Ok(JsonRpcMessage::Request { id, method, params }) =
+                    JsonRpcMessage::parse(text.as_bytes())
+                else {
+                    continue;
+                };
+                if method == "irn_publish" && params["tag"] == TAG_SESSION_REQUEST_RESP {
+                    let mut published = published_server.lock().unwrap();
+                    published.push(params);
+                    if published.len() <= 2 {
+                        continue;
+                    }
+                }
+                let result = if method == "irn_subscribe" {
+                    serde_json::json!("sub-1")
+                } else {
+                    serde_json::json!(true)
+                };
+                let reply = serde_json::json!({ "id": id, "jsonrpc": "2.0", "result": result });
+                if sink
+                    .send(Message::Text(reply.to_string().into()))
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        });
+
+        let topic = "aa".repeat(32);
+        let sym_key = Zeroizing::new([1u8; 32]);
+        let now = unix_seconds();
+        let state = one_session_state(&topic, &sym_key, now + 3600);
+        let (client, _events) =
+            WalletConnectClient::new(test_client_config(url), Some(state)).unwrap();
+        client.connect().await.unwrap();
+        client
+            .inner
+            .lock()
+            .await
+            .requests
+            .insert((topic.clone(), 5), pending_request(&topic, 5, now + 300));
+
+        assert!(
+            client
+                .respond_request_ok(&topic, 5, serde_json::json!({"status": "ok"}))
+                .await
+                .is_err()
+        );
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while published.lock().unwrap().len() < 3
+                || !client.inner.lock().await.outbox.is_empty()
+            {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the reply is delivered once the relay recovers");
+
+        let published = published.lock().unwrap().clone();
+        assert_eq!(published.len(), 3);
+        assert!(
+            published
+                .iter()
+                .all(|p| p["message"] == published[0]["message"])
+        );
+        let inner = client.inner.lock().await;
+        assert!(inner.relay.is_some());
+        assert_eq!(inner.replies_in_flight, 0);
+        drop(inner);
         client.disconnect_relay().await;
     }
 
