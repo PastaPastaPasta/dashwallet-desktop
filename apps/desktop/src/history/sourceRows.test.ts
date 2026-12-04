@@ -506,6 +506,25 @@ describe("merging into Activity", () => {
     const smallSynth = shieldedRow(shield("w-small", { kind: "withdrawal", direction: "out", credits: "1190000", counterparty: "XsmallAddr", status: "confirmed", createdAt: 3995 }));
     expect(ids(mergeActivity([smallCore], false, [smallSynth]))).toEqual(["core-small"]);
   });
+
+  it("lists a confirmed add from Core once, as its asset lock (#1718)", () => {
+    const lock = (txid: string, timestamp: number, amount: number): TxRow => ({ ...core(txid, timestamp), txType: "assetLock", category: "platform", amount, purpose: { kind: "shield" } });
+    const add = (id: string, credits: string, createdAt: number, status: ShieldedActivity["status"] = "confirmed") =>
+      shieldedRow(shield(id, { kind: "shieldFromCore", direction: "selfTransfer", credits, status, createdAt }));
+    // 2.00000263 locked; 1.9983586 added after the pool and Core fees.
+    expect(ids(mergeActivity([lock("lock-2", 5000, -200_000_263)], false, [add("a2", "199835860000", 5010)]))).toEqual(["lock-2"]);
+    // Two adds, each paired with its own lock by time.
+    const twoLocks = [lock("lock-b", 9000, -30_000_263), lock("lock-a", 5000, -30_000_263)];
+    expect(ids(mergeActivity(twoLocks, false, [add("b", "29835860000", 9005), add("a", "29835860000", 5005)]))).toEqual(["lock-b", "lock-a"]);
+    // Not yet confirmed, an amount the lock can't hold, and a lock for a username stay as they are.
+    expect(ids(mergeActivity([lock("lock-p", 5000, -200_000_263)], false, [add("p", "199835860000", 5010, "pending")]))).toEqual(["shielded:shieldFromCore:p", "lock-p"]);
+    expect(ids(mergeActivity([lock("lock-s", 5000, -100_000_263)], false, [add("s", "199835860000", 5010)]))).toEqual(["shielded:shieldFromCore:s", "lock-s"]);
+    // An add with no time (a restored wallet's first scan) pairs after the timed ones, so it can't take their locks.
+    const untimed = shieldedRow(shield("n", { kind: "shieldFromCore", direction: "selfTransfer", credits: "29835860000", status: "confirmed", createdAt: null }));
+    expect(ids(mergeActivity([lock("lock-t", 9000, -30_000_263)], false, [untimed, add("t", "29835860000", 9005)]))).toEqual(["shielded:shieldFromCore:n", "lock-t"]);
+    const username: TxRow = { ...lock("lock-u", 5000, -200_000_263), purpose: { kind: "usernameRegistration", username: "a" } };
+    expect(ids(mergeActivity([username], false, [add("u", "199835860000", 5010)]))).toEqual(["shielded:shieldFromCore:u", "lock-u"]);
+  });
 });
 
 describe("findSourceRecord", () => {
