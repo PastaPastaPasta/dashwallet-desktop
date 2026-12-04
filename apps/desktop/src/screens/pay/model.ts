@@ -635,6 +635,12 @@ export async function settleNotSent(abandon: (() => Promise<unknown>) | null, no
  * released, or one whose handle was already gone (never dispatched), is "not sent". Anything
  * else may have reached the network: it stays unknown, never abandoned, so the user is not
  * invited to pay twice. A retry is never released (the engine keeps an unknown transaction). */
+/** A first broadcast's refusal after which nothing was sent: the result sheet's "failed". */
+export function firstBroadcastNotSent(e: unknown, contact = false): boolean {
+  const notSent = ["send.held_until_restart", "app.unknown_handle", ...RELEASED, UNRECORDED, ...(contact ? CONTACT_HELD : [])] as const;
+  return notSent.some((c) => hasCode(e, c));
+}
+
 export function broadcastFailure(
   e: unknown,
   chain: Chain,
@@ -646,8 +652,7 @@ export function broadcastFailure(
   // Not sent, but its coins stay reserved until a restart: no retry, which would send it.
   if (hasCode(e, "send.held_until_restart")) return lazyOutcomeText({ kind: "failed" as const, text: "" }, () => failureText(e, chain, unit));
   const gone = hasCode(e, "app.unknown_handle");
-  const notSent = [...RELEASED, UNRECORDED, ...(contact ? CONTACT_HELD : [])];
-  if (first && (gone || notSent.some((c) => hasCode(e, c)))) return lazyOutcomeText({ kind: "failed" as const, text: "" }, () => failureText(e, chain, unit));
+  if (first && firstBroadcastNotSent(e, contact)) return lazyOutcomeText({ kind: "failed" as const, text: "" }, () => failureText(e, chain, unit));
   // The handle went with the draft (a lock or network switch closed it): nothing to retry here.
   return lazyOutcomeText({ kind: "unknown" as const, text: "", retry: !gone, ...held }, () => (gone ? t("pay.error.noRetryHere") : failureText(e, chain, unit)));
 }

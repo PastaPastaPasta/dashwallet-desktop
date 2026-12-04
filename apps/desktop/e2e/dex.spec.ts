@@ -358,12 +358,46 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-sell-sent-unknown")).toBeVisible();
     await expect(page.getByTestId("dex-portal")).toHaveCount(0);
     await expect(page.getByTestId("dex-start-sell")).toHaveCount(0);
+    // While the network has not answered, Back stays shut.
+    await expect(page.getByTestId("dex-sell-sent-in-flight")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-sent-back")).toBeDisabled();
+    await shot(page, `dex-sell-sent-in-flight-${theme}`);
 
     // The broadcast lands and its order is saved: the swap is listed, and the portal is back.
     await release.evaluate((r) => r());
     await expect(page.getByTestId("dex-portal")).toBeVisible();
     await expect(page.getByTestId("dex-sell-sent-unknown")).toHaveCount(0);
     await expect(page.locator(".dex-order-row").first()).toContainText("1.5 DASH");
+  });
+
+  test(`A Pay hand-off while a swap's outcome is unread says why it was dropped (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
+    await page.evaluate(() => (window.__dwFixture!.world.send.broadcast = "unknown"));
+    await page.getByTestId("dex-sell-confirm").click();
+    const pass = page.getByTestId("pay-confirm-passphrase");
+    if (await pass.isVisible()) await pass.fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(page.getByTestId("pay-result-unknown")).toBeVisible();
+    await page.getByTestId("pay-result-close").click();
+    await expect(page.getByTestId("dex-sell-sent-unknown")).toBeVisible();
+    await page.evaluate(() => (window.__dwFixture!.world.send.broadcast = "ok"));
+
+    await page.getByTestId("sidebar-pay").click();
+    await page.getByTestId("pay-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("pay-amount").fill("0.5");
+    await page.getByTestId("pay-continue-dex").click();
+
+    await expect(page.getByTestId("toast")).toContainText("A swap may have been sent and is not settled yet.");
+    await expect(page.getByTestId("dex-sell-sent-unknown")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-review")).toHaveCount(0);
+    await shot(page, `dex-handoff-dropped-${theme}`);
   });
 
   test(`A lock while a swap's unknown outcome is shown still opens Swap on it after unlock (${theme})`, async ({ page }) => {

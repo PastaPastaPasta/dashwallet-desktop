@@ -85,17 +85,17 @@ describe("a Sell swap's deposit", () => {
     b.dexSellBroadcast.mockImplementationOnce(() => new Promise((_, reject) => (answer = reject)));
     const deposit = new SellDeposit(b, W, reviewSell(quote(), BTC, DEST)!, () => undefined);
     const first = deposit.broadcast(1, 2, TXID);
-    expect(unsettledSell(W), "kept before the network answers").toEqual({ kind: "sent", txid: TXID, known: false });
+    expect(unsettledSell(W), "kept before the network answers").toEqual({ kind: "sent", txid: TXID, known: false, inFlight: true });
     expect(unsettledSell("w-other")).toBeNull();
     answer({ code: "send.broadcast_unknown", message: "No answer.", data: null });
     await expect(first).rejects.toMatchObject({ code: "send.broadcast_unknown" });
-    expect(unsettledSell(W)).toEqual({ kind: "sent", txid: TXID, known: false });
+    expect(unsettledSell(W)).toEqual({ kind: "sent", txid: TXID, known: false, inFlight: false });
 
     // A second deposit, recorded, leaves the first one standing.
     const second = api(saved);
     second.dexSellBroadcast.mockResolvedValueOnce({ txid: OTHER });
     await new SellDeposit(second, W, reviewSell(quote(), BTC, DEST)!, () => undefined).broadcast(1, 3, OTHER);
-    expect(unsettledSell(W)).toEqual({ kind: "sent", txid: TXID, known: false });
+    expect(unsettledSell(W)).toEqual({ kind: "sent", txid: TXID, known: false, inFlight: false });
 
     // Reading another txid's page does not clear it; the retry that records it does.
     acknowledgeSell(W, OTHER);
@@ -107,7 +107,7 @@ describe("a Sell swap's deposit", () => {
       throw { code: "invalid_argument", message: "Could not read or save Dash DEX orders.", data: null };
     });
     await new SellDeposit(unrecorded, W, reviewSell(quote(), BTC, DEST)!, () => undefined).broadcast(1, 2, TXID);
-    expect(unsettledSell(W)).toEqual({ kind: "sent", txid: TXID, known: true });
+    expect(unsettledSell(W)).toEqual({ kind: "sent", txid: TXID, known: true, inFlight: false });
     acknowledgeSell(W, TXID);
     expect(unsettledSell(W)).toBeNull();
 
@@ -117,6 +117,23 @@ describe("a Sell swap's deposit", () => {
     expect(unsettledSell(W), "a deposit that never left is not kept").toBeNull();
 
     await expect(new SellDeposit(api(saved), W, reviewSell(quote(), BTC, DEST)!, () => undefined).broadcast(1, 2, "")).rejects.toMatchObject({ code: "invalid_argument" });
+  });
+
+  it("keeps nothing for a first broadcast Pay's result sheet reports as not sent", async () => {
+    const W = "w-not-sent";
+    for (const code of ["send.no_peers", "send.broadcast_rejected", "send.cancelled", "send.prepared_tx_spent", "storage", "app.unknown_handle", "send.held_until_restart"]) {
+      const b = api(saved);
+      b.dexSellBroadcast.mockRejectedValueOnce({ code, message: code, data: null });
+      const deposit = new SellDeposit(b, W, reviewSell(quote(), BTC, DEST)!, () => undefined);
+      await expect(deposit.broadcast(1, 2, TXID)).rejects.toMatchObject({ code });
+      expect(unsettledSell(W), code).toBeNull();
+      expect(refusal(() => deposit.refuseIfSent()), `${code}: the quote may be paid again`).toBeNull();
+    }
+    const b = api(saved);
+    b.dexSellBroadcast.mockRejectedValueOnce({ code: "send.broadcast_unknown", message: "No answer.", data: null });
+    await expect(new SellDeposit(b, W, reviewSell(quote(), BTC, DEST)!, () => undefined).broadcast(1, 2, TXID)).rejects.toMatchObject({ code: "send.broadcast_unknown" });
+    expect(unsettledSell(W)).toEqual({ kind: "sent", txid: TXID, known: false, inFlight: false });
+    acknowledgeSell(W, TXID);
   });
 
   it("leaves Review when the result sheet closes on a deposit that may have reached the network", () => {

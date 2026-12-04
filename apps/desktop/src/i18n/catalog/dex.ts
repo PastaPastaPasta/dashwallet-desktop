@@ -78,6 +78,7 @@ export const dex = {
     completedSubtitle: "Delivered {amount} {symbol} to your {chain} address.",
     delivered: "Delivered",
     requestedFromPay: "Requested in Pay",
+    handoffDropped: "A swap may have been sent and is not settled yet. Check it before you continue from Pay.",
     requestedShortfall: "Quoted delivery is below the {requested} {symbol} entered in Pay because of swap fees and slippage. Adjust the DASH amount if the recipient requires the exact amount.",
   },
   buy: {
@@ -161,6 +162,7 @@ export const dex = {
     unrecorded: "Your Dash was sent to the swap, but this wallet could not save the swap's record, so it is not listed under Recent swaps. Do not send to the deposit address again.",
     unknownTitle: "Swap may have been sent",
     unknown: "This wallet could not confirm whether your Dash reached the network. Check the transaction before you start another swap, and do not send to the deposit address again.",
+    stillSending: "Still waiting for the network to answer. Back is available once it does.",
     back: "Back to Swap",
     showTransaction: "Show transaction",
   },
