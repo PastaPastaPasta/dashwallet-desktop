@@ -470,14 +470,19 @@ commands! {
     /// Refused with `shielded_spend_unresolved` (data `shieldedHold`: why)
     /// before anything changes while the wallet holds a shielded payment
     /// whose result is not known.
-    #[facade("NetworkSession::remove_wallet")]
+    #[facade(
+        "NetworkSession::remove_wallet",
+        "NetworkSession::vault",
+        "NetworkSession::wallet_infos",
+        "Vault::open_wallet_data",
+        "Vault::seal_wallet_data"
+    )]
     fn remove_wallet(state, wallet_id: String, grant_id: String) -> () {
         let id = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
-        let result = {
-            let _saving = state.walletconnect.reseal_without(&session, id).await;
-            session.remove_wallet(id, grant_id).await
-        };
+        state.walletconnect.reseal_without(&session, id).await;
+        let result = session.remove_wallet(id, grant_id).await;
+        state.walletconnect.removed(id).await;
         state.gift_cards.forget_wallet(id).await;
         result?;
         Ok(())

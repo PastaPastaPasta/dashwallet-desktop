@@ -155,6 +155,8 @@ struct Inner {
     relay: Option<RelayClient>,
     relay_generation: u64,
     pump_abort: Option<tokio::task::AbortHandle>,
+    pair_claims: HashMap<String, u64>,
+    next_pair_claim: u64,
 }
 
 /// A relay connection that is closed when dropped unless [`Self::keep`] takes
@@ -307,6 +309,8 @@ impl WalletConnectClient {
             relay: None,
             relay_generation: 0,
             pump_abort: None,
+            pair_claims: HashMap::new(),
+            next_pair_claim: 0,
         };
         Ok((
             Self {
@@ -397,6 +401,7 @@ impl WalletConnectClient {
         inner.auth_key =
             RelayAuthKey::generate().unwrap_or_else(|_| RelayAuthKey::from_seed([0; 32]));
         inner.pairings.clear();
+        inner.pair_claims.clear();
         inner.sessions.clear();
         inner.pending_sessions.clear();
         inner.settle_waiters.clear();
@@ -418,10 +423,17 @@ impl WalletConnectClient {
         Arc::ptr_eq(&self.inner, &other.inner)
     }
 
-    /// Stops taking new requests and answers every pending one with `code`,
-    /// giving the relay at most `within` to take the replies, so a teardown
-    /// that follows does not leave the dapp waiting for its timeout.
-    pub async fn decline_pending_requests(&self, code: i64, message: &str, within: Duration) {
+    /// Stops taking new requests and answers every pending one `spare` does
+    /// not hold back with `code`, giving the relay at most `within` to take
+    /// the replies, so a teardown that follows does not leave the dapp waiting
+    /// for its timeout. `spare` runs under the lock `reserve_live_request` takes.
+    pub async fn decline_pending_requests(
+        &self,
+        code: i64,
+        message: &str,
+        within: Duration,
+        spare: impl Fn(&str, u64) -> bool,
+    ) {
         let (relay, envelopes) = {
             let mut inner = self.inner.lock().await;
             inner.config.enabled = false;
@@ -434,7 +446,12 @@ impl WalletConnectClient {
             };
             let pending = std::mem::take(&mut inner.requests);
             let mut envelopes = Vec::new();
-            for (topic, id) in pending.into_keys() {
+            for (key, request) in pending {
+                if spare(&key.0, key.1) {
+                    inner.requests.insert(key, request);
+                    continue;
+                }
+                let (topic, id) = key;
                 if !inner.mark_request_answered(&topic, id) {
                     continue;
                 }
@@ -662,7 +679,7 @@ impl WalletConnectClient {
         let expiry = parsed
             .expiry_timestamp
             .unwrap_or_else(|| now.saturating_add(DEFAULT_PAIRING_EXPIRY_SECS));
-        let (relay, generation, previous) = {
+        let (relay, generation, previous, claim) = {
             let mut inner = self.inner.lock().await;
             inner.ensure_ready()?;
             let Some(relay) = inner.relay.clone() else {
@@ -677,24 +694,33 @@ impl WalletConnectClient {
                     peer_metadata: None,
                 },
             );
-            (relay, inner.relay_generation, previous)
+            inner.next_pair_claim += 1;
+            let claim = inner.next_pair_claim;
+            inner.pair_claims.insert(parsed.topic.clone(), claim);
+            (relay, inner.relay_generation, previous, claim)
         };
 
         let subscribed = relay.subscribe(&parsed.topic).await;
         let committed = {
             let mut inner = self.inner.lock().await;
+            let latest = inner.pair_claims.get(&parsed.topic) == Some(&claim);
+            if latest {
+                inner.pair_claims.remove(&parsed.topic);
+            }
             match subscribed.and_then(|id| inner.ensure_ready().map(|()| id)) {
                 Ok(sub_id) => {
                     Self::commit_pairing(&mut inner, &parsed.topic, sub_id, generation);
                     Ok(parsed)
                 }
                 Err(err) => {
-                    match previous {
-                        Some(previous) => {
-                            inner.pairings.insert(previous.topic.clone(), previous);
-                        }
-                        None => {
-                            inner.pairings.remove(&parsed.topic);
+                    if latest && inner.config.enabled {
+                        match previous {
+                            Some(previous) => {
+                                inner.pairings.insert(previous.topic.clone(), previous);
+                            }
+                            None => {
+                                inner.pairings.remove(&parsed.topic);
+                            }
                         }
                     }
                     Err(err)
@@ -3351,6 +3377,123 @@ mod tests {
         assert_eq!(inner.pairings.len(), MAX_PAIRINGS);
     }
 
+    async fn spawn_first_subscribe_holding_relay(
+        release: tokio::sync::watch::Receiver<bool>,
+    ) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let ws = accept_async(stream).await.unwrap();
+            let (sink, mut rx) = ws.split();
+            let sink = Arc::new(tokio::sync::Mutex::new(sink));
+            let mut held = false;
+            while let Some(Ok(Message::Text(text))) = rx.next().await {
+                let Ok(JsonRpcMessage::Request { id, method, .. }) =
+                    JsonRpcMessage::parse(text.as_bytes())
+                else {
+                    continue;
+                };
+                let hold = method == "irn_subscribe" && !held;
+                held |= hold;
+                let sink = Arc::clone(&sink);
+                let mut release = release.clone();
+                tokio::spawn(async move {
+                    let reply = if hold {
+                        let _ = release.wait_for(|v| *v).await;
+                        serde_json::json!({
+                            "id": id,
+                            "jsonrpc": "2.0",
+                            "error": { "code": -32000, "message": "subscribe refused" }
+                        })
+                    } else if method == "irn_subscribe" {
+                        serde_json::json!({ "id": id, "jsonrpc": "2.0", "result": "sub-1" })
+                    } else {
+                        serde_json::json!({ "id": id, "jsonrpc": "2.0", "result": true })
+                    };
+                    let _ = sink
+                        .lock()
+                        .await
+                        .send(Message::Text(reply.to_string().into()))
+                        .await;
+                });
+            }
+        });
+        format!("ws://127.0.0.1:{}", addr.port())
+    }
+
+    async fn wait_for_pairing_key(client: &WalletConnectClient, topic: &str, key: [u8; 32]) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while client
+                .inner
+                .lock()
+                .await
+                .pairings
+                .get(topic)
+                .is_none_or(|p| *p.sym_key != key)
+            {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the pairing is recorded");
+    }
+
+    #[tokio::test]
+    async fn a_failed_pairing_never_restores_keys_into_a_cleared_client() {
+        let (release_tx, release_rx) = tokio::sync::watch::channel(false);
+        let url = spawn_first_subscribe_holding_relay(release_rx).await;
+        let (client, _events) = WalletConnectClient::new(test_client_config(url), None).unwrap();
+        client.connect().await.unwrap();
+        let topic = "ef".repeat(32);
+        client.inner.lock().await.pairings.insert(
+            topic.clone(),
+            PersistedPairing {
+                topic: topic.clone(),
+                sym_key: Zeroizing::new([3u8; 32]),
+                expiry: unix_seconds() + 600,
+                peer_metadata: None,
+            },
+        );
+        let pairing = tokio::spawn({
+            let client = client.clone();
+            let uri = pairing_uri(&topic);
+            async move { client.pair(&uri).await }
+        });
+        wait_for_pairing_key(&client, &topic, [0xcd; 32]).await;
+        {
+            let mut inner = client.inner.lock().await;
+            inner.config.enabled = false;
+            inner.pairings.clear();
+        }
+        release_tx.send(true).unwrap();
+
+        assert!(pairing.await.unwrap().is_err());
+        assert!(client.inner.lock().await.pairings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_failed_pairing_keeps_a_later_pairing_of_the_same_topic() {
+        let (release_tx, release_rx) = tokio::sync::watch::channel(false);
+        let url = spawn_first_subscribe_holding_relay(release_rx).await;
+        let (client, _events) = WalletConnectClient::new(test_client_config(url), None).unwrap();
+        client.connect().await.unwrap();
+        let topic = "ef".repeat(32);
+        let first = tokio::spawn({
+            let client = client.clone();
+            let uri = pairing_uri(&topic);
+            async move { client.pair(&uri).await }
+        });
+        wait_for_pairing_key(&client, &topic, [0xcd; 32]).await;
+        client.pair(&pairing_uri(&topic)).await.unwrap();
+        release_tx.send(true).unwrap();
+
+        assert!(first.await.unwrap().is_err());
+        let inner = client.inner.lock().await;
+        assert!(inner.pairings.contains_key(&topic));
+        assert!(inner.subscriptions.contains_key(&topic));
+    }
+
     fn rejectable_proposal(client_inner: &mut Inner, pairing_topic: &str) {
         client_inner.pairings.insert(
             pairing_topic.to_owned(),
@@ -3380,13 +3523,65 @@ mod tests {
         );
     }
 
+    async fn spawn_publish_dropping_relay() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let Ok(ws) = accept_async(stream).await else {
+                        return;
+                    };
+                    let (mut sink, mut rx) = ws.split();
+                    while let Some(Ok(Message::Text(text))) = rx.next().await {
+                        let Ok(JsonRpcMessage::Request { id, method, .. }) =
+                            JsonRpcMessage::parse(text.as_bytes())
+                        else {
+                            continue;
+                        };
+                        if method == "irn_publish" {
+                            return;
+                        }
+                        let reply =
+                            serde_json::json!({ "id": id, "jsonrpc": "2.0", "result": "sub-1" });
+                        if sink
+                            .send(Message::Text(reply.to_string().into()))
+                            .await
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        format!("ws://127.0.0.1:{}", addr.port())
+    }
+
     #[tokio::test]
     async fn a_rejection_that_cannot_reach_the_relay_keeps_the_proposal() {
         let pairing_topic = "dd".repeat(32);
-        let (client, _events) =
-            WalletConnectClient::new(test_client_config("ws://127.0.0.1:1".into()), None).unwrap();
+        let url = spawn_publish_dropping_relay().await;
+        let (client, _events) = WalletConnectClient::new(test_client_config(url), None).unwrap();
         rejectable_proposal(&mut *client.inner.lock().await, &pairing_topic);
-        assert!(client.reject_proposal(77).await.is_err());
+        client.connect().await.unwrap();
+        let relay = {
+            let mut inner = client.inner.lock().await;
+            inner.pump_abort.take().unwrap().abort();
+            inner.relay.clone().unwrap()
+        };
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !relay
+                .publish("probe", "probe", 1, 1, false)
+                .await
+                .is_err_and(|e| crate::relay::is_unsent(&e))
+            {}
+        })
+        .await
+        .expect("the relay connection drops");
+
+        let err = client.reject_proposal(77).await.unwrap_err();
+        assert!(crate::relay::is_unsent(&err));
         assert!(
             client
                 .inner
@@ -3397,7 +3592,11 @@ mod tests {
         );
 
         let (url, _, published) = spawn_recording_relay(false).await;
-        client.inner.lock().await.config.relay_url = url;
+        {
+            let mut inner = client.inner.lock().await;
+            inner.config.relay_url = url;
+            inner.relay = None;
+        }
         client.reject_proposal(77).await.unwrap();
         assert!(client.inner.lock().await.proposals.is_empty());
         let sent = published.lock().unwrap().clone();
@@ -3435,20 +3634,32 @@ mod tests {
         let (client, _events) =
             WalletConnectClient::new(test_client_config(url), Some(state)).unwrap();
         client.connect().await.unwrap();
-        client
-            .inner
-            .lock()
-            .await
-            .requests
-            .insert((topic.clone(), 5), pending_request(&topic, 5, now + 300));
+        {
+            let mut inner = client.inner.lock().await;
+            inner
+                .requests
+                .insert((topic.clone(), 5), pending_request(&topic, 5, now + 300));
+            inner
+                .requests
+                .insert((topic.clone(), 6), pending_request(&topic, 6, now + 300));
+        }
 
         client
             .decline_pending_requests(
                 WC_ERR_USER_REJECTED,
                 "User rejected",
                 Duration::from_secs(5),
+                |_, id| id == 6,
             )
             .await;
+        assert!(
+            client
+                .inner
+                .lock()
+                .await
+                .requests
+                .contains_key(&(topic.clone(), 6))
+        );
         client.clear_memory().await;
         client
             .respond_request_err(&topic, 5, WC_ERR_USER_REJECTED, "User rejected")
@@ -3461,5 +3672,6 @@ mod tests {
             &replies[0],
             JsonRpcMessage::Error { error, .. } if error.code == WC_ERR_USER_REJECTED
         ));
+        assert!(published_replies(&published, &sym_key, 6).is_empty());
     }
 }
