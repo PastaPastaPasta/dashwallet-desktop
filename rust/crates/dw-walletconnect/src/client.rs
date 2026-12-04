@@ -324,6 +324,8 @@ impl WalletConnectClient {
         let mut inner = self.inner.lock().await;
         inner.config.enabled = false;
         Self::stop_relay_locked(&mut inner).await;
+        inner.auth_key =
+            RelayAuthKey::generate().unwrap_or_else(|_| RelayAuthKey::from_seed([0; 32]));
         inner.pairings.clear();
         inner.sessions.clear();
         inner.proposals.clear();
@@ -331,6 +333,12 @@ impl WalletConnectClient {
         inner.seen_ids.clear();
         inner.answered_requests.clear();
         inner.outbox.clear();
+    }
+
+    /// Whether any pairing or session topic needs a relay connection.
+    pub async fn has_topics(&self) -> bool {
+        let inner = self.inner.lock().await;
+        !inner.pairings.is_empty() || !inner.sessions.is_empty()
     }
 
     pub async fn snapshot_state(&self) -> PersistedState {
@@ -2312,6 +2320,25 @@ mod tests {
         assert!(!inner.requests.contains_key(&(topic.clone(), 2)));
         let third = inner.requests.get(&(topic.clone(), 3)).unwrap();
         assert!(third.expires_at >= now + TTL_REQUEST - 1);
+    }
+
+    #[tokio::test]
+    async fn clear_memory_drops_the_relay_auth_key_and_all_topics() {
+        let topic = "aa".repeat(32);
+        let sym_key = Zeroizing::new([1u8; 32]);
+        let state = one_session_state(&topic, &sym_key, unix_seconds() + 3600);
+        let restored_seed = *state.relay_auth_seed;
+        let (client, _events) =
+            WalletConnectClient::new(test_client_config("ws://127.0.0.1:1".into()), Some(state))
+                .unwrap();
+        assert!(client.has_topics().await);
+        client.clear_memory().await;
+        assert!(!client.has_topics().await);
+        assert_ne!(
+            *client.snapshot_state().await.relay_auth_seed,
+            restored_seed
+        );
+        assert!(matches!(client.connect().await, Err(Error::Disabled)));
     }
 
     #[tokio::test]

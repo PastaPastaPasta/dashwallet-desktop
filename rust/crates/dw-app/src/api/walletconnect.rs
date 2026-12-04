@@ -52,6 +52,9 @@ const SESSION_REQUEST_RATE_WINDOW: Duration = Duration::from_secs(60);
 const SESSION_REQUEST_RATE_MAX: usize = 4;
 const WC_ERR_RATE_LIMITED: i64 = -32000;
 const REVEAL_MIN_INTERVAL: Duration = Duration::from_secs(3);
+const RECONNECT_BASE_DELAY: Duration = Duration::from_secs(1);
+const RECONNECT_MAX_DELAY: Duration = Duration::from_secs(30);
+const RECONNECT_MAX_ATTEMPTS: u32 = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -262,6 +265,17 @@ struct LiveWalletConnect {
     changed: Arc<ChangedCoalescer>,
     persistence_blocked: Arc<AtomicBool>,
     session_dir: PathBuf,
+    reconnect: Arc<StdMutex<Option<tokio::task::AbortHandle>>>,
+}
+
+impl LiveWalletConnect {
+    fn abort_tasks(&self) {
+        self.pump_abort.abort();
+        self.changed.abort();
+        if let Some(task) = self.reconnect.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            task.abort();
+        }
+    }
 }
 
 /// Process-wide WalletConnect host owned by [`AppState`].
@@ -274,6 +288,7 @@ pub(crate) struct WalletConnectHost {
     reveal_throttle: Arc<RevealThrottle>,
     save_lock: Arc<AsyncMutex<()>>,
     save_failed: Arc<AtomicBool>,
+    resume_hook: std::sync::OnceLock<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl WalletConnectHost {
@@ -294,6 +309,35 @@ impl WalletConnectHost {
             reveal_throttle: Arc::new(RevealThrottle::new(REVEAL_MIN_INTERVAL)),
             save_lock: Arc::new(AsyncMutex::new(())),
             save_failed: Arc::new(AtomicBool::new(false)),
+            resume_hook: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// Installs the callback the engine observer runs after the vault unlocks,
+    /// so saved sessions come back without the WalletConnect page.
+    pub(crate) fn set_resume_hook(&self, hook: Arc<dyn Fn() + Send + Sync>) {
+        let _ = self.resume_hook.set(hook);
+    }
+
+    /// Restores saved sessions and connects the relay when WalletConnect is
+    /// eligible (flag on, testnet, vault open, configured). Silent otherwise.
+    pub(crate) async fn resume(&self, state: &AppState) {
+        let Some(session) = state.session_now() else {
+            return;
+        };
+        let Ok(client) = self.ensure_client(state, &session).await else {
+            return;
+        };
+        if client.has_topics().await && client.connect().await.is_err() {
+            let slot = self
+                .live
+                .lock()
+                .await
+                .as_ref()
+                .map(|l| Arc::clone(&l.reconnect));
+            if let Some(slot) = slot {
+                spawn_reconnect(&slot, &client);
+            }
         }
     }
 
@@ -310,6 +354,14 @@ impl WalletConnectHost {
     /// (including auto-lock via `lock_vault_sync`, console `walletlock`, and
     /// revoking vault ops) or session close without blocking the engine thread.
     pub(crate) fn observe_engine_event(self: &Arc<Self>, event: &AppEvent) {
+        if let AppEvent::VaultLockState {
+            state: LockStateName::Unlocked | LockStateName::Unencrypted,
+            ..
+        } = event
+            && let Some(hook) = self.resume_hook.get()
+        {
+            hook();
+        }
         let should_clear = match event {
             AppEvent::VaultLockState { state, .. } => {
                 !matches!(state, LockStateName::Unlocked | LockStateName::Unencrypted)
@@ -348,8 +400,7 @@ impl WalletConnectHost {
         self.request_limiter.clear_all();
         self.shell.inbox.decline_walletconnect(None);
         if let Some(live) = prev {
-            live.pump_abort.abort();
-            live.changed.abort();
+            live.abort_tasks();
         }
     }
 
@@ -433,8 +484,7 @@ impl WalletConnectHost {
             if live.session_dir == session_dir && live.client.is_enabled().await {
                 return Ok(live.client.clone());
             }
-            live.pump_abort.abort();
-            live.changed.abort();
+            live.abort_tasks();
             self.request_limiter.clear_all();
             self.shell.inbox.decline_walletconnect(None);
             live.client.clear_memory().await;
@@ -475,14 +525,19 @@ impl WalletConnectHost {
         let reveal_throttle_for_pump = Arc::clone(&self.reveal_throttle);
         let save_lock_for_pump = Arc::clone(&self.save_lock);
         let save_failed_for_pump = Arc::clone(&self.save_failed);
+        let reconnect: Arc<StdMutex<Option<tokio::task::AbortHandle>>> = Arc::default();
+        let reconnect_for_pump = Arc::clone(&reconnect);
 
         let pump = tokio::spawn(async move {
             while let Some(event) = events.recv().await {
                 match event {
                     WalletEvent::ProposalReceived(_)
                     | WalletEvent::ProposalAutoRejected { .. }
-                    | WalletEvent::TamperedEnvelope { .. }
-                    | WalletEvent::RelayDisconnected => {
+                    | WalletEvent::TamperedEnvelope { .. } => {
+                        changed_for_pump.mark_changed();
+                    }
+                    WalletEvent::RelayDisconnected => {
+                        spawn_reconnect(&reconnect_for_pump, &client_for_pump);
                         changed_for_pump.mark_changed();
                     }
                     WalletEvent::SessionDeleted { topic } => {
@@ -535,6 +590,7 @@ impl WalletConnectHost {
             changed,
             persistence_blocked,
             session_dir,
+            reconnect,
         });
         Ok(client)
     }
@@ -558,6 +614,45 @@ impl WalletConnectHost {
     fn save_failed(&self) -> bool {
         self.save_failed.load(Ordering::Acquire)
     }
+}
+
+fn reconnect_delay(attempt: u32) -> Option<Duration> {
+    (attempt < RECONNECT_MAX_ATTEMPTS).then(|| {
+        RECONNECT_BASE_DELAY
+            .saturating_mul(1 << attempt.min(16))
+            .min(RECONNECT_MAX_DELAY)
+    })
+}
+
+/// Starts one bounded reconnect loop unless one is already running. It stops
+/// once connected, when the client is cleared or disabled, or when no topic
+/// needs the relay.
+fn spawn_reconnect(
+    slot: &StdMutex<Option<tokio::task::AbortHandle>>,
+    client: &WalletConnectClient,
+) {
+    let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.as_ref().is_some_and(|task| !task.is_finished()) {
+        return;
+    }
+    let client = client.clone();
+    let task = tokio::spawn(async move {
+        let mut attempt = 0;
+        while let Some(delay) = reconnect_delay(attempt) {
+            tokio::time::sleep(delay).await;
+            if !client.is_enabled().await || !client.has_topics().await {
+                return;
+            }
+            match client.connect().await {
+                Ok(()) | Err(dw_walletconnect::Error::Disabled)
+                | Err(dw_walletconnect::Error::MissingProjectId) => return,
+                Err(e) => tracing::debug!("WalletConnect reconnect attempt failed: {e}"),
+            }
+            attempt += 1;
+        }
+        tracing::warn!("WalletConnect relay reconnect gave up after {RECONNECT_MAX_ATTEMPTS} attempts");
+    });
+    *slot = Some(task.abort_handle());
 }
 
 async fn save_snapshot(
@@ -1664,6 +1759,7 @@ mod tests {
                 changed,
                 persistence_blocked: Arc::new(AtomicBool::new(true)),
                 session_dir: session.data_dir().to_path_buf(),
+                reconnect: Arc::default(),
             });
             assert!(host.is_persistence_blocked(&session).await);
             host.persist(&session).await.unwrap();
@@ -1746,6 +1842,7 @@ mod tests {
                 )),
                 persistence_blocked: Arc::new(AtomicBool::new(false)),
                 session_dir: session.data_dir().to_path_buf(),
+                reconnect: Arc::default(),
             });
             assert!(host.persist(&session).await.is_err());
             assert!(host.save_failed());
@@ -1758,6 +1855,63 @@ mod tests {
                 LoadedState::Loaded(_)
             ));
             host.stop_and_clear().await;
+        });
+    }
+
+    #[test]
+    fn relay_reconnect_backs_off_and_gives_up() {
+        let delays: Vec<_> = (0..)
+            .map_while(reconnect_delay)
+            .map(|d| d.as_secs())
+            .collect();
+        assert_eq!(delays, [1, 2, 4, 8, 16, 30, 30, 30]);
+    }
+
+    #[test]
+    fn one_reconnect_loop_runs_per_client_and_teardown_stops_it() {
+        let mut persisted = PersistedState::empty(Zeroizing::new([0x22; 32]));
+        persisted.pairings.push(dw_walletconnect::PersistedPairing {
+            topic: "ab".repeat(32),
+            sym_key: Zeroizing::new([0x33; 32]),
+            expiry: dw_walletconnect::unix_seconds() + 3600,
+            peer_metadata: None,
+        });
+        let cfg = ClientConfig {
+            enabled: true,
+            project_id: Some("unit-test".into()),
+            relay_url: "ws://127.0.0.1:1".into(),
+            metadata: dw_walletconnect::wallet_metadata(),
+        };
+        let (client, _events) = WalletConnectClient::new(cfg, Some(persisted)).unwrap();
+        tauri::async_runtime::block_on(async {
+            let pump = tokio::spawn(std::future::pending::<()>());
+            let live = LiveWalletConnect {
+                client: client.clone(),
+                pump_abort: pump.abort_handle(),
+                changed: Arc::new(ChangedCoalescer::new(
+                    Arc::new(|_| {}),
+                    CHANGED_COALESCE_WINDOW,
+                )),
+                persistence_blocked: Arc::new(AtomicBool::new(false)),
+                session_dir: PathBuf::from("/tmp/wc-reconnect-test"),
+                reconnect: Arc::default(),
+            };
+            spawn_reconnect(&live.reconnect, &client);
+            let first = live.reconnect.lock().unwrap().as_ref().unwrap().id();
+            spawn_reconnect(&live.reconnect, &client);
+            let task = live.reconnect.lock().unwrap().clone().unwrap();
+            assert_eq!(task.id(), first);
+            assert!(!task.is_finished());
+
+            live.abort_tasks();
+            for _ in 0..40 {
+                if task.is_finished() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            assert!(task.is_finished());
+            assert!(live.reconnect.lock().unwrap().is_none());
         });
     }
 
@@ -1866,10 +2020,16 @@ mod tests {
                 changed,
                 persistence_blocked: Arc::new(AtomicBool::new(false)),
                 session_dir: PathBuf::from("/tmp/wc-lock-test"),
+                reconnect: Arc::default(),
             });
             assert_eq!(client_check.snapshot_state().await.pairings.len(), 1);
         });
 
+        let resumes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let resumes_hook = Arc::clone(&resumes);
+        host.set_resume_hook(Arc::new(move || {
+            resumes_hook.fetch_add(1, Ordering::SeqCst);
+        }));
         let host_obs = Arc::clone(&host);
         let sink = crate::bridge::TauriSink::new_with_observer(
             app.handle().clone(),
@@ -1883,6 +2043,7 @@ mod tests {
             network: DashNetwork::Testnet,
             state: LockState::Unlocked,
         });
+        assert_eq!(resumes.load(Ordering::SeqCst), 1);
         tauri::async_runtime::block_on(async {
             tokio::time::sleep(Duration::from_millis(25)).await;
             assert!(host.live.lock().await.is_some());

@@ -636,6 +636,15 @@ impl AppState {
             Arc::new(move |event| crate::shell::emit(&wc_emit_app, event)),
             Arc::new(move || crate::shell::reveal(&wc_reveal_app)),
         ));
+        let wc_resume_app = app.clone();
+        walletconnect.set_resume_hook(Arc::new(move || {
+            let app = wc_resume_app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.walletconnect.resume(&state).await;
+                }
+            });
+        }));
         let sink_app = app.clone();
         let sink_memory = Arc::clone(&memory);
         let sink_wc = Arc::clone(&walletconnect);
