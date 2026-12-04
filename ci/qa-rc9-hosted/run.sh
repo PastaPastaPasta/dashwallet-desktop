@@ -81,7 +81,7 @@ install() {
   xattr -p com.apple.quarantine "$app" 2>/dev/null || true
   codesign --verify --deep --strict "$app" || return 1
   spctl -a -vv --type execute "$app"
-  hdiutil detach "$volume" -quiet || true
+  hdiutil detach "$volume" -quiet || hdiutil detach "$volume" -force -quiet || true
 }
 app_pid() {
   pgrep -n -f "^$app/Contents/MacOS/dashpay-desktop" || true
@@ -90,6 +90,15 @@ access() {
   local pid
   pid=$(app_pid)
   [[ -n "$pid" ]] && "$input" access "$pid"
+}
+click_gatekeeper() {
+  local label=$1 xy
+  if click_text "$label" '^Open$'; then return 0; fi
+  grep -qi 'none was detected' "$out/$label.ocr.txt" || return 1
+  xy=$(awk 'BEGIN{FS="\t"} $3 == "Cancel" {print $1 + 118, $2; exit}' "$out/$label.ocr.txt")
+  [[ -n "$xy" ]] || return 1
+  read -r x y <<< "$xy"
+  "$input" click "$x" "$y"
 }
 click_access() {
   local role=$1 pattern=$2 xy
@@ -140,7 +149,7 @@ wait_launch() {
   for attempt in $(seq 1 10); do
     sleep 3
     snap "$label-launch-$attempt"
-    if click_text "$label-launch-$attempt" '^Open$'; then
+    if click_gatekeeper "$label-launch-$attempt"; then
       echo "$label: clicked Open in the Gatekeeper confirmation"
       continue
     fi
