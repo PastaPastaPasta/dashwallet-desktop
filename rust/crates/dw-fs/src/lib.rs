@@ -42,7 +42,7 @@ pub mod instance;
 #[cfg(windows)]
 mod owner_only;
 
-pub use cache_dir::{CacheEntryId, CacheRead, PrivateCacheDir};
+pub use cache_dir::{CacheEntryId, CacheRead, PrivateCacheDir, Replaced};
 
 use std::io;
 use std::path::{Path, PathBuf};

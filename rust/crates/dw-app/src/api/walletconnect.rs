@@ -635,7 +635,9 @@ impl WalletConnectHost {
     }
 
     /// Saves the state without `topic` before the client forgets it, so the
-    /// disconnect is on disk before any relay wait a lock could interrupt.
+    /// disconnect is on disk before any relay wait a lock could interrupt. A
+    /// save that was published but not synced still forgets the session and
+    /// marks the save failed, so a retry syncs the state without it.
     async fn disconnect(
         &self,
         session: &Arc<NetworkSession>,
@@ -653,8 +655,12 @@ impl WalletConnectHost {
         client
             .disconnect_session_saved(topic, |after| {
                 let saved = save_sealed_state(session, &blocked, after);
-                self.save_failed.store(saved.is_err(), Ordering::Release);
-                saved.map_err(|e| e.message)
+                if let Ok(dw_fs::Replaced::Unsynced(e)) = &saved {
+                    tracing::warn!(error = %e, "a WalletConnect disconnect was saved but not synced");
+                }
+                let durable = matches!(saved, Ok(dw_fs::Replaced::Durable));
+                self.save_failed.store(!durable, Ordering::Release);
+                saved.map(drop).map_err(|e| e.message)
             })
             .await
             .map_err(|e| match e {
@@ -747,7 +753,11 @@ async fn save_snapshot_locked(
     let Some(snap) = client.snapshot_if_enabled().await else {
         return Ok(());
     };
-    let saved = save_sealed_state(session, blocked, &snap);
+    let saved = save_sealed_state(session, blocked, &snap).and_then(|replaced| {
+        replaced
+            .durable()
+            .map_err(|e| AppError::invalid_argument(format!("walletconnect state: {e}")))
+    });
     if let Err(e) = &saved {
         tracing::warn!(error = %e.message, "could not save WalletConnect state");
     }
@@ -934,7 +944,17 @@ fn open_state_dir(session: &NetworkSession, create: bool) -> std::io::Result<dw_
     dw_fs::PrivateCacheDir::open(&session.data_dir().join(STATE_DIR), create)
 }
 
-fn write_state_file(session: &NetworkSession, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+#[cfg(test)]
+thread_local! {
+    /// Makes this thread's state writes report a failed directory sync.
+    static FAIL_DIR_SYNC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn write_state_file(
+    session: &NetworkSession,
+    name: &str,
+    bytes: &[u8],
+) -> std::io::Result<dw_fs::Replaced> {
     use std::sync::atomic::AtomicU64;
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let tmp = format!(
@@ -943,7 +963,16 @@ fn write_state_file(session: &NetworkSession, name: &str, bytes: &[u8]) -> std::
         NEXT.fetch_add(1, Ordering::Relaxed)
     );
     #[cfg(unix)]
-    return open_state_dir(session, true)?.replace_file(&tmp, name, bytes);
+    {
+        let replaced = open_state_dir(session, true)?.replace_file(&tmp, name, bytes)?;
+        #[cfg(test)]
+        if FAIL_DIR_SYNC.get() {
+            return Ok(dw_fs::Replaced::Unsynced(std::io::Error::other(
+                "injected directory sync failure",
+            )));
+        }
+        Ok(replaced)
+    }
     #[cfg(not(unix))]
     {
         let dir = state_dir(session, true)?;
@@ -958,7 +987,7 @@ fn write_state_file(session: &NetworkSession, name: &str, bytes: &[u8]) -> std::
         if written.is_err() {
             let _ = std::fs::remove_file(&tmp);
         }
-        written
+        written.map(|()| dw_fs::Replaced::Durable)
     }
 }
 
@@ -1064,14 +1093,15 @@ fn wallet_ids(session: &NetworkSession) -> Result<Vec<WalletId>, AppError> {
 /// Saves each wallet's sessions to its own file, sealed with that wallet's
 /// seed, and removes the file of a wallet left with none. Wallets in
 /// `blocked` keep their unreadable file untouched, and sessions of a wallet
-/// without a seed in the open vault are not saved.
+/// without a seed in the open vault are not saved. [`dw_fs::Replaced::Unsynced`]
+/// when every file was published but a directory sync failed.
 fn save_sealed_state(
     session: &NetworkSession,
     blocked: &HashSet<WalletId>,
     state: &PersistedState,
-) -> Result<(), AppError> {
+) -> Result<dw_fs::Replaced, AppError> {
     let vault_open = is_vault_open(session);
-    let mut saved = Ok(());
+    let mut saved = Ok(dw_fs::Replaced::Durable);
     for wallet in wallet_ids(session)? {
         if blocked.contains(&wallet)
             || (vault_open && !session.vault().has_wallet_secret(&wallet.0))
@@ -1090,20 +1120,28 @@ fn save_sealed_state(
         };
         let written = if own.sessions.is_empty() {
             remove_state_file(session, &state_file(&wallet))
+                .map(|()| dw_fs::Replaced::Durable)
                 .map_err(|e| AppError::invalid_argument(format!("walletconnect state: {e}")))
         } else {
             own.to_zeroizing_json()
                 .map_err(|e| AppError::invalid_argument(e.to_string()))
                 .and_then(|plain| write_sealed(session, &wallet, &plain))
         };
-        if saved.is_ok() {
+        if matches!(
+            (&saved, &written),
+            (Ok(dw_fs::Replaced::Durable), _) | (Ok(_), Err(_))
+        ) {
             saved = written;
         }
     }
     saved
 }
 
-fn write_sealed(session: &NetworkSession, wallet: &WalletId, plain: &[u8]) -> Result<(), AppError> {
+fn write_sealed(
+    session: &NetworkSession,
+    wallet: &WalletId,
+    plain: &[u8],
+) -> Result<dw_fs::Replaced, AppError> {
     let sealed = session
         .vault()
         .seal_wallet_data(&wallet.0, SEAL_PURPOSE, plain)
@@ -1915,7 +1953,7 @@ mod tests {
         assert!(empty.state.sessions.is_empty() && empty.blocked.is_empty());
 
         let initial = app_connect_session_state(&hex::encode([7u8; 32]), [9u8; 32], &w1);
-        save_sealed_state(&session, &HashSet::new(), &initial).unwrap();
+        save_sealed_state(&session, &HashSet::new(), &initial).unwrap().durable().unwrap();
         let loaded = load_sealed_state(&session).unwrap();
         assert_eq!(loaded.state.sessions.len(), 1);
         assert!(loaded.blocked.is_empty());
@@ -2125,7 +2163,7 @@ mod tests {
         assert!(tauri::async_runtime::block_on(host.live.lock()).is_none());
 
         let saved = app_connect_session_state(&hex::encode([7u8; 32]), [9u8; 32], &w);
-        save_sealed_state(&session, &HashSet::new(), &saved).unwrap();
+        save_sealed_state(&session, &HashSet::new(), &saved).unwrap().durable().unwrap();
         let path = state_path(&session, &parse_wallet_id(&w).unwrap());
         let before = std::fs::read(&path).unwrap();
 
@@ -2321,7 +2359,7 @@ mod tests {
         demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
         let state = demo.handle().state::<AppState>();
         let session = state.session_now().expect("session open");
-        write_state_file(&session, STATE_FILE, b"first").unwrap();
+        write_state_file(&session, STATE_FILE, b"first").unwrap().durable().unwrap();
 
         let opened = open_state_dir(&session, false).unwrap();
         let dir = session.data_dir().join(STATE_DIR);
@@ -2331,7 +2369,7 @@ mod tests {
         std::fs::write(elsewhere.path().join(STATE_FILE), b"not ours").unwrap();
         std::os::unix::fs::symlink(elsewhere.path(), &dir).unwrap();
 
-        opened.replace_file("tmp", STATE_FILE, b"second").unwrap();
+        opened.replace_file("tmp", STATE_FILE, b"second").unwrap().durable().unwrap();
         assert_eq!(std::fs::read(moved.join(STATE_FILE)).unwrap(), b"second");
         opened.unlink_regular(STATE_FILE).unwrap();
         assert!(!moved.join(STATE_FILE).exists());
@@ -2379,7 +2417,7 @@ mod tests {
             expiry: dw_walletconnect::unix_seconds() + 3600,
             wallet_id: Some(w.clone()),
         });
-        save_sealed_state(&session, &HashSet::new(), &saved).unwrap();
+        save_sealed_state(&session, &HashSet::new(), &saved).unwrap().durable().unwrap();
 
         let host = Arc::new(WalletConnectHost::new(
             Arc::new(Shell::new(None)),
@@ -2453,7 +2491,7 @@ mod tests {
             expiry: dw_walletconnect::unix_seconds() + 3600,
             wallet_id: Some(w.clone()),
         });
-        save_sealed_state(&session, &HashSet::new(), &saved).unwrap();
+        save_sealed_state(&session, &HashSet::new(), &saved).unwrap().durable().unwrap();
 
         let host = Arc::new(WalletConnectHost::new(
             Arc::new(Shell::new(None)),
@@ -2906,7 +2944,7 @@ mod tests {
         let session = state.session_now().expect("session open");
         let mut both = PersistedState::empty();
         both.sessions = vec![wallet_session(1, &a), wallet_session(2, &b)];
-        save_sealed_state(&session, &HashSet::new(), &both).unwrap();
+        save_sealed_state(&session, &HashSet::new(), &both).unwrap().durable().unwrap();
 
         let file_a = read_state_file(&session, &state_file(&wa)).unwrap();
         let file_b = read_state_file(&session, &state_file(&wb)).unwrap();
@@ -2920,7 +2958,7 @@ mod tests {
         assert_eq!(topics(&restored.state), [hex::encode([1u8; 32]), hex::encode([2u8; 32])]);
 
         both.sessions.retain(|s| s.wallet_id.as_deref() == Some(b.as_str()));
-        save_sealed_state(&session, &HashSet::new(), &both).unwrap();
+        save_sealed_state(&session, &HashSet::new(), &both).unwrap().durable().unwrap();
         assert!(!state_path(&session, &wa).exists());
         assert_eq!(topics(&load_sealed_state(&session).unwrap().state), [hex::encode([2u8; 32])]);
     }
@@ -2938,7 +2976,7 @@ mod tests {
         let session = state.session_now().expect("session open");
         let mut both = PersistedState::empty();
         both.sessions = vec![wallet_session(1, &a), wallet_session(2, &b)];
-        save_sealed_state(&session, &HashSet::new(), &both).unwrap();
+        save_sealed_state(&session, &HashSet::new(), &both).unwrap().durable().unwrap();
 
         let wipe = demo.ok(
             "authorize",
@@ -2978,7 +3016,7 @@ mod tests {
         let session = state.session_now().expect("session open");
         let topic = hex::encode([1u8; 32]);
         let saved = app_connect_session_state(&topic, [1u8; 32], &w);
-        save_sealed_state(&session, &HashSet::new(), &saved).unwrap();
+        save_sealed_state(&session, &HashSet::new(), &saved).unwrap().durable().unwrap();
         let path = state_path(&session, &parse_wallet_id(&w).unwrap());
         let before = std::fs::read(&path).unwrap();
 
@@ -3029,9 +3067,49 @@ mod tests {
         let mut both = PersistedState::empty();
         both.sessions = vec![wallet_session(1, &seeded), wallet_session(2, &watched)];
 
-        save_sealed_state(&session, &HashSet::new(), &both).unwrap();
+        save_sealed_state(&session, &HashSet::new(), &both).unwrap().durable().unwrap();
         assert!(!state_path(&session, &parse_wallet_id(&watched).unwrap()).exists());
         assert_eq!(topics(&load_sealed_state(&session).unwrap().state), [hex::encode([1u8; 32])]);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_disconnect_published_but_not_synced_forgets_the_session_and_reports_the_save() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        let w = new_wallet(&demo);
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+        let mut saved = PersistedState::empty();
+        saved.sessions = vec![wallet_session(1, &w), wallet_session(2, &w)];
+        save_sealed_state(&session, &HashSet::new(), &saved).unwrap().durable().unwrap();
+
+        let host = WalletConnectHost::new(
+            Arc::new(Shell::new(None)),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+        );
+        tauri::async_runtime::block_on(async {
+            let (client, _events) =
+                WalletConnectClient::new(test_config("ws://127.0.0.1:1".into()), Some(saved))
+                    .unwrap();
+            *host.live.lock().await = Some(test_live(client.clone(), Arc::downgrade(&session)));
+
+            FAIL_DIR_SYNC.set(true);
+            let disconnected = host.disconnect(&session, &client, &hex::encode([1u8; 32])).await;
+            FAIL_DIR_SYNC.set(false);
+            disconnected.unwrap();
+            assert!(host.save_failed());
+            assert_eq!(topics(&client.snapshot_state().await), [hex::encode([2u8; 32])]);
+            assert_eq!(topics(&load_sealed_state(&session).unwrap().state), [hex::encode([2u8; 32])]);
+
+            host.persist(&session).await.unwrap();
+            assert!(!host.save_failed());
+            assert_eq!(topics(&load_sealed_state(&session).unwrap().state), [hex::encode([2u8; 32])]);
+            host.stop_and_clear().await;
+        });
+    }
 }

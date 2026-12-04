@@ -55,6 +55,27 @@ pub enum CacheRead {
     InvalidSize(CacheEntryId),
 }
 
+/// How [`PrivateCacheDir::replace_file`] left `final_name` when it returned `Ok`.
+#[must_use]
+#[derive(Debug)]
+pub enum Replaced {
+    /// The new contents are published and the directory is synced.
+    Durable,
+    /// The new contents are already published under `final_name`, but syncing
+    /// the directory failed, so the rename may not survive a crash.
+    Unsynced(io::Error),
+}
+
+impl Replaced {
+    /// `Ok` only when the replacement is durable.
+    pub fn durable(self) -> io::Result<()> {
+        match self {
+            Self::Durable => Ok(()),
+            Self::Unsynced(e) => Err(e),
+        }
+    }
+}
+
 /// An owner-only local cache directory bound to a verified directory handle.
 pub struct PrivateCacheDir {
     #[cfg(unix)]
@@ -122,9 +143,15 @@ impl PrivateCacheDir {
 
     /// Exclusively creates `tmp_name`, writes and syncs `bytes`, then renames
     /// it over `final_name`, replacing whatever entry has that name (a symlink
-    /// there is replaced, never followed). If any step fails, removes only the
-    /// `tmp_name` created by this call.
-    pub fn replace_file(&self, tmp_name: &str, final_name: &str, bytes: &[u8]) -> io::Result<()> {
+    /// there is replaced, never followed). If a step before the rename fails,
+    /// removes only the `tmp_name` created by this call and returns `Err`; if
+    /// only the directory sync after it fails, returns [`Replaced::Unsynced`].
+    pub fn replace_file(
+        &self,
+        tmp_name: &str,
+        final_name: &str,
+        bytes: &[u8],
+    ) -> io::Result<Replaced> {
         check_leaf(tmp_name)?;
         check_leaf(final_name)?;
         #[cfg(unix)]
@@ -199,7 +226,7 @@ mod unix_impl {
     };
     use rustix::io::Errno;
 
-    use super::{CacheEntryId, CacheRead, PrivateCacheDir};
+    use super::{CacheEntryId, CacheRead, PrivateCacheDir, Replaced};
 
     const DIR_FLAGS: OFlags = OFlags::RDONLY
         .union(OFlags::DIRECTORY)
@@ -364,7 +391,7 @@ mod unix_impl {
         tmp_name: &str,
         final_name: &str,
         bytes: &[u8],
-    ) -> io::Result<()> {
+    ) -> io::Result<Replaced> {
         let flags =
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         let fd = openat(dir_fd, tmp_name, flags, mode_0600())?;
@@ -378,8 +405,24 @@ mod unix_impl {
             let _ = unlinkat(dir_fd, tmp_name, AtFlags::empty());
             return Err(e);
         }
-        rustix::fs::fsync(dir_fd)?;
-        Ok(())
+        Ok(match sync_dir(dir_fd) {
+            Ok(()) => Replaced::Durable,
+            Err(e) => Replaced::Unsynced(e),
+        })
+    }
+
+    #[cfg(test)]
+    thread_local! {
+        /// Makes the directory sync after a rename fail on this thread.
+        pub(super) static FAIL_DIR_SYNC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    fn sync_dir(dir_fd: &OwnedFd) -> io::Result<()> {
+        #[cfg(test)]
+        if FAIL_DIR_SYNC.get() {
+            return Err(io::Error::other("injected directory sync failure"));
+        }
+        rustix::fs::fsync(dir_fd).map_err(io::Error::from)
     }
 
     pub(super) fn list_regular_files(dir_fd: &OwnedFd) -> io::Result<Vec<(String, SystemTime)>> {
@@ -557,8 +600,16 @@ mod tests {
         fn a_replaced_entry_reads_back_and_a_symlink_in_its_place_is_not_followed() {
             let tmp = dw_testutil::private_tempdir();
             let (dir, cache) = cache(tmp.path());
-            cache.replace_file("tmp", "state", b"one").unwrap();
-            cache.replace_file("tmp", "state", b"two").unwrap();
+            cache
+                .replace_file("tmp", "state", b"one")
+                .unwrap()
+                .durable()
+                .unwrap();
+            cache
+                .replace_file("tmp", "state", b"two")
+                .unwrap()
+                .durable()
+                .unwrap();
             assert!(matches!(
                 cache.read_file_checked("state", MAX).unwrap(),
                 CacheRead::Hit(bytes, _) if bytes == b"two"
@@ -570,7 +621,11 @@ mod tests {
             std::fs::write(&outside, b"not ours").unwrap();
             std::fs::remove_file(dir.join("state")).unwrap();
             symlink(&outside, dir.join("state")).unwrap();
-            cache.replace_file("tmp", "state", b"three").unwrap();
+            cache
+                .replace_file("tmp", "state", b"three")
+                .unwrap()
+                .durable()
+                .unwrap();
             assert_eq!(std::fs::read(&outside).unwrap(), b"not ours");
             assert!(
                 !std::fs::symlink_metadata(dir.join("state"))
@@ -578,6 +633,31 @@ mod tests {
                     .file_type()
                     .is_symlink()
             );
+        }
+
+        #[test]
+        fn a_failed_directory_sync_after_the_rename_reports_the_entry_as_published() {
+            let tmp = dw_testutil::private_tempdir();
+            let (dir, cache) = cache(tmp.path());
+            cache
+                .replace_file("tmp", "state", b"one")
+                .unwrap()
+                .durable()
+                .unwrap();
+
+            unix_impl::FAIL_DIR_SYNC.set(true);
+            let replaced = cache.replace_file("tmp", "state", b"two");
+            unix_impl::FAIL_DIR_SYNC.set(false);
+            assert!(
+                matches!(replaced, Ok(Replaced::Unsynced(_))),
+                "{replaced:?}"
+            );
+            assert_eq!(std::fs::read(dir.join("state")).unwrap(), b"two");
+            assert!(!dir.join("tmp").exists());
+
+            std::fs::write(dir.join("tmp"), b"in the way").unwrap();
+            assert!(cache.replace_file("tmp", "state", b"three").is_err());
+            assert_eq!(std::fs::read(dir.join("state")).unwrap(), b"two");
         }
 
         #[test]
@@ -590,7 +670,11 @@ mod tests {
             std::fs::create_dir(&elsewhere).unwrap();
             symlink(&elsewhere, &dir).unwrap();
 
-            cache.replace_file("tmp", "state", b"bound").unwrap();
+            cache
+                .replace_file("tmp", "state", b"bound")
+                .unwrap()
+                .durable()
+                .unwrap();
             assert_eq!(std::fs::read(moved.join("state")).unwrap(), b"bound");
             assert!(!elsewhere.join("state").exists());
             cache.unlink_regular("state").unwrap();

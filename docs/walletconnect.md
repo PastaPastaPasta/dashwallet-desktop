@@ -58,6 +58,9 @@ unsupported method returns WalletConnect error `5101`.
   `<testnet-data-dir>/walletconnect/state-<wallet id>.sealed`. Removing a
   wallet deletes its file. Pairings and the relay auth key stay in memory.
   No unsealed WalletConnect key material is written to disk.
+- If the directory sync after a save fails, the new file is already in place:
+  a disconnect still takes effect, and the page reports the save as failed so
+  "Save again" can sync it.
 - Locking the vault, closing or switching the network, or turning off the
   experimental setting immediately closes the relay connection and drops all
   in-memory WalletConnect session keys and pending proposals.
