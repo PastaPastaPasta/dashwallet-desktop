@@ -61,7 +61,7 @@ const PORT: Record<NetworkKind, number> = { mainnet: 9999, testnet: 19999, devne
 
 export function portsOf(kind: NetworkKind, name: (k: NetworkKind) => string): Ports {
   const other: NetworkKind | null = kind === "mainnet" ? "testnet" : kind === "testnet" ? "mainnet" : null;
-  return { own: PORT[kind], other: other ? { port: PORT[other], network: name(other) } : null, network: name(kind) };
+  return { own: PORT[kind], other: other ? { port: PORT[other], network: name(other) } : null, network: name(kind), publicOnly: kind !== "regtest" };
 }
 
 export function RegisterSheet({
@@ -130,7 +130,7 @@ export function RegisterSheet({
   const figures = reviewed?.key === requestKey ? reviewed.p : undefined;
 
   const refuse = (e: unknown): boolean => {
-    const r = refusalOf(e, d.kind);
+    const r = refusalOf(e, d.kind, d.service);
     if (!r) return false;
     if (r.field) setErrors({ [r.field]: r.text });
     else setGeneral(r.text);
@@ -147,8 +147,8 @@ export function RegisterSheet({
     if (!refuse(keys.error)) setGeneral(errorText(keys.error));
   }, [keys.isError, keys.error]);
 
-  const cap = op && step === "prove" ? op.debit : op && op.state.kind === "not_sent" ? op.debit : figures ? registerCap(figures) : null;
-  const credential = useCredential(wallet.walletId, t(`${R}.review.ask`), cap, sends);
+  // A masternode operation always asks on an encrypted vault: the signing window never covers it.
+  const credential = useCredential(wallet.walletId, t(`${R}.review.ask`), null, sends);
 
   const mounted = useRef(true);
   useEffect(() => {
@@ -171,7 +171,7 @@ export function RegisterSheet({
   const next = async () => {
     setGeneral(null);
     if (step === "review") return external ? prepare() : register();
-    const e = stepErrors(step, d, ports, allCoins, keys.data?.owner.address ?? null);
+    const e = stepErrors(step, d, ports, allCoins, keys.data?.owner.address ?? null, wallet.balances?.confirmed ?? null);
     setErrors(e);
     if (Object.keys(e).length > 0) return;
     setReviewed(null);
@@ -333,9 +333,9 @@ export function RegisterSheet({
     );
   const amount = (duffs: number) => <AmountText text={shown.full(duffs)} unitName={shown.name} />;
   const dash = collateralDash(d.kind);
-  const choice = (name: string, value: string, checked: boolean, onPick: () => void, title: ReactNode, text: ReactNode, testId: string, disabled = false) => (
+  const choice = (name: string, value: string, checked: boolean, onPick: () => void, title: ReactNode, text: ReactNode, testId: string, disabled = false, field?: Field) => (
     <label className="mg-choice" data-testid={testId}>
-      <input type="radio" name={`${id}-${name}`} value={value} checked={checked} disabled={disabled} onChange={onPick} />
+      <input type="radio" name={`${id}-${name}`} value={value} checked={checked} disabled={disabled} onChange={onPick} {...(field && fieldProps(field))} />
       <span className="mg-choice-text">
         <strong>{title}</strong>
         <span className="mg-small mg-muted">{text}</span>
@@ -375,7 +375,10 @@ export function RegisterSheet({
               {wallet.balances && t.rich(`${R}.collateral.available`, { amount: amount(wallet.balances.confirmed) })}
             </>,
             "reg-collateral-fund-new",
+            false,
+            d.collateral === "fund_new" ? "fundNew" : undefined,
           )}
+          {d.collateral === "fund_new" && fieldError("fundNew")}
           {choice("collateral", "existing", d.collateral === "existing", () => set({ collateral: "existing" }), t(`${R}.collateral.existing`, { amount: dash }), t(`${R}.collateral.existingText`, { amount: dash }), "reg-collateral-existing")}
           {d.collateral === "existing" && (
             <div className="mg-coins" data-testid="reg-coins" {...fieldProps("outpoint")}>
@@ -461,8 +464,8 @@ export function RegisterSheet({
           </label>
           <label className={`mg-field ${errors.service ? "has-error" : ""}`}>
             {t(`${R}.operator.service`)}
-            <input data-testid="reg-service" className="mono" value={d.service} placeholder={`203.0.113.7:${ports.own}`} autoComplete="off" spellCheck={false} onChange={(e) => set({ service: e.target.value })} {...fieldProps("service")} />
-            <span className="mg-field-help">{self ? t(`${R}.operator.serviceHelpSelf`, { port: String(ports.own) }) : t(`${R}.operator.serviceHelp`)}</span>
+            <input data-testid="reg-service" className="mono" value={d.service} placeholder={t(`${R}.operator.servicePlaceholder`, { port: String(ports.own) })} autoComplete="off" spellCheck={false} onChange={(e) => set({ service: e.target.value })} {...fieldProps("service")} />
+            <span className="mg-field-help">{self ? t(`${R}.operator.serviceHelpSelf`, { port: String(ports.own), network: ports.network }) : t(`${R}.operator.serviceHelp`)}</span>
             {fieldError("service")}
           </label>
           <label className={`mg-field ${errors.operatorShare ? "has-error" : ""}`}>
@@ -661,8 +664,8 @@ export function RegisterSheet({
         <div className="mg-wizard">
           {step !== "done" && (
             <ol className="mg-steps" aria-label={t(`${R}.setUp`)}>
-              {STEPS.map((s, i) => (
-                <li key={s} data-n={i + 1} className={i < index || proving ? "is-done" : undefined} aria-current={s === step ? "step" : undefined}>
+              {(count > STEPS.length ? [...STEPS, "prove" as const] : STEPS).map((s, i) => (
+                <li key={s} data-n={i + 1} className={i < index || (proving && s !== "prove") ? "is-done" : undefined} aria-current={s === step ? "step" : undefined}>
                   {t(`${R}.steps.${s}`)}
                 </li>
               ))}
