@@ -734,7 +734,7 @@ export const masternodes = {
     titleRegular: "Set up a masternode",
     titleEvonode: "Set up an evonode",
     stepOf: "Step {step} of {count}",
-    steps: { type: "Type", collateral: "Collateral", operator: "Operator", keys: "Keys and payout", review: "Review" },
+    steps: { type: "Type", collateral: "Collateral", operator: "Operator", keys: "Keys and payout", review: "Review", prove: "Prove" },
     cancel: "Cancel",
     back: "Back",
     continue: "Continue",
@@ -904,6 +904,8 @@ export const masternodes = {
       outpoint: "Enter the transaction ID and output index, for example 5d0e…7b42:1.",
       address: "Enter an address.",
       collateralInWallet: "This output is in this wallet: choose Use a {amount} Dash output already in this wallet.",
+      /** Send it from this wallet, with less than the collateral confirmed. */
+      fundNewShort: "This wallet doesn't have {amount} Dash to send. Choose an output already in this wallet, or one in another wallet.",
       votingIsOwner: "The voting address can't be the owner address.",
     },
     refused: {
@@ -1525,7 +1527,6 @@ export const masternodes = {
         operator_invalid: "An operator public key is 96 hexadecimal characters.",
         operatorShare: "Enter a percentage from 0 to 100, with at most two decimals.",
         address: "Enter an address.",
-        service: "Use an IPv4 address and port, like 203.0.113.7:19999. IPv6 and Tor addresses aren't supported yet.",
       },
     },
     /** A confirmed shared masternode in My masternodes (MG-10 §2.4, §2.8; UX-SPEC §4.25.8 "After registration"). */
@@ -1700,6 +1701,9 @@ export const masternodes = {
       fileRead: "Couldn't read this file.",
       fileNotMessage: "This file isn't a shared-masternode message.",
       grantExceeded: "The amount changed. Check the figures again.",
+      /** The wallet's coins don't cover what this step needs (a share and its fee, or a fee). */
+      notEnough: "This wallet doesn't have enough coins for this.",
+      notEnoughAvailable: "This wallet doesn't have enough coins for this: {available} available.",
       notFound: "This session isn't in this wallet any more.",
       /** MG's ruling: the binding's refusal of a send on mainnet. */
       mainnet_send_off: "This version sends shared-masternode transactions on test networks only.",

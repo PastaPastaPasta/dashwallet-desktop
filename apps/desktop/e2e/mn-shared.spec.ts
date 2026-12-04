@@ -65,7 +65,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("sh-setup-total")).toContainText("3 shares");
     if (info.project.name === "chromium") await shot(page, "sh-setup-shares", theme);
     await page.getByTestId("sh-setup-continue").click();
-    await page.getByTestId("sh-setup-service").fill("203.0.113.30:19999");
+    await page.getByTestId("sh-setup-service").fill("1.2.3.30:19999");
     await page.getByTestId("sh-setup-operator-self").check();
     await page.getByTestId("sh-setup-operator-share").fill("5");
     if (info.project.name === "chromium") await shot(page, "sh-setup-masternode", theme);
@@ -106,6 +106,27 @@ for (const theme of THEMES) {
     expect(errors).toEqual([]);
   });
 
+  test(`shared masternode ${theme}: Create invitation without the coins says so with what is available, never the raw code (issue 1663)`, async ({ page }) => {
+    const errors = await open(page, "sh-capability-active", theme);
+    await page.evaluate(`(() => { window.__dwFixture.world.masternodes.fundingAvailable = 999_999_416; })()`);
+    await page.getByTestId("mn-shared").click();
+    await page.getByTestId("sh-start-continue").click();
+    await page.getByTestId("sh-setup-label-1").fill("Bob");
+    await page.getByTestId("sh-setup-continue").click();
+    await page.getByTestId("sh-setup-service").fill("1.2.3.30:19999");
+    await page.getByTestId("sh-setup-operator-self").check();
+    await page.getByTestId("sh-setup-continue").click();
+    await expect(page.getByTestId("sh-setup-step-exit")).toBeVisible();
+    await page.getByTestId("sh-setup-continue").click();
+    await expect(page.getByTestId("sh-setup-estimate")).toBeVisible();
+    await page.getByTestId("sh-setup-continue").click();
+    const problems = page.getByTestId("sh-setup-problems");
+    await expect(problems).toContainText("This wallet doesn't have enough coins for this: 9.99999416");
+    await expect(problems).not.toContainText("send.");
+    await expect(page.getByTestId("sh-setup-step-coins")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
   for (const [how, delay] of [["click", ""], ["Enter", ""], ["copy, then click", ""], ["copy, then click", "&delay=400"], ["twice", ""], ["twice", "&delay=100"], ["twice", "&delay=400"]] as const) {
     test(`shared masternode ${theme}: Done (${how}${delay ? `, engine ${delay.split("=")[1]} ms` : ""}) after Create invitation opens the session, never Discard`, async ({ page }) => {
       test.setTimeout(60_000);
@@ -116,7 +137,7 @@ for (const theme of THEMES) {
       await page.getByTestId("sh-setup-amount-0").fill("600");
       await page.getByTestId("sh-setup-amount-1").fill("400");
       await page.getByTestId("sh-setup-continue").click();
-      await page.getByTestId("sh-setup-service").fill("203.0.113.30:19999");
+      await page.getByTestId("sh-setup-service").fill("1.2.3.30:19999");
       await page.getByTestId("sh-setup-operator-self").check();
       await page.getByTestId("sh-setup-operator-share").fill("5");
       await page.getByTestId("sh-setup-continue").click();
@@ -571,6 +592,47 @@ for (const theme of THEMES) {
   });
 }
 
+const toMasternodeStep = async (page: Page) => {
+  await page.getByTestId("mn-shared").click();
+  await page.getByTestId("sh-start-continue").click();
+  await page.getByTestId("sh-setup-label-1").fill("Bob");
+  await page.getByTestId("sh-setup-continue").click();
+  await expect(page.getByTestId("sh-setup-step-masternode")).toBeVisible();
+  await page.getByTestId("sh-setup-operator-self").check();
+};
+
+test("the shared setup refuses a private server address, says why, and shows the address's form (issue 1813)", async ({ page }) => {
+  const errors = await open(page, "sh-capability-active", "light");
+  await toMasternodeStep(page);
+  await expect(page.getByTestId("sh-setup-service")).toHaveAttribute("placeholder", "IP address:19999");
+  for (const [service, text] of [
+    ["192.168.1.10:19999", "Use your server's public IPv4 address. 192.168.1.10 is a private address the network can't reach."],
+    ["203.0.113.7:19999", "Use your server's public IPv4 address. 203.0.113.7 is set aside for examples in documentation, so no server has it."],
+    ["127.0.0.1:19999", "Use your server's public IPv4 address. 127.0.0.1 is a local address the network can't reach."],
+    ["1.2.3.30:9999", "9999 is the Mainnet port. This wallet is on Testnet, where masternodes use 19999."],
+    ["1.2.3.30", "Use an IPv4 address and port, written as address:port. IPv6 and Tor addresses aren't supported yet."],
+  ]) {
+    await page.getByTestId("sh-setup-service").fill(service);
+    await page.getByTestId("sh-setup-continue").click();
+    await expect(page.getByTestId("sh-setup-problems")).toHaveText(text);
+    await expect(page.getByTestId("sh-setup-step-masternode")).toBeVisible();
+  }
+  await page.getByTestId("sh-setup-service").fill("1.2.3.30:19999");
+  await page.getByTestId("sh-setup-continue").click();
+  await expect(page.getByTestId("sh-setup-step-exit")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("regtest: the shared setup takes a local server address, as Core's regtest does", async ({ page }) => {
+  const errors = await open(page, "sh-capability-active", "light", "&network=regtest");
+  await toMasternodeStep(page);
+  await expect(page.getByTestId("sh-setup-service")).toHaveAttribute("placeholder", "IP address:19899");
+  await page.getByTestId("sh-setup-service").fill("127.0.0.1:19899");
+  await page.getByTestId("sh-setup-continue").click();
+  await expect(page.getByTestId("sh-setup-step-exit")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("Start one: the setup's Cancel returns to Start or join, its × closes the whole flow (issue 1667)", async ({ page }) => {
   const errors = await open(page, "sh-capability-active", "light");
   await page.getByTestId("mn-shared").click();
@@ -642,6 +704,40 @@ test("Start one: a double click on Continue opens the setup on its first step", 
   await page.getByTestId("sh-start-continue").dblclick();
   await expect(page.getByTestId("sh-setup")).toContainText("Step 1 of 5");
   await expect(page.getByTestId("sh-setup-rows")).toBeVisible();
+  // The second click didn't submit step 1: its unnamed second share would show a problem (issue 1592).
+  await expect(page.getByTestId("sh-setup-problems")).toBeEmpty();
+  expect(errors).toEqual([]);
+});
+
+test("an invitation's Join waits for v24 and says why (issue 1592)", async ({ page }) => {
+  const errors = await open(page, "sh-participant-invited", "light");
+  await page.evaluate(`(() => { window.__dwFixture.world.shared.capability.v24 = "unknown"; })()`);
+  await page.getByTestId("mn-shared").click();
+  await page.getByTestId("sh-in-progress").getByRole("button").first().click();
+  await expect(page.getByTestId("sh-session")).toBeVisible();
+  await expect(page.getByTestId("sh-join-button")).toBeDisabled();
+  await expect(page.getByTestId("sh-join-button")).toHaveAccessibleDescription("Joining waits until this wallet has seen evidence that v24 is active on Testnet.");
+  expect(errors).toEqual([]);
+});
+
+test("a double click on Back moves one step back and never closes the sheet (issue 1592)", async ({ page }) => {
+  const errors = await open(page, "sh-capability-active", "light");
+  await page.getByTestId("mn-shared").click();
+  await page.getByTestId("sh-join").click();
+  await page.getByTestId("sh-start-continue").click();
+  await expect(page.getByTestId("sh-start-step-terms")).toBeVisible();
+  await page.getByTestId("sh-start-back").dblclick();
+  await expect(page.getByTestId("sh-start-step-choose")).toBeVisible();
+  await expect(page.getByTestId("sh-start")).toBeVisible();
+  // The setup: Back from step 2 keeps step 1's names.
+  await page.getByTestId("sh-start-one").click();
+  await page.getByTestId("sh-start-continue").click();
+  await page.getByTestId("sh-setup-label-1").fill("Bob");
+  await page.getByTestId("sh-setup-continue").click();
+  await expect(page.getByTestId("sh-setup-step-masternode")).toBeVisible();
+  await page.getByTestId("sh-setup-back").dblclick();
+  await expect(page.getByTestId("sh-setup-step-shares")).toBeVisible();
+  await expect(page.getByTestId("sh-setup-label-1")).toHaveValue("Bob");
   expect(errors).toEqual([]);
 });
 

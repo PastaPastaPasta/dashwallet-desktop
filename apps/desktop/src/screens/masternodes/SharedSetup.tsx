@@ -19,10 +19,10 @@ import { showToast } from "../../components/toast";
 import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { useMasternodesRefresh } from "../../masternodes/queries";
+import { portsOf } from "../../masternodes/registration";
 import {
   COIN,
   DEFAULT_FEE,
-  isIpv4Service,
   MAX_SHARES,
   operatorKeyProblem,
   parseDash,
@@ -32,6 +32,7 @@ import {
   reservationNote,
   SHARE_TOTAL,
   shareErrors,
+  setupServiceError,
   sharedErrorText,
   type SetupShare,
 } from "../../masternodes/shared";
@@ -72,7 +73,7 @@ export function SharedSetup({
   const balance = useBalance(wallet.walletId);
   const id = useId();
   const [step, setStep] = useState<Step>("shares");
-  const clickContinue = useOneStepPerClick(step);
+  const oneStepPerClick = useOneStepPerClick(step);
   const [rows, setRows] = useState<Row[]>([
     { label: walletDisplayName(wallet), amount: "500" },
     { label: "", amount: "500" },
@@ -100,11 +101,13 @@ export function SharedSetup({
   const penaltyDuffs = period === 0 ? 0 : parseDash(penalty);
   const operatorBp = parsePercent(operatorShare);
   const keyProblem = operatorKeyProblem(operatorKey);
+  const ports = portsOf(network.kind, (k) => t(`network.${k}`));
+  const serviceProblem = setupServiceError(service, ports);
 
   const problems: Record<Step, string[]> = {
     shares: shareErrors(shares).map((e) => t(`${P}.error.${e}`)),
     masternode: [
-      ...(isIpv4Service(service) ? [] : [t(`${P}.error.service`)]),
+      ...(serviceProblem ? [serviceProblem] : []),
       ...(operator === "given" && keyProblem ? [t(keyProblem === "secret" ? `${P}.error.operator_secret` : `${P}.error.operator_invalid`)] : []),
       ...(operatorBp === null ? [t(`${P}.error.operatorShare`)] : []),
       ...(voting === "address" && votingAddress.trim() === "" ? [t(`${P}.error.address`)] : []),
@@ -226,7 +229,7 @@ export function SharedSetup({
     ),
     masternode: (
       <>
-        {field("service", t(`${P}.service`), <input id={`${id}-service`} data-testid="sh-setup-service" placeholder="203.0.113.7:19999" value={service} onChange={(e) => setService(e.target.value)} />, t(`${P}.serviceHelp`))}
+        {field("service", t(`${P}.service`), <input id={`${id}-service`} data-testid="sh-setup-service" placeholder={t("masternodes.register.operator.servicePlaceholder", { port: String(ports.own) })} value={service} onChange={(e) => setService(e.target.value)} />, t(`${P}.serviceHelp`))}
         <div className="mg-choices" role="radiogroup" aria-labelledby={`${id}-operator-title`} data-testid="sh-setup-operator">
           <span id={`${id}-operator-title`} className="mg-section-title">
             {t(`${P}.operator`)}
@@ -374,15 +377,15 @@ export function SharedSetup({
           <span className="mg-sheet-footer-note">{t(`${P}.stepOf`, { step: String(index + 1), total: String(STEPS.length) })}</span>
           <span className="mg-actions">
             {step === "invite" ? null : index > 0 ? (
-              <DashButton variant="tintedGray" size="medium" data-testid="sh-setup-back" disabled={busy} onClick={() => setStep(STEPS[index - 1])}>
+              <DashButton variant="tintedGray" size="medium" data-testid="sh-setup-back" disabled={busy} onClick={(e) => oneStepPerClick(e) || setStep(STEPS[index - 1])}>
                 {t(`${P}.back`)}
               </DashButton>
             ) : (
-              <DashButton variant="tintedGray" size="medium" data-testid="sh-setup-cancel" onClick={onBack ?? onClose}>
+              <DashButton variant="tintedGray" size="medium" data-testid="sh-setup-cancel" onClick={(e) => oneStepPerClick(e) || (onBack ?? onClose)()}>
                 {t(`${P}.cancel`)}
               </DashButton>
             )}
-            <DashButton type="submit" variant="filledBlue" size="medium" data-testid="sh-setup-continue" disabled={busy} onClick={clickContinue}>
+            <DashButton type="submit" variant="filledBlue" size="medium" data-testid="sh-setup-continue" disabled={busy} onClick={oneStepPerClick}>
               {step === "coins" ? t(`${P}.create`) : step === "invite" ? t(`${P}.done`) : t(`${P}.next`)}
             </DashButton>
           </span>

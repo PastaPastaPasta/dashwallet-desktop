@@ -23,6 +23,15 @@ const LEGACY_LINK: &str = ".dash-wallet.AppImage";
 /// quoted Exec's first word with the quote and finds no program.
 const LINK: &str = ".dashpay-desktop.AppImage";
 
+/// The window class GTK gives the window: the bundled program's name. The
+/// desktop matches the window to the entry by it, for its icon.
+const WM_CLASS: &str = "dashpay-desktop";
+
+/// The entry's icon, written under the user's data directory: the
+/// AppImage's own icons are on a mount that goes when it quits.
+const ICON: &str = "icons/hicolor/256x256/apps/dashpay-desktop-appimage.png";
+const ICON_PNG: &[u8] = include_bytes!("../../icons/128x128@2x.png");
+
 /// A path the entry can run unquoted.
 fn plain(path: &str) -> bool {
     !path.is_empty()
@@ -31,10 +40,10 @@ fn plain(path: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"/._+-".contains(&b))
 }
 
-/// The entry that opens links with `program`, claiming `schemes`; `None`
-/// for a path the desktop-entry format cannot carry (not UTF-8, or a
-/// control character).
-pub fn entry(program: &Path, schemes: &[&str]) -> Option<String> {
+/// The entry that opens links with `program`, claiming `schemes`, shown
+/// with `icon` when that is a path the format can carry; `None` for a
+/// program path it cannot carry (not UTF-8, or a control character).
+pub fn entry(program: &Path, icon: Option<&Path>, schemes: &[&str]) -> Option<String> {
     let path = program.to_str()?;
     if path.chars().any(char::is_control) {
         return None;
@@ -61,9 +70,14 @@ pub fn entry(program: &Path, schemes: &[&str]) -> Option<String> {
         .iter()
         .map(|s| format!("x-scheme-handler/{s};"))
         .collect();
+    let icon = icon
+        .and_then(Path::to_str)
+        .filter(|p| !p.chars().any(char::is_control))
+        .map(|p| format!("Icon={}\n", p.replace('\\', "\\\\")))
+        .unwrap_or_default();
     Some(format!(
         "[Desktop Entry]\nType=Application\nName=DashPay Desktop\nExec={exec} %u\n\
-         Terminal=false\nNoDisplay=true\nMimeType={mime}\n"
+         {icon}StartupWMClass={WM_CLASS}\nTerminal=false\nNoDisplay=true\nMimeType={mime}\n"
     ))
 }
 
@@ -96,13 +110,31 @@ fn ours(handler: &str) -> bool {
     matches!(handler, "" | ENTRY | LEGACY_ENTRY)
 }
 
-/// Registers `appimage` in `applications` (the user's
-/// `$XDG_DATA_HOME/applications`) for the schemes with no handler but this
-/// app's, asked before the entry changes. With none, the entry goes. The
-/// desktop tools run with `dirs` as `XDG_DATA_DIRS` ([`data_dirs`]).
-pub fn register(appimage: &Path, applications: &Path, dirs: &std::ffi::OsStr) -> io::Result<()> {
+/// Writes `bytes` to `file` through a temporary file, unless it holds them.
+fn write_if_changed(file: &Path, bytes: &[u8]) -> io::Result<bool> {
+    if std::fs::read(file).ok().as_deref() == Some(bytes) {
+        return Ok(false);
+    }
+    let dir = file.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    if let Err(e) = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, file)) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(true)
+}
+
+/// Registers `appimage` in `data`'s `applications` (`data` is the user's
+/// `$XDG_DATA_HOME`) for the schemes with no handler but this app's, asked
+/// before the entry changes, with its icon. With none, the entry and icon
+/// go. The desktop tools run with `dirs` as `XDG_DATA_DIRS` ([`data_dirs`]).
+pub fn register(appimage: &Path, data: &Path, dirs: &std::ffi::OsStr) -> io::Result<()> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "AppImage path");
-    entry(appimage, &[]).ok_or_else(invalid)?;
+    let applications = &data.join("applications");
+    let icon = data.join(ICON);
+    entry(appimage, None, &[]).ok_or_else(invalid)?;
     let tool = |name: &str| {
         let mut cmd = Command::new(name);
         cmd.env("XDG_DATA_DIRS", dirs)
@@ -123,6 +155,7 @@ pub fn register(appimage: &Path, applications: &Path, dirs: &std::ffi::OsStr) ->
     let link = applications.join(LINK);
     if claimed.is_empty() {
         let _ = std::fs::remove_file(&link);
+        let _ = std::fs::remove_file(&icon);
         if file.exists() {
             std::fs::remove_file(&file)?;
             let _ = quiet(tool("update-desktop-database").arg(applications));
@@ -145,13 +178,15 @@ pub fn register(appimage: &Path, applications: &Path, dirs: &std::ffi::OsStr) ->
             link
         }
     };
-    let text = entry(&program, &claimed).ok_or_else(invalid)?;
-    if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) {
-        let tmp = applications.join(format!(".{ENTRY}.{}.tmp", std::process::id()));
-        if let Err(e) = std::fs::write(&tmp, &text).and_then(|()| std::fs::rename(&tmp, &file)) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e);
+    let icon = match write_if_changed(&icon, ICON_PNG) {
+        Ok(_) => Some(icon),
+        Err(e) => {
+            eprintln!("dw-app: AppImage icon: {e}");
+            None
         }
+    };
+    let text = entry(&program, icon.as_deref(), &claimed).ok_or_else(invalid)?;
+    if write_if_changed(&file, text.as_bytes())? {
         let _ = quiet(tool("update-desktop-database").arg(applications));
     }
     for &scheme in &claimed {
@@ -211,12 +246,12 @@ pub fn install(appimage: Option<(PathBuf, PathBuf)>) {
     let Some((appimage, appdir)) = appimage else {
         return;
     };
-    let Some(applications) = dirs::data_dir().map(|d| d.join("applications")) else {
+    let Some(data) = dirs::data_dir() else {
         return;
     };
     let dirs = data_dirs(std::env::var_os("XDG_DATA_DIRS").as_deref(), &appdir);
     std::thread::spawn(move || {
-        if let Err(e) = register(&appimage, &applications, &dirs) {
+        if let Err(e) = register(&appimage, &data, &dirs) {
             eprintln!("dw-app: AppImage link handler: {e}");
         }
     });
@@ -230,6 +265,7 @@ mod tests {
     fn the_entry_claims_the_schemes_given_and_passes_the_link() {
         let e = entry(
             Path::new("/home/a/Apps/dash-wallet_1.0.AppImage"),
+            None,
             &["dash", "dashpay"],
         )
         .unwrap();
@@ -237,13 +273,72 @@ mod tests {
         assert!(e.contains("\nNoDisplay=true\n"));
         assert!(e.contains("\nName=DashPay Desktop\n"));
         assert!(e.contains("\nMimeType=x-scheme-handler/dash;x-scheme-handler/dashpay;\n"));
+        assert!(!e.contains("\nIcon="));
+    }
+
+    /// The desktop matches the window to the entry by its class (the .deb
+    /// entry's `StartupWMClass`) and shows the icon at its absolute path.
+    #[test]
+    fn the_entry_names_the_window_class_and_icon() {
+        let icon = format!("/home/a/.local/share/{ICON}");
+        let e = entry(
+            Path::new("/a/Dash.AppImage"),
+            Some(Path::new(&icon)),
+            &["dash"],
+        )
+        .unwrap();
+        assert!(e.contains("\nStartupWMClass=dashpay-desktop\n"));
+        assert!(e.contains(
+            "\nIcon=/home/a/.local/share/icons/hicolor/256x256/apps/dashpay-desktop-appimage.png\n"
+        ));
+        let deb = include_str!("../../linux/dashpay-desktop.desktop");
+        assert!(deb.contains("\nExec={{exec}} %u\nStartupWMClass={{exec}}\n"));
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        assert_eq!(conf["mainBinaryName"], WM_CLASS);
+
+        let odd = entry(
+            Path::new("/a/Dash.AppImage"),
+            Some(Path::new(r"/h/a\b c/i.png")),
+            &["dash"],
+        )
+        .unwrap();
+        assert!(odd.contains("\nIcon=/h/a\\\\b c/i.png\n"));
+        let bad = entry(
+            Path::new("/a/D.AppImage"),
+            Some(Path::new("/h/a\nb")),
+            &["dash"],
+        );
+        assert!(!bad.unwrap().contains("Icon="));
+    }
+
+    #[test]
+    fn the_icon_is_a_png_written_once() {
+        assert!(ICON_PNG.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let dir = tempfile::tempdir().unwrap();
+        let icon = dir.path().join(ICON);
+        assert!(write_if_changed(&icon, ICON_PNG).unwrap());
+        assert_eq!(std::fs::read(&icon).unwrap(), ICON_PNG);
+        assert!(!write_if_changed(&icon, ICON_PNG).unwrap());
+        std::fs::write(&icon, b"old").unwrap();
+        assert!(write_if_changed(&icon, ICON_PNG).unwrap());
+        assert_eq!(std::fs::read(&icon).unwrap(), ICON_PNG);
+        assert_eq!(
+            std::fs::read_dir(icon.parent().unwrap()).unwrap().count(),
+            1
+        );
     }
 
     /// A path that needs quoting keeps its reserved characters through both
     /// escapes of the desktop-entry format, and `%` is no field code.
     #[test]
     fn a_path_that_needs_quoting_is_escaped() {
-        let e = entry(Path::new(r#"/h/my "$x" `y` \z 100%.AppImage"#), &["dash"]).unwrap();
+        let e = entry(
+            Path::new(r#"/h/my "$x" `y` \z 100%.AppImage"#),
+            None,
+            &["dash"],
+        )
+        .unwrap();
         let exec = e.lines().find(|l| l.starts_with("Exec=")).unwrap();
         assert_eq!(
             exec,
@@ -253,10 +348,11 @@ mod tests {
 
     #[test]
     fn a_path_with_a_control_character_is_not_registered() {
-        assert_eq!(entry(Path::new("/h/a\nExec=evil"), &["dash"]), None);
+        assert_eq!(entry(Path::new("/h/a\nExec=evil"), None, &["dash"]), None);
         let dir = tempfile::tempdir().unwrap();
         assert!(register(Path::new("/h/a\nb"), dir.path(), "/usr/share".as_ref()).is_err());
-        assert!(!dir.path().join(ENTRY).exists());
+        assert!(!dir.path().join("applications").join(ENTRY).exists());
+        assert!(!dir.path().join(ICON).exists());
     }
 
     #[test]
