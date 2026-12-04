@@ -146,6 +146,9 @@ const CHIP: Readonly<Record<DashPayInfoState, string>> = messageTable("tools.das
   "running",
 ]);
 
+/** The bring-up outcomes that say the scan found no identity: a status that names one overrides them (#1705). */
+const NO_IDENTITY: ReadonlySet<StartupStatus> = new Set(["noIdentity", "partialNoIdentity"]);
+
 /** The bring-up outcomes that are failures while no identity is known, as the Home card reads them
  * (status.ts `startupCard`). */
 const FAILED: ReadonlySet<StartupStatus> = new Set(["discoveryFailed", "identityScanIncomplete", "partialNoIdentity", "partialAccountsPending", "seedBindingUnverified"]);
@@ -265,7 +268,8 @@ export function dashpayInfo(i: DashPayInfoInputs): DashPayInfo {
     if (i.syncError === null) return card("loading", "neutral", INFO_COPY.loading, { busy: true });
     return card("error", "danger", INFO_COPY.error, { line: i.syncError });
   }
-  const verdict = STARTUP_TEXT[s.startup];
+  const found = (i.status?.kind === "ready" || i.status?.kind === "contestPending") && NO_IDENTITY.has(s.startup);
+  const verdict = STARTUP_TEXT[found ? "ready" : s.startup];
   const pendingTitle = t("tools.dashpayInfo.pendingContacts");
   const rows: InfoRow[] = [
     { title: t("tools.dashpayInfo.identityScan"), ...verdict },

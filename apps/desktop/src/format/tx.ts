@@ -353,3 +353,19 @@ export function groupByDay<T>(items: T[], date: (item: T) => Date | null): DayBu
 }
 
 export const rowDate = (row: Pick<TxRow, "timestamp">) => (row.timestamp ? new Date(row.timestamp * 1000) : null);
+
+/** The newest rows whose day cards show at most `count` items, a run of adjacent mixing rows
+ * counting as one item: Home's recent list fills its rows after grouping, not before. Undated
+ * (in-flight) rows sort as the newest, so they are taken first though their card shows last. */
+export function firstShownRows(rows: TxRow[], count: number): TxRow[] {
+  const shown: TxRow[] = [];
+  let items = 0;
+  const days = groupByDay(rows, rowDate);
+  for (const day of [...days.filter((d) => d.day === null), ...days.filter((d) => d.day !== null)])
+    for (const item of groupConsecutiveMixing(day.items)) {
+      if (items === count) return shown;
+      shown.push(...("kind" in item ? item.rows : [item]));
+      items += 1;
+    }
+  return shown;
+}

@@ -2061,6 +2061,13 @@ const SCENARIOS = {
     w.dashpay.startup = { ...w.dashpay.startup, startup: "partialAccountsPending", contactAccountsPending: 3 };
     return w;
   },
+  /** A username registered in this session (#1705): the bring-up's outcome is still the scan's
+   * "no identity", and the status names the new identity. */
+  "dashpay-info-registered-here": (t) => {
+    const w = withSyncInfo(t, { source: "spv", trustedOnly: false });
+    w.dashpay.startup = { ...w.dashpay.startup, startup: "noIdentity" };
+    return w;
+  },
   /** SPV stopped: the loops do not run, so Sync now has nothing to run. */
   "dashpay-info-stopped": (t) => {
     const w = withSyncInfo(t, { source: "spv", trustedOnly: false });
@@ -2352,6 +2359,8 @@ const SCENARIOS = {
   // DP1-10: My Profile's credits block, top-ups and the request card.
   /** "alice" at or below the low threshold: the low warning and Home's card (C2, S19). */
   "dashpay-credits-low": (t) => withAlice(base(t), { balance: "1000000000", creditLevel: "low" }),
+  /** A balance that buys one contact request and one profile update (#1772). */
+  "dashpay-credits-one": (t) => withAlice(base(t), { balance: "120000000", creditLevel: "low" }),
   /** The balance not read yet (C4). */
   "dashpay-credits-unknown": (t) => withAlice(base(t), { balance: null, balanceAsOf: null, balanceStale: true, creditLevel: null }),
   /** The balance may be behind (C5). */
