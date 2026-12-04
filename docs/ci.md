@@ -705,7 +705,8 @@ because `selftest_unlock` refuses a file others can read (E0-13 D16). (Until U-0
    also checked by Playwright in `ci.yml`, in Chromium and WebKit. The screens, counts, paint times and
    probes go to the run's step summary.
 2. `dashpay-desktop <app args> --theme <theme>` launched again, with a screenshot (the helpers above). The window
-   is 1280×820, and the Windows helper captures the primary screen, which may be smaller.
+   is 1280×820, shrunk to the work area on a smaller desktop (`preventOverflow`), and the Windows
+   helper captures the primary screen.
 
 On Windows a step first logs the WebView2 runtime version, or warns that none is registered.
 
