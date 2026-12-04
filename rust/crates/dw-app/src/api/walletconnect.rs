@@ -449,6 +449,7 @@ impl WalletConnectHost {
     }
 
     async fn reset_saved_sessions(&self, session: &Arc<NetworkSession>) -> Result<(), AppError> {
+        let _saving = self.save_lock.lock().await;
         match remove_state_file(session) {
             Ok(()) => {}
             Err(e) if e.kind() == ErrorKind::NotFound => {}
@@ -464,7 +465,7 @@ impl WalletConnectHost {
         {
             live.persistence_blocked.store(false, Ordering::Release);
             if sealing_wallet(session).is_some() {
-                save_snapshot(&self.save_lock, &self.save_failed, &live.client, session).await?;
+                save_snapshot_locked(&self.save_failed, &live.client, session).await?;
             }
             live.changed.mark_changed();
         } else {
@@ -710,6 +711,14 @@ async fn save_snapshot(
     session: &NetworkSession,
 ) -> Result<(), AppError> {
     let _saving = save_lock.lock().await;
+    save_snapshot_locked(save_failed, client, session).await
+}
+
+async fn save_snapshot_locked(
+    save_failed: &AtomicBool,
+    client: &WalletConnectClient,
+    session: &NetworkSession,
+) -> Result<(), AppError> {
     let Some(snap) = client.snapshot_if_enabled().await else {
         return Ok(());
     };
@@ -2096,6 +2105,14 @@ mod tests {
         assert_eq!(resumes.load(Ordering::SeqCst), 1);
     }
 
+    async fn poll_once<F: std::future::Future>(fut: std::pin::Pin<&mut F>) -> std::task::Poll<F::Output> {
+        let mut fut = Some(fut);
+        std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(fut.take().expect("polled once").poll(cx))
+        })
+        .await
+    }
+
     #[test]
     fn ensure_client_refuses_a_session_closed_after_its_command_started() {
         use tauri::Manager as _;
@@ -2231,14 +2248,11 @@ mod tests {
             });
 
             let holding = host.save_lock.lock().await;
-            let saving_host = Arc::clone(&host);
-            let saving_session = Arc::clone(&session);
-            let queued =
-                tokio::spawn(async move { saving_host.persist(&saving_session).await });
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            let mut queued = std::pin::pin!(host.persist(&session));
+            assert!(poll_once(queued.as_mut()).await.is_pending());
             host.stop_and_clear().await;
             drop(holding);
-            queued.await.unwrap().unwrap();
+            queued.await.unwrap();
         });
 
         let LoadedState::Loaded(after) = load_sealed_state(&session) else {
@@ -2313,7 +2327,19 @@ mod tests {
             assert!(matches!(refused, Err(dw_walletconnect::Error::Storage(_))));
             assert_eq!(client.snapshot_state().await.sessions.len(), 1);
 
-            host.disconnect(&session, &client, &topic).await.unwrap();
+            let holding = host.save_lock.lock().await;
+            let mut disconnecting = std::pin::pin!(host.disconnect(&session, &client, &topic));
+            assert!(poll_once(disconnecting.as_mut()).await.is_pending());
+            let mut resetting = std::pin::pin!(host.reset_saved_sessions(&session));
+            assert!(poll_once(resetting.as_mut()).await.is_pending());
+            drop(holding);
+            let (disconnected, reset) = tokio::time::timeout(Duration::from_secs(5), async {
+                tokio::join!(disconnecting, resetting)
+            })
+            .await
+            .expect("disconnect and reset take the locks in one order");
+            disconnected.unwrap();
+            reset.unwrap();
             let LoadedState::Loaded(on_disk) = load_sealed_state(&session) else {
                 panic!("saved state loads");
             };
