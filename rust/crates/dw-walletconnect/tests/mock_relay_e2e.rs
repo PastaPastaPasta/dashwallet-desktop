@@ -304,6 +304,52 @@ impl ScriptedDapp {
         let plain = decrypt_type0(sym_key, &data.message).unwrap();
         JsonRpcMessage::parse(&plain).unwrap()
     }
+
+    /// Reads the wallet's propose answer, joins the session it settles and acknowledges the
+    /// settle, as a dapp's SignClient does.
+    async fn accept_session(
+        &mut self,
+        pairing: &PairingUri,
+        dapp_sk: &[u8; 32],
+        propose_id: u64,
+    ) -> (String, [u8; 32], SessionSettleParams, [u8; 32]) {
+        let responder_pub_hex = match self.recv_decrypted(&pairing.topic, &pairing.sym_key).await {
+            JsonRpcMessage::Result { id, result } => {
+                assert_eq!(id, propose_id);
+                let res: SessionProposeResult = serde_json::from_value(result).unwrap();
+                assert_eq!(res.relay.protocol, "irn");
+                res.responder_public_key
+            }
+            other => panic!("expected propose result, got {other:?}"),
+        };
+        let responder_pub = decode_hex_32(&responder_pub_hex).unwrap();
+        let session_sym_key = *derive_sym_key(dapp_sk, &responder_pub).unwrap();
+        let session_topic = topic_from_sym_key(&session_sym_key);
+        self.relay.subscribe(&session_topic).await.unwrap();
+        let (settle_id, settle) = match self.recv_decrypted(&session_topic, &session_sym_key).await
+        {
+            JsonRpcMessage::Request { id, method, params } => {
+                assert_eq!(method, "wc_sessionSettle");
+                (
+                    id,
+                    serde_json::from_value::<SessionSettleParams>(params).unwrap(),
+                )
+            }
+            other => panic!("expected wc_sessionSettle, got {other:?}"),
+        };
+        let ack = JsonRpcResult::new(settle_id, true);
+        self.relay
+            .publish(
+                &session_topic,
+                &encrypt_type0(&session_sym_key, &serde_json::to_vec(&ack).unwrap()).unwrap(),
+                TTL_SETTLE,
+                TAG_SESSION_SETTLE_RESP,
+                false,
+            )
+            .await
+            .unwrap();
+        (session_topic, session_sym_key, settle, responder_pub)
+    }
 }
 
 fn dapp_metadata() -> Metadata {
@@ -594,15 +640,20 @@ async fn full_sign_v2_lifecycle_and_refusals() {
 
     // Wallet approves proposal.
     let identity_id = "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx".to_owned();
-    let settled_summary = wallet
-        .approve_proposal(
-            proposal.handle,
-            Some("wallet-a".into()),
-            std::slice::from_ref(&identity_id),
-            &[],
-        )
-        .await
-        .unwrap();
+    let (settled_summary, (session_topic, session_sym_key, settle, _)) = tokio::join!(
+        async {
+            wallet
+                .approve_proposal(
+                    proposal.handle,
+                    Some("wallet-a".into()),
+                    std::slice::from_ref(&identity_id),
+                    &[],
+                )
+                .await
+                .unwrap()
+        },
+        dapp.accept_session(&pairing, &dapp_sk, propose_id),
+    );
     assert_eq!(settled_summary.wallet_id.as_deref(), Some("wallet-a"));
     assert_eq!(
         wallet
@@ -611,53 +662,17 @@ async fn full_sign_v2_lifecycle_and_refusals() {
             .as_deref(),
         Some("wallet-a")
     );
-
-    // Dapp receives wc_sessionPropose response and derives session key + topic.
-    let responder_pub_hex = match dapp.recv_decrypted(&pairing.topic, &pairing.sym_key).await {
-        JsonRpcMessage::Result { id, result } => {
-            assert_eq!(id, propose_id);
-            let res: SessionProposeResult = serde_json::from_value(result).unwrap();
-            assert_eq!(res.relay.protocol, "irn");
-            res.responder_public_key
-        }
-        other => panic!("expected propose result, got {other:?}"),
-    };
-    let responder_pub = decode_hex_32(&responder_pub_hex).unwrap();
-    let session_sym_key = derive_sym_key(&dapp_sk, &responder_pub).unwrap();
-    let session_topic = topic_from_sym_key(&session_sym_key);
     assert_eq!(session_topic, settled_summary.topic);
-
-    // Dapp subscribes to derived session topic and receives wc_sessionSettle.
-    dapp.relay.subscribe(&session_topic).await.unwrap();
-    let settle_id = match dapp.recv_decrypted(&session_topic, &session_sym_key).await {
-        JsonRpcMessage::Request { id, method, params } => {
-            assert_eq!(method, "wc_sessionSettle");
-            let settle: SessionSettleParams = serde_json::from_value(params).unwrap();
-            assert_eq!(settle.controller.metadata.name, "DashPay Desktop");
-            assert_eq!(
-                settle.namespaces[DASHEVO_NAMESPACE].accounts,
-                vec![format!("{DASHEVO_TESTNET_CHAIN}:{identity_id}")]
-            );
-            assert_eq!(
-                settle.namespaces[BIP122_NAMESPACE].chains,
-                vec![BIP122_TESTNET_CHAIN]
-            );
-            assert!(settle.namespaces[BIP122_NAMESPACE].methods.is_empty());
-            id
-        }
-        other => panic!("expected wc_sessionSettle, got {other:?}"),
-    };
-    let settle_ack = JsonRpcResult::new(settle_id, true);
-    dapp.relay
-        .publish(
-            &session_topic,
-            &encrypt_type0(&session_sym_key, &serde_json::to_vec(&settle_ack).unwrap()).unwrap(),
-            TTL_SETTLE,
-            TAG_SESSION_SETTLE_RESP,
-            false,
-        )
-        .await
-        .unwrap();
+    assert_eq!(settle.controller.metadata.name, "DashPay Desktop");
+    assert_eq!(
+        settle.namespaces[DASHEVO_NAMESPACE].accounts,
+        vec![format!("{DASHEVO_TESTNET_CHAIN}:{identity_id}")]
+    );
+    assert_eq!(
+        settle.namespaces[BIP122_NAMESPACE].chains,
+        vec![BIP122_TESTNET_CHAIN]
+    );
+    assert!(settle.namespaces[BIP122_NAMESPACE].methods.is_empty());
 
     // 7. Dapp sends dashevo_getIdentities.
     let get_id_req_id = dapp.next_rpc_id();
@@ -940,7 +955,7 @@ async fn proposals_keyed_by_pairing_topic_do_not_collide_or_overwrite() {
     )
     .unwrap();
 
-    let dapp_a = ScriptedDapp::connect(&relay.url).await;
+    let mut dapp_a = ScriptedDapp::connect(&relay.url).await;
     let dapp_b = ScriptedDapp::connect(&relay.url).await;
     let pairing_a = dapp_a.create_pairing().await;
     let pairing_b = dapp_b.create_pairing().await;
@@ -948,7 +963,7 @@ async fn proposals_keyed_by_pairing_topic_do_not_collide_or_overwrite() {
     wallet.pair(&pairing_b.to_uri_string()).await.unwrap();
 
     let shared_id = 4242u64;
-    let (_, pk_a) = generate_x25519_keypair().unwrap();
+    let (sk_a, pk_a) = generate_x25519_keypair().unwrap();
     let (_, pk_b) = generate_x25519_keypair().unwrap();
 
     let make_propose = |name: &str, url: &str, pk_hex: String| {
@@ -1042,10 +1057,11 @@ async fn proposals_keyed_by_pairing_topic_do_not_collide_or_overwrite() {
     assert_eq!(stored_a.proposer.metadata.name, "Dapp A");
 
     // Approving (pairing_a, 4242) leaves (pairing_b, 4242) intact.
-    wallet
-        .approve_proposal(stored_a.handle, Some("w1".into()), &[], &[])
-        .await
-        .unwrap();
+    let (approved, _) = tokio::join!(
+        wallet.approve_proposal(stored_a.handle, Some("w1".into()), &[], &[]),
+        dapp_a.accept_session(&pairing_a, &sk_a, shared_id),
+    );
+    approved.unwrap();
     let remaining = wallet.pending_proposals().await.unwrap();
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0].pairing_topic, pairing_b.topic);
@@ -1115,22 +1131,16 @@ async fn type1_envelope_rejected_on_session_and_replayed_request_dropped() {
             other => panic!("unexpected event: {other:?}"),
         }
     };
-    let summary = wallet
-        .approve_proposal(proposal.handle, None, &[], &[])
-        .await
-        .unwrap();
-
-    let responder_pub_hex = match dapp.recv_decrypted(&pairing.topic, &pairing.sym_key).await {
-        JsonRpcMessage::Result { result, .. } => {
-            serde_json::from_value::<SessionProposeResult>(result)
+    let (summary, (session_topic, session_sym_key, _, responder_pub)) = tokio::join!(
+        async {
+            wallet
+                .approve_proposal(proposal.handle, None, &[], &[])
+                .await
                 .unwrap()
-                .responder_public_key
-        }
-        other => panic!("expected propose result, got {other:?}"),
-    };
-    let responder_pub = decode_hex_32(&responder_pub_hex).unwrap();
-    let session_sym_key = derive_sym_key(&dapp_sk, &responder_pub).unwrap();
-    let session_topic = summary.topic.clone();
+        },
+        dapp.accept_session(&pairing, &dapp_sk, propose_id),
+    );
+    assert_eq!(session_topic, summary.topic);
 
     // L2: Type-1 envelope on an active session topic MUST be rejected as TamperedEnvelope.
     let req_id = dapp.next_rpc_id();
@@ -1408,23 +1418,15 @@ async fn session_delete_delivered_under_event_flood() {
         }
     };
 
-    let settled = wallet
-        .approve_proposal(handle, None, &["id-1".into()], &[])
-        .await
-        .unwrap();
-    let resp = dapp.recv_decrypted(&pairing.topic, &pairing.sym_key).await;
-    let responder_pk_hex = match resp {
-        JsonRpcMessage::Result { id, result } => {
-            assert_eq!(id, propose_id);
-            serde_json::from_value::<SessionProposeResult>(result)
+    let (settled, (session_topic, session_sym, _, _)) = tokio::join!(
+        async {
+            wallet
+                .approve_proposal(handle, None, &["id-1".into()], &[])
+                .await
                 .unwrap()
-                .responder_public_key
-        }
-        other => panic!("unexpected propose response: {other:?}"),
-    };
-    let responder_pk = decode_hex_32(&responder_pk_hex).unwrap();
-    let session_sym = derive_sym_key(&dapp_sk, &responder_pk).unwrap();
-    let session_topic = topic_from_sym_key(&session_sym);
+        },
+        dapp.accept_session(&pairing, &dapp_sk, propose_id),
+    );
     assert_eq!(session_topic, settled.topic);
 
     // Drain any settlement events, then STOP reading wallet_events while flooding

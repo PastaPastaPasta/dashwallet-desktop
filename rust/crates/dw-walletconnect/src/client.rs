@@ -41,6 +41,8 @@ const WALLET_EVENT_QUEUE_CAP: usize = 256;
 const WALLET_CRITICAL_EVENT_QUEUE_CAP: usize = MAX_SESSIONS * 2;
 const MAX_INFLIGHT_REPLY_TASKS: usize = 32;
 const PRUNE_INTERVAL: Duration = Duration::from_secs(60);
+/// How long approval waits for the dapp to acknowledge `wc_sessionSettle`.
+const SETTLE_ACK_TIMEOUT: Duration = Duration::from_secs(30);
 const NOT_CONNECTED: &str = "not connected to the WalletConnect relay";
 
 #[derive(Clone)]
@@ -139,6 +141,7 @@ struct Inner {
     pairings: BTreeMap<String, PersistedPairing>,
     sessions: BTreeMap<String, PersistedSession>,
     pending_sessions: BTreeMap<String, PersistedSession>,
+    settle_waiters: BTreeMap<String, (u64, tokio::sync::oneshot::Sender<bool>)>,
     proposals: BTreeMap<(String, u64), SessionProposal>,
     requests: BTreeMap<(String, u64), SessionRequest>,
     seen_ids: HashMap<String, VecDeque<u64>>,
@@ -264,6 +267,7 @@ impl WalletConnectClient {
             pairings,
             sessions,
             pending_sessions: BTreeMap::new(),
+            settle_waiters: BTreeMap::new(),
             proposals: BTreeMap::new(),
             requests: BTreeMap::new(),
             seen_ids: HashMap::new(),
@@ -364,6 +368,7 @@ impl WalletConnectClient {
         inner.pairings.clear();
         inner.sessions.clear();
         inner.pending_sessions.clear();
+        inner.settle_waiters.clear();
         inner.proposals.clear();
         inner.requests.clear();
         inner.seen_ids.clear();
@@ -812,6 +817,12 @@ impl WalletConnectClient {
         }
 
         let settle_id = self.next_rpc_id.fetch_add(1, Ordering::Relaxed);
+        let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
+        self.inner
+            .lock()
+            .await
+            .settle_waiters
+            .insert(session_topic.clone(), (settle_id, ack_tx));
         let settle_req = JsonRpcRequest::new(
             settle_id,
             "wc_sessionSettle",
@@ -840,6 +851,30 @@ impl WalletConnectClient {
             self.abandon_session(&relay, &session_topic, Some(&sub_id))
                 .await;
             return Err(err);
+        }
+        match tokio::time::timeout(SETTLE_ACK_TIMEOUT, ack_rx).await {
+            Ok(Ok(true)) => {}
+            Ok(Ok(false)) => {
+                self.abandon_session(&relay, &session_topic, Some(&sub_id))
+                    .await;
+                return Err(Error::Protocol("the dapp refused the session".into()));
+            }
+            Ok(Err(_)) | Err(_) => {
+                Self::publish_session_delete(
+                    &relay,
+                    &session_topic,
+                    &session_sym_key,
+                    self.next_rpc_id.fetch_add(1, Ordering::Relaxed),
+                    WC_ERR_EXPIRED,
+                    "Session settlement was not acknowledged.",
+                )
+                .await;
+                self.abandon_session(&relay, &session_topic, Some(&sub_id))
+                    .await;
+                return Err(Error::Protocol(
+                    "the dapp did not acknowledge the session".into(),
+                ));
+            }
         }
 
         let evicted = {
@@ -887,6 +922,43 @@ impl WalletConnectClient {
         Ok(summary)
     }
 
+    async fn settle_answered(&self, topic: &str, id: u64, accepted: bool) {
+        let mut inner = self.inner.lock().await;
+        if inner
+            .settle_waiters
+            .get(topic)
+            .is_some_and(|(settle_id, _)| *settle_id == id)
+            && let Some((_, tx)) = inner.settle_waiters.remove(topic)
+        {
+            let _ = tx.send(accepted);
+        }
+    }
+
+    async fn publish_session_delete(
+        relay: &RelayClient,
+        topic: &str,
+        sym_key: &Zeroizing<[u8; 32]>,
+        id: u64,
+        code: i64,
+        message: &str,
+    ) {
+        let req = JsonRpcRequest::new(
+            id,
+            "wc_sessionDelete",
+            SessionDeleteParams {
+                code,
+                message: message.into(),
+            },
+        );
+        if let Ok(plain) = serde_json::to_vec(&req)
+            && let Ok(env) = encrypt_type0(sym_key, &plain)
+        {
+            let _ = relay
+                .publish(topic, &env, TTL_SESSION_DELETE, TAG_SESSION_DELETE, false)
+                .await;
+        }
+    }
+
     async fn restore_proposal(&self, proposal: SessionProposal) {
         let mut inner = self.inner.lock().await;
         if inner.config.enabled && inner.pairings.contains_key(&proposal.pairing_topic) {
@@ -902,6 +974,7 @@ impl WalletConnectClient {
             let mut inner = self.inner.lock().await;
             inner.sessions.remove(topic);
             inner.pending_sessions.remove(topic);
+            inner.settle_waiters.remove(topic);
             inner.subscriptions.remove(topic);
             inner.requests.retain(|(t, _), _| t != topic);
             inner.seen_ids.remove(topic);
@@ -1067,22 +1140,15 @@ impl WalletConnectClient {
             (session, sub_id, inner.relay.clone())
         };
         if let Some(relay) = relay {
-            let delete_id = self.next_rpc_id.fetch_add(1, Ordering::Relaxed);
-            let req = JsonRpcRequest::new(
-                delete_id,
-                "wc_sessionDelete",
-                SessionDeleteParams {
-                    code: WC_ERR_USER_DISCONNECTED,
-                    message: "User disconnected.".into(),
-                },
-            );
-            if let Ok(plain) = serde_json::to_vec(&req)
-                && let Ok(env) = encrypt_type0(&session.sym_key, &plain)
-            {
-                let _ = relay
-                    .publish(topic, &env, TTL_SESSION_DELETE, TAG_SESSION_DELETE, false)
-                    .await;
-            }
+            Self::publish_session_delete(
+                &relay,
+                topic,
+                &session.sym_key,
+                self.next_rpc_id.fetch_add(1, Ordering::Relaxed),
+                WC_ERR_USER_DISCONNECTED,
+                "User disconnected.",
+            )
+            .await;
             if let Some(sub_id) = sub_id {
                 let _ = relay.unsubscribe(topic, &sub_id).await;
             }
@@ -1553,6 +1619,7 @@ impl WalletConnectClient {
                             let mut inner = self.inner.lock().await;
                             inner.sessions.remove(&data.topic);
                             inner.pending_sessions.remove(&data.topic);
+                            inner.settle_waiters.remove(&data.topic);
                             inner.requests.retain(|(t, _), _| t != &data.topic);
                             inner.seen_ids.remove(&data.topic);
                             inner.answered_requests.remove(&data.topic);
@@ -1581,9 +1648,14 @@ impl WalletConnectClient {
                     _ => {}
                 }
             }
-            (_, JsonRpcMessage::Result { .. } | JsonRpcMessage::Error { .. }) => {
-                // Acknowledgements for wc_sessionSettle / wc_sessionDelete.
+            (TopicKind::Session { .. }, JsonRpcMessage::Result { id, result }) => {
+                self.settle_answered(&data.topic, id, result == serde_json::Value::Bool(true))
+                    .await;
             }
+            (TopicKind::Session { .. }, JsonRpcMessage::Error { id, .. }) => {
+                self.settle_answered(&data.topic, id, false).await;
+            }
+            (TopicKind::Pairing { .. }, _) => {}
         }
     }
 
@@ -1675,9 +1747,10 @@ pub fn unix_seconds() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::ApprovedNamespace;
+    use crate::protocol::{ApprovedNamespace, TAG_SESSION_SETTLE_RESP};
     use crate::{DASHEVO_NAMESPACE, DASHEVO_TESTNET_CHAIN, METHOD_APP_CONNECT};
     use futures_util::{SinkExt, StreamExt};
+    use serde::Serialize;
     use std::sync::atomic::AtomicUsize;
     use tokio::net::TcpListener;
     use tokio_tungstenite::accept_async;
@@ -2174,11 +2247,9 @@ mod tests {
         format!("ws://127.0.0.1:{}", addr.port())
     }
 
-    #[tokio::test]
-    async fn an_unsettled_session_stays_out_of_listings_and_saved_state() {
-        let (release_tx, release_rx) = tokio::sync::watch::channel(false);
-        let url = spawn_settle_holding_relay(release_rx).await;
-        let (client, _events) = WalletConnectClient::new(test_client_config(url), None).unwrap();
+    async fn start_approval(
+        client: &WalletConnectClient,
+    ) -> tokio::task::JoinHandle<Result<SessionSummary, Error>> {
         let pairing_topic = "dd".repeat(32);
         let (_, peer_pub) = generate_x25519_keypair().unwrap();
         let mut required = BTreeMap::new();
@@ -2219,13 +2290,50 @@ mod tests {
                 },
             );
         }
-
         let approving = client.clone();
-        let approval = tokio::spawn(async move {
+        tokio::spawn(async move {
             approving
                 .approve_proposal(77, Some("wallet-a".into()), &[], &[])
                 .await
-        });
+        })
+    }
+
+    async fn awaiting_settle_answer(client: &WalletConnectClient) -> (String, u64) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some((topic, (id, _))) =
+                    client.inner.lock().await.settle_waiters.iter().next()
+                {
+                    break (topic.clone(), *id);
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap()
+    }
+
+    async fn answer_settle(client: &WalletConnectClient, topic: &str, reply: &impl Serialize) {
+        let sym_key = client.inner.lock().await.pending_sessions[topic]
+            .sym_key
+            .clone();
+        let message = encrypt_type0(&sym_key, &serde_json::to_vec(reply).unwrap()).unwrap();
+        client
+            .handle_relay_data(RelaySubscriptionData {
+                topic: topic.to_owned(),
+                message,
+                published_at: 0,
+                tag: TAG_SESSION_SETTLE_RESP,
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn an_unsettled_session_stays_out_of_listings_and_saved_state() {
+        let (release_tx, release_rx) = tokio::sync::watch::channel(false);
+        let url = spawn_settle_holding_relay(release_rx).await;
+        let (client, _events) = WalletConnectClient::new(test_client_config(url), None).unwrap();
+        let approval = start_approval(&client).await;
 
         tokio::time::timeout(Duration::from_secs(10), async {
             while client.inner.lock().await.pending_sessions.is_empty() {
@@ -2240,6 +2348,12 @@ mod tests {
         assert!(client.snapshot_state().await.sessions.is_empty());
 
         release_tx.send(true).unwrap();
+        let (topic, settle_id) = awaiting_settle_answer(&client).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!approval.is_finished());
+        assert!(client.sessions().await.unwrap().is_empty());
+
+        answer_settle(&client, &topic, &JsonRpcResult::new(settle_id, true)).await;
         let summary = approval.await.unwrap().unwrap();
         let listed = client.sessions().await.unwrap();
         assert_eq!(listed.len(), 1);
@@ -2247,7 +2361,36 @@ mod tests {
         let saved = client.snapshot_state().await;
         assert_eq!(saved.sessions.len(), 1);
         assert_eq!(saved.sessions[0].topic, summary.topic);
-        assert!(client.inner.lock().await.pending_sessions.is_empty());
+        let inner = client.inner.lock().await;
+        assert!(inner.pending_sessions.is_empty());
+        assert!(inner.settle_waiters.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_refused_settle_never_activates_the_session() {
+        let (release_tx, release_rx) = tokio::sync::watch::channel(true);
+        let url = spawn_settle_holding_relay(release_rx).await;
+        let (client, _events) = WalletConnectClient::new(test_client_config(url), None).unwrap();
+        let approval = start_approval(&client).await;
+        let (topic, settle_id) = awaiting_settle_answer(&client).await;
+
+        answer_settle(&client, &topic, &JsonRpcResult::new(settle_id + 1, true)).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!approval.is_finished());
+
+        let refusal = serde_json::json!({
+            "id": settle_id,
+            "jsonrpc": "2.0",
+            "error": { "code": 5000, "message": "User rejected." }
+        });
+        answer_settle(&client, &topic, &refusal).await;
+        assert!(approval.await.unwrap().is_err());
+        assert!(client.sessions().await.unwrap().is_empty());
+        let inner = client.inner.lock().await;
+        assert!(inner.pending_sessions.is_empty());
+        assert!(inner.settle_waiters.is_empty());
+        assert!(!inner.subscriptions.contains_key(&topic));
+        drop(release_tx);
     }
 
     fn pending_request(topic: &str, id: u64, expires_at: u64) -> SessionRequest {
