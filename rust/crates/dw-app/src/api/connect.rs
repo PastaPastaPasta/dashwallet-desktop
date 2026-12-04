@@ -466,6 +466,20 @@ fn unknown_link() -> AppError {
     AppError::invalid_argument("no such sign-in request")
 }
 
+/// A WalletConnect request may only be shown, quoted, approved or resent
+/// for the wallet its session was approved for.
+fn wallet_scope(link: &crate::shell::links::ConnectLink, wallet_id: &str) -> Result<(), AppError> {
+    if let crate::shell::links::ConnectReturnChannel::WalletConnect(reply) = &link.return_channel {
+        let approved = crate::state::parse_wallet_id(&reply.wallet_id).ok();
+        if approved.is_none() || approved != crate::state::parse_wallet_id(wallet_id).ok() {
+            return Err(AppError::invalid_argument(
+                "this sign-in request belongs to another wallet",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Records the status a refusal answers the app with, then passes it on.
 fn answered<T>(
     links: &crate::shell::links::ConnectLinks,
@@ -498,6 +512,7 @@ commands! {
     #[facade("DashPay::app_connect_sheet")]
     fn app_connect_sheet(state, wallet_id: String, link_id: String) -> ConnectSheet {
         let links = &state.shell.inbox.connect;
+        wallet_scope(&links.get(&link_id).ok_or_else(unknown_link)?, &wallet_id)?;
         let link = links.show(&link_id).ok_or_else(unknown_link)?;
         let dashpay = state.dashpay(&wallet_id).await?;
         let sheet = answered(links, &link_id, &link, dashpay.app_connect_sheet(link.uri.clone()).await)?;
@@ -515,6 +530,7 @@ commands! {
     ) -> ConnectQuote {
         let links = &state.shell.inbox.connect;
         let link = links.get(&link_id).ok_or_else(unknown_link)?;
+        wallet_scope(&link, &wallet_id)?;
         let dashpay = state.dashpay(&wallet_id).await?;
         let q = dashpay.app_connect_quote(link.uri.clone(), choice.into()).await;
         let q = answered(links, &link_id, &link, q)?;
@@ -542,6 +558,9 @@ commands! {
         grant: String,
     ) -> ConnectDone {
         let links = &state.shell.inbox.connect;
+        if let Some(link) = links.get(&link_id) {
+            wallet_scope(&link, &wallet_id)?;
+        }
         let dashpay = state.dashpay(&wallet_id).await?;
         if let Some(crate::shell::links::ConnectLink {
             return_channel: crate::shell::links::ConnectReturnChannel::WalletConnect(reply),
@@ -575,6 +594,7 @@ commands! {
     fn app_connect_retry_send(state, wallet_id: String, link_id: String) -> ConnectDone {
         let links = &state.shell.inbox.connect;
         let link = links.started(&link_id).ok_or_else(unknown_link)?;
+        wallet_scope(&link, &wallet_id)?;
         let dashpay = state.dashpay(&wallet_id).await?;
         let done = dashpay.app_connect_retry_send(link.uri.clone()).await;
         let done = answered(links, &link_id, &link, done)?;

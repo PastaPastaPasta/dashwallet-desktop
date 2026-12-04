@@ -400,7 +400,15 @@ function Shell() {
   // A sign-in request waits while locked, during onboarding and behind the notice; it opens once
   // a wallet is open.
   const connect = useUi((s) => s.appConnect);
-  const connectWallet = connect && wallet && !locked && !onboarding && !notice ? wallet : null;
+  // A request that came over WalletConnect opens only for the wallet its session was approved for.
+  const connectScope = connect?.walletConnect?.walletId;
+  const connectTarget = connectScope ? wallets.data?.find((w) => w.walletId === connectScope) : wallet;
+  const connectWallet = connect && connectTarget && !locked && !onboarding && !notice ? connectTarget : null;
+  const connectOrphaned = !!connect && !!connectScope && !locked && !!wallets.data && !connectTarget;
+  useEffect(() => {
+    if (!connect || !connectOrphaned) return;
+    void backend.appConnectDeny(connect.linkId).catch(() => undefined).finally(closeConnect);
+  }, [backend, connect, connectOrphaned]);
   const savedLinks = useSavedLinksOffer(backend, {
     hasWallet: !!wallet,
     locked,

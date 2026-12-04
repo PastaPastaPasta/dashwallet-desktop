@@ -142,6 +142,9 @@ pub enum LinkOrigin {
 pub struct WalletConnectOrigin {
     pub host: String,
     pub verified: bool,
+    /// The wallet the session was approved for: the only one the sheet may
+    /// open with.
+    pub wallet_id: String,
 }
 
 /// Extracts a plain lowercase DNS host from an `https` WalletConnect peer URL.
@@ -229,6 +232,7 @@ pub struct WalletConnectReply {
     pub request_id: u64,
     pub peer_host: String,
     pub peer_name: String,
+    pub wallet_id: String,
     sender: Arc<Mutex<Option<tokio::sync::oneshot::Sender<ConnectOutcome>>>>,
 }
 
@@ -239,6 +243,7 @@ impl std::fmt::Debug for WalletConnectReply {
             .field("request_id", &self.request_id)
             .field("peer_host", &self.peer_host)
             .field("peer_name", &self.peer_name)
+            .field("wallet_id", &self.wallet_id)
             .finish_non_exhaustive()
     }
 }
@@ -249,6 +254,7 @@ impl WalletConnectReply {
         request_id: u64,
         peer_host: String,
         peer_name: String,
+        wallet_id: String,
     ) -> (Self, tokio::sync::oneshot::Receiver<ConnectOutcome>) {
         let (tx, rx) = tokio::sync::oneshot::channel();
         (
@@ -257,6 +263,7 @@ impl WalletConnectReply {
                 request_id,
                 peer_host,
                 peer_name,
+                wallet_id,
                 sender: Arc::new(Mutex::new(Some(tx))),
             },
             rx,
@@ -711,6 +718,7 @@ impl Inbox {
         peer_name: &str,
         session_topic: String,
         request_id: u64,
+        wallet_id: String,
     ) -> Result<(String, tokio::sync::oneshot::Receiver<ConnectOutcome>), WalletConnectIntakeError>
     {
         let peer_host = peer_https_host(peer_url).ok_or_else(|| {
@@ -749,6 +757,7 @@ impl Inbox {
             request_id,
             peer_host.clone(),
             peer_name.to_owned(),
+            wallet_id.clone(),
         );
         let link = ConnectLink {
             uri: parsed,
@@ -772,6 +781,7 @@ impl Inbox {
                 wallet_connect: Some(WalletConnectOrigin {
                     host: peer_host,
                     verified: false,
+                    wallet_id,
                 }),
             },
         ));

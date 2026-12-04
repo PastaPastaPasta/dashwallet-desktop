@@ -945,12 +945,28 @@ async fn handle_session_request(
                     .await;
                 return;
             };
+            if !client.request_is_live(&req.topic, req.id, 0).await {
+                return;
+            }
+            let approved_wid = client.session_wallet_id(&req.topic).await;
+            let Some(wallet_id) = approved_wallet_id(session, approved_wid.as_deref()) else {
+                let _ = client
+                    .respond_request_err(
+                        &req.topic,
+                        req.id,
+                        -32000,
+                        "Session has no approved wallet; reconnect",
+                    )
+                    .await;
+                return;
+            };
             let (link_id, rx) = match shell.inbox.deliver_walletconnect_app_connect(
                 &uri,
                 &req.peer.url,
                 &req.peer.name,
                 req.topic.clone(),
                 req.id,
+                hex::encode(wallet_id.0),
             ) {
                 Ok(pair) => pair,
                 Err(e) => {
@@ -1196,6 +1212,9 @@ commands! {
 mod tests {
     use super::*;
 
+    const TEST_WC_WALLET: &str =
+        "1111111111111111111111111111111111111111111111111111111111111111";
+
     #[test]
     fn sanitize_url_allows_only_https_and_localhost() {
         assert_eq!(
@@ -1418,6 +1437,7 @@ mod tests {
                     "Dapp",
                     "sess-timeout-1".into(),
                     1,
+                    TEST_WC_WALLET.into(),
                 )
                 .unwrap();
             let outcome = await_app_connect_outcome(
@@ -1450,6 +1470,7 @@ mod tests {
                     "Dapp",
                     "sess-timeout-2".into(),
                     2,
+                    TEST_WC_WALLET.into(),
                 )
                 .unwrap();
             assert!(inbox.connect.start(&id_started).is_some());
@@ -1669,6 +1690,7 @@ mod tests {
                 "Dapp",
                 "sess-lock".into(),
                 77,
+                TEST_WC_WALLET.into(),
             )
             .unwrap();
 

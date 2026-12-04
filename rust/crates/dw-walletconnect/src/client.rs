@@ -1441,18 +1441,29 @@ impl WalletConnectClient {
                             peer,
                             expires_at,
                         };
-                        {
+                        let admitted = {
                             let mut inner = self.inner.lock().await;
-                            if inner.requests.len() >= MAX_REQUESTS
-                                && let Some(oldest) = inner
-                                    .requests
-                                    .iter()
-                                    .min_by_key(|(_, r)| r.expires_at)
-                                    .map(|(k, _)| k.clone())
-                            {
-                                inner.requests.remove(&oldest);
+                            let admitted = inner.requests.len() < MAX_REQUESTS
+                                && inner.sessions.contains_key(&data.topic);
+                            if admitted {
+                                inner.requests.insert((data.topic.clone(), id), req.clone());
                             }
-                            inner.requests.insert((data.topic.clone(), id), req.clone());
+                            admitted
+                        };
+                        if !admitted {
+                            if let Some(relay) = relay {
+                                self.spawn_publish_error(
+                                    relay,
+                                    data.topic,
+                                    sym_key,
+                                    id,
+                                    -32000,
+                                    "Too many pending requests".to_owned(),
+                                    TAG_SESSION_REQUEST_RESP,
+                                    TTL_REQUEST,
+                                );
+                            }
+                            return;
                         }
                         self.emit_event(WalletEvent::SessionRequest(req));
                     }
@@ -2298,5 +2309,48 @@ mod tests {
         assert!(!inner.requests.contains_key(&(topic.clone(), 2)));
         let third = inner.requests.get(&(topic.clone(), 3)).unwrap();
         assert!(third.expires_at >= now + TTL_REQUEST - 1);
+    }
+
+    #[tokio::test]
+    async fn a_full_request_queue_refuses_new_requests_and_keeps_admitted_ones() {
+        let topic = "aa".repeat(32);
+        let sym_key = Zeroizing::new([1u8; 32]);
+        let now = unix_seconds();
+        let state = one_session_state(&topic, &sym_key, now + 3600);
+        let (client, _events) =
+            WalletConnectClient::new(test_client_config("ws://127.0.0.1:1".into()), Some(state))
+                .unwrap();
+        let send = |id: u64| {
+            let req = JsonRpcRequest::new(
+                id,
+                "wc_sessionRequest",
+                SessionRequestParams {
+                    request: crate::protocol::SessionRequestPayload {
+                        method: METHOD_APP_CONNECT.into(),
+                        params: Value::Null,
+                        expiry_timestamp: None,
+                    },
+                    chain_id: DASHEVO_TESTNET_CHAIN.into(),
+                },
+            );
+            let message = encrypt_type0(&sym_key, &serde_json::to_vec(&req).unwrap()).unwrap();
+            RelaySubscriptionData {
+                topic: topic.clone(),
+                message,
+                published_at: 0,
+                tag: 1108,
+            }
+        };
+        for id in 1..=(MAX_REQUESTS as u64 + 1) {
+            client.handle_relay_data(send(id)).await;
+        }
+        let inner = client.inner.lock().await;
+        assert_eq!(inner.requests.len(), MAX_REQUESTS);
+        assert!(inner.requests.contains_key(&(topic.clone(), 1)));
+        assert!(
+            !inner
+                .requests
+                .contains_key(&(topic.clone(), MAX_REQUESTS as u64 + 1))
+        );
     }
 }

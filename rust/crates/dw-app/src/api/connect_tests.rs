@@ -6,6 +6,9 @@ use crate::shell::links::{
     ConnectRejected, Inbox, LinkOrigin, LinkRejected, LinkRoute, MAX_CONNECT_LINKS,
 };
 
+const TEST_WC_WALLET: &str =
+    "1111111111111111111111111111111111111111111111111111111111111111";
+
 fn body() -> Vec<u8> {
     let mut eph = [2u8; 33];
     eph[1..].copy_from_slice(&[
@@ -406,7 +409,7 @@ fn walletconnect_return_channel_delivers_outcome_without_opening_browser() {
     // 1. Approved WalletConnect request with matching cb host: shows peer host,
     // returns ConnectDone fields, and never builds a browser return_url.
     let (link_id_ok, mut rx_ok) = inbox
-        .deliver_walletconnect_app_connect(&uri, peer_url, peer_name, "session-1".into(), 101)
+        .deliver_walletconnect_app_connect(&uri, peer_url, peer_name, "session-1".into(), 101, TEST_WC_WALLET.into())
         .unwrap();
     let drained = tauri::async_runtime::block_on(inbox.take(None, "testnet")).unwrap();
     assert_eq!(
@@ -416,7 +419,8 @@ fn walletconnect_return_channel_delivers_outcome_without_opening_browser() {
             returns_to: None,
             wallet_connect: Some(crate::shell::links::WalletConnectOrigin {
                 host: "yap.pr".into(),
-                verified: false
+                verified: false,
+                wallet_id: TEST_WC_WALLET.into(),
             }),
         }]
     );
@@ -445,6 +449,7 @@ fn walletconnect_return_channel_delivers_outcome_without_opening_browser() {
             "Dash Dapp",
             "session-bare".into(),
             1010,
+            TEST_WC_WALLET.into(),
         )
         .unwrap();
     let drained_bare = tauri::async_runtime::block_on(inbox.take(None, "testnet")).unwrap();
@@ -455,7 +460,8 @@ fn walletconnect_return_channel_delivers_outcome_without_opening_browser() {
             returns_to: None,
             wallet_connect: Some(crate::shell::links::WalletConnectOrigin {
                 host: "dapp.example".into(),
-                verified: false
+                verified: false,
+                wallet_id: TEST_WC_WALLET.into(),
             }),
         }]
     );
@@ -473,7 +479,7 @@ fn walletconnect_return_channel_delivers_outcome_without_opening_browser() {
 
     // 2. Denied WalletConnect request -> 5000 "User rejected".
     let (link_id_deny, mut rx_deny) = inbox
-        .deliver_walletconnect_app_connect(&uri, peer_url, peer_name, "session-2".into(), 102)
+        .deliver_walletconnect_app_connect(&uri, peer_url, peer_name, "session-2".into(), 102, TEST_WC_WALLET.into())
         .unwrap();
     assert!(inbox.connect.decline(&link_id_deny));
     assert_eq!(
@@ -486,7 +492,7 @@ fn walletconnect_return_channel_delivers_outcome_without_opening_browser() {
 
     // 3. Dismissed (forgotten) before answer -> 5000 "User rejected".
     let (link_id_dismiss, mut rx_dismiss) = inbox
-        .deliver_walletconnect_app_connect(&uri, peer_url, peer_name, "session-3".into(), 103)
+        .deliver_walletconnect_app_connect(&uri, peer_url, peer_name, "session-3".into(), 103, TEST_WC_WALLET.into())
         .unwrap();
     inbox.connect.forget(&link_id_dismiss);
     assert_eq!(
@@ -499,7 +505,7 @@ fn walletconnect_return_channel_delivers_outcome_without_opening_browser() {
 
     // 4. Stale/expired refusal status -> 5000 "User rejected".
     let (link_id_stale, mut rx_stale) = inbox
-        .deliver_walletconnect_app_connect(&uri, peer_url, peer_name, "session-4".into(), 104)
+        .deliver_walletconnect_app_connect(&uri, peer_url, peer_name, "session-4".into(), 104, TEST_WC_WALLET.into())
         .unwrap();
     inbox.connect.answer(&link_id_stale, Status::Stale);
     assert_eq!(
@@ -519,6 +525,7 @@ fn walletconnect_return_channel_delivers_outcome_without_opening_browser() {
             peer_name,
             "session-5".into(),
             105,
+            TEST_WC_WALLET.into(),
         )
         .unwrap_err();
     assert_eq!(err_mainnet.code(), -32602);
@@ -571,6 +578,7 @@ fn walletconnect_app_connect_validates_peer_url_and_callback_host() {
                 "Bad Peer",
                 "session-bad".into(),
                 201,
+                TEST_WC_WALLET.into(),
             )
             .unwrap_err();
         assert_eq!(
@@ -589,6 +597,7 @@ fn walletconnect_app_connect_validates_peer_url_and_callback_host() {
             "Other App",
             "session-mismatch".into(),
             202,
+            TEST_WC_WALLET.into(),
         )
         .unwrap_err();
     assert_eq!(err_mismatch.code(), -32602);
@@ -605,6 +614,7 @@ fn walletconnect_app_connect_validates_peer_url_and_callback_host() {
             "Yappr",
             "session-good".into(),
             203,
+            TEST_WC_WALLET.into(),
         )
         .unwrap();
     assert_eq!(
@@ -636,6 +646,7 @@ fn walletconnect_peer_https_host_accepts_multi_label_loopback_wc_test_localhost(
             "DashPay WC Test Dapp",
             "session-wc-test".into(),
             301,
+            TEST_WC_WALLET.into(),
         )
         .unwrap();
     let link = inbox.connect.get(&id).unwrap();
@@ -651,6 +662,7 @@ fn walletconnect_peer_https_host_accepts_multi_label_loopback_wc_test_localhost(
             "DashPay WC Test Dapp",
             "session-wc-test-mismatch".into(),
             302,
+            TEST_WC_WALLET.into(),
         )
         .unwrap_err();
     assert_eq!(err.code(), -32602);
@@ -666,10 +678,10 @@ fn walletconnect_app_connect_limits_pending_per_session_and_never_evicts_deep_li
     let inbox = Inbox::default();
     let uri = connect_uri(false);
     let (first_id, _rx1) = inbox
-        .deliver_walletconnect_app_connect(&uri, "https://dapp.example", "Dapp", "sess-a".into(), 1)
+        .deliver_walletconnect_app_connect(&uri, "https://dapp.example", "Dapp", "sess-a".into(), 1, TEST_WC_WALLET.into())
         .unwrap();
     let err = inbox
-        .deliver_walletconnect_app_connect(&uri, "https://dapp.example", "Dapp", "sess-a".into(), 2)
+        .deliver_walletconnect_app_connect(&uri, "https://dapp.example", "Dapp", "sess-a".into(), 2, TEST_WC_WALLET.into())
         .unwrap_err();
     assert_eq!(err, WalletConnectIntakeError::RequestPending);
     assert_eq!(err.code(), -32000);
@@ -683,6 +695,7 @@ fn walletconnect_app_connect_limits_pending_per_session_and_never_evicts_deep_li
             "Other",
             "sess-b".into(),
             3,
+            TEST_WC_WALLET.into(),
         )
         .unwrap();
     assert!(inbox.connect.get(&other_id).is_some());
@@ -690,7 +703,7 @@ fn walletconnect_app_connect_limits_pending_per_session_and_never_evicts_deep_li
     // Once the first request is answered, the same session may submit again.
     assert!(inbox.connect.decline(&first_id));
     let (second_id, _rx2) = inbox
-        .deliver_walletconnect_app_connect(&uri, "https://dapp.example", "Dapp", "sess-a".into(), 4)
+        .deliver_walletconnect_app_connect(&uri, "https://dapp.example", "Dapp", "sess-a".into(), 4, TEST_WC_WALLET.into())
         .unwrap();
     assert!(inbox.connect.get(&second_id).is_some());
 
@@ -709,6 +722,7 @@ fn walletconnect_app_connect_limits_pending_per_session_and_never_evicts_deep_li
             "Flooder",
             "sess-flood".into(),
             99,
+            TEST_WC_WALLET.into(),
         )
         .unwrap_err();
     assert_eq!(err_full, WalletConnectIntakeError::InboxFull);
@@ -732,13 +746,13 @@ fn walletconnect_decline_clears_open_entries_without_touching_started_or_deep_li
     // One OS deep link, two open WC sessions, and one started WC session.
     let os_id = link_id(&take(&inbox, &os_uri, LinkOrigin::Os));
     let (id_a, mut rx_a) = inbox
-        .deliver_walletconnect_app_connect(&uri, "https://a.example", "A", "sess-a".into(), 1)
+        .deliver_walletconnect_app_connect(&uri, "https://a.example", "A", "sess-a".into(), 1, TEST_WC_WALLET.into())
         .unwrap();
     let (id_b, mut rx_b) = inbox
-        .deliver_walletconnect_app_connect(&uri, "https://b.example", "B", "sess-b".into(), 2)
+        .deliver_walletconnect_app_connect(&uri, "https://b.example", "B", "sess-b".into(), 2, TEST_WC_WALLET.into())
         .unwrap();
     let (id_started, mut rx_started) = inbox
-        .deliver_walletconnect_app_connect(&uri, "https://c.example", "C", "sess-c".into(), 3)
+        .deliver_walletconnect_app_connect(&uri, "https://c.example", "C", "sess-c".into(), 3, TEST_WC_WALLET.into())
         .unwrap();
     assert!(inbox.connect.start(&id_started).is_some());
 
@@ -775,4 +789,36 @@ fn walletconnect_decline_clears_open_entries_without_touching_started_or_deep_li
     let remaining = tauri::async_runtime::block_on(inbox.take(None, "testnet")).unwrap();
     assert_eq!(remaining.len(), 1);
     assert_eq!(link_id(&remaining[0]), id_started);
+}
+
+#[test]
+fn walletconnect_sign_in_is_scoped_to_the_session_wallet() {
+    let inbox = Inbox::default();
+    let uri = connect_uri(true);
+    let (wc_id, _rx) = inbox
+        .deliver_walletconnect_app_connect(
+            &uri,
+            "https://yap.pr/staging",
+            "Yappr",
+            "session-scope".into(),
+            7,
+            TEST_WC_WALLET.into(),
+        )
+        .unwrap();
+    let wc_link = inbox.connect.get(&wc_id).unwrap();
+    assert!(super::wallet_scope(&wc_link, TEST_WC_WALLET).is_ok());
+    let other = "2222222222222222222222222222222222222222222222222222222222222222";
+    let err = super::wallet_scope(&wc_link, other).unwrap_err();
+    assert_eq!(err.code_str(), "invalid_argument");
+    assert!(super::wallet_scope(&wc_link, "not-a-wallet").is_err());
+
+    let deep = crate::shell::links::ConnectLink {
+        uri: dw_uri::connect::parse(&uri).unwrap(),
+        origin: LinkOrigin::Os,
+        return_channel: crate::shell::links::ConnectReturnChannel::DeepLink,
+        answer: None,
+        started: false,
+        shown: false,
+    };
+    assert!(super::wallet_scope(&deep, other).is_ok());
 }

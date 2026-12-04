@@ -247,12 +247,12 @@ describe("App Connect links", () => {
       kind: "appConnect",
       linkId: "e2".repeat(16),
       returnsTo: null,
-      walletConnect: { host: "wc-test.localhost", verified: false },
+      walletConnect: { host: "wc-test.localhost", verified: false, walletId: "11".repeat(32) },
     });
     expect(ui.get().appConnect).toEqual({
       linkId: "e2".repeat(16),
       returnsTo: null,
-      walletConnect: { host: "wc-test.localhost", verified: false },
+      walletConnect: { host: "wc-test.localhost", verified: false, walletId: "11".repeat(32) },
     });
   });
 
