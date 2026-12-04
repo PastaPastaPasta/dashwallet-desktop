@@ -193,6 +193,8 @@ test("restore: live checks, suggestions, Dash Core only, options, passphrase las
   await page.getByTestId("restore-continue").click();
 
   await expect(page.getByTestId("onboarding-restoreOptions")).toBeVisible();
+  // #1652: the corrected phrase no longer carries the forced Dash Core compatibility.
+  await expect(page.getByTestId("restore-core-compat")).not.toBeChecked();
   await expect(page.getByTestId("restore-scan-start")).toHaveText("The scan starts at the first block.");
   await page.getByTestId("restore-bip39").fill("twenty-fifth");
   await page.getByTestId("restore-scan-height").check();

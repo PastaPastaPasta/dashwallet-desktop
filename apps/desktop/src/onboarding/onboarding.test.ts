@@ -606,6 +606,8 @@ describe("onboarding view model: restore", () => {
     model.setCoreConfirmed(true);
     model.continueRestore();
     expect(model.step).toBe("restoreOptions");
+    await model.finishRestore();
+    expect(world.imports.map((i) => i.options.coreCompat)).toEqual([true]);
   });
 
   it("correcting a Dash Core-only phrase drops the forced Dash Core compatibility, but keeps the user's own choice", async () => {

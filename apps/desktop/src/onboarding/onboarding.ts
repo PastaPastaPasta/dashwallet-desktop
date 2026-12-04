@@ -403,7 +403,7 @@ export class OnboardingModel extends Model {
   }
 
   async finishRestore() {
-    if (this.step !== "restoreOptions" || this.birthDateError !== null) return;
+    if (this.step !== "restoreOptions" || this.birthDateError !== null || !this.canContinueRestore) return;
     if (this.vaultState === "noVault") this.#go("choosePassphrase");
     else await this.#exclusive(() => this.#finish());
   }

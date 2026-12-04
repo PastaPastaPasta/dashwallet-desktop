@@ -166,7 +166,7 @@ export function PhraseInput({
             {problem}
           </p>
         ) : entry.valid && entry.coreOnly ? (
-          <p className="sheet-warning" data-testid={`${testId}-core-only`}>
+          <p id={`${id}-core-only`} className="sheet-warning" data-testid={`${testId}-core-only`}>
             {PhraseText.coreOnly}
           </p>
         ) : entry.valid ? (
@@ -180,6 +180,7 @@ export function PhraseInput({
           <input
             type="checkbox"
             data-testid={`${testId}-core-confirm`}
+            aria-describedby={`${id}-core-only`}
             checked={coreConfirm.checked}
             onChange={(e) => coreConfirm.onChange(e.target.checked)}
           />
