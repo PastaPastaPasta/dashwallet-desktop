@@ -302,9 +302,10 @@ fn a_payment_from_someone_else_is_not_taken_for_the_shield() {
 }
 
 #[test]
-fn a_payment_found_with_a_withdrawals_change_stays_a_receipt() {
-    // One batch found a withdrawal's change and another wallet's payment,
-    // so the scan made them one spend.
+fn a_note_found_with_a_withdrawals_change_reads_as_the_library_reads_it() {
+    // One batch found a withdrawal's change and a note no spend links:
+    // another wallet's payment or another spend's change, the library
+    // cannot tell, so it is a self-transfer, never money arriving.
     let paid = 3_000_000_000;
     let notes = [
         note(10, ADDED, true, None),
@@ -320,7 +321,7 @@ fn a_payment_found_with_a_withdrawals_change_stays_a_receipt() {
     )];
     let r = restore(rows, &notes, &round_trip_legs(), &Testnet);
     let mut want = the_original();
-    want.push((Kind::Received, Direction::In, paid, 0, None));
+    want.push((Kind::ShieldedSpend, Direction::SelfTransfer, paid, 0, None));
     assert_eq!(shown(&r), want);
     assert!(r.rows[2].spent_nullifiers.is_empty());
 }
@@ -412,4 +413,31 @@ fn a_spend_no_unlock_paid_keeps_its_row() {
         ]
     );
     assert_eq!(r.legs.len(), 1);
+}
+
+#[test]
+fn rows_no_leg_explains_stay_as_they_are_beside_a_match() {
+    // A self-transfer the scan found with a zero-value note, beside the
+    // round trip.
+    let notes = [
+        note(10, ADDED, true, None),
+        note(11, 0, false, Some(10)),
+        note(30, 7_000, false, None),
+        note(31, 0, false, None),
+    ];
+    let other = scanned(
+        Kind::ShieldedSpend,
+        Direction::SelfTransfer,
+        7_000,
+        &[30, 31],
+        &[],
+    );
+    let rows = vec![
+        scanned(Kind::ShieldedSpend, Direction::Out, 0, &[10, 11], &[10]),
+        other.clone(),
+    ];
+    let r = restore(rows, &notes, &round_trip_legs(), &Testnet);
+    assert_eq!(r.rows.len(), 3);
+    assert!(r.rows.contains(&other));
+    assert!(!r.legs.contains_key(&other.id));
 }

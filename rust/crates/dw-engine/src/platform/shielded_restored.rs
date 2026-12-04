@@ -136,6 +136,12 @@ pub(crate) fn restore(
     let free: Vec<&ShieldedNote> = (notes.iter())
         .filter(|n| !held_cmxs.contains(&n.cmx))
         .collect();
+    let mut children: HashMap<[u8; 32], Vec<&ShieldedNote>> = HashMap::new();
+    for n in &free {
+        if let Some(p) = parent(n) {
+            children.entry(p).or_default().push(n);
+        }
+    }
 
     let mut explained_cmxs: HashSet<[u8; 32]> = HashSet::new();
     let mut explained_nullifiers: HashSet<[u8; 32]> = HashSet::new();
@@ -175,25 +181,22 @@ pub(crate) fn restore(
         made.push((shield_row(note, leg), leg.txid));
     }
 
-    // Withdrawals: an unlock a recorded withdrawal paid is that one's. Each
-    // other unlock output takes the spends that paid it, fewest first.
-    let mut unlocks_taken: HashSet<usize> = (legs.unlocks.iter().enumerate())
-        .filter(|(_, leg)| {
-            entries.iter().any(|e| {
-                !scanned(e)
-                    && e.kind == Kind::Withdrawal
-                    && e.counterparty.as_deref() == Some(leg.script.as_slice())
-            })
-        })
-        .map(|(u, _)| u)
-        .collect();
+    // Withdrawals: each recorded withdrawal keeps one unlock to its address.
+    // Each other unlock output takes the spends that paid it, fewest first.
+    let mut unlocks_taken: HashSet<usize> = HashSet::new();
+    for e in (entries.iter()).filter(|e| !scanned(e) && e.kind == Kind::Withdrawal) {
+        let to = e.counterparty.as_deref();
+        if let Some(u) = (0..legs.unlocks.len())
+            .find(|u| !unlocks_taken.contains(u) && to == Some(legs.unlocks[*u].script.as_slice()))
+        {
+            unlocks_taken.insert(u);
+        }
+    }
     let spends: Vec<Spend<'_>> = (notes.iter())
         .filter(|n| n.is_spent && !held_nullifiers.contains(&n.nullifier))
         .map(|note| Spend {
             note,
-            change: (free.iter().copied())
-                .filter(|c| parent(c) == Some(note.nullifier))
-                .collect(),
+            change: children.get(&note.nullifier).cloned().unwrap_or_default(),
         })
         .collect();
     let mut spent_taken: HashSet<usize> = HashSet::new();
@@ -233,8 +236,6 @@ pub(crate) fn restore(
     if made.is_empty() {
         return Restored::as_they_are(entries);
     }
-    // Zero-value notes are padding: never a receipt of their own.
-    explained_cmxs.extend(notes.iter().filter(|n| n.value == 0).map(|n| n.cmx));
     let by_cmx: HashMap<[u8; 32], &ShieldedNote> = notes.iter().map(|n| (n.cmx, n)).collect();
     let mut rows: Vec<ShieldedActivityEntry> = (entries.into_iter())
         .filter_map(|e| {
@@ -338,7 +339,9 @@ fn withdrawal_row(
 
 /// What is left of a scan's receipt or spend row once the Core legs explain
 /// some of its notes: the row as it was when they explain none, no row when
-/// they explain all of it, a receipt when only received notes are left.
+/// they explain all of it or it holds only zero-value padding. Notes left
+/// with no spend read as the library reads unlinked ones: a receipt stays
+/// one, anything else is a self-transfer, never money arriving.
 fn residual(
     mut e: ShieldedActivityEntry,
     by_cmx: &HashMap<[u8; 32], &ShieldedNote>,
@@ -356,11 +359,13 @@ fn residual(
         || e.spent_nullifiers
             .iter()
             .any(|n| explained_nullifiers.contains(n));
+    let zero = |c: &[u8; 32]| by_cmx.get(c).is_some_and(|n| n.value == 0);
     if !touched {
-        return Some(e);
+        let padding = e.spent_nullifiers.is_empty() && !own.is_empty() && own.iter().all(zero);
+        return (!padding).then_some(e);
     }
     let kept: Vec<[u8; 32]> = (own.into_iter())
-        .filter(|c| !explained_cmxs.contains(c))
+        .filter(|c| !explained_cmxs.contains(c) && !zero(c))
         .collect();
     let spent: Vec<[u8; 32]> = (e.spent_nullifiers.iter().copied())
         .filter(|n| !explained_nullifiers.contains(n))
@@ -371,8 +376,10 @@ fn residual(
     let value = |c: &[u8; 32]| by_cmx.get(c).map_or(0, |n| n.value);
     let received: u64 = kept.iter().map(value).sum();
     if spent.is_empty() {
-        e.kind = Kind::Received;
-        e.direction = Direction::In;
+        if e.kind != Kind::Received {
+            e.kind = Kind::ShieldedSpend;
+            e.direction = Direction::SelfTransfer;
+        }
         e.amount = received;
     } else {
         let paid: u64 = (spent.iter())
@@ -387,6 +394,7 @@ fn residual(
         .filter_map(|c| by_cmx.get(c))
         .map(|n| n.position)
         .min();
+    e.id = compute_activity_id(if kept.is_empty() { &spent } else { &kept });
     e.note_cmxs = kept;
     e.spent_nullifiers = spent;
     Some(e)
