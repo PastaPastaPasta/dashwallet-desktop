@@ -273,6 +273,19 @@ pub fn restart_dir(owd: Option<OsString>, appdir: &Path, home: Option<PathBuf>) 
         .unwrap_or_else(|| "/".into())
 }
 
+#[cfg(target_os = "linux")]
+use std::ffi::c_int;
+#[cfg(target_os = "linux")]
+const F_GETFD: c_int = 1;
+#[cfg(target_os = "linux")]
+const F_SETFD: c_int = 2;
+#[cfg(target_os = "linux")]
+const FD_CLOEXEC: c_int = 1;
+#[cfg(target_os = "linux")]
+unsafe extern "C" {
+    fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
+}
+
 /// Marks every descriptor above stderr close-on-exec. The AppImage runtime
 /// hands the app the read end of the pipe its mount lives by, without the
 /// flag: its mount stays while any process holds it.
@@ -281,7 +294,7 @@ fn close_on_exec() {
     let Ok(dir) = std::fs::read_dir("/proc/self/fd") else {
         return;
     };
-    let fds: Vec<libc::c_int> = dir
+    let fds: Vec<c_int> = dir
         .flatten()
         .filter_map(|e| e.file_name().to_str()?.parse().ok())
         .filter(|&fd| fd > 2)
@@ -290,9 +303,9 @@ fn close_on_exec() {
         // SAFETY: only the descriptor's flags change; one closed meanwhile
         // fails with EBADF.
         unsafe {
-            let flags = libc::fcntl(fd, libc::F_GETFD);
+            let flags = fcntl(fd, F_GETFD);
             if flags >= 0 {
-                libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
+                fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
             }
         }
     }
@@ -514,18 +527,19 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_restart_passes_no_descriptor_on() {
-        let mut fds = [0; 2];
-        // SAFETY: a valid two-element array for pipe(2).
-        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
-        // SAFETY: F_GETFD on the descriptors just opened.
-        let cloexec = |fd| unsafe { libc::fcntl(fd, libc::F_GETFD) } & libc::FD_CLOEXEC;
-        assert_eq!(cloexec(fds[0]), 0);
-        close_on_exec();
-        assert_ne!(cloexec(fds[0]), 0);
-        assert_ne!(cloexec(fds[1]), 0);
+        use std::os::fd::AsRawFd;
+        let (reader, writer) = std::io::pipe().unwrap();
+        let fds = [reader.as_raw_fd(), writer.as_raw_fd()];
+        // SAFETY: flag reads and writes on the descriptors this test holds.
+        let cloexec = |fd| unsafe { fcntl(fd, F_GETFD) } & FD_CLOEXEC;
         for fd in fds {
-            // SAFETY: closes the descriptors this test opened.
-            unsafe { libc::close(fd) };
+            // SAFETY: as above; inherited, as the runtime's pipe is.
+            assert_eq!(unsafe { fcntl(fd, F_SETFD, 0) }, 0);
+            assert_eq!(cloexec(fd), 0);
+        }
+        close_on_exec();
+        for fd in fds {
+            assert_ne!(cloexec(fd), 0);
         }
     }
 }

@@ -2478,7 +2478,6 @@ dependencies = [
  "hex",
  "iana-time-zone",
  "image",
- "libc",
  "libloading 0.8.9",
  "minisign",
  "open",
