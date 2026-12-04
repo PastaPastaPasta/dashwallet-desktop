@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TxStatusInfo } from "../api/generated/TxStatusInfo";
 import { contactAside, contactLetters, contactName, dateRange, dayTitle, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
+import { mergeActivity } from "../history/sourceRows";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
   kind: "confirmed",
@@ -141,8 +142,13 @@ describe("chips and icons", () => {
     const shown = firstShownRows([...mixing, ...payments], 5).map((r) => r.txid);
     expect(shown).toEqual([...mixing.map((r) => r.txid), "p0", "p1", "p2", "p3"]);
     expect(firstShownRows([row("a", "coinJoinMixing", 2 * DAY + DAY / 2), row("b", "coinJoinMixing", DAY + DAY / 2)], 1).map((r) => r.txid)).toEqual(["a"]);
-    const sameDay = [...mixing.slice(0, 5), row("r", "recvWithAddress", 10 * DAY + 60)];
+    const sameDay = [...mixing.slice(0, 5), row("r", "recvWithAddress", 10 * DAY + DAY / 2 - 100)];
     expect(firstShownRows(sameDay, 5).map((r) => r.txid)).toEqual(["m0", "m1", "m2", "m3", "m4", "r"]);
+    const older = { ...row("platform", "recvWithAddress", 7 * DAY), source: "platform" };
+    const page = mixing.slice(0, 20);
+    expect(firstShownRows(mergeActivity(page, true, [older]), 5).map((r) => r.txid)).toEqual(page.map((r) => r.txid));
+    const undated = row("u", "recvWithAddress", 0);
+    expect(firstShownRows([undated, ...payments], 5).map((r) => r.txid)).toEqual(["u", "p0", "p1", "p2", "p3"]);
   });
 
   it("keeps a conflicted or abandoned mixing row out of a group", () => {

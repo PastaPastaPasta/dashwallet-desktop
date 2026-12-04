@@ -55,8 +55,10 @@ import { SAVED_LINKS_KEY } from "./SavedLinks";
 
 /** dash-qt's overview shows this many recent transactions; adjacent mixing rows fold into one. */
 const RECENT_COUNT = 5;
-/** Read enough history that a long mixing run still leaves Home its other recent rows. */
+/** Read enough history that a long mixing run still leaves Home its other recent rows; a run
+ * longer than this reads further pages, up to `RECENT_PAGES`. */
 const RECENT_READ = 100;
+const RECENT_PAGES = 5;
 const RECENT_FILTER: HistoryFilter = { categories: [], text: null, sort: "newestFirst" };
 const POOL_INFO = {
   core: { get title() { return t("home.poolInfo.core.title"); }, get text() { return t("home.poolInfo.core.text"); } },
@@ -431,8 +433,16 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
     return [...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...(shielded.data ?? []).map((a) => shieldedRow(a, held))];
   }, [platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError]);
   const discreet = useUi((s) => s.discreet);
-  const coreRows = recent.data?.pages[0]?.rows ?? [];
-  const rows = useMemo(() => firstShownRows(mergeActivity(coreRows, false, extra), RECENT_COUNT), [coreRows, extra]);
+  const pages = recent.data?.pages;
+  const coreRows = useMemo(() => pages?.flatMap((p) => p.rows) ?? [], [pages]);
+  const more = !!recent.hasNextPage;
+  const merged = useMemo(() => mergeActivity(coreRows, more, extra), [coreRows, more, extra]);
+  const rows = useMemo(() => firstShownRows(merged, RECENT_COUNT), [merged]);
+  const { isFetchingNextPage, isFetchNextPageError, fetchNextPage } = recent;
+  const short = more && rows.length === merged.length && (pages?.length ?? 0) < RECENT_PAGES;
+  useEffect(() => {
+    if (short && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage();
+  }, [short, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   const decorate = (row: TxRow) => decorateActivityRow(row, pendingShields, dexOrders);
   const ctx = useRowContext(network);
   const historyList = listDisplay({
