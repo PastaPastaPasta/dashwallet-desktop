@@ -517,6 +517,8 @@ export class ShieldedFlow extends Model {
   text = "";
   to = "";
   memo = "";
+  /** The Shielded address and amount Pay shows, if any: the page's Send from Shielded link opens with them (#1720). */
+  payTo: { to: string; text: string } | null = null;
   request: ShieldedRequest | null = null;
   result: ShieldedResult | null = null;
   error: unknown = null;
@@ -662,6 +664,10 @@ export class ShieldedFlow extends Model {
       this.error = null;
     }
     this.changed();
+  }
+
+  offerPayTo(payTo: { to: string; text: string } | null) {
+    this.payTo = payTo;
   }
 
   /** Opens a fresh send to `to` for `text` (Pay's Shielded address); a running or unseen call shows instead. */
