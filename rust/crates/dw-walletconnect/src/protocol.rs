@@ -14,6 +14,24 @@ use crate::{
 
 // Tags and TTLs matching `@walletconnect/core` (`PAIRING_RPC_OPTS`) and
 // `@walletconnect/sign-client@2.26.1` (`ENGINE_RPC_OPTS`).
+pub const MIN_RPC_ID: u64 = 1_000_000_000;
+
+/// Seed for a JSON-RPC id counter in the reference WalletConnect style
+/// (`now_ms * 1000 + random`), always at least [`MIN_RPC_ID`].
+pub fn rpc_id_seed() -> u64 {
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let jitter = crate::crypto::random_bytes::<2>()
+        .map(|b| u64::from(u16::from_le_bytes(*b)) % 1000)
+        .unwrap_or(0);
+    now_ms
+        .saturating_mul(1000)
+        .saturating_add(jitter)
+        .max(MIN_RPC_ID)
+}
+
 pub const TAG_PAIRING_DELETE: u32 = 1000;
 pub const TAG_PAIRING_DELETE_RESP: u32 = 1001;
 pub const TAG_PAIRING_PING: u32 = 1002;
@@ -584,6 +602,13 @@ pub fn validate_session_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rpc_ids_meet_the_relay_minimum() {
+        for _ in 0..32 {
+            assert!(rpc_id_seed() >= MIN_RPC_ID);
+        }
+    }
 
     fn sample_proposal(
         required: BTreeMap<String, NamespaceProposal>,

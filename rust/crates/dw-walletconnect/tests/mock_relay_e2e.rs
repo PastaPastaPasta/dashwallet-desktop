@@ -121,6 +121,16 @@ impl MockRelay {
                         let JsonRpcMessage::Request { id, method, params } = parsed else {
                             continue;
                         };
+                        if id < dw_walletconnect::protocol::MIN_RPC_ID {
+                            let reply = serde_json::json!({
+                                "id": id,
+                                "jsonrpc": "2.0",
+                                "error": { "code": -32600, "message": "Invalid request id" },
+                            })
+                            .to_string();
+                            let _ = tx.send(reply);
+                            continue;
+                        }
                         match method.as_str() {
                             "irn_subscribe" => {
                                 let topic = params["topic"].as_str().unwrap_or("").to_owned();

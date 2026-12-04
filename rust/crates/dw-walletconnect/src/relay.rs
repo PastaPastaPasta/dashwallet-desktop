@@ -242,7 +242,7 @@ impl RelayClient {
             Self {
                 out_tx,
                 pending,
-                next_id: Arc::new(AtomicU64::new(1)),
+                next_id: Arc::new(AtomicU64::new(crate::protocol::rpc_id_seed())),
                 reader_abort: Arc::new(Mutex::new(Some(reader_handle.abort_handle()))),
                 writer_abort: Arc::new(Mutex::new(Some(writer_handle.abort_handle()))),
             },
@@ -678,7 +678,7 @@ mod tests {
         let relay = RelayClient {
             out_tx,
             pending: Arc::new(Mutex::new(HashMap::new())),
-            next_id: Arc::new(AtomicU64::new(1)),
+            next_id: Arc::new(AtomicU64::new(crate::protocol::rpc_id_seed())),
             reader_abort: Arc::new(Mutex::new(None)),
             writer_abort: Arc::new(Mutex::new(None)),
         };

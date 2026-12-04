@@ -254,7 +254,7 @@ impl WalletConnectClient {
                 events_tx,
                 critical_events_tx,
                 reply_permits: Arc::new(Semaphore::new(MAX_INFLIGHT_REPLY_TASKS)),
-                next_rpc_id: Arc::new(AtomicU64::new(100)),
+                next_rpc_id: Arc::new(AtomicU64::new(crate::protocol::rpc_id_seed())),
                 connect_lock: Arc::new(Mutex::new(())),
                 next_relay_generation: Arc::new(AtomicU64::new(1)),
             },

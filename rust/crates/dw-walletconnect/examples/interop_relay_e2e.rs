@@ -203,6 +203,17 @@ async fn start_mock_relay() -> (String, tokio::task::AbortHandle) {
                     let make_reply = |result: Value| -> String {
                         json!({ "id": id, "jsonrpc": "2.0", "result": result }).to_string()
                     };
+                    if id.as_u64().is_some_and(|n| n < 1_000_000_000) {
+                        let _ = tx.send(
+                            json!({
+                                "id": id,
+                                "jsonrpc": "2.0",
+                                "error": { "code": -32600, "message": "Invalid request id" },
+                            })
+                            .to_string(),
+                        );
+                        continue;
+                    }
                     match method {
                         "wc_proposeSession" => {
                             let pairing_topic =
