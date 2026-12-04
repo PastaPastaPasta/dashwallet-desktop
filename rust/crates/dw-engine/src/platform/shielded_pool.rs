@@ -2066,12 +2066,15 @@ pub(super) async fn open_shields(lib: &impl ShieldedLib) -> Result<Vec<OpenShiel
         .filter(|l| !settled.contains(&l.outpoint.txid))
         .filter(|l| !partly_used.contains(&l.outpoint))
         .filter_map(|lock| {
+            let restored = !ours.contains(&lock.outpoint.txid);
             let consumption_unknown = match lock.status {
                 LockStatus::Consumed => return None,
-                // Another wallet's or an earlier install's: history.
-                LockStatus::RecoveredFromChain if !ours.contains(&lock.outpoint.txid) => {
-                    return None;
-                }
+                // Another wallet's or an earlier install's: the recovery's
+                // (`unfinished_shields`). A restore reads one back
+                // `RecoveredFromChain`, or with no proof when it saw the
+                // block before its ChainLock (#1717).
+                LockStatus::RecoveredFromChain if restored => return None,
+                _ if restored && !lock.status.has_proof() => return None,
                 LockStatus::RecoveredFromChain => true,
                 _ => unknown.contains(&lock.outpoint.txid),
             };

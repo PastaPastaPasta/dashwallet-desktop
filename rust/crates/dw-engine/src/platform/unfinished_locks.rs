@@ -11,7 +11,9 @@
 //! - **Detection.** platform-wallet's restore scan re-derives every funding
 //!   account's pool and rebuilds a tracked lock for each credit output that
 //!   pays one (`wallet/asset_lock/sync/reconstruction.rs`), chain-locked
-//!   ones as `RecoveredFromChain` with their ChainLock proof. A lock is
+//!   ones as `RecoveredFromChain` with their ChainLock proof, and ones in a
+//!   block it saw before the block's ChainLock as `Broadcast` with none,
+//!   which may stay so for the session (#1717). A lock is
 //!   *this device's* when one of the kind's funding steps signed it (the
 //!   dispatch journal's `signed_lock` rows), else *restored*: an earlier
 //!   install's, or another device's of the same seed. The journal outlives
@@ -344,6 +346,11 @@ impl KindLock {
         }
     }
 
+    /// The row holds its proof and its status says so.
+    pub(crate) fn proved(&self) -> bool {
+        self.proof && self.info.status.has_proof()
+    }
+
     /// Its transaction has no other credit output, so a record by txid is
     /// this lock's.
     pub(crate) fn alone(&self) -> bool {
@@ -658,6 +665,12 @@ pub(crate) trait LockKind: Send + Sync {
     fn checked_unspent(&self) -> HashSet<OutPoint> {
         HashSet::new()
     }
+    /// Waits, bounded ([`PROOF_WAIT`]), for the proof of the restored lock
+    /// at `outpoint`, which a restore read back with none; whether it came.
+    /// No wait by default.
+    fn wait_proof(&self, _outpoint: OutPoint) -> impl Future<Output = bool> + Send {
+        std::future::ready(false)
+    }
     /// The script of the credit output at `outpoint` (the lock's payload
     /// `credit_outputs[vout]`), as the library tracks the lock's
     /// transaction; `None` when it is not tracked.
@@ -824,9 +837,10 @@ pub(crate) fn classify(kind: LockKindId, lock: &KindLock, ev: &Evidence) -> Opti
     }
     let origin = origin(lock, ev.own);
     let remaining = ev.remaining.get(&info.outpoint).copied();
+    let proved = lock.proved();
     let state = if info.outpoint.vout != 0 {
         UnfinishedState::Unsupported
-    } else if !lock.proof || !info.status.has_proof() {
+    } else if !proved && origin == LockOrigin::ThisDevice {
         UnfinishedState::Confirming
     } else if matches!(ev.readiness, Readiness::NotActive(_)) {
         UnfinishedState::NotActive
@@ -848,11 +862,14 @@ pub(crate) fn classify(kind: LockKindId, lock: &KindLock, ev: &Evidence) -> Opti
         UnfinishedState::Checking
     } else if ev.minimum.is_some_and(|min| min.refuses(lock)) {
         UnfinishedState::TooSmall
-    } else if info.status == LockStatus::RecoveredFromChain && !ev.unspent.contains(&info.outpoint)
+    } else if (info.status == LockStatus::RecoveredFromChain || !proved)
+        && !ev.unspent.contains(&info.outpoint)
     {
-        // A restore's lock read back from the chain: Platform may already
-        // have taken it, and nothing the wallet read since says whether it
-        // did. One a proved read showed unused is Ready.
+        // A restore's lock read back from the chain, with its proof or
+        // without one (seen before its ChainLock, #1717): Platform may
+        // already have taken it, and nothing the wallet read since says
+        // whether it did. One a proved read showed unused is Ready; one
+        // with no proof yet waits for it when finished ([`proofless`]).
         UnfinishedState::Checking
     } else {
         UnfinishedState::Ready
@@ -992,6 +1009,34 @@ where
         .unwrap_or(LockFinish::Applied))
 }
 
+/// How long a finish of a restored lock with no proof waits for it.
+pub(crate) const PROOF_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// A finish of a restored lock with no proof (only those list other than
+/// Confirming, [`classify`]): Platform's proved state first, with no lease
+/// and no signature, so a lock Platform already used is told so at once
+/// and never waited for or applied again (#1717); then, unused, its proof,
+/// bounded. `None` once the proof came: the apply runs.
+async fn proofless(kind: &impl LockKind, outpoint: OutPoint) -> Option<LockFinish> {
+    let read = kind.check(outpoint).await;
+    tracing::info!(%outpoint, kind = ?kind.id(), ?read, "a restored lock with no proof was checked");
+    match read {
+        SpentRead::Consumed if kind.reported_locks().await.contains(&outpoint) => {
+            Some(LockFinish::ReportedUsed)
+        }
+        SpentRead::Remaining { .. }
+            if (kind.remaining_locks().await).is_ok_and(|r| r.contains_key(&outpoint)) =>
+        {
+            Some(LockFinish::NotApplied {
+                error: PARTLY_USED.into(),
+            })
+        }
+        SpentRead::Unspent if kind.wait_proof(outpoint).await => None,
+        SpentRead::Unspent => Some(LockFinish::ProofWaiting),
+        _ => Some(LockFinish::Checking),
+    }
+}
+
 /// [`finish`]; `None` when the lock was already finished when read under
 /// the kind's lock (nothing ran).
 async fn run<K, F, Fut, A>(
@@ -1057,6 +1102,11 @@ where
         return Ok(Some(LockFinish::NotApplied {
             error: min.code.into(),
         }));
+    }
+    if !lock.proved()
+        && let Some(result) = proofless(kind, outpoint).await
+    {
+        return Ok(Some(result));
     }
     if let Readiness::NotActive(code) | Readiness::Held(code) = readiness {
         return Ok(Some(LockFinish::NotApplied { error: code }));
@@ -1125,10 +1175,11 @@ where
 /// had any, its [`TransfersReport`]. A Ready lock is tried, and so is a
 /// restored one that reads Checking (Platform may already have taken it; an
 /// apply of a taken lock is refused, so trying is how it is told). This
-/// device's own Checking lock, one with no proof, of a kind not active, at
-/// `vout` ≠ 0 or below the apply's minimum is pending, not tried (a Checking
-/// lock's own "Check again" tries it); one Platform reported already used is
-/// counted in `already_used`, not tried. A lock another finish settled
+/// device's own Checking lock, one of its own with no proof, of a kind not
+/// active, at `vout` ≠ 0 or below the apply's minimum is pending, not tried
+/// (a Checking lock's own "Check again" tries it); a restored one with no
+/// proof is read first and waits for its proof only when unused; one
+/// Platform reported already used is counted in `already_used`, not tried. A lock another finish settled
 /// meanwhile counts in no field.
 pub(crate) async fn finish_kind(
     kind: &impl LockKind,

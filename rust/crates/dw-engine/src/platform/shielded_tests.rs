@@ -404,6 +404,10 @@ pub(crate) struct FakeShielded {
     /// The next proof wait holds here, as the library's does until its
     /// proof or its bound.
     proof_hold: Mutex<Option<Arc<crate::coins::TestPause>>>,
+    /// A proof wait ends with the lock's proof.
+    pub(super) proof_comes: AtomicBool,
+    /// How many proof waits ran.
+    pub(super) proof_waits: AtomicU32,
     /// The coordinator has no dispatch hook.
     unhooked: AtomicBool,
     /// The library's key set spends are off.
@@ -647,6 +651,8 @@ impl Default for FakeShielded {
             queued: Mutex::default(),
             applied: Mutex::default(),
             proof_hold: Mutex::default(),
+            proof_comes: AtomicBool::new(false),
+            proof_waits: AtomicU32::new(0),
             unhooked: AtomicBool::new(false),
             no_keyset: AtomicBool::new(false),
             on_sync: Mutex::default(),
@@ -1452,7 +1458,11 @@ impl ShieldedLib for FakeShielded {
     }
 
     async fn wait_proof(&self, _: OutPoint, _: Duration) -> Result<(), FundError> {
+        self.proof_waits.fetch_add(1, Ordering::SeqCst);
         crate::coins::pause_at(&self.proof_hold).await;
+        if self.proof_comes.load(Ordering::SeqCst) {
+            return Ok(());
+        }
         Err(FundError::Refused(PlatformError::Unavailable))
     }
 
@@ -1900,6 +1910,9 @@ fn the_status_reads_the_ledger_pending_rows_and_open_shields() {
             lock(5, LockStatus::ChainLocked),
         ],
         settled: Mutex::new(HashSet::from([lock(5, LockStatus::ChainLocked)
+            .outpoint
+            .txid])),
+        own: Some(HashSet::from([lock(3, LockStatus::Broadcast)
             .outpoint
             .txid])),
         ..FakeShielded::default()
@@ -2568,6 +2581,9 @@ fn a_shield_quote_refuses_while_a_lock_pends_or_core_falls_short() {
             lock(2, LockStatus::Consumed),
             lock(1, LockStatus::Broadcast),
         ],
+        own: Some(HashSet::from([lock(1, LockStatus::Broadcast)
+            .outpoint
+            .txid])),
         ..FakeShielded::default()
     };
     assert_eq!(code(quote(pending, 1_000_000)), "shielded.shield_pending");
@@ -2603,6 +2619,9 @@ fn resume_refuses_an_unknown_lock_and_waits_for_a_proof() {
     let grant = fx.grant(0);
     let lib = Arc::new(FakeShielded {
         locks: vec![lock(1, LockStatus::Broadcast)],
+        own: Some(HashSet::from([lock(1, LockStatus::Broadcast)
+            .outpoint
+            .txid])),
         ..FakeShielded::default()
     });
     let txid = lock(1, LockStatus::Broadcast).outpoint.txid.to_string();
@@ -2711,6 +2730,9 @@ fn a_close_ends_a_shield_resumes_proof_wait_as_waiting_for_proof() {
     let grant = shield_grant(&fx, 1);
     let lib = Arc::new(FakeShielded {
         locks: vec![lock(1, LockStatus::Broadcast)],
+        own: Some(HashSet::from([lock(1, LockStatus::Broadcast)
+            .outpoint
+            .txid])),
         ..FakeShielded::default()
     });
     let hold = Arc::new(crate::coins::TestPause::default());
