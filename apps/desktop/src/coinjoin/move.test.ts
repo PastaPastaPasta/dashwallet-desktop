@@ -210,8 +210,6 @@ describe("Move mixed coins to the wallet", () => {
 });
 
 describe("Move mixed coins to Shielded", () => {
-  const credits = (c: string) => `${c} credits`;
-
   it("quotes every coin of the CoinJoin balance in one lock, then moves it under a spend grant of their sum", async () => {
     await open("coinjoin-move", "shielded");
     expect(flow.step).toBe("confirm");
@@ -226,7 +224,7 @@ describe("Move mixed coins to Shielded", () => {
     await move();
     expect(flow.step).toBe("done");
     expect(flow.shielded!.state.kind).toBe("applied");
-    expect(shieldResultText(flow.shielded!, credits).title).toBe(SHIELDED_COPY.done.add.title);
+    expect(shieldResultText(flow.shielded!)).toEqual(SHIELDED_COPY.done.add);
     // The CoinJoin account is empty: a new quote has nothing to move.
     await expect(cmd.shieldMixedQuote(W)).rejects.toMatchObject({ code: "shielded.nothing_to_move" });
   });

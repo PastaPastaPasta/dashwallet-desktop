@@ -189,7 +189,7 @@ test.describe("Live transfer steps", () => {
     await expect(list.locator('[data-stage="shieldedProof"]')).toHaveAttribute("data-state", "upcoming");
   });
 
-  test("the successful command reply cannot reveal a final amount before the settlement event", async ({ page }) => {
+  test("the successful command reply waits for settlement before showing the result", async ({ page }) => {
     await open(page, "funded");
     await page.evaluate(() => {
       (window as unknown as { __settleMove: () => void }).__settleMove = window.__dwFixture!.holdMoveSettlement();
@@ -203,7 +203,7 @@ test.describe("Live transfer steps", () => {
     await expect(page.getByTestId("shielded-outcome-text")).toHaveCount(0);
     await page.evaluate(() => (window as unknown as { __settleMove: () => void }).__settleMove());
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
-    await expect(page.getByTestId("shielded-outcome-text")).toContainText("Your Shielded balance is now");
+    await expect(page.getByTestId("shielded-outcome-text")).toHaveText("Your Shielded balance on Home updates after sync.");
   });
 
   test("refreshShielded confirms immediately in background and can be closed cleanly", async ({ page }) => {
