@@ -275,6 +275,51 @@ for (const theme of THEMES) {
 }
 
 for (const theme of THEMES) {
+  test(`Buy below the swap minimum shows it in BTC and keeps Continue off (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-buy").click();
+    await page.getByLabel("Search by symbol, name, or network").fill("btc");
+    await expect(page.getByTestId("dex-asset-BTC.BTC")).toBeVisible();
+
+    await page.getByTestId("dex-buy-amount").fill("0.00001");
+    await expect(page.getByTestId("dex-buy-quote-slot").getByRole("alert")).toHaveText("The minimum for this swap is 0.000083 BTC.");
+    await expect(page.getByTestId("dex-buy-next-refund")).toBeDisabled();
+    await shot(page, `dex-buy-below-min-${theme}`);
+
+    await page.getByTestId("dex-buy-amount").fill("0.0001");
+    await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
+    await expect(page.getByTestId("dex-buy-next-refund")).toBeEnabled();
+
+    await page.getByTestId("dex-buy-next-refund").click();
+    await page.getByTestId("dex-buy-refund").fill("0x1234");
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByTestId("dex-buy-amount").fill("0.0002");
+    await expect(page.getByTestId("dex-buy-dry-quote")).toContainText("≈ 0.581108 DASH");
+    await expect(page.getByTestId("dex-buy-next-refund")).toBeEnabled();
+  });
+}
+
+for (const theme of THEMES) {
+  test(`Sell keeps Continue off while the quote for the amount fails (${theme})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1360 });
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.evaluate(() => window.__dwFixture!.fail("dex_quote", "none"));
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await expect(page.getByTestId("dex-sell-quote-slot").getByRole("alert")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+    await shot(page, `dex-sell-quote-failed-${theme}`);
+
+    await page.evaluate(() => window.__dwFixture!.fail("dex_quote", null));
+    await page.getByTestId("dex-sell-quote-slot").getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
+  });
+}
+
+for (const theme of THEMES) {
   test(`A failed status refresh clears once a later status check succeeds (${theme})`, async ({ page }) => {
     await page.clock.install();
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));

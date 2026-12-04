@@ -138,6 +138,16 @@ input[type="radio"]:disabled {
   border: 0;
 }
 
+/* Inter's contextual alternates draw "2x9" as "2×9": text the user checks character by character keeps its own glyphs. */
+.verbatim,
+.mono,
+.identifier,
+.address-full,
+.address-cell,
+.withdraw-to {
+  font-variant-ligatures: no-contextual;
+}
+
 .mono {
   font-family: var(--dw-font-mono);
   font-size: var(--dw-type-footnote-size);
@@ -4601,6 +4611,24 @@ input[type="radio"]:disabled {
   /* Keep room for the contact name before wrapping the request actions to the next line. */
   flex: 1 1 260px;
   min-width: 0;
+  container: request-row / inline-size;
+}
+
+/* #1703: a narrow request row puts its chips and note under the name, so the name and the
+   username keep the row's width. */
+@container request-row (inline-size < 420px) {
+  .contact-row > .contact-avatar {
+    grid-row: 1 / span 2;
+  }
+
+  .contact-row > .contact-row-text,
+  .contact-row > .contact-row-trailing {
+    grid-column: 2 / -1;
+  }
+
+  .contact-row > .contact-row-trailing {
+    justify-content: flex-start;
+  }
 }
 
 .contact-row-actions {
@@ -5505,6 +5533,15 @@ button.bell-row-open:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-l);
+}
+
+/* Move mixed coins and Return to Core: the text, figures and actions of each step are spaced apart,
+   so the actions and their focus ring stay clear of the text above them. */
+.coinjoin-move-body,
+.coinjoin-move-outcome {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
 }
 
 .transfer-running {
