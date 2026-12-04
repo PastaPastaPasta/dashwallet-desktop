@@ -4158,7 +4158,8 @@ export function dexPrepareSellDraft(walletId: string, depositAddress: string, am
 /**
  * Broadcasts a Sell deposit draft, at most one transaction per reviewed
  * quote: the engine records the quote's payment before the hand-off and
- * refuses a second transaction for it.
+ * refuses a second transaction for it, and hands it off only before the
+ * quote expires.
  */
 export function dexSellBroadcast(draft: number, prepared: number): Promise<BroadcastOutcome> {
   return invoke<BroadcastOutcome>("dex_sell_broadcast", { draft, prepared });
