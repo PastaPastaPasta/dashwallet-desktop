@@ -127,3 +127,5 @@ dw-engine = { workspace = true, features = ["test-support"] }
 dw-testutil = { workspace = true }
 # A real between-state store for openNetwork's upgrade notice.
 dw-store-upgrade = { workspace = true, features = ["test-support"] }
+# A local WalletConnect relay for the host's teardown tests.
+tokio-tungstenite = { workspace = true }

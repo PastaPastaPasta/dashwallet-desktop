@@ -59,6 +59,7 @@ const REVEAL_MIN_INTERVAL: Duration = Duration::from_secs(3);
 const RECONNECT_BASE_DELAY: Duration = Duration::from_secs(1);
 const RECONNECT_MAX_DELAY: Duration = Duration::from_secs(30);
 const RECONNECT_MAX_ATTEMPTS: u32 = 8;
+const DENIAL_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -339,17 +340,24 @@ impl WalletConnectHost {
         let Ok(client) = self.ensure_client(state, &session).await else {
             return;
         };
-        if client.has_topics().await && client.connect().await.is_err() {
-            let slot = self
-                .live
-                .lock()
-                .await
-                .as_ref()
-                .map(|l| Arc::clone(&l.reconnect));
-            if let Some(slot) = slot {
-                spawn_reconnect(&slot, &client);
-            }
+        if client.has_topics().await
+            && client.connect().await.is_err()
+            && let Some(slot) = self.reconnect_slot(&client).await
+        {
+            spawn_reconnect(&slot, &client);
         }
+    }
+
+    async fn reconnect_slot(
+        &self,
+        client: &WalletConnectClient,
+    ) -> Option<Arc<StdMutex<Option<tokio::task::AbortHandle>>>> {
+        self.live
+            .lock()
+            .await
+            .as_ref()
+            .filter(|l| l.client.same_client(client))
+            .map(|l| Arc::clone(&l.reconnect))
     }
 
     pub(crate) async fn on_vault_locked(&self) {
@@ -410,15 +418,22 @@ impl WalletConnectHost {
     }
 
     async fn stop_and_clear(&self) {
-        let prev = self.live.lock().await.take();
+        let mut guard = self.live.lock().await;
+        self.retire(guard.take()).await;
+    }
+
+    /// Tears down `prev` while the caller holds `live`, so no replacement
+    /// client can be installed until its requests are declined and cleared.
+    async fn retire(&self, prev: Option<LiveWalletConnect>) {
         if let Some(live) = &prev {
+            live.abort_tasks();
+            live.client
+                .decline_pending_requests(WC_ERR_USER_REJECTED, "User rejected", DENIAL_GRACE)
+                .await;
             live.client.clear_memory().await;
         }
         self.request_limiter.clear_all();
         self.shell.inbox.decline_walletconnect(None);
-        if let Some(live) = prev {
-            live.abort_tasks();
-        }
     }
 
     /// Runs `reserve` while a WalletConnect App Connect request can still be
@@ -464,7 +479,7 @@ impl WalletConnectHost {
             && live.serves(session)
         {
             live.persistence_blocked.store(false, Ordering::Release);
-            if sealing_wallet(session).is_some() {
+            if sealing_wallet(session, None).is_some() {
                 save_snapshot_locked(&self.save_failed, &live.client, session).await?;
             }
             live.changed.mark_changed();
@@ -500,11 +515,7 @@ impl WalletConnectHost {
             if live.serves(session) && live.client.is_enabled().await {
                 return Ok(live.client.clone());
             }
-            live.abort_tasks();
-            self.request_limiter.clear_all();
-            self.shell.inbox.decline_walletconnect(None);
-            live.client.clear_memory().await;
-            *guard = None;
+            self.retire(guard.take()).await;
         }
 
         let (persisted, persistence_blocked) = match load_sealed_state(session) {
@@ -662,6 +673,20 @@ impl WalletConnectHost {
 
     fn save_failed(&self) -> bool {
         self.save_failed.load(Ordering::Acquire)
+    }
+
+    /// Moves the saved state off `wallet` before it is removed, and holds the
+    /// save lock until the returned guard drops so no save seals to it again.
+    pub(crate) async fn reseal_without(
+        &self,
+        session: &NetworkSession,
+        wallet: WalletId,
+    ) -> tokio::sync::MutexGuard<'_, ()> {
+        let saving = self.save_lock.lock().await;
+        if let Err(e) = reseal_state_without(session, &wallet) {
+            tracing::warn!(error = %e.message, "could not move WalletConnect state off a removed wallet");
+        }
+        saving
     }
 }
 
@@ -983,24 +1008,55 @@ fn state_dir(session: &NetworkSession, create: bool) -> std::io::Result<PathBuf>
     Ok(dir)
 }
 
-fn sealing_wallet(session: &NetworkSession) -> Option<WalletId> {
+fn sealing_wallet(session: &NetworkSession, skip: Option<&WalletId>) -> Option<WalletId> {
     let infos = session.wallet_infos().ok()?;
     infos
         .into_iter()
         .map(|w| w.wallet_id)
+        .filter(|id| Some(id) != skip)
         .find(|id| session.vault().has_wallet_secret(&id.0))
 }
 
 fn save_sealed_state(session: &NetworkSession, state: &PersistedState) -> Result<(), AppError> {
-    let Some(wallet_id) = sealing_wallet(session) else {
+    let Some(wallet_id) = sealing_wallet(session, None) else {
         return Ok(());
     };
     let plain: Zeroizing<Vec<u8>> = state
         .to_zeroizing_json()
         .map_err(|e| AppError::invalid_argument(e.to_string()))?;
+    write_sealed(session, wallet_id, &plain)
+}
+
+/// Seals the saved state, when `wallet` holds it, to another wallet instead.
+fn reseal_state_without(session: &NetworkSession, wallet: &WalletId) -> Result<(), AppError> {
+    let raw = match read_state_file(session) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(AppError::invalid_argument(format!("walletconnect state: {e}"))),
+    };
+    let Ok(envelope) = serde_json::from_slice::<SealedEnvelope>(&raw) else {
+        return Ok(());
+    };
+    if envelope.wallet_id != hex::encode(wallet.0) {
+        return Ok(());
+    }
+    let Some(next) = sealing_wallet(session, Some(wallet)) else {
+        return Ok(());
+    };
+    let sealed = BASE64
+        .decode(&envelope.sealed)
+        .map_err(|_| AppError::invalid_argument("could not open WalletConnect state"))?;
+    let plain = session
+        .vault()
+        .open_wallet_data(&wallet.0, SEAL_PURPOSE, &sealed)
+        .map_err(|_| AppError::invalid_argument("could not open WalletConnect state"))?;
+    write_sealed(session, next, &plain)
+}
+
+fn write_sealed(session: &NetworkSession, wallet_id: WalletId, plain: &[u8]) -> Result<(), AppError> {
     let sealed = session
         .vault()
-        .seal_wallet_data(&wallet_id.0, SEAL_PURPOSE, &plain)
+        .seal_wallet_data(&wallet_id.0, SEAL_PURPOSE, plain)
         .map_err(|_| AppError::invalid_argument("could not seal WalletConnect state"))?;
     let envelope = SealedEnvelope {
         version: 1,
@@ -2471,5 +2527,245 @@ mod tests {
             );
             assert!(shell.inbox.take(None, "testnet").await.unwrap().is_empty());
         });
+    }
+
+    fn test_live(client: WalletConnectClient, session: Weak<NetworkSession>) -> LiveWalletConnect {
+        LiveWalletConnect {
+            client,
+            pump_abort: tokio::spawn(std::future::pending::<()>()).abort_handle(),
+            changed: Arc::new(ChangedCoalescer::new(
+                Arc::new(|_| {}),
+                CHANGED_COALESCE_WINDOW,
+            )),
+            persistence_blocked: Arc::new(AtomicBool::new(false)),
+            session,
+            reconnect: Arc::default(),
+        }
+    }
+
+    fn test_config(relay_url: String) -> ClientConfig {
+        ClientConfig {
+            enabled: true,
+            project_id: Some("unit-test".into()),
+            relay_url,
+            metadata: dw_walletconnect::wallet_metadata(),
+        }
+    }
+
+    fn app_connect_session_state(topic: &str, sym_key: [u8; 32]) -> PersistedState {
+        let mut namespaces = std::collections::BTreeMap::new();
+        namespaces.insert(
+            dw_walletconnect::DASHEVO_NAMESPACE.to_owned(),
+            dw_walletconnect::ApprovedNamespace {
+                chains: vec![dw_walletconnect::DASHEVO_TESTNET_CHAIN.into()],
+                accounts: vec![],
+                methods: vec![METHOD_APP_CONNECT.into()],
+                events: vec![],
+            },
+        );
+        let mut state = PersistedState::empty(Zeroizing::new([0x47; 32]));
+        state.sessions.push(dw_walletconnect::PersistedSession {
+            topic: topic.to_owned(),
+            pairing_topic: hex::encode([8u8; 32]),
+            sym_key: Zeroizing::new(sym_key),
+            peer_public_key: hex::encode([7u8; 32]),
+            peer: dw_walletconnect::Metadata {
+                name: "Dapp".into(),
+                description: String::new(),
+                url: "https://dapp.example".into(),
+                icons: vec![],
+            },
+            namespaces,
+            expiry: dw_walletconnect::unix_seconds() + 3600,
+            wallet_id: None,
+        });
+        state
+    }
+
+    /// A relay that delivers App Connect request 5 on `topic` once it is
+    /// subscribed, and holds every publish until `release` is sent.
+    fn spawn_holding_relay(
+        topic: String,
+        sym_key: [u8; 32],
+    ) -> (
+        String,
+        std::sync::mpsc::Receiver<Value>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        use tokio_tungstenite::tungstenite::{Message, accept};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (published_tx, published_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut ws = accept(stream).unwrap();
+            while let Ok(msg) = ws.read() {
+                let Message::Text(text) = msg else {
+                    continue;
+                };
+                let v: Value = serde_json::from_str(&text).unwrap();
+                let Some(method) = v["method"].as_str() else {
+                    continue;
+                };
+                if method == "irn_publish" {
+                    let _ = published_tx.send(v["params"].clone());
+                    if release_rx.recv().is_err() {
+                        return;
+                    }
+                }
+                let result = if method == "irn_subscribe" {
+                    serde_json::json!("sub-1")
+                } else {
+                    serde_json::json!(true)
+                };
+                let reply = serde_json::json!({ "id": v["id"], "jsonrpc": "2.0", "result": result });
+                if ws.send(Message::Text(reply.to_string().into())).is_err() {
+                    return;
+                }
+                if method == "irn_subscribe" {
+                    let request = dw_walletconnect::JsonRpcRequest::new(
+                        5,
+                        "wc_sessionRequest",
+                        dw_walletconnect::SessionRequestParams {
+                            request: dw_walletconnect::SessionRequestPayload {
+                                method: METHOD_APP_CONNECT.into(),
+                                params: serde_json::json!({ "uri": "dashpay://connect" }),
+                                expiry_timestamp: None,
+                            },
+                            chain_id: dw_walletconnect::DASHEVO_TESTNET_CHAIN.into(),
+                        },
+                    );
+                    let message = dw_walletconnect::encrypt_type0(
+                        &sym_key,
+                        &serde_json::to_vec(&request).unwrap(),
+                    )
+                    .unwrap();
+                    let push = serde_json::json!({
+                        "id": 9000,
+                        "jsonrpc": "2.0",
+                        "method": "irn_subscription",
+                        "params": {
+                            "id": "sub-1",
+                            "data": { "topic": topic, "message": message, "publishedAt": 0, "tag": 1108 }
+                        }
+                    });
+                    if ws.send(Message::Text(push.to_string().into())).is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+        (url, published_rx, release_tx)
+    }
+
+    #[test]
+    fn teardown_declines_pending_requests_before_a_replacement_can_start() {
+        let topic = hex::encode([7u8; 32]);
+        let sym_key = [9u8; 32];
+        let (url, published, release) = spawn_holding_relay(topic.clone(), sym_key);
+        let host = Arc::new(WalletConnectHost::new(
+            Arc::new(Shell::new(None)),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+        ));
+        tauri::async_runtime::block_on(async {
+            let (client, _events) = WalletConnectClient::new(
+                test_config(url),
+                Some(app_connect_session_state(&topic, sym_key)),
+            )
+            .unwrap();
+            client.connect().await.unwrap();
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while !client.request_is_live(&topic, 5, 0).await {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("the relay delivers the request");
+            *host.live.lock().await = Some(test_live(client.clone(), Weak::new()));
+
+            let tearing = Arc::clone(&host);
+            let teardown = tokio::spawn(async move { tearing.stop_and_clear().await });
+            let denial = tokio::task::spawn_blocking(move || {
+                published.recv_timeout(Duration::from_secs(10))
+            })
+            .await
+            .unwrap()
+            .expect("the pending request is declined over the relay");
+            assert!(host.live.try_lock().is_err());
+            let plain =
+                dw_walletconnect::decrypt_type0(&sym_key, denial["message"].as_str().unwrap())
+                    .unwrap();
+            assert!(matches!(
+                dw_walletconnect::JsonRpcMessage::parse(&plain).unwrap(),
+                dw_walletconnect::JsonRpcMessage::Error { id: 5, error } if error.code == WC_ERR_USER_REJECTED
+            ));
+
+            release.send(()).unwrap();
+            teardown.await.unwrap();
+            assert!(host.live.lock().await.is_none());
+            assert!(!client.request_is_live(&topic, 5, 0).await);
+        });
+    }
+
+    #[test]
+    fn a_replaced_clients_retry_never_takes_the_replacements_slot() {
+        let host = WalletConnectHost::new(
+            Arc::new(Shell::new(None)),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+        );
+        tauri::async_runtime::block_on(async {
+            let cfg = test_config("ws://127.0.0.1:1".into());
+            let (replaced, _replaced_events) = WalletConnectClient::new(cfg.clone(), None).unwrap();
+            let (current, _current_events) = WalletConnectClient::new(cfg, None).unwrap();
+            *host.live.lock().await = Some(test_live(current.clone(), Weak::new()));
+            assert!(host.reconnect_slot(&replaced).await.is_none());
+            assert!(host.reconnect_slot(&current).await.is_some());
+            host.stop_and_clear().await;
+        });
+    }
+
+    #[test]
+    fn removing_the_sealing_wallet_keeps_the_saved_sessions_readable() {
+        use tauri::Manager as _;
+
+        let demo = crate::ipc_tests::Demo::new();
+        demo.open();
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
+        demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
+        let state = demo.handle().state::<AppState>();
+        let session = state.session_now().expect("session open");
+        let topic = hex::encode([7u8; 32]);
+        save_sealed_state(&session, &app_connect_session_state(&topic, [9u8; 32])).unwrap();
+        let sealed_to = |session: &NetworkSession| {
+            serde_json::from_slice::<SealedEnvelope>(&read_state_file(session).unwrap())
+                .unwrap()
+                .wallet_id
+        };
+        let sealer = sealed_to(&session);
+
+        let wipe = demo.ok(
+            "authorize",
+            serde_json::json!({
+                "purpose": { "kind": "wipe" },
+                "walletId": sealer,
+                "credential": { "kind": "unencrypted" },
+            }),
+        );
+        demo.ok(
+            "remove_wallet",
+            serde_json::json!({ "walletId": sealer, "grantId": wipe["id"] }),
+        );
+
+        assert_ne!(sealed_to(&session), sealer);
+        let LoadedState::Loaded(after) = load_sealed_state(&session) else {
+            panic!("saved sessions open after the sealing wallet is removed");
+        };
+        assert_eq!(after.sessions.len(), 1);
+        assert_eq!(after.sessions[0].topic, topic);
     }
 }
