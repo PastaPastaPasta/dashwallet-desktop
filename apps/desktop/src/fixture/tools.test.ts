@@ -61,6 +61,7 @@ describe("fixture DashPay card (DP6-03)", () => {
       ["dashpay-info-stopped", "stopped"],
       ["dashpay-info-bringup-running", "starting"],
       ["dashpay-info-identity-incomplete", "running"],
+      ["dashpay-info-registered-here", "running"],
     ];
     for (const [scenario, state] of expected) expect(await cardState(scenario), scenario).toBe(state);
   });

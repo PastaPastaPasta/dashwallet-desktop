@@ -529,6 +529,8 @@ export function coinjoinScenarios(base: Base) {
     "coinjoin-locked": (t: ThemeName | null) => withMixedCoins(mixing(base(t), { state: "idle", stopReason: "vaultLocked", progress: PROGRESS_42 }), 3, true),
     /** S11: the network session closed under the mixer. */
     "coinjoin-error": (t: ThemeName | null) => mixing(base(t), { state: "idle", stopReason: "sessionClosed", progress: PROGRESS_42 }),
+    /** S14 with progress: the app quit mid-mix and opened again. */
+    "coinjoin-restarted": (t: ThemeName | null) => withMixedCoins(mixing(base(t), { state: "idle", stopReason: null, progress: PROGRESS_42 }), 3),
     /** S8: CoinJoin features turned off in Settings. */
     "coinjoin-disabled": (t: ThemeName | null) => {
       const w = base(t);

@@ -182,6 +182,28 @@ mod tests {
         assert!(ctx.is_ready());
     }
 
+    /// #1715: verifying a Shielded withdrawal's execution proof needs the
+    /// withdrawals contract from the context provider, with no network call.
+    #[test]
+    fn serves_the_withdrawals_contract_for_shielded_withdrawal_proofs() {
+        use dash_context_provider::ContextProvider;
+        use dpp::system_data_contracts::SystemDataContract;
+        use dpp::version::PlatformVersion;
+
+        let ctx = LazyTrustedContext::new(Network::Regtest, None, None);
+        let provider = ctx.get_or_try_init(true).expect("regtest builds offline");
+        for contract in [
+            SystemDataContract::Withdrawals,
+            SystemDataContract::DPNS,
+            SystemDataContract::Dashpay,
+        ] {
+            let found = provider
+                .get_data_contract(&contract.id(), PlatformVersion::latest())
+                .expect("a local system contract lookup");
+            assert!(found.is_some(), "{contract:?} is not served");
+        }
+    }
+
     #[test]
     fn mainnet_rejects_plaintext_override() {
         let ctx = Arc::new(LazyTrustedContext::new(

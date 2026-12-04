@@ -16,14 +16,14 @@ import { LoadingState } from "../../components/history";
 import { QrCode, QrPlaceholder } from "../../components/qr";
 import { showToast } from "../../components/toast";
 import { validateDexAddress } from "../../dex/address";
-import { dashStringToDuffs, normalizeDecimalInput } from "../../dex/amount";
+import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput } from "../../dex/amount";
 import { AssetIcon } from "../../dex/AssetIcon";
 import { quoteLive } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
 import { modeAfterSend, pinReviewed, SellDeposit, sellKey, type ReviewedSell, type SellSent } from "../../dex/sell";
 import { buildDepositUri } from "../../dex/uri";
 import { useDisplay } from "../../format/display";
-import { useT } from "../../i18n";
+import { useT, type Translate } from "../../i18n";
 import { Page } from "../Routes";
 import { ConfirmSheet } from "../pay/ConfirmSheet";
 import { draftSpec, FormField, useEstimate, usePaySheets } from "../pay/form";
@@ -45,6 +45,21 @@ const POLL_INTERVAL_MS = 30_000;
 
 function errText(e: unknown, fallback: string): string {
   return isAppError(e) ? e.message : fallback;
+}
+
+function amountProblemText(t: Translate, text: string, symbol: string, decimals: number): string | null {
+  switch (dexAmountProblem(text, decimals)) {
+    case null:
+      return null;
+    case "notNumber":
+      return t("dex.amount.notNumber");
+    case "comma":
+      return t("dex.amount.comma");
+    case "tooManyDecimals":
+      return t("dex.amount.tooManyDecimals", { symbol, count: decimals });
+    case "notPositive":
+      return t("dex.amount.notPositive");
+  }
 }
 
 function duffsToDashString(duffs: number): string {
@@ -299,12 +314,14 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   }, [mode, orders, buyActiveOrderId, needsProviderPoll]);
 
   const inFlightOrders = useRef(new Set<string>());
+  const [refreshOks, setRefreshOks] = useState<Record<string, number>>({});
   const refreshSingleOrder = useCallback(
     async (orderId: string) => {
       if (inFlightOrders.current.has(orderId)) return;
       inFlightOrders.current.add(orderId);
       try {
         await b.dexRefreshOrder(walletId, orderId);
+        setRefreshOks((prev) => ({ ...prev, [orderId]: (prev[orderId] ?? 0) + 1 }));
         await client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
       } finally {
         inFlightOrders.current.delete(orderId);
@@ -368,6 +385,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
         loading={ordersQuery.isPending}
         asset={asset}
         onRefreshOrder={refreshSingleOrder}
+        refreshOk={refreshOks[mode.orderId] ?? 0}
         onBack={() => setMode({ kind: "portal" })}
       />
     );
@@ -432,6 +450,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
           setMode({ kind: "buy", step: "deposit" });
         }}
         onRefreshOrder={refreshSingleOrder}
+        refreshOk={buyActiveOrderId ? refreshOks[buyActiveOrderId] ?? 0 : 0}
         onBackToPortal={() => {
           setBuyActiveOrderId(null);
           setMode({ kind: "portal" });
@@ -703,13 +722,12 @@ function SellFlow({
   const debouncedAmount = useDebounced(amountText.trim(), 350);
   const addrError = asset ? validateDexAddress(asset.chain, destAddress) : null;
 
+  const amountFormatProblem = amountText.trim() ? amountProblemText(t, amountText, "DASH", 8) : null;
+  const amountInvalid = amountText.trim() !== "" && (amountFormatProblem !== null || duffs === null);
   const amountProblem = !amountText.trim()
     ? null
-    : duffs === null
-      ? t("dex.sell.invalidAmount")
-      : spendable !== null && duffs > spendable
-        ? t("dex.sell.exceedsBalance")
-        : null;
+    : amountFormatProblem ??
+      (duffs === null || (spendable !== null && duffs > spendable) ? t("dex.sell.exceedsBalance") : null);
 
   const normalizedDebouncedSell = useMemo(() => normalizeDecimalInput(debouncedAmount), [debouncedAmount]);
   const normalizedSellAmount = useMemo(() => normalizeDecimalInput(amountText), [amountText]);
@@ -721,12 +739,12 @@ function SellFlow({
         direction: "sell",
         assetId: asset!.id,
         amount: normalizedDebouncedSell!,
-        address: destAddress.trim() || null,
+        address: addrError === null ? destAddress.trim() : null,
         dry: true,
       }),
-    enabled: step === "amount" && !!asset && !asset.halted && dashStringToDuffs(debouncedAmount) !== null && normalizedDebouncedSell !== null && amountProblem === null,
+    enabled: step === "amount" && !!asset && !asset.halted && dashStringToDuffs(debouncedAmount) !== null && normalizedDebouncedSell !== null && !amountInvalid,
     placeholderData: (prev, prevQuery) =>
-      prevQuery?.queryKey[1] === walletId && prevQuery?.queryKey[3] === asset?.id && normalizedDebouncedSell !== null && amountProblem === null ? prev : undefined,
+      prevQuery?.queryKey[1] === walletId && prevQuery?.queryKey[3] === asset?.id && normalizedDebouncedSell !== null && !amountInvalid ? prev : undefined,
     retry: false,
     staleTime: 15_000,
   });
@@ -892,7 +910,12 @@ function SellFlow({
             >
               <span className="field-hint">{t("dex.sell.youReceive")}</span>
               {dryQuote.isError ? (
-                <p className="form-problem" role="alert">{errText(dryQuote.error, t("dex.sell.quoteError"))}</p>
+                <div className="dex-quote-error">
+                  <p className="form-problem" role="alert">{errText(dryQuote.error, t("dex.sell.quoteError"))}</p>
+                  <DashButton variant="tintedBlue" size="small" disabled={dryQuote.isFetching} onClick={() => void dryQuote.refetch()}>
+                    {t("dex.portal.retry")}
+                  </DashButton>
+                </div>
               ) : dryQuote.data && asset ? (
                 <>
                   <span className="dex-quote-big">≈ {dryQuote.data.expectedToAmount} {asset.symbol}</span>
@@ -926,7 +949,7 @@ function SellFlow({
               <DashButton
                 variant="filledBlue"
                 data-testid="dex-sell-next-dest"
-                disabled={!asset || asset.halted || duffs === null || amountProblem !== null || wallet.watchOnly}
+                disabled={!asset || asset.halted || duffs === null || amountProblem !== null || dryQuote.isError || wallet.watchOnly}
                 onClick={() => goStep("destination")}
               >
                 {t("dex.sell.continueToAddress")}
@@ -1138,6 +1161,7 @@ function BuyFlow({
   activeOrder,
   onOrderCreated,
   onRefreshOrder,
+  refreshOk,
   onBackToPortal,
 }: {
   walletId: string;
@@ -1156,6 +1180,7 @@ function BuyFlow({
   activeOrder: DexOrder | null;
   onOrderCreated: (orderId: string) => void;
   onRefreshOrder: (orderId: string) => Promise<void>;
+  refreshOk: number;
   onBackToPortal: () => void;
 }) {
   const t = useT();
@@ -1166,12 +1191,14 @@ function BuyFlow({
   const debouncedAmount = useDebounced(amountText.trim(), 350);
   const normalizedDebouncedBuy = useMemo(() => normalizeDecimalInput(debouncedAmount), [debouncedAmount]);
   const normalizedBuyAmount = useMemo(() => normalizeDecimalInput(amountText), [amountText]);
-  const validAmount = normalizedBuyAmount !== null;
+  const amountProblem = asset ? amountProblemText(t, amountText, asset.symbol, asset.decimals) : null;
+  const debouncedProblem = asset ? dexAmountProblem(debouncedAmount, asset.decimals) : null;
+  const validAmount = normalizedBuyAmount !== null && amountProblem === null;
   const refundError = asset ? validateDexAddress(asset.chain, refundAddress) : null;
 
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [refreshFailure, setRefreshFailure] = useState<{ text: string; refreshOk: number } | null>(null);
   const [createdQuote, setCreatedQuote] = useState<DexQuote | null>(null);
 
   const dryQuote = useQuery({
@@ -1181,18 +1208,18 @@ function BuyFlow({
         direction: "buy",
         assetId: asset!.id,
         amount: normalizedDebouncedBuy!,
-        address: refundAddress.trim() || null,
+        address: refundError === null ? refundAddress.trim() : null,
         dry: true,
       }),
-    enabled: step === "amount" && !!asset && normalizedDebouncedBuy !== null,
+    enabled: step === "amount" && !!asset && normalizedDebouncedBuy !== null && debouncedProblem === null && amountProblem === null,
     placeholderData: (prev, prevQuery) =>
-      prevQuery?.queryKey[1] === walletId && prevQuery?.queryKey[3] === asset?.id && normalizedDebouncedBuy !== null ? prev : undefined,
+      prevQuery?.queryKey[1] === walletId && prevQuery?.queryKey[3] === asset?.id && normalizedDebouncedBuy !== null && amountProblem === null ? prev : undefined,
     retry: false,
     staleTime: 15_000,
   });
 
   const handleCreateOrder = async () => {
-    if (!asset || refundError || !normalizedBuyAmount) return;
+    if (!asset || refundError || !normalizedBuyAmount || amountProblem) return;
     setCreating(true);
     setCreateError(null);
     try {
@@ -1252,9 +1279,13 @@ function BuyFlow({
                   data-testid="dex-buy-amount"
                   inputMode="decimal"
                   placeholder="0.00"
+                  aria-invalid={!!amountProblem}
                   value={amountText}
                   onChange={(e) => setAmountText(e.target.value)}
                 />
+                <div className="dex-field-feedback">
+                  {amountProblem && <p className="field-error" role="alert">{amountProblem}</p>}
+                </div>
               </div>
             )}
 
@@ -1264,7 +1295,12 @@ function BuyFlow({
             >
               <span className="field-hint">{t("dex.buy.youReceive")}</span>
               {dryQuote.isError ? (
-                <p className="form-problem" role="alert">{errText(dryQuote.error, t("dex.sell.quoteError"))}</p>
+                <div className="dex-quote-error">
+                  <p className="form-problem" role="alert">{errText(dryQuote.error, t("dex.sell.quoteError"))}</p>
+                  <DashButton variant="tintedBlue" size="small" disabled={dryQuote.isFetching} onClick={() => void dryQuote.refetch()}>
+                    {t("dex.portal.retry")}
+                  </DashButton>
+                </div>
               ) : dryQuote.data ? (
                 <>
                   <span className="dex-quote-big">≈ {dryQuote.data.expectedToAmount} DASH</span>
@@ -1299,7 +1335,7 @@ function BuyFlow({
               <DashButton
                 variant="filledBlue"
                 data-testid="dex-buy-next-refund"
-                disabled={!asset || !validAmount}
+                disabled={!asset || !validAmount || dryQuote.isError}
                 onClick={() => setStep("refund")}
               >
                 {t("dex.buy.continueToRefund")}
@@ -1358,14 +1394,14 @@ function BuyFlow({
           fallbackExpiresAt={createdQuote?.expiresAt ?? null}
           onRefresh={async () => {
             if (!activeOrder) return;
-            setRefreshError(null);
+            setRefreshFailure(null);
             try {
               await onRefreshOrder(activeOrder.id);
             } catch (e) {
-              setRefreshError(errText(e, t("dex.sell.quoteError")));
+              setRefreshFailure({ text: errText(e, t("dex.sell.quoteError")), refreshOk });
             }
           }}
-          refreshError={refreshError}
+          refreshError={refreshFailure?.refreshOk === refreshOk ? refreshFailure.text : null}
           onBack={onBackToPortal}
         />
       )}
@@ -1686,6 +1722,7 @@ function OrderDetailView({
   loading = false,
   asset,
   onRefreshOrder,
+  refreshOk,
   onBack,
 }: {
   walletId: string;
@@ -1693,11 +1730,13 @@ function OrderDetailView({
   loading?: boolean;
   asset: DexAsset | null;
   onRefreshOrder: (orderId: string) => Promise<void>;
+  refreshOk: number;
   onBack: () => void;
 }) {
   const t = useT();
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [refreshFailure, setRefreshFailure] = useState<{ text: string; refreshOk: number } | null>(null);
+  const error = refreshFailure?.refreshOk === refreshOk ? refreshFailure.text : null;
 
   if (!order) {
     return (
@@ -1710,11 +1749,11 @@ function OrderDetailView({
 
   const refresh = async () => {
     setRefreshing(true);
-    setError(null);
+    setRefreshFailure(null);
     try {
       await onRefreshOrder(order.id);
     } catch (e) {
-      setError(errText(e, t("dex.sell.quoteError")));
+      setRefreshFailure({ text: errText(e, t("dex.sell.quoteError")), refreshOk });
     } finally {
       setRefreshing(false);
     }

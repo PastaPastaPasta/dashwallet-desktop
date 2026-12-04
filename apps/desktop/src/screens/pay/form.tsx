@@ -278,8 +278,13 @@ export function useAmountField(shown: Shown, initial: string) {
     staleTime: Infinity,
   });
   const duffs = checked !== "" ? parsed.data : undefined;
-  const error = duffs === null ? shown.invalidAmount : duffs === 0 ? t("pay.error.invalidAmount") : null;
-  return { text, setText, duffs, error, settled: checked === typed };
+  return { text, setText, duffs, error: amountFieldError(duffs, shown.invalidAmount), settled: checked === typed };
+}
+
+/** The engine parses a sign as dash-qt does, so "-1" is a negative amount: refused as zero is. */
+export function amountFieldError(duffs: number | null | undefined, invalid: string): string | null {
+  if (duffs === null) return invalid;
+  return duffs !== undefined && duffs <= 0 ? t("pay.error.invalidAmount") : null;
 }
 
 /** Pay's amount field with its fiat entry (MP-01): the form reads `fiat.error` too, so Review is
@@ -471,8 +476,11 @@ export function PayFooter({
   offer,
   reviewLabel,
   form = "address",
+  hint = null,
 }: {
   reviewLabel?: string;
+  /** Why Review waits when this form cannot pay the recipient itself (a Shielded address), in place of what it still needs. */
+  hint?: string | null;
   /** Which form this is, for what an incomplete one still needs. */
   form?: PayForm;
   problem: string | null;
@@ -487,7 +495,7 @@ export function PayFooter({
   reviewRef: Ref<HTMLButtonElement>;
 }) {
   const t = useT();
-  const waiting = incomplete ? incompleteText(form) : t("pay.checking");
+  const waiting = hint ?? (incomplete ? incompleteText(form) : t("pay.checking"));
   return (
     <div className="pay-footer" data-testid="pay-footer">
       <div className="pay-footer-text" aria-live="polite">

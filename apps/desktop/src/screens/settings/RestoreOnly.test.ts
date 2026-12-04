@@ -6,6 +6,7 @@ import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Backend } from "../../api/backend";
+import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { BackendContext, keys } from "../../api/queries";
 import { BackupsTab } from "./Backups";
 import { WalletsTab } from "./Wallets";
@@ -16,16 +17,21 @@ vi.mock("react", async (importOriginal) => {
   return { ...real, default: { ...real, useSyncExternalStore }, useSyncExternalStore };
 });
 
-function render(tab: FunctionComponent, restored: boolean | undefined): string {
+type Tab = FunctionComponent<{ network: NetworkInfo }>;
+const TESTNET: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
+
+function render(tab: Tab, restored: boolean | undefined): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   if (restored !== undefined) client.setQueryData(keys.restored, restored);
   const backend = { kind: "fixture", locale: "en-US" } as unknown as Backend;
-  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, createElement(tab))));
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, createElement(tab, { network: TESTNET }))));
 }
 
-const ENTRY_POINTS: [string, FunctionComponent, string][] = [
-  ["Backups ▸ Import a wallet file", BackupsTab, "settings-import-file"],
-  ["Backups ▸ Import keys", BackupsTab, "settings-import-keys"],
+const Backups: Tab = () => createElement(BackupsTab, { activeWalletId: null });
+
+const ENTRY_POINTS: [string, Tab, string][] = [
+  ["Backups ▸ Import a wallet file", Backups, "settings-import-file"],
+  ["Backups ▸ Import keys", Backups, "settings-import-keys"],
   ["Wallets ▸ Add watch-only", WalletsTab, "settings-add-watch-only"],
 ];
 
@@ -44,7 +50,7 @@ describe("Settings while RESTORED is set", () => {
   it("keeps the phrase way in and everything that adds no wallet", () => {
     const wallets = render(WalletsTab, true);
     for (const id of ["settings-add-wallet", "settings-recovery-phrase", "settings-wallets"]) expect(wallets, id).toContain(`data-testid="${id}"`);
-    const backups = render(BackupsTab, true);
+    const backups = render(Backups, true);
     expect(backups).not.toContain('data-testid="settings-import-card"');
     expect(backups).toContain('data-testid="settings-automatic-backups"');
   });

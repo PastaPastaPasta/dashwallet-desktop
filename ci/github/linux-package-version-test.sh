@@ -78,3 +78,16 @@ for i in "${!packages[@]}"; do
   [[ $(cat "$root/usr/share/package-version-test") == "${versions[i]}" ]]
 done
 printf 'Debian install and upgrades: %s -> %s -> %s\n' "${deb_versions[@]}"
+
+metainfo="$here/../../rust/crates/dw-app/linux/org.dash.wallet.desktop.metainfo.xml"
+for version in "${versions[@]}" 1.0.0-dev.57.g1a2b3c4; do
+  "$here/flatpak-metainfo.sh" "$metainfo" "$version" 2026-12-03 > "$work/metainfo.xml"
+  [[ $(grep -c '<release ' "$work/metainfo.xml") == 1 ]]
+  grep -qxF "    <release version=\"$version\" date=\"2026-12-03\"/>" "$work/metainfo.xml"
+  diff <(grep -v '<release ' "$metainfo") <(grep -v '<release ' "$work/metainfo.xml")
+done
+refused() { ! "$here/flatpak-metainfo.sh" "$@" > /dev/null 2>&1 || { echo "flatpak-metainfo.sh accepted $*" >&2; exit 1; }; }
+for bad in '1.0.0"/>' 'v1.0.0' ''; do refused "$metainfo" "$bad" 2026-12-03; done
+refused "$metainfo" 1.0.0 '2026-12-03"'
+refused "$here/flatpak-bundle.sh" 1.0.0 2026-12-03
+echo "Flatpak metainfo: one <release> per version: ${versions[*]} 1.0.0-dev.57.g1a2b3c4"

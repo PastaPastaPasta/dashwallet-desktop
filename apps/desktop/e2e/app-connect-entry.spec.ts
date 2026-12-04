@@ -117,6 +117,27 @@ test("invalid and non-connect links show an inline error and keep the sheet open
   expect(errors).toEqual([]);
 });
 
+test("Escape still closes the sheet after a delayed invalid link response", async ({ page }) => {
+  await openIdentities(page, "dashpay-connected-apps-empty");
+  const entry = page.getByTestId("connected-apps-connect");
+  await entry.click();
+  const sheet = page.getByTestId("connect-app-sheet");
+  const input = sheet.getByTestId("connect-app-input");
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("route_link"));
+
+  await input.fill("https://example.invalid/x");
+  await input.press("Enter");
+  await expect(input).toBeDisabled();
+  await input.evaluate((field) => field.blur());
+  await release.evaluate((finish) => finish());
+
+  await expect(sheet.getByTestId("connect-app-error")).toContainText("dashpay://connect");
+  await expect(input).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(entry).toBeFocused();
+});
+
 test("QR scan opens AppConnectSheet on a connect link and reports non-connect QR codes inline", async ({ page }) => {
   const errors = await openIdentities(page, "dashpay-connected-apps-empty");
   await page.getByTestId("connected-apps-card").waitFor();
