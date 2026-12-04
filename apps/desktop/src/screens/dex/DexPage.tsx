@@ -20,7 +20,7 @@ import { dashStringToDuffs, dexAmountProblem, normalizeDecimalInput } from "../.
 import { AssetIcon } from "../../dex/AssetIcon";
 import { quoteLive } from "../../dex/expiry";
 import { resolveCatalogAsset } from "../../dex/link";
-import { modeAfterSend, pinReviewed, SellDeposit, sellKey, type ReviewedSell, type SellSent } from "../../dex/sell";
+import { acknowledgeSell, modeAfterResult, modeAfterSend, pinReviewed, SellDeposit, sellKey, unsettledSell, type ReviewedSell, type SellMode, type SellSent } from "../../dex/sell";
 import { buildDepositUri } from "../../dex/uri";
 import { useDisplay } from "../../format/display";
 import { useT, type Translate } from "../../i18n";
@@ -36,8 +36,7 @@ type Mode =
   | { kind: "portal" }
   | { kind: "sell"; step: "amount" | "destination" | "review" }
   | { kind: "buy"; step: "amount" | "refund" | "deposit" }
-  | { kind: "order"; orderId: string }
-  | { kind: "sent"; txid: string };
+  | SellMode;
 
 const ACTIVE_STATUSES = new Set<DexOrder["status"]>(["awaitingDeposit", "pending", "swapping"]);
 const ACTIVE_ORDER_POLL_MS = 5_000;
@@ -174,6 +173,7 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
     [b, ensureDraft, serial],
   );
 
+  const txids = useRef(new Map<number, string>());
   const prepare = useCallback(
     (_spec: DraftSpec, grantId: string) =>
       serial(async () => {
@@ -181,7 +181,9 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
         if (!quoteLive(expiresAt, Date.now())) {
           throw { code: "send.cancelled", message: "This swap quote has expired.", data: null };
         }
-        return { draft: d, prepared: await b.draftPrepare(d, grantId) };
+        const prepared = await b.draftPrepare(d, grantId);
+        txids.current.set(prepared.handle, prepared.summary.txid);
+        return { draft: d, prepared };
       }),
     [b, ensureDraft, serial, expiresAt],
   );
@@ -196,7 +198,7 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
       if (!deposit) return Promise.reject({ code: "send.cancelled", message: "The swap draft is not ready.", data: null });
       const retry = attempted.current.has(prepared);
       attempted.current.add(prepared);
-      const p = deposit.broadcast(d, prepared, retry);
+      const p = deposit.broadcast(d, prepared, txids.current.get(prepared) ?? "", retry);
       broadcastsRef.current.add(p);
       void p.finally(() => broadcastsRef.current.delete(p)).catch(() => undefined);
       return p;
@@ -241,7 +243,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   const dexPrefill = useUi((s) => s.dexPrefill);
   const dexOrderId = useUi((s) => s.dexOrderId);
 
-  const [mode, setMode] = useState<Mode>(() => (dexOrderId ? { kind: "order", orderId: dexOrderId } : { kind: "portal" }));
+  const [mode, setMode] = useState<Mode>(() => (dexOrderId ? { kind: "order", orderId: dexOrderId } : unsettledSell(walletId) ?? { kind: "portal" }));
   const [sellAssetId, setSellAssetId] = useState("BTC.BTC");
   const [sellAmount, setSellAmount] = useState("");
   const [sellAddress, setSellAddress] = useState("");
@@ -270,6 +272,8 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
   useEffect(() => {
     if (!dexPrefill) return;
     if (catalog.isLoading) return;
+    // A deposit that may have gone is read first; the handoff waits behind it.
+    if (mode.kind === "sent") return;
     const matched = resolveCatalogAsset(assets, dexPrefill.assetId, dexPrefill);
     setSellAssetId(matched?.id ?? dexPrefill.assetId);
     setSellAmount(duffsToDashString(dexPrefill.dashDuffs));
@@ -277,7 +281,7 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
     setPrefillBanner(dexPrefill);
     setMode({ kind: "sell", step: matched && !matched.halted && matched.supportsSell ? "review" : "amount" });
     ui.set({ dexPrefill: null });
-  }, [dexPrefill, catalog.isLoading, assets]);
+  }, [dexPrefill, catalog.isLoading, assets, mode.kind]);
 
   // Open a specific swap order directly when deep-linked from Transaction details.
   useEffect(() => {
@@ -413,17 +417,26 @@ function DexMainnet({ wallet, network }: { wallet: WalletSummary; network: Netwo
           setPrefillBanner(null);
           setMode({ kind: "portal" });
         }}
-        onSent={(sent) => {
+        onLeave={(next) => {
           setPrefillBanner(null);
           void client.invalidateQueries({ queryKey: keys.dexOrders(walletId) });
-          setMode(modeAfterSend(sent));
+          setMode(next);
         }}
       />
     );
   }
 
   if (mode.kind === "sent") {
-    return <SentUnrecordedView txid={mode.txid} onBack={() => setMode({ kind: "portal" })} />;
+    return (
+      <SentUnrecordedView
+        txid={mode.txid}
+        known={mode.known}
+        onBack={() => {
+          acknowledgeSell(walletId);
+          setMode({ kind: "portal" });
+        }}
+      />
+    );
   }
 
   if (mode.kind === "buy") {
@@ -688,7 +701,7 @@ function SellFlow({
   setDestAddress,
   prefillBanner,
   onBackToPortal,
-  onSent,
+  onLeave,
 }: {
   wallet: WalletSummary;
   network: NetworkInfo;
@@ -706,7 +719,8 @@ function SellFlow({
   setDestAddress: (v: string) => void;
   prefillBanner: DexPrefill | null;
   onBackToPortal: () => void;
-  onSent: (sent: SellSent) => void;
+  /** The deposit was sent, or may have been: the flow leaves Review for `mode`. */
+  onLeave: (mode: SellMode) => void;
 }) {
   const t = useT();
   const b = useBackend();
@@ -800,9 +814,9 @@ function SellFlow({
   useLayoutEffect(() => {
     if (phase.kind === "result" && phase.outcome.kind === "sent" && sent?.orderId) {
       sheets.done(false);
-      onSent(sent);
+      onLeave(modeAfterSend(sent));
     }
-  }, [phase, sheets, sent, onSent]);
+  }, [phase, sheets, sent, onLeave]);
 
   const spec = useMemo(() => {
     if (!pinned || wallet.watchOnly) return null;
@@ -1135,8 +1149,9 @@ function SellFlow({
           retrying={phase.retrying}
           onRetry={sheets.retry}
           onDone={(show) => {
+            const next = modeAfterResult(sentRef.current, phase.outcome);
             sheets.done(show);
-            if (sentRef.current) onSent(sentRef.current);
+            if (next) onLeave(next);
           }}
         />
       )}
@@ -1691,16 +1706,16 @@ function BuyProgressCard({
   );
 }
 
-/** A swap whose deposit was sent but whose order record could not be saved: it says so and
- * offers no second payment. */
-function SentUnrecordedView({ txid, onBack }: { txid: string; onBack: () => void }) {
+/** A swap whose deposit was sent (`known`) or may have been, with no order record: it says so
+ * and offers no second payment. */
+function SentUnrecordedView({ txid, known, onBack }: { txid: string; known: boolean; onBack: () => void }) {
   const t = useT();
   return (
-    <section className="card-l1 dex-panel" data-testid="dex-sell-sent-unrecorded">
+    <section className="card-l1 dex-panel" data-testid={known ? "dex-sell-sent-unrecorded" : "dex-sell-sent-unknown"}>
       <div className="dex-panel-head">
-        <h2>{t("dex.sent.title")}</h2>
+        <h2>{known ? t("dex.sent.title") : t("dex.sent.unknownTitle")}</h2>
       </div>
-      <div className="dex-banner dex-banner-warn" role="alert">{t("dex.sent.unrecorded")}</div>
+      <div className="dex-banner dex-banner-warn" role="alert">{known ? t("dex.sent.unrecorded") : t("dex.sent.unknown")}</div>
       <div className="dex-detail-rows">
         <DetailRow label={t("dex.order.dashTx")}>
           <span className="dex-mono" data-testid="dex-sell-sent-txid">{txid}</span>
