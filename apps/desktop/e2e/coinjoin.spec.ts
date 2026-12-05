@@ -507,11 +507,20 @@ test("with auto lock on, the page warns of it whether the wallet is fully unlock
   expect(errors).toEqual([]);
 });
 
-test("while mixing, Stop stays beside the amount's Start, and Enter on a level starts nothing", async ({ page }) => {
+test("while mixing, Stop stays beside the amount's Start once an amount is typed", async ({ page }) => {
   const errors = await openPage(page, "coinjoin-mixing");
   await expect(status(page)).toHaveAttribute("data-state", "mixing");
   await page.getByTestId("mix-amount-amount").fill("2.5");
   await expect(page.getByTestId("coinjoin-action")).toHaveText("Stop mixing");
+  await expect(page.getByTestId("coinjoin-action")).toBeEnabled();
+  await expect(page.getByTestId("mix-amount-start")).toBeVisible();
+  expect(await calls(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("Enter on a mixing level starts nothing, even with an amount Start would take", async ({ page }) => {
+  const errors = await openPage(page, "funded");
+  await page.getByTestId("mix-amount-amount").fill("2.5");
   await expect(page.getByTestId("mix-amount-start")).toBeEnabled();
   await page.getByTestId("coinjoin-level-advanced").locator("input").focus();
   await page.keyboard.press("Enter");
@@ -523,7 +532,8 @@ test("while mixing, Stop stays beside the amount's Start, and Enter on a level s
 test("with no amount typed, the page says which target Start mixes toward, and not once an amount is typed", async ({ page }) => {
   const errors = await openPage(page, "funded");
   const line = page.getByTestId("coinjoin-start-toward");
-  await expect(line).toHaveText(/^Start mixing works toward 1,?000(\.0+)? tDASH, the target in Settings ▸ CoinJoin\./);
+  // The settings' 1,000 DASH target, capped at what this wallet can mix.
+  await expect(line).toHaveText(/^Start mixing works toward 30\.19698287 tDASH: the target in Settings ▸ CoinJoin, or what your Dash wallet can mix if that is less\./);
   await page.getByTestId("mix-amount-amount").fill("2.5");
   await expect(line).toHaveCount(0);
   expect(errors).toEqual([]);

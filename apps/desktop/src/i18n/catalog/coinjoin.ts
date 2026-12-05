@@ -31,7 +31,7 @@ export const coinjoin = {
   /** The CoinJoin page while no run is going: the mixed balance alone, with its unit. */
   mixedBalance: "{mixed} mixed",
   /** Under Start while no amount is typed: the target Start mixes toward (`target`, with its unit). */
-  startToward: "Start mixing works toward {target}, the target in Settings ▸ CoinJoin. Type an amount above to mix that much instead.",
+  startToward: "Start mixing works toward {target}: the target in Settings ▸ CoinJoin, or what your Dash wallet can mix if that is less. Type an amount above to mix that much instead.",
   /** The heading of the page's secondary area: the session's details and the CoinJoin settings. */
   more: "Session details and settings",
   announcement: "{title}. {line}",
