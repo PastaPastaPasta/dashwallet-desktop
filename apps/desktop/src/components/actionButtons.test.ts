@@ -9,7 +9,6 @@ const SRC_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 // Files with plainBlue actions still owned by concurrent PRs; the test fails once an entry has
 // zero offenders left so stale entries must be removed.
 const OTHER_LANE_PREFIXES = [
-  "screens/pay/",
   "screens/dex/",
   "screens/giftCards/",
   "screens/TransferSheet.tsx",
