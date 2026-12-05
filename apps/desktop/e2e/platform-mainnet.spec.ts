@@ -61,10 +61,11 @@ for (const theme of ["light", "dark"] as const) {
       await done(page, errors);
     });
 
-    test("Pay to a Platform address shows no mainnet line", async ({ page }) => {
+    test("Pay to a Platform address offers the Platform send", async ({ page }) => {
       const errors = await open(page, "funded", theme);
       await page.getByTestId("sidebar-pay").click();
       await page.getByTestId("pay-address").fill(PAYEE);
+      await expect(page.getByTestId("platform-send-intro")).toBeVisible();
       await expect(page.getByTestId("pay-amount")).toBeVisible();
       await expect(page.getByTestId("platform-send-mainnet-off")).toHaveCount(0);
       await shot(page, `${theme}-pay-on`);
