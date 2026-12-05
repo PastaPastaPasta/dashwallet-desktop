@@ -40,8 +40,8 @@ name: CI
 
 # A branch is checked through its pull request only: a push trigger for it as well ran every
 # job twice, and the hosted macOS runners are the scarce ones.
-# Pull requests run the fast Linux checks their changes need (the `changes` job). Playwright and the
-# macOS, Windows, deep-link, E2E and Swift jobs run on pushes to main, nightly and on a dispatch
+# Pull requests run the Linux checks their changes need (the `changes` job). The macOS, Windows,
+# deep-link, E2E and Swift jobs run on pushes to main, nightly and on a dispatch
 # (`gh workflow run ci.yml --ref <branch>` runs them all for a branch); docs/ci.md, "Triggers".
 on:
   push:
@@ -101,8 +101,8 @@ env:
 
 jobs:
   # What a pull request runs, by its changed files (docs/ci.md, "Pull request checks"). While in
-  # development every pull request runs only the fast checks and may merge in batches; Playwright
-  # and the platform matrix run on main and nightly, and a red main is fixed before the next merge.
+  # development pull requests run the fast checks and may merge in batches. Playwright also runs
+  # when renderer dependencies or layout change. A red main is fixed before the next merge.
   # - docs/ or *.md only (not docs/contracts or the generated E0-13 coverage table): nothing.
   # - only apps/desktop (not the paths Rust tests read, below): desktop-renderer (tokens, tsc, vitest,
   #   and dw-protx's no_operator_signing scan of apps/desktop/src).
@@ -150,6 +150,7 @@ jobs:
             copy='^apps/desktop/src/i18n/catalog/[^/]+\.ts$'
             # Stylesheets and visual baselines move layout everywhere: their pull requests run the UI tests.
             layout='^apps/desktop/(src/styles/|e2e/[^/]+-snapshots/)'
+            renderer_deps='^apps/desktop/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'
             rust=false renderer=false ui=false any=false full=false crates=""
             while IFS= read -r -d '' f; do
               any=true
@@ -167,7 +168,7 @@ jobs:
                 && [[ $f =~ $renderer_only || $f =~ $funds_tree || ${f,,} =~ $funds_word ]]; then
                 kind=funds rust=true renderer=true ui=true full=true
               fi
-              if [[ $f =~ $layout ]]; then ui=true; fi
+              if [[ $f =~ $layout || $f =~ $renderer_deps ]]; then ui=true; fi
               echo "$kind $f"
             done < "$RUNNER_TEMP/changed"
             [[ $any == true ]] || rust=true renderer=true ui=true
@@ -574,7 +575,7 @@ jobs:
     # The browsers and their libraries, pinned to @playwright/test in package.json (bump both).
     # No Rust and no engine: the renderer runs on the fixture backend.
     container:
-      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
       options: --ipc=host --init
     defaults:
       run:
@@ -637,7 +638,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
-      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
       options: --ipc=host --init
     defaults:
       run:
