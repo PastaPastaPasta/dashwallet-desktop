@@ -5,6 +5,8 @@
 // source tag. They open their own details sheet, built from the activity record (they have no Core
 // transaction), and CSV export stays the Core history.
 
+import { createElement } from "react";
+import type { DexOrder } from "../api/generated/DexOrder";
 import type { TxRow } from "../api/generated/TxRow";
 import type { PendingDispatch } from "../api/generated/PendingDispatch";
 import type { PlatformActivity } from "../api/generated/PlatformActivity";
@@ -12,6 +14,8 @@ import type { ShieldedActivity } from "../api/generated/ShieldedActivity";
 import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
 import { creditsToDuffs } from "../api/pending";
 import type { RowDecor } from "../components/history";
+import { AssetIcon } from "../dex/AssetIcon";
+import { dexOrderRowTitle, normalizeDexTxid } from "../dex/link";
 import { contactName, isProblem, TxTitle } from "../format/tx";
 import { t } from "../i18n";
 import { pendingDispatchLabel } from "../transfer/dispatch";
@@ -27,7 +31,7 @@ export const SourceRowText = {
   moveToCore: "Moved to Dash wallet",
   platformSend: "Sent to a Platform address",
   /** A top-up of the wallet's own identity paid from the Platform addresses. */
-  toIdentity: "Platform top-up",
+  toIdentity: "Identity balance top-up",
   /** "Add from Dash wallet": the lock of the Core coins and what Platform added for it. */
   fromCore: "Moved from Dash wallet",
   /** An unshield to this wallet's own Platform address, seen from the address (C-routes D-C1). */
@@ -47,6 +51,8 @@ export const SourceRowText = {
   shieldedReceived: "Received in Shielded",
   shieldedSent: "Sent from Shielded",
   shieldedPaid: "Paid from Shielded",
+  /** The Core side of a withdrawal from Shielded, as the engine labels its address. */
+  unshield: "Unshield",
   /** A payment to a DashPay contact from the Platform balance (C-funding P10). */
   contactPayment: "Paid from Platform",
   /** The cancel of a held move to the Dash wallet: a send to the wallet's own Platform address. */
@@ -145,16 +151,18 @@ export function platformRow(a: PlatformActivity, all?: readonly PlatformActivity
  * a payment out unless the engine says it is a self-transfer; the rest are received or paid. A
  * spend the engine holds open (`refusal: held`: refused, or its outcome not known yet), or with no refusal whose
  * notes are held (`held`, the status's `heldSpends`), may still go through: unconfirmed, with its
- * amount, never "Not accepted". A released refusal reads as released whatever `held` says. */
+ * amount, never "Not accepted". A released refusal reads as released whatever `held` says. A payment out that was not refused
+ * shows what left the balance, its fee included, as a Core payment does (#1725). */
 export function shieldedRow(a: ShieldedActivity, held?: ReadonlySet<string>): ActivityRow {
   const internal = a.kind === "shield" || a.kind === "shieldFromCore" || a.kind === "withdrawal" || a.direction === "selfTransfer";
-  const amount = creditsToDuffs(a.credits);
   const received = a.direction === "in";
   // The engine's refusal reads the library's holds with the journal, and a release is final: it
   // outranks the status's `heldSpends`, which may be from an earlier read.
   const failedSpend = a.status === "failed" && a.direction !== "in" && a.kind !== "shield" && a.kind !== "shieldFromCore";
   const mayLand = a.status !== "confirmed" && (a.refusal ? a.refusal === "held" : (held?.has(a.id) ?? failedSpend));
   const kind = a.status === "confirmed" ? "confirmed" : a.status === "failed" && !mayLand ? "notAccepted" : "unconfirmed";
+  const withFee = a.direction === "out" && !internal && kind !== "notAccepted" && a.feeCredits !== null;
+  const amount = creditsToDuffs((withFee ? BigInt(a.credits) + BigInt(a.feeCredits!) : BigInt(a.credits)).toString());
   return {
     ...base(`shielded:${a.kind}:${a.id}${mayLand ? MAY_LAND : ""}`, statusOf(kind), a.createdAt, a.direction === "out" ? -amount : amount),
     blockHeight: a.blockHeight,
@@ -241,13 +249,99 @@ export function filterExtra(extra: TxRow[], filter: SourceFilter): TxRow[] {
 const at = (r: TxRow) => r.timestamp ?? Number.POSITIVE_INFINITY;
 const newestFirst = (a: TxRow, b: TxRow) => (at(a) === at(b) ? 0 : at(b) > at(a) ? 1 : -1);
 
+const isSyntheticWithdrawal = (r: TxRow): boolean =>
+  r.txid.startsWith("shielded:withdrawal:") || r.txid.startsWith("platform:moveToCore:");
+
+/** Suppresses confirmed synthetic Shielded/Platform withdrawal rows whose matching Core
+ * `platformTransfer` payout is already present in `coreRows`, so one unshield/withdrawal renders
+ * as a single activity entry instead of two unsigned rows; and confirmed Shielded adds from Core
+ * whose Core asset lock is there (`dedupeCoreShields`). */
+export function dedupeCoreWithdrawals(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
+  return dedupeCoreShields(coreRows, dedupePayouts(coreRows, extra));
+}
+
+/** One closest-in-time pairing of `extra` rows with Core rows: drops each paired extra row. */
+function dropPaired(extra: TxRow[], pairs: { extraIdx: number; coreIdx: number; delta: number }[]): TxRow[] {
+  if (pairs.length === 0) return extra;
+  pairs.sort((a, b) => a.delta - b.delta || a.extraIdx - b.extraIdx || a.coreIdx - b.coreIdx);
+  const matchedExtra = new Set<number>();
+  const matchedCore = new Set<number>();
+  for (const p of pairs) {
+    if (matchedExtra.has(p.extraIdx) || matchedCore.has(p.coreIdx)) continue;
+    matchedExtra.add(p.extraIdx);
+    matchedCore.add(p.coreIdx);
+  }
+  return matchedExtra.size === 0 ? extra : extra.filter((_, idx) => !matchedExtra.has(idx));
+}
+
+/** The most a Shielded add's Core asset lock pays beyond the amount added: the fixed pool fee and the lock's own fee. */
+const SHIELD_FEES_MAX = 1_000_000;
+/** How long before and after its lock an add may be recorded (a lock can be finished later). */
+const SHIELD_BEFORE_LOCK_SECS = 600;
+const SHIELD_AFTER_LOCK_SECS = 86_400;
+/** A pairing with no time on either side goes after every timed one. */
+const UNTIMED = Number.MAX_SAFE_INTEGER;
+
+/** Drops confirmed Shielded adds from Core whose Core asset lock is listed: the lock covers the
+ * amount added plus at most `SHIELD_FEES_MAX`, and the add was recorded in the lock's window;
+ * closest in time first (#1718). */
+function dedupeCoreShields(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
+  if (extra.length === 0) return extra;
+  const locks = coreRows.flatMap((r, idx) => (r.txType === "assetLock" && r.purpose?.kind === "shield" && r.amount < 0 ? [{ idx, locked: -r.amount, timestamp: r.timestamp }] : []));
+  if (locks.length === 0) return extra;
+  const pairs: { extraIdx: number; coreIdx: number; delta: number }[] = [];
+  extra.forEach((r, extraIdx) => {
+    if (!r.txid.startsWith("shielded:shieldFromCore:") || r.status.kind !== "confirmed" || r.amount <= 0) return;
+    for (const lock of locks) {
+      const fees = lock.locked - r.amount;
+      if (fees < 0 || fees > SHIELD_FEES_MAX) continue;
+      const timed = lock.timestamp !== null && r.timestamp !== null;
+      if (timed && (r.timestamp! < lock.timestamp! - SHIELD_BEFORE_LOCK_SECS || r.timestamp! > lock.timestamp! + SHIELD_AFTER_LOCK_SECS)) continue;
+      pairs.push({ extraIdx, coreIdx: lock.idx, delta: timed ? Math.abs(r.timestamp! - lock.timestamp!) : UNTIMED });
+    }
+  });
+  return dropPaired(extra, pairs);
+}
+
+function dedupePayouts(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
+  if (extra.length === 0 || coreRows.length === 0) return extra;
+  const byAddress = new Map<string, { idx: number; amount: number; timestamp: number | null }[]>();
+  for (let i = 0; i < coreRows.length; i++) {
+    const r = coreRows[i];
+    if (r.txType === "platformTransfer" && r.amount > 0 && r.address) {
+      const list = byAddress.get(r.address) ?? [];
+      list.push({ idx: i, amount: r.amount, timestamp: r.timestamp });
+      byAddress.set(r.address, list);
+    }
+  }
+  if (byAddress.size === 0) return extra;
+  const pairs: { extraIdx: number; coreIdx: number; delta: number }[] = [];
+  for (let ei = 0; ei < extra.length; ei++) {
+    const r = extra[ei];
+    if (!isSyntheticWithdrawal(r) || r.status.kind !== "confirmed" || !r.address) continue;
+    const candidates = byAddress.get(r.address);
+    if (!candidates) continue;
+    const expected = Math.abs(r.amount);
+    const min = Math.min(Math.floor(expected * 0.9), Math.max(0, expected - 20_000));
+    for (const c of candidates) {
+      if (c.amount > expected || c.amount < min) continue;
+      if (c.timestamp !== null && r.timestamp !== null && c.timestamp < r.timestamp - 600) continue;
+      const delta = c.timestamp !== null && r.timestamp !== null ? Math.abs(c.timestamp - r.timestamp) : 0;
+      pairs.push({ extraIdx: ei, coreIdx: c.idx, delta });
+    }
+  }
+  return dropPaired(extra, pairs);
+}
+
 /** Core's `rows` (newest first, `more`: further pages exist) with the other sources' `extra` rows
  * (already filtered: `filterExtra`) among them by date. While Core has further pages, extra rows
  * older than the oldest loaded Core row wait for them, so a row never appears above where a later
- * page puts the Core rows. */
-export function mergeActivity(rows: TxRow[], more: boolean, extra: TxRow[]): TxRow[] {
+ * page puts the Core rows. Pass `dedupeWithdrawals = false` when `extra` has already passed through
+ * `dedupeCoreWithdrawals` for the same `rows`. */
+export function mergeActivity(rows: TxRow[], more: boolean, extra: TxRow[], dedupeWithdrawals = true): TxRow[] {
   const oldest = more ? (rows.at(-1)?.timestamp ?? null) : null;
-  const shown = oldest === null ? extra : extra.filter((r) => at(r) >= oldest);
+  const inRange = oldest === null ? extra : extra.filter((r) => at(r) >= oldest);
+  const shown = dedupeWithdrawals ? dedupeCoreWithdrawals(rows, inRange) : inRange;
   // Stable: on a tie the Core row stays first.
   return shown.length === 0 ? rows : [...rows, ...shown].sort(newestFirst);
 }
@@ -265,15 +359,55 @@ const decorateSource = (row: ActivityRow): RowDecor => {
   };
 };
 
+/** Core `rows` with what a rescanned Shielded history says of them (issue 283): the asset lock
+ * of a shield reads as the shield, the asset unlock of a withdrawal as the unshield, as on the
+ * device that made them, whose records a restore or a restart does not carry. */
+export function withShieldedLegs(rows: TxRow[], shielded: readonly ShieldedActivity[] | null | undefined): TxRow[] {
+  const shields = new Set<string>();
+  const unlocks = new Set<string>();
+  for (const a of shielded ?? []) {
+    if (!a.coreTxid) continue;
+    if (a.kind === "shieldFromCore") shields.add(a.coreTxid);
+    else if (a.kind === "withdrawal") unlocks.add(a.coreTxid);
+  }
+  if (shields.size === 0 && unlocks.size === 0) return rows;
+  return rows.map((r) => {
+    if (r.txType === "assetLock" && !r.purpose && shields.has(r.txid)) return { ...r, purpose: { kind: "shield" } };
+    if (r.txType === "platformTransfer" && r.amount > 0 && !r.label && unlocks.has(r.txid)) return { ...r, label: SourceRowText.unshield };
+    return r;
+  });
+}
+
 export function pendingShieldDispatches(status: ShieldedStatus | null | undefined, isError: boolean): Map<string, PendingDispatch> {
   if (isError || !status) return new Map();
   return new Map(status.pendingShields.map((lock) => [lock.txid, lock.pendingDispatch ?? "queued"]));
 }
 
-export function decorateActivityRow(row: ActivityRow, pendingShields: ReadonlyMap<string, PendingDispatch>): RowDecor {
+export function decorateActivityRow(
+  row: ActivityRow,
+  pendingShields: ReadonlyMap<string, PendingDispatch>,
+  dexOrders?: ReadonlyMap<string, DexOrder>,
+): RowDecor {
   const dispatch = pendingShields.get(row.txid);
   if (row.txType === "assetLock" && dispatch !== undefined && !isProblem(row.status)) {
     return { title: pendingDispatchLabel(dispatch), note: TxTitle.chipPending };
+  }
+  if (row.txType === "assetLock" && row.purpose?.kind === "shield") {
+    return { tag: SOURCE_TAG.shielded };
+  }
+  if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && row.label === SourceRowText.unshield) {
+    return { tag: SOURCE_TAG.shielded };
+  }
+  if (!rowSource(row) && dexOrders && dexOrders.size > 0) {
+    const swap = dexOrders.get(normalizeDexTxid(row.txid));
+    if (swap) {
+      const hasCustomLabel = !!row.label && row.label !== "Dash DEX";
+      return {
+        ...(hasCustomLabel ? {} : { title: dexOrderRowTitle(swap) }),
+        ...(isProblem(row.status) ? {} : { leading: createElement(AssetIcon, { symbol: swap.symbol, chain: swap.chain, size: 30 }) }),
+        tag: t("dex.history.tag"),
+      };
+    }
   }
   return decorateSource(row);
 }

@@ -75,9 +75,6 @@ export interface FixtureWallet {
   scanHeight?: number | null;
   /** Dropped payments whose notice was dismissed. */
   droppedSeen?: string[];
-  /** Coins ("txid:vout") of a funding account other than BIP44 account 0 (BIP32, DashPay), which a
-   * Core Max leaves out. */
-  otherAccounts?: string[];
 }
 
 /** A 4 x 4 PNG in the DashPay blue: the fixture's avatar thumbnail (DP4-02). */
@@ -120,6 +117,9 @@ export interface World {
   openRestore?: StoreRestoreData;
   /** `open_network` stops on the machine while it upgrades the store, every time. */
   openRetry?: boolean;
+  /** A build that keeps the Platform addresses' funds paths off on mainnet (the engine's
+   * `ADDRESS_SENDS_ON_MAINNET` turned off): `sendsOff` and the flag's refusals there. */
+  addressSendsOff?: boolean;
   /** The store upgrade's notice every `open_network` carries (`OpenedNetwork.notice`). */
   upgradeNotice?: StoreLine;
   /** A verified snapshot is there (`restore_available`); `request_restore` refuses without one. */
@@ -681,7 +681,7 @@ function withRestoreHold(w: World, stillRestored: boolean): World {
   const b = wallet.summary.balances!;
   wallet.summary = {
     ...wallet.summary,
-    balances: { ...b, confirmed: b.confirmed - spent.amount, unconfirmed: b.unconfirmed + change.amount, total: b.total + row.amount },
+    balances: { ...b, confirmed: b.confirmed - spent.amount, unconfirmed: b.unconfirmed + change.amount, restoreHeld: b.restoreHeld + change.amount, total: b.total + row.amount },
   };
   w.restored = stillRestored;
   w.send.sent[RESTORE_HELD_TXID] = { walletId: wallet.summary.walletId, spent: [spent], change: change.outpoint };
@@ -965,6 +965,13 @@ const SCENARIOS = {
     w.lock = { ...unlocked([]), state: "noVault", encrypted: false };
     w.launch = { ...w.launch, network: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" } };
     w.pending.networkChoice = { chosen: "mainnet", saved: false };
+    return w;
+  },
+  /** A returning user on mainnet whose build saved no choice (#1867): its data is there, so it opens as before. */
+  "returning-no-choice-mainnet": (t) => {
+    const w = base(t);
+    w.launch = { ...w.launch, network: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" } };
+    w.pending.networkChoice = { chosen: "mainnet", saved: false, earlierData: true };
     return w;
   },
   /** The funded wallet when dw-app has no shielded or Platform command: Home has neither row, and no breakdown. */
@@ -2070,6 +2077,13 @@ const SCENARIOS = {
     w.dashpay.startup = { ...w.dashpay.startup, startup: "partialAccountsPending", contactAccountsPending: 3 };
     return w;
   },
+  /** A username registered in this session (#1705): the bring-up's outcome is still the scan's
+   * "no identity", and the status names the new identity. */
+  "dashpay-info-registered-here": (t) => {
+    const w = withSyncInfo(t, { source: "spv", trustedOnly: false });
+    w.dashpay.startup = { ...w.dashpay.startup, startup: "noIdentity" };
+    return w;
+  },
   /** SPV stopped: the loops do not run, so Sync now has nothing to run. */
   "dashpay-info-stopped": (t) => {
     const w = withSyncInfo(t, { source: "spv", trustedOnly: false });
@@ -2376,6 +2390,8 @@ const SCENARIOS = {
   // DP1-10: My Profile's credits block, top-ups and the request card.
   /** "alice" at or below the low threshold: the low warning and Home's card (C2, S19). */
   "dashpay-credits-low": (t) => withAlice(base(t), { balance: "1000000000", creditLevel: "low" }),
+  /** A balance that buys one contact request and one profile update (#1772). */
+  "dashpay-credits-one": (t) => withAlice(base(t), { balance: "120000000", creditLevel: "low" }),
   /** The balance not read yet (C4). */
   "dashpay-credits-unknown": (t) => withAlice(base(t), { balance: null, balanceAsOf: null, balanceStale: true, creditLevel: null }),
   /** The balance may be behind (C5). */

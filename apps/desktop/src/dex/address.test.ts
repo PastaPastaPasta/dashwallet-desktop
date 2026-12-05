@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detectExternalCrypto, validateDexAddress } from "./address";
+import { buildDepositUri } from "./uri";
 
 describe("detectExternalCrypto", () => {
   it("never matches Dash addresses, Dash URIs, or plain usernames", () => {
@@ -44,6 +45,14 @@ describe("detectExternalCrypto", () => {
       address: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
       externalAmount: "0.5",
     });
+
+    // Omitting chainId defaults to Ethereum mainnet; an explicit unsupported chainId (e.g. Sepolia 11155111) is rejected.
+    expect(
+      detectExternalCrypto("ethereum:0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045?value=500000000000000000"),
+    ).toMatchObject({ chain: "ETH", assetId: "ETH.ETH", externalAmount: "0.5" });
+    expect(
+      detectExternalCrypto("ethereum:0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045@11155111?value=500000000000000000"),
+    ).toBeNull();
   });
 
   it("hands off a known token request as that token, never as the native coin", () => {
@@ -99,7 +108,16 @@ describe("detectExternalCrypto", () => {
     expect(detectExternalCrypto("addr1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh")).toMatchObject({ chain: "ADA", assetId: "ADA.ADA" });
     expect(detectExternalCrypto("TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL")).toMatchObject({ chain: "TRON", assetId: "TRON.TRX" });
     expect(detectExternalCrypto("EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c")).toMatchObject({ chain: "TON", assetId: "TON.TON" });
-    expect(detectExternalCrypto("0x" + "ab".repeat(32))).toMatchObject({ chain: "SUI", assetId: "SUI.SUI" });
+    expect(
+      detectExternalCrypto("ton://transfer/EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c?amount=1500000000"),
+    ).toMatchObject({ chain: "TON", assetId: "TON.TON", externalAmount: "1.5" });
+    expect(
+      detectExternalCrypto("ton://transfer/EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c?amount=1500000000&text=exchange-memo"),
+    ).toBeNull();
+    const suiAddr = "0x" + "ab".repeat(32);
+    expect(detectExternalCrypto(suiAddr)).toMatchObject({ chain: "SUI", assetId: "SUI.SUI" });
+    const suiUri = buildDepositUri({ id: "SUI.SUI", chain: "SUI", decimals: 9 }, suiAddr, "1.2");
+    expect(detectExternalCrypto(suiUri)).toMatchObject({ chain: "SUI", assetId: "SUI.SUI", address: suiAddr, externalAmount: "1.2" });
     expect(detectExternalCrypto("thor1q2w3e4r5t6y7u8i9o0p1a2s3d4f5g6h7j8k9l0")).toMatchObject({ chain: "THOR", assetId: "THOR.RUNE" });
     expect(detectExternalCrypto("maya1q2w3e4r5t6y7u8i9o0p1a2s3d4f5g6h7j8k9l0")).toMatchObject({ chain: "MAYA", assetId: "MAYA.CACAO" });
     expect(detectExternalCrypto("alice.near")).toMatchObject({ chain: "NEAR", assetId: "NEAR.NEAR" });
@@ -112,5 +130,37 @@ describe("validateDexAddress", () => {
     expect(validateDexAddress("ARB", "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045")).toBeNull();
     expect(validateDexAddress("BTC", "Xj1x4W7mX7a9f3vG2h5k8n2p4q6r8s1t2u")).not.toBeNull();
     expect(validateDexAddress("THOR", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")).not.toBeNull();
+  });
+
+  it("accepts Bech32 and Bech32m addresses whose checksum matches", () => {
+    for (const [chain, addr] of [
+      ["BTC", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"],
+      ["BTC", "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4"],
+      ["BTC", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"],
+      ["BTC", "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3"],
+      ["BTC", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"],
+      ["BTC", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"],
+      ["LTC", "ltc1qd5wm03t5kcdupjuyq5jffpuacnaqahvfsdu8smf8z0u0pqdqpatqsdrn8h"],
+      ["LTC", "LM2WMpR1Rp6j3Sa59cMXMs1SPzj9eXpGc1"],
+      ["THOR", "thor166n4w5039meulfa3p6ydg60ve6ueac7tlt0jws"],
+      ["MAYA", "maya166n4w5039meulfa3p6ydg60ve6ueac7tlu37cq"],
+    ]) {
+      expect(validateDexAddress(chain, addr), `${chain} ${addr}`).toBeNull();
+    }
+  });
+
+  it("rejects a Bech32 address with one mistyped character as a typo", () => {
+    for (const [chain, name, addr] of [
+      ["BTC", "Bitcoin", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdx"],
+      ["BTC", "Bitcoin", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5"],
+      ["BTC", "Bitcoin", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj2"],
+      ["BTC", "Bitcoin", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kemeawh"],
+      ["BTC", "Bitcoin", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqh2y7hd"],
+      ["LTC", "Litecoin", "ltc1qd5wm03t5kcdupjuyq5jffpuacnaqahvfsdu8smf8z0u0pqdqpatqsdrn8g"],
+      ["THOR", "THORChain", "thor166n4w5039meulfa3p6ydg60ve6ueac7tlt0jwq"],
+      ["MAYA", "Maya", "maya1x9jj85ugrpf8j0nhq9p7c4qjn9a2ufnhmlvt5e"],
+    ]) {
+      expect(validateDexAddress(chain, addr), `${chain} ${addr}`).toBe(`This ${name} address has a typo. Check it and try again.`);
+    }
   });
 });

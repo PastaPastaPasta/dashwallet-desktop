@@ -244,23 +244,39 @@ fn a_consumed_or_settled_lock_is_finished() {
     assert_eq!(ev.state(&settled), None);
 }
 
-/// A lock without a proof has nothing to apply yet, whatever else is
-/// known of it.
+/// This device's lock without a proof has nothing to apply yet, whatever
+/// else is known of it. A restored one (#1717: a restore reads a lock mined
+/// before its ChainLock back with none) reads Checking until a proved read
+/// shows it unused, then Ready: its finish waits for the proof.
 #[test]
 fn a_lock_without_a_proof_is_confirming() {
     for status in [LockStatus::Built, LockStatus::Broadcast] {
         let l = lock(1, status);
         let ev = Ev {
+            own: HashSet::from([l.outpoint.txid]),
             unknown: txids([l.outpoint.txid]),
             readiness: Readiness::NotActive("shielded.not_active".into()),
             ..Ev::default()
         };
         assert_eq!(
             ev.state(&l),
-            Some((LockOrigin::Restored, UnfinishedState::Confirming)),
+            Some((LockOrigin::ThisDevice, UnfinishedState::Confirming)),
             "{status:?}"
         );
     }
+    let l = lock(1, LockStatus::Broadcast);
+    assert_eq!(
+        Ev::default().state(&l),
+        Some((LockOrigin::Restored, UnfinishedState::Checking))
+    );
+    let unspent = Ev {
+        unspent: HashSet::from([l.outpoint]),
+        ..Ev::default()
+    };
+    assert_eq!(
+        unspent.state(&l),
+        Some((LockOrigin::Restored, UnfinishedState::Ready))
+    );
 }
 
 #[test]
@@ -851,17 +867,18 @@ fn a_lock_at_another_output_cannot_be_finished_in_this_version() {
 }
 
 /// Opus minor-3: a restore files another device's in-flight lock as
-/// `InstantSendLocked` with no proof; it lists Confirming, and a finish
-/// waits rather than redeeming the grant for the library's refusal.
+/// `InstantSendLocked` with no proof; it lists Checking (#1717), and a
+/// finish with no proved read of Platform neither waits nor redeems the
+/// grant for the library's refusal.
 #[test]
-fn a_restored_instant_send_row_without_its_proof_is_confirming() {
+fn a_restored_instant_send_row_without_its_proof_is_checking() {
     let unproved = KindLock {
         proof: false,
         ..alone(&lock(1, LockStatus::InstantSendLocked))
     };
     assert_eq!(
         Ev::default().state_of(&unproved),
-        Some((LockOrigin::Restored, UnfinishedState::Confirming))
+        Some((LockOrigin::Restored, UnfinishedState::Checking))
     );
     let proved = alone(&lock(1, LockStatus::InstantSendLocked));
     assert_eq!(
@@ -881,9 +898,10 @@ fn a_restored_instant_send_row_without_its_proof_is_confirming() {
     };
     assert_eq!(
         block_on(finish(&kind, unproved.info.outpoint, lease)).unwrap(),
-        LockFinish::ProofWaiting
+        LockFinish::Checking
     );
     assert!(!asked.load(Ordering::SeqCst));
+    assert_eq!(kind.applies.load(Ordering::SeqCst), 0);
 }
 
 /// A lock worth less than the apply's minimum lists apart, too small to
@@ -1221,9 +1239,11 @@ fn an_error_after_the_signature_is_checking_whatever_the_kind_says() {
 }
 
 /// BL-921: how a verified read of `SpentAssetLockTransactions` is read.
-/// No element is unspent, an empty item or an `AssetLockValue` with nothing
-/// left consumed, any other `AssetLockValue` partly used with its remaining
-/// credits (#402); nothing back, the key missing from the answer, an item
+/// An empty verified map (what `Drive::verify_elements_v0` returns when a
+/// single queried key is proved absent) or an explicit `None` element is
+/// unspent; an empty item or an `AssetLockValue` with nothing left is
+/// consumed; any other `AssetLockValue` is partly used with its remaining
+/// credits (#402); `None`, a non-empty map missing the queried key, an item
 /// that is not an `AssetLockValue`, or an element of another sort is no
 /// answer.
 #[test]
@@ -1244,7 +1264,7 @@ fn a_spent_read_follows_drives_asset_lock_tree() {
     assert_eq!(read_spent(None, &key), SpentRead::Unread);
     assert_eq!(
         read_spent(Some(&Elements::default()), &key),
-        SpentRead::Unread
+        SpentRead::Unspent
     );
     assert_eq!(read_spent(Some(&answer(None)), &key), SpentRead::Unspent);
     let used = answer(Some(Element::new_item(Vec::new())));
@@ -1357,4 +1377,10 @@ async fn a_spent_read_that_fails_hangs_or_has_no_proof_is_unread() {
     })
     .await;
     assert_eq!(used, SpentRead::Consumed);
+
+    let absent = read_fetched(true, at, &key, limit, || async {
+        Ok::<_, String>(Elements::default())
+    })
+    .await;
+    assert_eq!(absent, SpentRead::Unspent);
 }

@@ -927,7 +927,7 @@ fn check_active(state: &AppState, session: &Arc<NetworkSession>) -> Result<(), A
         .iter()
         .any(|n| n == "mainnet")
     {
-        return Err(fail("Enable experimental gift cards in Settings first."));
+        return Err(fail("Enable experimental PiggyCards gift cards in Settings first."));
     }
     if !matches!(
         session.vault().status().state,
@@ -1250,6 +1250,10 @@ pub(super) async fn check_before_prepare(
     let Some(key) = state.sends.invoice_key(draft)? else {
         return Ok(None);
     };
+    if let Some(quote) = state.dex.sell_quote(&key) {
+        super::dex::check_sell_before_prepare(state, draft, key, quote).await?;
+        return Ok(None);
+    }
     let wallet = state.sends.for_payment(draft, Some(key))?.wallet_id();
     if state.gift_cards.is_ctx_key(&key) {
         return ctx_commands::ctx_check_before_prepare(state, key, wallet)
@@ -1503,7 +1507,7 @@ commands! {
     }
 
     /// Opens a normal Pay draft bound to a known PiggyCards order.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft", "TxDraft::keep_out_of_address_book")]
     fn gift_card_draft(state, wallet_id: String, order_id: String) -> u64 {
         let ctx = Context::open(&state, &wallet_id).await?;
         let book = ctx.store.read().await?;
@@ -1517,6 +1521,7 @@ commands! {
         }
         check_active(&state, &ctx.session)?;
         let draft = ctx.session.new_tx_draft(ctx.store.wallet())?;
+        draft.keep_out_of_address_book();
         state.sends.insert_send_draft(ctx.epoch, draft, Some(key))
     }
 
@@ -1625,7 +1630,7 @@ commands! {
     }
 
     /// Opens a Pay draft bound to a CTX order.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft", "TxDraft::keep_out_of_address_book")]
     fn ctx_gift_card_draft(state, wallet_id: String, order_id: String) -> u64 {
         ctx_commands::ctx_draft(&state, &wallet_id, order_id).await
     }
@@ -1717,7 +1722,7 @@ commands! {
     }
 
     /// Opens a Pay draft bound to a Bitrefill order.
-    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft")]
+    #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::invoice_payment", "NetworkSession::new_tx_draft", "TxDraft::keep_out_of_address_book")]
     fn bitrefill_gift_card_draft(state, wallet_id: String, order_id: String) -> u64 {
         bitrefill_commands::bitrefill_draft(&state, &wallet_id, order_id).await
     }

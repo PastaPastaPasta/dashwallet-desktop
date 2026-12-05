@@ -4030,3 +4030,71 @@ fn bytes_whose_bundle_differs_are_refused() {
     }
     assert_eq!(h.dispatch(h.payload(1, &[1, 2])), Ok(()));
 }
+
+/// #1716: the hook marks a spend started before anything else and removes
+/// the mark once its artifact is written, before `Ok`. A refusal before the
+/// artifact removes the mark and the staged details again. A mark a stop
+/// left after the artifact is removed before a re-send is admitted.
+#[test]
+fn the_start_mark_stands_only_until_the_artifact_is_written() {
+    let h = Hooked::new();
+    let payload = h.staged(1, &[1]);
+    let mark = format!("shielded_dispatch_started/{}", hex::encode(payload.st_hash));
+    let details = pool::dispatch_activity_key(payload.st_hash);
+    let (coordinator, subwallet) = (Arc::clone(&h.coordinator), h.subwallet());
+    h.f.engine.block_on(async move {
+        (coordinator.store().write().await)
+            .save_activity(
+                subwallet,
+                &ShieldedActivityEntry {
+                    id: [1; 32],
+                    kind: ShieldedActivityKind::Sent,
+                    direction: ShieldedDirection::Out,
+                    amount: 123,
+                    fee: Some(7),
+                    counterparty: None,
+                    memo: None,
+                    block_height: None,
+                    status: ShieldedActivityStatus::Pending,
+                    created_at_ms: 0,
+                    min_note_position: None,
+                    note_cmxs: Vec::new(),
+                    spent_nullifiers: nullifiers(&[1]),
+                },
+            )
+            .unwrap();
+    });
+
+    let mut padded = payload.clone();
+    padded.selected_notes.push(DispatchedNote {
+        nullifier: PADDING,
+        cmx: [0; 32],
+        value: 0,
+        position: 99,
+    });
+    assert!(h.dispatch(padded).is_err());
+    assert_eq!(h.artifact(1), None);
+    assert_eq!(h.setting(mark.clone()), None, "a refusal removes the mark");
+    assert_eq!(h.setting(details.clone()), None, "and the staged details");
+
+    assert_eq!(h.dispatch(payload.clone()), Ok(()));
+    assert!(h.artifact(1).is_some());
+    assert_eq!(
+        h.setting(mark.clone()),
+        None,
+        "gone before the spend may leave"
+    );
+    assert!(h.setting(details).is_some());
+
+    h.lease();
+    assert_eq!(h.admit(SHIELDED_ACCOUNT, 1, payload.st_hash), Ok(()));
+    let set = |value: Option<&'static str>| {
+        let (scope, key) = (dw_appdb::local_scope(&h.f.wallet.to_string()), mark.clone());
+        (h.f.engine)
+            .block_on((h.f.session).appdb_op(move |db| db.set_setting_durable(&scope, &key, value)))
+            .unwrap();
+    };
+    set(Some("1"));
+    assert_eq!(h.admit(SHIELDED_ACCOUNT, 1, payload.st_hash), Ok(()));
+    assert_eq!(h.setting(mark), None, "gone before the re-send");
+}

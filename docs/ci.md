@@ -191,7 +191,8 @@ the network once the cache holds them:
   for the update, 180 s for the download) so that a WebKitGTK security update published since the entry
   was saved reaches the AppImage, and installs the verified cached set only when that download fails. That fallback writes `apt: cache fallback used` to the run summary, so a release built from the cache can be found by searching for that line. The `flatpak` and `swiftcrossui` sets are not cached, to spare the repository's
   cache budget for rust-cache.
-- Still downloaded live: Rust toolchains (rustup), the Flatpak job's packages and Flathub runtime, the
+- Still downloaded live: Rust toolchains (rustup), the Flatpak job's packages and Flathub runtime, Flathub's
+  shared modules at a pinned commit and the sources they pin (the tray's AppIndicator libraries), the
   `swiftcrossui` set, Swift through swiftly or `compnerd/gha-setup-swift`, the Windows App Runtime
   installer, nightly's `dash_hash` and Docker base images, plus cargo's registry and git sources when
   rust-cache has none. On a miss, each cache above downloads as before.
@@ -400,8 +401,9 @@ then merges the blob reports into the one HTML report of the `ui-playwright` art
 fails it. On a pull request that changes no UI it skips with the shards. The hosted runners vary: the same
 tests ran up to 1.46 times slower from one main run to the next (runs 45024214518 and 45031111418, a
 Rust-only change). Shard 1, which also runs the visual baselines, took 36 minutes on a fast runner
-(dispatch run 45107623759), about 52 on a slow one; each shard's `timeout-minutes` is 105, about twice
-that. Playwright's per-test and per-expect timeouts still fail a hung test within minutes. The visual
+(dispatch run 45107623759), about 52 on a slow one. By rc.8 the suite had grown: on a slow runner shard 1
+ran its 2299 tests in an hour and hit the old 105-minute limit 13 seconds into the visual baselines (main
+run 47042876397). Each shard's `timeout-minutes` is now 150, about twice a slow run. Playwright's per-test and per-expect timeouts still fail a hung test within minutes. The visual
 baselines run once, in shard 1.
 
 **Visual baselines.** `e2e/visual.spec.ts` compares the four gate screens in light and dark against
@@ -565,11 +567,11 @@ On a tag `v*`, the 02:47 UTC schedule and a dispatch; a push to `main` no longer
 | macOS | `macos-latest` | `pnpm tauri build --target universal-apple-darwin --bundles dmg`: `macos-universal.dmg`, ad-hoc signed (`signingIdentity "-"` in `tauri.conf.json`), not notarized | 45 min (build 42) |
 | Windows | `windows-latest` | `pnpm tauri build --bundles nsis`: `windows-x64-setup.exe`, unsigned | 33 min (build 28) |
 | Linux | `ubuntu-24.04` | `pnpm tauri build --bundles appimage,deb`: `linux-x86_64.AppImage`, `linux-amd64.deb` | 16 min (build 13) |
-| Linux Flatpak | `ubuntu-24.04` | `flatpak-builder` from the linux job's `.deb` (`packaging/flatpak`, `ci/github/flatpak-bundle.sh`): `linux-x86_64.flatpak`; a `cmp` checks its binary is the `.deb`'s, then `flatpak run` takes the launch check | 12 min (apt 9, build 2) |
+| Linux Flatpak | `ubuntu-24.04` | `flatpak-builder` from the linux job's `.deb` (`packaging/flatpak`, `ci/github/flatpak-bundle.sh`, which gives the metainfo the version as its release): `linux-x86_64.flatpak`; a `cmp` checks its binary is the `.deb`'s, `flatpak info` its version, then `flatpak run` takes the launch check | 12 min (apt 9, build 2) |
 
 Each job then launches the built app for 30 s on an empty `--datadir` with `--network regtest --no-platform
 --dapi https://127.0.0.1:1 --window-size 960x640` (nothing syncs, nothing leaves the runner), fails if the
-process dies, and uploads `launch-<os>`. Linux runs the AppImage under Xvfb (`linux-release-launch.sh`); the Flatpak job runs
+process dies (on Linux also if the page never logs its first frame, `dw-app: startup shell`), and uploads `launch-<os>`. Linux runs the AppImage under Xvfb (`linux-release-launch.sh`); the Flatpak job runs
 `flatpak run` with the same script, without `--datadir` (its data dir is under the private HOME);
 Windows silently installs the NSIS setup into a private directory and launches the installed exe
 (`windows-launch-screenshot.ps1`); macOS mounts the staged dmg and launches the app copied out of it
@@ -582,6 +584,10 @@ Flatpak limits (PK-01):
 
 - The sandbox has no access to the system secret store (no `--talk-name=org.freedesktop.secrets`), so a wallet in
   the Flatpak needs a passphrase. The secret-store option fails closed, and onboarding asks for a passphrase.
+- The tray needs an AppIndicator library, which the GNOME runtime lacks: the manifest builds Flathub's
+  libayatana-appindicator shared module, and `--talk-name=org.kde.StatusNotifierWatcher` lets it reach the
+  desktop's tray. dw-app writes the tray icon under `$XDG_RUNTIME_DIR/app/$FLATPAK_ID`, the one runtime
+  directory the desktop outside the sandbox can read.
 - `checksums` waits on the Flatpak job, so a Flathub outage or a slow runtime pull holds up every main and tag
   publish. `flatpak-bundle.sh` retries once.
 - `packaging/flatpak` is a self-hosted manifest and is not on Flathub. Submitting it needs a `url` + `sha256`
@@ -704,7 +710,8 @@ because `selftest_unlock` refuses a file others can read (E0-13 D16). (Until U-0
    also checked by Playwright in `ci.yml`, in Chromium and WebKit. The screens, counts, paint times and
    probes go to the run's step summary.
 2. `dashpay-desktop <app args> --theme <theme>` launched again, with a screenshot (the helpers above). The window
-   is 1280×820, and the Windows helper captures the primary screen, which may be smaller.
+   is 1280×820, shrunk to the work area on a smaller desktop (`preventOverflow`), and the Windows
+   helper captures the primary screen.
 
 On Windows a step first logs the WebView2 runtime version, or warns that none is registered.
 

@@ -83,6 +83,9 @@ commands! {
     #[facade()]
     fn startup_mark(state, mark: String) -> u64 {
         let ms = state.started.elapsed().as_millis() as u64;
+        if mark == "shell" {
+            crate::shell::webview_health::renderer_drew();
+        }
         // Escaped: the harness reads these lines, so a mark cannot forge one.
         eprintln!("dw-app: startup {} {ms}", mark.escape_debug());
         Ok(ms)

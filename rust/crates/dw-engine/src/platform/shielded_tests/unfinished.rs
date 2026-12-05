@@ -373,23 +373,43 @@ fn an_inactive_network_keeps_the_grant() {
     assert!(lib.applied.lock().unwrap().is_empty());
 }
 
-/// A lock with no proof yet waits: no lease, no apply.
+/// A lock with no proof yet waits: no lease, no apply. This device's own
+/// lists Confirming and Platform is not read for it; a restored one lists
+/// Checking (Platform may already have used it, #1717), and a finish reads
+/// Platform, then waits for its proof.
 #[test]
 fn a_lock_without_a_proof_waits() {
     let fx = Fixture::new(0);
     let unproved = lock(1, LockStatus::Broadcast);
-    let lib = Arc::new(FakeShielded {
+    let own = Arc::new(FakeShielded {
+        locks: vec![unproved.clone()],
+        own: Some(HashSet::from([unproved.outpoint.txid])),
+        ..FakeShielded::default()
+    });
+    let restored = Arc::new(FakeShielded {
         locks: vec![unproved.clone()],
         ..FakeShielded::default()
     });
-    assert_eq!(
-        state_of(&fx, &lib),
-        [(LockOrigin::Restored, UnfinishedState::Confirming)]
-    );
-    let (finished, begun) = finish(&fx, &lib, unproved.outpoint);
-    assert_eq!(finished.unwrap(), LockFinish::ProofWaiting);
-    assert!(!begun);
-    assert!(lib.applied.lock().unwrap().is_empty());
+    for (lib, origin, state) in [
+        (own, LockOrigin::ThisDevice, UnfinishedState::Confirming),
+        (restored, LockOrigin::Restored, UnfinishedState::Checking),
+    ] {
+        assert_eq!(state_of(&fx, &lib), [(origin, state)]);
+        let (finished, begun) = finish(&fx, &lib, unproved.outpoint);
+        assert_eq!(finished.unwrap(), LockFinish::ProofWaiting);
+        assert!(!begun);
+        assert!(lib.applied.lock().unwrap().is_empty());
+        let read = lib.spent_asked.lock().unwrap().len();
+        let waited = lib.proof_waits.load(Ordering::SeqCst);
+        assert_eq!(
+            (read, waited),
+            if origin == LockOrigin::Restored {
+                (1, 1)
+            } else {
+                (0, 0)
+            }
+        );
+    }
 }
 
 /// A refusal before the lock's key signed reached nothing: not applied,
@@ -785,7 +805,10 @@ fn a_shield_refused_after_a_penalty_lists_what_is_left() {
     })
     .unwrap();
     let open: Vec<_> = open.iter().map(|o| o.lock.outpoint).collect();
-    assert_eq!(open, [plain], "a partly used lock is no pending shield");
+    assert!(
+        open.is_empty(),
+        "a restored lock, partly used or not, is no pending shield: {open:?}"
+    );
 
     let applies = rig.applies();
     for at in [left, small] {
@@ -979,6 +1002,15 @@ fn a_drain_lock_lists_once_as_this_devices_and_finishes_with_its_own_key() {
         (outpoint.txid.to_string(), 0, LockOrigin::ThisDevice)
     );
     assert_eq!(rows[0].state, UnfinishedState::Checking);
+    let appdb = fx.s.live().unwrap().appdb;
+    assert_eq!(
+        fx.engine
+            .block_on(fx.s.labels(&appdb, fx.wallet))
+            .unwrap()
+            .purpose
+            .get(&outpoint.txid.to_string()),
+        None
+    );
 
     let path = |p: &str| DerivationPath::from_str(p).unwrap();
     *lib.sign_next.lock().unwrap() = vec![
@@ -990,12 +1022,21 @@ fn a_drain_lock_lists_once_as_this_devices_and_finishes_with_its_own_key() {
     assert_eq!(finish(&fx, &lib, outpoint).0.unwrap(), LockFinish::Applied);
     assert_eq!(*lib.signed.lock().unwrap(), [false, false, true]);
     assert!(listed(&fx, &lib).unwrap().is_empty());
+    assert_eq!(
+        fx.engine
+            .block_on(fx.s.labels(&appdb, fx.wallet))
+            .unwrap()
+            .purpose
+            .get(&outpoint.txid.to_string()),
+        Some(&crate::history::TxPurpose::Shield)
+    );
 }
 
 /// A restored library row of another device's lock still in flight
-/// (`InstantSendLocked`, no proof) lists Confirming and offers no finish.
+/// (`InstantSendLocked`, no proof) lists Checking until Platform is read;
+/// its finish asks for no lease while the proof does not come.
 #[test]
-fn a_restored_instant_send_row_without_a_proof_lists_confirming() {
+fn a_restored_instant_send_row_without_a_proof_lists_checking() {
     let fx = Fixture::new(0);
     let lib = real_rows(&fx);
     let mut row = restored_row(&lock_transaction(6), 0);
@@ -1005,7 +1046,7 @@ fn a_restored_instant_send_row_without_a_proof_lists_confirming() {
     fx.engine.block_on(lib.track(row, true));
     assert_eq!(
         state_of(&fx, &lib),
-        [(LockOrigin::Restored, UnfinishedState::Confirming)]
+        [(LockOrigin::Restored, UnfinishedState::Checking)]
     );
     let (finished, begun) = finish(&fx, &lib, outpoint);
     assert_eq!(finished.unwrap(), LockFinish::ProofWaiting);
@@ -1100,8 +1141,9 @@ fn a_grant_without_a_funding_budget_is_kept() {
 }
 
 /// Finish transfers' counts over the outpoint evidence: a lock already
-/// settled counts in no field; one this version can't finish, one too
-/// small and one with no proof are pending, not tried; the finishable
+/// settled counts in no field; one this version can't finish and one too
+/// small are pending, not tried; a restored one with no proof is read and,
+/// unused, waits for its proof, pending; the finishable
 /// output of a shared transaction is tried and completed.
 #[test]
 fn finish_transfers_counts_by_outpoint() {
@@ -1166,7 +1208,8 @@ fn finish_transfers_counts_by_outpoint() {
 
 /// Repair's "Finish transfers" under its one lease: each unfinished lock
 /// once, in order, a restored lock Platform reports used counted as such
-/// while the next runs; one with no proof is pending, not tried.
+/// while the next runs; a restored one with no proof is read and, unused,
+/// stays pending until its proof comes.
 #[test]
 fn finish_transfers_runs_each_lock_once_and_reports_the_kind() {
     let fx = Fixture::new(0);
@@ -1218,7 +1261,12 @@ fn finish_transfers_runs_each_lock_once_and_reports_the_kind() {
     assert_no_funding(&lib, before);
     assert_eq!(
         state_of(&fx, &lib),
-        [(LockOrigin::Restored, UnfinishedState::Confirming)]
+        [(LockOrigin::Restored, UnfinishedState::Checking)]
+    );
+    assert_eq!(
+        lib.proof_waits.load(Ordering::SeqCst),
+        0,
+        "the bulk waits for no proof"
     );
 }
 
@@ -1877,4 +1925,166 @@ fn check_again_racing_the_background_check_finishes_each_lock_once() {
         6,
         "each unused lock once"
     );
+}
+
+/// #1717: a restore reads a shield mined before its ChainLock back with no
+/// proof (`Broadcast`). Platform's proved state, read with no lease and no
+/// signature, shows its outpoint used: it is no pending shield (no "not
+/// applied yet" card, no "Sending…" lock row, no block on a new shield) and
+/// it leaves the unfinished transfers for good, applied and waited for
+/// nowhere.
+#[test]
+fn a_restore_reads_a_shield_platform_already_applied_as_finished() {
+    let fx = Fixture::new(0);
+    let applied = lock(2, LockStatus::Broadcast);
+    let lib = Arc::new(FakeShielded {
+        locks: vec![applied.clone()],
+        ..FakeShielded::default()
+    });
+    (lib.spent_reads.lock().unwrap()).insert(applied.outpoint, SpentRead::Consumed);
+    assert!(pending_of(&fx, &lib).is_empty(), "no pending shield");
+    run(&fx, &lib, |s, lib| async move {
+        pool::shield_quote(&s, &*lib, 1_000_000).await.map(drop)
+    })
+    .unwrap();
+    assert_eq!(
+        state_of(&fx, &lib),
+        [(LockOrigin::Restored, UnfinishedState::Checking)]
+    );
+
+    assert_eq!(
+        check_all(&fx, &lib),
+        [(applied.outpoint, SpentRead::Consumed)]
+    );
+    assert!(listed(&fx, &lib).unwrap().is_empty(), "no card");
+    assert!(pending_of(&fx, &lib).is_empty());
+    assert_eq!(used_marks(&fx, &lib), HashSet::from([applied.outpoint]));
+    assert!(lib.applied.lock().unwrap().is_empty(), "nothing applied");
+    assert!(lib.settles.lock().unwrap().is_empty(), "settled nowhere");
+    assert_eq!(
+        lib.proof_waits.load(Ordering::SeqCst),
+        0,
+        "no proof waited for"
+    );
+
+    // A later resume may give the library's row a proof (`ChainLocked`): it
+    // is still no pending shield, and its used mark keeps it off the card.
+    let upgraded = Arc::new(FakeShielded {
+        locks: vec![LockInfo {
+            status: LockStatus::ChainLocked,
+            ..applied.clone()
+        }],
+        ..FakeShielded::default()
+    });
+    assert!(pending_of(&fx, &upgraded).is_empty());
+    assert!(listed(&fx, &upgraded).unwrap().is_empty());
+}
+
+/// A restored shield with no proof that Platform proves unused still lists,
+/// Ready, and its Finish waits for the proof and applies the same outpoint,
+/// once, funding nothing.
+#[test]
+fn a_restored_shield_platform_has_not_applied_is_finished_once_its_proof_comes() {
+    let fx = Fixture::new(0);
+    let open = lock(3, LockStatus::Broadcast);
+    let lib = Arc::new(FakeShielded {
+        locks: vec![open.clone()],
+        ..FakeShielded::default()
+    });
+    (lib.spent_reads.lock().unwrap()).insert(open.outpoint, SpentRead::Unspent);
+    assert_eq!(check_all(&fx, &lib), [(open.outpoint, SpentRead::Unspent)]);
+    assert_eq!(
+        state_of(&fx, &lib),
+        [(LockOrigin::Restored, UnfinishedState::Ready)]
+    );
+
+    let (waiting, begun) = finish(&fx, &lib, open.outpoint);
+    assert_eq!(waiting.unwrap(), LockFinish::ProofWaiting);
+    assert!(!begun, "no lease before the proof");
+    assert!(lib.applied.lock().unwrap().is_empty());
+
+    lib.proof_comes.store(true, Ordering::SeqCst);
+    answer(&lib, Ok(Applied::Done));
+    let before = funding_counts(&lib);
+    let (finished, begun) = finish(&fx, &lib, open.outpoint);
+    assert_eq!(finished.unwrap(), LockFinish::Applied);
+    assert!(begun);
+    assert_eq!(*lib.applied.lock().unwrap(), [open.outpoint]);
+    assert_eq!(*lib.settles.lock().unwrap(), [open.outpoint.txid]);
+    assert_no_funding(&lib, before);
+    assert!(listed(&fx, &lib).unwrap().is_empty());
+    assert!(pending_of(&fx, &lib).is_empty());
+}
+
+/// Finish (or Check again) of a restored shield Platform already used, before
+/// the background check read it: Platform's proved read answers at once, the
+/// lock is kept used and leaves the card, which says so ("reported used").
+/// Nothing is signed, applied or waited for.
+#[test]
+fn finishing_a_restored_shield_platform_already_used_settles_it_without_a_resubmit() {
+    let fx = Fixture::new(0);
+    let used = lock(4, LockStatus::Broadcast);
+    let lib = Arc::new(FakeShielded {
+        locks: vec![used.clone()],
+        ..FakeShielded::default()
+    });
+    (lib.spent_reads.lock().unwrap()).insert(used.outpoint, SpentRead::Consumed);
+    lib.proof_comes.store(true, Ordering::SeqCst);
+    answer(&lib, Ok(Applied::Done));
+
+    let (finished, begun) = finish(&fx, &lib, used.outpoint);
+    assert_eq!(finished.unwrap(), LockFinish::ReportedUsed);
+    assert!(!begun, "no lease");
+    assert!(lib.applied.lock().unwrap().is_empty(), "not applied again");
+    assert_eq!(lib.proof_waits.load(Ordering::SeqCst), 0, "no proof wait");
+    assert!(listed(&fx, &lib).unwrap().is_empty(), "off the card");
+    assert_eq!(used_marks(&fx, &lib), HashSet::from([used.outpoint]));
+
+    let (wallet, grant) = (fx.wallet, shield_grant(&fx, 1));
+    let txid = used.outpoint.txid.to_string();
+    let resumed = run(&fx, &lib, move |s, lib| async move {
+        pool::resume(&s, wallet, &*lib, &txid, &grant).await
+    });
+    assert_eq!(
+        code(resumed),
+        "invalid_argument",
+        "no pending shield to resume"
+    );
+    assert!(lib.applied.lock().unwrap().is_empty());
+}
+
+/// Platform gives no proved answer for a restored shield with no proof: it
+/// stays listed Checking (Check again), and neither the background check nor
+/// a finish signs, applies or waits for anything.
+#[test]
+fn an_unverifiable_platform_read_keeps_a_restored_shield_checking() {
+    let fx = Fixture::new(0);
+    let unknown = lock(5, LockStatus::Broadcast);
+    let lib = Arc::new(FakeShielded {
+        locks: vec![unknown.clone()],
+        ..FakeShielded::default()
+    });
+    (lib.spent_reads.lock().unwrap()).insert(unknown.outpoint, SpentRead::Unread);
+    lib.proof_comes.store(true, Ordering::SeqCst);
+    answer(&lib, Ok(Applied::Done));
+
+    assert_eq!(
+        check_all(&fx, &lib),
+        [(unknown.outpoint, SpentRead::Unread)]
+    );
+    assert_eq!(
+        state_of(&fx, &lib),
+        [(LockOrigin::Restored, UnfinishedState::Checking)]
+    );
+    let (finished, begun) = finish(&fx, &lib, unknown.outpoint);
+    assert_eq!(finished.unwrap(), LockFinish::Checking);
+    assert!(!begun, "no lease");
+    assert!(lib.applied.lock().unwrap().is_empty(), "nothing submitted");
+    assert_eq!(lib.proof_waits.load(Ordering::SeqCst), 0);
+    assert!(used_marks(&fx, &lib).is_empty());
+    assert_eq!(
+        state_of(&fx, &lib),
+        [(LockOrigin::Restored, UnfinishedState::Checking)]
+    );
+    assert!(pending_of(&fx, &lib).is_empty());
 }

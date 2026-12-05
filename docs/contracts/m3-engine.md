@@ -130,14 +130,17 @@ Status of every call: **works** unless marked otherwise. "In-memory read" calls 
   the CoinJoin account's denominations that are not fully mixed: what mixing in this wallet can still finish.
   The desktop facade and `dwcli coinjoin-status` also report `pool_balance`, the confirmed part of the
   wallet balance held by CoinJoin accounts or in ordinary-account denominations. This includes
-  coins reserved by mixing and omits coins outside the confirmed bucket. The desktop facade's
+  coins reserved by mixing and omits coins outside the confirmed bucket. A coin the wallet signed
+  into a mixing round stays in it, and in `WalletBalances.confirmed`, after the network's InstantSend
+  lock of the round arrives and until the wallet sees the round's transaction, which then replaces it
+  with its outputs (#1682); nothing offers that coin for spending meanwhile. The desktop facade's
   `used` flag also sees past payments to CoinJoin accounts, so a wallet that spent its last coin
   in the pool can still show the pool.
   Both also split `pool_balance` for Home: `mixed_balance` is its fully mixed denominations (Mixed), and
-  `mixing_balance` is the rest of the pool plus, while the mixer runs, the confirmed plain coins it will
+  `mixing_balance` is the rest of the pool plus, while the mixer runs, the confirmed or InstantSend-locked plain coins it will
   take up to the target, after what the pool's own unfinished coins already take of it (Mixing). Stopping
   drops that plain part; denominations already made stay in `mixing_balance` until they are fully mixed.
-  `plain_mixable` is what mixing could still use of the confirmed, unlocked plain coins (Core's anonymizable
+  `plain_mixable` is what mixing could still use of the confirmed or InstantSend-locked, unlocked plain coins (Core's anonymizable
   rule over them): the most a target raise can earmark, and what "Mix an amount" is bounded by.
 - `progress { overall_percent, denominated_percent, partially_mixed_percent, mixed_percent, average_rounds }` with
   dash-qt's formula (research 02 §9.2): `max = min(anonymizable + fully_mixed, target)`; parts are

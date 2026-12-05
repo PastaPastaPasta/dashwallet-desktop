@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TxStatusInfo } from "../api/generated/TxStatusInfo";
-import { contactAside, contactLetters, contactName, dateRange, dayTitle, detailWhat, detailWho, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
+import { contactAside, contactLetters, contactName, dateRange, dayTitle, detailWhat, detailWho, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle } from "./tx";
+import { mergeActivity } from "../history/sourceRows";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
   kind: "confirmed",
@@ -83,6 +84,9 @@ describe("titles", () => {
     expect(txTitle({ ...lock, purpose: { kind: "usernameRegistration", username: "alice" } })).toBe("Username @alice");
     expect(txTitle({ ...lock, purpose: { kind: "usernameRegistration", username: "@alice" } })).toBe("Username @alice");
     expect(txTitle({ ...lock, label: "Rent", purpose: { kind: "usernameRegistration", username: "alice" } })).toBe("Rent");
+    expect(txTitle({ ...lock, purpose: { kind: "shield" } })).toBe("Added to Shielded");
+    expect(detailWhat({ ...lock, purpose: { kind: "shield" } })).toBe("Added to Shielded");
+    expect(txIcon("assetLock", status(), -1, { kind: "shield" })).toBe("internalTransfer");
     expect(txTitle(lock)).toBe("Dash Platform funding");
   });
 });
@@ -128,6 +132,23 @@ describe("chips and icons", () => {
     expect(groupAmount([row(big), row(big)])).toBeNull();
     expect(groupAmount([row(-big), row(-big)])).toBeNull();
     expect(groupAmount([row(2 ** 53), row(-1)])).toBeNull();
+  });
+
+  it("Home's recent rows count a mixing run once, so payments stay beside it (issue 1685)", () => {
+    const DAY = 86_400;
+    const row = (txid: string, txType: "coinJoinMixing" | "recvWithAddress", timestamp: number): any => ({ txid, recordIndex: 0, txType, category: txType === "coinJoinMixing" ? "coinJoin" : "received", amount: 1000, status: status(), timestamp, blockHeight: 1, fee: 0, address: null, label: null, countsTowardBalance: true, involvesWatchOnly: false });
+    const mixing = Array.from({ length: 30 }, (_, i) => row(`m${i}`, "coinJoinMixing", 10 * DAY + DAY / 2 - i));
+    const payments = ["p0", "p1", "p2", "p3", "p4", "p5"].map((txid, i) => row(txid, "recvWithAddress", (9 - i) * DAY + DAY / 2));
+    const shown = firstShownRows([...mixing, ...payments], 5).map((r) => r.txid);
+    expect(shown).toEqual([...mixing.map((r) => r.txid), "p0", "p1", "p2", "p3"]);
+    expect(firstShownRows([row("a", "coinJoinMixing", 2 * DAY + DAY / 2), row("b", "coinJoinMixing", DAY + DAY / 2)], 1).map((r) => r.txid)).toEqual(["a"]);
+    const sameDay = [...mixing.slice(0, 5), row("r", "recvWithAddress", 10 * DAY + DAY / 2 - 100)];
+    expect(firstShownRows(sameDay, 5).map((r) => r.txid)).toEqual(["m0", "m1", "m2", "m3", "m4", "r"]);
+    const older = { ...row("platform", "recvWithAddress", 7 * DAY), source: "platform" };
+    const page = mixing.slice(0, 20);
+    expect(firstShownRows(mergeActivity(page, true, [older]), 5).map((r) => r.txid)).toEqual(page.map((r) => r.txid));
+    const undated = row("u", "recvWithAddress", 0);
+    expect(firstShownRows([undated, ...payments], 5).map((r) => r.txid)).toEqual(["u", "p0", "p1", "p2", "p3"]);
   });
 
   it("keeps a conflicted or abandoned mixing row out of a group", () => {

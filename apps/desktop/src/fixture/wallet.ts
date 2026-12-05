@@ -203,6 +203,7 @@ export function buildRows(variant: HistoryVariant, plainWords = false): TxRow[] 
 export const FUNDED_BALANCES: Balances = {
   confirmed: 3_019_698_287,
   unconfirmed: 20_000_000,
+  restoreHeld: 0,
   immature: 0,
   locked: 0,
   total: 3_039_698_287,
@@ -214,7 +215,7 @@ export const FUNDED_BALANCES: Balances = {
   heldAwaiting: false,
 };
 
-export const ZERO_BALANCES: Balances = { confirmed: 0, unconfirmed: 0, immature: 0, locked: 0, total: 0, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
+export const ZERO_BALANCES: Balances = { confirmed: 0, unconfirmed: 0, restoreHeld: 0, immature: 0, locked: 0, total: 0, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
 
 /** Caught up at the fixture tip. */
 export function caughtUp(): SyncStatus {
@@ -348,7 +349,11 @@ function matches(r: TxRow, f: Filter, needle: string | null): boolean {
       r.txid.includes(needle) ||
       !!r.address?.toLowerCase().includes(needle) ||
       !!r.label?.toLowerCase().includes(needle) ||
-      !!r.purpose?.username.toLowerCase().includes(needle)
+      (r.purpose?.kind === "usernameRegistration"
+        ? r.purpose.username.toLowerCase().includes(needle)
+        : r.purpose?.kind === "shield"
+          ? "added to shielded".includes(needle)
+          : false)
     );
   return true;
 }
@@ -377,31 +382,35 @@ const descending = (s: HistorySortName) => s === "newestFirst" || s === "amountD
 interface CursorKey {
   /** An i128 in the engine. */
   primary: bigint;
+  /** The engine's spend depth (time sorts only): fixture rows spend no other row, so 0. */
+  depth: bigint;
   txid: string;
   index: number;
 }
 
-/** `key_of`: the sort's primary (an unknown time is `u64::MAX`, the newest), txid, record index. */
+/** `key_of`: the sort's primary (an unknown time is `u64::MAX`, the newest), spend depth, txid, record index. */
 const keyOf = (r: TxRow, s: HistorySortName): CursorKey => ({
   primary: byTime(s) ? (r.timestamp == null ? U64_MAX : BigInt(r.timestamp)) : BigInt(r.amount),
+  depth: 0n,
   txid: r.txid,
   index: r.recordIndex,
 });
 
-/** `compare`: the primary in the sort's direction, then txid, then record index. */
+/** `order`: the primary and depth in the sort's direction, then txid, then record index. */
 function cmpKey(a: CursorKey, b: CursorKey, s: HistorySortName): number {
   if (a.primary !== b.primary) return (a.primary < b.primary) !== descending(s) ? -1 : 1;
+  if (a.depth !== b.depth) return (a.depth < b.depth) !== descending(s) ? -1 : 1;
   return cmpStr(a.txid, b.txid) || Math.sign(a.index - b.index);
 }
 
-const encodeCursor = (tag: bigint, k: CursorKey) => `v1.${tag.toString(16).padStart(16, "0")}.${k.primary}.${k.txid}.${k.index}`;
+const encodeCursor = (tag: bigint, k: CursorKey) => `v2.${tag.toString(16).padStart(16, "0")}.${k.primary}.${k.depth}.${k.txid}.${k.index}`;
 
 /** `decode_cursor`, with Rust's integer parsing: an optional `+` (and `-` for the signed
  * primary), any number of digits, in range. */
 function decodeCursor(cursor: string, tag: bigint): CursorKey {
   const parts = cursor.split(".");
-  if (parts.length !== 5 || parts[0] !== "v1") throw staleCursor();
-  const [, t, p, txid, i] = parts;
+  if (parts.length !== 6 || parts[0] !== "v2") throw staleCursor();
+  const [, t, p, d, txid, i] = parts;
   const big = (re: RegExp, s: string, min: bigint, max: bigint, hex = false) => {
     if (!re.test(s)) throw staleCursor();
     const digits = s.replace(/^\+/, "");
@@ -412,6 +421,7 @@ function decodeCursor(cursor: string, tag: bigint): CursorKey {
   if (big(/^\+?[0-9a-fA-F]+$/, t, 0n, U64_MAX, true) !== tag) throw staleCursor();
   return {
     primary: big(/^[+-]?[0-9]+$/, p, I128_MIN, I128_MAX),
+    depth: big(/^\+?[0-9]+$/, d, 0n, U32_MAX),
     txid,
     index: Number(big(/^\+?[0-9]+$/, i, 0n, U32_MAX)),
   };

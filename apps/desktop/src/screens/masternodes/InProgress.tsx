@@ -123,7 +123,7 @@ export function InProgressGroup({
                 {o.state.kind === "needs_signature" && <StatusChip chip={{ text: t(`${I}.chip`), tone: "warning", tooltip: "" }} />}
                 {v.activityTxid && (
                   <DashButton
-                    variant="plainBlue"
+                    variant="tintedBlue"
                     size="small"
                     data-testid={`mn-op-activity-${o.id}`}
                     onClick={() => navigate("activity", { activityFilter: { kind: "txids", title: t(`${I}.activityChip`, { title: v.title }), txids: [v.activityTxid!] } })}
@@ -214,7 +214,7 @@ function ResendSheet({
   const shown = useDisplay(network);
   const refresh = useMasternodesRefresh();
   const refusal = usePendingAwareText(wallet.walletId, mnErrorText);
-  const credential = useCredential(wallet.walletId, t(`${I}.ask`), resendCap(op));
+  const credential = useCredential(wallet.walletId, t(`${I}.ask`), null);
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {

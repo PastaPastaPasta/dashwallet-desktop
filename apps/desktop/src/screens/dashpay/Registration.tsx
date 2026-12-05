@@ -16,7 +16,7 @@ import { useBackend, usePoolBalances } from "../../api/queries";
 import { MAINNET_SOURCES, PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow } from "../../dashpay/payWith";
 import { timeText } from "../../fiat/rates";
 import { known } from "../../format/homeBalance";
-import { useInstantChecks, useLabelQuote, useNameChecks, useNameCredits, usePlatformSource, useShieldedReadiness, useUsernameCheck, useUsernameQuote } from "../../dashpay/queries";
+import { useInstantChecks, useLabelQuote, useNameChecks, useNameCredits, usePlatformSource, useShieldedReadiness, useUsernameCheck, useUsernameQuote, useVoteFor } from "../../dashpay/queries";
 import { instantCheck, suggest } from "../../dashpay/instantName";
 import { INSTANT_COPY, voteDuration } from "../../dashpay/instantOffer";
 import type { NetworkKind } from "../../api/generated/NetworkKind";
@@ -239,7 +239,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
         {check?.contested && !refused && (
           <div className="registration-contested" data-testid="registration-contested">
             <p className="registration-line">{REG_COPY.name.contested}</p>
-            <DashButton variant="plainBlue" size="small" data-testid="registration-voting-info" onClick={() => setVotingInfo(true)}>
+            <DashButton variant="tintedBlue" size="small" data-testid="registration-voting-info" onClick={() => setVotingInfo(true)}>
               {REG_COPY.name.votingLink}
             </DashButton>
           </div>
@@ -390,12 +390,15 @@ function CostLines({
   walletId,
   identity,
   contested,
+  voteFor,
   inputs,
 }: {
   wiz: RegistrationWizard;
   walletId: string;
   identity: string | null;
   contested: boolean;
+  /** How long the network votes on a contested name (`voteDuration`). */
+  voteFor: string;
   inputs: StatusInputs;
 }) {
   useT();
@@ -423,14 +426,14 @@ function CostLines({
         <p className="registration-line">{grant ? REG_COPY.confirm.fromCredits(grant.maxCredits, inputs.amount) : REG_COPY.confirm.quoting}</p>
         {grant && contested && (
           <p className="registration-line" data-testid="registration-confirm-contested">
-            {REG_COPY.confirm.contestedCredits}
+            {REG_COPY.confirm.contestedCredits(voteFor)}
           </p>
         )}
       </>
     );
   }
   if (!quote.data || !wiz.quoteStands(quote.dataUpdatedAt)) return <p className="registration-line">{REG_COPY.confirm.quoting}</p>;
-  const model = confirmModel(quote.data, inputs.amount, wiz.fromShielded && known(pools.shielded) ? pools.shielded : null, inputs.discreet);
+  const model = confirmModel(quote.data, inputs.amount, voteFor, wiz.fromShielded && known(pools.shielded) ? pools.shielded : null, inputs.discreet);
   return (
     <>
       <p className="registration-fee">
@@ -480,6 +483,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
   const shortfall = identity === null ? null : requestedTopUp ?? identityShortfall(wiz.error);
   const check = useUsernameCheck(wiz.label);
   const contested = identity !== null ? (check.data?.contested ?? false) : (quote.data?.contested ?? false);
+  const voteFor = useVoteFor(walletId, wiz.label, network.kind);
   const block = useShieldedBlock(wiz, quote.data, inputs);
   const waitingForSync = isWaitingForSync(inputs.status);
   // A refetch that fails keeps the last quote: Pay waits for one that stands, and a Shielded one
@@ -487,7 +491,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
   const ready =
     identity !== null && !pair
       ? credits.isSuccess && !credits.isFetching && check.data?.valid === true
-      : quote.data !== undefined && !quote.isError && stands && (pair ? !quote.isFetching : confirmModel(quote.data, inputs.amount).shortfall === null && block === null);
+      : quote.data !== undefined && !quote.isError && stands && (pair ? !quote.isFetching : confirmModel(quote.data, inputs.amount, voteFor).shortfall === null && block === null);
   const disabled = waitingForSync || !ready || wiz.running !== null || shortfall !== null || (contested && !accepted);
   const pay = async () => {
     if (disabled) return;
@@ -507,7 +511,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
       <p className="registration-line">{REG_COPY.confirm.message(wiz.label)}</p>
       <InstantConfirmation label={wiz.temporaryLabel} />
       <div className="registration-cost" data-testid="registration-cost">
-        <CostLines wiz={wiz} walletId={walletId} identity={identity} contested={contested} inputs={inputs} />
+        <CostLines wiz={wiz} walletId={walletId} identity={identity} contested={contested} voteFor={voteFor} inputs={inputs} />
       </div>
       {contested && (
         <label className="registration-accept">
@@ -669,7 +673,7 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
           </fieldset>
         )}
         {step.platform !== null && !advanced && (
-          <DashButton variant="plainBlue" size="small" data-testid="privacy-advanced" onClick={() => setAdvanced(true)}>
+          <DashButton variant="tintedBlue" size="small" data-testid="privacy-advanced" onClick={() => setAdvanced(true)}>
             {PRIVACY_COPY.advanced}
           </DashButton>
         )}
@@ -869,7 +873,7 @@ export function RegistrationScreen({
         {model.actions.map((a, i) => (
           <DashButton
             key={a.kind}
-            variant={i === 0 && !welcome ? "filledBlue" : "plainBlue"}
+            variant={i === 0 && !welcome ? "filledBlue" : "tintedBlue"}
             data-testid={`registration-${a.kind}`}
             disabled={wiz.running !== null}
             onClick={() => (a.kind === "votingInfo" ? setVotingInfo(true) : onAction(a.kind))}

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 import { PAYEE } from "./wallet";
 
 // U-06b: a payment from fully mixed coins says, on its confirm sheet, how many mixed coins it
@@ -46,6 +46,7 @@ async function payee(page: Page, tab: "address" | "contact") {
 }
 
 async function mixedCoins(page: Page) {
+  await openPaySection(page, "pay-more-options");
   await page.getByTestId("pay-advanced").locator("summary").click();
   await page.getByTestId("coin-choice-mixed").check();
 }
@@ -101,6 +102,7 @@ for (const theme of THEMES) {
     await payee(page, "address");
     await page.getByTestId("pay-amount").fill("1.05");
     await mixedCoins(page);
+    await openPaySection(page, "pay-more-options");
     await page.getByTestId("pay-advanced-psbt").locator("summary").click();
     await page.getByTestId("pay-create-psbt").and(page.locator(":enabled")).click();
     await sheet(page).waitFor();

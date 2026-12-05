@@ -161,7 +161,8 @@ pub enum WithdrawAmount {
 pub enum FundAmount {
     /// A lock of `duffs`, its fee on top.
     Duffs { duffs: u64 },
-    /// Every final coin of BIP44 account 0, the fee out of the lock.
+    /// Every final coin of the funding accounts (BIP44, BIP32, DashPay
+    /// receiving), the fee out of the lock.
     All,
     /// Execute a Core Max quote for this exact set of inputs.
     QuotedAll { coin_set: [u8; 32] },
@@ -172,9 +173,10 @@ pub enum FundAmount {
 pub struct CoreMax {
     /// The coins the lock spends.
     pub inputs: u32,
-    /// Spendable coins of the wallet's other accounts, which stay.
+    /// Spendable coins of the accounts Max does not fund from (CoinJoin's),
+    /// which stay.
     pub left_duffs: u64,
-    /// Coins of the account not final yet, which stay.
+    /// Coins of the funding accounts not final yet, which stay.
     pub arriving_duffs: u64,
     /// Identifier of the final outpoints used by this quote.
     pub coin_set: [u8; 32],
@@ -191,19 +193,20 @@ pub enum CoreMaxArrivalBlock {
 /// What a Core Max refused below the lock's floor would move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CoreMaxShort {
-    /// The account's final coins less the lock's fee bound: the figure
-    /// held against the floor.
+    /// The funding accounts' final coins less the lock's fee bound: the
+    /// figure held against the floor.
     pub duffs: u64,
-    /// As [`CoreMax`]'s: spendable coins of the wallet's other accounts.
+    /// As [`CoreMax`]'s: spendable coins of the accounts Max does not fund
+    /// from.
     pub left_duffs: u64,
-    /// As [`CoreMax`]'s: coins of the account not final yet.
+    /// As [`CoreMax`]'s: coins of the funding accounts not final yet.
     pub arriving_duffs: u64,
     /// Whether the plan would clear the floor were every arriving coin
     /// final: none held, within the input cap, worth the floor plus the
     /// lock's fee bound over all the coins. False with nothing arriving.
     pub arriving_clears: bool,
     pub arriving_block: Option<CoreMaxArrivalBlock>,
-    /// Coins still arriving in accounts Max cannot use.
+    /// Coins still arriving in the accounts Max does not fund from.
     pub other_arriving_duffs: u64,
 }
 

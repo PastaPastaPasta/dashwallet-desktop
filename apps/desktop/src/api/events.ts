@@ -9,6 +9,7 @@ import type { AppEvent } from "./generated/commands";
 import type { DashPayStatus } from "./generated/DashPayStatus";
 import type { HistoryRows } from "./generated/HistoryRows";
 import type { PlatformChangeName } from "./generated/PlatformChangeName";
+import type { ShieldedStatus } from "./generated/ShieldedStatus";
 import type { UnfinishedTransfers } from "./generated/UnfinishedTransfers";
 import { profileKeys } from "../dashpay/profileQueries";
 import { recordConnectProgress } from "../dashpay/connect";
@@ -21,7 +22,7 @@ import { announceReceived, forgetReceived, LOOKUP_TIMEOUT_MS, sealReceived } fro
 import { recordPlatformFundProgress } from "../platform/fund";
 import { onMoveSettled, recordPlatformWithdrawalProgress } from "../platform/move";
 import { onRecoverySettled } from "../recovery/model";
-import { moveEventsOverflowed, onShieldedSettled, recordMoveProgress } from "../shielded/flow";
+import { clearOptimisticShielded, moveEventsOverflowed, onShieldedSettled, recordMoveProgress } from "../shielded/flow";
 import { closeWalletGate, confirmLockState, disposeConfirm, followLockStatus, lockStateChanged, subscribeWalletGate, walletGateClosed } from "./lockGate";
 import { keys, scanHeightsStale } from "./queries";
 import { showShellToast } from "../components/toast";
@@ -74,6 +75,7 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
         keys.receiveAll(event.walletId),
         keys.coinsAll(event.walletId),
         keys.contactsAll(event.walletId),
+        keys.dexOrders(event.walletId),
         mnKeys.payoutsAll(event.walletId),
         // A shared session reads its stage and `abandonable` from the wallet's history (an abandon in Activity).
         mnKeys.sharedSessions(event.walletId),
@@ -338,7 +340,15 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
   const stopWithdrawals = onWithdrawSettled(() => void client.invalidateQueries({ queryKey: keys.dashpayAll }));
   // 0.1: a Platform-address move or a shielded call that ended moved the pools and Activity's rows.
   const stopMoves = onMoveSettled(() => void client.invalidateQueries({ queryKey: keys.dashpayAll }));
-  const stopShielded = onShieldedSettled(() => void client.invalidateQueries({ queryKey: keys.dashpayAll }));
+  const stopShielded = onShieldedSettled((confirmed) => {
+    if (confirmed) {
+      void client.cancelQueries({ queryKey: keys.shieldedStatus(confirmed.walletId) });
+      client.setQueryData<ShieldedStatus | null>(keys.shieldedStatus(confirmed.walletId), (prev) =>
+        prev && prev.active && prev.ready ? { ...prev, balance: confirmed.balance } : prev,
+      );
+    }
+    void client.invalidateQueries({ queryKey: keys.dashpayAll });
+  });
   // A finished transfer leaves the unfinished list and joins the Shielded balance.
   const stopRecovery = onRecoverySettled(() => void client.invalidateQueries({ queryKey: keys.dashpayAll }));
   void readExportStagingNotices(() => backend.recentNotices(), network).catch(() => undefined);
@@ -351,6 +361,7 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     stopWithdrawals();
     stopMoves();
     stopShielded();
+    clearOptimisticShielded();
     stopRecovery();
     unsubscribe();
   };

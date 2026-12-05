@@ -341,8 +341,8 @@ pub struct LaunchInfo {
 }
 
 impl LaunchInfo {
-    /// `app_version`: the app's own (tauri.conf.json), which the update
-    /// feed is compared with.
+    /// `app_version`: the app's own (tauri.conf.json's, or a Windows
+    /// candidate's `X.Y.Z-rc.N`), which the update feed is compared with.
     pub fn new(opts: &LaunchOptions, network: &DashNetwork, app_version: &str) -> Self {
         LaunchInfo {
             selftest: opts.selftest.is_some(),
@@ -364,6 +364,9 @@ impl LaunchInfo {
 pub struct Balances {
     pub confirmed: u64,
     pub unconfirmed: u64,
+    /// Part of `unconfirmed` held back by restore holds on inputs or outputs
+    /// from before a store restore: excluded from Home's displayed total.
+    pub restore_held: u64,
     pub immature: u64,
     pub locked: u64,
     pub total: u64,
@@ -395,6 +398,7 @@ impl From<WalletBalances> for Balances {
         let WalletBalances {
             confirmed,
             unconfirmed,
+            restore_held,
             immature,
             locked,
             total,
@@ -408,6 +412,7 @@ impl From<WalletBalances> for Balances {
         Balances {
             confirmed,
             unconfirmed,
+            restore_held,
             immature,
             locked,
             total,

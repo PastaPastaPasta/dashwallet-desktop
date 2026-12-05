@@ -240,16 +240,20 @@ export function classifyAddress(network: string, text: string): AddressClass {
 
 const DECIMALS: Record<DisplayUnit, number> = { dash: 8, milliDash: 5, microDash: 2, duffs: 0 };
 
-/** `BitcoinUnits::parse`: spaces ignored, at most the unit's decimals, no sign. */
+/** `BitcoinUnits::parse`: spaces ignored, at most the unit's decimals, and a leading sign as Qt's
+ * `toLongLong` takes it: "-1" is a negative amount, which the caller refuses. */
 export function parseAmount(text: string, unit: DisplayUnit): number | null {
   const t = text.replace(/[\s ]/g, "");
   const decimals = DECIMALS[unit];
   const parts = t.split(".");
   if (t === "" || parts.length > 2) return null;
-  const [whole, frac = ""] = parts;
-  if (frac.length > decimals || !/^\d*$/.test(whole) || !/^\d*$/.test(frac) || whole.length + decimals > 18) return null;
+  const [signed, frac = ""] = parts;
+  const sign = /^[+-]/.test(signed) ? signed[0] : "";
+  const whole = signed.slice(sign.length);
+  if (frac.length > decimals || !/^\d*$/.test(whole) || !/^\d*$/.test(frac) || signed.length + decimals > 18) return null;
   const digits = whole + frac.padEnd(decimals, "0");
-  return digits === "" ? null : Number(digits);
+  if (digits === "") return null;
+  return sign === "-" ? 0 - Number(digits) : Number(digits);
 }
 
 /** Qt's `QUrl::toPercentEncoding`: everything but RFC 3986's unreserved characters. */
@@ -948,6 +952,10 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
         for (const u of w.coins.filter((c) => isChange(c) && c.pendingUnproven)) {
           moveBalance(w, -u.amount, "unconfirmed");
           moveBalance(w, u.amount);
+          const b = w.summary.balances;
+          if (b && ctx.world.send.restoreHeld.includes(txid) && b.restoreHeld > 0) {
+            w.summary.balances = { ...b, restoreHeld: Math.max(0, b.restoreHeld - u.amount) };
+          }
         }
         w.coins = [...w.coins.filter((u) => !isChange(u)), ...mine.spent.map((u) => ({ ...u, reserved: false, spendable: true }))];
         delete ctx.world.send.sent[txid];

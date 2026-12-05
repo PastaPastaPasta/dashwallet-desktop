@@ -105,7 +105,13 @@ export const pay = {
     offer: "With Subtract fee it would send {amount}.",
     turnOnSubtractFee: "Turn on Subtract fee",
     networkFee: "Network fee {amount}",
+    /** `amount`: what leaves the wallet, the fee included, with its unit. */
+    total: "Total {amount}",
     review: "Review",
+    /** The disclosure holding the address payment's Label and Message, or a contact payment's note. */
+    addNote: "Add note",
+    /** The disclosure holding coin control and the unsigned transaction (PSBT). */
+    advanced: "Advanced",
     chooseCoins: "Choose the coins to pay with.",
     enterRate: "Enter a custom fee rate.",
     enterChangeAddress: "Enter the custom change address.",
@@ -134,6 +140,8 @@ export const pay = {
     network: "Dash usernames",
     clear: "Clear recipient",
     checking: "Checking recipient…",
+    /** The suggestions' group of address-book entries whose label holds the typed name. */
+    saved: "Saved addresses",
   },
   toAddress: {
     form: "Pay to an address",
@@ -342,9 +350,11 @@ export const pay = {
     pay: "Pay {name}",
     acceptAndPay: "Accept and pay",
     unverified: "Unverified",
-    /** The "From" step (C-funding D-C5, P16): Dash wallet each time, never remembered. */
+    /** The "From" step (C-funding D-C5, P16): each form starts on a source that can pay, never remembered. */
     from: {
       title: "From",
+      /** The form started on `source` (a row's label) because the Dash wallet is empty and it can pay. */
+      chosenForYou: "Selected because {source} has funds that can pay this recipient.",
       core: "Dash wallet",
       shielded: "Shielded balance",
       platform: "Platform balance",
@@ -456,12 +466,19 @@ export const pay = {
   /** Non-Dash cryptocurrency address detected on the Pay screen, handing off to Dash DEX. */
   external: {
     detected: "{chain} ({symbol}) address detected",
-    subtitle: "Enter the amount of DASH to send, then continue in Dash DEX to convert and deliver {symbol} to this address.",
+    subtitle: "Enter the amount to send, then continue in Dash DEX to convert and deliver {symbol} to this address.",
     networkAsset: "Network & asset",
-    uriAmountHint: "Payment request asks for {amount} {symbol}. Enter the DASH amount to swap below.",
+    denomination: "Amount denomination",
+    available: "{label}: {amount}",
+    uriAmountHint: "Payment request asks for {amount} {symbol}.",
     continueInDex: "Continue in Dash DEX",
     mainnetOnly: "Cross-chain swaps via Dash DEX are available on Mainnet only.",
-    enterAmount: "Enter the DASH amount to swap first.",
+    enterAmount: "Enter the {unit} amount to swap first.",
+    loadingPrice: "Loading {unit} price…",
+    priceUnavailable: "{unit} price is unavailable.",
+    hiddenDiscreet: "Hidden while discreet mode is on.",
+    invalidAssetAmount: "Enter a valid {symbol} amount.",
+    amountTooSmall: "Amount is too small to swap.",
     exceedsBalance: "Amount exceeds your spendable balance.",
     watchOnly: "This watch-only wallet cannot sign Dash DEX swaps.",
   },

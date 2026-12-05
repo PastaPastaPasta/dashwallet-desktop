@@ -379,14 +379,20 @@ pub struct TxRecord {
     /// What an asset lock of the wallet was for, from the registration
     /// flows it keeps; `None` for every other transaction.
     pub purpose: Option<TxPurpose>,
+    /// The longest chain of wallet transactions with this one's time that
+    /// it spends from: on a tie of time a payment sorts after the coins it
+    /// spends, as a restore gives a block's transactions one time.
+    pub spend_depth: u32,
 }
 
 /// What a Dash Platform funding transaction paid for, read from the
-/// wallet's registration records (never from the chain).
+/// wallet's registration and dispatch-journal records (never from the chain).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TxPurpose {
     /// The lock funded the registration of this username.
     UsernameRegistration { username: String },
+    /// The lock funded a transfer into Shielded (`shield/<k>/funding`).
+    Shield,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -3525,6 +3531,50 @@ pub(crate) fn username_purposes(rows: &[dw_appdb::RegistrationRow]) -> HashMap<S
         .collect()
 }
 
+/// How many wallet transactions with `txid`'s time lie, at most, on a chain
+/// of spends below it: 0 when it spends none of them.
+pub(crate) fn spend_depth(txid: &Txid, history: &HashMap<Txid, TxEntry>) -> u32 {
+    let Some(time) = history.get(txid).map(timestamp_of) else {
+        return 0;
+    };
+    let parents = |t: &Txid| -> Vec<Txid> {
+        (history[t].tx.input.iter())
+            .map(|i| i.previous_output.txid)
+            .filter(|p| history.get(p).is_some_and(|e| timestamp_of(e) == time))
+            .collect()
+    };
+    if parents(txid).is_empty() {
+        return 0;
+    }
+    let mut depth: HashMap<Txid, u32> = HashMap::new();
+    let mut open: HashSet<Txid> = HashSet::new();
+    let mut stack = vec![*txid];
+    while let Some(&t) = stack.last() {
+        if depth.contains_key(&t) {
+            stack.pop();
+            continue;
+        }
+        let up = parents(&t);
+        if open.insert(t) {
+            let pending: Vec<Txid> = (up.iter())
+                .filter(|p| !depth.contains_key(*p) && !open.contains(*p))
+                .copied()
+                .collect();
+            if !pending.is_empty() {
+                stack.extend(pending);
+                continue;
+            }
+        }
+        let d = (up.iter())
+            .filter_map(|p| depth.get(p))
+            .map(|d| d + 1)
+            .max();
+        depth.insert(t, d.unwrap_or(0));
+        stack.pop();
+    }
+    depth[txid]
+}
+
 /// Every record of one transaction.
 pub(crate) fn records_of(
     txid: &Txid,
@@ -3541,6 +3591,7 @@ pub(crate) fn records_of(
     }
     let tx_label = labels.tx.get(&txid_s).cloned();
     let sides = view.payees.sides(txid, &entry.tx, &d.parts);
+    let spend_depth = spend_depth(txid, view.history);
     let records = d
         .parts
         .iter()
@@ -3567,6 +3618,7 @@ pub(crate) fn records_of(
             counterparty: side.and_then(|s| view.payees.counterparty(&s.contact)),
             fiat_then: labels.fiat.get(&txid_s).cloned(),
             purpose: labels.purpose.get(&txid_s).cloned(),
+            spend_depth,
         })
         .collect();
     (records, d, status)
@@ -3615,6 +3667,7 @@ fn matches(r: &TxRecord, f: &HistoryFilter, text: Option<&str>) -> bool {
                 TxPurpose::UsernameRegistration { username } => {
                     username.to_lowercase().contains(text)
                 }
+                TxPurpose::Shield => "added to shielded".contains(text),
             });
         if !hit {
             return false;
@@ -3623,17 +3676,22 @@ fn matches(r: &TxRecord, f: &HistoryFilter, text: Option<&str>) -> bool {
     true
 }
 
-/// Total order of one sort: primary key, then txid, then record index.
+/// Total order of one sort: primary key, then spend depth (time sorts
+/// only), then txid, then record index.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SortKey {
     primary: i128,
+    depth: u32,
     txid: String,
     index: u32,
 }
 
+/// A key as (primary, spend depth, txid, record index).
+type KeyParts<'a> = (i128, u32, &'a str, u32);
+
 impl SortKey {
-    fn parts(&self) -> (i128, &str, u32) {
-        (self.primary, &self.txid, self.index)
+    fn parts(&self) -> KeyParts<'_> {
+        (self.primary, self.depth, &self.txid, self.index)
     }
 }
 
@@ -3647,28 +3705,43 @@ fn primary_of(r: &TxRecord, sort: HistorySort) -> i128 {
     }
 }
 
+/// On a tie of time, a spend is newer than what it spends.
+fn tie_depth_of(r: &TxRecord, sort: HistorySort) -> u32 {
+    match sort {
+        HistorySort::NewestFirst | HistorySort::OldestFirst => r.spend_depth,
+        HistorySort::AmountDescending | HistorySort::AmountAscending => 0,
+    }
+}
+
 fn key_of(r: &TxRecord, sort: HistorySort) -> SortKey {
     SortKey {
         primary: primary_of(r, sort),
+        depth: tie_depth_of(r, sort),
         txid: r.txid.clone(),
         index: r.record_index,
     }
 }
 
-/// The sort's order of two keys given as (primary, txid, record index).
-fn order(sort: HistorySort, a: (i128, &str, u32), b: (i128, &str, u32)) -> Ordering {
+/// The sort's order of two keys: primary and depth in the sort's
+/// direction, then txid and record index ascending.
+fn order(sort: HistorySort, a: KeyParts<'_>, b: KeyParts<'_>) -> Ordering {
     let primary = match sort {
-        HistorySort::NewestFirst | HistorySort::AmountDescending => b.0.cmp(&a.0),
-        HistorySort::OldestFirst | HistorySort::AmountAscending => a.0.cmp(&b.0),
+        HistorySort::NewestFirst | HistorySort::AmountDescending => (b.0, b.1).cmp(&(a.0, a.1)),
+        HistorySort::OldestFirst | HistorySort::AmountAscending => (a.0, a.1).cmp(&(b.0, b.1)),
     };
     primary
-        .then_with(|| a.1.cmp(b.1))
-        .then_with(|| a.2.cmp(&b.2))
+        .then_with(|| a.2.cmp(b.2))
+        .then_with(|| a.3.cmp(&b.3))
 }
 
 /// `r`'s key in `sort`, borrowed.
-fn parts_of(r: &TxRecord, sort: HistorySort) -> (i128, &str, u32) {
-    (primary_of(r, sort), &r.txid, r.record_index)
+fn parts_of(r: &TxRecord, sort: HistorySort) -> KeyParts<'_> {
+    (
+        primary_of(r, sort),
+        tie_depth_of(r, sort),
+        &r.txid,
+        r.record_index,
+    )
 }
 
 /// FNV-1a over the query shape, so a cursor is only accepted by the query
@@ -3684,12 +3757,16 @@ fn query_tag(filter: &HistoryFilter, sort: HistorySort) -> u64 {
 }
 
 fn encode_cursor(tag: u64, key: &SortKey) -> String {
-    format!("v1.{tag:016x}.{}.{}.{}", key.primary, key.txid, key.index)
+    format!(
+        "v2.{tag:016x}.{}.{}.{}.{}",
+        key.primary, key.depth, key.txid, key.index
+    )
 }
 
 fn decode_cursor(cursor: &str, tag: u64) -> Result<SortKey, EngineError> {
     let mut it = cursor.split('.');
-    let (Some("v1"), Some(t), Some(p), Some(txid), Some(i), None) = (
+    let (Some("v2"), Some(t), Some(p), Some(d), Some(txid), Some(i), None) = (
+        it.next(),
         it.next(),
         it.next(),
         it.next(),
@@ -3704,6 +3781,7 @@ fn decode_cursor(cursor: &str, tag: u64) -> Result<SortKey, EngineError> {
     }
     Ok(SortKey {
         primary: p.parse().map_err(|_| EngineError::StaleCursor)?,
+        depth: d.parse().map_err(|_| EngineError::StaleCursor)?,
         txid: txid.to_string(),
         index: i.parse().map_err(|_| EngineError::StaleCursor)?,
     })
@@ -4251,6 +4329,98 @@ mod tests {
         assert_eq!(status.confirmations, 1);
         assert!(records[0].counts_toward_balance);
         assert_eq!(records[0].timestamp, Some(1_700_000_000));
+    }
+
+    /// A restore gives a block's transactions the block's time: a payment
+    /// spending two receives of its block lists as newer than both, and a
+    /// parent of another time does not count (#1657).
+    #[test]
+    fn a_spend_in_its_coins_block_sorts_after_them() {
+        let mut f = Fixture::new();
+        let block = in_block(100, 1_700_000_000);
+        let earlier = f.add(entry(
+            tx(vec![foreign_input(1)], vec![out(5_000, &hash_addr(2))]),
+            in_block(90, 1_690_000_000),
+        ));
+        let a = f.add(entry(
+            tx(
+                vec![foreign_input(2)],
+                vec![out(200_000_000, &hash_addr(1))],
+            ),
+            block.clone(),
+        ));
+        let b = f.add(entry(
+            tx(
+                vec![foreign_input(3)],
+                vec![out(150_000_000, &hash_addr(2))],
+            ),
+            block.clone(),
+        ));
+        let spend = f.add(entry(
+            tx(
+                vec![input(a, 0), input(b, 0), input(earlier, 0)],
+                vec![out(30_000_000, &hash_addr(50)), out(1_000, &hash_addr(9))],
+            ),
+            block.clone(),
+        ));
+        let change = f.add(entry(
+            tx(vec![input(spend, 1)], vec![out(500, &hash_addr(50))]),
+            block,
+        ));
+        let depths: Vec<u32> = [earlier, a, b, spend, change]
+            .iter()
+            .map(|t| spend_depth(t, &f.history))
+            .collect();
+        assert_eq!(depths, vec![0, 0, 0, 1, 2]);
+        assert_eq!(
+            spend_depth(&Txid::from_byte_array([0xee; 32]), &f.history),
+            0
+        );
+
+        let view = f.view(100);
+        let records: Vec<TxRecord> = (f.history.iter())
+            .flat_map(|(t, e)| records_of(t, e, &view, &Labels::default()).0)
+            .collect();
+        assert!(
+            records
+                .iter()
+                .all(|r| r.spend_depth == spend_depth(&r.txid.parse().unwrap(), &f.history))
+        );
+        let walk = |sort: HistorySort, limit: u32| {
+            let mut q = query(limit);
+            q.sort = sort;
+            let mut txids: Vec<Txid> = Vec::new();
+            loop {
+                let p = page(records.clone(), &q).unwrap();
+                for r in p.records {
+                    let t: Txid = r.txid.parse().unwrap();
+                    if txids.last() != Some(&t) {
+                        txids.push(t);
+                    }
+                }
+                match p.next_cursor {
+                    Some(c) => q.cursor = Some(c),
+                    None => return txids,
+                }
+            }
+        };
+        let (lo, hi) = if a.to_string() < b.to_string() {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        for limit in [1, 2, 10] {
+            assert_eq!(
+                walk(HistorySort::NewestFirst, limit),
+                vec![change, spend, lo, hi, earlier],
+                "limit {limit}"
+            );
+            assert_eq!(
+                walk(HistorySort::OldestFirst, limit),
+                vec![earlier, lo, hi, spend, change],
+                "limit {limit}"
+            );
+        }
     }
 
     /// One view encodes an owned address once, however many records show
@@ -4807,6 +4977,27 @@ mod tests {
     }
 
     #[test]
+    fn shield_purpose_reaches_the_record_and_matches_its_display_title_in_search() {
+        let mut f = Fixture::new();
+        let locked = f.add(entry(
+            tx(vec![foreign_input(8)], vec![out(3_000, &hash_addr(1))]),
+            TransactionContext::Mempool,
+        ));
+        let labels = Labels {
+            purpose: HashMap::from([(locked.to_string(), TxPurpose::Shield)]),
+            ..Labels::default()
+        };
+        let (records, ..) = records_of(&locked, &f.history[&locked], &f.view(5), &labels);
+        assert!(!records.is_empty());
+        assert!(records.iter().all(|r| r.purpose == Some(TxPurpose::Shield)));
+        let r = &records[0];
+        let filter = HistoryFilter::default();
+        assert!(matches(r, &filter, Some("added to shielded")));
+        assert!(matches(r, &filter, Some("shielded")));
+        assert!(!matches(r, &filter, Some("unrelated")));
+    }
+
+    #[test]
     fn chainlock_confirms_at_once_and_instantsend_counts() {
         let mut f = Fixture::new();
         let id = f.add(entry(
@@ -4929,6 +5120,7 @@ mod tests {
             counterparty: None,
             fiat_then: None,
             purpose: None,
+            spend_depth: 0,
         }
     }
 
@@ -5103,15 +5295,18 @@ mod tests {
 
     /// Walking every page, for each sort and page size, gives the records
     /// in the full sort's order, each once, whatever order the history
-    /// arrives in: with tied times and amounts, unknown times and several
-    /// records per transaction.
+    /// arrives in: with tied times and amounts, unknown times, spend depths
+    /// and several records per transaction.
     #[test]
     fn every_page_walk_matches_the_full_sort() {
         let records: Vec<TxRecord> = (0..40u8)
             .map(|n| {
                 let ts = (n % 7 != 0).then_some(u64::from(n % 5) * 100);
                 let amount = i64::from(n % 4) * 10 - 15;
-                rec(n / 2, u32::from(n % 2), ts, amount, TxType::RecvWithAddress)
+                TxRecord {
+                    spend_depth: u32::from(n / 2 % 3),
+                    ..rec(n / 2, u32::from(n % 2), ts, amount, TxType::RecvWithAddress)
+                }
             })
             .collect();
         for sort in [

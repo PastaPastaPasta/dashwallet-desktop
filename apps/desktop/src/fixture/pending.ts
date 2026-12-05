@@ -29,7 +29,7 @@ import type { PlatformSendQuote } from "../api/generated/PlatformSendQuote";
 import type { ContactPayQuoteInfo } from "../api/generated/ContactPayQuoteInfo";
 import type { PayoutStateName } from "../api/generated/PayoutStateName";
 import type { TxCounterparty } from "../api/generated/TxCounterparty";
-import { PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
+import { PLATFORM_ADDRESS_FUND, PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
 import { heldExitOp, isHeldCancel, isHeldOp, isHeldSend } from "../platform/move";
 import { classifyAddress, isAssetLockSpendable } from "./send";
 import { authorizeSet, checkGrant, HANDLERS, landHeldTopUp, openedNetwork, payeeOfPayout, payoutOnContact, restoredNetwork, useGrant, wallet, type Ctx } from "./handlers";
@@ -178,8 +178,9 @@ export function preCheck(p: PlatformWorld, refusal = p.preCheck) {
 }
 
 export interface PendingWorld {
-  /** The network choice: the saved one and whether one was saved; `null`: the command is absent. */
-  networkChoice: { chosen: ChosenNetwork; saved: boolean } | null;
+  /** The network choice: the saved one and whether one was saved; `null`: the command is absent.
+   * `earlierData`: a network's data from an earlier start, on a build that saved no choice (#1867). */
+  networkChoice: { chosen: ChosenNetwork; saved: boolean; earlierData?: boolean } | null;
   /** The shielded pool (fixture/shielded.ts); `null`: its commands are absent. */
   shielded: ShieldedWorld | null;
   /** The Platform addresses; `null`: the commands are absent. */
@@ -236,7 +237,8 @@ const forced = (kind: string) => kind !== "mainnet" && kind !== "testnet";
 function networkView(world: Ctx["world"]): NetworkChoiceView {
   const saved = world.pending.networkChoice!;
   const active = world.launch.network;
-  return { chosen: saved.chosen, saved: saved.saved, active, forcedByFlag: world.networkForced ?? forced(active.kind) };
+  const forcedByFlag = world.networkForced ?? forced(active.kind);
+  return { chosen: saved.chosen, saved: saved.saved, active, forcedByFlag, firstRun: !saved.saved && !forcedByFlag && !saved.earlierData };
 }
 
 const networkInfo = (choice: ChosenNetwork): NetworkInfo => ({ kind: choice, dirName: choice, unitName: choice === "mainnet" ? "DASH" : "tDASH" });
@@ -351,8 +353,14 @@ function moveSources(p: PlatformWorld) {
 /** What a move of everything would take: nothing when it would be refused (it does not clear the fee). */
 const movable = (p: PlatformWorld) => (total(p) > MOVE_FEE_CREDITS ? total(p) : 0n);
 
-/** As the engine's `address_sends_open`: this version keeps the addresses' funds paths off on mainnet. */
-const sendsOff = (world: Ctx["world"]) => world.launch.network.kind === "mainnet";
+/** As the engine's `address_sends_open`: on everywhere, unless the world is a build that keeps the
+ * addresses' funds paths off on mainnet (`addressSendsOff`). */
+const sendsOff = (world: Ctx["world"]) => world.launch.network.kind === "mainnet" && world.addressSendsOff === true;
+
+/** As the engine's `off_on_mainnet` for "Add from Dash wallet": off on mainnet, before anything else. */
+function refuseFundOff(world: Ctx["world"]) {
+  if (world.launch.network.kind === "mainnet") throw fail("platform.feature_off", PLATFORM_ADDRESS_FUND, { kind: "feature", feature: PLATFORM_ADDRESS_FUND });
+}
 
 function refuseSendsOff(world: Ctx["world"]) {
   if (sendsOff(world)) throw fail("platform.feature_off", PLATFORM_ADDRESS_SENDS, { kind: "feature", feature: PLATFORM_ADDRESS_SENDS });
@@ -636,6 +644,7 @@ const NOT_BLOCKING: readonly PendingPlatformFund["state"][] = ["checking", "tooS
 function fundQuote(ctx: Ctx, walletId: string, duffs: number, call: string): PlatformFundQuote {
   const w = wallet(ctx.world, walletId);
   const p = platformOf(ctx.world, call);
+  refuseFundOff(ctx.world);
   refuseSendsOff(ctx.world);
   if (duffs < FUND_MIN_DUFFS) throw fail("credits.below_minimum", "below the minimum", { kind: "limit", duffs: FUND_MIN_DUFFS });
   // As the engine: a lock that is checking, too small or unsupported blocks no new add.
@@ -653,6 +662,8 @@ function fundQuote(ctx: Ctx, walletId: string, duffs: number, call: string): Pla
 function fundQuoteOf(ctx: Ctx, walletId: string, amount: FundAmount, call: string): PlatformFundQuote {
   if (amount.kind === "duffs") return fundQuote(ctx, walletId, amount.duffs, call);
   const p = platformOf(ctx.world, call);
+  refuseFundOff(ctx.world);
+  refuseSendsOff(ctx.world);
   const blocking = p.funds.find((f) => !NOT_BLOCKING.includes(f.state));
   if (blocking) throw fail("credits.fund_pending", "an earlier add is pending", { kind: "txid", txid: blocking.txid });
   const plan = coreMaxPlan(ctx.world, walletId, "credits", FUND_MIN_DUFFS);
@@ -835,7 +846,9 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
       keepWorlds(world);
       return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
     }
+    // A first run's choice of the window's own network (#1867): saved, and kept through the boot that follows.
     world.pending.networkChoice = { chosen: network, saved: true };
+    keepWorlds(world);
     return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
   },
   ...SHIELDED_HANDLERS,

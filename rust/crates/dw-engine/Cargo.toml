@@ -27,6 +27,11 @@ fault-inject = ["dw-appdb/fault-inject"]
 # `platform::fuzzing`: the avatar decoder and the invitation parser for
 # dw-fuzz's libFuzzer targets (H-02), enabled only by its `engine` feature.
 fuzzing = []
+# Drive's own storage, for the test that meters what an asset lock's
+# address funding is charged (`cargo test -p dw-engine --lib --features
+# fee-meter single_output_asset_lock_funding_fee`). It builds RocksDB, so
+# no default build has it.
+fee-meter = ["drive/full"]
 
 [dependencies]
 platform-wallet = { workspace = true }
@@ -46,8 +51,8 @@ key-wallet = { workspace = true }
 dash-spv = { workspace = true }
 # Validate the DAPI CA file at open the way the SDK's TLS stack will parse it
 # (already in the graph through tonic).
-rustls-pki-types = "1"
-webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["alloc"] }
+rustls-pki-types = "1.16.0"
+webpki = { package = "rustls-webpki", version = "0.103.17", default-features = false, features = ["alloc"] }
 dw-appdb = { workspace = true }
 # M3 (docs/contracts/m3-engine.md): CoinJoin over dw-coinjoin/dw-p2p.
 dw-coinjoin = { workspace = true }
@@ -74,12 +79,12 @@ hex = { workspace = true }
 zeroize = { workspace = true }
 rand = "0.8"
 # dpp `Signer` and platform-wallet `ContactCryptoProvider` are async traits.
-async-trait = "0.1"
+async-trait = "0.1.92"
 # The names checks' bounded concurrency inside one task (DP1-08 D27; already
 # in the graph through the SDK).
-futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
 # .dwbackup container (JSON header/body, base64 of the wallet.sqlite snapshot).
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
 # Read-only enumeration of persisted transaction ids in wallet.sqlite (the
@@ -126,15 +131,15 @@ dw-testutil = { workspace = true }
 # `io-util`: the local JSON-RPC mock of the collateral tests.
 tokio = { workspace = true, features = ["test-util", "net", "io-util"] }
 # tests/bl187_v24_payloads.rs frames P2P messages with dashcore's codec, as dash-spv's peer does.
-tokio-util = { version = "0.7.18", features = ["codec"] }
+tokio-util = { version = "0.7.20", features = ["codec"] }
 # tests/m4_dashpay_contract.rs renders the DashPay facade's surface from its
 # source for docs/contracts/m4-dashpay-engine.md (both already in the graph).
 syn = { version = "2", features = ["full", "printing"] }
-quote = "1"
+quote = "1.0.47"
 # The listing's fingerprint, and compile-time checks that bearer secrets
 # never serialize, print or copy.
 static_assertions = "1"
 
 [target.'cfg(unix)'.dev-dependencies]
 # tests/umask_002.rs sets the process umask.
-libc = "0.2"
+libc = "0.2.191"

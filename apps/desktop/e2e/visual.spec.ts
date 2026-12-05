@@ -6,7 +6,7 @@ import { openConnect, quoted } from "./connect";
 import { contrast } from "./contrast";
 import type { ConnectOutcome } from "../src/fixture/connect";
 import { fileDialogAnswers, WIDE_PNG } from "./editProfile";
-import { authorize, fixtureUrl, fontsReady, openTransfer, SCREENS, show, THEMES, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openTransfer, SCREENS, SHELL_WIDTHS, show, THEMES, type Theme } from "./helpers";
 import { openIdentities } from "./identities";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { showSettingsView, type SettingsView } from "./settings";
@@ -121,7 +121,7 @@ const LATER: Record<string, { scenario: string; go: (page: Page) => Promise<void
       await page.getByTestId("transfer-amount").fill("0.5");
       await page.getByTestId("transfer-continue").click();
       await page.getByTestId("platform-fund-confirm").waitFor();
-      await expect(page.getByTestId("platform-fund-confirm")).toContainText("You receive about");
+      await expect(page.getByTestId("platform-fund-confirm")).toContainText(/You’ll receive (about|at least)/);
     },
   },
   // Every sync the user waits on: the bar while Shielded's first scan runs, Sync progress then and
@@ -1502,7 +1502,7 @@ for (const theme of THEMES) {
     await page.getByTestId("reg-collateral-fund-new").click();
     await page.getByTestId("reg-continue").click();
     await page.getByTestId("reg-operator-key").fill("ab".repeat(48));
-    await page.getByTestId("reg-service").fill("203.0.113.20:19999");
+    await page.getByTestId("reg-service").fill("1.2.3.20:19999");
     await page.getByTestId("reg-share").fill("2.5");
     await page.getByTestId("reg-share").blur();
     await shootStep(page, "reg-operator", theme);
@@ -1524,7 +1524,7 @@ for (const theme of THEMES) {
     await page.getByTestId("reg-step-collateral").waitFor();
     await page.getByTestId("reg-continue").click();
     await expect(page.getByTestId("reg-node-wallet")).not.toHaveText("…");
-    await page.getByTestId("reg-service").fill("203.0.113.20:19999");
+    await page.getByTestId("reg-service").fill("1.2.3.20:19999");
     await page.getByTestId("reg-service").blur();
     await shootStep(page, "reg-operator-evo", theme);
   });
@@ -1934,4 +1934,22 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("transfer-picker-mixed")).toBeVisible();
     await shoot(page, "transfer-mixed-sources", theme);
   });
+}
+
+// The page shell at a narrow, the default and a wide window: the column, header included, is
+// centred in the content area beside the sidebar.
+for (const theme of THEMES) {
+  for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
+    for (const collapsed of [false, true]) {
+      test(`visual shell ${name}${collapsed ? " collapsed" : ""} ${theme}`, async ({ page }) => {
+        await page.setViewportSize(size);
+        await page.goto(fixtureUrl("funded", theme));
+        await page.getByTestId("toolbar").waitFor();
+        if (collapsed) await page.getByTestId("sidebar-toggle").click();
+        await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
+        await page.getByTestId("page-settings").locator("h1").waitFor();
+        await shoot(page, `shell-${name}${collapsed ? "-collapsed" : ""}`, theme);
+      });
+    }
+  }
 }

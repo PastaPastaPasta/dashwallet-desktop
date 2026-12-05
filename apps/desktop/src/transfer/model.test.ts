@@ -309,6 +309,8 @@ describe("routes", () => {
     const on = (mainnet: MainnetOff | undefined): Pools => ({ ...POOLS, platform: { ...POOLS.platform!, mainnet } });
     expect(platformToCoreOff(POOLS)).toBeNull();
     expect(platformChip(POOLS, "from")).toBe(false);
+    // With the addresses' paths on, mainnet still marks Platform as a destination: every route into it is off there.
+    expect([platformChip(POOLS, "from", true), platformChip(POOLS, "to", true), platformChip(POOLS, "to")]).toEqual([false, true, false]);
     const empty = mainnetOff("0", 0, fmt);
     expect(platformToCoreOff(on(empty))).toBe("This version can move and send from Platform addresses on test networks only.");
     expect(platformToCoreOff(on(mainnetOff("999", 0, fmt)))).toBe(empty.text);
@@ -441,6 +443,20 @@ describe("the default route", () => {
     expect(defaultRoute({ ...POOLS, shielded: null })).toBe("coreToPlatform");
   });
 
+  it("auto-selects Shielded → Dash wallet when value exists only in Shielded", () => {
+    const emptyPlatform = { ...POOLS.platform!, duffs: 0 };
+    expect(defaultRoute({ core: 0, coreBalance: 0, shielded: { active: true, syncing: false, duffs: 486_558_975 }, platform: emptyPlatform })).toBe("shieldedToCore");
+    expect(defaultRoute({ core: 0, coreBalance: 0, shielded: { active: true, syncing: false, duffs: 486_558_975 }, platform: null })).toBe("shieldedToCore");
+    // Still Dash wallet → Shielded if Core has funds, Platform has funds, or Shielded is empty/syncing.
+    expect(defaultRoute({ core: 100_000, coreBalance: 100_000, shielded: { active: true, syncing: false, duffs: 486_558_975 }, platform: emptyPlatform })).toBe("coreToShielded");
+    expect(defaultRoute({ core: 0, coreBalance: 0, shielded: { active: true, syncing: false, duffs: 486_558_975 }, platform: POOLS.platform })).toBe("coreToShielded");
+    expect(defaultRoute({ core: 0, coreBalance: 0, shielded: { active: true, syncing: false, duffs: 0 }, platform: emptyPlatform })).toBe("coreToShielded");
+    expect(defaultRoute({ core: 0, coreBalance: 0, shielded: { active: true, syncing: true, duffs: 486_558_975 }, platform: emptyPlatform })).toBe("coreToShielded");
+    // Wait while Core or Platform balances are still loading and Shielded has funds.
+    expect(defaultRoute({ core: null, shielded: { active: true, syncing: false, duffs: 486_558_975 }, platform: emptyPlatform })).toBeUndefined();
+    expect(defaultRoute({ core: 0, coreBalance: 0, shielded: { active: true, syncing: false, duffs: 486_558_975 }, platform: undefined })).toBeUndefined();
+  });
+
   it("is → Platform where this build cannot spend from Shielded, and → Shielded, held, without Platform", () => {
     const off = { active: true, syncing: false, duffs: 125_000_000, spendsOff: true };
     expect(defaultRoute({ ...POOLS, shielded: off })).toBe("coreToPlatform");
@@ -548,15 +564,14 @@ describe("Max", () => {
     expect(t.lines.coreToShielded.state).toMatchObject({ kind: "refused", whole: true, error: { code: SHIELDED_CODES.tooManyInputs } });
   });
 
-  describe("from the Dash wallet: what a Core Max leaves is said before Confirm, with its amount, only when above 0", () => {
+  describe("from the Dash wallet: what a Core Max leaves arriving is said before Confirm, with its amount, only when above 0; CoinJoin coins are no note", () => {
     const fmt = (d: number) => `${d} duffs`;
-    const LEFT = "633 duffs stays in your Dash wallet, because Max doesn't include mixed coins, payments from contacts or coins in other accounts.";
     const ARRIVING = "5000 duffs still arriving stays in your Dash wallet. Move it once it confirms.";
     it.each([
       ["nothing left or arriving", { inputs: 2, leftDuffs: 0, arrivingDuffs: 0, coinSet: "fixture" }, []],
-      ["coins in other accounts only", { inputs: 2, leftDuffs: 633, arrivingDuffs: 0, coinSet: "fixture" }, [LEFT]],
+      ["CoinJoin coins only", { inputs: 2, leftDuffs: 633, arrivingDuffs: 0, coinSet: "fixture" }, []],
       ["coins still arriving only", { inputs: 2, leftDuffs: 0, arrivingDuffs: 5_000, coinSet: "fixture" }, [ARRIVING]],
-      ["both", { inputs: 2, leftDuffs: 633, arrivingDuffs: 5_000, coinSet: "fixture" }, [LEFT, ARRIVING]],
+      ["both", { inputs: 2, leftDuffs: 633, arrivingDuffs: 5_000, coinSet: "fixture" }, [ARRIVING]],
     ] as const)("%s", (_name, max, notes) => {
       expect(coreMaxNotes(max, fmt)).toEqual(notes);
     });

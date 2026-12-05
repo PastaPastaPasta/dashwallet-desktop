@@ -3,10 +3,11 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { Backend } from "./backend";
+import type { NetworkChoiceView } from "./generated/NetworkChoiceView";
 import type { Balances } from "./generated/Balances";
 import type { PlatformActivity } from "./generated/PlatformActivity";
 import type { ShieldedStatus } from "./generated/ShieldedStatus";
-import { keys, PENDING_MOVE_REFETCH_MS, platformActivityRefetchMs, poolReading, restoredQuery, seedRestored, settledBalance, shieldedHold, shieldedReading } from "./queries";
+import { isFirstRun, keys, networkOpenAllowed, PENDING_MOVE_REFETCH_MS, platformActivityRefetchMs, poolReading, restoredQuery, seedRestored, settledBalance, shieldedHold, shieldedReading } from "./queries";
 
 const row = (over: Partial<PlatformActivity>): PlatformActivity => ({
   id: "r",
@@ -43,6 +44,36 @@ describe("platformActivityRefetchMs", () => {
   });
 });
 
+
+describe("network launch gating (#1867)", () => {
+  const view = (saved: boolean, forcedByFlag = false, earlierData = false): NetworkChoiceView => ({
+    chosen: "mainnet",
+    saved,
+    active: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" },
+    forcedByFlag,
+    firstRun: !saved && !forcedByFlag && !earlierData,
+  });
+  it("opens no network on a first run until its choice is saved", () => {
+    expect(isFirstRun({ status: "success", data: view(false) })).toBe(true);
+    expect(networkOpenAllowed({ status: "success", data: view(false) })).toBe(false);
+    expect(networkOpenAllowed({ status: "pending" })).toBe(false);
+  });
+  it("opens the network as before once a choice is saved, a flag pins it, or dw-app has no choice", () => {
+    expect(networkOpenAllowed({ status: "success", data: view(true) })).toBe(true);
+    expect(networkOpenAllowed({ status: "success", data: view(false, true) })).toBe(true);
+    expect(networkOpenAllowed({ status: "success", data: null })).toBe(true);
+    expect(isFirstRun({ status: "success", data: view(false, true) })).toBe(false);
+  });
+  it("opens the network as before for a returning user whose build saved no choice", () => {
+    expect(isFirstRun({ status: "success", data: view(false, false, true) })).toBe(false);
+    expect(networkOpenAllowed({ status: "success", data: view(false, false, true) })).toBe(true);
+  });
+  it("opens the network as before when the choice could not be read", () => {
+    expect(networkOpenAllowed({ status: "error" })).toBe(true);
+    expect(isFirstRun({ status: "error" })).toBe(false);
+  });
+});
+
 describe("Home's reading of a pool query", () => {
   const duffs = (n: number | null) => n ?? ("absent" as const);
 
@@ -70,7 +101,7 @@ describe("Home's reading of a pool query", () => {
 });
 
 describe("the wallet balance the screens read", () => {
-  const known: Balances = { confirmed: 5, unconfirmed: 1, immature: 0, locked: 0, total: 6, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
+  const known: Balances = { confirmed: 5, unconfirmed: 1, restoreHeld: 0, immature: 0, locked: 0, total: 6, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
 
   it("is withheld while the wallet is catching up, and passed on once it is not", () => {
     expect(settledBalance({ ...known, catchingUp: true })).toBeNull();

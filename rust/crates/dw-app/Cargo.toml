@@ -42,7 +42,7 @@ tauri-plugin-updater = { version = "2.14", default-features = false, features = 
 # The updater and PiggyCards use the same reqwest TLS stack.
 # PiggyCards initializes its provider even when the updater never runs.
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std"] }
 semver = "1"
 # Byte payloads (avatars, raw transactions) cross IPC as base64 strings.
 base64 = "0.22"
@@ -57,6 +57,7 @@ open = "5"
 iana-time-zone = "0.1.65"
 # Canonical data roots without Windows' `\\?\` prefix.
 dunce = "1"
+bech32 = { version = "0.11.1", default-features = false, features = ["alloc"] }
 dashcore = { workspace = true }
 dw-coinjoin = { workspace = true }
 dw-console = { workspace = true }
@@ -73,7 +74,7 @@ dw-uri = { workspace = true }
 dw-vault = { workspace = true }
 getrandom = "=0.2.17"
 hex = { workspace = true }
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 # TypeScript declarations of every record that crosses the IPC boundary, and
 # the command wrappers built from them (apps/desktop/src/api/generated,
@@ -98,6 +99,9 @@ libloading = "0.8"
 # The session-bus probe before the single-instance plugin, which panics on a
 # malformed bus address (shell/native.rs).
 zbus = "5"
+# The main web view's web-process-terminated signal (shell/webview_health.rs):
+# wry's own WebKitGTK binding.
+webkit2gtk = { version = "2.0", features = ["v2_20"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 # The dialog of a launch the instance lock refuses (issue 399), shown before

@@ -110,7 +110,7 @@ fn exit_on_signal<R: Runtime>(app: tauri::AppHandle<R>) {
 }
 
 /// WebKitGTK's DMA-BUF renderer is turned off (`WEBKIT_DISABLE_DMABUF_RENDERER=1`)
-/// in two cases, unless the user set the variable (any value, "0" included):
+/// in three cases, unless the user set the variable (any value, "0" included):
 ///
 /// - Without a DRM render node (a VM, a CI runner, remote X) it falls back to
 ///   software buffers that cost about a second before the first paint; the
@@ -121,6 +121,10 @@ fn exit_on_signal<R: Runtime>(app: tauri::AppHandle<R>) {
 ///   create GBM EGL display", so the window never draws. A hybrid laptop whose
 ///   display runs on the integrated GPU loses DMA-BUF too: slower, not broken.
 ///   Flatpak hides `/sys/module`; the other probes are visible there.
+/// - In the AppImage ([`shell::appimage::current`]). It bundles Ubuntu 24.04's WebKitGTK,
+///   whose DMA-BUF buffers go through the host's own GBM, Mesa and kernel
+///   driver, of any age: a pairing no one tested (#1638). The .deb and the
+///   Flatpak use a WebKitGTK built for the graphics stack they run on.
 ///
 /// Other machines with a GPU keep the default.
 ///
@@ -151,19 +155,59 @@ pub unsafe fn webkit_renderer_defaults() {
                 })
             })
     };
-    if disable_dmabuf_renderer(std::env::var_os(VAR), has_render_node, has_nvidia) {
+    if disable_dmabuf_renderer(
+        std::env::var_os(VAR),
+        in_appimage(),
+        has_render_node,
+        has_nvidia,
+    ) {
         // SAFETY: the caller guarantees that no other thread exists.
         unsafe { std::env::set_var(VAR, "1") };
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn in_appimage() -> bool {
+    shell::appimage::current(
+        std::env::var_os("APPIMAGE").map(Into::into),
+        std::env::var_os("APPDIR").map(Into::into),
+        std::env::current_exe().ok(),
+    )
+    .is_some()
+}
+
+/// In the AppImage, the bundle's GTK hook pins `GTK_THEME`
+/// ([`shell::appimage::hook_theme`]); it is removed here, and the window's
+/// setup pins the same Adwaita through GtkSettings instead, whose dark
+/// variant then follows the colour scheme and the app's theme.
+///
+/// # Safety
+///
+/// As [`webkit_renderer_defaults`]: no other thread may exist.
+#[cfg(target_os = "linux")]
+pub unsafe fn gtk_theme_defaults() {
+    if !in_appimage() {
+        return;
+    }
+    let pinned = shell::appimage::hook_theme(
+        std::env::var_os("GTK_THEME").as_deref(),
+        std::env::var_os("APPIMAGE_GTK_THEME").as_deref(),
+    );
+    if let Some(dark) = pinned {
+        // SAFETY: the caller guarantees that no other thread exists.
+        unsafe { std::env::remove_var("GTK_THEME") };
+        shell::appimage::unpinned_theme(dark);
     }
 }
 
 #[cfg(any(target_os = "linux", test))]
 fn disable_dmabuf_renderer(
     user_value: Option<std::ffi::OsString>,
+    in_appimage: bool,
     has_render_node: impl FnOnce() -> bool,
     has_nvidia: impl FnOnce() -> bool,
 ) -> bool {
-    user_value.is_none() && (!has_render_node() || has_nvidia())
+    user_value.is_none() && (in_appimage || !has_render_node() || has_nvidia())
 }
 
 /// Milliseconds from the process's creation to now, from `/proc/self/stat`'s
@@ -411,7 +455,17 @@ pub fn run() {
     if let Err(e) = shell::tray::install(app.handle()) {
         eprintln!("dw-app: tray icon: {e}");
     }
-    app.run(|handle, event| {
+    #[cfg(target_os = "linux")]
+    let mut restarting = false;
+    app.run(move |handle, event| {
+        #[cfg(target_os = "linux")]
+        if let RunEvent::ExitRequested {
+            code: Some(tauri::RESTART_EXIT_CODE),
+            ..
+        } = &event
+        {
+            restarting = true;
+        }
         // macOS hands a clicked link to the running app as an event.
         #[cfg(target_os = "macos")]
         if let RunEvent::Opened { urls } = &event {
@@ -429,6 +483,13 @@ pub fn run() {
             if let Err(e) = tauri::async_runtime::block_on(state.shutdown_engine()) {
                 eprintln!("dashpay-desktop: engine shutdown: {e}");
             }
+        }
+        // An AppImage restarts off its old mount; elsewhere Tauri restarts.
+        #[cfg(target_os = "linux")]
+        if let RunEvent::Exit = event
+            && restarting
+        {
+            shell::appimage::restart(handle);
         }
     });
 }
@@ -474,7 +535,10 @@ fn app_builder<R: Runtime>(
         // Start-up breakdown for U5, next to the renderer's own marks (`startup_mark`).
         .on_page_load(move |_, payload| {
             let mark = match payload.event() {
-                tauri::webview::PageLoadEvent::Started => "page-load-started",
+                tauri::webview::PageLoadEvent::Started => {
+                    shell::webview_health::page_load_started();
+                    "page-load-started"
+                }
                 tauri::webview::PageLoadEvent::Finished => "page-load-finished",
             };
             startup_phase(started, mark);
@@ -504,6 +568,8 @@ fn app_builder<R: Runtime>(
             })?;
             // After the state: it resolves the saved network choice.
             let title = window_title(&state.window_network());
+            #[cfg(all(target_os = "linux", not(test)))]
+            shell::appimage::pin_gtk_theme();
             if let Some(window) = app.get_webview_window("main") {
                 window.set_title(&title)?;
                 if let Some(theme) = theme {
@@ -516,6 +582,8 @@ fn app_builder<R: Runtime>(
                     window.center()?;
                 }
                 window.show()?;
+                #[cfg(all(target_os = "linux", not(test)))]
+                shell::webview_health::install(&window);
             }
             startup_phase(started, "window-ready");
             app.manage(state);
@@ -554,21 +622,32 @@ mod tests {
 
     #[test]
     fn dmabuf_renderer_is_off_without_a_render_node_or_with_nvidia() {
-        let probe = |v: bool| move || v;
-        assert!(disable_dmabuf_renderer(None, probe(false), probe(false)));
-        assert!(disable_dmabuf_renderer(None, probe(true), probe(true)));
-        assert!(!disable_dmabuf_renderer(None, probe(true), probe(false)));
+        let off = |node: bool, nvidia: bool| {
+            disable_dmabuf_renderer(None, false, move || node, move || nvidia)
+        };
+        assert!(off(false, false));
+        assert!(off(true, true));
+        assert!(!off(true, false));
+    }
+
+    #[test]
+    fn dmabuf_renderer_is_off_in_the_appimage_even_with_a_gpu() {
+        let unprobed = || -> bool { panic!("probed although the AppImage decides") };
+        assert!(disable_dmabuf_renderer(None, true, unprobed, unprobed));
     }
 
     #[test]
     fn a_user_set_dmabuf_value_wins() {
         let unprobed = || -> bool { panic!("probed although the user set the variable") };
         for value in ["0", "1", ""] {
-            assert!(!disable_dmabuf_renderer(
-                Some(value.into()),
-                unprobed,
-                unprobed
-            ));
+            for in_appimage in [false, true] {
+                assert!(!disable_dmabuf_renderer(
+                    Some(value.into()),
+                    in_appimage,
+                    unprobed,
+                    unprobed
+                ));
+            }
         }
     }
 
@@ -960,11 +1039,40 @@ mod tests {
         let metainfo = include_str!("../linux/org.dash.wallet.desktop.metainfo.xml");
         assert!(metainfo.contains("<id>org.dash.wallet.desktop</id>"));
         assert!(metainfo.contains("<name>DashPay Desktop</name>"));
+        let package_metainfo = include_str!("../linux/deb/org.dash.wallet.desktop.metainfo.xml");
+        assert_eq!(
+            package_metainfo,
+            metainfo
+                .replace(
+                    "<launchable type=\"desktop-id\">org.dash.wallet.desktop.desktop</launchable>",
+                    "<launchable type=\"desktop-id\">dashpay-desktop.desktop</launchable>",
+                )
+                .replace(
+                    "  <!-- ci/github/flatpak-bundle.sh adds the release it builds (ci/github/flatpak-metainfo.sh). -->\n",
+                    "",
+                )
+        );
+        assert_ne!(package_metainfo, metainfo);
+        for package in [deb, rpm] {
+            assert_eq!(
+                package["files"],
+                serde_json::json!({
+                    "/usr/share/metainfo/org.dash.wallet.desktop.metainfo.xml":
+                        "linux/deb/org.dash.wallet.desktop.metainfo.xml"
+                })
+            );
+        }
 
         let flatpak_path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../packaging/flatpak/org.dash.wallet.desktop.yml");
         let flatpak = std::fs::read_to_string(&flatpak_path).unwrap();
         assert!(flatpak.contains("id: org.dash.wallet.desktop"));
         assert!(flatpak.contains("usr/share/applications/dashpay-desktop.desktop"));
+        assert!(flatpak.contains("--talk-name=org.kde.StatusNotifierWatcher"));
+        assert!(
+            flatpak.contains(
+                "shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json"
+            )
+        );
     }
 }

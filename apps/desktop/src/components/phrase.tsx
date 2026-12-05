@@ -9,7 +9,7 @@ import type { PhraseEntry } from "../onboarding/phraseEntry";
 import { PhraseText } from "../onboarding/phraseEntry";
 import { completeWord, partialWord } from "../onboarding/words";
 import { t as tNow, useT } from "../i18n";
-import { DashButton } from "./basics";
+import { DashButton, EyeIcon } from "./basics";
 import { WalletName } from "./walletName";
 
 export const ProtectionText = {
@@ -39,7 +39,7 @@ export function ProtectionPending({
   const t = useT();
   // Cancel either way: a protection that never answers must not trap Add Wallet.
   const cancel = onCancel && (
-    <DashButton variant="plainBlue" data-testid="protection-cancel" onClick={onCancel}>
+    <DashButton variant="tintedGray" data-testid="protection-cancel" onClick={onCancel}>
       {t("common.cancel")}
     </DashButton>
   );
@@ -105,11 +105,14 @@ export function PhraseInput({
   entry,
   text,
   onChange,
+  coreConfirm,
 }: {
   testId: string;
   entry: PhraseEntry;
   text: string;
   onChange: (text: string) => void;
+  /** Asks the user to say a phrase that passes only Dash Core's weak checksum came from Dash Core. */
+  coreConfirm?: { checked: boolean; onChange: (on: boolean) => void };
 }) {
   const t = useT();
   const id = useId();
@@ -162,45 +165,91 @@ export function PhraseInput({
           <p className="form-problem" data-testid={`${testId}-problem`}>
             {problem}
           </p>
+        ) : entry.valid && entry.coreOnly ? (
+          <p id={`${id}-core-only`} className="sheet-warning" data-testid={`${testId}-core-only`}>
+            {PhraseText.coreOnly}
+          </p>
         ) : entry.valid ? (
           <p className="form-ok" data-testid={`${testId}-valid`}>
-            {entry.coreOnly ? PhraseText.coreOnly : t("components.phrase.valid")}
+            {t("components.phrase.valid")}
           </p>
         ) : null}
       </div>
+      {coreConfirm && entry.valid && entry.coreOnly && (
+        <label className="check-row">
+          <input
+            type="checkbox"
+            data-testid={`${testId}-core-confirm`}
+            aria-describedby={`${id}-core-only`}
+            checked={coreConfirm.checked}
+            onChange={(e) => coreConfirm.onChange(e.target.checked)}
+          />
+          {PhraseText.coreConfirm}
+        </label>
+      )}
     </div>
   );
 }
 
-/** The BIP39 passphrase ("25th word") of a restored phrase; optional. */
+/** The BIP39 passphrase ("25th word") of a restored phrase; optional. `revealable` adds a show/hide
+ * toggle, hidden again whenever the field mounts. */
 export function Bip39Field({
   testId,
   value,
   onChange,
   autoFocus = false,
   hint,
+  revealable = false,
 }: {
   testId: string;
   value: string;
   onChange: (text: string) => void;
   autoFocus?: boolean;
   hint?: string;
+  revealable?: boolean;
 }) {
   const t = useT();
   const id = useId();
+  const [shown, setShown] = useState(false);
+  const visible = revealable && shown;
+  const input = (
+    <input
+      id={id}
+      type={visible ? "text" : "password"}
+      autoComplete="off"
+      autoCapitalize="off"
+      autoCorrect="off"
+      spellCheck={false}
+      data-testid={testId}
+      data-autofocus={autoFocus || undefined}
+      value={value}
+      aria-describedby={hint ? `${id}-hint` : undefined}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
   return (
     <div className="form-field">
       <label htmlFor={id}>{t("components.phrase.bip39")}</label>
-      <input
-        id={id}
-        type="password"
-        autoComplete="off"
-        data-testid={testId}
-        data-autofocus={autoFocus || undefined}
-        value={value}
-        aria-describedby={hint ? `${id}-hint` : undefined}
-        onChange={(e) => onChange(e.target.value)}
-      />
+      {revealable ? (
+        <div className="field-reveal">
+          {input}
+          <button
+            type="button"
+            className="toolbar-button field-reveal-button"
+            data-testid={`${testId}-reveal`}
+            aria-controls={id}
+            aria-pressed={shown}
+            aria-label={t("components.phrase.showBip39")}
+            title={t(shown ? "components.phrase.hideBip39" : "components.phrase.showBip39")}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setShown(!shown)}
+          >
+            <EyeIcon hidden={!shown} />
+          </button>
+        </div>
+      ) : (
+        input
+      )}
       {hint && (
         <span id={`${id}-hint`} className="form-hint">
           {hint}

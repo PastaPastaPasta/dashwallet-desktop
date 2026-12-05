@@ -401,7 +401,9 @@ export function probeUnlisted(): Promise<string> {
  * is kept and `settings` are ignored. Opening the window's network
  * starts SPV on mainnet and testnet unless the app was launched with
  * `--no-sync`, and on another network with `--sync`; a failed start
- * leaves the network open, readable offline.
+ * leaves the network open, readable offline. On a first run, before a
+ * network was chosen (`getNetworkChoice`'s `saved` and `forcedByFlag`
+ * both false), SPV does not start: `switchNetwork` starts it.
  */
 export function openNetwork(network: string | null, settings: SessionSettings | null): Promise<OpenedNetwork> {
   return invoke<OpenedNetwork>("open_network", { network, settings });
@@ -424,8 +426,9 @@ export function openNetwork(network: string | null, settings: SessionSettings | 
  * the session, its drafts, the window and the choice stay, and the
  * paused operations run. Once closed, its vault is locked and its
  * draft handles dropped, and the chosen one opens with SPV started as
- * at launch. A failed open reopens the network it left and leaves the
- * choice unsaved. A damaged target returns its `storage_refused` screen;
+ * at launch; on a first run that opened its network before the choice,
+ * SPV starts there now. A failed open reopens the network it left (on a
+ * first run with none open, none) and leaves the choice unsaved. A damaged target returns its `storage_refused` screen;
  * other failures return `app.network_switch_failed`.
  *
  * [`Engine::close_network_unless_busy`]: dw_engine::Engine::close_network_unless_busy
@@ -4172,7 +4175,8 @@ export function dexOrders(walletId: string): Promise<Array<DexOrder>> {
 }
 
 /**
- * Refreshes a persisted DEX order's live status from NEAR Intents or Maya Protocol.
+ * Refreshes a persisted DEX order's live status from NEAR Intents or Maya Protocol,
+ * completing Buy orders as soon as the wallet receives the Dash payout.
  */
 export function dexRefreshOrder(walletId: string, orderId: string): Promise<DexOrder> {
   return invoke<DexOrder>("dex_refresh_order", { walletId, orderId });
@@ -4187,8 +4191,19 @@ export function dexPrepareSellDraft(walletId: string, depositAddress: string, am
 }
 
 /**
+ * Broadcasts a Sell deposit draft, at most one transaction per reviewed
+ * quote: the engine records the quote's payment before the hand-off and
+ * refuses a second transaction for it, and hands it off only before the
+ * quote expires.
+ */
+export function dexSellBroadcast(draft: number, prepared: number): Promise<BroadcastOutcome> {
+  return invoke<BroadcastOutcome>("dex_sell_broadcast", { draft, prepared });
+}
+
+/**
  * Persists a broadcast Sell order and (for NEAR Intents) submits the tx hash to
- * speed up deposit detection.
+ * speed up deposit detection. Refused unless the order names the quote the sent
+ * transaction paid.
  */
 export function dexRecordSellOrder(walletId: string, input: DexRecordSellInput): Promise<DexOrder> {
   return invoke<DexOrder>("dex_record_sell_order", { walletId, input });
@@ -4795,6 +4810,7 @@ export type CommandArgs = {
   dex_orders: { walletId: string };
   dex_refresh_order: { walletId: string; orderId: string };
   dex_prepare_sell_draft: { walletId: string; depositAddress: string; amountDuffs: number; memo: string | null; expiresAt: number };
+  dex_sell_broadcast: { draft: number; prepared: number };
   dex_record_sell_order: { walletId: string; input: DexRecordSellInput };
   dex_open_explorer: { url: string };
   update_status: {  };
@@ -5284,6 +5300,7 @@ export type CommandResults = {
   dex_orders: Array<DexOrder>;
   dex_refresh_order: DexOrder;
   dex_prepare_sell_draft: number;
+  dex_sell_broadcast: BroadcastOutcome;
   dex_record_sell_order: DexOrder;
   dex_open_explorer: null;
   update_status: UpdateStatus;
@@ -5775,6 +5792,7 @@ export const COMMANDS: Record<CommandName, string> = {
   dex_orders: "dex",
   dex_refresh_order: "dex",
   dex_prepare_sell_draft: "dex",
+  dex_sell_broadcast: "dex",
   dex_record_sell_order: "dex",
   dex_open_explorer: "dex",
   update_status: "updates",

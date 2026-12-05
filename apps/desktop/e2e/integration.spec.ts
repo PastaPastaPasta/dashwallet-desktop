@@ -48,7 +48,7 @@ test.describe("item 2: Move waits for Activity's check", () => {
     const platform = page.getByTestId("breakdown-platform");
     await expect(platform.locator(".amount-number")).toHaveText("0.40");
     await expect(platform.locator(".breakdown-subtitle")).toHaveText("Unverified · cached balance");
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("31.84698287 tDASH");
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
     // The retry is an action: Unfinished transfers offers it, with no Platform card.
     const card = page.getByTestId("unfinished-card");
     await expect(card.getByTestId("platform-move-why")).toContainText("Could not check for an unfinished move.");
@@ -182,7 +182,7 @@ test.describe("item 9: a lock that may already be applied is 'Checking'", () => 
     const shielded = page.getByTestId("breakdown-shielded");
     await expect(shielded.locator(".amount-number")).toHaveText("1.25");
     await expect(shielded.locator(".breakdown-subtitle")).toBeEmpty();
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("31.84698287 tDASH");
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
     const row = page.getByTestId("shielded-checking");
     await expect(row).toContainText("Checking");
     await expect(row).toContainText("This amount may already be in your shielded balance. Choose Check again to confirm it. If its amount wasn't added yet, Check again tries to add it. If it still shows Checking, try again later.");
@@ -195,7 +195,7 @@ test.describe("item 9: a lock that may already be applied is 'Checking'", () => 
     await page.getByTestId("transfer-continue").click();
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     await expect(row).toBeVisible();
   });
@@ -204,7 +204,7 @@ test.describe("item 9: a lock that may already be applied is 'Checking'", () => 
     await open(page, "shielded-checking");
     await page.getByTestId("shielded-finish").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     await expect(page.getByTestId("shielded-checking")).toHaveCount(0);
   });
@@ -241,7 +241,7 @@ test.describe("item 10: a wallet with an unrecorded spend asks before it sends (
     await page.getByTestId("shielded-go").click();
     await page.getByTestId("shielded-unrecorded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/tDASH sent/);
   });
 
   test("a move to the Dash wallet asks the same, and its button says Move anyway", async ({ page }) => {
@@ -261,6 +261,6 @@ test.describe("item 10: a wallet with an unrecorded spend asks before it sends (
     await page.getByTestId("shielded-go").click();
     await expect(page.getByTestId("shielded-unrecorded-dialog")).toHaveCount(0);
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
   });
 });

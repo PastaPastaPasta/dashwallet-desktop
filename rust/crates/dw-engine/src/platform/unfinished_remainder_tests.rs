@@ -157,6 +157,11 @@ fn a_partly_used_shield_lock_is_recovered_to_the_wallets_own_address() {
     mark_remaining(&fx, at, left);
     lib.proves(at, SpentRead::Remaining { credits: left });
 
+    // A partly-used shield lock is still recoverable, not added to Shielded.
+    let appdb = fx.s.live().unwrap().appdb;
+    let labels_before = fx.engine.block_on(fx.s.labels(&appdb, fx.wallet)).unwrap();
+    assert_eq!(labels_before.purpose.get(&at.txid.to_string()), None);
+
     assert_eq!(
         quote(&fx, &lib, at),
         RecoverQuote::Ready {
@@ -168,6 +173,11 @@ fn a_partly_used_shield_lock_is_recovered_to_the_wallets_own_address() {
     lib.answer(Answer::Done(Some(gained)));
     let g = grant(&fx, 1, left);
     assert_eq!(recover(&fx, &lib, at, &g).unwrap(), LockFinish::Applied);
+
+    // Even after recovering the remainder to a Platform address, the lock is
+    // not labeled "Added to Shielded".
+    let labels_after = fx.engine.block_on(fx.s.labels(&appdb, fx.wallet)).unwrap();
+    assert_eq!(labels_after.purpose.get(&at.txid.to_string()), None);
 
     assert_eq!(*lib.recovered.lock().unwrap(), [(at, lib.receive)]);
     assert!(lib.applied().is_empty(), "never the type-4 apply");

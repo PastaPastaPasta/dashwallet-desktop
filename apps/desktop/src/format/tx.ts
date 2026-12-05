@@ -22,6 +22,7 @@ export const TxTitle = {
   mined: "Mined",
   providerTransaction: "Provider transaction (ProTx)",
   assetLock: "Dash Platform funding",
+  shield: "Added to Shielded",
   chipPending: "Pending",
   chipInstantSend: "InstantSend",
   chipConflicted: "Conflicted",
@@ -70,9 +71,15 @@ export function typeTitle(type: TxTypeName, category: TxCategoryName | null, amo
   }
 }
 
-/** What a Platform funding paid for, when the engine's registration records say. */
+/** What a Platform funding paid for, when the engine's registration or shield records say. */
 export function purposeTitle(purpose: TxPurpose | undefined): string | null {
-  return purpose ? `Username @${purpose.username.replace(/^@/, "")}` : null;
+  if (!purpose) return null;
+  switch (purpose.kind) {
+    case "usernameRegistration":
+      return `Username @${purpose.username.replace(/^@/, "")}`;
+    case "shield":
+      return TxTitle.shield;
+  }
 }
 
 /** How a DashPay counterparty (DP3-02) is named: its display name (trimmed; the contact chose
@@ -206,10 +213,10 @@ export function dateRange(choice: DateChoice, now: Date): { dateFrom?: number; d
 
 export type TxIcon = "received" | "sent" | "internalTransfer" | "mixing" | "mining" | "error";
 
-export function txIcon(type: TxTypeName, status: TxStatusInfo, amount: number): TxIcon {
+export function txIcon(type: TxTypeName, status: TxStatusInfo, amount: number, purpose?: TxPurpose): TxIcon {
   if (isProblem(status)) return "error";
   if (type === "generated") return "mining";
-  if (isInternal(type)) return "internalTransfer";
+  if (isInternal(type) || (type === "assetLock" && purpose?.kind === "shield")) return "internalTransfer";
   if (MIXING.includes(type)) return "mixing";
   return amount < 0 || (amount === 0 && type === "sendToAddress") ? "sent" : "received";
 }
@@ -346,3 +353,19 @@ export function groupByDay<T>(items: T[], date: (item: T) => Date | null): DayBu
 }
 
 export const rowDate = (row: Pick<TxRow, "timestamp">) => (row.timestamp ? new Date(row.timestamp * 1000) : null);
+
+/** The newest rows whose day cards show at most `count` items, a run of adjacent mixing rows
+ * counting as one item: Home's recent list fills its rows after grouping, not before. Undated
+ * (in-flight) rows sort as the newest, so they are taken first though their card shows last. */
+export function firstShownRows(rows: TxRow[], count: number): TxRow[] {
+  const shown: TxRow[] = [];
+  let items = 0;
+  const days = groupByDay(rows, rowDate);
+  for (const day of [...days.filter((d) => d.day === null), ...days.filter((d) => d.day !== null)])
+    for (const item of groupConsecutiveMixing(day.items)) {
+      if (items === count) return shown;
+      shown.push(...("kind" in item ? item.rows : [item]));
+      items += 1;
+    }
+  return shown;
+}

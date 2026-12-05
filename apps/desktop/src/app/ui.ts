@@ -76,6 +76,8 @@ export interface UiState {
   payPrefill: PayPrefill | null;
   /** Pre-filled Sell swap handed off from Pay when a non-Dash crypto address was entered. */
   dexPrefill: DexPrefill | null;
+  /** Specific DEX swap order id to open directly when navigating to Swap from Activity/TxDetail. */
+  dexOrderId: string | null;
   /** Counts the links that opened Pay: each one starts a fresh form, the same link again too. */
   payLinks: number;
   contactPrefill: ContactPrefill | null;
@@ -134,6 +136,8 @@ export interface UiState {
   /** Bumped by Try again after `failed`: the shell asks for the protection again. */
   protectionTries: number;
   discreet: boolean;
+  /** The sidebar shows as an icon rail (app/sidebar.ts). */
+  sidebarCollapsed: boolean;
   /** A forced appearance; `null` follows the system. `--theme`, else the saved one (U-04 D3). */
   theme: ThemeChoice;
   /** The saved display settings (settings/prefs.ts, U-04 D2). */
@@ -161,11 +165,24 @@ export const DEFAULT_PREFS: UiSettings = {
   bitrefillGiftCardsNetworks: [],
 };
 
+/** Where the sidebar's collapsed state is kept (app/sidebar.ts toggles it). */
+export const SIDEBAR_KEY = "dashpay.sidebar.collapsed";
+
+/** Whether the sidebar was left collapsed; open when nothing (or no storage) says otherwise. */
+function savedSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 let state: UiState = {
   route: "home",
   activityFilter: null,
   payPrefill: null,
   dexPrefill: null,
+  dexOrderId: null,
   payLinks: 0,
   contactPrefill: null,
   payCoins: null,
@@ -193,6 +210,7 @@ let state: UiState = {
   contactSort: "displayName",
   protectionTries: 0,
   discreet: false,
+  sidebarCollapsed: savedSidebarCollapsed(),
   theme: null,
   prefs: DEFAULT_PREFS,
   system: "light",
@@ -225,14 +243,14 @@ export function setLeaveGuard(guard: LeaveGuard): () => void {
 }
 
 /** The toolbar's wallet switch: a route filter (a node's payouts) belongs to the wallet it came from. */
-export const switchWallet = (walletId: string) => ui.set({ walletId, detail: null, activityFilter: null });
+export const switchWallet = (walletId: string) => ui.set({ walletId, detail: null, activityFilter: null, dexOrderId: null });
 
 /** Opens `route`, closing the detail sheet. */
 export function navigate(route: Route, patch: Partial<UiState> = {}) {
   // Coming to Pay from elsewhere chooses its tab afresh and starts an empty form with no payee,
   // unless the caller names a contact or fills the form (openPayForm).
   const fresh = (): Partial<UiState> => (route === "pay" && ui.get().route !== "pay" ? { payPrefill: null, payCoins: null, payContact: null } : {});
-  const go = () => ui.set({ route, detail: null, activityFilter: null, ...fresh(), ...patch });
+  const go = () => ui.set({ route, detail: null, activityFilter: null, dexOrderId: null, ...fresh(), ...patch });
   if (!leaveGuard?.(route, go)) go();
 }
 

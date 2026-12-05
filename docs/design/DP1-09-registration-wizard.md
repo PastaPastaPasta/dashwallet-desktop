@@ -47,7 +47,7 @@ catch-up is not built; m4 §2.2 "On E0-04.P2b"). A row no run drives reports a w
 | R8 | `failure`, not retryable, `fundsCommitted` (`broadcast_unknown` and kin) | "Registration stopped" + the recovery copy | Open Repair | Choose another username (D27) |
 | R9 | `done`, `nameFailure` null, not contested | The welcome (PRODUCT #4): "Welcome to DashPay, @x" + "Your username is ready. Friends can now find you and pay you by name." + What's next: Add a photo and name (My Profile with Edit Profile open), Find friends (Contacts ▸ Add contact on Search), Share my username (Add contact's My QR in a sheet); focus starts on the title | Go to wallet (Home) | — |
 | R10 | `done` with `nameFailure` (the identity exists, the name step refused for good) | "Your identity is ready, but @x could not be registered" + the code's reason | Choose another username (credits path, D6) | — |
-| R11 | `contested` / status `contestPending` | "Voting for your username has begun" + "Results on <date>" or "We will notify you…" | Done | What is username voting? |
+| R11 | `contested` / status `contestPending` | "Voting for your username has begun" + "Results on <date>" or "We will notify you…" | Done (Home, where the card shows the vote; an added name returns to where it started, #1701) | What is username voting? |
 | R12 | the row is gone (discarded elsewhere) or unreadable | the Join page as the status says | — | — |
 
 ## Screens
@@ -69,8 +69,10 @@ steps); the progress and result screens have none. Width `formMaxWidth` (640).
 2. **Confirm** (`registration-confirm`): "You have chosen @x as your username. Please note that the username can NOT be
    changed once it is registered." (Android `new_account_confirm_message`); the cost from `registration_quote` for
    that label: "Upgrade fee" with the lock + fee in Dash (D2), and the line "Part of it becomes credits that pay for
-   contacts and profile changes."; for a contested label, "The network votes on this username: about two weeks. If
-   it is not approved, the payment is not returned; your identity keeps its credits." (D4); a shortfall line when the
+   contacts and profile changes."; for a contested label, "The network votes on this username for {duration}. If
+   it is not approved, the payment is not returned; your identity keeps its credits." (D4), where {duration} is the
+   vote period the instant-username offer gives (`voteDuration`; "about two weeks" only when unknown, #1698); a
+   shortfall line when the
    quote's total exceeds the wallet's balance (D5); the check "I accept" (Android `new_account_confirm_accept`);
    Back and "Confirm & pay". Confirm asks for the grant the quote names (`platformOp{maxDuffs, maxCredits}`) through
    U-05's `GrantModel` (the passphrase sheet when needed), then `start_registration`.

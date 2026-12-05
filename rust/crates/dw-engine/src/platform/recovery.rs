@@ -23,8 +23,8 @@
 //! The main identity is ours (§1): the `dp_main_identity` row while that
 //! identity is still the wallet's, else the lowest identity index. The main
 //! name is DP1-03's rule ([`resolve_main_name`]): the `dp_prefs` `main_name`
-//! row while the identity still owns that label, else its temporary or won
-//! contested name, else the name acquired first, over the names Platform
+//! row while the identity still owns that label, else its won contested
+//! name, else its temporary name, else the name acquired first, over the names Platform
 //! evidence shows it owns ([`evident_names`]: a label whose write may be in
 //! flight is none). The rows are wallet rows, so a `.dwbackup` brings them
 //! back; a restore from the phrase alone gets the defaults, which are what a
@@ -517,8 +517,6 @@ pub(super) struct IdentityRead {
     pub(super) summaries: Vec<IdentitySummary>,
     /// From the library, not the snapshot a sync pass left (DEC-138).
     pub(super) live: bool,
-    /// The main-name rows the read used, identity → rows.
-    pub(super) names: HashMap<String, MainNamePrefs>,
     /// The labels each identity still contends for, as the library lists
     /// them (`contested_dpns_names`), identity → labels.
     pub(super) open_contests: HashMap<String, Vec<String>>,
@@ -549,7 +547,7 @@ impl NetworkSession {
     }
 
     /// [`Self::identity_summaries`] with what `DashPay::status` also needs
-    /// of the same read: whether it was live, and the main-name rows.
+    /// of the same read: whether it was live, and the open contests.
     pub(super) fn identity_read(&self, id: WalletId) -> Result<IdentityRead, EngineError> {
         let _op = self.try_enter()?;
         self.require_wallet(&id)?;
@@ -577,7 +575,7 @@ impl NetworkSession {
             }
         };
         let choices = IdentityChoices {
-            names: names.clone(),
+            names,
             ..recovery.choices_of(&id)
         };
         let provenance = self.live()?.provenance;
@@ -608,7 +606,6 @@ impl NetworkSession {
         Ok(IdentityRead {
             summaries,
             live: current,
-            names,
             open_contests,
         })
     }
@@ -710,7 +707,7 @@ impl NetworkSession {
         self.appdb_op(move |db| db.set_dp_pref(&wallet, &identity, key, value.as_deref()))
             .await?;
         // No changeset carries a pref, and `identities()` reads every one
-        // (main, pending, refused, temporary, contested): it signals itself
+        // (main, pending, refused, temporary, contested, won): it signals itself
         // (DP6-01 D15, review N4).
         (self.hub.pump).mark_platform(id, [PlatformChange::Identities]);
         Ok(())

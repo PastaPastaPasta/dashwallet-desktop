@@ -1,0 +1,182 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { Route } from "../src/api/generated/Route";
+import { FIXTURE_NOW } from "../src/fixture/wallet";
+import { seedExplainerDismissed } from "./coinjoin";
+import { fixtureUrl, openPaySection, SHELL_WIDTHS } from "./helpers";
+
+// The page shell: at a narrow, the default and a wide window, with the sidebar open and collapsed,
+// every page's column (its header included) and every sheet are centred in the content pane, the
+// window less the sidebar, and never wider than it.
+
+const ROUTES: Route[] = ["home", "settings", "coinJoin", "activity", "receive", "contacts", "pay", "joinDashPay"];
+/** Form-wide forms and cards inside a column: each centres in the pane too, not only its column. */
+const NARROW = ".pay-form, .registration";
+
+/** The content pane's centre and width as `el` sees it: its scroller's client box (no scrollbar
+ * gutter), and where the sidebar ends. */
+async function placement(page: Page, selector: string) {
+  return page.locator(selector).first().evaluate((el) => {
+    let scroller: Element | null = el.parentElement;
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    const area = (scroller ?? document.querySelector(".app-body > main")!) as HTMLElement;
+    const a = area.getBoundingClientRect();
+    const b = el.getBoundingClientRect();
+    return { paneLeft: a.left, paneCentre: a.left + area.clientWidth / 2, paneWidth: area.clientWidth, centre: b.left + b.width / 2, width: b.width, sidebarRight: document.querySelector(".sidebar")!.getBoundingClientRect().right };
+  });
+}
+
+async function setCollapsed(page: Page, collapsed: boolean) {
+  const toggle = page.getByTestId("sidebar-toggle");
+  if ((await toggle.getAttribute("aria-expanded")) === String(collapsed)) await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", String(!collapsed));
+}
+
+for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
+  for (const collapsed of [false, true]) {
+    test(`the column and sheets are centred in the content pane at the ${name} width, sidebar ${collapsed ? "collapsed" : "open"}`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.goto(fixtureUrl("dashpay-registered", "light"));
+      await page.getByTestId("toolbar").waitFor();
+      await setCollapsed(page, collapsed);
+      for (const route of ROUTES) {
+        await page.evaluate((r) => window.__dwFixture!.shellCommand({ kind: "navigate", route: r }), route);
+        await page.getByTestId(`page-${route}`).locator(".page-column").first().waitFor();
+        const c = await placement(page, `[data-testid="page-${route}"] .page-column`);
+        expect(c.sidebarRight, `${route}: the pane starts after the sidebar`).toBeLessThanOrEqual(c.paneLeft + 1);
+        expect(Math.abs(c.centre - c.paneCentre), `${route} at ${name}: column centre`).toBeLessThanOrEqual(1);
+        expect(c.width, `${route} at ${name}`).toBeLessThanOrEqual(c.paneWidth + 0.5);
+        const narrow = page.locator(`[data-testid="page-${route}"] .page-column`).first().locator(NARROW);
+        if (await narrow.count()) {
+          const f = await placement(page, `[data-testid="page-${route}"] .page-column :is(${NARROW})`);
+          expect(Math.abs(f.centre - f.paneCentre), `${route} at ${name}: form centre`).toBeLessThanOrEqual(1);
+        }
+      }
+      // A sheet centres in the pane too (the scrim still covers the window).
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
+      await page.getByTestId("shortcut-transfer").click();
+      const sheet = page.getByTestId("transfer-sheet");
+      await sheet.waitFor();
+      // The scrim spans the window; the pane is the window less the sidebar.
+      const box = (await sheet.boundingBox())!;
+      const sidebarRight = (await page.getByTestId("sidebar").boundingBox())!;
+      const paneCentre = (sidebarRight.x + sidebarRight.width + size.width) / 2;
+      expect(Math.abs(box.x + box.width / 2 - paneCentre), `transfer sheet at ${name}`).toBeLessThanOrEqual(1);
+    });
+  }
+}
+
+for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
+  for (const collapsed of [false, true]) {
+    test(`Join DashPay's registration card centres in the content pane at the ${name} width, sidebar ${collapsed ? "collapsed" : "open"}`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.goto(fixtureUrl("funded", "light"));
+      await page.getByTestId("toolbar").waitFor();
+      await setCollapsed(page, collapsed);
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
+      await page.getByTestId("join-create").click();
+      await page.locator('[data-testid="page-joinDashPay"] .registration').first().waitFor();
+      const f = await placement(page, '[data-testid="page-joinDashPay"] .registration');
+      expect(Math.abs(f.centre - f.paneCentre), `registration at ${name}`).toBeLessThanOrEqual(1);
+      const card = (await page.locator('[data-testid="page-joinDashPay"] .registration').first().boundingBox())!;
+      const h1 = (await page.locator('[data-testid="page-joinDashPay"] .page-column h1').first().boundingBox())!;
+      expect(Math.abs(h1.x - card.x), `title and card share a left edge at ${name}`).toBeLessThanOrEqual(1);
+    });
+  }
+}
+
+// A large sheet is wider than the pane at a 1024 window: it narrows to the pane and centres in it,
+// as the smaller sizes do, rather than starting at the pane's edge.
+for (const collapsed of [false, true]) {
+  test(`a large sheet centres in the content pane at a 1024 window, sidebar ${collapsed ? "collapsed" : "open"}`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.setViewportSize({ width: 1024, height: 700 });
+    await page.goto(fixtureUrl("mn-list", "light"));
+    await page.getByTestId("toolbar").waitFor();
+    await setCollapsed(page, collapsed);
+    await page.getByTestId("sidebar-masternodes").click();
+    await page.getByTestId("mn-facts").waitFor();
+    await page.getByTestId("mn-page-more").click();
+    await page.getByRole("menuitem", { name: "Masternode keys…" }).click();
+    await page.getByTestId("mn-keys").waitFor();
+    const sheet = page.locator("[role=dialog]");
+    await expect(sheet).toHaveClass(/\bsheet-large\b/);
+    const box = (await sheet.boundingBox())!;
+    const sidebar = (await page.getByTestId("sidebar").boundingBox())!;
+    const paneLeft = sidebar.x + sidebar.width;
+    const paneCentre = (paneLeft + 1024) / 2;
+    expect(Math.abs(box.x + box.width / 2 - paneCentre), "large sheet centre").toBeLessThanOrEqual(1);
+    expect(box.x, "the sheet stays in the pane").toBeGreaterThanOrEqual(paneLeft);
+    expect(box.x + box.width).toBeLessThanOrEqual(1024);
+  });
+}
+
+/** Left and right edges of the first match, in px. */
+async function edges(page: Page, selector: string) {
+  const b = (await page.locator(selector).first().boundingBox())!;
+  return { left: Math.round(b.x), right: Math.round(b.x + b.width) };
+}
+
+// Pay's folded sections and CoinJoin's session details line up with the rows around them: their
+// hairlines span the card as the footer's does, and their label and rows sit on the rows' edge.
+test("Pay's Add a note and More options line up with the card's rows and footer", async ({ page }) => {
+  await page.setViewportSize(SHELL_WIDTHS.default);
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await openPaySection(page, "pay-add-note");
+  await openPaySection(page, "pay-more-options");
+  const footer = await edges(page, "[data-testid=pay-footer]");
+  const row = await edges(page, "[data-testid=pay-recipient]");
+  for (const id of ["pay-add-note", "pay-more-options"]) {
+    expect(await edges(page, `[data-testid=${id}]`), `${id}: its hairline spans the card, as the footer's does`).toEqual(footer);
+    expect((await edges(page, `[data-testid=${id}] > summary`)).left, `${id}: its label on the rows' edge`).toBe(row.left);
+    expect((await edges(page, `[data-testid=${id}] > .pay-disclosure-body`)).left, `${id}: its fields on the rows' edge`).toBe(row.left);
+  }
+});
+
+test("CoinJoin's session details line up with the rows of their card", async ({ page }) => {
+  await seedExplainerDismissed(page);
+  await page.setViewportSize(SHELL_WIDTHS.default);
+  await page.goto(fixtureUrl("coinjoin-mixing", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "coinJoin" }));
+  await page.getByTestId("coinjoin-details").locator("summary").click();
+  await page.getByTestId("coinjoin-sessions").waitFor();
+  const card = await edges(page, "[data-testid=coinjoin-more]");
+  const title = await edges(page, "[data-testid=coinjoin-more] > h2");
+  expect(await edges(page, "[data-testid=coinjoin-details]"), "its hairlines span the card").toEqual(card);
+  expect((await edges(page, "[data-testid=coinjoin-details] > summary")).left, "its label on the rows' edge").toBe(title.left);
+  expect((await edges(page, "[data-testid=coinjoin-detail-progress]")).left, "its rows on the rows' edge").toBe(title.left);
+  expect(await edges(page, "[data-testid=coinjoin-sessions]"), "its table on the rows' edges").toEqual(await edges(page, "[data-testid=coinjoin-keep-open]"));
+});
+
+test("the sidebar collapses to an icon rail by its button or Ctrl+B, keeps each item's name, and stays so after a restart", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  const toggle = page.getByTestId("sidebar-toggle");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle).toHaveAccessibleName(/^Collapse sidebar \((Ctrl\+B|⌘B)\)$/);
+  const shortcut = (await toggle.getAttribute("aria-label"))!.includes("⌘") ? "Meta+b" : "Control+b";
+  const before = (await page.getByTestId("sidebar").boundingBox())!.width;
+  // Behind a sheet the shortcut does nothing: the open sheet does not move.
+  await page.getByTestId("shortcut-transfer").click();
+  await page.getByTestId("transfer-body").waitFor();
+  await page.keyboard.press(shortcut);
+  await page.waitForTimeout(300);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("transfer-body")).toHaveCount(0);
+  await page.keyboard.press(shortcut);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toHaveAccessibleName(/^Expand sidebar/);
+  const rail = (await page.getByTestId("sidebar").boundingBox())!.width;
+  expect(rail).toBe(64);
+  await expect(page.getByTestId("sidebar-pay")).toHaveAccessibleName("Pay");
+  await expect(page.getByTestId("sidebar-pay")).toHaveAttribute("title", "Pay");
+  await page.reload();
+  await page.getByTestId("toolbar").waitFor();
+  await expect(page.getByTestId("sidebar-toggle")).toHaveAttribute("aria-expanded", "false");
+  await page.getByTestId("sidebar-toggle").click();
+  await expect(page.getByTestId("sidebar-toggle")).toHaveAttribute("aria-expanded", "true");
+  expect((await page.getByTestId("sidebar").boundingBox())!.width).toBe(before);
+});

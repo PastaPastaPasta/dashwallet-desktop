@@ -3,10 +3,13 @@
 // to Dash DEX with destination asset, address, and amount pre-filled, as well as
 // on the DEX screen for client-side destination/refund address validation.
 
+import { t } from "../i18n";
+
 export interface ExternalCryptoOption {
   assetId: string;
   symbol: string;
   chain: string;
+  chainName: string;
   label: string;
 }
 
@@ -30,17 +33,17 @@ export interface ExternalCryptoMatch {
 }
 
 export const EVM_CHOICES: ExternalCryptoOption[] = [
-  { assetId: "ETH.ETH", symbol: "ETH", chain: "ETH", label: "ETH (Ethereum)" },
-  { assetId: "ETH.USDC-0XA0B86991C6218B36C1D19D4A2E9EB0CE3606EB48", symbol: "USDC", chain: "ETH", label: "USDC (Ethereum)" },
-  { assetId: "ETH.USDT-0XDAC17F958D2EE523A2206206994597C13D831EC7", symbol: "USDT", chain: "ETH", label: "USDT (Ethereum)" },
-  { assetId: "ARB.ETH", symbol: "ETH", chain: "ARB", label: "ETH (Arbitrum)" },
-  { assetId: "ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831", symbol: "USDC", chain: "ARB", label: "USDC (Arbitrum)" },
-  { assetId: "BASE.ETH", symbol: "ETH", chain: "BASE", label: "ETH (Base)" },
-  { assetId: "BASE.USDC-0X833589FCD6EDB6E08F4C7C32D4F71B54BDA02913", symbol: "USDC", chain: "BASE", label: "USDC (Base)" },
-  { assetId: "OP.ETH", symbol: "ETH", chain: "OP", label: "ETH (Optimism)" },
-  { assetId: "POL.POL", symbol: "POL", chain: "POL", label: "POL (Polygon)" },
-  { assetId: "BSC.BNB", symbol: "BNB", chain: "BSC", label: "BNB (BNB Chain)" },
-  { assetId: "AVAX.AVAX", symbol: "AVAX", chain: "AVAX", label: "AVAX (Avalanche)" },
+  { assetId: "ETH.ETH", symbol: "ETH", chain: "ETH", chainName: "Ethereum", label: "ETH (Ethereum)" },
+  { assetId: "ETH.USDC-0XA0B86991C6218B36C1D19D4A2E9EB0CE3606EB48", symbol: "USDC", chain: "ETH", chainName: "Ethereum", label: "USDC (Ethereum)" },
+  { assetId: "ETH.USDT-0XDAC17F958D2EE523A2206206994597C13D831EC7", symbol: "USDT", chain: "ETH", chainName: "Ethereum", label: "USDT (Ethereum)" },
+  { assetId: "ARB.ETH", symbol: "ETH", chain: "ARB", chainName: "Arbitrum", label: "ETH (Arbitrum)" },
+  { assetId: "ARB.USDC-0XAF88D065E77C8CC2239327C5EDB3A432268E5831", symbol: "USDC", chain: "ARB", chainName: "Arbitrum", label: "USDC (Arbitrum)" },
+  { assetId: "BASE.ETH", symbol: "ETH", chain: "BASE", chainName: "Base", label: "ETH (Base)" },
+  { assetId: "BASE.USDC-0X833589FCD6EDB6E08F4C7C32D4F71B54BDA02913", symbol: "USDC", chain: "BASE", chainName: "Base", label: "USDC (Base)" },
+  { assetId: "OP.ETH", symbol: "ETH", chain: "OP", chainName: "Optimism", label: "ETH (Optimism)" },
+  { assetId: "POL.POL", symbol: "POL", chain: "POL", chainName: "Polygon", label: "POL (Polygon)" },
+  { assetId: "BSC.BNB", symbol: "BNB", chain: "BSC", chainName: "BNB Chain", label: "BNB (BNB Chain)" },
+  { assetId: "AVAX.AVAX", symbol: "AVAX", chain: "AVAX", chainName: "Avalanche", label: "AVAX (Avalanche)" },
 ];
 
 const EVM_CHAIN_BY_ID: Record<string, { chain: string; chainName: string; symbol: string; assetId: string }> = {
@@ -54,7 +57,7 @@ const EVM_CHAIN_BY_ID: Record<string, { chain: string; chainName: string; symbol
   "43114": { chain: "AVAX", chainName: "Avalanche", symbol: "AVAX", assetId: "AVAX.AVAX" },
 };
 
-const SPL_TOKENS: Record<string, { symbol: string; assetId: string }> = {
+export const SPL_TOKENS: Record<string, { symbol: string; assetId: string }> = {
   EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: { symbol: "USDC", assetId: "SOL.USDC-EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
   Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: { symbol: "USDT", assetId: "SOL.USDT-Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB" },
 };
@@ -66,6 +69,55 @@ function evmToken(chain: string, contract: string): ExternalCryptoOption | null 
 }
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
+const BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+const BECH32_GENERATOR = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+const BECH32_CONST = 1;
+const BECH32M_CONST = 0x2bc830a3;
+
+function bech32Polymod(values: number[]): number {
+  let chk = 1;
+  for (const v of values) {
+    const top = chk >>> 25;
+    chk = ((chk & 0x1ffffff) << 5) ^ v;
+    for (let i = 0; i < 5; i++) if ((top >>> i) & 1) chk ^= BECH32_GENERATOR[i];
+  }
+  return chk >>> 0;
+}
+
+function bech32Decode(raw: string): { hrp: string; data: number[]; constant: number } | null {
+  const s = raw.toLowerCase();
+  const sep = s.lastIndexOf("1");
+  if (sep < 1 || sep + 7 > s.length) return null;
+  const hrp = s.slice(0, sep);
+  const data: number[] = [];
+  for (const ch of s.slice(sep + 1)) {
+    const v = BECH32_CHARSET.indexOf(ch);
+    if (v < 0) return null;
+    data.push(v);
+  }
+  const expanded = [...hrp].map((c) => c.charCodeAt(0) >> 5);
+  expanded.push(0);
+  for (const c of hrp) expanded.push(c.charCodeAt(0) & 31);
+  return { hrp, data: data.slice(0, -6), constant: bech32Polymod([...expanded, ...data]) };
+}
+
+function segwitChecksumOk(s: string, hrp: string): boolean {
+  const d = bech32Decode(s);
+  if (!d || d.hrp !== hrp || d.data.length === 0) return false;
+  return d.constant === (d.data[0] === 0 ? BECH32_CONST : BECH32M_CONST);
+}
+
+function bech32ChecksumOk(s: string, hrp: string): boolean {
+  const d = bech32Decode(s);
+  return d !== null && d.hrp === hrp && d.constant === BECH32_CONST;
+}
+
+const BECH32_CHECKS: Record<string, { name: string; prefix: string; ok: (s: string) => boolean }> = {
+  BTC: { name: "Bitcoin", prefix: "bc1", ok: (s) => segwitChecksumOk(s, "bc") },
+  LTC: { name: "Litecoin", prefix: "ltc1", ok: (s) => segwitChecksumOk(s, "ltc") },
+  THOR: { name: "THORChain", prefix: "thor1", ok: (s) => bech32ChecksumOk(s, "thor") },
+  MAYA: { name: "Maya", prefix: "maya1", ok: (s) => bech32ChecksumOk(s, "maya") },
+};
 const DASH_LIKE_BASE58 = /^[X7y8][1-9A-HJ-NP-Za-km-z]{33}$/;
 const DASH_LIKE_BECH32 = /^(?:t?dash1|pts1|ps1)[a-z0-9]+$/i;
 const DASH_URI = /^(?:dash:|pay:|dashpay:|dashwallet:)/i;
@@ -87,8 +139,9 @@ function stripQuery(raw: string): string {
 function parsePositiveAmount(raw: string | null): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
-  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return null;
-  return Number(trimmed) > 0 ? trimmed : null;
+  if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(trimmed)) return null;
+  if (!(Number(trimmed) > 0)) return null;
+  return trimmed.startsWith(".") ? `0${trimmed}` : trimmed;
 }
 
 function weiToDecimal(raw: string | null, decimals = 18): string | null {
@@ -237,9 +290,10 @@ export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
         }
         const recipient = addr;
         if (!/^0x[0-9a-fA-F]{40}$/.test(recipient)) return null;
-        const evm = (chainId && EVM_CHAIN_BY_ID[chainId]) || null;
         const val = amount ?? weiToDecimal(params.get("value"));
-        if (evm) {
+        if (chainId !== undefined) {
+          const evm = EVM_CHAIN_BY_ID[chainId];
+          if (!evm) return null;
           return makeMatch(evm.chain, evm.chainName, evm.symbol, evm.assetId, recipient, val, true);
         }
         return makeMatch("ETH", "Ethereum / EVM", "ETH", "ETH.ETH", recipient, val, true);
@@ -286,13 +340,19 @@ export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
         return m && m.chain === "TRON" ? m : null;
       }
       case "ton": {
+        // Reject comment/payload-bearing TON links: Sell swaps cannot forward destination memos.
+        if (params.get("text") || params.get("bin") || params.get("comment")) return null;
         const addr = body.replace(/^transfer\//i, "");
-        const m = matchBareAddress(addr, amount ?? weiToDecimal(params.get("amount"), 9));
+        const rawAmt = params.get("amount")?.trim() ?? null;
+        const tonAmount = rawAmt && /^\d+$/.test(rawAmt) ? weiToDecimal(rawAmt, 9) : amount;
+        const m = matchBareAddress(addr, tonAmount);
         return m && m.chain === "TON" ? m : null;
       }
       case "sui": {
         const receiver = params.get("receiver")?.trim() || body;
-        const m = matchBareAddress(receiver, amount ?? weiToDecimal(params.get("amount"), 9));
+        const rawAmt = params.get("amount")?.trim() ?? null;
+        const suiAmount = rawAmt && /^\d+$/.test(rawAmt) ? weiToDecimal(rawAmt, 9) : amount;
+        const m = matchBareAddress(receiver, suiAmount);
         return m && m.chain === "SUI" ? m : null;
       }
       case "near": {
@@ -309,6 +369,17 @@ export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
 
 /** Validates an address for a specific DEX chain (client-side helper mirroring dw-app). */
 export function validateDexAddress(chain: string, raw: string): string | null {
+  const shapeError = validateDexAddressShape(chain, raw);
+  if (shapeError) return shapeError;
+  const s = raw.trim();
+  const check = BECH32_CHECKS[chain.toUpperCase()];
+  if (check && s.toLowerCase().startsWith(check.prefix) && !check.ok(s)) {
+    return t("dex.address.typo", { chain: check.name });
+  }
+  return null;
+}
+
+function validateDexAddressShape(chain: string, raw: string): string | null {
   const s = raw.trim();
   if (!s) return "Enter an address.";
   if (isDashLike(s)) return "This looks like a Dash address. Enter an address for the selected external asset.";

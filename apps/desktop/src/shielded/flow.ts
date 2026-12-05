@@ -13,7 +13,7 @@ import type { ShieldedPendingReason } from "../api/generated/ShieldedPendingReas
 import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome";
 import type { ShieldOutcome } from "../api/generated/ShieldOutcome";
 import type { MoveStage } from "../api/generated/MoveStage";
-import { coreMaxRefusal, fundAmount, SHIELDED_CODES } from "../api/pending";
+import { coreMaxRefusal, CREDITS_PER_DUFF, creditsToDuffs, fundAmount, SHIELDED_CODES } from "../api/pending";
 import { RESCAN_TEXT } from "../app/rescan";
 import { platformOp } from "../dashpay/topup";
 import { t } from "../i18n";
@@ -176,6 +176,9 @@ export const SHIELDED_COPY = {
     get to() {
       return t("transfer.shielded.confirm.to");
     },
+    get memo() {
+      return t("transfer.shielded.confirm.memo");
+    },
     get slow() {
       return t("transfer.shielded.confirm.slow");
     },
@@ -205,7 +208,9 @@ export const SHIELDED_COPY = {
       get title() {
         return t("transfer.shielded.done.add.title");
       },
-      text: (balance: string) => t("transfer.shielded.done.add.text", { balance }),
+      get text() {
+        return t("transfer.shielded.done.add.text");
+      },
     },
     waiting: {
       get title() {
@@ -434,18 +439,78 @@ export function shieldedErrorText(e: unknown, credits: (c: string) => string, du
 export const shieldedCanChange = (e: unknown): boolean =>
   [SHIELDED_CODES.invalidAddress, SHIELDED_CODES.insufficientFunds, SHIELDED_CODES.fundingInsufficient, SHIELDED_CODES.belowMinimum, SHIELDED_CODES.coinsChanged, "platform.grant_exceeded", "invalid_argument", SHIELDED_CODES.unrecordedSpend].some((c) => isCode(e, c));
 
-const settledListeners = new Set<() => void>();
+export interface OptimisticShieldedMove {
+  deltaDuffs: number;
+  amountCredits: string;
+  /** Pre-move Shielded balance in duffs captured before broadcast; prevents double-counting when
+   * `shieldedStatus` refetches mid-refresh while spent notes are already excluded. */
+  baselineDuffs?: number;
+}
+
+export interface ShieldedSettledHint {
+  walletId: string;
+  balance: string;
+}
+
+const settledListeners = new Set<(confirmed?: ShieldedSettledHint) => void>();
+const optimisticListeners = new Set<() => void>();
+
+function notifyOptimistic() {
+  for (const f of optimisticListeners) f();
+}
+
+export function onOptimisticShieldedChange(f: () => void): () => void {
+  optimisticListeners.add(f);
+  return () => optimisticListeners.delete(f);
+}
+
+export function optimisticShieldedMove(walletId: string): OptimisticShieldedMove | null {
+  return flows.get(walletId)?.activeOptimisticMove ?? null;
+}
+
+export function optimisticShieldedDelta(walletId: string): number {
+  return flows.get(walletId)?.optimisticDeltaDuffs ?? 0;
+}
+
+/** Computes the displayed Shielded balance during a background refresh using the pre-move baseline
+ * snapshot so mid-refresh status refetches never double-subtract spent input notes or double-count
+ * newly scanned notes. */
+export function applyOptimisticShielded(liveDuffs: number, move: OptimisticShieldedMove | null): number {
+  if (!move || move.deltaDuffs === 0 || move.baselineDuffs === undefined) return liveDuffs;
+  return Math.max(0, move.baselineDuffs + move.deltaDuffs);
+}
+
+/** Clears any optimistic balance or pending-progress hold across flows (e.g. on network switch). */
+export function clearOptimisticShielded() {
+  let changed = false;
+  for (const flow of flows.values()) {
+    if (flow.clearBackgroundRefresh()) changed = true;
+  }
+  if (changed) notifyOptimistic();
+}
 
 /** Called whenever a shielded call that ran has ended (events.ts re-reads `["dashpay"]` from it, so
  * the balances and Activity follow even when Home is not shown). Returns the unsubscribe. */
-export function onShieldedSettled(f: () => void): () => void {
+export function onShieldedSettled(f: (confirmed?: ShieldedSettledHint) => void): () => void {
   settledListeners.add(f);
   return () => settledListeners.delete(f);
 }
 
 /** Tells the listeners a shielded call ran (a move of mixed coins to Shielded too). */
-export function shieldedSettled() {
-  for (const f of settledListeners) queueMicrotask(f);
+export function shieldedSettled(confirmed?: ShieldedSettledHint) {
+  for (const f of settledListeners) queueMicrotask(() => f(confirmed));
+}
+
+function defaultOptimisticMove(request: ShieldedRequest): OptimisticShieldedMove | null {
+  switch (request.kind) {
+    case "add":
+      return { deltaDuffs: request.duffs, amountCredits: String(BigInt(request.duffs) * CREDITS_PER_DUFF) };
+    case "out":
+    case "toPlatform":
+      return { deltaDuffs: -creditsToDuffs(request.credits), amountCredits: request.credits };
+    default:
+      return null;
+  }
 }
 
 export class ShieldedFlow extends Model {
@@ -457,6 +522,8 @@ export class ShieldedFlow extends Model {
   text = "";
   to = "";
   memo = "";
+  /** The Shielded address and amount Pay shows, if any: the page's Send from Shielded link opens with them (#1720). */
+  payTo: { to: string; text: string } | null = null;
   request: ShieldedRequest | null = null;
   result: ShieldedResult | null = null;
   error: unknown = null;
@@ -465,6 +532,9 @@ export class ShieldedFlow extends Model {
   private progressId: number | undefined;
   private progress: MoveProgressUpdate | null = null;
   private progressInterrupted = false;
+  private optimisticMove: OptimisticShieldedMove | null = null;
+  private dismissedWhileRefreshing = false;
+  private awaitingFinalProgress = false;
 
   constructor(
     private readonly api: ShieldedApi,
@@ -476,12 +546,42 @@ export class ShieldedFlow extends Model {
     this.grants.subscribe(() => this.changed());
   }
 
-  /** A result that came while the sheet was hidden, not yet seen. */
-  get unseen(): boolean {
-    return !this.open && !this.running && (this.step === "done" || this.step === "refused");
+  /** Dash Platform confirmed the move; the ~20s Shielded note scan now runs in the background. */
+  get refreshingInBackground(): boolean {
+    if (this.progress?.stage !== "refreshShielded") return false;
+    if (this.running) return this.progress.status.kind === "running" || this.progress.status.kind === "done";
+    return this.awaitingFinalProgress && !this.progressInterrupted && this.progress.status.kind === "running";
   }
 
-  get displayStep(): ShieldedStep | "checkActivity" | "balanceUnavailable" {
+  get activeOptimisticMove(): OptimisticShieldedMove | null {
+    return this.refreshingInBackground ? this.optimisticMove : null;
+  }
+
+  get optimisticDeltaDuffs(): number {
+    return this.refreshingInBackground ? (this.optimisticMove?.deltaDuffs ?? 0) : 0;
+  }
+
+  get optimisticAmountCredits(): string | null {
+    return this.refreshingInBackground ? (this.optimisticMove?.amountCredits ?? null) : null;
+  }
+
+  clearBackgroundRefresh(): boolean {
+    const had = this.optimisticMove !== null || this.awaitingFinalProgress;
+    if (!had) return false;
+    this.awaitingFinalProgress = false;
+    this.dismissedWhileRefreshing = false;
+    this.optimisticMove = null;
+    this.changed();
+    return true;
+  }
+
+  /** A result that came while the sheet was hidden, not yet seen. */
+  get unseen(): boolean {
+    return !this.open && !this.running && !this.refreshingInBackground && (this.step === "done" || this.step === "refused");
+  }
+
+  get displayStep(): ShieldedStep | "confirmedRefreshing" | "checkActivity" | "balanceUnavailable" {
+    if (this.refreshingInBackground) return "confirmedRefreshing";
     if (this.step !== "done" || this.progressId === undefined || this.progress?.status.kind === "done") return this.step;
     const result = this.result;
     const confirmed = result?.kind === "shield" ? result.outcome.state.kind === "applied" : result?.outcome.state === "done";
@@ -497,21 +597,67 @@ export class ShieldedFlow extends Model {
     return moveSteps(moveStages(this.kind), stage, status);
   }
 
+  private confirmedBalanceOf(result: ShieldedResult | null): string | undefined {
+    if (result?.kind === "shield" && result.outcome.state.kind === "applied") return result.outcome.state.balance;
+    if (result?.kind === "spend" && result.outcome.state === "done") return result.outcome.balance;
+    return undefined;
+  }
+
+  private clearOptimisticAfterSettle(move: OptimisticShieldedMove | null) {
+    if (!move) return;
+    queueMicrotask(() => {
+      if (this.optimisticMove === move) {
+        this.optimisticMove = null;
+        notifyOptimistic();
+      }
+    });
+  }
+
   recordProgress(progress: MoveProgressUpdate) {
     if (progress.progressId !== this.progressId || !moveStages(this.kind).includes(progress.stage)) return;
+    const wasRefreshing = this.refreshingInBackground;
     this.progress = progress;
+    if (this.awaitingFinalProgress && progress.stage === "refreshShielded" && (progress.status.kind === "done" || progress.status.kind === "pending")) {
+      this.awaitingFinalProgress = false;
+      const move = this.optimisticMove;
+      if (progress.status.kind === "done") {
+        const balance = this.confirmedBalanceOf(this.step === "done" ? this.result : null);
+        if (this.dismissedWhileRefreshing && !this.open && balance !== undefined) {
+          this.step = "form";
+          this.result = null;
+        }
+        this.dismissedWhileRefreshing = false;
+        shieldedSettled(balance !== undefined ? { walletId: this.walletId, balance } : undefined);
+        this.clearOptimisticAfterSettle(move);
+      } else {
+        this.dismissedWhileRefreshing = false;
+        this.optimisticMove = null;
+        if (wasRefreshing) notifyOptimistic();
+      }
+      this.changed();
+      return;
+    }
+    if (wasRefreshing !== this.refreshingInBackground) notifyOptimistic();
     this.changed();
   }
 
   moveEventsOverflowed() {
     if (this.progressId === undefined || this.progress?.status.kind === "done") return;
+    const wasRefreshing = this.refreshingInBackground;
     this.progressInterrupted = true;
+    if (this.awaitingFinalProgress) {
+      this.awaitingFinalProgress = false;
+      this.dismissedWhileRefreshing = false;
+      this.optimisticMove = null;
+    }
+    if (wasRefreshing !== this.refreshingInBackground) notifyOptimistic();
     this.changed();
   }
 
   /** Opens the sheet for `kind`: at a fresh form, or where a running or unseen call is. */
   begin(kind: ShieldedKind) {
     this.open = true;
+    if (this.refreshingInBackground) this.dismissedWhileRefreshing = false;
     if (!this.running && this.step !== "done" && this.step !== "refused") {
       this.kind = kind;
       this.step = "form";
@@ -523,6 +669,10 @@ export class ShieldedFlow extends Model {
       this.error = null;
     }
     this.changed();
+  }
+
+  offerPayTo(payTo: { to: string; text: string } | null) {
+    this.payTo = payTo;
   }
 
   /** Opens a fresh send to `to` for `text` (Pay's Shielded address); a running or unseen call shows instead. */
@@ -567,7 +717,8 @@ export class ShieldedFlow extends Model {
 
   /** Hides the sheet; a running call goes on and its result waits. A result seen is dropped. */
   close() {
-    const seen = this.open && this.displayStep !== "running";
+    const seen = this.open && this.displayStep !== "running" && !this.refreshingInBackground;
+    if (this.open && this.refreshingInBackground) this.dismissedWhileRefreshing = true;
     this.open = false;
     if (!this.running) {
       if (seen && (this.step === "done" || this.step === "refused")) this.step = "form";
@@ -601,7 +752,7 @@ export class ShieldedFlow extends Model {
 
   /** Confirm: the quote's grant, then the call (one at a time). `confirmUnrecorded`: the user
    * confirmed going on while the wallet holds a spend whose record was lost (DEC-1057). */
-  async run(grant: GrantRequest, confirmUnrecorded = false, coinSet?: string): Promise<void> {
+  async run(grant: GrantRequest, confirmUnrecorded = false, coinSet?: string, optimistic?: OptimisticShieldedMove | null): Promise<void> {
     const request = this.request;
     if (this.running || request === null) return;
     let ran = false;
@@ -610,6 +761,9 @@ export class ShieldedFlow extends Model {
     this.progressId = undefined;
     this.progress = null;
     this.progressInterrupted = false;
+    this.optimisticMove = optimistic !== undefined ? optimistic : defaultOptimisticMove(request);
+    this.dismissedWhileRefreshing = false;
+    this.awaitingFinalProgress = false;
     this.changed();
     try {
       const got = await this.grants.withGrant(platformOp(grant), this.walletId, (g: AuthGrant) => {
@@ -633,14 +787,43 @@ export class ShieldedFlow extends Model {
       this.step = "refused";
       if (isCode(e, SHIELDED_CODES.spendRefused)) toastTransferFailure();
     } finally {
-      this.running = false;
-      // A cancelled passphrase ran nothing: nothing to read again.
-      if (ran) shieldedSettled();
+      const hadOptimistic = this.optimisticDeltaDuffs !== 0;
+      const move = this.optimisticMove;
       const result = this.step === "done" ? this.result : null;
-      if (result?.kind === "spend" && result.outcome.state === "pending" && pendingSpendOutcome(result.outcome.pendingReason) === null) {
-        toastPendingShieldedSpend(result.outcome.pendingDispatch, () => this.dismissPending());
-      } else if (result?.kind === "shield" && result.outcome.state.kind === "proofWaiting") {
-        toastPendingTransfer(result.outcome.pendingDispatch, () => this.dismissPending());
+      const latestProgress = this.progress as MoveProgressUpdate | null;
+      const confirmedBalance = this.confirmedBalanceOf(result);
+      const waitingOnRefreshEvent =
+        this.progressId !== undefined &&
+        confirmedBalance !== undefined &&
+        !this.progressInterrupted &&
+        latestProgress?.stage === "refreshShielded" &&
+        latestProgress.status.kind === "running";
+      const progressSettled = this.progressId !== undefined && latestProgress?.status.kind === "done";
+      this.running = false;
+      if (waitingOnRefreshEvent) {
+        this.awaitingFinalProgress = true;
+        if (ran) shieldedSettled();
+      } else {
+        this.awaitingFinalProgress = false;
+        const verifiedBalance = progressSettled ? confirmedBalance : undefined;
+        if (this.dismissedWhileRefreshing && !this.open && verifiedBalance !== undefined) {
+          this.step = "form";
+          this.result = null;
+        }
+        this.dismissedWhileRefreshing = false;
+        if (ran) shieldedSettled(verifiedBalance !== undefined ? { walletId: this.walletId, balance: verifiedBalance } : undefined);
+        if (hadOptimistic && verifiedBalance !== undefined) {
+          this.clearOptimisticAfterSettle(move);
+        } else {
+          this.optimisticMove = null;
+          if (hadOptimistic) notifyOptimistic();
+        }
+      }
+      const shownResult = this.step === "done" ? this.result : null;
+      if (shownResult?.kind === "spend" && shownResult.outcome.state === "pending" && pendingSpendOutcome(shownResult.outcome.pendingReason) === null) {
+        toastPendingShieldedSpend(shownResult.outcome.pendingDispatch, () => this.dismissPending());
+      } else if (shownResult?.kind === "shield" && shownResult.outcome.state.kind === "proofWaiting") {
+        toastPendingTransfer(shownResult.outcome.pendingDispatch, () => this.dismissPending());
       } else this.changed();
     }
   }
@@ -648,7 +831,7 @@ export class ShieldedFlow extends Model {
   /** The Platform address a done move credited is read now, not at the next pass: Home's total
    * follows it. A failed read changes nothing of the move. */
   private readPlatform() {
-    this.api.platformAddressesSync(this.walletId).then(shieldedSettled, () => undefined);
+    this.api.platformAddressesSync(this.walletId).then(() => shieldedSettled(), () => undefined);
   }
 
   private async call(r: ShieldedRequest, grant: string, confirmUnrecorded: boolean, coinSet?: string): Promise<ShieldedResult> {
@@ -690,4 +873,5 @@ export function shieldedFor(api: ShieldedApi, walletId: string): ShieldedFlow {
 /** Tests: forget every flow (a fresh app). */
 export function resetShielded() {
   flows.clear();
+  notifyOptimistic();
 }

@@ -21,7 +21,8 @@ const expectCards = (page: Page, list: string, expected: string[]) =>
 async function openMarketplace(page: Page, theme: Theme = "light") {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("dashpay-registered", theme));
-  await page.getByTestId("sidebar-marketplace").click();
+  await page.getByTestId("toolbar-wallet-picker").click();
+  await page.getByTestId("toolbar-menu-marketplace").click();
   await expect(page.getByTestId("marketplace-check")).toHaveText("All 27 names checked.");
   return errors;
 }
@@ -67,13 +68,14 @@ for (const theme of THEMES) {
   });
 }
 
-test("with no name for sale, the marketplace says so and offers all names", async ({ page }) => {
+test("with no name for sale, the username marketplace says so and offers all names", async ({ page }) => {
   const world = marketplaceWorld();
   const unpriced = { ...world, names: world.names.map((n) => ({ ...n, price: null })) };
   await page.goto(fixtureUrl("dashpay-registered", "light"));
-  await page.getByTestId("sidebar-marketplace").waitFor();
+  await page.getByTestId("toolbar").waitFor();
   await page.evaluate((w) => void (window.__dwFixture!.world.marketplace = w), unpriced);
-  await page.getByTestId("sidebar-marketplace").click();
+  await page.getByTestId("toolbar-wallet-picker").click();
+  await page.getByTestId("toolbar-menu-marketplace").click();
   await expect(page.getByTestId("marketplace-none-for-sale")).toContainText("No username has a price right now.");
   await fontsReady(page);
   expect(await seriousAxeViolations(page)).toEqual([]);
@@ -155,7 +157,7 @@ test("a purchase the identity's credits can't cover stays in its sheet and says 
   await page.getByTestId("marketplace-buy").click();
   await page.getByTestId("marketplace-buy-confirm").click();
   await authorize(page);
-  await expect(page.getByTestId("marketplace-trade-problem")).toHaveText("Your identity's Platform balance is too low. Top it up and try again.");
+  await expect(page.getByTestId("marketplace-trade-problem")).toHaveText("Your identity balance is too low. Top it up and try again.");
   await expect(page.getByTestId("marketplace-buy-sheet")).toBeVisible();
   await expect(page.getByTestId("marketplace-outcome")).toHaveText("");
 });
@@ -207,7 +209,7 @@ test("transferring an own name finds the user, confirms, then the name is theirs
   await expect(page.getByTestId("marketplace-actions")).toHaveCount(0);
 });
 
-// The sidebar offers the marketplace only once the wallet has joined; the route still opens it.
+// The wallet menu offers the username marketplace; the route still opens it without an identity.
 test("a wallet without a DashPay identity browses but is told to join to buy", async ({ page }) => {
   await page.goto(fixtureUrl("dashpay-no-identity", "light"));
   await page.getByTestId("toolbar").waitFor();
@@ -216,6 +218,21 @@ test("a wallet without a DashPay identity browses but is told to join to buy", a
   await page.getByTestId("marketplace-name-bob-shop").click();
   await expect(page.getByTestId("marketplace-needs-identity")).toHaveText("Join DashPay to buy usernames.");
   await expect(page.getByTestId("marketplace-actions")).toHaveCount(0);
+});
+
+test("Explore card opens the username marketplace", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-settings").click();
+  await page.getByRole("checkbox", { name: "Enable experimental PiggyCards gift cards" }).check({ timeout: 3000 });
+  await page.getByTestId("sidebar-explore").click();
+  await expect(page.getByTestId("explore-marketplace-card")).toBeVisible();
+  await expect(page.getByTestId("explore-marketplace-card")).toContainText("Username marketplace");
+  await page.getByTestId("explore-marketplace-open").click();
+  await expect(page.getByTestId("page-marketplace")).toBeVisible();
+  await expect(page.getByTestId("page-header")).toContainText("Username marketplace");
+  await expect(page.getByTestId("marketplace-check")).toHaveText("All 27 names checked.");
+  expect(errors).toEqual([]);
 });
 
 test("a name as long as DPNS allows wraps in its pane, and a price in the thousands fits its card", async ({ page }) => {
@@ -243,4 +260,67 @@ test("a name as long as DPNS allows wraps in its pane, and a price in the thousa
   expect(narrowLabel.x).toBeGreaterThanOrEqual(narrowPane.x);
   expect(narrowLabel.x + narrowLabel.width).toBeLessThanOrEqual(narrowPane.x + narrowPane.width);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("initial and subsequent page load failures show translated Platform error copy without raw transport text, and Retry targets the failed read", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("dashpay-registered", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(() => window.__dwFixture!.fail("search_marketplace_names", "none"));
+  await page.getByTestId("toolbar-wallet-picker").click();
+  await page.getByTestId("toolbar-menu-marketplace").click();
+
+  const card = page.getByTestId("marketplace-error");
+  await expect(card).toContainText("Could not load names.");
+  await expect(card).toContainText("Dash Platform didn't answer. Try again in a moment.");
+  await expect(card).not.toContainText(/fixture:|internal error/i);
+  await fontsReady(page);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+
+  await page.evaluate(() => window.__dwFixture!.fail("search_marketplace_names", null));
+  await card.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByTestId("marketplace-check")).toHaveText("All 27 names checked.");
+  await expectCards(page, "marketplace-for-sale", FOR_SALE);
+
+  // Subsequent page failure: keep page 1 visible, show translated copy, and Retry calls fetchNextPage only.
+  await page.goto(fixtureUrl("dashpay-registered", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(() => {
+    const names = Array.from({ length: 105 }, (_, i) => {
+      const label = `name-${String(i).padStart(3, "0")}`;
+      return {
+        documentId: `Doc${String(i).padStart(37, "0")}`,
+        label,
+        normalizedLabel: label,
+        ownerId: "8GopLQQPjKr2gXjNEt9G8k2PzRZrdbBqQBNTCXV2DYiN",
+        price: i === 0 ? "50000000000" : i === 104 ? "100000000000" : null,
+        createdAtMs: 0,
+        updatedAtMs: 0,
+        transferredAtMs: null,
+      };
+    });
+    window.__dwFixture!.world.marketplace = { names, history: {} };
+    (window as unknown as { __releasePage1?: () => void }).__releasePage1 = window.__dwFixture!.hold("search_marketplace_names");
+  });
+  await page.getByTestId("toolbar-wallet-picker").click();
+  await page.getByTestId("toolbar-menu-marketplace").click();
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "search_marketplace_names").length)).toBe(1);
+  await page.evaluate(() => {
+    window.__dwFixture!.fail("search_marketplace_names", "none");
+    (window as unknown as { __releasePage1?: () => void }).__releasePage1?.();
+  });
+
+  await expect(page.getByTestId("marketplace-name-name-000")).toBeVisible();
+  await expect(card).toContainText("Could not load names.");
+  await expect(card).toContainText("Dash Platform didn't answer. Try again in a moment.");
+  await expect(card).not.toContainText(/fixture:|internal error/i);
+
+  const callsBeforeRetry = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "search_marketplace_names").length);
+  await page.evaluate(() => window.__dwFixture!.fail("search_marketplace_names", null));
+  await card.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByTestId("marketplace-check")).toHaveText("All 105 names checked.");
+  await expectCards(page, "marketplace-for-sale", ["name-000", "name-104"]);
+  const callsAfterRetry = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "search_marketplace_names").length);
+  expect(callsAfterRetry - callsBeforeRetry).toBe(1);
+  expect(errors).toEqual([]);
 });

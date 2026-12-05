@@ -3,7 +3,7 @@ import type { AppError } from "../api/generated/AppError";
 import type { DexAsset } from "../api/generated/DexAsset";
 import type { DexCatalog } from "../api/generated/DexCatalog";
 import type { DexOrder } from "../api/generated/DexOrder";
-import { validateDexAddress } from "../dex/address";
+import { EVM_CHOICES, validateDexAddress } from "../dex/address";
 import type { Handlers } from "./handlers";
 import type { World } from "./scenarios";
 
@@ -12,6 +12,9 @@ const fail = (message: string): AppError => ({ code: "invalid_argument", message
 const DASH_PRICE_USD = 32.5;
 const NEAR_DASH_DEPOSIT = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
 const MAYA_DASH_VAULT = "Xj1x4W7mX7a9f3vG2h5k8n2p4q6r8s1t2u";
+const NEAR_BUY_MINIMUMS: Record<string, number> = { "BTC.BTC": 0.000083 };
+const evmChoiceId = (chain: string, symbol: string) =>
+  EVM_CHOICES.find((c) => c.chain === chain && c.symbol === symbol)!.assetId;
 
 const FIXTURE_ASSETS: DexAsset[] = [
   {
@@ -45,7 +48,7 @@ const FIXTURE_ASSETS: DexAsset[] = [
     exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
   },
   {
-    id: "ETH.USDC-0XFIXTURE00000000000000000000000000000001",
+    id: evmChoiceId("ETH", "USDC"),
     symbol: "USDC",
     name: "Fixture USDC on ETH",
     chain: "ETH",
@@ -60,7 +63,7 @@ const FIXTURE_ASSETS: DexAsset[] = [
     exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
   },
   {
-    id: "ARB.USDC-0XFIXTURE00000000000000000000000000000002",
+    id: evmChoiceId("ARB", "USDC"),
     symbol: "USDC",
     name: "Fixture USDC on ARB",
     chain: "ARB",
@@ -68,7 +71,52 @@ const FIXTURE_ASSETS: DexAsset[] = [
     decimals: 6,
     priceUsd: 1,
     nearAssetId: "nep141:arb-fixture-usdc.omft.near",
-    mayaAssetId: "ARB.USDC-0XFIXTURE00000000000000000000000000000002",
+    mayaAssetId: evmChoiceId("ARB", "USDC"),
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+  },
+  {
+    id: "ETH.LAUSDC-0x000000000000000000000000000000000000f1c1",
+    symbol: "LAUSDC",
+    name: "Fixture LAUSDC on ETH",
+    chain: "ETH",
+    chainName: "Ethereum",
+    decimals: 6,
+    priceUsd: 0.97,
+    nearAssetId: "nep141:eth-fixture-lausdc.omft.near",
+    mayaAssetId: null,
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+  },
+  {
+    id: "BASE.USDC-0x000000000000000000000000000000000000f1c2",
+    symbol: "USDC",
+    name: "Fixture lookalike USDC on BASE",
+    chain: "BASE",
+    chainName: "Base",
+    decimals: 6,
+    priceUsd: 1,
+    nearAssetId: "nep141:base-fixture-lookalike-usdc.omft.near",
+    mayaAssetId: null,
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+  },
+  {
+    id: "ETH.GTUSDCP-0x000000000000000000000000000000000000f1c3",
+    symbol: "GTUSDCP",
+    name: "Fixture GTUSDCP on ETH",
+    chain: "ETH",
+    chainName: "Ethereum",
+    decimals: 6,
+    priceUsd: 0.000001,
+    nearAssetId: "nep141:eth-fixture-gtusdcp.omft.near",
+    mayaAssetId: null,
     supportsBuy: true,
     supportsSell: true,
     halted: false,
@@ -154,7 +202,20 @@ const FIXTURE_ASSETS: DexAsset[] = [
 type DexState = {
   orders: Map<string, DexOrder[]>;
   seq: number;
+  /** Live Sell quotes issued, by `sellQuoteKey`. */
+  quotes: Set<string>;
+  /** Sell deposit drafts: draft handle → quote key. */
+  drafts: Map<number, string>;
+  /** The transaction that paid each quote (the engine's invoice binding). */
+  paid: Map<string, string>;
 };
+
+const sellQuoteKey = (depositAddress: string, amountDuffs: number, memo: string | null, expiresAt: number) =>
+  [depositAddress.trim(), amountDuffs, memo?.trim() ?? "", expiresAt].join("\n");
+
+const toDuffs = (amount: string) => Math.round(Number(amount) * 1e8);
+
+const ALREADY_PAID = "A payment for this swap quote is already recorded.";
 
 const states = new WeakMap<World, DexState>();
 
@@ -164,7 +225,7 @@ function dexState(world: World): DexState {
   }
   let s = states.get(world);
   if (!s) {
-    s = { orders: new Map(), seq: 0 };
+    s = { orders: new Map(), seq: 0, quotes: new Set(), drafts: new Map(), paid: new Map() };
     states.set(world, s);
   }
   return s;
@@ -196,6 +257,41 @@ function nextStatus(status: DexOrder["status"]): DexOrder["status"] {
   }
 }
 
+function reconcileFixtureBuyOrders(orders: DexOrder[], walletId: string, world: World) {
+  const wallet = world.wallets.find((w) => w.summary.walletId === walletId);
+  if (!wallet) return;
+  const claimed = new Set<string>();
+  for (const o of orders) {
+    if (o.direction === "buy" && o.status !== "awaitingDeposit" && o.status !== "pending" && o.status !== "swapping") {
+      if (o.dashTxid) claimed.add(o.dashTxid.toLowerCase());
+      if (o.outboundTxHash) claimed.add(o.outboundTxHash.toLowerCase());
+    }
+  }
+  for (const order of orders) {
+    if (order.direction !== "buy" || (order.status !== "awaitingDeposit" && order.status !== "pending" && order.status !== "swapping")) {
+      continue;
+    }
+    const expDuffs = Math.round(Number(order.expectedToAmount) * 1e8);
+    if (!Number.isFinite(expDuffs) || expDuffs <= 0) continue;
+    const hit = wallet.rows.find(
+      (r) =>
+        r.amount > 0 &&
+        r.address === order.toAddress &&
+        (r.status.instantLocked || r.status.confirmations > 0) &&
+        !claimed.has(r.txid.toLowerCase()) &&
+        r.amount >= Math.floor(expDuffs * 0.9) &&
+        r.amount <= Math.ceil(expDuffs * 1.1),
+    );
+    if (hit) {
+      claimed.add(hit.txid.toLowerCase());
+      order.status = "completed";
+      order.dashTxid = hit.txid;
+      order.actualToAmount = fmtAmount(hit.amount / 1e8, 8);
+      order.updatedAt = Math.floor(Date.now() / 1000);
+    }
+  }
+}
+
 export function dexHandlers(send: Handlers): Handlers {
   return {
     dex_assets: (_, { world }): DexCatalog => {
@@ -220,7 +316,11 @@ export function dexHandlers(send: Handlers): Handlers {
 
       if (request.direction === "buy") {
         if (!asset.supportsBuy) throw fail("Buying Dash with this asset is not supported (Maya-only asset).");
-        if (!request.dry) {
+        const minimum = NEAR_BUY_MINIMUMS[asset.id];
+        if (minimum !== undefined && amt < minimum) {
+          throw fail(`The minimum for this swap is ${fmtAmount(minimum, asset.decimals)} ${asset.symbol}.`);
+        }
+        if (!request.dry || request.address?.trim()) {
           const err = validateDexAddress(asset.chain, request.address ?? "");
           if (err) throw fail(err);
         }
@@ -279,7 +379,7 @@ export function dexHandlers(send: Handlers): Handlers {
       }
 
       // Sell DASH -> external asset
-      if (!request.dry) {
+      if (!request.dry || request.address?.trim()) {
         const err = validateDexAddress(asset.chain, request.address ?? "");
         if (err) throw fail(err);
       }
@@ -290,6 +390,8 @@ export function dexHandlers(send: Handlers): Handlers {
       const provider = isMayaOnly ? "maya" : "near";
       const destAddr = request.address?.trim() || asset.exampleAddress || "";
       const memo = isMayaOnly ? `=:${asset.id}:${destAddr}:${Math.floor(minOut * 1e8)}/1/0` : null;
+      const depositAddress = isMayaOnly ? MAYA_DASH_VAULT : NEAR_DASH_DEPOSIT;
+      if (!request.dry) state.quotes.add(sellQuoteKey(depositAddress, toDuffs(fmtAmount(amt, 8)), memo, expiresAt));
 
       return {
         direction: "sell",
@@ -301,7 +403,7 @@ export function dexHandlers(send: Handlers): Handlers {
         estimatedSeconds: isMayaOnly ? 120 : 35,
         feeSummary: isMayaOnly ? `0.02 ${asset.symbol}` : null,
         requiresMemo: memo !== null,
-        depositAddress: request.dry ? null : isMayaOnly ? MAYA_DASH_VAULT : NEAR_DASH_DEPOSIT,
+        depositAddress: request.dry ? null : depositAddress,
         depositMemo: request.dry ? null : memo,
         expiresAt,
         orderId: null,
@@ -310,7 +412,9 @@ export function dexHandlers(send: Handlers): Handlers {
 
     dex_orders: ({ walletId }, { world }) => {
       const state = dexState(world);
-      return [...walletOrders(state, walletId)];
+      const list = walletOrders(state, walletId);
+      reconcileFixtureBuyOrders(list, walletId, world);
+      return list.map((o) => ({ ...o }));
     },
 
     dex_refresh_order: ({ walletId, orderId }, { world }) => {
@@ -322,15 +426,22 @@ export function dexHandlers(send: Handlers): Handlers {
       order.updatedAt = Math.floor(Date.now() / 1000);
       if (order.status === "completed") {
         order.actualToAmount = order.expectedToAmount;
+        if (order.direction === "buy") {
+          order.dashTxid = "cd".repeat(32);
+        }
         order.outboundTxHash = "ab".repeat(32);
       }
       return { ...order };
     },
 
-    dex_prepare_sell_draft: ({ walletId, depositAddress, amountDuffs, expiresAt }, ctx) => {
-      dexState(ctx.world);
+    dex_prepare_sell_draft: ({ walletId, depositAddress, amountDuffs, memo, expiresAt }, ctx) => {
+      const state = dexState(ctx.world);
       if (expiresAt <= Math.floor(Date.now() / 1000)) throw fail("This swap quote has expired. Refresh the quote and try again.");
+      const key = sellQuoteKey(depositAddress, amountDuffs, memo, expiresAt);
+      if (!state.quotes.has(key)) throw fail("This swap quote changed. Review the swap again.");
+      if (state.paid.has(key)) throw fail(ALREADY_PAID);
       const handle = send.new_tx_draft!({ walletId }, ctx);
+      state.drafts.set(handle, key);
       send.draft_set_recipients!(
         {
           draft: handle,
@@ -339,7 +450,7 @@ export function dexHandlers(send: Handlers): Handlers {
               address: depositAddress,
               amount: amountDuffs,
               subtractFeeFromAmount: false,
-              label: "Fixture DEX deposit",
+              label: null,
               message: null,
             },
           ],
@@ -349,8 +460,26 @@ export function dexHandlers(send: Handlers): Handlers {
       return handle;
     },
 
+    dex_sell_broadcast: ({ draft, prepared }, ctx) => {
+      const state = dexState(ctx.world);
+      const key = state.drafts.get(draft);
+      const tx = ctx.world.send.prepared[prepared];
+      if (key === undefined || !tx || tx.draft !== draft) throw fail("This draft is not a swap deposit.");
+      const paid = state.paid.get(key);
+      if (paid && paid !== tx.summary.txid) throw fail(ALREADY_PAID);
+      state.paid.set(key, tx.summary.txid);
+      try {
+        return send.draft_broadcast!({ draft, prepared }, ctx);
+      } catch (e) {
+        if (!tx.handedOver) state.paid.delete(key);
+        throw e;
+      }
+    },
+
     dex_record_sell_order: ({ walletId, input }, { world }) => {
       const state = dexState(world);
+      const key = sellQuoteKey(input.depositAddress, toDuffs(input.fromAmount), input.depositMemo, input.expiresAt ?? 0);
+      if (state.paid.get(key) !== input.dashTxid) throw fail("The swap order does not match the sent transaction.");
       const now = Math.floor(Date.now() / 1000);
       const order: DexOrder = {
         id: input.dashTxid,

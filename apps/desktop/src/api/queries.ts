@@ -1,7 +1,7 @@
 // Server state lives in TanStack Query. Keys mirror the dw-app commands, so an engine
 // signal names exactly the queries to refetch (events.ts).
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { FundAmount } from "./generated/FundAmount";
 import type { Backend } from "./backend";
@@ -19,12 +19,13 @@ import { freshLockStatus, lockGeneration, seedLockStatus } from "./lockGate";
 import { creditsToDuffs, fundAmount } from "./pending";
 import { isRestored } from "./storeOpen";
 import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncDisplay";
-import type { ShieldedRequest } from "../shielded/flow";
+import { applyOptimisticShielded, onOptimisticShieldedChange, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
 import type { DashPayStatus } from "./generated/DashPayStatus";
 import type { HistoryRequest } from "./generated/HistoryRequest";
 import type { IdentitySummary } from "./generated/IdentitySummary";
 import type { PlatformActivity } from "./generated/PlatformActivity";
 import type { LockOutcome } from "./generated/LockOutcome";
+import type { NetworkChoiceView } from "./generated/NetworkChoiceView";
 import type { LockProgress } from "./generated/LockProgress";
 import { hasPendingMove, isPendingPlatformCredit } from "../platform/move";
 import { heroQuietEnds, heroSync, newHeroWatch, watchHero, type HeroReading, type HeroSync, type HeroWatch, type PoolReading } from "../format/homeBalance";
@@ -141,6 +142,10 @@ export const keys = {
   identities: (walletId: string) => ["dashpay", "identities", walletId] as const,
   unread: (walletId: string, identity: string) => ["dashpay", "unread", walletId, identity] as const,
   requests: (walletId: string, identity: string) => ["dashpay", "requests", walletId, identity] as const,
+  /** Persisted Dash DEX swap orders for a wallet; incoming DASH reconciles active Buy orders. */
+  dexOrders: (walletId: string) => ["dex", walletId, "orders"] as const,
+  /** Supported Dash DEX catalog assets and live USD spot prices. */
+  dexAssets: (walletId: string) => ["dex", walletId, "assets"] as const,
   /** Every Contacts list of a wallet (DP2-07): a mined payment moves `lastActivityAt` too. */
   contactsAll: (walletId: string) => ["dashpay", "contacts", walletId] as const,
   /** The credit costs (DP2-09 D10): slow to change, read again with every DashPay signal. */
@@ -149,13 +154,25 @@ export const keys = {
   events: (walletId: string, identity: string) => ["dashpay", "events", walletId, identity] as const,
 };
 
+/** The network choice as read at boot: `data` is `null` when dw-app has no such command. */
+export type ChoiceRead = { status: "pending" | "error" | "success"; data?: NetworkChoiceView | null };
+
+/** A first run before Welcome's choice (#1867): no choice saved, no flag pinning the launch network
+ * and no network's data from an earlier start. Nothing is opened, so nothing syncs. */
+export const isFirstRun = (choice: ChoiceRead): boolean => choice.status === "success" && choice.data?.firstRun === true;
+
+/** Whether the launch network may be opened: once the choice is read, unless this is a first run. A
+ * choice that could not be read opens it as before. */
+export const networkOpenAllowed = (choice: ChoiceRead): boolean => choice.status !== "pending" && !isFirstRun(choice);
+
 /** Opens the network; its lock status seeds `lockStatus`, so the shell never renders
  * one frame unlocked before the lock state is known. Resolves to the lock status. */
-export function useOpenNetwork() {
+export function useOpenNetwork(enabled = true) {
   const b = useBackend();
   const client = useQueryClient();
   return useQuery({
     queryKey: keys.network,
+    enabled,
     queryFn: async () => {
       const since = lockGeneration();
       const { network, lock, notice } = await b.openNetwork();
@@ -477,12 +494,27 @@ export function poolReading<T>(q: { data: T | undefined; isError: boolean }, rea
  * not ready (the account not scanned yet) is still loading. */
 export const shieldedReading = (s: ShieldedStatus | null): PoolReading => (s === null || !s.active ? "absent" : s.ready ? creditsToDuffs(s.balance) : "loading");
 
+export function useOptimisticShieldedMove(walletId: string): OptimisticShieldedMove | null {
+  return useSyncExternalStore(
+    onOptimisticShieldedChange,
+    () => optimisticShieldedMove(walletId),
+    () => null,
+  );
+}
+
 /** The shielded and Platform balances in duffs, or why there is none (`PoolReading`). */
 export function usePoolBalances(walletId: string) {
   const shielded = useShieldedStatus(walletId);
   const platform = usePlatformAddresses(walletId);
+  const optimisticMove = useOptimisticShieldedMove(walletId);
+  const baseShielded = poolReading(shielded, shieldedReading);
+  const shieldedDisplay: PoolReading =
+    typeof baseShielded === "number" && optimisticMove !== null
+      ? applyOptimisticShielded(baseShielded, optimisticMove)
+      : baseShielded;
   return {
-    shielded: poolReading(shielded, shieldedReading),
+    shielded: baseShielded,
+    shieldedDisplay,
     // Amount of pending activity in both directions. Open shield locks have their own journal.
     shieldedPendingCredits: shielded.data?.active ? shielded.data.pending : "0",
     shieldedHold: shieldedHold(shielded.data),
@@ -916,4 +948,26 @@ export function useHistoryGap() {
 export function useProtocolCompatibility() {
   const b = useBackend();
   return useQuery({ queryKey: keys.protocolCompatibility, queryFn: () => b.protocolCompatibility() });
+}
+
+export function useDexOrders(walletId: string, enabled = true) {
+  const b = useBackend();
+  return useQuery({
+    queryKey: keys.dexOrders(walletId),
+    queryFn: () => (typeof b.dexOrders === "function" ? b.dexOrders(walletId) : Promise.resolve([])),
+    enabled,
+    staleTime: 15_000,
+    retry: false,
+  });
+}
+
+export function useDexAssets(walletId: string, enabled = true) {
+  const b = useBackend();
+  return useQuery({
+    queryKey: keys.dexAssets(walletId),
+    queryFn: () => b.dexAssets(walletId),
+    enabled: enabled && typeof b.dexAssets === "function",
+    staleTime: 60_000,
+    retry: false,
+  });
 }

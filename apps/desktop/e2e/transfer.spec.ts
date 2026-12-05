@@ -147,7 +147,8 @@ test.describe("Live transfer steps", () => {
       await expect(list.locator('[aria-current="step"]')).toHaveAttribute("data-stage", stage);
       await expect(list.locator('[data-stage="coreAssetLock"]')).toHaveCount(0);
       await release(page);
-      await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Added to Platform");
+      await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
+      await page.getByTestId("platform-fund-details").locator("summary").click();
       await expect(list.locator('[data-state="done"]')).toHaveCount(RESUME_PLATFORM_FUND_STAGES.length);
       expect(await callsOf(page, "resume_platform_fund")).toBe(1);
       expect(await callsOf(page, "platform_fund")).toBe(0);
@@ -163,6 +164,7 @@ test.describe("Live transfer steps", () => {
       await expect(list.locator('[data-stage="refreshShielded"]')).toHaveAttribute("data-state", "upcoming");
       await release(page);
       await expect(page.getByTestId("shielded-outcome-title")).toBeVisible();
+      await page.getByTestId("shielded-details").locator("summary").click();
       await expect(list.locator('[data-state="done"]')).toHaveCount(route === "coreToShielded" ? 5 : 4);
     });
   }
@@ -189,7 +191,7 @@ test.describe("Live transfer steps", () => {
     await expect(list.locator('[data-stage="shieldedProof"]')).toHaveAttribute("data-state", "upcoming");
   });
 
-  test("the successful command reply cannot reveal a final amount before the settlement event", async ({ page }) => {
+  test("the successful command reply waits for settlement before showing the result", async ({ page }) => {
     await open(page, "funded");
     await page.evaluate(() => {
       (window as unknown as { __settleMove: () => void }).__settleMove = window.__dwFixture!.holdMoveSettlement();
@@ -202,8 +204,20 @@ test.describe("Live transfer steps", () => {
     await expect(page.getByTestId("shielded-body")).toHaveAttribute("data-step", "checkActivity");
     await expect(page.getByTestId("shielded-outcome-text")).toHaveCount(0);
     await page.evaluate(() => (window as unknown as { __settleMove: () => void }).__settleMove());
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
-    await expect(page.getByTestId("shielded-outcome-text")).toContainText("Your Shielded balance is now");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+    await expect(page.getByTestId("shielded-body")).toContainText("New balance");
+  });
+
+  test("refreshShielded confirms immediately in background and can be closed cleanly", async ({ page }) => {
+    await open(page, "funded");
+    await moveProgressAt(page, "coreToShielded", "refreshShielded");
+    await expect(page.getByTestId("shielded-body")).toHaveAttribute("data-step", "confirmedRefreshing");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+    await expect(page.getByTestId("shielded-refreshing")).toContainText("background");
+    await page.getByTestId("shielded-done").click();
+    await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+    await release(page);
+    await expect(page.getByTestId("shielded-unseen")).toHaveCount(0);
   });
 });
 
@@ -223,7 +237,7 @@ test.describe("Transfer grants", () => {
     await openTransfer(page, "coreToShielded");
     await page.getByTestId("transfer-amount").fill("0.001");
     expect(await grantOf(page, "shielded-go")).toEqual({ kind: "platformOp", maxDuffs: 101_000, maxCredits: "0" });
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
   });
 
   test("Dash wallet → Platform: a platformOp grant of the lock and its fee bound", async ({ page }) => {
@@ -231,7 +245,7 @@ test.describe("Transfer grants", () => {
     await openTransfer(page, "coreToPlatform");
     await page.getByTestId("transfer-amount").fill("0.5");
     expect(await grantOf(page, "platform-fund-go")).toEqual({ kind: "platformOp", maxDuffs: 50_001_000, maxCredits: "0" });
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Added to Platform");
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
   });
 
   // Max from the Dash wallet: one quote of the whole account, and a grant of everything the lock spends
@@ -247,7 +261,7 @@ test.describe("Transfer grants", () => {
       await expect(page.getByTestId("transfer-continue")).toBeEnabled();
       expect(await callsOf(page, quote)).toBe(1);
       expect(await grantOf(page, go)).toEqual({ kind: "platformOp", maxDuffs: 3_019_698_287, maxCredits: "0" });
-      await expect(page.getByTestId(done)).toHaveText(route === "coreToShielded" ? "Added to Shielded" : "Added to Platform");
+      await expect(page.getByTestId(done)).toHaveText(route === "coreToShielded" ? /added to Shielded/i : /added to Platform/i);
     });
 
   for (const [route, go, refused] of [
@@ -298,7 +312,7 @@ test.describe("Transfer grants", () => {
     await page.getByTestId("transfer-amount").fill("0.5");
     expect(await grantOf(page, "shielded-go")).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "50026082800" });
     // The fee is the spend's 20000000 plus the flat 6082800 of the Platform address it credits.
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/^\+0\.50+ tDASH added to Platform$/);
     expect(await callsOf(page, "unshield_to_platform")).toBe(1);
     expect(await callsOf(page, "unshield_to_core")).toBe(0);
     // Platform's balance follows: Home's breakdown shows the 0.5 the move added.
@@ -310,7 +324,7 @@ test.describe("Transfer grants", () => {
     await open(page, "funded");
     await openTransfer(page, "platformToCore");
     expect(await grantOf(page, "platform-move-go")).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "40000000000" });
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("Moved");
+    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
   });
 
   test("a card's Finish opens Transfer at its route, with the one-duff grant", async ({ page }) => {
@@ -320,7 +334,7 @@ test.describe("Transfer grants", () => {
     await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-view", "steps");
     await authorize(page);
     expect(await lastGrant(page)).toEqual({ kind: "platformOp", maxDuffs: 1, maxCredits: "0" });
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
   });
@@ -355,7 +369,7 @@ test.describe("Transfer quotes", () => {
     await page.waitForTimeout(1_500);
     expect(await callsOf(page, "platform_fund_quote")).toBe(2);
     await page.getByTestId("transfer-continue").click();
-    await expect(page.getByTestId("platform-fund-confirm")).toContainText("You receive about");
+    await expect(page.getByTestId("platform-fund-confirm")).toContainText(/You’ll receive (about|at least)/);
     expect(await callsOf(page, "platform_fund_quote")).toBe(3);
   });
 
@@ -505,7 +519,7 @@ test.describe("Transfer quotes", () => {
     await page.getByTestId("transfer-continue").click();
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-progress")).toBeVisible();
+    await expect(page.getByTestId("shielded-progress")).toHaveCount(1);
     await expect(page.getByTestId("transfer-running")).toHaveCount(1);
     await expect(page.getByTestId("transfer-running")).toHaveAttribute("data-route", "platformToCore");
     await page.getByTestId("transfer-running-show").click();
@@ -542,7 +556,7 @@ test.describe("Transfer quotes", () => {
     await expect(page.getByTestId("platform-move-unseen")).toBeVisible();
     await page.getByTestId("platform-move-show").click();
     await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "platformToCore");
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("Moved");
+    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
   });
 
   test("an unseen Shielded → Platform result holds the card's Finish and Pay's Send until it is seen", async ({ page }) => {
@@ -567,7 +581,7 @@ test.describe("Transfer quotes", () => {
     await page.getByTestId("sidebar-home").click();
     await page.getByTestId("shielded-show").click();
     await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "shieldedToPlatform");
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Platform$/);
     await page.getByTestId("shielded-done").click();
     // Seen: Finish and Send are offered again, and nothing ran in between.
     await expect(page.getByTestId("shielded-finish")).toBeEnabled();

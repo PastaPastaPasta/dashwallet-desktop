@@ -92,8 +92,12 @@ pub enum EngineEvent {
     /// 100 ms as dash-qt batches its popups (QT-031…033). Never sent for
     /// status changes, so a transaction is named once: a payment seen in
     /// the mempool and then mined is in the batch of its mempool sighting
-    /// only. `catch_up`: SPV was not caught up when the batch was sent
-    /// (dash-qt shows no popups during initial sync).
+    /// only. One the wallet's own scan finds in an older block, not live,
+    /// before that scan has reached the network's tip (a restore, a rescan,
+    /// the catch-up after a start) is history and named in none
+    /// (`WalletState::scanned_to_tip`, #1668). `catch_up`: SPV was not
+    /// caught up when the batch was sent (dash-qt shows no popups during
+    /// initial sync).
     NewTransactions {
         network: DashNetwork,
         wallet_id: WalletId,
@@ -102,8 +106,8 @@ pub enum EngineEvent {
         /// mempool or with an InstantSend lock (dash-spv relays both during
         /// sync too), or in a block at most two blocks (`LIVE_DEPTH`) below the
         /// network's best height when the block was processed. The others
-        /// were found by the scan in older blocks, or with no best height
-        /// known yet.
+        /// are in older blocks, or in one processed with no best height
+        /// known, found once the wallet's scan had reached the tip.
         live: Vec<Txid>,
         catch_up: bool,
     },
@@ -364,6 +368,10 @@ pub trait EventSink: Send + Sync + 'static {
 /// processed.
 pub(crate) const LIVE_DEPTH: u32 = 2;
 
+/// What a wallet's CoinJoin status was computed at (`coinjoin.rs`): its
+/// tip once scanned to the network's, and its balance.
+pub(crate) type CoinMark = (Option<u32>, WalletCoreBalance);
+
 /// Whether a transaction first seen in `context` is learned live, the
 /// network's best height being `network_tip`. A block above that height is
 /// not: the reading is behind, and may be a whole scan behind.
@@ -403,14 +411,18 @@ pub(crate) struct WalletState {
     /// The highest filter checkpoint seen (lowered only by a fork): a
     /// replay that rewound the checkpoint is done once it is back here.
     pub scan_target: u32,
+    /// The filter checkpoint at which the scan last reached the network's
+    /// best height (at most `LIVE_DEPTH` below it), if it has since the hub
+    /// first heard of the wallet.
+    pub tip_checkpoint: Option<u32>,
     /// The checkpoint a replay `cancel_rescan` stopped had reached: what it
     /// re-credited above it stays in memory (and stored) until a rewind to
     /// it or below replays those blocks (`note_rewind`). Its replay record
     /// keeps the hold across a restart (`crate::replay_record`).
     pub replay_cancelled: Option<u32>,
-    /// What the restore holds keep out of the spendable balance
-    /// (`restore_gate`, H1): shown pending instead.
-    pub restore_held: u64,
+    /// What the restore holds keep out of the spendable and displayed
+    /// pending balances (`restore_gate`, H1).
+    pub restore_held: crate::restore_gate::RestoreHeld,
     /// The wallet is being opened and its stored replay not yet resumed:
     /// spends wait (`NetworkSession::load_wallet`).
     pub loading: bool,
@@ -454,6 +466,7 @@ impl WalletState {
         self.note_rewind(read.synced_height);
         *self = WalletState {
             scan_target: self.scan_target.max(read.synced_height),
+            tip_checkpoint: self.tip_checkpoint,
             replay_cancelled: self.replay_cancelled,
             loading: self.loading,
             fully_mixed: self.fully_mixed,
@@ -462,6 +475,14 @@ impl WalletState {
             restore_held: self.restore_held,
             ..read
         };
+    }
+
+    /// The scan reached the network's tip and was not rewound below that
+    /// checkpoint since. Before, it is catching up (a restore, a rescan, the
+    /// catch-up after a start): what it finds in an older block is history,
+    /// not news (`EngineEvent::NewTransactions`).
+    pub fn scanned_to_tip(&self) -> bool {
+        self.tip_checkpoint.is_some_and(|c| self.synced_height >= c)
     }
 
     /// The scan has not processed the birth block yet (review M-3): the
@@ -475,7 +496,7 @@ impl WalletState {
     /// mempool and InstantSend payments seen while it runs.
     pub fn balances(&self) -> WalletBalances {
         use crate::withhold::Excluded;
-        let b = Excluded::subtract(&self.balance, Some(&self.excluded.balance));
+        let b = Excluded::subtract(&self.balance, Some(&self.excluded.shown_out()));
         // Before the CoinJoin view is computed: the CoinJoin accounts'
         // spendable balance (an upper bound of the fully mixed one).
         let coinjoin = if self.excluded.fork_restores_unknown {
@@ -490,10 +511,12 @@ impl WalletState {
                     .sum()
             })
         };
-        let held = self.restore_held.min(b.confirmed());
+        let held_confirmed = self.restore_held.confirmed.min(b.confirmed());
+        let held_unconfirmed = self.restore_held.unconfirmed.min(b.unconfirmed());
         WalletBalances {
-            confirmed: b.confirmed() - held,
-            unconfirmed: b.unconfirmed().saturating_add(held),
+            confirmed: b.confirmed() - held_confirmed,
+            unconfirmed: b.unconfirmed().saturating_add(held_confirmed),
+            restore_held: held_confirmed.saturating_add(held_unconfirmed),
             immature: b.immature(),
             locked: b.locked(),
             total: b.total(),
@@ -2114,7 +2137,7 @@ impl SessionHub {
         balance: &WalletCoreBalance,
         accounts: &BTreeMap<AccountType, WalletCoreBalance>,
         excluded: Option<crate::withhold::Excluded>,
-        restore_held: Option<u64>,
+        restore_held: Option<crate::restore_gate::RestoreHeld>,
     ) {
         let changed = self.write_balances(id, balance, accounts, excluded, restore_held);
         self.reread_if_locked(id, balance, accounts);
@@ -2191,6 +2214,17 @@ impl SessionHub {
         self.truncations.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// The wallet's [`CoinMark`]: a block that confirms its coins moves the
+    /// tip, and a payment, or a lock that settles one, moves the balance.
+    /// Until its scan reaches the network's tip the tip is left out, so a
+    /// catch-up's every block does not count, and reaching it does.
+    pub(crate) fn coin_mark(&self, id: &WalletId) -> Option<CoinMark> {
+        (self.wallets.read())
+            .unwrap_or_else(|p| p.into_inner())
+            .get(id)
+            .map(|s| (s.scanned_to_tip().then(|| s.tip()), s.balance))
+    }
+
     pub(crate) fn wallet_state(&self, id: &WalletId) -> Option<WalletState> {
         self.wallets
             .read()
@@ -2205,6 +2239,14 @@ impl SessionHub {
             .write()
             .unwrap_or_else(|p| p.into_inner())
             .insert(id, state);
+    }
+
+    /// Whether wallet `id`'s scan reached the network's tip
+    /// (`WalletState::scanned_to_tip`).
+    fn scanned_to_tip(&self, id: &WalletId) -> bool {
+        (self.wallets.read().unwrap_or_else(|p| p.into_inner()))
+            .get(id)
+            .is_some_and(WalletState::scanned_to_tip)
     }
 
     pub(crate) fn update_wallet_state<R>(
@@ -2576,20 +2618,25 @@ impl SessionHub {
         }
         let (txids, inputs) = self.history.read_wallet(&id, |h| h.restore_held_coins());
         self.update_wallet_state(id, |s| {
-            let restore_held: u64 = (gone.iter())
+            let (mut held_confirmed, mut held_unconfirmed) = (0u64, 0u64);
+            for share in (gone.iter())
                 .filter(|o| txids.contains(&o.txid) || inputs.contains(*o))
                 .filter_map(|o| s.excluded.rescan_share(o))
-                .map(|share| share.confirmed())
-                .sum();
+            {
+                held_confirmed = held_confirmed.saturating_add(share.confirmed());
+                held_unconfirmed = held_unconfirmed.saturating_add(share.unconfirmed());
+            }
             s.excluded.release_rescan(&gone);
-            s.restore_held = s.restore_held.saturating_add(restore_held);
+            s.restore_held.confirmed = s.restore_held.confirmed.saturating_add(held_confirmed);
+            s.restore_held.unconfirmed =
+                s.restore_held.unconfirmed.saturating_add(held_unconfirmed);
         });
         self.pump.mark_balances(id);
     }
 
     /// `excluded`: the excluded coins' share read with the balances;
     /// `None` keeps the last one (an event's snapshot). `restore_held`:
-    /// what the restore holds keep out of the confirmed bucket, read from
+    /// what the restore holds keep back, split by bucket, read from
     /// the manager's coins; `None` (an event's snapshot) keeps the last
     /// reading, raised to the history's bound until the coins are read
     /// again.
@@ -2599,18 +2646,21 @@ impl SessionHub {
         balance: &WalletCoreBalance,
         accounts: &BTreeMap<AccountType, WalletCoreBalance>,
         excluded: Option<crate::withhold::Excluded>,
-        restore_held: Option<u64>,
+        restore_held: Option<crate::restore_gate::RestoreHeld>,
     ) -> bool {
         let waiting = (excluded.as_ref()).map_or_else(BTreeSet::new, |e| e.waiting());
         let bound = match restore_held {
-            Some(_) => 0,
+            Some(_) => crate::restore_gate::RestoreHeld::default(),
             None => self.history.read_wallet(&id, |h| h.restore_held_value()),
         };
         let changed = {
             let mut map = self.wallets.write().unwrap_or_else(|p| p.into_inner());
             let state = map.entry(id).or_default();
             let before = state.balances();
-            state.restore_held = restore_held.unwrap_or(state.restore_held.max(bound));
+            state.restore_held = restore_held.unwrap_or(crate::restore_gate::RestoreHeld {
+                confirmed: state.restore_held.confirmed.max(bound.confirmed),
+                unconfirmed: state.restore_held.unconfirmed.max(bound.unconfirmed),
+            });
             state.balance = *balance;
             for (t, b) in accounts {
                 state.accounts.insert(*t, *b);
@@ -2640,12 +2690,15 @@ impl SessionHub {
             let Some(state) = map.get_mut(&id) else {
                 return;
             };
-            if !in_effect && state.restore_held == 0 {
+            if !in_effect && state.restore_held == crate::restore_gate::RestoreHeld::default() {
                 return;
             }
             let before = state.balances();
             state.restore_held = if in_effect {
-                state.restore_held.max(held)
+                crate::restore_gate::RestoreHeld {
+                    confirmed: state.restore_held.confirmed.max(held.confirmed),
+                    unconfirmed: state.restore_held.unconfirmed.max(held.unconfirmed),
+                }
             } else {
                 held
             };
@@ -2774,12 +2827,16 @@ impl SessionHub {
     /// Advances the wallet's scan heights. Returns whether the wallet
     /// started or stopped catching up.
     fn update_heights(&self, id: WalletId, synced: Option<u32>, processed: Option<u32>) -> bool {
+        let tip = synced.and_then(|_| self.tracker().network_tip());
         let mut map = self.wallets.write().unwrap_or_else(|p| p.into_inner());
         let state = map.entry(id).or_default();
         let catching_up = state.catching_up();
         if let Some(h) = synced {
             state.synced_height = h;
             state.scan_target = state.scan_target.max(h);
+            if tip.is_some_and(|t| h.saturating_add(LIVE_DEPTH) >= t) {
+                state.tip_checkpoint = Some(h);
+            }
         }
         if let Some(h) = processed {
             state.processed_height = state.processed_height.max(h);
@@ -3081,7 +3138,9 @@ impl SessionHub {
                     .with_wallet_records(id, |h, locks| h.upsert_with_locks(record, now, locks))
                 {
                     let live = learned_live(&record.context, self.tracker().network_tip());
-                    self.pump.mark_new_txs(id, &[(record.txid, live)]);
+                    if live || self.scanned_to_tip(&id) {
+                        self.pump.mark_new_txs(id, &[(record.txid, live)]);
+                    }
                 }
                 if crate::history::is_wallets(record) {
                     self.pump.mark_history(id, Some(&[record.txid]));
@@ -3486,6 +3545,7 @@ impl SessionHub {
             } => {
                 let mut new = Vec::new();
                 let tip = self.tracker().network_tip();
+                let at_tip = self.scanned_to_tip(&id);
                 let changed: Vec<Txid> = self.history.with_wallet_records(id, |h, locks| {
                     inserted
                         .iter()
@@ -3493,7 +3553,10 @@ impl SessionHub {
                         .chain(matured)
                         .filter_map(|r| {
                             if h.upsert_with_locks(r, now, locks) {
-                                new.push((r.txid, learned_live(&r.context, tip)));
+                                let live = learned_live(&r.context, tip);
+                                if live || at_tip {
+                                    new.push((r.txid, live));
+                                }
                             }
                             crate::history::is_wallets(r).then_some(r.txid)
                         })
@@ -4265,6 +4328,7 @@ mod tests {
                         (account, share, crate::ExclusionReason::ForkKeptLock),
                     ),
                 ]),
+                in_round: WalletCoreBalance::default(),
             };
         });
         assert_eq!(hub.wallet_state(&W).unwrap().balances().confirmed, COIN);
@@ -4281,7 +4345,84 @@ mod tests {
             "the restore-held coin counts confirmed: {b:?}"
         );
         assert_eq!(b.unconfirmed, COIN, "{b:?}");
+        assert_eq!(b.restore_held, COIN, "{b:?}");
         assert_eq!(b.total, 3 * COIN, "{b:?}");
+    }
+
+    #[test]
+    fn balances_reports_restore_held_separately_from_unconfirmed_receipts() {
+        const COIN: u64 = 100_000_000;
+        let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        hub.update_wallet_state(W, |s| {
+            s.balance = WalletCoreBalance::new(3 * COIN, COIN / 2 + COIN / 4, 0, 0);
+            s.restore_held = crate::restore_gate::RestoreHeld {
+                confirmed: 2 * COIN,
+                unconfirmed: COIN / 4,
+            };
+        });
+        let b = hub.wallet_state(&W).unwrap().balances();
+        assert_eq!(b.confirmed, COIN);
+        assert_eq!(b.unconfirmed, 2 * COIN + COIN / 2 + COIN / 4);
+        assert_eq!(b.restore_held, 2 * COIN + COIN / 4);
+        assert_eq!(b.unconfirmed - b.restore_held, COIN / 2);
+    }
+
+    #[test]
+    fn restore_held_in_includes_held_utxos_already_in_unconfirmed_bucket() {
+        use dashcore::{ScriptBuf, TxOut};
+        use key_wallet::Utxo;
+        use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+
+        const COIN: u64 = 100_000_000;
+        let wallet = key_wallet::Wallet::new_random(
+            dashcore::Network::Regtest,
+            key_wallet::wallet::initialization::WalletAccountCreationOptions::Default,
+        )
+        .unwrap();
+        let mut core = ManagedWalletInfo::from_wallet(&wallet, 0);
+        let addr = core
+            .first_bip44_managed_account_mut()
+            .unwrap()
+            .next_receive_address(None)
+            .unwrap();
+        let held_tx = Txid::from_byte_array([7; 32]);
+        let plain_tx = Txid::from_byte_array([8; 32]);
+        let make = |txid: Txid, vout: u32, value: u64, confirmed: bool| {
+            let outpoint = OutPoint::new(txid, vout);
+            let mut u = Utxo::new(
+                outpoint,
+                TxOut {
+                    value,
+                    script_pubkey: ScriptBuf::new(),
+                },
+                addr.clone(),
+                if confirmed { 10 } else { 0 },
+                false,
+            );
+            u.is_confirmed = confirmed;
+            (outpoint, u)
+        };
+        let (o_held_conf, u_held_conf) = make(held_tx, 0, 2 * COIN, true);
+        let (o_held_unconf, u_held_unconf) = make(held_tx, 1, COIN / 4, false);
+        let (o_plain_unconf, u_plain_unconf) = make(plain_tx, 0, COIN / 2, false);
+        let acct = core.accounts.standard_bip44_accounts.get_mut(&0).unwrap();
+        acct.utxos.insert(o_held_conf, u_held_conf);
+        acct.utxos.insert(o_held_unconf, u_held_unconf);
+        acct.utxos.insert(o_plain_unconf, u_plain_unconf);
+        core.update_balance();
+
+        let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        hub.history.with_wallet(W, |h| {
+            h.load_incomplete = true;
+            h.restore_holds.insert(held_tx, BTreeSet::new());
+        });
+        hub.apply_balance_read(W, &core);
+
+        let b = hub.wallet_state(&W).unwrap().balances();
+        assert_eq!(b.confirmed, 0, "{b:?}");
+        assert_eq!(b.unconfirmed, 2 * COIN + COIN / 4 + COIN / 2, "{b:?}");
+        assert_eq!(b.restore_held, 2 * COIN + COIN / 4, "{b:?}");
+        assert_eq!(b.unconfirmed - b.restore_held, COIN / 2, "{b:?}");
     }
 
     /// A wallet's Platform addresses are synced once its own pass succeeded
@@ -4529,6 +4670,7 @@ mod tests {
     fn only_the_wallets_own_records_are_marked_for_the_history_view() {
         use crate::masternodes::provider_fixtures::{coins, null, registration};
         let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        scanned_to(&hub, 110);
         let own = tx(1);
         let amount = dw_protx::params::collateral_amount(false);
         let [mined, seen] = [1, 2].map(|n| registration(null(0), false, n, coins(&[amount])));
@@ -4641,6 +4783,21 @@ mod tests {
         hub.pump.take_new_txs().remove(&W).unwrap_or_default()
     }
 
+    fn advanced(height: u32) -> WalletEvent {
+        WalletEvent::SyncHeightAdvanced {
+            wallet_id: W.0,
+            height,
+        }
+    }
+
+    /// Headers at `tip`, and wallet `W`'s scan there: what it finds in an
+    /// older block from now on is named.
+    fn scanned_to(hub: &SessionHub, tip: u32) {
+        hub.tracker().set_headers_syncing(tip, tip);
+        hub.apply_wallet_event(&advanced(tip));
+        hub.pump.take_wallet_marks();
+    }
+
     /// Issue #141: a payment relayed from the mempool, or with its
     /// InstantSend lock, while SPV is still catching up is live.
     #[test]
@@ -4663,12 +4820,14 @@ mod tests {
     }
 
     /// A block's transactions are live when the block is at most
-    /// `LIVE_DEPTH` below the peers' best height, whatever height the scan
-    /// is at; an older block's are the scan's findings, and so are those of
-    /// a block above that height, which the reading has not reached.
+    /// `LIVE_DEPTH` below the peers' best height; an older block's are not,
+    /// and neither are those of a block above that height, which the
+    /// reading has not reached. The wallet's scan is at the tip, so every
+    /// one is named.
     #[test]
     fn a_blocks_transactions_are_live_only_near_the_network_tip() {
         let hub = headers_at(600, 1000);
+        hub.apply_wallet_event(&advanced(1000));
         let [old, behind, near, tip, above] = [1, 2, 3, 4, 5].map(tx);
         hub.apply_wallet_event(&block_of(600, vec![in_block(&old, 600)], vec![]));
         hub.apply_wallet_event(&block_of(997, vec![in_block(&behind, 997)], vec![]));
@@ -4695,7 +4854,9 @@ mod tests {
         let (mined, relayed) = (tx(1), tx(2));
         hub.apply_wallet_event(&block_of(5, vec![in_block(&mined, 5)], vec![]));
         hub.apply_wallet_event(&detected(seen(&relayed, TransactionContext::Mempool)));
-        assert_eq!(new_txs(&hub).live_in_order(), [relayed.txid()]);
+        let batch = new_txs(&hub);
+        assert_eq!(batch.txids, [relayed.txid()]);
+        assert_eq!(batch.live_in_order(), [relayed.txid()]);
     }
 
     /// A payment seen in the mempool and then in its block is named once,
@@ -4711,23 +4872,91 @@ mod tests {
     }
 
     /// A wallet restored from its phrase scans years of blocks: none of its
-    /// old payments is live, and a payment relayed meanwhile is, in the
-    /// same batch.
+    /// old payments is named, and a payment relayed meanwhile is, live.
     #[test]
-    fn a_restore_scanning_years_of_history_finds_no_live_payment() {
+    fn a_restore_scanning_years_of_history_names_only_the_live_payment() {
         let hub = headers_at(2_400_000, 2_400_000);
-        let mut found = Vec::new();
         for (n, height) in (1..=40u8).zip((1_000_000..).step_by(35_000)) {
             let t = tx(n);
             hub.apply_wallet_event(&block_of(height, vec![in_block(&t, height)], vec![]));
-            found.push(t.txid());
+            hub.apply_wallet_event(&advanced(height));
         }
         let relayed = tx(100);
         hub.apply_wallet_event(&detected(seen(&relayed, TransactionContext::Mempool)));
-        found.push(relayed.txid());
         let batch = new_txs(&hub);
-        assert_eq!(batch.txids, found);
+        assert_eq!(batch.txids, [relayed.txid()]);
         assert_eq!(batch.live_in_order(), [relayed.txid()]);
+    }
+
+    /// #1668: a wallet restored into a session already at the tip finds
+    /// payments a few blocks old. They are history, however caught up SPV
+    /// is when the batch goes out. Once its scan reaches the tip, a payment
+    /// in a new block is named live, and one in an older block (a block
+    /// processed late) is named as before.
+    #[test]
+    fn a_restore_into_a_caught_up_session_names_its_old_payments_in_no_batch() {
+        let hub = headers_at(1000, 1000);
+        hub.apply_wallet_event(&advanced(900));
+        let [first, second, detected_old, relayed] = [1, 2, 3, 4].map(tx);
+        hub.apply_wallet_event(&block_of(994, vec![in_block(&first, 994)], vec![]));
+        hub.apply_wallet_event(&block_of(994, vec![in_block(&second, 994)], vec![]));
+        hub.apply_wallet_event(&detected(in_block(&detected_old, 995)));
+        hub.apply_wallet_event(&detected(seen(&relayed, TransactionContext::Mempool)));
+        hub.apply_wallet_event(&advanced(997));
+        assert!(!hub.wallet_state(&W).unwrap().scanned_to_tip());
+        let batch = new_txs(&hub);
+        assert_eq!(batch.txids, [relayed.txid()], "only the relayed payment");
+        assert_eq!(batch.live_in_order(), [relayed.txid()]);
+
+        hub.apply_wallet_event(&advanced(998));
+        assert!(hub.wallet_state(&W).unwrap().scanned_to_tip());
+        let (fresh, late) = (tx(5), tx(6));
+        hub.tracker().set_headers_syncing(1001, 1001);
+        hub.apply_wallet_event(&block_of(1001, vec![in_block(&fresh, 1001)], vec![]));
+        hub.apply_wallet_event(&advanced(1001));
+        hub.tracker().set_headers_syncing(1005, 1005);
+        hub.apply_wallet_event(&block_of(1002, vec![in_block(&late, 1002)], vec![]));
+        let batch = new_txs(&hub);
+        assert_eq!(batch.txids, [fresh.txid(), late.txid()]);
+        assert_eq!(batch.live_in_order(), [fresh.txid()]);
+    }
+
+    /// A rewind (a rescan, a fork, a reread checkpoint) puts the scan
+    /// behind again: what it finds in older blocks is history until its
+    /// checkpoint is back where it was at the tip.
+    #[test]
+    fn a_rewound_scan_finds_history_until_it_is_back_at_the_tip() {
+        let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        scanned_to(&hub, 1000);
+        hub.update_wallet_state(W, |s| s.synced_height = 500);
+        let (found, missed) = (tx(1), tx(2));
+        hub.apply_wallet_event(&block_of(700, vec![in_block(&found, 700)], vec![]));
+        hub.apply_wallet_event(&advanced(800));
+        assert!(!hub.wallet_state(&W).unwrap().scanned_to_tip());
+        assert_eq!(new_txs(&hub), NewTxs::default());
+
+        let read = WalletState {
+            synced_height: 1000,
+            ..WalletState::default()
+        };
+        hub.update_wallet_state(W, |s| s.take_core(read));
+        assert!(hub.wallet_state(&W).unwrap().scanned_to_tip());
+        hub.apply_wallet_event(&block_of(990, vec![in_block(&missed, 990)], vec![]));
+        assert_eq!(new_txs(&hub).txids, [missed.txid()]);
+    }
+
+    /// A checkpoint advance far below the tip does not reach it, and none
+    /// does before a best height is known.
+    #[test]
+    fn only_an_advance_near_a_known_tip_reaches_it() {
+        let hub = SessionHub::new(DashNetwork::Regtest, Arc::new(NoEvents));
+        hub.apply_wallet_event(&advanced(1000));
+        assert_eq!(hub.wallet_state(&W).unwrap().tip_checkpoint, None);
+        hub.tracker().set_headers_syncing(1000, 1003);
+        hub.apply_wallet_event(&advanced(1000));
+        assert_eq!(hub.wallet_state(&W).unwrap().tip_checkpoint, None);
+        hub.apply_wallet_event(&advanced(1001));
+        assert_eq!(hub.wallet_state(&W).unwrap().tip_checkpoint, Some(1001));
     }
 
     /// The reconcile's balance replaces an event's doubled one, and is

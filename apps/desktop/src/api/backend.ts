@@ -500,6 +500,8 @@ export interface Backend {
   dexOrders(walletId: string): Promise<DexOrder[]>;
   dexRefreshOrder(walletId: string, orderId: string): Promise<DexOrder>;
   dexPrepareSellDraft(walletId: string, depositAddress: string, amountDuffs: number, memo: string | null, expiresAt: number): Promise<number>;
+  /** Broadcasts a Sell deposit draft: at most one transaction per reviewed quote. */
+  dexSellBroadcast(draft: number, prepared: number): Promise<BroadcastOutcome>;
   dexRecordSellOrder(walletId: string, input: DexRecordSellInput): Promise<DexOrder>;
   dexOpenExplorer(url: string): Promise<null>;
   draftBroadcast(draft: number, prepared: number): Promise<BroadcastOutcome>;
