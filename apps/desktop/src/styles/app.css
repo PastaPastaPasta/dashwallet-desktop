@@ -6929,6 +6929,118 @@ details[open]:not(.row-menu) > summary::before,
   border-top: 1px solid var(--dw-role-separator);
 }
 
+/* My Profile's Tokens card and the token sheet. */
+.profile-tokens {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  padding: var(--dw-layout-card-padding);
+  border-radius: var(--dw-radius-card);
+}
+
+.profile-tokens .card-title {
+  margin: 0;
+}
+
+.tokens-empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+}
+
+.tokens-list,
+.tokens-transfers {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tokens-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: var(--dw-space-xs) 0;
+  border: 0;
+  border-top: 1px solid var(--dw-role-separator);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.tokens-row-name {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+.tokens-row-balance {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.tokens-row-balance[data-unproved] {
+  color: var(--dw-role-text-secondary);
+}
+
+.tokens-history-title {
+  margin: var(--dw-space-m) 0 var(--dw-space-xs);
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+.tokens-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+}
+
+.tokens-transfer {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  padding: var(--dw-space-xs) 0;
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.tokens-transfer-main,
+.tokens-transfer-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+  min-inline-size: 0;
+}
+
+.tokens-transfer-side {
+  align-items: flex-end;
+  text-align: end;
+}
+
+.tokens-transfer-amount {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--dw-type-subhead-medium-weight);
+  color: var(--dw-role-success-text);
+}
+
+.tokens-transfer-amount[data-sent] {
+  color: inherit;
+}
+
+.tokens-add-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+}
+
 .profile-row-actions,
 .profile-credits-actions,
 .profile-request-actions {

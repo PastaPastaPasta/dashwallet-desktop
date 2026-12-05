@@ -17,6 +17,7 @@ mod platform_addresses;
 mod registration;
 mod shielded;
 mod startup;
+mod tokens;
 mod unfinished;
 
 use dw_engine::platform::{BearerSecret, FlowKind};
@@ -48,6 +49,7 @@ use self::shielded::{
 use self::startup::{
     DashPayStatus, DashPaySyncStatus, ProtocolCompatibility, QuorumSource, SyncPassReport,
 };
+use self::tokens::{TokenBalance, TokenHistory, TokenInfo};
 use self::unfinished::{LockFinish, LockKind, RecoverQuote, UnfinishedTransfers};
 use crate::api::send::BroadcastOutcome;
 use crate::api::social::PaymentSourceName;
@@ -380,6 +382,40 @@ commands! {
             .marketplace_name_history(name)
             .await?;
         Ok(events.into_iter().map(Into::into).collect())
+    }
+
+    // Tokens.
+
+    /// Each token on the wallet's list (this build's shortlist for the
+    /// network, then the user's) with `identity`'s proved balance.
+    #[facade("DashPay::token_balances")]
+    fn token_balances(state, wallet_id: String, identity: String) -> Vec<TokenBalance> {
+        let rows = state.dashpay(&wallet_id).await?.token_balances(identity).await?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// `identity`'s transfers of `token`, newest first, proved.
+    #[facade("DashPay::token_history")]
+    fn token_history(
+        state,
+        wallet_id: String,
+        identity: String,
+        token: String,
+    ) -> TokenHistory {
+        let dashpay = state.dashpay(&wallet_id).await?;
+        Ok(dashpay.token_history(identity, token).await?.into())
+    }
+
+    /// Adds a token to the wallet's list once Platform proves it exists.
+    #[facade("DashPay::add_token")]
+    fn token_add(state, wallet_id: String, token: String) -> TokenInfo {
+        Ok(state.dashpay(&wallet_id).await?.add_token(token).await?.into())
+    }
+
+    /// Removes a token the user added.
+    #[facade("DashPay::remove_token")]
+    fn token_remove(state, wallet_id: String, token: String) -> () {
+        Ok(state.dashpay(&wallet_id).await?.remove_token(token).await?)
     }
 
     // Marketplace (write).

@@ -4,6 +4,7 @@
 // `installFixture({ scenario })` (vitest).
 
 import type { MarketplaceWorld } from "./marketplace";
+import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
 import type { AuthGrant } from "../api/generated/AuthGrant";
 import type { ChosenNetwork } from "../api/generated/ChosenNetwork";
 import type { ContestStatus } from "../api/generated/ContestStatus";
@@ -84,6 +85,8 @@ export const AVATAR_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQ
 export interface World {
   /** The username marketplace; seeded on first read when a scenario leaves it unset. */
   marketplace?: MarketplaceWorld;
+  /** Platform tokens and the wallet's token list; seeded empty on first read when unset. */
+  tokens?: TokenWorld;
   networkForced?: boolean;
   walletConnect?: WalletConnectWorld;
   /** Row 74: what the next `switch_network` to the other network does instead of switching: refuse
@@ -735,6 +738,12 @@ function contestPending(w: World, endsAt: number | null): World {
     status: { kind: "contestPending", identity: IDENTITY.alice, label: "alice", endsAt, votePollMs: w.launch.network.kind === "mainnet" ? 1_209_600_000 : 5_400_000 },
     identities: world.identities.map((i) => ({ ...i, names: ["alice007"], mainName: "alice007" })),
   };
+  return w;
+}
+
+/** The main identity's tokens (tokens.ts `heldTokens`). */
+function withTokens(w: World): World {
+  w.tokens = heldTokens(w.dashpay.identities[0].identity, w.wallets[0].summary.walletId);
   return w;
 }
 
@@ -2363,6 +2372,29 @@ const SCENARIOS = {
     const w = buildWorld("dashpay-connected-apps", t);
     w.dashpay.identities[0].balance = "4000000";
     w.dashpay.identities[0].creditLevel = "empty";
+    return w;
+  },
+  // My Profile's Tokens card: a shortlist of two, a token the user added and Gem's transfers.
+  "dashpay-tokens": (t) => withTokens(withAlice(base(t), {})),
+  /** The same list with an added token Platform has no record of: a row the user can remove. */
+  "dashpay-tokens-unreadable": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    const wallet = w.wallets[0].summary.walletId;
+    w.tokens!.added[wallet] = [...(w.tokens!.added[wallet] ?? []), TOKEN.gone];
+    return w;
+  },
+  /** The same list with an added token whose proof does not verify: a row the user can remove. */
+  "dashpay-tokens-unverified": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    const wallet = w.wallets[0].summary.walletId;
+    w.tokens!.added[wallet] = [...(w.tokens!.added[wallet] ?? []), TOKEN.forged];
+    w.tokens!.unverified = [TOKEN.forged];
+    return w;
+  },
+  /** Platform does not answer the balance read. */
+  "dashpay-tokens-error": (t) => {
+    const w = withTokens(withAlice(base(t), {}));
+    w.tokens!.failBalances = true;
     return w;
   },
   // DP1-10: My Profile's credits block, top-ups and the request card.
