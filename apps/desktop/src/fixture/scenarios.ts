@@ -3,6 +3,7 @@
 // handlers read and change. Pick one with `?scenario=<name>` (dev server, Playwright) or
 // `installFixture({ scenario })` (vitest).
 
+import { PORTRAIT_AVATARS } from "./avatarFixtures";
 import type { MarketplaceWorld } from "./marketplace";
 import { heldTokens, TOKEN, type TokenWorld } from "./tokens";
 import type { AuthGrant, ChosenNetwork, ContestStatus, DashPayStatus, IdentitySummary, InvitationStatus, PendingTopUp, ProtocolCompatibility, QuorumSource, DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, LaunchInfo, StoreLine, LinkRoute, ConnectedApp, Lease, LockOutcome, LockStatus, RecentNotice, ShellSync, SyncPassReport, SyncStatus, ThemeName, TxDropInfo, TxRow, WalletSummary, Utxo, RestoreStatus, Withdrawal } from "../api/generated/types";
@@ -570,13 +571,8 @@ function withAvatar(t: ThemeName | null): World {
   return w;
 }
 
-/** Solid 8 x 8 PNGs (green, red, purple, orange): the other users' thumbnails (DP4-03). */
-const PICTURES = [
-  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mPQqzXCihiGlgQAlgM3QYr963wAAAAASUVORK5CYII=",
-  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mM4pqGBFTEMLQkAT91FgcmWcpUAAAAASUVORK5CYII=",
-  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mPIkp6FFTEMLQkA/V1HwaOKzf8AAAAASUVORK5CYII=",
-  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mN4n8OAFTEMLQkAIYZWwaEHDpcAAAAASUVORK5CYII=",
-];
+/** Generated 256 x 256 portrait PNGs: the other users' thumbnails (DP4-03). */
+const PICTURES = PORTRAIT_AVATARS;
 
 /** `dashpay-avatar` with the history's counterparties (DP3-07) and everyone's picture but
  * Carol's; Erin's bytes do not decode. `on`: "Load contact pictures". */

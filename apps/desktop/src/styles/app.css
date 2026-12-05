@@ -241,12 +241,15 @@ input[type="radio"]:disabled {
 
 .identity-chip-avatar {
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
+  flex-shrink: 0;
   /* 20 px: the chip's 28 px less a 4 px ring above and below. */
   width: 20px;
   height: 20px;
   margin-inline-start: calc(-1 * var(--dw-space-xxs));
   border-radius: var(--dw-radius-capsule);
+  overflow: hidden;
   background: var(--dw-role-accent);
   color: var(--dw-role-text-on-hero);
   font-size: var(--dw-type-caption2-size);
@@ -1195,8 +1198,10 @@ input[type="radio"]:disabled {
 
 .contact-avatar {
   display: inline-grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   border-radius: 50%;
+  overflow: hidden;
   /* The accent tint on a card, opaque: on a selected row or the bell's raised panel a translucent
      tint would darken under the link-coloured initials (DP2-09 axe). */
   background: color-mix(in srgb, var(--dw-role-accent) 10%, var(--dw-role-card));
@@ -1205,8 +1210,11 @@ input[type="radio"]:disabled {
 }
 
 .contact-avatar-img {
+  display: block;
   width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
   border-radius: 50%;
   object-fit: cover;
 }

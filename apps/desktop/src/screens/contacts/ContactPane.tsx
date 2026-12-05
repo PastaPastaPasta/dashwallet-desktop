@@ -20,6 +20,7 @@ import { useModel } from "../../onboarding/model";
 import { detailDate } from "../../format/tx";
 import { RowChips } from "./ContactList";
 import { focusInView, takeDetailFocus, useActionToast, useRefocus } from "./afterAction";
+import { profileAvatarKey } from "../../dashpay/profileQueries";
 import { Avatar } from "./Avatar";
 
 /** What the selected contact's pane acts with (DP2-09 D16): the identity's actions, and whether
@@ -63,7 +64,7 @@ function Selected({ contact: c, pane }: { contact: ContactSummaryInfo; pane: Pan
   return (
     <section className="add-contact contact-detail card-l1" aria-labelledby="contact-detail-name" data-testid="contact-detail">
       <header className="contact-detail-header">
-        <Avatar letters={avatarLetters(c)} size="pane" identity={c.contact} />
+        <Avatar letters={avatarLetters(c)} size="pane" identity={c.contact} avatarKey={profileAvatarKey(detail.data?.profile)} />
         <div className="contact-detail-names">
           <h2 ref={heading} id="contact-detail-name" className="add-contact-title" tabIndex={-1}>
             {shownName(c)}

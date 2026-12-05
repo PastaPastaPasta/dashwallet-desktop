@@ -70,7 +70,7 @@ impl Crop {
     }
 }
 
-/// The formats accepted (D8), from their first bytes.
+/// The formats accepted (D8, F3): PNG, JPEG, GIF and WebP, from their first bytes.
 pub(super) fn sniff(bytes: &[u8]) -> Option<ImageFormat> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some(ImageFormat::Png)
@@ -78,6 +78,8 @@ pub(super) fn sniff(bytes: &[u8]) -> Option<ImageFormat> {
         Some(ImageFormat::Jpeg)
     } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         Some(ImageFormat::Gif)
+    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some(ImageFormat::WebP)
     } else {
         None
     }
@@ -98,18 +100,120 @@ fn limits(side: u32) -> Limits {
     limits
 }
 
-/// Decodes `bytes` within the limits: PNG, JPEG or GIF (its first frame,
-/// D9), JPEG's EXIF orientation applied.
+/// Decodes `bytes` within the limits: PNG, JPEG, GIF (its first frame,
+/// D9) or WebP, with EXIF orientation applied.
 pub(super) fn decode(bytes: &[u8]) -> Result<DynamicImage, AvatarError> {
     let (mut image, orientation) = decode_unoriented(bytes)?;
     image.apply_orientation(orientation);
     Ok(image)
 }
 
+/// Validates a WebP RIFF container before handing `bytes` to `image_webp`,
+/// returning the slice bounded to the RIFF container length.
+///
+/// `image` 0.25's `WebPDecoder` does not forward `Limits::max_alloc` into
+/// `image_webp`, whose chunk reader allocates `vec![0; chunk_size]` directly
+/// from the untrusted 32-bit chunk header before checking EOF (a 60-byte file
+/// with an `EXIF` chunk claiming ~4 GiB aborts the process on OOM). Walk the
+/// RIFF container, every top-level chunk header, and any `ANMF` sub-chunks so
+/// no chunk size can overflow, exceed `MAX_ALLOC`, or run past `riff_end`,
+/// and slice the reader to `&bytes[..riff_end]` because `image_webp` 0.2.5's
+/// `VP8X` loop can otherwise scan up to 10 trailing bytes past `riff_end`.
+fn check_webp_riff(bytes: &[u8]) -> Result<&[u8], AvatarError> {
+    if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return Err(AvatarError::Unsupported);
+    }
+    let riff_size = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
+    let riff_end = 8usize
+        .checked_add(riff_size)
+        .ok_or(AvatarError::Unsupported)?;
+    if riff_end < 12 || riff_end > bytes.len() {
+        return Err(AvatarError::Unsupported);
+    }
+    check_webp_chunks(&bytes[12..riff_end], true)?;
+    Ok(&bytes[..riff_end])
+}
+
+fn check_webp_chunks(slice: &[u8], allow_anmf: bool) -> Result<(), AvatarError> {
+    let mut pos = 0usize;
+    let mut chunks = 0usize;
+    while pos < slice.len() {
+        let header_end = pos.checked_add(8).ok_or(AvatarError::Unsupported)?;
+        if header_end > slice.len() {
+            return Err(AvatarError::Unsupported);
+        }
+        let id = &slice[pos..pos + 4];
+        let chunk_size = u32::from_le_bytes([
+            slice[pos + 4],
+            slice[pos + 5],
+            slice[pos + 6],
+            slice[pos + 7],
+        ]) as usize;
+        if chunk_size as u64 > MAX_ALLOC {
+            return Err(AvatarError::Unsupported);
+        }
+        let data_end = header_end
+            .checked_add(chunk_size)
+            .ok_or(AvatarError::Unsupported)?;
+        if data_end > slice.len() {
+            return Err(AvatarError::Unsupported);
+        }
+        if allow_anmf && id == b"ANMF" {
+            // An ANMF chunk starts with a 16-byte frame header followed by
+            // frame sub-chunks (`ALPH`, `VP8 `, `VP8L`).
+            if chunk_size < 16 {
+                return Err(AvatarError::Unsupported);
+            }
+            let anmf_sub = &slice[header_end + 16..data_end];
+            check_webp_chunks(anmf_sub, false)?;
+            // `image_webp` 0.2.5 reads up to two sub-chunk headers inside the
+            // first `ANMF` without seeking past the first sub-chunk's payload,
+            // so bytes `8..16` of the sub-chunk body can be misparsed as an
+            // `EXIF`/`ICCP`/`XMP `/`ANIM` header if a second sub-chunk fits.
+            if anmf_sub.len() >= 16 {
+                let misread_id = &anmf_sub[8..12];
+                let misread_size =
+                    u32::from_le_bytes([anmf_sub[12], anmf_sub[13], anmf_sub[14], anmf_sub[15]])
+                        as usize;
+                if matches!(misread_id, b"EXIF" | b"ICCP" | b"XMP " | b"ANIM")
+                    && misread_size > slice.len()
+                {
+                    return Err(AvatarError::Unsupported);
+                }
+            }
+        }
+        let padded = chunk_size
+            .checked_add(chunk_size & 1)
+            .ok_or(AvatarError::Unsupported)?;
+        let next = header_end
+            .checked_add(padded)
+            .ok_or(AvatarError::Unsupported)?;
+        // Allow the final odd-sized chunk to end cleanly at `slice.len()`,
+        // while requiring any non-final chunk's pad byte to fit in bounds.
+        pos = if next > slice.len() && data_end == slice.len() {
+            data_end
+        } else if next <= slice.len() {
+            next
+        } else {
+            return Err(AvatarError::Unsupported);
+        };
+        chunks += 1;
+    }
+    if chunks == 0 {
+        return Err(AvatarError::Unsupported);
+    }
+    Ok(())
+}
+
 /// [`decode`] without applying the EXIF orientation, which it returns.
 fn decode_unoriented(bytes: &[u8]) -> Result<(DynamicImage, Orientation), AvatarError> {
     let format = sniff(bytes).ok_or(AvatarError::Unsupported)?;
-    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    let bounded = if format == ImageFormat::WebP {
+        check_webp_riff(bytes)?
+    } else {
+        bytes
+    };
+    let mut reader = ImageReader::with_format(Cursor::new(bounded), format);
     reader.limits(limits(MAX_SIDE));
     let mut decoder = reader.into_decoder().map_err(image_error)?;
     let (w, h) = decoder.dimensions();
