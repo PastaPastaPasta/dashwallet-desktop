@@ -76,6 +76,79 @@ const KNOWN: &[(&str, &str, &str, &str)] = &[(
     "47a179cf made the unset per-wallet setting read as off; a 0.1.0 wallet that never changed it was on",
 )];
 
+/// v0.2.0's only history page of wallet 0ff35f24, oldest first.
+macro_rules! v0_2_0_history_page {
+    () => {
+        "calls[24] {\"walletId\":\"0ff35f248c69653efce8336ce14b78e29cd3bbaf4162c42246259850af2c2add\",\"request\":{\"sort\":\"oldestFirst\",\"cursor\":null,\"limit\":100,\"categories\":[],\"text\":null}}"
+    };
+}
+
+/// Why v0.2.0's first two history rows trade places.
+const V0_2_0_SWAP: &str = "#1814 lists a spend after a same-time wallet transaction it spends: Savings a349d09c spends Opening deposit f2f9e1c3:1, both at 1795156530 in block 102, so the deposit comes first; the release broke the tie by txid";
+
+/// Release answers that a later build deliberately corrected: (tag, command,
+/// difference, why, naming the fix). Only a difference that is the fix
+/// working belongs here, where the release's answer was the old defect; a
+/// difference that is a defect of this build goes to [`KNOWN`]. As there,
+/// each entry must still occur. Each is a whole difference line, both values
+/// included, so it excuses only that field with exactly the corrected value.
+const CORRECTED: &[(&str, &str, &str, &str)] = &[
+    (
+        "v0.2.0",
+        "history_page",
+        concat!(
+            v0_2_0_history_page!(),
+            ".rows[0].amount: release 250000000, this build 1000000000"
+        ),
+        V0_2_0_SWAP,
+    ),
+    (
+        "v0.2.0",
+        "history_page",
+        concat!(
+            v0_2_0_history_page!(),
+            ".rows[0].txid: release \"a349d09cb1314cc02b65663c856fe77fb35bf115652baf363cc2dfe2b5f467b3\", this build \"f2f9e1c367322b84166de97ef45811cb3ca8814bf3fc8d3096fd8fb0f462f71f\""
+        ),
+        V0_2_0_SWAP,
+    ),
+    (
+        "v0.2.0",
+        "history_page",
+        concat!(
+            v0_2_0_history_page!(),
+            ".rows[0].label: release \"Savings\", this build \"Opening deposit\""
+        ),
+        V0_2_0_SWAP,
+    ),
+    (
+        "v0.2.0",
+        "history_page",
+        concat!(
+            v0_2_0_history_page!(),
+            ".rows[1].amount: release 1000000000, this build 250000000"
+        ),
+        V0_2_0_SWAP,
+    ),
+    (
+        "v0.2.0",
+        "history_page",
+        concat!(
+            v0_2_0_history_page!(),
+            ".rows[1].txid: release \"f2f9e1c367322b84166de97ef45811cb3ca8814bf3fc8d3096fd8fb0f462f71f\", this build \"a349d09cb1314cc02b65663c856fe77fb35bf115652baf363cc2dfe2b5f467b3\""
+        ),
+        V0_2_0_SWAP,
+    ),
+    (
+        "v0.2.0",
+        "history_page",
+        concat!(
+            v0_2_0_history_page!(),
+            ".rows[1].label: release \"Opening deposit\", this build \"Savings\""
+        ),
+        V0_2_0_SWAP,
+    ),
+];
+
 /// Releases whose snapshot predates `fundedSignatures` and `dashd.deposits`.
 /// Their deposits and dashd's fee are read from the recorded transactions
 /// instead ([`dashd_from_transactions`]).
@@ -676,19 +749,15 @@ fn every_release_data_root_opens_with_the_same_answers() {
                     .map(|d| (format!("draft_prepare (open {n})"), d)),
             );
         }
-        let known: Vec<_> = KNOWN.iter().filter(|k| k.0 == tag).collect();
-        for k in &known {
-            assert!(
-                found
-                    .iter()
-                    .any(|(cmd, path)| cmd == k.1 && path.starts_with(k.2)),
-                "{tag}: the known defect at {} {} no longer occurs ({}): remove it from KNOWN",
-                k.1,
-                k.2,
-                k.3
-            );
-        }
-        found.retain(|(cmd, path)| !known.iter().any(|k| cmd == k.1 && path.starts_with(k.2)));
+        let mut stale = excuse(&tag, KNOWN, "known defect", "KNOWN", &mut found);
+        stale.extend(excuse(
+            &tag,
+            CORRECTED,
+            "corrected answer",
+            "CORRECTED",
+            &mut found,
+        ));
+        assert!(stale.is_empty(), "{}", stale.join("\n"));
         report.extend(
             found
                 .into_iter()
@@ -700,6 +769,34 @@ fn every_release_data_root_opens_with_the_same_answers() {
         "this build answers differently from the release that wrote the data root:\n{}",
         report.join("\n")
     );
+}
+
+/// Takes out of `found` each difference that an entry of `list` (named
+/// `list_name`) for `tag` excuses: the same command, and the same difference
+/// line, or one that starts with an entry ending at a `.` or `:`. Returns one
+/// problem for each such entry that excused nothing.
+fn excuse(
+    tag: &str,
+    list: &[(&str, &str, &str, &str)],
+    what: &str,
+    list_name: &str,
+    found: &mut Vec<(String, String)>,
+) -> Vec<String> {
+    let entries: Vec<_> = list.iter().filter(|e| e.0 == tag).collect();
+    let excused = |cmd: &str, path: &str, e: &(&str, &str, &str, &str)| {
+        cmd == e.1 && (path == e.2 || (e.2.ends_with(['.', ':']) && path.starts_with(e.2)))
+    };
+    let stale = (entries.iter())
+        .filter(|e| !found.iter().any(|(cmd, path)| excused(cmd, path, e)))
+        .map(|e| {
+            format!(
+                "{tag}: the {what} at {} {} no longer occurs ({}): remove it from {list_name}",
+                e.1, e.2, e.3
+            )
+        })
+        .collect();
+    found.retain(|(cmd, path)| !entries.iter().any(|e| excused(cmd, path, e)));
+    stale
 }
 
 /// Releases whose wallets with keys are replayed from their birth at the
@@ -1445,6 +1542,157 @@ fn a_call_that_fails_on_one_open_and_answers_on_the_other_differs() {
         compare_opens(&answered(json!("a")), &answered(json!("b"))).len(),
         1
     );
+}
+
+#[test]
+fn an_excused_difference_that_no_longer_occurs_fails_and_only_its_paths_are_excused() {
+    const LIST: &[(&str, &str, &str, &str)] = &[
+        ("v9", "history_page", "calls[1] {}.rows[0].", "a fix"),
+        ("v9", "history_page", "calls[2] {}.rows[0].", "a fix gone"),
+        (
+            "v9",
+            "history_page",
+            "calls[3] {}.amount: release 1, this build 2",
+            "a whole line",
+        ),
+        ("v9", "history_page", "calls[4] {}.amount", "no boundary"),
+        ("v8", "history_page", "calls[1] {}.rows[1].", "another tag"),
+    ];
+    let diff = |cmd: &str, path: &str| (cmd.to_string(), path.to_string());
+    let mut found = vec![
+        diff(
+            "history_page",
+            "calls[1] {}.rows[0].txid: release a, this build b",
+        ),
+        diff(
+            "history_page",
+            "calls[1] {}.rows[0].label: release a, this build b",
+        ),
+        diff(
+            "history_page",
+            "calls[1] {}.rows[1].txid: release b, this build a",
+        ),
+        diff("history_page", "calls[1] {}.rows[0]: missing"),
+        diff(
+            "tx_detail",
+            "calls[1] {}.rows[0].txid: release a, this build b",
+        ),
+        diff(
+            "history_page",
+            "calls[3] {}.amount: release 1, this build 2",
+        ),
+        diff(
+            "history_page",
+            "calls[3] {}.amount: release 1, this build 20",
+        ),
+        diff(
+            "history_page",
+            "calls[4] {}.amountFoo: release 1, this build 2",
+        ),
+    ];
+    let stale = excuse("v9", LIST, "corrected answer", "CORRECTED", &mut found);
+    assert_eq!(
+        stale,
+        [
+            "v9: the corrected answer at history_page calls[2] {}.rows[0]. no longer occurs (a fix gone): remove it from CORRECTED",
+            "v9: the corrected answer at history_page calls[4] {}.amount no longer occurs (no boundary): remove it from CORRECTED",
+        ]
+    );
+    assert_eq!(
+        found,
+        [
+            diff(
+                "history_page",
+                "calls[1] {}.rows[1].txid: release b, this build a"
+            ),
+            diff("history_page", "calls[1] {}.rows[0]: missing"),
+            diff(
+                "tx_detail",
+                "calls[1] {}.rows[0].txid: release a, this build b"
+            ),
+            diff(
+                "history_page",
+                "calls[3] {}.amount: release 1, this build 20"
+            ),
+            diff(
+                "history_page",
+                "calls[4] {}.amountFoo: release 1, this build 2"
+            ),
+        ]
+    );
+    let mut none = Vec::new();
+    assert_eq!(
+        excuse("v8", LIST, "known defect", "KNOWN", &mut none),
+        [
+            "v8: the known defect at history_page calls[1] {}.rows[1]. no longer occurs (another tag): remove it from KNOWN"
+        ]
+    );
+}
+
+/// The v0.2.0 snapshot, answered as recorded except that history page
+/// calls[24] lists `rows`, compared and excused as the upgrade test does:
+/// (stale entries, differences left).
+fn v0_2_0_page_with(rows: &[&Value]) -> (Vec<String>, Vec<(String, String)>) {
+    let expected = v0_2_0_snapshot();
+    let mut answers = expected.clone();
+    answers["calls"][24]["result"]["rows"] = json!(rows);
+    let mut found = Vec::new();
+    compare_with_release(&expected, &answers, &mut found);
+    let stale = excuse(
+        "v0.2.0",
+        CORRECTED,
+        "corrected answer",
+        "CORRECTED",
+        &mut found,
+    );
+    (stale, found)
+}
+
+#[test]
+fn v0_2_0_history_is_excused_only_for_its_first_two_rows_swapped() {
+    let snapshot = v0_2_0_snapshot();
+    let rows = snapshot["calls"][24]["result"]["rows"].as_array().unwrap();
+    let (savings, deposit, payment) = (&rows[0], &rows[1], &rows[2]);
+    assert_eq!(savings["label"], "Savings");
+    assert_eq!(deposit["label"], "Opening deposit");
+    assert!(CORRECTED.iter().all(|e| e.2.contains(", this build ")));
+
+    assert_eq!(
+        v0_2_0_page_with(&[deposit, savings, payment]),
+        (vec![], vec![])
+    );
+
+    let (stale, found) = v0_2_0_page_with(&[deposit, payment, payment]);
+    assert_eq!(stale.len(), 3, "{stale:?}");
+    assert!(
+        found.iter().any(|(_, d)| d.contains(".rows[1].category:")),
+        "{found:?}"
+    );
+
+    let mut later = deposit.clone();
+    later["status"]["confirmations"] = json!(5);
+    let (stale, found) = v0_2_0_page_with(&[&later, savings, payment]);
+    assert!(stale.is_empty(), "{stale:?}");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0]
+            .1
+            .contains(".rows[0].status.confirmations: release 4, this build 5")
+    );
+
+    let mut sent = savings.clone();
+    sent["category"] = json!("sent");
+    let (stale, found) = v0_2_0_page_with(&[deposit, &sent, payment]);
+    assert!(stale.is_empty(), "{stale:?}");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0]
+            .1
+            .contains(".rows[1].category: release \"received\", this build \"sent\"")
+    );
+
+    let (stale, found) = v0_2_0_page_with(&[savings, deposit, payment]);
+    assert_eq!((stale.len(), found.len()), (6, 0), "{stale:?}");
 }
 
 #[test]

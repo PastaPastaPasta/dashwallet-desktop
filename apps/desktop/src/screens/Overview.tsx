@@ -28,9 +28,10 @@ import { RatesConsentCard } from "../fiat/consent";
 import { FiatLine, ratesNote, useFiat, type Fiat } from "../fiat/rates";
 import { heldLine, heldWayOutText } from "../format/heldUnfinished";
 import { dexOrdersByTxid } from "../dex/link";
-import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, shieldedRow } from "../history/sourceRows";
+import { decorateActivityRow, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, shieldedRow, withShieldedLegs } from "../history/sourceRows";
 import { breakdownRows, coreDetails, corePending, heroDigits, heroSyncLine, homeBalance, known, platformSubtitle, shieldedDetails, type HeroSync, type PoolReading } from "../format/homeBalance";
 import { isSyncing, oneDecimal, syncPercent } from "../format/sync";
+import { firstShownRows } from "../format/tx";
 import { CoinJoinCard } from "./coinjoin/CoinJoinCard";
 import { useCoinJoinStatus } from "../coinjoin/queries";
 import { DashPayCard, defaultCardAction, moveToDashWallet } from "./dashpay/DashPayCard";
@@ -53,8 +54,12 @@ import { defaultRoute, transferFor } from "../transfer/model";
 import { t, useT } from "../i18n";
 import { SAVED_LINKS_KEY } from "./SavedLinks";
 
-/** dash-qt's overview shows this many recent transactions. */
+/** dash-qt's overview shows this many recent transactions; adjacent mixing rows fold into one. */
 const RECENT_COUNT = 5;
+/** Read enough history that a long mixing run still leaves Home its other recent rows; a run
+ * longer than this reads further pages, up to `RECENT_PAGES`. */
+const RECENT_READ = 100;
+const RECENT_PAGES = 5;
 const RECENT_FILTER: HistoryFilter = { categories: [], text: null, sort: "newestFirst" };
 const POOL_INFO = {
   core: { get title() { return t("home.poolInfo.core.title"); }, get text() { return t("home.poolInfo.core.text"); } },
@@ -319,8 +324,8 @@ function BackupReminder({ walletId }: { walletId: string }) {
       <p className="home-backup-reminder-text">{tr("home.backupReminder.text")}</p>
       <div className="card-actions">
         <DashButton variant="filledBlue" data-testid="home-backup-reminder-open" onClick={() => navigate("settings", { settingsTab: "backups" })}>{tr("home.backupReminder.backup")}</DashButton>
-        <DashButton variant="plainBlue" data-testid="home-backup-reminder-later" onClick={() => { snoozeBackupReminder(walletId, now); setRevision((n) => n + 1); }}>{tr("home.backupReminder.later")}</DashButton>
-        <DashButton variant="plainBlue" data-testid="home-backup-reminder-dismiss" onClick={() => { dismissBackupReminder(walletId, now); setRevision((n) => n + 1); }}>{tr("home.backupReminder.dismiss")}</DashButton>
+        <DashButton variant="tintedGray" data-testid="home-backup-reminder-later" onClick={() => { snoozeBackupReminder(walletId, now); setRevision((n) => n + 1); }}>{tr("home.backupReminder.later")}</DashButton>
+        <DashButton variant="tintedGray" data-testid="home-backup-reminder-dismiss" onClick={() => { dismissBackupReminder(walletId, now); setRevision((n) => n + 1); }}>{tr("home.backupReminder.dismiss")}</DashButton>
       </div>
     </section>
   );
@@ -361,7 +366,7 @@ function HomeInvitationCard() {
       {dismissProblem && <p className="form-problem" role="alert" data-testid="home-invitation-error">{dismissProblem}</p>}
       <div className="card-actions">
         <DashButton variant="filledBlue" data-testid="home-invitation-claim" onClick={() => ui.set({ route: "joinDashPay", invitation: { linkId: invitation.id, entry: "welcome" } })}>{tr("home.invitation.claim")}</DashButton>
-        <DashButton variant="plainBlue" data-testid="home-invitation-dismiss" disabled={dismissBusy} onClick={() => void dismiss()}>{tr("home.invitation.dismiss")}</DashButton>
+        <DashButton variant="tintedGray" data-testid="home-invitation-dismiss" disabled={dismissBusy} onClick={() => void dismiss()}>{tr("home.invitation.dismiss")}</DashButton>
       </div>
     </section>
   );
@@ -416,7 +421,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   const sync = useSyncStatus();
   const { arrival, recheck } = useWalletCatchUp(walletId);
   const hero = useHeroSync(walletId);
-  const recent = useHistory(walletId, RECENT_FILTER, RECENT_COUNT);
+  const recent = useHistory(walletId, RECENT_FILTER, RECENT_READ);
   const platform = usePlatformActivity(walletId);
   const shielded = useShieldedHistory(walletId);
   const shieldedStatus = useShieldedStatus(walletId);
@@ -431,8 +436,16 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
     return [...(platform.data ?? []).map((a, _, all) => platformRow(a, all)), ...(shielded.data ?? []).map((a) => shieldedRow(a, held))];
   }, [platform.data, shielded.data, shieldedStatus.data, shieldedStatus.isError]);
   const discreet = useUi((s) => s.discreet);
-  const coreRows = recent.data?.pages[0]?.rows ?? [];
-  const rows = useMemo(() => mergeActivity(coreRows, false, extra).slice(0, RECENT_COUNT), [coreRows, extra]);
+  const pages = recent.data?.pages;
+  const coreRows = useMemo(() => withShieldedLegs(pages?.flatMap((p) => p.rows) ?? [], shielded.data), [pages, shielded.data]);
+  const more = !!recent.hasNextPage;
+  const merged = useMemo(() => mergeActivity(coreRows, more, extra), [coreRows, more, extra]);
+  const rows = useMemo(() => firstShownRows(merged, RECENT_COUNT), [merged]);
+  const { isFetchingNextPage, isFetchNextPageError, fetchNextPage } = recent;
+  const short = more && rows.length === merged.length && (pages?.length ?? 0) < RECENT_PAGES;
+  useEffect(() => {
+    if (short && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage();
+  }, [short, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   const decorate = (row: TxRow) => decorateActivityRow(row, pendingShields, dexOrders);
   const ctx = useRowContext(network);
   const historyList = listDisplay({
@@ -499,7 +512,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             <h2 className="history-title">{tr("home.history.title")}</h2>
             <span className="history-actions">
               {syncing && percent !== null && <span className="history-syncing">{tr("home.history.syncing", { percent: oneDecimal(percent) })}</span>}
-              <DashButton variant="plainBlue" size="small" onClick={() => navigate("activity")}>
+              <DashButton variant="tintedBlue" size="small" onClick={() => navigate("activity")}>
                 {tr("home.history.filter")}
               </DashButton>
             </span>
@@ -512,7 +525,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
               title={tr("home.history.failed")}
               message={errorMessage(recent.error)}
               action={
-                <DashButton variant="plainBlue" data-testid="history-retry" onClick={() => void recent.refetch()}>
+                <DashButton variant="tintedBlue" data-testid="history-retry" onClick={() => void recent.refetch()}>
                   {tr("home.history.tryAgain")}
                 </DashButton>
               }
@@ -527,7 +540,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             <>
               <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" decorate={decorate} />
               <div className="see-all" data-testid="see-all">
-                <DashButton variant="plainBlue" size="medium" onClick={() => navigate("activity")}>
+                <DashButton variant="tintedBlue" size="medium" onClick={() => navigate("activity")}>
                   {tr("home.history.seeAll")}
                 </DashButton>
               </div>

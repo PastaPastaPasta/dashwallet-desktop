@@ -12,6 +12,7 @@ const fail = (message: string): AppError => ({ code: "invalid_argument", message
 const DASH_PRICE_USD = 32.5;
 const NEAR_DASH_DEPOSIT = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
 const MAYA_DASH_VAULT = "Xj1x4W7mX7a9f3vG2h5k8n2p4q6r8s1t2u";
+const NEAR_BUY_MINIMUMS: Record<string, number> = { "BTC.BTC": 0.000083 };
 const evmChoiceId = (chain: string, symbol: string) =>
   EVM_CHOICES.find((c) => c.chain === chain && c.symbol === symbol)!.assetId;
 
@@ -71,6 +72,51 @@ const FIXTURE_ASSETS: DexAsset[] = [
     priceUsd: 1,
     nearAssetId: "nep141:arb-fixture-usdc.omft.near",
     mayaAssetId: evmChoiceId("ARB", "USDC"),
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+  },
+  {
+    id: "ETH.LAUSDC-0x000000000000000000000000000000000000f1c1",
+    symbol: "LAUSDC",
+    name: "Fixture LAUSDC on ETH",
+    chain: "ETH",
+    chainName: "Ethereum",
+    decimals: 6,
+    priceUsd: 0.97,
+    nearAssetId: "nep141:eth-fixture-lausdc.omft.near",
+    mayaAssetId: null,
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+  },
+  {
+    id: "BASE.USDC-0x000000000000000000000000000000000000f1c2",
+    symbol: "USDC",
+    name: "Fixture lookalike USDC on BASE",
+    chain: "BASE",
+    chainName: "Base",
+    decimals: 6,
+    priceUsd: 1,
+    nearAssetId: "nep141:base-fixture-lookalike-usdc.omft.near",
+    mayaAssetId: null,
+    supportsBuy: true,
+    supportsSell: true,
+    halted: false,
+    exampleAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+  },
+  {
+    id: "ETH.GTUSDCP-0x000000000000000000000000000000000000f1c3",
+    symbol: "GTUSDCP",
+    name: "Fixture GTUSDCP on ETH",
+    chain: "ETH",
+    chainName: "Ethereum",
+    decimals: 6,
+    priceUsd: 0.000001,
+    nearAssetId: "nep141:eth-fixture-gtusdcp.omft.near",
+    mayaAssetId: null,
     supportsBuy: true,
     supportsSell: true,
     halted: false,
@@ -270,7 +316,11 @@ export function dexHandlers(send: Handlers): Handlers {
 
       if (request.direction === "buy") {
         if (!asset.supportsBuy) throw fail("Buying Dash with this asset is not supported (Maya-only asset).");
-        if (!request.dry) {
+        const minimum = NEAR_BUY_MINIMUMS[asset.id];
+        if (minimum !== undefined && amt < minimum) {
+          throw fail(`The minimum for this swap is ${fmtAmount(minimum, asset.decimals)} ${asset.symbol}.`);
+        }
+        if (!request.dry || request.address?.trim()) {
           const err = validateDexAddress(asset.chain, request.address ?? "");
           if (err) throw fail(err);
         }
@@ -329,7 +379,7 @@ export function dexHandlers(send: Handlers): Handlers {
       }
 
       // Sell DASH -> external asset
-      if (!request.dry) {
+      if (!request.dry || request.address?.trim()) {
         const err = validateDexAddress(asset.chain, request.address ?? "");
         if (err) throw fail(err);
       }

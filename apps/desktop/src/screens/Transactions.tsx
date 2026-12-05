@@ -21,7 +21,7 @@ import { clearAlert, showAlert, showToast } from "../components/toast";
 import { UNIT_LABEL, useDisplay } from "../format/display";
 import { exportHistory } from "../history/exportCsv";
 import { dexOrdersByTxid } from "../dex/link";
-import { decorateActivityRow, dedupeCoreWithdrawals, filterExtra, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow } from "../history/sourceRows";
+import { decorateActivityRow, dedupeCoreWithdrawals, filterExtra, heldActivities, mergeActivity, pendingShieldDispatches, platformRow, rowSource, shieldedRow, withShieldedLegs } from "../history/sourceRows";
 import { DATE_CHOICES, dateRange, type DateChoice } from "../format/tx";
 import { Page } from "./Routes";
 
@@ -76,14 +76,14 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
   const filter: HistoryFilter = { categories: category.categories, text: text || null, sort: order, ...range, ...(minAmount ? { minAmount } : {}) };
   const history = useHistory(walletId, filter, PAGE_SIZE);
   const routeFilter = useUi((s) => s.activityFilter);
-  const coreRows = useMemo(() => {
-    const all = history.data?.pages.flatMap((p) => p.rows) ?? [];
-    return routeFilter ? all.filter(keepRow(routeFilter)) : all;
-  }, [history.data, routeFilter]);
   // Platform-address and Shielded activity join the list under "All" with no search text (they
   // have no type to filter by, and nothing to search); Table mode is the Core columns.
   const platform = usePlatformActivity(walletId);
   const shielded = useShieldedHistory(walletId);
+  const coreRows = useMemo(() => {
+    const all = withShieldedLegs(history.data?.pages.flatMap((p) => p.rows) ?? [], shielded.data);
+    return routeFilter ? all.filter(keepRow(routeFilter)) : all;
+  }, [history.data, routeFilter, shielded.data]);
   const shieldedStatus = useShieldedStatus(walletId);
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
@@ -276,7 +276,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
           title="Could not load transactions"
           message={errorMessage(gaps[0].error)}
           action={
-            <DashButton variant="plainBlue" data-testid="tx-retry" onClick={retryGaps}>
+            <DashButton variant="tintedBlue" data-testid="tx-retry" onClick={retryGaps}>
               Try again
             </DashButton>
           }
@@ -312,7 +312,7 @@ export function Transactions({ walletId, network, onOpen }: { walletId: string; 
         {isFetchNextPageError && (
           <p className="tx-more-error" role="alert">
             Could not load more transactions: {errorMessage(history.error)}{" "}
-            <DashButton variant="plainBlue" size="small" onClick={() => void fetchNextPage()}>
+            <DashButton variant="tintedBlue" size="small" onClick={() => void fetchNextPage()}>
               Try again
             </DashButton>
           </p>

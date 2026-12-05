@@ -3,19 +3,23 @@ import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, openTransfer, trackPageErrors } from "./helpers";
 import { callsOf } from "./transfer";
 
-// The Platform addresses' funds paths on mainnet, where this version keeps them off (the engine's
-// flag `platform_address_sends`): the plain line in place of each control, the held line while the
-// addresses hold Dash, and a held move's exit. Each state is shot in light and dark.
+// The Platform addresses' funds paths on mainnet. This version has them on (the engine's flag
+// `platform_address_sends`): Receive ▸ Platform shows the address, Move and Pay are offered, and only
+// Dash wallet → Platform stays off. A build that keeps them off (`addressSendsOff=yes`) shows the plain
+// line in place of each control, the held line while the addresses hold Dash, and a held move's exit.
+// Each state is shot in light and dark.
 
 const PAYEE = "dash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h";
+// A made-up mainnet-style Platform address for the fixture's receive address: no funds are tied to it.
+const RECEIVE = "dash1k9w4v7d2n8x3c5m0q6z8r2t4y6u8p0s2a4d6f8h0";
 const OFF = "This version can move and send from Platform addresses on test networks only.";
 const HELD = /^[\d.]+ DASH is on your Platform addresses\. It's still yours\. This version can move it to your Dash wallet on test networks only\.$/;
 const EXIT =
   "A payment or move you made earlier from your Platform balance hasn't finished, and DashPay Desktop can't tell yet whether it will go through. You can move what's on those Platform addresses to your Dash wallet instead. Only one of the two can go through, never both. If the earlier one goes through first, its recipient is paid and this move fails. If this move goes through, the earlier one doesn't, so whatever it paid for stays unpaid.";
 
-async function open(page: Page, scenario: string, theme: "light" | "dark" = "light") {
+async function open(page: Page, scenario: string, theme: "light" | "dark" = "light", sendsOff = false) {
   const errors = trackPageErrors(page);
-  await page.goto(fixtureUrl(scenario, theme, "&network=mainnet"));
+  await page.goto(fixtureUrl(scenario, theme, `&network=mainnet${sendsOff ? "&addressSendsOff=yes" : ""}`));
   await page.getByTestId("hero").waitFor();
   return errors;
 }
@@ -32,26 +36,43 @@ async function done(page: Page, errors: string[]) {
 
 for (const theme of ["light", "dark"] as const) {
   test.describe(`Platform addresses on mainnet (${theme})`, () => {
-    test("Platform → Dash wallet says the balance is still there, and offers no Move", async ({ page }) => {
+    test("Receive ▸ Platform shows the address, its QR code and Copy", async ({ page }) => {
       const errors = await open(page, "funded", theme);
-      await openTransfer(page, "platformToCore");
-      await expect(page.getByTestId("transfer-mainnet-off")).toHaveText(HELD);
-      await expect(page.getByTestId("transfer-continue")).toHaveCount(0);
-      await expect(page.getByTestId("transfer-amount")).toHaveCount(0);
-      await page.getByTestId("transfer-to").click();
-      await expect(page.getByTestId("transfer-picker-platform-chip")).toHaveText("Test networks only");
-      await page.getByTestId("transfer-to").click();
-      await shot(page, `${theme}-transfer-held-line`);
-      expect(await callsOf(page, "platform_move_to_core_quote")).toBe(0);
+      await page.evaluate((address) => void (window.__dwFixture!.world.pending.platform!.receive.address = address), RECEIVE);
+      await page.getByTestId("sidebar-receive").click();
+      await page.getByTestId("receive-qr").waitFor();
+      await page.getByTestId("platform-receive-toggle").click();
+      await expect(page.getByTestId("platform-receive-address")).toHaveText(RECEIVE);
+      await expect(page.getByTestId("platform-receive-qr")).toBeVisible();
+      await expect(page.getByTestId("platform-receive-copy")).toBeEnabled();
+      await expect(page.getByTestId("platform-receive-mainnet-off")).toHaveCount(0);
+      await shot(page, `${theme}-receive-on`);
+      expect(await callsOf(page, "platform_receive_address")).toBeGreaterThan(0);
       await done(page, errors);
     });
 
-    test("an empty balance gets the plain line", async ({ page }) => {
-      const errors = await open(page, "platform-empty", theme);
+    test("Platform → Dash wallet offers Move", async ({ page }) => {
+      const errors = await open(page, "funded", theme);
       await openTransfer(page, "platformToCore");
-      await expect(page.getByTestId("transfer-mainnet-off")).toHaveText(OFF);
-      await expect(page.getByTestId("transfer-continue")).toHaveCount(0);
-      await shot(page, `${theme}-transfer-off`);
+      await expect(page.getByTestId("transfer-mainnet-off")).toHaveCount(0);
+      await expect(page.getByTestId("transfer-mainnet-exit")).toHaveCount(0);
+      await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+      // Every route into Platform stays off on mainnet: the picker still says so.
+      await page.getByTestId("transfer-to").click();
+      await expect(page.getByTestId("transfer-picker-platform-chip")).toHaveText("Test networks only");
+      await page.getByTestId("transfer-to").click();
+      await shot(page, `${theme}-transfer-on`);
+      await done(page, errors);
+    });
+
+    test("Pay to a Platform address offers the Platform send", async ({ page }) => {
+      const errors = await open(page, "funded", theme);
+      await page.getByTestId("sidebar-pay").click();
+      await page.getByTestId("pay-address").fill(PAYEE);
+      await expect(page.getByTestId("platform-send-intro")).toBeVisible();
+      await expect(page.getByTestId("pay-amount")).toBeVisible();
+      await expect(page.getByTestId("platform-send-mainnet-off")).toHaveCount(0);
+      await shot(page, `${theme}-pay-on`);
       await done(page, errors);
     });
 
@@ -69,9 +90,34 @@ for (const theme of ["light", "dark"] as const) {
       expect(await callsOf(page, "platform_fund_quote")).toBe(0);
       await done(page, errors);
     });
+  });
+
+  test.describe(`Platform addresses on mainnet, in a build that keeps them off (${theme})`, () => {
+    test("Platform → Dash wallet says the balance is still there, and offers no Move", async ({ page }) => {
+      const errors = await open(page, "funded", theme, true);
+      await openTransfer(page, "platformToCore");
+      await expect(page.getByTestId("transfer-mainnet-off")).toHaveText(HELD);
+      await expect(page.getByTestId("transfer-continue")).toHaveCount(0);
+      await expect(page.getByTestId("transfer-amount")).toHaveCount(0);
+      await page.getByTestId("transfer-to").click();
+      await expect(page.getByTestId("transfer-picker-platform-chip")).toHaveText("Test networks only");
+      await page.getByTestId("transfer-to").click();
+      await shot(page, `${theme}-transfer-held-line`);
+      expect(await callsOf(page, "platform_move_to_core_quote")).toBe(0);
+      await done(page, errors);
+    });
+
+    test("an empty balance gets the plain line", async ({ page }) => {
+      const errors = await open(page, "platform-empty", theme, true);
+      await openTransfer(page, "platformToCore");
+      await expect(page.getByTestId("transfer-mainnet-off")).toHaveText(OFF);
+      await expect(page.getByTestId("transfer-continue")).toHaveCount(0);
+      await shot(page, `${theme}-transfer-off`);
+      await done(page, errors);
+    });
 
     test("a held move is offered as its exit, and the screen falls back once it settles", async ({ page }) => {
-      const errors = await open(page, "platform-move-failed-may-land", theme);
+      const errors = await open(page, "platform-move-failed-may-land", theme, true);
       await openTransfer(page, "platformToCore");
       await expect(page.getByTestId("transfer-mainnet-exit")).toHaveText(EXIT);
       await expect(page.getByTestId("transfer-mainnet-rest")).toHaveCount(0);
@@ -81,13 +127,13 @@ for (const theme of ["light", "dark"] as const) {
       await page.getByTestId("transfer-continue").click();
       await page.getByTestId("platform-move-go").click();
       await authorize(page);
-      await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("Moved");
+      await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
       expect(await callsOf(page, "platform_move_to_core")).toBe(1);
       await done(page, errors);
     });
 
     test("a held move's details offer no Cancel: it waits for Platform", async ({ page }) => {
-      const errors = await open(page, "platform-move-failed-may-land", theme);
+      const errors = await open(page, "platform-move-failed-may-land", theme, true);
       await page.getByTestId("sidebar-activity").click();
       await page.getByTestId("tx-list").waitFor();
       await page.locator('button[data-txid="platform:moveToCore:pm-held:mayland"]').click();
@@ -100,7 +146,7 @@ for (const theme of ["light", "dark"] as const) {
     });
 
     test("a held move with more on the addresses names the rest", async ({ page }) => {
-      const errors = await open(page, "platform-move-held-and-rest", theme);
+      const errors = await open(page, "platform-move-held-and-rest", theme, true);
       await openTransfer(page, "platformToCore");
       await expect(page.getByTestId("transfer-mainnet-rest")).toHaveText("The rest of your Platform balance, 0.10000000 DASH, is still yours. This version can move it on test networks only.");
       await expect(page.getByTestId("transfer-mainnet-exit")).toHaveText(`${EXIT} The rest of your Platform balance, 0.10000000 DASH, is still yours. This version can move it on test networks only.`);
@@ -111,7 +157,7 @@ for (const theme of ["light", "dark"] as const) {
     });
 
     test("one hold of several records is one exit, counted, with one button", async ({ page }) => {
-      const errors = await open(page, "platform-move-held-several", theme);
+      const errors = await open(page, "platform-move-held-several", theme, true);
       await openTransfer(page, "platformToCore");
       await expect(page.getByTestId("transfer-mainnet-exit")).toHaveText(/^2 payments or moves you made earlier from your Platform balance haven't finished, /);
       await expect(page.getByTestId("transfer-continue")).toHaveText("Move to Dash wallet");
@@ -121,11 +167,11 @@ for (const theme of ["light", "dark"] as const) {
     });
 
     test("Receive ▸ Platform shows the line, with no address, QR code or Copy", async ({ page }) => {
-      const errors = await open(page, "funded", theme);
+      const errors = await open(page, "funded", theme, true);
       await page.getByTestId("sidebar-receive").click();
       await page.getByTestId("receive-qr").waitFor();
       await page.getByTestId("platform-receive-toggle").click();
-      await expect(page.getByTestId("platform-receive-mainnet-off")).toHaveText("This version can receive to a Platform address on test networks only. To receive Dash, use your Dash wallet address.");
+      await expect(page.getByTestId("platform-receive-mainnet-off")).toHaveText("This version can't receive to a Platform address on this network. To receive Dash, use your Dash wallet address.");
       await expect(page.getByTestId("platform-receive-address")).toHaveCount(0);
       await expect(page.getByTestId("platform-receive-qr")).toHaveCount(0);
       await expect(page.getByTestId("platform-receive-copy")).toHaveCount(0);
@@ -135,7 +181,7 @@ for (const theme of ["light", "dark"] as const) {
     });
 
     test("Pay to a Platform address shows the line, with no amount or Review", async ({ page }) => {
-      const errors = await open(page, "funded", theme);
+      const errors = await open(page, "funded", theme, true);
       await page.getByTestId("sidebar-pay").click();
       await page.getByTestId("pay-address").fill(PAYEE);
       await expect(page.getByTestId("platform-send-mainnet-off")).toHaveText(OFF);

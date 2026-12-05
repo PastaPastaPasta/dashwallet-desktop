@@ -121,13 +121,20 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "installerHooks": "windows/installer-hooks.nsh"
+        "installerHooks": "windows/installer-hooks.nsh",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "windows/installer-sidebar.bmp",
+        "headerImage": "windows/installer-header.bmp"
       }
     },
     "linux": {
       "deb": {
         "depends": [],
         "desktopTemplate": "linux/dashpay-desktop.desktop",
+        "files": {
+          "/usr/share/metainfo/org.dash.wallet.desktop.metainfo.xml": "linux/deb/org.dash.wallet.desktop.metainfo.xml"
+        },
         "replaces": [
           "dash-wallet"
         ],
@@ -140,6 +147,9 @@
       },
       "rpm": {
         "desktopTemplate": "linux/dashpay-desktop.desktop",
+        "files": {
+          "/usr/share/metainfo/org.dash.wallet.desktop.metainfo.xml": "linux/deb/org.dash.wallet.desktop.metainfo.xml"
+        },
         "provides": [
           "dash-wallet"
         ],

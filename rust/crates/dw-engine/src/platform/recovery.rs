@@ -23,8 +23,8 @@
 //! The main identity is ours (§1): the `dp_main_identity` row while that
 //! identity is still the wallet's, else the lowest identity index. The main
 //! name is DP1-03's rule ([`resolve_main_name`]): the `dp_prefs` `main_name`
-//! row while the identity still owns that label, else its temporary or won
-//! contested name, else the name acquired first, over the names Platform
+//! row while the identity still owns that label, else its won contested
+//! name, else its temporary name, else the name acquired first, over the names Platform
 //! evidence shows it owns ([`evident_names`]: a label whose write may be in
 //! flight is none). The rows are wallet rows, so a `.dwbackup` brings them
 //! back; a restore from the phrase alone gets the defaults, which are what a
@@ -707,7 +707,7 @@ impl NetworkSession {
         self.appdb_op(move |db| db.set_dp_pref(&wallet, &identity, key, value.as_deref()))
             .await?;
         // No changeset carries a pref, and `identities()` reads every one
-        // (main, pending, refused, temporary, contested): it signals itself
+        // (main, pending, refused, temporary, contested, won): it signals itself
         // (DP6-01 D15, review N4).
         (self.hub.pump).mark_platform(id, [PlatformChange::Identities]);
         Ok(())

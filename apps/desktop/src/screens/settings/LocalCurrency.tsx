@@ -80,7 +80,7 @@ export function LocalCurrencyCard() {
             {status}
           </span>
           {mayRefresh && (
-            <DashButton variant="plainBlue" size="small" data-testid="settings-currency-refresh" disabled={busy} onClick={() => void refresh()}>
+            <DashButton variant="tintedBlue" size="small" data-testid="settings-currency-refresh" disabled={busy} onClick={() => void refresh()}>
               {t("settings.currency.updateNow")}
             </DashButton>
           )}

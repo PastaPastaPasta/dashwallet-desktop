@@ -44,7 +44,7 @@ export function HistoryGapNotice() {
           <DashButton variant="tintedBlue" size="small" data-testid="history-gap-reset" disabled={working} onClick={() => model.ask()}>
             {HistoryGapText.reset}
           </DashButton>
-          <DashButton variant="plainBlue" size="small" data-testid="history-gap-not-now" disabled={working} onClick={() => model.notNow(gap.data!.walletIds)}>
+          <DashButton variant="tintedGray" size="small" data-testid="history-gap-not-now" disabled={working} onClick={() => model.notNow(gap.data!.walletIds)}>
             {HistoryGapText.notNow}
           </DashButton>
         </div>

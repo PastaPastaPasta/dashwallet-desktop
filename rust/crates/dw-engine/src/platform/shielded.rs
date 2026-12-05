@@ -603,6 +603,11 @@ pub struct ShieldedActivity {
     /// never to go through (status failed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<ShieldedRefusal>,
+    /// The Core transaction of a move between the pool and Core that a scan
+    /// rebuilt (a restore or a restart): a shield's lock or a withdrawal's
+    /// unlock, when the row's notes match one; `None` on every other row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_txid: Option<String>,
 }
 
 /// Whether a spend's outcome is held open (`Held`: the wallet cannot rule
@@ -697,7 +702,7 @@ impl DashPay {
     /// Core → Shielded: an asset lock of `amount` from the Core balance
     /// under a `Shield` lease begun from `grant`, then Platform's
     /// ShieldFromAssetLock of it to the wallet's own shielded address.
-    /// `QuotedAll` drains the confirmed set of BIP44 account 0 coins.
+    /// `QuotedAll` locks the final coins of the funding accounts.
     pub async fn shield_from_core(
         &self,
         amount: FundAmount,

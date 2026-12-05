@@ -116,6 +116,40 @@ fn a_won_contest_shows_the_won_name_and_a_lost_one_the_oldest_name() {
     );
 }
 
+/// #1771: a later contest, with or without a temporary name of its own,
+/// leaves the won name main; it changes once that contest is won.
+#[test]
+fn a_won_name_stays_main_through_a_later_contest() {
+    let owned = &["alice2", "cutest", "alice"];
+    let during = |temporary: &str| MainNamePrefs {
+        won: Some("alice".into()),
+        ..prefs(None, Some(temporary), Some("bob"))
+    };
+    for (owned, temporary) in [
+        (&owned[..], "alice2"),
+        (&["alice2", "cutest", "alice", "bob2"][..], "bob2"),
+    ] {
+        assert_eq!(
+            main_of(owned, &["bob"], during(temporary)).as_deref(),
+            Some("alice")
+        );
+    }
+    assert_eq!(
+        main_of(&["alice2", "cutest", "alice", "bob"], &[], during("alice2")).as_deref(),
+        Some("bob")
+    );
+    assert_eq!(
+        main_of(owned, &[], during("alice2")).as_deref(),
+        Some("alice")
+    );
+    // The user's pick still comes first.
+    let picked = MainNamePrefs {
+        pick: Some("cutest".into()),
+        ..during("alice2")
+    };
+    assert_eq!(main_of(owned, &["bob"], picked).as_deref(), Some("cutest"));
+}
+
 #[test]
 fn no_name_and_no_temporary_name_is_none() {
     assert_eq!(main_of(&[], &[], prefs(Some("alice"), None, None)), None);
@@ -1372,6 +1406,20 @@ fn a_contest_is_recorded_on_every_path() {
         Ok(NameOutcome::Registered)
     );
     assert_eq!(f.labels(), (vec!["carol".into(), "alice".into()], vec![]));
+    assert_eq!(f.main_name().as_deref(), Some("alice"));
+
+    // #1771: a contest for another label keeps the won one main.
+    let net = Arc::new(FakeNet::new(vec![contest_with(
+        vec![IDENTITY.into()],
+        Some(9),
+    )]));
+    let grant = f.grant(u64::MAX);
+    assert_eq!(
+        f.register(&net, "bobby", &grant),
+        Ok(NameOutcome::ContestStarted { ends_at: Some(9) })
+    );
+    assert_eq!(f.prefs().contested.as_deref(), Some("bobby"));
+    assert_eq!(f.prefs().won.as_deref(), Some("alice"));
     assert_eq!(f.main_name().as_deref(), Some("alice"));
 }
 

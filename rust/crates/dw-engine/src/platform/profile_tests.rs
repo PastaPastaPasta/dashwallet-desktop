@@ -579,6 +579,44 @@ fn the_pictures_toggle_holds_at_the_session() {
     assert_eq!(p.server.connections(), connections, "the failure is kept");
 }
 
+/// D43, #1700: a user this wallet sent a request to, whose profile the
+/// library does not fetch (only contacts' and incoming requests'), has the
+/// picture read from Platform as a stranger's is; a held profile is used
+/// without a read.
+#[test]
+fn a_sent_requests_picture_is_read_from_platform() {
+    use super::contacts_tests::request;
+    use super::errors::AvatarError;
+    let f = fixture();
+    let p = with_daves_avatar(&f);
+    f.with_me(|m, persister| {
+        m.add_sent_contact_request(request(ME, DAVE, 1_000_000), persister)
+            .unwrap()
+    });
+    let before = f.profile_reads();
+    let avatar = |n: u8| f.engine.block_on(f.read_avatar(n));
+    assert_eq!(avatar(DAVE), Err(AvatarError::FetchFailed));
+    assert_eq!(f.profile_reads(), before + 1);
+    assert!(p.server.connections() >= 1);
+
+    f.with_me(|m, persister| {
+        m.add_incoming_contact_request(request(ERIN, ME, 2_000_000), persister)
+            .unwrap();
+        m.dashpay_contact_profiles_mut().insert(
+            id(ERIN),
+            ContactProfileEntry {
+                profile: Some(DashPayProfile {
+                    display_name: Some("Erin".into()),
+                    ..Default::default()
+                }),
+                checked_at_ms: 0,
+            },
+        );
+    });
+    assert_eq!(avatar(ERIN), Ok(None));
+    assert_eq!(f.profile_reads(), before + 1, "the held profile is used");
+}
+
 /// An off while a read is about to read Platform holds for it (D33, D36):
 /// paused after its revocation was first polled and before the Platform
 /// read was, the read reaches neither Platform nor the avatar host, and

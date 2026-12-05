@@ -95,8 +95,8 @@ test.describe("sidebar", () => {
       await open(page, "funded", theme);
       const settings = page.getByTestId("sidebar-settings");
       await expect(settings).toHaveText("Settings");
-      // Last in the order and below the other items.
-      const last = page.getByTestId("sidebar").getByRole("button").last();
+      // Last in the order and below the other items (the collapse toggle under it is no item).
+      const last = page.getByTestId("sidebar").locator("button:not([data-testid=sidebar-toggle])").last();
       await expect(last).toHaveAttribute("data-testid", "sidebar-settings");
       const [a, b] = await Promise.all([page.getByTestId("sidebar-activity").boundingBox(), settings.boundingBox()]);
       expect(b!.y).toBeGreaterThan(a!.y);
@@ -293,7 +293,7 @@ test.describe("network choice", () => {
   for (const theme of THEMES) {
     test(`a damaged switch target offers recovery for that network (${theme})`, async ({ page }) => {
       const errors = await open(page, "no-wallet-mainnet", theme);
-      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "false");
       await setKnobs(page, { damaged: "testnet" });
       const testnet = page.getByTestId("onboarding-network-testnet");
       await testnet.click();
@@ -304,7 +304,9 @@ test.describe("network choice", () => {
       await shot(page, `${theme}-damaged-switch`);
 
       await refusal.getByRole("button", { name: "Back", exact: true }).click();
-      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "true");
+      // Still a first run: nothing was chosen, so no network is pressed or open.
+      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "false");
+      await expect(page.getByTestId("onboarding-create")).toBeDisabled();
       await testnet.click();
       await refusal.getByRole("button", { name: "Set up from recovery phrase" }).click();
       await expect(page.getByTestId("recover-confirm")).toContainText("/home/user/.local/share/dashwallet/testnet");
@@ -340,10 +342,17 @@ test.describe("network choice", () => {
     await expect(page.getByTestId("settings-network-choice-pinned")).toHaveText("Testnet is in use for this session. Mainnet will be used the next time DashPay Desktop starts normally.");
   });
 
-  test("Welcome on a first run: choosing Testnet switches the window at once, and Create goes on", async ({ page }, info) => {
+  test("Welcome on a first run: no network opens before the choice; choosing Testnet opens it at once, and Create goes on", async ({ page }, info) => {
     await open(page, "no-wallet-mainnet");
-    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+    // #1867: nothing is open, so nothing syncs, until a network is chosen; no segment is pressed and
+    // neither way to add a wallet goes on.
+    await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
+    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("onboarding-create")).toBeDisabled();
+    await expect(page.getByTestId("onboarding-restore")).toBeDisabled();
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "open_network").length)).toBe(0);
+    await shot(page, "light-onboarding-first-run");
     // The switch is held: the blocking card is up and neither action may go on.
     const release = await page.evaluateHandle(() => window.__dwFixture!.hold("switch_network"));
     const started = Date.now();
@@ -365,9 +374,17 @@ test.describe("network choice", () => {
     await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
   });
 
+  test("a returning user whose build saved no choice opens the network as before (#1867)", async ({ page }) => {
+    const errors = await open(page, "returning-no-choice-mainnet");
+    await expect(page.getByTestId("lock-screen").or(page.getByTestId("hero"))).toBeVisible();
+    await expect(page.getByTestId("onboarding-welcome")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "open_network").length)).toBeGreaterThan(0);
+    expect(errors).toEqual([]);
+  });
+
   test("measures a switch from the choice to Create enabled", async ({ page }, info) => {
     await open(page, "no-wallet-mainnet");
-    await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+    await expect(page.getByTestId("onboarding-create")).toBeDisabled();
     const started = Date.now();
     await page.getByTestId("onboarding-network-testnet").click();
     await expect.poll(() => activeNetwork(page), { intervals: [20] }).toBe("testnet");
@@ -430,7 +447,7 @@ test.describe("network choice", () => {
     await mainnet.click();
     await page.getByTestId("network-switch-confirm").click();
     await expect(page.getByTestId("settings-network-choice-problem")).toHaveText(
-      "Wait for the payment, username registration and Platform top-up to finish, or stop mixing, before switching networks.",
+      "Wait for the payment, username registration and identity balance top-up to finish, or stop mixing, before switching networks.",
     );
     expect(await across()).toEqual(before);
     await expect(page.getByTestId("network-switching")).toHaveCount(0);
@@ -863,26 +880,29 @@ test.describe("Show Masternodes", () => {
   });
 });
 
-test.describe("CoinJoin is experimental", () => {
-  test("is labelled in the sidebar, on its page and in its settings", async ({ page }) => {
+test.describe("CoinJoin carries no Experimental label", () => {
+  test("not in the sidebar, on its page, on Home's card or in its settings", async ({ page }) => {
     await open(page, "funded");
-    await expect(page.getByTestId("sidebar-coinJoin-experimental")).toHaveText("Experimental");
-    await shot(page, "light-sidebar-experimental");
+    await expect(page.getByTestId("sidebar-coinJoin")).toHaveText("CoinJoin");
+    await expect(page.getByTestId("sidebar-coinJoin-experimental")).toHaveCount(0);
+    await shot(page, "light-sidebar-coinjoin");
+    await expect(page.getByTestId("coinjoin-card-experimental")).toHaveCount(0);
     await page.getByTestId("sidebar-coinJoin").click();
-    await expect(page.getByTestId("coinjoin-experimental")).toBeVisible();
-    await shot(page, "light-coinjoin-experimental");
+    await expect(page.getByTestId("page-coinJoin").locator("h1")).toHaveText("CoinJoin");
+    await expect(page.getByTestId("coinjoin-experimental")).toHaveCount(0);
+    await shot(page, "light-coinjoin-page");
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
-    await expect(page.getByTestId("settings-tabs-coinjoin")).toHaveText("CoinJoin (experimental)");
+    await expect(page.getByTestId("settings-tabs-coinjoin")).toHaveText("CoinJoin");
   });
 
   for (const theme of THEMES) {
-    test(`the sidebar label stays readable on the selected CoinJoin item (${theme})`, async ({ page }) => {
+    test(`the CoinJoin item is as tall as the other sidebar items (${theme})`, async ({ page }) => {
       await open(page, "funded", theme);
       await page.getByTestId("sidebar-coinJoin").click();
       await expect(page.getByTestId("sidebar-coinJoin")).toHaveAttribute("aria-current", "page");
-      const badge = page.getByTestId("sidebar-coinJoin-experimental");
-      await expect(badge).toBeVisible();
-      expect(await contrast(badge)).toBeGreaterThanOrEqual(4.5);
+      const height = async (id: string) => (await page.getByTestId(id).boundingBox())!.height;
+      expect(await height("sidebar-coinJoin")).toBe(await height("sidebar-home"));
+      expect(await height("sidebar-coinJoin")).toBe(await height("sidebar-activity"));
     });
   }
 });
@@ -903,13 +923,13 @@ test.describe("Move to Dash wallet", () => {
     await moveFromPlatform(page);
     await expect(page.getByTestId("platform-move-quote")).toBeVisible();
     await expect(page.getByTestId("platform-move-quote-duffs")).toContainText("0.39998");
-    await expect(page.getByTestId("platform-move-quote-to")).toHaveText(/^y/);
+    await expect(page.getByTestId("platform-move-quote-to").locator("bdi")).toHaveAttribute("title", /^y/);
     await shot(page, "light-platform-move-quote");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("platform-move-go").click();
     await expect(page.getByTestId("grant-sheet")).toBeVisible();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("Moved");
+    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/on its way to your Dash wallet/);
     await shot(page, "light-platform-move-done");
     await page.getByTestId("platform-move-done").click();
     await expect(page.getByTestId("platform-card-amount")).toHaveCount(0);
@@ -1090,7 +1110,7 @@ test.describe("Shielded", () => {
     await shot(page, "light-shielded-add-quote");
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     // 1.25 plus the lock less the pool's fee, DASH.
     await expect.poll(() => shielded(page, `(s) => s.balance`)).toBe("125090000000");
@@ -1109,7 +1129,7 @@ test.describe("Shielded", () => {
     await expect(page.getByTestId("shielded-unfinished")).toContainText("not applied yet");
     await page.getByTestId("shielded-finish").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     await expect(page.getByTestId("shielded-unfinished")).toHaveCount(0);
   });
@@ -1124,14 +1144,15 @@ test.describe("Shielded", () => {
     await page.getByTestId("shielded-to").fill("tdash1zabcdef");
     await page.getByTestId("shielded-memo").fill("Lunch");
     await page.getByTestId("shielded-next").click();
-    await expect(page.getByTestId("shielded-quote-to")).toHaveText("tdash1zabcdef");
+    await expect(page.getByTestId("shielded-quote-to").locator("bdi")).toHaveAttribute("title", "tdash1zabcdef");
+    await page.getByTestId("shielded-quote-fees").locator("summary").click();
     await expect(page.getByTestId("shielded-quote-memo")).toHaveText("Lunch");
     await expect(page.getByTestId("shielded-slow")).toContainText("Making the private proof takes up to a minute");
     await shot(page, "light-shielded-send-quote");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/tDASH sent/);
     await page.getByTestId("shielded-done").click();
     await page.getByTestId("sidebar-home").click();
     await expect(page.getByTestId("breakdown-shielded")).toContainText("0.74");
@@ -1151,6 +1172,7 @@ test.describe("Shielded", () => {
     await page.getByTestId("transfer-continue").click();
     await expect(page.getByTestId("shielded-quote")).toBeVisible();
     // The quote's own pool fee, not a constant.
+    await page.getByTestId("shielded-quote-fees").locator("summary").click();
     await expect(page.getByTestId("shielded-quote-pool-fee")).toHaveText("0.00010000 tDASH");
     await expect(page.getByTestId("shielded-pool-fee-note")).toHaveText("The Platform pool fee is fixed at about 0.00010000 tDASH, whatever you add.");
     await expect(page.getByTestId("shielded-fee-warning")).toHaveText("Most of this goes to fees.");
