@@ -177,3 +177,300 @@ fn the_pools_refusals_keep_their_codes() {
     assert_eq!(e, CreditsError::Platform(PlatformError::Timeout));
     assert_eq!(e.platform(), Some(&PlatformError::Timeout));
 }
+
+/// The wallet's own shielded payment address, as the facade reads it.
+fn own() -> [u8; 43] {
+    use platform_wallet::wallet::shielded::OrchardKeySet;
+    let keys = OrchardKeySet::from_seed(&[9; 64], Network::Regtest, 0).unwrap();
+    keys.viewing_keys().default_address.to_raw_address_bytes()
+}
+
+/// A world whose fake meters a shield's fee: half the flat fee.
+fn world(w: World) -> World {
+    w.net.fee.store(pool_fee() / 2, Ordering::SeqCst);
+    w
+}
+
+fn credits(credits: u64) -> WithdrawAmount {
+    WithdrawAmount::Credits { credits }
+}
+
+impl World {
+    fn shield_as(
+        &self,
+        amount: WithdrawAmount,
+        grant: &str,
+    ) -> Result<PlatformShieldOutcome, CreditsError> {
+        let grant = grant.to_owned();
+        self.call(move |net, s, w, id| async move {
+            shield(&*net, &s, &w, id, (amount, own()), &grant).await
+        })
+    }
+
+    fn shield_now(&self, amount: WithdrawAmount) -> Result<PlatformShieldOutcome, CreditsError> {
+        self.shield_as(amount, &self.f.grant(100 * DASH))
+    }
+
+    fn shielded_in(&self) -> u64 {
+        self.net.shielded_in.load(Ordering::SeqCst)
+    }
+
+    fn proved(&self) -> Vec<(u64, Claims)> {
+        self.net.proved.lock().unwrap().clone()
+    }
+}
+
+/// #1882: one direct Shield from the Platform addresses, no Core hop and no
+/// asset lock. It proves and signs the quote's plan: the note's value, the
+/// pool fee claimed on input 0 besides, the fee from input 0 at the nonces
+/// recorded before signing. The pool gains the amount; the address loses
+/// the amount and the fee Platform metered, and the review's figures
+/// reconcile exactly: taken = received + fee.
+#[test]
+fn a_platform_shield_moves_its_amount_in_one_step() {
+    let w = world(World::new());
+    let a = w.address(0);
+    w.net.fund(a, 5 * DASH);
+    let (fee, reserve) = (pool_fee(), reserve());
+
+    let q = w.shield_quote(credits(DASH)).unwrap();
+    assert_eq!((q.credits, q.pool_fee_credits), (DASH, fee));
+    let out = w
+        .shield_as(credits(DASH), &w.f.grant(q.debit_credits))
+        .unwrap();
+    assert_eq!(out.state, PlatformActivityState::Done);
+    assert_eq!(out.credits, q.credits, "the quoted amount is the note");
+
+    let proved = w.proved();
+    assert_eq!(proved.len(), 1);
+    let (value, claims) = &proved[0];
+    assert_eq!(*value, DASH);
+    assert_eq!(claims.len(), 1);
+    assert_eq!(
+        claims[&a],
+        (1, DASH + fee),
+        "input 0 claims the pool fee too"
+    );
+    assert_eq!(
+        w.net.sent(),
+        vec![claims.clone()],
+        "one transition, signed once"
+    );
+    assert_eq!(*w.net.recorded_before_signing.lock().unwrap(), vec![true]);
+    assert!(
+        (w.net.effects.lock().unwrap().iter()).all(|e| *e == Effect::Shield(DASH)),
+        "no withdrawal to the Dash wallet"
+    );
+
+    assert_eq!(w.shielded_in(), DASH, "the pool gained the amount");
+    let metered = w.net.fee();
+    assert_eq!(w.net.credits(a), 5 * DASH - DASH - metered);
+    let record = &w.moves()[0];
+    assert_eq!(record.kind, MoveKind::ToShielded);
+    assert_eq!(record.fee_credits, fee);
+    let row = find(&w.activity(), PlatformActivityKind::ToShielded).clone();
+    assert_eq!(row.state, PlatformActivityState::Done);
+    assert_eq!(row.credits, DASH + metered, "taken: the amount and the fee");
+    assert_eq!(row.fee_credits, Some(metered));
+    assert_eq!(row.credits - row.fee_credits.unwrap(), out.credits);
+    assert!(
+        !(w.activity().iter()).any(|r| r.kind == PlatformActivityKind::Outgoing),
+        "its own debit is no outgoing row"
+    );
+    assert!(q.debit_credits >= q.credits + q.pool_fee_credits + reserve);
+}
+
+/// Max is the movable balance less the fee reserve input 0 keeps: the note
+/// takes it all, and only what the metered fee left of the reserve stays.
+#[test]
+fn platform_shield_max_moves_the_balance_less_the_fee() {
+    let w = world(World::new());
+    let a = w.address(0);
+    w.net.fund(a, 3 * DASH);
+    let max = w.shield_quote(WithdrawAmount::All).unwrap();
+    assert_eq!(max.credits, 3 * DASH - reserve());
+    let out = w.shield_now(WithdrawAmount::All).unwrap();
+    assert_eq!(out.state, PlatformActivityState::Done);
+    assert_eq!(out.credits, max.credits);
+    assert_eq!(w.shielded_in(), max.credits);
+    assert_eq!(w.net.credits(a), reserve() - w.net.fee());
+}
+
+/// The least a shield moves is one credit; nothing above the fee reserve,
+/// or more than the movable balance, is refused before anything is proved,
+/// recorded, redeemed or signed.
+#[test]
+fn platform_shield_minimum_is_refused_before_anything_is_signed() {
+    let w = world(World::new());
+    w.net.fund(w.address(0), 2 * DASH);
+    let grant = w.f.grant(10 * DASH);
+    match w.shield_as(credits(0), &grant) {
+        Err(CreditsError::SendOutOfRange { min }) => assert_eq!(min, 1),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        w.shield_as(credits(2 * DASH), &grant).unwrap_err().code(),
+        "platform.insufficient_credits"
+    );
+    assert!(w.f.unused(&grant));
+    assert!(w.proved().is_empty() && w.net.sent().is_empty() && w.moves().is_empty());
+
+    let one = w.shield_as(credits(1), &grant).unwrap();
+    assert_eq!((one.state, one.credits), (PlatformActivityState::Done, 1));
+
+    let poor = world(World::new());
+    poor.net.fund(poor.address(0), reserve());
+    assert_eq!(
+        poor.shield_now(credits(1)).unwrap_err().code(),
+        "platform.insufficient_credits"
+    );
+}
+
+/// Platform's structure check refuses the proved bundle: nothing is
+/// recorded, signed or sent, and the grant is kept.
+#[test]
+fn a_refused_shield_bundle_keeps_the_grant() {
+    let w = world(World::new());
+    w.net.fund(w.address(0), 3 * DASH);
+    let grant = w.f.grant(3 * DASH);
+    w.net.shield_refused.store(true, Ordering::SeqCst);
+    assert_eq!(
+        w.shield_as(credits(DASH), &grant).unwrap_err().code(),
+        "credits.preflight_refused"
+    );
+    assert!(w.f.unused(&grant));
+    assert!(w.net.sent().is_empty() && w.moves().is_empty());
+    let small = w.f.grant(DASH);
+    assert_eq!(
+        w.shield_as(credits(DASH), &small).unwrap_err().code(),
+        "platform.grant_exceeded"
+    );
+    assert!(w.f.unused(&small));
+    let other = w.f.flow(FlowKind::ProfileEdit, vec![w.f.grant(3 * DASH)]);
+    assert_eq!(
+        w.shield_as(credits(DASH), &other).unwrap_err().code(),
+        "platform.grant_invalid"
+    );
+    assert!(w.net.sent().is_empty() && w.moves().is_empty());
+    w.shield_as(credits(DASH), &grant).unwrap();
+}
+
+/// An unknown outcome holds what it may still spend: the next shield,
+/// quote, move or send is `credits.move_pending`, and nothing is retried.
+#[test]
+fn a_platform_shield_unknown_holds_the_next_move() {
+    let w = world(World::new());
+    w.net.fund(w.address(0), 5 * DASH);
+    w.net.then(Act::Lost);
+    let out = w.shield_now(credits(DASH)).unwrap();
+    assert_eq!(
+        (out.state, out.may_land),
+        (PlatformActivityState::Pending, true)
+    );
+    let held = |code: &str| assert_eq!(code, "credits.move_pending");
+    held(w.shield_now(credits(DASH)).unwrap_err().code());
+    held(w.shield_quote(WithdrawAmount::All).unwrap_err().code());
+    held(w.move_all(&w.f.grant(5 * DASH)).unwrap_err().code());
+    let (_, to) = w.theirs(9);
+    held(w.send_quote(credits(DASH), &to).unwrap_err().code());
+    assert_eq!(w.net.sent().len(), 1, "signed once");
+    let row = find(&w.activity(), PlatformActivityKind::ToShielded).clone();
+    assert_eq!(
+        (row.state, row.may_land),
+        (PlatformActivityState::Pending, true)
+    );
+}
+
+/// A crash anywhere between the record and the outcome converges after the
+/// restart's first read: executed, it is done and the pool gained the note
+/// once; not executed, it stays held until a higher proof shows its nonces
+/// unused, then only a "Move to Dash wallet" at its key exits it, and a new
+/// shield is still refused while it holds.
+#[test]
+fn a_platform_shield_stopped_anywhere_is_settled_after_a_restart() {
+    for (stop, executed) in [
+        (Act::StopsBeforeSigning, false),
+        (Act::StopsAfterSigning, false),
+        (Act::StopsAfterBroadcast, true),
+        (Act::StopsBeforeOutcome, true),
+    ] {
+        let w = world(World::new());
+        let (a, b) = (w.address(0), w.address(1));
+        w.net.fund(a, 3 * DASH);
+        w.net.then(stop);
+        assert!(w.shield_now(credits(DASH)).is_err(), "{stop:?}");
+        let state = |w: &World| w.moves()[0].state;
+        assert_eq!(state(&w), PlatformActivityState::Pending, "{stop:?}");
+        // The restart: the first read.
+        w.activity();
+        if executed {
+            assert_eq!(state(&w), PlatformActivityState::Done, "{stop:?}");
+            assert_eq!(w.shielded_in(), DASH, "{stop:?}");
+            let next = w.shield_now(credits(DASH / 10)).unwrap();
+            assert_eq!(next.state, PlatformActivityState::Done, "{stop:?}");
+            assert_eq!(w.shielded_in(), DASH + DASH / 10, "once each");
+            continue;
+        }
+        assert_eq!(state(&w), PlatformActivityState::Pending, "{stop:?}");
+        let grant = w.f.grant(10 * DASH);
+        assert_eq!(
+            w.shield_as(credits(DASH), &grant).unwrap_err().code(),
+            "credits.move_pending",
+            "{stop:?}"
+        );
+        assert!(w.f.unused(&grant));
+        w.net.fund(b, 9 * DASH);
+        w.activity();
+        assert_eq!(state(&w), PlatformActivityState::Failed, "{stop:?}");
+        assert_eq!(
+            w.shield_as(credits(DASH), &grant).unwrap_err().code(),
+            "credits.move_pending",
+            "no retry of a shield: {stop:?}"
+        );
+        let exit = w.move_all(&grant).unwrap();
+        assert_eq!(exit.state, PlatformActivityState::Done, "{stop:?}");
+        let moves = w.moves();
+        assert_eq!(
+            (moves[0].state, moves[0].can_land),
+            (PlatformActivityState::Failed, false),
+            "{stop:?}"
+        );
+        let sent = w.net.sent();
+        let last = sent.last().unwrap();
+        assert_eq!(last.keys().collect::<Vec<_>>(), vec![&a], "{stop:?}");
+        assert_eq!(last[&a].0, 1, "the nonce the stopped shield recorded");
+        assert_eq!(w.shielded_in(), 0, "{stop:?}");
+    }
+}
+
+/// #1882: gated by Platform's protocol version only, on every network
+/// mainnet included: on from the version with both address funds and the
+/// shielded pool, refused below with nothing read, redeemed or signed.
+#[test]
+fn the_platform_shield_is_gated_by_protocol_version_only() {
+    use dpp::version::feature_initial_protocol_versions::{
+        ADDRESS_FUNDS_INITIAL_PROTOCOL_VERSION as FUNDS,
+        SHIELDED_POOL_INITIAL_PROTOCOL_VERSION as POOL,
+    };
+    let at = |v: u32| shield_open(PlatformVersion::get(v).unwrap()).map_err(|e| e.code());
+    assert_eq!(at(POOL), Ok(()));
+    assert_eq!(at(PlatformVersion::latest().protocol_version), Ok(()));
+    assert_eq!(at(POOL - 1), Err("shielded.not_active"));
+    assert_eq!(at(FUNDS - 1), Err("platform.feature_off"));
+
+    for network in [crate::DashNetwork::Mainnet, crate::DashNetwork::Testnet] {
+        let w = world(World::on(network.clone()));
+        w.net.fund(w.address(0), 3 * DASH);
+        let grant = w.f.grant(3 * DASH);
+        *w.net.version.lock().unwrap() = PlatformVersion::get(POOL - 1).unwrap();
+        assert_eq!(
+            w.shield_as(credits(DASH), &grant).unwrap_err().code(),
+            "shielded.not_active",
+            "{network:?}"
+        );
+        assert!(w.f.unused(&grant) && w.moves().is_empty() && w.proved().is_empty());
+        *w.net.version.lock().unwrap() = PlatformVersion::get(POOL).unwrap();
+        let out = w.shield_as(credits(DASH), &grant).unwrap();
+        assert_eq!(out.state, PlatformActivityState::Done, "{network:?}");
+    }
+}
