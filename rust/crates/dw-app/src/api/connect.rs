@@ -480,19 +480,30 @@ fn wallet_scope(link: &crate::shell::links::ConnectLink, wallet_id: &str) -> Res
     Ok(())
 }
 
+/// Who a refusal came from: the request's approval answers it whatever its
+/// state; a read for its sheet or quote only while no approval started.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refused {
+    ByApproval,
+    ByRead,
+}
+
 /// Records the status a refusal answers the app with, then passes it on.
 fn answered<T>(
     links: &crate::shell::links::ConnectLinks,
     link_id: &str,
     link: &ConnectLink,
+    by: Refused,
     result: Result<T, engine::ConnectError>,
 ) -> Result<T, AppError> {
     let e = match result {
         Ok(v) => return Ok(v),
         Err(e) => e,
     };
-    if let Some(status) = e.status() {
-        links.answer(link_id, status);
+    match (e.status(), by) {
+        (Some(status), Refused::ByApproval) => links.answer(link_id, status),
+        (Some(status), Refused::ByRead) => links.refuse(link_id, status),
+        (None, _) => {}
     }
     let network = matches!(e, engine::ConnectError::Network);
     let mut e = AppError::from(e);
@@ -515,7 +526,13 @@ commands! {
         wallet_scope(&links.get(&link_id).ok_or_else(unknown_link)?, &wallet_id)?;
         let link = links.show(&link_id).ok_or_else(unknown_link)?;
         let dashpay = state.dashpay(&wallet_id).await?;
-        let sheet = answered(links, &link_id, &link, dashpay.app_connect_sheet(link.uri.clone()).await)?;
+        let sheet = answered(
+            links,
+            &link_id,
+            &link,
+            Refused::ByRead,
+            dashpay.app_connect_sheet(link.uri.clone()).await,
+        )?;
         Ok(sheet_of(sheet, &link))
     }
 
@@ -533,7 +550,7 @@ commands! {
         wallet_scope(&link, &wallet_id)?;
         let dashpay = state.dashpay(&wallet_id).await?;
         let q = dashpay.app_connect_quote(link.uri.clone(), choice.into()).await;
-        let q = answered(links, &link_id, &link, q)?;
+        let q = answered(links, &link_id, &link, Refused::ByRead, q)?;
         Ok(ConnectQuote {
             grant: crate::api::vault::GrantPurposeSpec::AppConnect {
                 max_credits: q.max_credits,
@@ -595,7 +612,7 @@ commands! {
                 crate::shell::links::ConnectReturnChannel::DeepLink => links.unstart(&link_id),
             }
         }
-        let done = answered(links, &link_id, &link, done)?;
+        let done = answered(links, &link_id, &link, Refused::ByApproval, done)?;
         links.complete(&link_id, done.identity.clone(), done.keys_added.clone());
         Ok(done.into())
     }
@@ -609,7 +626,7 @@ commands! {
         wallet_scope(&link, &wallet_id)?;
         let dashpay = state.dashpay(&wallet_id).await?;
         let done = dashpay.app_connect_retry_send(link.uri.clone()).await;
-        let done = answered(links, &link_id, &link, done)?;
+        let done = answered(links, &link_id, &link, Refused::ByApproval, done)?;
         links.complete(&link_id, done.identity.clone(), done.keys_added.clone());
         Ok(done.into())
     }

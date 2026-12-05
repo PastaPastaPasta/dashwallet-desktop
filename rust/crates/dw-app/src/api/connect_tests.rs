@@ -327,7 +327,7 @@ fn a_network_refusal_names_the_requested_network() {
     let id = link_id(&take(&inbox, &connect_uri(true), LinkOrigin::Os));
     let link = inbox.connect.get(&id).unwrap();
     let e =
-        super::answered::<()>(&inbox.connect, &id, &link, Err(ConnectError::Network)).unwrap_err();
+        super::answered::<()>(&inbox.connect, &id, &link, super::Refused::ByApproval, Err(ConnectError::Network)).unwrap_err();
     assert_eq!(e.code.as_str(), "connect.network");
     assert_eq!(
         e.data,
@@ -360,7 +360,7 @@ fn a_recoverable_refusal_leaves_the_request_open() {
             failure: ConnectFailure::NotConfirmed,
         },
     ] {
-        assert!(super::answered::<()>(&inbox.connect, &id, &link, Err(e)).is_err());
+        assert!(super::answered::<()>(&inbox.connect, &id, &link, super::Refused::ByApproval, Err(e)).is_err());
     }
     assert_eq!(inbox.connect.get(&id).unwrap().answer, None);
     assert!(inbox.connect.start(&id).is_some());
@@ -822,3 +822,38 @@ fn walletconnect_sign_in_is_scoped_to_the_session_wallet() {
     };
     assert!(super::wallet_scope(&deep, other).is_ok());
 }
+
+#[test]
+fn a_read_refusal_leaves_a_started_approval_to_answer_the_dapp() {
+    use crate::shell::links::ConnectOutcome;
+
+    let inbox = Inbox::default();
+    let uri = connect_uri(false);
+    let (id, mut rx) = inbox
+        .deliver_walletconnect_app_connect(&uri, "https://a.example", "A", "sess-a".into(), 1, TEST_WC_WALLET.into())
+        .unwrap();
+    let link = inbox.connect.start(&id).unwrap();
+    for e in [ConnectError::Network, ConnectError::Invalid, ConnectError::NoIdentity] {
+        assert!(super::answered::<()>(&inbox.connect, &id, &link, super::Refused::ByRead, Err(e)).is_err());
+    }
+    assert_eq!(inbox.connect.get(&id).unwrap().answer, None);
+    assert!(rx.try_recv().is_err());
+    inbox.connect.complete(&id, "identity".into(), vec![1]);
+    assert_eq!(inbox.connect.get(&id).unwrap().answer, Some(Status::Ok));
+    assert_eq!(
+        rx.try_recv().unwrap(),
+        ConnectOutcome::Approved {
+            identity: "identity".into(),
+            keys_added: vec![1],
+        }
+    );
+
+    let (id, mut rx) = inbox
+        .deliver_walletconnect_app_connect(&uri, "https://b.example", "B", "sess-b".into(), 2, TEST_WC_WALLET.into())
+        .unwrap();
+    let link = inbox.connect.get(&id).unwrap();
+    assert!(super::answered::<()>(&inbox.connect, &id, &link, super::Refused::ByRead, Err(ConnectError::Network)).is_err());
+    assert_eq!(inbox.connect.get(&id).unwrap().answer, Some(Status::Failed));
+    assert!(matches!(rx.try_recv().unwrap(), ConnectOutcome::Rejected { code: -32000, .. }));
+}
+

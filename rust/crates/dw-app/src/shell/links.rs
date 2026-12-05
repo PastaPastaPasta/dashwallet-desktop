@@ -481,10 +481,23 @@ impl ConnectLinks {
 
     /// Records the answer of `id`; a request keeps its first answer.
     pub fn answer(&self, id: &str, status: dw_uri::connect::Status) {
+        self.record(id, status, true);
+    }
+
+    /// Records a refusal of `id` that did not come from its approval, such
+    /// as a failed read for its sheet: unless an approval started, whose
+    /// own outcome then answers the request.
+    pub fn refuse(&self, id: &str, status: dw_uri::connect::Status) {
+        self.record(id, status, false);
+    }
+
+    fn record(&self, id: &str, status: dw_uri::connect::Status, started_too: bool) {
         let wc_reply = self
             .with(id, |l| {
-                let first = l.answer.is_none();
-                l.answer.get_or_insert(status);
+                let first = l.answer.is_none() && (started_too || !l.started);
+                if first {
+                    l.answer = Some(status);
+                }
                 match &l.return_channel {
                     ConnectReturnChannel::WalletConnect(reply) if first => Some(reply.clone()),
                     _ => None,
@@ -497,11 +510,15 @@ impl ConnectLinks {
     }
 
     /// Records an approved App Connect outcome and delivers it on the return
-    /// channel (if WalletConnect).
+    /// channel (if WalletConnect), unless `id` was answered already: the
+    /// app gets the outcome recorded first.
     pub fn complete(&self, id: &str, identity: String, keys_added: Vec<u32>) {
         let wc_reply = self
             .with(id, |l| {
-                l.answer.get_or_insert(dw_uri::connect::Status::Ok);
+                if l.answer.is_some() {
+                    return None;
+                }
+                l.answer = Some(dw_uri::connect::Status::Ok);
                 match &l.return_channel {
                     ConnectReturnChannel::WalletConnect(reply) => Some(reply.clone()),
                     ConnectReturnChannel::DeepLink => None,
