@@ -88,6 +88,20 @@ expect fail "rust-cache inside a local action a release workflow calls" "$act" \
   "    - uses: Swatinem/rust-cache@$sha"
 expect fail "sccache's Actions cache" "$rel" "    env:" "      SCCACHE_GHA_ENABLED: 'true'"
 expect fail "a compiler wrapper" "$rel" "    env: {RUSTC_WRAPPER: sccache}"
+expect fail "a compiler wrapper set in a run script" "$rel" "      - run: echo RUSTC_WRAPPER=sccache >> \"\$GITHUB_ENV\""
+expect fail "a caching action" "$rel" "      - uses: mozilla-actions/sccache-action@$sha"
+expect fail "a cache input on another action" "$rel" "      - uses: pnpm/action-setup@$sha" "        with: {cache: true}"
+expect fail "setup-python's cache" "$rel" "      - uses: actions/setup-python@$sha" "        with: {cache: pip}"
+expect pass "a cache input set to false" "$rel" "      - uses: pnpm/action-setup@$sha" "        with: {cache: false}"
+expect fail "a widened guard in a composite a release workflow calls" "$act" \
+  "    - if: inputs.cache == 'true' || github.ref_type == 'tag'" "      uses: actions/cache/save@$sha" \
+  "      with: {path: x, key: y}"
+expect pass "the guard and more conditions" "$act" "    - if: inputs.cache == 'true' && steps.restore.outputs.cache-hit != 'true'" \
+  "      uses: actions/cache/save@$sha" "      with: {path: x, key: y}"
+expect fail "a negated guard" "$act" "    - if: \"!(inputs.cache == 'true')\"" \
+  "      uses: actions/cache/save@$sha" "      with: {path: x, key: y}"
+expect pass "the guard in expression syntax" "$act" "    - if: \${{ inputs.cache == 'true' }}" \
+  "      uses: actions/cache/save@$sha" "      with: {path: x, key: y}"
 expect fail "a missing local workflow a release workflow calls" "$rel" "  c:" "    uses: ./.github/workflows/sub.yml"
 tree
 printf '%s\n' "  c:" "    uses: ./.github/workflows/sub.yml" >> "$work/t/$rel"

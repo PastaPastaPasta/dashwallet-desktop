@@ -199,7 +199,7 @@ The copy-paste version of everything below, with the exact commands, is
 
 ## Repository settings
 
-The release path relies on these GitHub settings. Only the owner can change them. `ci/github/settings-baseline.json`
+The release path relies on GitHub settings that only the owner can change. `ci/github/settings-baseline.json`
 records them as they are, and `.github/workflows/settings-drift.yml` compares the live settings with it every day
 (`ci/github/settings-drift.py`): a change fails the run until it is undone, or recorded with
 `python3 -I ci/github/settings-drift.py --repo PastaPastaPasta/dashwallet-desktop --write ci/github/settings-baseline.json`
@@ -209,15 +209,21 @@ read-only Administration and Webhooks) lets main's scheduled run check the rest,
 fails it. The baseline and the logs are public, so nothing about secrets, variables, collaborators' names or
 webhook URLs is recorded: the owner checks the environments' secrets by hand.
 
-| Setting | Required |
+### Deferred owner follow-ups (productionization)
+
+The owner deferred these settings to productionization (ruling of 2026-12-05). None blocks a release candidate.
+When one is applied, re-record the baseline as above.
+
+| Setting | Follow-up |
 |---|---|
-| `release` environment | `v*` tags only; no secret; the owner as required reviewer; no admin bypass |
+| `release` environment | `v*` tags only; no secret (item 6: rotate and remove the earlier updater key); the owner as required reviewer; no admin bypass |
 | `release-signing` environment | `v*` tags only; required reviewers as the owner decides ([`CI-SIGNING.md`](CI-SIGNING.md)) |
-| `release-tags` ruleset | creation, update and deletion of release tags for the owner only; every tag (`~ALL`), or release creation restricted (#1929, M1) |
+| `release-tags` ruleset | every tag (`~ALL`), or release creation restricted (#1929, M1) |
 | Immutable releases | on (#1929, M1), once the candidate feed has moved: every candidate replaces `latest.json` on the rolling `dashpay-desktop-rc-feed` prerelease (`release-publish.sh`, `gh release upload --clobber`), which an immutable release refuses |
-| `main` branch protection | the required checks; code-owner review, so `.github/CODEOWNERS` gates the workflows, `ci/`, the Tauri configs, the updater and the signing material |
+| `main` branch protection | code-owner review, so `.github/CODEOWNERS` gates the workflows, `ci/`, the Tauri configs, the updater and the signing material |
 | Actions | only the actions the workflows use; SHA pinning required (#1929, L2) |
-| Default workflow token | read; cannot approve pull requests |
+| Drift check | the optional `SETTINGS_AUDIT_TOKEN`; better as the secret of an environment only `main` can deploy to, which the drift job then names |
+| Default workflow token | stays read-only and cannot approve pull requests |
 
 ---
 

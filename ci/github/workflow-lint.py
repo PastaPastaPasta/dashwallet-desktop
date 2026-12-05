@@ -32,7 +32,8 @@ PINNED = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@\s]+)?@[0-9a-f]{40}
 DOCKER = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
 RELEASE_WORKFLOWS = ("release.yml", "release-sign.yml", "release-publish-signed.yml")
 CACHE_ACTIONS = ("actions/cache", "actions/cache/restore", "actions/cache/save")
-GUARD = re.compile(r"inputs\.cache\s*==\s*'true'")
+GUARD = re.compile(r"^inputs\.cache\s*==\s*'true'$")
+COMPILER_CACHE = re.compile(r"RUSTC_WRAPPER|SCCACHE|CARGO_BUILD_RUSTC_WRAPPER", re.I)
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 
 
@@ -86,6 +87,33 @@ def env_items(doc):
     yield from walk(doc)
 
 
+def guarded(condition: str) -> bool:
+    """`inputs.cache == 'true'` is one term of a plain conjunction: no `||`, `!` or parentheses that could
+    let the step run without it."""
+    expr = condition.strip()
+    if expr.startswith("${{") and expr.endswith("}}"):
+        expr = expr[3:-2].strip()
+    if "||" in expr or "(" in expr or ")" in expr or re.search(r"!(?!=)", expr):
+        return False
+    return any(GUARD.match(term.strip()) for term in expr.split("&&"))
+
+
+def run_scripts(doc):
+    """(where, script) for every `run:` of a workflow or composite action."""
+    if not isinstance(doc, dict):
+        return
+    for name, job in (doc.get("jobs") or {}).items():
+        if isinstance(job, dict):
+            for i, step in enumerate(job.get("steps") or []):
+                if isinstance(step, dict) and "run" in step:
+                    yield f"jobs.{name}.steps[{i}]", str(step["run"])
+    runs = doc.get("runs")
+    if isinstance(runs, dict):
+        for i, step in enumerate(runs.get("steps") or []):
+            if isinstance(step, dict) and "run" in step:
+                yield f"runs.steps[{i}]", str(step["run"])
+
+
 def local_target(root: pathlib.Path, ref: str) -> pathlib.Path | None:
     path = root / ref[2:]
     if path.suffix in (".yml", ".yaml"):
@@ -116,9 +144,14 @@ def cache_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
             errors.append(f"{rel}: {where}: restores a Rust cache ({ref})")
         elif action == "actions/setup-node" and str(with_.get("cache") or "").strip():
             errors.append(f"{rel}: {where}: restores a package-manager cache (setup-node `cache: {with_['cache']}`)")
-        elif action in CACHE_ACTIONS and not (composite and GUARD.search(str(site.get("if") or ""))):
-            errors.append(f"{rel}: {where}: an Actions cache ({ref}) in a release build"
-                          + (" not behind `if: inputs.cache == 'true'`" if composite else ""))
+        elif action in CACHE_ACTIONS:
+            if not (composite and guarded(str(site.get("if") or ""))):
+                errors.append(f"{rel}: {where}: an Actions cache ({ref}) in a release build"
+                              + (" not behind `if: inputs.cache == 'true' && …`" if composite else ""))
+        elif "cache" in action.rsplit("/", 1)[-1]:
+            errors.append(f"{rel}: {where}: a caching action ({ref}) in a release build")
+        elif not ref.startswith("./") and str(with_.get("cache", "false")).strip().lower() not in ("", "false"):
+            errors.append(f"{rel}: {where}: a cache input (`cache: {with_['cache']}`) in a release build")
     if isinstance(doc, dict):
         for name, job in (doc.get("jobs") or {}).items():
             if not isinstance(job, dict):
@@ -133,9 +166,12 @@ def cache_breaks(root: pathlib.Path, path: pathlib.Path, doc) -> list[str]:
                 if not IMAGE_DIGEST.search(str(image or "")):
                     errors.append(f"{rel}: jobs.{name}.{where}: {image}: pin the image by @sha256 digest")
     for env in env_items(doc):
-        for key, value in env.items():
-            if key == "SCCACHE_GHA_ENABLED" or (key == "RUSTC_WRAPPER" and str(value).strip()):
+        for key in env:
+            if COMPILER_CACHE.search(str(key)):
                 errors.append(f"{rel}: env {key}: a compiler cache in a release build")
+    for where, script in run_scripts(doc):
+        if COMPILER_CACHE.search(script):
+            errors.append(f"{rel}: {where}: a run script sets up a compiler cache in a release build")
     return errors
 
 
