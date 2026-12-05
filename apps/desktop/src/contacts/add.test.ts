@@ -336,6 +336,21 @@ describe("AddContactModel", () => {
     expect(model.candidate?.source).toBe("scan");
   });
 
+  it("Scan with Camera verifies the camera's codes as an image's", async () => {
+    const verify = vi.fn(async (_w: string, text: string) => {
+      if (text !== LINK) throw appError("invalid_argument");
+      return info();
+    });
+    const { api, model } = setup({ dashpayVerifyScanned: verify });
+    await model.codes(["dash:XpayRequest", LINK]);
+    expect(verify.mock.calls.map((c) => c[1])).toEqual(["dash:XpayRequest", LINK]);
+    expect(model.candidate?.source).toBe("scan");
+    expect(api.scanQrImage).not.toHaveBeenCalled();
+    await model.codes(["dash:Xpay"]);
+    expect(model.candidate).toBeNull();
+    expect(model.scan).toMatchObject({ kind: "failed", text: AddText.noCodeInImage });
+  });
+
   it("IOS-043 D8 an image with no contact code says so", async () => {
     const { model } = setup({
       scanQrFile: vi.fn(async () => ["dash:Xpay"]),

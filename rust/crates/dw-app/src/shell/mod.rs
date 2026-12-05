@@ -12,6 +12,7 @@
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod appimage;
+pub mod camera;
 pub mod files;
 pub mod links;
 pub mod menu;

@@ -170,6 +170,20 @@ describe("ConnectEntryModel", () => {
     expect(ui.get().appConnect).toEqual({ linkId: CONNECT_LINKS.ok, returnsTo: null });
   });
 
+  it("routes the camera's codes as an image's: the first connect link opens, anything else is refused", async () => {
+    const api = makeApi();
+    const opened = vi.fn();
+    const model = new ConnectEntryModel(api, "testnet", opened);
+    await model.codes(["https://example.com"]);
+    expect(opened).not.toHaveBeenCalled();
+    expect(model.problem).toContain("No app sign-in link");
+    await model.codes(["dash:yQ5k111111111111111111111111111111", FIXTURE_CONNECT_URI]);
+    expect(api.routeLink).toHaveBeenLastCalledWith("testnet", FIXTURE_CONNECT_URI);
+    expect(opened).toHaveBeenCalledOnce();
+    expect(model.problem).toBeNull();
+    expect(api.scanQrImage).not.toHaveBeenCalled();
+  });
+
   it("reports QR errors cleanly without closing the sheet", async () => {
     const opened = vi.fn();
 
@@ -276,8 +290,10 @@ describe("Connect an app entry points and sheet rendering", () => {
     expect(html).toContain('data-testid="connect-app-sheet"');
     expect(html).toContain('data-testid="connect-app-input"');
     expect(html).toMatch(/data-testid="connect-app-paste"[^>]*>Paste</);
-    expect(html).toMatch(/data-testid="connect-app-scan-image"[^>]*>Open Image…</);
-    expect(html).toMatch(/data-testid="connect-app-scan-screen"[^>]*>Scan a Screen Region</);
+    // Node's navigator has no mediaDevices: no camera button (components/qrSources.test.ts has it).
+    expect(html).not.toContain('data-testid="connect-app-scan-camera"');
+    expect(html).toMatch(/data-testid="connect-app-scan-screen"[^>]*>.*?Screen</);
+    expect(html).toMatch(/data-testid="connect-app-scan-image"[^>]*>.*?Image</);
     expect(html).toContain('data-testid="connect-app-no-return"');
     expect(html).toContain("return link is dropped on purpose");
   });

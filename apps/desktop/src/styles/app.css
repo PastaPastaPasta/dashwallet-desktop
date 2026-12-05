@@ -9008,12 +9008,6 @@ details[open]:not(.row-menu) > summary::before,
   gap: var(--dw-space-xs);
 }
 
-.connect-entry-scan-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--dw-space-s);
-}
-
 /* Username marketplace: the names fill the page as cards, names with a price first. The chosen
    name's pane sits beside the cards when both fit, and takes their place when not. */
 .marketplace-layout {
@@ -9440,4 +9434,123 @@ a[href]:hover {
 
 a[href]:hover {
   text-decoration: underline;
+}
+
+/* Scan with Camera: the preview keeps one size while the camera starts, runs or refuses, so nothing
+   below it moves. The preview is mirrored, as a camera facing the user is; frames go to the decoder
+   unmirrored. */
+.camera-scan-view {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-neutral-tint);
+}
+
+.camera-scan-view.is-live {
+  background: var(--dw-role-hero);
+}
+
+.camera-scan-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.camera-scan-finder {
+  position: absolute;
+  width: 56%;
+  aspect-ratio: 1;
+  border: 3px solid var(--dw-role-text-on-hero);
+  border-radius: var(--dw-radius-card);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.camera-scan-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  max-width: 36ch;
+  padding: var(--dw-space-l);
+  text-align: center;
+}
+
+.camera-scan-message p {
+  margin: 0;
+}
+
+.camera-scan-message-title {
+  font-size: var(--dw-type-headline-size);
+  line-height: var(--dw-type-headline-line);
+  font-weight: var(--dw-type-headline-weight);
+  color: var(--dw-role-text-primary);
+}
+
+.camera-scan-message-detail {
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+  color: var(--dw-role-text-secondary);
+}
+
+.camera-scan-glyph {
+  fill: none;
+  stroke: var(--dw-role-text-secondary);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.camera-scan-hint {
+  margin: var(--dw-space-s) 0 var(--dw-space-m);
+  text-align: center;
+}
+
+/* QrSources (components/qrSources.tsx): Camera, Screen and Image as one group of equal buttons, each
+   label on one line. A filled group takes the width in equal columns. */
+.qr-sources {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: var(--dw-space-s);
+}
+
+.qr-sources.is-fill {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  width: 100%;
+}
+
+.qr-sources .dash-button {
+  white-space: nowrap;
+}
+
+.qr-source-icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.add-contact-drop .qr-sources {
+  margin-top: var(--dw-space-s);
+}
+
+/* Pay to: the sources keep the row's own spacing, as its other buttons do. */
+.pay-recipient-actions .qr-sources {
+  gap: var(--dw-space-xs);
+}
+
+/* Join's invitation scan: Back is the sheet's footer, apart from the scan sources. */
+.claim-qr-footer {
+  margin-top: var(--dw-space-m);
 }

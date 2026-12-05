@@ -14,6 +14,38 @@ export const components = {
   toast: {
     dismiss: "Dismiss",
   },
+  /** The ways to read a QR code, one group of equal buttons wherever a screen takes one. */
+  qrSources: {
+    group: "Scan a QR code",
+    camera: "Camera",
+    screen: "Screen",
+    /** Ends a screen-region pick under way. */
+    cancelScreen: "Cancel",
+    image: "Image",
+  },
+  /** Scan with Camera: the live-preview sheet the Camera source opens. */
+  camera: {
+    title: "Scan with Camera",
+    preview: "Camera preview",
+    hint: "Hold the QR code in front of the camera.",
+    camera: "Camera",
+    /** A camera the system gives no name. */
+    unnamed: "Camera {n}",
+    starting: "Starting the camera…",
+    tryAgain: "Try Again",
+    denied: "DashPay Desktop is not allowed to use the camera.",
+    deniedMac: "Turn on DashPay Desktop in System Settings ▸ Privacy & Security ▸ Camera, then try again.",
+    deniedWindows: "Turn on camera access for desktop apps in Settings ▸ Privacy & security ▸ Camera, then try again.",
+    deniedLinux: "If DashPay Desktop runs in a sandbox such as Flatpak or Snap, allow it to use the camera in your system's settings, then try again.",
+    noCamera: "No camera was found.",
+    noCameraDetail: "Connect a camera and try again, or open or paste an image of the QR code instead.",
+    unavailable: "The camera could not be started.",
+    unavailableDetail: "Another app may be using it. Close that app and try again, or open or paste an image of the QR code instead.",
+    unsupported: "Camera scanning is not available on this system.",
+    unsupportedDetail: "This system's web view has no camera support. Open or paste an image of the QR code instead.",
+    paused: "The camera is off.",
+    pausedDetail: "It turned off when DashPay Desktop went into the background.",
+  },
   copy: {
     copied: "Copied",
     failed: "Could not copy",

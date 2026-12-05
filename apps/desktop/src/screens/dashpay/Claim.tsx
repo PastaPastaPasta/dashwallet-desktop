@@ -5,13 +5,15 @@
 // is dashpay/claim.ts.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { errorMessage, hasCode } from "../../api/backend";
 import type { NetworkKind } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
 import { navigate, ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
+import { cameraSupported } from "../../components/cameraScan";
+import { QrSources } from "../../components/qrSources";
 import { CopyValue } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import { CLAIM_COPY, claimErrorText, claimModel, handleOf, recipientLines, type ClaimActionKind, type ClaimEntry, type InviterCard } from "../../dashpay/claim";
@@ -291,18 +293,23 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
+type QrSource = "file" | "screen" | "camera";
+
 function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onInvitation: (linkId: string) => void }) {
   const tr = useT();
   const b = useBackend();
   const scanMode = useScreenScanMode();
-  const [busy, setBusy] = useState<"file" | "screen" | null>(null);
+  const [busy, setBusy] = useState<QrSource | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const read = async (source: "file" | "screen", get: () => Promise<string[] | null>) => {
+  // Bumped by each read and by Cancel: a read that is no longer the latest changes nothing.
+  const latest = useRef(0);
+  const read = async (source: QrSource, get: () => Promise<string[] | null>) => {
+    const mine = ++latest.current;
     setBusy(source);
     setProblem(null);
     try {
       const texts = await get();
-      if (texts === null) return;
+      if (texts === null || mine !== latest.current) return;
       for (const text of texts) {
         if (!text.trim()) continue;
         try {
@@ -315,22 +322,40 @@ function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onIn
       }
       setProblem(tr("dashpay.claim.paste.qr.invalid"));
     } catch {
-      setProblem(tr("dashpay.claim.paste.qr.unreadable"));
+      if (mine === latest.current) setProblem(tr("dashpay.claim.paste.qr.unreadable"));
     } finally {
-      setBusy(null);
+      if (mine === latest.current) setBusy(null);
     }
   };
+  const cancelScreen = () => {
+    latest.current++;
+    setBusy(null);
+    void b.cancelScreenScan().catch(() => undefined);
+  };
   useEffect(() => () => { if (busy === "screen") void b.cancelScreenScan().catch(() => undefined); }, [b, busy]);
+  const picker = scanMode.data === "picker";
+  const camera = cameraSupported();
+  const description = camera
+    ? picker ? "dashpay.claim.paste.qr.description" : "dashpay.claim.paste.qr.descriptionCameraImage"
+    : picker ? "dashpay.claim.paste.qr.descriptionScreenImage" : "dashpay.claim.paste.qr.descriptionImage";
   return (
     <div className="registration-form" data-testid="claim-qr-scan">
-      <p className="sheet-text">{tr("dashpay.claim.paste.qr.description")}</p>
-      {problem && <p className="form-problem" role="alert" data-testid="claim-qr-error">{problem}</p>}
-      <div className="sheet-actions">
-        <DashButton variant="tintedGray" size="large" onClick={onClose}>{tr("dashpay.claim.paste.qr.back")}</DashButton>
-        <DashButton variant="tintedGray" size="large" data-testid="claim-qr-file" disabled={busy !== null} onClick={() => void read("file", () => b.scanQrFile())}>{tr("dashpay.claim.paste.qr.openImage")}</DashButton>
-        {scanMode.data === "picker" && <DashButton variant="filledBlue" size="large" data-testid="claim-qr-screen" disabled={busy !== null} onClick={() => void read("screen", () => b.scanQrScreen())}>{busy === "screen" ? tr("dashpay.claim.paste.qr.reading") : tr("dashpay.claim.paste.qr.screen")}</DashButton>}
-      </div>
+      <p className="sheet-text">{tr(description)}</p>
+      <QrSources
+        testIds={{ camera: "claim-qr-camera", screen: "claim-qr-screen", screenCancel: "claim-qr-screen-cancel", image: "claim-qr-file" }}
+        primary
+        fill
+        size="medium"
+        disabled={busy !== null}
+        onCodes={(texts) => void read("camera", () => Promise.resolve(texts))}
+        onImage={() => void read("file", () => b.scanQrFile())}
+        screen={picker ? { capturing: busy === "screen", onScan: () => void read("screen", () => b.scanQrScreen()), onCancel: cancelScreen } : null}
+      />
       {scanMode.data === "copyShortcut" && <p className="placeholder-note" data-testid="claim-qr-screen-shortcut">{tr("dashpay.claim.paste.qr.screenShortcut")}</p>}
+      {problem && <p className="form-problem" role="alert" data-testid="claim-qr-error">{problem}</p>}
+      <div className="sheet-actions claim-qr-footer">
+        <DashButton variant="tintedGray" size="large" data-testid="claim-qr-back" onClick={onClose}>{tr("dashpay.claim.paste.qr.back")}</DashButton>
+      </div>
     </div>
   );
 }
