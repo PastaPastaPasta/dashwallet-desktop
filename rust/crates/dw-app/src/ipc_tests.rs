@@ -3012,6 +3012,25 @@ fn a_first_run_choice_of_the_open_network_starts_its_sync() {
     assert_eq!(started(), [DashNetwork::Mainnet]);
 }
 
+/// #1867: a sign-in request that starts a first run waits in the queue
+/// while Welcome asks for the network (no network is open, so none takes
+/// it), and is routed once the choice opens one.
+#[test]
+fn a_first_run_link_waits_for_the_network_choice() {
+    const CONNECT: &str = "dashpay://connect?v=2&n=t&r=AgPfC_HerGbuN861rY69hsYlvTr86ch45cUruykqqMZpLZwt86HkjsCsihrV0xDcs6M1oSZT921FTWzp4TaiFUxzCkRhc2ggRm9yZ2UCMgICVl0Y8ypVxY3H5lh-cDQ8B56Dj0FohI1Ap2rUOC2C1GcAAAAF0h26AAAAAaTHOvh4AxCmmxtPZmaBRT3sNzRmelqyBggAAAGhKEJcAA&cb=https%3A%2F%2Fapp.example%2Fconnect";
+    let demo = launched_on_mainnet_with_sync(None);
+    assert!(demo.state().shell.inbox.deliver(CONNECT.into()));
+    assert_eq!(demo.ok("get_network_choice", json!({}))["firstRun"], true);
+    demo.ok("switch_network", json!({ "network": "testnet" }));
+    let routes = demo.ok("take_links", json!({ "network": "testnet" }));
+    assert_eq!(routes[0]["kind"], "appConnect", "{routes}");
+    assert_eq!(routes.as_array().map(Vec::len), Some(1), "{routes}");
+    assert_eq!(
+        demo.ok("take_links", json!({ "network": "testnet" })),
+        json!([])
+    );
+}
+
 /// Row 74 r1: `recentNotices` reads the window network's notices and
 /// those of none; a network the window left keeps its notices out.
 #[test]
@@ -3266,16 +3285,15 @@ fn platform_address_sends_are_on_on_mainnet() {
             json!({ "walletId": wallet, "of": "no-such-move" }),
         ),
     );
-    let e = demo.err(
+    // Gated by protocol version only: no mainnet flag refuses a shield from the addresses.
+    let shield = demo.call(
         "platform_shield_quote",
         json!({ "walletId": wallet, "amount": all }),
-        "platform.feature_off",
     );
-    assert_eq!(
-        e["data"],
-        json!({ "kind": "feature", "feature": "platform_shield" }),
-        "{e}"
-    );
+    if let Err(e) = &shield {
+        assert_app_error(e);
+        assert_ne!(e["code"], "platform.feature_off", "{e}");
+    }
 
     let demo = Demo::new();
     demo.open();

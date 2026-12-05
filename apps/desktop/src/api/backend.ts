@@ -38,6 +38,8 @@ import type { CsvUnitName } from "./generated/CsvUnitName";
 import type { HistoryFilterRequest } from "./generated/HistoryFilterRequest";
 import type { HistorySortName } from "./generated/HistorySortName";
 import type { MoveToCoreOutcome } from "./generated/MoveToCoreOutcome";
+import type { PlatformShieldOutcome } from "./generated/PlatformShieldOutcome";
+import type { PlatformShieldQuote } from "./generated/PlatformShieldQuote";
 import type { MoveToCoreQuote } from "./generated/MoveToCoreQuote";
 import type { PlatformReceiveAddress } from "./generated/PlatformReceiveAddress";
 import type { PendingPlatformFund } from "./generated/PendingPlatformFund";
@@ -367,6 +369,10 @@ export interface Backend {
   /** Moves the Platform addresses' credits to `to`, one of the wallet's own receive addresses (the
    * quote's), under `grant`; `exitOf` is the quote's, the held record this move is the exit of. */
   platformMoveToCore(walletId: string, amount: WithdrawAmount, to: string, exitOf: string | null, grant: string, progressId?: number): Promise<MoveToCoreOutcome>;
+  /** C-routes C1a: what moving `amount` of the Platform addresses' credits into Shielded in one step takes; `all` keeps the fee reserve on the first input. */
+  platformShieldQuote(walletId: string, amount: WithdrawAmount): Promise<PlatformShieldQuote>;
+  /** Moves `amount` of the Platform addresses' credits into the wallet's own shielded account under the quote's `platformOp` grant. */
+  platformShield(walletId: string, amount: WithdrawAmount, grant: string): Promise<PlatformShieldOutcome>;
   /** Reads the Platform addresses from the network now (`platform_addresses_sync`). */
   platformAddressesSync(walletId: string): Promise<PlatformAddressBalance>;
   /** The payment account's lowest unused Platform address (`platform_receive_address`), bech32m. */

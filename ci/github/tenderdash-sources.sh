@@ -13,16 +13,16 @@
 # whose proto/build.rs defaults TENDERDASH_COMMITISH to $version.
 set -euo pipefail
 
-rev=eebfc46cc64b27022ccbbb3924604dd87a10c340
-version=v1.8.0
-sha256=39489a7459121cff12dd4487fe0fa42b88bf607bda3a64c778bbc5a27f524c50
+rev=80b946ee9c52913608e0423e9cd885a1b76d25bf
+version=v2.0.0-dev.2
+sha256=c5e934687395386460ec681f1332fa67da2fa520b760193c109e13baccc379c2
 
 cache="${PINNED_CACHE_DIR:?set PINNED_CACHE_DIR}"
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 lock="$root/rust/Cargo.lock"
 source=$(awk '$0 == "name = \"tenderdash-proto\"" { found = 1; next } found && /^source = / { gsub(/^source = "|"$/, ""); print; found = 0 }' "$lock")
 shown=${source//$'\n'/ and }
-if [[ -z "$source" || "$source" == *$'\n'* || "$source" != *"rev=$rev#"* ]]; then
+if [[ -z "$source" || "$source" == *$'\n'* || "$source" != "git+https://github.com/dashpay/rs-tenderdash-abci?tag=$version#$rev" ]]; then
   echo "::error::tenderdash-sources: rust/Cargo.lock takes tenderdash-proto from ${shown:-nowhere}, and the pin in ci/github/tenderdash-sources.sh is for rs-tenderdash-abci $rev. Read DEFAULT_VERSION in proto/build.rs at the new rev, download https://github.com/dashpay/tenderdash/archive/<that version>.zip twice, check both give one SHA-256, and set rev, version and sha256 in ci/github/tenderdash-sources.sh." >&2
   exit 1
 fi
