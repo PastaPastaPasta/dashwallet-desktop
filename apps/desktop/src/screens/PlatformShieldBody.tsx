@@ -39,7 +39,7 @@ export function PlatformShieldBody({ flow, walletId, network }: { flow: Platform
   return (
     <div data-testid="platform-shield-body" data-step={step}>
       {step === "confirm" && (
-        <>
+        <div className="topup-outcome">
           {flow.quoteError ? (
             <p className="form-problem" role="alert" data-testid="platform-shield-quote-error">
               {platformShieldErrorText(flow.quoteError, credits, activity.data)}
@@ -74,7 +74,7 @@ export function PlatformShieldBody({ flow, walletId, network }: { flow: Platform
               {C.go}
             </DashButton>
           </div>
-        </>
+        </div>
       )}
       {step === "running" && (
         <div className="topup-running" role="status">
@@ -86,7 +86,7 @@ export function PlatformShieldBody({ flow, walletId, network }: { flow: Platform
         </div>
       )}
       {step === "done" && flow.outcome && (
-        <div>
+        <div className="topup-outcome">
           <div role="status">
             <p className="topup-title" id={`${outcomeId}-title`} data-testid="platform-shield-outcome-title">
               {pending ? C.pending.title : C.done.title}
@@ -103,7 +103,7 @@ export function PlatformShieldBody({ flow, walletId, network }: { flow: Platform
         </div>
       )}
       {step === "refused" && (
-        <>
+        <div className="topup-outcome">
           <p className="form-problem" role="alert" data-testid="platform-shield-refusal">
             {platformShieldErrorText(flow.error, credits, activity.data)} {C.refused}
           </p>
@@ -117,7 +117,7 @@ export function PlatformShieldBody({ flow, walletId, network }: { flow: Platform
               {C.close}
             </DashButton>
           </div>
-        </>
+        </div>
       )}
     </div>
   );
