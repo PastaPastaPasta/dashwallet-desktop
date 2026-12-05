@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
@@ -26,4 +28,12 @@ it("wraps a filling page's content so it takes the window's height", () => {
   expect(html).toContain('<main class="page page-contacts page-filled"');
   expect(html).toContain('<div class="page-column page-fill">');
   expect(html).toContain('<div class="page-fill-body">List</div>');
+});
+
+it("keeps a filling page's own width: the combined rules outrank the fill column's cap", () => {
+  const css = readFileSync(resolve(__dirname, "../styles/app.css"), "utf8");
+  expect(css).toMatch(/\.page-column\.page-fill\.page-width-form \{\s*max-width: calc\(var\(--dw-layout-form-max-width\) \+ 2 \* var\(--dw-layout-page-padding-h\)\);/);
+  expect(css).toMatch(/\.page-column\.page-fill\.page-width-content \{\s*max-width: calc\(var\(--dw-layout-content-max-width\) \+ 2 \* var\(--dw-layout-page-padding-h\)\);/);
+  const html = renderToStaticMarkup(createElement(Page, { route: "contacts", width: "content", fill: true }, "List"));
+  expect(html).toContain('<div class="page-column page-width-content page-fill">');
 });

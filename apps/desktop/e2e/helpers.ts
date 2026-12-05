@@ -181,3 +181,6 @@ export async function platformMoveWhy(page: Page): Promise<string | null> {
   await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
   return why;
 }
+
+/** The page shell's checks: a narrow (the smallest window), the default and a wide window. */
+export const SHELL_WIDTHS = { narrow: { width: 920, height: 600 }, default: { width: 1280, height: 820 }, wide: { width: 1920, height: 1080 } } as const;

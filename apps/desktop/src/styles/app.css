@@ -1182,6 +1182,16 @@ input[type="radio"]:disabled {
   padding-bottom: var(--dw-layout-page-padding-top);
 }
 
+/* A filling page that also names a width keeps it: the fill column is border-box, so its cap
+   counts the side padding. */
+.page-column.page-fill.page-width-form {
+  max-width: calc(var(--dw-layout-form-max-width) + 2 * var(--dw-layout-page-padding-h));
+}
+
+.page-column.page-fill.page-width-content {
+  max-width: calc(var(--dw-layout-content-max-width) + 2 * var(--dw-layout-page-padding-h));
+}
+
 .page-fill-body {
   display: flex;
   flex: 1 1 auto;
@@ -1193,11 +1203,11 @@ input[type="radio"]:disabled {
   max-width: var(--dw-layout-form-max-width);
 }
 
-/* Pages of label-and-control rows keep each control near its label: their content stops at the
-   content width, start-aligned under the header. No specificity, so a narrower cap of the
-   component's own (registration's form width) still wins. */
-:where(.page-settings, .page-coinJoin, .page-profile, .page-notifications, .page-joinDashPay)
-  :where(.page-column > :not(.top-intro)) {
+/* Pages of label-and-control rows keep each control near its label: the whole column, header
+   included, stops at the content width and centres in the content area (the window less the
+   sidebar), as every page's column does. A page that names its own `width` keeps it. */
+:is(.page-settings, .page-coinJoin, .page-profile, .page-notifications, .page-joinDashPay)
+  > .page-column:not(.page-width-form, .page-width-content, .page-fill) {
   max-width: var(--dw-layout-content-max-width);
 }
 
@@ -5708,14 +5718,43 @@ button.bell-row-open:focus-visible {
   cursor: pointer;
 }
 
-.disclosure-toggle::before {
-  display: inline-block;
-  width: 1em;
-  content: "▸";
+/* Every disclosure, a <details> summary or a disclosure button, draws the same chevron before its
+   label (the wallet menu's): to the side while closed, down while open. */
+:root {
+  --disclosure-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5l3-3' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
+details:not(.row-menu) > summary {
+  list-style: none;
+}
+
+details:not(.row-menu) > summary::-webkit-details-marker {
+  display: none;
+}
+
+details:not(.row-menu) > summary::before,
+.disclosure-toggle::before {
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  margin-inline-end: var(--dw-space-xs);
+  background-color: currentColor;
+  content: "";
+  vertical-align: -0.05em;
+  -webkit-mask: var(--disclosure-chevron) center / contain no-repeat;
+  mask: var(--disclosure-chevron) center / contain no-repeat;
+  transform: rotate(-90deg);
+  transition: transform 0.12s ease;
+}
+
+[dir="rtl"] details:not(.row-menu) > summary::before,
+[dir="rtl"] .disclosure-toggle::before {
+  transform: rotate(90deg);
+}
+
+details[open]:not(.row-menu) > summary::before,
 .disclosure-toggle[aria-expanded="true"]::before {
-  content: "▾";
+  transform: none;
 }
 
 .disclosure-toggle:disabled {
