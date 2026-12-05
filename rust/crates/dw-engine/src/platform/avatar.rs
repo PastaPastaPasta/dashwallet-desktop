@@ -638,6 +638,14 @@ impl Pipeline {
         if !ticket.finish() && whose == Whose::Other {
             return Ok(None);
         }
+        if let Err(ref e) = read {
+            let host = host_of(profile.avatar_url.as_deref());
+            tracing::warn!(
+                code = e.code(),
+                host = host.as_deref().unwrap_or(""),
+                "avatar read failed"
+            );
+        }
         read
     }
 
@@ -727,6 +735,12 @@ impl Pipeline {
         let fetched = self.fetch(&target, Admission::any(), None).await?;
         Ok((published, fetched))
     }
+}
+
+fn host_of(url: Option<&str>) -> Option<String> {
+    Url::parse(url?)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
 }
 
 fn invalid(e: impl std::fmt::Display) -> AvatarError {
@@ -1144,17 +1158,27 @@ impl NetworkSession {
                 // A held user without a profile is read too (D43).
                 match known.flatten() {
                     Some(profile) => Some(profile),
-                    None => avatars.remote_profile(net, user, &ticket).await?,
+                    None => avatars
+                        .remote_profile(net, user, &ticket)
+                        .await
+                        .inspect_err(|e| {
+                            tracing::warn!(code = e.code(), host = "", "avatar read failed");
+                        })?,
                 }
             }
         };
         let Some(profile) = profile else {
             return Ok(None);
         };
-        let png = avatars
-            .pipeline()?
-            .for_profile(&profile, size, whose, ticket)
-            .await?;
+        let pipeline = avatars.pipeline().inspect_err(|e| {
+            let host = host_of(profile.avatar_url.as_deref());
+            tracing::warn!(
+                code = e.code(),
+                host = host.as_deref().unwrap_or(""),
+                "avatar read failed"
+            );
+        })?;
+        let png = pipeline.for_profile(&profile, size, whose, ticket).await?;
         Ok(png.map(|png| AvatarImage { png, size }))
     }
 }
