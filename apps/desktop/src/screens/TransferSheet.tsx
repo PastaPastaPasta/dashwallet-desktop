@@ -146,7 +146,7 @@ function RunningLines({ t, here }: { t: TransferModel; here: RouteId | null }) {
   return lines.map((l) => (
     <p key={l.key} className="field-hint transfer-running" data-testid="transfer-running" data-route={l.key}>
       {l.text}{" "}
-      <DashButton variant="plainBlue" size="small" data-testid="transfer-running-show" onClick={l.show}>
+      <DashButton variant="tintedBlue" size="small" data-testid="transfer-running-show" onClick={l.show}>
         {T.show}
       </DashButton>
     </p>
@@ -406,7 +406,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
         {problem ?? unavailable ?? fee ?? ""}
       </p>
       {pools.rescanHold && isCoreRoute(route) && <RescanHoldAction before={() => t.close()} />}
-      {route === "coreToPlatform" && mixing && mixing.state !== "idle" && <div className="card-actions"><DashButton variant="plainBlue" data-testid="transfer-pause-mixing" disabled={pause.busy} onClick={() => void pause.run("stop")}>{tr("transfer.pauseMixing")}</DashButton></div>}
+      {route === "coreToPlatform" && mixing && mixing.state !== "idle" && <div className="card-actions"><DashButton variant="tintedBlue" size="small" data-testid="transfer-pause-mixing" disabled={pause.busy} onClick={() => void pause.run("stop")}>{tr("transfer.pauseMixing")}</DashButton></div>}
       {pause.problem && <p className="form-problem" role="alert">{pause.problem}</p>}
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" type="button" data-testid="transfer-cancel" onClick={() => t.close()}>
@@ -470,7 +470,8 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
       {waiting && (
         <div className="card-actions">
           <DashButton
-            variant="plainBlue"
+            variant="tintedBlue"
+            size="small"
             data-testid="platform-move-view"
             onClick={() => {
               t.close();
@@ -716,7 +717,7 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
             <>
               <RouteHeader route={steps} />
               <Steps t={t} route={steps} walletId={walletId} network={network} status={status} block={block} />
-              {((t.flowOf(steps).running && stepName !== "confirmedRefreshing") || t.flowOf(steps).unseen) && <DashButton variant="plainBlue" data-testid="transfer-choose-route" onClick={() => t.chooseRoute()}>{tr("transfer.another")}</DashButton>}
+              {((t.flowOf(steps).running && stepName !== "confirmedRefreshing") || t.flowOf(steps).unseen) && <DashButton variant="tintedBlue" data-testid="transfer-choose-route" onClick={() => t.chooseRoute()}>{tr("transfer.another")}</DashButton>}
             </>
           ) : (
             <TransferForm t={t} pools={pools} network={network} walletId={walletId} status={status} />
