@@ -12,7 +12,7 @@ import { useBackend } from "../../api/queries";
 import { AmountText, DashButton, Icon } from "../../components/basics";
 import { EmptyArt } from "../../components/emptyArt";
 import { CopyValue } from "../../components/detail";
-import { useRowContext } from "../../components/history";
+import { EmptyState, useRowContext } from "../../components/history";
 import { navigate, ui } from "../../app/ui";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
 import { avatarLetters, channelTitle, relationTitle, rowChips, shownName, subtitle, unverifiedWarning } from "../../contacts/model";
@@ -41,11 +41,7 @@ export function ContactPane({ adding, selected, pane }: { adding: ReactNode; sel
   if (adding) slot = adding;
   else if (selected && pane) slot = <Selected key={selected.contact} contact={selected} pane={pane} />;
   else
-    slot = (
-      <p className="placeholder card-l1" data-testid="contact-pane-empty">
-        {t("contacts.pane.empty")}
-      </p>
-    );
+    slot = <EmptyState testId="contact-pane-empty" art="contacts" title={t("contacts.pane.empty")} message={t("contacts.pane.emptyMessage")} />;
   return (
     <aside className="contacts-pane" aria-label={t("contacts.pane.label")} data-testid="contacts-pane">
       {slot}

@@ -100,7 +100,9 @@ export const contacts = {
   },
   pane: {
     label: "Contact",
-    empty: "Select a contact to see the details.",
+    empty: "Choose a contact",
+    /** Under `empty`, beside the list: what the pane offers once a contact is chosen. */
+    emptyMessage: "Pick someone on the list to pay them, see the payments between you, or edit their details.",
     identity: "Identity",
     copyIdentity: "Copy identity",
     relation: "Relation",

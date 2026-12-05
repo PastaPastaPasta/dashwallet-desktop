@@ -193,7 +193,7 @@ test("IOS-072 the setup hint: finishing while unlocked, Unlock when unlocked for
 
 test("selecting a row shows it in the detail slot; a search that filters it out keeps it there", async ({ page }) => {
   await openContacts(page);
-  await expect(page.getByTestId("contact-pane-empty")).toHaveText("Select a contact to see the details.");
+  await expect(page.getByTestId("contact-pane-empty")).toContainText("Choose a contact");
   await row(page, "Carol").click();
   await expect(row(page, "Carol")).toHaveAttribute("aria-current", "true");
   const detail = page.getByTestId("contact-detail");
