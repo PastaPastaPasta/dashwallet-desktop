@@ -18,7 +18,6 @@ const inputs = (patch: Partial<SourceInputs> = {}): SourceInputs => ({
   coreDuffs: 150_000_000,
   platform: addresses("40000000000", 40_000_000),
   hold: null,
-  mainnet: false,
   shieldedDuffs: 2_000_000,
   amount,
   discreet: false,
@@ -55,8 +54,7 @@ describe("Pay with (C3-8)", () => {
     expect(canPay(rows, "shielded")).toBe(true);
   });
 
-  it("Shielded is not offered on mainnet; on testnet with no balance it says so", () => {
-    expect(reasons(inputs({ mainnet: true })).shielded).toBe(SOURCE_COPY.shieldedNotOffered);
+  it("Shielded says so with no balance", () => {
     expect(reasons(inputs({ shieldedDuffs: 0 })).shielded).toBe(SOURCE_COPY.shieldedEmpty);
     expect(reasons(inputs({ shieldedDuffs: null })).shielded).toBe(SOURCE_COPY.shieldedAbsent);
     expect(reasons(inputs({ shieldedDuffs: undefined })).shielded).toBe(SOURCE_COPY.loading);
@@ -75,14 +73,12 @@ describe("Pay with (C3-8)", () => {
 
   it("Platform is disabled with its reason: no address funds here, nothing a top-up can take, or a hold", () => {
     expect(reasons(inputs({ platform: null })).platform).toBe(SOURCE_COPY.notOffered);
-    expect(reasons(inputs({ mainnet: true })).platform).toBeNull();
     expect(reasons(inputs({ platform: { ...addresses("40000000000", 40_000_000), sendsActive: false } })).platform).toBe(SOURCE_COPY.notOffered);
     expect(canPay(topUpSources(inputs({ platform: { ...addresses("40000000000", 40_000_000), sendsActive: false } })), "platform")).toBe(false);
     expect(reasons(inputs({ platform: undefined })).platform).toBe(SOURCE_COPY.loading);
     expect(reasons(inputs({ platform: addresses("0", 0) })).platform).toBe(SOURCE_COPY.nothing);
     expect(reasons(inputs({ hold: { state: "pending", topUp: true } })).platform).toBe(FROM_PLATFORM_COPY.pending.text);
     expect(reasons(inputs({ hold: { state: "held", topUp: true } })).platform).toBe(FROM_PLATFORM_COPY.held.text);
-    expect(canPay(topUpSources(inputs({ mainnet: true })), "platform")).toBe(true);
   });
 
   it("addresses or Activity that could not be read say so, not that Platform is unavailable", () => {

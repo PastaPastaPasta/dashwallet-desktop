@@ -580,12 +580,9 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
       {t.from === "mixed" ? (
         <MixedTransfer t={t} pools={pools} walletId={walletId} status={status} />
       ) : route === "unsupported" ? (
-        <>
-          <p className="field-hint" role="status" data-testid="transfer-unavailable">
-            {unsupportedText(t.from, t.to, t.mainnet, pools.shielded?.spendsOff)}
-          </p>
-          {t.from === "core" && t.to === "platform" && <StuckAdds walletId={walletId} network={network} />}
-        </>
+        <p className="field-hint" role="status" data-testid="transfer-unavailable">
+          {unsupportedText(t.from, t.to, pools.shielded?.spendsOff)}
+        </p>
       ) : off ? (
         <p className="field-hint" role="status" data-testid="transfer-mainnet-off">
           {off}
@@ -594,7 +591,7 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
         <WholeBalanceForm t={t} pools={pools} why={why} network={network} walletId={walletId} />
       ) : route === "platformToShielded" && pools.shielded?.spendsOff ? (
         <p className="field-hint" role="status" data-testid="transfer-unavailable">
-          {unsupportedText(t.from, t.to, t.mainnet, true)}
+          {unsupportedText(t.from, t.to, true)}
         </p>
       ) : route === "coreToMixing" ? (
         <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.mixCore ?? null} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={() => t.close()} onCancel={() => t.close()} />

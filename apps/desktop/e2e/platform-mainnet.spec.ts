@@ -4,10 +4,10 @@ import { authorize, fixtureUrl, fontsReady, openTransfer, trackPageErrors } from
 import { callsOf } from "./transfer";
 
 // The Platform addresses' funds paths on mainnet. This version has them on (the engine's flag
-// `platform_address_sends`): Receive ▸ Platform shows the address, Move and Pay are offered, and Dash
-// wallet → Platform runs, as does a top-up paid from Platform. A build that keeps them off
-// (`addressSendsOff=yes`) shows the plain line in place of each control, the held line while the
-// addresses hold Dash, and a held move's exit. Each state is shot in light and dark.
+// `platform_address_sends`): Receive ▸ Platform shows the address, Move and Pay are offered, Dash wallet
+// → Platform and Shielded → Platform run, and a top-up can pay from Platform or Shielded. A build that
+// keeps them off (`addressSendsOff=yes`) shows the plain line in place of each control, the held line
+// while the addresses hold Dash, and a held move's exit. Each state is shot in light and dark.
 
 const PAYEE = "dash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h";
 // A made-up mainnet-style Platform address for the fixture's receive address: no funds are tied to it.
@@ -94,7 +94,17 @@ for (const theme of ["light", "dark"] as const) {
       await done(page, errors);
     });
 
-    test("a top-up can pay from Platform", async ({ page }) => {
+    test("Shielded → Platform offers the move", async ({ page }) => {
+      const errors = await open(page, "funded", theme);
+      await openTransfer(page, "shieldedToPlatform");
+      await expect(page.getByTestId("transfer-unavailable")).toHaveCount(0);
+      await page.getByTestId("transfer-amount").fill("0.5");
+      await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+      await shot(page, `${theme}-transfer-unshield-on`);
+      await done(page, errors);
+    });
+
+    test("a top-up can pay from Platform or Shielded, and pays from Platform", async ({ page }) => {
       const errors = trackPageErrors(page);
       await page.goto(fixtureUrl("dashpay-registered", theme, "&network=mainnet"));
       await page.getByTestId("toolbar").waitFor();
@@ -102,6 +112,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.getByTestId("profile-top-up").click();
       await expect(page.getByTestId("topup-body")).toHaveAttribute("data-step", "amount");
       await expect(page.getByTestId("topup-source-platform").locator("input")).not.toBeDisabled();
+      await expect(page.getByTestId("topup-source-shielded").locator("input")).not.toBeDisabled();
       await page.getByTestId("topup-source-platform").click();
       await shot(page, `${theme}-topup-sources`);
       await page.getByTestId("topup-preset-5000000").click();

@@ -261,29 +261,18 @@ describe("routes", () => {
     expect(routeOf("core", "core")).toBeNull();
     expect(Object.keys(ROUTES).sort()).toEqual(["coreToMixing", "coreToPlatform", "coreToShielded", "platformToCore", "platformToShielded", "shieldedToCore", "shieldedToPlatform"]);
     expect(MAX_DERIVE.shieldedToPlatform).toBe(shieldedSpendMax);
-    for (const mainnet of [false, true]) {
-      expect(unsupportedText("platform", "shielded", mainnet, true)).toBe(SHIELDED_SPENDS_COPY.shieldIn);
-      expect(unsupportedText("shielded", "platform", mainnet, true)).toBe(SHIELDED_SPENDS_COPY.unavailable);
-      expect(unsupportedText("core", "platform", mainnet, true)).toBe(unsupportedText("core", "platform", mainnet));
-      expect(unsupportedText("platform", "shielded", mainnet, false)).toBe(unsupportedText("platform", "shielded", mainnet));
-    }
+    expect(unsupportedText("platform", "shielded", true)).toBe(SHIELDED_SPENDS_COPY.shieldIn);
+    expect(unsupportedText("shielded", "platform", true)).toBe(SHIELDED_SPENDS_COPY.unavailable);
+    expect(unsupportedText("core", "platform", true)).toBe(unsupportedText("core", "platform"));
+    expect(unsupportedText("platform", "shielded", false)).toBe(unsupportedText("platform", "shielded"));
     expect(canSwap("shielded", "platform")).toBe(true);
   });
 
-  it("on mainnet Shielded → Platform names no detour through the Dash wallet", () => {
-    expect(unsupportedText("shielded", "platform", true)).toBe("This version can't move from Shielded to a Platform address on this network.");
-    expect(unsupportedText("shielded", "platform", true)).not.toMatch(/Dash wallet first/);
-    expect(unsupportedText("shielded", "platform")).toBe(TRANSFER_COPY.offOnNetwork);
-    expect(unsupportedText("platform", "shielded")).toBe(TRANSFER_COPY.unsupported);
-  });
-
-  it("Shielded → Platform is off on mainnet by its flag; Dash wallet → Platform and the others run there", () => {
-    expect([...OFF_ON_MAINNET]).toEqual(["shieldedToPlatform"]);
-    expect(routeOf("shielded", "platform", true)).toBe("unsupported");
-    expect(unsupportedText("shielded", "platform")).toBe(TRANSFER_COPY.offOnNetwork);
+  it("on mainnet Dash wallet → Platform and Shielded → Platform run as on test networks: no route is off there", () => {
+    expect([...OFF_ON_MAINNET]).toEqual([]);
+    for (const [from, to] of [["core", "platform"], ["shielded", "platform"], ["platform", "shielded"], ["core", "shielded"], ["shielded", "core"], ["platform", "core"]] as const) expect(routeOf(from, to, true)).toBe(routeOf(from, to));
     expect(routeOf("core", "platform", true)).toBe("coreToPlatform");
-    expect(routeOf("platform", "shielded", true)).toBe("platformToShielded");
-    for (const [from, to] of [["core", "platform"], ["core", "shielded"], ["shielded", "core"], ["platform", "core"]] as const) expect(routeOf(from, to, true)).toBe(routeOf(from, to));
+    expect(routeOf("shielded", "platform", true)).toBe("shieldedToPlatform");
     expect(canSwap("core", "platform", true)).toBe(true);
     expect(canSwap("platform", "core", true)).toBe(true);
   });
@@ -301,8 +290,8 @@ describe("routes", () => {
     const on = (mainnet: MainnetOff | undefined): Pools => ({ ...POOLS, platform: { ...POOLS.platform!, mainnet } });
     expect(platformToCoreOff(POOLS)).toBeNull();
     expect(platformChip(POOLS, "from", "platform")).toBe(false);
-    // With the addresses' paths on, mainnet marks Platform as a destination only from Shielded, whose route into it is off there.
-    expect([platformChip(POOLS, "to", "core", true), platformChip(POOLS, "to", "shielded", true), platformChip(POOLS, "to", "shielded"), platformChip(POOLS, "from", "shielded", true)]).toEqual([false, true, false, false]);
+    // With the addresses' paths on, mainnet marks no route into Platform: each runs there.
+    for (const from of ["core", "shielded", "mixed"] as const) expect([platformChip(POOLS, "from", from, true), platformChip(POOLS, "to", from, true), platformChip(POOLS, "to", from)]).toEqual([false, false, false]);
     const empty = mainnetOff("0", 0, fmt);
     expect(platformToCoreOff(on(empty))).toBe("This version can move and send from Platform addresses on test networks only.");
     expect(platformToCoreOff(on(mainnetOff("999", 0, fmt)))).toBe(empty.text);
@@ -899,7 +888,7 @@ describe("the sheet over the routes' flows", () => {
     expect(t.shown).toBe(false);
   });
 
-  it("opens Shielded → Platform on the shared Shielded flow, and closes it when the wallet is on mainnet", () => {
+  it("opens Shielded → Platform on the shared Shielded flow, and keeps it open when the wallet is on mainnet", () => {
     const { t, shielded } = model();
     t.start("shieldedToPlatform");
     expect([t.route, shielded.open, shielded.kind, t.begunRoute, t.stepFlow()]).toEqual(["shieldedToPlatform", true, "toPlatform", "shieldedToPlatform", null]);
@@ -907,18 +896,18 @@ describe("the sheet over the routes' flows", () => {
     expect(t.stepFlow()).toBe("shieldedToPlatform");
     shielded.back();
     t.setMainnet(true);
-    expect([t.route, shielded.open, t.begunRoute]).toEqual(["unsupported", false, null]);
+    expect([t.route, shielded.open, t.begunRoute]).toEqual(["shieldedToPlatform", true, "shieldedToPlatform"]);
     t.pick("from", "core", POOLS);
     expect([t.from, t.to, t.route]).toEqual(["core", "platform", "coreToPlatform"]);
   });
 
-  it("a mainnet wallet never begins Shielded → Platform", () => {
+  it("a mainnet wallet begins Shielded → Platform", () => {
     const { t, shielded } = model();
     t.setMainnet(true);
     expect(t.shown).toBe(false);
     t.start("shieldedToCore");
     t.pick("to", "platform", POOLS);
-    expect([t.route, shielded.open, t.begunRoute]).toEqual(["unsupported", false, null]);
+    expect([t.route, shielded.open, shielded.kind, t.begunRoute]).toEqual(["shieldedToPlatform", true, "toPlatform", "shieldedToPlatform"]);
   });
 
   it("leaves the shared Shielded flow alone while another of its moves runs", () => {

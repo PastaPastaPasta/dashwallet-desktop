@@ -5451,8 +5451,8 @@ fn the_shipped_switch_is_on_for_mainnet_and_testnet() {
 /// the real library the sync read says so and a send and an unshield to Core are
 /// `platform.unavailable` before the grant is redeemed; forced on, the sync
 /// read says spends are available and the same calls get past it to later
-/// gates. On mainnet an unshield to a Platform address keeps its own
-/// refusal, before it.
+/// gates. An unshield to a Platform address is refused as an unshield to
+/// Core is, on mainnet too.
 #[test]
 fn shielded_spends_respect_the_runtime_disable_override() {
     use super::journal_tests::{ABANDON_12, Recorder, engine};
@@ -5519,11 +5519,13 @@ fn shielded_spends_respect_the_runtime_disable_override() {
             ("platform.unavailable", "platform.unavailable", true),
             "{network:?}"
         );
-        if network == DashNetwork::Mainnet {
-            let to_platform =
-                engine.block_on(dp.unshield_to_platform(CREDITS, None, "g".into(), false, None));
-            assert_eq!(to_platform.unwrap_err().code(), "platform.feature_off");
-        }
+        let to_platform =
+            engine.block_on(dp.unshield_to_platform(CREDITS, None, "g".into(), false, None));
+        assert_eq!(
+            to_platform.unwrap_err().code(),
+            "platform.unavailable",
+            "{network:?}"
+        );
         let (sent, unshielded, kept) = refusals(Some(true));
         let info = engine.block_on(dp.shielded_sync_info()).unwrap();
         assert!(info.spends_available, "{network:?} forced on");

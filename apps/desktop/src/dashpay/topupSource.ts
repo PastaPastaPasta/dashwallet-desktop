@@ -1,7 +1,7 @@
 // The top-up sheet's "Pay with" (C-routes D-C3, C3-8): Dash wallet, Platform and Shielded, each
 // with its balance and, when it cannot pay, the one reason. Dash wallet is chosen every time the
 // sheet opens and the choice is never kept. Platform tops up from the wallet's Platform addresses
-// (`credits_top_up_from_platform`); Shielded is listed and not offered yet. Plain TypeScript over
+// (`credits_top_up_from_platform`); Shielded moves to them first, then tops up. Plain TypeScript over
 // the generated types; the screen is screens/dashpay/TopUpSheet.tsx.
 
 import { isAppError } from "../api/backend";
@@ -21,10 +21,6 @@ export type { PaySource };
 export const SOURCE_COPY = withTable(messageTable("dashpay.topUp.payWith", ["title", "core", "platform", "shielded", "nothing", "max"]), {
   get notOffered() {
     return PAY_WITH_COPY.notOffered;
-  },
-  /** The Shielded row's reason on mainnet, where unshield-to-platform is off. */
-  get shieldedNotOffered() {
-    return t("dashpay.topUp.source.shieldedNotOffered");
   },
   get shieldedEmpty() {
     return t("dashpay.topUp.source.shieldedEmpty");
@@ -103,8 +99,6 @@ export interface SourceInputs {
    * offered below protocol version 11 (`sendsActive`); `"unread"` when they or Activity could not be read. */
   platform: PlatformAddressBalance | null | undefined | "unread";
   hold: PlatformHold;
-  /** Mainnet: a top-up from Shielded is off there until its funds ruling (it moves through Platform). */
-  mainnet: boolean;
   shieldedDuffs: number | null | undefined;
   amount: (duffs: number) => string;
   discreet: boolean;
@@ -123,7 +117,7 @@ export interface SourceRow {
 }
 
 /** One row per source, Dash wallet first. Platform pays when its addresses hold something a move
- * can take and nothing holds them; Shielded pays on testnet when it has a balance. */
+ * can take and nothing holds them; Shielded pays when it has a balance. */
 export function topUpSources(i: SourceInputs): SourceRow[] {
   const shown = (duffs: number | null | undefined) => (duffs === null || duffs === undefined || i.discreet ? null : i.amount(duffs));
   const p = i.platform;
@@ -144,15 +138,13 @@ export function topUpSources(i: SourceInputs): SourceRow[] {
               ? SOURCE_COPY.nothing
               : null;
   const shieldedReason =
-    i.mainnet
-      ? SOURCE_COPY.shieldedNotOffered
-      : i.shieldedDuffs === null
-        ? SOURCE_COPY.shieldedAbsent
-        : i.shieldedDuffs === undefined
-          ? SOURCE_COPY.loading
-          : i.shieldedDuffs <= 0
-            ? SOURCE_COPY.shieldedEmpty
-            : null;
+    i.shieldedDuffs === null
+      ? SOURCE_COPY.shieldedAbsent
+      : i.shieldedDuffs === undefined
+        ? SOURCE_COPY.loading
+        : i.shieldedDuffs <= 0
+          ? SOURCE_COPY.shieldedEmpty
+          : null;
   return [
     { source: "core", label: SOURCE_COPY.core, balance: shown(i.coreDuffs), duffs: i.coreDuffs ?? null, reason: i.coreHeld ? RESCAN_HOLD_TEXT.text : null },
     {
