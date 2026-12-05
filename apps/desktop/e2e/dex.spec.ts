@@ -27,12 +27,13 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("dex-sell-flow")).toBeVisible();
     const sellSearch = page.getByLabel("Search by symbol, name, or network");
     await expect(sellSearch).toBeVisible();
-    const sellSearchTopBefore = (await sellSearch.boundingBox())!.y;
+    const sellNext = page.getByTestId("dex-sell-next-dest");
+    const sellNextTopBefore = (await sellNext.boundingBox())!.y;
     await page.getByTestId("dex-sell-amount").fill(".1");
     await expect(page.getByTestId("dex-sell-amount")).toHaveAttribute("aria-invalid", "false");
     await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
-    const sellSearchTopAfter = (await sellSearch.boundingBox())!.y;
-    expect(Math.abs(sellSearchTopAfter - sellSearchTopBefore)).toBeLessThanOrEqual(2);
+    const sellNextTopAfter = (await sellNext.boundingBox())!.y;
+    expect(Math.abs(sellNextTopAfter - sellNextTopBefore)).toBeLessThanOrEqual(2);
     await page.getByTestId("dex-sell-amount").fill("1.5");
     await expect(page.getByTestId("dex-sell-dry-quote")).toBeVisible();
     await expect(page.locator('[data-asset-symbol="BTC"][data-asset-chain="BTC"]').first()).toBeVisible();
@@ -88,11 +89,12 @@ for (const theme of THEMES) {
     const buySearch = page.getByLabel("Search by symbol, name, or network");
     await buySearch.fill("btc");
     await expect(page.getByTestId("dex-asset-BTC.BTC")).toBeVisible();
-    const buySearchTopBefore = (await buySearch.boundingBox())!.y;
+    const buyNext = page.getByTestId("dex-buy-next-refund");
+    const buyNextTopBefore = (await buyNext.boundingBox())!.y;
     await page.getByTestId("dex-buy-amount").fill("0.01");
     await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
-    const buySearchTopAfter = (await buySearch.boundingBox())!.y;
-    expect(Math.abs(buySearchTopAfter - buySearchTopBefore)).toBeLessThanOrEqual(2);
+    const buyNextTopAfter = (await buyNext.boundingBox())!.y;
+    expect(Math.abs(buyNextTopAfter - buyNextTopBefore)).toBeLessThanOrEqual(2);
     await shot(page, `dex-buy-amount-${theme}`);
 
     await page.getByTestId("dex-buy-next-refund").click();
@@ -514,23 +516,23 @@ for (const theme of THEMES) {
     await page.getByTestId("sidebar-swap").click();
     await page.getByTestId("dex-start-sell").click();
     const sellAmount = page.getByTestId("dex-sell-amount");
-    const sellSearch = page.getByLabel("Search by symbol, name, or network");
-    await expect(sellSearch).toBeVisible();
-    const sellSearchTop = (await sellSearch.boundingBox())!.y;
+    const sellNext = page.getByTestId("dex-sell-next-dest");
+    await expect(sellNext).toBeAttached();
+    const sellNextTop = (await sellNext.boundingBox())!.y;
     const sellError = page.getByTestId("dex-sell-flow").locator(".field-error");
 
     await sellAmount.fill("1,5");
     await expect(sellError).toHaveText("Use a dot (.) as the decimal separator, with no commas.");
     await expect(sellAmount).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
-    expect(Math.abs((await sellSearch.boundingBox())!.y - sellSearchTop)).toBeLessThanOrEqual(2);
+    expect(Math.abs((await sellNext.boundingBox())!.y - sellNextTop)).toBeLessThanOrEqual(2);
     await shot(page, `dex-sell-amount-comma-${theme}`);
 
     await sellAmount.fill("0.000000001");
     await expect(sellError).toHaveText("DASH has at most 8 decimal places.");
     await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
     await expect(page.getByTestId("dex-sell-quote-slot")).toBeVisible();
-    expect(Math.abs((await sellSearch.boundingBox())!.y - sellSearchTop)).toBeLessThanOrEqual(2);
+    expect(Math.abs((await sellNext.boundingBox())!.y - sellNextTop)).toBeLessThanOrEqual(2);
     await shot(page, `dex-sell-amount-decimals-${theme}`);
 
     await sellAmount.fill("abc");
@@ -591,11 +593,21 @@ for (const theme of THEMES) {
     for (const id of [LAUSDC, BASE_LOOKALIKE]) await expect(page.getByTestId(id).getByTestId("dex-asset-unverified")).toHaveText("Unverified");
     await expect(page.getByTestId(GTUSDCP)).toHaveCount(0);
     await shot(page, `dex-picker-usdc-${theme}`);
-    await page.getByRole("button", { name: "Show 1 asset with no price" }).click();
+    await page.getByRole("button", { name: "Show 1 asset with a zero or missing price" }).click();
     await expect(page.getByTestId(GTUSDCP).getByTestId("dex-asset-unverified")).toBeVisible();
     await expect(rows.last()).toHaveAttribute("data-canonical", "false");
-    await page.getByRole("button", { name: "Hide assets with no price" }).click();
+    await page.getByRole("button", { name: "Hide assets with a zero or missing price" }).click();
     await expect(page.getByTestId(GTUSDCP)).toHaveCount(0);
+
+    // A lookalike stays marked where the order is placed, with its full contract.
+    await page.getByTestId(LAUSDC).click();
+    await expect(page.getByTestId("dex-selected-asset").getByTestId("dex-asset-unverified")).toBeVisible();
+    await expect(buy.getByText("You send (LAUSDC)", { exact: true })).toBeVisible();
+    await buyAmount.fill("5");
+    await page.getByTestId("dex-buy-next-refund").click();
+    await expect(page.getByTestId("dex-unverified-notice")).toContainText("0x000000000000000000000000000000000000f1c1");
+    await buy.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(buyAmount).toHaveValue("5");
 
     // A new token clears Buy's amount: the label never names the old token, and no old quote stays.
     await page.getByTestId(ARB_USDC).click();

@@ -703,14 +703,16 @@ function AssetPicker({
           })}
         </ul>
       )}
-      {(hidden > 0 || showAll) && (
-        <div className="dex-picker-more">
-          <DashButton variant="plainBlue" size="small" data-testid="dex-picker-show-all" aria-pressed={showAll} onClick={() => setShowAll((v) => !v)}>
-            {showAll ? t("dex.picker.hideUnpriced") : t("dex.picker.showUnpriced", { count: hidden })}
-          </DashButton>
+      {(hidden > 0 || showAll || buyOnly) && (
+        <div className="dex-picker-foot">
+          {(hidden > 0 || showAll) && (
+            <DashButton variant="plainBlue" size="small" data-testid="dex-picker-show-all" aria-pressed={showAll} onClick={() => setShowAll((v) => !v)}>
+              {showAll ? t("dex.picker.hideUnpriced") : t("dex.picker.showUnpriced", { count: hidden })}
+            </DashButton>
+          )}
+          {buyOnly && <p className="field-hint">{t("dex.buy.mayaExcludedNote")}</p>}
         </div>
       )}
-      {buyOnly && <p className="field-hint">{t("dex.buy.mayaExcludedNote")}</p>}
     </div>
   );
 }
@@ -721,6 +723,19 @@ function UnverifiedTag() {
     <span className="dex-route-tag is-unverified" data-testid="dex-asset-unverified" title={t("dex.picker.unverifiedHint")}>
       {t("dex.picker.unverified")}
     </span>
+  );
+}
+
+/** On the steps that commit funds: names a non-canonical token's full contract. */
+function UnverifiedNotice({ asset }: { asset: Pick<DexAsset, "id" | "chain" | "symbol"> }) {
+  const t = useT();
+  if (isCanonicalAsset(asset)) return null;
+  return (
+    <div className="dex-banner dex-banner-warn" role="note" data-testid="dex-unverified-notice">
+      <span>
+        <UnverifiedTag /> {t("dex.picker.unverifiedContract", { contract: assetContract(asset.id) ?? asset.id })}
+      </span>
+    </div>
   );
 }
 
@@ -938,7 +953,7 @@ export function SellFlow({
 
       {step === "amount" && !catalogPending && (
         <>
-          <section className="card-l1 dex-panel" data-testid="dex-sell-token-step">
+          <section className="card-l1 dex-panel" data-testid="dex-sell-step1">
             <h2>{t("dex.sell.title")}</h2>
             <AssetPicker
               label={t("dex.sell.selectAsset")}
@@ -946,10 +961,8 @@ export function SellFlow({
               selectedId={asset?.id ?? assetId}
               onSelect={selectAsset}
             />
-          </section>
 
-          <section className="card-l1 dex-panel" data-testid="dex-sell-amount-step">
-            <div className="dex-field-block">
+            <div className="dex-field-block dex-amount-part">
               <div className="dex-field-head">
                 <label className="dex-field-label" htmlFor={amountId}>
                   {asset ? t("dex.sell.youSendFor", { symbol: asset.symbol }) : t("dex.sell.youSend")}
@@ -1074,6 +1087,7 @@ export function SellFlow({
               {t("dex.sell.refreshQuote")}
             </DashButton>
           </div>
+          <UnverifiedNotice asset={asset} />
 
           {!quote && liveQuote.isFetching && <LoadingState testId="dex-sell-quoting" text={t("dex.sell.quoting")} />}
           {!quote && liveQuote.isError && (
@@ -1254,7 +1268,10 @@ export function BuyFlow({
   const amountId = useId();
   const buyAssets = useMemo(() => assets.filter((a) => a.supportsBuy), [assets]);
   const asset = useMemo(() => resolveCatalogAsset(buyAssets, assetId), [buyAssets, assetId]);
-  const debouncedAmount = useDebounced(amountText.trim(), 350);
+  // The amount waits out typing together with its token, so a new token never quotes an amount typed for the old one.
+  const assetKey = `${asset?.id ?? ""}\n`;
+  const debouncedEntry = useDebounced(assetKey + amountText.trim(), 350);
+  const debouncedAmount = debouncedEntry.startsWith(assetKey) ? debouncedEntry.slice(assetKey.length) : "";
   const normalizedDebouncedBuy = useMemo(() => normalizeDecimalInput(debouncedAmount), [debouncedAmount]);
   const normalizedBuyAmount = useMemo(() => normalizeDecimalInput(amountText), [amountText]);
   const amountProblem = asset ? amountProblemText(t, amountText, asset.symbol, asset.decimals) : null;
@@ -1277,12 +1294,16 @@ export function BuyFlow({
         address: refundError === null ? refundAddress.trim() : null,
         dry: true,
       }),
-    enabled: step === "amount" && !!asset && normalizedBuyAmount !== null && normalizedDebouncedBuy !== null && debouncedProblem === null && amountProblem === null,
+    enabled: step === "amount" && !!asset && normalizedDebouncedBuy !== null && debouncedProblem === null && amountProblem === null,
     placeholderData: (prev, prevQuery) =>
       prevQuery?.queryKey[1] === walletId && prevQuery?.queryKey[3] === asset?.id && normalizedDebouncedBuy !== null && amountProblem === null ? prev : undefined,
     retry: false,
     staleTime: 15_000,
   });
+
+  // An emptied or unreadable amount shows no estimate, not one cached for an earlier amount.
+  const buyEstimate = normalizedBuyAmount !== null ? dryQuote.data : undefined;
+  const buyEstimateError = normalizedBuyAmount !== null && dryQuote.isError;
 
   const selectAsset = (id: string) => {
     setAmountText(amountAfterAssetChange("buy", asset?.id ?? assetId, id, amountText));
@@ -1339,7 +1360,7 @@ export function BuyFlow({
 
       {step === "amount" && !catalogPending && buyAssets.length > 0 && (
         <>
-          <section className="card-l1 dex-panel" data-testid="dex-buy-token-step">
+          <section className="card-l1 dex-panel" data-testid="dex-buy-step1">
             <h2>{t("dex.buy.title")}</h2>
             <AssetPicker
               label={t("dex.buy.selectAsset")}
@@ -1348,11 +1369,9 @@ export function BuyFlow({
               onSelect={selectAsset}
               buyOnly
             />
-          </section>
 
-          <section className="card-l1 dex-panel" data-testid="dex-buy-amount-step">
             {asset && (
-              <div className="dex-field-block">
+              <div className="dex-field-block dex-amount-part">
                 <label className="dex-field-label" htmlFor={amountId}>{t("dex.buy.youPay", { symbol: asset.symbol })}</label>
                 <input
                   id={amountId}
@@ -1371,24 +1390,24 @@ export function BuyFlow({
             )}
 
             <div
-              className={`dex-quote-box${dryQuote.isFetching ? " is-loading" : ""}${!dryQuote.data && !dryQuote.isError ? " is-empty" : ""}`}
-              data-testid={dryQuote.data ? "dex-buy-dry-quote" : "dex-buy-quote-slot"}
+              className={`dex-quote-box${dryQuote.isFetching ? " is-loading" : ""}${!buyEstimate && !buyEstimateError ? " is-empty" : ""}`}
+              data-testid={buyEstimate ? "dex-buy-dry-quote" : "dex-buy-quote-slot"}
             >
               <span className="field-hint">{t("dex.buy.youReceive")}</span>
-              {dryQuote.isError ? (
+              {buyEstimateError ? (
                 <div className="dex-quote-error">
                   <p className="form-problem" role="alert">{errText(dryQuote.error, t("dex.sell.quoteError"))}</p>
                   <DashButton variant="tintedBlue" size="small" disabled={dryQuote.isFetching} onClick={() => void dryQuote.refetch()}>
                     {t("dex.portal.retry")}
                   </DashButton>
                 </div>
-              ) : dryQuote.data ? (
+              ) : buyEstimate ? (
                 <>
-                  <span className="dex-quote-big">≈ {dryQuote.data.expectedToAmount} DASH</span>
+                  <span className="dex-quote-big">≈ {buyEstimate.expectedToAmount} DASH</span>
                   <span className="field-hint">
                     {dryQuote.isFetching
                       ? t("dex.sell.quoting")
-                      : `${t("dex.route.near")} · ${fmtDuration(dryQuote.data.estimatedSeconds)}`}
+                      : `${t("dex.route.near")} · ${fmtDuration(buyEstimate.estimatedSeconds)}`}
                   </span>
                 </>
               ) : (
@@ -1419,6 +1438,7 @@ export function BuyFlow({
       {step === "refund" && asset && (
         <section className="card-l1 dex-panel">
           <h2>{t("dex.buy.stepRefund")}</h2>
+          <UnverifiedNotice asset={asset} />
           <FormField
             label={t("dex.buy.refundLabel", { chain: asset.chainName })}
             error={refundAddress.trim() ? refundError : null}
@@ -1593,6 +1613,7 @@ function BuyProgressCard({
           <span className={`dex-status-pill dex-status-${status}`}>{t(`dex.order.status.${status}`)}</span>
         </div>
       </div>
+      {isAwaiting && <UnverifiedNotice asset={asset} />}
 
       <div className="dex-progress-track" role="list" aria-label={t("dex.buy.title")} data-testid="dex-buy-progress">
         <span className={`dex-progress-node ${stage1State}`} role="listitem">

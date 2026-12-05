@@ -53,6 +53,12 @@ describe("canonical assets", () => {
     expect(isCanonicalAsset(asset("ETH.ETH", { symbol: "USDC" }))).toBe(false);
   });
 
+  it("match an EVM contract in any case and a Solana mint exactly", () => {
+    expect(isCanonicalAsset(asset("ARB.USDC-0xaf88d065e77c8cc2239327c5edb3a432268e5831"))).toBe(true);
+    expect(isCanonicalAsset(asset("SOL.USDC-EPJFWDD5AUFQSSQEM2QN1XZYBAPC8G4WEGGKZWYTDT1V"))).toBe(false);
+    expect(isCanonicalAsset(asset("SOL.USDC-epjfwdd5aufqssqem2qn1xzybapc8g4weggkzwytdt1v"))).toBe(false);
+  });
+
   it("read the contract from the id", () => {
     expect(assetContract(ETH_USDC.id)).toBe("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48");
     expect(assetContract("BTC.BTC")).toBeNull();
@@ -99,7 +105,10 @@ describe("the token picker", () => {
 
   it("starts Buy on the first priced canonical asset that can buy", () => {
     expect(defaultBuyAsset([GTUSDCP, LAUSDC, asset("BTC.BTC", { supportsBuy: false }), ARB_USDC])).toBe(ARB_USDC);
-    expect(defaultBuyAsset([GTUSDCP, LAUSDC])).toBe(LAUSDC);
+    const unpricedBtc = asset("BTC.BTC", { priceUsd: 0 });
+    expect(defaultBuyAsset([unpricedBtc, ARB_USDC])).toBe(ARB_USDC);
+    expect(defaultBuyAsset([GTUSDCP, LAUSDC, unpricedBtc])).toBe(unpricedBtc);
+    expect(defaultBuyAsset([GTUSDCP, LAUSDC])).toBeNull();
     expect(defaultBuyAsset([asset("BTC.BTC", { supportsBuy: false })])).toBeNull();
   });
 });

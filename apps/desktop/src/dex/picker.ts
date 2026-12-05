@@ -18,9 +18,16 @@ const NATIVE_SYMBOL: Readonly<Record<string, string>> = {
   GNO: "XDAI",
 };
 
+/** A catalog id as its chain compares it: an EVM hex contract in any case, any other contract (base58) exactly. */
+function idKey(id: string): string {
+  const contract = assetContract(id);
+  if (contract === null || /^0x/i.test(contract)) return id.toUpperCase();
+  return id.slice(0, id.length - contract.length).toUpperCase() + contract;
+}
+
 /** Token contracts this wallet already knows (Pay's EVM choices and Solana mints). */
 const KNOWN_TOKEN_IDS: ReadonlySet<string> = new Set(
-  [...EVM_CHOICES.map((c) => c.assetId), ...Object.values(SPL_TOKENS).map((s) => s.assetId)].map((id) => id.toUpperCase()),
+  [...EVM_CHOICES.map((c) => c.assetId), ...Object.values(SPL_TOKENS).map((s) => s.assetId)].map(idKey),
 );
 
 export function sameAssetId(a: string | null | undefined, b: string | null | undefined): boolean {
@@ -39,13 +46,13 @@ export function assetContract(id: string): string | null {
  * Canonical: a token whose contract is on the wallet's known list, or a chain's own coin (no contract, and the
  * symbol is that chain's coin). Everything else, including any token with the same symbol on another contract, is not.
  */
-export function isCanonicalAsset(asset: DexAsset): boolean {
+export function isCanonicalAsset(asset: Pick<DexAsset, "id" | "chain" | "symbol">): boolean {
   const id = asset.id.toUpperCase();
   const chain = asset.chain.toUpperCase();
   const symbol = asset.symbol.toUpperCase();
   const head = `${chain}.${symbol}`;
   if (id !== head && !id.startsWith(`${head}-`)) return false;
-  if (KNOWN_TOKEN_IDS.has(id)) return true;
+  if (KNOWN_TOKEN_IDS.has(idKey(asset.id))) return true;
   return id === head && symbol === (NATIVE_SYMBOL[chain] ?? chain);
 }
 
@@ -77,10 +84,10 @@ export function pickerRows(
   return { rows: rankAssets(rows), hidden: matches.length - rows.length };
 }
 
-/** The asset Buy starts on: the first priced canonical asset that can buy Dash. */
+/** The asset Buy starts on: the first canonical asset that can buy Dash, priced if one is. Never a lookalike. */
 export function defaultBuyAsset(assets: readonly DexAsset[]): DexAsset | null {
-  const buyable = assets.filter((a) => a.supportsBuy && !a.halted);
-  return rankAssets(buyable.filter(isPricedAsset))[0] ?? buyable[0] ?? null;
+  const canonical = assets.filter((a) => a.supportsBuy && !a.halted && isCanonicalAsset(a));
+  return canonical.find(isPricedAsset) ?? canonical[0] ?? null;
 }
 
 /**

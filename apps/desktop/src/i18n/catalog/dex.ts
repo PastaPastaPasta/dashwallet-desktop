@@ -30,8 +30,9 @@ export const dex = {
   picker: {
     unverified: "Unverified",
     unverifiedHint: "This wallet doesn't know this token's contract. It may be a lookalike: check the contract before you swap.",
-    showUnpriced: { one: "Show {count} asset with no price", other: "Show {count} assets with no price" },
-    hideUnpriced: "Hide assets with no price",
+    showUnpriced: { one: "Show {count} asset with a zero or missing price", other: "Show {count} assets with a zero or missing price" },
+    hideUnpriced: "Hide assets with a zero or missing price",
+    unverifiedContract: "This wallet doesn't know this token's contract, {contract}. Check that it is the token you mean before you continue.",
   },
   amount: {
     notNumber: "Enter a number.",

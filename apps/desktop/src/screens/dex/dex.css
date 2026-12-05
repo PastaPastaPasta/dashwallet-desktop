@@ -192,7 +192,7 @@
 
 .dex-asset-list {
   display: grid;
-  max-height: 224px; /* 4 full 56px rows so action footer fits above the fold at 1280x820 */
+  max-height: 196px; /* 3.5 rows: the half row shows the list scrolls, and the estimate stays above the fold at 1280x820 */
   overflow-y: auto;
   margin: 0;
   padding: 0;
@@ -344,9 +344,17 @@
   text-overflow: ellipsis;
 }
 
-.dex-picker-more {
+.dex-picker-foot {
   display: flex;
-  justify-content: flex-start;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-s) var(--dw-space-l);
+  flex-wrap: wrap;
+}
+
+.dex-amount-part {
+  padding-top: var(--dw-space-l);
+  border-top: 1px solid var(--dw-role-separator);
 }
 
 .dex-quote-box {

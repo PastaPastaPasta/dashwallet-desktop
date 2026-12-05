@@ -76,7 +76,7 @@ describe("Swap step 1", () => {
       }),
     );
     const [picker, search, amount, estimate, next] = positions(html, [
-      'data-testid="dex-buy-token-step"',
+      'data-testid="dex-buy-step1"',
       `placeholder="${t("dex.sell.searchAssets")}"`,
       t("dex.buy.youPay", { symbol: "USDC" }),
       'data-testid="dex-buy-quote-slot"',
@@ -114,7 +114,7 @@ describe("Swap step 1", () => {
       }),
     );
     const [picker, search, amount, max, estimate, next] = positions(html, [
-      'data-testid="dex-sell-token-step"',
+      'data-testid="dex-sell-step1"',
       `placeholder="${t("dex.sell.searchAssets")}"`,
       t("dex.sell.youSendFor", { symbol: "USDC" }),
       `>${t("pay.form.max")}<`,
