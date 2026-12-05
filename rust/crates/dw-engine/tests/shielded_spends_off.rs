@@ -1,8 +1,7 @@
 //! The shipped engine spends from Shielded on mainnet and testnet. Devnet and
 //! regtest remain disabled. This is built as the app links it, without the
-//! test-only switch override. On mainnet the separately gated routes,
-//! Shielded to a Platform address and a Shielded-funded registration, stay
-//! off.
+//! test-only switch override. Shielded to a Platform address runs on both;
+//! on mainnet a Shielded-funded registration stays off by its own flag.
 
 use std::sync::Arc;
 
@@ -102,13 +101,14 @@ fn shielded_spends_are_on_for_mainnet_and_testnet() {
         if on {
             let address = engine.block_on(dp.shielded_receive_address());
             assert!(address.is_ok(), "{network:?}: receive address");
+            // Shielded → Platform has no mainnet flag: the quote reaches the pool, unsynced here.
+            let to_platform = engine.block_on(dp.unshield_to_platform_quote(1, None));
+            assert_eq!(
+                to_platform.unwrap_err().code(),
+                "shielded.not_synced",
+                "{network:?}: Shielded to Platform reaches the pool"
+            );
             if matches!(network, DashNetwork::Mainnet) {
-                let to_platform = engine.block_on(dp.unshield_to_platform_quote(1, None));
-                assert_eq!(
-                    to_platform.unwrap_err().code(),
-                    "platform.feature_off",
-                    "mainnet: no Shielded to Platform"
-                );
                 refuses_registration("platform.feature_off");
             }
             engine.block_on(engine.close_network(network)).unwrap();
