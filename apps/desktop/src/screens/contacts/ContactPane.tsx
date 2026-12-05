@@ -302,7 +302,7 @@ function Activity({ contact, pane }: { contact: string; pane: PaneContext }) {
       {activity.isError && (
         <p className="form-problem" role="alert">
           {t("contacts.activity.failed", { error: errorMessage(activity.error) })}{" "}
-          <DashButton variant="plainBlue" size="small" onClick={() => void activity.refetch()}>
+          <DashButton variant="tintedBlue" size="small" onClick={() => void activity.refetch()}>
             {t("contacts.tryAgain")}
           </DashButton>
         </p>
@@ -337,7 +337,7 @@ function Activity({ contact, pane }: { contact: string; pane: PaneContext }) {
       )}
       {activity.hasNextPage && (
         <DashButton
-          variant="plainBlue"
+          variant="tintedBlue"
           size="small"
           data-testid="contact-activity-more"
           disabled={activity.isFetchingNextPage}

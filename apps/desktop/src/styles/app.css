@@ -4003,9 +4003,7 @@ input[type="radio"]:disabled {
 
 /* ------------------------------------------------------------------ settings (U-04) */
 
-.settings-card > .dash-button-plainBlue,
-.settings-card > .dash-button-plainRed,
-.settings-backup-failed > .dash-button-plainBlue {
+.settings-card > .dash-button-plainRed {
   padding-inline-start: 0;
   padding-inline-end: 0;
 }
@@ -4030,6 +4028,17 @@ input[type="radio"]:disabled {
 
 .settings-row-title {
   font-weight: var(--dw-type-footnote-medium-weight);
+}
+
+.settings-row-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+  text-align: end;
+}
+
+.settings-row-value .copy-value {
+  align-items: center;
 }
 
 .settings-not-yet {
@@ -4231,6 +4240,14 @@ input[type="radio"]:disabled {
   gap: var(--dw-space-xs);
   padding: var(--dw-space-m) 0;
   min-width: 0;
+}
+
+.settings-backup-list {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.settings-backup:last-child {
+  padding-bottom: 0;
 }
 
 .settings-wallet + .settings-wallet,

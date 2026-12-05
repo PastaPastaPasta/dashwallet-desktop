@@ -320,7 +320,7 @@ export function KeysYouAdded({ row }: { row: MasternodeRow }) {
         {lines.map((l) => (
           <li key={l.role} data-testid={`mn-key-added-${l.role}`}>
             <span>{l.text}</span>
-            <DashButton variant="plainBlue" size="small" data-testid={`mn-key-remove-${l.role}`} onClick={() => setRemoving(l.role)}>
+            <DashButton variant="tintedGray" size="small" data-testid={`mn-key-remove-${l.role}`} onClick={() => setRemoving(l.role)}>
               {l.remove}
             </DashButton>
           </li>

@@ -114,7 +114,7 @@ export function CoinJoinCard({ walletId, network }: { walletId: string; network:
           </DashButton>
         )}
         {view.dismissable && (
-          <DashButton variant="plainBlue" size="small" data-testid="coinjoin-card-dismiss" onClick={dismiss}>
+          <DashButton variant="tintedGray" size="small" data-testid="coinjoin-card-dismiss" onClick={dismiss}>
             {CoinJoinText.dismiss}
           </DashButton>
         )}

@@ -53,7 +53,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
   return (
     <Page route="coinJoin" badge={<ExperimentalBadge testId="coinjoin-experimental" />}>
       <p className="coinjoin-subtitle">{CoinJoinText.subtitle}</p>
-      <DashButton ref={explainerOpener} variant="plainBlue" className="coinjoin-explainer-link" data-testid="coinjoin-explainer-open" onClick={() => setExplainer("help")}>
+      <DashButton ref={explainerOpener} variant="tintedBlue" size="small" className="coinjoin-explainer-link" data-testid="coinjoin-explainer-open" onClick={() => setExplainer("help")}>
         {t("coinjoin.explainer.link")}
       </DashButton>
       {explainer && (
@@ -102,7 +102,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
       <LevelCard mixing={status?.state === "mixing"} />
       {status && <MoveMixedCard walletId={walletId} network={network} status={status} />}
       {status && <SessionDetails status={status} network={network} />}
-      <DashButton variant="plainBlue" data-testid="coinjoin-open-settings" onClick={() => navigate("settings", { settingsTab: "coinjoin" })}>
+      <DashButton variant="tintedBlue" data-testid="coinjoin-open-settings" onClick={() => navigate("settings", { settingsTab: "coinjoin" })}>
         {t("coinjoin.settingsButton")}
       </DashButton>
     </Page>

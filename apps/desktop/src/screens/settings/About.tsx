@@ -167,8 +167,8 @@ export function AboutTab() {
       <UpdatesCard />
       <SettingsCard title={t("settings.about.more")} testId="settings-about-more">
         <NotYetRow testId="settings-command-line" title={t("settings.about.commandLine")} why={t("settings.about.commandLineWhy")} />
-        <div className="settings-row">
-          <DashButton variant="plainBlue" data-testid="settings-contact-support" onClick={() => setSupport(true)}>
+        <div className="card-actions">
+          <DashButton variant="tintedBlue" data-testid="settings-contact-support" onClick={() => setSupport(true)}>
             {t("settings.about.support.open")}
           </DashButton>
         </div>

@@ -138,7 +138,7 @@ export function MasternodeKeysSheet({
                       </span>
                     </span>
                     <DashButton
-                      variant="plainBlue"
+                      variant="tintedBlue"
                       size="small"
                       aria-expanded={open === key.index}
                       data-testid={`mn-key-${key.index}-show`}
@@ -153,7 +153,7 @@ export function MasternodeKeysSheet({
             </ul>
           )}
           {keys.more && (
-            <DashButton variant="plainBlue" data-testid="mn-keys-more" disabled={keys.loading} onClick={() => setPages((n) => n + 1)}>
+            <DashButton variant="tintedBlue" data-testid="mn-keys-more" disabled={keys.loading} onClick={() => setPages((n) => n + 1)}>
               {t(`${P}.showMore`)}
             </DashButton>
           )}
@@ -314,7 +314,7 @@ function Reveal({ walletId, k }: { walletId: string; k: MasternodeKeyInfo }) {
           {t(canCopySecret(k.role) ? `${P}.copyWarning` : `${P}.noCopy`)}
         </p>
         <DashButton
-          variant="plainBlue"
+          variant="tintedGray"
           size="small"
           data-testid={`mn-key-${k.index}-hide-secret`}
           onClick={() => {

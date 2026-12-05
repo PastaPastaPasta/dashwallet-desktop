@@ -106,7 +106,7 @@ function NoContacts({ walletId, owner, retry }: { walletId: string; owner: Exclu
           testId="contacts-status-error"
           title={t("contacts.statusError")}
           action={
-            <DashButton variant="plainBlue" onClick={retry}>
+            <DashButton variant="tintedBlue" onClick={retry}>
               {t("contacts.tryAgain")}
             </DashButton>
           }
@@ -229,7 +229,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
         title={t("contacts.loadFailed")}
         message={errorMessage(list.error)}
         action={
-          <DashButton variant="plainBlue" onClick={() => void list.refetch()}>
+          <DashButton variant="tintedBlue" onClick={() => void list.refetch()}>
             {t("contacts.tryAgain")}
           </DashButton>
         }

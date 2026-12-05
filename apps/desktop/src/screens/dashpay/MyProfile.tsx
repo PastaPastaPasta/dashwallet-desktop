@@ -389,7 +389,7 @@ function RequestCard({ walletId, main, contest, inputs }: { walletId: string; ma
       {m.readFailed && (
         <p className="form-problem" role="alert" data-testid="profile-request-failed">
           {PROFILE_COPY.request.readFailed}{" "}
-          <DashButton variant="plainBlue" size="small" data-testid="profile-request-retry" onClick={() => void read.refetch()}>
+          <DashButton variant="tintedBlue" size="small" data-testid="profile-request-retry" onClick={() => void read.refetch()}>
             {PROFILE_COPY.request.retry}
           </DashButton>
         </p>
@@ -413,7 +413,7 @@ function RequestCard({ walletId, main, contest, inputs }: { walletId: string; ma
             {INSTANT_COPY.retry}
           </DashButton>
         )}
-        <DashButton variant="plainBlue" size="small" data-testid="profile-voting-info" onClick={() => setVotingInfo(true)}>
+        <DashButton variant="tintedBlue" size="small" data-testid="profile-voting-info" onClick={() => setVotingInfo(true)}>
           {PROFILE_COPY.request.votingLink}
         </DashButton>
       </div>

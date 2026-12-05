@@ -1205,7 +1205,7 @@ describe("Set up from recovery phrase (Q107 C1)", () => {
       expect(buttonKeys(html)).toEqual([RECOVER, "storeUpgrade.refused.report", "storeUpgrade.refused.quit"]);
       const recover = button(html, recoverButton);
       expect(recover?.label).toBe("Set up from recovery phrase");
-      expect(recover?.tag).toContain("dash-button-plainBlue");
+      expect(recover?.tag).toContain("dash-button-tintedBlue");
       expect(recover?.tag).not.toContain("autofocus");
       expect(html).not.toContain("autofocus");
       expect(html).toContain(`data-testid="store-refused-text">${escaped(damaged.screen.text)}</p>`);
