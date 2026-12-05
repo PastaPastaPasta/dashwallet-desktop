@@ -2324,11 +2324,14 @@ input[type="radio"]:disabled {
 
 /* ------------------------------------------------------------------ sheet (C23) and detail (§4.9) */
 
-/* The scrim covers the whole window; its sheet centres in the content pane, beside the sidebar. */
+/* The scrim covers the whole window; its sheet centres in the content pane, beside the sidebar.
+   One track the size of the pane: an auto track would grow to a sheet wider than the pane (the
+   large size at a narrow window) and start it at the pane's edge instead of centring it. */
 .sheet-scrim {
   position: fixed;
   inset: 0;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   padding: var(--dw-space-xxxl);
   padding-inline-start: calc(var(--dw-space-xxxl) + var(--shell-content-left));
@@ -3190,9 +3193,15 @@ input[type="radio"]:disabled {
   margin: 0;
 }
 
-/* "Add note" and "Advanced": folded sections of the card, a hairline above each. */
+/* "Add note" and "Advanced": folded sections of the card, a hairline above each across the card's
+   width, as the footer's is; their label and fields stay on the rows' edge. */
 .pay-disclosure {
   border-top: 1px solid var(--dw-role-separator);
+}
+
+.pay-panel > .pay-disclosure {
+  margin-inline: calc(-1 * var(--dw-space-xl));
+  padding-inline: var(--dw-space-xl);
 }
 
 .pay-disclosure > summary {
@@ -6567,14 +6576,27 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
+/* Session details: a folded section of the card, hairlines across the card's width above and below
+   it (as Pay's are), its label, rows and table on the edge of the card's other rows. */
 .coinjoin-more > .coinjoin-details {
   align-self: stretch;
-  border: 1px solid var(--dw-role-separator);
+  margin-inline: calc(-1 * var(--dw-layout-card-padding));
+  padding-inline: var(--dw-layout-card-padding);
+  border-block: 1px solid var(--dw-role-separator);
+  border-radius: 0;
+}
+
+.coinjoin-more > .coinjoin-details > summary {
+  padding-inline: 0;
+}
+
+.coinjoin-more .coinjoin-details-list {
+  padding-inline: 0;
 }
 
 /* Inside the secondary card the session table has less room: its cells wrap rather than scroll. */
 .coinjoin-more .coinjoin-sessions {
-  padding-inline: var(--dw-space-s);
+  padding-inline: 0;
 }
 
 .coinjoin-more .coinjoin-sessions :is(th, td) {

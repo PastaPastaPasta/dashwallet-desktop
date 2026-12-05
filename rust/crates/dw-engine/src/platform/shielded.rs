@@ -702,7 +702,7 @@ impl DashPay {
     /// Core → Shielded: an asset lock of `amount` from the Core balance
     /// under a `Shield` lease begun from `grant`, then Platform's
     /// ShieldFromAssetLock of it to the wallet's own shielded address.
-    /// `QuotedAll` drains the confirmed set of BIP44 account 0 coins.
+    /// `QuotedAll` locks the final coins of the funding accounts.
     pub async fn shield_from_core(
         &self,
         amount: FundAmount,

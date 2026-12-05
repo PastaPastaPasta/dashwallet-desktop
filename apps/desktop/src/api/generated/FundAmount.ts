@@ -2,7 +2,7 @@
 
 /**
  * How much of the Core balance a shield or an "Add from Dash wallet"
- * moves: `duffs`, its fee on top, or everything in the Dash wallet's
- * account 0 (Max), the fee out of it.
+ * moves: `duffs`, its fee on top, or everything the Dash wallet can fund
+ * a lock from, payments from contacts included (Max), the fee out of it.
  */
 export type FundAmount = { "kind": "duffs", duffs: number, } | { "kind": "all" } | { "kind": "quotedAll", coinSet: string, };

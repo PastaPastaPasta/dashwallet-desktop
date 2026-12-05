@@ -14,7 +14,8 @@ import { draftSpec, useEstimate, usePaySheets } from "../pay/form";
 import { confirmedOf, DEFAULT_ADVANCED, failureText } from "../pay/model";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import { useDraft } from "../pay/useDraft";
-import { paymentSent } from "./model";
+import { invoiceRecipient, paymentSent } from "./model";
+import { ProviderIdentity, useProviderName } from "./ProviderIdentity";
 
 function formatRemaining(ms: number): string {
   const secs = Math.max(0, Math.ceil(ms / 1000));
@@ -40,6 +41,7 @@ export function CtxCheckout({
 }) {
   const { order } = details;
   const t = useT();
+  const providerName = useProviderName();
   const client = useQueryClient();
   const shown = useDisplay(network);
   const locked = useLockStatus().data?.state === "locked";
@@ -83,13 +85,7 @@ export function CtxCheckout({
   const remainingMs = order.expiresAt * 1000 - now;
   const expired = remainingMs <= 0;
   const payable = order.status === "unpaid" && !expired && !pending;
-  const spec = payable ? draftSpec({
-    address: invoice.address,
-    amount: invoice.duffs,
-    subtractFeeFromAmount: false,
-    label: null,
-    message: t("giftCards.ctx.orderNote", { id: order.id }),
-  }, DEFAULT_ADVANCED) : null;
+  const spec = payable ? draftSpec(invoiceRecipient(invoice, providerName("ctx"), t("giftCards.ctx.orderNote", { id: order.id })), DEFAULT_ADVANCED) : null;
   const { estimate, general, ready } = useEstimate(walletId, draft, spec, DEFAULT_ADVANCED, locked || sheets.held, shown, order.id);
   const issue = general ?? (estimate.isError ? failureText(estimate.error, shown.chain, shown.amountUnit) : null);
   const ratesOn = useRates().data?.settings.enabled === true;
@@ -105,6 +101,7 @@ export function CtxCheckout({
       {payable && (
         <div className="gift-checkout">
           <div className="gift-quote">
+            <p className="gift-quote-provider"><ProviderIdentity provider="ctx" context="paymentGoesTo" /></p>
             <AmountText text={shown.full(invoice.duffs)} unitName={shown.name} />
             <p className="gift-quote-timer">{t("giftCards.quoteValidFor", { time: formatRemaining(remainingMs) })}</p>
             <p className="field-hint">{t("giftCards.ctx.beforeFee")}</p>

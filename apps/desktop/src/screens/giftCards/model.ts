@@ -11,6 +11,7 @@ import type { GiftBrandSummary } from "../../api/generated/GiftBrandSummary";
 import type { GiftCardProduct } from "../../api/generated/GiftCardProduct";
 import type { GiftOrder } from "../../api/generated/GiftOrder";
 import type { GiftOrderDetails } from "../../api/generated/GiftOrderDetails";
+import type { Recipient } from "../../api/generated/Recipient";
 import { formatMinor, minorUnits } from "../../format/fiat";
 import type { Outcome } from "../pay/model";
 
@@ -567,6 +568,82 @@ export function pickOffersForAmount(
   });
 
   return offers;
+}
+
+export interface ProviderCatalog {
+  provider: ProviderId;
+  /** The best discount any of its listings gives; `null` when unknown. */
+  discountBps: number | null;
+  /** Whether its listings give different discounts, so `discountBps` is only "up to". */
+  discountVaries: boolean;
+  fixedValues: number[];
+  range: { min: number; max: number } | null;
+}
+
+function catalogOf(
+  provider: ProviderId,
+  listings: readonly { discountBps: number | null; values: readonly number[]; min: number | null; max: number | null }[],
+): ProviderCatalog {
+  const known = listings.flatMap((l) => (l.discountBps === null ? [] : [l.discountBps]));
+  let range: { min: number; max: number } | null = null;
+  for (const l of listings) {
+    if (l.min !== null && l.max !== null) {
+      range = range ? { min: Math.min(range.min, l.min), max: Math.max(range.max, l.max) } : { min: l.min, max: l.max };
+    }
+  }
+  return {
+    provider,
+    discountBps: known.length > 0 ? Math.max(...known) : null,
+    discountVaries: new Set(known).size > 1,
+    fixedValues: Array.from(new Set(listings.flatMap((l) => l.values))).sort((a, b) => a - b),
+    range,
+  };
+}
+
+/** Each provider's offer for a merchant, built only from the listings already loaded: best
+ * discount first, then CTX, PiggyCards, Bitrefill. */
+export function providerCatalogs(
+  ctxOffers: CtxOffers,
+  piggyProducts: readonly GiftCardProduct[] | null,
+  bitrefill: BitrefillMerchantDetails | null,
+): ProviderCatalog[] {
+  const out: ProviderCatalog[] = [];
+  const ctx = ctxList(ctxOffers);
+  if (ctx.length > 0) out.push(catalogOf("ctx", ctx));
+  if (piggyProducts && piggyProducts.length > 0) out.push(catalogOf("piggy", piggyProducts));
+  if (bitrefill && bitrefill.inStock && bitrefill.supportsDash) {
+    const packages = bitrefill.packages.map((p) => ({
+      discountBps: p.faceMinor > 0 && p.paymentMinor !== null ? Math.round(((p.faceMinor - p.paymentMinor) / p.faceMinor) * 10_000) : null,
+      values: [p.faceMinor],
+      min: null,
+      max: null,
+    }));
+    const range = bitrefill.minMinor !== null && bitrefill.maxMinor !== null
+      ? [{ discountBps: null, values: [], min: bitrefill.minMinor, max: bitrefill.maxMinor }]
+      : [];
+    out.push(catalogOf("bitrefill", [...packages, ...range]));
+  }
+  return out.sort((a, b) => {
+    if ((a.discountBps === null) !== (b.discountBps === null)) return a.discountBps === null ? 1 : -1;
+    if (a.discountBps !== null && b.discountBps !== null && a.discountBps !== b.discountBps) return b.discountBps - a.discountBps;
+    return providerRank(a.provider) - providerRank(b.provider);
+  });
+}
+
+/** The offer the purchase uses: the user's pick when that provider sells this amount, else the
+ * best offer. `offers` comes sorted best first from `pickOffersForAmount`. */
+export function chooseOffer(offers: readonly ProviderOffer[], preferred: ProviderId | null): ProviderOffer | null {
+  return (preferred ? offers.find((o) => o.provider === preferred) : undefined) ?? offers[0] ?? null;
+}
+
+/** The payment for a provider's invoice: its address and amount exactly as quoted, labelled with
+ * the provider that receives it so the confirm step says who is paid. */
+export function invoiceRecipient(
+  invoice: { address: string; duffs: number },
+  provider: string,
+  message: string,
+): Recipient {
+  return { address: invoice.address, amount: invoice.duffs, subtractFeeFromAmount: false, label: provider, message };
 }
 
 export function formatDiscountBps(bps: number): string {
