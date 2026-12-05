@@ -6,7 +6,7 @@ import { openConnect, quoted } from "./connect";
 import { contrast } from "./contrast";
 import type { ConnectOutcome } from "../src/fixture/connect";
 import { fileDialogAnswers, WIDE_PNG } from "./editProfile";
-import { authorize, fixtureUrl, fontsReady, openTransfer, SCREENS, show, THEMES, type Theme } from "./helpers";
+import { authorize, fixtureUrl, fontsReady, openTransfer, SCREENS, SHELL_WIDTHS, show, THEMES, type Theme } from "./helpers";
 import { openIdentities } from "./identities";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { showSettingsView, type SettingsView } from "./settings";
@@ -1888,4 +1888,19 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("transfer-picker-mixed")).toBeVisible();
     await shoot(page, "transfer-mixed-sources", theme);
   });
+}
+
+// The page shell at a narrow, the default and a wide window: the column, header included, is
+// centred in the content area beside the sidebar.
+for (const theme of THEMES) {
+  for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
+    test(`visual shell ${name} ${theme}`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.goto(fixtureUrl("funded", theme));
+      await page.getByTestId("toolbar").waitFor();
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
+      await page.getByTestId("page-settings").locator("h1").waitFor();
+      await shoot(page, `shell-${name}`, theme);
+    });
+  }
 }
