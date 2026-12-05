@@ -72,12 +72,12 @@
 # then carries those two files as well (10 assets), and latest.json also becomes the asset of the rolling prerelease
 # dashpay-desktop-rc-feed, the URL the app reads once the user turns on "Get release candidates".
 #
-# Caches: the build jobs restore no Rust (Swatinem/rust-cache) or pnpm store cache and save none. Workflow
-# runs on main write those caches, and a tag's run reads main's, so a poisoned entry would be built into a
-# release that is then signed; every build here compiles from its checkout and the lockfiles instead. The
-# caches they do read hold downloads that are checked on every use, hit or miss: protoc and the Tenderdash
-# sources against pinned SHA-256s (pinned-sources), the .deb files against the Ubuntu archive keyring
-# (linux-host-deps), CycloneDX against its pinned SHA-256 (sbom). ci/github/workflow-lint.py enforces this.
+# Caches: no job here restores or saves an Actions cache. Workflow runs on main write the repository's
+# caches, a tag's run reads main's, and restoring an entry extracts a tar archive that can write any path
+# on the runner, scripts and actions included. So a poisoned entry would be built into a release that is
+# then signed. Every build compiles from its checkout and the lockfiles, and downloads protoc, the
+# Tenderdash sources, the .deb files and CycloneDX afresh, each checked against its pin
+# (pinned-sources and linux-host-deps with `cache: 'false'`). ci/github/workflow-lint.py enforces this.
 #
 # Permissions: the workflow has `contents: read`. Only the `publish` job has write permissions
 # (contents, id-token, attestations). It runs only when a read-only `decide` job says so (a push to
@@ -232,6 +232,8 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           rustc --version
       - uses: ./.github/actions/pinned-sources
+        with:
+          cache: 'false'
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           package_json_file: apps/desktop/package.json
@@ -441,6 +443,8 @@ jobs:
         working-directory: rust
         run: rustup toolchain install && rustc --version
       - uses: ./.github/actions/pinned-sources
+        with:
+          cache: 'false'
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           package_json_file: apps/desktop/package.json
@@ -518,17 +522,19 @@ jobs:
       - run: ci/github/release-version.sh
       - name: Free disk space
         run: ci/github/linux-free-disk.sh
-      # Live first: a WebKitGTK security update published since the cache entry was saved must reach
-      # the AppImage. The verified cached set installs only when the download fails.
+      # Live, never from the Actions cache: the release reaches every WebKitGTK security update, and no
+      # cache entry is extracted into a release build.
       - name: Linux packages (WebKitGTK, Xvfb, ImageMagick)
         uses: ./.github/actions/linux-host-deps
         with:
-          live-first: 'true'
+          cache: 'false'
       # Only that toolchain, as in rust-linux.
       - name: Rust toolchain (rust-toolchain.toml)
         working-directory: rust
         run: ../ci/github/rust-toolchain-only.sh
       - uses: ./.github/actions/pinned-sources
+        with:
+          cache: 'false'
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           package_json_file: apps/desktop/package.json
@@ -595,23 +601,10 @@ jobs:
       - name: Rust toolchain (rust-toolchain.toml)
         working-directory: rust
         run: rustup toolchain install && rustc --version
-      # CycloneDX's release tarball, cached and checked against its pinned SHA-256 on every use,
-      # cache hit or download (ci/github/install-cargo-cyclonedx.sh).
-      - id: cyclonedx
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/cargo-cyclonedx
-          key: cargo-cyclonedx-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/github/install-cargo-cyclonedx.sh') }}
+      # CycloneDX's release tarball, downloaded and checked against its pinned SHA-256
+      # (ci/github/install-cargo-cyclonedx.sh). No Actions cache in a release build.
       - name: cargo-cyclonedx (the release tarball, checked against its pinned SHA-256)
-        env:
-          PINNED_CACHE_DIR: ${{ runner.temp }}/cargo-cyclonedx
-          PINNED_CACHE_KEY: ${{ steps.cyclonedx.outputs.cache-primary-key }}
         run: ci/github/install-cargo-cyclonedx.sh
-      - if: steps.cyclonedx.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/cargo-cyclonedx
-          key: ${{ steps.cyclonedx.outputs.cache-primary-key }}
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           package_json_file: apps/desktop/package.json
