@@ -1,10 +1,15 @@
+> Historical record. SwiftCrossUI and the Swift apps that vendored it are retired, and every
+> source, test and script path below was removed with them: see the git history before the
+> commit that removed `Package.swift`. ADR 0003 and the G-03 spike data cite these patches.
+
 # Vendored packages and their patches
 
 ## `swift-cross-ui` (SwiftCrossUI 0.10.0)
 
 - Upstream: <https://github.com/stackotter/swift-cross-ui>, tag `0.10.0`, commit
-  `0f3ec3958b79cdc39a1a3e604516b71ab33a9043`. MIT licence, kept in `swift-cross-ui/LICENSE` (and
-  `Sources/Gtk/LICENSE.md` for the generated GTK bindings).
+  `0f3ec3958b79cdc39a1a3e604516b71ab33a9043`. MIT licence, kept with the vendored sources (the
+  package's own licence and one for the generated GTK bindings; removed with the Swift apps, see
+  git history).
 - Why vendored: the app needs accessibility patches (ADR 0002) that upstream 0.10.0 does not have.
   A local package keeps every build (macOS, the Linux Docker scripts) off a network fetch of a
   fork, and nothing has to be pushed anywhere. `Package.swift` depends on it with
@@ -265,4 +270,4 @@ Change (comments `dashwallet-desktop patch P10`):
   shrink below the minimum is re-requested (not taken for a refusal), and a request a window
   manager refuses is not repeated.
   The demo harness's "the main thread goes idle" checks run after the live onboarding and the
-  send flows (`ci/linux/crossui/atspi_demo.py`).
+  send flows (the CrossUI AT-SPI demo harness, removed with the Swift apps).
