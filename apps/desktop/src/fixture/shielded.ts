@@ -552,7 +552,7 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     refuseSpendsOff(ctx, walletId, "unshield_quote");
     return spendQuote(ctx, walletId, credits, true, "unshield_quote");
   },
-  unshield_to_core: ({ walletId, credits, grant, confirmUnrecorded }: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean }, ctx: Ctx): ShieldedSpendOutcome => {
+  unshield_to_core: ({ walletId, credits, to: payTo, grant, confirmUnrecorded }: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean }, ctx: Ctx): ShieldedSpendOutcome => {
     refuseSpendsOff(ctx, walletId, "unshield_to_core");
     gateUnrecorded(ctx, walletId, "unshield_to_core", confirmUnrecorded);
     const q = spendQuote(ctx, walletId, credits, true, "unshield_to_core");
@@ -563,7 +563,8 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
       raise(SHIELDED_CODES.poolTooSmall, "pool below the spend floor", { kind: "poolNotes", notes: 120, required: 250 });
     }
     spendGrant(ctx, walletId, grant, BigInt(q.totalCredits));
-    const to = HANDLERS.current_receive_address!({ walletId }, ctx).address;
+    // Pay's send names the Dash address; Transfer's move goes to the wallet's next receive address.
+    const to = payTo ?? HANDLERS.current_receive_address!({ walletId }, ctx).address;
     ctx.moveStage?.("shieldedProof");
     ctx.moveStage?.("platformSubmission");
     const reason: ShieldedPendingReason | null = s.poolTooSmallHeld ? { kind: "poolTooSmall", notes: 120, required: 250 } : null;

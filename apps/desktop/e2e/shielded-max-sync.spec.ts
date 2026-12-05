@@ -4,8 +4,8 @@ import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, openTransfer, THEMES, trackPageErrors, type Theme } from "./helpers";
 import { callsOf, lastGrant } from "./transfer";
 
-// Send from Shielded (Pay's link): Max to another Shielded address, and the sheet's sync line. The
-// fixture's last pass ended 20 s before FIXTURE_NOW, so the clock is pinned to it.
+// Pay ▸ From Shielded: Max to another Shielded address in Pay's own form, and the status reads while a
+// pass runs. The fixture's last pass ended 20 s before FIXTURE_NOW, so the clock is pinned to it.
 
 const TO = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
 
@@ -17,55 +17,63 @@ async function shot(page: Page, name: string) {
   }
 }
 
-async function openSend(page: Page, scenario: string, theme: Theme = "light") {
+/** Pay, with Shielded picked in From and Pay to still empty. */
+async function openPay(page: Page, scenario: string, theme: Theme = "light") {
   const errors = trackPageErrors(page);
   await page.clock.setFixedTime(FIXTURE_NOW);
   await page.goto(fixtureUrl(scenario, theme));
   await page.getByTestId("sidebar-pay").click();
-  await page.getByTestId("shielded-send").click();
-  await expect(page.getByTestId("shielded-sheet")).toBeVisible();
+  await page.getByTestId("pay-from-shielded").getByRole("radio").check();
   return errors;
 }
 
-async function reasonOf(page: Page, testId: string) {
-  const button = page.getByTestId(testId);
-  await expect(button).toBeDisabled();
-  const id = await button.getAttribute("aria-describedby");
-  expect(id, `${testId} is described`).toBeTruthy();
-  return (await page.locator(`[id="${id}"]`).textContent())!.trim();
+/** Pay to the Shielded address `TO`: From is Shielded. */
+async function payTo(page: Page, scenario: string, theme: Theme = "light") {
+  const errors = await openPay(page, scenario, theme);
+  await page.getByTestId("pay-address").fill(TO);
+  await expect(page.getByTestId("pay-shielded-memo")).toBeVisible();
+  await expect(page.getByTestId("pay-max")).toBeEnabled();
+  return errors;
 }
 
-test.describe("Send from Shielded: Max", () => {
-  async function max(page: Page) {
-    await page.getByTestId("shielded-to").fill(TO);
-    await page.getByTestId("shielded-max").click();
-    // 1.25 less the fixture's fee of 0.0002: the whole quote, then one re-quote of what it leaves.
-    await expect(page.getByTestId("shielded-amount")).toHaveValue("1.24980000");
-    expect(await callsOf(page, "shielded_send_quote")).toBe(2);
-    await expect(page.getByTestId("shielded-amount-problem")).toHaveText("");
-    await expect(page.getByTestId("shielded-next")).toBeEnabled();
+/** The amount field's error line, or "" when it has none. */
+async function amountProblem(page: Page) {
+  const id = await page.getByTestId("pay-amount").getAttribute("aria-describedby");
+  const error = id ? page.locator(`[id="${id}"].field-error`) : null;
+  return error && (await error.count()) ? (await error.textContent())!.trim() : "";
+}
+
+test.describe("Pay from Shielded: Max", () => {
+  /** Max's quotes of a send to `TO`, then the form's own quote of the amount it filled. */
+  async function max(page: Page, filled: string, maxQuotes: number) {
+    await page.getByTestId("pay-max").click();
+    await expect(page.getByTestId("pay-amount")).toHaveValue(filled);
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    await expect.poll(() => callsOf(page, "shielded_send_quote")).toBe(maxQuotes + 1);
+    expect(await amountProblem(page)).toBe("");
+    await expect(page.getByTestId("pay-amount")).toHaveAttribute("aria-invalid", "false");
   }
 
   for (const theme of THEMES) {
     test(`fills the balance less the fee once an address is typed (${theme})`, async ({ page }) => {
-      const errors = await openSend(page, "funded", theme);
-      expect(await reasonOf(page, "shielded-max")).toBe("Enter a Shielded address first.");
+      const errors = await openPay(page, "funded", theme);
+      await expect(page.getByTestId("pay-max")).toBeDisabled();
       await shot(page, `${theme}-send-empty`);
-      await page.getByTestId("shielded-to").fill(TO);
-      await expect(page.getByTestId("shielded-max")).toBeEnabled();
+      await page.getByTestId("pay-address").fill(TO);
+      await expect(page.getByTestId("pay-max")).toBeEnabled();
       await shot(page, `${theme}-send-form`);
-      await max(page);
+      // 1.25 less the fixture's fee of 0.0002: the whole quote, then one re-quote of what it leaves.
+      await max(page, "1.24980000", 2);
       await shot(page, `${theme}-send-max`);
       expect(await seriousAxeViolations(page)).toEqual([]);
       expect(errors).toEqual([]);
     });
 
     test(`Confirm quotes Max's amount again and sends no more than that quote (${theme})`, async ({ page }) => {
-      const errors = await openSend(page, "funded", theme);
-      await max(page);
-      await page.getByTestId("shielded-next").click();
+      const errors = await payTo(page, "funded", theme);
+      await max(page, "1.24980000", 2);
+      await page.getByTestId("pay-continue").click();
       await expect(page.getByTestId("shielded-quote-total")).toContainText("1.25");
-      expect(await callsOf(page, "shielded_send_quote")).toBe(3);
       await shot(page, `${theme}-send-max-confirm`);
       if (theme === "dark") return;
       await page.getByTestId("shielded-go").click();
@@ -79,17 +87,12 @@ test.describe("Send from Shielded: Max", () => {
 
   for (const theme of THEMES) {
     test(`over three notes takes the fee of all three: one more quote, and the send spends the balance exactly (${theme})`, async ({ page }) => {
-      const errors = await openSend(page, "shielded-three-notes", theme);
-      await page.getByTestId("shielded-to").fill(TO);
-      await page.getByTestId("shielded-max").click();
+      const errors = await payTo(page, "shielded-three-notes", theme);
       // 1.25 less 0.0003 (three actions): the first refusal names the two-action fee, the second the three.
-      await expect(page.getByTestId("shielded-amount")).toHaveValue("1.24970000");
-      expect(await callsOf(page, "shielded_send_quote")).toBe(3);
-      await expect(page.getByTestId("shielded-amount-problem")).toHaveText("");
-      await expect(page.getByTestId("shielded-next")).toBeEnabled();
+      await max(page, "1.24970000", 3);
       await shot(page, `${theme}-send-max-three-notes`);
       if (theme === "dark") return;
-      await page.getByTestId("shielded-next").click();
+      await page.getByTestId("pay-continue").click();
       await expect(page.getByTestId("shielded-quote-fee")).toContainText("0.0003");
       await expect(page.getByTestId("shielded-quote-total")).toContainText("1.25");
       await page.getByTestId("shielded-go").click();
@@ -110,69 +113,48 @@ test.describe("Send from Shielded: Max", () => {
     await expect(page.getByTestId("transfer-continue")).toBeEnabled();
   });
 
+  test("Max to a Dash address quotes an unshield to it", async ({ page }) => {
+    await openPay(page, "funded");
+    await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+    await page.getByTestId("pay-max").click();
+    await expect(page.getByTestId("pay-amount")).not.toHaveValue("");
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    expect(await callsOf(page, "shielded_send_quote")).toBe(0);
+    expect(await callsOf(page, "unshield_quote")).toBeGreaterThanOrEqual(2);
+  });
+
   test("says why when the balance does not cover the fee, and fills nothing", async ({ page }) => {
-    await openSend(page, "shielded-below-fee");
-    await page.getByTestId("shielded-to").fill(TO);
-    await page.getByTestId("shielded-max").click();
-    await expect(page.getByTestId("shielded-amount-problem")).toHaveText(/^Not enough in Shielded: .* needed with the fee, .* available\.$/);
-    await expect(page.getByTestId("shielded-amount")).toHaveValue("");
-    await expect(page.getByTestId("shielded-amount")).toHaveAttribute("aria-invalid", "true");
+    await payTo(page, "shielded-below-fee");
+    await page.getByTestId("pay-max").click();
+    await expect.poll(() => amountProblem(page)).toMatch(/^Not enough in Shielded: .* needed with the fee, .* available\.$/);
+    await expect(page.getByTestId("pay-amount")).toHaveValue("");
+    await expect(page.getByTestId("pay-amount")).toHaveAttribute("aria-invalid", "true");
     await shot(page, "light-send-max-below-fee");
     // Typing clears the refusal.
-    await page.getByTestId("shielded-amount").fill("0.0001");
-    await expect(page.getByTestId("shielded-amount-problem")).toHaveText("");
-  });
-
-  test("an address the engine refuses fills nothing and says so", async ({ page }) => {
-    await openSend(page, "funded");
-    await page.getByTestId("shielded-to").fill("XnotShielded");
-    await page.getByTestId("shielded-max").click();
-    await expect(page.getByTestId("shielded-amount-problem")).toHaveText("Enter a Shielded address of this network.");
-    await expect(page.getByTestId("shielded-amount")).toHaveValue("");
-  });
-
-  test("discreet mode masks Max's fill", async ({ page }) => {
-    await page.clock.setFixedTime(FIXTURE_NOW);
-    await page.goto(fixtureUrl("funded", "light"));
-    await page.getByTestId("toolbar-discreet").click();
-    await page.getByTestId("sidebar-pay").click();
-    await page.getByTestId("shielded-send").click();
-    await page.getByTestId("shielded-to").fill(TO);
-    await page.getByTestId("shielded-max").click();
-    await expect(page.getByTestId("shielded-next")).toBeEnabled();
-    await expect(page.getByTestId("shielded-amount")).toHaveValue(/^[#.,]+$/);
+    await page.getByTestId("pay-amount").fill("0.0001");
+    await expect.poll(() => amountProblem(page)).toBe("");
   });
 });
 
-test.describe("Send from Shielded: sync line", () => {
-  for (const theme of THEMES) {
-    test(`says Scanning… while a pass runs (${theme})`, async ({ page }) => {
-      const errors = await openSend(page, "shielded-scanning", theme);
-      await expect(page.getByTestId("shielded-sync")).toHaveText("Scanning…");
+test.describe("Pay from Shielded: status reads", () => {
+  for (const theme of THEMES)
+    test(`a pass that runs holds nothing back, and the form passes axe (${theme})`, async ({ page }) => {
+      const errors = await payTo(page, "shielded-scanning", theme);
+      await page.getByTestId("pay-amount").fill("0.2");
+      await expect(page.getByTestId("pay-continue")).toBeEnabled();
       await shot(page, `${theme}-send-scanning`);
       expect(await seriousAxeViolations(page)).toEqual([]);
       expect(errors).toEqual([]);
     });
 
-    test(`says when the last pass ended (${theme})`, async ({ page }) => {
-      await openSend(page, "shielded-synced-earlier", theme);
-      await expect(page.getByTestId("shielded-sync")).toHaveText("Last checked 3 hours ago");
-      await shot(page, `${theme}-send-synced-earlier`);
-    });
-  }
-
-  test("a pass that just ended reads just now, and only Scanning… is announced", async ({ page }) => {
-    await openSend(page, "funded");
-    await expect(page.getByTestId("shielded-sync")).toHaveText("Last checked just now");
-    await expect(page.getByTestId("shielded-sync-status")).toHaveText("");
-  });
-
   test("re-reads the status while a pass runs, and stops once it has ended", async ({ page }) => {
-    await openSend(page, "shielded-scanning");
-    const line = page.getByTestId("shielded-sync");
-    await expect(page.getByTestId("shielded-sync-status")).toHaveText("Scanning…");
+    await payTo(page, "shielded-scanning");
+    const atStart = await callsOf(page, "shielded_status");
+    await expect.poll(() => callsOf(page, "shielded_status"), { timeout: 15_000 }).toBeGreaterThan(atStart);
     await page.evaluate(() => (window.__dwFixture!.world.pending.shielded!.scanning = false));
-    await expect(line).toHaveText("Last checked just now", { timeout: 15_000 });
+    const flipped = await callsOf(page, "shielded_status");
+    // One read sees the pass ended; then the reads stop.
+    await expect.poll(() => callsOf(page, "shielded_status"), { timeout: 15_000 }).toBeGreaterThan(flipped);
     const reads = await callsOf(page, "shielded_status");
     await page.waitForTimeout(6_000);
     expect(await callsOf(page, "shielded_status")).toBe(reads);

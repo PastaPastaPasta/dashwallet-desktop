@@ -878,9 +878,12 @@ export const TRANSFER_STATES: TransferState[] = [
     id: "pay-shielded",
     scenario: "funded",
     go: async (page) => {
+      // Shielded is one of Pay's From sources: no link to a separate window.
       await page.getByTestId("sidebar-pay").click();
-      await expect(page.getByTestId("shielded-send")).toHaveText("Send from Shielded");
-      await expect(page.getByTestId("shielded-send")).toBeEnabled();
+      await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+      await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
+      await expect(page.getByTestId("pay-max")).toBeVisible();
+      await expect(page.getByTestId("shielded-send")).toHaveCount(0);
     },
   },
 ];

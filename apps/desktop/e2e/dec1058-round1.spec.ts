@@ -348,8 +348,11 @@ test.describe("disabled reasons are visible and described", () => {
     // Receive is not one of them: the address shows while the first scan runs.
     await expect(page.getByTestId("shielded-receive-progress")).toHaveText("Syncing Shielded…");
     await expect(page.getByTestId("shielded-receive-address")).toBeVisible();
+    // Pay from Shielded waits in Pay's own footer.
     await page.getByTestId("sidebar-pay").click();
-    expect(await reasonOf(page, "shielded-send")).toContain(syncing);
+    await page.getByTestId("pay-address").fill("tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2");
+    await page.getByTestId("pay-amount").fill("0.2");
+    expect(await reasonOf(page, "pay-continue")).toContain(syncing);
   });
 
   test("Send and Move from Shielded say why they wait with nothing in Shielded", async ({ page }) => {
@@ -362,8 +365,10 @@ test.describe("disabled reasons are visible and described", () => {
     await expect(page.getByTestId("transfer-unavailable")).toHaveCount(0);
     await expect(page.getByTestId("transfer-amount")).toBeEnabled();
     await page.getByTestId("transfer-cancel").click();
+    // Pay's From lists Shielded with why it can't pay.
     await page.getByTestId("sidebar-pay").click();
-    expect(await reasonOf(page, "shielded-send")).toContain("Nothing in Shielded to send yet.");
+    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeDisabled();
+    await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("No balance to pay with.");
   });
 
   test("Transfer's Continue says what is missing, and waits while Shielded syncs", async ({ page }) => {
@@ -387,7 +392,8 @@ test.describe("disabled reasons are visible and described", () => {
     await expect(page.getByTestId("shielded-card-why")).toHaveCount(0);
     await page.getByTestId("sidebar-pay").click();
     await page.getByTestId("pay-address").waitFor();
-    await expect(page.getByTestId("shielded-send")).toHaveCount(0);
+    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeDisabled();
+    await expect(page.getByTestId("pay-shielded-memo")).toHaveCount(0);
   });
 
   test("Pay keeps the fee line while it re-estimates, and does not ask for what is entered", async ({ page }) => {
