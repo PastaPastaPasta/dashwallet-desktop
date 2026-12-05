@@ -73,16 +73,16 @@ describe("Pay with (C3-8)", () => {
     expect(topUpSources(inputs({ platform: reserved }))[1].duffs).toBe(40_400_000);
   });
 
-  it("Platform is disabled with its reason: no address funds here, mainnet, nothing a top-up can take, or a hold", () => {
+  it("Platform is disabled with its reason: no address funds here, nothing a top-up can take, or a hold", () => {
     expect(reasons(inputs({ platform: null })).platform).toBe(SOURCE_COPY.notOffered);
-    expect(reasons(inputs({ mainnet: true })).platform).toBe(SOURCE_COPY.notOffered);
+    expect(reasons(inputs({ mainnet: true })).platform).toBeNull();
     expect(reasons(inputs({ platform: { ...addresses("40000000000", 40_000_000), sendsActive: false } })).platform).toBe(SOURCE_COPY.notOffered);
     expect(canPay(topUpSources(inputs({ platform: { ...addresses("40000000000", 40_000_000), sendsActive: false } })), "platform")).toBe(false);
     expect(reasons(inputs({ platform: undefined })).platform).toBe(SOURCE_COPY.loading);
     expect(reasons(inputs({ platform: addresses("0", 0) })).platform).toBe(SOURCE_COPY.nothing);
     expect(reasons(inputs({ hold: { state: "pending", topUp: true } })).platform).toBe(FROM_PLATFORM_COPY.pending.text);
     expect(reasons(inputs({ hold: { state: "held", topUp: true } })).platform).toBe(FROM_PLATFORM_COPY.held.text);
-    expect(canPay(topUpSources(inputs({ mainnet: true })), "platform")).toBe(false);
+    expect(canPay(topUpSources(inputs({ mainnet: true })), "platform")).toBe(true);
   });
 
   it("addresses or Activity that could not be read say so, not that Platform is unavailable", () => {
@@ -155,11 +155,11 @@ describe("a top-up from Platform's outcome", () => {
     expect(platformOutcomeText(never, balance)).toEqual({ ...FROM_PLATFORM_COPY.failed, move: false });
   });
 
-  it("refusals: a hold, the range, the balance and mainnet", () => {
+  it("refusals: a hold, the range, the balance and address funds off", () => {
     expect(fromPlatformErrorText(appError("credits.move_pending", { kind: "artifact", artifact: "ti-1" }), amount)).toBe(FROM_PLATFORM_COPY.pending.text);
     expect(fromPlatformErrorText(appError("credits.send_out_of_range", { kind: "creditMinimum", min: "200000000" }), amount)).toBe(FROM_PLATFORM_COPY.error.below("0.002 tDASH"));
     expect(fromPlatformErrorText(appError("platform.insufficient_credits", { kind: "credits", needed: "1", available: "0" }), amount)).toBe(FROM_PLATFORM_COPY.error.short);
-    expect(fromPlatformErrorText(appError("platform.feature_off", { kind: "feature", feature: "top_up_from_platform" }), amount)).toBe(SOURCE_COPY.notOffered);
+    expect(fromPlatformErrorText(appError("platform.feature_off", { kind: "feature", feature: "platform_addresses" }), amount)).toBe(SOURCE_COPY.notOffered);
   });
 });
 

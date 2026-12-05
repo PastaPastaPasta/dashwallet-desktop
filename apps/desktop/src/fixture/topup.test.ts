@@ -181,7 +181,7 @@ describe("credits top-up from Platform (C-routes D-C3)", () => {
     expect((await cmd.creditsTopUpFromPlatform(W, A, credits("1000000000"), again.inputs[0], g)).state).toBe("done");
   });
 
-  it("refuses below the minimum, past the band, on mainnet, and while a move holds the addresses", async () => {
+  it("refuses below the minimum, past the band, in a build that keeps the addresses off on mainnet, and while a move holds the addresses", async () => {
     const fx = install("dashpay-registered");
     expect(await code(cmd.creditsTopUpFromPlatformQuote(W, A, credits("199999")))).toBe("credits.send_out_of_range");
     expect(await code(cmd.creditsTopUpFromPlatformQuote(W, A, credits("39998000000")))).toBe("platform.insufficient_credits");
@@ -200,7 +200,10 @@ describe("credits top-up from Platform (C-routes D-C3)", () => {
     expect(fx.world.grants.find((x) => x.grant.id === off)?.used).toBe(false);
     expect(await code(cmd.creditsTopUpFromPlatformQuote(W, A, credits("1000000000")))).toBe("platform.feature_off");
     fx.world.pending.platform!.sendsActive = true;
+    // On mainnet as on test networks; a build that keeps the addresses' paths off refuses it there.
     fx.world.launch.network = { kind: "mainnet", dirName: "mainnet", unitName: "DASH" };
+    expect((await cmd.creditsTopUpFromPlatformQuote(W, A, credits("1000000000"))).credits).toBe("1000000000");
+    fx.world.addressSendsOff = true;
     expect(await code(cmd.creditsTopUpFromPlatformQuote(W, A, credits("1000000000")))).toBe("platform.feature_off");
   });
 

@@ -18,9 +18,6 @@ import { platformHoldText } from "../api/platformHold";
 
 export type { PaySource };
 
-/** The engine's feature name for a top-up from Platform (`platform.feature_off{feature}` on mainnet). */
-export const TOP_UP_FROM_PLATFORM = "top_up_from_platform";
-
 export const SOURCE_COPY = withTable(messageTable("dashpay.topUp.payWith", ["title", "core", "platform", "shielded", "nothing", "max"]), {
   get notOffered() {
     return PAY_WITH_COPY.notOffered;
@@ -106,7 +103,7 @@ export interface SourceInputs {
    * offered below protocol version 11 (`sendsActive`); `"unread"` when they or Activity could not be read. */
   platform: PlatformAddressBalance | null | undefined | "unread";
   hold: PlatformHold;
-  /** Mainnet: a top-up from Platform is off there until its funds ruling. */
+  /** Mainnet: a top-up from Shielded is off there until its funds ruling (it moves through Platform). */
   mainnet: boolean;
   shieldedDuffs: number | null | undefined;
   amount: (duffs: number) => string;
@@ -135,7 +132,7 @@ export function topUpSources(i: SourceInputs): SourceRow[] {
       ? SOURCE_COPY.loading
       : p === "unread"
         ? SOURCE_COPY.unread
-        : p === null || i.mainnet || !p.sendsActive
+        : p === null || !p.sendsActive
         ? SOURCE_COPY.notOffered
         : i.hold !== null && !i.hold.topUp
           ? SOURCE_COPY.heldByOther

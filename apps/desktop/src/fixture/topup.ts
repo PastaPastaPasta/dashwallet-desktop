@@ -18,7 +18,7 @@ import type { FixtureGrant, FixtureWallet, World } from "./scenarios";
 import type { PlatformAddressRow, TopUpFromPlatformOutcome } from "../api/generated/types";
 import { preCheck, type PlatformWorld } from "./pending";
 import { isHeldOp } from "../platform/move";
-import { TOP_UP_FROM_PLATFORM } from "../dashpay/topupSource";
+import { PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
 
 /** A wallet's credits state: its top-up locks Platform has not taken, its fundings whose outcome
  * is unknown, the own contest as `contest_status` reads it (`null`: derived from the status), and
@@ -206,7 +206,7 @@ export function topUpHandlers(d: TopUpDeps): Handlers {
 
   /** A top-up from Platform's refusals before the grant, in the engine's order. */
   function fromPlatformChecks(world: World, amount: WithdrawAmount) {
-    if (world.launch.network.dirName === "mainnet") throw fail("platform.feature_off", TOP_UP_FROM_PLATFORM, { kind: "feature", feature: TOP_UP_FROM_PLATFORM });
+    if (world.launch.network.kind === "mainnet" && world.addressSendsOff === true) throw fail("platform.feature_off", PLATFORM_ADDRESS_SENDS, { kind: "feature", feature: PLATFORM_ADDRESS_SENDS });
     const p = world.pending.platform;
     if (p === null || p.sendsActive === false) throw fail("platform.feature_off", "platform_addresses", { kind: "feature", feature: "platform_addresses" });
     const held = p.activity.find(isHeldOp);

@@ -4449,32 +4449,21 @@ pub(crate) async fn shield(
     })
 }
 
-/// The mainnet flag of the top-up from the Platform balance: off on
-/// mainnet until its funds ruling, on every other network.
-pub(crate) const TOP_UP_FROM_PLATFORM: &str = "top_up_from_platform";
-
-/// Refused on mainnet before anything is read, written or redeemed.
-fn top_up_open(network: Network) -> Result<(), PlatformError> {
-    if network == Network::Mainnet {
-        return Err(PlatformError::FeatureOff {
-            feature: TOP_UP_FROM_PLATFORM.into(),
-        });
-    }
-    Ok(())
-}
-
 /// The mainnet flag of the Platform addresses' own funds paths: their
-/// receive address, a send from them, a move to the Dash wallet and an add
-/// from the Dash wallet. On every network; below the protocol version with address funds
+/// receive address, a send from them, a move to the Dash wallet, an add
+/// from the Dash wallet and a top-up of an identity from them. On every
+/// network; below the protocol version with address funds
 /// ([`sends_active`]) each is refused on every network all the same. The
 /// paths beside them that stay off on mainnet have flags of their own
 /// ([`off_on_mainnet`]).
 pub(crate) const PLATFORM_ADDRESS_SENDS: &str = "platform_address_sends";
 
 /// Whether [`PLATFORM_ADDRESS_SENDS`] is on for mainnet in this build (on
-/// since #1873). Turned off, every new send, move, add and receive address
-/// is refused on mainnet again, and only what settles, exits or retries a move
-/// signed before runs there.
+/// since #1873). Turned off, every new send, move, add, top-up and receive
+/// address is refused on mainnet again, and only what settles, exits or
+/// retries a move signed before runs there. Shielded → Platform is not under
+/// it: it spends no address nonce, and what it pays in leaves again by
+/// Platform → Shielded, which only Platform's protocol version gates.
 pub(crate) const ADDRESS_SENDS_ON_MAINNET: bool = true;
 
 /// A transfer of an identity's credits to the Platform addresses. Off on
@@ -4568,7 +4557,7 @@ pub(crate) async fn top_up_quote(
     wallet_id: WalletId,
     (identity, amount): (&str, WithdrawAmount),
 ) -> Result<TopUpFromPlatformQuote, CreditsError> {
-    top_up_open(session.vault.network())?;
+    address_sends_open(session.vault.network())?;
     let id = parse_identity(identity)?;
     withdrawal::own(wallet, id).await?;
     let version = net.sends_version().await;
@@ -4638,7 +4627,7 @@ pub(crate) async fn top_up(
     (identity, amount, fee_input): (&str, WithdrawAmount, Option<&PlatformAddressRow>),
     grant: &str,
 ) -> Result<TopUpFromPlatformOutcome, CreditsError> {
-    top_up_open(session.vault.network())?;
+    address_sends_open(session.vault.network())?;
     let quoted = fee_input.map(quoted_fee_input).transpose()?;
     let id = parse_identity(identity)?;
     withdrawal::own(wallet, id).await?;

@@ -5,7 +5,7 @@ import { callsOf } from "./transfer";
 
 // The Platform addresses' funds paths on mainnet. This version has them on (the engine's flag
 // `platform_address_sends`): Receive ▸ Platform shows the address, Move and Pay are offered, and Dash
-// wallet → Platform runs. A build that keeps them off
+// wallet → Platform runs, as does a top-up paid from Platform. A build that keeps them off
 // (`addressSendsOff=yes`) shows the plain line in place of each control, the held line while the
 // addresses hold Dash, and a held move's exit. Each state is shot in light and dark.
 
@@ -94,6 +94,24 @@ for (const theme of ["light", "dark"] as const) {
       await done(page, errors);
     });
 
+    test("a top-up can pay from Platform", async ({ page }) => {
+      const errors = trackPageErrors(page);
+      await page.goto(fixtureUrl("dashpay-registered", theme, "&network=mainnet"));
+      await page.getByTestId("toolbar").waitFor();
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
+      await page.getByTestId("profile-top-up").click();
+      await expect(page.getByTestId("topup-body")).toHaveAttribute("data-step", "amount");
+      await expect(page.getByTestId("topup-source-platform").locator("input")).not.toBeDisabled();
+      await page.getByTestId("topup-source-platform").click();
+      await shot(page, `${theme}-topup-sources`);
+      await page.getByTestId("topup-preset-5000000").click();
+      await page.getByTestId("topup-next").click();
+      await page.getByTestId("topup-pay").click();
+      await authorize(page);
+      await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
+      expect(await callsOf(page, "credits_top_up_from_platform")).toBe(1);
+      await done(page, errors);
+    });
   });
 
   test.describe(`Platform addresses on mainnet, in a build that keeps them off (${theme})`, () => {
