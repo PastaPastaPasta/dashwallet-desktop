@@ -23,7 +23,7 @@ active: NetworkInfo,
  * one network: [`LaunchOptions::pinned`]): a choice is saved for a
  * later start without those flags, and the window does not switch.
  */
-forcedByFlag: boolean, 
+forcedByFlag: boolean,
 /**
  * No network was chosen yet: no choice saved, the window not pinned,
  * and no network's data from an earlier start. Nothing is open or

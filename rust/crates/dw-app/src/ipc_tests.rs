@@ -2895,6 +2895,11 @@ fn a_first_run_syncs_nothing_before_the_network_choice() {
     let choice = demo.ok("get_network_choice", json!({}));
     assert_eq!(choice["saved"], false, "{choice}");
     assert_eq!(choice["firstRun"], true, "{choice}");
+    assert!(
+        demo.data_root()
+            .join(crate::state::NETWORK_ASKED_MARKER)
+            .exists()
+    );
     assert!(!folder("mainnet") && !folder("testnet"));
     demo.ok("open_network", json!({}));
     assert_eq!(started(), [] as [DashNetwork; 0]);
@@ -2944,6 +2949,33 @@ fn a_returning_user_without_a_saved_choice_syncs_as_before() {
     assert_eq!(choice["firstRun"], false, "{choice}");
     demo.ok("open_network", json!({}));
     assert_eq!(started(), [DashNetwork::Mainnet]);
+}
+
+/// #1867: a first run left unfinished (here a network opened while the
+/// choice could not be read) still asks at the next start: its folder is
+/// not an earlier build's data.
+#[test]
+fn an_unfinished_first_run_still_asks() {
+    let demo = Demo::launched(|launch, dir| {
+        launch.network = DashNetwork::Mainnet;
+        launch.network_given = false;
+        launch.sync = None;
+        let root = dir.join("data");
+        dw_fs::create_private_dir(&root).unwrap();
+        std::fs::write(root.join(crate::state::NETWORK_ASKED_MARKER), b"").unwrap();
+        dw_fs::create_owned_dir(&root, std::path::Path::new("mainnet")).unwrap();
+    });
+    *demo.state().test_endpoints.lock().unwrap() = Some(crate::api::network::SessionSettings {
+        dapi_addresses: vec!["https://127.0.0.1:1".into()],
+        quorum_url: Some("https://127.0.0.1:1".into()),
+        spv_peers: vec!["127.0.0.1:1".into()],
+        no_platform: true,
+        ..Default::default()
+    });
+    let started = || demo.state().spv_started.lock().unwrap().clone();
+    assert_eq!(demo.ok("get_network_choice", json!({}))["firstRun"], true);
+    demo.ok("open_network", json!({}));
+    assert_eq!(started(), [] as [DashNetwork; 0]);
 }
 
 /// #1867: a first run's switch that fails reopens nothing: no network was

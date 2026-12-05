@@ -72,6 +72,12 @@ fn updates_for<R: Runtime>(app: &AppHandle<R>) -> crate::updates::Updates {
 /// the splash's Retry must not repeat a consumed closure.
 type EngineBuild = std::sync::Arc<dyn Fn() -> Result<Engine, AppError> + Send + Sync>;
 
+/// Written in a data root this build found with no network's data and no
+/// network choice: a network folder there later is no earlier build's data
+/// (which saved no choice for the network it opened unasked), so a first
+/// run left unfinished still asks (#1867).
+pub(crate) const NETWORK_ASKED_MARKER: &str = "network-asked";
+
 pub struct AppState {
     pub launch: LaunchOptions,
     /// Taken at the top of `main`, for the cold-start measurement (U5).
@@ -585,10 +591,15 @@ impl AppState {
         // The network onboarding or Settings chose, unless `--network`
         // named one (release 0.1).
         launch.apply_network_choice(&data_root);
-        // Read before anything opens a network here (#1867).
-        let earlier_network_data = [DashNetwork::Mainnet, DashNetwork::Testnet]
+        // Read before anything opens a network here (#1867): a network's
+        // folder is an earlier build's choice unless this root was begun
+        // by a build that asks first, and the question was never answered.
+        let network_data = [DashNetwork::Mainnet, DashNetwork::Testnet]
             .iter()
             .any(|n| data_root.join(n.dir_name()).exists());
+        let asked = data_root.join(NETWORK_ASKED_MARKER).exists();
+        let earlier_network_data = network_data && !asked;
+        let choice_saved = dw_engine::network_choice::read_network_choice(&data_root).is_some();
         // The lock before the engine: a second process on this root stops
         // here, before it opens any wallet database.
         let instance = match app.try_state::<InstanceLock>() {
@@ -603,6 +614,11 @@ impl AppState {
                 Some(InstanceLock::acquire(&data_root, Duration::ZERO)?)
             }
         };
+        if !network_data && !choice_saved && !asked {
+            if let Err(e) = std::fs::write(data_root.join(NETWORK_ASKED_MARKER), b"") {
+                eprintln!("dw-app: {NETWORK_ASKED_MARKER} was not written: {e}");
+            }
+        }
         let config = EngineConfig {
             data_root: data_root.clone(),
             worker_threads: None,

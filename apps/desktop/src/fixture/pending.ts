@@ -178,8 +178,8 @@ export function preCheck(p: PlatformWorld, refusal = p.preCheck) {
 }
 
 export interface PendingWorld {
-  /** The network choice: the saved one and whether one was saved; `null`: the command is absent. */
-  /** `earlierData`: a network's data from an earlier start, on a build that saved no choice (#1867). */
+  /** The network choice: the saved one and whether one was saved; `null`: the command is absent.
+   * `earlierData`: a network's data from an earlier start, on a build that saved no choice (#1867). */
   networkChoice: { chosen: ChosenNetwork; saved: boolean; earlierData?: boolean } | null;
   /** The shielded pool (fixture/shielded.ts); `null`: its commands are absent. */
   shielded: ShieldedWorld | null;
