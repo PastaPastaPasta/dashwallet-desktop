@@ -292,13 +292,15 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
+type QrSource = "file" | "screen" | "camera";
+
 function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onInvitation: (linkId: string) => void }) {
   const tr = useT();
   const b = useBackend();
   const scanMode = useScreenScanMode();
-  const [busy, setBusy] = useState<"file" | "screen" | "camera" | null>(null);
+  const [busy, setBusy] = useState<QrSource | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const read = async (source: "file" | "screen" | "camera", get: () => Promise<string[] | null>) => {
+  const read = async (source: QrSource, get: () => Promise<string[] | null>) => {
     setBusy(source);
     setProblem(null);
     try {
@@ -327,7 +329,7 @@ function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onIn
       <p className="sheet-text">{tr("dashpay.claim.paste.qr.description")}</p>
       {problem && <p className="form-problem" role="alert" data-testid="claim-qr-error">{problem}</p>}
       <div className="claim-qr-camera">
-        <ScanWithCamera testId="claim-qr-camera" variant="tintedBlue" size="large" fill disabled={busy !== null} onCodes={(texts) => void read("camera", () => Promise.resolve(texts))} />
+        <ScanWithCamera testId="claim-qr-camera" size="large" fill disabled={busy !== null} onCodes={(texts) => void read("camera", () => Promise.resolve(texts))} />
       </div>
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" onClick={onClose}>{tr("dashpay.claim.paste.qr.back")}</DashButton>

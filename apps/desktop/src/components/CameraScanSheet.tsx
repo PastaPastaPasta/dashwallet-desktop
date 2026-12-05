@@ -6,8 +6,8 @@ import { useBackend } from "../api/queries";
 import { IS_MAC } from "../app/sidebar";
 import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
-import { DashButton, type ButtonSize, type ButtonStyle } from "./basics";
-import { CameraScanModel, grabFrame, type CameraEnv, type CameraState } from "./cameraScan";
+import { DashButton, type ButtonSize } from "./basics";
+import { CameraScanModel, grabFrame, type CameraState } from "./cameraScan";
 import { Sheet } from "./sheet";
 
 const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
@@ -17,21 +17,17 @@ export function ScanWithCamera({
   onCodes,
   onOpen,
   disabled = false,
-  variant = "tintedBlue",
   size = "small",
   fill = false,
   testId,
-  env,
 }: {
   onCodes: (texts: string[]) => void;
   /** Runs as the sheet opens: the screen drops a scan or popup under way. */
   onOpen?: () => void;
   disabled?: boolean;
-  variant?: ButtonStyle;
   size?: ButtonSize;
   fill?: boolean;
   testId: string;
-  env?: CameraEnv;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -39,7 +35,7 @@ export function ScanWithCamera({
     <>
       <DashButton
         type="button"
-        variant={variant}
+        variant="tintedBlue"
         size={size}
         fill={fill}
         data-testid={testId}
@@ -51,21 +47,21 @@ export function ScanWithCamera({
       >
         {t("components.camera.scan")}
       </DashButton>
-      {open && <CameraScanSheet testId={`${testId}-sheet`} env={env} onClose={() => setOpen(false)} onCodes={onCodes} />}
+      {open && <CameraScanSheet testId={`${testId}-sheet`} onClose={() => setOpen(false)} onCodes={onCodes} />}
     </>
   );
 }
 
-export function CameraScanSheet({ testId, onClose, onCodes, env }: { testId: string; onClose: () => void; onCodes: (texts: string[]) => void; env?: CameraEnv }) {
+function CameraScanSheet({ testId, onClose, onCodes }: { testId: string; onClose: () => void; onCodes: (texts: string[]) => void }) {
   const t = useT();
   const b = useBackend();
   const id = useId();
   const done = useRef({ onClose, onCodes });
   done.current = { onClose, onCodes };
-  // One model per open sheet: `env` and the backend are read once.
+  // One model per open sheet.
   const [created] = useState(
     () =>
-      new CameraScanModel(env ?? { media: typeof navigator === "undefined" ? undefined : navigator.mediaDevices, decode: (image) => b.scanQrImage(image) }, (texts) => {
+      new CameraScanModel({ media: typeof navigator === "undefined" ? undefined : navigator.mediaDevices, decode: (image) => b.scanQrImage(image) }, (texts) => {
         done.current.onClose();
         done.current.onCodes(texts);
       }),

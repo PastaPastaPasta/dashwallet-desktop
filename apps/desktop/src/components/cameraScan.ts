@@ -38,7 +38,7 @@ export interface CameraEnv {
 
 /** What a `getUserMedia` refusal means to the user. */
 export function cameraFailure(e: unknown): "denied" | "noCamera" | "unavailable" | "unsupported" {
-  const name = e instanceof Error || (typeof e === "object" && e !== null && "name" in e) ? String((e as { name: unknown }).name) : "";
+  const name = typeof e === "object" && e !== null && "name" in e ? String(e.name) : "";
   switch (name) {
     case "NotAllowedError":
     case "PermissionDeniedError":
@@ -93,6 +93,18 @@ export class CameraScanModel extends Model {
       return;
     }
     if (seq !== this.#seq) return stopTracks(stream);
+    const track = stream.getVideoTracks()[0];
+    if (!track) {
+      stopTracks(stream);
+      return this.#go({ kind: "noCamera" });
+    }
+    // Held from here on, so a close, pause or restart during the camera list stops it at once.
+    this.stream = stream;
+    track.addEventListener("ended", () => {
+      if (seq !== this.#seq) return;
+      this.#release();
+      this.#go({ kind: "unavailable" });
+    });
     let cameras: CameraOption[] = [];
     try {
       const devices = await media.enumerateDevices();
@@ -100,18 +112,7 @@ export class CameraScanModel extends Model {
     } catch {
       // The picker needs the list; one camera works without it.
     }
-    if (seq !== this.#seq) return stopTracks(stream);
-    const track = stream.getVideoTracks()[0];
-    if (!track) {
-      stopTracks(stream);
-      return this.#go({ kind: "noCamera" });
-    }
-    track.addEventListener("ended", () => {
-      if (seq !== this.#seq) return;
-      this.#release();
-      this.#go({ kind: "unavailable" });
-    });
-    this.stream = stream;
+    if (seq !== this.#seq) return;
     this.#go({ kind: "live", cameras, deviceId: track.getSettings?.().deviceId ?? deviceId });
     void this.#scan(seq);
   }

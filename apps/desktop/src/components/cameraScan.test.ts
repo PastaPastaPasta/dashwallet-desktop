@@ -160,18 +160,31 @@ describe("Scan with Camera", () => {
     switched.model.close();
   });
 
-  it("a camera list still pending at close leaves no stream running", async () => {
-    const { model, enumerateDevices, tracks } = setup();
-    let list!: (d: MediaDeviceInfo[]) => void;
-    enumerateDevices.mockImplementationOnce(() => new Promise<MediaDeviceInfo[]>((r) => (list = r)));
-    const starting = model.start();
-    await settle();
-    model.close();
-    list([]);
-    await starting;
-    expect(tracks[0].stopped).toBe(true);
-    expect(model.stream).toBeNull();
-    expect(model.state).toEqual({ kind: "closed" });
+  it("a close, pause or restart while the camera list is pending stops the camera at once", async () => {
+    for (const end of ["close", "pause", "restart"] as const) {
+      const { model, enumerateDevices, tracks } = setup();
+      let list!: (d: MediaDeviceInfo[]) => void;
+      enumerateDevices.mockImplementationOnce(() => new Promise<MediaDeviceInfo[]>((r) => (list = r)));
+      const starting = model.start();
+      await settle();
+      expect(tracks).toHaveLength(1);
+      expect(model.state).toEqual({ kind: "starting" });
+      const restarted = end === "close" ? model.close() : end === "pause" ? model.pause() : model.start();
+      // Stopped before the list arrives.
+      expect(tracks[0].stopped).toBe(true);
+      list([]);
+      await starting;
+      await restarted;
+      expect(model.state.kind).toBe(end === "close" ? "closed" : end === "pause" ? "paused" : "live");
+      if (end === "restart") {
+        expect(tracks).toHaveLength(2);
+        expect(tracks[1].stopped).toBe(false);
+        expect(model.stream).not.toBeNull();
+        model.close();
+      } else {
+        expect(model.stream).toBeNull();
+      }
+    }
   });
 
   it("a hidden window stops the camera; Try Again starts it", async () => {
