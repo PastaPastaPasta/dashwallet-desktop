@@ -210,7 +210,7 @@ test.describe("Shielded spends off", () => {
 
   test("a shield Platform still refuses to finish says so, not that it was added", async ({ page }) => {
     const errors = await open(page, "shielded-spends-off-pending", "light");
-    await page.evaluate(() => (window.__dwFixture!.world.pending.shielded!.shield = "notApplied"));
+    await page.evaluate(() => (window.__dwFixture!.world.pending.shielded!.resumeNotApplied = true));
     await page.getByTestId("shielded-finish").click();
     await authorize(page);
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Locked, not applied");

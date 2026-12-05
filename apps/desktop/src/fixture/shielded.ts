@@ -95,6 +95,8 @@ export interface ShieldedWorld {
   /** How a shield ends: applied, the lock waiting for its proof, proved with its apply unknown
    * (`checking`), or locked and refused by Platform (`notApplied`). */
   shield: "applied" | "proofWaiting" | "checking" | "notApplied";
+  /** Platform still refuses to apply a resumed lock. */
+  resumeNotApplied?: boolean;
   /** The pool has too few notes to withdraw from (`shielded.pool_too_small`). */
   poolTooSmall: boolean;
   /** A hooked unshield refused for the pool's note floor whose signed spend and notes stay held. */
@@ -523,7 +525,7 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const g = checkGrant(ctx.world, grant, walletId, ["platformOp"]);
     if (g?.grant.purpose.kind !== "platformOp" || g.grant.purpose.maxDuffs < 1) return raise("platform.grant_invalid", "grant invalid");
     useGrant(ctx.world, grant);
-    s.shield = "applied";
+    s.shield = s.resumeNotApplied ? "notApplied" : "applied";
     return shieldEnd(s, txid, pending.duffs);
   },
   shield_mixed_quote: ({ walletId }: { walletId: string }, ctx: Ctx): MixedShieldQuote => {
