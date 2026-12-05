@@ -220,6 +220,21 @@ test("a wallet without a DashPay identity browses but is told to join to buy", a
   await expect(page.getByTestId("marketplace-actions")).toHaveCount(0);
 });
 
+test("Explore card opens the username marketplace", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await page.getByTestId("sidebar-settings").click();
+  await page.getByRole("checkbox", { name: "Enable experimental PiggyCards gift cards" }).check({ timeout: 3000 });
+  await page.getByTestId("sidebar-explore").click();
+  await expect(page.getByTestId("explore-marketplace-card")).toBeVisible();
+  await expect(page.getByTestId("explore-marketplace-card")).toContainText("Username marketplace");
+  await page.getByTestId("explore-marketplace-open").click();
+  await expect(page.getByTestId("page-marketplace")).toBeVisible();
+  await expect(page.getByTestId("page-header")).toContainText("Username marketplace");
+  await expect(page.getByTestId("marketplace-check")).toHaveText("All 27 names checked.");
+  expect(errors).toEqual([]);
+});
+
 test("a name as long as DPNS allows wraps in its pane, and a price in the thousands fits its card", async ({ page }) => {
   await openMarketplace(page);
   const whale = page.getByTestId("marketplace-name-whale");

@@ -13,7 +13,7 @@ describe("shipped locales", () => {
       ...LANGUAGES.flatMap((language) => [...language.messages.values()]),
     ];
     const strings = messages.flatMap((message) => (typeof message === "string" ? [message] : Object.values(message)));
-    expect(strings.filter((text) => /^Marketplace/.test(text))).toEqual([]);
+    expect(strings.filter((text) => /(?<!username )\bmarketplace\b/i.test(text))).toEqual([]);
   });
 
   it("ships the release-candidate languages with complete English fallback catalogs", () => {
