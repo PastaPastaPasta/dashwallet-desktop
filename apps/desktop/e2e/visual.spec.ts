@@ -1101,6 +1101,59 @@ for (const theme of THEMES) {
     await shoot(page, "profile-share", theme);
   });
 
+  // My Profile's Tokens card, the token sheet with its transfers, and the add sheet.
+  const TOKENS: Record<string, { scenario: string; ready: string }> = {
+    "tokens-empty": { scenario: "dashpay-registered", ready: "tokens-empty" },
+    tokens: { scenario: "dashpay-tokens", ready: "tokens-list" },
+    "tokens-unreadable": { scenario: "dashpay-tokens-unreadable", ready: "tokens-list" },
+    "tokens-error": { scenario: "dashpay-tokens-error", ready: "tokens-retry" },
+  };
+  for (const [name, { scenario, ready }] of Object.entries(TOKENS)) {
+    test(`visual profile-${name} ${theme}`, async ({ page }) => {
+      await openProfile(page, scenario, theme);
+      await page.getByTestId(ready).waitFor();
+      await page.getByTestId("profile-tokens").scrollIntoViewIfNeeded();
+      await page.mouse.move(0, 0);
+      await shoot(page, `profile-${name}`, theme);
+    });
+  }
+  test(`visual profile-token-sheet ${theme}`, async ({ page }) => {
+    await openProfile(page, "dashpay-tokens", theme);
+    await page.getByTestId("tokens-row").first().click();
+    await page.getByTestId("token-sheet").getByTestId("tokens-transfer").first().waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-token-sheet", theme);
+  });
+  test(`visual profile-token-sheet-no-history ${theme}`, async ({ page }) => {
+    await openProfile(page, "dashpay-tokens", theme);
+    await page.getByTestId("tokens-row").nth(1).click();
+    await expect(page.getByTestId("token-history")).toHaveAttribute("data-state", "notKept");
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-token-sheet-no-history", theme);
+  });
+  test(`visual profile-token-sheet-unreadable ${theme}`, async ({ page }) => {
+    await openProfile(page, "dashpay-tokens-unreadable", theme);
+    await page.getByTestId("tokens-row").last().click();
+    await page.getByTestId("token-unreadable").waitFor();
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-token-sheet-unreadable", theme);
+  });
+  test(`visual profile-token-sheet-unverified ${theme}`, async ({ page }) => {
+    await openProfile(page, "dashpay-tokens-unverified", theme);
+    await page.getByTestId("tokens-row").last().click();
+    await expect(page.getByTestId("token-unreadable")).toHaveAttribute("data-reason", "unverified");
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-token-sheet-unverified", theme);
+  });
+  test(`visual profile-token-add ${theme}`, async ({ page }) => {
+    await openProfile(page, "dashpay-tokens", theme);
+    await page.getByTestId("tokens-add").click();
+    await page.getByTestId("token-add-input").fill("not-a-token");
+    await expect(page.getByTestId("token-add-problem")).not.toBeEmpty();
+    await page.mouse.move(0, 0);
+    await shoot(page, "profile-token-add", theme);
+  });
+
   // Add extra username flow and primary-name chooser on My Profile.
   test(`visual profile-extra-username ${theme}`, async ({ page }) => {
     await openProfile(page, "dashpay-one-username", theme);

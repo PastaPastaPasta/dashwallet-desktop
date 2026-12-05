@@ -3,8 +3,8 @@
 The desktop app. G-04 chose Tauri ([ADR 0003](../../docs/adr/0003-ui-stack.md)); this tree starts from
 the gate G-UI candidate (tasks G-01 and G-02, branch `dw/g-02-tauri-measure`). It shows
 Overview, Transactions, the transaction detail sheet and the lock screen in light and dark, drawn to
-[`UX-SPEC.md`](../../docs/design/UX-SPEC.md) with tokens generated from the same source as the Swift
-toolkits. Findings and the Linux pre-measurements for G-02 are in
+[`UX-SPEC.md`](../../docs/design/UX-SPEC.md) with tokens generated from the
+iOS wallet's design tokens (`Resources/Tokens`). Findings and the Linux pre-measurements for G-02 are in
 [`docs/research/g-01-tauri-spike.md`](../../docs/research/g-01-tauri-spike.md).
 
 ```

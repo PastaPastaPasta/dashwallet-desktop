@@ -386,9 +386,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       }
       if (progress) {
         for (const stage of stages) progress(stage, { kind: "running" });
-        const status: MoveProgressStatus = last === "refreshShielded" && world.pending.shielded?.lastPassFailed
-          ? { kind: "pending" }
-          : moveOutcome(answer);
+        const status: MoveProgressStatus = moveOutcome(answer);
         if (status.kind === "done" && heldSettlement) {
           void heldSettlement.then(() => progress(last, status));
           heldSettlement = null;
