@@ -137,7 +137,7 @@ export function tokenHandlers(d: Deps): Handlers {
     if (!BASE58.test(token.trim())) throw d.fail("invalid_argument", "token is not a base58 identifier");
     return token.trim();
   };
-  const unavailable = () => d.fail("platform.unavailable", "Dash Platform did not answer");
+  const unavailable = () => d.fail("platform.unavailable", "fixture: Platform can't read the tokens");
   return {
     token_balances: ({ walletId, identity }, { world }) => {
       d.wallet(world, walletId);
