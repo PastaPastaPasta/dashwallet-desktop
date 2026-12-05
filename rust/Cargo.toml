@@ -83,7 +83,6 @@ dw-uri = { path = "crates/dw-uri" }
 dw-vault = { path = "crates/dw-vault" }
 
 # ---- third party ----
-uniffi = { version = "=0.32.2" }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 thiserror = "2.0.21"
 tracing = "0.1"

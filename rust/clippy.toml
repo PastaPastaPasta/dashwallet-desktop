@@ -2,7 +2,7 @@
 # scope, MG-01 §4). Clippy resolves these by definition, so a `use … as`
 # alias or a re-export does not hide a use; `tests/no_operator_signing.rs`
 # in dw-protx covers what clippy cannot see (names, IPC, Swift). Clippy reads
-# only the nearest clippy.toml: a crate with its own (dw-ffi) repeats these
+# only the nearest clippy.toml: a crate that adds its own must repeat these
 # entries, which that test checks.
 # `allow-invalid`: a crate whose graph has no dash-pkc or platform-wallet
 # cannot resolve the path, which is fine.

@@ -466,9 +466,28 @@ fn clippy_rules(text: &str) -> [Vec<String>; 2] {
     rules
 }
 
+/// The rules of `root` that the clippy.toml `text` lacks, as
+/// "<section> <path>".
+fn missing_mg01_rules(root: &[Vec<String>; 2], text: &str) -> Vec<String> {
+    let have = clippy_rules(text);
+    let mut missing = Vec::new();
+    for (k, section) in ["disallowed-types", "disallowed-methods"]
+        .iter()
+        .enumerate()
+    {
+        for rule in &root[k] {
+            if !have[k].contains(rule) {
+                missing.push(format!("{section} {rule}"));
+            }
+        }
+    }
+    missing
+}
+
 /// Clippy uses the nearest `clippy.toml` (or `.clippy.toml`) only, with no
-/// merging, so every one under `rust/` must carry each disallowed type and
-/// method of `rust/clippy.toml`, in the same section.
+/// merging, so every one under `rust/crates` and `rust/bin` must carry each
+/// disallowed type and method of `rust/clippy.toml`, in the same section.
+/// No crate has its own today; the check covers one added later.
 #[test]
 fn every_clippy_toml_carries_the_mg01_rules() {
     let rust = repo_root().join("rust");
@@ -477,23 +496,39 @@ fn every_clippy_toml_carries_the_mg01_rules() {
         root[0].len() >= 7 && root[1].len() >= 5,
         "rust/clippy.toml lost its rules"
     );
-    let tomls = rust_files_named(&["clippy.toml", ".clippy.toml"]);
-    assert!(!tomls.is_empty(), "dw-ffi's clippy.toml is expected");
-    for toml in tomls {
-        let have = clippy_rules(&fs::read_to_string(&toml).unwrap());
+    for toml in rust_files_named(&["clippy.toml", ".clippy.toml"]) {
+        let missing = missing_mg01_rules(&root, &fs::read_to_string(&toml).unwrap());
+        assert!(
+            missing.is_empty(),
+            "{} lacks the MG-01 rules {missing:?}",
+            toml.display()
+        );
+    }
+    // A crate's copy that drops one rule of each section is caught.
+    let copy = |skip: [usize; 2]| {
+        let mut text = String::new();
         for (k, section) in ["disallowed-types", "disallowed-methods"]
             .iter()
             .enumerate()
         {
-            for rule in &root[k] {
-                assert!(
-                    have[k].contains(rule),
-                    "{} lacks the MG-01 rule {rule} in {section}",
-                    toml.display()
-                );
+            text.push_str(&format!("{section} = [\n"));
+            for (i, rule) in root[k].iter().enumerate() {
+                if i != skip[k] {
+                    text.push_str(&format!("    {{ path = \"{rule}\" }},\n"));
+                }
             }
+            text.push_str("]\n");
         }
-    }
+        text
+    };
+    assert!(missing_mg01_rules(&root, &copy([usize::MAX; 2])).is_empty());
+    assert_eq!(
+        missing_mg01_rules(&root, &copy([0, 1])),
+        [
+            format!("disallowed-types {}", root[0][0]),
+            format!("disallowed-methods {}", root[1][1]),
+        ]
+    );
     // The parser skips comments and keeps sections apart.
     let fake = "disallowed-types = [\n# { path = \"a::A\" },\n]\ndisallowed-methods = [\n{ path = \"b::b\" },\n]";
     assert_eq!(clippy_rules(fake), [vec![], vec!["b::b".to_string()]]);
