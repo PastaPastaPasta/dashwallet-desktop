@@ -663,6 +663,8 @@ impl EventMemory {
     }
 }
 
+type EventObserver = Arc<dyn Fn(&AppEvent) + Send + Sync>;
+
 /// The engine's sink: hands each event to the forwarder thread.
 pub struct TauriSink {
     tx: mpsc::SyncSender<AppEvent>,
@@ -670,6 +672,9 @@ pub struct TauriSink {
     /// `eventsOverflowed`.
     overflowed: Arc<AtomicBool>,
     memory: Arc<EventMemory>,
+    /// Optional non-blocking host observer notified before the bounded UI queue
+    /// (e.g. so WalletConnect drops in-memory keys even on auto-lock).
+    observer: Option<EventObserver>,
 }
 
 impl TauriSink {
@@ -678,11 +683,23 @@ impl TauriSink {
     /// the queue never closes before exit; events still queued at exit
     /// are not sent (the window is gone).
     pub fn new<R: Runtime>(app: AppHandle<R>, memory: Arc<EventMemory>) -> Result<Self, AppError> {
-        Self::with_forwarder(QUEUE, memory, move |event| {
+        Self::new_with_observer(app, memory, None)
+    }
+
+    /// Same as [`Self::new`], with a non-blocking host observer called on each
+    /// engine event before queueing for the renderer.
+    pub fn new_with_observer<R: Runtime>(
+        app: AppHandle<R>,
+        memory: Arc<EventMemory>,
+        observer: Option<EventObserver>,
+    ) -> Result<Self, AppError> {
+        let mut sink = Self::with_forwarder(QUEUE, memory, move |event| {
             if let Err(e) = app.emit(EVENT, event) {
                 eprintln!("dw-app: could not forward an engine event: {e}");
             }
-        })
+        })?;
+        sink.observer = observer;
+        Ok(sink)
     }
 
     /// The sink over a queue of `capacity` and a forwarder calling `emit`.
@@ -716,6 +733,7 @@ impl TauriSink {
             tx,
             overflowed,
             memory,
+            observer: None,
         })
     }
 }
@@ -724,6 +742,9 @@ impl EventSink for TauriSink {
     fn emit(&self, event: EngineEvent) {
         let event = AppEvent::from(event);
         self.memory.record(&event);
+        if let Some(observer) = &self.observer {
+            observer(&event);
+        }
         match self.tx.try_send(event) {
             Ok(()) => {}
             Err(TrySendError::Full(_)) => self.overflowed.store(true, Ordering::Release),

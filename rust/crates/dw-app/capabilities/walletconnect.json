@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "walletconnect",
+  "description": "Experimental WalletConnect v2 testnet wallet commands.",
+  "windows": ["main"],
+  "local": true,
+  "permissions": [
+    "allow-walletconnect-status",
+    "allow-walletconnect-pair",
+    "allow-walletconnect-proposals",
+    "allow-walletconnect-approve-proposal",
+    "allow-walletconnect-reject-proposal",
+    "allow-walletconnect-sessions",
+    "allow-walletconnect-disconnect",
+    "allow-walletconnect-reset-saved-sessions",
+    "allow-walletconnect-retry-save"
+  ]
+}

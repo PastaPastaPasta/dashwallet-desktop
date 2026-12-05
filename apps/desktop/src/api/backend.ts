@@ -21,6 +21,10 @@ import type { GiftOrder } from "./generated/GiftOrder";
 import type { GiftOrderDetails } from "./generated/GiftOrderDetails";
 import type { GiftSignup } from "./generated/GiftSignup";
 import type { GiftStoredAccount } from "./generated/GiftStoredAccount";
+import type { WalletConnectPairing } from "./generated/WalletConnectPairing";
+import type { WalletConnectProposal } from "./generated/WalletConnectProposal";
+import type { WalletConnectSession } from "./generated/WalletConnectSession";
+import type { WalletConnectStatus } from "./generated/WalletConnectStatus";
 // The renderer's view of the engine: dw-app's commands through the generated
 // `generated/commands.ts` (`IpcBackend`, api/tauri.ts). Every call maps 1:1 to a dw-app
 // command; the screens use this subset, the rest of the facade is in `generated/commands.ts`.
@@ -969,6 +973,15 @@ export interface Backend {
   mnSharedApproveMaintenance(walletId: string, session: string, grant: string, acceptActorFee: boolean): Promise<SharedOutcome>;
   /** A dissolution together only (`app.shared_send_unsupported` for a key change). */
   mnSharedSendMaintenance(walletId: string, session: string, grant: string): Promise<MaintenanceSent>;
+  walletconnectStatus(): Promise<WalletConnectStatus>;
+  walletconnectPair(uri: string): Promise<WalletConnectPairing>;
+  walletconnectProposals(): Promise<WalletConnectProposal[]>;
+  walletconnectApproveProposal(proposalHandle: string, walletId: string): Promise<WalletConnectSession>;
+  walletconnectRejectProposal(proposalHandle: string): Promise<null>;
+  walletconnectSessions(): Promise<WalletConnectSession[]>;
+  walletconnectDisconnect(topic: string): Promise<null>;
+  walletconnectResetSavedSessions(): Promise<null>;
+  walletconnectRetrySave(): Promise<null>;
   /** Subscribes to engine events; returns the unsubscribe function. */
   onEvent(listener: (event: AppEvent) => void): Promise<() => void>;
   /** Subscribes to the shell's events (menus, tray, deep links). */

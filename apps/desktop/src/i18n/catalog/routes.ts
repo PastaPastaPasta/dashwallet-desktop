@@ -10,6 +10,7 @@ export const routes = {
   swap: "Swap",
   explore: "Explore",
   marketplace: "Username marketplace",
+  walletConnect: "WalletConnect",
   masternodes: "Masternodes",
   notifications: "Notifications",
   profile: "My Profile",
