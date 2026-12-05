@@ -18,6 +18,7 @@ drawn with the real tokens and the exported icons; sample data). They show the t
 screenshots are in `docs/screenshots/m1`, `m2` (and `…/linux`).
 
 Sources read for this spec (all claims below come from these files):
+- The Swift sources named here (`Sources/…`, `Tests/…`, `Apps/…`, the vendored SwiftCrossUI) are retired; they are in git history before #1916.
 - dashwallet-iOS: `DashWallet/Sources/UI/Home/Views/HomeView.swift`, `Home Balance View/HomeBalanceView.swift`,
   `Shortcuts/ShortcutsBarView.swift`, `ShortcutItemView.swift`, `Models/ShortcutAction.swift`,
   `Cells/SyncingHeaderView.swift`, `SwiftUI Components/{Color,Font}+DWStyle.swift`, `MenuItem.swift`,
