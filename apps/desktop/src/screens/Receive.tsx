@@ -138,7 +138,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
             <CopyDashButton variant="tintedBlue" data-testid="receive-copy-uri" disabled={!uri.data} why={t("receive.dash.linkNotReady")} text={uri.data ?? null}>
               {t("receive.dash.copyLink")}
             </CopyDashButton>
-            <DashButton variant="tintedGray" data-testid="receive-new-address" onClick={() => void newAddress()}>
+            <DashButton variant="tintedBlue" data-testid="receive-new-address" onClick={() => void newAddress()}>
               {t("receive.dash.newAddress")}
             </DashButton>
           </div>

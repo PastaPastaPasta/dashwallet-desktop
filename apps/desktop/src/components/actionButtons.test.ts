@@ -1,11 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseSync } from "vite";
 import { describe, expect, it } from "vitest";
 
 const SRC_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-// Files currently owned by concurrent UI lanes; remove each entry once its lane merges.
+// Files with plainBlue actions still owned by concurrent PRs; the test fails once an entry has
+// zero offenders left so stale entries must be removed.
 const OTHER_LANE_PREFIXES = [
   "screens/pay/",
   "screens/dex/",
@@ -45,145 +47,67 @@ function findLinkClasses(css: string): Set<string> {
   return classes;
 }
 
-/** Skip a quoted JS/JSX string or template literal starting at `start`. */
-function skipQuoted(src: string, start: number): number {
-  const quote = src[start];
-  let i = start + 1;
-  while (i < src.length) {
-    const ch = src[i];
-    if (ch === "\\") {
-      i += 2;
-      continue;
-    }
-    if (quote === "`" && ch === "$" && src[i + 1] === "{") {
-      i = skipBraces(src, i + 1);
-      continue;
-    }
-    if (ch === quote) return i + 1;
-    i++;
-  }
-  return i;
-}
-
-/** Skip a balanced `{ ... }` expression starting at `start`. */
-function skipBraces(src: string, start: number): number {
-  let depth = 0;
-  let i = start;
-  while (i < src.length) {
-    const ch = src[i];
-    if (ch === '"' || ch === "'" || ch === "`") {
-      i = skipQuoted(src, i);
-      continue;
-    }
-    if (ch === "/" && src[i + 1] === "/") {
-      const nl = src.indexOf("\n", i + 2);
-      i = nl === -1 ? src.length : nl + 1;
-      continue;
-    }
-    if (ch === "/" && src[i + 1] === "*") {
-      const end = src.indexOf("*/", i + 2);
-      i = end === -1 ? src.length : end + 2;
-      continue;
-    }
-    if (ch === "{") depth++;
-    else if (ch === "}") {
-      depth--;
-      if (depth === 0) return i + 1;
-    }
-    i++;
-  }
-  return i;
-}
-
-/** Extract opening/self-closing JSX tags for `<a>`, `<button>`, and `<DashButton>`. */
-function scanJsxTags(src: string): JsxTag[] {
-  const tags: JsxTag[] = [];
+function lineOf(src: string, offset: number): number {
   let line = 1;
-  const advanceLines = (from: number, to: number) => {
-    for (let k = from; k < to; k++) if (src[k] === "\n") line++;
-  };
+  for (let i = 0; i < offset && i < src.length; i++) {
+    if (src.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
 
-  let i = 0;
-  while (i < src.length) {
-    const ch = src[i];
-    if (ch === "/" && src[i + 1] === "/") {
-      const nl = src.indexOf("\n", i + 2);
-      const next = nl === -1 ? src.length : nl + 1;
-      advanceLines(i, next);
-      i = next;
-      continue;
+type AstNode = {
+  type?: string;
+  start?: number;
+  end?: number;
+  name?: { type?: string; name?: string } | string;
+  value?: AstNode | string | null;
+  expression?: AstNode;
+  attributes?: AstNode[];
+  [key: string]: unknown;
+};
+
+/** Parse TSX via Vite's Oxc parser and collect opening JSX elements for `a`, `button`, `DashButton`. */
+function scanJsxTags(file: string, src: string): JsxTag[] {
+  const parsed = parseSync(file, src, { lang: "tsx" });
+  if (parsed.errors.length > 0) {
+    throw new Error(`Failed to parse ${file}: ${parsed.errors[0].message}`);
+  }
+  const tags: JsxTag[] = [];
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
     }
-    if (ch === "/" && src[i + 1] === "*") {
-      const end = src.indexOf("*/", i + 2);
-      const next = end === -1 ? src.length : end + 2;
-      advanceLines(i, next);
-      i = next;
-      continue;
-    }
-    if (ch === '"' || ch === "'" || ch === "`") {
-      const next = skipQuoted(src, i);
-      advanceLines(i, next);
-      i = next;
-      continue;
-    }
-    if (ch === "<") {
-      const rest = src.slice(i + 1);
-      const nameMatch = /^(DashButton|button|a)(?=[\s/>])/.exec(rest);
-      if (nameMatch) {
-        // Avoid matching TypeScript generic type arguments like `Array<a ...>` or `fn<a>(`.
-        const prev = src.slice(Math.max(0, i - 1), i);
-        if (nameMatch[1] === "a" && /[a-zA-Z0-9_$]/.test(prev)) {
-          i++;
-          continue;
-        }
-        const tagLine = line;
-        const name = nameMatch[1];
-        let j = i + 1 + name.length;
+    const n = node as AstNode;
+    if (n.type === "JSXOpeningElement" && n.name && typeof n.name === "object" && n.name.type === "JSXIdentifier") {
+      const tagName = n.name.name;
+      if (tagName === "a" || tagName === "button" || tagName === "DashButton") {
         const attrs = new Map<string, string>();
-        let closed = false;
-        while (j < src.length) {
-          while (j < src.length && /\s/.test(src[j])) j++;
-          if (src[j] === ">" || (src[j] === "/" && src[j + 1] === ">")) {
-            j += src[j] === "/" ? 2 : 1;
-            closed = true;
-            break;
-          }
-          if (src[j] === "{") {
-            j = skipBraces(src, j);
-            continue;
-          }
-          const attrMatch = /^([a-zA-Z_:$][a-zA-Z0-9_.:$-]*)/.exec(src.slice(j));
-          if (!attrMatch) break;
-          const attrName = attrMatch[1];
-          j += attrName.length;
-          while (j < src.length && /\s/.test(src[j])) j++;
-          if (src[j] === "=") {
-            j++;
-            while (j < src.length && /\s/.test(src[j])) j++;
-            if (src[j] === '"' || src[j] === "'") {
-              const end = skipQuoted(src, j);
-              attrs.set(attrName, src.slice(j + 1, end - 1));
-              j = end;
-            } else if (src[j] === "{") {
-              const end = skipBraces(src, j);
-              attrs.set(attrName, src.slice(j + 1, end - 1).trim());
-              j = end;
-            }
-          } else {
+        for (const attr of n.attributes ?? []) {
+          if (attr.type !== "JSXAttribute" || !attr.name || typeof attr.name !== "object" || typeof attr.name.name !== "string") continue;
+          const attrName = attr.name.name;
+          if (!attr.value) {
             attrs.set(attrName, "true");
+          } else if (typeof attr.value === "object" && attr.value.type === "Literal" && typeof attr.value.value === "string") {
+            attrs.set(attrName, attr.value.value);
+          } else if (typeof attr.value === "object" && attr.value.type === "JSXExpressionContainer" && attr.value.expression) {
+            const expr = attr.value.expression;
+            if (typeof expr.start === "number" && typeof expr.end === "number") {
+              attrs.set(attrName, src.slice(expr.start, expr.end).trim());
+            }
           }
         }
-        if (closed) {
-          tags.push({ name, line: tagLine, attrs });
-          advanceLines(i, j);
-          i = j;
-          continue;
-        }
+        tags.push({ name: tagName, line: lineOf(src, n.start ?? 0), attrs });
       }
     }
-    if (ch === "\n") line++;
-    i++;
-  }
+    for (const k in n) {
+      if (k === "type" || k === "start" || k === "end" || k === "loc") continue;
+      const v = n[k];
+      if (v && typeof v === "object") walk(v);
+    }
+  };
+  walk(parsed.program);
   return tags;
 }
 
@@ -200,7 +124,7 @@ function isAllowedExternalPlainBlue(file: string, attrs: Map<string, string>): b
 
 function findOffenders(file: string, src: string, linkClasses: Set<string>): string[] {
   const offenders: string[] = [];
-  for (const tag of scanJsxTags(src)) {
+  for (const tag of scanJsxTags(file, src)) {
     const { name, line, attrs } = tag;
     if (name === "a") {
       const href = (attrs.get("href") ?? "").trim();
@@ -255,17 +179,26 @@ describe("action buttons must not use bare link styling", () => {
       export function Sample() {
         return (
           <>
+            <label>The file's full path</label>
             <a onClick={() => doThing()}>Click me</a>
             <a href="#" onClick={() => doThing()}>Hash action</a>
             <DashButton variant="plainBlue" data-testid="bad-action" onClick={() => doThing()}>Do it</DashButton>
             <DashButton variant={ok ? "filledBlue" : "plainBlue"} onClick={() => doThing()}>Conditional</DashButton>
+            <DashButton
+              variant="plainBlue"
+              // comment between props must not hide this tag
+              data-testid="bad-commented"
+              onClick={() => doThing()}
+            >
+              Commented
+            </DashButton>
             <button type="button" className="protocol-advisory-link" data-testid="bad-link" onClick={() => doThing()}>Details</button>
           </>
         );
       }
     `;
     const found = findOffenders("screens/Sample.tsx", bad, linkClasses);
-    expect(found).toHaveLength(5);
+    expect(found).toHaveLength(6);
   });
 
   it("allows real buttons and external/docs text links", () => {
@@ -286,13 +219,21 @@ describe("action buttons must not use bare link styling", () => {
     expect(findOffenders("screens/Sample.tsx", good, linkClasses)).toEqual([]);
   });
 
-  it("finds no bare link-styled action handlers in the renderer", () => {
+  it("finds no bare link-styled action handlers in the renderer and keeps the allowlist fresh", () => {
     const offenders: string[] = [];
+    const allowlistHits = new Map<string, number>(OTHER_LANE_PREFIXES.map((p) => [p, 0]));
     for (const full of walkTsx(SRC_ROOT)) {
       const rel = relative(SRC_ROOT, full).replace(/\\/g, "/");
-      if (OTHER_LANE_PREFIXES.some((prefix) => rel === prefix || rel.startsWith(prefix))) continue;
-      offenders.push(...findOffenders(rel, readFileSync(full, "utf8"), linkClasses));
+      const found = findOffenders(rel, readFileSync(full, "utf8"), linkClasses);
+      const allowEntry = OTHER_LANE_PREFIXES.find((prefix) => rel === prefix || rel.startsWith(prefix));
+      if (allowEntry) {
+        allowlistHits.set(allowEntry, (allowlistHits.get(allowEntry) ?? 0) + found.length);
+        continue;
+      }
+      offenders.push(...found);
     }
     expect(offenders).toEqual([]);
-  });
+    const staleAllowlist = [...allowlistHits.entries()].filter(([, count]) => count === 0).map(([prefix]) => prefix);
+    expect(staleAllowlist).toEqual([]);
+  }, 30_000);
 });

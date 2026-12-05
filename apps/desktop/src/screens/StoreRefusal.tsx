@@ -277,7 +277,7 @@ function Buttons({ id, testId, buttons, hint, busy, onAction }: { id: string; te
         {buttons.map((b) => (
           <DashButton
             key={b.key}
-            variant={b.destructive ? "plainRed" : b.defaultFocus ? "filledBlue" : b.action === "report" ? "plainBlue" : b.action === "quit" ? "tintedGray" : "tintedBlue"}
+            variant={b.destructive ? "plainRed" : b.defaultFocus ? "filledBlue" : b.action === "report" ? "plainBlue" : b.action === "quit" || b.action === "back" ? "tintedGray" : "tintedBlue"}
             size="large"
             fill
             autoFocus={b.defaultFocus}

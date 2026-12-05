@@ -185,7 +185,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
           </div>
         </Sheet>
       )}
-      <div className="settings-row settings-value-row" data-testid="settings-backup-folder">
+      <div className="settings-row" data-testid="settings-backup-folder">
         <span className="settings-row-title">Folder</span>
         <span className="settings-row-value">
           {directory.data ? <CopyValue value={directory.data} label="backup folder" mono /> : pendingText(directory)}
