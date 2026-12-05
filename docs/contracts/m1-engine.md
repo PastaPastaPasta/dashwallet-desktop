@@ -1,3 +1,6 @@
+> The Swift binding this contract names (dw-ffi, the generated `DashWalletCore.swift`, the `Sources/…` targets)
+> and its Swift side ([`m1-swift.md`](m1-swift.md)) are retired; they are in git history before #1916.
+
 # M1 engine contract (`dw-ffi`)
 
 Status: **contract**, 2026-10-05. Code: `rust/crates/dw-ffi/src/api/*.rs`; generated Swift:

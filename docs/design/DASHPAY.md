@@ -56,6 +56,8 @@ Path shorthands: `PW/` = `packages/rs-platform-wallet/src/`, `PWS/` = `packages/
 
 ## 1. What was verified, including corrections to both sources
 
+The Swift sources this section names (`Sources/…`, the vendored SwiftCrossUI) are retired; they are in git history before #1916.
+
 | Claim | Result | Evidence |
 |---|---|---|
 | The engine runs on tokio's default 2 MiB worker stack | **true** (both sources found it). The library runs its own DashPay loop on 8 MiB because proof descent overflows smaller stacks, and both FFI runtimes use 8 MiB workers. It bites as soon as an on-demand DashPay call runs on an engine worker. | `rust/crates/dw-engine/src/engine.rs` `Engine::new` (no `thread_stack_size`); `PW/manager/dashpay_sync.rs:75-84`; `PWF/runtime.rs:24,36`; `packages/rs-sdk-ffi/src/runtime.rs:63` |

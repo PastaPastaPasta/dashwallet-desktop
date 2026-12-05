@@ -379,6 +379,8 @@ pub(crate) struct FakeShielded {
     refreshed: u32,
     pub(crate) refreshes: AtomicU32,
     sync_success: AtomicBool,
+    /// How many background refreshes were asked for.
+    pub(crate) refreshes_later: AtomicU32,
     ledger_missing_after_scan: AtomicBool,
     bound: bool,
     /// What a bind says while not `bound`.
@@ -636,6 +638,7 @@ impl Default for FakeShielded {
             refreshed: LATEST,
             refreshes: AtomicU32::new(0),
             sync_success: AtomicBool::new(true),
+            refreshes_later: AtomicU32::new(0),
             ledger_missing_after_scan: AtomicBool::new(false),
             bound: true,
             unbound_as: ShieldedAccount::Binding,
@@ -1072,6 +1075,10 @@ impl ShieldedLib for FakeShielded {
         } else {
             pool::PassOutcome::RanUnscanned
         }
+    }
+
+    fn refresh_later(&self) {
+        self.refreshes_later.fetch_add(1, Ordering::SeqCst);
     }
 
     fn sync_state(&self) -> SyncState {
@@ -2274,8 +2281,9 @@ fn a_send_charges_its_quote_and_a_refusal_keeps_the_grant() {
         (sent.state, sent.unresolved),
         (ShieldedSpendState::Done, None)
     );
-    // The balance after is read after a pass finds the change.
-    assert_eq!(lib.syncs.load(Ordering::SeqCst), 1);
+    // The balance after is the ledger's; a background pass finds the change.
+    assert_eq!(lib.syncs.load(Ordering::SeqCst), 0);
+    assert_eq!(lib.refreshes_later.load(Ordering::SeqCst), 1);
     assert_eq!(sent.to, payee_text());
     let fee = fee_of(NOTE, ShieldedFeeKind::Base);
     assert_eq!(fx.credits_spent(&lease), NOTE + fee);
@@ -5994,8 +6002,7 @@ fn shield_move_reports_order_and_the_failed_step() {
             assert_eq!(*lib.signed.lock().unwrap(), [true]);
             expected.extend([
                 (Stage::PlatformSubmission, Status::Running),
-                (Stage::RefreshShielded, Status::Running),
-                (Stage::RefreshShielded, Status::Done),
+                (Stage::PlatformSubmission, Status::Done),
             ]);
         } else {
             expected.push((
@@ -6074,73 +6081,95 @@ fn refresh_uses_only_this_wallet_in_this_pass() {
     assert!(pool::wallet_scanned(&pass, wallet));
 }
 
+/// #1877: a confirmed move ends on Platform's confirmation. It scans
+/// nothing itself, asks for one background refresh, and its last progress
+/// event is the confirmation's step done, never the refresh. The balance it
+/// reports is the ledger's spendable one, never more.
 #[test]
-fn move_refresh_requires_a_successful_wallet_scan_and_a_readable_balance() {
+fn a_confirmed_move_completes_before_the_refresh_and_asks_for_it_in_the_background() {
     use super::shielded::move_progress;
     use crate::{EngineEvent, MoveProgressStatus, MoveStage};
 
     for shield in [true, false] {
-        for scan_ok in [false, true] {
-            let fx = Fixture::new(0);
-            let lib = real_rows(&fx);
-            *lib.applies.lock().unwrap() = Some(Ok(Applied::Done));
-            lib.sync_success.store(scan_ok, Ordering::SeqCst);
-            lib.ledger_missing_after_scan
-                .store(scan_ok, Ordering::SeqCst);
-            let wallet = fx.wallet;
-            if shield {
-                let grant = shield_grant(&fx, 2_000_000);
-                let result = run(&fx, &lib, move |s, lib| async move {
-                    move_progress::report(
+        let fx = Fixture::new(0);
+        let lib = real_rows(&fx);
+        *lib.applies.lock().unwrap() = Some(Ok(Applied::Done));
+        let wallet = fx.wallet;
+        let balance = if shield {
+            let grant = shield_grant(&fx, 2_000_000);
+            let result = run(&fx, &lib, move |s, lib| async move {
+                move_progress::report(
+                    &s,
+                    wallet,
+                    Some(43),
+                    pool::shield(
                         &s,
                         wallet,
-                        Some(43),
-                        pool::shield(
-                            &s,
-                            wallet,
-                            &*lib,
-                            FundAmount::Duffs { duffs: 1_000_000 },
-                            &grant,
-                        ),
-                        move_progress::shield_outcome,
-                    )
-                    .await
-                })
-                .unwrap();
-                assert!(matches!(result.state, ShieldState::Applied { .. }));
-            } else {
-                let lease = fx.flow(FlowKind::ShieldedSpend, vec![fx.grant(10 * NOTE)]);
-                let result = run(&fx, &lib, move |s, lib| async move {
-                    move_progress::report(
-                        &s,
-                        wallet,
-                        Some(43),
-                        pool::unshield(&s, wallet, &*lib, NOTE, None, &lease, false),
-                        |o| move_progress::spend_outcome(o.state),
-                    )
-                    .await
-                })
-                .unwrap();
-                assert_eq!(result.state, ShieldedSpendState::Done);
-            }
-            let last = fx
-                .events
-                .0
-                .lock()
-                .unwrap()
+                        &*lib,
+                        FundAmount::Duffs { duffs: 1_000_000 },
+                        &grant,
+                    ),
+                    move_progress::shield_outcome,
+                )
+                .await
+            })
+            .unwrap();
+            let ShieldState::Applied { balance } = result.state else {
+                panic!("applied: {:?}", result.state);
+            };
+            balance
+        } else {
+            let lease = fx.flow(FlowKind::ShieldedSpend, vec![fx.grant(10 * NOTE)]);
+            let result = run(&fx, &lib, move |s, lib| async move {
+                move_progress::report(
+                    &s,
+                    wallet,
+                    Some(43),
+                    pool::unshield(&s, wallet, &*lib, NOTE, None, &lease, false),
+                    |o| move_progress::spend_outcome(o.state),
+                )
+                .await
+            })
+            .unwrap();
+            assert_eq!(result.state, ShieldedSpendState::Done);
+            result.balance
+        };
+        let stages: Vec<_> = (fx.events.0.lock().unwrap().iter())
+            .filter_map(|event| match event {
+                EngineEvent::MoveProgress { stage, status, .. } => Some((*stage, status.clone())),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            !stages
                 .iter()
-                .rev()
-                .find_map(|event| match event {
-                    EngineEvent::MoveProgress { stage, status, .. } => {
-                        Some((*stage, status.clone()))
-                    }
-                    _ => None,
-                });
-            assert_eq!(
-                last,
-                Some((MoveStage::RefreshShielded, MoveProgressStatus::Pending))
-            );
-        }
+                .any(|(stage, _)| *stage == MoveStage::RefreshShielded),
+            "shield {shield}: the refresh is no step of the move: {stages:?}"
+        );
+        assert_eq!(
+            stages.last().map(|(_, status)| status),
+            Some(&MoveProgressStatus::Done),
+            "shield {shield}: {stages:?}"
+        );
+        assert_eq!(
+            lib.syncs.load(Ordering::SeqCst),
+            0,
+            "shield {shield}: no scan in the move"
+        );
+        assert_eq!(
+            lib.refreshes_later.load(Ordering::SeqCst),
+            1,
+            "shield {shield}"
+        );
+        let spendable = fx
+            .engine
+            .block_on(lib.ledger())
+            .unwrap()
+            .map_or(0, |l| l.spendable);
+        assert!(
+            balance <= spendable,
+            "shield {shield}: {balance} > {spendable}"
+        );
     }
 }
 
@@ -7137,4 +7166,35 @@ fn history_rebuilds_a_rescanned_round_trip_from_its_core_legs() {
         (before.len(), before[0].kind, before[0].core_txid.as_deref()),
         (1, ShieldedActivityKind::Spend, None)
     );
+}
+
+/// #1877: a spend waits for a pass in flight; while a confirmed move's
+/// background refresh is asked for, it waits past the usual 60 s for that
+/// pass instead of being refused, and without one it is still refused.
+#[test]
+fn a_spend_waits_out_a_moves_background_refresh_instead_of_refusing() {
+    let fx = Fixture::new(0);
+    let s = Arc::clone(&fx.s);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .unwrap();
+    rt.block_on(async move {
+        let pass = s.platform.shielded_spends.read().await;
+        let refused = pool::hold_passes(&s).await.map(drop);
+        assert_eq!(refused.unwrap_err().code(), "platform.unavailable");
+
+        let ask = s.platform.shielded_refreshes.ask();
+        let started = tokio::time::Instant::now();
+        let release = async {
+            tokio::time::sleep(Duration::from_secs(120)).await;
+            drop(pass);
+        };
+        let (held, ()) = tokio::join!(pool::hold_passes(&s), release);
+        assert!(held.is_ok(), "the spend waited out the refresh's pass");
+        assert!(started.elapsed() >= Duration::from_secs(120));
+        drop(held);
+        s.platform.shielded_refreshes.end(ask);
+    });
 }

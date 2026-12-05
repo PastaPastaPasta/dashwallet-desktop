@@ -49,6 +49,7 @@ import { dexHandlers } from "./dex";
 import { giftCardsHandlers } from "./giftCards";
 import { marketplaceHandlers } from "./marketplace";
 import { tokenHandlers } from "./tokens";
+import { walletConnectHandlers } from "./walletconnect";
 import { addedVoters, masternodesHandlers, staleAddedVoter } from "./masternodes";
 import { sharedHandlers } from "./shared";
 import { advance, checkTemporary, checkUsername, claimPlan, costs, existingNameQuote, failRun, fundable, invitationOf, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
@@ -816,6 +817,7 @@ export const HANDLERS: Handlers = {
   }),
   ...tokenHandlers({ fail, wallet, identityOf: (w, walletId, identity) => dashpay(w, walletId, identity) }),
   ...dexHandlers(send),
+  ...walletConnectHandlers(),
   // Tools (U-05): tools.ts.
   ...toolsHandlers({ wallet, grant: checkGrant, useGrant }),
   // Settings (U-04): settings.ts.

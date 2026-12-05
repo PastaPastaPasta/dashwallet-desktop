@@ -60,6 +60,7 @@ import { transferScenarios } from "./transfer";
 import { MAIN_PHRASE, SECOND_PHRASE, throttleWaitSecs } from "./vault";
 import { COIN } from "../format/amount";
 import { buildRows, caughtUp, FIXTURE_NOW, FUNDED_BALANCES, makeIds, prng, secs, XSS_PAYLOADS, ZERO_BALANCES, type HistoryVariant } from "./wallet";
+import type { WalletConnectWorld } from "./walletconnect";
 
 export const FIXTURE_PASSPHRASE = "demo";
 export const FIXTURE_WALLET_ID = "a1".repeat(32);
@@ -87,6 +88,7 @@ export interface World {
   /** Platform tokens and the wallet's token list; seeded empty on first read when unset. */
   tokens?: TokenWorld;
   networkForced?: boolean;
+  walletConnect?: WalletConnectWorld;
   /** Row 74: what the next `switch_network` to the other network does instead of switching: refuse
    * (`busy`, or close's own refusal `closeRefused`), or fail after the close (`fail`; when it did
    * not roll back, every `open_network` fails too until `restart_app`, `reopenFails`). */

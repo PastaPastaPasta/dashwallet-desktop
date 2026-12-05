@@ -1,0 +1,149 @@
+import { expect, test, type Page } from "@playwright/test";
+import { fixtureUrl, THEMES } from "./helpers";
+
+const VALID_WC_URI = `wc:${"ab".repeat(32)}@2?relay-protocol=irn&symKey=${"cd".repeat(32)}`;
+const wcToggle = (page: Page) => page.getByTestId("settings-walletconnect-toggle");
+
+for (const theme of THEMES) {
+  test(`WalletConnect testnet pair, proposal approval, session list and disconnect (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=testnet"));
+    await expect(page.getByTestId("sidebar-home")).toBeVisible();
+    await expect(page.getByTestId("sidebar-walletConnect")).toHaveCount(0);
+
+    // Off by default; enable in Settings on testnet.
+    await page.getByTestId("sidebar-settings").click();
+    await expect(wcToggle(page)).toBeEnabled();
+    await expect(wcToggle(page)).not.toBeChecked();
+    await wcToggle(page).check();
+
+    // Navigate to WalletConnect page.
+    await page.getByTestId("sidebar-walletConnect").click();
+    await expect(page.getByTestId("walletconnect-pair-card")).toBeVisible();
+    await expect(page.getByTestId("walletconnect-no-sessions")).toBeVisible();
+
+    // Paste a wc: URI -> proposal sheet opens with dapp metadata, verify status, chains & methods.
+    await page.getByTestId("walletconnect-uri").fill(VALID_WC_URI);
+    await page.getByTestId("walletconnect-pair").click();
+    await expect(page.getByTestId("walletconnect-proposal-sheet")).toBeVisible();
+    await expect(page.getByTestId("wc-proposal-name")).toHaveText("Fixture Dash Testnet Dapp");
+    await expect(page.getByTestId("wc-proposal-url")).toHaveText("https://testnet-dapp.fixture.invalid");
+    await expect(page.getByTestId("wc-proposal-verify")).toHaveText("Domain not verified");
+    await expect(page.getByTestId("wc-proposal-unverified-note")).toBeVisible();
+    await expect(page.getByTestId("wc-proposal-chains")).toContainText("dashevo:dash-testnet-51");
+    await expect(page.getByTestId("wc-proposal-methods")).toContainText("dashevo_getIdentities");
+    await expect(page.getByTestId("wc-proposal-methods")).toContainText("dashevo_appConnect");
+
+    // Approve -> session appears in active sessions list.
+    await page.getByTestId("wc-proposal-approve").click();
+    await expect(page.getByTestId("walletconnect-proposal-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("walletconnect-session")).toHaveCount(1);
+    await expect(page.getByTestId("walletconnect-session")).toContainText("Fixture Dash Testnet Dapp");
+
+    // Disconnect -> session removed.
+    await page.getByTestId("wc-session-disconnect").click();
+    await expect(page.getByTestId("walletconnect-session")).toHaveCount(0);
+    await expect(page.getByTestId("walletconnect-no-sessions")).toBeVisible();
+  });
+}
+
+test("WalletConnect has no entry point on mainnet", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await expect(page.getByTestId("sidebar-walletConnect")).toHaveCount(0);
+  await page.getByTestId("sidebar-settings").click();
+  await expect(page.getByTestId("settings-display")).toBeVisible();
+  await expect(page.getByTestId("settings-walletconnect")).toHaveCount(0);
+  await expect(wcToggle(page)).toHaveCount(0);
+});
+
+test("WalletConnect shows not configured when DW_WALLETCONNECT_PROJECT_ID is missing", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "dark", "&network=testnet&wcConfigured=no"));
+  await page.getByTestId("sidebar-settings").click();
+  await wcToggle(page).check();
+  await page.getByTestId("sidebar-walletConnect").click();
+  await expect(page.getByTestId("walletconnect-not-configured")).toBeVisible();
+  await expect(page.getByTestId("walletconnect-not-configured")).toContainText("WalletConnect is not configured.");
+});
+
+test("WalletConnect proposal can be rejected without creating a session", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=testnet"));
+  await page.getByTestId("sidebar-settings").click();
+  await wcToggle(page).check();
+  await page.getByTestId("sidebar-walletConnect").click();
+  await page.getByTestId("walletconnect-uri").fill(VALID_WC_URI);
+  await page.getByTestId("walletconnect-pair").click();
+  await expect(page.getByTestId("walletconnect-proposal-sheet")).toBeVisible();
+  await page.getByTestId("wc-proposal-reject").click();
+  await expect(page.getByTestId("walletconnect-proposal-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("walletconnect-no-sessions")).toBeVisible();
+});
+
+test("WalletConnect surfaces unreadable saved sessions and resets after confirmation", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=testnet&wcPersistenceBlocked=yes"));
+  await page.getByTestId("sidebar-settings").click();
+  await wcToggle(page).check();
+  await page.getByTestId("sidebar-walletConnect").click();
+
+  await expect(page.getByTestId("walletconnect-persistence-blocked")).toBeVisible();
+  await expect(page.getByTestId("walletconnect-persistence-blocked")).toContainText(
+    "Saved sessions couldn't be read; new sessions won't be saved.",
+  );
+  await page.getByTestId("wc-reset-saved-sessions").click();
+  await expect(page.getByTestId("wc-reset-confirm-box")).toBeVisible();
+  await page.getByTestId("wc-reset-confirm").click();
+  await expect(page.getByTestId("walletconnect-persistence-blocked")).toHaveCount(0);
+});
+
+test("WalletConnect keeps every dismissed proposal closed until Review reopens it", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=testnet"));
+  await page.getByTestId("sidebar-settings").click();
+  await wcToggle(page).check();
+  await page.getByTestId("sidebar-walletConnect").click();
+  const sheet = page.getByTestId("walletconnect-proposal-sheet");
+
+  for (const uri of [VALID_WC_URI, `wc:${"ef".repeat(32)}@2?relay-protocol=irn&symKey=${"cd".repeat(32)}`]) {
+    await page.getByTestId("walletconnect-uri").fill(uri);
+    await page.getByTestId("walletconnect-pair").click();
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await expect(sheet).toHaveCount(0);
+  }
+  await expect(page.getByTestId("walletconnect-proposal-item")).toHaveCount(2);
+  await expect(sheet).toHaveCount(0);
+
+  await page.getByTestId("wc-proposal-review").first().click();
+  await expect(sheet).toBeVisible();
+});
+
+test("WalletConnect never moves an open proposal sheet onto a different dapp's proposal", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=testnet"));
+  await page.getByTestId("sidebar-settings").click();
+  await wcToggle(page).check();
+  await page.getByTestId("sidebar-walletConnect").click();
+  await page.getByTestId("walletconnect-uri").fill(VALID_WC_URI);
+  await page.getByTestId("walletconnect-pair").click();
+  const sheet = page.getByTestId("walletconnect-proposal-sheet");
+  await expect(page.getByTestId("wc-proposal-name")).toHaveText("Fixture Dash Testnet Dapp");
+
+  await page.evaluate(() => window.__dwFixture!.replaceWalletConnectProposals());
+  await expect(page.getByTestId("walletconnect-proposal-gone")).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId("walletconnect-proposal-item")).toHaveCount(1);
+  await expect(page.getByTestId("walletconnect-no-sessions")).toBeVisible();
+
+  await page.getByTestId("wc-proposal-review").first().click();
+  await expect(page.getByTestId("wc-proposal-name")).toHaveText("Other Fixture Dapp");
+  await expect(page.getByTestId("walletconnect-proposal-gone")).toHaveCount(0);
+});
+
+test("WalletConnect shows a load failure with a retry instead of the setup hint", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=testnet"));
+  await page.getByTestId("sidebar-settings").click();
+  await wcToggle(page).check();
+  await page.evaluate(() => window.__dwFixture!.fail("walletconnect_status", "rpc"));
+  await page.getByTestId("sidebar-walletConnect").click();
+  await expect(page.getByTestId("walletconnect-load-error")).toBeVisible();
+  await expect(page.getByTestId("walletconnect-not-configured")).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.fail("walletconnect_status", null));
+  await page.getByTestId("walletconnect-retry").click();
+  await expect(page.getByTestId("walletconnect-pair-card")).toBeVisible();
+});

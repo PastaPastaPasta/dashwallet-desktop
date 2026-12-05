@@ -139,7 +139,7 @@ lands by pull request before the tag.
       `v1.0.0-rc.1` run while `rust/crates/dw-app/tauri.conf.json` says anything but `1.0.0` (#872 bumps
       it). Bump `tauri.conf.json`, `rust/Cargo.toml` (`[workspace.package] version`, then
       `cargo metadata --manifest-path rust/Cargo.toml --format-version 1 > /dev/null` to rewrite `rust/Cargo.lock`),
-      `apps/desktop/package.json` and `Apps/macOS/project.yml` to `1.0.0` in one pull request. The candidate tag
+      `apps/desktop/package.json` (and, at the time, the Swift app's `Apps/macOS/project.yml`, since removed) to `1.0.0` in one pull request. The candidate tag
       takes the same `1.0.0`; later candidates and the final tag need no further bump. A candidate build still shows
       the "pre-release test build" warning, because its build version is `1.0.0-rc.1`, not `1.0.0`.
 - [ ] **Pinned identities** (the table in [Public identity values](#public-identity-values-the-signer-fills-in)).

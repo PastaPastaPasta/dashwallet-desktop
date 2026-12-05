@@ -31,6 +31,7 @@ import { storeUpgrade } from "./catalog/storeUpgrade";
 import { tokens } from "./catalog/tokens";
 import { tools } from "./catalog/tools";
 import { transfer } from "./catalog/transfer";
+import { walletconnect } from "./catalog/walletconnect";
 
 export const en = {
   common,
@@ -46,6 +47,7 @@ export const en = {
   onboarding,
   dex,
   giftCards,
+  walletconnect,
   home,
   activity,
   receive,

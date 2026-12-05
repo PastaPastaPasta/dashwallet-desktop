@@ -1,3 +1,6 @@
+> The Swift binding this contract names (dw-ffi, the generated `DashWalletCore.swift`, the `Sources/…` targets)
+> and its Swift side ([`m2-swift.md`](m2-swift.md)) are retired; they are in git history before #1916.
+
 # M2 engine contract (`dw-ffi`)
 
 Status: **contract**, 2026-10-06. Milestone M2 "dash-qt L1 parity" (DESIGN-opus §5.1). Code:
