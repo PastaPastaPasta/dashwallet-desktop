@@ -312,7 +312,7 @@ impl Fetcher {
         for _ in 0..=MAX_REDIRECTS {
             self.policy.check_url(&url)?;
             let response = (client.get(url.clone()))
-                .header(ACCEPT, "image/png, image/jpeg, image/gif")
+                .header(ACCEPT, "image/png, image/jpeg, image/gif, image/webp;q=0.8")
                 .send()
                 .await
                 .map_err(network)?;
