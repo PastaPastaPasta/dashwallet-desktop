@@ -80,15 +80,15 @@ const SWAP: SidebarItem = {
   ),
 };
 
-const MARKETPLACE: SidebarItem = {
-  route: "marketplace",
-  icon: <path d="M4 4h12l1 4H3l1-4Zm0 4v8h12V8M7 8v3m6-3v3" />,
-};
-
 /** The sidebar's Contacts entry is Join DashPay until the wallet has an identity; a contested
  * username still has its identity, so it has Contacts (D11). */
 export function sidebarJoins(status: DashPayStatus | undefined): boolean {
   return status?.kind === "noIdentity" || status?.kind === "registering";
+}
+
+export function sidebarItems(joined: boolean, explore: boolean, masternodesShown: boolean): SidebarItem[] {
+  const contacts: SidebarItem = joined ? { route: "contacts", icon: CONTACTS_ICON } : { route: "joinDashPay", icon: CONTACTS_ICON };
+  return [HOME, PAY, RECEIVE, SWAP, contacts, ACTIVITY, COINJOIN, ...(explore ? [EXPLORE] : []), ...(masternodesShown ? [MASTERNODES] : [])];
 }
 
 /** Home, Pay, Receive, Contacts (Join DashPay while there is no identity; a badge for requests
@@ -111,8 +111,7 @@ export function Sidebar({ joined, requests, masternodes, explore }: { joined: bo
   }, []);
   const shortcut = IS_MAC ? "⌘B" : "Ctrl+B";
   const toggleLabel = t(collapsed ? "shell.sidebar.expand" : "shell.sidebar.collapse", { shortcut });
-  const contacts: SidebarItem = joined ? { route: "contacts", icon: CONTACTS_ICON } : { route: "joinDashPay", icon: CONTACTS_ICON };
-  const items = [HOME, PAY, RECEIVE, SWAP, contacts, ACTIVITY, COINJOIN, ...(joined ? [MARKETPLACE] : []), ...(explore ? [EXPLORE] : []), ...(masternodes.shown ? [MASTERNODES] : [])];
+  const items = sidebarItems(joined, explore, masternodes.shown);
   const badges: Partial<Record<Route, number>> = { contacts: requests, masternodes: masternodes.badge };
   const item = (item: SidebarItem) => {
     const current = item.route === route;
@@ -458,6 +457,18 @@ function WalletSwitcher({
               <span>{chipText(t, chip)}</span>
             </button>
           )}
+          <button
+            type="button"
+            role="menuitem"
+            className="wallet-menu-item wallet-menu-action"
+            data-testid="toolbar-menu-marketplace"
+            onClick={() => {
+              close({ refocus: false });
+              navigate("marketplace");
+            }}
+          >
+            <span>{t("routes.marketplace")}</span>
+          </button>
           <button
             type="button"
             role="menuitem"
