@@ -7372,10 +7372,11 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* Governance clock card: the cycle as a bar with the voting cutoff and the superblock. */
+/* The budget column starts where the detail pane's content does below it. */
 .mg-clock {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-  gap: var(--dw-space-xl);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--dw-space-xl) calc(2 * var(--dw-layout-card-padding) + var(--dw-space-l));
   margin-bottom: var(--dw-layout-section-gap);
   padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
@@ -7819,21 +7820,29 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* MG-09's own: the toolbar, the list, the pane's parts and the syncing card. */
+/* The search spans the list below it; the filters start over the detail pane. */
 .mg-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--dw-space-m);
+  gap: var(--dw-space-m) var(--dw-space-l);
   margin-bottom: var(--dw-space-l);
 }
 
 .mg-toolbar .search-field {
-  flex: 1;
+  flex: 1 1 0;
+  max-width: calc((100% - var(--dw-space-l)) / 2);
 }
 
 .mg-list {
   margin: 0;
   padding: var(--dw-space-xs);
   list-style: none;
+}
+
+/* With the list's inset, a row's text lines up with its group title and the card's other content. */
+.mg-list .mg-row {
+  padding-inline: var(--dw-space-transaction-row-horizontal);
 }
 
 .mg-flush {
@@ -8288,9 +8297,11 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* My masternodes (MG-10 §1.2), from MG-00's frames. */
+/* Its two halves split where the list and the detail pane do below it. */
 .mg-summary {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--dw-space-l);
   margin-bottom: var(--dw-space-l);
   padding: var(--dw-space-m) 0;
   border-radius: var(--dw-radius-group);
@@ -8305,7 +8316,7 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-summary > div + div {
-  border-left: 1px solid var(--dw-role-separator);
+  border-inline-start: 1px solid var(--dw-role-separator);
 }
 
 .mg-summary-label {
