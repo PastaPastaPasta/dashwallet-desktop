@@ -173,7 +173,7 @@ export function NetworkResults({
       {state === "error" && (
         <p className="contacts-network-note" role="alert" data-testid="contacts-network-error">
           {t("contacts.searchFailed")}{" "}
-          <DashButton variant="plainBlue" size="small" onClick={onRetry}>
+          <DashButton variant="tintedBlue" size="small" onClick={onRetry}>
             {t("contacts.tryAgain")}
           </DashButton>
         </p>
@@ -209,7 +209,7 @@ export function NetworkResults({
         </ul>
       )}
       {state === "done" && more && (
-        <DashButton variant="plainBlue" size="small" className="contacts-more" data-testid="contacts-network-more" onClick={onMore}>
+        <DashButton variant="tintedBlue" size="small" className="contacts-more" data-testid="contacts-network-more" onClick={onMore}>
           {t("contacts.network.more")}
         </DashButton>
       )}

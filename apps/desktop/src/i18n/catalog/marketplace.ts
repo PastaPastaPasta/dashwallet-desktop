@@ -56,12 +56,12 @@ export const marketplace = {
   buy: {
     title: "Buy {name}",
     text: "Buy {name} for {price}. The username moves to your identity, and the price goes to its owner.",
-    fee: "The price and a small Platform fee are paid from your identity's Platform balance.",
+    fee: "The price and a small Platform fee are paid from your identity balance.",
   },
   list: {
     title: "List {name} for sale",
     changeTitle: "Change the price of {name}",
-    text: "Anyone can buy the username at this price until you remove the listing. Listing costs a small Platform fee from your identity's Platform balance.",
+    text: "Anyone can buy the username at this price until you remove the listing. Listing costs a small Platform fee from your identity balance.",
     current: "Listed now for {price}.",
     field: "Price in {unit}",
     invalid: "Enter a price above zero.",
@@ -69,7 +69,7 @@ export const marketplace = {
   },
   delist: {
     title: "Remove {name} from sale",
-    text: "{name} stays yours and can no longer be bought. This costs a small Platform fee from your identity's Platform balance.",
+    text: "{name} stays yours and can no longer be bought. This costs a small Platform fee from your identity balance.",
   },
   transfer: {
     title: "Transfer {name}",
@@ -82,7 +82,7 @@ export const marketplace = {
     changedHands: "@{name} has changed hands since it was registered. Enter the identity ID of the user instead.",
     self: "That identity already owns this username.",
     confirm: "Give {name} to {who}?",
-    final: "Only the new owner can give it back. This costs a small Platform fee from your identity's Platform balance.",
+    final: "Only the new owner can give it back. This costs a small Platform fee from your identity balance.",
   },
   done: {
     bought: "{name} is yours now.",
@@ -91,7 +91,7 @@ export const marketplace = {
     transferred: "{name} was transferred.",
   },
   errors: {
-    credits: "Your identity's Platform balance is too low. Top it up and try again.",
+    credits: "Your identity balance is too low. Top it up and try again.",
     platform: "Dash Platform didn't answer. Try again in a moment.",
     maybeSent: "This may have gone through. Check the username again before trying again.",
     locked: "Unlock the wallet and try again.",

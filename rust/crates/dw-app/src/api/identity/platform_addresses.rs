@@ -37,9 +37,9 @@ pub struct PlatformAddressBalance {
     /// a top-up or send from these addresses is refused.
     pub sends_active: bool,
     /// `"platform_address_sends"`: this build keeps sends and moves from
-    /// these addresses off on this network (mainnet), whatever its
-    /// protocol version (`platform.feature_off` with that feature), and
-    /// `sendsActive` is `false`. `null` elsewhere.
+    /// these addresses off on this network, whatever its protocol version
+    /// (`platform.feature_off` with that feature), and `sendsActive` is
+    /// `false`. `null` where they are on: every network in this build.
     pub sends_off: Option<String>,
 }
 

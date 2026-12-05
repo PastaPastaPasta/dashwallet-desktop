@@ -615,14 +615,17 @@ fn a_deposit_beside_another_write_is_not_this_transfer() {
     assert_eq!(w.executed(), 0);
 }
 
-/// The mainnet flag (`platform_address_sends`): on mainnet, at a protocol
-/// with address funds, the quote and the transfer are refused before the
-/// identity, a read, a nonce or the grant; a test network moves as before.
+/// Its own mainnet flag (`identity_to_platform_addresses`, until #1068):
+/// on mainnet, at a protocol with address funds, the quote and the
+/// transfer are refused before the identity, a read, a nonce or the grant,
+/// though the Platform addresses' sends are on there; a test network moves
+/// as before.
 #[test]
 fn a_transfer_to_the_platform_addresses_is_off_on_mainnet() {
+    use super::super::platform_moves::IDENTITY_TO_PLATFORM_ADDRESSES;
     let off = |r: Result<(), CreditsError>| match r {
         Err(CreditsError::Platform(PlatformError::FeatureOff { feature }))
-            if feature == "platform_address_sends" => {}
+            if feature == IDENTITY_TO_PLATFORM_ADDRESSES => {}
         other => panic!("{other:?}"),
     };
     let w = World::on(crate::DashNetwork::Mainnet, 3 * DASH);

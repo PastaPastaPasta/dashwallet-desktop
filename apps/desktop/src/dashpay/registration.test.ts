@@ -150,7 +150,7 @@ describe("C-funding F20: Confirm from the Shielded balance", () => {
       lines: [
         "0.03 tDASH leaves your Shielded balance.",
         "Network fee: about 0.003 tDASH.",
-        "Your identity starts with 0.027 tDASH. The username and profile are paid from it, and about 0.02 tDASH stays in the Platform balance for contacts and profile changes.",
+        "Your identity starts with 0.027 tDASH. The username and profile are paid from it, and about 0.02 tDASH stays in the identity balance for contacts and profile changes.",
         "0.07 tDASH returns to your Shielded balance after the next sync.",
       ],
       shortfall: null,
@@ -361,7 +361,7 @@ describe("refusals of a start", () => {
   it("from the Platform balance, its own refusals say what the balance lacks or what holds it", () => {
     const short = appError("platform.insufficient_credits", { kind: "credits", needed: "2124500000", available: "1" });
     expect(startErrorText(short, amount, false, true)).toBe("You need at least 0.021245 tDASH to create this username.");
-    expect(startErrorText(short, amount)).toBe("The identity's Platform balance does not cover this username.");
+    expect(startErrorText(short, amount)).toBe("The identity balance does not cover this username.");
     expect(startErrorText(appError("credits.move_pending", { kind: "artifact", artifact: "m" }), amount, false, true)).toBe(PAY_WITH_COPY.movePending);
     expect(startErrorText(appError("platform.feature_off", { kind: "feature", feature: "platform_registration" }), amount, false, true)).toBe(PAY_WITH_COPY.notOffered);
     expect(startErrorText(appError("registration.quote_changed"), amount, false, true)).toBe("The cost changed. Review it and confirm again. Nothing was paid.");

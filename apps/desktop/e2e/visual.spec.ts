@@ -1894,13 +1894,16 @@ for (const theme of THEMES) {
 // centred in the content area beside the sidebar.
 for (const theme of THEMES) {
   for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
-    test(`visual shell ${name} ${theme}`, async ({ page }) => {
-      await page.setViewportSize(size);
-      await page.goto(fixtureUrl("funded", theme));
-      await page.getByTestId("toolbar").waitFor();
-      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
-      await page.getByTestId("page-settings").locator("h1").waitFor();
-      await shoot(page, `shell-${name}`, theme);
-    });
+    for (const collapsed of [false, true]) {
+      test(`visual shell ${name}${collapsed ? " collapsed" : ""} ${theme}`, async ({ page }) => {
+        await page.setViewportSize(size);
+        await page.goto(fixtureUrl("funded", theme));
+        await page.getByTestId("toolbar").waitFor();
+        if (collapsed) await page.getByTestId("sidebar-toggle").click();
+        await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
+        await page.getByTestId("page-settings").locator("h1").waitFor();
+        await shoot(page, `shell-${name}${collapsed ? "-collapsed" : ""}`, theme);
+      });
+    }
   }
 }
