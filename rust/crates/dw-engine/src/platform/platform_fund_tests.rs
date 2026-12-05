@@ -656,6 +656,72 @@ fn fee() -> u64 {
     calculate_address_funding_from_asset_lock_min_required_fee(0, 1, PlatformVersion::latest())
 }
 
+/// What Drive charges to apply a zero-input, one-output address funding from
+/// an asset lock, at each protocol version since address funds: at most the
+/// quote's Platform fee, so the review's "at least" holds. The first funding
+/// of an address also pays to store it.
+#[cfg(feature = "fee-meter")]
+#[test]
+fn single_output_asset_lock_funding_fee() {
+    use dpp::asset_lock::reduced_asset_lock_value::AssetLockValue;
+    use dpp::block::block_info::BlockInfo;
+    use dpp::identity::KeyType;
+    use dpp::platform_value::Bytes36;
+    use drive::util::batch::drive_op_batch::AddressFundsOperationType;
+    use drive::util::batch::{DriveOperation, SystemOperationType};
+    use drive::util::test_helpers::setup::setup_drive_with_initial_state_structure;
+
+    let lock_value = 5_000_000_000;
+    let address = PlatformAddress::P2pkh([0x42; 20]);
+    let block = BlockInfo::default();
+    for protocol in 11..=PlatformVersion::latest().protocol_version {
+        let version = PlatformVersion::get(protocol).unwrap();
+        let drive = setup_drive_with_initial_state_structure(Some(version));
+        for n in 1..=2 {
+            let operations = vec![
+                DriveOperation::SystemOperation(SystemOperationType::AddToSystemCredits {
+                    amount: lock_value,
+                }),
+                DriveOperation::SystemOperation(SystemOperationType::AddUsedAssetLock {
+                    asset_lock_outpoint: Bytes36([n; 36]),
+                    asset_lock_value: AssetLockValue::new(
+                        lock_value,
+                        vec![0; 25],
+                        0,
+                        vec![],
+                        version,
+                    )
+                    .unwrap(),
+                }),
+                DriveOperation::AddressFundsOperation(
+                    AddressFundsOperationType::AddBalanceToAddress {
+                        address,
+                        balance_to_add: lock_value,
+                    },
+                ),
+            ];
+            let mut fee = drive
+                .apply_drive_operations(operations, true, &block, None, version)
+                .unwrap();
+            let hashing = &version.fee_version.hashing;
+            let blocks = version.system_limits.max_state_transition_size.div_ceil(64);
+            fee.processing_fee += hashing.single_sha256_base
+                + blocks * hashing.sha256_per_block
+                + KeyType::ECDSA_HASH160
+                    .signature_verify_cost(version)
+                    .unwrap();
+            // The SDK raises the fee by one percent a retry, fourteen at most.
+            fee.apply_user_fee_increase(14);
+            let charged = fee.total_base_fee();
+            let quoted = fund::fee_credits(version);
+            assert!(
+                charged <= quoted,
+                "protocol {protocol}, funding {n}: charged {charged}, quoted {quoted}"
+            );
+        }
+    }
+}
+
 fn settled(fx: &Fixture) -> std::collections::HashSet<Txid> {
     (fx.engine.block_on(fx.s.leases.top_ups_settled(fx.wallet))).unwrap()
 }
