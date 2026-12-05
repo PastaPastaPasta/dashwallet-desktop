@@ -4,10 +4,10 @@ import { resolve } from "node:path";
 import { fixtureUrl, fontsReady } from "./helpers";
 
 const output = resolve(import.meta.dirname, "../../../docs/screenshots/readme");
-mkdirSync(output, { recursive: true });
 
 test.describe.configure({ mode: "serial" });
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+test.skip(!process.env.DW_README_SHOTS, "Run apps/desktop/scripts/readme-screenshots.sh to regenerate README screenshots");
 
 type Theme = "light" | "dark";
 
@@ -24,6 +24,7 @@ async function capture(page: Page, name: string) {
 }
 
 test("capture the README product tour", async ({ page }) => {
+  mkdirSync(output, { recursive: true });
   await open(page, "dashpay-registered", "dark");
   await expect(page.getByTestId("hero")).toBeVisible();
   await capture(page, "home-dark");

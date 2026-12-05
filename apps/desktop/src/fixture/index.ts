@@ -106,7 +106,8 @@ export interface FixtureOptions {
   /** `restored=yes`: the network's wallet data was restored and RESTORED is still set (a fresh world only). */
   restored?: boolean;
   /** `mainnetLook=1`: deterministic mainnet presentation for release screenshots (mainnet network,
-   * fresh USD prices, 1.0.0 version label, and mainnet-shaped fixture addresses and service ports). */
+   * fresh USD prices, 1.0.0 version label, and mainnet-shaped seeded addresses and masternode ports
+   * on the initial fixture world). */
   mainnetLook?: boolean;
 }
 
@@ -201,20 +202,32 @@ function relaunchedWorld(): World | null {
   return restarted(JSON.parse(saved) as World);
 }
 
-/** Rewrites testnet-shaped deterministic fixture fields to mainnet-shaped values for product screenshots. */
+/** Rewrites seeded testnet-shaped fixture fields (Shielded, Platform, wallet rows/coins and
+ * masternode addresses/ports) to mainnet-shaped values for product screenshots. */
 function applyMainnetLook(world: World) {
   const mainnetAddr = (address: string | null) => (address?.startsWith("y") ? `X${address.slice(1)}` : address);
-  const mainnetShielded = (address: string | null) => (address?.startsWith("tdash1") ? address.slice(1) : address);
+  const mainnetBech32 = (address: string | null) => (address?.startsWith("tdash1") ? address.slice(1) : address);
   const mainnetService = (service: string | null) => (service ? service.replace(/:19999$/, ":9999") : service);
 
   withPrices(world);
   world.launch = { ...world.launch, appVersion: "1.0.0", buildVersion: "1.0.0" };
 
   if (world.pending.shielded) {
-    world.pending.shielded.address = mainnetShielded(world.pending.shielded.address) ?? world.pending.shielded.address;
+    world.pending.shielded.address = mainnetBech32(world.pending.shielded.address) ?? world.pending.shielded.address;
     for (const item of world.pending.shielded.activity) {
-      item.counterparty = mainnetShielded(item.counterparty);
+      item.counterparty = mainnetBech32(item.counterparty);
     }
+  }
+
+  if (world.pending.platform) {
+    const p = world.pending.platform;
+    p.receive = { ...p.receive, address: mainnetBech32(p.receive.address) ?? p.receive.address };
+    p.addresses = p.addresses.map((a) => ({ ...a, address: mainnetBech32(a.address) ?? a.address }));
+    p.activity = p.activity.map((item) => ({
+      ...item,
+      address: mainnetBech32(item.address),
+      to: mainnetBech32(item.to),
+    }));
   }
 
   for (const w of world.wallets) {
@@ -408,7 +421,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   };
 }
 
-/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
+/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
  * `error-<class>` scenario is `funded` with `list_wallets` failing with that class. Unknown
  * names throw, so a typo in a test URL fails loudly instead of showing the default. */
 export function fixtureOptionsFromUrl(search: string): FixtureOptions {

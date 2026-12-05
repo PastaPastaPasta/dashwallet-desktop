@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 out="../../docs/screenshots/readme"
 rm -rf "$out"
 mkdir -p "$out"
-bash scripts/e2e-docker.sh --project=chromium e2e/readme-screenshots.spec.ts
+DW_README_SHOTS=1 bash scripts/e2e-docker.sh --project=chromium e2e/readme-screenshots.spec.ts
 
 if command -v pngquant >/dev/null 2>&1; then
   pngquant --quality=75-92 --speed 1 --ext .png --force "$out"/*.png

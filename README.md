@@ -17,7 +17,7 @@ Send Dash, pay contacts by username, and manage your wallets on macOS, Windows a
   <img src="docs/screenshots/readme/home-dark.png" alt="DashPay Desktop Home in the dark theme showing Dash, Shielded and Platform balances, frequent contacts and recent activity" width="900">
 </p>
 
-DashPay Desktop brings the DashPay wallet from iOS and Android to the desktop. One recovery phrase holds your Dash wallet, your DashPay identity and contacts, your Shielded balance and your Platform addresses. Dash Core (`dash-qt`) remains the power-user tool for running a node and advanced workflows; DashPay Desktop complements it with a wallet-first experience.
+DashPay Desktop brings the DashPay wallet from iOS and Android to the desktop. One recovery phrase holds your Dash wallet, your DashPay identity and contacts, your Shielded balance and your Platform addresses. On first run, the app asks which network to use (mainnet or testnet) before syncing anything. Dash Core (`dash-qt`) remains the power-user tool for running a node and advanced workflows; DashPay Desktop complements it with a wallet-first experience.
 
 > **No security review has been done. Use small amounts only.** Read the [1.0 release notes](docs/release/1.0.0-notes.md) for current limitations and features gated to test networks.
 
@@ -37,13 +37,13 @@ The release page also includes Linux `.deb` and Flatpak bundles when published. 
 
 ### Home and balances
 
-View your Dash wallet, Shielded balance and any existing Platform balance together with sync status, fiat equivalents, frequent contacts and recent activity—in dark or light theme.
+View your Dash wallet, Shielded balance and Platform balance together with sync status, fiat equivalents, frequent contacts and recent activity—in dark or light theme. Platform addresses are active on mainnet for receiving, sending to Platform addresses and moving funds back to your Dash wallet (adding directly from your Dash wallet to Platform addresses remains on test networks only in 1.0).
 
 <p><img src="docs/screenshots/readme/home-light.png" alt="Home and balances in the light theme" width="900"></p>
 
 ### Pay
 
-Send to a Dash address, a DashPay contact, a `dash:` payment link or a scanned QR code. Review fees, InstantSend, change, coin control and multi-recipient payments before signing.
+Send to a Dash address, a Platform address, a DashPay contact, a `dash:` payment link or a scanned QR code. Review fees, InstantSend, change, coin control and multi-recipient payments before signing.
 
 <p><img src="docs/screenshots/readme/pay-dark.png" alt="Pay screen in the dark theme" width="900"></p>
 
@@ -55,25 +55,25 @@ Register a username, set your profile and avatar, top up or withdraw your identi
 
 ### Shielded
 
-Move Dash between your Dash wallet and the Shielded pool, receive privately with a shielded address and send shielded payments on mainnet and testnet. (Shielded moves to Platform addresses and shielded-funded username registration remain on testnet only in 1.0.)
+Move Dash between your Dash wallet and the Shielded pool—including Transfer Max across your Dash wallet and DashPay contact coins—receive privately with a shielded address and send shielded payments on mainnet and testnet. (Moves between Shielded and Platform addresses and shielded-funded username registration remain on testnet only in 1.0.)
 
 <p><img src="docs/screenshots/readme/shielded-dark.png" alt="Shielded receive address and QR code in the dark theme" width="900"></p>
 
 ### Swap
 
-Buy or sell Dash through the built-in swap portal: choose the asset and network, review a live quote and follow the order through settlement.
+Buy or sell Dash on mainnet through the built-in swap portal (NEAR Intents and Maya Protocol): pick the asset and network first, review a live quote and follow the order through settlement.
 
 <p><img src="docs/screenshots/readme/swap-dark.png" alt="Swap flow with asset picker and live quote in the dark theme" width="900"></p>
 
 ### Gift cards
 
-Spend Dash on gift cards through CTX and PiggyCards in a unified catalog with automatic best-discount selection. Gift cards are experimental and off by default—enable each provider per network in **Settings → General → Gift cards** (PiggyCards is mainnet-only; CTX works on mainnet and testnet staging).
+Spend Dash on gift cards through CTX and PiggyCards in a unified catalog that picks the best discount automatically and names the provider on every purchase step. Gift cards are experimental and off by default—enable each provider per network in **Settings → General → Gift cards** (PiggyCards is mainnet-only; CTX works on mainnet and testnet staging).
 
 <p><img src="docs/screenshots/readme/gift-cards-dark.png" alt="Unified CTX and PiggyCards gift card catalog and quote in the dark theme" width="900"></p>
 
 ### CoinJoin
 
-Mix Dash with live progress, round targets and amount controls, then spend mixed coins deliberately when you pay. CoinJoin is experimental in 1.0 (V24 denomination conversions remain on test networks only).
+Mix Dash with live progress, round targets and amount controls, then spend mixed coins deliberately when you pay. (V24 denomination conversions remain on test networks only in 1.0.)
 
 <p><img src="docs/screenshots/readme/coinjoin-dark.png" alt="CoinJoin mixing progress and controls in the dark theme" width="900"></p>
 
