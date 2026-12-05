@@ -409,7 +409,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `TxDraft::broadcast_invoice_before` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_broadcast`, `dex_sell_broadcast` |
 | `TxDraft::create_unsigned` | dw-engine/src/send/psbt.rs | `draft_create_unsigned` |
 | `TxDraft::estimate` | dw-engine/src/send/mod.rs | `draft_estimate` |
-| `TxDraft::keep_out_of_address_book` | dw-engine/src/send/mod.rs | `dex_prepare_sell_draft` |
+| `TxDraft::keep_out_of_address_book` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_draft`, `ctx_gift_card_draft`, `dex_prepare_sell_draft`, `gift_card_draft` |
 | `TxDraft::prepare` | dw-engine/src/send/mod.rs | `draft_prepare` |
 | `TxDraft::prepare_checked` | dw-engine/src/send/mod.rs | `draft_prepare` |
 | `TxDraft::set_change` | dw-engine/src/send/mod.rs | `draft_set_change` |
