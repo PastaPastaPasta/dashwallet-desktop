@@ -1,8 +1,9 @@
 # Release signing runbook (stable 1.0+ — Dash Core detached-sigs model)
 
 Stable releases of DashPay Desktop follow the Dash Core signing model (`dashpay/dash` `contrib/` and
-`dashpay/dash-detached-sigs`): **no Apple, Windows, PGP, or stable updater private keys ever enter GitHub
-Actions.** CI builds unsigned artifacts and attests them; the release signer signs locally on macOS using
+`dashpay/dash-detached-sigs`): **for a stable release, no Apple, Windows, PGP, or stable updater private key
+enters GitHub Actions.** (Release candidates differ: CI holds an Apple Developer ID, a PGP key of its own and the
+candidate updater key; see below.) CI builds unsigned artifacts and attests them; the release signer signs locally on macOS using
 Dash Core's existing signing identities (macOS Developer ID keychain identity, YubiKey PIV code-signing
 certificate) plus the DashPay Desktop release PGP key and local stable updater key, stores the small detached
 signatures in this repository on the branch `detached-sigs/<tag>` (`ci/release/push-detached-sigs.sh`), and a
@@ -10,20 +11,27 @@ zero-secret verification/attach step (`ci/github/release-attach.sh` / `.github/w
 verifies, re-attaches, attests, and publishes the final release. The signer's copy-paste checklist for 1.0 is
 [`SIGNER-CHECKLIST-1.0.md`](SIGNER-CHECKLIST-1.0.md).
 
-Keyless release candidates (`vX.Y.Z-rc.N`) remain untouched: CI builds and publishes the 8 unsigned assets
-with GitHub Sigstore build provenance attestations only (no `.asc`, no `latest.json`, nothing required even when
-`DW_SIGNING_REQUIRED=1`). The existing `main` per-build prereleases and `continuous` (no longer published since
-merges stopped starting Release on 11-25) are unsigned the same way. A candidate opts in to this signed path
-with the repository variable `DW_SIGN_RC=1` set before its tag is pushed; it then publishes 9 assets (signed
-`.dmg` and `.exe`, `SHA256SUMS.asc`, no updater feed). The runbook for that is [`RC-SIGNING.md`](RC-SIGNING.md).
-A candidate's macOS and PGP signatures can also be made in CI, with those keys in a protected `release-signing`
-environment, the Windows signature still made on the YubiKey, and this same verification before publishing:
-[`CI-SIGNING.md`](CI-SIGNING.md). Stable releases are not signed in CI.
+Release candidates (`vX.Y.Z-rc.N`) are signed in CI by default ([`RC-SIGNING.md`](RC-SIGNING.md), first section).
+The `macos-sign` job signs, notarizes and staples the `.dmg` with CI's Developer ID, and the
+`dashpay-desktop-rc-feed` job signs the candidate update feed (`latest.json`, with the notarized `.app.tar.gz`)
+with CI's candidate updater key, both in the `release-signing` environment. The Windows installer and the Linux
+bundles stay unsigned, and there is no `SHA256SUMS.asc`: 10 assets with GitHub Sigstore build provenance
+attestations. `DW_RC_MACOS_SIGNING=0` and `DW_RC_UPDATER=0` turn those two jobs off (8 keyless assets, as rc.1 to
+rc.5). A candidate opts in to the detached path instead with the repository variable `DW_SIGN_RC=1` set before its
+tag is pushed; it then publishes 9 assets (signed `.dmg` and `.exe`, `SHA256SUMS.asc`, no updater feed), signed on
+the signer's Mac ([`RC-SIGNING.md`](RC-SIGNING.md)) or by `release-sign.yml` in the `release-signing` environment
+with the Windows signature still made on the YubiKey ([`CI-SIGNING.md`](CI-SIGNING.md)). The `main` per-build
+prereleases and `continuous` are no longer published (merges stopped starting Release on 11-25). Stable releases
+are not signed in CI.
+
+Every release build compiles from its checkout and the lockfiles: the `release.yml` build jobs restore no Rust or
+pnpm cache (runs on main write those, and a tag's run reads main's), and every third-party action is pinned to a
+commit SHA. `ci/github/workflow-lint.py` enforces both on every pull request.
 
 > **Nightly track:** automated nightly signing (separate macOS Developer ID cert + revocable API key in CI,
 > unsigned Windows, separate CI updater key, separate bundle ID and app name `"DashPay Desktop Nightly"` for
-> side-by-side install, plus cross-channel key-rejection tests) is tracked in issue #781 as a follow-up PR
-> after the RC so this PR stays focused on the stable release path.
+> side-by-side install, plus cross-channel key-rejection tests) is tracked in issue #781 and not built: there is no
+> nightly update feed.
 
 ---
 
@@ -150,11 +158,14 @@ The copy-paste version of everything below, with the exact commands, is
    `docs/release/windows-chain.pem`, and an RFC 3161 TSA (`http://timestamp.digicert.com`; Dash Core 24.0.3 used
    `http://timestamp.sectigo.com`). Single-pass signing of the NSIS installer, as in Dash Core.
 5. **GitHub `release` environment (zero secrets, required reviewer):** restricted to `v*` tags, with Pasta as the
-   required reviewer (checklist A4). It must hold **zero secrets**.
+   required reviewer (checklist A4). It must hold **zero secrets**. As of 2026-12-05 neither holds: the environment
+   still stores the two secrets of item 6 and has no required reviewer, and admins may bypass its rules
+   ([Repository settings](#repository-settings)).
 6. **Stable updater key rotation and GitHub secret cleanup (1.0 BLOCKER):** the earlier updater key
    (`ED322B963B527B21`) was placed in the GitHub `release` environment during PK-03 setup, so it **must never sign a
    stable feed**. `tauri-build.sh` refuses a stable build with it, and so does `verify-minisign.py`. Pasta deletes
-   `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` from the `release` environment. He generates
+   `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` from the `release` environment (not done as
+   of 2026-12-05). He generates
    a fresh local-only key with
    `pnpm --dir apps/desktop tauri signer generate -w ~/.config/dashpay-desktop-release/stable-updater.key`, and no
    GitHub secret is set for it. He then pins its public key with
@@ -183,8 +194,33 @@ The copy-paste version of everything below, with the exact commands, is
   `brew install osslsigncode gnupg` because Homebrew core does not retain older formula bottles without a custom
   tap. Risk is accepted and bounded by pinning all cryptographic trust anchors in the main repository at the tag
   (`windows_leaf_sha256`, `apple_team_id` + Developer ID OIDs, `plugins.updater.pubkey`, `pgp_fingerprint` +
-  `release-key.asc`), by the zero-secret `release` environment with required reviewers, and by `gh attestation verify`
-  on every unsigned input.
+  `release-key.asc`), and by `gh attestation verify` on every unsigned input. The `release` environment is meant to
+  add a zero-secret, required-reviewer gate; it does not yet ([Repository settings](#repository-settings)).
+
+---
+
+## Repository settings
+
+The release path relies on these GitHub settings. Only the owner can change them. `ci/github/settings-baseline.json`
+records them as they are, and `.github/workflows/settings-drift.yml` compares the live settings with it every day
+(`ci/github/settings-drift.py`): a change fails the run until it is undone, or recorded with
+`python3 -I ci/github/settings-drift.py --repo PastaPastaPasta/dashwallet-desktop --write ci/github/settings-baseline.json`
+(as an admin) in a reviewed pull request. The workflow's own token reads the environments, the rulesets and main's
+required checks; the optional repository secret `SETTINGS_AUDIT_TOKEN` (a fine-grained token for this repository,
+read-only Administration, Environments, Secrets and Variables) lets it check the rest, and then an unreadable
+setting fails the run. Secret and variable names are recorded as a count and a SHA-256, never listed.
+
+As of 2026-12-05:
+
+| Setting | Now | Wanted (#1929) |
+|---|---|---|
+| `release` environment | `v*` tags only; no required reviewer; admins may bypass; holds the retired updater key (2 secrets) | no secret; the owner as required reviewer; no admin bypass |
+| `release-signing` environment | `v*` tags only; no required reviewer (decision of 11-30, [`CI-SIGNING.md`](CI-SIGNING.md)); admins may bypass; Apple, CI PGP and candidate updater secrets | the owner's call (H1) |
+| `release-tags` ruleset | `refs/tags/v*`: creation, update and deletion for the owner only | every tag (`~ALL`), or release creation restricted (M1) |
+| Immutable releases | off | on (M1). First the candidate feed has to move: every candidate replaces `latest.json` on the rolling `dashpay-desktop-rc-feed` prerelease (`release-publish.sh`, `gh release upload --clobber`), which an immutable release refuses. `continuous`, which renamed assets, is no longer published |
+| `main` branch protection | five required checks, plus `drain-batch` (`drain-batch-only` ruleset); no required review, no code-owner review; admins not enforced | code-owner review required, so `.github/CODEOWNERS` gates the workflows, `ci/`, the Tauri configs, the updater and the signing material |
+| Actions | all actions allowed; SHA pinning not required; fork pull requests from first-time contributors need approval | only the actions the workflows use; SHA pinning required (L2) |
+| Default workflow token | read; cannot approve pull requests | unchanged |
 
 ---
 
