@@ -389,7 +389,7 @@ export const isHeldCancel = (a: PlatformActivity): boolean => a.kind === "send" 
 /** What the cancel of `a` would be: of a held move to the Dash wallet or contact payment, and only
  * while no send, top-up or other cancel holds beside it (its document could not tell those apart). Its
  * own cancel that Platform answered and that still holds is offered again: the engine re-sends it as signed.
- * While `sendsOff` (mainnet, where this version keeps new moves off) only that re-send is offered: a new
+ * While `sendsOff` (a build that keeps new moves off on this network) only that re-send is offered: a new
  * cancel is not, and the move or payment waits for Platform. */
 export function cancelOf(a: PlatformActivity, activity: readonly PlatformActivity[] | null | undefined, sendsOff = false): "move" | "payment" | null {
   if (a.state !== "failed" || !a.mayLand || (a.kind !== "moveToCore" && a.kind !== "contactPayment")) return null;

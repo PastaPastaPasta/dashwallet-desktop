@@ -311,6 +311,8 @@ describe("routes", () => {
     const on = (mainnet: MainnetOff | undefined): Pools => ({ ...POOLS, platform: { ...POOLS.platform!, mainnet } });
     expect(platformToCoreOff(POOLS)).toBeNull();
     expect(platformChip(POOLS, "from")).toBe(false);
+    // With the addresses' paths on, mainnet still marks Platform as a destination: every route into it is off there.
+    expect([platformChip(POOLS, "from", true), platformChip(POOLS, "to", true), platformChip(POOLS, "to")]).toEqual([false, true, false]);
     const empty = mainnetOff("0", 0, fmt);
     expect(platformToCoreOff(on(empty))).toBe("This version can move and send from Platform addresses on test networks only.");
     expect(platformToCoreOff(on(mainnetOff("999", 0, fmt)))).toBe(empty.text);
