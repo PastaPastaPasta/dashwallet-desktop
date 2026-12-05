@@ -290,9 +290,10 @@ describe("Connect an app entry points and sheet rendering", () => {
     expect(html).toContain('data-testid="connect-app-sheet"');
     expect(html).toContain('data-testid="connect-app-input"');
     expect(html).toMatch(/data-testid="connect-app-paste"[^>]*>Paste</);
-    expect(html).toMatch(/data-testid="connect-app-scan-image"[^>]*>Open Image…</);
-    expect(html).toMatch(/data-testid="connect-app-scan-screen"[^>]*>Scan a Screen Region</);
-    expect(html).toMatch(/data-testid="connect-app-scan-camera"[^>]*>Scan with Camera</);
+    // Node's navigator has no mediaDevices: no camera button (components/qrSources.test.ts has it).
+    expect(html).not.toContain('data-testid="connect-app-scan-camera"');
+    expect(html).toMatch(/data-testid="connect-app-scan-screen"[^>]*>.*?Screen</);
+    expect(html).toMatch(/data-testid="connect-app-scan-image"[^>]*>.*?Image</);
     expect(html).toContain('data-testid="connect-app-no-return"');
     expect(html).toContain("return link is dropped on purpose");
   });

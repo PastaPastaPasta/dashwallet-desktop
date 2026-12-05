@@ -64,6 +64,13 @@ assess_app() {
   xcrun stapler validate "$app"
 }
 
+# The signed app's entitlements grant the camera (Scan with Camera): the key, set to <true/>.
+has_camera_entitlement() {
+  local ents re='<key>com\.apple\.security\.device\.camera</key>[[:space:]]*<true/>'
+  ents=$(codesign -d --entitlements - --xml "$1" 2>/dev/null) || return 1
+  [[ $ents =~ $re ]]
+}
+
 work=$(mktemp -d)
 mnt="$work/mnt"
 cleanup() {
@@ -92,7 +99,7 @@ done < <(find "$app/Contents" -type f ! -path "$main_exe" -print0)
 codesign --force --options runtime --timestamp --entitlements "$entitlements" --sign "$identity" "$main_exe"
 codesign --force --options runtime --timestamp --entitlements "$entitlements" --sign "$identity" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
-codesign -d --entitlements - --xml "$app" 2>/dev/null | grep -q com.apple.security.device.camera || die "the signed app lacks the camera entitlement"
+has_camera_entitlement "$app" || die "the signed app lacks the camera entitlement"
 
 echo "sign-macos-dmg: notarizing and stapling DashPay Desktop.app"
 ditto -c -k --keepParent "$app" "$work/dashpay-desktop-app.zip"

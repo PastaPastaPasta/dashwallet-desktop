@@ -8,7 +8,7 @@ import { useBackend, useQrMatrix } from "../../api/queries";
 import { navigate, ui, type AddContactIntent, type ContactPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { Chip, DashButton, Icon } from "../../components/basics";
-import { ScanWithCamera } from "../../components/CameraScanSheet";
+import { QrSources } from "../../components/qrSources";
 import { CopyValue } from "../../components/detail";
 import { QrCode, QrPlaceholder } from "../../components/qr";
 import { CopyDashButton } from "../../components/copy";
@@ -441,22 +441,14 @@ function ScanTab({ model, result }: { model: AddContactModel; result: ReactNode 
       <div className={over ? "add-contact-drop is-over" : "add-contact-drop"} data-testid="add-contact-drop">
         <Icon id="shortcutScanQR" size={32} />
         <span>{t("contacts.addContact.drop")}</span>
-        <span className="add-contact-actions">
-          <DashButton variant="tintedBlue" size="small" data-testid="add-contact-open-image" disabled={busy} onClick={() => void model.openImage()}>
-            {t("contacts.addContact.openImage")}
-          </DashButton>
-          <ScanWithCamera testId="add-contact-camera" disabled={busy} onCodes={(texts) => void model.codes(texts)} />
-          {mode.data === "picker" &&
-            (scan.kind === "capturing" ? (
-              <DashButton key="cancel" variant="tintedGray" size="small" data-testid="add-contact-screen-cancel" onClick={() => model.cancelScreen()}>
-                {t("contacts.addContact.cancel")}
-              </DashButton>
-            ) : (
-              <DashButton key="screen" variant="tintedBlue" size="small" data-testid="add-contact-screen" disabled={busy} onClick={() => void model.screen()}>
-                {t("contacts.addContact.screen")}
-              </DashButton>
-            ))}
-        </span>
+        <QrSources
+          testIds={{ camera: "add-contact-camera", screen: "add-contact-screen", screenCancel: "add-contact-screen-cancel", image: "add-contact-open-image" }}
+          primary
+          disabled={busy}
+          onCodes={(texts) => void model.codes(texts)}
+          onImage={() => void model.openImage()}
+          screen={mode.data === "picker" ? { capturing: scan.kind === "capturing", onScan: () => void model.screen(), onCancel: () => model.cancelScreen() } : null}
+        />
         {mode.data === "copyShortcut" && (
           <p className="placeholder-note" data-testid="add-contact-screen-shortcut">
             {AddText.screenShortcut}

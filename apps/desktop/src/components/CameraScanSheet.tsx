@@ -1,58 +1,19 @@
-// Scan with Camera's button and sheet (cameraScan.ts): the camera's live preview, a picker when there
-// are several cameras, and what to do when there is none or the app may not use it.
+// Scan with Camera's sheet (cameraScan.ts), opened from QrSources: the camera's live preview, a picker
+// when there are several cameras, and what to do when there is none or the app may not use it.
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useBackend } from "../api/queries";
 import { IS_MAC } from "../app/sidebar";
 import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
-import { DashButton, type ButtonSize } from "./basics";
+import { DashButton } from "./basics";
 import { CameraScanModel, grabFrame, type CameraState } from "./cameraScan";
 import { Sheet } from "./sheet";
 
 const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
 
-/** The camera button beside a screen's other QR inputs; `onCodes` gets the codes as an image's. */
-export function ScanWithCamera({
-  onCodes,
-  onOpen,
-  disabled = false,
-  size = "small",
-  fill = false,
-  testId,
-}: {
-  onCodes: (texts: string[]) => void;
-  /** Runs as the sheet opens: the screen drops a scan or popup under way. */
-  onOpen?: () => void;
-  disabled?: boolean;
-  size?: ButtonSize;
-  fill?: boolean;
-  testId: string;
-}) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <DashButton
-        type="button"
-        variant="tintedBlue"
-        size={size}
-        fill={fill}
-        data-testid={testId}
-        disabled={disabled}
-        onClick={() => {
-          onOpen?.();
-          setOpen(true);
-        }}
-      >
-        {t("components.camera.scan")}
-      </DashButton>
-      {open && <CameraScanSheet testId={`${testId}-sheet`} onClose={() => setOpen(false)} onCodes={onCodes} />}
-    </>
-  );
-}
-
-function CameraScanSheet({ testId, onClose, onCodes }: { testId: string; onClose: () => void; onCodes: (texts: string[]) => void }) {
+/** The camera's live preview; `onCodes` gets the first frame's codes, as an image's. */
+export function CameraScanSheet({ testId, onClose, onCodes }: { testId: string; onClose: () => void; onCodes: (texts: string[]) => void }) {
   const t = useT();
   const b = useBackend();
   const id = useId();
@@ -72,9 +33,10 @@ function CameraScanSheet({ testId, onClose, onCodes }: { testId: string; onClose
     const canvas = document.createElement("canvas");
     model.attach(() => (video.current ? grabFrame(video.current, canvas) : Promise.resolve(null)));
     void model.start();
-    // A hidden or minimized window keeps no camera on.
+    // A hidden or minimized window keeps no camera on; the camera comes back with the window.
     const hidden = () => {
       if (document.visibilityState === "hidden") model.pause();
+      else model.resume();
     };
     document.addEventListener("visibilitychange", hidden);
     return () => {

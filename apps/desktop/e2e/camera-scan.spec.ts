@@ -104,7 +104,9 @@ const view = (page: Page, testId = "pay-scan-camera") => page.getByTestId(`${tes
 test("Pay: the camera's payment link fills Pay as an image's would, closes the camera and sends nothing", async ({ page }) => {
   const errors = await openPay(page, "live");
   const button = page.getByTestId("pay-scan-camera");
-  await expect(button).toHaveText("Scan with Camera");
+  await expect(button).toHaveText("Camera");
+  // Camera, Screen and Image are one group, Camera first.
+  await expect(page.getByRole("group", { name: "Scan a QR code" }).getByRole("button")).toHaveText(["Camera", "Screen", "Image"]);
   expect(await page.evaluate(() => window.__camera!.requests.length)).toBe(0);
   await button.click();
   await expect(view(page)).toHaveAttribute("data-state", "live");
@@ -152,7 +154,7 @@ test("Pay: a code that pays nothing is refused as an image's is; Cancel and Esca
   expect(await tracksLive(page)).toBe(0);
 });
 
-test("a hidden window turns the camera off; Try Again turns it back on", async ({ page }) => {
+test("a hidden window turns the camera off; it comes back with the window", async ({ page }) => {
   await openPay(page, "live");
   await page.getByTestId("pay-scan-camera").click();
   await expect(view(page)).toHaveAttribute("data-state", "live");
@@ -165,10 +167,23 @@ test("a hidden window turns the camera off; Try Again turns it back on", async (
   await expect(view(page)).toHaveAttribute("data-state", "paused");
   expect(await tracksLive(page)).toBe(0);
   await visibility("visible");
-  await expect(view(page)).toHaveAttribute("data-state", "paused");
-  await sheet(page).getByTestId("pay-scan-camera-sheet-retry").click();
   await expect(view(page)).toHaveAttribute("data-state", "live");
   expect(await tracksLive(page)).toBe(1);
+});
+
+test("no getUserMedia: no Camera button on any scanning screen, the other sources stay", async ({ page }) => {
+  const errors = await openPay(page, "unsupported");
+  await expect(page.getByTestId("pay-scan-image")).toBeVisible();
+  await expect(page.getByTestId("pay-scan-camera")).toHaveCount(0);
+  await page.goto(fixtureUrl("dashpay-registered", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
+  await page.getByTestId("contacts-add").click();
+  await page.getByTestId("add-contact-tabs-scan").click();
+  await expect(page.getByTestId("add-contact-open-image")).toBeVisible();
+  await expect(page.getByTestId("add-contact-camera")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__camera!.requests.length)).toBe(0);
+  expect(errors).toEqual([]);
 });
 
 test("Connect an app: Escape closes only the camera sheet; the camera's connect link opens the sign-in", async ({ page }) => {
@@ -210,7 +225,6 @@ for (const [camera, state, title] of [
   ["denied", "denied", "DashPay Desktop is not allowed to use the camera."],
   ["none", "noCamera", "No camera was found."],
   ["busy", "unavailable", "The camera could not be started."],
-  ["unsupported", "unsupported", "Camera scanning is not available on this system."],
 ] as const) {
   test(`${state}: the sheet says so, with no stream left running`, async ({ page }) => {
     const errors = await openPay(page, camera);
@@ -220,11 +234,8 @@ for (const [camera, state, title] of [
     await expect(message).toHaveAttribute("role", "alert");
     await expect(message.locator(".camera-scan-message-title")).toHaveText(title);
     await expect(sheet(page).locator("video")).toBeHidden();
-    await expect(sheet(page).getByTestId("pay-scan-camera-sheet-retry")).toHaveCount(state === "unsupported" ? 0 : 1);
-    if (state !== "unsupported") {
-      await sheet(page).getByTestId("pay-scan-camera-sheet-retry").click();
-      await expect.poll(() => page.evaluate(() => window.__camera!.requests.length)).toBe(2);
-    }
+    await sheet(page).getByTestId("pay-scan-camera-sheet-retry").click();
+    await expect.poll(() => page.evaluate(() => window.__camera!.requests.length)).toBe(2);
     await fontsReady(page);
     expect(await seriousAxeViolations(page)).toEqual([]);
     await sheet(page).getByTestId("pay-scan-camera-sheet-cancel").click();
@@ -278,7 +289,7 @@ for (const theme of THEMES) {
       await stubCamera(page, camera);
       return page;
     };
-    for (const [camera, name] of [["two", "live"], ["denied", "denied"], ["none", "no-camera"], ["busy", "unavailable"], ["unsupported", "unsupported"], ["live", "paused"]] as const) {
+    for (const [camera, name] of [["two", "live"], ["denied", "denied"], ["none", "no-camera"], ["busy", "unavailable"], ["live", "paused"]] as const) {
       const page = await fresh(camera);
       await page.goto(fixtureUrl("funded", theme));
       await page.getByTestId("hero").waitFor();
@@ -304,6 +315,9 @@ for (const theme of THEMES) {
     await contacts.getByTestId("contacts-add").click();
     await contacts.getByTestId("add-contact-tabs-scan").click();
     await shot(contacts, "add-contact-buttons");
+    await contacts.getByTestId("add-contact-camera").click();
+    await expect(view(contacts, "add-contact-camera")).toHaveAttribute("data-state", "live");
+    await shot(contacts, "add-contact-camera-sheet");
     await contacts.close();
     const connect = await fresh("live");
     await connect.goto(fixtureUrl("dashpay-connected-apps", theme));
@@ -313,6 +327,9 @@ for (const theme of THEMES) {
     await connect.getByTestId("connected-apps-connect").click();
     await connect.getByTestId("connect-app-sheet").waitFor();
     await shot(connect, "connect-buttons");
+    await connect.getByTestId("connect-app-scan-camera").click();
+    await expect(view(connect, "connect-app-scan-camera")).toHaveAttribute("data-state", "live");
+    await shot(connect, "connect-camera-sheet");
     await connect.close();
     const join = await fresh("live");
     await join.goto(fixtureUrl("dashpay-no-identity", theme));
@@ -321,6 +338,9 @@ for (const theme of THEMES) {
     await join.getByTestId("join-invitation").click();
     await join.getByTestId("claim-paste-scan").click();
     await shot(join, "invitation-buttons");
+    await join.getByTestId("claim-qr-camera").click();
+    await expect(view(join, "claim-qr-camera")).toHaveAttribute("data-state", "live");
+    await shot(join, "invitation-camera-sheet");
     await join.close();
   });
 }

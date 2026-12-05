@@ -761,13 +761,8 @@ input[type="radio"]:disabled {
 
 .add-contact-actions {
   display: flex;
-  flex-wrap: wrap;
   gap: var(--dw-space-s);
   margin-top: var(--dw-space-s);
-}
-
-.add-contact-drop .add-contact-actions {
-  justify-content: center;
 }
 
 /* Add Contact (DP2-08, screens/contacts/AddContact.tsx). */
@@ -9013,12 +9008,6 @@ details[open]:not(.row-menu) > summary::before,
   gap: var(--dw-space-xs);
 }
 
-.connect-entry-scan-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--dw-space-s);
-}
-
 /* Username marketplace: the names fill the page as cards, names with a price first. The chosen
    name's pane sits beside the cards when both fit, and takes their place when not. */
 .marketplace-layout {
@@ -9524,6 +9513,39 @@ a[href]:hover {
   text-align: center;
 }
 
-.claim-qr-camera {
-  margin-bottom: var(--dw-space-m);
+/* QrSources (components/qrSources.tsx): Camera, Screen and Image as one group of equal buttons, each
+   label on one line. A filled group takes the width in equal columns. */
+.qr-sources {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: var(--dw-space-s);
+}
+
+.qr-sources.is-fill {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  width: 100%;
+}
+
+.qr-sources .dash-button {
+  white-space: nowrap;
+}
+
+.qr-source-icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.add-contact-drop .qr-sources {
+  margin-top: var(--dw-space-s);
+}
+
+/* Join's invitation scan: Back is the sheet's footer, apart from the scan sources. */
+.claim-qr-footer {
+  margin-top: var(--dw-space-m);
 }

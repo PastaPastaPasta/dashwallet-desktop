@@ -5,7 +5,7 @@ import { useBackend } from "../../api/queries";
 import { navigate } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
 import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
-import { ScanWithCamera } from "../../components/CameraScanSheet";
+import { QrSources } from "../../components/qrSources";
 import { initials, NETWORK_DEBOUNCE_MS, networkPrefix, relationTitle, SEARCH_DEBOUNCE_MS } from "../../contacts/model";
 import { useNetworkSearch, useScreenScanMode } from "../../contacts/queries";
 import { shortAddress } from "../../format/tx";
@@ -299,15 +299,14 @@ export function RecipientField({
           <DashButton variant="tintedBlue" size="small" data-testid="pay-address-book" disabled={disabled} onClick={() => { close(); onAddressBook(); }}>
             {t("pay.toAddress.addressBook")}
           </DashButton>
-          <DashButton variant="tintedBlue" size="small" data-testid="pay-scan-image" disabled={disabled || scanner.busy} onClick={() => { close(); void scanner.openImage(); }}>
-            {t("pay.scan.openImage")}
-          </DashButton>
-          <ScanWithCamera testId="pay-scan-camera" disabled={disabled || scanner.busy} onOpen={() => { close(); scanner.dismiss(); }} onCodes={(texts) => void scanner.codes(texts)} />
-          {scanMode.data === "picker" && (scan.kind === "capturing" ? (
-            <DashButton key="cancel" variant="tintedBlue" size="small" data-testid="pay-scan-screen-cancel" onClick={() => scanner.cancelScreen()}>{t("pay.scan.cancel")}</DashButton>
-          ) : (
-            <DashButton key="screen" variant="tintedBlue" size="small" data-testid="pay-scan-screen" disabled={disabled || scanner.busy} onClick={() => { close(); void scanner.screen(); }}>{t("pay.scan.screen")}</DashButton>
-          ))}
+          <QrSources
+            testIds={{ camera: "pay-scan-camera", screen: "pay-scan-screen", screenCancel: "pay-scan-screen-cancel", image: "pay-scan-image" }}
+            disabled={disabled || scanner.busy}
+            onCameraOpen={() => { close(); scanner.dismiss(); }}
+            onCodes={(texts) => void scanner.codes(texts)}
+            onImage={() => { close(); void scanner.openImage(); }}
+            screen={scanMode.data === "picker" ? { capturing: scan.kind === "capturing", onScan: () => { close(); void scanner.screen(); }, onCancel: () => scanner.cancelScreen() } : null}
+          />
         </div>
         {open && (
           <div className="pay-recipient-popover" data-testid="pay-recipient-popover">

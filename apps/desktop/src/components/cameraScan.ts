@@ -26,7 +26,11 @@ export type CameraState =
   | { kind: "paused" }
   | { kind: "closed" };
 
-export type CameraMedia = Pick<MediaDevices, "getUserMedia" | "enumerateDevices">;
+export type CameraMedia = Pick<MediaDevices, "getUserMedia" | "enumerateDevices"> & Partial<Pick<MediaDevices, "addEventListener" | "removeEventListener">>;
+
+/** Whether this web view can open a camera at all: where it cannot, no camera button shows. */
+export const cameraSupported = (media: Partial<CameraMedia> | undefined = typeof navigator === "undefined" ? undefined : navigator.mediaDevices) =>
+  typeof media?.getUserMedia === "function";
 
 export interface CameraEnv {
   /** `navigator.mediaDevices`; missing where the web view has no camera support. */
@@ -68,6 +72,10 @@ export class CameraScanModel extends Model {
   #seq = 0;
   #grab: (() => Promise<string | null>) | null = null;
   readonly #wait: (ms: number) => Promise<void>;
+  /** The camera stopped on its own once: the start that followed it says why if it fails. */
+  #rechecked = false;
+  #watching = false;
+  readonly #devicesChanged = () => void this.#refreshCameras();
 
   constructor(
     private readonly env: CameraEnv,
@@ -78,7 +86,12 @@ export class CameraScanModel extends Model {
   }
 
   /** Starts the default camera, or `deviceId`. */
-  async start(deviceId: string | null = null): Promise<void> {
+  start(deviceId: string | null = null): Promise<void> {
+    this.#rechecked = false;
+    return this.#start(deviceId);
+  }
+
+  async #start(deviceId: string | null): Promise<void> {
     const seq = this.#release();
     const media = this.env.media;
     if (!media?.getUserMedia) return this.#go({ kind: "unsupported" });
@@ -100,21 +113,44 @@ export class CameraScanModel extends Model {
     }
     // Held from here on, so a close, pause or restart during the camera list stops it at once.
     this.stream = stream;
+    // Unplugged, taken by another app or its permission revoked: asking again once says which (or
+    // goes on with another camera). A camera that keeps stopping is unavailable.
     track.addEventListener("ended", () => {
       if (seq !== this.#seq) return;
-      this.#release();
-      this.#go({ kind: "unavailable" });
+      if (this.#rechecked) {
+        this.#release();
+        return this.#go({ kind: "unavailable" });
+      }
+      this.#rechecked = true;
+      void this.#start(null);
     });
     let cameras: CameraOption[] = [];
     try {
-      const devices = await media.enumerateDevices();
-      cameras = devices.filter((d) => d.kind === "videoinput" && d.deviceId).map((d) => ({ deviceId: d.deviceId, label: d.label }));
+      cameras = listCameras(await media.enumerateDevices());
     } catch {
       // The picker needs the list; one camera works without it.
     }
     if (seq !== this.#seq) return;
     this.#go({ kind: "live", cameras, deviceId: track.getSettings?.().deviceId ?? deviceId });
+    if (!this.#watching && media.addEventListener) {
+      media.addEventListener("devicechange", this.#devicesChanged);
+      this.#watching = true;
+    }
     void this.#scan(seq);
+  }
+
+  /** A camera plugged in or out while the sheet is open: the picker lists what is there now. */
+  async #refreshCameras() {
+    const seq = this.#seq;
+    if (this.state.kind !== "live" || !this.env.media) return;
+    let cameras: CameraOption[];
+    try {
+      cameras = listCameras(await this.env.media.enumerateDevices());
+    } catch {
+      return;
+    }
+    if (seq !== this.#seq || this.state.kind !== "live") return;
+    this.#go({ ...this.state, cameras });
   }
 
   /** The view's frame source, set once the preview is mounted. */
@@ -128,16 +164,25 @@ export class CameraScanModel extends Model {
     return this.start(deviceId);
   }
 
-  /** The window went out of view: the camera stops, and Try Again starts it. */
+  /** The window went out of view: the camera stops until it is back (`resume`) or Try Again. */
   pause() {
     if (this.state.kind !== "starting" && this.state.kind !== "live") return;
     this.#release();
     this.#go({ kind: "paused" });
   }
 
+  /** The window is in view again: a camera paused for it starts again. */
+  resume(): Promise<void> {
+    return this.state.kind === "paused" ? this.start() : Promise.resolve();
+  }
+
   /** The sheet closed: the camera stops now and nothing more is decoded. */
   close() {
     this.#release();
+    if (this.#watching) {
+      this.env.media?.removeEventListener?.("devicechange", this.#devicesChanged);
+      this.#watching = false;
+    }
     if (this.state.kind !== "closed") this.#go({ kind: "closed" });
   }
 
@@ -176,6 +221,9 @@ export class CameraScanModel extends Model {
     this.changed();
   }
 }
+
+const listCameras = (devices: MediaDeviceInfo[]): CameraOption[] =>
+  devices.filter((d) => d.kind === "videoinput" && d.deviceId).map((d) => ({ deviceId: d.deviceId, label: d.label }));
 
 function stopTracks(stream: MediaStream) {
   for (const track of stream.getTracks()) track.stop();

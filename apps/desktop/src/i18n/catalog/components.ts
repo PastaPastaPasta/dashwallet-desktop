@@ -14,9 +14,17 @@ export const components = {
   toast: {
     dismiss: "Dismiss",
   },
-  /** Scan with Camera: the button beside a screen's QR inputs and its live-preview sheet. */
+  /** The ways to read a QR code, one group of equal buttons wherever a screen takes one. */
+  qrSources: {
+    group: "Scan a QR code",
+    camera: "Camera",
+    screen: "Screen",
+    /** Ends a screen-region pick under way. */
+    cancelScreen: "Cancel",
+    image: "Image",
+  },
+  /** Scan with Camera: the live-preview sheet the Camera source opens. */
   camera: {
-    scan: "Scan with Camera",
     title: "Scan with Camera",
     preview: "Camera preview",
     hint: "Hold the QR code in front of the camera.",
@@ -28,7 +36,7 @@ export const components = {
     denied: "DashPay Desktop is not allowed to use the camera.",
     deniedMac: "Turn on DashPay Desktop in System Settings ▸ Privacy & Security ▸ Camera, then try again.",
     deniedWindows: "Turn on camera access for desktop apps in Settings ▸ Privacy & security ▸ Camera, then try again.",
-    deniedLinux: "Allow camera access for DashPay Desktop in your system's privacy settings, then try again.",
+    deniedLinux: "If DashPay Desktop runs in a sandbox such as Flatpak or Snap, allow it to use the camera in your system's settings, then try again.",
     noCamera: "No camera was found.",
     noCameraDetail: "Connect a camera and try again, or open or paste an image of the QR code instead.",
     unavailable: "The camera could not be started.",

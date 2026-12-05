@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { appError } from "../onboarding/testWorld";
-import { cameraFailure, CameraScanModel, FRAME_INTERVAL_MS, type CameraEnv, type CameraMedia } from "./cameraScan";
+import { cameraFailure, CameraScanModel, cameraSupported, FRAME_INTERVAL_MS, type CameraEnv, type CameraMedia } from "./cameraScan";
 
 type FakeTrack = { stop: ReturnType<typeof vi.fn>; stopped: boolean; end: () => void; deviceId: string };
 
@@ -47,8 +47,10 @@ function setup(over: { getUserMedia?: CameraMedia["getUserMedia"]; decode?: Came
   ] as MediaDeviceInfo[]);
   const waits: number[] = [];
   const decode = vi.fn(over.decode ?? (async () => Promise.reject(appError("app.no_qr_code"))));
+  // An EventTarget, as MediaDevices is: `devicechange` reaches the model through it.
+  const media = Object.assign(new EventTarget(), { getUserMedia, enumerateDevices });
   const env: CameraEnv = {
-    media: over.media === "none" ? undefined : { getUserMedia, enumerateDevices },
+    media: over.media === "none" ? undefined : media,
     decode,
     wait: async (ms) => {
       waits.push(ms);
@@ -57,7 +59,7 @@ function setup(over: { getUserMedia?: CameraMedia["getUserMedia"]; decode?: Came
   };
   const onCodes = vi.fn();
   const model = new CameraScanModel(env, onCodes);
-  return { model, getUserMedia, enumerateDevices, decode, onCodes, tracks, waits };
+  return { model, media, getUserMedia, enumerateDevices, decode, onCodes, tracks, waits };
 }
 
 const settle = async (times = 20) => {
@@ -230,13 +232,76 @@ describe("Scan with Camera", () => {
     expect(unsupported.model.state).toEqual({ kind: "unsupported" });
   });
 
-  it("a camera unplugged while in use stops scanning and says the camera stopped", async () => {
-    const { model, tracks, onCodes } = setup();
+  it("a camera that stops on its own is asked for again once, so the sheet says why", async () => {
+    // Unplugged with another camera there: scanning goes on with it.
+    const other = setup();
+    await other.model.start();
+    other.tracks[0].end();
+    expect(other.tracks[0].stopped).toBe(true);
+    await settle();
+    expect(other.model.state.kind).toBe("live");
+    expect(other.tracks).toHaveLength(2);
+    // It stops again: not asked a third time.
+    other.tracks[1].end();
+    expect(other.model.state).toEqual({ kind: "unavailable" });
+    expect(other.tracks[1].stopped).toBe(true);
+    expect(other.onCodes).not.toHaveBeenCalled();
+
+    // The permission revoked while in use (System Settings): the permission's message, not "another app".
+    const revoked = setup();
+    await revoked.model.start();
+    revoked.getUserMedia.mockRejectedValueOnce(domError("NotAllowedError"));
+    revoked.tracks[0].end();
+    await settle();
+    expect(revoked.model.state).toEqual({ kind: "denied" });
+    expect(revoked.tracks[0].stopped).toBe(true);
+    // Try Again is the user's: it may ask again after another stop.
+    await revoked.model.start();
+    revoked.tracks[1].end();
+    await settle();
+    expect(revoked.model.state.kind).toBe("live");
+    revoked.model.close();
+  });
+
+  it("a camera plugged in while the sheet is open joins the picker; closing stops listening", async () => {
+    const { model, media, enumerateDevices } = setup();
     await model.start();
-    tracks[0].end();
-    expect(model.state).toEqual({ kind: "unavailable" });
+    expect(model.state).toMatchObject({ kind: "live", cameras: [{ deviceId: "front" }, { deviceId: "usb" }] });
+    enumerateDevices.mockResolvedValueOnce([
+      { kind: "videoinput", deviceId: "front", label: "FaceTime HD Camera" },
+      { kind: "videoinput", deviceId: "usb", label: "" },
+      { kind: "videoinput", deviceId: "doc", label: "Document Camera" },
+    ] as MediaDeviceInfo[]);
+    media.dispatchEvent(new Event("devicechange"));
+    await settle();
+    expect(model.state).toMatchObject({ kind: "live", deviceId: "front", cameras: [{ deviceId: "front" }, { deviceId: "usb" }, { deviceId: "doc", label: "Document Camera" }] });
+    model.close();
+    const calls = enumerateDevices.mock.calls.length;
+    media.dispatchEvent(new Event("devicechange"));
+    await settle();
+    expect(enumerateDevices.mock.calls.length).toBe(calls);
+  });
+
+  it("the camera comes back with the window, and only after a pause", async () => {
+    const { model, getUserMedia, tracks } = setup();
+    await model.start();
+    await model.resume();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    model.pause();
     expect(tracks[0].stopped).toBe(true);
-    expect(onCodes).not.toHaveBeenCalled();
+    await model.resume();
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(model.state.kind).toBe("live");
+    model.close();
+    await model.resume();
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers the camera only where the web view has getUserMedia", () => {
+    expect(cameraSupported(undefined)).toBe(false);
+    expect(cameraSupported({})).toBe(false);
+    expect(cameraSupported({ enumerateDevices: async () => [] })).toBe(false);
+    expect(cameraSupported({ getUserMedia: async () => ({}) as MediaStream })).toBe(true);
   });
 
   it("maps getUserMedia's refusals", () => {
