@@ -80,7 +80,7 @@ const FIXTURE_ASSETS: DexAsset[] = [
   {
     id: "ETH.LAUSDC-0x000000000000000000000000000000000000f1c1",
     symbol: "LAUSDC",
-    name: "LAUSDC (Ethereum)",
+    name: "Fixture LAUSDC on ETH",
     chain: "ETH",
     chainName: "Ethereum",
     decimals: 6,
@@ -95,7 +95,7 @@ const FIXTURE_ASSETS: DexAsset[] = [
   {
     id: "BASE.USDC-0x000000000000000000000000000000000000f1c2",
     symbol: "USDC",
-    name: "USDC (Base)",
+    name: "Fixture lookalike USDC on BASE",
     chain: "BASE",
     chainName: "Base",
     decimals: 6,
@@ -110,7 +110,7 @@ const FIXTURE_ASSETS: DexAsset[] = [
   {
     id: "ETH.GTUSDCP-0x000000000000000000000000000000000000f1c3",
     symbol: "GTUSDCP",
-    name: "GTUSDCP (Ethereum)",
+    name: "Fixture GTUSDCP on ETH",
     chain: "ETH",
     chainName: "Ethereum",
     decimals: 6,
