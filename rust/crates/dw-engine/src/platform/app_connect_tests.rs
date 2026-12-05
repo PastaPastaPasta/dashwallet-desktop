@@ -5344,20 +5344,14 @@ fn disconnect_disables_present_verified_keys_when_predicted_reapproval_key_never
 
 /// #1068: an approval that ends `NotConfirmed` leaves its nonce unreserved, so
 /// a credit transfer signed after it could be reported landed on the
-/// approval's nonce. Until that is fixed, mainnet address sends stay off: on
-/// mainnet the transfer and its quote are refused before anything is read or
-/// signed.
+/// approval's nonce. Until that is fixed, the transfer keeps its own mainnet
+/// flag, off whatever the Platform addresses' sends are: on mainnet the
+/// transfer and its quote are refused before anything is read or signed.
 #[test]
 fn mainnet_transfer_after_an_unconfirmed_approval_stays_off_until_1068() {
     use crate::platform::errors::CreditsError;
-    use crate::platform::platform_moves::{ADDRESS_SENDS_ON_MAINNET, PLATFORM_ADDRESS_SENDS};
+    use crate::platform::platform_moves::IDENTITY_TO_PLATFORM_ADDRESSES;
 
-    const {
-        assert!(
-            !ADDRESS_SENDS_ON_MAINNET,
-            "mainnet address sends must stay off until #1068 reserves an unconfirmed App Connect approval's nonce"
-        )
-    };
     let f = Fixture::on(true);
     let me = b58(&id(ME));
     let main = link(request(), NetworkSel::Mainnet);
@@ -5372,7 +5366,7 @@ fn mainnet_transfer_after_an_unconfirmed_approval_stays_off_until_1068() {
     );
     let off = |r: Result<(), CreditsError>| match r {
         Err(CreditsError::Platform(PlatformError::FeatureOff { feature }))
-            if feature == PLATFORM_ADDRESS_SENDS => {}
+            if feature == IDENTITY_TO_PLATFORM_ADDRESSES => {}
         other => panic!("a mainnet transfer must stay off until #1068 is fixed, got {other:?}"),
     };
     let amount = 100_000_000;
