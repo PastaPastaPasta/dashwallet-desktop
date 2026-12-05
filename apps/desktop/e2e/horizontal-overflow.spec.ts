@@ -22,7 +22,11 @@ async function open(page: Page, route: Route) {
   await page.goto(fixtureUrl(scenario, "light", route === "explore" ? EXPLORE_NETWORK : ""));
   await page.getByTestId("sidebar").waitFor();
   if (route === "explore") await openExplore(page);
-  else await page.evaluate((route) => window.__dwFixture!.shellCommand({ kind: "navigate", route }), route);
+  else if (route === "walletConnect") {
+    await page.getByTestId("sidebar-settings").click();
+    await page.getByTestId("settings-walletconnect-toggle").check();
+    await page.getByTestId("sidebar-walletConnect").click();
+  } else await page.evaluate((route) => window.__dwFixture!.shellCommand({ kind: "navigate", route }), route);
   await page.getByTestId(`page-${route}`).waitFor();
   if (route === "receive") {
     await page.getByTestId("receive-qr").waitFor();

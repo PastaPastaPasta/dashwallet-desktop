@@ -1331,18 +1331,11 @@ input[type="radio"]:disabled {
   max-width: var(--dw-layout-form-max-width);
 }
 
-/* Pages of label-and-control rows keep each control near its label: the whole column, header
-   included, stops at the content width and centres in the content area (the window less the
-   sidebar), as every page's column does. A page that names its own `width` keeps it. */
+/* Every page shares one centred content column at the unified page/content max-width, header
+   included, in both sidebar states. A page that explicitly names its own `width` keeps it. */
 :is(.page-settings, .page-coinJoin, .page-profile, .page-notifications, .page-joinDashPay)
   > .page-column:not(.page-width-form, .page-width-content, .page-fill) {
   max-width: var(--dw-layout-content-max-width);
-}
-
-/* A column holding a form-wide form or card (Pay's form, Join DashPay's registration) that names no
-   width of its own narrows to it, header included, so the form centres in the pane as well. */
-.page-column:not(.page-width-content, .page-width-page, .page-fill):has(:is(.pay-form, .registration)) {
-  max-width: var(--dw-layout-form-max-width);
 }
 
 .top-intro {
@@ -4943,6 +4936,7 @@ input[type="radio"]:disabled {
 
 .coin-table-detail th,
 .coin-table-detail td {
+  padding-inline: var(--dw-space-s);
   white-space: nowrap;
 }
 
@@ -5534,7 +5528,6 @@ button.bell-row-open:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-m);
-  max-width: var(--dw-layout-form-max-width);
   margin-bottom: var(--dw-layout-section-gap);
   padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
@@ -8119,18 +8112,16 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* MG-09's own: the toolbar, the list, the pane's parts and the syncing card. */
-/* The search spans the list below it; the filters start over the detail pane. */
 .mg-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--dw-space-m) var(--dw-space-l);
+  gap: var(--dw-space-m);
   margin-bottom: var(--dw-space-l);
 }
 
 .mg-toolbar .search-field {
-  flex: 1 1 0;
-  max-width: calc((100% - var(--dw-space-l)) / 2);
+  flex: 1 1 180px;
 }
 
 .mg-list {
