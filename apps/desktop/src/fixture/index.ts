@@ -44,6 +44,7 @@ import { CONNECT_REQUEST, CONNECT_STEP_DELAY_MS } from "./connect";
 import { HANDLERS, registrationRun, type Ctx } from "./handlers";
 import { restarted } from "./registration";
 import { buildWorld, DEFAULT_SCENARIO, FIXTURE_WALLET_ID, isScenario, type ScenarioName, type World } from "./scenarios";
+import { withPrices } from "./rates";
 import { receivePayment, type PaymentSource } from "./send";
 import { FIXTURE_NOW } from "./wallet";
 import { ui } from "../app/ui";
@@ -101,6 +102,9 @@ export interface FixtureOptions {
   restoreAvailable?: boolean;
   /** `restored=yes`: the network's wallet data was restored and RESTORED is still set (a fresh world only). */
   restored?: boolean;
+  /** `mainnetLook=1`: deterministic mainnet presentation for release screenshots (mainnet network,
+   * fresh USD prices, 1.0.0 version label, and mainnet-shaped fixture addresses and service ports). */
+  mainnetLook?: boolean;
 }
 
 export interface FixtureHandle {
@@ -194,9 +198,50 @@ function relaunchedWorld(): World | null {
   return restarted(JSON.parse(saved) as World);
 }
 
+/** Rewrites testnet-shaped deterministic fixture fields to mainnet-shaped values for product screenshots. */
+function applyMainnetLook(world: World) {
+  const mainnetAddr = (address: string | null) => (address?.startsWith("y") ? `X${address.slice(1)}` : address);
+  const mainnetShielded = (address: string | null) => (address?.startsWith("tdash1") ? address.slice(1) : address);
+  const mainnetService = (service: string | null) => (service ? service.replace(/:19999$/, ":9999") : service);
+
+  withPrices(world);
+  world.launch = { ...world.launch, appVersion: "1.0.0", buildVersion: "1.0.0" };
+
+  if (world.pending.shielded) {
+    world.pending.shielded.address = mainnetShielded(world.pending.shielded.address) ?? world.pending.shielded.address;
+    for (const item of world.pending.shielded.activity) {
+      item.counterparty = mainnetShielded(item.counterparty);
+    }
+  }
+
+  for (const w of world.wallets) {
+    for (const row of w.rows) row.address = mainnetAddr(row.address);
+    for (const coin of w.coins) coin.address = mainnetAddr(coin.address) ?? coin.address;
+  }
+
+  const m = world.masternodes;
+  if (m.listState.height !== null) m.listState = { ...m.listState, height: 2_184_880 };
+  for (const item of m.listed) {
+    item.facts = {
+      ...item.facts,
+      service: mainnetService(item.facts.service),
+      votingAddress: mainnetAddr(item.facts.votingAddress) ?? item.facts.votingAddress,
+      platformHttpPort: item.facts.platformHttpPort === 1443 ? 443 : item.facts.platformHttpPort,
+    };
+  }
+  for (const row of m.rows) {
+    row.service = mainnetService(row.service);
+    row.payoutAddress = mainnetAddr(row.payoutAddress);
+  }
+  for (const list of Object.values(m.payouts)) {
+    for (const p of list) p.address = mainnetAddr(p.address) ?? p.address;
+  }
+}
+
 export function installFixture(opts: FixtureOptions): FixtureHandle {
   const carried = relaunchedWorld() ?? switchedWorld();
   const world = carried ?? buildWorld(opts.scenario, opts.theme ?? null);
+  if (!carried && opts.mainnetLook) applyMainnetLook(world);
   if (!carried && opts.savedLanguage) world.settings.ui = { ...world.settings.ui, language: opts.savedLanguage };
   if (opts.language) world.settings.ui = { ...world.settings.ui, language: opts.language };
   if (opts.updates) world.updates.availability = opts.updates;
@@ -410,6 +455,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
   const openRetry = oneOf(p, "openRetry", ["yes"] as const) === "yes" || undefined;
   const upgradeNotice = oneOf(p, "upgradeNotice", UPGRADE_NOTICE_NAMES);
   const restored = oneOf(p, "restored", ["yes"] as const) === "yes" || undefined;
+  const mainnetLook = oneOf(p, "mainnetLook", ["1", "yes"] as const) !== undefined || undefined;
   return {
     scenario,
     theme,
@@ -433,6 +479,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     upgradeNotice,
     restoreAvailable: available === undefined ? undefined : available === "yes",
     restored,
+    mainnetLook,
   };
 
 }
