@@ -172,13 +172,19 @@ fn below_address_funds_mainnet_refuses_every_path() {
     assert!(w.balance_json()["sends_off"].is_null());
 }
 
-/// A shield from the Platform addresses stays off on mainnet by its own
-/// flag, before anything is read, stored or signed.
+/// A shield from the Platform addresses is gated by Platform's protocol
+/// version only: on mainnet no flag refuses it (its gating by version is
+/// `platform_shield_tests.rs`'s), so its quote reaches the pool's gates.
 #[test]
-fn a_shield_from_the_platform_addresses_stays_off_on_mainnet() {
+fn a_shield_from_the_platform_addresses_has_no_mainnet_flag() {
     let w = World::mainnet();
     w.net.fund(w.address(0), 3 * DASH);
-    off_by(PLATFORM_SHIELD, w.shield_quote_all());
+    let quoted = w.shield_quote_all();
+    if let Err(CreditsError::Platform(PlatformError::FeatureOff { feature })) = &quoted {
+        panic!("a mainnet flag refused the shield: {feature}");
+    }
+    not_off(quoted);
+    // A quote stores, redeems and signs nothing.
     w.untouched();
 }
 

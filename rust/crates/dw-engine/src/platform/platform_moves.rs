@@ -106,6 +106,7 @@ use dpp::identity::accessors::IdentityGettersV0;
 use dpp::identity::core_script::CoreScript;
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
+use dpp::state_transition::StateTransition;
 use dpp::version::PlatformVersion;
 use key_wallet::PlatformP2PKHAddress;
 use key_wallet::bip32::DerivationPath;
@@ -126,8 +127,8 @@ use super::names::{NameAuthority, check_credit_cap};
 use super::platform_addresses::{
     MoveToCoreOutcome, MoveToCoreQuote, PlatformActivity, PlatformActivityKind,
     PlatformActivityState, PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote,
-    PlatformReceiveAddress, PlatformSendOutcome, PlatformSendQuote, PlatformShieldQuote,
-    RecipientProblem,
+    PlatformReceiveAddress, PlatformSendOutcome, PlatformSendQuote, PlatformShieldOutcome,
+    PlatformShieldQuote, RecipientProblem,
 };
 use super::registration_flow::parse_identity;
 use super::requests::{leased, write_permit};
@@ -176,13 +177,22 @@ pub(crate) enum MoveKind {
     /// record's id names the registration's draft. Held and exited as a
     /// top-up is: nonces taken with no exit document settle it.
     Register,
+    /// A shield of the claims into the wallet's own shielded account (a
+    /// Shield transition, C-routes C1a): `to` is the account's payment
+    /// address, the fee comes from input 0 and the claims are the note's
+    /// value. Held and exited as a top-up is.
+    ToShielded,
 }
 
 impl MoveKind {
-    /// It credits an identity from the addresses: a top-up or a
-    /// registration's create, held and exited alike (C-routes C3-9).
-    pub(crate) fn credits_identity(self) -> bool {
-        matches!(self, MoveKind::ToIdentity | MoveKind::Register)
+    /// Executed, it leaves only its nonces taken, so beside its exit at
+    /// its key it holds until a document says which executed: a top-up, a
+    /// registration's create or a shield (C-routes C3-9, C1-7).
+    pub(crate) fn held_as_top_up(self) -> bool {
+        matches!(
+            self,
+            MoveKind::ToIdentity | MoveKind::Register | MoveKind::ToShielded
+        )
     }
 
     /// Executed, it leaves a withdrawal document whose id its inputs, nonces
@@ -195,7 +205,7 @@ impl MoveKind {
     /// only a withdrawal's document says which of a key's moves executed
     /// (C-routes C3-9, #762).
     fn leaves_no_document(self) -> bool {
-        self.credits_identity() || self == MoveKind::Transfer
+        self.held_as_top_up() || self == MoveKind::Transfer
     }
 }
 
@@ -1409,6 +1419,7 @@ impl MoveRecord {
                 MoveKind::Transfer => PlatformActivityKind::Send,
                 MoveKind::ToContact => PlatformActivityKind::ContactPayment,
                 MoveKind::ToIdentity | MoveKind::Register => PlatformActivityKind::ToIdentity,
+                MoveKind::ToShielded => PlatformActivityKind::ToShielded,
             },
             state: self.state,
             pending_dispatch: (self.state == PlatformActivityState::Pending
@@ -1463,8 +1474,10 @@ impl MoveRecord {
     /// A done send or top-up whose fee the balances did not show: its debit
     /// counts the estimate.
     fn estimated(&self) -> bool {
-        matches!(self.kind, MoveKind::Transfer | MoveKind::ToIdentity)
-            && self.state == PlatformActivityState::Done
+        matches!(
+            self.kind,
+            MoveKind::Transfer | MoveKind::ToIdentity | MoveKind::ToShielded
+        ) && self.state == PlatformActivityState::Done
             && self.group.is_none()
             && !self.fee_from_output
             && self.fee_taken.is_none()
@@ -1759,7 +1772,8 @@ pub(crate) fn settle_with(moves: &mut [MoveRecord], seen: &Seen, exits: &Exits) 
                         MoveKind::ToCore
                         | MoveKind::ToContact
                         | MoveKind::ToIdentity
-                        | MoveKind::Register => PlatformActivityState::Failed,
+                        | MoveKind::Register
+                        | MoveKind::ToShielded => PlatformActivityState::Failed,
                     };
                     moves[i].can_land = false;
                 }
@@ -2191,6 +2205,27 @@ impl Limits {
         }
     }
 
+    /// A shield from addresses' (C-routes C1-4, C1-11): the flat shielded
+    /// fee of a one-output bundle is the estimate, whatever the inputs;
+    /// input 0 keeps platform-wallet's shield reserve unclaimed, as Platform
+    /// takes the fee it meters from what input 0 keeps; the amount is at
+    /// least 1 and every claim at least the input minimum.
+    pub(crate) fn shield_at(version: &PlatformVersion) -> Result<Self, PlatformError> {
+        let fee = shielded_pool::platform_shield_fee(version)?;
+        let reserve = platform_wallet::shield_fee_reserve_credits(version)?;
+        let funds = &version.dpp.state_transitions;
+        Ok(Self {
+            min_input: funds.address_funds.min_input_amount,
+            max_inputs: funds.max_address_inputs as usize,
+            min: 1,
+            max: u64::MAX,
+            fee_base: fee,
+            fee_per_input: 0,
+            band: 1,
+            metered: (reserve, 0),
+        })
+    }
+
     /// dpp's static estimate for `inputs`.
     pub(crate) fn fee(&self, inputs: usize) -> u64 {
         (self.fee_per_input.saturating_mul(inputs as u64)).saturating_add(self.fee_base)
@@ -2280,7 +2315,10 @@ impl Refused {
             }
             (
                 Refused::OutOfRange,
-                MoveKind::Transfer | MoveKind::ToIdentity | MoveKind::Register,
+                MoveKind::Transfer
+                | MoveKind::ToIdentity
+                | MoveKind::Register
+                | MoveKind::ToShielded,
             ) => CreditsError::SendOutOfRange { min: limits.min },
         }
     }
@@ -2536,6 +2574,54 @@ fn top_up_plan_from(
     }
 }
 
+/// A shield's plan (`limits`: [`Limits::shield_at`]; C-routes C1-4): the
+/// input-0 planner with the shield's reserve, the claims totalling the
+/// note's value. The transition claims the flat fee on input 0 besides
+/// ([`shield_claims`]); Platform debits only the value and the fee it
+/// meters, which it takes from what input 0 keeps. So the plan's fee is
+/// the flat fee, the estimate, and its reserve that and the shield
+/// reserve: what input 0 keeps that the fee may take, as the quote's
+/// grant covers it.
+pub(crate) fn shield_plan(
+    balances: &BTreeMap<PlatformAddress, u64>,
+    amount: WithdrawAmount,
+    limits: &Limits,
+) -> Result<Plan, CreditsError> {
+    let fee = limits.fee(1);
+    let rules = Input0Rules {
+        reserve: limits.keep(1),
+        min_input: limits.min_input,
+        max_inputs: limits.max_inputs,
+        min_claim_0: limits.min_input.saturating_sub(fee).max(limits.min),
+        min_total: limits.min,
+        exact: true,
+    };
+    let planned = input0::plan(balances, amount, &rules).map_err(input0_refusal)?;
+    let (source, _) = planned.input_0();
+    Ok(Plan {
+        inputs: planned.inputs,
+        fee_source: source,
+        fee,
+        reserve: fee.saturating_add(rules.reserve),
+        fee_from_output: false,
+    })
+}
+
+/// What a shield of `inputs` (each at its nonce, claiming its share)
+/// signs: input 0, the fee source, also claims the flat fee `fee`, so the
+/// claims cover the value and that fee as Platform's structure check
+/// requires.
+pub(crate) fn shield_claims(
+    mut inputs: BTreeMap<PlatformAddress, (u32, u64)>,
+    fee: u64,
+) -> BTreeMap<PlatformAddress, (u32, u64)> {
+    if let Some(mut first) = inputs.first_entry() {
+        let (_, claim) = first.get_mut();
+        *claim = claim.saturating_add(fee);
+    }
+    inputs
+}
+
 /// A top-up that may stay held (C3-9) is released only by a "Move to Dash
 /// wallet" of exactly its inputs at its nonces: one the inputs' balances
 /// must be able to pay, else the top-up is refused before anything is
@@ -2614,14 +2700,32 @@ async fn pre_check(
         Target::Platform(to) | Target::Cancel(to) => Spend::Transfer(to, credits),
         Target::Core(_) | Target::Contact => Spend::Withdrawal(script.unwrap_or(&probe)),
         Target::Identity(identity) => Spend::TopUp(identity),
+        Target::Shielded(_) => {
+            return Err(PlatformError::Internal {
+                detail: "a shield's bundle is proved, not pre-checked".into(),
+            }
+            .into());
+        }
     };
     let built =
         address_transitions::build(spend, inputs.clone(), fee_strategy, &Placeholder, version);
     let transition = built.await.map_err(refusal)?;
-    address_transitions::check(&transition, version).map_err(|e| match e {
-        dash_sdk::dash_platform_queries::Error::Protocol(e) => refusal(e),
+    address_transitions::check(&transition, version)
+        .map_err(|e| check_refusal(e, target.kind(), version, network))
+}
+
+/// A structure check's error: a consensus refusal is [`refused`], anything
+/// else maps as the SDK's error.
+fn check_refusal(
+    e: dash_sdk::dash_platform_queries::Error,
+    kind: MoveKind,
+    version: &PlatformVersion,
+    network: Option<u32>,
+) -> CreditsError {
+    match e {
+        dash_sdk::dash_platform_queries::Error::Protocol(e) => refused(e, kind, version, network),
         e => PlatformError::from(PlatformWalletError::Sdk(e.into())).into(),
-    })
+    }
 }
 
 /// A pre-check's error. A structural consensus refusal is
@@ -2729,6 +2833,26 @@ pub(crate) trait MoveNet: Send + Sync {
         &self,
         id: Identifier,
     ) -> impl Future<Output = Result<(bool, u64), PlatformError>> + Send;
+    /// dpp's shield of `credits` to the Orchard address `to` from the
+    /// claims `inputs` at `version`, its bundle proved and its witnesses
+    /// placeholders, past Platform's structure check there: nothing signed
+    /// (#793). Its note is encrypted under no key of the wallet's, so only
+    /// the account's scan sees it.
+    fn prove_shield(
+        &self,
+        to: [u8; 43],
+        credits: u64,
+        inputs: BTreeMap<PlatformAddress, (u32, u64)>,
+        version: &'static PlatformVersion,
+    ) -> impl Future<Output = Result<StateTransition, dash_sdk::dash_platform_queries::Error>> + Send;
+    /// [`Self::withdraw`] of `proved` (a [`Self::prove_shield`]), signed
+    /// with `signer` over that bundle and broadcast; `Ok` once Platform
+    /// answered (a snapshot of the inputs, not evidence of this shield).
+    fn shield(
+        &self,
+        proved: StateTransition,
+        signing: (&VaultPlatformAddressSigner, &'static PlatformVersion),
+    ) -> impl Future<Output = Result<(), PlatformWalletError>> + Send;
 }
 
 /// The SDK and platform-wallet.
@@ -2863,6 +2987,25 @@ impl MoveNet for SdkMoves {
         use dash_sdk::platform::Fetch;
         let (identity, at) = Identity::fetch_with_metadata(&self.sdk, id, None).await?;
         Ok((identity.is_some(), at.height))
+    }
+
+    async fn prove_shield(
+        &self,
+        to: [u8; 43],
+        credits: u64,
+        inputs: BTreeMap<PlatformAddress, (u32, u64)>,
+        version: &'static PlatformVersion,
+    ) -> Result<StateTransition, dash_sdk::dash_platform_queries::Error> {
+        address_transitions::prove_shield(to, credits, inputs, version).await
+    }
+
+    async fn shield(
+        &self,
+        proved: StateTransition,
+        (signer, version): (&VaultPlatformAddressSigner, &'static PlatformVersion),
+    ) -> Result<(), PlatformWalletError> {
+        let sent = address_transitions::shield(&self.sdk, proved, signer, version);
+        sent.await.map_err(promote_address_nonce_error_or_sdk)
     }
 }
 
@@ -3622,6 +3765,9 @@ pub(crate) enum Target<'a> {
     /// cancel of a held withdrawal or contact payout (#762), a transfer at
     /// its inputs and nonces that pays no one.
     Cancel(PlatformAddress),
+    /// The wallet's own shielded account's payment address (raw Orchard
+    /// bytes): a shield from the addresses (C-routes C1a).
+    Shielded([u8; 43]),
 }
 
 impl Target<'_> {
@@ -3631,6 +3777,7 @@ impl Target<'_> {
             Target::Platform(_) | Target::Cancel(_) => MoveKind::Transfer,
             Target::Contact => MoveKind::ToContact,
             Target::Identity(_) => MoveKind::ToIdentity,
+            Target::Shielded(_) => MoveKind::ToShielded,
         }
     }
 
@@ -3640,6 +3787,7 @@ impl Target<'_> {
             Target::Platform(_) | Target::Cancel(_) => Ok(Limits::transfer_at(version)),
             Target::Contact => Limits::to_contact_at(version),
             Target::Identity(_) => Ok(Limits::top_up_at(version)),
+            Target::Shielded(_) => Limits::shield_at(version),
         }
     }
 
@@ -3653,6 +3801,7 @@ impl Target<'_> {
             Target::Core(_) | Target::Contact => plan(balances, amount, limits),
             Target::Platform(_) | Target::Cancel(_) => transfer_plan(balances, amount, limits),
             Target::Identity(_) => return top_up_plan(balances, amount, limits),
+            Target::Shielded(_) => return shield_plan(balances, amount, limits),
         }
         .map_err(|r| r.error(self.kind(), limits))
     }
@@ -3930,7 +4079,7 @@ pub(crate) async fn quote(
 /// registration's create also once its nonces are taken), else any that
 /// may still execute whose nonces are not taken.
 fn beside<'m>(moves: &'m [MoveRecord], seen: &Seen) -> Option<&'m MoveRecord> {
-    let open = |m: &&MoveRecord| m.holds() && (m.kind.credits_identity() || !m.reached(seen));
+    let open = |m: &&MoveRecord| m.holds() && (m.kind.held_as_top_up() || !m.reached(seen));
     (moves.iter())
         .filter(open)
         .find(|m| m.kind.leaves_no_document())
@@ -4215,8 +4364,9 @@ pub(crate) async fn send_quote(
 }
 
 /// `DashPay::platform_shield_quote` past the pool's gates, at their
-/// `version`: one proved read with rule 5, the hold, the input-0 plan with
-/// the shield's reserve (C-routes C1-4, C1-6, C1-11).
+/// `version`: one proved read with rule 5, the records it settles, the
+/// hold, then the shield's plan (C-routes C1-4, C1-6, C1-11), as
+/// [`shield`] plans it.
 pub(crate) async fn shield_quote(
     net: &impl MoveNet,
     session: &NetworkSession,
@@ -4224,53 +4374,78 @@ pub(crate) async fn shield_quote(
     wallet_id: WalletId,
     (version, amount): (&PlatformVersion, WithdrawAmount),
 ) -> Result<PlatformShieldQuote, CreditsError> {
+    shield_open(version)?;
     let network = session.vault.network();
     let pool = pool(wallet).await?;
-    let moves = Store::of(session, wallet_id)?.moves().await?;
+    let mut moves = Store::of(session, wallet_id)?.moves().await?;
     let seen = read(session, net, covered(&pool, &moves), true).await?;
-    // A shield signs no other record's terms, so any hold refuses it.
-    if let Some(h) = (moves.iter()).find(|m| m.holds() && !m.reached(&seen)) {
+    // A shield signs no other record's terms, so any hold refuses it, as
+    // the shield will decide it: settled by this read and its evidence.
+    let evidence = exits(session, net, &moves, &seen).await;
+    let docs = documents(session, net, &moves, &seen).await;
+    settle_with(&mut moves, &seen, &evidence);
+    settle_payouts(&mut moves, &seen, &docs);
+    if let Some(h) = moves.iter().find(|m| m.holds()) {
         return Err(CreditsError::MovePending { id: h.id.clone() });
     }
-    let pool_fee = shielded_pool::platform_shield_fee(version)?;
-    let reserve =
-        platform_wallet::shield_fee_reserve_credits(version).map_err(PlatformError::from)?;
-    let funds = &version.dpp.state_transitions;
-    let min_input = funds.address_funds.min_input_amount;
-    let rules = Input0Rules {
-        reserve,
-        min_input,
-        max_inputs: funds.max_address_inputs as usize,
-        min_claim_0: min_input.saturating_sub(pool_fee).max(1),
-        min_total: 1,
-        exact: false,
-    };
-    let planned = input0::plan(&proved_balances(&pool, &seen, network), amount, &rules)
-        .map_err(input0_refusal)?;
-    let input_0 = planned.input_0().0;
-    let inputs = (planned.inputs.iter())
-        .map(|(a, c)| PlatformAddressRow {
-            address: bech32m(a, network),
-            credits: if *a == input_0 {
-                c.saturating_add(pool_fee)
-            } else {
-                *c
-            },
+    behind(&moves, &seen)?;
+    let limits = Limits::shield_at(version)?;
+    let balances = proved_balances(&pool, &seen, network);
+    let planned = shield_plan(&balances, amount, &limits)?;
+    exit_possible(&planned, &balances, version)?;
+    let shares = (planned.inputs.iter()).map(|(a, c)| (*a, (0, *c)));
+    let inputs = (shield_claims(shares.collect(), planned.fee).into_iter())
+        .map(|(a, (_, credits))| PlatformAddressRow {
+            address: bech32m(&a, network),
+            credits,
         })
         .collect();
-    let debit = (planned.credits)
-        .saturating_add(pool_fee)
-        .saturating_add(reserve);
+    let debit = planned.may_lose();
     Ok(PlatformShieldQuote {
-        credits: planned.credits,
-        pool_fee_credits: pool_fee,
-        fee_reserve_credits: reserve,
+        credits: planned.credits(),
+        pool_fee_credits: planned.fee,
+        fee_reserve_credits: limits.keep(1),
         debit_credits: debit,
         inputs,
         grant: GrantRequest {
             max_duffs: 0,
             max_credits: debit,
         },
+    })
+}
+
+/// A shield from the addresses is gated by Platform's protocol version
+/// alone, on every network mainnet included: address funds and the
+/// shielded pool both active.
+pub(crate) fn shield_open(version: &PlatformVersion) -> Result<(), CreditsError> {
+    sends_active(version)?;
+    shielded_pool::active(version.protocol_version)?;
+    Ok(())
+}
+
+/// `DashPay::platform_shield` past the pool's gates (C-routes C1a): a move
+/// to the wallet's own shielded payment address `to` under the move lock,
+/// recorded before signing and settled by its inputs' proved nonces, never
+/// by Platform's answer. Its bundle is proved, and refused by Platform's
+/// structure check, before the grant is redeemed.
+pub(crate) async fn shield(
+    net: &impl MoveNet,
+    session: &Arc<NetworkSession>,
+    wallet: &PlatformWallet,
+    wallet_id: WalletId,
+    (amount, to): (WithdrawAmount, [u8; 43]),
+    grant: &str,
+) -> Result<PlatformShieldOutcome, CreditsError> {
+    shield_open(net.sends_version().await)?;
+    let ask = (amount, Target::Shielded(to), None, None);
+    let (record, _) = run(net, session, wallet, wallet_id, ask, grant, None).await?;
+    let row = record.activity();
+    Ok(PlatformShieldOutcome {
+        id: record.id.clone(),
+        credits: record.given(),
+        fee_credits: row.fee_credits,
+        state: record.state,
+        may_land: row.may_land,
     })
 }
 
@@ -4315,10 +4490,6 @@ pub(crate) const PLATFORM_ADDRESS_FUND: &str = "platform_address_fund";
 /// `mainnet_transfer_after_an_unconfirmed_approval_stays_off_until_1068`
 /// fails if it is turned on.
 pub(crate) const IDENTITY_TO_PLATFORM_ADDRESSES: &str = "identity_to_platform_addresses";
-
-/// A shield from the Platform addresses into the wallet's shielded account.
-/// Off on mainnet, on every other network.
-pub(crate) const PLATFORM_SHIELD: &str = "platform_shield";
 
 /// Refused with `feature` on mainnet, before anything is read, written or
 /// redeemed: a path of the Platform addresses that stays off there with
@@ -4783,12 +4954,14 @@ pub(crate) async fn run(
             if held.is_none() && off {
                 return Err(flag());
             }
-            if let (Target::Platform(_) | Target::Contact | Target::Identity(_), Some(h)) =
-                (target, held)
+            if let (
+                Target::Platform(_) | Target::Contact | Target::Identity(_) | Target::Shielded(_),
+                Some(h),
+            ) = (target, held)
             {
                 // A new send: the hold came after its quote. A contact
-                // payout or a top-up signs no other record's terms
-                // (C-routes §0, C3-9).
+                // payout, a top-up or a shield signs no other record's
+                // terms (C-routes §0, C1-7, C3-9).
                 return Err(CreditsError::MovePending { id: h.id.clone() });
             }
             let planned = match (target, exited) {
@@ -4840,9 +5013,10 @@ pub(crate) async fn run(
             (held, planned)
         }
     };
-    // A top-up or a new send whose inputs could not pay their own "Move to
-    // Dash wallet" would hold them with no way out (C3-9, #762).
-    if matches!(target, Target::Identity(_))
+    // A top-up, a shield or a new send whose inputs could not pay their own
+    // "Move to Dash wallet" would hold them with no way out (C1-7, C3-9,
+    // #762).
+    if matches!(target, Target::Identity(_) | Target::Shielded(_))
         || (matches!(target, Target::Platform(_)) && retry_of.is_none())
     {
         exit_possible(&planned, &balances, version)?;
@@ -4875,6 +5049,12 @@ pub(crate) async fn run(
             withdrawal::expected_duffs(planned.credits(), version)?,
         ),
         Target::Identity(identity) => (identity.id().to_string(Encoding::Base58), 0),
+        Target::Shielded(to) => (
+            (dpp::address_funds::OrchardAddress::from_raw_bytes(&to))
+                .map_err(|_| PlatformError::Unavailable)?
+                .to_bech32m_string(network),
+            0,
+        ),
     };
     let at = format!("{}-{}", seen.height, moves.len());
     // The exit of a held send or cancel carries its link (#762, #1006).
@@ -4978,7 +5158,11 @@ pub(crate) async fn run(
             Err(PlatformError::InvalidArgument { .. }) if off => return Err(flag()),
             script => Some(script?),
         },
-        Target::Platform(_) | Target::Cancel(_) | Target::Contact | Target::Identity(_) => None,
+        Target::Platform(_)
+        | Target::Cancel(_)
+        | Target::Contact
+        | Target::Identity(_)
+        | Target::Shielded(_) => None,
     };
     let output = (script.as_ref(), planned.credits());
     let proved_version = (session.platform.enabled())
@@ -4987,20 +5171,36 @@ pub(crate) async fn run(
     if matches!(target, Target::Core(_)) {
         super::shielded::move_progress::advance(crate::MoveStage::BuildPlatformWithdrawal);
     }
-    pre_check(
-        target,
-        &inputs,
-        output,
-        planned.fee_strategy(),
-        version,
-        proved_version,
-    )
-    .await?;
+    // A shield's bundle is proved once, here, and that bundle is what the
+    // call signs.
+    let mut proved = match target {
+        Target::Shielded(to) => {
+            let claims = shield_claims(inputs.clone(), planned.fee);
+            let built = net
+                .prove_shield(to, planned.credits(), claims, version)
+                .await;
+            Some(built.map_err(|e| check_refusal(e, target.kind(), version, proved_version))?)
+        }
+        _ => {
+            pre_check(
+                target,
+                &inputs,
+                output,
+                planned.fee_strategy(),
+                version,
+                proved_version,
+            )
+            .await?;
+            None
+        }
+    };
     // The authority before anything is redeemed: a refusal keeps the grant.
     // A send pays someone else: only a fresh grant, redeemed into a lease
     // for this send alone, never a lease another action holds.
     let flow = match target {
-        Target::Core(_) | Target::Identity(_) | Target::Cancel(_) => FlowKind::PlatformAddressMove,
+        Target::Core(_) | Target::Identity(_) | Target::Cancel(_) | Target::Shielded(_) => {
+            FlowKind::PlatformAddressMove
+        }
         Target::Platform(_) => FlowKind::PlatformAddressSend,
         Target::Contact => FlowKind::ContactPayFromBalance,
     };
@@ -5038,6 +5238,7 @@ pub(crate) async fn run(
         Target::Contact => "contact_pay",
         Target::Identity(_) => "top_up_from_platform",
         Target::Cancel(_) => "platform_cancel",
+        Target::Shielded(_) => "platform_shield",
     };
     let permit = write_permit(&lease, label, record.credits)?;
     let signer = match permit.platform_address_signer(paths) {
@@ -5101,6 +5302,12 @@ pub(crate) async fn run(
             // dpp fixes the fee on input 0, the plan's fee source.
             let answered = leased(&lease, net.top_up(identity, inputs, (&signer, version))).await;
             answered.map(|b| balance = Some(b))
+        }
+        (Target::Shielded(_), _) => {
+            let proved = proved
+                .take()
+                .expect("a shield's bundle is proved before the lease");
+            leased(&lease, net.shield(proved, (&signer, version))).await
         }
     };
     // The testnet smoke's restart (release 0.1, review r2): the process

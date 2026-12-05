@@ -3266,16 +3266,15 @@ fn platform_address_sends_are_on_on_mainnet() {
             json!({ "walletId": wallet, "of": "no-such-move" }),
         ),
     );
-    let e = demo.err(
+    // Gated by protocol version only: no mainnet flag refuses a shield from the addresses.
+    let shield = demo.call(
         "platform_shield_quote",
         json!({ "walletId": wallet, "amount": all }),
-        "platform.feature_off",
     );
-    assert_eq!(
-        e["data"],
-        json!({ "kind": "feature", "feature": "platform_shield" }),
-        "{e}"
-    );
+    if let Err(e) = &shield {
+        assert_app_error(e);
+        assert_ne!(e["code"], "platform.feature_off", "{e}");
+    }
 
     let demo = Demo::new();
     demo.open();
