@@ -150,8 +150,8 @@ for (const theme of ["light", "dark"] as const) {
       await openTransfer(page, "platformToCore");
       await expect(page.getByTestId("transfer-mainnet-rest")).toHaveText("The rest of your Platform balance, 0.10000000 DASH, is still yours. This version can move it on test networks only.");
       await expect(page.getByTestId("transfer-mainnet-exit")).toHaveText(`${EXIT} The rest of your Platform balance, 0.10000000 DASH, is still yours. This version can move it on test networks only.`);
-      // The exit moves the held move's inputs only: the rest stays.
-      await expect(page.getByTestId("transfer-amount")).toHaveValue(/^0\.39/);
+      // The exit takes the held move's inputs only (0.4, its fee included): the rest stays.
+      await expect(page.getByTestId("transfer-amount")).toHaveValue("0.40000000");
       await shot(page, `${theme}-transfer-held-exit-rest`);
       await done(page, errors);
     });
