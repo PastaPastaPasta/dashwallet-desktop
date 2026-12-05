@@ -62,12 +62,21 @@ test("the sidebar collapses to an icon rail by its button or Ctrl+B, keeps each 
   const toggle = page.getByTestId("sidebar-toggle");
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(toggle).toHaveAccessibleName(/^Collapse sidebar \((Ctrl\+B|⌘B)\)$/);
+  const shortcut = (await toggle.getAttribute("aria-label"))!.includes("⌘") ? "Meta+b" : "Control+b";
   const before = (await page.getByTestId("sidebar").boundingBox())!.width;
-  await page.keyboard.press("ControlOrMeta+b");
+  // Behind a sheet the shortcut does nothing: the open sheet does not move.
+  await page.getByTestId("shortcut-transfer").click();
+  await page.getByTestId("transfer-body").waitFor();
+  await page.keyboard.press(shortcut);
+  await page.waitForTimeout(300);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("transfer-body")).toHaveCount(0);
+  await page.keyboard.press(shortcut);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(toggle).toHaveAccessibleName(/^Expand sidebar/);
   const rail = (await page.getByTestId("sidebar").boundingBox())!.width;
-  expect(rail).toBeLessThan(before / 2);
+  expect(rail).toBe(64);
   await expect(page.getByTestId("sidebar-pay")).toHaveAccessibleName("Pay");
   await expect(page.getByTestId("sidebar-pay")).toHaveAttribute("title", "Pay");
   await page.reload();

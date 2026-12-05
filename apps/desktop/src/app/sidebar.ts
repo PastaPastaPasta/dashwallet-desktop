@@ -13,6 +13,14 @@ export function toggleSidebar() {
   }
 }
 
-/** Ctrl+B (⌘B on macOS): no menu item and no other shortcut uses it. */
-export const isSidebarShortcut = (e: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "shiftKey" | "altKey" | "key">): boolean =>
-  (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b";
+export const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
+
+/** ⌘B on macOS (where Ctrl+B moves the caret in a text field), Ctrl+B elsewhere: no menu item and
+ * no other shortcut uses it. The key's position counts on layouts whose B is another letter. */
+export const isSidebarShortcut = (e: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "shiftKey" | "altKey" | "key" | "code">, mac: boolean): boolean =>
+  (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === "b" || (!/^[\x20-\x7e]$/.test(e.key) && e.code === "KeyB"));
+
+/** Whether the shortcut may toggle now: not on a repeat, nor while a sheet, dialog or onboarding
+ * covers the sidebar. */
+export const sidebarShortcutLive = (e: Pick<KeyboardEvent, "repeat">, doc: Pick<Document, "querySelector">): boolean =>
+  !e.repeat && doc.querySelector('.app-chrome[inert], [aria-modal="true"], .onboarding') === null;

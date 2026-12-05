@@ -9,7 +9,7 @@ import type { SyncStatus } from "../api/generated/SyncStatus";
 import type { WalletSummary } from "../api/generated/WalletSummary";
 import { useBackend, type WalletDashPayInfo } from "../api/queries";
 import { navigate, switchWallet, ui, useUi, type Route } from "../app/ui";
-import { isSidebarShortcut, toggleSidebar } from "../app/sidebar";
+import { IS_MAC, isSidebarShortcut, sidebarShortcutLive, toggleSidebar } from "../app/sidebar";
 import { useShownMainName } from "../dashpay/queries";
 import { namesState, type NamesState } from "../dashpay/status";
 import { walletAvatarLetter, walletDisplayName } from "../format/walletName";
@@ -102,14 +102,14 @@ export function Sidebar({ joined, requests, masternodes, explore }: { joined: bo
   const navId = useId();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!isSidebarShortcut(e)) return;
+      if (e.defaultPrevented || !isSidebarShortcut(e, IS_MAC)) return;
       e.preventDefault();
-      toggleSidebar();
+      if (sidebarShortcutLive(e, document)) toggleSidebar();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘B" : "Ctrl+B";
+  const shortcut = IS_MAC ? "⌘B" : "Ctrl+B";
   const toggleLabel = t(collapsed ? "shell.sidebar.expand" : "shell.sidebar.collapse", { shortcut });
   const contacts: SidebarItem = joined ? { route: "contacts", icon: CONTACTS_ICON } : { route: "joinDashPay", icon: CONTACTS_ICON };
   const items = [HOME, PAY, RECEIVE, SWAP, contacts, ACTIVITY, COINJOIN, ...(joined ? [MARKETPLACE] : []), ...(explore ? [EXPLORE] : []), ...(masternodes.shown ? [MASTERNODES] : [])];

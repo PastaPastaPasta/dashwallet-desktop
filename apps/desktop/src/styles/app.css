@@ -420,8 +420,8 @@ input[type="radio"]:disabled {
 }
 
 /* The sidebar's width, and where the content pane starts: overlays and toasts centre in the pane,
-   so they follow the sidebar as it collapses (app/sidebar.ts). Without a sidebar (lock screen,
-   onboarding) the pane is the whole window. */
+   so they follow the sidebar as it collapses (app/sidebar.ts). Without a sidebar (lock screen), or
+   under onboarding, which covers it, the pane is the whole window. */
 :root {
   --shell-sidebar-width: var(--dw-layout-sidebar-ideal-width);
   --shell-content-left: 0px;
@@ -432,7 +432,7 @@ input[type="radio"]:disabled {
   --shell-sidebar-width: 64px;
 }
 
-:root:has(.app-body > .sidebar) {
+:root:has(.app-body > .sidebar):not(:has(.onboarding)) {
   --shell-content-left: var(--shell-sidebar-width);
 }
 
@@ -3625,16 +3625,11 @@ input[type="radio"]:disabled {
 
 /* ------------------------------------------------------------------ toast (C21) */
 
-[dir="rtl"] .toast-stack {
-  left: calc(50% - var(--shell-content-left) / 2);
-}
-
 .toast-stack {
   position: fixed;
   bottom: calc(var(--dw-layout-status-bar-height) + var(--dw-space-xxl));
-  /* The centre of the content pane, beside the sidebar. */
-  left: calc(50% + var(--shell-content-left) / 2);
-  transform: translateX(-50%);
+  /* Across the content pane, beside the sidebar: toasts centre in it. */
+  inset-inline: var(--shell-content-left) 0;
   display: flex;
   flex-direction: column;
   align-items: center;
