@@ -13,6 +13,7 @@
 
 .review-summary-receive {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--dw-type-title1-size);
   font-weight: var(--dw-type-title1-weight);
   line-height: var(--dw-type-title1-line);
@@ -63,11 +64,13 @@
 
 .transfer-outcome {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--dw-space-m);
 }
 
 .transfer-outcome-hero {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: var(--dw-space-s);
   text-align: center;
@@ -100,6 +103,7 @@
 
 .transfer-outcome-secondary > p {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .transfer-outcome-details {
