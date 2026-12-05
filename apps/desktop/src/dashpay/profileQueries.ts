@@ -4,9 +4,17 @@
 
 import { createContext, useContext, useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AvatarSizeName } from "../api/generated/types";
+import { hasCode } from "../api/backend";
+import type { AvatarSizeName, DashPayProfile } from "../api/generated/types";
 import { keys, useBackend } from "../api/queries";
 import { dashpayKeys } from "./queries";
+
+/** Stable cache key for a profile's avatar fields so changing them starts a fresh avatar read. */
+export function profileAvatarKey(profile: DashPayProfile | null | undefined): string | undefined {
+  if (profile === undefined) return undefined;
+  if (profile === null) return "";
+  return `${profile.avatarUrl ?? ""}\0${profile.avatarHash ?? ""}\0${profile.avatarFingerprint ?? ""}`;
+}
 
 export const profileKeys = {
   pendingTopUps: (walletId: string) => ["dashpay", "pendingTopUps", walletId] as const,
@@ -17,7 +25,10 @@ export const profileKeys = {
   outcomes: (walletId: string, identity: string) => ["dashpay", "outcomes", walletId, identity] as const,
   /** DP4-02: under `dashpay`, so a Platform signal (a profile changed) reads it again; the engine
    * answers from its cache. */
-  avatar: (walletId: string, identity: string, size: AvatarSizeName) => ["dashpay", "avatar", walletId, identity, size] as const,
+  avatar: (walletId: string, identity: string, size: AvatarSizeName, avatarKey?: string) =>
+    avatarKey === undefined
+      ? (["dashpay", "avatar", walletId, identity, size] as const)
+      : (["dashpay", "avatar", walletId, identity, size, avatarKey] as const),
   avatarAll: ["dashpay", "avatar"] as const,
   /** DP4-03: the contract's lengths; they change with a contract version only. */
   limits: (walletId: string) => ["dashpay", "profileLimits", walletId] as const,
@@ -104,20 +115,24 @@ export function useSetContactPictures() {
 /** An identity's avatar thumbnail (DP4-02) as base64 PNG, or `null` for initials: none, a
  * picture that does not match its profile, a failed fetch, or (for another user) the toggle off,
  * when nothing is read at all (D13). `own`: one of the wallet's identities, which the engine
- * serves from its cache whatever the toggle. */
-export function useAvatar(identity: string | null, size: AvatarSizeName, own = false, walletId?: string): string | null {
+ * serves from its cache whatever the toggle. A verified picture already on screen stays through
+ * transient refetch errors and drops only on `avatar.hash_mismatch` or when the profile's avatar
+ * changes (`avatarKey`). */
+export function useAvatar(identity: string | null, size: AvatarSizeName, own = false, walletId?: string, avatarKey?: string): string | null {
   const b = useBackend();
   const scope = useContext(PictureScope);
   const targetWalletId = walletId ?? scope?.walletId ?? null;
   const enabled = targetWalletId !== null && identity !== null && (own || (scope?.others ?? false));
   const q = useQuery({
-    queryKey: profileKeys.avatar(targetWalletId ?? "", identity ?? "", size),
+    queryKey: profileKeys.avatar(targetWalletId ?? "", identity ?? "", size, avatarKey),
     queryFn: () => b.dashpayAvatar(targetWalletId!, identity!, size),
     enabled,
     retry: false,
     staleTime: 600_000,
   });
-  return enabled && !q.isError ? (q.data?.png ?? null) : null;
+  if (!enabled) return null;
+  if (q.isError && hasCode(q.error, "avatar.hash_mismatch")) return null;
+  return q.data?.png ?? null;
 }
 
 export function useProfileLimits(walletId: string) {

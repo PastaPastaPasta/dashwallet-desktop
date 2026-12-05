@@ -391,6 +391,9 @@ test("contact cards and detail show verified local data: avatars and fall back t
   const bobImg = bobRow.locator(".contact-avatar[data-picture] img.contact-avatar-img");
   await expect(bobImg).toHaveCount(1);
   await expect(bobImg).toHaveAttribute("src", /^data:image\/png;base64,/);
+  await expect
+    .poll(() => bobImg.evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight]))
+    .toEqual([256, 256]);
   const rowBox = await bobImg.boundingBox();
   expect(rowBox && rowBox.width <= 30.5 && rowBox.height <= 30.5).toBe(true);
 
@@ -403,12 +406,15 @@ test("contact cards and detail show verified local data: avatars and fall back t
   await expect(row(page, "Erin").locator(".contact-avatar:not([data-picture])")).toHaveText("E");
   await expect(row(page, "Erin").locator("img")).toHaveCount(0);
 
-  // Contact detail header shows the verified data: avatar for Bob and initials for Carol.
+  // Contact detail header shows the verified 256 px data: avatar for Bob and initials for Carol.
   await bobRow.click();
   const detail = page.getByTestId("contact-detail");
   const paneImg = detail.locator(".contact-avatar-pane[data-picture] img.contact-avatar-img");
   await expect(paneImg).toHaveCount(1);
   await expect(paneImg).toHaveAttribute("src", /^data:image\/png;base64,/);
+  await expect
+    .poll(() => paneImg.evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight]))
+    .toEqual([256, 256]);
   const paneBox = await paneImg.boundingBox();
   expect(paneBox && paneBox.width <= 56.5 && paneBox.height <= 56.5).toBe(true);
 

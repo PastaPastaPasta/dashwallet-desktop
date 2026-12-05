@@ -5,9 +5,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { Backend } from "../../api/backend";
-import type { AvatarSizeName, AvatarThumbnail } from "../../api/generated/types";
+import type { AppError, AvatarSizeName, AvatarThumbnail, DashPayProfile } from "../../api/generated/types";
 import { BackendContext } from "../../api/queries";
-import { PictureScope, profileKeys, type PictureScopeValue } from "../../dashpay/profileQueries";
+import { PictureScope, profileAvatarKey, profileKeys, type PictureScopeValue } from "../../dashpay/profileQueries";
 import { Avatar, avatarShowsPicture } from "./Avatar";
 
 const WALLET_ID = "a1".repeat(32);
@@ -73,20 +73,59 @@ describe("Avatar rendering and initials fallback", () => {
     expect(noIdHtml).not.toContain("<img");
   });
 
-  it("falls back to initials when the avatar fetch or hash check errors, even with stale cached bytes", async () => {
+  it("keeps a verified picture through transient refetch errors and drops it on hash_mismatch or profile avatar change", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    seedAvatar(client, BOB_ID, "small", { png: SAMPLE_PNG, size: "small" });
+    const profileA: DashPayProfile = {
+      displayName: "Bob Builder",
+      publicMessage: null,
+      avatarUrl: "https://example.test/bob-a.png",
+      avatarHash: "aa".repeat(32),
+      avatarFingerprint: "11".repeat(8),
+      updatedAt: 1,
+    };
+    const keyA = profileAvatarKey(profileA);
+    client.setQueryData(profileKeys.avatar(WALLET_ID, BOB_ID, "small", keyA), { png: SAMPLE_PNG, size: "small" });
+
+    // Transient refetch errors (network/fetch or platform unavailable) keep the verified picture on screen.
+    for (const code of ["avatar.fetch_failed", "platform.unavailable"] as const) {
+      const err: AppError = { code, message: code, data: null };
+      await client
+        .fetchQuery({
+          queryKey: profileKeys.avatar(WALLET_ID, BOB_ID, "small", keyA),
+          queryFn: () => Promise.reject(err),
+        })
+        .catch(() => undefined);
+      const html = renderAvatar(createElement(Avatar, { letters: "BB", identity: BOB_ID, avatarKey: keyA }), { client });
+      expect(html).toContain('data-picture=""');
+      expect(html).toContain(`src="data:image/png;base64,${SAMPLE_PNG}"`);
+    }
+
+    // A hash_mismatch refetch error drops the cached picture back to initials immediately.
+    const mismatch: AppError = { code: "avatar.hash_mismatch", message: "avatar hash mismatch", data: null };
     await client
       .fetchQuery({
-        queryKey: profileKeys.avatar(WALLET_ID, BOB_ID, "small"),
-        queryFn: () => Promise.reject(new Error("avatar.hash_mismatch")),
+        queryKey: profileKeys.avatar(WALLET_ID, BOB_ID, "small", keyA),
+        queryFn: () => Promise.reject(mismatch),
       })
       .catch(() => undefined);
+    const afterMismatch = renderAvatar(createElement(Avatar, { letters: "BB", identity: BOB_ID, avatarKey: keyA }), { client });
+    expect(afterMismatch).toContain(">BB</span>");
+    expect(afterMismatch).not.toContain("<img");
+    expect(afterMismatch).not.toContain("data-picture");
 
-    const html = renderAvatar(createElement(Avatar, { letters: "BB", identity: BOB_ID }), { client });
-    expect(html).toContain(">BB</span>");
-    expect(html).not.toContain("<img");
-    expect(html).not.toContain("data-picture");
+    // When the profile's avatar fields change, the old profile's verified picture is dropped.
+    client.setQueryData(profileKeys.avatar(WALLET_ID, BOB_ID, "small", keyA), { png: SAMPLE_PNG, size: "small" });
+    const profileB: DashPayProfile = {
+      ...profileA,
+      avatarUrl: "https://example.test/bob-b.png",
+      avatarHash: "bb".repeat(32),
+    };
+    const keyB = profileAvatarKey(profileB);
+    expect(keyB).not.toBe(keyA);
+    const afterProfileChange = renderAvatar(createElement(Avatar, { letters: "BB", identity: BOB_ID, avatarKey: keyB }), { client });
+    expect(afterProfileChange).toContain(">BB</span>");
+    expect(afterProfileChange).not.toContain("<img");
+    expect(afterProfileChange).not.toContain("data-picture");
   });
 
   it("hides contact pictures when Load contact pictures is off or outside PictureScope, while keeping own pictures", () => {

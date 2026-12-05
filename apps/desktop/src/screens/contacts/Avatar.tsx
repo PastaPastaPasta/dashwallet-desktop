@@ -20,6 +20,7 @@ export function Avatar({
   identity = null,
   own = false,
   walletId,
+  avatarKey,
   png,
 }: {
   letters: string;
@@ -30,10 +31,12 @@ export function Avatar({
   own?: boolean;
   /** Wallet owning `identity`; defaults to the window's PictureScope wallet. */
   walletId?: string;
+  /** Stable key of the profile's avatar fields so a profile change drops stale cached data. */
+  avatarKey?: string;
   /** A picture to show instead of the identity's (Edit Profile's new one). */
   png?: string | null;
 }) {
-  const read = useAvatar(png === undefined ? identity : null, size === "pane" ? "large" : "small", own, walletId);
+  const read = useAvatar(png === undefined ? identity : null, size === "pane" ? "large" : "small", own, walletId, avatarKey);
   const shown = png === undefined ? read : png;
   const [broken, setBroken] = useState<string | null>(null);
   const picture = avatarShowsPicture(shown, broken);
