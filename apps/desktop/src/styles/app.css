@@ -758,8 +758,13 @@ input[type="radio"]:disabled {
 
 .add-contact-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--dw-space-s);
   margin-top: var(--dw-space-s);
+}
+
+.add-contact-drop .add-contact-actions {
+  justify-content: center;
 }
 
 /* Add Contact (DP2-08, screens/contacts/AddContact.tsx). */
