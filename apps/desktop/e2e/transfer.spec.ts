@@ -205,10 +205,19 @@ test.describe("Live transfer steps", () => {
     await expect(page.getByTestId("shielded-outcome-text")).toHaveCount(0);
     await page.evaluate(() => (window as unknown as { __settleMove: () => void }).__settleMove());
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
-    // The engine read its balance before the background refresh found the new note: no "New balance",
-    // during the refresh or after it (the fixture's runs 8 s) with the outcome still open.
+    // The engine's balance lacks the new note until the background refresh finds it: no "New balance" yet.
     await expect(page.getByTestId("shielded-body")).toContainText("refreshing in the background");
     await expect(page.getByTestId("shielded-body")).not.toContainText("New balance");
+  });
+
+  test("an add's outcome left open past the refresh shows no New balance", async ({ page }) => {
+    await open(page, "funded");
+    await moveProgressAt(page, "coreToShielded", "platformSubmission");
+    await release(page);
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
+    await expect(page.getByTestId("shielded-body")).toContainText("refreshing in the background");
+    // The fixture's refresh runs 8 s; the estimate ends with it. The engine read its balance before
+    // the pass found the new note, so it is never shown as new.
     await expect(page.getByTestId("shielded-body")).not.toContainText("refreshing in the background", { timeout: 20_000 });
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await expect(page.getByTestId("shielded-body")).not.toContainText("New balance");
