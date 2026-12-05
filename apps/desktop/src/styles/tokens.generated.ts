@@ -386,124 +386,9 @@ export const buttons = {
 
 /** Exported icon files (Resources/Icons) by token id. */
 export const icons = {
-  "tabHome": {
-    "file": "tab-home",
-    "dark": false,
-    "template": true
-  },
-  "tabHomeSelected": {
-    "file": "tab-home-selected",
-    "dark": false,
-    "template": false
-  },
-  "tabContacts": {
-    "file": "tab-contacts",
-    "dark": false,
-    "template": false
-  },
-  "tabContactsSelected": {
-    "file": "tab-contacts-selected",
-    "dark": false,
-    "template": false
-  },
-  "tabExplore": {
-    "file": "tab-explore",
-    "dark": false,
-    "template": false
-  },
-  "tabExploreSelected": {
-    "file": "tab-explore-selected",
-    "dark": false,
-    "template": false
-  },
-  "tabMore": {
-    "file": "tab-more",
-    "dark": false,
-    "template": true
-  },
-  "tabMoreSelected": {
-    "file": "tab-more-selected",
-    "dark": false,
-    "template": false
-  },
-  "tabPayments": {
-    "file": "tab-payments",
-    "dark": false,
-    "template": false
-  },
-  "navBack": {
-    "file": "nav-back",
-    "dark": false,
-    "template": true
-  },
-  "navClose": {
-    "file": "nav-close",
-    "dark": false,
-    "template": true
-  },
-  "navInfo": {
-    "file": "nav-info",
-    "dark": false,
-    "template": false
-  },
-  "navPlus": {
-    "file": "nav-plus",
-    "dark": false,
-    "template": true
-  },
-  "listChevronRight": {
-    "file": "list-chevron-right",
-    "dark": false,
-    "template": false
-  },
-  "send": {
-    "file": "action-send",
-    "dark": true,
-    "template": false
-  },
-  "sendDisabled": {
-    "file": "action-send-disabled",
-    "dark": false,
-    "template": false
-  },
-  "receive": {
-    "file": "action-receive",
-    "dark": true,
-    "template": false
-  },
-  "receiveDisabled": {
-    "file": "action-receive-disabled",
-    "dark": false,
-    "template": false
-  },
-  "sendToAddress": {
-    "file": "action-send-address",
-    "dark": true,
-    "template": false
-  },
-  "sendToContact": {
-    "file": "action-send-contact",
-    "dark": false,
-    "template": false
-  },
   "transfer": {
     "file": "action-transfer",
     "dark": true,
-    "template": false
-  },
-  "convert": {
-    "file": "action-convert",
-    "dark": true,
-    "template": false
-  },
-  "scanQR": {
-    "file": "action-scan-qr",
-    "dark": false,
-    "template": false
-  },
-  "showQR": {
-    "file": "action-qr",
-    "dark": false,
     "template": false
   },
   "copy": {
@@ -511,33 +396,8 @@ export const icons = {
     "dark": false,
     "template": false
   },
-  "arrowDown": {
-    "file": "glyph-arrow-down",
-    "dark": false,
-    "template": false
-  },
-  "swapUpDown": {
-    "file": "glyph-swap-up-down",
-    "dark": false,
-    "template": false
-  },
-  "chevronDown": {
-    "file": "glyph-chevron-down",
-    "dark": false,
-    "template": true
-  },
-  "checkmark": {
-    "file": "glyph-checkmark",
-    "dark": false,
-    "template": false
-  },
   "dashCurrency": {
     "file": "glyph-dash-currency",
-    "dark": false,
-    "template": true
-  },
-  "enterAmountDash": {
-    "file": "glyph-enter-amount-dash",
     "dark": false,
     "template": true
   },
@@ -571,23 +431,8 @@ export const icons = {
     "dark": true,
     "template": false
   },
-  "txConvert": {
-    "file": "tx-convert",
-    "dark": true,
-    "template": false
-  },
   "txAll": {
     "file": "tx-all",
-    "dark": true,
-    "template": false
-  },
-  "txContactRequestApproved": {
-    "file": "tx-contact-request-approved",
-    "dark": true,
-    "template": false
-  },
-  "txContactRequestSent": {
-    "file": "tx-contact-request-sent",
     "dark": true,
     "template": false
   },
@@ -604,56 +449,6 @@ export const icons = {
   "txDetailError": {
     "file": "tx-detail-error",
     "dark": true,
-    "template": false
-  },
-  "toastCopied": {
-    "file": "toast-copied",
-    "dark": false,
-    "template": false
-  },
-  "toastError": {
-    "file": "toast-error",
-    "dark": false,
-    "template": false
-  },
-  "toastInfo": {
-    "file": "toast-info",
-    "dark": false,
-    "template": false
-  },
-  "toastNoInternet": {
-    "file": "toast-no-internet",
-    "dark": false,
-    "template": false
-  },
-  "toastSuccess": {
-    "file": "toast-success",
-    "dark": false,
-    "template": false
-  },
-  "toastWarning": {
-    "file": "toast-warning",
-    "dark": false,
-    "template": false
-  },
-  "messageInfo": {
-    "file": "message-info",
-    "dark": false,
-    "template": false
-  },
-  "messageShield": {
-    "file": "message-shield",
-    "dark": false,
-    "template": false
-  },
-  "messageTimer": {
-    "file": "message-timer",
-    "dark": false,
-    "template": false
-  },
-  "messageUnmixedFunds": {
-    "file": "message-unmixed-funds",
-    "dark": false,
     "template": false
   },
   "messageWarning": {
@@ -673,16 +468,6 @@ export const icons = {
   },
   "coinjoinProtected": {
     "file": "coinjoin-protected",
-    "dark": false,
-    "template": false
-  },
-  "coinjoinLocked": {
-    "file": "coinjoin-locked",
-    "dark": false,
-    "template": false
-  },
-  "coinjoinDashLock": {
-    "file": "coinjoin-dash-lock",
     "dark": false,
     "template": false
   },
@@ -716,166 +501,6 @@ export const icons = {
     "dark": false,
     "template": false
   },
-  "usernameVoting": {
-    "file": "governance-username-voting",
-    "dark": false,
-    "template": false
-  },
-  "settings": {
-    "file": "settings",
-    "dark": false,
-    "template": false
-  },
-  "security": {
-    "file": "settings-security",
-    "dark": true,
-    "template": false
-  },
-  "advancedSecurity": {
-    "file": "settings-advanced-security",
-    "dark": true,
-    "template": false
-  },
-  "backup": {
-    "file": "settings-backup",
-    "dark": true,
-    "template": false
-  },
-  "recoveryPhrase": {
-    "file": "settings-recovery-phrase",
-    "dark": true,
-    "template": false
-  },
-  "resetWallet": {
-    "file": "settings-reset-wallet",
-    "dark": false,
-    "template": false
-  },
-  "rescanBlockchain": {
-    "file": "settings-rescan-blockchain",
-    "dark": false,
-    "template": false
-  },
-  "localCurrency": {
-    "file": "settings-local-currency",
-    "dark": true,
-    "template": false
-  },
-  "notifications": {
-    "file": "settings-notifications",
-    "dark": false,
-    "template": false
-  },
-  "csvExport": {
-    "file": "settings-csv-export",
-    "dark": true,
-    "template": false
-  },
-  "extendedPublicKey": {
-    "file": "settings-extended-public-key",
-    "dark": true,
-    "template": false
-  },
-  "importPrivateKey": {
-    "file": "settings-import-private-key",
-    "dark": false,
-    "template": false
-  },
-  "tools": {
-    "file": "settings-tools",
-    "dark": false,
-    "template": false
-  },
-  "support": {
-    "file": "settings-support",
-    "dark": true,
-    "template": false
-  },
-  "wallet": {
-    "file": "settings-wallet",
-    "dark": false,
-    "template": false
-  },
-  "addressBook": {
-    "file": "settings-address-book",
-    "dark": false,
-    "template": false
-  },
-  "about": {
-    "file": "settings-about",
-    "dark": true,
-    "template": false
-  },
-  "pin": {
-    "file": "settings-pin",
-    "dark": true,
-    "template": false
-  },
-  "biometrics": {
-    "file": "settings-biometrics",
-    "dark": false,
-    "template": false
-  },
-  "spendingConfirmation": {
-    "file": "settings-spending-confirmation",
-    "dark": false,
-    "template": false
-  },
-  "autohideBalance": {
-    "file": "settings-autohide-balance",
-    "dark": false,
-    "template": false
-  },
-  "appearance": {
-    "file": "settings-appearance",
-    "dark": true,
-    "template": false
-  },
-  "shield": {
-    "file": "settings-shield",
-    "dark": true,
-    "template": false
-  },
-  "explore": {
-    "file": "settings-explore",
-    "dark": true,
-    "template": false
-  },
-  "logout": {
-    "file": "settings-logout",
-    "dark": false,
-    "template": false
-  },
-  "file": {
-    "file": "settings-file",
-    "dark": false,
-    "template": false
-  },
-  "connections": {
-    "file": "settings-connections",
-    "dark": false,
-    "template": false
-  },
-  "invitation": {
-    "file": "settings-invitation",
-    "dark": true,
-    "template": false
-  },
-  "userSearch": {
-    "file": "settings-user-search",
-    "dark": false,
-    "template": false
-  },
-  "buySell": {
-    "file": "settings-buy-sell",
-    "dark": true,
-    "template": false
-  },
-  "clipboard": {
-    "file": "settings-clipboard",
-    "dark": false,
-    "template": false
-  },
   "wallets": {
     "file": "settings-wallets",
     "dark": false,
@@ -884,91 +509,6 @@ export const icons = {
   "searchMagnifyingGlass": {
     "file": "form-search",
     "dark": true,
-    "template": false
-  },
-  "searchClear": {
-    "file": "form-search-clear",
-    "dark": true,
-    "template": false
-  },
-  "checkboxChecked": {
-    "file": "form-checkbox-checked",
-    "dark": false,
-    "template": false
-  },
-  "checkboxUnchecked": {
-    "file": "form-checkbox-unchecked",
-    "dark": false,
-    "template": false
-  },
-  "textFieldClear": {
-    "file": "form-text-field-clear",
-    "dark": false,
-    "template": false
-  },
-  "textFieldQR": {
-    "file": "form-text-field-qr",
-    "dark": true,
-    "template": false
-  },
-  "eyeOpen": {
-    "file": "status-eye-open",
-    "dark": false,
-    "template": false
-  },
-  "eyeClosed": {
-    "file": "status-eye-closed",
-    "dark": false,
-    "template": false
-  },
-  "externalLink": {
-    "file": "status-external-link",
-    "dark": false,
-    "template": false
-  },
-  "reload": {
-    "file": "status-reload",
-    "dark": false,
-    "template": true
-  },
-  "syncing": {
-    "file": "status-syncing",
-    "dark": false,
-    "template": false
-  },
-  "warning": {
-    "file": "status-warning",
-    "dark": true,
-    "template": false
-  },
-  "info": {
-    "file": "status-info",
-    "dark": false,
-    "template": false
-  },
-  "filter": {
-    "file": "status-filter",
-    "dark": false,
-    "template": false
-  },
-  "networkUnavailable": {
-    "file": "status-network-unavailable",
-    "dark": false,
-    "template": false
-  },
-  "securityOK": {
-    "file": "status-security-ok",
-    "dark": false,
-    "template": true
-  },
-  "validationCheckmark": {
-    "file": "status-validation-checkmark",
-    "dark": false,
-    "template": true
-  },
-  "validationCross": {
-    "file": "status-validation-cross",
-    "dark": false,
     "template": false
   },
   "shortcutReceive": {
@@ -986,43 +526,13 @@ export const icons = {
     "dark": false,
     "template": false
   },
-  "shortcutSendToAddress": {
-    "file": "shortcut-send-address",
-    "dark": false,
-    "template": false
-  },
   "shortcutBackup": {
     "file": "shortcut-backup",
     "dark": false,
     "template": false
   },
-  "shortcutExplore": {
-    "file": "shortcut-explore",
-    "dark": false,
-    "template": false
-  },
-  "shortcutSwitchNetwork": {
-    "file": "shortcut-switch-network",
-    "dark": true,
-    "template": false
-  },
-  "shortcutSyncNow": {
-    "file": "shortcut-sync-now",
-    "dark": true,
-    "template": false
-  },
-  "dashLogoSquare": {
-    "file": "brand-dash-logo-square",
-    "dark": true,
-    "template": false
-  },
   "dashLogo": {
     "file": "brand-dash-logo",
-    "dark": false,
-    "template": false
-  },
-  "dashLogoTestnet": {
-    "file": "brand-dash-logo-testnet",
     "dark": false,
     "template": false
   }
