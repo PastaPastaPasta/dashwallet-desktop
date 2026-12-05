@@ -21,7 +21,8 @@ const expectCards = (page: Page, list: string, expected: string[]) =>
 async function openMarketplace(page: Page, theme: Theme = "light") {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("dashpay-registered", theme));
-  await page.getByTestId("sidebar-marketplace").click();
+  await page.getByTestId("toolbar-wallet-picker").click();
+  await page.getByTestId("toolbar-menu-marketplace").click();
   await expect(page.getByTestId("marketplace-check")).toHaveText("All 27 names checked.");
   return errors;
 }
@@ -67,13 +68,14 @@ for (const theme of THEMES) {
   });
 }
 
-test("with no name for sale, the marketplace says so and offers all names", async ({ page }) => {
+test("with no name for sale, the username marketplace says so and offers all names", async ({ page }) => {
   const world = marketplaceWorld();
   const unpriced = { ...world, names: world.names.map((n) => ({ ...n, price: null })) };
   await page.goto(fixtureUrl("dashpay-registered", "light"));
-  await page.getByTestId("sidebar-marketplace").waitFor();
+  await page.getByTestId("toolbar").waitFor();
   await page.evaluate((w) => void (window.__dwFixture!.world.marketplace = w), unpriced);
-  await page.getByTestId("sidebar-marketplace").click();
+  await page.getByTestId("toolbar-wallet-picker").click();
+  await page.getByTestId("toolbar-menu-marketplace").click();
   await expect(page.getByTestId("marketplace-none-for-sale")).toContainText("No username has a price right now.");
   await fontsReady(page);
   expect(await seriousAxeViolations(page)).toEqual([]);
@@ -207,7 +209,7 @@ test("transferring an own name finds the user, confirms, then the name is theirs
   await expect(page.getByTestId("marketplace-actions")).toHaveCount(0);
 });
 
-// The sidebar offers the marketplace only once the wallet has joined; the route still opens it.
+// The wallet menu offers the username marketplace; the route still opens it without an identity.
 test("a wallet without a DashPay identity browses but is told to join to buy", async ({ page }) => {
   await page.goto(fixtureUrl("dashpay-no-identity", "light"));
   await page.getByTestId("toolbar").waitFor();
@@ -248,9 +250,10 @@ test("a name as long as DPNS allows wraps in its pane, and a price in the thousa
 test("initial and subsequent page load failures show translated Platform error copy without raw transport text, and Retry targets the failed read", async ({ page }) => {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("dashpay-registered", "light"));
-  await page.getByTestId("sidebar-marketplace").waitFor();
+  await page.getByTestId("toolbar").waitFor();
   await page.evaluate(() => window.__dwFixture!.fail("search_marketplace_names", "none"));
-  await page.getByTestId("sidebar-marketplace").click();
+  await page.getByTestId("toolbar-wallet-picker").click();
+  await page.getByTestId("toolbar-menu-marketplace").click();
 
   const card = page.getByTestId("marketplace-error");
   await expect(card).toContainText("Could not load names.");
@@ -266,7 +269,7 @@ test("initial and subsequent page load failures show translated Platform error c
 
   // Subsequent page failure: keep page 1 visible, show translated copy, and Retry calls fetchNextPage only.
   await page.goto(fixtureUrl("dashpay-registered", "light"));
-  await page.getByTestId("sidebar-marketplace").waitFor();
+  await page.getByTestId("toolbar").waitFor();
   await page.evaluate(() => {
     const names = Array.from({ length: 105 }, (_, i) => {
       const label = `name-${String(i).padStart(3, "0")}`;
@@ -284,7 +287,8 @@ test("initial and subsequent page load failures show translated Platform error c
     window.__dwFixture!.world.marketplace = { names, history: {} };
     (window as unknown as { __releasePage1?: () => void }).__releasePage1 = window.__dwFixture!.hold("search_marketplace_names");
   });
-  await page.getByTestId("sidebar-marketplace").click();
+  await page.getByTestId("toolbar-wallet-picker").click();
+  await page.getByTestId("toolbar-menu-marketplace").click();
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "search_marketplace_names").length)).toBe(1);
   await page.evaluate(() => {
     window.__dwFixture!.fail("search_marketplace_names", "none");

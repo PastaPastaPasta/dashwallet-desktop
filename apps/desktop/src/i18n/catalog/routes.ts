@@ -9,7 +9,7 @@ export const routes = {
   coinJoin: "CoinJoin",
   swap: "Swap",
   explore: "Explore",
-  marketplace: "Marketplace",
+  marketplace: "Username marketplace",
   masternodes: "Masternodes",
   notifications: "Notifications",
   profile: "My Profile",
