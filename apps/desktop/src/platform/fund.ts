@@ -15,7 +15,7 @@ import { failureText, Model } from "../onboarding/model";
 import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
 import { Preparing } from "../transfer/preparing";
 import { toastPendingTransfer } from "../transfer/dispatch";
-import { isAddressFundOff, MAINNET_OFF_COPY } from "./mainnetOff";
+import { isAddressSendsOff } from "./mainnetOff";
 import { moveErrorText, onMoveSettledNotify } from "./move";
 import { platformHoldText } from "../api/platformHold";
 import { CORE_TO_PLATFORM_STAGES, RESUME_PLATFORM_FUND_STAGES, MoveProgress, type MoveProgressEvent } from "../transfer/progress";
@@ -252,7 +252,7 @@ export function fundErrorText(e: unknown, credits: (c: string) => string, duffs:
     case "credits.fund_pending":
       return t("transfer.fund.error.pending");
     case "platform.feature_off":
-      return isAddressFundOff(e) ? MAINNET_OFF_COPY.add : t("transfer.fund.error.featureOff");
+      return isAddressSendsOff(e) ? t("transfer.move.error.featureOff") : t("transfer.fund.error.featureOff");
     case "platform.broadcast_unknown":
       return t("transfer.fund.error.broadcastUnknown");
     case "platform.will_be_sent":

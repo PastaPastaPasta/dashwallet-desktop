@@ -146,7 +146,7 @@ function RunningLines({ t, here }: { t: TransferModel; here: RouteId | null }) {
   return lines.map((l) => (
     <p key={l.key} className="field-hint transfer-running" data-testid="transfer-running" data-route={l.key}>
       {l.text}{" "}
-      <DashButton variant="plainBlue" size="small" data-testid="transfer-running-show" onClick={l.show}>
+      <DashButton variant="tintedBlue" size="small" data-testid="transfer-running-show" onClick={l.show}>
         {T.show}
       </DashButton>
     </p>
@@ -208,7 +208,7 @@ function Picker({ t, end, pools, fmt, id }: { t: TransferModel; end: "from" | "t
           <li key={pool}>
             <button type="button" className="transfer-picker-item" data-testid={`transfer-picker-${pool}`} aria-pressed={t[end] === pool} onClick={() => t.pick(end, pool, pools)}>
               <span className="transfer-end-pool">{T.pools[pool]}</span>
-              {pool === "platform" && platformChip(pools, end, t.mainnet) && (
+              {pool === "platform" && platformChip(pools, end, t.from, t.mainnet) && (
                 <span data-testid="transfer-picker-platform-chip">
                   <Chip>{MAINNET_OFF_COPY.chip}</Chip>
                 </span>
@@ -406,7 +406,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
         {problem ?? unavailable ?? fee ?? ""}
       </p>
       {pools.rescanHold && isCoreRoute(route) && <RescanHoldAction before={() => t.close()} />}
-      {route === "coreToPlatform" && mixing && mixing.state !== "idle" && <div className="card-actions"><DashButton variant="plainBlue" data-testid="transfer-pause-mixing" disabled={pause.busy} onClick={() => void pause.run("stop")}>{tr("transfer.pauseMixing")}</DashButton></div>}
+      {route === "coreToPlatform" && mixing && mixing.state !== "idle" && <div className="card-actions"><DashButton variant="tintedBlue" size="small" data-testid="transfer-pause-mixing" disabled={pause.busy} onClick={() => void pause.run("stop")}>{tr("transfer.pauseMixing")}</DashButton></div>}
       {pause.problem && <p className="form-problem" role="alert">{pause.problem}</p>}
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" type="button" data-testid="transfer-cancel" onClick={() => t.close()}>
@@ -470,7 +470,8 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
       {waiting && (
         <div className="card-actions">
           <DashButton
-            variant="plainBlue"
+            variant="tintedBlue"
+            size="small"
             data-testid="platform-move-view"
             onClick={() => {
               t.close();
@@ -580,12 +581,9 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
       {t.from === "mixed" ? (
         <MixedTransfer t={t} pools={pools} walletId={walletId} status={status} />
       ) : route === "unsupported" ? (
-        <>
-          <p className="field-hint" role="status" data-testid="transfer-unavailable">
-            {unsupportedText(t.from, t.to, t.mainnet, pools.shielded?.spendsOff)}
-          </p>
-          {t.from === "core" && t.to === "platform" && <StuckAdds walletId={walletId} network={network} />}
-        </>
+        <p className="field-hint" role="status" data-testid="transfer-unavailable">
+          {unsupportedText(t.from, t.to, pools.shielded?.spendsOff)}
+        </p>
       ) : off ? (
         <p className="field-hint" role="status" data-testid="transfer-mainnet-off">
           {off}
@@ -594,7 +592,7 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
         <WholeBalanceForm t={t} pools={pools} why={why} network={network} walletId={walletId} />
       ) : route === "platformToShielded" && pools.shielded?.spendsOff ? (
         <p className="field-hint" role="status" data-testid="transfer-unavailable">
-          {unsupportedText(t.from, t.to, t.mainnet, true)}
+          {unsupportedText(t.from, t.to, true)}
         </p>
       ) : route === "coreToMixing" ? (
         <MixAmountForm flow={t.flows.mix} walletId={walletId} network={network} coreDuffs={pools.mixCore ?? null} intro={MIX_AMOUNT_COPY.introTransfer} onStarted={() => t.close()} onCancel={() => t.close()} />
@@ -611,7 +609,7 @@ function MixedTransfer({ t, pools, walletId, status }: { t: TransferModel; pools
   const mixed = pools.mixed;
   const shielded = t.to === "shielded";
   const shieldWait = shielded ? moveShieldWait(status) : null;
-  const reason = t.to === "platform" ? (t.mainnet ? MAINNET_OFF_COPY.add : tr("transfer.mixedToPlatform"))
+  const reason = t.to === "platform" ? tr("transfer.mixedToPlatform")
     : shielded && !pools.shielded?.active ? SHIELDED_COPY.card.inactive
     : shielded && pools.shielded?.spendsOff ? SHIELDED_SPENDS_COPY.shieldIn
     : shieldWait?.why ?? (!mixed || (!mixed.movable && (shielded || !mixed.held)) ? tr("transfer.mixedUnavailable") : null);
@@ -716,7 +714,7 @@ export function TransferSheet({ walletId, network }: { walletId: string; network
             <>
               <RouteHeader route={steps} />
               <Steps t={t} route={steps} walletId={walletId} network={network} status={status} block={block} />
-              {((t.flowOf(steps).running && stepName !== "confirmedRefreshing") || t.flowOf(steps).unseen) && <DashButton variant="plainBlue" data-testid="transfer-choose-route" onClick={() => t.chooseRoute()}>{tr("transfer.another")}</DashButton>}
+              {((t.flowOf(steps).running && stepName !== "confirmedRefreshing") || t.flowOf(steps).unseen) && <DashButton variant="tintedBlue" data-testid="transfer-choose-route" onClick={() => t.chooseRoute()}>{tr("transfer.another")}</DashButton>}
             </>
           ) : (
             <TransferForm t={t} pools={pools} network={network} walletId={walletId} status={status} />

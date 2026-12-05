@@ -329,6 +329,7 @@ const NOT_FACADE: &[&str] = &[
     "profiles.rs",
     "platform_fund.rs",
     "platform_fund_tests.rs",
+    "platform_fund_tests",
     "platform_moves.rs",
     "platform_held_exit_tests.rs",
     "platform_held_cancel_exit_tests.rs",

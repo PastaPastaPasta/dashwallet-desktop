@@ -148,39 +148,52 @@ fn unshield_to_platform_refuses_a_foreign_to() {
     assert!(lib.spent().is_empty(), "no key left the vault");
 }
 
-/// Off on mainnet: the quote and the call refuse `platform.feature_off`
-/// before any read, grant or write; on elsewhere.
+/// Mainnet passes the flag (on since its funds ruling) and reaches the
+/// later gates: the quote prices the unshield as on every network, below
+/// the pool's protocol version it is `shielded.not_active`, an own-address
+/// read that fails keeps the grant, and the unshield pays the mainnet
+/// receive address.
 #[test]
-fn unshield_to_platform_is_off_on_mainnet() {
+fn unshield_to_platform_on_mainnet_reaches_the_later_gates() {
     let fx = Fixture::new(0);
-    let lib = Arc::new(FakeShielded {
-        network: Network::Mainnet,
-        ..FakeShielded::default()
-    });
-    *lib.platform.lock().unwrap() = None;
+    let on_mainnet = |lib: FakeShielded| {
+        Arc::new(FakeShielded {
+            network: Network::Mainnet,
+            ..lib
+        })
+    };
+    let lib = on_mainnet(FakeShielded::default());
     let quote = run(&fx, &lib, |_, lib| async move {
         pool::unshield_to_platform_quote(&*lib, NOTE, None).await
+    })
+    .unwrap();
+    let fee = fee_of(NOTE, ShieldedFeeKind::Unshield);
+    assert_eq!((quote.credits, quote.fee_credits), (NOTE, fee));
+    let below = on_mainnet(FakeShielded::at(11, 11));
+    let gated = run(&fx, &below, |_, lib| async move {
+        code(pool::unshield_to_platform_quote(&*lib, NOTE, None).await)
     });
-    let ShieldedError::Platform(PlatformError::FeatureOff { feature }) = quote.unwrap_err() else {
-        panic!("the quote is not feature_off");
-    };
-    assert_eq!(feature, pool::UNSHIELD_TO_PLATFORM);
+    assert_eq!(gated, "shielded.not_active");
+
+    let out = unshield(&fx, &lib, NOTE, None, &lease(&fx), false).unwrap();
+    assert_eq!(out.to, own_platform(0).to_bech32m_string(Network::Mainnet));
+    assert_eq!(out.state, ShieldedSpendState::Done);
+    assert_eq!(lib.spent().len(), 1);
+
+    *lib.platform.lock().unwrap() = None;
     let grant = fx.grant(10 * NOTE);
     assert_eq!(
         code(unshield(&fx, &lib, NOTE, None, &grant, true)),
-        "platform.feature_off"
+        "storage"
     );
     assert!(fx.unused(&grant), "the grant is not redeemed");
-    assert_eq!(lib.refreshes.load(Ordering::SeqCst), 0, "nothing quoted");
-    assert!(lib.spent().is_empty(), "no key left the vault");
+    assert_eq!(lib.spent().len(), 1, "no key left the vault");
 }
 
-/// Off on mainnet through the facade, first: a mainnet session refuses
-/// `platform.feature_off` before the wallet or its shielded store is
-/// opened, so a wallet that cannot be opened (here one the session never
-/// had) still reads `feature_off`, not `wallet_not_found`.
+/// The facade on a mainnet session passes the flag to the wallet: a
+/// wallet the session never had reads as such, not `feature_off`.
 #[test]
-fn the_facade_refuses_unshield_to_platform_on_mainnet_before_opening_the_pool() {
+fn the_facade_passes_unshield_to_platform_on_mainnet_to_the_wallet() {
     use super::super::journal_tests::{Recorder, engine};
     use super::super::topup_tests::options;
     let dir = dw_testutil::private_tempdir();
@@ -190,14 +203,10 @@ fn the_facade_refuses_unshield_to_platform_on_mainnet_before_opening_the_pool() 
         .unwrap();
     let dashpay = s.dashpay(crate::WalletId([0x5c; 32]));
     let quote = engine.block_on(dashpay.unshield_to_platform_quote(NOTE, None));
-    assert_eq!(code(quote), "platform.feature_off");
+    assert_eq!(code(quote), "wallet_not_found");
     let call =
         engine.block_on(dashpay.unshield_to_platform(NOTE, None, "grant".into(), true, None));
-    assert_eq!(code(call), "platform.feature_off");
-    assert!(
-        !s.data_dir().join(pool::SHIELDED_DB_FILE).exists(),
-        "no shielded store was opened"
-    );
+    assert_eq!(code(call), "wallet_not_found");
 }
 
 /// Without the dispatch hook nothing is quoted, read or signed: never the

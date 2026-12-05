@@ -724,7 +724,6 @@ export const dashpay = {
     },
     /** Why a "Pay with" source cannot pay, where it differs from the other sheets' reasons. */
     source: {
-      shieldedNotOffered: "Paying from Shielded isn't available on this network yet.",
       shieldedEmpty: "Your Shielded balance is empty.",
       shieldedAbsent: "Shielded is not available.",
     },

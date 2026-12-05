@@ -3,17 +3,33 @@ import type { Route } from "../src/api/generated/types";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seedExplainerDismissed } from "./coinjoin";
 import { fixtureUrl, openPaySection, SHELL_WIDTHS } from "./helpers";
+import { PAYEE } from "./wallet";
 
 // The page shell: at a narrow, the default and a wide window, with the sidebar open and collapsed,
 // every page's column (its header included) and every sheet are centred in the content pane, the
 // window less the sidebar, and never wider than it.
 
-const ROUTES: Route[] = ["home", "settings", "coinJoin", "activity", "receive", "contacts", "pay", "joinDashPay"];
+const ROUTES: Route[] = [
+  "home",
+  "pay",
+  "receive",
+  "swap",
+  "contacts",
+  "activity",
+  "coinJoin",
+  "marketplace",
+  "notifications",
+  "profile",
+  "settings",
+  "tools",
+  "joinDashPay",
+];
 /** Form-wide forms and cards inside a column: each centres in the pane too, not only its column. */
 const NARROW = ".pay-form, .registration";
 
 /** The content pane's centre and width as `el` sees it: its scroller's client box (no scrollbar
- * gutter), and where the sidebar ends. */
+ * gutter), and where the sidebar ends. Also returns `contentWidth` (width minus horizontal padding)
+ * so content-box and border-box (`page-fill`) columns compare directly. */
 async function placement(page: Page, selector: string) {
   return page.locator(selector).first().evaluate((el) => {
     let scroller: Element | null = el.parentElement;
@@ -21,7 +37,9 @@ async function placement(page: Page, selector: string) {
     const area = (scroller ?? document.querySelector(".app-body > main")!) as HTMLElement;
     const a = area.getBoundingClientRect();
     const b = el.getBoundingClientRect();
-    return { paneLeft: a.left, paneCentre: a.left + area.clientWidth / 2, paneWidth: area.clientWidth, centre: b.left + b.width / 2, width: b.width, sidebarRight: document.querySelector(".sidebar")!.getBoundingClientRect().right };
+    const s = getComputedStyle(el);
+    const contentWidth = b.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+    return { paneLeft: a.left, paneCentre: a.left + area.clientWidth / 2, paneWidth: area.clientWidth, centre: b.left + b.width / 2, width: b.width, contentWidth, sidebarRight: document.querySelector(".sidebar")!.getBoundingClientRect().right };
   });
 }
 
@@ -38,6 +56,8 @@ for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
       await page.goto(fixtureUrl("dashpay-registered", "light"));
       await page.getByTestId("toolbar").waitFor();
       await setCollapsed(page, collapsed);
+      let sharedWidth: number | null = null;
+      let sharedCentre: number | null = null;
       for (const route of ROUTES) {
         await page.evaluate((r) => window.__dwFixture!.shellCommand({ kind: "navigate", route: r }), route);
         await page.getByTestId(`page-${route}`).locator(".page-column").first().waitFor();
@@ -45,6 +65,13 @@ for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
         expect(c.sidebarRight, `${route}: the pane starts after the sidebar`).toBeLessThanOrEqual(c.paneLeft + 1);
         expect(Math.abs(c.centre - c.paneCentre), `${route} at ${name}: column centre`).toBeLessThanOrEqual(1);
         expect(c.width, `${route} at ${name}`).toBeLessThanOrEqual(c.paneWidth + 0.5);
+        if (sharedWidth === null) {
+          sharedWidth = c.contentWidth;
+          sharedCentre = c.centre;
+        } else {
+          expect(Math.abs(c.contentWidth - sharedWidth), `${route} at ${name}: shared column width`).toBeLessThanOrEqual(1);
+          expect(Math.abs(c.centre - sharedCentre!), `${route} at ${name}: shared column centre`).toBeLessThanOrEqual(1);
+        }
         const narrow = page.locator(`[data-testid="page-${route}"] .page-column`).first().locator(NARROW);
         if (await narrow.count()) {
           const f = await placement(page, `[data-testid="page-${route}"] .page-column :is(${NARROW})`);
@@ -67,7 +94,7 @@ for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
 
 for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
   for (const collapsed of [false, true]) {
-    test(`Join DashPay's registration card centres in the content pane at the ${name} width, sidebar ${collapsed ? "collapsed" : "open"}`, async ({ page }) => {
+    test(`Join DashPay's registration card centres at formMaxWidth inside the shared column at the ${name} width, sidebar ${collapsed ? "collapsed" : "open"}`, async ({ page }) => {
       await page.setViewportSize(size);
       await page.goto(fixtureUrl("funded", "light"));
       await page.getByTestId("toolbar").waitFor();
@@ -75,11 +102,42 @@ for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
       await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
       await page.getByTestId("join-create").click();
       await page.locator('[data-testid="page-joinDashPay"] .registration').first().waitFor();
+      const col = await placement(page, '[data-testid="page-joinDashPay"] .page-column');
       const f = await placement(page, '[data-testid="page-joinDashPay"] .registration');
-      expect(Math.abs(f.centre - f.paneCentre), `registration at ${name}`).toBeLessThanOrEqual(1);
-      const card = (await page.locator('[data-testid="page-joinDashPay"] .registration').first().boundingBox())!;
-      const h1 = (await page.locator('[data-testid="page-joinDashPay"] .page-column h1').first().boundingBox())!;
-      expect(Math.abs(h1.x - card.x), `title and card share a left edge at ${name}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(col.centre - col.paneCentre), `registration column at ${name}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(f.centre - f.paneCentre), `registration card centre at ${name}`).toBeLessThanOrEqual(1);
+      expect(f.width, `registration card stays within formMaxWidth at ${name}`).toBeLessThanOrEqual(640 + 1);
+      expect(f.width, `registration card stays within its column at ${name}`).toBeLessThanOrEqual(col.contentWidth + 1);
+    });
+  }
+}
+
+for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
+  for (const collapsed of [false, true]) {
+    test(`Pay shows a full 34-character recipient address without clipping at the ${name} width, sidebar ${collapsed ? "collapsed" : "open"}`, async ({ page }) => {
+      expect(PAYEE).toHaveLength(34);
+      await page.setViewportSize(size);
+      await page.goto(fixtureUrl("funded", "light"));
+      await page.getByTestId("toolbar").waitFor();
+      await setCollapsed(page, collapsed);
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+      const address = page.getByTestId("pay-address");
+      await address.fill(PAYEE);
+      await expect(address).toHaveValue(PAYEE);
+      await page.getByTestId("pay-recipient-clear").waitFor();
+      const form = await placement(page, '[data-testid="page-pay"] .pay-form.pay-panel');
+      expect(Math.abs(form.centre - form.paneCentre), `pay form centre at ${name}`).toBeLessThanOrEqual(1);
+      expect(form.width, `pay form stays within contentMaxWidth at ${name}`).toBeLessThanOrEqual(760 + 1);
+      const fit = await address.evaluate((el: HTMLInputElement) => {
+        const s = getComputedStyle(el);
+        const contentWidth = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+        const canvas = document.createElement("canvas").getContext("2d")!;
+        canvas.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+        const textWidth = canvas.measureText(el.value).width;
+        return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, contentWidth, textWidth };
+      });
+      expect(fit.scrollWidth, `pay address does not overflow horizontally at ${name}`).toBeLessThanOrEqual(fit.clientWidth + 1);
+      expect(fit.textWidth, `all 34 characters fit inside the pay address input at ${name}`).toBeLessThanOrEqual(fit.contentWidth);
     });
   }
 }
@@ -143,11 +201,16 @@ test("CoinJoin's session details line up with the rows of their card", async ({ 
   await page.getByTestId("coinjoin-details").locator("summary").click();
   await page.getByTestId("coinjoin-sessions").waitFor();
   const card = await edges(page, "[data-testid=coinjoin-more]");
+  const cardContent = await page.getByTestId("coinjoin-more").evaluate((el) => {
+    const b = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    return { left: Math.round(b.left + parseFloat(s.paddingLeft)), right: Math.round(b.right - parseFloat(s.paddingRight)) };
+  });
   const title = await edges(page, "[data-testid=coinjoin-more] > h2");
   expect(await edges(page, "[data-testid=coinjoin-details]"), "its hairlines span the card").toEqual(card);
   expect((await edges(page, "[data-testid=coinjoin-details] > summary")).left, "its label on the rows' edge").toBe(title.left);
   expect((await edges(page, "[data-testid=coinjoin-detail-progress]")).left, "its rows on the rows' edge").toBe(title.left);
-  expect(await edges(page, "[data-testid=coinjoin-sessions]"), "its table on the rows' edges").toEqual(await edges(page, "[data-testid=coinjoin-keep-open]"));
+  expect(await edges(page, "[data-testid=coinjoin-sessions]"), "its table on the card's content edges").toEqual(cardContent);
 });
 
 test("the sidebar collapses to an icon rail by its button or Ctrl+B, keeps each item's name, and stays so after a restart", async ({ page }) => {

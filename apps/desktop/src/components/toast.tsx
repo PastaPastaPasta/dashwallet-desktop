@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
 import { useUi } from "../app/ui";
+import { DashButton } from "./button";
 import { lastSheetOpened, newestOpenSheet, watchSheets } from "./sheetOrder";
 import { t, useT } from "../i18n";
 import { motion } from "../styles/tokens.generated";
@@ -145,9 +146,9 @@ export function ToastHost() {
           <span className="toast-alert-text" data-testid="toast-alert-text">
             {shown.text}
           </span>
-          <button type="button" className="toast-alert-dismiss" data-testid="toast-alert-dismiss" onClick={() => dismiss(shown)}>
+          <DashButton variant="tintedWhite" size="small" className="toast-alert-dismiss" data-testid="toast-alert-dismiss" onClick={() => dismiss(shown)}>
             {tr("components.toast.dismiss")}
-          </button>
+          </DashButton>
         </div>
       )}
       <div className="toast-host" role="status" aria-live="polite">

@@ -325,8 +325,9 @@ pub fn avatar_input(fingerprint: bool, rect: [u32; 4], zoom: &str, image: &[u8])
     out
 }
 
-/// Small pictures in each accepted format (D8): PNG (8-bit RGBA, 16-bit
-/// grey), JPEG and GIF, under each kind of crop.
+/// Small pictures in each accepted format (D8, F3): PNG (8-bit RGBA, 16-bit
+/// grey), JPEG, GIF and WebP (including an oversize-EXIF chunk header), under
+/// each kind of crop.
 fn avatars() -> Vec<Vec<u8>> {
     let rgba = DynamicImage::ImageRgba8(RgbaImage::from_fn(24, 16, |x, y| {
         Rgba([
@@ -339,11 +340,28 @@ fn avatars() -> Vec<Vec<u8>> {
     let grey16 = DynamicImage::ImageLuma16(image::ImageBuffer::from_fn(9, 13, |x, y| {
         Luma([(x * 7000 + y * 300) as u16])
     }));
+    let one_px = DynamicImage::ImageRgba8(RgbaImage::from_fn(1, 1, |_, _| Rgba([0, 0, 0, 255])));
+    let one_px_webp = encode(&one_px, ImageFormat::WebP);
+    let mut webp_oversize_exif = Vec::new();
+    webp_oversize_exif.extend_from_slice(b"RIFF\0\0\0\0WEBP");
+    webp_oversize_exif.extend_from_slice(b"VP8X");
+    webp_oversize_exif.extend_from_slice(&10u32.to_le_bytes());
+    webp_oversize_exif.extend_from_slice(&[0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    webp_oversize_exif.extend_from_slice(&one_px_webp[12..]);
+    if !one_px_webp[12..].len().is_multiple_of(2) {
+        webp_oversize_exif.push(0);
+    }
+    webp_oversize_exif.extend_from_slice(b"EXIF");
+    webp_oversize_exif.extend_from_slice(&0xFFFF_FF00u32.to_le_bytes());
+    let riff_size = (webp_oversize_exif.len() - 8) as u32;
+    webp_oversize_exif[4..8].copy_from_slice(&riff_size.to_le_bytes());
     let images = [
         encode(&rgba, ImageFormat::Png),
         encode(&grey16, ImageFormat::Png),
         encode(&DynamicImage::ImageRgb8(rgba.to_rgb8()), ImageFormat::Jpeg),
         encode(&rgba, ImageFormat::Gif),
+        encode(&rgba, ImageFormat::WebP),
+        webp_oversize_exif,
     ];
     let mut out = Vec::new();
     for image in &images {

@@ -130,7 +130,7 @@ export function PayPage({ walletId, network }: { walletId: string; network: Netw
   const links = useUi((s) => s.payLinks);
   const coins = useUi((s) => s.payCoins);
   return (
-    <Page route="pay" width="content">
+    <Page route="pay">
       <UpgradeReplayNotice walletId={walletId} />
       <Pay key={`${network.dirName}:${walletId}:${links}`} prefill={prefill} coins={coins} walletId={walletId} network={network} />
       <ShieldedSendLink walletId={walletId} network={network} />

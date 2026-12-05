@@ -702,7 +702,7 @@ function AssetPicker({
       {(hidden > 0 || showAll || buyOnly) && (
         <div className="dex-picker-foot">
           {(hidden > 0 || showAll) && (
-            <DashButton variant="plainBlue" size="small" data-testid="dex-picker-show-all" aria-pressed={showAll} onClick={() => setShowAll((v) => !v)}>
+            <DashButton variant="tintedBlue" size="small" data-testid="dex-picker-show-all" aria-pressed={showAll} onClick={() => setShowAll((v) => !v)}>
               {showAll ? t("dex.picker.hideUnpriced") : t("dex.picker.showUnpriced", { count: hidden })}
             </DashButton>
           )}
@@ -1164,7 +1164,7 @@ export function SellFlow({
           <div className="dex-actions">
             <div className="dex-actions-end">
               <DashButton variant="tintedGray" disabled={sent !== null} onClick={() => goStep("destination")}>{t("dex.sell.back")}</DashButton>
-              <DashButton variant="plainBlue" size="small" disabled={sent !== null} onClick={() => goStep("amount")}>{t("dex.sell.stepAmount")}</DashButton>
+              <DashButton variant="tintedBlue" size="small" disabled={sent !== null} onClick={() => goStep("amount")}>{t("dex.sell.stepAmount")}</DashButton>
             </div>
             <DashButton
               ref={confirmBtn}

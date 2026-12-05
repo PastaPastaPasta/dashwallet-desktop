@@ -925,19 +925,43 @@ async fn redirects_are_followed_three_times_at_most() {
     );
 }
 
-/// What is not PNG, JPEG or GIF is `avatar.unsupported`, whatever the
-/// server calls it (D8); a JPEG is fine.
+/// What is not PNG, JPEG, GIF or WebP is `avatar.unsupported`, whatever the
+/// server calls it (D8, F3); JPEG and WebP decode, verify their SHA-256
+/// `avatarHash`, and produce valid 128/256 px PNG thumbnails.
 #[tokio::test(flavor = "multi_thread")]
-async fn only_png_jpeg_and_gif_are_decoded() {
+async fn only_png_jpeg_gif_and_webp_are_decoded() {
     let rig = Rig::new().await;
     let jpeg = encode(&picture(40, 30), ImageFormat::Jpeg);
     rig.server.route("/p.jpg", Route::ok(jpeg.clone()));
     let profile = profile_for(&rig.server.url("good.test", "/p.jpg"), &jpeg);
     assert!(rig.read(&profile).await.unwrap().is_some());
-    let mut webp = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
-    webp.extend_from_slice(&[0; 64]);
+
+    let webp = encode(&picture(48, 36), ImageFormat::WebP);
+    assert_eq!(avatar_image::sniff(&webp), Some(ImageFormat::WebP));
+    rig.server.route("/p.webp", Route::ok(webp.clone()));
+    let webp_url = rig.server.url("good.test", "/p.webp");
+    let webp_profile = profile_for(&webp_url, &webp);
+    let thumb = rig.read(&webp_profile).await.unwrap().unwrap();
+    assert!(avatar_image::is_thumbnail(&thumb, 128));
+    let large = (rig.pipeline)
+        .for_profile(&webp_profile, AvatarSize::Large, Whose::Other, rig.ticket())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(avatar_image::is_thumbnail(&large, 256));
+
+    // A WebP whose SHA-256 does not match `avatarHash` (and whose fingerprint
+    // is far) is refused with `avatar.hash_mismatch`.
+    let mut wrong_hash = webp_profile.clone();
+    wrong_hash.avatar_hash = Some("00".repeat(32));
+    wrong_hash.avatar_fingerprint = Some(hex::encode(dhash(&webp).map(|b| !b)));
+    assert_eq!(rig.read(&wrong_hash).await, Err(AvatarError::HashMismatch));
+
+    let mut corrupt_webp = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
+    corrupt_webp.extend_from_slice(&[0; 64]);
     let svg = b"<svg xmlns='http://www.w3.org/2000/svg'/>".to_vec();
-    for body in [webp, svg, b"hello".to_vec(), Vec::new()] {
+    let bmp = b"BM\x36\0\0\0\0\0\0\0\x36\0\0\0".to_vec();
+    for body in [corrupt_webp, svg, bmp, b"hello".to_vec(), Vec::new()] {
         assert_eq!(
             avatar_image::ingest(&body, None, false),
             Err(AvatarError::Unsupported)
@@ -1836,6 +1860,11 @@ fn write_the_seed_corpus() {
             encode(&picture(10, 10), ImageFormat::Gif),
         ),
         ("gif-claims-65535.gif", huge_gif),
+        (
+            "webp-16x12.webp",
+            encode(&picture(16, 12), ImageFormat::WebP),
+        ),
+        ("webp-exif-4gib.webp", webp_oversize_exif()),
         ("not-an-image.bin", b"GIF89a but not really".to_vec()),
     ];
     for (name, bytes) in seeds {
@@ -2087,3 +2116,499 @@ fn an_avatar_decode_that_panics_leaves_the_engine_unpoisoned() {
 
 #[cfg(unix)]
 mod kill9;
+
+/// Minimal WebP (`RIFF`, 1×1 `VP8X` with EXIF flag, 1×1 `VP8L`, and an `EXIF`
+/// chunk claiming `0xFFFF_FF00` bytes). Without RIFF chunk bounds validation
+/// before decoding, `image` 0.25's `WebPDecoder::orientation()` calls
+/// `image_webp::WebPDecoder::exif_metadata()`, which allocates `vec![0; 0xFFFF_FF00]`
+/// (~4 GiB) and aborts the process under a 2 GiB address-space limit.
+fn webp_oversize_exif() -> Vec<u8> {
+    let one_px = encode(&solid(1, 1, [0, 0, 0, 255]), ImageFormat::WebP);
+    let vp8l_chunk = &one_px[12..];
+    let mut out = Vec::new();
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&0u32.to_le_bytes()); // patched below
+    out.extend_from_slice(b"WEBP");
+    // VP8X: 10-byte payload, bit 3 (0x08) = EXIF metadata present, 1x1 canvas.
+    out.extend_from_slice(b"VP8X");
+    out.extend_from_slice(&10u32.to_le_bytes());
+    out.extend_from_slice(&[0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    out.extend_from_slice(vp8l_chunk);
+    if !vp8l_chunk.len().is_multiple_of(2) {
+        out.push(0);
+    }
+    // EXIF chunk claiming 0xFFFF_FF00 bytes (4,294,967,040 bytes).
+    out.extend_from_slice(b"EXIF");
+    out.extend_from_slice(&0xFFFF_FF00u32.to_le_bytes());
+    let riff_size = (out.len() - 8) as u32;
+    out[4..8].copy_from_slice(&riff_size.to_le_bytes());
+    out
+}
+
+/// A WebP whose EXIF chunk header claims ~4 GiB must be refused without
+/// allocating, even under a 2 GiB address-space limit (`ulimit -v 2097152`).
+#[test]
+fn webp_oversize_exif_chunk_is_refused() {
+    let bytes = webp_oversize_exif();
+    assert!(bytes.len() <= 128, "minimal repro length: {}", bytes.len());
+    assert_eq!(avatar_image::sniff(&bytes), Some(ImageFormat::WebP));
+    assert_eq!(
+        avatar_image::ingest(&bytes, None, false),
+        Err(AvatarError::Unsupported)
+    );
+}
+
+/// WebP RIFF sizes running past EOF and `ANMF` sub-chunks claiming more bytes
+/// than the enclosing frame chunk are refused before the decoder runs.
+#[test]
+fn webp_malformed_riff_and_anmf_chunks_are_refused() {
+    let mut riff_past_eof = encode(&picture(16, 12), ImageFormat::WebP);
+    riff_past_eof[4..8].copy_from_slice(&0xFFFF_FF00u32.to_le_bytes());
+    assert_eq!(
+        avatar_image::ingest(&riff_past_eof, None, false),
+        Err(AvatarError::Unsupported)
+    );
+
+    // Valid outer RIFF + VP8X + ANMF chunk (24 bytes), whose inner VP8L sub-chunk
+    // claims 0xFFFF_FF00 bytes.
+    let mut anmf_bomb = Vec::new();
+    anmf_bomb.extend_from_slice(b"RIFF\0\0\0\0WEBP");
+    anmf_bomb.extend_from_slice(b"VP8X");
+    anmf_bomb.extend_from_slice(&10u32.to_le_bytes());
+    anmf_bomb.extend_from_slice(&[0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // ANIM flag, 1x1
+    anmf_bomb.extend_from_slice(b"ANMF");
+    anmf_bomb.extend_from_slice(&24u32.to_le_bytes());
+    anmf_bomb.extend_from_slice(&[0u8; 16]); // 16-byte ANMF frame header
+    anmf_bomb.extend_from_slice(b"VP8L");
+    anmf_bomb.extend_from_slice(&0xFFFF_FF00u32.to_le_bytes());
+    let riff_size = (anmf_bomb.len() - 8) as u32;
+    anmf_bomb[4..8].copy_from_slice(&riff_size.to_le_bytes());
+    assert_eq!(
+        avatar_image::ingest(&anmf_bomb, None, false),
+        Err(AvatarError::Unsupported)
+    );
+
+    // Trailing EXIF header sitting in the 10-byte window past `riff_end` that
+    // `image_webp` 0.2.5's `VP8X` loop otherwise scans if given the full slice.
+    let one_px = encode(&solid(1, 1, [0, 0, 0, 255]), ImageFormat::WebP);
+    let vp8l_chunk = &one_px[12..];
+    let mut trailing_exif = Vec::new();
+    trailing_exif.extend_from_slice(b"RIFF\0\0\0\0WEBP");
+    trailing_exif.extend_from_slice(b"VP8X");
+    trailing_exif.extend_from_slice(&10u32.to_le_bytes());
+    trailing_exif.extend_from_slice(&[0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // EXIF flag, 1x1
+    trailing_exif.extend_from_slice(vp8l_chunk);
+    if !vp8l_chunk.len().is_multiple_of(2) {
+        trailing_exif.push(0);
+    }
+    let inner_riff_size = (trailing_exif.len() - 8) as u32;
+    trailing_exif[4..8].copy_from_slice(&inner_riff_size.to_le_bytes());
+    // Append an EXIF chunk claiming ~4 GiB strictly after `riff_end`.
+    trailing_exif.extend_from_slice(b"EXIF");
+    trailing_exif.extend_from_slice(&0xFFFF_FF00u32.to_le_bytes());
+    assert_eq!(
+        avatar_image::ingest(&trailing_exif, None, false),
+        Err(AvatarError::Unsupported)
+    );
+
+    // Valid ANMF with two sub-chunks (`ALPH` + `VP8L`) whose first sub-chunk's
+    // payload starts with `EXIF` + `0xFFFF_FF00`: `image_webp` 0.2.5's second
+    // sub-chunk header read does not seek past the first sub-chunk's payload.
+    let mut anmf_misread = Vec::new();
+    anmf_misread.extend_from_slice(b"RIFF\0\0\0\0WEBP");
+    anmf_misread.extend_from_slice(b"VP8X");
+    anmf_misread.extend_from_slice(&10u32.to_le_bytes());
+    anmf_misread.extend_from_slice(&[0x1A, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // ALPHA|EXIF|ANIM, 1x1
+    anmf_misread.extend_from_slice(b"ANIM");
+    anmf_misread.extend_from_slice(&6u32.to_le_bytes());
+    anmf_misread.extend_from_slice(&[0u8; 6]);
+    let mut anmf_payload = vec![0u8; 16]; // 16-byte ANMF frame header
+    anmf_payload.extend_from_slice(b"ALPH");
+    anmf_payload.extend_from_slice(&8u32.to_le_bytes());
+    anmf_payload.extend_from_slice(b"EXIF");
+    anmf_payload.extend_from_slice(&0xFFFF_FF00u32.to_le_bytes());
+    anmf_payload.extend_from_slice(vp8l_chunk);
+    if !vp8l_chunk.len().is_multiple_of(2) {
+        anmf_payload.push(0);
+    }
+    anmf_misread.extend_from_slice(b"ANMF");
+    anmf_misread.extend_from_slice(&(anmf_payload.len() as u32).to_le_bytes());
+    anmf_misread.extend_from_slice(&anmf_payload);
+    let anmf_riff_size = (anmf_misread.len() - 8) as u32;
+    anmf_misread[4..8].copy_from_slice(&anmf_riff_size.to_le_bytes());
+    assert_eq!(
+        avatar_image::ingest(&anmf_misread, None, false),
+        Err(AvatarError::Unsupported)
+    );
+}
+
+/// Failed avatar reads log at `warn` level with the error `code` and `host`,
+/// never logging an identity ID or URL path. Runs in a child process so global
+/// `tracing` callsite interest caching from parallel tests cannot suppress it.
+#[test]
+fn failed_avatar_read_logs_warn_with_code_and_host_only() {
+    let name = "platform::avatar_tests::failed_avatar_read_logs_warn_with_code_and_host_only";
+    if !in_child(name, "DW_AVATAR_WARN_CHILD") {
+        return;
+    }
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use tracing::field::{Field, Visit};
+    use tracing::{Event, Id, Level, Metadata, Subscriber};
+
+    struct Capture(Arc<Mutex<Vec<(Level, String)>>>);
+    struct Collect(String);
+    impl Visit for Collect {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            if !self.0.is_empty() {
+                self.0.push(' ');
+            }
+            self.0.push_str(&format!("{}={value:?}", field.name()));
+        }
+        fn record_str(&mut self, field: &Field, value: &str) {
+            if !self.0.is_empty() {
+                self.0.push(' ');
+            }
+            self.0.push_str(&format!("{}={value}", field.name()));
+        }
+    }
+    impl Subscriber for Capture {
+        fn enabled(&self, meta: &Metadata<'_>) -> bool {
+            *meta.level() <= Level::WARN
+        }
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> Id {
+            static NEXT: AtomicU64 = AtomicU64::new(1);
+            Id::from_u64(NEXT.fetch_add(1, Ordering::Relaxed))
+        }
+        fn record(&self, _: &Id, _: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, event: &Event<'_>) {
+            let mut c = Collect(String::new());
+            event.record(&mut c);
+            self.0
+                .lock()
+                .unwrap()
+                .push((*event.metadata().level(), c.0));
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+
+    let events = Arc::new(Mutex::new(Vec::new()));
+    tracing::subscriber::set_global_default(Capture(Arc::clone(&events))).unwrap();
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let rig = Rig::new().await;
+        let bytes = png(16, 16);
+        let secret_path = "/private/user-token-xyz/pic.png";
+        rig.server.route(secret_path, Route::ok(bytes.clone()));
+        let mut wrong = profile_for(&rig.server.url("good.test", secret_path), &bytes);
+        wrong.avatar_hash = Some("00".repeat(32));
+        wrong.avatar_fingerprint = Some(hex::encode(dhash(&bytes).map(|b| !b)));
+
+        assert_eq!(rig.read(&wrong).await, Err(AvatarError::HashMismatch));
+
+        let missing_path = "/private/other-secret/missing.png";
+        let missing = profile_for(&rig.server.url("good.test", missing_path), &bytes);
+        assert_eq!(rig.read(&missing).await, Err(AvatarError::FetchFailed));
+    });
+
+    let logged = events.lock().unwrap().clone();
+    let warns: Vec<&str> = logged
+        .iter()
+        .filter(|(lvl, _)| *lvl == Level::WARN)
+        .map(|(_, s)| s.as_str())
+        .collect();
+    assert!(
+        warns
+            .iter()
+            .any(|s| s.contains("code=avatar.hash_mismatch") && s.contains("host=good.test")),
+        "missing hash_mismatch warn in {warns:?}"
+    );
+    assert!(
+        warns
+            .iter()
+            .any(|s| s.contains("code=avatar.fetch_failed") && s.contains("host=good.test")),
+        "missing fetch_failed warn in {warns:?}"
+    );
+    for s in &warns {
+        assert!(!s.contains("user-token-xyz"), "URL path leaked: {s}");
+        assert!(!s.contains("other-secret"), "URL path leaked: {s}");
+    }
+}
+
+/// Read-only survey of every public DashPay `profile` document with an avatar
+/// on mainnet and testnet, run through `dw-engine`'s own `Fetcher`, `sniff`,
+/// `ingest_for_hash`, and `matches` checks (DP4-02 T2). Prints aggregate counts,
+/// failing hosts, and failure patterns only — no usernames or identity IDs.
+#[ignore = "hits live Dash Platform mainnet/testnet and public avatar hosts"]
+#[tokio::test(flavor = "multi_thread")]
+async fn survey_public_dashpay_avatars() {
+    use dash_sdk::SdkBuilder;
+    use dash_sdk::dapi_grpc::platform::v0::get_documents_request::get_documents_request_v0::Start;
+    use dash_sdk::platform::{DocumentQuery, FetchMany};
+    use dpp::dashcore::Network as CoreNetwork;
+    use dpp::document::{Document, DocumentV0Getters};
+    use rs_sdk_trusted_context_provider::TrustedHttpContextProvider;
+    use std::collections::BTreeMap;
+    use std::num::NonZeroUsize;
+
+    let contract = super::registration_flow::dashpay_contract().unwrap();
+
+    for (net_name, core_net) in [
+        ("mainnet", CoreNetwork::Mainnet),
+        ("testnet", CoreNetwork::Testnet),
+    ] {
+        let provider =
+            TrustedHttpContextProvider::new(core_net, None, NonZeroUsize::new(256).unwrap())
+                .expect("trusted context provider");
+        let builder = match core_net {
+            CoreNetwork::Mainnet => SdkBuilder::new_mainnet(),
+            CoreNetwork::Testnet => SdkBuilder::new_testnet(),
+            _ => unreachable!(),
+        };
+        let sdk = builder
+            .with_context_provider(provider)
+            .build()
+            .expect("sdk build");
+
+        let mut profiles: Vec<Profile> = Vec::new();
+        let mut total_docs = 0usize;
+        let mut start = None;
+        let mut platform_err: Option<String> = None;
+
+        loop {
+            let mut query = DocumentQuery::new(Arc::clone(&contract), "profile").unwrap();
+            query.limit = 100;
+            query.start = start.take();
+            match Document::fetch_many(&sdk, query).await {
+                Ok(page) => {
+                    let len = page.len();
+                    let last = page.keys().last().copied();
+                    total_docs += len;
+                    for doc in page.into_values().flatten() {
+                        if let Some(p) = super::profiles::shown(doc.properties()) {
+                            profiles.push(p);
+                        }
+                    }
+                    match last {
+                        Some(id) if len >= 100 => {
+                            start = Some(Start::StartAfter(id.to_buffer().to_vec()));
+                        }
+                        _ => break,
+                    }
+                }
+                Err(e) => {
+                    platform_err = Some(e.to_string());
+                    break;
+                }
+            }
+        }
+
+        let with_avatar: Vec<Profile> = profiles
+            .into_iter()
+            .filter(|p| p.avatar_url.is_some())
+            .collect();
+        println!(
+            "=== SURVEY {net_name}: total_docs={total_docs} with_avatar={} platform_err={platform_err:?} ===",
+            with_avatar.len()
+        );
+        if let Ok(dump_dir) = std::env::var("DW_SURVEY_DUMP_DIR") {
+            let rows: Vec<serde_json::Value> = with_avatar
+                .iter()
+                .map(|p| {
+                    serde_json::json!({
+                        "url": p.avatar_url,
+                        "hash": p.avatar_hash,
+                        "fingerprint": p.avatar_fingerprint,
+                    })
+                })
+                .collect();
+            std::fs::create_dir_all(&dump_dir).unwrap();
+            std::fs::write(
+                format!("{dump_dir}/{net_name}.json"),
+                serde_json::to_string(&rows).unwrap(),
+            )
+            .unwrap();
+        }
+        type PrefetchedResponses = std::collections::HashMap<String, (u16, Option<Vec<u8>>)>;
+        let prefetched: Arc<PrefetchedResponses> = if let Ok(path) =
+            std::env::var("DW_SURVEY_PREFETCH")
+        {
+            let raw: std::collections::HashMap<String, serde_json::Value> =
+                serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let map = raw
+                .into_iter()
+                .map(|(url, v)| {
+                    let status = v["status"].as_u64().unwrap_or(0) as u16;
+                    let bytes = v["b64"].as_str().and_then(|s| {
+                        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, s).ok()
+                    });
+                    (url, (status, bytes))
+                })
+                .collect();
+            Arc::new(map)
+        } else {
+            Arc::new(std::collections::HashMap::new())
+        };
+
+        let fetcher = Arc::new(Fetcher::new(
+            FetchPolicy::STRICT,
+            Arc::new(super::avatar_fetch::BlockingResolver::system()),
+        ));
+        let sem = Arc::new(tokio::sync::Semaphore::new(12));
+        let mut handles = Vec::with_capacity(with_avatar.len());
+
+        for profile in with_avatar {
+            let fetcher = Arc::clone(&fetcher);
+            let sem = Arc::clone(&sem);
+            let prefetched = Arc::clone(&prefetched);
+            handles.push(tokio::spawn(async move {
+                let _permit = sem.acquire_owned().await.unwrap();
+                let published = profile.avatar_url.as_deref().unwrap_or("");
+                let host = reqwest::Url::parse(published)
+                    .ok()
+                    .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+                    .unwrap_or_else(|| "<invalid-url>".into());
+                if !avatar_image::verifiable(&profile) {
+                    return ("hash_mismatch:unverifiable".to_string(), host, String::new());
+                }
+                let target = match Target::parse(published) {
+                    Ok(t) => t,
+                    Err(e) => return (format!("fetch_failed:parse:{e}"), host, String::new()),
+                };
+                let fetched = if let Some((status, bytes)) = prefetched.get(published) {
+                    match (*status, bytes) {
+                        (200, Some(b)) => Ok(b.clone()),
+                        (s, _) if s > 0 => Err(FetchError::Status(s)),
+                        _ => Err(FetchError::Network("prefetch failed".into())),
+                    }
+                } else {
+                    fetcher.fetch(&target.fetch, Admission::any()).await
+                };
+                match fetched {
+                    Err(FetchError::TooLarge) => ("too_large:download".into(), host, String::new()),
+                    Err(FetchError::Status(code)) => {
+                        (format!("fetch_failed:http_{code}"), host, String::new())
+                    }
+                    Err(FetchError::Timeout) => ("fetch_failed:timeout".into(), host, String::new()),
+                    Err(FetchError::Form(why)) => (format!("fetch_failed:form:{why}"), host, String::new()),
+                    Err(FetchError::Address(_)) => {
+                        ("fetch_failed:private_addr".into(), host, String::new())
+                    }
+                    Err(FetchError::Redirects) => {
+                        ("fetch_failed:redirects".into(), host, String::new())
+                    }
+                    Err(FetchError::Network(why)) => {
+                        let tag = if why.contains("dns") || why.contains("resolve") {
+                            "dns"
+                        } else if why.contains("tls") || why.contains("cert") || why.contains("ssl")
+                        {
+                            "tls"
+                        } else if why.contains("connect") {
+                            "connect"
+                        } else {
+                            "network"
+                        };
+                        (format!("fetch_failed:{tag}"), host, why)
+                    }
+                    Ok(bytes) => {
+                        let sniffed = avatar_image::sniff(&bytes);
+                        let fmt_tag = match sniffed {
+                            Some(ImageFormat::Png) => "png",
+                            Some(ImageFormat::Jpeg) => "jpeg",
+                            Some(ImageFormat::Gif) => "gif",
+                            Some(ImageFormat::WebP) => "webp",
+                            _ => "other",
+                        };
+                        let expected_hash = profile.avatar_hash.clone();
+                        let crop = target.crop;
+                        let len = bytes.len();
+                        let head_hex = hex::encode(&bytes[..bytes.len().min(12)]);
+                        let ingested = tokio::task::spawn_blocking(move || {
+                            avatar_image::ingest_for_hash(&bytes, crop, expected_hash.as_deref())
+                        })
+                        .await
+                        .unwrap_or(Err(AvatarError::Unsupported));
+                        match ingested {
+                            Ok(ing) => {
+                                let sha_hex = hex::encode(ing.sha);
+                                let exact = profile
+                                    .avatar_hash
+                                    .as_deref()
+                                    .is_some_and(|h| h.eq_ignore_ascii_case(&sha_hex));
+                                let dhashes = ing.row_dhashes();
+                                if exact {
+                                    (format!("ok_exact:{fmt_tag}"), host, String::new())
+                                } else if avatar_image::matches(&sha_hex, dhashes.as_deref(), &profile)
+                                {
+                                    (format!("ok_fingerprint:{fmt_tag}"), host, String::new())
+                                } else {
+                                    let fp_info = profile.avatar_fingerprint.as_deref().unwrap_or("");
+                                    let fp_u64 = u64::from_str_radix(fp_info, 16).ok();
+                                    let dist_m = fp_u64.zip(ing.dhash).map(|(a, b)| {
+                                        (a ^ u64::from_be_bytes(b)).count_ones()
+                                    });
+                                    let dist_l = fp_u64.zip(ing.library_dhash).map(|(a, b)| {
+                                        (a ^ u64::from_be_bytes(b)).count_ones()
+                                    });
+                                    let ones = fp_u64.map(|v| v.count_ones());
+                                    (
+                                        format!("hash_mismatch:{fmt_tag}"),
+                                        host,
+                                        format!("len={len} ones={ones:?} dist_m={dist_m:?} dist_l={dist_l:?}"),
+                                    )
+                                }
+                            }
+                            Err(AvatarError::TooLarge) => {
+                                (format!("too_large:decode:{fmt_tag}"), host, format!("len={len}"))
+                            }
+                            Err(AvatarError::Unsupported) => (
+                                format!("unsupported:{fmt_tag}"),
+                                host,
+                                format!("len={len} head={head_hex}"),
+                            ),
+                            Err(e) => (format!("other_err:{}", e.code()), host, e.to_string()),
+                        }
+                    }
+                }
+            }));
+        }
+
+        let mut by_outcome: BTreeMap<String, usize> = BTreeMap::new();
+        let mut by_outcome_host: BTreeMap<(String, String), usize> = BTreeMap::new();
+        let mut detail_samples: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+
+        for h in handles {
+            let (outcome, host, detail) = h.await.unwrap();
+            *by_outcome.entry(outcome.clone()).or_default() += 1;
+            if !outcome.starts_with("ok_") {
+                *by_outcome_host
+                    .entry((outcome.clone(), host.clone()))
+                    .or_default() += 1;
+                if !detail.is_empty() {
+                    let v = detail_samples.entry((outcome, host)).or_default();
+                    if v.len() < 5 {
+                        v.push(detail);
+                    }
+                }
+            }
+        }
+
+        println!("--- {net_name} outcome counts ---");
+        for (k, v) in &by_outcome {
+            println!("  {k:36} {v}");
+        }
+        println!("--- {net_name} failing (outcome, host) ---");
+        for ((outcome, host), v) in &by_outcome_host {
+            let extra = detail_samples
+                .get(&(outcome.clone(), host.clone()))
+                .map(|s| format!(" samples={s:?}"))
+                .unwrap_or_default();
+            println!("  {outcome:32} {host:34} {v}{extra}");
+        }
+    }
+}

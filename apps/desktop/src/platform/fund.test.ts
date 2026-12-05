@@ -321,3 +321,13 @@ describe("Home's Unfinished transfers rows for adds that are not applied", () =>
     expect(row("unsupported")).toEqual({ kind: "stuck", text: "0.00005 tDASH was locked to add to Platform, and this version can't finish it.", action: null });
   });
 });
+
+describe("Add from Dash wallet refused by a network flag", () => {
+  const n = (v: unknown) => String(v);
+  const off = (feature: string) => appError("platform.feature_off", { kind: "feature", feature });
+
+  it("says Platform addresses are turned off for the addresses' own flag, and not active below their protocol version", () => {
+    expect(fundErrorText(off("platform_address_sends"), n, n)).toBe("Platform addresses are turned off.");
+    expect(fundErrorText(off("platform_addresses"), n, n)).toBe("Platform addresses are not active on this network yet.");
+  });
+});

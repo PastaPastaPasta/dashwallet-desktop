@@ -521,10 +521,13 @@ fn availability_follows_the_chosen_track() {
 fn release_candidates_are_offered_only_on_the_candidate_track() {
     let v = |s: &str| Version::parse(s).unwrap();
     let rc6 = v("1.0.0-rc.6");
-    for newer in ["1.0.0-rc.7", "1.0.0-rc.10", "1.0.0", "1.0.1-rc.1", "1.1.0"] {
+    for newer in ["1.0.0-rc.7", "1.0.0-rc.10", "1.0.1-rc.1", "1.1.0-rc.1"] {
         assert!(is_offered_on(CANDIDATE, &rc6, &v(newer)), "{newer}");
     }
     for not in [
+        "1.0.0",
+        "1.0.1",
+        "1.1.0",
         "1.0.0-rc.6",
         "1.0.0-rc.5",
         "0.9.0",
@@ -689,10 +692,18 @@ fn serve_or(
                 Some((_, body)) => ("200 OK", body.clone()),
                 None => (missing, Vec::new()),
             };
+            // Under /stream/ the body runs until the connection closes, with no length;
+            // under /lying/ the length announced is a thousand times the body's.
+            let length = if path.starts_with("/stream/") {
+                String::new()
+            } else if path.starts_with("/lying/") {
+                format!("Content-Length: {}\r\n", body.len() * 1000)
+            } else {
+                format!("Content-Length: {}\r\n", body.len())
+            };
             let _ = write!(
                 stream,
-                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
+                "HTTP/1.1 {status}\r\n{length}Connection: close\r\n\r\n"
             );
             let _ = stream.write_all(&body);
         }
@@ -788,6 +799,144 @@ fn the_configured_check_binds_the_signed_version() {
         assert_eq!(
             plugin_error(e, AppCode::UpdateInstall).code_str(),
             "app.update_signature"
+        );
+    }
+}
+
+/// The candidate feed's URLs are not signed: a candidate's package must be
+/// a file of its own release on this repository. The stable track is left
+/// to its own manifest.
+#[test]
+fn a_candidate_downloads_only_from_its_own_release() {
+    let ok = |channel, version: &str, url: &str| {
+        check_download_url(channel, version, &url.parse().unwrap())
+            .map_err(|e| e.code_str().to_string())
+    };
+    let base = "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/download";
+    let rc = "1.0.0-rc.14";
+    for file in [
+        "dashpay-desktop-1.0.0-rc.14-linux-x86_64.AppImage",
+        "dashpay-desktop-1.0.0-rc.14-windows-x64-setup.exe",
+        "dashpay-desktop-1.0.0-rc.14-macos-universal.app.tar.gz",
+    ] {
+        assert_eq!(ok(CANDIDATE, rc, &format!("{base}/v{rc}/{file}")), Ok(()));
+    }
+    for url in [
+        format!("{base}/v1.0.0-rc.13/payload"),
+        format!("{base}/v{rc}/"),
+        format!("{base}/v{rc}/a/payload"),
+        format!("{base}/v{rc}/payload?x=1"),
+        format!("{base}/v{rc}/payload#x"),
+        format!("{base}/v{rc}/pay%2Fload"),
+        format!("{base}/v{rc}x/payload"),
+        format!("{base}/{rc}/payload"),
+        format!(
+            "http://github.com/PastaPastaPasta/dashwallet-desktop/releases/download/v{rc}/payload"
+        ),
+        format!(
+            "https://evil.example/PastaPastaPasta/dashwallet-desktop/releases/download/v{rc}/payload"
+        ),
+        format!(
+            "https://github.com.evil.example/PastaPastaPasta/dashwallet-desktop/releases/download/v{rc}/payload"
+        ),
+        format!(
+            "https://user@github.com/PastaPastaPasta/dashwallet-desktop/releases/download/v{rc}/payload"
+        ),
+        format!(
+            "https://github.com:8443/PastaPastaPasta/dashwallet-desktop/releases/download/v{rc}/payload"
+        ),
+        format!("https://github.com/someone/dashwallet-desktop/releases/download/v{rc}/payload"),
+        "https://github.com/PastaPastaPasta/dashwallet-desktop/releases/latest/download/payload"
+            .to_string(),
+    ] {
+        assert_eq!(
+            ok(CANDIDATE, rc, &url),
+            Err("app.update_check".to_string()),
+            "{url}"
+        );
+    }
+    assert_eq!(ok(STABLE, "1.0.1", "https://example.com/x"), Ok(()));
+}
+
+/// The package is held in memory: a response that says more than the cap
+/// is refused before its body is read, and one that sends more is given up
+/// before the chunk past the cap is kept. What is kept is verified as the
+/// plugin verifies it.
+#[test]
+fn a_download_larger_than_the_cap_is_refused() {
+    let key = TestKey::new();
+    let app = app_with_updater(&key.pubkey());
+    let payload = vec![7u8; 4096];
+    let signature = key.sign(&payload, "0.2.0");
+    let body = payload.clone();
+    let base = serve(move |_| {
+        vec![
+            ("/payload", body.clone()),
+            ("/stream/payload", body.clone()),
+            ("/lying/payload", body),
+        ]
+    });
+    let get = |path: &str, max: u64| {
+        let entry = feed_at("0.2.0", &signature, &format!("{base}{path}"));
+        let update = app
+            .updater_builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .restore_update(entry)
+            .unwrap()
+            .expect("0.2.0 is offered");
+        run(download_capped(&update, max, &|_, _| {})).map_err(|e| e.code_str().to_string())
+    };
+    assert_eq!(get("/payload", 4096).unwrap(), payload);
+    assert_eq!(get("/stream/payload", 4096).unwrap(), payload);
+    for path in ["/payload", "/stream/payload"] {
+        assert_eq!(
+            get(path, 4095),
+            Err("app.update_download".to_string()),
+            "{path}"
+        );
+    }
+    // An announced length over the cap is refused before the (shorter) body is read.
+    let entry = feed_at("0.2.0", &signature, &format!("{base}/lying/payload"));
+    let update = app
+        .updater_builder()
+        .no_proxy()
+        .build()
+        .unwrap()
+        .restore_update(entry)
+        .unwrap()
+        .expect("0.2.0 is offered");
+    let e = run(download_capped(&update, 1_000_000, &|_, _| {})).unwrap_err();
+    assert_eq!(e.code_str(), "app.update_download");
+    assert!(
+        e.message.contains("larger than 1000000 bytes"),
+        "{}",
+        e.message
+    );
+    assert_eq!(MAX_DOWNLOAD, 512 * 1024 * 1024);
+
+    let signed_as = |signature: String| {
+        let entry = feed_at("0.2.0", &signature, &format!("{base}/payload"));
+        let update = app
+            .updater_builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .restore_update(entry)
+            .unwrap()
+            .expect("0.2.0 is offered");
+        run(download_capped(&update, 4096, &|_, _| {})).map_err(|e| e.code_str().to_string())
+    };
+    for signature in [
+        key.sign(b"other bytes", "0.2.0"),
+        key.sign(&payload, "0.1.0"),
+        key.sign_as(&payload, None),
+        TestKey::new().sign(&payload, "0.2.0"),
+    ] {
+        assert_eq!(
+            signed_as(signature),
+            Err("app.update_signature".to_string())
         );
     }
 }

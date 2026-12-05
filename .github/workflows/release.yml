@@ -74,12 +74,20 @@
 # then carries those two files as well (10 assets), and latest.json also becomes the asset of the rolling prerelease
 # dashpay-desktop-rc-feed, the URL the app reads once the user turns on "Get release candidates".
 #
+# Caches: no job here restores or saves an Actions cache. Workflow runs on main write the repository's
+# caches, a tag's run reads main's, and restoring an entry extracts a tar archive that can write any path
+# on the runner, scripts and actions included. So a poisoned entry would be built into a release that is
+# then signed. Every build compiles from its checkout and the lockfiles, and downloads protoc, the
+# Tenderdash sources, the .deb files and CycloneDX afresh, each checked against its pin
+# (pinned-sources and linux-host-deps with `cache: 'false'`). ci/github/workflow-lint.py enforces this.
+#
 # Permissions: the workflow has `contents: read`. Only the `publish` job has write permissions
 # (contents, id-token, attestations). It runs only when a read-only `decide` job says so (a push to
 # main, or a release tag vX.Y.Z[-rc.N], in this repository, on a commit that is an ancestor of a
 # freshly fetched origin/main) and the event is a push; the script checks again. Dry-run tags
 # (v0.0.0-rel<N>) build only and never start the publish job.
-# Repository setting: "Immutable releases" must stay off (`continuous` renames assets, moves its tag).
+# Repository setting: "Immutable releases" must stay off while candidates replace latest.json on the rolling
+# dashpay-desktop-rc-feed prerelease (and `continuous`, if it ever publishes again, renames assets and moves its tag).
 name: Release
 
 on:
@@ -149,6 +157,7 @@ jobs:
         run: ci/github/windows-package-version-test.sh
       - run: ci/github/release-publish-test.sh
       - run: scripts/sign-stable-release-test.sh
+      - run: ci/github/workflow-lint-test.sh
       - run: ci/github/linux-host-deps-test.sh
 
   script-tests-macos:
@@ -213,8 +222,8 @@ jobs:
     runs-on: macos-latest
     needs: decide
     if: ${{ needs.decide.outputs.build == 'true' && github.event_name != 'pull_request' }}
-    # A universal release build compiles both architectures one after the other; on a cold cache
-    # each takes about an hour (v1.0.0-rc.5 was cut off at 120 minutes mid-link of the second).
+    # A universal release build compiles both architectures one after the other, each from scratch
+    # in about an hour (v1.0.0-rc.5 was cut off at 120 minutes mid-link of the second).
     timeout-minutes: 210
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -227,22 +236,15 @@ jobs:
           rustup toolchain install
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           rustc --version
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: rust -> target
-          # CI's cache, restore only: a saved 2.3 GB release cache pushed the repository over the 10 GB
-          # Actions cache cap and evicted CI's caches (docs/ci.md, "Main CI wall time").
-          shared-key: ci-${{ runner.os }}
-          save-if: false
       - uses: ./.github/actions/pinned-sources
+        with:
+          cache: 'false'
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           package_json_file: apps/desktop/package.json
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: pnpm
-          cache-dependency-path: apps/desktop/pnpm-lock.yaml
       - name: pnpm install
         working-directory: apps/desktop
         run: pnpm install --frozen-lockfile
@@ -429,7 +431,7 @@ jobs:
     runs-on: windows-latest
     needs: decide
     if: ${{ needs.decide.outputs.build == 'true' && github.event_name != 'pull_request' }}
-    timeout-minutes: 120
+    timeout-minutes: 150
     env:
       # rs-x11-hash includes <unistd.h>, which MSVC lacks (ci/windows/unistd-shim/unistd.h).
       CFLAGS_x86_64_pc_windows_msvc: -I${{ github.workspace }}/ci/windows/unistd-shim
@@ -445,20 +447,15 @@ jobs:
       - name: Rust toolchain (rust-toolchain.toml)
         working-directory: rust
         run: rustup toolchain install && rustc --version
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: rust -> target
-          shared-key: ci-${{ runner.os }}
-          save-if: false
       - uses: ./.github/actions/pinned-sources
+        with:
+          cache: 'false'
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           package_json_file: apps/desktop/package.json
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: pnpm
-          cache-dependency-path: apps/desktop/pnpm-lock.yaml
       - name: pnpm install
         working-directory: apps/desktop
         run: pnpm install --frozen-lockfile
@@ -519,7 +516,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: decide
     if: ${{ needs.decide.outputs.build == 'true' && github.event_name != 'pull_request' }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       # The runner has no FUSE: the AppImage tools (linuxdeploy) run extracted.
       APPIMAGE_EXTRACT_AND_RUN: "1"
@@ -530,30 +527,25 @@ jobs:
       - run: ci/github/release-version.sh
       - name: Free disk space
         run: ci/github/linux-free-disk.sh
-      # Live first: a WebKitGTK security update published since the cache entry was saved must reach
-      # the AppImage. The verified cached set installs only when the download fails.
+      # Live, never from the Actions cache: the release reaches every WebKitGTK security update, and no
+      # cache entry is extracted into a release build.
       - name: Linux packages (WebKitGTK, Xvfb, ImageMagick)
         uses: ./.github/actions/linux-host-deps
         with:
-          live-first: 'true'
-      # Only that toolchain, as in rust-linux, whose cache this job restores.
+          cache: 'false'
+      # Only that toolchain, as in rust-linux.
       - name: Rust toolchain (rust-toolchain.toml)
         working-directory: rust
         run: ../ci/github/rust-toolchain-only.sh
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: rust -> target
-          shared-key: ci-${{ runner.os }}
-          save-if: false
       - uses: ./.github/actions/pinned-sources
+        with:
+          cache: 'false'
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           package_json_file: apps/desktop/package.json
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: pnpm
-          cache-dependency-path: apps/desktop/pnpm-lock.yaml
       - name: pnpm install
         working-directory: apps/desktop
         run: pnpm install --frozen-lockfile
@@ -614,23 +606,10 @@ jobs:
       - name: Rust toolchain (rust-toolchain.toml)
         working-directory: rust
         run: rustup toolchain install && rustc --version
-      # CycloneDX's release tarball, cached and checked against its pinned SHA-256 on every use,
-      # cache hit or download (ci/github/install-cargo-cyclonedx.sh).
-      - id: cyclonedx
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/cargo-cyclonedx
-          key: cargo-cyclonedx-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/github/install-cargo-cyclonedx.sh') }}
+      # CycloneDX's release tarball, downloaded and checked against its pinned SHA-256
+      # (ci/github/install-cargo-cyclonedx.sh). No Actions cache in a release build.
       - name: cargo-cyclonedx (the release tarball, checked against its pinned SHA-256)
-        env:
-          PINNED_CACHE_DIR: ${{ runner.temp }}/cargo-cyclonedx
-          PINNED_CACHE_KEY: ${{ steps.cyclonedx.outputs.cache-primary-key }}
         run: ci/github/install-cargo-cyclonedx.sh
-      - if: steps.cyclonedx.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/cargo-cyclonedx
-          key: ${{ steps.cyclonedx.outputs.cache-primary-key }}
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           package_json_file: apps/desktop/package.json

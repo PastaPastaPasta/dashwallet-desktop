@@ -6,20 +6,19 @@ import { describe, expect, it } from "vitest";
 
 const SRC_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-// Files with plainBlue actions still owned by concurrent PRs; the test fails once an entry has
-// zero offenders left so stale entries must be removed.
-const OTHER_LANE_PREFIXES = [
-  "screens/dex/",
-  "screens/giftCards/",
-  "screens/TransferSheet.tsx",
-];
+// Explicit allowlist of non-action chrome and data-table row-open classes that share transparent
+// link styling. The staleness check fails if an entry stops matching CSS/TSX.
+const ALLOWED_LINK_CLASSES = new Set([
+  "status-button", // 24 px desktop footer status-bar chrome
+  "table-open", // Data-table master-detail row trigger (Activity table date, Peers address)
+]);
 
-// Non-action chrome classes that share transparent + link-blue styling.
-const CHROME_LINK_CLASSES = new Set(["status-button"]);
+// Explicit allowlist of bare class names always treated as link styling.
+const FORBIDDEN_LINK_CLASS_NAMES = new Set(["link", "text-link"]);
 
-// Backend/model helpers that open an external browser page or docs URL.
+// Backend/model helpers that open an external browser page, explorer, or docs URL.
 const EXTERNAL_OPENER_RE =
-  /\b(?:openProjectLink|openReleasesPage|openReleases|openNotes|openTxInExplorer|dexOpenExplorer)\s*\(|\bactions\.report\s*\(/;
+  /\b(?:openProjectLink|openReleasesPage|openReleases|openNotes|openTxInExplorer|dexOpenExplorer|giftCardOpenTerms)\s*\(|\bactions\.report\s*\(/;
 
 interface JsxTag {
   name: string;
@@ -27,20 +26,55 @@ interface JsxTag {
   attrs: Map<string, string>;
 }
 
-/** Collect CSS class names in app.css styled as transparent blue link text. */
-function findLinkClasses(css: string): Set<string> {
-  const classes = new Set<string>();
-  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  for (const match of stripped.matchAll(/([^{}]+)\{([^{}]+)\}/g)) {
-    const [, selectors, body] = match;
-    if (!/background(?:-color)?\s*:\s*(?:transparent|none)\b/.test(body)) continue;
-    if (!/color\s*:\s*var\(--dw-role-text-link\)/.test(body)) continue;
-    for (const sel of selectors.split(",")) {
-      const trimmed = sel.trim();
-      if (trimmed.includes(":")) continue;
-      for (const cls of trimmed.matchAll(/\.([a-zA-Z_-][a-zA-Z0-9_-]*)/g)) {
-        if (!CHROME_LINK_CLASSES.has(cls[1])) classes.add(cls[1]);
+/** Collect CSS class names across all renderer stylesheets styled as bare transparent link text
+ *  (transparent/none background without a visible border, combined with link-blue colour or
+ *  underlined text). */
+function findLinkClasses(stylesheets: string[]): Set<string> {
+  const propsByClass = new Map<string, { transparentBg: boolean; linkBlue: boolean; underlined: boolean; hasBorder: boolean }>();
+  for (const css of stylesheets) {
+    const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const match of stripped.matchAll(/([^{}]+)\{([^{}]+)\}/g)) {
+      const [, selectors, body] = match;
+      let transparentBg = false;
+      let linkBlue = false;
+      let underlined = false;
+      let hasBorder = false;
+      for (const rawDecl of body.split(";")) {
+        const colon = rawDecl.indexOf(":");
+        if (colon === -1) continue;
+        const prop = rawDecl.slice(0, colon).trim().toLowerCase();
+        const val = rawDecl.slice(colon + 1).trim();
+        if ((prop === "background" || prop === "background-color") && /^(?:transparent|none)\b/i.test(val)) {
+          transparentBg = true;
+        } else if (prop === "color" && /var\(--dw-role-text-link\)/.test(val)) {
+          linkBlue = true;
+        } else if ((prop === "text-decoration" || prop === "text-decoration-line") && /\bunderline\b/i.test(val)) {
+          underlined = true;
+        } else if (prop === "border" && !/^(?:0|0px|none)\b/i.test(val)) {
+          hasBorder = true;
+        }
       }
+      if (!transparentBg && !linkBlue && !underlined && !hasBorder) continue;
+      for (const sel of selectors.split(",")) {
+        const trimmed = sel.trim();
+        // Match standalone class rules (e.g. `.foo` or `button.foo`), skipping pseudo-states,
+        // combinators, and modifier compounds like `.gift-preset-btn.is-selected`.
+        const single = trimmed.match(/^(?:[a-z][a-z0-9-]*)?\.([a-zA-Z_-][a-zA-Z0-9_-]*)$/);
+        if (!single) continue;
+        const cls = single[1];
+        const entry = propsByClass.get(cls) ?? { transparentBg: false, linkBlue: false, underlined: false, hasBorder: false };
+        if (transparentBg) entry.transparentBg = true;
+        if (linkBlue) entry.linkBlue = true;
+        if (underlined) entry.underlined = true;
+        if (hasBorder) entry.hasBorder = true;
+        propsByClass.set(cls, entry);
+      }
+    }
+  }
+  const classes = new Set<string>(FORBIDDEN_LINK_CLASS_NAMES);
+  for (const [cls, props] of propsByClass) {
+    if (props.transparentBg && !props.hasBorder && (props.linkBlue || props.underlined) && !ALLOWED_LINK_CLASSES.has(cls)) {
+      classes.add(cls);
     }
   }
   return classes;
@@ -65,7 +99,7 @@ type AstNode = {
   [key: string]: unknown;
 };
 
-/** Parse TSX via Vite's Oxc parser and collect opening JSX elements for `a`, `button`, `DashButton`. */
+/** Parse TSX via Vite's Oxc parser and collect JSX opening elements with their attributes. */
 function scanJsxTags(file: string, src: string): JsxTag[] {
   const parsed = parseSync(file, src, { lang: "tsx" });
   if (parsed.errors.length > 0) {
@@ -81,7 +115,7 @@ function scanJsxTags(file: string, src: string): JsxTag[] {
     const n = node as AstNode;
     if (n.type === "JSXOpeningElement" && n.name && typeof n.name === "object" && n.name.type === "JSXIdentifier") {
       const tagName = n.name.name;
-      if (tagName === "a" || tagName === "button" || tagName === "DashButton") {
+      if (typeof tagName === "string") {
         const attrs = new Map<string, string>();
         for (const attr of n.attributes ?? []) {
           if (attr.type !== "JSXAttribute" || !attr.name || typeof attr.name !== "object" || typeof attr.name.name !== "string") continue;
@@ -121,6 +155,10 @@ function isAllowedExternalPlainBlue(file: string, attrs: Map<string, string>): b
   return false;
 }
 
+function hasClassToken(className: string, cls: string): boolean {
+  return new RegExp(`(?<![a-zA-Z0-9_-])${cls}(?![a-zA-Z0-9_-])`).test(className);
+}
+
 function findOffenders(file: string, src: string, linkClasses: Set<string>): string[] {
   const offenders: string[] = [];
   for (const tag of scanJsxTags(file, src)) {
@@ -134,44 +172,59 @@ function findOffenders(file: string, src: string, linkClasses: Set<string>): str
       }
       continue;
     }
+
+    const variant = attrs.get("variant") ?? "";
+    if (variant === "link" || /["']link["']/.test(variant)) {
+      const id = attrs.get("data-testid") ? ` (${attrs.get("data-testid")})` : "";
+      offenders.push(`${file}:${line} <${name} variant="link">${id} uses link variant for an action; use DashButton`);
+      continue;
+    }
+
     if (name === "DashButton") {
-      const variant = attrs.get("variant") ?? "";
       if (variant === "plainBlue" || /["']plainBlue["']/.test(variant)) {
         if (!isAllowedExternalPlainBlue(file, attrs)) {
           const id = attrs.get("data-testid") ? ` (${attrs.get("data-testid")})` : "";
-          offenders.push(`${file}:${line} <DashButton variant="plainBlue">${id} performs an in-app action; use filledBlue, tintedBlue, or tintedGray`);
+          offenders.push(`${file}:${line} <DashButton variant="plainBlue">${id} performs an in-app action; use filledBlue, tintedBlue, tintedGray, or tintedWhite`);
         }
       }
       continue;
     }
-    if (name === "button") {
-      const className = attrs.get("className") ?? "";
-      const onClick = attrs.get("onClick") ?? "";
-      if (!onClick || EXTERNAL_OPENER_RE.test(onClick)) continue;
-      for (const cls of linkClasses) {
-        if (new RegExp(`\\b${cls}\\b`).test(className)) {
-          const id = attrs.get("data-testid") ? ` (${attrs.get("data-testid")})` : "";
-          offenders.push(`${file}:${line} <button className="...${cls}...">${id} uses link styling for an in-app action; use DashButton`);
-          break;
-        }
+
+    const onClick = attrs.get("onClick") ?? "";
+    if (!onClick || EXTERNAL_OPENER_RE.test(onClick)) continue;
+
+    if (attrs.get("role") === "link") {
+      const id = attrs.get("data-testid") ? ` (${attrs.get("data-testid")})` : "";
+      offenders.push(`${file}:${line} <${name} role="link">${id} performs an in-app action; use DashButton`);
+      continue;
+    }
+
+    const className = attrs.get("className") ?? "";
+    for (const cls of linkClasses) {
+      if (hasClassToken(className, cls)) {
+        const id = attrs.get("data-testid") ? ` (${attrs.get("data-testid")})` : "";
+        offenders.push(`${file}:${line} <${name} className="...${cls}...">${id} uses link styling for an in-app action; use DashButton`);
+        break;
       }
     }
   }
   return offenders;
 }
 
-function walkTsx(dir: string): string[] {
+function walkFiles(dir: string, predicate: (name: string) => boolean): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...walkTsx(full));
-    else if (entry.name.endsWith(".tsx") && !entry.name.endsWith(".test.tsx")) out.push(full);
+    if (entry.isDirectory()) out.push(...walkFiles(full, predicate));
+    else if (predicate(entry.name)) out.push(full);
   }
   return out;
 }
 
 describe("action buttons must not use bare link styling", () => {
-  const linkClasses = findLinkClasses(readFileSync(join(SRC_ROOT, "styles/app.css"), "utf8"));
+  const cssFiles = walkFiles(SRC_ROOT, (name) => name.endsWith(".css") && name !== "tokens.generated.css");
+  const stylesheets = cssFiles.map((f) => readFileSync(f, "utf8"));
+  const linkClasses = findLinkClasses(stylesheets);
 
   it("catches in-app action handlers on link-styled elements", () => {
     const bad = `
@@ -191,13 +244,29 @@ describe("action buttons must not use bare link styling", () => {
             >
               Commented
             </DashButton>
+            <CustomButton variant="link" onClick={() => doThing()}>Link variant</CustomButton>
+            <button type="button" className="text-link" onClick={() => doThing()}>Text link</button>
+            <button type="button" className="link" onClick={() => doThing()}>Bare link</button>
             <button type="button" className="protocol-advisory-link" data-testid="bad-link" onClick={() => doThing()}>Details</button>
+            <span role="link" onClick={() => doThing()}>Role link</span>
           </>
         );
       }
     `;
     const found = findOffenders("screens/Sample.tsx", bad, linkClasses);
-    expect(found).toHaveLength(6);
+    expect(found).toHaveLength(10);
+  });
+
+  it("detects transparent underlined button classes from any stylesheet", () => {
+    const customLinkClasses = findLinkClasses([
+      `.hero-note-link { background: transparent; border: 0; color: inherit; text-decoration: underline; }`,
+    ]);
+    const bad = `
+      export function Sample() {
+        return <button type="button" className="hero-note-link" onClick={() => openSheet()}>What can I do?</button>;
+      }
+    `;
+    expect(findOffenders("screens/Sample.tsx", bad, customLinkClasses)).toHaveLength(1);
   });
 
   it("allows real buttons and external/docs text links", () => {
@@ -209,7 +278,10 @@ describe("action buttons must not use bare link styling", () => {
             <DashButton variant="filledBlue" onClick={() => doThing()}>Primary</DashButton>
             <DashButton variant="tintedBlue" onClick={() => doThing()}>Secondary</DashButton>
             <DashButton variant="tintedGray" onClick={() => doThing()}>Cancel</DashButton>
+            <DashButton variant="tintedWhite" onClick={() => doThing()}>On dark surface</DashButton>
             <DashButton variant="plainBlue" onClick={() => void backend.openProjectLink("issues")}>Report a problem</DashButton>
+            <DashButton variant="plainBlue" onClick={() => void backend.giftCardOpenTerms()}>Terms</DashButton>
+            <DashButton variant="plainBlue" onClick={() => void backend.dexOpenExplorer(url)}>Explorer</DashButton>
             <button type="button" className="protocol-advisory-link" onClick={() => void backend.openReleasesPage()}>Download update</button>
           </>
         );
@@ -220,19 +292,17 @@ describe("action buttons must not use bare link styling", () => {
 
   it("finds no bare link-styled action handlers in the renderer and keeps the allowlist fresh", () => {
     const offenders: string[] = [];
-    const allowlistHits = new Map<string, number>(OTHER_LANE_PREFIXES.map((p) => [p, 0]));
-    for (const full of walkTsx(SRC_ROOT)) {
+    const allowedClassHits = new Map<string, number>([...ALLOWED_LINK_CLASSES].map((c) => [c, 0]));
+    for (const full of walkFiles(SRC_ROOT, (name) => name.endsWith(".tsx") && !name.endsWith(".test.tsx"))) {
       const rel = relative(SRC_ROOT, full).replace(/\\/g, "/");
-      const found = findOffenders(rel, readFileSync(full, "utf8"), linkClasses);
-      const allowEntry = OTHER_LANE_PREFIXES.find((prefix) => rel === prefix || rel.startsWith(prefix));
-      if (allowEntry) {
-        allowlistHits.set(allowEntry, (allowlistHits.get(allowEntry) ?? 0) + found.length);
-        continue;
+      const src = readFileSync(full, "utf8");
+      offenders.push(...findOffenders(rel, src, linkClasses));
+      for (const cls of ALLOWED_LINK_CLASSES) {
+        if (hasClassToken(src, cls)) allowedClassHits.set(cls, (allowedClassHits.get(cls) ?? 0) + 1);
       }
-      offenders.push(...found);
     }
     expect(offenders).toEqual([]);
-    const staleAllowlist = [...allowlistHits.entries()].filter(([, count]) => count === 0).map(([prefix]) => prefix);
-    expect(staleAllowlist).toEqual([]);
+    const staleAllowed = [...allowedClassHits.entries()].filter(([, count]) => count === 0).map(([cls]) => cls);
+    expect(staleAllowed).toEqual([]);
   }, 30_000);
 });
