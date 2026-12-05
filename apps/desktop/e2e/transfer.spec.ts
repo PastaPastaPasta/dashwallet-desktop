@@ -205,7 +205,9 @@ test.describe("Live transfer steps", () => {
     await expect(page.getByTestId("shielded-outcome-text")).toHaveCount(0);
     await page.evaluate(() => (window as unknown as { __settleMove: () => void }).__settleMove());
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
-    await expect(page.getByTestId("shielded-body")).toContainText("New balance");
+    // The engine's balance lacks the new note until the background refresh finds it: no "New balance" yet.
+    await expect(page.getByTestId("shielded-body")).toContainText("refreshing in the background");
+    await expect(page.getByTestId("shielded-body")).not.toContainText("New balance");
   });
 
   for (const route of ["shieldedToCore", "coreToShielded"] as const) {
