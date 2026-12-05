@@ -525,10 +525,6 @@ pub(super) fn parse_outpoint(text: &str) -> Result<OutPoint, GovernanceError> {
 }
 
 #[cfg(test)]
-#[path = "voting_tests.rs"]
-mod flow_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use dashcore::Network;

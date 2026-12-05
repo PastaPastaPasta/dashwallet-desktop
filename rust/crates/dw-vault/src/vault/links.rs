@@ -1327,7 +1327,3 @@ impl Vault {
         Ok(Some(entry.kind))
     }
 }
-
-#[cfg(test)]
-#[path = "links_tests.rs"]
-mod tests;

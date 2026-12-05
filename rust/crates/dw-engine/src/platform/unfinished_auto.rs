@@ -173,15 +173,6 @@ impl KindChecks {
             checked.held.insert(*at, now);
         }
     }
-
-    #[cfg(test)]
-    pub(crate) fn age(&self, by: Duration) {
-        let mut guard = self.lock();
-        let checked = &mut *guard;
-        for when in (checked.unspent.values_mut()).chain(checked.held.values_mut()) {
-            *when = when.checked_sub(by).unwrap_or(*when);
-        }
-    }
 }
 
 /// The restored locks of `kind` that read Checking only because a restore
@@ -237,20 +228,4 @@ pub(crate) async fn check_next(
         checks.hold(&rest);
     }
     Some((at, read))
-}
-
-/// Every lock [`due`] names, one at a time, [`PACE`] apart; what each read
-/// showed. The session's own check runs [`check_next`] one step at a time
-/// (`unfinished::start_checks`).
-#[cfg(test)]
-pub(crate) async fn check_all(
-    kind: &impl LockKind,
-    checks: &KindChecks,
-) -> Vec<(OutPoint, SpentRead)> {
-    let mut read = Vec::new();
-    while let Some(one) = check_next(kind, checks).await {
-        read.push(one);
-        tokio::time::sleep(PACE).await;
-    }
-    read
 }

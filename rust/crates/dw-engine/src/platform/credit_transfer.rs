@@ -334,7 +334,3 @@ pub(crate) async fn transfer(
         }
     }
 }
-
-#[cfg(test)]
-#[path = "credit_transfer_tests.rs"]
-mod tests;

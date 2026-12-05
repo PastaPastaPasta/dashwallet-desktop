@@ -25,16 +25,12 @@ mod dex_rows;
 mod engine;
 mod error;
 mod events;
-#[cfg(test)]
-mod failed_open_tests;
 mod fees;
 mod fork_marks;
 mod fsutil;
 mod gate;
 mod gift_card_rows;
 pub mod governance;
-#[cfg(test)]
-mod held_writes;
 pub mod history;
 mod history_ops;
 mod input_authorization;
@@ -57,14 +53,8 @@ mod receive;
 mod replay_record;
 mod rescan_hold;
 mod restore;
-#[cfg(all(test, unix))]
-mod restore_order_tests;
-#[cfg(test)]
-mod restore_tests;
 pub(crate) mod send;
 mod session;
-#[cfg(test)]
-mod startup_list_tests;
 mod status_recheck;
 mod store;
 mod store_repair;

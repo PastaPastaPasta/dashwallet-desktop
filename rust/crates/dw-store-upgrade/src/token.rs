@@ -54,11 +54,6 @@ pub fn stores_opened_in_process() -> bool {
     return OPENED.with(|o| o.get());
 }
 
-#[cfg(test)]
-pub(crate) fn reset_opened_for_test() {
-    OPENED.with(|o| o.set(false));
-}
-
 /// Record that this process is about to open a network directory's stores
 /// (vault, `app.sqlite`, the persister). From here on [`crate::restore`]
 /// refuses: a restore runs only before any store opens in the process.
@@ -126,8 +121,6 @@ fn probe_for_open() -> Option<crate::adopters::P9aStatus> {
     if let Some(forced) = PROBE_FOR_OPEN.with(|p| p.borrow().clone()) {
         return forced;
     }
-    #[cfg(test)]
-    crate::tests::build();
     crate::adopters::Adopters::cached().map(|a| a.p9a_status().clone())
 }
 

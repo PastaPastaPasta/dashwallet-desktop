@@ -263,30 +263,6 @@ pub(super) fn same_name(a: &str, b: &str) -> bool {
     convert_to_homograph_safe_chars(a) == convert_to_homograph_safe_chars(b)
 }
 
-/// The temporary-name policy (F5; iOS `TemporaryUsernameFieldModel`, Android's
-/// "instant" name). A temporary name is registered at once next to a
-/// contested request, so it must be valid, must not itself be contested, and
-/// must not be the requested name under homograph folding. iOS suggests
-/// `<requested>2`: any digit from 2 to 9 takes a label out of the contested
-/// set. DP1-02's `registration_quote` applies this to `temporary_label`.
-#[cfg_attr(not(test), expect(dead_code, reason = "DP1-02 calls it"))]
-pub(crate) fn check_temporary_name(requested: &str, temporary: &str) -> Result<(), NameError> {
-    let check = valid_label(temporary)?;
-    let refuse = |detail: &str| {
-        Err(PlatformError::InvalidArgument {
-            detail: detail.into(),
-        }
-        .into())
-    };
-    if check.contested {
-        return refuse("a temporary name must not be contested");
-    }
-    if same_name(requested, temporary) {
-        return refuse("a temporary name must differ from the requested name");
-    }
-    Ok(())
-}
-
 /// The identity's main name, in this order:
 /// 1. the user's pick, while the identity owns it. A pick the identity no
 ///    longer owns stays stored and counts again if the name comes back: no
@@ -1684,7 +1660,3 @@ impl DashPay {
 #[path = "names_net.rs"]
 mod net;
 use net::{NameNet, SdkNet};
-
-#[cfg(test)]
-#[path = "names_tests.rs"]
-mod tests;

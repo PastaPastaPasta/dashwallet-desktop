@@ -534,14 +534,6 @@ pub(crate) mod open_fails {
         (std::ptr::from_ref(session) as usize, kind)
     }
 
-    pub(crate) fn set(session: &NetworkSession, kind: LockKindId, fails: bool) {
-        let mut failing = FAILING.lock().unwrap();
-        match fails {
-            true => failing.insert(key(session, kind)),
-            false => failing.remove(&key(session, kind)),
-        };
-    }
-
     pub(crate) fn get(session: &NetworkSession, kind: LockKindId) -> bool {
         FAILING.lock().unwrap().contains(&key(session, kind))
     }

@@ -340,17 +340,6 @@ impl MasternodesRuntime {
         self.protx_seam.lock().unwrap().clone()
     }
 
-    /// Stretches the follower's poll, so that only a wake runs it.
-    #[cfg(test)]
-    pub(crate) fn set_poll(&self, secs: u64) {
-        self.poll_secs.store(secs, Ordering::Relaxed);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_protx_seam(&self, seam: Option<Arc<super::protx::ops::Seam>>) {
-        *self.protx_seam.lock().unwrap() = seam;
-    }
-
     /// Serialises ProUpRegTx builds up to their saved rows, and their
     /// resends (see `updates`).
     pub(crate) async fn update_lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
@@ -392,12 +381,6 @@ impl MasternodesRuntime {
     /// that became fixed (MG-13 P4's `withdrawal_ready`).
     pub fn local_change(&self) {
         self.changes.bump();
-    }
-
-    /// Tests: how many changes §6's event has been told of.
-    #[cfg(test)]
-    pub(crate) fn generation(&self) -> u64 {
-        self.changes.generation.load(Ordering::SeqCst)
     }
 
     /// `sink`, also telling this runtime when the wallet set changes. The

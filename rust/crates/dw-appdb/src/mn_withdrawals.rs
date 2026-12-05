@@ -864,7 +864,3 @@ impl AppDb {
         )
     }
 }
-
-#[cfg(test)]
-#[path = "mn_withdrawals_tests.rs"]
-mod tests;

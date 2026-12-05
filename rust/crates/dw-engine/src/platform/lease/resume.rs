@@ -346,10 +346,4 @@ impl LeaseTable {
             true
         })
     }
-
-    /// Whether a pass of `wallet` runs now (tests).
-    #[cfg(test)]
-    pub(crate) fn pass_running(&self, wallet: WalletId) -> bool {
-        self.with_j(|i, _| i.mode_b.passes.running.contains_key(&wallet))
-    }
 }

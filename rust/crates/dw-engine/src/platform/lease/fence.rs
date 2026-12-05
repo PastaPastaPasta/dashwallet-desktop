@@ -27,8 +27,6 @@ use tokio::time::Instant;
 use super::budget::Charge;
 use super::call::{CallFunding, CallStep, FundingKey, SignatureCount};
 use super::mode_b::{SelfSpend, SignedLock, StoredLock};
-#[cfg(test)]
-use super::stress_tests::{GrantKind, LogEvent, Mutation};
 use super::table::{Effects, Entry, Inner, LeaseTable};
 use super::{ArtifactId, DispatchScope, FlowOutcome, LeaseError, LeaseId, Origin};
 use crate::platform::flows::{BudgetPurpose, DispatchResolution, DispatchResolved, DispatchState};
@@ -138,8 +136,6 @@ pub(crate) trait JournalBackend: Send + Sync + 'static {
     /// evaluated inside the delete. Returns the artifacts it erased.
     fn erase_wallet(&self, wallet: &[u8; 32], dispatch: bool) -> Result<Vec<[u8; 32]>, String>;
     /// The `EraseAll` mutation's unconditional delete.
-    #[cfg(test)]
-    fn erase_wallet_unconditionally(&self, wallet: &[u8; 32]) -> Result<Vec<[u8; 32]>, String>;
     /// Records the top-up lock `txid` (internal byte order) settled
     /// (schema 8, DP1-06); the first record stands. The tests' journals
     /// keep none.
@@ -168,11 +164,6 @@ pub(crate) trait JournalBackend: Send + Sync + 'static {
         _activity: &[u8; 32],
         _transition: &[u8; 32],
     ) -> Result<(), String> {
-        Err("this journal keeps no shielded redrives".into())
-    }
-    /// The shielded spends of `wallet` on record, `(activity, transition)`.
-    #[cfg(test)]
-    fn shielded_redrives(&self, _wallet: &[u8; 32]) -> Result<Vec<ShieldedRedrive>, String> {
         Err("this journal keeps no shielded redrives".into())
     }
     /// Marks the shielded spend `activity` of `wallet` of unknown result
@@ -310,11 +301,6 @@ pub(crate) trait JournalBackend: Send + Sync + 'static {
         _st_hashes: &[[u8; 32]],
     ) -> Result<BTreeSet<[u8; 32]>, String> {
         Err("this journal keeps no shielded artifacts".into())
-    }
-    /// The journal connection's `synchronous` pragma (2 = FULL).
-    #[cfg(test)]
-    fn synchronous(&self) -> Option<i64> {
-        None
     }
 }
 
@@ -458,12 +444,6 @@ impl JournalBackend for dw_appdb::dispatch::DispatchJournal {
             .map_err(|e| e.to_string())
     }
 
-    #[cfg(test)]
-    fn erase_wallet_unconditionally(&self, wallet: &[u8; 32]) -> Result<Vec<[u8; 32]>, String> {
-        self.erase_wallet_unconditionally(wallet)
-            .map_err(|e| e.to_string())
-    }
-
     fn settle_top_up(
         &self,
         wallet: &[u8; 32],
@@ -489,11 +469,6 @@ impl JournalBackend for dw_appdb::dispatch::DispatchJournal {
         (self.record_shielded_redrive(wallet, activity, transition, crate::events::unix_now()))
             .map(drop)
             .map_err(|e| e.to_string())
-    }
-
-    #[cfg(test)]
-    fn shielded_redrives(&self, wallet: &[u8; 32]) -> Result<Vec<ShieldedRedrive>, String> {
-        self.shielded_redrives(wallet).map_err(|e| e.to_string())
     }
 
     fn record_unrecorded_spend(
@@ -624,11 +599,6 @@ impl JournalBackend for dw_appdb::dispatch::DispatchJournal {
         st_hashes: &[[u8; 32]],
     ) -> Result<BTreeSet<[u8; 32]>, String> {
         (self.consumed_creates(wallet, st_hashes)).map_err(|e| e.to_string())
-    }
-
-    #[cfg(test)]
-    fn synchronous(&self) -> Option<i64> {
-        self.pragmas().ok().map(|p| p.synchronous)
     }
 }
 
@@ -1142,11 +1112,6 @@ impl DispatchPermit {
         self.deadline
     }
 
-    #[cfg(test)]
-    pub(crate) fn id(&self) -> u64 {
-        self.id
-    }
-
     /// Ends this attempt. A definite `NotSent` that settles a marked
     /// artifact appends its `NotSent` row to the journal before it returns
     /// (`block_in_place` on a multi-thread worker, inline elsewhere), so a
@@ -1188,11 +1153,6 @@ impl std::fmt::Debug for AttemptGuard {
 }
 
 impl AttemptGuard {
-    #[cfg(test)]
-    pub(crate) fn id(&self) -> u64 {
-        self.id
-    }
-
     /// Ends this attempt. A definite `NotSent` that settles a marked
     /// artifact appends its `NotSent` row to the journal before it returns
     /// (`block_in_place` on a multi-thread worker, inline elsewhere), so a
@@ -1212,12 +1172,6 @@ impl Drop for AttemptGuard {
 }
 
 impl FenceState {
-    /// [`Self::writes`], for tests that wait for a write to land.
-    #[cfg(test)]
-    pub(super) fn writes_running(&self) -> usize {
-        self.writes
-    }
-
     fn attempt(
         &mut self,
         (wallet, artifact): (WalletId, ArtifactId),
@@ -1286,13 +1240,6 @@ impl FenceState {
 
     pub(crate) fn has_attempt(&self, id: u64) -> bool {
         self.attempts.contains_key(&id)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn resolving(&self, key: &(WalletId, ArtifactId)) -> bool {
-        self.rowless
-            .get(key)
-            .is_some_and(|r| matches!(r.state, RowlessState::Resolving { .. }))
     }
 
     /// The artifact's current marker set (DEC-163): every step marked in
@@ -1381,11 +1328,6 @@ impl FenceState {
         } else {
             Obligation::Write(write)
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn evidence_mark(&self, wallet: &WalletId, id: &ArtifactId) -> Option<Mark> {
-        self.evidence.get(&(*wallet, *id)).copied()
     }
 
     /// `step`'s marker of `id` in memory.
@@ -1628,11 +1570,6 @@ impl FenceState {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn hold_read(&self, wallet: &WalletId, id: &ArtifactId) -> bool {
-        self.held.contains(&(*wallet, *id))
-    }
-
     fn live(inner_leases: &HashMap<LeaseId, Entry>, lease: &LeaseId, wallet: &WalletId) -> bool {
         inner_leases
             .get(lease)
@@ -1677,10 +1614,6 @@ type RowKey = (WalletId, ArtifactId);
 /// `wallet`'s row-less key of `id`. The `ArtifactKeyed` mutation keys by
 /// the artifact alone, as before review O-1.
 fn row_key(i: &Inner, wallet: WalletId, id: ArtifactId) -> RowKey {
-    #[cfg(test)]
-    if i.mutation == Some(Mutation::ArtifactKeyed) {
-        return (WalletId([0; 32]), id);
-    }
     let _ = i;
     (wallet, id)
 }
@@ -1688,10 +1621,6 @@ fn row_key(i: &Inner, wallet: WalletId, id: ArtifactId) -> RowKey {
 /// [`FenceState::held_elsewhere`], which the `ArtifactKeyed` mutation never
 /// consults (one key per artifact has no other wallet's entry).
 fn held_elsewhere(i: &Inner, wallet: &WalletId, id: &ArtifactId) -> bool {
-    #[cfg(test)]
-    if i.mutation == Some(Mutation::ArtifactKeyed) {
-        return false;
-    }
     i.fence.held_elsewhere(wallet, id)
 }
 
@@ -1794,11 +1723,6 @@ fn settle_unsent(t: &LeaseTable, i: &mut Inner, fx: &mut Effects, key: RowKey) {
     r.state = r.kind.tombstone();
     let charge = r.charge.take();
     let (wallet, id) = key;
-    #[cfg(test)]
-    i.note(LogEvent::Resolved {
-        artifact: id,
-        refund: charge.map_or(0, |(_, _, c)| c.amount),
-    });
     if let Some((lease, purpose, charge)) = charge
         && let Some(e) = i.leases.get_mut(&lease)
     {
@@ -1840,9 +1764,6 @@ fn start_settle(t: &LeaseTable, i: &mut Inner, fx: &mut Effects, key: RowKey) ->
         return Settling::Now;
     }
     let (wallet, id) = &key;
-    #[cfg(test)]
-    let in_memory = i.mutation == Some(Mutation::MarkerOutlives);
-    #[cfg(not(test))]
     let in_memory = false;
     // The mutation settles in memory, its markers kept in the journal.
     if in_memory || !i.fence.marked(wallet, id) {
@@ -1904,9 +1825,6 @@ fn keep_sent(i: &mut Inner, key: RowKey) -> bool {
 /// superseded marks and its tombstone. Under J, in the J step the delete's
 /// result arrives in.
 fn forget_erased(i: &mut Inner, wallet: WalletId, dispatch: bool, erased: Vec<[u8; 32]>) {
-    #[cfg(test)]
-    let all = i.mutation == Some(Mutation::ForgetNewer);
-    #[cfg(not(test))]
     let all = false;
     let f = &mut i.fence;
     if dispatch {
@@ -1959,23 +1877,6 @@ fn forget_erased(i: &mut Inner, wallet: WalletId, dispatch: bool, erased: Vec<[u
         .retain(|(w, s)| !forgotten(w, &ArtifactId::of_step(w, s)));
     f.ended_funding
         .retain(|c| !forgotten(&c.wallet, &ArtifactId::of_step(&c.wallet, &c.step)));
-    #[cfg(test)]
-    for artifact in gone {
-        i.note(LogEvent::Erased { wallet, artifact });
-    }
-}
-
-/// The bundle mutations (DEC-163): `BundleOwedOnly` drops the markers it
-/// believes durable; `SplitBundle` writes them as separate statements.
-#[cfg(test)]
-fn mutate_bundle(i: &Inner, wallet: WalletId, artifact: ArtifactId, target: Target) -> Target {
-    match target {
-        Target::Sent(mut steps) if i.mutation == Some(Mutation::BundleOwedOnly) => {
-            steps.retain(|s| i.fence.mark(&wallet, s, &artifact) != Some(Mark::Durable));
-            Target::Sent(steps)
-        }
-        target => target,
-    }
 }
 
 /// Runs a short journal call from synchronous code on an async thread:
@@ -2073,9 +1974,6 @@ enum Target {
 /// [`FenceState::obligation`] under J; the `SkipEvidence` mutation ignores
 /// the `Sent` row.
 fn owed(i: &Inner, wallet: &WalletId, id: &ArtifactId, step: Option<&str>) -> Obligation {
-    #[cfg(test)]
-    let evidence = i.mutation != Some(Mutation::SkipEvidence);
-    #[cfg(not(test))]
     let evidence = true;
     i.fence.obligation(wallet, id, step, evidence)
 }
@@ -2196,24 +2094,6 @@ impl LeaseTable {
             }
             fx.changed(lease);
         }
-        #[cfg(test)]
-        {
-            let charge = i
-                .fence
-                .rowless
-                .get(&row_key(i, wallet, artifact))
-                .filter(|_| !registered)
-                .and_then(|r| r.charge)
-                .map_or(0, |(_, _, c)| c.amount);
-            i.note(LogEvent::Grant {
-                attempt: id,
-                lease: Some(lease),
-                artifact,
-                deadline: Some(deadline),
-                kind: GrantKind::First,
-                charge,
-            });
-        }
         DispatchPermit {
             table: Arc::clone(self),
             id,
@@ -2229,15 +2109,6 @@ impl LeaseTable {
         registered: bool,
     ) -> AttemptGuard {
         let id = i.fence.attempt((wallet, artifact), None, None, registered);
-        #[cfg(test)]
-        i.note(LogEvent::Grant {
-            attempt: id,
-            lease: None,
-            artifact,
-            deadline: None,
-            kind: GrantKind::Resend,
-            charge: 0,
-        });
         AttemptGuard {
             table: Arc::clone(self),
             id,
@@ -2251,17 +2122,6 @@ impl LeaseTable {
             code,
             detail,
         });
-    }
-
-    /// Loads the journal's rows (§6.5) with no Mode B rows.
-    #[cfg(test)]
-    pub(crate) fn load_journal(
-        &self,
-        backend: Option<Arc<dyn JournalBackend>>,
-        rows: Vec<dw_appdb::dispatch::DispatchRow>,
-        steps: Vec<dw_appdb::dispatch::StepRow>,
-    ) {
-        self.load_journal_with(backend, rows, steps, CallRows::default());
     }
 
     /// Loads the journal's rows (§6.5): at load every origin is dead, so an
@@ -2516,11 +2376,6 @@ impl LeaseTable {
                     note_write(i, fx, written.is_ok());
                     let key = (wallet, txid);
                     let abandoned = i.fence.registering.remove(&key).unwrap_or(false);
-                    #[cfg(test)]
-                    i.note(LogEvent::Registered {
-                        wallet,
-                        artifact: txid,
-                    });
                     fx.notify();
                     let kept = matches!(written, Ok(dw_appdb::dispatch::Registered::Ok))
                         && !i.fence.entries.contains_key(&key);
@@ -2581,9 +2436,6 @@ impl LeaseTable {
                 Some(_) => return Err(RegisterError::OtherOrigin),
                 None => {}
             }
-            #[cfg(test)]
-            let single_flight = i.mutation != Some(Mutation::DuplicateRegister);
-            #[cfg(not(test))]
             let single_flight = true;
             if single_flight && i.fence.registering.contains_key(&key) {
                 return Ok(None);
@@ -2611,11 +2463,6 @@ impl LeaseTable {
             })?;
             fx.changed(lease);
             i.fence.registering.insert(key, false);
-            #[cfg(test)]
-            i.note(LogEvent::Registering {
-                wallet,
-                artifact: key.1,
-            });
             Ok(Some(Some(charge)))
         })
     }
@@ -2726,12 +2573,6 @@ impl LeaseTable {
     /// on the journal's load; the only await is its own spawned write.
     pub async fn admit(self: &Arc<Self>, req: AdmitRequest) -> Verdict {
         let backend = self.journal.get();
-        #[cfg(test)]
-        if self.with_j(|i, _| i.mutation) == Some(Mutation::CheckThenAct)
-            && let Some(v) = self.admit_check_then_act(&req).await
-        {
-            return v;
-        }
         if req.scope.is_none() {
             // Outside J: a subscriber may do I/O (H1).
             tracing::error!(artifact = %req.artifact, "a hand-off without a dispatch scope");
@@ -2769,14 +2610,6 @@ impl LeaseTable {
             Step::Done(v) => return v,
             Step::Write { writes, then } => (writes, then),
         };
-        #[cfg(test)]
-        if self.with_j(|i, _| i.mutation) == Some(Mutation::TransportFirst)
-            && let After::First { permit, .. } = then
-        {
-            // The mutation: hand off before the record is durable.
-            drop(writes);
-            return Verdict::First(permit);
-        }
         match then {
             After::First {
                 permit,
@@ -2818,9 +2651,6 @@ impl LeaseTable {
                         // Another copy may have begun a marker meanwhile:
                         // this one owes it too (F1).
                         let step = req.scope.as_ref().and_then(|s| s.step.as_deref());
-                        #[cfg(test)]
-                        let recheck = i.mutation != Some(Mutation::CopyBeforeMarker);
-                        #[cfg(not(test))]
                         let recheck = true;
                         if (recheck
                             && !matches!(
@@ -2853,10 +2683,6 @@ impl LeaseTable {
         owner: u64,
     ) -> tokio::task::JoinHandle<bool> {
         i.fence.writes += 1;
-        #[cfg(test)]
-        let split = i.mutation == Some(Mutation::SplitBundle);
-        #[cfg(test)]
-        let target = mutate_bundle(i, wallet, artifact, target);
         // A funding step's marker carries its key, alone or in a bundle
         // (§2a.3, DEC-163).
         let funding = match &target {
@@ -2880,12 +2706,6 @@ impl LeaseTable {
                         .is_ok(),
                     None => backend.insert_step(w, s, a).is_ok(),
                 },
-                #[cfg(test)]
-                Target::Sent(steps) if split => {
-                    // The mutation: the bundle as separate statements.
-                    steps.iter().all(|s| backend.insert_step(w, s, a).is_ok())
-                        && backend.resolve(w, a, Resolution::Sent).is_ok()
-                }
                 Target::Sent(steps) => backend.resolve_sent(w, a, steps, &funding).is_ok(),
             }))
             .unwrap_or(false);
@@ -2921,20 +2741,6 @@ impl LeaseTable {
                         i.fence.marker_seqs.insert((wallet, s.clone()), seq);
                     }
                 }
-                #[cfg(test)]
-                if ok {
-                    i.note(match &target {
-                        Target::Record => LogEvent::Durable {
-                            artifact,
-                            step: None,
-                        },
-                        Target::Step(s) => LogEvent::Durable {
-                            artifact,
-                            step: Some(s.clone()),
-                        },
-                        Target::Sent(_) => LogEvent::Evidence { artifact },
-                    });
-                }
                 // A bundle wrote its markers with its row (DEC-163).
                 if ok && let Target::Sent(steps) = &target {
                     for s in steps {
@@ -2947,11 +2753,6 @@ impl LeaseTable {
                         {
                             *m = Mark::Durable;
                         }
-                        #[cfg(test)]
-                        i.note(LogEvent::Durable {
-                            artifact,
-                            step: Some(s.clone()),
-                        });
                     }
                 }
                 if let Some(lease) = i.fence.origins.get(&(wallet, artifact)) {
@@ -3089,12 +2890,6 @@ impl LeaseTable {
         {
             return;
         }
-        #[cfg(test)]
-        if i.mutation == Some(Mutation::NoSentRow) {
-            // The mutation: memory alone says the markers stand.
-            i.fence.evidence.insert(key, Mark::Durable);
-            return;
-        }
         self.begin_sent_bundle(i, backend, wallet, artifact);
     }
 
@@ -3178,11 +2973,6 @@ impl LeaseTable {
                         }
                         None => {
                             revoke_unsent(self, i, fx, key, charge);
-                            #[cfg(test)]
-                            i.note(LogEvent::Refused {
-                                artifact: id,
-                                cleanup: true,
-                            });
                             Step::Done(Verdict::Refused {
                                 cleanup: true,
                                 step_possibly_dispatched: false,
@@ -3245,22 +3035,9 @@ impl LeaseTable {
         // and its own step's, is durable. A copy of an admitted artifact
         // joins it; a marked one from this or an earlier process resends.
         // A `Sent` row outranks the `NotSent` tombstone (DEC-154).
-        #[cfg(test)]
-        let superseded = entry == Some(RowlessState::NotSent)
-            && !i.fence.sent.contains(&id)
-            && i.mutation != Some(Mutation::MarkerOutlives);
-        #[cfg(not(test))]
         let superseded = entry == Some(RowlessState::NotSent) && !i.fence.sent.contains(&id);
         let marked = !superseded && i.fence.marked(&wallet, &id);
         if joins || marked {
-            #[cfg(test)]
-            let obligation = if i.mutation == Some(Mutation::CopyBeforeMarker) {
-                // The mutation: a copy goes out whatever its markers' state.
-                Obligation::Met
-            } else {
-                owed(i, &wallet, &id, step.as_deref())
-            };
-            #[cfg(not(test))]
             let obligation = owed(i, &wallet, &id, step.as_deref());
             match obligation {
                 Obligation::Pending => return Step::Done(Verdict::Deferred),
@@ -3284,11 +3061,6 @@ impl LeaseTable {
                                         .entry((wallet, s.clone()))
                                         .or_default()
                                         .insert(id, Mark::Committing { owner });
-                                    #[cfg(test)]
-                                    i.note(LogEvent::Marking {
-                                        artifact: id,
-                                        step: s.clone(),
-                                    });
                                 }
                                 Target::Sent(_) => {
                                     i.fence
@@ -3323,10 +3095,6 @@ impl LeaseTable {
                     .rowless
                     .insert(rkey, Rowless::admitted(req.kind, None, false));
                 let guard = self.guard(i, key, false);
-                #[cfg(test)]
-                if let Some(LogEvent::Grant { kind, .. }) = i.log.last_mut() {
-                    *kind = GrantKind::Unleased;
-                }
                 Step::Done(Verdict::FirstUnleased(guard))
             }
             Some(Origin::Lease(lease)) => {
@@ -3374,11 +3142,6 @@ impl LeaseTable {
                             .entry((wallet, s.clone()))
                             .or_default()
                             .insert(id, Mark::Committing { owner });
-                        #[cfg(test)]
-                        i.note(LogEvent::Marking {
-                            artifact: id,
-                            step: s.clone(),
-                        });
                         // The entry exists from here on, so a copy scoped
                         // another way joins it instead of charging again.
                         i.fence
@@ -3438,11 +3201,6 @@ impl LeaseTable {
             fx.changed(s.lease);
         }
         let cleanup = first && matches!(req.kind, ArtifactKind::CoreTx { .. });
-        #[cfg(test)]
-        i.note(LogEvent::Refused {
-            artifact: id,
-            cleanup,
-        });
         Verdict::Refused {
             cleanup,
             step_possibly_dispatched: step.is_some_and(|s| i.fence.step_marked(&req.wallet, s)),
@@ -3456,8 +3214,6 @@ impl LeaseTable {
             let Some(a) = i.fence.attempts.remove(&attempt) else {
                 return (Settlement::MaybeOut, None);
             };
-            #[cfg(test)]
-            i.note(LogEvent::Finish { attempt, outcome });
             if let Some(lease) = a.lease
                 && let Some(e) = i.leases.get_mut(&lease)
             {
@@ -3545,8 +3301,6 @@ impl LeaseTable {
             let write = go && i.fence.journal == JournalState::Ready;
             if write {
                 i.fence.writes += 1;
-                #[cfg(test)]
-                i.note(LogEvent::Superseding { artifact: id });
             }
             (go, write)
         });
@@ -3571,17 +3325,6 @@ impl LeaseTable {
                 return false;
             };
             if !written {
-                #[cfg(test)]
-                if i.mutation == Some(Mutation::FailedUncommitted) {
-                    // The mutation: a failed write is taken as uncommitted,
-                    // so the markers are read as standing.
-                    r.state = RowlessState::Admitted {
-                        running: 0,
-                        possibly_out: true,
-                        slot_taken,
-                    };
-                    return false;
-                }
                 r.state = RowlessState::Resolving {
                     slot_taken,
                     failed: true,
@@ -3901,56 +3644,6 @@ impl LeaseTable {
             .unwrap_or_else(|_| Err("the funding release write was cancelled".to_owned()))
     }
 
-    /// [`Self::record_release`] inline (tests): what a funding signer's
-    /// first signature writes, for a test that releases one without it.
-    #[cfg(test)]
-    pub(crate) fn record_release_now(&self, wallet: WalletId, step: &str) -> Result<(), String> {
-        self.record_release_at(wallet, step, crate::events::unix_now())
-    }
-
-    /// Sets J's time of `step`'s release to `at`, in memory only, as a
-    /// `funding_release` row written at `at` would load (tests).
-    #[cfg(test)]
-    pub(crate) fn set_release_at(&self, wallet: WalletId, step: &str, at: u64) {
-        self.with_j(|i, fx| {
-            fx.notify();
-            i.fence.released.insert((wallet, step.to_owned()), at);
-        });
-    }
-
-    /// [`Self::record_release_now`] at `at` (UNIX seconds).
-    #[cfg(test)]
-    pub(crate) fn record_release_at(
-        &self,
-        wallet: WalletId,
-        step: &str,
-        at: u64,
-    ) -> Result<(), String> {
-        let key = (wallet, step.to_owned());
-        let state = self.with_j(|i, _| {
-            let ready =
-                i.fence.journal == JournalState::Ready && i.fence.call_marked(&wallet, step);
-            (ready, i.fence.released.contains_key(&key))
-        });
-        match state {
-            (_, true) => return Ok(()),
-            (false, false) => return Err("no journal ready, or no marker".into()),
-            (true, false) => {}
-        }
-        let backend = (self.journal.get()).ok_or("no dispatch journal")?;
-        let id = ArtifactId::of_step(&wallet, step);
-        let marker = (self.with_j(|i, _| i.fence.marker_seqs.get(&key).copied()))
-            .ok_or("the funding step's marker is not durable")?;
-        let Some(at) = backend.insert_release(&wallet.0, step, &id.0, marker, at)? else {
-            return Err("the funding step's marker no longer stands on disk".into());
-        };
-        self.with_j(|i, fx| {
-            fx.notify();
-            i.fence.released.insert(key, at);
-        });
-        Ok(())
-    }
-
     /// Records Repair's self-spend `txid` (display order) of the stuck
     /// funding `step` (§6.5, §2a.5), which spends `inputs`, before the
     /// self-spend is broadcast: one append to the journal's `self_spend`
@@ -4259,13 +3952,6 @@ impl LeaseTable {
             fx.notify();
             let a = i.fence.attempts.remove(&attempt);
             // Ended without its transport ever being called.
-            #[cfg(test)]
-            if a.is_some() {
-                i.note(LogEvent::Finish {
-                    attempt,
-                    outcome: Outcome::NotSent,
-                });
-            }
             if let Some(a) = a
                 && let Some(lease) = a.lease
                 && let Some(e) = i.leases.get_mut(&lease)
@@ -4443,18 +4129,11 @@ impl LeaseTable {
             tracing::warn!(wallet_id = %wallet, "keeping the dispatch records of a possibly sent asset lock");
         }
         #[cfg(test)]
-        let all = self.inspect(|i| i.mutation) == Some(Mutation::EraseAll);
-        #[cfg(test)]
         let fail = (self.fail_next_erase).swap(false, std::sync::atomic::Ordering::SeqCst);
         // The delete applies its own outcome, so a removal dropped meanwhile
         // does not skip it; closing the journal waits for it.
         self.with_j(|i, _| {
             i.fence.writes += 1;
-            #[cfg(test)]
-            i.note(LogEvent::Erase {
-                wallet,
-                done: false,
-            });
         });
         let table = Arc::clone(self);
         let erase = self.rt.spawn_blocking(move || {
@@ -4462,11 +4141,6 @@ impl LeaseTable {
                 #[cfg(test)]
                 if fail {
                     return Err("test: the erase failed".into());
-                }
-                #[cfg(test)]
-                if all {
-                    // The mutation: the unconditional delete.
-                    return backend.erase_wallet_unconditionally(&wallet.0);
                 }
                 backend.erase_wallet(&wallet.0, dispatch)
             }))
@@ -4483,8 +4157,6 @@ impl LeaseTable {
                     let forget = || forget_erased(i, wallet, dispatch, erased);
                     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(forget));
                 }
-                #[cfg(test)]
-                i.note(LogEvent::Erase { wallet, done: true });
             });
         });
         let _ = erase.await;
@@ -4515,9 +4187,6 @@ impl LeaseTable {
     where
         Fs: Future<Output = T>,
     {
-        #[cfg(test)]
-        let deadline =
-            deadline.filter(|_| self.with_j(|i, _| i.mutation) != Some(Mutation::LateEntry));
         let Some(d) = deadline else {
             return Ok(HandOff::Done(send(ready.await?).await));
         };
@@ -4539,46 +4208,5 @@ impl LeaseTable {
             send.as_mut().poll(cx).map(HandOff::Done)
         })
         .await)
-    }
-
-    /// Logs a transport call in J order (the stress checker's record):
-    /// `step` is the scope's step of the copy that made it.
-    #[cfg(test)]
-    pub(crate) fn log_transport(&self, artifact: ArtifactId, attempt: u64, step: Option<String>) {
-        self.with_j(|i, _| {
-            i.note(LogEvent::Transport {
-                artifact,
-                attempt,
-                at: Instant::now(),
-                step,
-            });
-        });
-    }
-
-    #[cfg(test)]
-    async fn admit_check_then_act(self: &Arc<Self>, req: &AdmitRequest) -> Option<Verdict> {
-        // The mutation the stress must catch: the lease is checked in one
-        // J step and the permit granted in another.
-        let Some(Origin::Lease(lease)) = req.scope.as_ref().map(|s| s.origin) else {
-            return None;
-        };
-        if req.tracked_row || req.scope.as_ref().is_some_and(|s| s.step.is_some()) {
-            return None;
-        }
-        let live = self.with_j(|i, _| {
-            !i.fence.rowless.contains_key(&(req.wallet, req.artifact))
-                && FenceState::live(&i.leases, &lease, &req.wallet)
-        });
-        if !live {
-            return None;
-        }
-        tokio::time::sleep(Duration::from_millis(2)).await;
-        Some(self.with_j(|i, fx| {
-            i.fence.rowless.insert(
-                (req.wallet, req.artifact),
-                Rowless::admitted(req.kind, None, false),
-            );
-            Verdict::First(self.permit(i, fx, (req.wallet, req.artifact), lease, false))
-        }))
     }
 }

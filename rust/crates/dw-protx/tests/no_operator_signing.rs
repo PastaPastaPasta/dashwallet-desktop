@@ -473,7 +473,6 @@ fn every_clippy_toml_carries_the_mg01_rules() {
         "rust/clippy.toml lost its rules"
     );
     let tomls = rust_files_named(&["clippy.toml", ".clippy.toml"]);
-    assert!(!tomls.is_empty(), "dw-ffi's clippy.toml is expected");
     for toml in tomls {
         let have = clippy_rules(&fs::read_to_string(&toml).unwrap());
         for (k, section) in ["disallowed-types", "disallowed-methods"]

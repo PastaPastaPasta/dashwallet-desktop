@@ -184,11 +184,6 @@ impl Scans {
         store.scans.clear();
         store.closed = true;
     }
-
-    #[cfg(test)]
-    pub(super) fn len(&self) -> usize {
-        guard(&self.0).scans.len()
-    }
 }
 
 fn invalid(detail: &str) -> PlatformError {

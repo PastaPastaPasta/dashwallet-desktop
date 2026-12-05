@@ -250,17 +250,6 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Arm a one-shot fault at the `skip`-th hit (0-based) of `point`.
-#[cfg(test)]
-pub(crate) fn arm_fault(point: &'static str, skip: u32) {
-    FAULT.with(|f| *f.borrow_mut() = Some((point, skip)));
-}
-
-#[cfg(test)]
-pub(crate) fn disarm_fault() {
-    FAULT.with(|f| *f.borrow_mut() = None);
-}
-
 #[cfg(test)]
 pub(crate) fn fault(point: &'static str) -> crate::Result<()> {
     FAULT.with(|f| {

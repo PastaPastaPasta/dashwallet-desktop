@@ -97,20 +97,6 @@ pub(crate) async fn quote(
     })
 }
 
-/// `contact_pay` from the Shielded balance, in P2's order. Every refusal
-/// before the reservation takes no address; every refusal before the
-/// lease keeps the grant.
-#[cfg(test)]
-pub(crate) async fn pay(
-    session: &Arc<NetworkSession>,
-    wallet: WalletId,
-    lib: &impl ShieldedLib,
-    call: PayCall,
-) -> Result<ContactPayOutcome, ContactError> {
-    let pair = session.pay_gates(wallet, &call).await?;
-    pay_gated(session, wallet, lib, pair, call).await
-}
-
 /// [`pay`] past its payee, lock and rule-5 gates, which the caller ran.
 pub(crate) async fn pay_gated(
     session: &Arc<NetworkSession>,

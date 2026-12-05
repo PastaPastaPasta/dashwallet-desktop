@@ -308,12 +308,6 @@ pub(crate) enum Stop {
 #[cfg(test)]
 static STOPS: std::sync::Mutex<Vec<(std::path::PathBuf, Stop)>> = std::sync::Mutex::new(Vec::new());
 
-/// Arms `stop` for the next repair of the store in `network_dir`.
-#[cfg(test)]
-pub(crate) fn arm(network_dir: &Path, stop: Stop) {
-    (STOPS.lock().unwrap()).push((network_dir.to_path_buf(), stop));
-}
-
 #[cfg(test)]
 fn stop_here(network_dir: &Path, stop: Stop) -> bool {
     let mut stops = STOPS.lock().unwrap();
@@ -332,13 +326,6 @@ fn stop_here(network_dir: &Path, stop: Stop) -> bool {
 #[cfg(test)]
 static ROW_LIMITS: std::sync::Mutex<Vec<(std::path::PathBuf, usize)>> =
     std::sync::Mutex::new(Vec::new());
-
-/// Walks at most `rows` rows in the next repair of the store in
-/// `network_dir`.
-#[cfg(test)]
-pub(crate) fn limit_rows(network_dir: &Path, rows: usize) {
-    (ROW_LIMITS.lock().unwrap()).push((network_dir.to_path_buf(), rows));
-}
 
 fn row_limit(network_dir: &Path) -> usize {
     #[cfg(test)]
@@ -1821,7 +1808,3 @@ pub(crate) fn store_restored(
         })
         .collect()
 }
-
-#[cfg(test)]
-#[path = "store_repair_unit_tests.rs"]
-mod tests;

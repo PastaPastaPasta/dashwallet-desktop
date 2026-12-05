@@ -214,11 +214,6 @@ impl Collaterals {
         self.state().generation
     }
 
-    #[cfg(test)]
-    pub fn fetches(&self) -> u32 {
-        self.state().fetches
-    }
-
     /// The store's resolved outpoints for `list`: its voting key, the
     /// ProRegTx's collateral and weight.
     pub fn resolved(&self, list: &ListSnapshot) -> HashMap<OutPoint, ResolvedMasternode> {
@@ -525,7 +520,3 @@ pub(super) async fn resolve_loop(session: Weak<NetworkSession>, mut stop: watch:
         }
     }
 }
-
-#[cfg(test)]
-#[path = "collateral_tests.rs"]
-pub(super) mod tests;

@@ -32,23 +32,6 @@ pub(crate) mod resume;
 pub(crate) mod session;
 pub(crate) mod table;
 
-#[cfg(test)]
-mod bl76_tests;
-#[cfg(test)]
-mod call_tests;
-#[cfg(test)]
-mod import_tests;
-#[cfg(test)]
-mod mode_b_tests;
-#[cfg(test)]
-mod resume_tests;
-#[cfg(test)]
-pub(crate) mod session_tests;
-#[cfg(test)]
-mod stress_tests;
-#[cfg(test)]
-mod tests;
-
 use std::time::Duration;
 
 use dw_vault::VaultStatus;

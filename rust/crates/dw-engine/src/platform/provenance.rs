@@ -173,12 +173,6 @@ impl Provenance {
         }
     }
 
-    /// Forgets the records in memory (a test that also deletes them on file).
-    #[cfg(test)]
-    pub(crate) fn forget_records_for_tests(&self) {
-        guard(&self.verified).clear();
-    }
-
     /// A fetch of `entity`, with this content, verified against SPV-held
     /// quorum keys (E0-10b). An entity without a digest records nothing.
     /// Blocking (app.sqlite).

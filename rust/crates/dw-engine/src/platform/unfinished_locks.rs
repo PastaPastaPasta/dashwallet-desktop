@@ -61,7 +61,7 @@ use dashcore::{OutPoint, ScriptBuf, Txid};
 use dw_appdb::{AppDb, AppDbError};
 use dw_vault::{SignerError, VaultSigner};
 use key_wallet::bip32::{DerivationPath, ExtendedPubKey};
-use platform_wallet::{AssetLockFundingType, PlatformWalletError, TrackedAssetLock};
+use platform_wallet::{PlatformWalletError, TrackedAssetLock};
 
 use super::errors::PlatformError;
 use super::flows::FlowKind;
@@ -73,36 +73,6 @@ pub(crate) use super::unfinished::{
 use crate::{NetworkSession, WalletId};
 
 impl LockKindId {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "type 4's kind (slice 5) uses it")
-    )]
-    pub(crate) const ALL: [Self; 2] = [Self::Shielded, Self::PlatformAddress];
-
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "type 4's kind (slice 5) uses it")
-    )]
-    pub(crate) fn funding_type(self) -> AssetLockFundingType {
-        match self {
-            Self::Shielded => AssetLockFundingType::AssetLockShieldedAddressTopUp,
-            Self::PlatformAddress => AssetLockFundingType::AssetLockAddressTopUp,
-        }
-    }
-
-    /// The kind of a funding type; `None` for the identity types, which
-    /// their own flows finish (registration, top-up), and for invitation
-    /// vouchers and unbound top-ups, whose destination a lock does not name.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "type 4's kind (slice 5) uses it")
-    )]
-    pub(crate) fn of(funding_type: AssetLockFundingType) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|k| k.funding_type() == funding_type)
-    }
-
     /// The call permit's label of the kind's apply.
     pub(crate) fn label(self) -> &'static str {
         match self {

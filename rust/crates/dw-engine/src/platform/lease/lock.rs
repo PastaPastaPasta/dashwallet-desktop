@@ -40,8 +40,6 @@ pub(crate) struct Freeze {
     /// Leases to report: revoked by this freeze, or holding a permit of
     /// the snapshot.
     leases: Vec<LeaseId>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "the stress log names locks"))]
-    lock: u64,
     gate_pending: bool,
     drain_pending: bool,
 }
@@ -50,10 +48,7 @@ impl LeaseTable {
     /// The freeze (§8.1 step 1). `gate`: the request runs a vault gate the
     /// barrier waits for.
     pub(crate) fn freeze(self: &Arc<Self>, cause: RevokeCause, scope: Scope, gate: bool) -> Freeze {
-        let (snapshot, calls, leases, lock) = self.with_j(|i, fx| {
-            #[cfg(test)]
-            let revoke_now = i.mutation != Some(super::stress_tests::Mutation::RevokeInDrain);
-            #[cfg(not(test))]
+        let (snapshot, calls, leases) = self.with_j(|i, fx| {
             let revoke_now = true;
             let in_scope = |w: &WalletId| match scope {
                 Scope::All => true,
@@ -119,25 +114,8 @@ impl LeaseTable {
                 i.barrier.gates += 1;
             }
             fx.notify();
-            // The log names each freeze by its position: a wallet's does
-            // not move `lock_gen`.
-            #[cfg(test)]
-            let lock = i.log.len() as u64;
-            #[cfg(not(test))]
-            let lock = i.lock_gen;
-            #[cfg(test)]
-            i.note(super::stress_tests::LogEvent::Freeze {
-                lock,
-                wallet: match scope {
-                    Scope::All => None,
-                    Scope::Wallet(w) => Some(w),
-                },
-                at: Instant::now(),
-                revoked: leases.clone(),
-                in_flight: snapshot.iter().map(|(id, d, _)| (*id, *d)).collect(),
-            });
             let snapshot = snapshot.into_iter().map(|(id, d, _)| (id, d)).collect();
-            (snapshot, calls, leases, lock)
+            (snapshot, calls, leases)
         });
         Freeze {
             table: Arc::clone(self),
@@ -145,7 +123,6 @@ impl LeaseTable {
             snapshot,
             calls,
             leases,
-            lock,
             gate_pending: gate,
             drain_pending: true,
         }
@@ -156,18 +133,6 @@ impl LeaseTable {
     pub(crate) async fn wait_gates(&self) {
         self.wait_until(|i| (i.barrier.gates == 0).then_some(()))
             .await;
-    }
-
-    /// The async lock (§8.1): freeze now, then a spawned coordinator runs
-    /// `gate` on the blocking pool and the drain, so a dropped caller
-    /// cannot leave the barrier set. Returns once both are done.
-    #[cfg(test)]
-    pub(crate) async fn lock(
-        self: &Arc<Self>,
-        cause: RevokeCause,
-        gate: impl FnOnce() -> VaultStatus + Send + 'static,
-    ) -> LockReport {
-        self.lock_then(cause, gate, std::future::ready(())).await
     }
 
     /// [`Self::lock`], whose drain also awaits `then` before the lock
@@ -191,18 +156,6 @@ impl LeaseTable {
             status: gate_panicked(),
             flows: Vec::new(),
         })
-    }
-
-    /// The synchronous lock (§8.1, `Vault.lock()`): freeze, `gate` inline as
-    /// this request's own gate, then a spawned drain; never block-waits.
-    /// The drain's end arrives as `LockProgress::Done`.
-    #[cfg(test)]
-    pub(crate) fn lock_sync(
-        self: &Arc<Self>,
-        cause: RevokeCause,
-        gate: impl FnOnce() -> VaultStatus,
-    ) -> VaultStatus {
-        self.lock_sync_then(cause, gate, std::future::ready(()))
     }
 
     /// [`Self::lock_sync`], whose background drain also awaits `then`
@@ -283,11 +236,6 @@ impl Freeze {
             let Some(last) = open.iter().max().copied() else {
                 break;
             };
-            #[cfg(test)]
-            if table.with_j(|i, _| i.mutation) == Some(super::stress_tests::Mutation::EarlyReturn) {
-                // The mutation: the drain returns with permits running.
-                break;
-            }
             let in_flight = open.len() as u32;
             if shown != Some(in_flight) && self.scope == Scope::All {
                 shown = Some(in_flight);
@@ -312,18 +260,7 @@ impl Freeze {
             return;
         }
         let scope = self.scope;
-        #[cfg(test)]
-        let lock = self.lock;
         self.table.with_j(|i, fx| {
-            #[cfg(test)]
-            if i.mutation == Some(super::stress_tests::Mutation::RevokeInDrain) {
-                // The mutation: revocation only once the drain is over.
-                for (id, e) in i.leases.iter_mut() {
-                    if e.revoke(RevokeCause::Lock, fx) {
-                        fx.changed(*id);
-                    }
-                }
-            }
             match scope {
                 Scope::All => i.barrier.drains = i.barrier.drains.saturating_sub(1),
                 Scope::Wallet(w) => {
@@ -335,11 +272,6 @@ impl Freeze {
                     }
                 }
             }
-            #[cfg(test)]
-            i.note(super::stress_tests::LogEvent::LockReturned {
-                lock,
-                at: Instant::now(),
-            });
             fx.notify();
         });
     }

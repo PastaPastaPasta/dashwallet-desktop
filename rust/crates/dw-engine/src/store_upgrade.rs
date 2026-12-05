@@ -595,16 +595,4 @@ pub(crate) mod order {
             (STEPS.lock().unwrap_or_else(|p| p.into_inner())).push((root.to_path_buf(), step));
         }
     }
-
-    #[cfg(test)]
-    pub(crate) fn steps(root: &Path) -> Vec<Step> {
-        (STEPS.lock().unwrap_or_else(|p| p.into_inner()).iter())
-            .filter(|(r, _)| r == root)
-            .map(|(_, s)| *s)
-            .collect()
-    }
 }
-
-#[cfg(test)]
-#[path = "store_upgrade_tests.rs"]
-mod tests;

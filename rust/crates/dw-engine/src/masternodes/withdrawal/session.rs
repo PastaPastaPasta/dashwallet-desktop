@@ -233,20 +233,6 @@ pub(super) fn payout_change_rival_heights(
     heights
 }
 
-/// The ProRegTx and ProUpRegTxs of `pro_tx_hash` in the loaded wallets'
-/// `histories`, once each, excluding those out of a block that a wallet
-/// abandoned or that a block `finality` proves final conflicts (MG-04's
-/// reading, #740, #953, #982).
-#[cfg(test)]
-pub(super) fn payout_changes_in(
-    histories: &[&HashMap<Txid, TxEntry>],
-    pro_tx_hash: &[u8; 32],
-    chainlock: Option<u32>,
-    finality: &Finality,
-) -> Vec<PayoutChange> {
-    payout_changes_in_with_swept(histories, &[], pro_tx_hash, chainlock, finality)
-}
-
 /// [`payout_changes_in`] with each wallet's persisted `swept_by` notes (#953),
 /// walking only the unmined ancestors of unconfirmed payout changes without
 /// cloning any wallet history (#982).
@@ -410,14 +396,6 @@ impl Env for SessionEnv {
     /// The synced header tip (`sync.rs` `tip_height()`, not the chain-locked
     /// height, P4 (a)), only once dash-spv is caught up.
     fn chain(&self) -> Chain {
-        #[cfg(test)]
-        if let Some(seam) = &*(self.session.masternodes.withdrawals.seam.lock())
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-        {
-            return Chain {
-                header_tip: seam.header_tip,
-            };
-        }
         let tracker = self.session.hub.tracker();
         Chain {
             header_tip: tracker.caught_up().then(|| tracker.tip_height()).flatten(),
@@ -697,100 +675,53 @@ pub(crate) struct WithdrawCall {
 }
 
 /// The Platform the session's withdrawal calls read and send to: the SDK's
-/// proved reads in their own trust scopes ([`SdkMnWithdrawals`]); in tests,
-/// the scripted one the runtime's seam holds.
+/// proved reads in their own trust scopes ([`SdkMnWithdrawals`]).
 enum SessionNet {
     Sdk(SdkMnWithdrawals),
-    #[cfg(test)]
-    Scripted(Arc<super::tests::Platform>),
 }
 
 impl MnWithdrawNet for SessionNet {
     fn version(&self) -> &'static PlatformVersion {
         match self {
             Self::Sdk(n) => n.version(),
-            #[cfg(test)]
-            Self::Scripted(n) => n.version(),
         }
     }
 
     async fn identity(&self, id: Identifier) -> Result<Proved<Option<Identity>>, PlatformError> {
         match self {
             Self::Sdk(n) => n.identity(id).await,
-            #[cfg(test)]
-            Self::Scripted(n) => n.identity(id).await,
         }
     }
 
     async fn nonce_state(&self, id: Identifier) -> Result<Proved<u64>, PlatformError> {
         match self {
             Self::Sdk(n) => n.nonce_state(id).await,
-            #[cfg(test)]
-            Self::Scripted(n) => n.nonce_state(id).await,
         }
     }
 
     async fn balance(&self, id: Identifier) -> Result<Proved<Option<u64>>, PlatformError> {
         match self {
             Self::Sdk(n) => n.balance(id).await,
-            #[cfg(test)]
-            Self::Scripted(n) => n.balance(id).await,
         }
     }
 
     async fn document(&self, id: Identifier) -> Result<Proved<Option<Document>>, PlatformError> {
         match self {
             Self::Sdk(n) => n.document(id).await,
-            #[cfg(test)]
-            Self::Scripted(n) => n.document(id).await,
         }
     }
 
     async fn broadcast(&self, bytes: &[u8]) -> Answer {
         match self {
             Self::Sdk(n) => n.broadcast(bytes).await,
-            #[cfg(test)]
-            Self::Scripted(n) => n.broadcast(bytes).await,
         }
     }
 }
 
 impl NetworkSession {
-    /// Tests: what a quote's look does to the payout-change barriers of
-    /// `pro_tx_hash` when no Platform read passes, so only their
-    /// operations' states clear them (MG-13 P16): it deletes those it
-    /// clears.
-    #[cfg(test)]
-    pub(crate) async fn withdrawal_clear_barriers(self: &Arc<Self>, pro_tx_hash: &[u8; 32]) {
-        let env = SessionEnv::of(self).unwrap();
-        (super::check::clear_barriers_unproved(&env, pro_tx_hash).await).unwrap();
-    }
-
-    /// Tests: the heights of the ProUpRegTxs of `pro_tx_hash` a withdrawal
-    /// reads from the history (`None` out of a block); its ProRegTx is left
-    /// out.
-    #[cfg(test)]
-    pub(crate) async fn withdrawal_payout_changes(
-        self: &Arc<Self>,
-        pro_tx_hash: &[u8; 32],
-    ) -> Vec<Option<u32>> {
-        let env = SessionEnv::of(self).unwrap();
-        (env.payout_changes(pro_tx_hash).await)
-            .into_iter()
-            .filter(|c| !c.registration)
-            .map(|c| c.height)
-            .collect()
-    }
-
     /// The Platform the withdrawal calls use;
     /// `masternodes.platform_unavailable` in a session without Platform.
     fn mn_withdraw_net(&self) -> Result<SessionNet, WithdrawalError> {
-        #[cfg(test)]
-        if let Some(seam) = &*(self.masternodes.withdrawals.seam.lock())
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-        {
-            return Ok(SessionNet::Scripted(Arc::clone(&seam.platform)));
-        }
         if !self.platform.enabled() {
             return Err(MasternodesError::PlatformUnavailable {
                 detail: "this session runs without Platform".into(),

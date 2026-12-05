@@ -109,11 +109,6 @@ impl Adopters {
         EMBEDDED.get()
     }
 
-    #[cfg(test)]
-    pub(crate) fn cache_for_test(probe: impl FnOnce() -> Adopters) -> &'static Adopters {
-        EMBEDDED.get_or_init(probe)
-    }
-
     /// Other crates' tests (debug builds only): run this build's probe under
     /// `data_root` and cache it with its P9a outcome replaced by `p9a`, so
     /// the process's real open path meets that outcome. Panics if the probe
@@ -198,14 +193,6 @@ impl Adopters {
             .iter()
             .find(|o| o.kind == "table" && o.name == table)
             .and_then(|o| o.sql.as_deref())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_p9a(&self, p9a: P9aStatus) -> Adopters {
-        Adopters {
-            p9a,
-            ..self.clone()
-        }
     }
 }
 
@@ -335,9 +322,6 @@ fn read_fresh_store(dir: &Path) -> Result<(Vec<EmbeddedMigration>, Vec<FreshObje
 /// refinery V018) with its viewing key and second wallet removed
 /// (`scripts/make-probe-template.py`).
 pub(crate) const PROBE_TEMPLATE: &[u8] = include_bytes!("../data/probe-fork-v1.sqlite");
-#[cfg(test)]
-pub(crate) const PROBE_TEMPLATE_SHA256: &str =
-    "c3409e74a4849c2f438e497b6dcacbaece4a7cd1a9adf3a483c18bb594d4c413";
 
 const OWNER: [u8; 32] = [0x71; 32];
 const FRIEND: [u8; 32] = [0x72; 32];

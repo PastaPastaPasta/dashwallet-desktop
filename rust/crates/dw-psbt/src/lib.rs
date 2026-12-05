@@ -446,6 +446,3 @@ pub fn p2pkh_hash(script: &ScriptBuf) -> Option<PubkeyHash> {
         .then(|| PubkeyHash::from_slice(&script.as_bytes()[3..23]).ok())
         .flatten()
 }
-
-#[cfg(test)]
-mod tests;

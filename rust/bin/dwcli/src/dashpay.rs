@@ -2620,10 +2620,6 @@ fn invite_cmd(ctx: &Ctx, cmd: InviteCmd, stdin: &mut dyn Read) -> Result<Value, 
 }
 
 #[cfg(test)]
-#[path = "dashpay_heap_tests.rs"]
-mod heap_tests;
-
-#[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
 

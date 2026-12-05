@@ -119,35 +119,12 @@ impl ContactNames {
         claimed
     }
 
-    /// Tests: whether a fetch for `identity` is still owed.
-    #[cfg(test)]
-    pub(super) fn in_flight(&self, identity: &Identifier) -> bool {
-        guard(&self.states)
-            .get(identity)
-            .is_some_and(|s| s.in_flight)
-    }
-
     /// Tests: makes `identity`'s name due again.
     #[cfg(test)]
     pub(super) fn expire(&self, identity: &Identifier) {
         if let Some(state) = guard(&self.states).get_mut(identity) {
             state.checked = None;
         }
-    }
-
-    /// Tests: lands `name` for `identity` without a fetch.
-    #[cfg(test)]
-    pub(super) fn show(&self, identity: Identifier, name: &str) {
-        let mut states = guard(&self.states);
-        let state = states.entry(identity).or_default();
-        state.label = Some(name.to_owned());
-        state.checked = Some((Instant::now(), false));
-    }
-
-    /// Shows no name for `identity`, as a fetch that found none does.
-    #[cfg(test)]
-    pub(super) fn hide(&self, identity: Identifier) {
-        guard(&self.states).entry(identity).or_default().label = None;
     }
 
     /// Drops the waiters of a wallet the session forgets.

@@ -61,21 +61,6 @@ impl Secrets {
     }
 }
 
-#[cfg(all(test, unix))]
-impl Secrets {
-    pub async fn save_for_test<T: serde::Serialize>(&self, label: &'static str, value: &T) {
-        self.os
-            .put(&self.service, label, &serde_json::to_vec(value).unwrap())
-            .unwrap();
-    }
-
-    pub async fn is_empty_for_test(&self) -> bool {
-        [PENDING, ACCOUNT, ACCESS]
-            .iter()
-            .all(|label| self.os.get(&self.service, label).unwrap().is_none())
-    }
-}
-
 #[derive(Deserialize, Serialize)]
 struct LegacyOrder {
     view: GiftOrder,

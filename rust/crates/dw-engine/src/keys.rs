@@ -1541,14 +1541,6 @@ impl NetworkSession {
         Ok(wallet_id)
     }
 
-    /// Tests: stores wallet `id`'s lookahead, a failure logged.
-    #[cfg(test)]
-    pub(crate) async fn store_lookahead(&self, wallet_id: WalletId, gap: u32) {
-        if self.write_lookahead(wallet_id, gap).await.is_err() {
-            tracing::warn!(%wallet_id, "could not store the lookahead; it lasts until restart");
-        }
-    }
-
     /// Stores wallet `id`'s lookahead `gap`, durable when it returns `Ok`:
     /// before a wallet is published, so a load after a crash scans with it.
     pub(crate) async fn write_lookahead(&self, id: WalletId, gap: u32) -> Result<(), EngineError> {

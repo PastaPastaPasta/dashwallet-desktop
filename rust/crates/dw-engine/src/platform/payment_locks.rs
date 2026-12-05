@@ -103,24 +103,6 @@ impl PaymentLocks {
         guard(&self.payouts).get(id).cloned().unwrap_or_default()
     }
 
-    /// A restart: everything the session held in memory goes.
-    #[cfg(test)]
-    pub(crate) fn restart(&self) {
-        guard(&self.locks).clear();
-        guard(&self.inputs).clear();
-        guard(&self.in_flight).clear();
-        guard(&self.reserved).clear();
-        guard(&self.taken).clear();
-        guard(&self.payouts).clear();
-        guard(&self.armed).clear();
-    }
-
-    /// Tests: holds the next contact settlement until `pause` is released.
-    #[cfg(test)]
-    pub(crate) fn pause_settle(&self, pause: Arc<crate::coins::TestPause>) {
-        *guard(&self.pause_settle) = Some(pause);
-    }
-
     #[cfg(test)]
     pub(crate) fn settle_pause(&self) -> Option<Arc<crate::coins::TestPause>> {
         guard(&self.pause_settle).take()

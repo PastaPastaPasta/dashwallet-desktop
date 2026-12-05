@@ -26,9 +26,6 @@ mod send;
 mod standby;
 pub use standby::standby_file_transactions;
 pub(crate) mod store;
-#[cfg(test)]
-#[allow(non_snake_case)]
-mod tests;
 mod together;
 mod update;
 

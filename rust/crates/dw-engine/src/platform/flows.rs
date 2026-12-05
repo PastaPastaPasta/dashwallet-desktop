@@ -337,8 +337,6 @@ impl NetworkSession {
         source: Option<PaymentSource>,
     ) -> Result<String, PlatformError> {
         let _op = self.enter().await.map_err(engine)?;
-        #[cfg(test)]
-        crate::coinjoin::test_pause(crate::coinjoin::sweep_hooks(self).flow_admitted).await;
         self.require_wallet(&wallet_id).map_err(engine)?;
         match (flow, source) {
             // An approval or disconnect begins its own lease, under the grant

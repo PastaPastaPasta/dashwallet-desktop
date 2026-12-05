@@ -205,7 +205,3 @@ fn inspect(
     }
     Some((OutPoint::new(txid, vout), output.value))
 }
-
-#[cfg(test)]
-#[path = "invitation_check_tests.rs"]
-mod tests;

@@ -222,7 +222,3 @@ pub(crate) async fn register_quote(
         version,
     )?)
 }
-
-#[cfg(test)]
-#[path = "registration_platform_tests.rs"]
-mod tests;

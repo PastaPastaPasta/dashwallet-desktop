@@ -127,10 +127,6 @@ pub(crate) async fn fetch_png(
         .map_err(|_| LogoError::NotImage)?
 }
 
-#[cfg(test)]
-pub(crate) async fn fetch(client: &Client, host: &LogoHost, url: &Url) -> Result<String, LogoError> {
-    fetch_png(client, host, url).await.map(|png| to_data_url(&png))
-}
 
 fn to_data_url(png: &[u8]) -> String {
     format!("{PREFIX}{}", STANDARD.encode(png))
@@ -174,10 +170,6 @@ pub(crate) fn reencode_png(bytes: &[u8]) -> Result<Vec<u8>, LogoError> {
     Ok(png)
 }
 
-#[cfg(test)]
-pub(crate) fn reencode(bytes: &[u8]) -> Result<String, LogoError> {
-    reencode_png(bytes).map(|png| to_data_url(&png))
-}
 
 const CACHE_FILE_PREFIX: &str = "logo-";
 const CACHE_FILE_SUFFIX: &str = ".png";
@@ -417,15 +409,6 @@ impl Logos {
         logo
     }
 
-    #[cfg(test)]
-    pub(crate) async fn logo(
-        &self,
-        client: &Client,
-        brand: &str,
-        still_allowed: impl Fn() -> bool,
-    ) -> Option<String> {
-        self.logo_cached(client, brand, None, still_allowed).await
-    }
 
     fn insert_cache(&self, url: Url, value: Option<String>) {
         let mut cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
@@ -441,6 +424,3 @@ impl Logos {
             .cloned()
     }
 }
-
-#[cfg(test)]
-mod tests;

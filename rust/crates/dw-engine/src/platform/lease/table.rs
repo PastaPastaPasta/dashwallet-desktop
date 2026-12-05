@@ -247,10 +247,6 @@ pub(crate) struct Inner {
     pub(crate) next_call: u64,
     /// Mode B's tracked rows and derived funding statuses (§2a.5).
     pub(crate) mode_b: super::mode_b::ModeB,
-    #[cfg(test)]
-    pub(crate) log: Vec<super::stress_tests::LogEvent>,
-    #[cfg(test)]
-    pub(crate) mutation: Option<super::stress_tests::Mutation>,
 }
 
 impl Inner {
@@ -259,11 +255,6 @@ impl Inner {
             self.lock_gen,
             self.wallet_gen.get(wallet).copied().unwrap_or(0),
         )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn note(&mut self, e: super::stress_tests::LogEvent) {
-        self.log.push(e);
     }
 }
 
@@ -395,10 +386,6 @@ impl LeaseTable {
                 calls: HashMap::new(),
                 next_call: 0,
                 mode_b: Default::default(),
-                #[cfg(test)]
-                log: Vec::new(),
-                #[cfg(test)]
-                mutation: super::stress_tests::Mutation::from_env(),
             }),
             changed: Notify::new(),
             config,
@@ -519,8 +506,6 @@ impl LeaseTable {
                 return;
             }
             i.observed_epoch = epoch;
-            #[cfg(test)]
-            i.note(super::stress_tests::LogEvent::EpochChanged);
             for (id, e) in i.leases.iter_mut() {
                 if e.needs_grant(fx) {
                     fx.changed(*id);
@@ -612,8 +597,6 @@ impl LeaseTable {
                 // Its tokens died with the epoch (an unlock, a scope change).
                 entry.needs_grant(fx);
             }
-            #[cfg(test)]
-            i.note(super::stress_tests::LogEvent::Begin { lease: id, wallet });
             i.leases.insert(id, entry);
             fx.changed(id);
             Ok(own_key)
@@ -689,10 +672,6 @@ impl LeaseTable {
                     reaped.push(*id);
                 }
             }
-            #[cfg(test)]
-            for lease in reaped {
-                i.note(super::stress_tests::LogEvent::End { lease });
-            }
             i.leases.retain(|_, e| {
                 e.permits > 0
                     || e.ended_at
@@ -724,8 +703,6 @@ impl LeaseTable {
             if let Some(e) = i.leases.get_mut(id) {
                 end_entry(e, Instant::now(), fx);
                 fx.changed(*id);
-                #[cfg(test)]
-                i.note(super::stress_tests::LogEvent::End { lease: *id });
             }
         });
     }
@@ -771,11 +748,6 @@ impl LeaseTable {
             }
             true
         })
-    }
-
-    #[cfg(test)]
-    pub(crate) fn inspect<R>(&self, f: impl FnOnce(&mut Inner) -> R) -> R {
-        f(&mut self.lock_j())
     }
 }
 
@@ -1165,20 +1137,6 @@ impl Lease {
         Ok(charged)
     }
 
-    /// Charges `amount` to the Spend budget alone (tests).
-    #[cfg(test)]
-    pub(crate) fn charge_spend(&self, amount: u64) -> Result<Charge, LeaseError> {
-        let charge = self.with_entry(BudgetPurpose::Spend, |e| {
-            e.spend.charge(amount).map_err(|x| LeaseError::Exceeded {
-                purpose: BudgetPurpose::Spend,
-                needed: x.needed,
-                remaining: x.remaining,
-            })
-        })?;
-        self.table.with_j(|_, fx| fx.changed(self.id));
-        Ok(charge)
-    }
-
     pub(crate) fn refund(&self, purpose: BudgetPurpose, charge: Charge) {
         self.table.with_j(|i, fx| {
             if let Some(e) = i.leases.get_mut(&self.id) {
@@ -1241,12 +1199,6 @@ impl Lease {
         let now = Instant::now();
         let inner = self.table.lock_j();
         view_of(&inner, &self.id, now)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn state(&self) -> Option<LeaseState> {
-        self.table
-            .with_j(|i, _| i.leases.get(&self.id).map(|e| e.state))
     }
 
     /// §4.3's rebind: fresh authority from `issue`, under H8's rule, for a

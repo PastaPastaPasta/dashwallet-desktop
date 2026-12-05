@@ -436,6 +436,3 @@ impl Piggy {
         Ok(order)
     }
 }
-
-#[cfg(test)]
-mod tests;

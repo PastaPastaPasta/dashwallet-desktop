@@ -38,9 +38,6 @@ mod net;
 mod recheck;
 mod session;
 mod sign;
-#[cfg(test)]
-mod tests;
-
 use std::future::Future;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
@@ -347,16 +344,6 @@ pub(crate) mod points {
     pub(crate) const READ_NONCE: &str = "mn_withdraw.read_nonce";
     /// P8's (ii) and (iv) reads, before `not_executed`.
     pub(crate) const READ_PROOF: &str = "mn_withdraw.read_proof";
-
-    #[cfg(test)]
-    pub(crate) const ALL: [&str; 6] = [
-        BROADCAST,
-        REBROADCAST,
-        SIGN,
-        READ_DOCUMENTS,
-        READ_NONCE,
-        READ_PROOF,
-    ];
 }
 
 /// The engine's fault point `point` before its step on `db`: armed, it fails
@@ -444,10 +431,6 @@ pub(crate) struct WithdrawalRuntime {
     /// The recheck, the waits and every blocking app database call,
     /// tracked for close (M1, m1).
     work: Arc<Background>,
-    /// Tests: the scripted Platform, header tip and waits the session's
-    /// calls use instead of the SDK's, SPV's and the defaults.
-    #[cfg(test)]
-    seam: Mutex<Option<tests::Seam>>,
     /// Tests: holds the next barrier's operation row read
     /// (`SessionEnv::barrier_state`) on its blocking thread.
     #[cfg(test)]
@@ -475,10 +458,6 @@ impl WithdrawalRuntime {
     }
 
     pub(crate) fn waits(&self) -> Waits {
-        #[cfg(test)]
-        if let Some(seam) = &*self.seam.lock().unwrap_or_else(PoisonError::into_inner) {
-            return seam.waits;
-        }
         Waits::default()
     }
 

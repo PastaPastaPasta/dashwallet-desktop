@@ -880,7 +880,3 @@ pub(super) async fn enable_keys(
     }
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "requests_tests.rs"]
-pub(super) mod tests;

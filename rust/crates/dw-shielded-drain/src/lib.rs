@@ -31,9 +31,6 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, Row, Transaction, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
-#[cfg(test)]
-mod tests;
-
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 

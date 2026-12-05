@@ -110,35 +110,16 @@ pub(crate) fn owned_scripts(info: &PlatformWalletInfo) -> HashMap<ScriptBuf, Own
 pub(crate) enum RecordFault {
     /// The read fails.
     Error,
-    /// The listed record reads as absent.
-    Missing,
-    /// The record read names another txid.
-    Mismatched,
-    /// The record read holds another transaction.
-    OtherTransaction,
 }
 
 #[cfg(test)]
 impl RecordFault {
     fn apply(
         self,
-        read: Result<Option<TransactionRecord>, platform_wallet::changeset::PersistenceError>,
+        _read: Result<Option<TransactionRecord>, platform_wallet::changeset::PersistenceError>,
     ) -> Result<Option<TransactionRecord>, platform_wallet::changeset::PersistenceError> {
         match self {
             Self::Error => Err(platform_wallet::changeset::PersistenceError::LockPoisoned),
-            Self::Missing => Ok(None),
-            Self::Mismatched => read.map(|r| {
-                r.map(|mut r| {
-                    r.txid = Txid::all_zeros();
-                    r
-                })
-            }),
-            Self::OtherTransaction => read.map(|r| {
-                r.map(|mut r| {
-                    r.transaction.lock_time = r.transaction.lock_time.wrapping_add(1);
-                    r
-                })
-            }),
         }
     }
 }
@@ -200,11 +181,6 @@ pub(crate) struct TxListing {
 /// moved. [`FAULT_GATE`] serializes the tests that share these flags.
 #[cfg(test)]
 pub(crate) static FAULT_HITS: AtomicUsize = AtomicUsize::new(0);
-
-/// Held for a whole test that uses [`FAULT_HITS`], [`FAIL_SENT_MARKS`] or
-/// [`FORCE_UNREADABLE`].
-#[cfg(test)]
-pub(crate) static FAULT_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
 fn note_fault() {
@@ -634,10 +610,6 @@ pub(crate) mod lock_index_fault {
     use std::sync::Mutex;
 
     static ARMED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
-
-    pub(crate) fn arm(db_path: &Path) {
-        ARMED.lock().unwrap().push(db_path.to_path_buf());
-    }
 
     pub(crate) fn take(db_path: &Path) -> bool {
         let mut armed = ARMED.lock().unwrap();

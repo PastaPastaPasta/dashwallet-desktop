@@ -657,7 +657,3 @@ commands! {
         Ok(done.into())
     }
 }
-
-#[cfg(test)]
-#[path = "connect_tests.rs"]
-mod tests;

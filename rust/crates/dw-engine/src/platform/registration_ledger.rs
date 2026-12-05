@@ -235,8 +235,6 @@ impl Ledger {
     ) -> Result<Result<Self, FundingStepsUnavailable>, AppDbError> {
         let rows = db.registration_rows(&wallet.to_string())?;
         let steps = leases.registration_funding_steps(wallet);
-        #[cfg(test)]
-        let steps = steps.map(|steps| test_views::overlay(leases, wallet, steps));
         Ok(steps
             .map(|steps| Self::new(locks, identities, rows, steps, flows.in_call_drafts(wallet))))
     }
@@ -348,14 +346,6 @@ impl Ledger {
 
     pub(crate) fn rows(&self) -> &[RegistrationRow] {
         &self.rows
-    }
-
-    /// Gives the steps of `drafts` a release, as P2b's view would show it.
-    #[cfg(test)]
-    pub(crate) fn set_released(&mut self, drafts: Vec<i64>) {
-        for s in self.steps.iter_mut() {
-            s.view.released_at = drafts.contains(&s.view.draft).then_some(0);
-        }
     }
 
     /// When `draft`'s step released its first funding signature, as its
@@ -968,13 +958,6 @@ impl Ledger {
         }
     }
 
-    /// What `start_registration` waits for (§5.4, I6): a row in progress
-    /// (its draft), else an orphan step (its funding step id).
-    #[cfg(test)]
-    pub(crate) fn blocking(&self) -> Option<String> {
-        self.blocking_past(&[])
-    }
-
     /// DEC-197: `step` may have sent a lock no record holds. A flagged
     /// marker whose call released a signature and recorded no lock reads
     /// `MaybeSent` for good (P2b r6), so its claim is `Unknown` (nothing
@@ -1090,90 +1073,5 @@ impl Ledger {
                             || Phase::parse(&row.phase).is_some_and(|p| !p.unfunded())))
             }
         }
-    }
-}
-
-/// A test seam on [`Ledger::read_in`] only: PA-1 views a test sets for one
-/// session's lease table, standing in for what the local PA-1 stub cannot
-/// list yet (PA-3 tombstones, OD-02's flag, retention across
-/// `erase_wallet`). A view set replaces the stub's view of its draft; the
-/// others are added. Never in a build that ships.
-#[cfg(test)]
-pub(crate) mod test_views {
-    use std::sync::{Arc, Mutex, PoisonError};
-
-    use super::{FundingStepView, LeaseTable, WalletId};
-
-    /// The views set, by lease table (its address, pinned by the guard's
-    /// `Arc`) and wallet.
-    static VIEWS: Mutex<Vec<(usize, WalletId, FundingStepView)>> = Mutex::new(Vec::new());
-
-    fn key(leases: &LeaseTable) -> usize {
-        std::ptr::from_ref(leases) as usize
-    }
-
-    /// The views of one session's wallet, for as long as it lives.
-    pub(crate) struct Views {
-        leases: Arc<LeaseTable>,
-        wallet: WalletId,
-    }
-
-    impl Views {
-        pub(crate) fn new(leases: &Arc<LeaseTable>, wallet: WalletId) -> Self {
-            Self {
-                leases: Arc::clone(leases),
-                wallet,
-            }
-        }
-
-        /// Sets the view of `view.draft`, replacing an earlier one.
-        pub(crate) fn set(&self, view: FundingStepView) {
-            let k = key(&self.leases);
-            let mut views = VIEWS.lock().unwrap_or_else(PoisonError::into_inner);
-            views.retain(|(l, w, v)| !(*l == k && *w == self.wallet && v.draft == view.draft));
-            views.push((k, self.wallet, view));
-        }
-
-        /// Sets when `draft`'s call released its first funding signature:
-        /// in the view set for `draft`, else in J's release of its step
-        /// (which P2b's view then reads).
-        pub(crate) fn set_released(&self, draft: i64, at: u64) {
-            let k = key(&self.leases);
-            let mut views = VIEWS.lock().unwrap_or_else(PoisonError::into_inner);
-            let set = (views.iter_mut())
-                .find(|(l, w, v)| *l == k && *w == self.wallet && v.draft == draft);
-            match set {
-                Some((_, _, view)) => view.released_at = Some(at),
-                None => {
-                    let step = crate::platform::registration_flow::funding_step(draft);
-                    self.leases.set_release_at(self.wallet, &step, at);
-                }
-            }
-        }
-    }
-
-    impl Drop for Views {
-        fn drop(&mut self) {
-            let k = key(&self.leases);
-            VIEWS
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .retain(|(l, w, _)| !(*l == k && *w == self.wallet));
-        }
-    }
-
-    /// `steps` (the stub's) with the views set for `leases` and `wallet`.
-    pub(super) fn overlay(
-        leases: &LeaseTable,
-        wallet: WalletId,
-        mut steps: Vec<FundingStepView>,
-    ) -> Vec<FundingStepView> {
-        let k = key(leases);
-        let views = VIEWS.lock().unwrap_or_else(PoisonError::into_inner);
-        for (_, _, view) in views.iter().filter(|(l, w, _)| *l == k && *w == wallet) {
-            steps.retain(|s| s.draft != view.draft);
-            steps.push(view.clone());
-        }
-        steps
     }
 }

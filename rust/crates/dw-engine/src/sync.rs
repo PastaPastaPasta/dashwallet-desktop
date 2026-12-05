@@ -341,38 +341,6 @@ impl SyncTracker {
             .flatten()
     }
 
-    /// Moves the header tip, as a progress report would, and reads as
-    /// running and caught up (tests only).
-    #[cfg(test)]
-    pub(crate) fn set_tip_height(&mut self, height: u32) {
-        self.readings.headers = Some(PhaseReading {
-            state: SyncState::Synced,
-            current: height,
-            target: height,
-        });
-        self.readings.overall = SyncState::Synced;
-        self.running = true;
-    }
-
-    /// Headers at `current` of the peers' `target`, still syncing, as a
-    /// progress report during catch-up would say (tests only).
-    #[cfg(test)]
-    pub(crate) fn set_headers_syncing(&mut self, current: u32, target: u32) {
-        self.readings.headers = Some(PhaseReading {
-            state: SyncState::Syncing,
-            current,
-            target,
-        });
-        self.readings.overall = SyncState::Syncing;
-        self.running = true;
-    }
-
-    /// Moves the ChainLock, as a progress report would (tests only).
-    #[cfg(test)]
-    pub(crate) fn set_chainlock_height(&mut self, height: u32) {
-        self.readings.chainlock_height = Some(height);
-    }
-
     pub(crate) fn set_tip_time(&mut self, height: u32, time: Option<u64>) {
         self.tip_time_height = Some(height);
         self.tip_time = time;

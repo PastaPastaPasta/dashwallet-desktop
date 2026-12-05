@@ -360,24 +360,6 @@ impl EngineHandle {
             .unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     }
 
-    #[cfg(test)]
-    pub(crate) fn window_ready_at(&self) -> Option<Instant> {
-        *self
-            .inner
-            .window_ready_at
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn engine_ready_at(&self) -> Option<Instant> {
-        *self
-            .inner
-            .engine_ready_at
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-    }
-
     /// The engine, once its build has finished.
     pub(crate) fn ready(&self) -> Option<&Engine> {
         self.inner.cell.get()

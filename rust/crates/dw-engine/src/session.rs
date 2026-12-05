@@ -379,13 +379,6 @@ pub(crate) mod failed_open_probe {
         ));
     }
 
-    pub(crate) fn seen(data_dir: &Path) -> Vec<(bool, usize)> {
-        (SEEN.lock().unwrap_or_else(|p| p.into_inner()).iter())
-            .filter(|(d, ..)| d == data_dir)
-            .map(|(_, c, n)| (*c, *n))
-            .collect()
-    }
-
     /// For each failed open of a data directory that ended, whether it
     /// dropped its manager with a wallet still loaded, and whether its
     /// wallet database was released within the wait.
@@ -397,13 +390,6 @@ pub(crate) mod failed_open_probe {
             left_loaded,
             released,
         ));
-    }
-
-    pub(crate) fn ended(data_dir: &Path) -> Vec<(bool, bool)> {
-        (ENDED.lock().unwrap_or_else(|p| p.into_inner()).iter())
-            .filter(|(d, ..)| d == data_dir)
-            .map(|(_, loaded, released)| (*loaded, *released))
-            .collect()
     }
 }
 

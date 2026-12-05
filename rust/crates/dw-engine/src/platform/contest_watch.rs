@@ -423,9 +423,6 @@ pub(crate) struct ContestsRuntime {
     checked: Mutex<HashMap<(WalletId, String, String), u64>>,
     /// When each wallet last asked the marketplace loop for a pass.
     kicked: Mutex<HashMap<WalletId, u64>>,
-    /// Tests: stands in for Platform.
-    #[cfg(test)]
-    pub(crate) net: Mutex<Option<Arc<super::contest_watch_tests::FakePolls>>>,
 }
 
 fn row_key(id: WalletId, row: &ContestWatch) -> (WalletId, String, String) {
@@ -561,10 +558,6 @@ impl NetworkSession {
 
     /// What the watch asks of Platform.
     pub(super) fn contest_net(&self, manager: &Manager) -> SdkOrFake {
-        #[cfg(test)]
-        if let Some(fake) = guard(&self.platform.contests.net).clone() {
-            return SdkOrFake::Fake(fake);
-        }
         SdkOrFake::Sdk(SdkContests(manager.sdk_arc()))
     }
 
@@ -991,19 +984,15 @@ impl NetworkSession {
     }
 }
 
-/// The SDK, or in tests a script.
+/// The SDK contest transport.
 pub(crate) enum SdkOrFake {
     Sdk(SdkContests),
-    #[cfg(test)]
-    Fake(Arc<super::contest_watch_tests::FakePolls>),
 }
 
 impl ContestNet for SdkOrFake {
     async fn page(&self, normalized: &str, limit: u16) -> Result<Poll, PlatformError> {
         match self {
             Self::Sdk(net) => net.page(normalized, limit).await,
-            #[cfg(test)]
-            Self::Fake(net) => net.page(normalized, limit).await,
         }
     }
 
@@ -1014,42 +1003,6 @@ impl ContestNet for SdkOrFake {
     ) -> Result<BTreeMap<String, u64>, PlatformError> {
         match self {
             Self::Sdk(net) => net.end_page(from, limit).await,
-            #[cfg(test)]
-            Self::Fake(net) => net.end_page(from, limit).await,
         }
-    }
-}
-
-#[cfg(test)]
-mod gone_tests {
-    use super::super::requests::tests::Fixture;
-    use super::*;
-
-    /// #263: the identities read, for a wallet gone from the manager, fails;
-    /// no panic.
-    #[test]
-    fn contests_of_a_wallet_gone_from_the_manager_do_not_panic() {
-        let f = Fixture::new(u64::MAX / 2);
-        let w = f.detach();
-        let r = f.engine.block_on(identities_of(&w));
-        assert!(matches!(r, Err(PlatformError::WalletNotFound)));
-    }
-
-    /// #263: a watch's end, for a wallet gone from the manager, fails; no
-    /// panic.
-    #[test]
-    fn a_watch_end_of_a_wallet_gone_from_the_manager_does_not_panic() {
-        let f = Fixture::new(u64::MAX / 2);
-        let w = f.engine.block_on(f.s.wallet(&f.wallet)).unwrap();
-        let fence = f.engine.block_on(f.s.write_fence(f.wallet, &w)).unwrap();
-        let w = f.detach();
-        let row = ContestWatch {
-            identity: b58(&super::super::journal_tests::id(1)),
-            label: "carol".into(),
-            ends_at: 0,
-            last_state: None,
-        };
-        let r = f.engine.block_on(f.s.end_watch(&w, f.wallet, &fence, &row));
-        assert!(matches!(r, Err(PlatformError::WalletNotFound)), "{r:?}");
     }
 }

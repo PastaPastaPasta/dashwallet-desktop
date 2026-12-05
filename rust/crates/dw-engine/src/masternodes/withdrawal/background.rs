@@ -129,11 +129,6 @@ impl Background {
             idle.await;
         }
     }
-
-    #[cfg(test)]
-    pub(crate) fn is_closed(&self) -> bool {
-        self.state().closed
-    }
 }
 
 #[cfg(test)]

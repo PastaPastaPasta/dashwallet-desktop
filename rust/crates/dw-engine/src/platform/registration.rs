@@ -1881,18 +1881,6 @@ pub(crate) async fn discard<L: RegistrationLib + 'static>(
     Ok(())
 }
 
-/// [`finish_under`] under the lease `grant` gives (the tests' entry).
-#[cfg(test)]
-pub(crate) async fn finish<L: RegistrationLib>(
-    session: &Arc<NetworkSession>,
-    wallet: WalletId,
-    lib: &L,
-    grant: String,
-) -> Result<FinishReport, RegistrationError> {
-    let lease = authority(session, wallet, &grant, PaidFrom::Other).await?;
-    finish_under(session, wallet, lib, &lease).await
-}
-
 /// Tools ▸ Repair "Finish transfers": every registration lock the wallet
 /// tracks that no row holds and no identity of the wallet consumed gets a
 /// row (the `KeysPrepared` row its known index names, else a new one at an

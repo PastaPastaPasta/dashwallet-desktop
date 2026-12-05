@@ -187,7 +187,3 @@ impl<S: ExtendedPubKeySigner + Signer<Error = SignerError>> ExtendedPubKeySigner
         self.inner.extended_public_key(path).await
     }
 }
-
-#[cfg(test)]
-#[path = "lock_inputs_tests.rs"]
-mod tests;

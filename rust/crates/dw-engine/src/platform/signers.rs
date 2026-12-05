@@ -643,18 +643,6 @@ impl CountingFundingSigner {
         *drain.refusal.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// The last build the builder showed the drain cap, approved or not,
-    /// before any signature.
-    #[cfg(test)]
-    pub(crate) fn drain_shown(&self) -> Option<Transaction> {
-        let drain = self.drain.as_ref()?;
-        drain
-            .shown
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clone()
-    }
-
     /// Signs at most `max` inputs (a shield's lock, whose InstantSend proof
     /// stops fitting a transition from about 65 inputs). A build of more is
     /// refused when the builder shows it, before any signature

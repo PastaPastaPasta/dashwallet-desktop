@@ -200,12 +200,6 @@ impl WalletLifecycle {
         self.waiting.fetch_sub(1, Ordering::SeqCst);
         Lifecycle { _guard: guard }
     }
-
-    /// Tests: how many operations wait for it.
-    #[cfg(test)]
-    pub(crate) fn waiting(&self) -> usize {
-        self.waiting.load(Ordering::SeqCst)
-    }
 }
 
 impl OpGate {
@@ -329,12 +323,6 @@ impl OpGate {
         hold
     }
 
-    /// Tests: no pause in force.
-    #[cfg(test)]
-    pub(crate) fn pause_ended(&self) -> bool {
-        !self.paused.load(Ordering::SeqCst)
-    }
-
     /// A network switch's close holds the gate and is not decided yet.
     pub(crate) fn is_held(&self) -> bool {
         self.held.load(Ordering::SeqCst) && !self.closed.load(Ordering::SeqCst)
@@ -350,12 +338,6 @@ impl OpGate {
     #[cfg(test)]
     pub(crate) fn waiting_on_pause(&self) -> usize {
         self.waiting_on_pause.load(Ordering::SeqCst)
-    }
-
-    /// Tests: guards alive.
-    #[cfg(test)]
-    pub(crate) fn admitted(&self) -> usize {
-        self.admitted.load(Ordering::SeqCst)
     }
 
     /// Closes the gate and waits for every admitted operation to finish.

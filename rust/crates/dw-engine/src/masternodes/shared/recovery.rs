@@ -1137,6 +1137,3 @@ pub(super) fn settled_stage(stage: SharedStage, key_change: bool) -> bool {
         SharedStage::Confirmed { .. } | SharedStage::Conflicted
     ) || (key_change && matches!(stage, SharedStage::Dead { .. }))
 }
-
-#[cfg(test)]
-mod tests;

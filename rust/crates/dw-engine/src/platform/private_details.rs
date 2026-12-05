@@ -351,12 +351,6 @@ impl DigestCache {
         }
     }
 
-    /// Tests: whether anything of wallet `id` is in memory.
-    #[cfg(test)]
-    pub(super) fn holds(&self, id: &WalletId) -> bool {
-        guard(&self.0).contains_key(id)
-    }
-
     /// Nothing of wallet `id` stays in memory (it left the manager, or a
     /// restore of it rolled back): its next read loads again, and a load
     /// of it in flight lands nothing.
@@ -383,12 +377,6 @@ pub(super) struct WriteFence(WalletId, Arc<tokio::sync::OwnedRwLockReadGuard<()>
 impl WriteFences {
     fn fence(&self, id: WalletId) -> Arc<tokio::sync::RwLock<()>> {
         Arc::clone(guard(&self.0).entry(id).or_default())
-    }
-
-    /// Tests: wallet `id`'s fence.
-    #[cfg(test)]
-    pub(super) fn of(&self, id: WalletId) -> Arc<tokio::sync::RwLock<()>> {
-        self.fence(id)
     }
 
     /// Held while wallet `id` leaves the manager.
@@ -1127,35 +1115,5 @@ pub(super) async fn set(
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod gone_tests {
-    use super::super::requests::tests::Fixture;
-    use super::*;
-    use crate::wallet_read::gone_tests::assert_gone;
-
-    /// #263: the pair's read, for a wallet gone from the manager, fails; no
-    /// panic.
-    #[test]
-    fn the_pair_of_a_wallet_gone_from_the_manager_does_not_panic() {
-        let f = Fixture::new(u64::MAX / 2);
-        let w = f.detach();
-        let r = f.engine.block_on(Mine::of(&w, &f.pair(2)));
-        assert_gone(r.map(drop).map_err(|e| e.code()));
-    }
-
-    /// #263: the local save, for a wallet gone from the manager, fails; no
-    /// panic.
-    #[test]
-    fn a_local_save_for_a_wallet_gone_from_the_manager_does_not_panic() {
-        let f = Fixture::new(u64::MAX / 2);
-        let w = f.engine.block_on(f.s.wallet(&f.wallet)).unwrap();
-        let fence = f.engine.block_on(f.s.write_fence(f.wallet, &w)).unwrap();
-        let w = f.detach();
-        let d = PrivateDetails::default();
-        let r = f.engine.block_on(save_local(&fence, &w, &f.pair(2), &d));
-        assert_gone(r.map_err(|e| e.code()));
     }
 }

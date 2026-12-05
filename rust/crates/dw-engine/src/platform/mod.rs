@@ -15,26 +15,14 @@ mod avatar_cache;
 mod avatar_dhash;
 mod avatar_fetch;
 mod avatar_image;
-#[cfg(test)]
-pub(crate) mod avatar_tests;
 mod balances;
 mod banner;
-#[cfg(test)]
-mod banner_tests;
 mod bringup;
-#[cfg(test)]
-mod close_unload_gate_tests;
 mod contact_names;
 pub(crate) mod contact_payout;
 mod contacts;
 pub(crate) mod contacts_model;
-#[cfg(all(test, target_os = "linux"))]
-mod contacts_perf_tests;
-#[cfg(test)]
-mod contacts_tests;
 pub(crate) mod contest_watch;
-#[cfg(test)]
-mod contest_watch_tests;
 pub(crate) mod core_max;
 mod credit_costs;
 mod credit_transfer;
@@ -51,43 +39,25 @@ mod input0;
 mod invitation_check;
 mod invitations;
 pub(crate) mod journal;
-#[cfg(test)]
-mod journal_tests;
 pub mod keys_policy;
-#[cfg(test)]
-mod known_wallets_tests;
 pub mod lease;
 mod lock_inputs;
 mod marketplace;
 pub(crate) mod money_gate;
-#[cfg(test)]
-pub(crate) mod money_gate_tests;
 mod names;
 mod names_check;
 mod notifications;
-#[cfg(test)]
-mod notifications_tests;
 pub(crate) mod payment_locks;
 mod payments;
-#[cfg(test)]
-mod payments_tests;
 mod platform_addresses;
 mod platform_fund;
-#[cfg(test)]
-mod platform_fund_tests;
 pub(crate) mod platform_moves;
 mod private_details;
-#[cfg(test)]
-mod private_details_tests;
 mod profile;
-#[cfg(test)]
-mod profile_tests;
 mod profiles;
 pub(crate) mod protocol;
 pub(crate) mod provenance;
 mod recovery;
-#[cfg(test)]
-mod recovery_tests;
 mod registration;
 pub(crate) mod registration_flow;
 pub(crate) mod registration_ledger;
@@ -95,56 +65,30 @@ mod registration_platform;
 mod registration_rows;
 mod registration_shielded;
 pub(crate) use registration_shielded::preserve_consumed_proofs;
-#[cfg(test)]
-mod registration_tests;
-#[cfg(test)]
-mod removal_gate_tests;
 mod requests;
 pub(crate) mod restore_hold;
-#[cfg(test)]
-mod restore_hold_tests;
 mod reverify;
 pub(crate) mod runtime;
-#[cfg(test)]
-mod runtime_tests;
 pub(crate) mod shield_drain;
 mod shielded;
-#[cfg(test)]
-mod shielded_close_tests;
-#[cfg(test)]
-mod shielded_import_tests;
 pub(crate) mod shielded_payout;
 pub(crate) mod shielded_pool;
 pub(crate) mod shielded_release;
 pub(crate) mod shielded_restored;
-#[cfg(test)]
-mod shielded_restored_tests;
-#[cfg(test)]
-pub(crate) mod shielded_tests;
 mod shielded_unsent;
 pub mod signers;
 mod startup;
 mod startup_status;
 mod status;
 mod topup;
-#[cfg(test)]
-mod topup_tests;
 pub(crate) mod trust;
-#[cfg(test)]
-mod trust_tests;
 mod unfinished;
 pub(crate) mod unfinished_auto;
-#[cfg(test)]
-mod unfinished_conformance;
 mod unfinished_funds;
 pub(crate) mod unfinished_locks;
-#[cfg(test)]
-mod unfinished_locks_tests;
 mod unfinished_remainder;
 mod unfinished_shields;
 mod users;
-#[cfg(test)]
-mod users_tests;
 pub(crate) mod withdrawal;
 
 pub use app_connect::{

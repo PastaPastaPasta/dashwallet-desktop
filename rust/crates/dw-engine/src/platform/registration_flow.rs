@@ -995,25 +995,6 @@ impl Flows {
             .collect()
     }
 
-    /// Fails the next `n` lock records of `key`'s run with a storage error.
-    #[cfg(test)]
-    pub(crate) fn fail_lock_writes(&self, key: (WalletId, i64), n: u32) {
-        self.with(key, |s| s.lock_write_faults = n);
-    }
-
-    /// Fails the next `n` writes of `key`'s run with a storage error.
-    #[cfg(test)]
-    pub(crate) fn fail_writes(&self, key: (WalletId, i64), n: u32) {
-        self.with(key, |s| s.write_faults = n);
-    }
-
-    /// Fails the tap's next `n` lock records with a storage error.
-    #[cfg(test)]
-    pub(crate) fn fail_tap_writes(&self, n: u32) {
-        self.tap_write_faults
-            .store(n, std::sync::atomic::Ordering::SeqCst);
-    }
-
     #[cfg(test)]
     fn tap_write_fault(&self) -> bool {
         self.tap_write_faults

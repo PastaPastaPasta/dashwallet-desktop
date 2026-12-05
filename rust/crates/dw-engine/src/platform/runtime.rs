@@ -763,12 +763,6 @@ impl PlatformRuntime {
         }
     }
 
-    /// Tests: whether `id`'s last queued-account drain left work queued.
-    #[cfg(test)]
-    pub(super) fn contact_drain_backed_off(&self, id: &WalletId) -> bool {
-        guard(&self.contact_drains).failed.contains_key(id)
-    }
-
     /// An unlock drains every wallet: the back-offs end.
     pub(super) fn contact_drains_unlocked(&self) {
         guard(&self.contact_drains).failed.clear();

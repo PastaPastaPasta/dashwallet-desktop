@@ -881,12 +881,6 @@ pub(crate) async fn stage_from_shielded(
     {
         return Ok(());
     }
-    #[cfg(test)]
-    if tests::outcome_write_fails(&store.appdb) {
-        return Err(PlatformError::Storage {
-            detail: "injected".into(),
-        });
-    }
     store.commit(vec![from_shielded_write(&record)?]).await
 }
 
@@ -917,12 +911,6 @@ pub(crate) async fn arm_from_shielded(
         return Ok(false);
     }
     if !record.armed {
-        #[cfg(test)]
-        if tests::arm_write_fails(&store.appdb) {
-            return Err(PlatformError::Storage {
-                detail: "injected".into(),
-            });
-        }
         record.armed = true;
         record.armed_at = now_nanos();
         store.commit(vec![from_shielded_write(&record)?]).await?;
@@ -1050,19 +1038,6 @@ fn shielded_writes(
         .filter(|(r, was)| r != was)
         .map(|(r, _)| from_shielded_write(r))
         .collect()
-}
-
-/// **Test only**: the wallet's `FromShielded` records as stored.
-#[cfg(test)]
-pub(crate) async fn from_shielded_records(
-    session: &NetworkSession,
-    wallet: WalletId,
-) -> Vec<FromShieldedRecord> {
-    Store::of(session, wallet)
-        .unwrap()
-        .shielded_records()
-        .await
-        .unwrap()
 }
 
 fn hex32(text: &str) -> Option<[u8; 32]> {
@@ -1614,13 +1589,6 @@ impl MoveRecord {
         }
         self.group = Some(GroupOutcome { debit, to });
     }
-}
-
-/// Settles the moves that hold their inputs against `seen` (module doc);
-/// the indices of those it changed.
-#[cfg(test)]
-pub(crate) fn settle(moves: &mut [MoveRecord], seen: &Seen) -> BTreeSet<usize> {
-    settle_with(moves, seen, &Exits::new())
 }
 
 /// What the withdrawal document of a "Move to Dash wallet" beside a held
@@ -3797,12 +3765,6 @@ impl SendOps {
             Ok(ops.remove(at).1)
         })
     }
-
-    /// A new process's registry: nothing quoted.
-    #[cfg(test)]
-    pub(crate) fn reset(&self) {
-        self.ops().clear();
-    }
 }
 
 /// `to` as a Platform address a send of the wallet with `pool` may pay on
@@ -5462,17 +5424,11 @@ async fn unpublished_fallback(
     Ok(free.into_iter().min().map(|(_, address)| address))
 }
 
-/// The outcome's write; tests make it fail.
+/// The outcome's write.
 async fn commit_outcome(
     store: &Store,
     writes: Vec<(String, Option<String>)>,
 ) -> Result<(), PlatformError> {
-    #[cfg(test)]
-    if tests::outcome_write_fails(&store.appdb) {
-        return Err(PlatformError::Storage {
-            detail: "injected".into(),
-        });
-    }
     store.commit(writes).await
 }
 
@@ -5617,7 +5573,3 @@ mod register;
 pub(crate) use register::{
     PlanFund, PlanWrite, PlanWriter, RegisterAsk, RegisterOutcome, register_fund, register_held,
 };
-
-#[cfg(test)]
-#[path = "platform_moves_tests.rs"]
-pub(crate) mod tests;

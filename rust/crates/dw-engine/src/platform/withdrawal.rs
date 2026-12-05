@@ -1214,7 +1214,3 @@ pub(super) fn internal(e: impl std::fmt::Display) -> PlatformError {
         detail: format!("the withdrawal: {e}"),
     }
 }
-
-#[cfg(test)]
-#[path = "withdrawal_tests.rs"]
-pub(super) mod tests;

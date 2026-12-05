@@ -4,7 +4,7 @@
 //! retention prunes), never deleted.
 
 use std::borrow::Borrow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -1652,21 +1652,3 @@ pub(crate) fn copy_store(src_path: &Path, dest: &Path) -> Result<()> {
     }
     fsx::fsync_file(dest).map_err(|e| fail(&e))
 }
-
-/// Each completed snapshot's dir and marker sha256, for tests and the log.
-#[cfg(test)]
-pub(crate) fn completed(network_dir: &Path) -> BTreeMap<PathBuf, String> {
-    before_dirs(network_dir)
-        .unwrap()
-        .into_iter()
-        .filter_map(|d| {
-            read_snapshot(&d, false)
-                .ok()
-                .map(|i| (d, i.manifest_sha256))
-        })
-        .collect()
-}
-
-#[cfg(not(test))]
-#[allow(dead_code)]
-fn _unused(_: BTreeMap<(), ()>) {}

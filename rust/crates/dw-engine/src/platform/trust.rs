@@ -258,29 +258,11 @@ impl TrustProvider {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn with_waits(mut self, wait: Duration, poll: Duration) -> Self {
-        self.unknown_quorum_wait = wait;
-        self.spv_poll = poll;
-        self
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_lookup_timeout(mut self, limit: Duration) -> Self {
-        self.spv_lookup_timeout = limit;
-        self
-    }
-
     /// Tests: the provider as a release build makes it.
     #[cfg(test)]
     pub(crate) fn in_release_build(mut self) -> Self {
         self.trusted_only_allowed = false;
         self
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_mode(&self, mode: TrustMode) {
-        (self.enforcing).store(mode == TrustMode::Enforcing, Ordering::SeqCst);
     }
 
     fn mode(&self) -> TrustMode {

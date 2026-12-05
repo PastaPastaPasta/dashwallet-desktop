@@ -498,22 +498,4 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 #[cfg(test)]
-pub(super) async fn run_for_tests(hub: std::sync::Weak<RatesHub>) {
-    run(hub).await;
-}
-
-#[cfg(test)]
-impl RatesHub {
-    /// Seconds until the next fetch is due.
-    pub(super) fn due_in_for_tests(&self) -> u64 {
-        let now = self.now();
-        self.lock().next_due.map_or(0, |d| d.saturating_sub(now))
-    }
-
-    /// Seconds from now to the first attempt of a run started now.
-    pub(super) fn first_due_in_for_tests(&self) -> u64 {
-        let now = self.now();
-        let stored = self.lock().stored.clone();
-        self.first_due(&stored, now).saturating_sub(now)
-    }
-}
+impl RatesHub {}

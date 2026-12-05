@@ -153,9 +153,6 @@ pub(crate) struct GovernanceRuntime {
     /// tests (MG-07).
     #[cfg(test)]
     pub(super) name_list: Mutex<Option<Vec<MasternodeListSummary>>>,
-    /// Their Platform, scripted (MG-07).
-    #[cfg(test)]
-    pub(super) name_net: Mutex<Option<Arc<super::contested::tests::FakeNames>>>,
     /// `resync` calls, for the tests.
     #[cfg(test)]
     pub(super) resyncs: AtomicUsize,
@@ -223,8 +220,6 @@ impl GovernanceRuntime {
             #[cfg(test)]
             name_list: Mutex::default(),
             #[cfg(test)]
-            name_net: Mutex::default(),
-            #[cfg(test)]
             resyncs: AtomicUsize::new(0),
             #[cfg(test)]
             fee_scans: AtomicUsize::new(0),
@@ -235,12 +230,6 @@ impl GovernanceRuntime {
 
     pub fn enabled(&self) -> bool {
         self.enabled.load(Ordering::SeqCst)
-    }
-
-    /// Turns the setting on or off without starting the task.
-    #[cfg(test)]
-    pub(super) fn set_enabled_flag(&self, enabled: bool) {
-        self.enabled.store(enabled, Ordering::SeqCst);
     }
 
     pub fn list(&self) -> Arc<ListSnapshot> {

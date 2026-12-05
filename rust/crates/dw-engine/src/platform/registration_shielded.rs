@@ -111,31 +111,7 @@ pub(crate) struct CreateIntent {
     named: Option<[u8; 32]>,
 }
 
-impl CreateIntent {
-    /// **Test only**: the intent of row `draft` held by `owner`.
-    #[cfg(test)]
-    pub(crate) fn new(
-        (draft, owner): (i64, u64),
-        denomination: u64,
-        fallback: PlatformAddress,
-        funding: String,
-    ) -> Self {
-        Self {
-            draft,
-            owner,
-            index: 0,
-            denomination,
-            fallback,
-            funding,
-            named: None,
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn named(&self) -> Option<[u8; 32]> {
-        self.named
-    }
-}
+impl CreateIntent {}
 
 /// The wallet's [`CreateIntent`], standing while this lives.
 struct IntentSlot<'a> {

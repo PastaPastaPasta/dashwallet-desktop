@@ -59,8 +59,6 @@ use tokio::time::Instant;
 use super::budget::Charge;
 use super::fence::CallGate;
 use super::mode_b::funding_gate;
-#[cfg(test)]
-use super::stress_tests::Mutation;
 use super::table::{Effects, Inner, Lease, LeaseTable};
 use super::{FlowOutcome, LeaseError, LeaseId};
 use crate::WalletId;
@@ -253,25 +251,6 @@ impl SignatureCount {
     /// Whether the permit has ended: its signers sign nothing more.
     pub(crate) fn closed(&self) -> bool {
         self.closed.load(Ordering::SeqCst)
-    }
-
-    /// A released signature, as a counting signer reports one (lease's
-    /// tests; a funding call's goes through [`CallPermit::note_released`],
-    /// which records its release first).
-    #[cfg(test)]
-    pub(super) fn note_released(&self) {
-        self.released.fetch_add(1, Ordering::SeqCst);
-    }
-
-    /// A funding signature released over `sighash`, as the funding signer
-    /// reports one (lease's tests; see [`CallPermit::note_signed`]).
-    #[cfg(test)]
-    pub(super) fn note_signed(&self, sighash: [u8; 32]) {
-        self.signed
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .push(sighash);
-        self.note_released();
     }
 
     /// Whether the call's funding signer released a signature over one of
@@ -658,13 +637,6 @@ impl Lease {
         let mut permit = self.permit(took, prior, Some(step));
         permit.signatures = signatures;
         permit.checked = checked;
-        #[cfg(test)]
-        if table.inspect(|i| i.mutation) == Some(Mutation::CallBeforeMarker) {
-            // The mutation: the call may start before its marker is durable.
-            drop(write);
-            permit.started = true;
-            return Ok(permit);
-        }
         let durable = match write {
             Some(write) => write.await.unwrap_or(false),
             None => true,
@@ -928,30 +900,6 @@ impl CallPermit {
     pub fn finish(mut self, ok: bool) -> FlowOutcome {
         self.done = true;
         self.end(ok)
-    }
-
-    /// A released signature, as the permit's funding signer reports one
-    /// (tests): under a funding step, its release recorded first.
-    #[cfg(test)]
-    pub(crate) fn note_released(&self) {
-        self.note_release();
-        self.signatures.note_released();
-    }
-
-    /// A funding signature released over `sighash`, as the permit's funding
-    /// signer reports one (tests): its release recorded first.
-    #[cfg(test)]
-    pub(crate) fn note_signed(&self, sighash: [u8; 32]) {
-        self.note_release();
-        self.signatures.note_signed(sighash);
-    }
-
-    #[cfg(test)]
-    fn note_release(&self) {
-        if let Some(step) = self.step.as_ref().filter(|s| s.funding().is_some()) {
-            (self.table.record_release_now(self.lease.wallet, step.id()))
-                .expect("the funding release is recorded");
-        }
     }
 
     /// The call's step is a funding step: its end refreshes the wallet's

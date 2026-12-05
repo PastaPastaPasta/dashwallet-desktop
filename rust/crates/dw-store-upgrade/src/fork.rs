@@ -86,17 +86,3 @@ pub(crate) fn published_sets() -> BTreeSet<BTreeSet<u32>> {
         })
         .collect()
 }
-
-/// The pin rows of `data/published-pins.md`.
-#[cfg(test)]
-pub(crate) fn published_pin_count() -> usize {
-    PUBLISHED_PINS
-        .lines()
-        .filter(|line| {
-            let cells: Vec<&str> = line.split('|').map(str::trim).collect();
-            cells
-                .get(1)
-                .is_some_and(|p| p.len() == 40 && p.bytes().all(|b| b.is_ascii_hexdigit()))
-        })
-        .count()
-}

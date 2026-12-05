@@ -4128,13 +4128,6 @@ where
     .map_err(|e| PlatformError::from(crate::EngineError::from(e)))?
 }
 
-/// Tests: makes [`keyset_spends`] answer `on` in `session`, whatever this
-/// build answers ([`session_keyset_spends`]).
-#[cfg(test)]
-pub(crate) fn force_keyset_spends(session: &NetworkSession, on: bool) {
-    *(session.platform.keyset_spends.lock()).unwrap_or_else(PoisonError::into_inner) = Some(on);
-}
-
 /// The activities whose notes the library holds for a spend it keeps no
 /// record of, so with no proof of either outcome and nothing to re-send.
 fn held_without_record<S: ShieldedStore>(
@@ -6361,26 +6354,6 @@ enum PassRun {
     Ran(Option<ShieldedSyncPassSummary>),
     HeldImports,
     Stopped,
-}
-
-/// One shielded sync pass, the only way the engine runs one: after
-/// [`admit_pass`], started only while the session is open (the facade's
-/// calls in [`on_pool`], the supervisor's [`periodic_pass`]), and
-/// holding the session's pass lock from the admission to its end, so a
-/// lock's drain (`drain_shielded_pass`) waits for it and no pass admitted
-/// before the lock outlives it. Its tail reads the library's spend
-/// outcomes into the journal ([`settle_outcomes`]). `false` when it
-/// was held back.
-#[cfg(test)]
-pub(crate) async fn guarded_pass(
-    session: &Arc<NetworkSession>,
-    manager: &Manager,
-    force: bool,
-) -> bool {
-    matches!(
-        pass(session, manager, force, None, &|_| true).await,
-        PassRun::Ran(_)
-    )
 }
 
 /// The supervisor's periodic pass (#178): Platform's note count is read

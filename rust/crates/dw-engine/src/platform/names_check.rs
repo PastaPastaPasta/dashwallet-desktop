@@ -234,12 +234,6 @@ impl NamesRuns {
         runs.active && runs.epoch == epoch
     }
 
-    /// The epoch of the supervisor running, for a test's kicks.
-    #[cfg(test)]
-    pub(super) fn epoch(&self) -> u64 {
-        guard(&self.0).epoch
-    }
-
     /// Starts `run(token)` for `id` on `rt`, unless one of `id`'s runs:
     /// then that one runs once more when it ends, however many triggers
     /// came. Nothing unless the supervisor of `epoch` runs.
@@ -293,14 +287,6 @@ impl NamesRuns {
         } else if let Some(old) = runs.retry.replace(retry) {
             old.abort();
         }
-    }
-
-    /// The checks alive, for a test.
-    #[cfg(test)]
-    pub(super) fn alive(&self) -> usize {
-        let mut runs = guard(&self.0);
-        while runs.set.try_join_next().is_some() {}
-        runs.set.len()
     }
 
     /// Stops the retry and every check: the supervisor stopped, and its

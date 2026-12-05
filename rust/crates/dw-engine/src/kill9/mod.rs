@@ -122,12 +122,6 @@ pub(crate) fn reached(child: &Child, report: &str) -> ! {
     std::process::abort();
 }
 
-/// A temporary folder inside the child's data folder, removed with it (a
-/// killed child removes nothing itself).
-pub(crate) fn scratch(child: &Child) -> tempfile::TempDir {
-    tempfile::tempdir_in(&child.root).unwrap()
-}
-
 /// Runs the child test `test` (its full path in this binary) for `row` up
 /// to `point`, kills it once it reports, and returns its data
 /// folder and report.
@@ -170,13 +164,4 @@ pub(crate) fn killed_at(test: &str, row: &str, point: &str) -> (tempfile::TempDi
     }
     let report = std::fs::read_to_string(&reached).unwrap();
     (dir, report)
-}
-
-/// Waits up to [`WAIT`] for `ok`, polling.
-pub(crate) fn eventually(what: &str, mut ok: impl FnMut() -> bool) {
-    let start = Instant::now();
-    while !ok() {
-        assert!(start.elapsed() < WAIT, "{what}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
 }

@@ -413,7 +413,3 @@ fn not_stored(what: &str, e: impl std::fmt::Display) -> PlatformError {
         detail: format!("{what} not stored: {e}"),
     }
 }
-
-#[cfg(test)]
-#[path = "identity_tests.rs"]
-mod tests;

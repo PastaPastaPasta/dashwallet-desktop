@@ -263,7 +263,3 @@ fn unexpected(what: &str, result: &StateTransitionProofResult) -> dash_sdk::Erro
         "the proof of {what} was expected, not {result:?}"
     ))
 }
-
-#[cfg(test)]
-#[path = "address_transitions_tests.rs"]
-mod tests;

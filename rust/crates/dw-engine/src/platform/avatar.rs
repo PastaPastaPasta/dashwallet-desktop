@@ -233,11 +233,6 @@ impl Pictures {
         #[cfg(not(test))]
         let _ = point;
     }
-
-    #[cfg(test)]
-    pub(super) fn set_hook(&self, hook: Hook) {
-        *guard(&self.hook) = Some(hook);
-    }
 }
 
 /// One transition's turn (D34, D37).
@@ -697,16 +692,6 @@ impl Pipeline {
             return Err(AvatarError::HashMismatch);
         }
         Ok(Some(ingested.thumbnail(size).to_vec()))
-    }
-
-    /// Tests: `bytes` cached as the picture at `published`, as a fetch of
-    /// it would have left it.
-    #[cfg(test)]
-    pub(super) fn seed(&self, published: &str, bytes: &[u8]) {
-        let target = Target::parse(published).unwrap();
-        let ingested = avatar_image::ingest(bytes, target.crop, false).unwrap();
-        let stem = stem(&ingested.sha, target.crop.as_ref());
-        (self.store).record_ok(&target.url_sha, &stem, &ingested, unix_now());
     }
 
     /// `prepare_avatar`'s fetch of a URL the user gave: always fetched now,

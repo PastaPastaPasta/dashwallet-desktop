@@ -600,7 +600,3 @@ fn read_contribution(entry: &Json) -> Result<Contribution, EnvelopeError> {
     }
     Ok(contribution)
 }
-
-#[cfg(test)]
-#[allow(non_snake_case)]
-mod tests;

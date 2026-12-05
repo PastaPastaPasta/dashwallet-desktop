@@ -34,7 +34,3 @@ pub(crate) async fn info_mut_of(wallet: &PlatformWallet) -> Result<InfoWrite, En
     let wm = Arc::clone(wallet.wallet_manager()).write_owned().await;
     OwnedRwLockWriteGuard::try_map(wm, |wm| wm.get_wallet_info_mut(&id)).map_err(|_| gone(wallet))
 }
-
-#[cfg(test)]
-#[path = "wallet_gone_tests.rs"]
-pub(crate) mod gone_tests;

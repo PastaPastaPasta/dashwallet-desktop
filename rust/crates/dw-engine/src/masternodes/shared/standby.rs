@@ -421,36 +421,6 @@ impl NetworkSession {
         })
     }
 
-    #[cfg(test)]
-    pub(super) async fn registered_before_split(
-        &self,
-        wallet: WalletId,
-        hash: [u8; 32],
-        ctx: &Context,
-    ) -> Result<Registered, MasternodesError> {
-        let chain = self.shared_chain(wallet).await?;
-        let (height, p) = in_history(&chain, hash)?;
-        let (list_height, listed) = listed_above(ctx, hash, height)?;
-        let tip = list_height.max(self.hub.tracker().tip_height().unwrap_or(0));
-        Ok(Registered {
-            hash,
-            collateral: OutPoint::new(Txid::from_byte_array(hash), p.collateral.vout),
-            shares: p.shares,
-            registered_height: height,
-            early_period_blocks: p.early_period_blocks,
-            early_penalty: p.early_penalty,
-            voting_key_id: listed.voting_key_id,
-            operator_public_key: p.operator_public_key,
-            operator_reward: p.operator_reward,
-            service: listed
-                .service_address
-                .map(|a| a.to_string())
-                .unwrap_or_default(),
-            tip,
-            spend_height: tip + 1,
-        })
-    }
-
     pub(super) fn listed_of(
         &self,
         ctx: &Context,

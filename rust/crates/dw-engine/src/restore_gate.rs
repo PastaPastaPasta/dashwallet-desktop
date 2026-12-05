@@ -869,12 +869,6 @@ impl NetworkSession {
         .map_err(|e| EngineError::Storage(format!("restore: Platform rows: {e}")))
     }
 
-    /// Whether the network's restored mark is set (the money gate).
-    #[cfg(test)]
-    pub(crate) fn restored(&self) -> bool {
-        self.hub.restore.is_restored()
-    }
-
     /// Reads the network's mark before the history loads and, when it is
     /// set, or its Platform residue is in a session with Platform, starts
     /// the watcher that clears them (H4, C6). A failed clear is tried again

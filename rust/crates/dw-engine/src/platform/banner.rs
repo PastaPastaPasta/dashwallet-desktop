@@ -318,13 +318,4 @@ impl AbsenceExpiries {
             task.abort();
         }
     }
-
-    /// Tests: the proof each wallet's timer waits for.
-    #[cfg(test)]
-    pub(crate) fn pending(&self) -> HashMap<WalletId, u64> {
-        guard(&self.0)
-            .iter()
-            .map(|(id, (at, _))| (*id, *at))
-            .collect()
-    }
 }

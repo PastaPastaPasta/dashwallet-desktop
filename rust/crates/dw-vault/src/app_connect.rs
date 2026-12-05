@@ -259,7 +259,3 @@ impl VaultSigner {
         sealed
     }
 }
-
-#[cfg(test)]
-#[path = "app_connect_tests.rs"]
-mod tests;

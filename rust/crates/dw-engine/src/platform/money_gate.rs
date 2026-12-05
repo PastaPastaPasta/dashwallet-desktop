@@ -93,21 +93,6 @@ impl MoneyGate {
         *guard(&self.waits)
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_waits(&self, waits: Waits) {
-        *guard(&self.waits) = waits;
-    }
-
-    #[cfg(test)]
-    pub(super) fn set_refetcher(&self, fetch: Arc<dyn Refetcher>) {
-        *guard(&self.refetcher) = Some(fetch);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn pause_at(&self, point: Point, pause: Arc<crate::coins::TestPause>) {
-        guard(&self.pauses).push((point, pause));
-    }
-
     /// Tests: a contact payment at `point`; held there once if asked.
     #[cfg(test)]
     pub(crate) async fn reached(&self, point: Point) {
@@ -630,21 +615,4 @@ impl NetworkSession {
 }
 
 #[cfg(test)]
-impl NetworkSession {
-    /// Records `subject`'s data as the library holds it now as verified, as
-    /// an earlier verified fetch would have.
-    pub(crate) async fn record_verified_for_tests(&self, subject: Subject) {
-        let env = SessionEnv {
-            session: self,
-            subject,
-            reserved: None,
-            seen: Mutex::default(),
-        };
-        let live = self.live().unwrap();
-        let wm = live.manager.wallet_manager_arc();
-        let held = env.held(&*wm.read().await).unwrap_or_default();
-        for h in held {
-            live.provenance.record_verified(&h.entity()).unwrap();
-        }
-    }
-}
+impl NetworkSession {}

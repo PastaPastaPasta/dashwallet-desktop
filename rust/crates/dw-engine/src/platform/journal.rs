@@ -220,13 +220,7 @@ pub(crate) struct Classified {
     contact_accounts_queued: bool,
 }
 
-impl Classified {
-    /// The tracked rows stored (tests).
-    #[cfg(test)]
-    pub(crate) fn tracked(&self) -> &[(Txid, FundingKey)] {
-        &self.tracked
-    }
-}
+impl Classified {}
 
 /// Classifies a changeset by the §3.5 table. `None` when it touches nothing
 /// DashPay (Core-only changesets, the common case).

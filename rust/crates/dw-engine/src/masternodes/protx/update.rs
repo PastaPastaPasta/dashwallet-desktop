@@ -415,15 +415,6 @@ pub(crate) fn unsigned_update(
     Ok(tx)
 }
 
-/// The update payload of `tx`.
-#[cfg(test)]
-pub(crate) fn update_payload(tx: &Transaction) -> Option<&ProviderUpdateRegistrarPayload> {
-    match &tx.special_transaction_payload {
-        Some(TransactionPayload::ProviderUpdateRegistrarPayloadType(p)) => Some(p),
-        _ => None,
-    }
-}
-
 /// Signs the payload with the owner key (§4 step 6, D11), runs every Core
 /// rule of the finished payload and signs the inputs (step 7).
 pub(crate) async fn finish_update(

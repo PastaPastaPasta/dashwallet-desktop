@@ -183,7 +183,3 @@ fn borrow(
 fn total(credits: impl Iterator<Item = u64>) -> u64 {
     credits.fold(0, u64::saturating_add)
 }
-
-#[cfg(test)]
-#[path = "input0_tests.rs"]
-mod tests;

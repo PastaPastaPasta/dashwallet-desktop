@@ -574,10 +574,6 @@ impl Governance {
         &self,
         wallet: WalletId,
     ) -> Result<ContestedNames, GovernanceError> {
-        #[cfg(test)]
-        if let Some(fake) = self.fake_names() {
-            return self.contested_names_on(wallet, Ok(&*fake)).await;
-        }
         let net = sdk_names(&self.session);
         self.contested_names_on(wallet, net.as_ref().map_err(Clone::clone))
             .await
@@ -639,11 +635,6 @@ impl Governance {
         masternodes: Vec<String>,
         grant: String,
     ) -> Result<Vec<NameVoteCast>, GovernanceError> {
-        #[cfg(test)]
-        if let Some(fake) = self.fake_names() {
-            return (self.vote_name_on(wallet, label, choice, masternodes, grant, Ok(&*fake)))
-                .await;
-        }
         let net = sdk_names(&self.session);
         let net = net.as_ref().map_err(Clone::clone);
         self.vote_name_on(wallet, label, choice, masternodes, grant, net)
@@ -737,13 +728,6 @@ impl Governance {
             return Err(GovernanceError::ListUnavailable);
         }
         Ok(list.entries)
-    }
-
-    #[cfg(test)]
-    fn fake_names(&self) -> Option<Arc<tests::FakeNames>> {
-        (self.session.governance.name_net.lock())
-            .unwrap_or_else(|p| p.into_inner())
-            .clone()
     }
 }
 
@@ -978,7 +962,3 @@ impl<N: NameVoteNet> Batch<'_, N> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "contested_tests.rs"]
-pub(super) mod tests;

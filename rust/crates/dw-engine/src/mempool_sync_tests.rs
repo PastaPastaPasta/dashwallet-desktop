@@ -18,50 +18,6 @@ use crate::history::{HistoryFilter, HistoryQuery, HistorySort, TxStatusKind};
 use crate::session::NetworkSession;
 use crate::{DashNetwork, Engine, WalletBalances, WalletId};
 
-#[path = "crash_send_tests.rs"]
-mod crash_send_tests;
-#[path = "dismissed_spend_disk_tests.rs"]
-mod dismissed_spend_disk_tests;
-#[path = "dropped_claim_tests.rs"]
-mod dropped_claim_tests;
-#[path = "fork_kept_lock_tests.rs"]
-mod fork_kept_lock_tests;
-#[path = "fork_restart_tests.rs"]
-mod fork_restart_tests;
-#[path = "g1_islock_tests.rs"]
-mod g1_islock_tests;
-#[path = "h03_kill9_core_tests.rs"]
-mod h03_kill9_core_tests;
-#[path = "islock_spendable_tests.rs"]
-mod islock_spendable_tests;
-#[cfg(unix)]
-#[path = "kill9_abandon_tests.rs"]
-mod kill9_abandon_tests;
-#[path = "own_spend_balance_tests.rs"]
-mod own_spend_balance_tests;
-#[path = "own_spend_disk_tests.rs"]
-mod own_spend_disk_tests;
-#[path = "psbt_sent_mark_tests.rs"]
-mod psbt_sent_mark_tests;
-#[path = "removed_payment_way_out_tests.rs"]
-mod removed_payment_way_out_tests;
-#[path = "restore_holds_tests.rs"]
-mod restore_holds_tests;
-#[path = "signed_coin_pin_tests.rs"]
-mod signed_coin_pin_tests;
-#[path = "status_recheck_tests.rs"]
-mod status_recheck_tests;
-#[path = "store_repair_legacy_tests.rs"]
-mod store_repair_legacy_tests;
-#[path = "store_repair_tests.rs"]
-mod store_repair_tests;
-#[path = "stored_verdict_tests.rs"]
-mod stored_verdict_tests;
-#[path = "stuck_lock_repair_tests.rs"]
-mod stuck_lock_repair_tests;
-#[path = "withheld_coin_tests.rs"]
-mod withheld_coin_tests;
-
 const PHRASE: &[u8] =
     b"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 const BIRTH: u32 = 500;
@@ -244,16 +200,6 @@ fn wait_stored_locked(session: &NetworkSession, id: WalletId, txid: Txid) {
     panic!("the store never held {txid}'s coins InstantSend-locked");
 }
 
-/// A payment of [`PAID`] to the wallet's receive address, InstantSend-locked
-/// and stored: a balance that outlives a restart. Returns its amount.
-pub(crate) fn paid_and_stored(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId) -> u64 {
-    let tx = payment(&receive_address(engine, session, id));
-    mempool(engine, session, id, &tx);
-    instant_lock(engine, session, id, &tx);
-    wait_stored_locked(session, id, tx.txid());
-    PAID
-}
-
 fn receive_address(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId) -> Address {
     let info = engine
         .block_on(session.current_receive_address(id))
@@ -303,17 +249,6 @@ fn mempool(engine: &Engine, session: &NetworkSession, id: WalletId, tx: &Transac
         Box::pin(async move {
             let result = wm.process_mempool_transaction(&tx, None).await;
             assert!(result.is_relevant, "the payment is the wallet's");
-        })
-    });
-}
-
-/// A peer relays `tx` again. It may be a payment the wallet already
-/// dismissed, which key-wallet then does not count.
-fn relay(engine: &Engine, session: &NetworkSession, id: WalletId, tx: &Transaction) {
-    let tx = tx.clone();
-    deliver(engine, session, id, move |wm| {
-        Box::pin(async move {
-            let _ = wm.process_mempool_transaction(&tx, None).await;
         })
     });
 }

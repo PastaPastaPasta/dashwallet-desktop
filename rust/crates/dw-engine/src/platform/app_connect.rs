@@ -1051,32 +1051,6 @@ impl PendingSends {
             send.held_by_disconnect = true;
         }
     }
-
-    /// Takes a parked response for an automatic retry only when it is not held
-    /// by Disconnect.
-    #[cfg_attr(not(test), allow(dead_code))]
-    fn take_auto_for(
-        &self,
-        wallet: WalletId,
-        identity: Identifier,
-        request: [u8; 20],
-    ) -> Option<PendingSend> {
-        let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let key = (wallet, identity, request);
-        if map.get(&key).is_some_and(|s| s.held_by_disconnect) {
-            return None;
-        }
-        map.remove(&key)
-    }
-
-    #[cfg(test)]
-    fn is_held(&self, wallet: WalletId, identity: Identifier, request: [u8; 20]) -> Option<bool> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&(wallet, identity, request))
-            .map(|s| s.held_by_disconnect)
-    }
 }
 
 /// The identity of the wallet at its DIP-13 index, with a username.
@@ -4032,7 +4006,3 @@ impl DashPay {
         .await
     }
 }
-
-#[cfg(test)]
-#[path = "app_connect_tests.rs"]
-mod tests;

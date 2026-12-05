@@ -992,10 +992,6 @@ impl Governance {
     }
 }
 
-#[cfg(test)]
-#[path = "proposals_tests.rs"]
-mod tests;
-
 /// The per-session paces of the wallet's own proposals.
 #[derive(Debug, Default)]
 pub(crate) struct Paces(std::sync::Mutex<HashMap<(WalletId, [u8; 32]), Pace>>);

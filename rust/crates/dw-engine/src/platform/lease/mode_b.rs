@@ -1254,12 +1254,6 @@ impl LeaseTable {
         )
     }
 
-    /// Stores `wallet`'s snapshot and re-derives (J).
-    #[cfg(test)]
-    pub(crate) fn commit_snapshot(&self, wallet: WalletId, snapshot: Snapshot) {
-        self.commit_read(wallet, snapshot, None);
-    }
-
     /// Stores `wallet`'s snapshot and re-derives (J), unless `wallet` was
     /// removed since `epoch` (the read may be of the removed wallet).
     fn commit_read(&self, wallet: WalletId, snapshot: Snapshot, epoch: Option<u64>) -> bool {
@@ -1321,18 +1315,6 @@ impl LeaseTable {
     /// a top-up's step by it (`topup.rs`).
     pub(crate) fn funding_block(&self, wallet: WalletId, step: &str) -> Option<FundingBlock> {
         self.with_j(|i, _| funding_gate(i, wallet, step))
-    }
-
-    /// The steps of `wallet`'s ended calls whose signers' locks the fence
-    /// still recognises.
-    #[cfg(test)]
-    pub(crate) fn ended_funding_steps(&self, wallet: WalletId) -> Vec<String> {
-        self.with_j(|i, _| {
-            (i.fence.ended_funding.iter())
-                .filter(|f| f.wallet == wallet)
-                .map(|f| f.step.clone())
-                .collect()
-        })
     }
 
     /// Whether `wallet`'s tracked rows were read this session.
@@ -1723,18 +1705,6 @@ impl LeaseTable {
             .map_err(|e| e.to_string())?
     }
 
-    /// Whether `wallet` has a shielded artifact, archived or not, for the
-    /// transition `st_hash`; an error as [`Self::shielded_artifact`]'s.
-    #[cfg(test)]
-    pub(crate) async fn has_shielded_artifact(
-        &self,
-        wallet: WalletId,
-        st_hash: [u8; 32],
-    ) -> Result<bool, String> {
-        let artifacts = self.shielded_artifacts(wallet).await?;
-        Ok(artifacts.iter().any(|a| a.st_hash == Some(st_hash)))
-    }
-
     /// Marks the shielded spend `activity` of `wallet`, of unknown result
     /// and with no record of the library's, built on `anchor` and spending
     /// `nullifiers` (schema 10, DEC-1057), in dispatch.sqlite
@@ -1853,27 +1823,6 @@ impl LeaseTable {
             .map_err(|e| e.to_string())
             .and_then(|r| r);
         log_spent_noted(wallet, noted);
-    }
-
-    /// The open journal's `synchronous` pragma (2 = FULL), which the
-    /// markers are written under.
-    #[cfg(test)]
-    pub(crate) fn journal_synchronous(&self) -> Option<i64> {
-        self.journal.get().and_then(|j| j.synchronous())
-    }
-
-    /// The shielded spends of `wallet` on record (schema 9),
-    /// `(activity, transition)`. On the blocking pool.
-    #[cfg(test)]
-    pub(crate) async fn shielded_redrives(
-        &self,
-        wallet: WalletId,
-    ) -> Result<Vec<super::fence::ShieldedRedrive>, String> {
-        let backend = self.journal.get().ok_or("the journal is closed")?;
-        (self.rt)
-            .spawn_blocking(move || backend.shielded_redrives(&wallet.0))
-            .await
-            .map_err(|e| e.to_string())?
     }
 
     /// The funding step whose call of this process may have signed tracked
@@ -2060,22 +2009,6 @@ impl LeaseTable {
                 .chain(&i.fence.ended_funding)
                 .any(|f| f.wallet == wallet)
         })
-    }
-
-    /// Whether a running call of `wallet` holds a coin fence (tests).
-    #[cfg(test)]
-    pub(crate) fn call_holds_fence(&self, wallet: WalletId) -> bool {
-        self.with_j(|i, _| {
-            i.calls
-                .values()
-                .any(|r| r.fence.as_ref().is_some_and(|f| f.wallet_id() == wallet))
-        })
-    }
-
-    /// Whether tracked row `txid` of `wallet` was resumed this session.
-    #[cfg(test)]
-    pub(crate) fn resumed(&self, wallet: WalletId, txid: Txid) -> bool {
-        self.with_j(|i, _| i.mode_b.resumed.contains(&(wallet, txid)))
     }
 
     /// The catch-up's resume pass (H6 part 2) resumed tracked row `txid`

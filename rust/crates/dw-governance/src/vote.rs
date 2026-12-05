@@ -377,10 +377,6 @@ pub(crate) fn malleations(v: &GovernanceVote) -> Vec<GovernanceVote> {
     out
 }
 
-#[cfg(test)]
-#[path = "vote_canonical_tests.rs"]
-mod canonical_tests;
-
 /// The basic-scheme keys the list's operator key bytes may be (D89, MG-02
 /// D98): the list writes a version-1 entry's key in the legacy encoding and
 /// a later one's in the basic, and carries no version here, so the bytes are

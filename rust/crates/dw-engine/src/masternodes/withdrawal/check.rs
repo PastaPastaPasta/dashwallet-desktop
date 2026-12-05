@@ -350,28 +350,6 @@ async fn pending_barriers(
     Ok(pending)
 }
 
-/// Tests: [`pending_barriers`] with no Platform read passed.
-#[cfg(test)]
-pub(super) async fn clear_barriers_unproved(
-    env: &impl Env,
-    pro_tx_hash: &[u8; 32],
-) -> Result<(), WithdrawalError> {
-    let read = super::net::Proved {
-        value: None,
-        height: 0,
-        core_height: 0,
-        time_ms: 0,
-        verified: false,
-    };
-    let identity = Gated {
-        read,
-        passed: false,
-    };
-    pending_barriers(env, pro_tx_hash, &identity)
-        .await
-        .map(drop)
-}
-
 /// Why a payout-change barrier is still pending.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Pending {

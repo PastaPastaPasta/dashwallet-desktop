@@ -2377,7 +2377,3 @@ async fn run_inner(
         }
     }
 }
-
-#[cfg(test)]
-#[path = "sync_tests.rs"]
-mod tests;

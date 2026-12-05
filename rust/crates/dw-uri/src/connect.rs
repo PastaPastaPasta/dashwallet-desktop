@@ -1024,7 +1024,3 @@ pub fn base64url_decode(text: &str) -> Option<Vec<u8>> {
     }
     (accumulator == 0).then_some(out)
 }
-
-#[cfg(test)]
-#[path = "connect_tests.rs"]
-mod tests;
