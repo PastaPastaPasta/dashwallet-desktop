@@ -123,7 +123,7 @@ export function InProgressGroup({
                 {o.state.kind === "needs_signature" && <StatusChip chip={{ text: t(`${I}.chip`), tone: "warning", tooltip: "" }} />}
                 {v.activityTxid && (
                   <DashButton
-                    variant="plainBlue"
+                    variant="tintedBlue"
                     size="small"
                     data-testid={`mn-op-activity-${o.id}`}
                     onClick={() => navigate("activity", { activityFilter: { kind: "txids", title: t(`${I}.activityChip`, { title: v.title }), txids: [v.activityTxid!] } })}

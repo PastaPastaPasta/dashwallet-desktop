@@ -138,7 +138,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
             <CopyDashButton variant="tintedBlue" data-testid="receive-copy-uri" disabled={!uri.data} why={t("receive.dash.linkNotReady")} text={uri.data ?? null}>
               {t("receive.dash.copyLink")}
             </CopyDashButton>
-            <DashButton variant="plainBlue" data-testid="receive-new-address" onClick={() => void newAddress()}>
+            <DashButton variant="tintedBlue" data-testid="receive-new-address" onClick={() => void newAddress()}>
               {t("receive.dash.newAddress")}
             </DashButton>
           </div>
@@ -465,7 +465,7 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
                     )}
                   </td>
                   <td className="row-actions">
-                    <DashButton variant="plainBlue" size="small" data-testid={`request-show-${r.id}`} onClick={() => onShow(r)}>
+                    <DashButton variant="tintedBlue" size="small" data-testid={`request-show-${r.id}`} onClick={() => onShow(r)}>
                       {t("receive.list.show")}
                     </DashButton>
                     <DashButton variant="plainRed" size="small" data-testid={`request-remove-${r.id}`} aria-label={t("receive.list.removeLabel", { request: r.label || shortAddress(r.address) })} onClick={() => void remove(r)}>

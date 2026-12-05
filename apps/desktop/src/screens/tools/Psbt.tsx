@@ -96,7 +96,7 @@ export function PsbtTab({ grants, walletId, network }: { grants: GrantModel; wal
           title={t("tools.psbt.operationsTitle")}
           testId="psbt-operations"
           actions={
-            <DashButton variant="plainBlue" size="small" data-testid="psbt-close" disabled={busy} onClick={() => model.close()}>
+            <DashButton variant="tintedGray" size="small" data-testid="psbt-close" disabled={busy} onClick={() => model.close()}>
               {t("tools.psbt.close")}
             </DashButton>
           }

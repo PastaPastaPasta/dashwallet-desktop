@@ -75,12 +75,14 @@ export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }
                 </select>
               </div>
             )}
-            <DashButton variant="plainBlue" data-testid="settings-backup" onClick={() => chosen && setSheet({ kind: "backup", wallet: chosen })}>
-              Back up wallet…
-            </DashButton>
-            <DashButton variant="plainBlue" data-testid="settings-export" onClick={() => chosen && setSheet({ kind: "export", wallet: chosen })}>
-              Export for Dash Core…
-            </DashButton>
+            <div className="card-actions">
+              <DashButton variant="filledBlue" data-testid="settings-backup" onClick={() => chosen && setSheet({ kind: "backup", wallet: chosen })}>
+                Back up wallet…
+              </DashButton>
+              <DashButton variant="tintedBlue" data-testid="settings-export" onClick={() => chosen && setSheet({ kind: "export", wallet: chosen })}>
+                Export for Dash Core…
+              </DashButton>
+            </div>
           </>
         )}
       </SettingsCard>
@@ -88,12 +90,14 @@ export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }
       {!restoreOnly && (
         <SettingsCard title="Import" testId="settings-import-card">
           <Hint>A DashPay Desktop backup, a Dash Core dumpwallet file or wallet.dat, or raw keys.</Hint>
-          <DashButton variant="plainBlue" data-testid="settings-import-file" onClick={() => setSheet({ kind: "importFile" })}>
-            Import a wallet file…
-          </DashButton>
-          <DashButton variant="plainBlue" data-testid="settings-import-keys" onClick={() => setSheet({ kind: "importKeys" })}>
-            Import keys…
-          </DashButton>
+          <div className="card-actions">
+            <DashButton variant="tintedBlue" data-testid="settings-import-file" onClick={() => setSheet({ kind: "importFile" })}>
+              Import a wallet file…
+            </DashButton>
+            <DashButton variant="tintedBlue" data-testid="settings-import-keys" onClick={() => setSheet({ kind: "importKeys" })}>
+              Import keys…
+            </DashButton>
+          </div>
         </SettingsCard>
       )}
       {sheet?.kind === "backup" && <BackupSheet wallet={sheet.wallet} onClose={() => setSheet(null)} />}
@@ -181,13 +185,14 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
           </div>
         </Sheet>
       )}
-      <dl className="detail-list settings-details">
-        <DetailRow label="Folder" testId="settings-backup-folder">
+      <div className="settings-row" data-testid="settings-backup-folder">
+        <span className="settings-row-title">Folder</span>
+        <span className="settings-row-value">
           {directory.data ? <CopyValue value={directory.data} label="backup folder" mono /> : pendingText(directory)}
-        </DetailRow>
-      </dl>
-      <div className="settings-row">
-        <DashButton variant="plainBlue" data-testid="settings-show-folder" onClick={() => void showFolder()}>
+        </span>
+      </div>
+      <div className="card-actions">
+        <DashButton variant="tintedBlue" data-testid="settings-show-folder" onClick={() => void showFolder()}>
           {t("settings.backups.showFolder")}
         </DashButton>
       </div>
@@ -223,7 +228,7 @@ function AutomaticBackupFailures({ own, onBackUp }: { own: WalletSummary[]; onBa
       <div key={walletId} className="settings-backup-failed" data-testid="settings-backup-failed">
         <p className="settings-backup-failed-title">{t("settings.backups.automaticFailed.title")}</p>
         <p>{t.rich("settings.backups.automaticFailed.body", { wallet: walletNamePart(walletDisplayName(wallet)), date })}</p>
-        <DashButton variant="plainBlue" data-testid="settings-backup-failed-back-up" onClick={() => onBackUp(wallet)}>
+        <DashButton variant="filledBlue" size="small" data-testid="settings-backup-failed-back-up" onClick={() => onBackUp(wallet)}>
           {t("settings.backups.backUp")}
         </DashButton>
       </div>

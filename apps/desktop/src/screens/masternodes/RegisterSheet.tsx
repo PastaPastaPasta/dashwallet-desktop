@@ -436,7 +436,7 @@ export function RegisterSheet({
                 <span className="mono mg-key" data-testid="reg-operator-wallet-key">
                   {k?.operator.publicKey ? shortHash(k.operator.publicKey) : "…"}
                 </span>
-                <DashButton variant="plainBlue" size="small" data-testid="reg-operator-enter" onClick={() => set({ operatorFromWallet: false })}>
+                <DashButton variant="tintedBlue" size="small" data-testid="reg-operator-enter" onClick={() => set({ operatorFromWallet: false })}>
                   {t(`${R}.operator.enterInstead`)}
                 </DashButton>
               </span>
@@ -444,7 +444,7 @@ export function RegisterSheet({
               <>
                 <input data-testid="reg-operator-key" className="mono" value={d.operatorKey} autoComplete="off" spellCheck={false} data-autofocus={askDiscard ? undefined : true} onChange={(e) => set({ operatorKey: e.target.value })} {...fieldProps("operatorKey")} />
                 {self && (
-                  <DashButton variant="plainBlue" size="small" data-testid="reg-operator-use-wallet" onClick={() => set({ operatorFromWallet: true, operatorKey: "" })}>
+                  <DashButton variant="tintedBlue" size="small" data-testid="reg-operator-use-wallet" onClick={() => set({ operatorFromWallet: true, operatorKey: "" })}>
                     {t(`${R}.operator.useWallet`)}
                   </DashButton>
                 )}
@@ -477,7 +477,7 @@ export function RegisterSheet({
                     <span className="mono mg-key" data-testid="reg-node-wallet">
                       {k?.platformNode?.nodeId ?? "…"}
                     </span>
-                    <DashButton variant="plainBlue" size="small" data-testid="reg-node-enter" onClick={() => set({ nodeFromWallet: false })}>
+                    <DashButton variant="tintedBlue" size="small" data-testid="reg-node-enter" onClick={() => set({ nodeFromWallet: false })}>
                       {t(`${R}.operator.enterInstead`)}
                     </DashButton>
                   </span>
@@ -869,7 +869,7 @@ export function Done({ id, op, self, nodeSecret, onOpenKeys }: { id: string; op:
           {onOpenKeys && (
             <>
               {" "}
-              <DashButton variant="plainBlue" size="small" data-testid="reg-open-keys" onClick={onOpenKeys}>
+              <DashButton variant="tintedBlue" size="small" data-testid="reg-open-keys" onClick={onOpenKeys}>
                 {t(`${R}.doneScreen.openKeys`)}
               </DashButton>
             </>
