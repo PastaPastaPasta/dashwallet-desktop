@@ -40,6 +40,8 @@ test("an amount typed before the balances are read keeps the Dash wallet", async
   await page.getByTestId("pay-amount").fill("0.1");
   await page.evaluate(() => window.__dwFixture!.release("coinjoin_status"));
   await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.20000200 tDASH");
+  // What Mixed can pay is read (its row gives no reason): without the typed amount this start is Mixed.
+  await expect(page.getByTestId("pay-from-mixed-reason")).toHaveCount(0);
   await expect(radio(page, /Dash wallet/)).toBeChecked();
   await expect(page.getByTestId("pay-from-chosen")).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -62,5 +64,8 @@ test("a contact paid from a wallet whose Dash wallet is empty starts on the Plat
   await radio(page, /Dash wallet/).check();
   await expect(radio(page, /Dash wallet/)).toBeChecked();
   await expect(page.getByTestId("pay-from-chosen")).toHaveCount(0);
+  await fx(page, `f.emit({ kind: "balances", network: w.launch.network.dirName, walletId: wallet.summary.walletId, balances: null });`);
+  await page.waitForTimeout(500);
+  await expect(radio(page, /Dash wallet/)).toBeChecked();
   expect(errors).toEqual([]);
 });

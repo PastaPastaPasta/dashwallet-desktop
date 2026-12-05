@@ -37,7 +37,7 @@ import { ResultSheet, SendingSheet } from "./ResultSheet";
 import { UnsignedPsbt } from "./UnsignedPsbt";
 import { acceptsToo, blocks, payBanner, payeeOf, resolveText, type Banner, type Payee } from "./contact";
 import { useResolveLock } from "./contactQueries";
-import { AmountFields, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
+import { AmountFields, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useAvailableRead, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
 import { defaultSource, type SourceChoice } from "./defaultSource";
 import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, type PaySource } from "./fromBalance";
 import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, recipientOf, reviewBlockedReason, type Advanced } from "./model";
@@ -308,7 +308,8 @@ export function Pay({
     : null;
 
   const discreet = useUi((s) => s.discreet);
-  const available = useAvailable(walletId, advanced, sheets.held);
+  const availableRead = useAvailableRead(walletId, advanced, sheets.held);
+  const available = availableRead.duffs;
   const pools = usePoolBalances(walletId);
   const walletBalance = useBalance(walletId).data;
   const coinjoinRead = useCoinJoinStatus(walletId);
@@ -332,7 +333,8 @@ export function Pay({
     if (next === "core" && advanced.coins === "mixed") setAdvanced({ ...advanced, coins: "any" });
   };
   const mixedDuffs = core?.mixed;
-  const mixedAvailable = useAvailable(walletId, { ...DEFAULT_ADVANCED, coins: "mixed" }, sheets.held || typeof mixedDuffs !== "number");
+  const mixedAvailableRead = useAvailableRead(walletId, { ...DEFAULT_ADVANCED, coins: "mixed" }, sheets.held || typeof mixedDuffs !== "number");
+  const mixedAvailable = mixedAvailableRead.duffs;
   const live = liveSources(network.kind);
   const rows = fromRows({
     coreDuffs: coreRowDuffs(advanced.coins === "selected", available, core?.core), mixedDuffs: core ? (typeof mixedDuffs === "number" ? mixedDuffs : 0) : undefined, mixedAvailable,
@@ -349,10 +351,11 @@ export function Pay({
     : advanced.coins !== DEFAULT_ADVANCED.coins ? (advanced.coins === "mixed" ? "mixed" : "core") : null;
   // Mixed reads as empty until the mixer's status and what its coins can pay are read: the start
   // waits for them, as for the contact's detail (which can rule Platform out).
-  const mixedRead = (coinjoin !== undefined || coinjoinRead.isError) && (typeof mixedDuffs !== "number" || mixedDuffs === 0 || mixedAvailable !== undefined);
-  const sourcesRead = walletBalance !== undefined && mixedRead && (contact === null || detail.data !== undefined || detail.isError);
+  const mixedRead = (coinjoin !== undefined || coinjoinRead.isError) && (typeof mixedDuffs !== "number" || mixedDuffs === 0 || mixedAvailable !== undefined || mixedAvailableRead.failed);
+  const coreRead = advanced.coins !== DEFAULT_ADVANCED.coins || available !== undefined || availableRead.failed;
+  const sourcesRead = walletBalance !== undefined && coreRead && mixedRead && (contact === null || detail.data !== undefined || detail.isError);
   // The Dash wallet is judged by what the form offers it can pay, its "Available" (`maxSpendable`,
-  // capped as `plainOffer` caps it while the mixer runs), or by its row's pool while that is unread.
+  // capped as `plainOffer` caps it while the mixer runs), or by its row's pool if that read failed.
   const startRows = rows.map((r) => (r.source === "core" && advanced.coins === DEFAULT_ADVANCED.coins ? { ...r, duffs: plainOffer(available, advanced.coins, core?.core, coinjoin?.state) ?? r.duffs } : r));
   const suggested = sourcesRead ? defaultSource(startRows, recipientPool, userPick) : null;
   useEffect(() => {

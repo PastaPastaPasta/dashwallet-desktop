@@ -3253,12 +3253,6 @@ input[type="radio"]:disabled {
   line-height: inherit;
 }
 
-/* Flush with the card's edge, as the picker's line under the search. */
-.pay-found-address > .dash-button-plainBlue {
-  padding-inline-start: 0;
-  padding-inline-end: 0;
-}
-
 .pay-banner {
   margin-bottom: 0;
 }

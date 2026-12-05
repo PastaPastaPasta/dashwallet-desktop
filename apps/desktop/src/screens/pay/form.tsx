@@ -298,6 +298,11 @@ export function usePayAmount(shown: Shown, initial: string) {
  * while it loads or when "Selected coins" has none yet. Under the coin keys, so coin events refresh it,
  * except while `hold` (a sheet is up). */
 export function useAvailable(walletId: string, advanced: Advanced, hold: boolean): number | undefined {
+  return useAvailableRead(walletId, advanced, hold).duffs;
+}
+
+/** `useAvailable`, and whether its read failed (unread and failed both leave `duffs` undefined). */
+export function useAvailableRead(walletId: string, advanced: Advanced, hold: boolean): { duffs: number | undefined; failed: boolean } {
   const b = useBackend();
   const source = coinSource(advanced);
   const none = advanced.coins === "selected" && advanced.selected.length === 0;
@@ -307,7 +312,7 @@ export function useAvailable(walletId: string, advanced: Advanced, hold: boolean
     enabled: !none && !hold,
     retry: false,
   });
-  return none ? undefined : available.data;
+  return { duffs: none ? undefined : available.data, failed: !none && available.isError };
 }
 
 /** The draft's live estimate of `spec` and what its refusal says: on a field, or under the form
