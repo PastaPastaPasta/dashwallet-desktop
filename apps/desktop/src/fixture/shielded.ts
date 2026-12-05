@@ -212,16 +212,16 @@ function shieldQuote(ctx: Ctx, walletId: string, duffs: number): ShieldQuote {
 /** A drain lock's fee bound (`asset_lock_fee_bound`), in duffs. */
 const drainFee = (inputs: number) => 1_000 + 148 * Math.min(inputs, SHIELD_LOCK_INPUTS);
 
-/** A Core Max's plan (`core_max.rs`): one lock of every final coin of the wallet's main account (not
- * a CoinJoin coin), the fee out of it, no change. The other accounts' coins stay (`leftDuffs`), as do
- * the main coins not final yet (`arrivingDuffs`). Refused as the engine refuses, each code under
+/** A Core Max's plan (`core_max.rs`): one lock of every final coin of the funding accounts (BIP44, BIP32,
+ * DashPay receiving: not a CoinJoin coin), the fee out of it. The CoinJoin coins stay (`leftDuffs`), as do
+ * the funding coins not final yet (`arrivingDuffs`). Refused as the engine refuses, each code under
  * `domain` (the shield's `shielded.*`, the fund's `credits.*`); below `floor` it names what Max would
- * move, what stays in the other accounts, what is still arriving and whether that plan of the final and arriving
+ * move, what stays in CoinJoin, what is still arriving and whether that plan of the final and arriving
  * coins together, every arriving coin taken as final, would clear `floor` (`arrivingClears`). */
 export function coreMaxPlan(world: Ctx["world"], walletId: string, domain: "shielded" | "credits", floor: number) {
   if (mixerBusy(world, walletId)) raise(`${domain}.mixing_active`, "stop mixing first");
   const w = wallet(world, walletId);
-  const main = w.coins.filter((u) => u.coinjoinRounds === null && !u.coinjoinDenominated && !w.otherAccounts?.includes(`${u.outpoint.txid}:${u.outpoint.vout}`));
+  const main = w.coins.filter((u) => u.coinjoinRounds === null && !u.coinjoinDenominated);
   const final = main.filter((u) => u.confirmations > 0 || u.instantLocked);
   const coinSet = final.map((u) => `${u.outpoint.txid}:${u.outpoint.vout}`).sort().join(",");
   if (final.some((u) => u.userLocked || u.reserved)) raise(`${domain}.coins_locked`, "coins locked");
