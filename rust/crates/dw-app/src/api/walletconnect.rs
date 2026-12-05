@@ -3797,6 +3797,7 @@ mod tests {
     /// Configures the app at `data_root` with a project id and the relay at
     /// `relay_url`, so only the gates under test stand between it and a
     /// relay connection.
+    #[cfg(not(windows))]
     fn configure_relay(data_root: &Path, relay_url: String) {
         CONFIG_OVERRIDES
             .lock()
@@ -3806,6 +3807,7 @@ mod tests {
 
     /// A launch on `network` with an open, unencrypted vault and one wallet,
     /// configured against a counting relay.
+    #[cfg(not(windows))]
     fn launch_on(
         network: DashNetwork,
     ) -> (
@@ -3838,6 +3840,7 @@ mod tests {
 
     /// Turns the setting on the way a hand-edited or older settings file
     /// could, with a mainnet entry beside the testnet one.
+    #[cfg(not(windows))]
     fn enable_flag(data_root: &Path) {
         let mut ui = settings::read(data_root);
         ui.wallet_connect_networks = vec!["mainnet".into(), "testnet".into()];
@@ -3845,6 +3848,7 @@ mod tests {
     }
 
     /// Every WalletConnect command that could pair, restore or answer.
+    #[cfg(not(windows))]
     fn command_errors(demo: &crate::ipc_tests::Demo, wallet: &str) -> Vec<(&'static str, Value)> {
         let uri = format!(
             "wc:{}@2?relay-protocol=irn&symKey={}",
@@ -3879,6 +3883,7 @@ mod tests {
     }
 
     /// Waits long enough for a spawned connect to reach the relay.
+    #[cfg(not(windows))]
     fn settle_connects() {
         std::thread::sleep(Duration::from_millis(500));
     }
@@ -4071,6 +4076,7 @@ mod tests {
 
     /// The window and the session can disagree while a network switch runs;
     /// each network check refuses on its own.
+    #[cfg(not(windows))]
     fn assert_refused_without_a_relay(
         demo: &crate::ipc_tests::Demo,
         session: &Arc<NetworkSession>,
