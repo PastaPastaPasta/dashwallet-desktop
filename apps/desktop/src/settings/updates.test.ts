@@ -265,7 +265,8 @@ describe("the card's states", () => {
     expect(isOffered("0.2.0", "0.2.1+meta")).toBe(false);
     expect(isOfferedOn("candidate", "0.2.0-rc.1", "0.2.0-rc.2")).toBe(true);
     expect(isOfferedOn("candidate", "0.2.0-rc.2", "0.2.0-rc.10")).toBe(true);
-    expect(isOfferedOn("candidate", "0.2.0-rc.1", "0.2.0")).toBe(true);
+    expect(isOfferedOn("candidate", "0.2.0-rc.1", "0.2.0")).toBe(false);
+    expect(isOfferedOn("candidate", "0.2.0-rc.1", "0.3.0-rc.1")).toBe(true);
     expect(isOfferedOn("candidate", "0.2.0-rc.2", "0.2.0-rc.1")).toBe(false);
     expect(isOfferedOn("candidate", "0.2.0", "0.2.0-rc.3")).toBe(false);
     expect(isOfferedOn("candidate", "0.2.0-rc.1", "0.2.0-beta.2")).toBe(false);
@@ -309,10 +310,12 @@ describe("the release-candidate track", () => {
     expect(feedReads()).toBe(0);
   });
 
-  it("on the track, the next candidate and the release itself are offered, nothing older", async () => {
+  it("on the track, only a newer candidate is offered: no stable release, nothing older", async () => {
     for (const [serves, view] of [
       ["0.1.0-rc.2", { kind: "found", version: "0.1.0-rc.2" }],
-      ["0.1.0", { kind: "found", version: "0.1.0" }],
+      ["0.2.0-rc.1", { kind: "found", version: "0.2.0-rc.1" }],
+      ["0.1.0", { kind: "upToDate" }],
+      ["0.2.0", { kind: "upToDate" }],
       ["0.1.0-rc.1", { kind: "upToDate" }],
       ["0.0.9", { kind: "upToDate" }],
       ["0.1.0-beta.9", { kind: "upToDate" }],
