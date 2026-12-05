@@ -6,7 +6,9 @@ import { fixtureUrl, SHELL_WIDTHS } from "./helpers";
 // every page's column (its header included) and every sheet are centred in the content pane, the
 // window less the sidebar, and never wider than it.
 
-const ROUTES: Route[] = ["home", "settings", "coinJoin", "activity", "receive", "contacts", "pay"];
+const ROUTES: Route[] = ["home", "settings", "coinJoin", "activity", "receive", "contacts", "pay", "joinDashPay"];
+/** Form-wide forms and cards inside a column: each centres in the pane too, not only its column. */
+const NARROW = ".pay-form, .registration";
 
 /** The content pane's centre and width as `el` sees it: its scroller's client box (no scrollbar
  * gutter), and where the sidebar ends. */
@@ -41,6 +43,11 @@ for (const [name, size] of Object.entries(SHELL_WIDTHS)) {
         expect(c.sidebarRight, `${route}: the pane starts after the sidebar`).toBeLessThanOrEqual(c.paneLeft + 1);
         expect(Math.abs(c.centre - c.paneCentre), `${route} at ${name}: column centre`).toBeLessThanOrEqual(1);
         expect(c.width, `${route} at ${name}`).toBeLessThanOrEqual(c.paneWidth + 0.5);
+        const narrow = page.locator(`[data-testid="page-${route}"] .page-column`).first().locator(NARROW);
+        if (await narrow.count()) {
+          const f = await placement(page, `[data-testid="page-${route}"] .page-column :is(${NARROW})`);
+          expect(Math.abs(f.centre - f.paneCentre), `${route} at ${name}: form centre`).toBeLessThanOrEqual(1);
+        }
       }
       // A sheet centres in the pane too (the scrim still covers the window).
       await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
