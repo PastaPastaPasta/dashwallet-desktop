@@ -145,6 +145,7 @@
   --dw-button-extra-small-gap: 6px;
   --dw-button-extra-small-radius: 9px;
   --dw-button-extra-small-font: 12px;
+  --dw-c-primary-background: #F5F5F7;
   --dw-c-secondary-background: #FFFFFF;
   --dw-c-button-filled-blue-background-disabled: rgb(10 11 13 / 0.05);
   --dw-c-button-filled-blue-content: #FFFFFF;
@@ -163,8 +164,10 @@
   --dw-c-button-tinted-gray-background-disabled: rgb(10 11 13 / 0.05);
   --dw-c-button-tinted-gray-content: #0A0B0D;
   --dw-c-button-tinted-gray-content-disabled: rgb(10 11 13 / 0.4);
+  --dw-c-select-stroke-default: rgb(176 182 188 / 0.3);
   --dw-c-switch-track-fill-off: #B0B6BC;
   --dw-c-blue-text: #008DE4;
+  --dw-c-error-text: #EB3842;
   --dw-c-primary-text: #0A0A0D;
   --dw-c-secondary-text: #525C66;
   --dw-c-success-text: #3DB58A;
@@ -246,6 +249,7 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --dw-c-primary-background: #000000;
   --dw-c-secondary-background: #1E1F24;
   --dw-c-button-filled-blue-background-disabled: rgb(255 255 255 / 0.1);
   --dw-c-button-filled-blue-content: #FFFFFF;
@@ -264,8 +268,10 @@
   --dw-c-button-tinted-gray-background-disabled: rgb(255 255 255 / 0.05);
   --dw-c-button-tinted-gray-content: #FFFFFF;
   --dw-c-button-tinted-gray-content-disabled: rgb(255 255 255 / 0.1);
+  --dw-c-select-stroke-default: #FFFFFF;
   --dw-c-switch-track-fill-off: #FFFFFF;
   --dw-c-blue-text: #008DE4;
+  --dw-c-error-text: #EB3842;
   --dw-c-primary-text: rgb(255 255 255 / 0.9);
   --dw-c-secondary-text: rgb(255 255 255 / 0.8);
   --dw-c-success-text: #3DB58A;
@@ -348,6 +354,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
+    --dw-c-primary-background: #000000;
     --dw-c-secondary-background: #1E1F24;
     --dw-c-button-filled-blue-background-disabled: rgb(255 255 255 / 0.1);
     --dw-c-button-filled-blue-content: #FFFFFF;
@@ -366,8 +373,10 @@
     --dw-c-button-tinted-gray-background-disabled: rgb(255 255 255 / 0.05);
     --dw-c-button-tinted-gray-content: #FFFFFF;
     --dw-c-button-tinted-gray-content-disabled: rgb(255 255 255 / 0.1);
+    --dw-c-select-stroke-default: #FFFFFF;
     --dw-c-switch-track-fill-off: #FFFFFF;
     --dw-c-blue-text: #008DE4;
+    --dw-c-error-text: #EB3842;
     --dw-c-primary-text: rgb(255 255 255 / 0.9);
     --dw-c-secondary-text: rgb(255 255 255 / 0.8);
     --dw-c-success-text: #3DB58A;
