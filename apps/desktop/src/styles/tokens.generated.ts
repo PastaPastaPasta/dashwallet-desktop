@@ -476,6 +476,11 @@ export const icons = {
     "dark": false,
     "template": false
   },
+  "wallets": {
+    "file": "settings-wallets",
+    "dark": false,
+    "template": false
+  },
   "searchMagnifyingGlass": {
     "file": "form-search",
     "dark": true,
