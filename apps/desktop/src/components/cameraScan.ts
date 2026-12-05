@@ -63,7 +63,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * video has one. `onCodes` gets the first frame's texts that has a QR code, once. */
 export class CameraScanModel extends Model {
   state: CameraState = { kind: "starting" };
-  /** The stream the preview shows; `null` unless `live`. */
+  /** The camera stream, held from `getUserMedia` until it stops; `null` while none runs. */
   stream: MediaStream | null = null;
   #seq = 0;
   #grab: (() => Promise<string | null>) | null = null;
