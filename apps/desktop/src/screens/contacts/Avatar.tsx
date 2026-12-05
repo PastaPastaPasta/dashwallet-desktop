@@ -9,6 +9,11 @@ import { useAvatar } from "../../dashpay/profileQueries";
 /** Rows and the chip read the 128 px thumbnail, panes the 256 px one. */
 type Size = "row" | "pane" | "chip";
 
+/** Whether an avatar displays its verified base64 PNG rather than falling back to initials. */
+export function avatarShowsPicture(shown: string | null, broken: string | null): shown is string {
+  return shown !== null && shown.length > 0 && shown !== broken;
+}
+
 export function Avatar({
   letters,
   size = "row",
@@ -31,7 +36,7 @@ export function Avatar({
   const read = useAvatar(png === undefined ? identity : null, size === "pane" ? "large" : "small", own, walletId);
   const shown = png === undefined ? read : png;
   const [broken, setBroken] = useState<string | null>(null);
-  const picture = shown !== null && shown !== broken;
+  const picture = avatarShowsPicture(shown, broken);
   const className = size === "chip" ? "identity-chip-avatar" : `contact-avatar contact-avatar-${size}`;
   return (
     <span className={className} aria-hidden="true" data-picture={picture ? "" : undefined}>

@@ -925,19 +925,43 @@ async fn redirects_are_followed_three_times_at_most() {
     );
 }
 
-/// What is not PNG, JPEG or GIF is `avatar.unsupported`, whatever the
-/// server calls it (D8); a JPEG is fine.
+/// What is not PNG, JPEG, GIF or WebP is `avatar.unsupported`, whatever the
+/// server calls it (D8, F3); JPEG and WebP decode, verify their SHA-256
+/// `avatarHash`, and produce valid 128/256 px PNG thumbnails.
 #[tokio::test(flavor = "multi_thread")]
-async fn only_png_jpeg_and_gif_are_decoded() {
+async fn only_png_jpeg_gif_and_webp_are_decoded() {
     let rig = Rig::new().await;
     let jpeg = encode(&picture(40, 30), ImageFormat::Jpeg);
     rig.server.route("/p.jpg", Route::ok(jpeg.clone()));
     let profile = profile_for(&rig.server.url("good.test", "/p.jpg"), &jpeg);
     assert!(rig.read(&profile).await.unwrap().is_some());
-    let mut webp = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
-    webp.extend_from_slice(&[0; 64]);
+
+    let webp = encode(&picture(48, 36), ImageFormat::WebP);
+    assert_eq!(avatar_image::sniff(&webp), Some(ImageFormat::WebP));
+    rig.server.route("/p.webp", Route::ok(webp.clone()));
+    let webp_url = rig.server.url("good.test", "/p.webp");
+    let webp_profile = profile_for(&webp_url, &webp);
+    let thumb = rig.read(&webp_profile).await.unwrap().unwrap();
+    assert!(avatar_image::is_thumbnail(&thumb, 128));
+    let large = (rig.pipeline)
+        .for_profile(&webp_profile, AvatarSize::Large, Whose::Other, rig.ticket())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(avatar_image::is_thumbnail(&large, 256));
+
+    // A WebP whose SHA-256 does not match `avatarHash` (and whose fingerprint
+    // is far) is refused with `avatar.hash_mismatch`.
+    let mut wrong_hash = webp_profile.clone();
+    wrong_hash.avatar_hash = Some("00".repeat(32));
+    wrong_hash.avatar_fingerprint = Some(hex::encode(dhash(&webp).map(|b| !b)));
+    assert_eq!(rig.read(&wrong_hash).await, Err(AvatarError::HashMismatch));
+
+    let mut corrupt_webp = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
+    corrupt_webp.extend_from_slice(&[0; 64]);
     let svg = b"<svg xmlns='http://www.w3.org/2000/svg'/>".to_vec();
-    for body in [webp, svg, b"hello".to_vec(), Vec::new()] {
+    let bmp = b"BM\x36\0\0\0\0\0\0\0\x36\0\0\0".to_vec();
+    for body in [corrupt_webp, svg, bmp, b"hello".to_vec(), Vec::new()] {
         assert_eq!(
             avatar_image::ingest(&body, None, false),
             Err(AvatarError::Unsupported)

@@ -70,7 +70,7 @@ impl Crop {
     }
 }
 
-/// The formats accepted (D8), from their first bytes.
+/// The formats accepted (D8, F3): PNG, JPEG, GIF and WebP, from their first bytes.
 pub(super) fn sniff(bytes: &[u8]) -> Option<ImageFormat> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some(ImageFormat::Png)
@@ -78,6 +78,8 @@ pub(super) fn sniff(bytes: &[u8]) -> Option<ImageFormat> {
         Some(ImageFormat::Jpeg)
     } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         Some(ImageFormat::Gif)
+    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some(ImageFormat::WebP)
     } else {
         None
     }
@@ -98,8 +100,8 @@ fn limits(side: u32) -> Limits {
     limits
 }
 
-/// Decodes `bytes` within the limits: PNG, JPEG or GIF (its first frame,
-/// D9), JPEG's EXIF orientation applied.
+/// Decodes `bytes` within the limits: PNG, JPEG, GIF (its first frame,
+/// D9) or WebP, with EXIF orientation applied.
 pub(super) fn decode(bytes: &[u8]) -> Result<DynamicImage, AvatarError> {
     let (mut image, orientation) = decode_unoriented(bytes)?;
     image.apply_orientation(orientation);

@@ -117,7 +117,7 @@ export function useAvatar(identity: string | null, size: AvatarSizeName, own = f
     retry: false,
     staleTime: 600_000,
   });
-  return enabled ? (q.data?.png ?? null) : null;
+  return enabled && !q.isError ? (q.data?.png ?? null) : null;
 }
 
 export function useProfileLimits(walletId: string) {
