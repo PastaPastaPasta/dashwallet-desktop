@@ -532,6 +532,8 @@ fn app_builder<R: Runtime>(
     shell.queue(std::mem::take(&mut launch.links), LinkSource::Launch);
     base.manage(shell)
         .plugin(navigation_guard())
+        .plugin(shell::camera::plugin())
+        .on_permission_request(shell::camera::on_permission_request)
         // Start-up breakdown for U5, next to the renderer's own marks (`startup_mark`).
         .on_page_load(move |_, payload| {
             let mark = match payload.event() {

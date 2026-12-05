@@ -18,6 +18,8 @@ umask 022
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 gh_dir=$(cd "$here/../github" && pwd)
+# The hardened runtime's entitlements (the camera, for Scan with Camera); re-signing without them drops them.
+entitlements="$here/../../rust/crates/dw-app/Entitlements.plist"
 
 version=
 unsigned_dir=
@@ -100,6 +102,13 @@ notarize_and_staple() {
   xcrun stapler validate "$target"
 }
 
+# The signed app's entitlements grant the camera (Scan with Camera): the key, set to <true/>.
+has_camera_entitlement() {
+  local ents re='<key>com\.apple\.security\.device\.camera</key>[[:space:]]*<true/>'
+  ents=$(codesign -d --entitlements - --xml "$1" 2>/dev/null) || return 1
+  [[ $ents =~ $re ]]
+}
+
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -112,9 +121,11 @@ app="$work/signed/DashPay Desktop.app"
 xattr -crs "$app"
 
 echo "sign-macos: codesigning DashPay Desktop.app with $identity"
-codesign --force --options runtime --timestamp --sign "$identity" "$app/Contents/MacOS/dashpay-desktop"
-codesign --force --options runtime --timestamp --sign "$identity" "$app"
+[[ -f "$entitlements" ]] || die "missing $entitlements"
+codesign --force --options runtime --timestamp --entitlements "$entitlements" --sign "$identity" "$app/Contents/MacOS/dashpay-desktop"
+codesign --force --options runtime --timestamp --entitlements "$entitlements" --sign "$identity" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
+has_camera_entitlement "$app" || die "the signed app lacks the camera entitlement"
 
 echo "sign-macos: notarizing and stapling DashPay Desktop.app"
 ditto -c -k --keepParent "$app" "$work/dashpay-desktop-app.zip"

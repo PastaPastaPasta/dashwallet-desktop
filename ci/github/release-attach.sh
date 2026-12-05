@@ -110,6 +110,13 @@ done
 
 die() { echo "release-attach: $*" >&2; exit 1; }
 
+# The signed app's entitlements grant the camera (Scan with Camera): the key, set to <true/>.
+has_camera_entitlement() {
+  local ents re='<key>com\.apple\.security\.device\.camera</key>[[:space:]]*<true/>'
+  ents=$(codesign -d --entitlements - --xml "$1" 2>/dev/null) || return 1
+  [[ $ents =~ $re ]]
+}
+
 # N4: Fail closed off macOS unless --allow-non-darwin is explicitly requested (Linux tests only).
 if [[ "$(uname -s)" != Darwin ]] && ((!allow_non_darwin)); then
   die "macOS codesign, spctl, stapler, and .dmg layout verification require macOS (pass --allow-non-darwin only for Linux test suites, never for publishing)"
@@ -335,6 +342,7 @@ apple_req="anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6
 if [[ "$(uname -s)" == Darwin ]]; then
   echo "release-attach: verifying macOS codesign (Developer ID, Team ID $apple_team_id), Gatekeeper (spctl), and notarization staple"
   codesign --verify --deep --strict --verbose=2 -R="$apple_req" "$work/mac-signed/DashPay Desktop.app"
+  has_camera_entitlement "$work/mac-signed/DashPay Desktop.app" || die "the signed DashPay Desktop.app lacks the camera entitlement"
   spctl --assess --type execute -vv "$work/mac-signed/DashPay Desktop.app"
   xcrun stapler validate "$work/mac-signed/DashPay Desktop.app"
 else

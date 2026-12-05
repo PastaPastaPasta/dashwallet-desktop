@@ -116,6 +116,11 @@ export class ConnectEntryModel extends Model {
     });
   }
 
+  /** The codes the camera read (Scan with Camera), opened as an image's. */
+  codes(texts: string[]): Promise<void> {
+    return this.#readQr("reading", () => Promise.resolve(texts));
+  }
+
   /** Scan a screen region; the user's cancel leaves the sheet as it is. */
   screen(): Promise<void> {
     return this.#readQr("capturing", () => this.api.scanQrScreen());

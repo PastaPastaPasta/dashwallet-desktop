@@ -6,5 +6,7 @@
   <string>DashPay Desktop</string>
   <key>CFBundleDisplayName</key>
   <string>DashPay Desktop</string>
+  <key>NSCameraUsageDescription</key>
+  <string>DashPay Desktop uses the camera only while you scan a QR code, such as a payment request or a contact's code.</string>
 </dict>
 </plist>
