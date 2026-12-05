@@ -42,10 +42,10 @@ dispatch, not on each merge. The non-blocking
 Windows Swift job runs only on the schedule and on a dispatch. To run everything for a branch before it
 merges: `gh workflow run ci.yml --ref <branch>` and `gh workflow run release.yml --ref <branch>`.
 
-**Pull request checks.** While the app is in development every pull request, funds code included, runs only
-the fast checks and may merge in batches; Playwright, tauri-driver E2E, the Windows engine tests and the
-rest of the platform matrix run on `main` and nightly. `ci.yml`'s `changes` job diffs the pull request's merge
-commit against its base:
+**Pull request checks.** Pull requests run the fast checks selected by their changed files, plus
+Playwright in the cases listed below. The tauri-driver E2E, Windows engine tests and the rest of the
+platform matrix run on `main` and nightly. `ci.yml`'s `changes` job diffs the pull request's merge commit
+against its base:
 
 | Changed files | Runs |
 |---|---|
@@ -76,9 +76,9 @@ Renderer files the Rust tests read, and the tests that read them:
 
 A new Rust test that reads a renderer path adds it to `read_by_rust` in the `changes` job and to this table.
 
-`ui-playwright` runs on a pull request that changes a stylesheet (`apps/desktop/src/styles/`) or a visual
-baseline (`apps/desktop/e2e/*-snapshots/`), whatever `FUNDS_FULL_SUITE` says: these move layout on every
-screen. Otherwise it runs only when `FUNDS_FULL_SUITE` (the `changes` job's env in `ci.yml`) is
+`ui-playwright` runs on pull requests that change a stylesheet (`apps/desktop/src/styles/`), a visual
+baseline (`apps/desktop/e2e/*-snapshots/`), or the desktop dependency manifest, lockfile, or pnpm
+workspace configuration. Otherwise it runs only when `FUNDS_FULL_SUITE` (the `changes` job's env in `ci.yml`) is
 `"true"` and a funds path changed: any `.rs` or `.swift` file, `rust/`, `Sources/`, `Tests/`,
 `Package.swift`/`.resolved`, any renderer file but i18n catalogs, or a path whose lower-cased
 name contains a funds word (`send`, `sign`, `psbt`, `coin`, `fee`, `key`, `seed`, `phrase`, `wallet`, `lock`,
@@ -126,7 +126,7 @@ row):
 | Windows cross-check (mingw) | `ubuntu-24.04` | `linux-host-deps.sh mingw` (the MinGW-w64 C and C++ compilers), `rustup target add x86_64-pc-windows-gnu`, then `cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings` and the same for `-p dw-app --features selftest` (the feature the Windows deep-link job builds on `main`): the Windows job's clippy, cross-compiled for the GNU target, so main lints the Windows code paths before the Windows job reports (two mains went red on 11-23 from code no pull request had compiled for Windows). It runs on `main`, nightly and a dispatch, not on pull requests, and is not a required check yet. It restores the Linux jobs' `ci-Linux` cache (the same key: the extra target does not change it) for the registry, git checkouts and host build scripts, and saves nothing: its own cache took 1.5 GB of the 10 GB and pushed `ci-Windows` out |
 | Rust tests (Linux) | `ubuntu-24.04` | Four nextest library shards (`--lib`, two build jobs to avoid the OOM in #1312) and two binary and integration shards (`--bins --test '*'`) run in parallel with Cargo doc tests, the dw-app selftest feature suite, the dwcli and dw-engine debug-feature checks, and Tauri and Swift binding validation. The first shard of each matrix compares the test identities and ignored status reported by `cargo nextest list` and `cargo test -- --list`. Hash partitions cover all runnable tests, including the dw-engine integration tests. The required `Rust tests (Linux)` check aggregates the shard and extra job results. |
 | Tauri renderer | `ubuntu-24.04`, Node 24, pnpm | `apps/desktop`: `pnpm install --frozen-lockfile`, `pnpm tokens:check`, `pnpm typecheck`, `pnpm test` (vitest, including the per-facade command test and the fixture backend against a mocked IPC), then `pnpm build` and `pnpm build:fixture`, each checked by `scripts/check-bundle.mjs` (see "UI tests") |
-| UI tests (Playwright, axe) | `ubuntu-24.04` in the container `mcr.microsoft.com/playwright:v1.64.0-noble` | no Rust and no engine: `pnpm build:fixture`, then `playwright test` in Chromium and WebKit on the fixture backend, in two shards (see "UI tests"); `test-results/` and the merged HTML report uploaded as `ui-playwright` |
+| UI tests (Playwright, axe) | `ubuntu-24.04` in the container `mcr.microsoft.com/playwright:v1.65.2-noble` | no Rust and no engine: `pnpm build:fixture`, then `playwright test` in Chromium and WebKit on the fixture backend, in two shards (see "UI tests"); `test-results/` and the merged HTML report uploaded as `ui-playwright` |
 | Tauri E2E (tauri-driver, Linux) | `ubuntu-24.04` | `linux-host-deps.sh tauri` (WebKitGTK, `webkit2gtk-driver`, Xvfb), `cargo install tauri-driver --version 2.1.0 --locked`, then `xvfb-run -a pnpm e2e:tauri`: the debug app with the production renderer and the real engine, driven through one smoke flow; screenshots and logs uploaded as `e2e-tauri-linux` |
 | Deep links (linux, macos, windows) | `ubuntu-24.04`, `macos-latest`, `windows-latest` | U-01: `pnpm tauri build --debug --features selftest` with one bundle per OS (deb, app, NSIS; on Windows `ci/github/tauri-nsis-tools.sh` first puts the bundler's NSIS 3.13 and nsis_tauri_utils 0.6.1 in `%LOCALAPPDATA%\tauri` and points `NSIS_PATH` at that NSIS, downloaded with retries or restored from the Actions cache and checked against the bundler's SHA-1 pins, so the bundler skips its own download), then `ci/github/deep-links.sh`: the bundle's scheme registration (`.desktop` `MimeType`, `CFBundleURLTypes`, `HKCU\Software\Classes`) checked, the app launched with a `dash:` link, and `pay:`, `dashpay:`, `dashwallet:` and a refused `dash:` link opened through the OS (`xdg-open` under `dbus-run-session`, `open`, `start`) and followed in the link trace; trace, logs and the registration files uploaded as `deep-links-<os>`. Passing on the hosted linux, macos and windows runners |
 | Swift + UI T0 (Linux) | `ubuntu-24.04`, Swift 6.3.3 (swiftly) | `scripts/build-core.sh --check-bindings`; the Swift suites of `scripts/linux-docker-test.sh` (`SwiftCrossUIPatchTests`, the vendored SwiftCrossUI patches, among them) plus `DashUICrossTests`; `dash-wallet --demo` launched under Xvfb, with a screenshot of its window |
