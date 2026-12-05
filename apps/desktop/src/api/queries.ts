@@ -529,8 +529,10 @@ export function handOverEstimate(client: QueryClient, walletId: string, endedAt:
   const key = keys.shieldedStatus(walletId);
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // A read already running is joined, not cancelled: each read moves the sync read's time, which
+  // starts this hand-over again, and a cancelled read's promise waits on the next one, never ending it.
   const read = (left: number) =>
-    void client.refetchQueries({ queryKey: key }).then(() => {
+    void client.refetchQueries({ queryKey: key }, { cancelRefetch: false }).then(() => {
       // A read that came back ends it even after a stop: a newer read restarting the hand-over must not drop it.
       if (!client.getQueryState(key)?.error) endShieldedRefresh(walletId, endedAt);
       else if (!stopped && left > 0) timer = setTimeout(() => read(left - 1), HANDOVER_RETRY_MS);
