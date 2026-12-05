@@ -370,6 +370,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
             }
             selected={selected}
             pane={{ walletId, identity, network, actions, hasKeys }}
+            quiet={display.kind === "search"}
           />
         )}
       </div>

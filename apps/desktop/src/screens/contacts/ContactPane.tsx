@@ -35,11 +35,13 @@ export interface PaneContext {
   hasKeys: boolean | undefined;
 }
 
-export function ContactPane({ adding, selected, pane }: { adding: ReactNode; selected: ContactSummaryInfo | null; pane: PaneContext | null }) {
+/** `quiet`: nothing selected says nothing, as while the list itself says a search matched no one. */
+export function ContactPane({ adding, selected, pane, quiet = false }: { adding: ReactNode; selected: ContactSummaryInfo | null; pane: PaneContext | null; quiet?: boolean }) {
   const t = useT();
   let slot;
   if (adding) slot = adding;
   else if (selected && pane) slot = <Selected key={selected.contact} contact={selected} pane={pane} />;
+  else if (quiet) slot = null;
   else
     slot = <EmptyState testId="contact-pane-empty" art="contacts" title={t("contacts.pane.empty")} message={t("contacts.pane.emptyMessage")} />;
   return (

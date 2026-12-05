@@ -191,6 +191,19 @@ test("IOS-072 the setup hint: finishing while unlocked, Unlock when unlocked for
   await expect(page.getByTestId("unlock-sheet").first()).toBeVisible();
 });
 
+test("with a list taller than the window, the empty slot's message stays in view as the page scrolls", async ({ page }) => {
+  await page.setViewportSize({ width: 920, height: 600 });
+  const errors = await openContacts(page);
+  const title = page.getByTestId("contact-pane-empty").getByText("Choose a contact");
+  await expect(title).toBeInViewport({ ratio: 1 });
+  // The list is taller than the window: scroll the page to its end.
+  const last = page.locator('[data-testid^="contacts-group-"]').last();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await expect(title).toBeInViewport({ ratio: 1 });
+  expect(errors).toEqual([]);
+});
+
 test("selecting a row shows it in the detail slot; a search that filters it out keeps it there", async ({ page }) => {
   await openContacts(page);
   await expect(page.getByTestId("contact-pane-empty")).toContainText("Choose a contact");
@@ -276,7 +289,8 @@ test("D11 a selection the search hides leaves the slot when another identity bec
     f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId, change: { domain: "identities" } });
   });
   await expect(page.getByTestId("contacts-no-match")).toBeVisible();
-  await expect(page.getByTestId("contact-pane-empty")).toBeVisible();
+  // The list says no one matched; the slot says nothing more.
+  await expect(page.getByTestId("contact-pane-empty")).toHaveCount(0);
   await expect(detail).toHaveCount(0);
   expect(errors).toEqual([]);
 });

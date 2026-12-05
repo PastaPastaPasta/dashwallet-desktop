@@ -1024,11 +1024,6 @@ input[type="radio"]:disabled {
   flex: 0 0 auto;
 }
 
-.page-contacts .contacts-pane > .empty-state {
-  flex: 1 0 auto;
-  justify-content: center;
-}
-
 .contacts-group-title {
   margin: 0;
   padding: var(--dw-space-s) var(--dw-space-l) var(--dw-space-xxs);
