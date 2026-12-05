@@ -4,11 +4,7 @@
 // whatever happens to the order record.
 
 import type { Backend } from "../api/backend";
-import type { AppError } from "../api/generated/AppError";
-import type { BroadcastOutcome } from "../api/generated/BroadcastOutcome";
-import type { DexAsset } from "../api/generated/DexAsset";
-import type { DexQuote } from "../api/generated/DexQuote";
-import type { DexRecordSellInput } from "../api/generated/DexRecordSellInput";
+import type { AppError, BroadcastOutcome, DexAsset, DexQuote, DexRecordSellInput } from "../api/generated/types";
 import { refusedWhileLocked } from "../api/lockGate";
 import { firstBroadcastNotSent } from "../screens/pay/model";
 

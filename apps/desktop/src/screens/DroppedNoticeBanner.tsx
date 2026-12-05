@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../api/generated/types";
 import { errorMessage } from "../api/backend";
 import { keys, useBackend, useDroppedNotices } from "../api/queries";
 import { navigate, ui, useUi } from "../app/ui";

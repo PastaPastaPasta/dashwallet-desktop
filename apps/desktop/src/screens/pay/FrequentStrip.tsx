@@ -3,7 +3,7 @@
 // what a pick does (`onPick`).
 
 import { useId } from "react";
-import type { ContactSummaryInfo } from "../../api/generated/ContactSummaryInfo";
+import type { ContactSummaryInfo } from "../../api/generated/types";
 import { useT } from "../../i18n";
 import { Avatar } from "../contacts/Avatar";
 import { payeeOf, type Payee } from "./contact";

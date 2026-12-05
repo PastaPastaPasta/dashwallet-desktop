@@ -2,8 +2,7 @@
 // which token ids the add sheet takes before asking Platform; and what each state says.
 
 import { describe, expect, it } from "vitest";
-import type { TokenBalance } from "../api/generated/TokenBalance";
-import type { TokenInfo } from "../api/generated/TokenInfo";
+import type { TokenBalance, TokenInfo } from "../api/generated/types";
 import { addErrorText, addProblem, balanceText, formatTokenAmount, isTokenId, MAX_ADDED_TOKENS, rowName, tokenName } from "./tokens";
 
 const ID = "GEMtokenFixture1111111111111111111111111111";

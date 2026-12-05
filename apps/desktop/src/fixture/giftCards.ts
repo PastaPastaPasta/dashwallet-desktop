@@ -1,15 +1,5 @@
 // dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
-import type { AppError } from "../api/generated/AppError";
-import type { BitrefillAccount } from "../api/generated/BitrefillAccount";
-import type { BitrefillMerchant } from "../api/generated/BitrefillMerchant";
-import type { BitrefillMerchantDetails } from "../api/generated/BitrefillMerchantDetails";
-import type { BitrefillOrder } from "../api/generated/BitrefillOrder";
-import type { CtxAccount } from "../api/generated/CtxAccount";
-import type { CtxMerchant } from "../api/generated/CtxMerchant";
-import type { CtxOrder } from "../api/generated/CtxOrder";
-import type { GiftAccount } from "../api/generated/GiftAccount";
-import type { GiftOrder } from "../api/generated/GiftOrder";
-import type { GiftStoredAccount } from "../api/generated/GiftStoredAccount";
+import type { AppError, BitrefillAccount, BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, CtxAccount, CtxMerchant, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount } from "../api/generated/types";
 import type { Handlers } from "./handlers";
 import type { World } from "./scenarios";
 

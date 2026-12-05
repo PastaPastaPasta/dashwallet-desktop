@@ -4,9 +4,7 @@
 
 import { useEffect, useId, useState, useSyncExternalStore, type Ref } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ContactPayQuoteInfo } from "../../api/generated/ContactPayQuoteInfo";
-import type { PaymentSourceName } from "../../api/generated/PaymentSourceName";
-import type { PlatformActivity } from "../../api/generated/PlatformActivity";
+import type { ContactPayQuoteInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
 import { shieldedHold, useBackend, useShieldedStatus } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";

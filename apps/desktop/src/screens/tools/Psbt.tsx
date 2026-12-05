@@ -3,7 +3,7 @@
 // spend grant (D17), Broadcast, Copy and Save…. External signers wait on M6.
 
 import { useEffect, useId, useState } from "react";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { openFile } from "../../app/files";
 import { ui } from "../../app/ui";

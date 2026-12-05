@@ -4,8 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { Recipient } from "../../api/generated/Recipient";
+import type { NetworkInfo, Recipient } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { useDebounced } from "../../app/useDebounced";
 import { DashButton } from "../../components/basics";

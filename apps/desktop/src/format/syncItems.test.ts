@@ -3,9 +3,7 @@
 // a watch-only wallet) says why in Sync progress.
 
 import { describe, expect, it } from "vitest";
-import type { DashPaySyncStatus } from "../api/generated/DashPaySyncStatus";
-import type { ShieldedSyncInfo } from "../api/generated/ShieldedSyncInfo";
-import type { SyncStatus } from "../api/generated/SyncStatus";
+import type { DashPaySyncStatus, ShieldedSyncInfo, SyncStatus } from "../api/generated/types";
 import { barSync, coreItem, itemText, platformItem, shieldedItem, type SyncItem } from "./syncItems";
 import { percentText } from "./sync";
 

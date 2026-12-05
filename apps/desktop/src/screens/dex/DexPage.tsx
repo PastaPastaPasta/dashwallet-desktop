@@ -1,11 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isAppError } from "../../api/backend";
-import type { DexAsset } from "../../api/generated/DexAsset";
-import type { DexOrder } from "../../api/generated/DexOrder";
-import type { DexQuote } from "../../api/generated/DexQuote";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { DexAsset, DexOrder, DexQuote, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { keys, useBackend, useBalance, useDexAssets, useLockStatus } from "../../api/queries";
 import { closeSendDraft } from "../../api/send";
 import { navigate, ui, useUi, type DexPrefill } from "../../app/ui";

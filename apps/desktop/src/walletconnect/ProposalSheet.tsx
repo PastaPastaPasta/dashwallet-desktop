@@ -1,6 +1,6 @@
 import { DashButton } from "../components/basics";
 import { Sheet } from "../components/sheet";
-import type { WalletConnectProposal } from "../api/generated/WalletConnectProposal";
+import type { WalletConnectProposal } from "../api/generated/types";
 import { useT } from "../i18n";
 import { chainDisplayName, methodDisplayName, peerInitial, verifyStatusText } from "./model";
 

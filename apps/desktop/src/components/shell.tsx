@@ -1,12 +1,7 @@
 // The window shell (UX-SPEC §4.1, DASHPAY §4 R11): toolbar, sidebar and status bar.
 
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import type { DashPayStatus } from "../api/generated/DashPayStatus";
-import type { IdentitySummary } from "../api/generated/IdentitySummary";
-import type { LockStatus } from "../api/generated/LockStatus";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
-import type { SyncStatus } from "../api/generated/SyncStatus";
-import type { WalletSummary } from "../api/generated/WalletSummary";
+import type { DashPayStatus, IdentitySummary, LockStatus, RegistrationStatus, SyncStatus, WalletSummary } from "../api/generated/types";
 import { useBackend, type WalletDashPayInfo } from "../api/queries";
 import { navigate, switchWallet, ui, useUi, type Route } from "../app/ui";
 import { IS_MAC, isSidebarShortcut, sidebarShortcutLive, toggleSidebar } from "../app/sidebar";

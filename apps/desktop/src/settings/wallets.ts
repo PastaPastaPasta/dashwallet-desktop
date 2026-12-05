@@ -6,7 +6,7 @@
 
 import { hasCode, type Backend } from "../api/backend";
 import { forgetBip39Restore } from "../app/bip39Restore";
-import type { ShieldedHoldReason } from "../api/generated/ShieldedHoldReason";
+import type { ShieldedHoldReason } from "../api/generated/types";
 import { withTable } from "../dashpay/status";
 import { hasRefusedNameCharacter } from "../format/walletName";
 import { messageTable, t } from "../i18n";

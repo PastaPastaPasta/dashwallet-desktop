@@ -2,7 +2,7 @@
 // held after a mixing session (legacy or hand-off) to fresh Core receive addresses of this wallet.
 
 import { useId } from "react";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import { ReviewSummary } from "../../components/ReviewSummary";
 import { TransferOutcome } from "../../components/TransferOutcome";

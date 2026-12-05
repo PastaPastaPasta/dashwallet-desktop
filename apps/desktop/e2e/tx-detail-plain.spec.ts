@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { NetworkKind } from "../src/api/generated/NetworkKind";
+import type { NetworkKind } from "../src/api/generated/types";
 import { shortAddress } from "../src/format/tx";
 import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, THEMES, trackPageErrors, type Theme } from "./helpers";

@@ -1,10 +1,7 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage, hasCode, type Backend } from "../api/backend";
-import type { LockStatus } from "../api/generated/LockStatus";
-import type { LaunchInfo } from "../api/generated/LaunchInfo";
-import type { TxRow } from "../api/generated/TxRow";
-import type { WalletSummary } from "../api/generated/WalletSummary";
+import type { LockStatus, LaunchInfo, TxRow, WalletSummary } from "../api/generated/types";
 import { closeWalletGate, forgetWalletContent, lockGeneration, useWalletGateClosed } from "../api/lockGate";
 import { isFirstRun, networkOpenAllowed, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
 import { useSyncItems } from "../api/syncItems";

@@ -4,7 +4,7 @@
 // link to where problems are reported.
 
 import { useId, useState } from "react";
-import type { ProjectLinkName } from "../../api/generated/ProjectLinkName";
+import type { ProjectLinkName } from "../../api/generated/types";
 import { isAppError, type Backend } from "../../api/backend";
 import { Model, useModel } from "../../onboarding/model";
 import { useBackend, useBackupDirectory, useNodeInfo } from "../../api/queries";

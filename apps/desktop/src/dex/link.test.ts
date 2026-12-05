@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DexAsset } from "../api/generated/DexAsset";
-import type { DexOrder } from "../api/generated/DexOrder";
+import type { DexAsset, DexOrder } from "../api/generated/types";
 import { dexOrderRowTitle, dexOrdersByTxid, dexOrderSummary, normalizeDexTxid, resolveCatalogAsset } from "./link";
 
 const ORDER: DexOrder = {

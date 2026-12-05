@@ -3,8 +3,7 @@
 // renderer picks the unit, the timezone and the file name.
 
 import type { Backend } from "../api/backend";
-import type { CsvUnitName } from "../api/generated/CsvUnitName";
-import type { HistoryRequest } from "../api/generated/HistoryRequest";
+import type { CsvUnitName, HistoryRequest } from "../api/generated/types";
 import { saveText } from "../app/files";
 
 export type CsvFilter = Omit<HistoryRequest, "cursor" | "limit">;

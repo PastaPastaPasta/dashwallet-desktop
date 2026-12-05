@@ -20,24 +20,9 @@
 // InstantSend lock again).
 
 import type { AppError, AppEvent } from "../api/generated/commands";
-import type { FlowKindName } from "../api/generated/FlowKindName";
-import type { IdentitySummary } from "../api/generated/IdentitySummary";
-import type { InvitationInviter } from "../api/generated/InvitationInviter";
-import type { InvitationStatus } from "../api/generated/InvitationStatus";
-import type { Lease } from "../api/generated/Lease";
-import type { NameAvailability } from "../api/generated/NameAvailability";
-import type { NetworkKind } from "../api/generated/NetworkKind";
-import type { RegistrationFailure } from "../api/generated/RegistrationFailure";
-import type { RegistrationPhaseName } from "../api/generated/RegistrationPhaseName";
-import type { RegistrationRequest } from "../api/generated/RegistrationRequest";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
-import type { RegistrationQuote } from "../api/generated/RegistrationQuote";
-import type { RegistrationWaitName } from "../api/generated/RegistrationWaitName";
-import type { ShieldedCheckName } from "../api/generated/ShieldedCheckName";
-import type { ShieldedReadiness } from "../api/generated/ShieldedReadiness";
-import type { UsernameCheck } from "../api/generated/UsernameCheck";
+import type { FlowKindName, IdentitySummary, InvitationInviter, InvitationStatus, Lease, NameAvailability, NetworkKind, RegistrationFailure, RegistrationPhaseName, RegistrationRequest, RegistrationStatus, RegistrationQuote, RegistrationWaitName, ShieldedCheckName, ShieldedReadiness, UsernameCheck } from "../api/generated/types";
 import { isExistingNamePair } from "../dashpay/registration";
-import type { UsernameRuleName } from "../api/generated/UsernameRuleName";
+import type { UsernameRuleName } from "../api/generated/types";
 import { IDENTITY, type DashPayWorld } from "./dashpay";
 import type { Ctx, Handlers } from "./handlers";
 import { finishRestored, reportOf } from "./recovery";

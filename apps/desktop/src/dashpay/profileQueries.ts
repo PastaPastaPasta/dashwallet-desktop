@@ -4,7 +4,7 @@
 
 import { createContext, useContext, useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AvatarSizeName } from "../api/generated/AvatarSizeName";
+import type { AvatarSizeName } from "../api/generated/types";
 import { keys, useBackend } from "../api/queries";
 import { dashpayKeys } from "./queries";
 

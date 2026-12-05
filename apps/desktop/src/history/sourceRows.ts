@@ -6,12 +6,7 @@
 // transaction), and CSV export stays the Core history.
 
 import { createElement } from "react";
-import type { DexOrder } from "../api/generated/DexOrder";
-import type { TxRow } from "../api/generated/TxRow";
-import type { PendingDispatch } from "../api/generated/PendingDispatch";
-import type { PlatformActivity } from "../api/generated/PlatformActivity";
-import type { ShieldedActivity } from "../api/generated/ShieldedActivity";
-import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
+import type { DexOrder, TxRow, PendingDispatch, PlatformActivity, ShieldedActivity, ShieldedStatus } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
 import type { RowDecor } from "../components/history";
 import { AssetIcon } from "../dex/AssetIcon";

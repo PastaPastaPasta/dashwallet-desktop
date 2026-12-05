@@ -1,6 +1,5 @@
 import { useId, useState, type FormEvent } from "react";
-import type { MarketplaceName } from "../../api/generated/MarketplaceName";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { MarketplaceName, NetworkInfo } from "../../api/generated/types";
 import { creditsToDuffs, creditsToDuffsUp, CREDITS_PER_DUFF } from "../../api/pending";
 import { hasCode } from "../../api/backend";
 import { useBackend } from "../../api/queries";

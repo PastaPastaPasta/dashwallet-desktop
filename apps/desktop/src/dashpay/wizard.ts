@@ -7,15 +7,7 @@
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
 import type { AppError } from "../api/generated/commands";
-import type { AuthGrant } from "../api/generated/AuthGrant";
-import type { FinishReport } from "../api/generated/FinishReport";
-import type { GrantRequest } from "../api/generated/GrantRequest";
-import type { InvitationInviter } from "../api/generated/InvitationInviter";
-import type { NameOutcome } from "../api/generated/NameOutcome";
-import type { PlatformRegistrationQuote } from "../api/generated/PlatformRegistrationQuote";
-import type { RegistrationQuote } from "../api/generated/RegistrationQuote";
-import type { RegistrationRequest } from "../api/generated/RegistrationRequest";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
+import type { AuthGrant, FinishReport, GrantRequest, InvitationInviter, NameOutcome, PlatformRegistrationQuote, RegistrationQuote, RegistrationRequest, RegistrationStatus } from "../api/generated/types";
 import { Model } from "../onboarding/model";
 import { GrantModel } from "../tools/grant";
 import { CLAIM_KEPT, claimFoundIdentity } from "./claim";

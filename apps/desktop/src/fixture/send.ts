@@ -7,28 +7,7 @@
 // and dw-uri's, tested in Rust; this models their answers and refusals for the screens.
 // `World.send.broadcast` picks what the next broadcast does.
 
-import type { AddressClass } from "../api/generated/AddressClass";
-import type { AddressInfo } from "../api/generated/AddressInfo";
-import type { AppError } from "../api/generated/AppError";
-import type { CoinSource } from "../api/generated/CoinSource";
-import type { ChangePolicy } from "../api/generated/ChangePolicy";
-import type { ContactRecipient } from "../api/generated/ContactRecipient";
-import type { DisplayUnit } from "../api/generated/DisplayUnit";
-import type { FeeMode } from "../api/generated/FeeMode";
-import type { FeePolicy } from "../api/generated/FeePolicy";
-import type { OutPoint } from "../api/generated/OutPoint";
-import type { PreparedTxSummary } from "../api/generated/PreparedTxSummary";
-import type { QrMatrix } from "../api/generated/QrMatrix";
-import type { ReceiveRequest } from "../api/generated/ReceiveRequest";
-import type { Recipient } from "../api/generated/Recipient";
-import type { TxActionRefusalName } from "../api/generated/TxActionRefusalName";
-import type { TxDetailExtrasInfo } from "../api/generated/TxDetailExtrasInfo";
-import type { TxEstimate } from "../api/generated/TxEstimate";
-import type { TxRow } from "../api/generated/TxRow";
-import type { Utxo } from "../api/generated/Utxo";
-import type { LockResolutionName } from "../api/generated/LockResolutionName";
-import type { PaymentLockInfo } from "../api/generated/PaymentLockInfo";
-import type { TxCounterparty } from "../api/generated/TxCounterparty";
+import type { AddressClass, AddressInfo, AppError, CoinSource, ChangePolicy, ContactRecipient, DisplayUnit, FeeMode, FeePolicy, OutPoint, PreparedTxSummary, QrMatrix, ReceiveRequest, Recipient, TxActionRefusalName, TxDetailExtrasInfo, TxEstimate, TxRow, Utxo, LockResolutionName, PaymentLockInfo, TxCounterparty } from "../api/generated/types";
 import type { Ctx, Handlers } from "./handlers";
 import type { FixtureGrant, FixtureWallet, World } from "./scenarios";
 import { mainUsername } from "./dashpay";

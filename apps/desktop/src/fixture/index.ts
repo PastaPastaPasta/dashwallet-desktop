@@ -10,19 +10,7 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { COMMANDS, ENGINE_EVENT, SHELL_EVENT, type AppError, type AppEvent, type CommandName, type ShellEvent } from "../api/generated/commands";
-import type { ConnectStep } from "../api/generated/ConnectStep";
-import type { ConnectStepStatus } from "../api/generated/ConnectStepStatus";
-import type { LinkRoute } from "../api/generated/LinkRoute";
-import type { MoveProgressStatus } from "../api/generated/MoveProgressStatus";
-import type { MoveStage } from "../api/generated/MoveStage";
-import type { MoveToCoreOutcome } from "../api/generated/MoveToCoreOutcome";
-import type { PlatformFundOutcome } from "../api/generated/PlatformFundOutcome";
-import type { ShieldOutcome } from "../api/generated/ShieldOutcome";
-import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome";
-import type { ShellCommand } from "../api/generated/ShellCommand";
-import type { ThemeName } from "../api/generated/ThemeName";
-import type { NetworkKind } from "../api/generated/NetworkKind";
-import type { UpdatePhase } from "../api/generated/UpdatePhase";
+import type { ConnectStep, ConnectStepStatus, LinkRoute, MoveProgressStatus, MoveStage, MoveToCoreOutcome, PlatformFundOutcome, ShieldOutcome, ShieldedSpendOutcome, ShellCommand, ThemeName, NetworkKind, UpdatePhase } from "../api/generated/types";
 import { NOT_PRIVATE_REASONS, type NotPrivateReason } from "../api/storeOpen";
 import { startingPhase, UPDATE_FAULTS, type UpdateFault, type UpdatesWorld } from "./updates";
 import {

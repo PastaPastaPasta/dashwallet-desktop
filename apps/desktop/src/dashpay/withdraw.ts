@@ -7,13 +7,7 @@
 
 import type { Backend } from "../api/backend";
 import { hasCode, isAppError } from "../api/backend";
-import type { AuthGrant } from "../api/generated/AuthGrant";
-import type { CostTable } from "../api/generated/CostTable";
-import type { GrantRequest } from "../api/generated/GrantRequest";
-import type { WithdrawAmount } from "../api/generated/WithdrawAmount";
-import type { Withdrawal } from "../api/generated/Withdrawal";
-import type { WithdrawalStatusName } from "../api/generated/WithdrawalStatusName";
-import type { WithdrawOutcome } from "../api/generated/WithdrawOutcome";
+import type { AuthGrant, CostTable, GrantRequest, WithdrawAmount, Withdrawal, WithdrawalStatusName, WithdrawOutcome } from "../api/generated/types";
 import { failureText, Model } from "../onboarding/model";
 import { GrantModel, PAYMENT_PROMPT } from "../tools/grant";
 import { messageTable, t } from "../i18n";

@@ -3,10 +3,7 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { Backend } from "./backend";
-import type { NetworkChoiceView } from "./generated/NetworkChoiceView";
-import type { Balances } from "./generated/Balances";
-import type { PlatformActivity } from "./generated/PlatformActivity";
-import type { ShieldedStatus } from "./generated/ShieldedStatus";
+import type { NetworkChoiceView, Balances, PlatformActivity, ShieldedStatus } from "./generated/types";
 import { isFirstRun, keys, networkOpenAllowed, PENDING_MOVE_REFETCH_MS, platformActivityRefetchMs, poolReading, restoredQuery, seedRestored, settledBalance, shieldedHold, shieldedReading } from "./queries";
 
 const row = (over: Partial<PlatformActivity>): PlatformActivity => ({

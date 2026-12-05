@@ -6,11 +6,7 @@
 
 import type { Backend } from "../api/backend";
 import { isAppError } from "../api/backend";
-import type { AuthGrant } from "../api/generated/AuthGrant";
-import type { PlatformActivity } from "../api/generated/PlatformActivity";
-import type { PlatformShieldOutcome } from "../api/generated/PlatformShieldOutcome";
-import type { PlatformShieldQuote } from "../api/generated/PlatformShieldQuote";
-import type { WithdrawAmount } from "../api/generated/WithdrawAmount";
+import type { AuthGrant, PlatformActivity, PlatformShieldOutcome, PlatformShieldQuote, WithdrawAmount } from "../api/generated/types";
 import { platformOp } from "../dashpay/topup";
 import { t } from "../i18n";
 import { Model } from "../onboarding/model";

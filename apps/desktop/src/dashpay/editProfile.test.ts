@@ -3,9 +3,7 @@
 // baseline (D10), the discard question (D11), and the picture sources (D2–D5, D13, D15, D16).
 
 import { describe, expect, it, vi } from "vitest";
-import type { AvatarCandidateInfo } from "../api/generated/AvatarCandidateInfo";
-import type { AvatarSourceArgs } from "../api/generated/AvatarSourceArgs";
-import type { DashPayProfile } from "../api/generated/DashPayProfile";
+import type { AvatarCandidateInfo, AvatarSourceArgs, DashPayProfile } from "../api/generated/types";
 import { bytesToBase64 } from "../app/files";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";

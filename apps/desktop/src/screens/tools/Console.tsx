@@ -3,7 +3,7 @@
 // clears. A command that needs a grant asks for the passphrase and runs again (D7).
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { WalletSummary } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";

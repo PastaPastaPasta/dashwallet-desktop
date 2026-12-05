@@ -4,26 +4,7 @@
 // with their quotes and grants, and the activity rows. A scenario switches the network off
 // (`active`), makes the next spend end unknown or refused, or the pool too small to withdraw from.
 
-import type { AppError } from "../api/generated/AppError";
-import type { PendingShield } from "../api/generated/PendingShield";
-import type { ShieldedActivity } from "../api/generated/ShieldedActivity";
-import type { ShieldedSyncInfo } from "../api/generated/ShieldedSyncInfo";
-import type { ShieldedAccount } from "../api/generated/ShieldedAccount";
-import type { ShieldedAddress } from "../api/generated/ShieldedAddress";
-import type { ShieldedScanProgress } from "../api/generated/ShieldedScanProgress";
-import type { ShieldedPendingReason } from "../api/generated/ShieldedPendingReason";
-import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome";
-import type { ShieldedSpendQuote } from "../api/generated/ShieldedSpendQuote";
-import type { ShieldedSpendState } from "../api/generated/ShieldedSpendState";
-import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
-import type { UnrecordedSpend } from "../api/generated/UnrecordedSpend";
-import type { UnresolvedSpend } from "../api/generated/UnresolvedSpend";
-import type { HeldSpend } from "../api/generated/HeldSpend";
-import type { ShieldOutcome } from "../api/generated/ShieldOutcome";
-import type { FundAmount } from "../api/generated/FundAmount";
-import type { ShieldQuote } from "../api/generated/ShieldQuote";
-import type { MixedShieldQuote } from "../api/generated/MixedShieldQuote";
-import type { Utxo } from "../api/generated/Utxo";
+import type { AppError, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, FundAmount, ShieldQuote, MixedShieldQuote, Utxo } from "../api/generated/types";
 import { SHIELDED_CODES } from "../api/pending";
 import { coinJoinAccount, DRAIN_STEP, mixerBusy, SHIELD_LOCK_INPUTS } from "./coinjoin";
 import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";

@@ -6,13 +6,7 @@
 // Only a proved apply finishes a lock; "checking" means it may already be in the balance.
 
 import { isAppError, type Backend } from "../api/backend";
-import type { AppError } from "../api/generated/AppError";
-import type { LockFinish } from "../api/generated/LockFinish";
-import type { LockKind } from "../api/generated/LockKind";
-import type { RecoverQuote } from "../api/generated/RecoverQuote";
-import type { UnfinishedLock } from "../api/generated/UnfinishedLock";
-import type { UnfinishedState } from "../api/generated/UnfinishedState";
-import type { UnfinishedTransfers } from "../api/generated/UnfinishedTransfers";
+import type { AppError, LockFinish, LockKind, RecoverQuote, UnfinishedLock, UnfinishedState, UnfinishedTransfers } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
 import { REG_COPY } from "../dashpay/registration";
 import { platformOp } from "../dashpay/topup";

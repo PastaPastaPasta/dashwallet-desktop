@@ -6,21 +6,7 @@
 // engine's refresher would.
 
 import type { AppError } from "../api/generated/commands";
-import type { CoinJoinLimits } from "../api/generated/CoinJoinLimits";
-import type { CoinJoinProgress } from "../api/generated/CoinJoinProgress";
-import type { CoinJoinSession } from "../api/generated/CoinJoinSession";
-import type { CoinJoinSettings } from "../api/generated/CoinJoinSettings";
-import type { CoinJoinState } from "../api/generated/CoinJoinState";
-import type { CoinJoinStatus } from "../api/generated/CoinJoinStatus";
-import type { CoinJoinStatusCode } from "../api/generated/CoinJoinStatusCode";
-import type { CoinJoinStopReason } from "../api/generated/CoinJoinStopReason";
-import type { GrantPurposeSpec } from "../api/generated/GrantPurposeSpec";
-import type { MixedCoinsChunk } from "../api/generated/MixedCoinsChunk";
-import type { MixedCoinsConsolidationPlan } from "../api/generated/MixedCoinsConsolidationPlan";
-import type { MixedCoinsResend } from "../api/generated/MixedCoinsResend";
-import type { MixedCoinsSweepResult } from "../api/generated/MixedCoinsSweepResult";
-import type { ThemeName } from "../api/generated/ThemeName";
-import type { Utxo } from "../api/generated/Utxo";
+import type { CoinJoinLimits, CoinJoinProgress, CoinJoinSession, CoinJoinSettings, CoinJoinState, CoinJoinStatus, CoinJoinStatusCode, CoinJoinStopReason, GrantPurposeSpec, MixedCoinsChunk, MixedCoinsConsolidationPlan, MixedCoinsResend, MixedCoinsSweepResult, ThemeName, Utxo } from "../api/generated/types";
 import type { Ctx, Handlers } from "./handlers";
 import type { FixtureGrant, FixtureWallet, World } from "./scenarios";
 

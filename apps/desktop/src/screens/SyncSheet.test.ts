@@ -1,7 +1,7 @@
 // Sync progress (IOS-023): one phase's line, and when the sheet says the sync is stuck.
 
 import { describe, expect, it } from "vitest";
-import type { SyncStatus } from "../api/generated/SyncStatus";
+import type { SyncStatus } from "../api/generated/types";
 import { NOT_SETTLED, settleSync } from "../format/sync";
 import { t } from "../i18n";
 import { phaseText, processingBlock, stalledMinutes } from "./SyncSheet";

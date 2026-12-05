@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { ShellCommand } from "../src/api/generated/ShellCommand";
+import type { ShellCommand } from "../src/api/generated/types";
 import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
 import { fixtureUrl, fontsReady, type Theme } from "./helpers";
 

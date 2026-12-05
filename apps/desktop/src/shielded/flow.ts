@@ -7,12 +7,7 @@
 // runs and reopen to its result (as withdraw does).
 
 import { isAppError, type Backend } from "../api/backend";
-import type { AuthGrant } from "../api/generated/AuthGrant";
-import type { GrantRequest } from "../api/generated/GrantRequest";
-import type { ShieldedPendingReason } from "../api/generated/ShieldedPendingReason";
-import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome";
-import type { ShieldOutcome } from "../api/generated/ShieldOutcome";
-import type { MoveStage } from "../api/generated/MoveStage";
+import type { AuthGrant, GrantRequest, ShieldedPendingReason, ShieldedSpendOutcome, ShieldOutcome, MoveStage } from "../api/generated/types";
 import { coreMaxRefusal, CREDITS_PER_DUFF, creditsToDuffs, fundAmount, SHIELDED_CODES } from "../api/pending";
 import { RESCAN_TEXT } from "../app/rescan";
 import { platformOp } from "../dashpay/topup";

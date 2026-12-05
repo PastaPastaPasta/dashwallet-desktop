@@ -1,7 +1,7 @@
 // R9's next steps (PRODUCT #4): where "Add a photo and name" and "Find friends" lead. "Share my
 // username" stays on the page, in a sheet with Add contact's My QR.
 
-import type { IdentitySummary } from "../api/generated/IdentitySummary";
+import type { IdentitySummary } from "../api/generated/types";
 import { navigate } from "../app/ui";
 import { showToast } from "../components/toast";
 import { editProfileFor, type EditProfileApi } from "./editProfile";

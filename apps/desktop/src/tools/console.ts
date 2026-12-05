@@ -4,8 +4,7 @@
 // The font size lasts the session (D8).
 
 import { hasCode, type Backend } from "../api/backend";
-import type { ConsoleCommand } from "../api/generated/ConsoleCommand";
-import type { WalletSummary } from "../api/generated/WalletSummary";
+import type { ConsoleCommand, WalletSummary } from "../api/generated/types";
 import { walletDisplayName } from "../format/walletName";
 import { t } from "../i18n";
 import { failureText, Model } from "../onboarding/model";

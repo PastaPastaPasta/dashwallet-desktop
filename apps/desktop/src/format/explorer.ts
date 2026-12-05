@@ -2,7 +2,7 @@
 // `TransactionsViewModel.explorerLinks` (WalletFeatures). Regtest and devnet
 // are not on Insight, so they have no link.
 
-import type { NetworkKind } from "../api/generated/NetworkKind";
+import type { NetworkKind } from "../api/generated/types";
 
 const TXID = /^[0-9a-f]{64}$/;
 

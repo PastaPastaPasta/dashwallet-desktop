@@ -6,22 +6,7 @@
 // `SH_TEXT`, so a spec pastes what another party "sent". A change `emit`s `masternodes`.
 
 import type { AppError } from "../api/generated/commands";
-import type { DissolvePreview } from "../api/generated/DissolvePreview";
-import type { KeyChangeRequest } from "../api/generated/KeyChangeRequest";
-import type { ProTxOperation } from "../api/generated/ProTxOperation";
-import type { SharedCapability } from "../api/generated/SharedCapability";
-import type { SharedImport } from "../api/generated/SharedImport";
-import type { SharedMessage } from "../api/generated/SharedMessage";
-import type { SharedSession } from "../api/generated/SharedSession";
-import type { SharedShares } from "../api/generated/SharedShares";
-import type { Standby } from "../api/generated/Standby";
-import type { ShareFact } from "../api/generated/ShareFact";
-import type { ShareRow } from "../api/generated/ShareRow";
-import type { ShareTermsView } from "../api/generated/ShareTermsView";
-import type { StandbyDescription } from "../api/generated/StandbyDescription";
-import type { UnreadableSession } from "../api/generated/UnreadableSession";
-import type { ThemeName } from "../api/generated/ThemeName";
-import type { TxRow } from "../api/generated/TxRow";
+import type { DissolvePreview, KeyChangeRequest, ProTxOperation, SharedCapability, SharedImport, SharedMessage, SharedSession, SharedShares, Standby, ShareFact, ShareRow, ShareTermsView, StandbyDescription, UnreadableSession, ThemeName, TxRow } from "../api/generated/types";
 import type { Ctx, Handlers } from "./handlers";
 import type { FixtureWallet, World } from "./scenarios";
 import { roles, row } from "./masternodes";

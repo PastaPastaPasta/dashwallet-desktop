@@ -3,7 +3,7 @@
 // holds its key (E0-04 §4.8: auto lock is `lock_vault`, armed only while the key is held); a
 // screen showing a flow's progress is not activity, so it does not hold the lock off.
 
-import type { LockStateName } from "../api/generated/LockStateName";
+import type { LockStateName } from "../api/generated/types";
 
 /** The input that counts as activity. */
 export const ACTIVITY_EVENTS = ["keydown", "pointerdown", "pointermove", "wheel"] as const;

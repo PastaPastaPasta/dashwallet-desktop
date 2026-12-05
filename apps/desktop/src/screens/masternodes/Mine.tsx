@@ -3,8 +3,7 @@
 // said on the row.
 
 import { useState } from "react";
-import type { MyProposal } from "../../api/generated/MyProposal";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { MyProposal, NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { EmptyState } from "../../components/history";

@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as cmd from "../api/generated/commands";
-import type { TxDetailExtrasInfo } from "../api/generated/TxDetailExtrasInfo";
+import type { TxDetailExtrasInfo } from "../api/generated/types";
 import { installFixture, type FixtureHandle } from "../fixture/index";
 import { ABANDON_CHECKING_TXID as TXID, FIXTURE_WALLET_ID as W } from "../fixture/scenarios";
 import { en } from "../i18n/en";

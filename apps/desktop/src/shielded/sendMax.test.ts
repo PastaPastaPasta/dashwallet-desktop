@@ -3,7 +3,7 @@
 // again from each refusal until a quote takes the amount.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ShieldedSpendQuote } from "../api/generated/ShieldedSpendQuote";
+import type { ShieldedSpendQuote } from "../api/generated/types";
 import { SHIELDED_CODES } from "../api/pending";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";

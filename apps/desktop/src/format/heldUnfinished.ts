@@ -2,8 +2,7 @@
 // `heldUnvalued`): a line under the balance that never hides while any coin is held, and the way
 // out it links to.
 
-import type { Balances } from "../api/generated/Balances";
-import type { WalletSummary } from "../api/generated/WalletSummary";
+import type { Balances, WalletSummary } from "../api/generated/types";
 import { t } from "../i18n";
 
 /** The held line, or "" when nothing is held. The amount sums only the coins whose value is known;

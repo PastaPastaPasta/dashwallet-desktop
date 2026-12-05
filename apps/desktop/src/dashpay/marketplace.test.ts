@@ -4,7 +4,7 @@
 
 import { InfiniteQueryObserver, QueryClient, QueryObserver, type InfiniteData } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import type { MarketplaceName } from "../api/generated/MarketplaceName";
+import type { MarketplaceName } from "../api/generated/types";
 import { keys } from "../api/queries";
 import { marketplaceKeys, settleTrade } from "./marketplace";
 

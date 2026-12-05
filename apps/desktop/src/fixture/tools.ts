@@ -4,22 +4,7 @@
 // address book, message signing, PSBTs, coin locks, and files from the OS dialog (dw-app's
 // `api/files.rs`, D20). The texts and codes are the engine's (dw-console, dw-message, dw-app).
 
-import type { AddressBookEntry } from "../api/generated/AddressBookEntry";
-import type { ConsoleCommand } from "../api/generated/ConsoleCommand";
-import type { FilePurpose } from "../api/generated/FilePurpose";
-import type { GrantPurposeSpec } from "../api/generated/GrantPurposeSpec";
-import type { NodeSummary } from "../api/generated/NodeSummary";
-import type { NodeWarning } from "../api/generated/NodeWarning";
-import type { OpenedFile } from "../api/generated/OpenedFile";
-import type { OutPoint } from "../api/generated/OutPoint";
-import type { PeerSummary } from "../api/generated/PeerSummary";
-import type { PsbtAnalysis } from "../api/generated/PsbtAnalysis";
-import type { PsbtOutput } from "../api/generated/PsbtOutput";
-import type { RescanStatus } from "../api/generated/RescanStatus";
-import type { WalletHistoryGap } from "../api/generated/WalletHistoryGap";
-import type { StuckShieldFunding } from "../api/generated/StuckShieldFunding";
-import type { Utxo } from "../api/generated/Utxo";
-import type { VerifyMessageResult } from "../api/generated/VerifyMessageResult";
+import type { AddressBookEntry, ConsoleCommand, FilePurpose, GrantPurposeSpec, NodeSummary, NodeWarning, OpenedFile, OutPoint, PeerSummary, PsbtAnalysis, PsbtOutput, RescanStatus, WalletHistoryGap, StuckShieldFunding, Utxo, VerifyMessageResult } from "../api/generated/types";
 import type { AppError, AppEvent } from "../api/generated/commands";
 import type { Ctx, Handlers } from "./handlers";
 import type { FixtureGrant, FixtureWallet, World } from "./scenarios";

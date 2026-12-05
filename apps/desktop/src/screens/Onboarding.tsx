@@ -5,7 +5,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { errorMessage } from "../api/backend";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../api/generated/types";
 import { useBackend, useRestored, useWallets } from "../api/queries";
 import { walletReadyToOpen } from "../components/emptyStates";
 import { useSecretScreen } from "../app/ui";
@@ -20,7 +20,7 @@ import { useT } from "../i18n";
 import { bip39PassphraseProblem, PassphraseText } from "../onboarding/passphrase";
 import { RecoveryText } from "../onboarding/recovery";
 import { chooseFilePath, fileErrorText } from "../app/files";
-import type { WalletFileInfo } from "../api/generated/WalletFileInfo";
+import type { WalletFileInfo } from "../api/generated/types";
 import { useLockTimer } from "./LockScreen";
 
 const BACK_STEPS: ReadonlySet<OnboardingStep> = new Set([

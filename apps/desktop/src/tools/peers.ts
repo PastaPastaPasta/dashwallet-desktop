@@ -3,7 +3,7 @@
 // stays with the node (CLAUDE.md "Product scope"; U-05 D9).
 
 import { hasCode, type Backend } from "../api/backend";
-import type { PeerSummary } from "../api/generated/PeerSummary";
+import type { PeerSummary } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
 import { failureText, Model } from "../onboarding/model";
 import { NONE } from "./information";

@@ -5,8 +5,7 @@
 // locks wait on DP1-02's facade call.
 
 import { useEffect, useId, useRef, useState } from "react";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { keys, useBackend, useShieldedSyncInfo, useUnfinishedTransfers } from "../../api/queries";
 import { shieldedSpendsKnownOn } from "../../shielded/spends";

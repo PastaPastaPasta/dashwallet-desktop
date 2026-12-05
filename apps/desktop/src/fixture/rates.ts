@@ -5,9 +5,7 @@
 // the engine would make, so a test can see that none happen while prices are off.
 
 import type { AppError } from "../api/generated/commands";
-import type { CurrencyRate } from "../api/generated/CurrencyRate";
-import type { RatesSettings } from "../api/generated/RatesSettings";
-import type { RatesView } from "../api/generated/RatesView";
+import type { CurrencyRate, RatesSettings, RatesView } from "../api/generated/types";
 import type { Ctx, Handlers } from "./handlers";
 import type { World } from "./scenarios";
 import { FIXTURE_NOW, secs } from "./wallet";

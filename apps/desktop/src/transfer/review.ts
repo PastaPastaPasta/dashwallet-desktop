@@ -2,11 +2,7 @@
 // and every fee between them, all in credits. The fees are what leaves less what arrives, so the three
 // always reconcile exactly; each route says only what leaves and what arrives.
 
-import type { MoveToCoreQuote } from "../api/generated/MoveToCoreQuote";
-import type { PlatformFundQuote } from "../api/generated/PlatformFundQuote";
-import type { PlatformShieldQuote } from "../api/generated/PlatformShieldQuote";
-import type { ShieldedSpendQuote } from "../api/generated/ShieldedSpendQuote";
-import type { ShieldQuote } from "../api/generated/ShieldQuote";
+import type { MoveToCoreQuote, PlatformFundQuote, PlatformShieldQuote, ShieldedSpendQuote, ShieldQuote } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
 
 export interface ReviewFigures {

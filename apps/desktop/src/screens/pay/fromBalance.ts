@@ -6,15 +6,7 @@
 
 import type { Backend } from "../../api/backend";
 import { isAppError } from "../../api/backend";
-import type { AppError } from "../../api/generated/AppError";
-import type { AuthGrant } from "../../api/generated/AuthGrant";
-import type { CoinJoinStatus } from "../../api/generated/CoinJoinStatus";
-import type { ContactPayOutcomeInfo } from "../../api/generated/ContactPayOutcomeInfo";
-import type { ContactPayQuoteInfo } from "../../api/generated/ContactPayQuoteInfo";
-import type { LockResolutionName } from "../../api/generated/LockResolutionName";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { PaymentSourceName } from "../../api/generated/PaymentSourceName";
-import type { PlatformActivity } from "../../api/generated/PlatformActivity";
+import type { AppError, AuthGrant, CoinJoinStatus, ContactPayOutcomeInfo, ContactPayQuoteInfo, LockResolutionName, NetworkInfo, PaymentSourceName, PlatformActivity } from "../../api/generated/types";
 import type { ShieldedHold } from "../../api/queries";
 import type { PoolReading } from "../../format/homeBalance";
 import { t } from "../../i18n";

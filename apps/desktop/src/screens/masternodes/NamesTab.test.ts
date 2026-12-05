@@ -4,8 +4,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { ContestedName } from "../../api/generated/ContestedName";
-import type { ContestedNames } from "../../api/generated/ContestedNames";
+import type { ContestedName, ContestedNames } from "../../api/generated/types";
 import { FIXTURE_NAMES, ID_1, ID_2 } from "../../fixture/names";
 import { NamePane } from "./NamesTab";
 

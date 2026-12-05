@@ -4,8 +4,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { TokenBalance } from "../../api/generated/TokenBalance";
-import type { TokenInfo } from "../../api/generated/TokenInfo";
+import type { TokenBalance, TokenInfo } from "../../api/generated/types";
 import { TokensCard } from "./TokensCard";
 
 type Read = { data?: TokenBalance[]; isPending: boolean; isError: boolean; isSuccess: boolean };

@@ -1,10 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useState } from "react";
 import { isAppError } from "../../api/backend";
-import type { BitrefillOrder } from "../../api/generated/BitrefillOrder";
-import type { CtxOrder } from "../../api/generated/CtxOrder";
-import type { GiftOrder } from "../../api/generated/GiftOrder";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { BitrefillOrder, CtxOrder, GiftOrder, NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { CopyDashButton } from "../../components/copy";

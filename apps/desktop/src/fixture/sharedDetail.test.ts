@@ -19,10 +19,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const typesSource = readFileSync(new URL("../api/generated/types.ts", import.meta.url), "utf8").replace(/\/\*\*[\s\S]*?\*\//g, "");
+
 function fieldsOf(name: string): string[] {
-  const text = readFileSync(new URL(`../api/generated/${name}.ts`, import.meta.url), "utf8").replace(/\/\*\*[\s\S]*?\*\//g, "");
-  const body = text.slice(text.indexOf("= {") + 3, text.lastIndexOf("}"));
-  return [...body.matchAll(/(?:^|,)\s*(\w+):/g)].map((m) => m[1]).sort();
+  const m = new RegExp(`export type ${name} = \\{([\\s\\S]*?)\\};`).exec(typesSource);
+  if (!m) throw new Error(`missing generated type ${name}`);
+  return [...m[1].matchAll(/(?:^|,)\s*(\w+):/g)].map((hit) => hit[1]).sort();
 }
 
 const expectShape = (name: string, v: object) => expect(Object.keys(v).sort(), name).toEqual(fieldsOf(name));

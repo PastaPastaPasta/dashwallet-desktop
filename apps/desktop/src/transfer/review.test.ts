@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { MoveToCoreQuote } from "../api/generated/MoveToCoreQuote";
-import type { PlatformFundQuote } from "../api/generated/PlatformFundQuote";
-import type { PlatformShieldQuote } from "../api/generated/PlatformShieldQuote";
-import type { ShieldedSpendQuote } from "../api/generated/ShieldedSpendQuote";
-import type { ShieldQuote } from "../api/generated/ShieldQuote";
+import type { MoveToCoreQuote, PlatformFundQuote, PlatformShieldQuote, ShieldedSpendQuote, ShieldQuote } from "../api/generated/types";
 import { CREDITS_PER_DUFF } from "../api/pending";
 import { moveReviewRows } from "../platform/move";
 import { PlatformShieldFlow, platformShieldErrorText, resetPlatformShields } from "../platform/shield";

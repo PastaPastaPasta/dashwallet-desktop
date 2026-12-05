@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { TxNoticeRow } from "../api/generated/TxNoticeRow";
+import type { TxNoticeRow } from "../api/generated/types";
 import { announceReceived, exposedNow, forgetReceived, lookupPending, LOOKUP_TIMEOUT_MS, isReceivedPayment, markReceivedRead, MAX_SEALED, onReceived, receivedKept, receivedNow, receivedOf, recordReceived, resetReceived, sealReceived, unreadReceived } from "./received";
 
 const row = (over: Partial<TxNoticeRow> = {}): TxNoticeRow => ({

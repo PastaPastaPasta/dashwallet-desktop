@@ -5,17 +5,7 @@
 // `JoinDashPayView.swift`, `JoinDashPayScreen.swift`, `VotingInfoScreen.swift`; Android
 // `strings-dashpay.xml`), adapted where the desktop differs (DP1-08 D-rows).
 
-import type { DashPayStatus } from "../api/generated/DashPayStatus";
-import type { IdentitySummary } from "../api/generated/IdentitySummary";
-import type { LockStateName } from "../api/generated/LockStateName";
-import type { RegistrationFailure } from "../api/generated/RegistrationFailure";
-import type { RegistrationPhaseName } from "../api/generated/RegistrationPhaseName";
-import type { RegistrationRequest } from "../api/generated/RegistrationRequest";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
-import type { RegistrationWaitName } from "../api/generated/RegistrationWaitName";
-import type { ShieldedCheckName } from "../api/generated/ShieldedCheckName";
-import type { ShieldedReadiness } from "../api/generated/ShieldedReadiness";
-import type { StartupStatus } from "../api/generated/StartupStatus";
+import type { DashPayStatus, IdentitySummary, LockStateName, RegistrationFailure, RegistrationPhaseName, RegistrationRequest, RegistrationStatus, RegistrationWaitName, ShieldedCheckName, ShieldedReadiness, StartupStatus } from "../api/generated/types";
 import { RESCAN_TEXT } from "../app/rescan";
 import { oneDecimal } from "../format/sync";
 import { messageTable, t } from "../i18n";

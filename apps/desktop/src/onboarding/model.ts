@@ -3,7 +3,7 @@
 
 import { useSyncExternalStore } from "react";
 import { hasCode, isAppError, retryAfterSecs } from "../api/backend";
-import type { ErrorCode } from "../api/generated/ErrorCode";
+import type { ErrorCode } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
 import { flatten, type KeyOf } from "../i18n/core";
 import { en } from "../i18n/en";

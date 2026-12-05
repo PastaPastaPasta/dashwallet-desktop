@@ -5,12 +5,7 @@ import { absentAsUnavailable, orAbsent, orUnavailable } from "./pending";
 import { formatLocale, systemRegionLocale } from "../i18n";
 import * as cmd from "./generated/commands";
 import type { AppEvent, ShellEvent } from "./generated/commands";
-import type { AddressPurposeName } from "./generated/AddressPurposeName";
-import type { ChosenNetwork } from "./generated/ChosenNetwork";
-import type { DisplayUnit } from "./generated/DisplayUnit";
-import type { FeeMode } from "./generated/FeeMode";
-import type { OutPoint } from "./generated/OutPoint";
-import type { JsonValue } from "./generated/serde_json/JsonValue";
+import type { AddressPurposeName, ChosenNetwork, DisplayUnit, FeeMode, OutPoint, JsonValue } from "./generated/types";
 
 // Read once, when the module loads: the fixture backend's mock IPC installs its own
 // `__TAURI_INTERNALS__` later, and must not make Tauri-only tools look reachable.

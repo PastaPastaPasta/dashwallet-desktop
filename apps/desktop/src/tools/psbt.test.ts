@@ -1,8 +1,7 @@
 // PSBT, by parity ID (the Swift `PSBTAndToolsTests` PSBT cases, ported).
 
 import { describe, expect, it, vi } from "vitest";
-import type { LockStatus } from "../api/generated/LockStatus";
-import type { PsbtAnalysis } from "../api/generated/PsbtAnalysis";
+import type { LockStatus, PsbtAnalysis } from "../api/generated/types";
 import { bytesToBase64, textToBase64 } from "../app/files";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { appError, WALLET_A } from "../onboarding/testWorld";

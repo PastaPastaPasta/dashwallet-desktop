@@ -1,7 +1,5 @@
 // dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
-import type { AppError } from "../api/generated/AppError";
-import type { WalletConnectProposal } from "../api/generated/WalletConnectProposal";
-import type { WalletConnectSession } from "../api/generated/WalletConnectSession";
+import type { AppError, WalletConnectProposal, WalletConnectSession } from "../api/generated/types";
 import {
   BIP122_TESTNET_CHAIN,
   DASHEVO_TESTNET_CHAIN,

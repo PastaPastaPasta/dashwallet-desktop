@@ -6,7 +6,7 @@
 
 import type { AppError } from "../api/generated/commands";
 import { base64ToBytes } from "../app/files";
-import type { ScreenScanMode } from "../api/generated/ScreenScanMode";
+import type { ScreenScanMode } from "../api/generated/types";
 import type { Handlers } from "./handlers";
 
 const MAGIC = "fixture-qr:";

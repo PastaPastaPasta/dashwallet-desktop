@@ -7,11 +7,7 @@
 // otherwise, as in dw-app (`running_version`).
 
 import type { AppError } from "../api/generated/commands";
-import type { UpdateAvailability } from "../api/generated/UpdateAvailability";
-import type { UpdateChannel } from "../api/generated/UpdateChannel";
-import type { UpdateBusyReason } from "../api/generated/UpdateBusyReason";
-import type { UpdatePhase } from "../api/generated/UpdatePhase";
-import type { UpdateStatus } from "../api/generated/UpdateStatus";
+import type { UpdateAvailability, UpdateChannel, UpdateBusyReason, UpdatePhase, UpdateStatus } from "../api/generated/types";
 import { installClosesApp } from "../settings/updates";
 import type { Handlers } from "./handlers";
 import type { World } from "./scenarios";

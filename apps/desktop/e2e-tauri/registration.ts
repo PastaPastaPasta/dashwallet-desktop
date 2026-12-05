@@ -23,11 +23,7 @@ import { spawnSync, type ChildProcess } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { DashPayStatus } from "../src/api/generated/DashPayStatus";
-import type { RegistrationQuote } from "../src/api/generated/RegistrationQuote";
-import type { RegistrationStatus } from "../src/api/generated/RegistrationStatus";
-import type { SyncStatus } from "../src/api/generated/SyncStatus";
-import type { WalletSummary } from "../src/api/generated/WalletSummary";
+import type { DashPayStatus, RegistrationQuote, RegistrationStatus, SyncStatus, WalletSummary } from "../src/api/generated/types";
 import { APP, driverGone, DWCLI, env, fillSecret, leaks, poll, startDriver, stopDriver, tid, TIMEOUT_MS, WebDriver } from "./driver.ts";
 import { keepSecretAt, noteSecretAt, randomPassphrase } from "./flow-secrets.ts";
 

@@ -5,9 +5,7 @@
 // the generated types; the screen is screens/dashpay/TopUpSheet.tsx.
 
 import { isAppError } from "../api/backend";
-import type { PlatformActivity } from "../api/generated/PlatformActivity";
-import type { PlatformAddressBalance } from "../api/generated/PlatformAddressBalance";
-import type { TopUpFromPlatformOutcome } from "../api/generated/TopUpFromPlatformOutcome";
+import type { PlatformActivity, PlatformAddressBalance, TopUpFromPlatformOutcome } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
 import { RESCAN_HOLD_TEXT } from "../app/rescanHold";
 import { messageTable, t } from "../i18n";

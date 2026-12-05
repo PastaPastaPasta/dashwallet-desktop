@@ -1,5 +1,5 @@
 import { isAppError } from "../api/backend";
-import type { WalletConnectVerifyStatus } from "../api/generated/WalletConnectVerifyStatus";
+import type { WalletConnectVerifyStatus } from "../api/generated/types";
 import { t } from "../i18n";
 
 export const DASHEVO_TESTNET_CHAIN = "dashevo:dash-testnet-51";

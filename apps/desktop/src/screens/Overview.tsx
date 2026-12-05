@@ -4,10 +4,7 @@
 // disclosure and the CoinJoin card (U-06) at the foot of the page.
 
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type WheelEvent } from "react";
-import type { CoinJoinStatus } from "../api/generated/CoinJoinStatus";
-import type { Balances } from "../api/generated/Balances";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { TxRow } from "../api/generated/TxRow";
+import type { CoinJoinStatus, Balances, NetworkInfo, TxRow } from "../api/generated/types";
 import { mark } from "../app/startup";
 import { navigate, openPayForm, ui, useUi } from "../app/ui";
 import { errorMessage } from "../api/backend";

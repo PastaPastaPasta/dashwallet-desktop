@@ -16,29 +16,10 @@
 // (`World.cut`), not derived from the leases.
 
 import type { AppError, AppEvent, CommandArgs, CommandName, CommandResults } from "../api/generated/commands";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { OpenedNetwork } from "../api/generated/OpenedNetwork";
-import type { AuthGrant } from "../api/generated/AuthGrant";
-import type { Budget } from "../api/generated/Budget";
-import type { ContactDetailInfo } from "../api/generated/ContactDetailInfo";
-import type { PaymentSourceName } from "../api/generated/PaymentSourceName";
-import type { ContactSummaryInfo } from "../api/generated/ContactSummaryInfo";
-import type { CredentialSpec } from "../api/generated/CredentialSpec";
-import type { FlowKindName } from "../api/generated/FlowKindName";
-import type { GrantPurposeSpec } from "../api/generated/GrantPurposeSpec";
-import type { Lease } from "../api/generated/Lease";
-import type { LockOutcome } from "../api/generated/LockOutcome";
+import type { NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome } from "../api/generated/types";
 import { isCheckable } from "../api/lockReport";
 import { CREDITS_PER_DUFF } from "../api/pending";
-import type { DashPayEventPage } from "../api/generated/DashPayEventPage";
-import type { DashPayProfile } from "../api/generated/DashPayProfile";
-import type { ProfileFieldName } from "../api/generated/ProfileFieldName";
-import type { CostTable } from "../api/generated/CostTable";
-import type { GrantAction } from "../api/generated/GrantAction";
-import type { PrivateContactDetails } from "../api/generated/PrivateContactDetails";
-import type { EligibilityName } from "../api/generated/EligibilityName";
-import type { UserHit } from "../api/generated/UserHit";
-import type { ScannedContactInfo } from "../api/generated/ScannedContactInfo";
+import type { DashPayEventPage, DashPayProfile, ProfileFieldName, CostTable, GrantAction, PrivateContactDetails, EligibilityName, UserHit, ScannedContactInfo } from "../api/generated/types";
 import { userLinkText } from "../contacts/add";
 import { CANDIDATE_GONE, MAX_FILE_BYTES } from "../dashpay/editProfile";
 import { activityPage, contactList, coreActivity, eventOf, fixtureLoops, relationOf, type DashPayWorld, type FixtureScan } from "./dashpay";
@@ -70,7 +51,7 @@ import { checkPhrase, CREATED_12, CREATED_24, throttleWaitSecs, walletIdOf } fro
 import { BASE58, FIXTURE_NOW, historyCsv, historyPage, secs, txDetails } from "./wallet";
 
 export interface Ctx {
-  moveStage?: (stage: import("../api/generated/MoveStage").MoveStage) => void;
+  moveStage?: (stage: import("../api/generated/types").MoveStage) => void;
   world: World;
   emit(event: AppEvent): void;
   /** Quits and relaunches the page as `FixtureHandle.relaunch` does (absent outside a page). */

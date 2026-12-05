@@ -2,8 +2,7 @@
 // D13), and the network search under them (D6).
 
 import { useId, useRef, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
-import type { ContactSummaryInfo } from "../../api/generated/ContactSummaryInfo";
-import type { UserHit } from "../../api/generated/UserHit";
+import type { ContactSummaryInfo, UserHit } from "../../api/generated/types";
 import { Chip, DashButton } from "../../components/basics";
 import { avatarLetters, initials, moveFocus, relationTitle, rowChips, rowNote, shownName, subtitle, type Group, type RowChip } from "../../contacts/model";
 import { useT } from "../../i18n";

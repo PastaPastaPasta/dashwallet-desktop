@@ -23,6 +23,7 @@ interface Vectors {
 
 const CONTRACT = readFileSync(new URL("../../../../docs/contracts/mg-engine.md", import.meta.url), "utf8");
 const VECTORS: Vectors = JSON.parse(readFileSync(new URL("../fixture/vectors/governance.json", import.meta.url), "utf8"));
+const GENERATED_TYPES = readFileSync(new URL("./generated/types.ts", import.meta.url), "utf8");
 
 /** mg-engine §2 calls with no command, and why (dw-app's `api/governance.rs` EXCLUDED, MG-02 D93). */
 const NOT_BOUND: Record<string, string> = {
@@ -255,8 +256,9 @@ describe("governance contract", () => {
     for (const e of TAGGED) used.delete(e);
     for (const e of used) {
       // dw-app's mirror, `<Enum>Name`, as ts-rs writes it.
-      const ts = readFileSync(new URL(`./generated/${e}Name.ts`, import.meta.url), "utf8");
-      const union = [...(ts.match(/^export type \w+ = (.*);$/m)?.[1] ?? "").matchAll(/"(\w+)"/g)].map((m) => m[1]);
+      const decl = new RegExp(`^export type ${e}Name = (.*);$`, "m").exec(GENERATED_TYPES)?.[1];
+      expect(decl, `${e}Name`).toBeDefined();
+      const union = [...(decl ?? "").matchAll(/"(\w+)"/g)].map((m) => m[1]);
       expect(union, e).toEqual(c.enums.get(e));
     }
   });

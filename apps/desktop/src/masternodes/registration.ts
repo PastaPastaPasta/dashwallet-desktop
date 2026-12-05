@@ -3,12 +3,7 @@
 
 import { isAppError, type Backend } from "../api/backend";
 import type { AppError } from "../api/generated/commands";
-import type { CollateralCoin } from "../api/generated/CollateralCoin";
-import type { MnRegistrationPreview } from "../api/generated/MnRegistrationPreview";
-import type { MnRegistrationRequest } from "../api/generated/MnRegistrationRequest";
-import type { MasternodeTypeName } from "../api/generated/MasternodeTypeName";
-import type { NetworkKind } from "../api/generated/NetworkKind";
-import type { ProTxKeys } from "../api/generated/ProTxKeys";
+import type { CollateralCoin, MnRegistrationPreview, MnRegistrationRequest, MasternodeTypeName, NetworkKind, ProTxKeys } from "../api/generated/types";
 import { t } from "../i18n";
 import { DUP_NODE, DUP_SERVICE, PAYEE_REUSE } from "./protxReasons";
 

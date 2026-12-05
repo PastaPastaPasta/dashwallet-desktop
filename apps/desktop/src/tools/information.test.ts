@@ -1,9 +1,7 @@
 // Tools ▸ Information and Peers, by parity ID (the Swift `ToolsViewModelTests`, ported).
 
 import { describe, expect, it, vi } from "vitest";
-import type { LaunchInfo } from "../api/generated/LaunchInfo";
-import type { NodeSummary } from "../api/generated/NodeSummary";
-import type { PeerSummary } from "../api/generated/PeerSummary";
+import type { LaunchInfo, NodeSummary, PeerSummary } from "../api/generated/types";
 import { appError } from "../onboarding/testWorld";
 import { bannerText, dateText, informationSections, InformationModel, NONE } from "./information";
 import { formatBytes, formatDuration, peerRow, PeersModel, PeersText } from "./peers";

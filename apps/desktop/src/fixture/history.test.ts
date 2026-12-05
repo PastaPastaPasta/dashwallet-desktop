@@ -6,10 +6,7 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppError } from "../api/generated/AppError";
-import type { HistoryRequest } from "../api/generated/HistoryRequest";
-import type { HistoryRows } from "../api/generated/HistoryRows";
-import type { TxRow } from "../api/generated/TxRow";
+import type { AppError, HistoryRequest, HistoryRows, TxRow } from "../api/generated/types";
 import { IpcBackend } from "../api/tauri";
 import { buildRows, historyPage } from "./wallet";
 import { installFixture } from "./index";

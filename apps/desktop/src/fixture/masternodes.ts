@@ -7,30 +7,7 @@
 // `dash/src/crypto/key.rs` tests (inherited from rust-bitcoin), which dw-app's masternodes_tests.rs also uses.
 
 import type { AppError } from "../api/generated/commands";
-import type { AttachedKey } from "../api/generated/AttachedKey";
-import type { AttachedKeyRoleName } from "../api/generated/AttachedKeyRoleName";
-import type { CollateralCoin } from "../api/generated/CollateralCoin";
-import type { KeyCheckName } from "../api/generated/KeyCheckName";
-import type { ListFacts } from "../api/generated/ListFacts";
-import type { MasternodeDetail } from "../api/generated/MasternodeDetail";
-import type { MasternodeKeyInfo } from "../api/generated/MasternodeKeyInfo";
-import type { MasternodeKeyRoleName } from "../api/generated/MasternodeKeyRoleName";
-import type { MasternodeListState } from "../api/generated/MasternodeListState";
-import type { KeyPick } from "../api/generated/KeyPick";
-import type { MasternodePayout } from "../api/generated/MasternodePayout";
-import type { MnRegistrationPreview } from "../api/generated/MnRegistrationPreview";
-import type { MnRegistrationRequest } from "../api/generated/MnRegistrationRequest";
-import type { MasternodeTypeName } from "../api/generated/MasternodeTypeName";
-import type { ProTxKeys } from "../api/generated/ProTxKeys";
-import type { ProTxOperation } from "../api/generated/ProTxOperation";
-import type { ProTxTerms } from "../api/generated/ProTxTerms";
-import type { MasternodeRow } from "../api/generated/MasternodeRow";
-import type { NetworkKind } from "../api/generated/NetworkKind";
-import type { RegistrarCapabilityName } from "../api/generated/RegistrarCapabilityName";
-import type { ThemeName } from "../api/generated/ThemeName";
-import type { TxRow } from "../api/generated/TxRow";
-import type { UpdateRegistrarPreview } from "../api/generated/UpdateRegistrarPreview";
-import type { UpdateRegistrarRequest } from "../api/generated/UpdateRegistrarRequest";
+import type { AttachedKey, AttachedKeyRoleName, CollateralCoin, KeyCheckName, ListFacts, MasternodeDetail, MasternodeKeyInfo, MasternodeKeyRoleName, MasternodeListState, KeyPick, MasternodePayout, MnRegistrationPreview, MnRegistrationRequest, MasternodeTypeName, ProTxKeys, ProTxOperation, ProTxTerms, MasternodeRow, NetworkKind, RegistrarCapabilityName, ThemeName, TxRow, UpdateRegistrarPreview, UpdateRegistrarRequest } from "../api/generated/types";
 import { DUP_KEY, DUP_NODE, DUP_SERVICE as DUP_SERVICE_REASON, PAYEE_REUSE } from "../masternodes/protxReasons";
 import type { Ctx, Handlers } from "./handlers";
 import { FIXTURE_WALLET_ID, type FixtureWallet, type World } from "./scenarios";

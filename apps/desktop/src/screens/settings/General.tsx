@@ -5,10 +5,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { MasternodesItem } from "../../api/generated/MasternodesItem";
-import type { ThemeName } from "../../api/generated/ThemeName";
-import type { UiSettings } from "../../api/generated/UiSettings";
+import type { NetworkInfo, MasternodesItem, ThemeName, UiSettings } from "../../api/generated/types";
 import { keys, useBackend, useDustProtection, useNodeInfo, useSpendUnconfirmedChange } from "../../api/queries";
 import { useLaunch } from "../../app/App";
 import { DEFAULT_PREFS, useUi } from "../../app/ui";

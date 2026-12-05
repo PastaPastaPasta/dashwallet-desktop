@@ -5,8 +5,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCode } from "../api/backend";
-import type { TokenBalance } from "../api/generated/TokenBalance";
-import type { TokenInfo } from "../api/generated/TokenInfo";
+import type { TokenBalance, TokenInfo } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { formatLocale, t } from "../i18n";
 

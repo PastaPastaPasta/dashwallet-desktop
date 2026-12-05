@@ -4,9 +4,7 @@
 // and a request row's Accept and Ignore. Copy follows the mobile wallets.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ContactSortName } from "../../api/generated/ContactSortName";
-import type { ContactSummaryInfo } from "../../api/generated/ContactSummaryInfo";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { ContactSortName, ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
 import { errorMessage } from "../../api/backend";
 import { useBackend, useLockStatus } from "../../api/queries";
 import { navigate, ui, useUi, type AddContactIntent } from "../../app/ui";

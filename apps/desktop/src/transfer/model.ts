@@ -4,14 +4,7 @@
 // what the sheet adds: the From and To picks, the fee line read while typing, and Max.
 
 import { isAppError, type Backend } from "../api/backend";
-import type { CoreMax } from "../api/generated/CoreMax";
-import type { FundAmount } from "../api/generated/FundAmount";
-import type { PlatformFundQuote } from "../api/generated/PlatformFundQuote";
-import type { PlatformShieldQuote } from "../api/generated/PlatformShieldQuote";
-import type { ShieldedSpendQuote } from "../api/generated/ShieldedSpendQuote";
-import type { ShieldQuote } from "../api/generated/ShieldQuote";
-import type { Utxo } from "../api/generated/Utxo";
-import type { WithdrawAmount } from "../api/generated/WithdrawAmount";
+import type { CoreMax, FundAmount, PlatformFundQuote, PlatformShieldQuote, ShieldedSpendQuote, ShieldQuote, Utxo, WithdrawAmount } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending";
 import { RESCAN_HOLD_TEXT } from "../app/rescanHold";
 import { messageTable, t } from "../i18n";

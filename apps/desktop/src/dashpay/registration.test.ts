@@ -3,11 +3,7 @@
 // screens), and the design's R1–R11.
 
 import { describe, expect, it } from "vitest";
-import type { NameAvailability } from "../api/generated/NameAvailability";
-import type { RegistrationFailure } from "../api/generated/RegistrationFailure";
-import type { RegistrationQuote } from "../api/generated/RegistrationQuote";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
-import type { UsernameCheck } from "../api/generated/UsernameCheck";
+import type { NameAvailability, RegistrationFailure, RegistrationQuote, RegistrationStatus, UsernameCheck } from "../api/generated/types";
 import { appError } from "../onboarding/testWorld";
 import {
   availabilityLine,

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { Route } from "../src/api/generated/Route";
+import type { Route } from "../src/api/generated/types";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seedExplainerDismissed } from "./coinjoin";
 import { fixtureUrl, openPaySection, SHELL_WIDTHS } from "./helpers";

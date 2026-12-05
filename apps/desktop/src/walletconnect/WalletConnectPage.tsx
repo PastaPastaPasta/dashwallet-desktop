@@ -1,8 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { WalletConnectProposal } from "../api/generated/WalletConnectProposal";
-import type { WalletSummary } from "../api/generated/WalletSummary";
+import type { NetworkInfo, WalletConnectProposal, WalletSummary } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { DashButton } from "../components/basics";
 import { LoadingState } from "../components/history";

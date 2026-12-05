@@ -7,12 +7,7 @@
 
 import { useMemo, useState } from "react";
 import { errorMessage } from "../../api/backend";
-import type { GovernanceInfo } from "../../api/generated/GovernanceInfo";
-import type { MasternodesTab } from "../../api/generated/MasternodesTab";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { ProposalRow } from "../../api/generated/ProposalRow";
-import type { VotingMasternode } from "../../api/generated/VotingMasternode";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { GovernanceInfo, MasternodesTab, NetworkInfo, ProposalRow, VotingMasternode, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { useLaunch } from "../../app/App";
 import { ui, useUi } from "../../app/ui";
@@ -50,7 +45,7 @@ import { CreateProposalSheet } from "./CreateProposalSheet";
 import { MineList } from "./Mine";
 import { MyMasternodes, WATCH_ONLY_NOTICE_ID } from "./MyMasternodes";
 import { RegisterSheet } from "./RegisterSheet";
-import type { ProTxOperation } from "../../api/generated/ProTxOperation";
+import type { ProTxOperation } from "../../api/generated/types";
 import { NamesTab } from "./NamesTab";
 import { NumbersSheet } from "./NumbersSheet";
 import { ProposalPane } from "./ProposalPane";

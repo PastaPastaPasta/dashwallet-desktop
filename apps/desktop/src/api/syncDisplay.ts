@@ -8,7 +8,7 @@
 
 import { useSyncExternalStore } from "react";
 import { NEWS_MS, NOT_SETTLED, SETTLE_MS, settleSync, type Settled } from "../format/sync";
-import type { SyncStatus } from "./generated/SyncStatus";
+import type { SyncStatus } from "./generated/types";
 
 interface Entry {
   raw: SyncStatus | null;

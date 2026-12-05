@@ -1,6 +1,6 @@
 // The Swap token picker: which catalog assets it lists, in what order, and which it marks as not canonical.
 
-import type { DexAsset } from "../api/generated/DexAsset";
+import type { DexAsset } from "../api/generated/types";
 import { EVM_CHOICES, SPL_TOKENS } from "./address";
 
 /** Assets priced below this show as "$0.0000" and are hidden until the user asks for every asset. */

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { LinkRoute } from "../src/api/generated/LinkRoute";
+import type { LinkRoute } from "../src/api/generated/types";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";

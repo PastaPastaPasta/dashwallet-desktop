@@ -1,17 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { BitrefillMerchant } from "../../api/generated/BitrefillMerchant";
-import type { BitrefillMerchantDetails } from "../../api/generated/BitrefillMerchantDetails";
-import type { BitrefillOrder } from "../../api/generated/BitrefillOrder";
-import type { BitrefillOrderDetails } from "../../api/generated/BitrefillOrderDetails";
-import type { CtxMerchant } from "../../api/generated/CtxMerchant";
-import type { CtxOrder } from "../../api/generated/CtxOrder";
-import type { CtxOrderDetails } from "../../api/generated/CtxOrderDetails";
-import type { GiftBrand } from "../../api/generated/GiftBrand";
-import type { GiftBrandSummary } from "../../api/generated/GiftBrandSummary";
-import type { GiftCardProduct } from "../../api/generated/GiftCardProduct";
-import type { GiftOrder } from "../../api/generated/GiftOrder";
-import type { GiftOrderDetails } from "../../api/generated/GiftOrderDetails";
-import type { Recipient } from "../../api/generated/Recipient";
+import type { BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, BitrefillOrderDetails, CtxMerchant, CtxOrder, CtxOrderDetails, GiftBrand, GiftBrandSummary, GiftCardProduct, GiftOrder, GiftOrderDetails, Recipient } from "../../api/generated/types";
 import { formatMinor, minorUnits } from "../../format/fiat";
 import type { Outcome } from "../pay/model";
 

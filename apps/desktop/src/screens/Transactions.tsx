@@ -4,10 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { HistorySortName } from "../api/generated/HistorySortName";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { TxCategoryName } from "../api/generated/TxCategoryName";
-import type { TxRow } from "../api/generated/TxRow";
+import type { HistorySortName, NetworkInfo, TxCategoryName, TxRow } from "../api/generated/types";
 import { errorMessage } from "../api/backend";
 import { useBackend, useDexOrders, useHistory, usePlatformActivity, useShieldedHistory, useShieldedStatus, useWalletCatchUp, type HistoryFilter } from "../api/queries";
 import { fileErrorText } from "../app/files";

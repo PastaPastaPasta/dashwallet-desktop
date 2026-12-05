@@ -1,7 +1,7 @@
 // Platform → Shielded's steps after the form (platform/shield.ts): the review of the quoted amount, the
 // move while Dash Platform confirms it, and its outcome. One step, from the Platform balance.
 
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
 import { usePlatformActivity } from "../api/queries";
 import { useUi } from "../app/ui";

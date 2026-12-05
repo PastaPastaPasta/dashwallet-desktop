@@ -73,7 +73,44 @@ fn no_renderer_binding_carries_a_key_set_or_spend_authority() {
     );
     let mut out = Vec::new();
     files(&generated, "ts", &mut out);
-    assert!(out.len() > 100, "the generated bindings were not found");
+    out.sort();
+    // dw-app bundles every binding into these two files, so scanning them
+    // scans all of them. Another layout must be scanned here too.
+    let names: Vec<_> = out
+        .iter()
+        .map(|p| {
+            p.strip_prefix(&generated)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    assert_eq!(
+        names,
+        ["commands.ts", "types.ts"],
+        "the generated bindings changed layout"
+    );
+    let types = fs::read_to_string(generated.join("types.ts")).unwrap();
+    let commands = fs::read_to_string(generated.join("commands.ts")).unwrap();
+    let imported: Vec<&str> = commands
+        .split_once("import type {")
+        .and_then(|(_, rest)| rest.split_once("} from \"./types\";"))
+        .expect("commands.ts imports its types from types.ts")
+        .0
+        .split(',')
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .collect();
+    assert!(!imported.is_empty(), "commands.ts names no type");
+    for name in imported {
+        assert!(
+            types.lines().any(|l| l
+                .strip_prefix("export type ")
+                .and_then(|r| r.strip_prefix(name))
+                .is_some_and(|r| r.starts_with([' ', '<']))),
+            "types.ts does not declare {name}"
+        );
+    }
     let banned = [
         "keyset",
         "key_set",

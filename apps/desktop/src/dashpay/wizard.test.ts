@@ -4,12 +4,9 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hasCode } from "../api/backend";
-import type { RegistrationQuote } from "../api/generated/RegistrationQuote";
-import type { RegistrationRequest } from "../api/generated/RegistrationRequest";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
+import type { RegistrationQuote, RegistrationRequest, RegistrationStatus, ShieldedSpendOutcome } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
-import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome";
 import { noteShieldedRegistrations, resetShielded, shieldedEstimate, shieldedFor } from "../shielded/flow";
 import { CLAIM_COPY, CLAIM_KEPT, claimErrorText } from "./claim";
 import type { PaySource } from "./payWith";

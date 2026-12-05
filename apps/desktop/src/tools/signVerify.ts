@@ -5,7 +5,7 @@
 // (U-05 D38).
 
 import { isAppError, type Backend } from "../api/backend";
-import type { VerifyMessageResult } from "../api/generated/VerifyMessageResult";
+import type { VerifyMessageResult } from "../api/generated/types";
 import { messageTable } from "../i18n";
 import { failureText, Model } from "../onboarding/model";
 import type { GrantModel } from "./grant";

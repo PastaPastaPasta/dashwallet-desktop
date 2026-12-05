@@ -3,8 +3,7 @@
 // Read-only: nothing here signs. The view model is dashpay/tokens.ts.
 
 import { useId, useState, type FormEvent } from "react";
-import type { TokenBalance } from "../../api/generated/TokenBalance";
-import type { TokenTransfer } from "../../api/generated/TokenTransfer";
+import type { TokenBalance, TokenTransfer } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow, middleTruncate } from "../../components/detail";
 import { Sheet } from "../../components/sheet";

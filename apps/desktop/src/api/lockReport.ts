@@ -14,13 +14,7 @@
 // proves a flow has nothing pending; each artifact's own outcome says the rest.
 
 import type { Backend } from "./backend";
-import type { DispatchStateName } from "./generated/DispatchStateName";
-import type { FlowKindName } from "./generated/FlowKindName";
-import type { FlowLockReport } from "./generated/FlowLockReport";
-import type { FlowOutcomeName } from "./generated/FlowOutcomeName";
-import type { Lease } from "./generated/Lease";
-import type { LockOutcome } from "./generated/LockOutcome";
-import type { LockStatus } from "./generated/LockStatus";
+import type { DispatchStateName, FlowKindName, FlowLockReport, FlowOutcomeName, Lease, LockOutcome, LockStatus } from "./generated/types";
 import { messageTable } from "../i18n";
 import { en } from "../i18n/en";
 

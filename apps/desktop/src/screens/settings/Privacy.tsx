@@ -4,7 +4,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { WalletSummary } from "../../api/generated/types";
 import { keys, useBackend, useUsernameInRequests, useWallets } from "../../api/queries";
 import { changingUsernameInRequests } from "../../api/username";
 import { useUi } from "../../app/ui";

@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ShieldedSpendOutcome } from "../../api/generated/ShieldedSpendOutcome";
+import type { ShieldedSpendOutcome, ContactPayQuoteInfo, PlatformActivity } from "../../api/generated/types";
 import { resetShielded, shieldedEstimate, shieldedFor } from "../../shielded/flow";
-import type { ContactPayQuoteInfo } from "../../api/generated/ContactPayQuoteInfo";
 import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { fakeVault } from "../../tools/testApi";
-import type { PlatformActivity } from "../../api/generated/PlatformActivity";
 import { chosenReason, ContactPayFlow, coreRowDuffs, fromErrorText, fromRows, liveSources, outcomeText, plainOffer, totalText, type FromInputs } from "./fromBalance";
 
 const amount = (d: number) => `${d / 1e8} tDASH`;

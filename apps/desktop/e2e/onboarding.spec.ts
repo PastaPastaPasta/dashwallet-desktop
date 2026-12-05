@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { ShellCommand } from "../src/api/generated/ShellCommand";
+import type { ShellCommand } from "../src/api/generated/types";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID, SECOND_WALLET_ID, type World } from "../src/fixture/scenarios";
 import { CORE_ONLY_PHRASE, CREATED_12, CREATED_24, MAIN_PHRASE, SECOND_PHRASE } from "../src/fixture/vault";
 import { seriousAxeViolations } from "./axe";

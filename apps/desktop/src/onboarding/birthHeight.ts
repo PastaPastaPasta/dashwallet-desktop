@@ -8,7 +8,7 @@
 // Devnets and regtest always start at 0. Mainnet 750,000 is left out: its time in that table is
 // earlier than 700,000's.
 
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../api/generated/types";
 
 const SAFETY_MARGIN_SECS = 7 * 24 * 3600;
 

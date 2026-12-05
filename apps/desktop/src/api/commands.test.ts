@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import * as cmd from "./generated/commands";
 import type { AppError, CommandArgs, CommandName, CommandResults } from "./generated/commands";
-import type { LockStatus } from "./generated/LockStatus";
+import type { LockStatus } from "./generated/types";
 
 // The generated wrappers against a typed fixture backend: each handler takes
 // the command's `CommandArgs` and returns its `CommandResults`, so a binding

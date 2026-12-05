@@ -4,14 +4,7 @@
 // applied. A scenario sets the locks, whether the list is complete, and how many finishes fail before
 // one is applied.
 
-import type { AppError } from "../api/generated/AppError";
-import type { FinishReport } from "../api/generated/FinishReport";
-import type { LockFinish } from "../api/generated/LockFinish";
-import type { LockKind } from "../api/generated/LockKind";
-import type { RecoverQuote } from "../api/generated/RecoverQuote";
-import type { TransfersReport } from "../api/generated/TransfersReport";
-import type { UnfinishedLock } from "../api/generated/UnfinishedLock";
-import type { UnfinishedTransfers } from "../api/generated/UnfinishedTransfers";
+import type { AppError, FinishReport, LockFinish, LockKind, RecoverQuote, TransfersReport, UnfinishedLock, UnfinishedTransfers } from "../api/generated/types";
 import { SHIELDED_CODES } from "../api/pending";
 import { checkGrant, useGrant, wallet, type Ctx } from "./handlers";
 import type { PlatformWorld } from "./pending";

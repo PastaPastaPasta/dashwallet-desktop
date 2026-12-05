@@ -4,7 +4,7 @@
 // words of anything else against the English list; it computes no checksum, so a phrase it does
 // not know reads `invalid`. Visual baselines show only these phrases.
 
-import type { MnemonicCheck } from "../api/generated/MnemonicCheck";
+import type { MnemonicCheck } from "../api/generated/types";
 import { BIP39_ENGLISH } from "../onboarding/bip39English";
 import { normalizePhrase, RESTORE_COUNTS, wordsOf } from "../onboarding/words";
 

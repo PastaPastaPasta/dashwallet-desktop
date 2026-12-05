@@ -4,15 +4,7 @@
 // TypeScript over the generated types; the queries are in queries.ts and the screen in
 // screens/contacts. Copy follows the mobile wallets (iOS ContactsScreen, Android strings-dashpay).
 
-import type { ChannelStateName } from "../api/generated/ChannelStateName";
-import type { ContactList } from "../api/generated/ContactList";
-import type { ContactSectionName } from "../api/generated/ContactSectionName";
-import type { ContactSortName } from "../api/generated/ContactSortName";
-import type { ContactSummaryInfo } from "../api/generated/ContactSummaryInfo";
-import type { DashPayStatus } from "../api/generated/DashPayStatus";
-import type { LockStateName } from "../api/generated/LockStateName";
-import type { UserHit } from "../api/generated/UserHit";
-import type { UserRelation } from "../api/generated/UserRelation";
+import type { ChannelStateName, ContactList, ContactSectionName, ContactSortName, ContactSummaryInfo, DashPayStatus, LockStateName, UserHit, UserRelation } from "../api/generated/types";
 import type { Tone } from "../components/basics";
 import { messageTable, t } from "../i18n";
 

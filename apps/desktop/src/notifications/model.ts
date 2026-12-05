@@ -3,10 +3,7 @@
 // Plain TypeScript over the generated types; the queries are in queries.ts, the screens in
 // screens/notifications.
 
-import type { ContactList } from "../api/generated/ContactList";
-import type { ContactSummaryInfo } from "../api/generated/ContactSummaryInfo";
-import type { DashPayEventInfo } from "../api/generated/DashPayEventInfo";
-import type { DashPayEventPage } from "../api/generated/DashPayEventPage";
+import type { ContactList, ContactSummaryInfo, DashPayEventInfo, DashPayEventPage } from "../api/generated/types";
 import { shortId, shownName } from "../contacts/model";
 import { t } from "../i18n";
 

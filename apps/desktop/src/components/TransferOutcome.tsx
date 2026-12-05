@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import type { NetworkKind } from "../api/generated/NetworkKind";
+import type { NetworkKind } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { explorerUrl } from "../format/explorer";
 import { useT } from "../i18n";

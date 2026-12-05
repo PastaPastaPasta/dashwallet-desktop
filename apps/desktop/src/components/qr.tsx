@@ -2,7 +2,7 @@
 // on a light square with the 4-module quiet zone scanners need, in either appearance. No centre
 // badge: at level L it would break scanning (UX-SPEC §4.8).
 
-import type { QrMatrix } from "../api/generated/QrMatrix";
+import type { QrMatrix } from "../api/generated/types";
 
 const QUIET = 4;
 

@@ -10,7 +10,7 @@
 
 import { useId, useState, type ReactNode } from "react";
 import { hasCode, type Backend } from "../api/backend";
-import type { ChosenNetwork } from "../api/generated/ChosenNetwork";
+import type { ChosenNetwork } from "../api/generated/types";
 import { RESTORE_HOLD_CAUSES, storeRestore, type NotPrivateData, type RestoreState, type StoreButton, type StoreRefusedData, type StoreRestoreData, type StoreScreen } from "../api/storeOpen";
 import { useBackend, useRestoreAvailable } from "../api/queries";
 import { DashButton, DashLogo } from "../components/basics";

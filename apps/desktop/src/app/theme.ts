@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { ThemeName } from "../api/generated/ThemeName";
+import type { ThemeName } from "../api/generated/types";
 import { ui, useUi } from "./ui";
 
 const media = typeof window === "undefined" ? null : window.matchMedia("(prefers-color-scheme: dark)");

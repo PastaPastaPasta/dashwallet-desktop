@@ -12,14 +12,10 @@ import { installFixture } from "../fixture/index";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID as W, type ScenarioName } from "../fixture/scenarios";
 import { t } from "../i18n";
 import { appError } from "../onboarding/testWorld";
-import type { MixedCoinsSweepPlan } from "../api/generated/MixedCoinsSweepPlan";
-import type { CoinJoinStatus } from "../api/generated/CoinJoinStatus";
-import type { MixedCoinsDestination } from "../api/generated/MixedCoinsDestination";
-import type { MixedCoinsConsolidationPlan } from "../api/generated/MixedCoinsConsolidationPlan";
-import type { MixedShieldQuote } from "../api/generated/MixedShieldQuote";
+import type { MixedCoinsSweepPlan, CoinJoinStatus, MixedCoinsDestination, MixedCoinsConsolidationPlan, MixedShieldQuote } from "../api/generated/types";
 import { onShieldedSettled, SHIELDED_COPY } from "../shielded/flow";
 import { SHIELDED_SYNC_COPY } from "../shielded/syncing";
-import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
+import type { ShieldedStatus } from "../api/generated/types";
 import {
   canRetry,
   combineResultText,

@@ -3,8 +3,7 @@
 // (UnfinishedTransfersCard.tsx) lists the locks that were not applied yet.
 
 import { useId, useRef } from "react";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { PendingPlatformFund } from "../api/generated/PendingPlatformFund";
+import type { NetworkInfo, PendingPlatformFund } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs, fundAmount } from "../api/pending";
 import { usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformFundQuote } from "../api/queries";
 import { useUi } from "../app/ui";

@@ -2,9 +2,7 @@
 // the refusals it names.
 
 import { describe, expect, it } from "vitest";
-import type { MasternodeDetail } from "../api/generated/MasternodeDetail";
-import type { ProTxOperation } from "../api/generated/ProTxOperation";
-import type { UpdateRegistrarPreview } from "../api/generated/UpdateRegistrarPreview";
+import type { MasternodeDetail, ProTxOperation, UpdateRegistrarPreview } from "../api/generated/types";
 import { buildRequest, changeKeysErrorText, changesNothing, fieldErrors, initialForm, keepsRecordedPayout, pinToPreview, reviewLines, signerLine, unsentUpdate } from "./changeKeys";
 
 const HASH = "4e".repeat(32);

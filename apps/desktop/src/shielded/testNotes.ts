@@ -1,7 +1,7 @@
 // Tests: a spend quote as the engine answers it over a set of notes (`send_quote` / `unshield_quote` →
 // `select_notes_with_fee`), priced per action by the fixture's model of the library's note selection.
 
-import type { ShieldedSpendQuote } from "../api/generated/ShieldedSpendQuote";
+import type { ShieldedSpendQuote } from "../api/generated/types";
 import { SHIELDED_CODES } from "../api/pending";
 import { noteSelectionFee } from "../fixture/shielded";
 import { appError } from "../onboarding/testWorld";

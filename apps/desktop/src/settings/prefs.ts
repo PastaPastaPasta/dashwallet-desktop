@@ -4,8 +4,7 @@
 // balances when the app starts" turns discreet mode on at launch (D14).
 
 import type { Backend } from "../api/backend";
-import type { LaunchInfo } from "../api/generated/LaunchInfo";
-import type { UiSettings } from "../api/generated/UiSettings";
+import type { LaunchInfo, UiSettings } from "../api/generated/types";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 
 /** Reads the saved settings at launch; an engine that cannot answer leaves the defaults. */

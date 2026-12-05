@@ -3,8 +3,7 @@
 // the same reset Tools ▸ Repair offers. "Not now" hides it for those wallets until the app starts
 // again.
 
-import type { WalletHistoryGap } from "../api/generated/WalletHistoryGap";
-import type { WalletSummary } from "../api/generated/WalletSummary";
+import type { WalletHistoryGap, WalletSummary } from "../api/generated/types";
 import { walletDisplayName } from "../format/walletName";
 import { t } from "../i18n";
 import { Model } from "../onboarding/model";

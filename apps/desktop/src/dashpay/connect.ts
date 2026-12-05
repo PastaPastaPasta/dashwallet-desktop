@@ -7,14 +7,7 @@
 import type { Backend } from "../api/backend";
 import { hasCode, isAppError } from "../api/backend";
 import type { AppEvent } from "../api/generated/commands";
-import type { ConnectBinding } from "../api/generated/ConnectBinding";
-import type { ConnectChoice } from "../api/generated/ConnectChoice";
-import type { ConnectDone } from "../api/generated/ConnectDone";
-import type { ConnectFailureName } from "../api/generated/ConnectFailureName";
-import type { ConnectQuote } from "../api/generated/ConnectQuote";
-import type { ConnectSheet } from "../api/generated/ConnectSheet";
-import type { ConnectStep } from "../api/generated/ConnectStep";
-import type { ErrorCode } from "../api/generated/ErrorCode";
+import type { ConnectBinding, ConnectChoice, ConnectDone, ConnectFailureName, ConnectQuote, ConnectSheet, ConnectStep, ErrorCode } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
 import { networkName } from "../network/choice";
 import { Model } from "../onboarding/model";

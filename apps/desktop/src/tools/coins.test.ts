@@ -2,9 +2,7 @@
 // session here, not persisted (U-05 D8).
 
 import { describe, expect, it, vi } from "vitest";
-import type { CoinSelectionSummary } from "../api/generated/CoinSelectionSummary";
-import type { OutPoint } from "../api/generated/OutPoint";
-import type { Utxo } from "../api/generated/Utxo";
+import type { CoinSelectionSummary, OutPoint, Utxo } from "../api/generated/types";
 import { appError, settle, WALLET_A } from "../onboarding/testWorld";
 import { failureText } from "../onboarding/model";
 import { notSelectable, outpointKey } from "../screens/pay/model";

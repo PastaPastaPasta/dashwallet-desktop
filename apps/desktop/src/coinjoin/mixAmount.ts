@@ -15,10 +15,7 @@
 // before anything starts, what the mixer cannot take.
 
 import { hasCode, type Backend } from "../api/backend";
-import type { Balances } from "../api/generated/Balances";
-import type { CoinJoinLimits } from "../api/generated/CoinJoinLimits";
-import type { CoinJoinSettings } from "../api/generated/CoinJoinSettings";
-import type { CoinJoinStatus } from "../api/generated/CoinJoinStatus";
+import type { Balances, CoinJoinLimits, CoinJoinSettings, CoinJoinStatus } from "../api/generated/types";
 import { corePools } from "../format/homeBalance";
 import { t } from "../i18n";
 import { Model } from "../onboarding/model";

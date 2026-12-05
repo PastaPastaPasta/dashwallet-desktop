@@ -4,8 +4,7 @@
 // Platform took the edit never pays for a second one. Node built-ins only, so vitest checks it.
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import type { AuthGrant } from "../src/api/generated/AuthGrant";
-import type { DashPayProfile } from "../src/api/generated/DashPayProfile";
+import type { AuthGrant, DashPayProfile } from "../src/api/generated/types";
 
 export interface Answer<T> {
   ok?: T;

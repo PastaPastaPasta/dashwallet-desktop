@@ -5,9 +5,7 @@
 
 import { useMemo } from "react";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { MasternodeKeyRoleName } from "../api/generated/MasternodeKeyRoleName";
-import type { MasternodeTypeName } from "../api/generated/MasternodeTypeName";
-import type { ProTxOperation } from "../api/generated/ProTxOperation";
+import type { MasternodeKeyRoleName, MasternodeTypeName, ProTxOperation } from "../api/generated/types";
 import { hasCode } from "../api/backend";
 import { keys, useBackend } from "../api/queries";
 import { useUi } from "../app/ui";

@@ -5,10 +5,9 @@
 // the screen shows what Platform holds now.
 
 import { errorMessage, hasCode, type Backend } from "../api/backend";
-import type { AuthGrant } from "../api/generated/AuthGrant";
+import type { AuthGrant } from "../api/generated/types";
 import type { ErrorCode } from "../api/generated/commands";
-import type { GrantAction } from "../api/generated/GrantAction";
-import type { MarketplaceName } from "../api/generated/MarketplaceName";
+import type { GrantAction, MarketplaceName } from "../api/generated/types";
 import { platformHoldText } from "../api/platformHold";
 import { t } from "../i18n";
 import { Model } from "../onboarding/model";

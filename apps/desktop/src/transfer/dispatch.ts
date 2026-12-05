@@ -1,4 +1,4 @@
-import type { PendingDispatch } from "../api/generated/PendingDispatch";
+import type { PendingDispatch } from "../api/generated/types";
 import { showToast } from "../components/toast";
 import { t } from "../i18n";
 

@@ -7,8 +7,7 @@
 
 import type { Backend } from "../api/backend";
 import { hasCode, retryAfterSecs } from "../api/backend";
-import type { LockStateName } from "../api/generated/LockStateName";
-import type { LockStatus } from "../api/generated/LockStatus";
+import type { LockStateName, LockStatus } from "../api/generated/types";
 import { t } from "../i18n";
 import { failureText, Model, tryAgainIn } from "./model";
 

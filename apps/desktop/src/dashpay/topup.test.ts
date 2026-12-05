@@ -3,12 +3,7 @@
 // arrived").
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PlatformAddressBalance } from "../api/generated/PlatformAddressBalance";
-import type { PlatformAddressRow } from "../api/generated/PlatformAddressRow";
-import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome";
-import type { TopUpFromPlatformOutcome } from "../api/generated/TopUpFromPlatformOutcome";
-import type { TopUpOutcome } from "../api/generated/TopUpOutcome";
-import type { WithdrawAmount } from "../api/generated/WithdrawAmount";
+import type { PlatformAddressBalance, PlatformAddressRow, ShieldedSpendOutcome, TopUpFromPlatformOutcome, TopUpOutcome, WithdrawAmount } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
 import { amountCanChange, FINISH_GRANT, identityShortfall, minTopUp, onTopUpSettled, outcomeText, resetTopUps, routesToRepair, topUpCredits, topUpDuffs, topUpErrorText, topUpFor, TopUpFlow, unshieldCreditsFor } from "./topup";

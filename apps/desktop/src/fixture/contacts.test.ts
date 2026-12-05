@@ -4,8 +4,7 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as cmd from "../api/generated/commands";
-import type { ContactQueryArgs } from "../api/generated/ContactQueryArgs";
-import type { ContactSortName } from "../api/generated/ContactSortName";
+import type { ContactQueryArgs, ContactSortName } from "../api/generated/types";
 import { isAppError } from "../api/backend";
 import { IDENTITY } from "./dashpay";
 import { installFixture } from "./index";

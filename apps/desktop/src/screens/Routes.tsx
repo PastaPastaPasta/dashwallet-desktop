@@ -5,7 +5,7 @@
 // route end to end.
 
 import { useId, type ReactNode } from "react";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../api/generated/types";
 import { useUi, type Route } from "../app/ui";
 import { useT } from "../i18n";
 import { Pay } from "./pay/Pay";

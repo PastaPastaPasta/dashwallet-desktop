@@ -4,9 +4,7 @@
 // (D9); it is never echoed in an error.
 
 import { useEffect, useId, useState } from "react";
-import type { KeyCheckName } from "../../api/generated/KeyCheckName";
-import type { ListedMasternode } from "../../api/generated/ListedMasternode";
-import type { MasternodeRow } from "../../api/generated/MasternodeRow";
+import type { KeyCheckName, ListedMasternode, MasternodeRow } from "../../api/generated/types";
 import { isAppError } from "../../api/backend";
 import { useBackend, useLockStatus } from "../../api/queries";
 import { ui } from "../../app/ui";

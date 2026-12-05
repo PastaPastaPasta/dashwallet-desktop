@@ -2,9 +2,7 @@
 // main one marked, Set as main, each identity's keys, Refresh, Find my identities, the look-up).
 
 import { describe, expect, it, vi } from "vitest";
-import type { FoundIdentity } from "../api/generated/FoundIdentity";
-import type { IdentityKeyInfo } from "../api/generated/IdentityKeyInfo";
-import type { IdentitySummary } from "../api/generated/IdentitySummary";
+import type { FoundIdentity, IdentityKeyInfo, IdentitySummary } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
 import { discoverText, findInput, foundModel, identityErrorText, identityRow, IdentitiesModel, keyRow, keyRows, listModel, refreshAllText } from "./identities";

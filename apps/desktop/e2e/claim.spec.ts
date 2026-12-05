@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { InvitationStatus } from "../src/api/generated/InvitationStatus";
+import type { InvitationStatus } from "../src/api/generated/types";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { MAIN_PHRASE } from "../src/fixture/vault";

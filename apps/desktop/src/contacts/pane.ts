@@ -3,11 +3,7 @@
 // activity's rows and what the detail slot announces. Plain TypeScript over the generated types;
 // the actions run in actions.ts, the screen is screens/contacts/ContactPane.tsx.
 
-import type { ActivityFilterName } from "../api/generated/ActivityFilterName";
-import type { ContactActivityItem } from "../api/generated/ContactActivityItem";
-import type { ContactSummaryInfo } from "../api/generated/ContactSummaryInfo";
-import type { CostTable } from "../api/generated/CostTable";
-import type { PrivateContactDetails } from "../api/generated/PrivateContactDetails";
+import type { ActivityFilterName, ContactActivityItem, ContactSummaryInfo, CostTable, PrivateContactDetails } from "../api/generated/types";
 import { t } from "../i18n";
 import { relationTitle, shownName } from "./model";
 

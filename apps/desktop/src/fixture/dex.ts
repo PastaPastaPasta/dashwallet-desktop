@@ -1,8 +1,5 @@
 // dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
-import type { AppError } from "../api/generated/AppError";
-import type { DexAsset } from "../api/generated/DexAsset";
-import type { DexCatalog } from "../api/generated/DexCatalog";
-import type { DexOrder } from "../api/generated/DexOrder";
+import type { AppError, DexAsset, DexCatalog, DexOrder } from "../api/generated/types";
 import { EVM_CHOICES, validateDexAddress } from "../dex/address";
 import type { Handlers } from "./handlers";
 import type { World } from "./scenarios";

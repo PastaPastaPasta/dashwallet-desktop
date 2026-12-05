@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
+import type { NetworkInfo } from "../api/generated/types";
 import { useBackend, useProtocolCompatibility } from "../api/queries";
 import { DashButton } from "../components/basics";
 import { useT } from "../i18n";

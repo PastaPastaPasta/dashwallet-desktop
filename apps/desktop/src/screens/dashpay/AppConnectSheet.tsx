@@ -5,9 +5,7 @@
 
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { ConnectBinding } from "../../api/generated/ConnectBinding";
-import type { ConnectGroup } from "../../api/generated/ConnectGroup";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import type { ConnectBinding, ConnectGroup, NetworkInfo } from "../../api/generated/types";
 import { hasCode } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";

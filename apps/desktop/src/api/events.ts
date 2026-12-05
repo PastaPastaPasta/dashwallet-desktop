@@ -6,11 +6,7 @@
 import type { InfiniteData, QueryClient, QueryKey } from "@tanstack/react-query";
 import type { Backend } from "./backend";
 import type { AppEvent } from "./generated/commands";
-import type { DashPayStatus } from "./generated/DashPayStatus";
-import type { HistoryRows } from "./generated/HistoryRows";
-import type { PlatformChangeName } from "./generated/PlatformChangeName";
-import type { ShieldedStatus } from "./generated/ShieldedStatus";
-import type { UnfinishedTransfers } from "./generated/UnfinishedTransfers";
+import type { DashPayStatus, HistoryRows, PlatformChangeName, ShieldedStatus, UnfinishedTransfers } from "./generated/types";
 import { profileKeys } from "../dashpay/profileQueries";
 import { recordConnectProgress } from "../dashpay/connect";
 import { dashpayKeys } from "../dashpay/queries";

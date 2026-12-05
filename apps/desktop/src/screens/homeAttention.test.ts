@@ -1,10 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { NetworkInfo } from "../api/generated/NetworkInfo";
-import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
-import type { PendingPlatformFund } from "../api/generated/PendingPlatformFund";
-import type { PlatformActivity } from "../api/generated/PlatformActivity";
+import type { NetworkInfo, ShieldedStatus, PendingPlatformFund, PlatformActivity } from "../api/generated/types";
 import type { PoolReading } from "../format/homeBalance";
 import { resetShielded, shieldedFor } from "../shielded/flow";
 import { moveFor, resetPlatformMoves } from "../platform/move";

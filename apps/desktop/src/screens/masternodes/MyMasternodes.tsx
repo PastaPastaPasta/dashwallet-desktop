@@ -5,10 +5,7 @@
 // its maintenance (§2.4, S6). Withdraw comes with another slice.
 
 import { Fragment, useEffect, useState } from "react";
-import type { MasternodeDetail } from "../../api/generated/MasternodeDetail";
-import type { MasternodeRow } from "../../api/generated/MasternodeRow";
-import type { NetworkInfo } from "../../api/generated/NetworkInfo";
-import type { WalletSummary } from "../../api/generated/WalletSummary";
+import type { MasternodeDetail, MasternodeRow, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { navigate, ui } from "../../app/ui";
 import { AmountText, DashButton } from "../../components/basics";
@@ -42,7 +39,7 @@ import {
 } from "../../masternodes/model";
 import { useMasternode, useMasternodePayouts, useMasternodes, useMasternodesRefresh, useMasternodeOperations } from "../../masternodes/queries";
 import { conflicted, inProgress } from "../../masternodes/operations";
-import type { ProTxOperation } from "../../api/generated/ProTxOperation";
+import type { ProTxOperation } from "../../api/generated/types";
 import { InProgressGroup, useInProgressActions, type InProgressActions } from "./InProgress";
 import { registrationCalls, registrationSends } from "../../masternodes/registration";
 import { collateralErrorText, ReleaseSheet } from "./ReleaseSheet";

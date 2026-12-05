@@ -4,7 +4,7 @@
 // waits with another, and Receive shows no Shielded address. The engine refuses the same calls. Finishing
 // a shield already sent, sync, the balance and history carry on. The engine's flag is the only switch.
 
-import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
+import type { ShieldedStatus } from "../api/generated/types";
 import { t } from "../i18n";
 import type { ShieldedKind } from "./flow";
 

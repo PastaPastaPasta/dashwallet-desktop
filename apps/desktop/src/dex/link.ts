@@ -1,5 +1,4 @@
-import type { DexAsset } from "../api/generated/DexAsset";
-import type { DexOrder } from "../api/generated/DexOrder";
+import type { DexAsset, DexOrder } from "../api/generated/types";
 import { t } from "../i18n";
 
 export function resolveCatalogAsset(

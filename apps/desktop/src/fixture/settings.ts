@@ -7,15 +7,7 @@
 // backup's crypto (the passphrase that wrapped it is kept in the clear), and the leases of a
 // closed or removed wallet, which the engine revokes.
 
-import type { AppError } from "../api/generated/AppError";
-import type { AutomaticBackupFailure } from "../api/generated/AutomaticBackupFailure";
-import type { BackupFileHeader } from "../api/generated/BackupFileHeader";
-import type { BackupSummary } from "../api/generated/BackupSummary";
-import type { CoreExportWarningName } from "../api/generated/CoreExportWarningName";
-import type { CoreImportReport } from "../api/generated/CoreImportReport";
-import type { ImportOptions } from "../api/generated/ImportOptions";
-import type { UiSettings } from "../api/generated/UiSettings";
-import type { WalletFileInfo } from "../api/generated/WalletFileInfo";
+import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary, CoreExportWarningName, CoreImportReport, ImportOptions, UiSettings, WalletFileInfo } from "../api/generated/types";
 import { hasRefusedNameCharacter } from "../format/walletName";
 import type { Ctx, Handlers } from "./handlers";
 import { emptyWallet, type FixtureGrant, type FixtureWallet, type World } from "./scenarios";

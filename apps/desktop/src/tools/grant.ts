@@ -4,10 +4,7 @@
 // One request at a time; the screen shows the prompt while `pending` is set.
 
 import { hasCode, type Backend } from "../api/backend";
-import type { AuthGrant } from "../api/generated/AuthGrant";
-import type { CredentialSpec } from "../api/generated/CredentialSpec";
-import type { GrantPurposeSpec } from "../api/generated/GrantPurposeSpec";
-import type { LockStatus } from "../api/generated/LockStatus";
+import type { AuthGrant, CredentialSpec, GrantPurposeSpec, LockStatus } from "../api/generated/types";
 import { LockModel } from "../onboarding/lock";
 import { Model } from "../onboarding/model";
 

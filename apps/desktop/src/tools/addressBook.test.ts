@@ -1,9 +1,7 @@
 // Address Book, by parity ID (the Swift `AddressBookViewModelTests`, ported).
 
 import { describe, expect, it, vi } from "vitest";
-import type { AddressBookEntry } from "../api/generated/AddressBookEntry";
-import type { AddressClass } from "../api/generated/AddressClass";
-import type { AddressPurposeName } from "../api/generated/AddressPurposeName";
+import type { AddressBookEntry, AddressClass, AddressPurposeName } from "../api/generated/types";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { AddressBookModel, AddressBookText, SWAP_DEPOSIT_LABEL, wildcard } from "./addressBook";

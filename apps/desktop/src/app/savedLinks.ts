@@ -4,8 +4,7 @@
 // screens/SavedLinks.tsx, the offer App.tsx.
 
 import { errorMessage, hasCode } from "../api/backend";
-import type { StashedLinkInfo } from "../api/generated/StashedLinkInfo";
-import type { StashedLinkKindName } from "../api/generated/StashedLinkKindName";
+import type { StashedLinkInfo, StashedLinkKindName } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
 
 export const SavedLinksText = messageTable("app.savedLinks", ["title", "intro", "open", "remove", "later", "saved", "invitationSaved", "gone", "loadFailed", "held"] as const);

@@ -8,10 +8,7 @@
 // one Platform gave no proved answer for.
 
 import type { AppError } from "../api/generated/commands";
-import type { TokenBalance } from "../api/generated/TokenBalance";
-import type { TokenInfo } from "../api/generated/TokenInfo";
-import type { TokenTransfer } from "../api/generated/TokenTransfer";
-import type { TokenUnreadableName } from "../api/generated/TokenUnreadableName";
+import type { TokenBalance, TokenInfo, TokenTransfer, TokenUnreadableName } from "../api/generated/types";
 import { IDENTITY } from "./dashpay";
 import type { Handlers } from "./handlers";
 import type { World } from "./scenarios";

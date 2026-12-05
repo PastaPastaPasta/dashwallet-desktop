@@ -4,9 +4,7 @@
 // result are DP1-09's screens for the claim's row (registration.ts), so only what differs is here.
 
 import { hasCode } from "../api/backend";
-import type { InvitationInviter } from "../api/generated/InvitationInviter";
-import type { InvitationStatus } from "../api/generated/InvitationStatus";
-import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
+import type { InvitationInviter, InvitationStatus, RegistrationStatus } from "../api/generated/types";
 import { startErrorText } from "./registration";
 import { messageTable, t } from "../i18n";
 import { CLAIM_REFUSAL, withTable } from "./status";
