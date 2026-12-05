@@ -391,6 +391,14 @@ impl NetworkSession {
                     contests_at = Some(contests_floor.max(Instant::now()));
                     continue;
                 }
+                PlatformSignal::ShieldedRefresh => {
+                    if shielded && !loops_pending {
+                        this.kick_shielded_refresh(&manager, epoch);
+                    } else {
+                        (this.platform.shielded_refreshing).store(false, Ordering::Release);
+                    }
+                    continue;
+                }
                 PlatformSignal::Unlocked => {
                     this.platform.contact_drains_unlocked();
                     let ids = manager.wallet_ids().await.into_iter().map(WalletId);
@@ -500,6 +508,29 @@ impl NetworkSession {
             }
             let runs = move |s: &Self| s.platform.loops_run(epoch);
             super::shielded_pool::periodic_pass(this, manager, runs).await;
+        });
+    }
+
+    /// [`Self::kick_shielded_pass`] for a confirmed move's background
+    /// refresh (`PlatformSignal::ShieldedRefresh`): forced, and it ends
+    /// the session's refreshing mark however it ends.
+    fn kick_shielded_refresh(self: &Arc<Self>, manager: &Arc<Manager>, epoch: u64) {
+        let (this, manager) = (Arc::clone(self), Arc::clone(manager));
+        let _refreshing = EndsRefreshing(Arc::downgrade(self));
+        self.rt.spawn(async move {
+            let _refreshing = _refreshing;
+            if !this.platform.loops_run(epoch) || this.enter().await.is_err() {
+                return;
+            }
+            let runs = move |s: &Self| s.platform.loops_run(epoch);
+            let started = Instant::now();
+            let scanned = super::shielded_pool::refresh_pass(this, manager, runs).await;
+            let elapsed_ms = started.elapsed().as_millis() as u64;
+            tracing::info!(
+                scanned,
+                elapsed_ms,
+                "a move's background shielded refresh ended"
+            );
         });
     }
 
@@ -1170,4 +1201,16 @@ async fn local_identity(manager: &Manager, id: WalletId) -> Option<String> {
         .into_iter()
         .next()
         .map(|identity| identity.to_string(Encoding::Base58))
+}
+
+/// Ends the session's refreshing mark when dropped: a refresh's task ends
+/// it however it ends, a panic included.
+struct EndsRefreshing(std::sync::Weak<NetworkSession>);
+
+impl Drop for EndsRefreshing {
+    fn drop(&mut self) {
+        if let Some(session) = self.0.upgrade() {
+            (session.platform.shielded_refreshing).store(false, Ordering::Release);
+        }
+    }
 }

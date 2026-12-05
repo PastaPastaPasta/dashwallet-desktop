@@ -229,17 +229,6 @@ function arrivingStates(route: "coreToShielded" | "coreToPlatform"): TransferSta
   ];
 }
 export const TRANSFER_STATES: TransferState[] = [
-  ...(["coreToShielded", "shieldedToCore", "shieldedToPlatform"] as const).map((route) => ({
-    id: `${route}-balance-unavailable`,
-    scenario: "funded",
-    go: async (page: Page) => {
-      await page.evaluate(() => { window.__dwFixture!.world.pending.shielded!.lastPassFailed = true; });
-      await run(page, route);
-      await expect(page.getByTestId("shielded-body")).toHaveAttribute("data-step", "balanceUnavailable");
-      await expect(page.getByTestId("shielded-progress").locator('[data-stage="refreshShielded"]')).toHaveAttribute("data-state", "waiting");
-      await expect(page.getByTestId("shielded-outcome-text")).toHaveCount(0);
-    },
-  })),
   // Dash wallet → Shielded (the default route).
   {
     id: "coreToShielded-idle",

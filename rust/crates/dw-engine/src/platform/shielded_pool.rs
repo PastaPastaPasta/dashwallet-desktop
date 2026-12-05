@@ -365,6 +365,9 @@ pub(crate) trait ShieldedLib: Send + Sync {
     /// Returns the pass outcome, including a local history hold.
     /// `PassOutcome::Ran` means this pass scanned this wallet.
     fn sync_now(&self) -> impl Future<Output = PassOutcome> + Send;
+    /// Asks for a pass like [`Self::sync_now`]'s in the background, and
+    /// returns at once; the sync reads say syncing until it ends.
+    fn refresh_later(&self);
     fn sync_state(&self) -> SyncState;
     fn prover_ready(&self) -> bool;
     fn transfer(
@@ -1636,13 +1639,15 @@ async fn balance(lib: &impl ShieldedLib) -> u64 {
     (lib.ledger().await.ok().flatten()).map_or(0, |l| l.spendable)
 }
 
+/// The spendable balance right after Platform confirmed a move, read with
+/// no scan: the library marked the spent notes spent on the confirmation,
+/// and a change or new note is the library's only once a pass finds it, so
+/// this never reads more than is spendable. That pass runs in the
+/// background ([`ShieldedLib::refresh_later`]); the move does not wait for
+/// it.
 async fn refresh_balance(lib: &impl ShieldedLib) -> u64 {
-    let scanned = lib.sync_now().await == PassOutcome::Ran;
-    let ledger = lib.ledger().await.ok().flatten();
-    if scanned && ledger.is_some() {
-        move_progress::balance_refreshed();
-    }
-    ledger.map_or(0, |l| l.spendable)
+    lib.refresh_later();
+    balance(lib).await
 }
 
 /// Writes the engine's marker of the spend the library just could not
@@ -1825,7 +1830,6 @@ pub(super) async fn send_armed(
         .mark_platform(wallet, [PlatformChange::Shielded]);
     match sent {
         Ok(()) => {
-            move_progress::advance(MoveStage::RefreshShielded);
             drop(hold);
             // The change note is the library's once a pass finds it.
             Ok(Spent {
@@ -2554,7 +2558,6 @@ pub(super) async fn apply(
         .mark_platform(wallet, [PlatformChange::Shielded]);
     match applied {
         Ok(Applied::Done) => {
-            move_progress::advance(MoveStage::RefreshShielded);
             if let Err(e) = lib.settle(outpoint.txid).await {
                 tracing::warn!(%outpoint, error = %e, "could not record a shield's lock settled");
             }
@@ -4228,7 +4231,8 @@ pub(crate) async fn sync_info(pw: &PwLib) -> ShieldedSyncInfo {
     info.established = bound && hub.shielded_established(pw.wallet_id);
     info.syncing = session
         .manager()
-        .is_ok_and(|m| m.shielded_sync().is_syncing());
+        .is_ok_and(|m| m.shielded_sync().is_syncing())
+        || session.platform.shielded_refreshing.load(Ordering::Acquire);
     info.scan = hub.shielded_scan().filter(|_| info.syncing);
     info.last_pass_failed = hub.shielded_pass_failed(pw.wallet_id);
     info.last_pass_failure_reason = hub
@@ -4506,13 +4510,19 @@ impl ShieldedLib for PwShielded {
         }
     }
 
+    fn refresh_later(&self) {
+        self.pw.session.platform.refresh_shielded();
+    }
+
     /// `last_sync_at`: the last pass's end, or a later skip's proof that
-    /// the pool is unchanged ([`periodic_pass`]).
+    /// the pool is unchanged ([`periodic_pass`]). `syncing` from a move's
+    /// ask for a refresh on ([`Self::refresh_later`]).
     fn sync_state(&self) -> SyncState {
         let sync = self.manager.shielded_sync();
-        let checked = (self.pw.session.platform.shielded_checked_at).load(Ordering::Acquire);
+        let platform = &self.pw.session.platform;
+        let checked = (platform.shielded_checked_at).load(Ordering::Acquire);
         SyncState {
-            syncing: sync.is_syncing(),
+            syncing: sync.is_syncing() || platform.shielded_refreshing.load(Ordering::Acquire),
             last_sync_at: (sync.last_sync_unix_seconds()).max((checked != 0).then_some(checked)),
             scan: self.pw.session.hub.shielded_scan(),
             last_pass_failed: self.pw.session.hub.shielded_pass_failed(self.pw.wallet_id),
@@ -6435,6 +6445,54 @@ pub(crate) async fn periodic_pass(
         pass(&session, &manager, false, count, &runs).await,
         PassRun::Ran(_)
     )
+}
+
+/// A pass like [`periodic_pass`]'s for a confirmed move's background
+/// refresh ([`super::runtime::PlatformRuntime::refresh_shielded`]), which
+/// finds the move's change note and reads its nullifiers spent: forced past
+/// the library's caught-up cooldown and with no note-count skip. When the
+/// library scanned nothing because another pass held its slot, once more
+/// after that pass ends. Whether a scan ran.
+pub(crate) async fn refresh_pass(
+    session: Arc<NetworkSession>,
+    manager: Arc<Manager>,
+    runs: impl Fn(&NetworkSession) -> bool + Sync,
+) -> bool {
+    let (weak_session, weak_manager) = (Arc::downgrade(&session), Arc::downgrade(&manager));
+    drop((session, manager));
+    for attempt in 0..2 {
+        let (Some(session), Some(manager)) = (weak_session.upgrade(), weak_manager.upgrade())
+        else {
+            return false;
+        };
+        if !runs(&session) || session.enter().await.is_err() {
+            return false;
+        }
+        if attempt == 0 {
+            bind_new_tip_accounts(&session, &manager).await;
+        }
+        let runs = |s: &NetworkSession| runs(s) && s.try_enter().is_ok();
+        match pass(&session, &manager, true, None, &runs).await {
+            PassRun::Ran(Some(summary)) if !summary.wallet_results.is_empty() => return true,
+            PassRun::Ran(_) => {}
+            PassRun::HeldImports | PassRun::Stopped => return false,
+        }
+        drop((session, manager));
+        wait_for_running_pass(&weak_manager).await;
+    }
+    false
+}
+
+/// Until the library's pass in flight ends, or [`SPEND_PASS_WAIT`].
+async fn wait_for_running_pass(manager: &std::sync::Weak<Manager>) {
+    let deadline = tokio::time::Instant::now() + SPEND_PASS_WAIT;
+    while tokio::time::Instant::now() < deadline {
+        match manager.upgrade() {
+            Some(m) if m.shielded_sync().is_syncing() => {}
+            _ => return,
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
 }
 
 async fn bind_new_tip_accounts(session: &Arc<NetworkSession>, manager: &Manager) {

@@ -82,6 +82,9 @@ pub(crate) enum PlatformSignal {
     /// A contest watch row was written (DP1-04): a pass now, and the
     /// schedule again.
     Contests,
+    /// A shielded move was confirmed: a forced shielded pass now, in the
+    /// background, and the schedule again ([`PlatformRuntime::refresh_shielded`]).
+    ShieldedRefresh,
 }
 
 /// A signal and when its event happened, on [`PlatformRuntime::stamp`]'s
@@ -161,6 +164,9 @@ pub(crate) struct PlatformRuntime {
     /// Unix seconds a periodic pass last proved the shielded pool unchanged
     /// and skipped its scan; `0` before one did.
     pub(crate) shielded_checked_at: AtomicU64,
+    /// A move's background shielded pass is asked for and has not ended:
+    /// the sync reads say syncing from the ask on, before the pass starts.
+    pub(crate) shielded_refreshing: AtomicBool,
     pub(crate) shielded_bind_warnings: Mutex<HashSet<&'static str>>,
     /// App Connect responses sealed and not yet published.
     pub(crate) app_connect: super::app_connect::PendingSends,
@@ -598,6 +604,7 @@ impl PlatformRuntime {
             shielded_drain: std::sync::OnceLock::new(),
             drained_held: Mutex::default(),
             shielded_checked_at: AtomicU64::new(0),
+            shielded_refreshing: AtomicBool::new(false),
             shielded_bind_warnings: Mutex::default(),
             app_connect: Default::default(),
             auto_checks: Default::default(),
@@ -721,6 +728,17 @@ impl PlatformRuntime {
         self.send_signal(at, signal);
     }
 
+    /// Asks the supervisor for a forced shielded pass in the background
+    /// ([`PlatformSignal::ShieldedRefresh`]), marked refreshing until it
+    /// ends; nothing while no supervisor runs (its bring-up's first pass
+    /// refreshes then).
+    pub(crate) fn refresh_shielded(&self) {
+        self.shielded_refreshing.store(true, Ordering::Release);
+        if !self.send_signal(self.stamp(), PlatformSignal::ShieldedRefresh) {
+            self.shielded_refreshing.store(false, Ordering::Release);
+        }
+    }
+
     /// [`Self::signal_at`]; whether a supervisor took it.
     fn send_signal(&self, at: u64, signal: PlatformSignal) -> bool {
         self.enabled
@@ -841,6 +859,8 @@ impl PlatformRuntime {
         // Work its tasks started before they saw the cancel.
         self.key_work.teardown(closing);
         self.loops_on.store(false, Ordering::Release);
+        // A refresh still queued for it never runs.
+        self.shielded_refreshing.store(false, Ordering::Release);
         // A background balance refresh or names check holds the wallet:
         // none outlives a close (DP1-06, DP1-08 D27).
         self.recovery.names_runs.stop();

@@ -160,10 +160,10 @@ test.describe("Live transfer steps", () => {
       await moveProgressAt(page, route, "platformSubmission");
       const list = page.getByRole("list", { name: "Transfer steps" });
       await expect(list.locator('[data-state="done"]')).toHaveCount(route === "coreToShielded" ? 3 : 2);
-      await expect(list.locator('[data-stage="refreshShielded"]')).toHaveAttribute("data-state", "upcoming");
+      await expect(list.locator('[data-stage="refreshShielded"]')).toHaveCount(0);
       await release(page);
       await expect(page.getByTestId("shielded-outcome-title")).toBeVisible();
-      await expect(list.locator('[data-state="done"]')).toHaveCount(route === "coreToShielded" ? 5 : 4);
+      await expect(list.locator('[data-state="done"]')).toHaveCount(route === "coreToShielded" ? 4 : 3);
     });
   }
 
@@ -194,7 +194,7 @@ test.describe("Live transfer steps", () => {
     await page.evaluate(() => {
       (window as unknown as { __settleMove: () => void }).__settleMove = window.__dwFixture!.holdMoveSettlement();
     });
-    await moveProgressAt(page, "coreToShielded", "refreshShielded");
+    await moveProgressAt(page, "coreToShielded", "platformSubmission");
     await expect(page.getByTestId("shielded-outcome-text")).toHaveCount(0);
     // Let the command answer but keep the settled event held.
     await release(page);
@@ -206,17 +206,23 @@ test.describe("Live transfer steps", () => {
     await expect(page.getByTestId("shielded-outcome-text")).toHaveText("Your Shielded balance on Home updates after sync.");
   });
 
-  test("refreshShielded confirms immediately in background and can be closed cleanly", async ({ page }) => {
-    await open(page, "funded");
-    await moveProgressAt(page, "coreToShielded", "refreshShielded");
-    await expect(page.getByTestId("shielded-body")).toHaveAttribute("data-step", "confirmedRefreshing");
-    await expect(page.getByTestId("shielded-confirmed-title")).toHaveText("Added to Shielded");
-    await expect(page.getByTestId("shielded-confirmed-text")).toContainText("background");
-    await page.getByTestId("shielded-done").click();
-    await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
-    await release(page);
-    await expect(page.getByTestId("shielded-unseen")).toHaveCount(0);
-  });
+  for (const route of ["shieldedToCore", "coreToShielded"] as const) {
+    test(`${route} ends on Platform's confirmation while Home says Shielded is syncing`, async ({ page }) => {
+      await open(page, "funded");
+      await moveProgressAt(page, route, "platformSubmission");
+      await release(page);
+      await expect(page.getByTestId("shielded-outcome-title")).toBeVisible();
+      await expect(page.getByTestId("shielded-progress").locator('[data-stage="refreshShielded"]')).toHaveCount(0);
+      await expect(page.getByTestId("shielded-progress").locator('[data-state="done"]')).toHaveCount(route === "coreToShielded" ? 4 : 3);
+      await page.getByTestId("shielded-done").click();
+      await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
+      const shielded = page.getByTestId("breakdown-shielded");
+      await expect(shielded).toContainText("Syncing, balance may change");
+      // The background refresh ends (the fixture's runs 8 s): the hint goes with the next read.
+      await expect(shielded).not.toContainText("Syncing", { timeout: 20_000 });
+      await expect(page.getByTestId("shielded-unseen")).toHaveCount(0);
+    });
+  }
 });
 
 /** Through the route's confirmation to its passphrase sheet; the grant asked for, once answered. */

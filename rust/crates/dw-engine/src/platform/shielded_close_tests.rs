@@ -1937,6 +1937,62 @@ mod idle_tests {
         );
     }
 
+    /// #1877: a confirmed move's background refresh scans even while the
+    /// count says the pool is unchanged, where a periodic pass skips.
+    #[test]
+    fn a_moves_refresh_scans_where_a_periodic_pass_would_skip() {
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, wallet) = first_launch(&engine);
+        scanned(&engine, &session, wallet, 3, 3);
+        assert!(!periodic(&engine, &session, Some(3)), "unchanged: no fetch");
+        *session.platform.notes_count.lock().unwrap() = Some(Some(3));
+        let (s, m) = (Arc::clone(&session), session.manager().unwrap());
+        let before = session.platform.passes_run.load(Ordering::SeqCst);
+        assert!(engine.block_on(pool::refresh_pass(s, m, |_| true)));
+        session.hub.forget_shielded_failures();
+        assert!(
+            session.platform.passes_run.load(Ordering::SeqCst) > before,
+            "the refresh reached the library's scan"
+        );
+    }
+
+    /// #1877: from a move's ask for a refresh on, both sync reads (the
+    /// status's and Home's sync info) say syncing, before any pass starts.
+    /// An ask no supervisor takes ends at once (the next start's first pass
+    /// refreshes), and a stop ends one still queued.
+    #[test]
+    fn a_refresh_ask_reads_syncing_until_it_ends() {
+        use pool::ShieldedLib as _;
+        let dir = dw_testutil::private_tempdir();
+        let engine = engine_at(dir.path());
+        let (session, wallet) = first_launch(&engine);
+        let lib = engine
+            .block_on(pool::PwShielded::open(&session, wallet))
+            .unwrap();
+        // An inactive pool reads nothing past `active`.
+        let info = || {
+            let info = (engine.block_on(session.dashpay(wallet).shielded_sync_info())).unwrap();
+            !info.active || info.syncing
+        };
+        let refreshing = &session.platform.shielded_refreshing;
+        refreshing.store(true, Ordering::SeqCst);
+        assert!(lib.sync_state().syncing, "asked: the status syncs");
+        assert!(info(), "asked: the sync info syncs");
+
+        engine.block_on(session.platform.deactivate(false));
+        assert!(
+            !refreshing.load(Ordering::SeqCst),
+            "a stop ends a queued ask"
+        );
+
+        session.platform.refresh_shielded();
+        assert!(
+            !refreshing.load(Ordering::SeqCst),
+            "no supervisor took it: it ends at once"
+        );
+    }
+
     /// The first pass after the start, and after a wallet's bind, scans even
     /// with the count unchanged.
     #[test]

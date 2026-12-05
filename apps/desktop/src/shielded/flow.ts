@@ -50,8 +50,9 @@ export type ShieldedStep = "form" | "confirm" | "running" | "done" | "refused";
 
 export type ShieldedResult = { kind: "shield"; outcome: ShieldOutcome } | { kind: "spend"; outcome: ShieldedSpendOutcome };
 
-const SPEND_STAGES: readonly MoveStage[] = ["checkTransfer", "shieldedProof", "platformSubmission", "refreshShielded"];
-const SHIELD_STAGES: readonly MoveStage[] = ["checkTransfer", "coreAssetLock", "shieldedProof", "platformSubmission", "refreshShielded"];
+// A move ends on Platform's confirmation: the Shielded balance refreshes after it, in the background (Home's Shielded row says so).
+const SPEND_STAGES: readonly MoveStage[] = ["checkTransfer", "shieldedProof", "platformSubmission"];
+const SHIELD_STAGES: readonly MoveStage[] = ["checkTransfer", "coreAssetLock", "shieldedProof", "platformSubmission"];
 
 function moveStages(kind: ShieldedKind): readonly MoveStage[] {
   if (kind === "add") return SHIELD_STAGES;

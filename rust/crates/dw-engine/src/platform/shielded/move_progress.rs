@@ -1,5 +1,4 @@
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::{
@@ -19,7 +18,6 @@ struct MoveProgress {
     wallet: WalletId,
     id: u32,
     stage: Mutex<MoveStage>,
-    refreshed: AtomicBool,
 }
 
 impl MoveProgress {
@@ -37,14 +35,6 @@ impl MoveProgress {
 pub(in crate::platform) fn inherit<F: Future>(call: F) -> impl Future<Output = F::Output> {
     let progress = MOVE_PROGRESS.try_with(Option::clone).ok().flatten();
     MOVE_PROGRESS.scope(progress, call)
-}
-
-pub(in crate::platform) fn balance_refreshed() {
-    let _ = MOVE_PROGRESS.try_with(|progress| {
-        if let Some(progress) = progress {
-            progress.refreshed.store(true, Ordering::Relaxed);
-        }
-    });
 }
 
 pub(in crate::platform) fn advance(stage: MoveStage) {
@@ -70,24 +60,15 @@ pub(in crate::platform) async fn report<T>(
     call: impl Future<Output = Result<T, ShieldedError>>,
     outcome: impl FnOnce(&T) -> MoveProgressStatus,
 ) -> Result<T, ShieldedError> {
-    report_scoped(
-        session,
-        wallet,
-        id,
-        call,
-        |result, stage, refreshed| match result {
-            Ok(_) if stage == MoveStage::RefreshShielded && !refreshed => {
-                MoveProgressStatus::Pending
-            }
-            Ok(value) => outcome(value),
-            Err(ShieldedError::Platform(PlatformError::BroadcastUnknown { .. })) => {
-                MoveProgressStatus::Pending
-            }
-            Err(error) => MoveProgressStatus::Failed {
-                code: error.code().into(),
-            },
+    report_scoped(session, wallet, id, call, |result| match result {
+        Ok(value) => outcome(value),
+        Err(ShieldedError::Platform(PlatformError::BroadcastUnknown { .. })) => {
+            MoveProgressStatus::Pending
+        }
+        Err(error) => MoveProgressStatus::Failed {
+            code: error.code().into(),
         },
-    )
+    })
     .await
 }
 
@@ -98,7 +79,7 @@ pub(in crate::platform) async fn report_credits<T>(
     call: impl Future<Output = Result<T, CreditsError>>,
     outcome: impl FnOnce(&T) -> MoveProgressStatus,
 ) -> Result<T, CreditsError> {
-    report_scoped(session, wallet, id, call, |result, _, _| match result {
+    report_scoped(session, wallet, id, call, |result| match result {
         Ok(value) => outcome(value),
         Err(CreditsError::Platform(
             PlatformError::BroadcastUnknown { .. } | PlatformError::WillBeSent { .. },
@@ -115,7 +96,7 @@ async fn report_scoped<T, E>(
     wallet: WalletId,
     id: Option<u32>,
     call: impl Future<Output = Result<T, E>>,
-    status: impl FnOnce(&Result<T, E>, MoveStage, bool) -> MoveProgressStatus,
+    status: impl FnOnce(&Result<T, E>) -> MoveProgressStatus,
 ) -> Result<T, E> {
     let Some(id) = id else { return call.await };
     let progress = Arc::new(MoveProgress {
@@ -124,7 +105,6 @@ async fn report_scoped<T, E>(
         wallet,
         id,
         stage: Mutex::new(MoveStage::CheckTransfer),
-        refreshed: AtomicBool::new(false),
     });
     progress.emit(MoveStage::CheckTransfer, MoveProgressStatus::Running);
     let result = MOVE_PROGRESS.scope(Some(Arc::clone(&progress)), call).await;
@@ -132,10 +112,7 @@ async fn report_scoped<T, E>(
         .stage
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    progress.emit(
-        stage,
-        status(&result, stage, progress.refreshed.load(Ordering::Relaxed)),
-    );
+    progress.emit(stage, status(&result));
     result
 }
 

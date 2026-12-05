@@ -252,9 +252,9 @@ const newestFirst = (a: TxRow, b: TxRow) => (at(a) === at(b) ? 0 : at(b) > at(a)
 const isSyntheticWithdrawal = (r: TxRow): boolean =>
   r.txid.startsWith("shielded:withdrawal:") || r.txid.startsWith("platform:moveToCore:");
 
-/** Suppresses confirmed synthetic Shielded/Platform withdrawal rows whose matching Core
+/** Suppresses synthetic Shielded/Platform withdrawal rows, pending or confirmed, whose matching Core
  * `platformTransfer` payout is already present in `coreRows`, so one unshield/withdrawal renders
- * as a single activity entry instead of two unsigned rows; and confirmed Shielded adds from Core
+ * as a single activity entry whose status is the payout's; and confirmed Shielded adds from Core
  * whose Core asset lock is there (`dedupeCoreShields`). */
 export function dedupeCoreWithdrawals(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
   return dedupeCoreShields(coreRows, dedupePayouts(coreRows, extra));
@@ -303,6 +303,12 @@ function dedupeCoreShields(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] 
   return dropPaired(extra, pairs);
 }
 
+const PAYOUT_PAIRABLE: ReadonlySet<TxRow["status"]["kind"]> = new Set(["confirmed", "unconfirmed"]);
+/** A pending move's payout comes after it: at most this much earlier by the clocks. */
+const PENDING_PAYOUT_SKEW_SECS = 60;
+/** Ranks every pending pairing after every confirmed one. */
+const PENDING_AFTER = Number.MAX_SAFE_INTEGER / 2;
+
 function dedupePayouts(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
   if (extra.length === 0 || coreRows.length === 0) return extra;
   const byAddress = new Map<string, { idx: number; amount: number; timestamp: number | null }[]>();
@@ -318,16 +324,19 @@ function dedupePayouts(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
   const pairs: { extraIdx: number; coreIdx: number; delta: number }[] = [];
   for (let ei = 0; ei < extra.length; ei++) {
     const r = extra[ei];
-    if (!isSyntheticWithdrawal(r) || r.status.kind !== "confirmed" || !r.address) continue;
+    // The payout proves the withdrawal went through, whatever the synthetic row still says; one Platform did not accept is no payout's.
+    if (!isSyntheticWithdrawal(r) || !PAYOUT_PAIRABLE.has(r.status.kind) || !r.address) continue;
+    const pending = r.status.kind !== "confirmed";
     const candidates = byAddress.get(r.address);
     if (!candidates) continue;
     const expected = Math.abs(r.amount);
     const min = Math.min(Math.floor(expected * 0.9), Math.max(0, expected - 20_000));
     for (const c of candidates) {
       if (c.amount > expected || c.amount < min) continue;
-      if (c.timestamp !== null && r.timestamp !== null && c.timestamp < r.timestamp - 600) continue;
+      if (c.timestamp !== null && r.timestamp !== null && c.timestamp < r.timestamp - (pending ? PENDING_PAYOUT_SKEW_SECS : 600)) continue;
       const delta = c.timestamp !== null && r.timestamp !== null ? Math.abs(c.timestamp - r.timestamp) : 0;
-      pairs.push({ extraIdx: ei, coreIdx: c.idx, delta });
+      // Confirmed moves take their payouts first; a pending one only a payout left over.
+      pairs.push({ extraIdx: ei, coreIdx: c.idx, delta: pending ? PENDING_AFTER + delta : delta });
     }
   }
   return dropPaired(extra, pairs);
