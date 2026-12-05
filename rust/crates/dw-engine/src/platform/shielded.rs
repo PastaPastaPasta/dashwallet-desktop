@@ -875,7 +875,6 @@ impl DashPay {
         credits: u64,
         to: Option<String>,
     ) -> Result<ShieldedSpendQuote, ShieldedError> {
-        pool::refuse_on_mainnet(self.session.network().core_network())?;
         on_pool_keyset(&self.session, self.wallet_id, move |_, lib| async move {
             pool::unshield_to_platform_quote(&lib, credits, to.as_deref()).await
         })
@@ -896,15 +895,10 @@ impl DashPay {
         progress_id: Option<u32>,
     ) -> Result<UnshieldToPlatformOutcome, ShieldedError> {
         let wallet = self.wallet_id;
-        let call = async {
-            pool::refuse_on_mainnet(self.session.network().core_network())?;
-            on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
-                let (to, confirmed) = (to.as_deref(), confirm_unrecorded);
-                pool::unshield_to_platform(&session, wallet, &lib, credits, to, &grant, confirmed)
-                    .await
-            })
-            .await
-        };
+        let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
+            let (to, confirmed) = (to.as_deref(), confirm_unrecorded);
+            pool::unshield_to_platform(&session, wallet, &lib, credits, to, &grant, confirmed).await
+        });
         move_progress::report(&self.session, wallet, progress_id, call, |outcome| {
             move_progress::spend_outcome(outcome.state)
         })
