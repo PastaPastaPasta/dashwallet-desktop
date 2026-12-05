@@ -90,7 +90,7 @@ export function MoreRecipient({
     <section className="pay-card card-l1 pay-more" data-testid={`pay-more-${number}`} aria-label={t("pay.more.recipient", { number })}>
       <div className="pay-more-head">
         <h3 className="pay-more-title">{t("pay.more.recipient", { number })}</h3>
-        <DashButton variant="plainBlue" size="small" data-testid={`pay-more-${number}-remove`} onClick={onRemove}>
+        <DashButton variant="tintedGray" size="small" data-testid={`pay-more-${number}-remove`} onClick={onRemove}>
           {t("pay.more.remove")}
         </DashButton>
       </div>

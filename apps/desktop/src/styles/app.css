@@ -2984,7 +2984,8 @@ input[type="radio"]:disabled {
   flex-wrap: wrap;
   min-width: 0;
   max-width: 100%;
-  gap: 0;
+  gap: var(--dw-space-xs);
+  padding: var(--dw-space-xxs);
 }
 
 /* The amount, large, with the source picker beside it; stacked when the card is narrow. */

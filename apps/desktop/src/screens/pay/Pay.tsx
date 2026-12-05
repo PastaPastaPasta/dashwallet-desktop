@@ -695,7 +695,7 @@ export function Pay({
                   {t("pay.more.add")}
                 </DashButton>
                 {more.length > 0 && (
-                  <DashButton variant="plainBlue" size="small" data-testid="pay-clear-all" onClick={clearAll}>
+                  <DashButton variant="tintedGray" size="small" data-testid="pay-clear-all" onClick={clearAll}>
                     {t("pay.more.clearAll")}
                   </DashButton>
                 )}
