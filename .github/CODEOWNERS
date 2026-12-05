@@ -13,8 +13,13 @@
 
 # What every build compiles: the toolchain, the locked dependencies, the packaging.
 /rust/rust-toolchain.toml @PastaPastaPasta
+/rust/.cargo/config.toml @PastaPastaPasta
 /rust/Cargo.lock @PastaPastaPasta
+/apps/desktop/package.json @PastaPastaPasta
 /apps/desktop/pnpm-lock.yaml @PastaPastaPasta
+/apps/desktop/pnpm-workspace.yaml @PastaPastaPasta
+/apps/desktop/.npmrc @PastaPastaPasta
+/.npmrc @PastaPastaPasta
 /packaging/ @PastaPastaPasta
 
 # The in-app updater and the candidate key it pins.
