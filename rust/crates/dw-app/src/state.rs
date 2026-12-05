@@ -614,10 +614,12 @@ impl AppState {
                 Some(InstanceLock::acquire(&data_root, Duration::ZERO)?)
             }
         };
-        if !network_data && !choice_saved && !asked {
-            if let Err(e) = std::fs::write(data_root.join(NETWORK_ASKED_MARKER), b"") {
-                eprintln!("dw-app: {NETWORK_ASKED_MARKER} was not written: {e}");
-            }
+        if !network_data
+            && !choice_saved
+            && !asked
+            && let Err(e) = std::fs::write(data_root.join(NETWORK_ASKED_MARKER), b"")
+        {
+            eprintln!("dw-app: {NETWORK_ASKED_MARKER} was not written: {e}");
         }
         let config = EngineConfig {
             data_root: data_root.clone(),
