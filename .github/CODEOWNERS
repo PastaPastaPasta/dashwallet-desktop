@@ -6,8 +6,16 @@
 /.github/ @PastaPastaPasta
 /ci/ @PastaPastaPasta
 
-# The app's config: bundle identity, updater feeds and keys, signing identity.
+# The app's config: bundle identity, updater feeds and keys, signing identity, what each window may call.
 /rust/crates/dw-app/tauri*.json @PastaPastaPasta
+/rust/crates/dw-app/capabilities/ @PastaPastaPasta
+/rust/crates/dw-app/build.rs @PastaPastaPasta
+
+# What every build compiles: the toolchain, the locked dependencies, the packaging.
+/rust/rust-toolchain.toml @PastaPastaPasta
+/rust/Cargo.lock @PastaPastaPasta
+/apps/desktop/pnpm-lock.yaml @PastaPastaPasta
+/packaging/ @PastaPastaPasta
 
 # The in-app updater and the candidate key it pins.
 /rust/crates/dw-app/src/updates.rs @PastaPastaPasta

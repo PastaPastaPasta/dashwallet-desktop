@@ -613,9 +613,12 @@ fn serve_or(
                 Some((_, body)) => ("200 OK", body.clone()),
                 None => (missing, Vec::new()),
             };
-            // Under /stream/ the body runs until the connection closes, with no length.
+            // Under /stream/ the body runs until the connection closes, with no length;
+            // under /lying/ the length announced is a thousand times the body's.
             let length = if path.starts_with("/stream/") {
                 String::new()
+            } else if path.starts_with("/lying/") {
+                format!("Content-Length: {}\r\n", body.len() * 1000)
             } else {
                 format!("Content-Length: {}\r\n", body.len())
             };
@@ -787,7 +790,13 @@ fn a_download_larger_than_the_cap_is_refused() {
     let payload = vec![7u8; 4096];
     let signature = key.sign(&payload, "0.2.0");
     let body = payload.clone();
-    let base = serve(move |_| vec![("/payload", body.clone()), ("/stream/payload", body)]);
+    let base = serve(move |_| {
+        vec![
+            ("/payload", body.clone()),
+            ("/stream/payload", body.clone()),
+            ("/lying/payload", body),
+        ]
+    });
     let get = |path: &str, max: u64| {
         let entry = feed_at("0.2.0", &signature, &format!("{base}{path}"));
         let update = app
@@ -809,6 +818,23 @@ fn a_download_larger_than_the_cap_is_refused() {
             "{path}"
         );
     }
+    // An announced length over the cap is refused before the (shorter) body is read.
+    let entry = feed_at("0.2.0", &signature, &format!("{base}/lying/payload"));
+    let update = app
+        .updater_builder()
+        .no_proxy()
+        .build()
+        .unwrap()
+        .restore_update(entry)
+        .unwrap()
+        .expect("0.2.0 is offered");
+    let e = run(download_capped(&update, 1_000_000, &|_, _| {})).unwrap_err();
+    assert_eq!(e.code_str(), "app.update_download");
+    assert!(
+        e.message.contains("larger than 1000000 bytes"),
+        "{}",
+        e.message
+    );
     assert_eq!(MAX_DOWNLOAD, 512 * 1024 * 1024);
 
     let signed_as = |signature: String| {
