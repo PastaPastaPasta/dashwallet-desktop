@@ -96,12 +96,6 @@ export const transfer = {
   maxEmpty: "There's nothing in your Dash wallet to move.",
   continue: "Continue",
   unsupported: "This move isn't available on desktop yet. Move the funds to your Dash wallet first.",
-  /** Shielded → Platform on a network where it is off. */
-  offOnNetwork: "Moving from Shielded to Platform isn't available on this network yet. Move the funds to your Dash wallet first, then to Platform.",
-  /** The off routes on mainnet, where Dash wallet → Platform is off too: no detour through it. */
-  offOnMainnet: {
-    shieldedToPlatform: "This version can't move from Shielded to a Platform address on this network.",
-  },
   /** An Activity row whose group settled with no evidence of which payment or move went through. */
   status: {
     sent: "Sent",
@@ -115,7 +109,6 @@ export const transfer = {
   /** What a build keeps off on mainnet, each in place of its controls; `mainnetOffChip` beside the pool it can't reach. */
   platform: {
     mainnetOff: "This version can move and send from Platform addresses on test networks only.",
-    mainnetOffAdd: "This version can add Dash to Platform on test networks only.",
     mainnetOffChip: "Test networks only",
     /** In place of `mainnetOff` while the Platform addresses hold a balance. */
     mainnetHeld: "{amount} is on your Platform addresses. It's still yours. This version can move it to your Dash wallet on test networks only.",

@@ -105,7 +105,7 @@ export function transferScenarios(base: Base) {
       w.pending.shielded!.shield = "proofWaiting";
       return w;
     },
-    /** The reference wallet on mainnet: Shielded → Platform is off there (flag `unshield_to_platform`). */
+    /** The reference wallet on mainnet. */
     "transfer-mainnet": (t: ThemeName | null) => {
       const w = base(t);
       w.launch = { ...w.launch, network: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" } };

@@ -51,7 +51,7 @@ function useMoveToCore(flow: TopUpFlow, walletId: string) {
 }
 
 /** The sources as the picker shows them, from the balances and the Platform hold. */
-function useSources(walletId: string, network: NetworkInfo, amount: (duffs: number) => string, discreet: boolean) {
+function useSources(walletId: string, amount: (duffs: number) => string, discreet: boolean) {
   const coins = useUtxos(walletId, true);
   const coreHeld = heldForRescan(coins.error);
   const platform = usePlatformAddresses(walletId);
@@ -66,7 +66,6 @@ function useSources(walletId: string, network: NetworkInfo, amount: (duffs: numb
     // Holds come from Activity: unread, nothing is known about them yet.
     platform: platform.isError || activity.isError ? "unread" : activity.data === undefined ? undefined : platform.data,
     hold,
-    mainnet: network.kind === "mainnet",
     shieldedDuffs,
     amount,
     discreet,
@@ -121,7 +120,7 @@ function AmountStep({ flow, walletId, costs, network, amount, discreet }: { flow
   const text = choice.kind === "other" ? choice.text.trim() : "";
   const checked = useDebounced(text, 300);
   const parsed = useQuery({ queryKey: ["parseAmount", shown.unit, checked], queryFn: () => b.parseAmount(checked, shown.unit), enabled: checked !== "", staleTime: Infinity });
-  const sources = useSources(walletId, network, amount, discreet);
+  const sources = useSources(walletId, amount, discreet);
   const platform = flow.source === "platform";
   const shielded = flow.source === "shielded";
   // Platform's and Shielded's own floor is the engine's (`credits.send_out_of_range`), far below Core's.

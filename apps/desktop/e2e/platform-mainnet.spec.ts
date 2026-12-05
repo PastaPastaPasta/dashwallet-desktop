@@ -4,10 +4,10 @@ import { authorize, fixtureUrl, fontsReady, openTransfer, trackPageErrors } from
 import { callsOf } from "./transfer";
 
 // The Platform addresses' funds paths on mainnet. This version has them on (the engine's flag
-// `platform_address_sends`): Receive ▸ Platform shows the address, Move and Pay are offered, and only
-// Dash wallet → Platform stays off. A build that keeps them off (`addressSendsOff=yes`) shows the plain
-// line in place of each control, the held line while the addresses hold Dash, and a held move's exit.
-// Each state is shot in light and dark.
+// `platform_address_sends`): Receive ▸ Platform shows the address, Move and Pay are offered, Dash wallet
+// → Platform and Shielded → Platform run, and a top-up can pay from Platform or Shielded. A build that
+// keeps them off (`addressSendsOff=yes`) shows the plain line in place of each control, the held line
+// while the addresses hold Dash, and a held move's exit. Each state is shot in light and dark.
 
 const PAYEE = "dash1kq7r3m9x2v5c8n4z6w0e2t4y6u8p0s2a4d6f8h";
 // A made-up mainnet-style Platform address for the fixture's receive address: no funds are tied to it.
@@ -57,9 +57,9 @@ for (const theme of ["light", "dark"] as const) {
       await expect(page.getByTestId("transfer-mainnet-off")).toHaveCount(0);
       await expect(page.getByTestId("transfer-mainnet-exit")).toHaveCount(0);
       await expect(page.getByTestId("transfer-continue")).toBeEnabled();
-      // Every route into Platform stays off on mainnet: the picker still says so.
+      // No route into Platform is off on mainnet: the picker marks none.
       await page.getByTestId("transfer-to").click();
-      await expect(page.getByTestId("transfer-picker-platform-chip")).toHaveText("Test networks only");
+      await expect(page.getByTestId("transfer-picker-platform-chip")).toHaveCount(0);
       await page.getByTestId("transfer-to").click();
       await shot(page, `${theme}-transfer-on`);
       await done(page, errors);
@@ -76,18 +76,51 @@ for (const theme of ["light", "dark"] as const) {
       await done(page, errors);
     });
 
-    test("Dash wallet → Platform is off, with no form", async ({ page }) => {
+    test("Dash wallet → Platform offers the add, and the lock is applied once", async ({ page }) => {
       const errors = await open(page, "funded", theme);
-      await openTransfer(page, "platformToCore");
-      await page.getByTestId("transfer-from").click();
-      await page.getByTestId("transfer-picker-core").click();
+      await openTransfer(page, "coreToPlatform");
+      await expect(page.getByTestId("transfer-unavailable")).toHaveCount(0);
       await page.getByTestId("transfer-to").click();
-      await page.getByTestId("transfer-picker-platform").click();
-      await expect(page.getByTestId("transfer-body")).toHaveAttribute("data-route", "unsupported");
-      await expect(page.getByTestId("transfer-unavailable")).toHaveText("This version can add Dash to Platform on test networks only.");
-      await expect(page.getByTestId("transfer-continue")).toHaveCount(0);
-      await shot(page, `${theme}-transfer-add-off`);
-      expect(await callsOf(page, "platform_fund_quote")).toBe(0);
+      await expect(page.getByTestId("transfer-picker-platform-chip")).toHaveCount(0);
+      await page.getByTestId("transfer-to").click();
+      await page.getByTestId("transfer-amount").fill("0.01");
+      await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+      await shot(page, `${theme}-transfer-add-on`);
+      await page.getByTestId("transfer-continue").click();
+      await page.getByTestId("platform-fund-go").click();
+      await authorize(page);
+      await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
+      expect(await callsOf(page, "platform_fund")).toBe(1);
+      await done(page, errors);
+    });
+
+    test("Shielded → Platform offers the move", async ({ page }) => {
+      const errors = await open(page, "funded", theme);
+      await openTransfer(page, "shieldedToPlatform");
+      await expect(page.getByTestId("transfer-unavailable")).toHaveCount(0);
+      await page.getByTestId("transfer-amount").fill("0.5");
+      await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+      await shot(page, `${theme}-transfer-unshield-on`);
+      await done(page, errors);
+    });
+
+    test("a top-up can pay from Platform or Shielded, and pays from Platform", async ({ page }) => {
+      const errors = trackPageErrors(page);
+      await page.goto(fixtureUrl("dashpay-registered", theme, "&network=mainnet"));
+      await page.getByTestId("toolbar").waitFor();
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
+      await page.getByTestId("profile-top-up").click();
+      await expect(page.getByTestId("topup-body")).toHaveAttribute("data-step", "amount");
+      await expect(page.getByTestId("topup-source-platform").locator("input")).not.toBeDisabled();
+      await expect(page.getByTestId("topup-source-shielded").locator("input")).not.toBeDisabled();
+      await page.getByTestId("topup-source-platform").click();
+      await shot(page, `${theme}-topup-sources`);
+      await page.getByTestId("topup-preset-5000000").click();
+      await page.getByTestId("topup-next").click();
+      await page.getByTestId("topup-pay").click();
+      await authorize(page);
+      await expect(page.getByTestId("topup-outcome-title")).toHaveText("Funds added");
+      expect(await callsOf(page, "credits_top_up_from_platform")).toBe(1);
       await done(page, errors);
     });
   });

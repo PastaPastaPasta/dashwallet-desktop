@@ -8,7 +8,7 @@ import { IpcBackend } from "../api/tauri";
 import { installFixture, type FixtureHandle } from "./index";
 import { PLATFORM_PAYEE } from "./pending";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID as W } from "./scenarios";
-import { noteSelectionFee, UNSHIELD_ADDRESS_FEE_CREDITS, UNSHIELD_TO_PLATFORM } from "./shielded";
+import { noteSelectionFee, UNSHIELD_ADDRESS_FEE_CREDITS } from "./shielded";
 
 let fixture: FixtureHandle;
 let backend: IpcBackend;
@@ -120,15 +120,15 @@ describe("fixture Shielded → Platform", () => {
     expect([shielded().balance, onReceive()]).toEqual(before);
   });
 
-  it("is off on mainnet: the quote and the call refuse feature_off first, and nothing moves", async () => {
+  it("runs on mainnet as on test networks: the own-address rule and the grant answer, then the move lands", async () => {
     fixture.world.launch.network = { kind: "mainnet", dirName: "mainnet", unitName: "DASH" };
-    const before = [shielded().balance, onReceive(), shielded().activity.length, platform().activity.length];
-    const off = { code: "platform.feature_off", data: { kind: "feature", feature: UNSHIELD_TO_PLATFORM } };
-    expect(UNSHIELD_TO_PLATFORM).toBe("unshield_to_platform");
-    await expect(backend.unshieldToPlatformQuote(W, "10000000000", null)).rejects.toMatchObject(off);
-    // Before the own-address rule and the grant: even a foreign address or no grant reads as off.
-    await expect(backend.unshieldToPlatformQuote(W, "10000000000", PLATFORM_PAYEE)).rejects.toMatchObject(off);
-    await expect(backend.unshieldToPlatform(W, "10000000000", null, "no-grant", false)).rejects.toMatchObject(off);
-    expect([shielded().balance, onReceive(), shielded().activity.length, platform().activity.length]).toEqual(before);
+    const before = BigInt(shielded().balance);
+    const was = BigInt(onReceive());
+    await expect(backend.unshieldToPlatformQuote(W, "10000000000", PLATFORM_PAYEE)).rejects.toMatchObject({ code: SHIELDED_CODES.invalidAddress });
+    await expect(backend.unshieldToPlatform(W, "10000000000", null, "no-grant", false)).rejects.toMatchObject({ code: "platform.grant_invalid" });
+    const q = await backend.unshieldToPlatformQuote(W, "10000000000", null);
+    const out = await backend.unshieldToPlatform(W, "10000000000", null, (await opGrant(q.totalCredits)).id, false);
+    expect(out.state).toBe("done");
+    expect([BigInt(shielded().balance), BigInt(onReceive())]).toEqual([before - BigInt(q.totalCredits), was + 10000000000n]);
   });
 });

@@ -34,10 +34,11 @@ export const ROUTES: Record<RouteId, { from: Pool; to: Pool }> = {
   platformToShielded: { from: "platform", to: "shielded" },
 };
 
-/** The routes the engine keeps off on mainnet (`platform.feature_off`), each by its flag. Platform →
- * Dash wallet is on there; a build that keeps it off still exits a held move (`platformToCoreOff`).
- * Platform → Shielded is gated by Platform's protocol version only. */
-export const OFF_ON_MAINNET: ReadonlySet<RouteId> = new Set<RouteId>(["shieldedToPlatform", "coreToPlatform"]);
+/** The routes the engine keeps off on mainnet (`platform.feature_off`), each by its flag: none in this
+ * version. Platform → Dash wallet is on there; a build that keeps the Platform addresses' paths off
+ * still exits a held move (`platformToCoreOff`). Platform → Shielded is gated by Platform's protocol
+ * version only. */
+export const OFF_ON_MAINNET: ReadonlySet<RouteId> = new Set<RouteId>();
 
 /** The route from `from` to `to`; `"unsupported"` where no desktop command moves it or the route is
  * off on this network; `null` for the same pool. */
@@ -47,14 +48,11 @@ export function routeOf(from: Pool, to: Pool, mainnet = false): RouteId | "unsup
   return id && !(mainnet && OFF_ON_MAINNET.has(id)) ? id : "unsupported";
 }
 
-/** Why the ends make no route: off on this network, or no command for it. On mainnet, where Dash
- * wallet → Platform is off too, the line names no detour through the Dash wallet; while this build
- * cannot spend from Shielded, every detour into or out of it waits too, so the line is that reason. */
-export function unsupportedText(from: Pool, to: Pool, mainnet = false, spendsOff = false): string {
+/** Why the ends make no route: no command for it. While this build cannot spend from Shielded, every
+ * detour into or out of it waits too, so the line is that reason. */
+export function unsupportedText(from: Pool, to: Pool, spendsOff = false): string {
   if (spendsOff && to === "shielded") return SHIELDED_SPENDS_COPY.shieldIn;
   if (spendsOff && from === "shielded") return SHIELDED_SPENDS_COPY.unavailable;
-  if (from === "core" && to === "platform") return MAINNET_OFF_COPY.add;
-  if (from === "shielded" && to === "platform") return mainnet ? TRANSFER_COPY.offOnMainnet.shieldedToPlatform : TRANSFER_COPY.offOnNetwork;
   return TRANSFER_COPY.unsupported;
 }
 
@@ -66,12 +64,13 @@ export function platformToCoreOff(pools: Pools): string | null {
   return off && !off.held && pools.platform?.block !== "pending" ? off.text : null;
 }
 
-/** The picker's Platform row says it can't be reached from this end on this network. On `mainnet`
- * every route into Platform is off (`OFF_ON_MAINNET`), whatever the addresses' own flag. */
-export function platformChip(pools: Pools, end: "from" | "to", mainnet = false): boolean {
+/** The picker's Platform row says it can't be reached from this end on this network: every route
+ * while the addresses' own flag holds them off (a held move still exits), else, as a destination,
+ * only when the route from the chosen start `from` is off there (`routeOf`). */
+export function platformChip(pools: Pools, end: "from" | "to", from: Pool, mainnet = false): boolean {
   const off = pools.platform?.mainnet;
   if (off) return end === "to" || !off.held;
-  return mainnet && end === "to";
+  return end === "to" && routeOf(from, "platform") !== routeOf(from, "platform", mainnet);
 }
 
 export const TRANSFER_COPY = {
@@ -139,14 +138,6 @@ export const TRANSFER_COPY = {
   },
   get unsupported() {
     return t("transfer.unsupported");
-  },
-  get offOnNetwork() {
-    return t("transfer.offOnNetwork");
-  },
-  offOnMainnet: {
-    get shieldedToPlatform() {
-      return t("transfer.offOnMainnet.shieldedToPlatform");
-    },
   },
   none: {
     get absent() {

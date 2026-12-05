@@ -725,7 +725,6 @@ describe("fixture Platform address funds on mainnet", () => {
   const passphrase = { kind: "passphrase" as const, passphrase: FIXTURE_PASSPHRASE };
   const opGrant = (maxCredits: string) => backend.authorize({ kind: "platformOp", maxDuffs: 0, maxCredits }, W, passphrase);
   const off = { code: "platform.feature_off", data: { kind: "feature", feature: "platform_address_sends" } };
-  const fundOff = { code: "platform.feature_off", data: { kind: "feature", feature: "platform_address_fund" } };
   /** `sendsOff`: a build that keeps the addresses' funds paths off on mainnet. */
   const onMainnet = (scenario: Parameters<typeof installFixture>[0]["scenario"], sendsOff = false) => {
     fixture = installFixture({ scenario, addressSendsOff: sendsOff });
@@ -733,13 +732,13 @@ describe("fixture Platform address funds on mainnet", () => {
     backend = new IpcBackend("fixture");
   };
 
-  it("opens the receive address, a move and a send, and keeps Add from Dash wallet off by its own flag", async () => {
+  it("opens the receive address, a move, a send and Add from Dash wallet", async () => {
     onMainnet("funded");
     expect(await backend.platformAddresses(W)).toMatchObject({ sendsOff: null, sendsActive: true });
     expect((await backend.platformReceiveAddress(W)).address).toBe(fixture.world.pending.platform!.receive.address);
     expect(await backend.platformMoveToCoreQuote(W, { kind: "all" })).toMatchObject({ exitOf: null });
-    await expect(backend.platformFundQuote(W, { kind: "duffs", duffs: 1_000_000 })).rejects.toMatchObject(fundOff);
-    await expect(backend.platformFundQuote(W, { kind: "all" })).rejects.toMatchObject(fundOff);
+    expect(await backend.platformFundQuote(W, { kind: "duffs", duffs: 1_000_000 })).toMatchObject({ duffs: 1_000_000 });
+    expect((await backend.platformFundQuote(W, { kind: "all" })).max).not.toBeNull();
   });
 
   it("keeps every new move, send, add and receive address off in a build with the flag off, and says so on the balance", async () => {
@@ -749,7 +748,7 @@ describe("fixture Platform address funds on mainnet", () => {
     await expect(backend.platformSendQuote(W, PLATFORM_PAYEE, { kind: "credits", credits: "1000000000" }, null)).rejects.toMatchObject(off);
     await expect(backend.platformSend(W, "op-none", "grant-none")).rejects.toMatchObject(off);
     await expect(backend.platformReceiveAddress(W)).rejects.toMatchObject(off);
-    await expect(backend.platformFundQuote(W, { kind: "duffs", duffs: 1_000_000 })).rejects.toMatchObject(fundOff);
+    await expect(backend.platformFundQuote(W, { kind: "duffs", duffs: 1_000_000 })).rejects.toMatchObject(off);
     expect(fixture.world.pending.platform!.activity.every((a) => a.kind !== "moveToCore" && a.kind !== "send")).toBe(true);
   });
 

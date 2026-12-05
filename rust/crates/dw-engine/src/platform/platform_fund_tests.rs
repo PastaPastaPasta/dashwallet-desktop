@@ -55,8 +55,18 @@ pub(super) const LOCK_KEY: &str = "m/9'/1'/5'/4'/0";
 /// The P2PKH script of [`LOCK_KEY`] as the vault's `PlatformAddressFund`
 /// lease derives it.
 fn lock_script(fx: &Fixture) -> ScriptBuf {
-    let (s, wallet, grant) = (Arc::clone(&fx.s), fx.wallet, grant(fx, 1, 0));
-    fx.engine.block_on(async move {
+    lock_script_of(&fx.engine, &fx.s, fx.wallet, grant(fx, 1, 0))
+}
+
+/// [`lock_script`] on `s` under `grant`.
+fn lock_script_of(
+    engine: &crate::Engine,
+    s: &Arc<NetworkSession>,
+    wallet: WalletId,
+    grant: String,
+) -> ScriptBuf {
+    let s = Arc::clone(s);
+    engine.block_on(async move {
         let lease = (s.begin_lease(wallet, FlowKind::PlatformAddressFund, &[grant]))
             .await
             .unwrap();
@@ -116,10 +126,10 @@ enum Answer {
 
 /// platform-wallet's side of a fund, scripted; the journal, the lease and
 /// `app.sqlite` are the fixture's real ones.
-struct FakeFund {
+pub(super) struct FakeFund {
     session: Arc<NetworkSession>,
     wallet: WalletId,
-    version: u32,
+    pub(super) version: u32,
     pub(super) network: Network,
     /// Platform reads made: the version refreshed, a spent read.
     pub(super) platform_reads: AtomicU32,
@@ -129,7 +139,7 @@ struct FakeFund {
     /// The credit script a fund's lock pays.
     script: ScriptBuf,
     funding: Mutex<Script>,
-    funds: AtomicU32,
+    pub(super) funds: AtomicU32,
     /// The next applies: whether each signs with `key` first, and how it
     /// ends.
     answers: Mutex<VecDeque<(bool, Answer)>>,
@@ -174,15 +184,21 @@ struct FakeFund {
 }
 
 impl FakeFund {
-    fn new(fx: &Fixture) -> Self {
+    pub(super) fn new(fx: &Fixture) -> Self {
+        Self::of(&fx.s, fx.wallet, lock_script(fx))
+    }
+
+    /// The scripted library of `wallet` on `session`, its locks paying
+    /// `script`.
+    pub(super) fn of(session: &Arc<NetworkSession>, wallet: WalletId, script: ScriptBuf) -> Self {
         Self {
-            session: Arc::clone(&fx.s),
-            wallet: fx.wallet,
+            session: Arc::clone(session),
+            wallet,
             version: PlatformVersion::latest().protocol_version,
             network: Network::Testnet,
             platform_reads: AtomicU32::new(0),
             tracked: Mutex::default(),
-            script: lock_script(fx),
+            script,
             funding: Mutex::new(Script::Proved),
             funds: AtomicU32::new(0),
             answers: Mutex::default(),
@@ -590,7 +606,7 @@ fn grant(fx: &Fixture, max_duffs: u64, max_credits: u64) -> String {
     granted.unwrap().id
 }
 
-fn quote_of(
+pub(super) fn quote_of(
     fx: &Fixture,
     lib: &Arc<FakeFund>,
     duffs: u64,
@@ -613,7 +629,10 @@ fn exact_grant(fx: &Fixture, duffs: u64) -> u64 {
 
 /// A fund of 1,000,000 duffs under exactly its quote's grant, its apply
 /// (if any) answered as scripted.
-fn fund_of(fx: &Fixture, lib: &Arc<FakeFund>) -> Result<PlatformFundOutcome, CreditsError> {
+pub(super) fn fund_of(
+    fx: &Fixture,
+    lib: &Arc<FakeFund>,
+) -> Result<PlatformFundOutcome, CreditsError> {
     let (wallet, grant) = (fx.wallet, grant(fx, exact_grant(fx, 1_000_000), 0));
     run(fx, lib, move |s, lib| async move {
         fund::fund(
@@ -3255,41 +3274,44 @@ fn an_unauthenticated_already_consumed_is_never_final_across_a_restart() {
     );
 }
 
-/// Its own mainnet flag (`platform_address_fund`): on mainnet, at a
-/// protocol with address funds, a new "Add from Dash wallet" is refused,
-/// quote and fund, before the hold, the fund lock, a read, the grant or a
-/// lock, though the Platform addresses' sends are on there; a lock a build
-/// before the flag broadcast still finishes ("Check again").
+/// On on mainnet since its funds ruling: at a protocol with address funds
+/// "Add from Dash wallet" quotes, locks once and applies that lock once to
+/// the receive address there, as on a test network; a lock out before
+/// the ruling still finishes ("Check again", the recovery's Finish).
 #[test]
-fn a_new_fund_is_off_on_mainnet_and_an_earlier_lock_still_finishes() {
-    use super::platform_moves::PLATFORM_ADDRESS_FUND;
-    let off = |code: &str, e: CreditsError| match e {
-        CreditsError::Platform(PlatformError::FeatureOff { feature })
-            if feature == PLATFORM_ADDRESS_FUND => {}
-        other => panic!("{code}: {other:?}"),
-    };
+fn a_fund_runs_on_mainnet_and_an_earlier_lock_still_finishes() {
     let fx = Fixture::new(0);
     let mut mainnet = FakeFund::new(&fx);
     mainnet.network = Network::Mainnet;
-    mainnet.hold = Some(RegistrationWait::Startup);
     let mainnet = Arc::new(mainnet);
-    off("quote", quote_of(&fx, &mainnet, 1_000_000).unwrap_err());
-    let wallet = fx.wallet;
-    let g = grant(&fx, exact_grant(&fx, 1_000_000), 0);
-    let ga = g.clone();
-    let funded = run(&fx, &mainnet, move |s, lib| async move {
-        fund::fund(&s, wallet, &*lib, FundAmount::All, &ga).await
-    });
-    off("fund", funded.unwrap_err());
-    assert_eq!(mainnet.funds.load(Ordering::SeqCst), 0, "no lock");
-    assert!(mainnet.tracked.lock().unwrap().is_empty());
-    assert!(mainnet.applied().is_empty());
+    let quote = quote_of(&fx, &mainnet, 1_000_000).unwrap();
+    assert_eq!(quote.duffs, 1_000_000);
+    assert_eq!(quote.credits, 1_000_000_000 - fee());
+    mainnet.answer(Answer::Done(None));
+    let out = fund_of(&fx, &mainnet).unwrap();
+    let outpoint = mainnet.outpoint(0);
+    assert_eq!(out.txid, outpoint.txid.to_string());
     assert!(
-        super::journal_tests::grant_unused(&fx.s, fx.wallet, &g),
-        "the grant is not redeemed"
+        matches!(out.state, PlatformFundState::Applied { .. }),
+        "{out:?}"
     );
+    assert_eq!(mainnet.funds.load(Ordering::SeqCst), 1, "one lock");
+    assert_eq!(
+        *mainnet.applied.lock().unwrap(),
+        [(outpoint, mainnet.receive)]
+    );
+    assert!(settled(&fx).contains(&outpoint.txid));
+    assert!(pending_of(&fx, &mainnet).is_empty());
+    assert!(mainnet.answers.lock().unwrap().is_empty());
+    assert_eq!(
+        code(resume_of(&fx, &mainnet, outpoint)),
+        "invalid_argument",
+        "a settled lock is not applied again"
+    );
+    assert_eq!(mainnet.applied().len(), 1, "applied once");
 
-    // A lock out before the flag, its proof in since.
+    // A lock out before the ruling, its proof in since, in another data folder.
+    let fx = Fixture::new(0);
     let lib = Arc::new(FakeFund::new(&fx));
     *lib.funding.lock().unwrap() = Script::Unproved;
     fund_of(&fx, &lib).unwrap();
@@ -3768,3 +3790,6 @@ fn fund_and_resume_report_queued_and_activity_upgrades_with_sent_evidence() {
         Some(PendingDispatch::Broadcast)
     );
 }
+
+#[cfg(unix)]
+mod kill9;

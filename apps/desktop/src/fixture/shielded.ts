@@ -390,17 +390,9 @@ function endSpend(
   return { state: "done", unresolved: null, pendingReason: null };
 }
 
-/** The engine's separate gate for Shielded → Platform. */
-export const UNSHIELD_TO_PLATFORM = "unshield_to_platform";
-
-function refuseOnMainnet(ctx: Ctx) {
-  if (ctx.world.launch.network.kind === "mainnet") raise("platform.feature_off", UNSHIELD_TO_PLATFORM, { kind: "feature", feature: UNSHIELD_TO_PLATFORM });
-}
-
 /** The quote of an unshield to the wallet's own Platform address `to` (its receive address when `null`):
- * off on mainnet first, then the gates, then the own-address rule, then the spend's refusals. */
+ * the gates, then the own-address rule, then the spend's refusals. */
 function toPlatformQuote(ctx: Ctx, walletId: string, credits: string, to: string | null, call: string): { quote: ShieldedSpendQuote; platform: PlatformWorld; address: string } {
-  refuseOnMainnet(ctx);
   shieldedOf(ctx, walletId, call);
   const p = ctx.world.pending.platform;
   if (!p) return raise("platform.unavailable", "the fixture has no Platform addresses");
@@ -580,12 +572,10 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     return { credits, balance: ledgerBalance(s), to, ...end };
   },
   unshield_to_platform_quote: ({ walletId, credits, to }: { walletId: string; credits: string; to: string | null }, ctx: Ctx) => {
-    refuseOnMainnet(ctx);
     refuseSpendsOff(ctx, walletId, "unshield_to_platform_quote");
     return toPlatformQuote(ctx, walletId, credits, to, "unshield_to_platform_quote").quote;
   },
   unshield_to_platform: ({ walletId, credits, to, grant, confirmUnrecorded }: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean }, ctx: Ctx): ShieldedSpendOutcome => {
-    refuseOnMainnet(ctx);
     refuseSpendsOff(ctx, walletId, "unshield_to_platform");
     gateUnrecorded(ctx, walletId, "unshield_to_platform", confirmUnrecorded);
     const { quote: q, platform: p, address } = toPlatformQuote(ctx, walletId, credits, to, "unshield_to_platform");

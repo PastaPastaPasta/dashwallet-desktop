@@ -1405,26 +1405,43 @@ fn a_top_up_stopped_anywhere_is_settled_after_a_restart() {
     }
 }
 
-/// Off on mainnet, on everywhere else: both entry points check the
-/// network first, before the identity, the read, the grant or a write.
+/// On on mainnet since its funds ruling: at protocol 14 the quote and the
+/// top-up run there as on a test network, the identity credited once;
+/// below address funds both are refused (`platform_addresses`) with the
+/// grant unredeemed and nothing signed.
 #[test]
-fn top_up_from_platform_is_off_on_mainnet() {
-    assert_eq!(
-        top_up_open(Network::Mainnet),
-        Err(PlatformError::FeatureOff {
-            feature: TOP_UP_FROM_PLATFORM.into()
-        })
-    );
-    for on in [Network::Testnet, Network::Devnet, Network::Regtest] {
-        assert_eq!(top_up_open(on), Ok(()), "{on:?}");
-    }
-    let w = World::new();
-    assert_ne!(w.network(), Network::Mainnet);
+fn top_up_from_platform_runs_on_mainnet() {
+    use dpp::version::feature_initial_protocol_versions::ADDRESS_FUNDS_INITIAL_PROTOCOL_VERSION as V;
+    let w = World::on(crate::DashNetwork::Mainnet);
+    assert_eq!(w.network(), Network::Mainnet);
+    w.net.set_version(PlatformVersion::get(14).unwrap());
     w.net.fund(w.address(0), 5 * DASH);
+    let q = w.top_up_quote(&me(), credits(DASH)).unwrap();
+    assert_eq!(q.credits, DASH);
+    let grant = w.f.grant(q.debit_credits);
+    let done = w.confirm_top_up(&q, credits(DASH), &grant).unwrap();
+    assert_eq!(done.state, PlatformActivityState::Done);
+    assert_eq!(w.sent(), 1);
+    assert_eq!(w.net.topped_up.load(Ordering::SeqCst), DASH);
+    assert_eq!(w.moves()[0].kind, MoveKind::ToIdentity);
+
+    w.net.set_version(PlatformVersion::get(V - 1).unwrap());
+    let grant = w.f.grant(3 * DASH);
+    let below = |r: Result<_, CreditsError>| match r {
+        Err(CreditsError::Platform(PlatformError::FeatureOff { feature })) => feature,
+        other => panic!("not feature_off: {other:?}"),
+    };
     assert_eq!(
-        w.top_up(credits(DASH)).unwrap().state,
-        PlatformActivityState::Done
+        below(w.top_up_quote(&me(), credits(DASH)).map(drop)),
+        "platform_addresses"
     );
+    assert_eq!(
+        below(w.top_up_as(&me(), credits(DASH), &grant).map(drop)),
+        "platform_addresses"
+    );
+    assert!(w.f.unused(&grant), "the grant is not redeemed");
+    assert_eq!(w.sent(), 1, "nothing more signed");
+    assert_eq!(w.net.topped_up.load(Ordering::SeqCst), DASH);
 }
 
 /// The identity's write lock is taken before the move lock, and no path
