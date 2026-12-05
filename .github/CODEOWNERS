@@ -1,0 +1,26 @@
+# What builds, signs and publishes a release, and what an installed app trusts for updates (#1929).
+# A change here needs the owner's review once the main branch rule requires code-owner review
+# (docs/release/SIGNING.md, "Repository settings").
+
+# CI, workflows, release and signing scripts.
+/.github/ @PastaPastaPasta
+/ci/ @PastaPastaPasta
+
+# The app's config: bundle identity, updater feeds and keys, signing identity.
+/rust/crates/dw-app/tauri*.json @PastaPastaPasta
+
+# The in-app updater and the candidate key it pins.
+/rust/crates/dw-app/src/updates.rs @PastaPastaPasta
+/rust/crates/dw-app/src/updates_tests.rs @PastaPastaPasta
+/rust/crates/dw-app/src/api/updates.rs @PastaPastaPasta
+/rust/crates/dw-app/dashpay-desktop-rc-updater.pub @PastaPastaPasta
+
+# Pinned signer identities, release keys and the signing runbooks.
+/docs/release/signing-identities.json @PastaPastaPasta
+/docs/release/*.asc @PastaPastaPasta
+/docs/release/*.pem @PastaPastaPasta
+/docs/release/SIGNING.md @PastaPastaPasta
+/docs/release/CI-SIGNING.md @PastaPastaPasta
+/docs/release/RC-SIGNING.md @PastaPastaPasta
+/docs/release/SIGNER-CHECKLIST-1.0.md @PastaPastaPasta
+/docs/release/updater.md @PastaPastaPasta
