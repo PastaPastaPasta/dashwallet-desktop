@@ -191,8 +191,6 @@ export function MoveMixedSheet({ flow, network, onAnother }: { flow: MoveMixedFl
             <TransferOutcome kind={network.kind} prefix="move-mixed" detailsOpen={step === "running"} success={step === "done"}
               title={swept
                 ? t.rich("transfer.outcome.toWallet", { amount: <bdi dir="ltr">{amount(swept.received)}</bdi> })
-                : shieldApplied && quote
-                ? t.rich("transfer.outcome.addedShieldedMinimum", { amount: <bdi dir="ltr">{credits(quote.credits)}</bdi> })
                 : step === "done" ? outcome?.title : MOVE_COPY.running.title}
               text={step === "done" ? outcome?.text : MOVE_COPY.running.text}
               balance={shieldApplied ? credits(shieldApplied.balance) : undefined}

@@ -27,7 +27,6 @@ export const transfer = {
   preparingBlocksClose: "A transfer in one of your wallets is still being prepared. Try again when it's done.",
   outcome: {
     addedPlatform: "+{amount} added to Platform",
-    addedShieldedMinimum: "At least {amount} added to Shielded",
     toWallet: "{amount} sent to your Dash wallet",
     onItsWay: "About {amount} on its way to your Dash wallet",
     sent: "{amount} sent",

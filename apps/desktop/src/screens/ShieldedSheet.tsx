@@ -263,7 +263,7 @@ export function ShieldedReview({ quote: q, request, fmt }: {
       feeTotal={credits(quote.expectedDuffs === null ? quote.feeCredits : String(BigInt(quote.feeCredits) + BigInt(payoutFeeCredits(quote.credits, quote.expectedDuffs))))}
       feeBound={quote.expectedDuffs === null ? "exact" : "about"}
       fees={[
-        { label: C.confirm.fee, value: credits(quote.feeCredits), testId: "shielded-quote-fee" },
+        { label: t("transfer.review.platformFee"), value: credits(quote.feeCredits), testId: "shielded-quote-fee" },
         ...(quote.expectedDuffs === null ? [] : [{ label: t("transfer.review.networkFeeAbout"), value: credits(payoutFeeCredits(quote.credits, quote.expectedDuffs)), fromAmount: true, testId: "shielded-quote-core-fee" }]),
       ]}
     >
