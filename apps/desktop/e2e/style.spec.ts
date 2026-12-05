@@ -86,8 +86,9 @@ test("interactive controls use pointer cursor, disabled and static elements do n
         'input[type="radio"]:not(:disabled):not([aria-disabled="true"])',
         'select:not(:disabled):not([aria-disabled="true"])',
         'summary:not([aria-disabled="true"])',
-        'label[for]:not([data-disabled])',
-        'label:has(input[type="checkbox"]:not(:disabled), input[type="radio"]:not(:disabled)):not([data-disabled])',
+        'label:has(input[type="checkbox"]:not(:disabled):not([aria-disabled="true"]), input[type="radio"]:not(:disabled):not([aria-disabled="true"])):not([data-disabled])',
+        'input[type="checkbox"]:not(:disabled):not([aria-disabled="true"]) + label[for]',
+        'input[type="radio"]:not(:disabled):not([aria-disabled="true"]) + label[for]',
       ].join(",");
 
       const disabledSelector = [
@@ -100,7 +101,9 @@ test("interactive controls use pointer cursor, disabled and static elements do n
         "input:disabled",
         "select:disabled",
         "label[data-disabled]",
-        'label:has(input[type="checkbox"]:disabled, input[type="radio"]:disabled)',
+        'label:has(input[type="checkbox"]:is(:disabled, [aria-disabled="true"]), input[type="radio"]:is(:disabled, [aria-disabled="true"]))',
+        'input[type="checkbox"]:is(:disabled, [aria-disabled="true"]) + label[for]',
+        'input[type="radio"]:is(:disabled, [aria-disabled="true"]) + label[for]',
       ].join(",");
 
       const interactive = [...document.querySelectorAll<HTMLElement>(interactiveSelector)].filter(visible);
@@ -109,7 +112,20 @@ test("interactive controls use pointer cursor, disabled and static elements do n
         .filter(visible)
         .filter((el) => getComputedStyle(el).cursor === "pointer")
         .map(describe);
-      const staticWithPointer = [...document.querySelectorAll<HTMLElement>('h1, h2, [data-testid="hero-sync-line"]')]
+      const textInputLabels = [...document.querySelectorAll<HTMLLabelElement>("label[for]")].filter((label) => {
+        const target = label.control;
+        if (!target) return false;
+        if (target.tagName === "TEXTAREA") return true;
+        if (target.tagName === "INPUT") {
+          const type = (target as HTMLInputElement).type;
+          return type !== "checkbox" && type !== "radio" && type !== "button" && type !== "submit" && type !== "reset";
+        }
+        return false;
+      });
+      const staticWithPointer = [
+        ...document.querySelectorAll<HTMLElement>('h1, h2, [data-testid="hero-sync-line"]'),
+        ...textInputLabels,
+      ]
         .filter((el) => visible(el) && !el.closest(interactiveSelector))
         .filter((el) => getComputedStyle(el).cursor === "pointer")
         .map(describe);
@@ -153,4 +169,52 @@ test("interactive controls use pointer cursor, disabled and static elements do n
     await page.getByTestId(`page-${route}`).waitFor();
     await auditScreen(route);
   }
+});
+
+test("disabled radio rows keep their resting fill and not-allowed cursor on hover", async ({ page }) => {
+  await page.goto(fixtureUrl("coinjoin-custom", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.getByTestId("sidebar-coinJoin").click();
+  await page.getByTestId("page-coinJoin").waitFor();
+
+  const customRow = page.getByTestId("coinjoin-level-custom");
+  await expect(customRow).toBeVisible();
+  await expect(customRow).toHaveCSS("cursor", "not-allowed");
+  const restBg = await customRow.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await customRow.hover();
+  await page.waitForTimeout(200);
+  await expect(customRow).toHaveCSS("background-color", restBg);
+});
+
+test("chosen governance vote segment keeps its selected fill on hover", async ({ page }) => {
+  await page.goto(fixtureUrl("governance-vote-refused", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.getByTestId("sidebar-masternodes").click();
+  await expect(page.getByTestId("page-masternodes")).toBeVisible();
+  await page.getByTestId("proposal-row-dashcon-2027-venue").click();
+  await page.getByTestId("proposal-vote").click();
+  await expect(page.getByTestId("vote-sheet")).toBeVisible();
+
+  const yes = page.getByTestId("vote-outcome-yes");
+  const no = page.getByTestId("vote-outcome-no");
+  await yes.click();
+  await expect(yes).toHaveAttribute("aria-checked", "true");
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(200);
+
+  const selectedBg = await yes.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const unselectedBg = await no.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(selectedBg).not.toEqual(unselectedBg);
+
+  await yes.hover();
+  await page.waitForTimeout(200);
+  await expect(yes).toHaveCSS("background-color", selectedBg);
+
+  await no.hover();
+  await page.waitForTimeout(200);
+  await expect(no).not.toHaveCSS("background-color", unselectedBg);
+
+  // Adjacent checkbox labels follow their checkbox's enabled/disabled state.
+  await expect(page.getByTestId("vote-node-c3c3c3c3").locator("label")).toHaveCSS("cursor", "not-allowed");
+  await expect(page.getByTestId("vote-node-b2b2b2b2").locator("label")).toHaveCSS("cursor", "pointer");
 });

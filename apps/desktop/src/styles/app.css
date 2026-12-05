@@ -1433,7 +1433,7 @@ input[type="radio"]:disabled {
 
 /* A disabled button stays readable in both themes (DEC-1058): the generated disabled tokens are
  * 40 % ink, and in the dark theme dark ink on a dark card. Text takes the tertiary role colour
- * (AA on both surfaces) on a neutral tint, whatever the style, and the cursor says "not here". */
+ * (AA on both surfaces) on a neutral tint, whatever the style. */
 .dash-button:disabled:not(.dash-button-plainBlue):not(.dash-button-plainRed):not(.dash-button-plainWhite) {
   background: var(--dw-c-button-tinted-gray-background);
   color: var(--dw-role-text-tertiary);
@@ -1443,7 +1443,6 @@ input[type="radio"]:disabled {
 .dash-button-plainRed:disabled {
   color: var(--dw-role-text-tertiary);
 }
-
 
 .dash-button-plainWhite {
   background: transparent;
@@ -1671,7 +1670,6 @@ input[type="radio"]:disabled {
   line-height: var(--dw-type-caption2-line);
   opacity: var(--dw-opacity-hero-secondary-text);
 }
-
 
 .breakdown-tooltip {
   display: none;
@@ -5960,7 +5958,6 @@ details[open]:not(.row-menu) > summary::before,
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
-
 .currency-code {
   font-weight: var(--dw-type-subhead-medium-weight);
 }
@@ -6425,7 +6422,6 @@ details[open]:not(.row-menu) > summary::before,
   border-color: var(--dw-role-text-link);
 }
 
-
 .topup-sources {
   margin-bottom: var(--dw-space-s);
 }
@@ -6445,7 +6441,6 @@ details[open]:not(.row-menu) > summary::before,
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
 }
-
 
 .pay-with-source[data-disabled] .topup-choice-amount {
   color: var(--dw-role-text-secondary);
@@ -8581,10 +8576,11 @@ details[open]:not(.row-menu) > summary::before,
   input[type="checkbox"],
   input[type="radio"],
   select,
-  summary,
-  label[for]
+  summary
 ):not(:disabled):not([aria-disabled="true"]):not([data-disabled]),
-label:has(input[type="checkbox"]:not(:disabled), input[type="radio"]:not(:disabled)):not([data-disabled]),
+label:has(input[type="checkbox"]:not(:disabled):not([aria-disabled="true"]), input[type="radio"]:not(:disabled):not([aria-disabled="true"])):not([data-disabled]),
+input[type="checkbox"]:not(:disabled):not([aria-disabled="true"]) + label[for],
+input[type="radio"]:not(:disabled):not([aria-disabled="true"]) + label[for],
 .tx-table tbody tr {
   cursor: pointer;
 }
@@ -8608,10 +8604,11 @@ label:has(input[type="checkbox"]:not(:disabled), input[type="radio"]:not(:disabl
   input[type="checkbox"],
   input[type="radio"],
   select,
-  summary,
-  label[for]
+  summary
 ):is(:disabled, [aria-disabled="true"], [data-disabled]),
-label:has(input[type="checkbox"]:disabled, input[type="radio"]:disabled),
+label:has(input[type="checkbox"]:is(:disabled, [aria-disabled="true"]), input[type="radio"]:is(:disabled, [aria-disabled="true"])),
+input[type="checkbox"]:is(:disabled, [aria-disabled="true"]) + label[for],
+input[type="radio"]:is(:disabled, [aria-disabled="true"]) + label[for],
 label[data-disabled] {
   cursor: not-allowed;
 }
@@ -8674,13 +8671,13 @@ button.hero-amount:hover:not(:disabled) {
 }
 
 .tab:hover:not(:disabled):not([aria-selected="true"]),
-.segment:hover:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]),
+.segment:hover:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-checked="true"]),
 .transfer-end:hover:not(:disabled),
 .transfer-picker-item:hover:not(:disabled),
 .transfer-swap:hover:not(:disabled),
 .currency-row:hover:not(:disabled),
-.topup-choice:hover:not([data-disabled]),
-.coinjoin-level:hover:not([data-disabled]),
+.topup-choice:hover:not([data-disabled]):not(:has(input:disabled)):not(:has(input[aria-disabled="true"])),
+.coinjoin-level:hover:not([data-disabled]):not(:has(input:disabled)):not(:has(input[aria-disabled="true"])),
 .tx-table tbody tr:hover {
   background: var(--dw-role-accent-tint);
 }
