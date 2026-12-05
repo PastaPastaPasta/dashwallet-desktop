@@ -1913,7 +1913,7 @@ mod tests {
         demo.open();
         demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
         let state = demo.handle().state::<AppState>();
-        let first = state.session_now().expect("session open");
+        let first = tauri::async_runtime::block_on(state.session()).expect("session open");
         let (client, _) = WalletConnectClient::new(ClientConfig::from_env(true), None).unwrap();
         let live = tauri::async_runtime::block_on(async {
             LiveWalletConnect {
@@ -1931,7 +1931,7 @@ mod tests {
 
         assert_eq!(demo.ok("close_network", serde_json::json!({})), true);
         demo.open();
-        let reopened = state.session_now().expect("session reopened");
+        let reopened = tauri::async_runtime::block_on(state.session()).expect("session reopened");
         assert_eq!(reopened.data_dir(), first.data_dir());
         assert!(!live.serves(&reopened));
         live.abort_tasks();
@@ -1993,7 +1993,7 @@ mod tests {
         demo.ok("create_wallet", serde_json::json!({ "wordCount": 12 }));
         let state = demo.handle().state::<AppState>();
         state.set_window_network(DashNetwork::Testnet);
-        let session = state.session_now().expect("session open");
+        let session = tauri::async_runtime::block_on(state.session()).expect("session open");
         let mut ui = settings::read(&state.data_root);
         ui.wallet_connect_networks = vec!["testnet".into()];
         settings::write(&state.data_root, &ui).unwrap();
@@ -2030,7 +2030,7 @@ mod tests {
         demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
         let state = demo.handle().state::<AppState>();
         state.set_window_network(DashNetwork::Testnet);
-        let session = state.session_now().expect("session open");
+        let session = tauri::async_runtime::block_on(state.session()).expect("session open");
         let mut ui = settings::read(&state.data_root);
         ui.wallet_connect_networks = vec!["testnet".into()];
         settings::write(&state.data_root, &ui).unwrap();
@@ -2632,7 +2632,7 @@ mod tests {
         demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
         let (a, b) = (new_wallet(&demo), new_wallet(&demo));
         let state = demo.handle().state::<AppState>();
-        let session = state.session_now().expect("session open");
+        let session = tauri::async_runtime::block_on(state.session()).expect("session open");
         let (topic_a, key_a) = (hex::encode([1u8; 32]), [1u8; 32]);
         let mut both = app_connect_session_state(&topic_a, key_a, &a);
         both.sessions.push(wallet_session(2, &b));
@@ -2689,7 +2689,7 @@ mod tests {
         demo.ok("create_vault", serde_json::json!({ "passphrase": "correct horse" }));
         new_wallet(&demo);
         let state = demo.handle().state::<AppState>();
-        let session = state.session_now().expect("session open");
+        let session = tauri::async_runtime::block_on(state.session()).expect("session open");
         let host = Arc::new(WalletConnectHost::new(
             Arc::new(Shell::new(None)),
             Arc::new(|_| {}),
@@ -2748,7 +2748,7 @@ mod tests {
             .unwrap()
             .to_owned();
         let state = demo.handle().state::<AppState>();
-        let session = state.session_now().expect("session open");
+        let session = tauri::async_runtime::block_on(state.session()).expect("session open");
 
         check_approving_wallet(&session, &parse_wallet_id(&seeded).unwrap()).unwrap();
         let err =
