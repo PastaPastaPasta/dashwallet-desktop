@@ -430,7 +430,7 @@ test.describe("network choice", () => {
     await mainnet.click();
     await page.getByTestId("network-switch-confirm").click();
     await expect(page.getByTestId("settings-network-choice-problem")).toHaveText(
-      "Wait for the payment, username registration and Platform top-up to finish, or stop mixing, before switching networks.",
+      "Wait for the payment, username registration and identity balance top-up to finish, or stop mixing, before switching networks.",
     );
     expect(await across()).toEqual(before);
     await expect(page.getByTestId("network-switching")).toHaveCount(0);

@@ -161,7 +161,7 @@ export const contacts = {
     requestPending: "A contact request to this user is already being sent.",
     self: "This is you.",
     notSynced: "You can send this request once the wallet has synced.",
-    credits: "Your Platform balance is too low. Top it up and try again.",
+    credits: "Your identity balance is too low. Top it up and try again.",
     alreadyContact: "You are already contacts.",
     detailsTooLong: "The alias and note are too long.",
     platform: "Could not reach Dash Platform. Try again.",

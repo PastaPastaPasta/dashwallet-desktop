@@ -6361,6 +6361,74 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
+.profile-credits-head {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+}
+
+.info-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.info-tip-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 18px;
+  block-size: 18px;
+  padding: 0;
+  border: 1px solid var(--dw-role-separator);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dw-role-text-secondary);
+  font: inherit;
+  font-size: var(--dw-type-caption2-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: 1;
+  cursor: help;
+}
+
+.info-tip-trigger:hover,
+.info-tip-trigger:focus-visible {
+  border-color: var(--dw-role-text-secondary);
+  color: var(--dw-role-text-primary);
+}
+
+.info-tip-bubble {
+  display: none;
+  position: absolute;
+  inset-block-start: calc(100% + var(--dw-space-xs));
+  inset-inline-start: 0;
+  z-index: 2;
+  inline-size: max-content;
+  max-inline-size: min(320px, calc(100vw - 48px));
+  padding: var(--dw-space-s);
+  border: 1px solid var(--dw-role-separator);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+  color: var(--dw-role-text-primary);
+  box-shadow: var(--dw-shadow-card);
+  font-size: var(--dw-type-footnote-size);
+  font-weight: normal;
+  line-height: var(--dw-type-footnote-line);
+  overflow-wrap: anywhere;
+}
+
+.info-tip-bubble::before {
+  content: "";
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline: 0;
+  block-size: var(--dw-space-xs);
+}
+
+.info-tip:is(:hover, :focus-within):not([data-dismissed]) .info-tip-bubble {
+  display: block;
+}
+
 .profile-credits-figure {
   display: flex;
   align-items: baseline;

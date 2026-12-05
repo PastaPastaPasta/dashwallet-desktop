@@ -239,7 +239,7 @@ for (const theme of THEMES) {
     await expect(sheet(page)).toHaveAttribute("data-outcome", "done");
     await page.getByTestId("topup-done").click();
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "activity" }));
-    const row = page.locator('[data-txid^="platform:toIdentity:"]', { hasText: "Platform top-up" }).first();
+    const row = page.locator('[data-txid^="platform:toIdentity:"]', { hasText: "Identity balance top-up" }).first();
     await expect(row).toBeVisible();
     if (shots) {
       await fontsReady(page);
