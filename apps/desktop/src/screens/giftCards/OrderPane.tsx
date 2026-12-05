@@ -11,6 +11,7 @@ import { CopyDashButton } from "../../components/copy";
 import { CopyValue } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { useT } from "../../i18n";
+import { ProviderIdentity } from "./ProviderIdentity";
 import { BitrefillCheckout } from "./BitrefillCheckout";
 import { Checkout } from "./Checkout";
 import { CtxCheckout } from "./CtxCheckout";
@@ -128,6 +129,7 @@ function FulfillmentProgress({ elapsedMs, progressPercent }: { elapsedMs: number
 type StatusTone = "ready" | "processing" | "pending" | "danger" | "muted";
 
 function OrderHeader({
+  provider,
   walletId,
   networkDir,
   piggySignedIn,
@@ -140,6 +142,7 @@ function OrderHeader({
   statusTone,
   onClose,
 }: {
+  provider: ProviderId;
   walletId: string;
   networkDir: string;
   piggySignedIn: boolean;
@@ -172,6 +175,7 @@ function OrderHeader({
         )}
         <div className="gift-detail-title-group">
           <h2>{title}</h2>
+          <ProviderIdentity provider={provider} context="soldBy" />
           {statusLabel && (
             <span className={`gift-status-badge is-${statusTone}`} role="status">
               <span className="gift-status-badge-dot" aria-hidden="true" />
@@ -524,6 +528,7 @@ function PiggyOrderPane({
   return (
     <aside className="gift-detail-pane" aria-label={t("giftCards.order")} data-testid="gift-order-pane">
       <OrderHeader
+        provider="piggy"
         walletId={walletId}
         networkDir={network.dirName}
         piggySignedIn={piggySignedIn}
@@ -756,6 +761,7 @@ function CtxOrderPane({
   return (
     <aside className="gift-detail-pane" aria-label={t("giftCards.order")} data-testid="gift-order-pane">
       <OrderHeader
+        provider="ctx"
         walletId={walletId}
         networkDir={network.dirName}
         piggySignedIn={piggySignedIn}
@@ -991,6 +997,7 @@ function BitrefillOrderPane({
   return (
     <aside className="gift-detail-pane" aria-label={t("giftCards.order")} data-testid="gift-order-pane">
       <OrderHeader
+        provider="bitrefill"
         walletId={walletId}
         networkDir={network.dirName}
         piggySignedIn={piggySignedIn}
