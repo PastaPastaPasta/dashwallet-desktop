@@ -30,6 +30,7 @@ export function MixAmountForm({
   onCancel,
   level,
   idleAction,
+  keepIdleAction = false,
   caveat,
 }: {
   flow: MixAmountFlow;
@@ -45,6 +46,8 @@ export function MixAmountForm({
   /** The page's own action (Start, Stop, Try again), shown in Start's place while no amount is
    * typed, so the page has one primary button. */
   idleAction?: ReactNode;
+  /** Keep the page's action beside Start even with an amount typed (Stop, while mixing). */
+  keepIdleAction?: boolean;
   /** One line under the button: what stops mixing, when it applies. */
   caveat?: ReactNode;
 }) {
@@ -91,8 +94,11 @@ export function MixAmountForm({
       if (ok && flow.started) onStarted?.();
     });
   };
+  const showStart = !idleAction || text !== "" || flow.busy;
   return (
+    <>
     <form
+      id={`${id}-form`}
       className="topup-form"
       onSubmit={(e) => {
         e.preventDefault();
@@ -148,6 +154,8 @@ export function MixAmountForm({
           {T.loading}
         </span>
       )}
+    </form>
+      {/* Outside the form, so Enter on a level never submits it; Start submits it by `form`. */}
       {level}
       <div className="sheet-actions">
         {onCancel && (
@@ -155,15 +163,14 @@ export function MixAmountForm({
             {T.cancel}
           </DashButton>
         )}
-        {idleAction && text === "" && !flow.busy ? (
-          idleAction
-        ) : (
-          <DashButton ref={startButton} variant="filledBlue" size="large" type="submit" data-testid="mix-amount-start" disabled={!ready} why={problem ?? (amount == null ? T.why.amount : null)} whyId={problem ? `${id}-line` : undefined}>
+        {idleAction && (keepIdleAction || !showStart) && idleAction}
+        {showStart && (
+          <DashButton ref={startButton} variant="filledBlue" size="large" type="submit" form={`${id}-form`} data-testid="mix-amount-start" disabled={!ready} why={problem ?? (amount == null ? T.why.amount : null)} whyId={problem ? `${id}-line` : undefined}>
             {MIX_AMOUNT_COPY.start}
           </DashButton>
         )}
       </div>
       {caveat}
-    </form>
+    </>
   );
 }

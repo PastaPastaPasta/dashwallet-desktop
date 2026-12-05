@@ -6163,6 +6163,12 @@ details[open]:not(.row-menu) > summary::before,
   line-height: var(--dw-type-subhead-medium-line);
 }
 
+.coinjoin-caveats {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+}
+
 .coinjoin-caveat {
   margin: 0;
 }

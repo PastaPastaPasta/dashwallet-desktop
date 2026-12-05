@@ -12,7 +12,7 @@ import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, 
 import { navigate, ui, useUi } from "../../app/ui";
 import { DashButton, Icon } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
-import { CoinJoinText, LEVELS, levelOf, lockLine, pageFacts, poolMessageText, POOL_STATE_TEXT, settingsFailureText } from "../../coinjoin/model";
+import { CoinJoinText, coinjoinCaveats, LEVELS, levelOf, pageFacts, poolMessageText, POOL_STATE_TEXT, settingsFailureText } from "../../coinjoin/model";
 import { useCoinJoinAmount, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useSaveCoinJoinSettings } from "../../coinjoin/queries";
 import { useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
@@ -35,7 +35,8 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
   const autoLockSecs = useUi((s) => s.prefs.autoLockSecs);
   const id = useId();
   const { action } = view;
-  const lockText = lockLine(lock.data?.state);
+  const caveats = coinjoinCaveats(lock.data?.state, lock.data?.encrypted, autoLockSecs);
+  const autoLockShown = caveats.autoLock && autoLockSecs !== null && action?.kind !== "settings" && view.state !== "watchOnly";
   const [explainer, setExplainer] = useState<"help" | "start" | null>(null);
   const seenExplainer = useExplainerSeen(walletId);
   const closeExplainer = () => {
@@ -53,16 +54,21 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
   const amount = useCoinJoinAmount(network);
   const masked = useMaskedAmount(network);
   const facts = pageFacts(view, status ? (masked ?? amount(status.balances.fullyMixed)) : null);
-  // What stops mixing, when it applies: the mixing-only unlock, else auto lock; one line.
-  const caveat = lockText ? (
-    <p className="field-hint coinjoin-caveat" data-testid="coinjoin-lock-line">
-      {lockText}
-    </p>
-  ) : autoLockSecs !== null && action?.kind !== "settings" && view.state !== "watchOnly" ? (
-    <p className="field-hint coinjoin-caveat" data-testid="coinjoin-auto-lock">
-      {CoinJoinText.autoLock(autoLockText(autoLockSecs))}
-    </p>
-  ) : null;
+  // What may stop mixing, each line only while it applies (coinjoinCaveats).
+  const caveat = (caveats.lock || autoLockShown) && (
+    <div className="coinjoin-caveats">
+      {caveats.lock && (
+        <p className="field-hint coinjoin-caveat" data-testid="coinjoin-lock-line">
+          {caveats.lock}
+        </p>
+      )}
+      {autoLockShown && (
+        <p className="field-hint coinjoin-caveat" data-testid="coinjoin-auto-lock">
+          {CoinJoinText.autoLock(autoLockText(autoLockSecs))}
+        </p>
+      )}
+    </div>
+  );
   const primary = action && (
     <>
       <DashButton
@@ -109,7 +115,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
           )}
         </div>
       </section>
-      <MixAmountCard walletId={walletId} network={network} level={<LevelCard mixing={status?.state === "mixing"} />} primary={primary} caveat={caveat} />
+      <MixAmountCard walletId={walletId} network={network} level={<LevelCard mixing={status?.state === "mixing"} />} primary={primary} keepPrimary={action?.kind === "stop"} caveat={caveat} />
       {status && <MoveMixedCard walletId={walletId} network={network} status={status} />}
       <section className="coinjoin-more card-l1" data-testid="coinjoin-more" aria-labelledby={`${id}-more`}>
         <h2 className="card-title" id={`${id}-more`}>
@@ -126,7 +132,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
 }
 
 /** Mix an amount from the Dash wallet: the same move Transfer offers as Dash wallet → Mixing. */
-function MixAmountCard({ walletId, network, level, primary, caveat }: { walletId: string; network: NetworkInfo; level: ReactNode; primary: ReactNode; caveat: ReactNode }) {
+function MixAmountCard({ walletId, network, level, primary, keepPrimary, caveat }: { walletId: string; network: NetworkInfo; level: ReactNode; primary: ReactNode; keepPrimary: boolean; caveat: ReactNode }) {
   const balance = useBalance(walletId).data;
   const { status } = useCoinJoinView(walletId, network);
   const spendable = usePlainSpendable(walletId).data;
@@ -138,7 +144,7 @@ function MixAmountCard({ walletId, network, level, primary, caveat }: { walletId
       <h2 className="card-title" id={`${id}-title`}>
         {MIX_AMOUNT_COPY.title}
       </h2>
-      <MixAmountForm flow={mixAmountFor(b, walletId, "coinjoin")} walletId={walletId} network={network} coreDuffs={core} intro={MIX_AMOUNT_COPY.intro} level={level} idleAction={primary} caveat={caveat} />
+      <MixAmountForm flow={mixAmountFor(b, walletId, "coinjoin")} walletId={walletId} network={network} coreDuffs={core} intro={MIX_AMOUNT_COPY.intro} level={level} idleAction={primary} keepIdleAction={keepPrimary} caveat={caveat} />
     </section>
   );
 }

@@ -10,6 +10,7 @@ import {
   announcement,
   checkSettings,
   CoinJoinText,
+  coinjoinCaveats,
   coinjoinView,
   formOf,
   levelOf,
@@ -321,5 +322,21 @@ describe("pageFacts (the CoinJoin page's status)", () => {
     expect(pageFacts(view(status({ stopReason: "userRequested" })), amount(25_000_000))).toMatchObject({ percent: null, mixed: "0.25000000 tDASH mixed" });
     expect(pageFacts(view(status({ stopReason: "userRequested" })), null)).toMatchObject({ percent: null, mixed: null });
     expect(pageFacts(view(undefined), null)).toMatchObject({ state: "loading", mixed: null });
+  });
+});
+
+describe("coinjoinCaveats (what may stop mixing, under the page's button)", () => {
+  it("warns of auto lock while an encrypted wallet is fully unlocked, beside the lock line", () => {
+    expect(coinjoinCaveats("unlocked", true, 300)).toEqual({ lock: CoinJoinText.mixingOnlyHow, autoLock: true });
+  });
+
+  it("warns of auto lock while the wallet is unlocked for mixing only, beside the lock line", () => {
+    expect(coinjoinCaveats("unlockedMixingOnly", true, 60)).toEqual({ lock: CoinJoinText.mixingOnly, autoLock: true });
+  });
+
+  it("says nothing of auto lock where it cannot run: off, locked, or a vault without a passphrase", () => {
+    expect(coinjoinCaveats("unlocked", true, null)).toEqual({ lock: CoinJoinText.mixingOnlyHow, autoLock: false });
+    expect(coinjoinCaveats("locked", true, 300)).toEqual({ lock: null, autoLock: false });
+    expect(coinjoinCaveats("unlocked", false, 300)).toEqual({ lock: CoinJoinText.mixingOnlyHow, autoLock: false });
   });
 });

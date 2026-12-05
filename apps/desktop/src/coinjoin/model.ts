@@ -5,6 +5,7 @@
 // mobile parts, dash-qt and Core verbatim for the rest (research 02 §9, the Swift app's
 // `L10n+CoinJoin.swift`).
 
+import { armedFor } from "../settings/autoLock";
 import { hasCode } from "../api/backend";
 import type { CoinJoinBalances } from "../api/generated/CoinJoinBalances";
 import type { CoinJoinLimits } from "../api/generated/CoinJoinLimits";
@@ -485,6 +486,14 @@ export function actionFailureText(e: unknown, amount: (duffs: number) => string)
     return min === null ? t("coinjoin.minimumBalanceUnknown") : CoinJoinText.minimumBalance(amount(min));
   }
   return failureText(e);
+}
+
+/** What may stop mixing, said under the CoinJoin page's button (the design's "Lock and
+ * passphrase"), each on its own line: the lock state's line, and whether auto lock is on and
+ * armed, which it is only while an encrypted vault is unlocked, fully or for mixing only
+ * (settings/autoLock.ts): exactly when it would lock the wallet and stop mixing. */
+export function coinjoinCaveats(lock: LockStateName | undefined, encrypted: boolean | undefined, autoLockSecs: number | null): { lock: string | null; autoLock: boolean } {
+  return { lock: lockLine(lock), autoLock: autoLockSecs !== null && armedFor(lock, encrypted) };
 }
 
 /** The lock state's line on the page (the design's "Lock and passphrase"). */
