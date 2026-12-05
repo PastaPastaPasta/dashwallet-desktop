@@ -1,6 +1,7 @@
 // My Profile (DASHPAY §4 `MyProfileViewModel`, F5, F7, F8; DP1-10 P1–P6): the header, usernames,
 // identity id, the credits block with its warnings, its pending or stuck top-ups and its recent
-// withdrawals (DP6-02), the own contest's card while one runs, and the contest outcome rows.
+// withdrawals (DP6-02), the own contest's card while one runs, the contest outcome rows and the
+// identity's Platform tokens (TokensCard).
 // Without a main identity it is DP1-08's card for the state (D2). The view models are
 // dashpay/profile.ts, dashpay/topup.ts and dashpay/withdraw.ts;
 // the Settings card (D20) is here too. Edit Profile (DP4-03) is a sheet over the page.
@@ -40,6 +41,7 @@ import { INSTANT_COPY, VOTE_COPY } from "../../dashpay/instantOffer";
 import { ShareSheet } from "./ShareSheet";
 import { ConnectAppSheet } from "./ConnectAppSheet";
 import { RecentWithdrawals, WithdrawButton, WithdrawSheet } from "./WithdrawSheet";
+import { TokensCard } from "./TokensCard";
 
 /** Opens DP1-09's credits path for `identity` on the Join page; `instant` refuses a contested
  * label (D13). `label` prefills the field (Try again with a temporary name that failed). */
@@ -506,6 +508,7 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
         }}
       />
       <Outcomes walletId={walletId} identity={main.identity} date={inputs.date} />
+      <TokensCard walletId={walletId} identity={main.identity} show={{ discreet: inputs.discreet, masked: shown.masked(), date: inputs.date }} />
       <TopUpSheet flow={flow} walletId={walletId} network={network} costs={costs.data} name={main.mainName ? `@${main.mainName}` : FROM_PLATFORM_COPY.you} />
       <WithdrawSheet flow={withdraw} walletId={walletId} network={network} costs={costs.data} />
       <EditProfileSheet model={editor} letters={headerModel(main, contest?.label ?? null).initials} username={main.mainName} network={network} />

@@ -48,6 +48,7 @@ import { governanceHandlers } from "./governance";
 import { dexHandlers } from "./dex";
 import { giftCardsHandlers } from "./giftCards";
 import { marketplaceHandlers } from "./marketplace";
+import { tokenHandlers } from "./tokens";
 import { walletConnectHandlers } from "./walletconnect";
 import { addedVoters, masternodesHandlers, staleAddedVoter } from "./masternodes";
 import { sharedHandlers } from "./shared";
@@ -814,6 +815,7 @@ export const HANDLERS: Handlers = {
     isIdentityId,
     domainOwner: (w, walletId, label) => dashpay(w, walletId).directory.find((u) => u.username === label)?.identity ?? null,
   }),
+  ...tokenHandlers({ fail, wallet, identityOf: (w, walletId, identity) => dashpay(w, walletId, identity) }),
   ...dexHandlers(send),
   ...walletConnectHandlers(),
   // Tools (U-05): tools.ts.

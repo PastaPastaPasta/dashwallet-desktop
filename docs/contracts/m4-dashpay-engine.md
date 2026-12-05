@@ -1123,6 +1123,17 @@ every network: mainnet, testnet, devnet and regtest.
 | `purchase_name(identity, name, expected_price, grant)` | async | Purchase a DPNS name at `expected_price` credits. Resolves the identity. Charges `expected_price + DOCUMENT_10K_CREDITS` (overflow refused) against the grant's credit cap. A listing at another price is `platform.price_changed` and an unlisted one `platform.not_for_sale`, from the library's pre-flight read or Platform's consensus refusal (DPP 40109, 40108); neither executed. **Implemented (#1386).** | `NameError` |
 | `transfer_name(identity, name, recipient, grant)` | async | Transfer a DPNS name to another identity. Resolves both identities. Charges `DOCUMENT_10K_CREDITS` against the grant's credit cap. **Implemented (#1386).** | `NameError` |
 
+### 2.17 Platform tokens (`tokens.rs`; #1608)
+
+No Platform query lists the tokens an identity holds, so the wallet keeps a watch list: this build's shortlist for the network, then the tokens the user added (app.sqlite, the wallet's scope, keys `tokens.added.<id>`). Every read is proved: the token's contract and position (which must derive its id, else `platform.proof_invalid`), its configuration, balances and transfer documents. Read-only: nothing here signs.
+
+| Call | Kind | Description | Errors |
+|---|---|---|---|
+| `token_balances(identity)` | async | `Vec<TokenBalance{token_id, source, token, unreadable, balance}>`: each listed token as its contract configures it (`TokenInfo{token_id, contract_id, position, name, plural_name, decimals, keeps_transfer_history, source}`, read at most 8 at once) with `identity`'s proved balance in the token's smallest unit; a proved absence is 0. A token Platform refuses stays as a row with `token` and `balance` `None`, so a user-added one can be removed; `unreadable` says why: `NotFound` for `invalid_argument` (Platform proved it has no such token, or no configuration at its position), `Unverified` for `proof_invalid` (the answer did not verify, or its contract and position do not derive the token's id); any other failure fails the call. `balance` is also `None` for a key the proof did not answer, which Drive's verifier does not let through today. `identity` must be one of the wallet's (`identity.not_found`). **Implemented (#1608).** | `PlatformError` |
+| `token_history(identity, token)` | async | `TokenHistory{token, kept, transfers}`: `identity`'s transfers of a listed token from the token-history contract, both ways, newest first, at most 50; a transfer to itself is one row. `kept: false` with no rows when the token does not keep transfer history. A token not on the list is `invalid_argument`. **Implemented (#1608).** | `PlatformError` |
+| `add_token(token)` | async | Adds `token` to the wallet's list once Platform proves its contract and configuration, and returns it; a listed token is returned as it is. An unknown token or one past 50 added is `invalid_argument`; the cap is checked again with the write, on the engine runtime under the session and the wallet lifecycle. **Implemented (#1608).** | `PlatformError` |
+| `remove_token(token)` | async | Removes a token the user added; a shortlisted token is `invalid_argument`, one not on the list a no-op. **Implemented (#1608).** | `PlatformError` |
+
 ## 3. Surface (generated)
 
 The exact public surface: records, enums, error enums, signatures and the headers of every trait impl, with the
@@ -3196,6 +3207,62 @@ impl DashPay {
     pub fn status(&self) -> Result<DashPayStatus, PlatformError>;
     pub fn sync_status(&self) -> Result<DashPaySyncStatus, PlatformError>;
     pub async fn sync_now(&self) -> Result<SyncPassReport, PlatformError>;
+}
+// src/platform/tokens.rs
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenSource {
+    Default,
+    Added,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenInfo {
+    pub token_id: String,
+    pub contract_id: String,
+    pub position: u16,
+    pub name: String,
+    pub plural_name: String,
+    pub decimals: u8,
+    pub keeps_transfer_history: bool,
+    pub source: TokenSource,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenUnreadable {
+    NotFound,
+    Unverified,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenBalance {
+    pub token_id: String,
+    pub source: TokenSource,
+    pub token: Option<TokenInfo>,
+    pub unreadable: Option<TokenUnreadable>,
+    pub balance: Option<u64>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenDirection {
+    Received,
+    Sent,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenTransfer {
+    pub id: String,
+    pub direction: TokenDirection,
+    pub counterparty: String,
+    pub amount: u64,
+    pub created_at_ms: Option<u64>,
+    pub public_note: Option<String>,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenHistory {
+    pub token: TokenInfo,
+    pub kept: bool,
+    pub transfers: Vec<TokenTransfer>,
+}
+impl DashPay {
+    pub async fn token_balances(&self, identity: String) -> Result<Vec<TokenBalance>, PlatformError>;
+    pub async fn token_history(&self, identity: String, token: String) -> Result<TokenHistory, PlatformError>;
+    pub async fn add_token(&self, token: String) -> Result<TokenInfo, PlatformError>;
+    pub async fn remove_token(&self, token: String) -> Result<(), PlatformError>;
 }
 // src/platform/unfinished.rs
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

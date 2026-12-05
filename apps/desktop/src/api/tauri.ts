@@ -319,6 +319,10 @@ export class IpcBackend implements Backend {
   marketplaceDelist = cmd.marketplaceDelist;
   marketplacePurchase = cmd.marketplacePurchase;
   marketplaceTransfer = cmd.marketplaceTransfer;
+  tokenBalances = cmd.tokenBalances;
+  tokenHistory = cmd.tokenHistory;
+  tokenAdd = cmd.tokenAdd;
+  tokenRemove = cmd.tokenRemove;
   dashpayContact = cmd.dashpayContact;
   contactActivity = cmd.contactActivity;
   frequentContacts = cmd.frequentContacts;

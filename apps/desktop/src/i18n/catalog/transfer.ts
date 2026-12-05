@@ -364,7 +364,8 @@ export const transfer = {
       inactive: "Shielded is not active on this network yet.",
       finish: "Finish",
       checkAgain: "Check again",
-      why: { empty: "Nothing in Shielded to send yet.", busy: "Another Shielded move is running." },
+      /** `refreshing`: the last move's change is not spendable until the Shielded balance refreshes. */
+      why: { empty: "Nothing in Shielded to send yet.", busy: "Another Shielded move is running.", refreshing: "Waiting for the Shielded balance to refresh after your last move." },
       unfinished: "{amount} was locked to add to Shielded and is not applied yet.",
     },
     /** What payments that may still go through hold of the Shielded balance (not in it). `amount`

@@ -82,6 +82,42 @@ pub(crate) enum PlatformSignal {
     /// A contest watch row was written (DP1-04): a pass now, and the
     /// schedule again.
     Contests,
+    /// A shielded move was confirmed: a forced shielded pass now, in the
+    /// background ([`PlatformRuntime::refresh_shielded`]), for that ask of
+    /// [`ShieldedRefreshes`].
+    ShieldedRefresh(RefreshAsk),
+}
+
+/// One ask for a move's background refresh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct RefreshAsk(u64);
+
+/// The asks for moves' background refreshes not ended yet. Each ask ends
+/// once, by its own pass's end or its drop; a stop drops every ask, and an
+/// ask it dropped ends nothing after that.
+#[derive(Debug, Default)]
+pub(crate) struct ShieldedRefreshes(Mutex<(u64, HashSet<RefreshAsk>)>);
+
+impl ShieldedRefreshes {
+    pub(crate) fn ask(&self) -> RefreshAsk {
+        let mut state = guard(&self.0);
+        state.0 += 1;
+        let ask = RefreshAsk(state.0);
+        state.1.insert(ask);
+        ask
+    }
+
+    pub(crate) fn end(&self, ask: RefreshAsk) {
+        guard(&self.0).1.remove(&ask);
+    }
+
+    pub(crate) fn drop_all(&self) {
+        guard(&self.0).1.clear();
+    }
+
+    pub(crate) fn active(&self) -> bool {
+        !guard(&self.0).1.is_empty()
+    }
 }
 
 /// A signal and when its event happened, on [`PlatformRuntime::stamp`]'s
@@ -161,6 +197,9 @@ pub(crate) struct PlatformRuntime {
     /// Unix seconds a periodic pass last proved the shielded pool unchanged
     /// and skipped its scan; `0` before one did.
     pub(crate) shielded_checked_at: AtomicU64,
+    /// The moves' background shielded passes asked for and not ended: the
+    /// sync reads say syncing from an ask on, before its pass starts.
+    pub(crate) shielded_refreshes: ShieldedRefreshes,
     pub(crate) shielded_bind_warnings: Mutex<HashSet<&'static str>>,
     /// App Connect responses sealed and not yet published.
     pub(crate) app_connect: super::app_connect::PendingSends,
@@ -200,6 +239,9 @@ pub(crate) struct PlatformRuntime {
     /// How many shielded passes reached the library's pass.
     #[cfg(test)]
     pub(crate) passes_run: std::sync::atomic::AtomicUsize,
+    /// The phases of the last pass that reached the library's pass.
+    #[cfg(test)]
+    pub(crate) last_pass_phases: Mutex<Option<super::shielded_pool::PassPhases>>,
     /// A test's proved reads for the dispatch hook's anchors read
     /// (`shielded_release`); the network's while `None`.
     #[cfg(test)]
@@ -598,6 +640,7 @@ impl PlatformRuntime {
             shielded_drain: std::sync::OnceLock::new(),
             drained_held: Mutex::default(),
             shielded_checked_at: AtomicU64::new(0),
+            shielded_refreshes: ShieldedRefreshes::default(),
             shielded_bind_warnings: Mutex::default(),
             app_connect: Default::default(),
             auto_checks: Default::default(),
@@ -619,6 +662,8 @@ impl PlatformRuntime {
             admitting: Mutex::new(None),
             #[cfg(test)]
             passes_run: Default::default(),
+            #[cfg(test)]
+            last_pass_phases: Default::default(),
             #[cfg(test)]
             release_net: Mutex::new(None),
             shielded_spends: tokio::sync::RwLock::new(()),
@@ -719,6 +764,17 @@ impl PlatformRuntime {
     /// [`Self::signal`] for an event stamped earlier.
     pub(crate) fn signal_at(&self, at: u64, signal: PlatformSignal) {
         self.send_signal(at, signal);
+    }
+
+    /// Asks the supervisor for a forced shielded pass in the background
+    /// ([`PlatformSignal::ShieldedRefresh`]), marked refreshing until it
+    /// ends; nothing while no supervisor runs (its bring-up's first pass
+    /// refreshes then).
+    pub(crate) fn refresh_shielded(&self) {
+        let ask = self.shielded_refreshes.ask();
+        if !self.send_signal(self.stamp(), PlatformSignal::ShieldedRefresh(ask)) {
+            self.shielded_refreshes.end(ask);
+        }
     }
 
     /// [`Self::signal_at`]; whether a supervisor took it.
@@ -841,6 +897,8 @@ impl PlatformRuntime {
         // Work its tasks started before they saw the cancel.
         self.key_work.teardown(closing);
         self.loops_on.store(false, Ordering::Release);
+        // A refresh still queued for it never runs.
+        self.shielded_refreshes.drop_all();
         // A background balance refresh or names check holds the wallet:
         // none outlives a close (DP1-06, DP1-08 D27).
         self.recovery.names_runs.stop();
