@@ -22,6 +22,7 @@ import { CLAIM_KEPT, claimFoundIdentity } from "./claim";
 import { LIVE_SOURCES, type PaySource } from "./payWith";
 import { isExistingNamePair } from "./registration";
 import { checksAgain, QUOTE_REQUEST } from "./status";
+import { dropShieldedEstimate } from "../shielded/flow";
 
 export type WizardApi = Pick<
   Backend,
@@ -353,11 +354,12 @@ export class RegistrationWizard extends Model {
     const request = this.request(quote);
     await this.#call("start", async () => {
       try {
-        const draft = await this.#withGrant(quote.grant, (g) =>
-          past.length === 0
+        const draft = await this.#withGrant(quote.grant, (g) => {
+          if (this.fromShielded) dropShieldedEstimate(this.walletId);
+          return past.length === 0
             ? this.api.startRegistration(this.walletId, request, g.id)
-            : this.api.startRegistrationPastUnknownFunding(this.walletId, request, g.id, past),
-        );
+            : this.api.startRegistrationPastUnknownFunding(this.walletId, request, g.id, past);
+        });
         if (draft !== null) this.#started(draft);
       } catch (e) {
         // The refused quote is never paid again: Pay waits for one read since.
@@ -382,6 +384,7 @@ export class RegistrationWizard extends Model {
   async resume(row: RegistrationStatus): Promise<void> {
     await this.#call("resume", async () => {
       // A Shielded payment no run is checking is checked again by its evidence alone: no grant.
+      if (row.fromShielded) dropShieldedEstimate(this.walletId);
       if (checksAgain(row)) {
         await this.api.resumeRegistration(this.walletId, row.draft, null);
         this.draft = row.draft;

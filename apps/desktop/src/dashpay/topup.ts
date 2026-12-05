@@ -22,7 +22,7 @@ import { messageTable, t } from "../i18n";
 import { platformAmount as formatPlatformAmount } from "./profile";
 import { COPY, withTable } from "./status";
 import { platformHoldText } from "../api/platformHold";
-import { shieldedSettled } from "../shielded/flow";
+import { dropShieldedEstimate, shieldedSettled } from "../shielded/flow";
 import { isRescanFirst, RESCAN_HOLD_TEXT } from "../app/rescanHold";
 
 export type TopUpApi = Pick<
@@ -390,6 +390,7 @@ export class TopUpFlow extends Model {
       const credits = String(BigInt(duffs) * CREDITS_PER_DUFF + PLATFORM_TOPUP_OVERHEAD);
       const got = await this.grants.withGrant(platformOp(grant), this.walletId, (g: AuthGrant) => {
         ran = true;
+        dropShieldedEstimate(this.walletId);
         this.step = "running";
         this.changed();
         return this.api.unshieldToPlatform(this.walletId, credits, null, g.id, false);

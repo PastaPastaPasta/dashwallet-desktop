@@ -807,7 +807,7 @@ export class ShieldedFlow extends Model {
       // A done or applied result is Platform's confirmation, whichever of it and its progress came first.
       if (confirmedBalance !== undefined) stackEstimate(this.walletId, move);
       // A move that ran but is not confirmed may land later: no estimate can say what it did.
-      else if (ran) dropEstimate(this.walletId);
+      else if (ran) dropShieldedEstimate(this.walletId);
       this.running = false;
       if (waitingOnRefreshEvent) {
         this.awaitingFinalProgress = true;
@@ -901,14 +901,16 @@ function stackEstimate(walletId: string, move: OptimisticShieldedMove | null) {
   notifyOptimistic();
 }
 
-function dropEstimate(walletId: string) {
+/** A Shielded spend made outside the sheet's flow (a top-up, a contact payment, a registration paid from
+ * Shielded) is not in the estimate: drop it, so Home shows the engine's figure, which never over-reports. */
+export function dropShieldedEstimate(walletId: string) {
   if (estimates.delete(walletId)) notifyOptimistic();
 }
 
 /** A sync read taken at `takenAt` (ms) says the pass after the wallet's last move ended. */
 export function endShieldedRefresh(walletId: string, takenAt: number) {
   const estimate = estimates.get(walletId);
-  if (estimate && takenAt > estimate.settledAt) dropEstimate(walletId);
+  if (estimate && takenAt > estimate.settledAt) dropShieldedEstimate(walletId);
 }
 
 /** Tests: forget every flow (a fresh app). */
