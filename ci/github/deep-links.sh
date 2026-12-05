@@ -265,9 +265,10 @@ kill -0 "$app_pid" 2>/dev/null || fail "the app is no longer running"
 # "Open in DashPay" does. The launch has no options, so the trace comes from the environment
 # (macOS: launchd's, which LaunchServices launches take). The first launch was pinned to regtest
 # and saved no network choice, so this one would be a first run: Welcome asks for the network and
-# the link waits for that choice (#1867; dw-app's ipc_tests prove it is then routed). A returning
-# user has a choice saved, here mainnet through `dwcli network set`, which shares the app's
-# network.json; its network opens and a request is routed on any network.
+# the link waits in the shell's queue for that choice (#1867; dw-app's
+# a_first_run_link_waits_for_the_network_choice). A returning user has a choice saved, here
+# mainnet through `dwcli network set`, which shares the app's network.json; its network opens and
+# a request is routed on any network.
 stop_app
 app_pid=
 case "$os" in
