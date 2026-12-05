@@ -237,8 +237,8 @@ impl From<engine::ShieldedAddress> for ShieldedAddress {
 }
 
 /// How much of the Core balance a shield or an "Add from Dash wallet"
-/// moves: `duffs`, its fee on top, or everything in the Dash wallet's
-/// account 0 (Max), the fee out of it.
+/// moves: `duffs`, its fee on top, or everything the Dash wallet can fund
+/// a lock from, payments from contacts included (Max), the fee out of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(
     tag = "kind",
@@ -268,7 +268,7 @@ impl From<FundAmount> for engine::FundAmount {
 }
 
 /// What a Max quote adds: the coins it spends, and what stays in the Dash
-/// wallet (other accounts' coins, coins still arriving).
+/// wallet (CoinJoin coins, coins still arriving).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CoreMax {

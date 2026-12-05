@@ -564,15 +564,14 @@ describe("Max", () => {
     expect(t.lines.coreToShielded.state).toMatchObject({ kind: "refused", whole: true, error: { code: SHIELDED_CODES.tooManyInputs } });
   });
 
-  describe("from the Dash wallet: what a Core Max leaves is said before Confirm, with its amount, only when above 0", () => {
+  describe("from the Dash wallet: what a Core Max leaves arriving is said before Confirm, with its amount, only when above 0; CoinJoin coins are no note", () => {
     const fmt = (d: number) => `${d} duffs`;
-    const LEFT = "633 duffs stays in your Dash wallet, because Max doesn't include mixed coins, payments from contacts or coins in other accounts.";
     const ARRIVING = "5000 duffs still arriving stays in your Dash wallet. Move it once it confirms.";
     it.each([
       ["nothing left or arriving", { inputs: 2, leftDuffs: 0, arrivingDuffs: 0, coinSet: "fixture" }, []],
-      ["coins in other accounts only", { inputs: 2, leftDuffs: 633, arrivingDuffs: 0, coinSet: "fixture" }, [LEFT]],
+      ["CoinJoin coins only", { inputs: 2, leftDuffs: 633, arrivingDuffs: 0, coinSet: "fixture" }, []],
       ["coins still arriving only", { inputs: 2, leftDuffs: 0, arrivingDuffs: 5_000, coinSet: "fixture" }, [ARRIVING]],
-      ["both", { inputs: 2, leftDuffs: 633, arrivingDuffs: 5_000, coinSet: "fixture" }, [LEFT, ARRIVING]],
+      ["both", { inputs: 2, leftDuffs: 633, arrivingDuffs: 5_000, coinSet: "fixture" }, [ARRIVING]],
     ] as const)("%s", (_name, max, notes) => {
       expect(coreMaxNotes(max, fmt)).toEqual(notes);
     });

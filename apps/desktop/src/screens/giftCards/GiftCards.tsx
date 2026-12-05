@@ -15,6 +15,7 @@ import { useT } from "../../i18n";
 import { Page } from "../Routes";
 import { BitrefillAccountPanel, CtxAccountPanel, PiggyAccountPanel, signedOutProviders } from "./AccountForms";
 import { MerchantLogo } from "./MerchantLogo";
+import { MerchantProviders, ProviderIdentity } from "./ProviderIdentity";
 import {
   chipMoney,
   combineOrders,
@@ -660,6 +661,7 @@ function UnifiedGiftCards({
                             />
                             <span className="gift-merchant-info">
                               <span className="gift-merchant-name">{m.name}</span>
+                              <MerchantProviders merchant={m} />
                               {(m.bestDiscountBps > 0 || rangeLabel) && (
                                 <span className="gift-merchant-meta">
                                   {m.bestDiscountBps > 0 && (
@@ -738,6 +740,7 @@ function UnifiedGiftCards({
                               )}
                               <span className="gift-order-row-main">
                                 <span className="gift-order-row-title">{order.merchantName}</span>
+                                <ProviderIdentity provider={order.provider} />
                                 <span className="gift-order-row-sub">
                                   {expired
                                     ? `${t("giftCards.expiredStatus")} · `

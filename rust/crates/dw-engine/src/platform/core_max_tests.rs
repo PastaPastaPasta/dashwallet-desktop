@@ -504,12 +504,13 @@ fn kill_after_drain_lock_signed_resumes_same_outpoint() {
     assert_eq!(lib.drained.lock().unwrap().len(), 1, "no other lock");
 }
 
-/// The read of the wallet's coins: BIP44 account 0's final coins are the
-/// plan's (an InstantSend lock is final), held when locked, reserved, a
-/// denomination Dash Core counts as mixed or off its address paths; one
-/// not final yet (or an immature coinbase) is arriving, held as a final
-/// one would be; every other
-/// account's spendable coin is left, a mixed denomination too.
+/// The read of the wallet's coins: the read accounts' final coins are the
+/// plan's (an InstantSend lock is final), BIP44 and BIP32 addresses alike,
+/// held when locked, reserved, a denomination Dash Core counts as mixed or
+/// off the funding address paths (none, or a keys-only key's); one not
+/// final yet (or an immature coinbase) is arriving, held as a final one
+/// would be; every coin outside the read accounts (CoinJoin) that is
+/// spendable is left, a mixed denomination too.
 #[test]
 fn core_max_leaves_other_accounts() {
     use crate::coins::{CoinSnapshot, WalletCoin};
@@ -585,8 +586,8 @@ fn core_max_leaves_other_accounts() {
             denomination,
             pending_locked,
             withheld,
-            // Other accounts: BIP32, DashPay receiving, CoinJoin, a locked one,
-            // a CoinJoin denomination.
+            // A BIP32 address and a keys-only path in the read accounts; then
+            // outside them: CoinJoin, a locked one, a CoinJoin denomination.
             coin(10, true),
             coin(11, true),
             coin(13, false),
@@ -609,6 +610,8 @@ fn core_max_leaves_other_accounts() {
         (8, path("m/44'/1'/0'/0/8")),
         (9, path("m/44'/1'/0'/0/9")),
         (15, path("m/44'/1'/0'/0/15")),
+        (10, path("m/0'/0/10")),
+        (11, path("m/9'/1'/5'/0'/0'/0'/0'")),
     ]
     .into_iter()
     .map(|(n, p)| (OutPoint::new(Txid::from_byte_array([n; 32]), 0), p))
@@ -625,7 +628,9 @@ fn core_max_leaves_other_accounts() {
             (4, true),
             (5, true),
             (6, true),
-            (8, true)
+            (8, true),
+            (10, false),
+            (11, true)
         ]
     );
     assert!(read.coins.iter().all(|c| c.confirmed));
@@ -638,5 +643,5 @@ fn core_max_leaves_other_accounts() {
     );
     assert_eq!(read.arriving_duffs, 2_000 + 7_000 + 9_000);
     assert_eq!(read.other_arriving_duffs, 16_000);
-    assert_eq!(read.left_duffs, 10_000 + 11_000 + 13_000 + 14_000);
+    assert_eq!(read.left_duffs, 13_000 + 14_000);
 }

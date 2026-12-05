@@ -25,7 +25,8 @@ const SIDEBARS = (process.env.DW_SWEEP_SIDEBAR ?? "open").split(",") as ("open" 
 const ONLY = process.env.DW_SWEEP_ONLY ? new RegExp(process.env.DW_SWEEP_ONLY) : null;
 
 type Go = (page: Page) => Promise<unknown>;
-type State = { scenario: string; extra?: string; clock?: boolean; go: Go };
+/** `covered`: the screen covers the sidebar (onboarding, the lock screen, a launch sheet), so it has no collapsed variant. */
+type State = { scenario: string; extra?: string; clock?: boolean; covered?: boolean; go: Go };
 
 const command = (page: Page, c: ShellCommand) => page.evaluate((c) => window.__dwFixture!.shellCommand(c), c);
 const navigate = (route: Route) => async (page: Page) => {
@@ -104,9 +105,10 @@ const STATES: Record<string, State> = {
   },
   "my-masternodes": { scenario: "mn-list", clock: true, go: masternodes("mn-facts") },
   "my-masternodes-empty": { scenario: "mn-empty", clock: true, go: masternodes("mn-empty") },
-  "onboarding-welcome": { scenario: "no-wallet", go: (page) => page.getByTestId("onboarding-welcome").waitFor() },
+  "onboarding-welcome": { scenario: "no-wallet", covered: true, go: (page) => page.getByTestId("onboarding-welcome").waitFor() },
   "onboarding-passphrase": {
     scenario: "no-wallet",
+    covered: true,
     go: async (page) => {
       await page.getByTestId("onboarding-create").click();
       await page.getByTestId("onboarding-passphrase-new").waitFor();
@@ -114,12 +116,13 @@ const STATES: Record<string, State> = {
   },
   "onboarding-restore": {
     scenario: "no-wallet",
+    covered: true,
     go: async (page) => {
       await page.getByTestId("onboarding-restore").click();
       await page.getByTestId("restore-input").waitFor();
     },
   },
-  lock: { scenario: "locked", go: (page) => page.getByTestId("lock-screen").waitFor() },
+  lock: { scenario: "locked", covered: true, go: (page) => page.getByTestId("lock-screen").waitFor() },
 
   // Sheets and popovers.
   "sheet-tx-detail": {
@@ -167,7 +170,7 @@ const STATES: Record<string, State> = {
     scenario: "funded",
     go: async (page) => (await command(page, { kind: "recoveryPhrase" }), page.getByTestId("recovery-passphrase-field").waitFor()),
   },
-  "sheet-saved-links": { scenario: "saved-links", go: (page) => page.getByTestId("saved-links").getByTestId("saved-link").nth(2).waitFor() },
+  "sheet-saved-links": { scenario: "saved-links", covered: true, go: (page) => page.getByTestId("saved-links").getByTestId("saved-link").nth(2).waitFor() },
   "sheet-change-passphrase": { scenario: "funded", go: settings("security", ["settings-change-passphrase", "settings-change-current"]) },
   "sheet-wipe": { scenario: "funded", go: settings("security", ["settings-wipe", "settings-wipe-sentence"]) },
   "sheet-xpub": { scenario: "funded", go: settings("wallets", [`settings-wallet-${FIXTURE_WALLET_ID.slice(0, 8)}-xpub`, "settings-xpub-key"]) },
@@ -334,11 +337,18 @@ function measure(page: Page) {
     };
     if (column) walk(column, 0);
     const sheet = document.querySelector("[role=dialog]");
+    const inner = (el: Element | null) => {
+      const b = box(el);
+      if (!b || !el) return null;
+      const s = getComputedStyle(el);
+      return { ...b, left: b.left + Math.round(parseFloat(s.paddingLeft)), right: b.right - Math.round(parseFloat(s.paddingRight)) };
+    };
     return {
       window: { width: innerWidth, height: innerHeight },
       nav: box(document.querySelector("[data-testid=sidebar]")),
       main: box(main),
       column: box(column),
+      content: inner(column),
       header: box(main?.querySelector("[data-testid=page-header]") ?? null),
       sideways: [...document.querySelectorAll("body *")]
         .filter((el) => ["auto", "scroll"].includes(getComputedStyle(el).overflowX) && el.scrollWidth > el.clientWidth + 1)
@@ -356,7 +366,8 @@ function measure(page: Page) {
 async function collapseSidebar(page: Page): Promise<boolean> {
   const toggle = page.locator("[data-testid=sidebar-toggle], [data-testid=sidebar-collapse]").first();
   if ((await toggle.count()) === 0) return false;
-  if ((await page.getByTestId("sidebar").getAttribute("data-collapsed")) !== "true") await toggle.click();
+  if ((await toggle.getAttribute("aria-expanded")) !== "false") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
   return true;
 }
 
@@ -372,6 +383,7 @@ for (const sidebar of SIDEBARS) {
         await page.setViewportSize({ width: SIZES[0][0], height: SIZES[0][1] });
         await page.goto(fixtureUrl(state.scenario, theme, state.extra ?? ""));
         await page.locator("[data-testid=toolbar], [data-testid=lock-screen], [data-testid=onboarding-welcome]").first().waitFor();
+        if (sidebar === "collapsed" && state.covered) test.skip(true, "this screen covers the sidebar");
         if (sidebar === "collapsed" && !(await collapseSidebar(page))) test.skip(true, "this build's sidebar does not collapse");
         await state.go(page);
         await page.mouse.move(0, 0);
