@@ -12,7 +12,8 @@
 //! | `Pending`/`Reserved`    | `answer`                      | `Answered { sending }`                 |
 //! | `Answered { sending }`  | `finish_send`                 | gone (delivered) or `Answered{queued}` |
 //! | `Answered { queued }`   | `start_send`                  | `Answered { sending }`                 |
-//! | `Pending` (attached)    | `detach` (teardown)           | gone, declined                         |
+//! | `Pending` (attached)    | `detach` (teardown)           | `Answered { queued }`, denied, detached|
+//! | `Pending`, no session key| `detach` (teardown)          | gone                                   |
 //! | `Reserved`/`Answered`   | `detach` (teardown)           | same stage, detached                   |
 //! | `Pending` (attached)    | `detach_topics` (wallet closed)| gone, untold                          |
 //! | `Reserved`/`Answered`   | `detach_topics` (wallet closed)| same stage, detached                  |
@@ -253,47 +254,59 @@ impl Requests {
         Some(envelope)
     }
 
-    /// Teardown: removes and returns every attached `Pending` request, to be
-    /// declined, and detaches every `Reserved` or `Answered` one whose session
-    /// key `session_key` still knows, so its answer can still be delivered.
+    /// Teardown: detaches every attached request whose session key
+    /// `session_key` still knows, so its one reply can still be delivered:
+    /// a `Pending` one is answered with `decline`, and its key returned; a
+    /// `Reserved` or `Answered` one keeps its stage. A `Pending` one without
+    /// a key is dropped.
     pub(crate) fn detach(
         &mut self,
+        decline: &Reply,
         session_key: impl Fn(&str) -> Option<Zeroizing<[u8; 32]>>,
     ) -> Vec<RequestKey> {
-        self.detach_where(|_| true, session_key)
+        let mut declined = Vec::new();
+        self.0.retain(|key, e| {
+            if e.detached.is_some() {
+                return true;
+            }
+            e.detached = session_key(&key.0);
+            if e.stage == Stage::Pending {
+                if e.detached.is_none() {
+                    return false;
+                }
+                e.stage = Stage::Answered {
+                    reply: decline.clone(),
+                    envelope: None,
+                    sending: false,
+                };
+                declined.push(key.clone());
+            }
+            true
+        });
+        declined
     }
 
-    /// A wallet closed: [`Self::detach`] on its `topics` only, while their
-    /// sessions are still held, then drops what stayed attached there.
+    /// A wallet closed: its `topics`' `Pending` requests are dropped untold,
+    /// their `Reserved` and `Answered` ones detached as [`Self::detach`]
+    /// does, and what stayed attached there dropped.
     pub(crate) fn detach_topics(
         &mut self,
         topics: &[String],
         session_key: impl Fn(&str) -> Option<Zeroizing<[u8; 32]>>,
     ) {
-        self.detach_where(|topic| topics.iter().any(|t| t == topic), session_key);
-        for topic in topics {
-            self.drop_topic(topic);
-        }
-    }
-
-    fn detach_where(
-        &mut self,
-        on: impl Fn(&str) -> bool,
-        session_key: impl Fn(&str) -> Option<Zeroizing<[u8; 32]>>,
-    ) -> Vec<RequestKey> {
-        let mut declined = Vec::new();
         self.0.retain(|key, e| {
-            if e.detached.is_some() || !on(&key.0) {
+            if e.detached.is_some() || !topics.contains(&key.0) {
                 return true;
             }
             if e.stage == Stage::Pending {
-                declined.push(key.clone());
                 return false;
             }
             e.detached = session_key(&key.0);
             true
         });
-        declined
+        for topic in topics {
+            self.drop_topic(topic);
+        }
     }
 
     /// Drops every entry teardown did not detach.
@@ -558,7 +571,24 @@ mod tests {
             (4, "queued"),
         ]);
         let key_for = |_: &str| Some(Zeroizing::new([7u8; 32]));
-        assert_eq!(r.detach(key_for), vec![key(1)]);
+        let deny = Reply::Err {
+            code: 5000,
+            message: "User rejected".into(),
+        };
+        assert_eq!(r.detach(&deny, key_for), vec![key(1)]);
+        assert_eq!(
+            stage(&r, 1),
+            Some(Stage::Answered {
+                reply: deny.clone(),
+                envelope: None,
+                sending: false,
+            })
+        );
+        assert_eq!(
+            r.start_send(&key(1), |_| Some("deny".into())),
+            Some("deny".into())
+        );
+        assert_eq!(r.finish_send(&key(1), false, false), None);
         r.clear_attached();
         assert_eq!(r.len(), 3);
         assert!(!r.is_waiting(&key(2), 0));
@@ -573,7 +603,7 @@ mod tests {
         assert_eq!(r.len(), 3);
         r.drop_undeliverable(100, |_| false);
         assert_eq!(r.keys().cloned().collect::<Vec<_>>(), vec![key(2)]);
-        assert!(r.detach(key_for).is_empty());
+        assert!(r.detach(&deny, key_for).is_empty());
     }
 
     #[test]
@@ -607,8 +637,8 @@ mod tests {
 
     #[test]
     fn teardown_without_a_session_key_leaves_nothing_to_deliver() {
-        let mut r = with(&[(2, "reserved"), (4, "queued")]);
-        assert!(r.detach(|_| None).is_empty());
+        let mut r = with(&[(1, "pending"), (2, "reserved"), (4, "queued")]);
+        assert!(r.detach(&ok(), |_| None).is_empty());
         r.clear_attached();
         assert!(r.is_empty());
     }

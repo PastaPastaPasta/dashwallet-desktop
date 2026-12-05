@@ -260,7 +260,7 @@ struct LiveWalletConnect {
     /// The network session this client was restored for; a session closed
     /// and reopened over the same directory is a different one.
     session: Weak<NetworkSession>,
-    reconnect: Arc<StdMutex<Option<tokio::task::AbortHandle>>>,
+    reconnect: Arc<StdMutex<Reconnect>>,
 }
 
 impl LiveWalletConnect {
@@ -271,7 +271,10 @@ impl LiveWalletConnect {
     fn abort_tasks(&self) {
         self.pump_abort.abort();
         self.changed.abort();
-        if let Some(task) = self.reconnect.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if let Some(task) = (self.reconnect.lock().unwrap_or_else(|e| e.into_inner()))
+            .task
+            .take()
+        {
             task.abort();
         }
     }
@@ -338,7 +341,7 @@ impl WalletConnectHost {
     async fn reconnect_slot(
         &self,
         client: &WalletConnectClient,
-    ) -> Option<Arc<StdMutex<Option<tokio::task::AbortHandle>>>> {
+    ) -> Option<Arc<StdMutex<Reconnect>>> {
         self.live
             .lock()
             .await
@@ -574,7 +577,7 @@ impl WalletConnectHost {
     ) -> Result<
         (
             WalletConnectClient,
-            Arc<StdMutex<Option<tokio::task::AbortHandle>>>,
+            Arc<StdMutex<Reconnect>>,
         ),
         AppError,
     > {
@@ -620,7 +623,7 @@ impl WalletConnectHost {
         let limiter_for_pump = Arc::clone(&self.request_limiter);
         let reveal_throttle_for_pump = Arc::clone(&self.reveal_throttle);
         let store_for_pump = Arc::clone(&self.store);
-        let reconnect: Arc<StdMutex<Option<tokio::task::AbortHandle>>> = Arc::default();
+        let reconnect: Arc<StdMutex<Reconnect>> = Arc::default();
         let reconnect_for_pump = Arc::clone(&reconnect);
 
         let pump = tokio::spawn(async move {
@@ -771,18 +774,28 @@ fn reconnect_delay(attempt: u32) -> Option<Duration> {
     })
 }
 
-/// Starts one bounded reconnect loop unless one is already running. It stops
-/// once connected, when the client is cleared or disabled, or when no topic
+/// The client's one reconnect loop.
+#[derive(Default)]
+pub(super) struct Reconnect {
+    task: Option<tokio::task::AbortHandle>,
+    /// A disconnect was reported while the loop ran, so a connect it
+    /// finished may already be gone: it goes on instead of stopping.
+    rearm: bool,
+}
+
+/// Starts one bounded reconnect loop unless one is already running, which
+/// is then rearmed. It stops once connected with no disconnect reported
+/// meanwhile, when the client is cleared or disabled, or when no topic
 /// needs the relay.
-fn spawn_reconnect(
-    slot: &StdMutex<Option<tokio::task::AbortHandle>>,
-    client: &WalletConnectClient,
-) {
-    let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
-    if slot.as_ref().is_some_and(|task| !task.is_finished()) {
+fn spawn_reconnect(slot: &Arc<StdMutex<Reconnect>>, client: &WalletConnectClient) {
+    let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.task.as_ref().is_some_and(|task| !task.is_finished()) {
+        guard.rearm = true;
         return;
     }
+    guard.rearm = false;
     let client = client.clone();
+    let slot_for_task = Arc::clone(slot);
     let task = tokio::spawn(async move {
         let mut attempt = 0;
         while let Some(delay) = reconnect_delay(attempt) {
@@ -791,7 +804,16 @@ fn spawn_reconnect(
                 return;
             }
             match client.connect().await {
-                Ok(()) | Err(dw_walletconnect::Error::Disabled)
+                Ok(()) => {
+                    let mut slot = slot_for_task.lock().unwrap_or_else(|e| e.into_inner());
+                    if !std::mem::take(&mut slot.rearm) {
+                        slot.task = None;
+                        return;
+                    }
+                    attempt = 0;
+                    continue;
+                }
+                Err(dw_walletconnect::Error::Disabled)
                 | Err(dw_walletconnect::Error::MissingProjectId) => return,
                 Err(e) => tracing::debug!("WalletConnect reconnect attempt failed: {e}"),
             }
@@ -799,7 +821,7 @@ fn spawn_reconnect(
         }
         tracing::warn!("WalletConnect relay reconnect gave up after {RECONNECT_MAX_ATTEMPTS} attempts");
     });
-    *slot = Some(task.abort_handle());
+    guard.task = Some(task.abort_handle());
 }
 
 fn sanitize_url(raw: &str) -> String {
@@ -1725,9 +1747,9 @@ mod tests {
                 reconnect: Arc::default(),
             };
             spawn_reconnect(&live.reconnect, &client);
-            let first = live.reconnect.lock().unwrap().as_ref().unwrap().id();
+            let first = live.reconnect.lock().unwrap().task.as_ref().unwrap().id();
             spawn_reconnect(&live.reconnect, &client);
-            let task = live.reconnect.lock().unwrap().clone().unwrap();
+            let task = live.reconnect.lock().unwrap().task.clone().unwrap();
             assert_eq!(task.id(), first);
             assert!(!task.is_finished());
 
@@ -1739,7 +1761,73 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
             assert!(task.is_finished());
-            assert!(live.reconnect.lock().unwrap().is_none());
+            assert!(live.reconnect.lock().unwrap().task.is_none());
+        });
+    }
+
+    /// A relay that answers every call and counts the connections it took.
+    fn spawn_counting_relay() -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+        use tokio_tungstenite::tungstenite::{Message, accept};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let accepted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = Arc::clone(&accepted);
+        std::thread::spawn(move || {
+            while let Ok((stream, _)) = listener.accept() {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    let Ok(mut ws) = accept(stream) else {
+                        return;
+                    };
+                    while let Ok(msg) = ws.read() {
+                        let Message::Text(text) = msg else {
+                            continue;
+                        };
+                        let v: Value = serde_json::from_str(&text).unwrap();
+                        let result = match v["method"].as_str() {
+                            Some("irn_subscribe") => serde_json::json!("sub-1"),
+                            Some(_) => serde_json::json!(true),
+                            None => continue,
+                        };
+                        let reply =
+                            serde_json::json!({ "id": v["id"], "jsonrpc": "2.0", "result": result });
+                        if ws.send(Message::Text(reply.to_string().into())).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        (url, accepted)
+    }
+
+    #[test]
+    fn a_disconnect_reported_while_reconnecting_runs_the_loop_again() {
+        let (url, accepted) = spawn_counting_relay();
+        let persisted =
+            app_connect_session_state(&"ab".repeat(32), [0x33; 32], &hex::encode([0x22u8; 32]));
+        let (client, _events) = WalletConnectClient::new(test_config(url), Some(persisted)).unwrap();
+        tauri::async_runtime::block_on(async {
+            let slot: Arc<StdMutex<Reconnect>> = Arc::default();
+            spawn_reconnect(&slot, &client);
+            spawn_reconnect(&slot, &client);
+            while accepted.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            client.disconnect_relay().await;
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while accepted.load(std::sync::atomic::Ordering::SeqCst) < 2 {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("the rearmed loop connects again");
+            if let Some(task) = slot.lock().unwrap().task.take() {
+                task.abort();
+            }
+            client.clear_memory().await;
         });
     }
 
@@ -2413,7 +2501,7 @@ mod tests {
                     .flatten()
                     .is_some()
             );
-            client.forget_wallet_sessions(TEST_WC_WALLET).await;
+            client.forget_wallet_sessions(TEST_WC_WALLET, |_| true).await;
 
             assert!(!host.reopen_app_connect(&topic, 5, &link_id).await);
             let link = shell.inbox.connect.get(&link_id).unwrap();
@@ -2753,7 +2841,7 @@ mod tests {
             );
             assert!(!host.is_persistence_blocked(&session).await);
             assert!(host.save_failed());
-            host.reset_saved_sessions(&session, &client).await.unwrap();
+            assert!(host.reset_saved_sessions(&session, &client).await.is_err());
             assert_eq!(saved(&session, a), Some(vec![topic(1)]));
             assert!(live_topics(&client).await.is_empty());
 
@@ -2827,6 +2915,97 @@ mod tests {
             std::fs::remove_dir_all(&path).unwrap();
             host.reset_saved_sessions(&session, &client).await.unwrap();
             assert!(!host.is_persistence_blocked(&session).await);
+        });
+    }
+
+    #[test]
+    fn a_save_reports_failure_while_a_wallets_file_waits_for_a_read() {
+        let (_demo, session, w) = wc_demo(1);
+        let a = &w[0];
+        seed_file(&session, a, &[1]);
+        tauri::async_runtime::block_on(async {
+            let (host, client) = live_host(&session).await;
+            store::FAIL_READ.set(true);
+            sync(&host, &session, &client).await;
+            store::FAIL_READ.set(false);
+            assert_eq!(
+                status(&host, &session, a).await,
+                Some(store::Status::Unavailable)
+            );
+            assert!(host.persist(&session).await.is_err());
+            assert!(host.save_failed());
+
+            sync(&host, &session, &client).await;
+            host.persist(&session).await.unwrap();
+            assert!(!host.save_failed());
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_reset_whose_deletion_is_not_synced_keeps_its_wallet_blocked() {
+        let (_demo, session, w) = wc_demo(1);
+        let a = &w[0];
+        seed_file(&session, a, &[1]);
+        std::fs::write(state_path(&session, &parse_wallet_id(a).unwrap()), b"corrupt").unwrap();
+        tauri::async_runtime::block_on(async {
+            let (host, client) = live_host(&session).await;
+            sync(&host, &session, &client).await;
+            assert!(host.is_persistence_blocked(&session).await);
+
+            store::FAIL_DIR_SYNC.set(true);
+            let reset = host.reset_saved_sessions(&session, &client).await;
+            store::FAIL_DIR_SYNC.set(false);
+            assert!(reset.is_err());
+            assert_eq!(
+                status(&host, &session, a).await,
+                Some(store::Status::Blocked)
+            );
+            assert!(host.is_persistence_blocked(&session).await);
+
+            host.reset_saved_sessions(&session, &client).await.unwrap();
+            assert!(!host.is_persistence_blocked(&session).await);
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_removal_whose_record_failed_is_recorded_before_its_file_can_go() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let (_demo, session, w) = wc_demo(1);
+        let a = &w[0];
+        let wa = parse_wallet_id(a).unwrap();
+        seed_file(&session, a, &[1]);
+        let dir = session.data_dir().join(store::STATE_DIR);
+        let retired = session.data_dir().join(store::RETIRED_DIR);
+        let lock_dir =
+            |mode| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+        tauri::async_runtime::block_on(async {
+            let host = test_host();
+            std::fs::create_dir(&retired).unwrap();
+            std::fs::set_permissions(&retired, std::fs::Permissions::from_mode(0o500)).unwrap();
+            lock_dir(0o500);
+            host.wallet_removed(&session, wa).await;
+            assert_eq!(
+                status(&host, &session, a).await,
+                Some(store::Status::Retired { marked: false })
+            );
+            assert!(host.save_failed());
+
+            std::fs::set_permissions(&retired, std::fs::Permissions::from_mode(0o700)).unwrap();
+            assert_eq!(
+                status(&host, &session, a).await,
+                Some(store::Status::Retired { marked: true })
+            );
+            assert!(retired.join(a).exists());
+            assert!(state_path(&session, &wa).exists());
+
+            lock_dir(0o700);
+            assert_eq!(status(&host, &session, a).await, None);
+            assert!(!state_path(&session, &wa).exists());
+            assert!(!retired.join(a).exists());
+            assert!(!host.save_failed());
         });
     }
 
@@ -2999,7 +3178,7 @@ mod tests {
             sync(&restarted, &session, &client).await;
             assert_eq!(
                 status(&restarted, &session, a).await,
-                Some(store::Status::Retired)
+                Some(store::Status::Retired { marked: true })
             );
             assert_eq!(live_topics(&client).await, [topic(2)]);
             assert!(restarted.persist(&session).await.is_err());

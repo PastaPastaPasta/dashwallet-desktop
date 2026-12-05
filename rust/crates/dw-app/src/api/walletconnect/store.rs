@@ -50,8 +50,9 @@ pub(super) enum Status {
     /// invalid size, or one its seed cannot open. Only a reset deletes it.
     Blocked,
     /// The wallet was removed but its file could not be deleted. Never loaded;
-    /// every later operation retries the deletion.
-    Retired,
+    /// every later operation retries the deletion, after recording the
+    /// removal in [`RETIRED_DIR`] until that record is `marked` durable.
+    Retired { marked: bool },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -146,7 +147,7 @@ impl Drop for Locked<'_> {
         let failed = (wallets.clone()).any(|s| {
             matches!(
                 s,
-                Status::Retired
+                Status::Retired { .. }
                     | Status::Unavailable
                     | Status::Unflushed
                     | Status::Loaded { saved: None }
@@ -316,17 +317,22 @@ impl Locked<'_> {
         if closing.is_empty() {
             return Ok(synced);
         }
-        let Some(snapshot) = client.snapshot_if_enabled().await else {
-            return Ok(synced);
-        };
         for wallet in closing {
-            if !matches!(self.publish(&wallet, &snapshot), Ok(Replaced::Durable)) {
-                tracing::warn!("kept a closed wallet's WalletConnect sessions, as they could not be saved");
+            let owner = hex::encode(wallet.0);
+            let mut written = None;
+            let forgotten = client
+                .forget_wallet_sessions(&owner, |state| {
+                    written = Some(self.publish(&wallet, state));
+                    matches!(written, Some(Ok(Replaced::Durable)))
+                })
+                .await;
+            let Some(forgotten) = forgotten else {
+                if written.is_some() {
+                    tracing::warn!("kept a closed wallet's WalletConnect sessions, as they could not be saved");
+                }
                 continue;
-            }
-            synced
-                .forgotten
-                .extend(client.forget_wallet_sessions(&hex::encode(wallet.0)).await);
+            };
+            synced.forgotten.extend(forgotten);
             self.wallets().insert(wallet, Status::Unread);
             synced.changed = true;
         }
@@ -354,15 +360,29 @@ impl Locked<'_> {
                 Err(e) => result = Err(e),
             }
         }
-        if result.is_ok() && !self.ids(|s| *s == Status::Retired).is_empty() {
-            result = Err(AppError::invalid_argument(
-                "the saved sessions of a removed wallet could not be deleted",
-            ));
+        if result.is_ok() {
+            result = self.outstanding();
         }
         if let Err(e) = &result {
             tracing::warn!(error = %e.message, "could not save WalletConnect state");
         }
         result
+    }
+
+    /// `Err` while a wallet's file still waits for a read, a rewrite or,
+    /// for a removed wallet, its deletion.
+    fn outstanding(&self) -> Result<(), AppError> {
+        let wallets = self.inv().wallets.values();
+        let message = if (wallets.clone()).any(|s| matches!(s, Status::Retired { .. })) {
+            "the saved sessions of a removed wallet could not be deleted"
+        } else if (wallets.clone()).any(|s| *s == Status::Unflushed) {
+            "the saved sessions of a wallet could not be written again"
+        } else if wallets.clone().any(|s| *s == Status::Unavailable) {
+            "the saved sessions of a wallet could not be read, so its changes are not saved"
+        } else {
+            return Ok(());
+        };
+        Err(AppError::invalid_argument(message))
     }
 
     /// Saves `after` for the wallet that approved a session being
@@ -390,7 +410,7 @@ impl Locked<'_> {
         }
         match self.inv().wallets.get(&wallet).cloned() {
             Some(Status::Loaded { .. }) => self.publish(&wallet, after),
-            Some(Status::Blocked | Status::Retired) => Ok(Replaced::Durable),
+            Some(Status::Blocked | Status::Retired { .. }) => Ok(Replaced::Durable),
             Some(Status::Unavailable | Status::Unflushed) => Err(AppError::invalid_argument(
                 "the saved sessions of the wallet that approved this app could not be read yet; try again",
             )),
@@ -399,63 +419,74 @@ impl Locked<'_> {
     }
 
     /// Deletes every unreadable file, never following a link at its name.
-    /// Each one's wallet is unblocked only once its file is gone; the
+    /// Each one's wallet is unblocked only once its deletion is durable; the
     /// client's sessions for it are saved by the next save.
     pub(super) fn reset(&mut self) -> Result<(), AppError> {
         let loaded = self.inv().client.is_some();
         let mut result = Ok(());
         for wallet in self.ids(|s| *s == Status::Blocked) {
             match delete_entry(self.session, &state_file(&wallet)) {
-                Ok(_) if loaded => {
+                Ok(Replaced::Durable) if loaded => {
                     self.wallets()
                         .insert(wallet, Status::Loaded { saved: None });
                 }
-                Ok(_) => {
+                Ok(Replaced::Durable) => {
                     self.wallets().remove(&wallet);
                 }
-                Err(e) => result = Err(storage_error(e)),
+                Ok(Replaced::Unsynced(e)) | Err(e) => result = Err(storage_error(e)),
             }
         }
         result
     }
 
-    /// Deletes a removed wallet's file. When that fails, the wallet is
-    /// retired: marked so its file is never loaded until a retry deletes it.
+    /// Deletes a removed wallet's file. When that is not durable, the wallet
+    /// is retired: its file is never loaded again until a retry deletes it,
+    /// and the removal is recorded in [`RETIRED_DIR`] for later runs.
     pub(super) fn remove_wallet(&mut self, wallet: &WalletId) -> Result<(), AppError> {
         self.wallets().remove(wallet);
-        let deleted = delete_entry(self.session, &state_file(wallet));
-        if matches!(deleted, Ok(Replaced::Durable)) {
+        if matches!(delete_entry(self.session, &state_file(wallet)), Ok(Replaced::Durable)) {
             return Ok(());
         }
-        self.wallets().insert(*wallet, Status::Retired);
-        let marked = PrivateCacheDir::open(&self.session.data_dir().join(RETIRED_DIR), true)
-            .and_then(|dir| write_entry(&dir, &hex::encode(wallet.0), b"retired"));
-        match (deleted, marked) {
-            (_, Err(e)) => {
-                tracing::warn!(error = %e, "could not mark a removed wallet's WalletConnect sessions as retired");
-                Err(storage_error(e))
-            }
-            (Err(e), _) => Err(storage_error(e)),
-            (Ok(_), Ok(_)) => Err(AppError::invalid_argument(
-                "the removal of a wallet's WalletConnect sessions is not synced",
-            )),
-        }
+        self.wallets()
+            .insert(*wallet, Status::Retired { marked: false });
+        self.retire(wallet)
     }
 
     fn retry_retired(&mut self) {
-        for wallet in self.ids(|s| *s == Status::Retired) {
-            if !matches!(
-                delete_entry(self.session, &state_file(&wallet)),
-                Ok(Replaced::Durable)
-            ) {
-                continue;
-            }
-            let unmarked = PrivateCacheDir::open(&self.session.data_dir().join(RETIRED_DIR), false)
-                .and_then(|dir| dir.remove_file(&hex::encode(wallet.0)));
-            if matches!(unmarked, Ok(Replaced::Durable)) || is_not_found(&unmarked) {
-                self.wallets().remove(&wallet);
+        for wallet in self.ids(|s| matches!(s, Status::Retired { .. })) {
+            let _ = self.retire(&wallet);
+        }
+    }
+
+    /// Records `wallet`'s removal durably, unless it is, then deletes its
+    /// file; the record goes once the deletion is durable. Until both are,
+    /// the wallet stays retired for the next retry, which writes an
+    /// unrecorded removal's record again.
+    fn retire(&mut self, wallet: &WalletId) -> Result<(), AppError> {
+        let mark = hex::encode(wallet.0);
+        if self.inv().wallets.get(wallet) == Some(&Status::Retired { marked: false }) {
+            match retired_dir(self.session, true).and_then(|dir| write_entry(&dir, &mark, b"retired")) {
+                Ok(Replaced::Durable) => {
+                    self.wallets()
+                        .insert(*wallet, Status::Retired { marked: true });
+                }
+                Ok(Replaced::Unsynced(e)) | Err(e) => {
+                    tracing::warn!(error = %e, "could not record the removal of a wallet's WalletConnect sessions");
+                }
             }
         }
+        match delete_entry(self.session, &state_file(wallet)) {
+            Ok(Replaced::Durable) => {}
+            Ok(Replaced::Unsynced(e)) | Err(e) => return Err(storage_error(e)),
+        }
+        let unmarked = retired_dir(self.session, false).and_then(|dir| dir.remove_file(&mark));
+        if matches!(unmarked, Ok(Replaced::Durable)) || is_not_found(&unmarked) {
+            self.wallets().remove(wallet);
+            return Ok(());
+        }
+        Err(AppError::invalid_argument(
+            "the record of a removed wallet's WalletConnect sessions could not be deleted",
+        ))
     }
 
     /// Writes `wallet`'s sessions in `state` to its file, or deletes the file
@@ -506,6 +537,10 @@ fn open_state_dir(session: &NetworkSession, create: bool) -> std::io::Result<Pri
     PrivateCacheDir::open(&session.data_dir().join(STATE_DIR), create)
 }
 
+fn retired_dir(session: &NetworkSession, create: bool) -> std::io::Result<PrivateCacheDir> {
+    PrivateCacheDir::open(&session.data_dir().join(RETIRED_DIR), create)
+}
+
 fn listed(dir: std::io::Result<PrivateCacheDir>) -> std::io::Result<Vec<String>> {
     match dir.and_then(|dir| dir.list_regular_files()) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
@@ -528,10 +563,9 @@ fn scan(session: &NetworkSession) -> std::io::Result<HashMap<WalletId, Status>> 
             wallets.insert(wallet, Status::Unread);
         }
     }
-    let retired = PrivateCacheDir::open(&session.data_dir().join(RETIRED_DIR), false);
-    for name in listed(retired)? {
+    for name in listed(retired_dir(session, false))? {
         if let Some(wallet) = wallet_of(&name, "", "") {
-            wallets.insert(wallet, Status::Retired);
+            wallets.insert(wallet, Status::Retired { marked: true });
         }
     }
     Ok(wallets)
