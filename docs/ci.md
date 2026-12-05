@@ -563,8 +563,8 @@ freshly fetched `origin/main`**. A fork's pull request, a branch, a dispatch, a 
 commit outside `main` therefore never start the job that holds the write token. This check is code of the pushed
 commit, like the workflow, so it cannot stop a tag whose own workflow file was edited; that needs an environment
 deployment policy or a tag ruleset in the repository settings. `release-publish.sh` repeats the ancestry check
-(second line). `decide` also gates the build: a branch push or pull request that changes only `docs/`, `*.md`, the
-Swift trees (`Sources`, `Tests`, `Apps`, `Vendor`, `Package.*`) or the unrelated workflows skips the build
+(second line). `decide` also gates the build: a branch push or pull request that changes only `docs/`, `*.md` or
+the unrelated workflows skips the build
 jobs and so `checksums` (`script-tests` still runs); main, tags and dispatches always build. A new push to a branch
 or pull request cancels that ref's running release build. Tags are never cancelled. A push to main no longer starts a
 release run. The `publish` job checks

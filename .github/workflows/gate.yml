@@ -1,4 +1,4 @@
-# UI-stack gate measurement runs (DASHPAY §2.1 "Gate G-UI"; roadmap G-02 Tauri, G-03 SwiftCrossUI).
+# UI-stack gate measurement runs (DASHPAY §2.1 "Gate G-UI"; roadmap G-02 Tauri, G-03 SwiftCrossUI (retired)).
 #
 # Dispatch it on a gate branch (Actions ▸ UI gate ▸ Run workflow, or
 # `gh workflow run gate.yml --ref <branch> -f candidate=tauri -f os=all`). Each selected OS gets
