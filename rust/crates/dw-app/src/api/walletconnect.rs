@@ -1090,9 +1090,13 @@ async fn await_app_connect_outcome(
 /// `expires_at`, the moment the client expires the request itself, so the
 /// inbox entry is answered expired before the dapp can hear so from the
 /// client and a late approval cannot record success.
-fn app_connect_deadline(expires_at: u64, now: SystemTime) -> tokio::time::Instant {
+fn app_connect_deadline(
+    expires_at: u64,
+    now: SystemTime,
+    now_instant: tokio::time::Instant,
+) -> tokio::time::Instant {
     let expiry = UNIX_EPOCH + Duration::from_secs(expires_at.saturating_sub(1));
-    tokio::time::Instant::now() + expiry.duration_since(now).unwrap_or_default()
+    now_instant + expiry.duration_since(now).unwrap_or_default()
 }
 
 /// How long an App Connect request may wait for the user: the usual timeout,
@@ -1162,7 +1166,11 @@ async fn handle_session_request(
                 return;
             }
             let now_secs = dw_walletconnect::unix_seconds();
-            let deadline = app_connect_deadline(req.expires_at, SystemTime::now());
+            let deadline = app_connect_deadline(
+                req.expires_at,
+                SystemTime::now(),
+                tokio::time::Instant::now(),
+            );
             let Some(wait) = app_connect_wait(req.expires_at, now_secs) else {
                 let _ = client
                     .respond_request_err(&req.topic, req.id, WC_ERR_EXPIRED, "Request expired")
@@ -1765,11 +1773,11 @@ mod tests {
     fn the_waiter_expires_a_request_a_second_before_the_client_does() {
         let now = UNIX_EPOCH + Duration::from_millis(1_000_900);
         let start = tokio::time::Instant::now();
-        let deadline = app_connect_deadline(1_010, now);
-        let left = deadline - start;
-        assert!(left <= Duration::from_millis(8_200), "{left:?}");
-        assert!(left >= Duration::from_millis(8_100), "{left:?}");
-        assert!(app_connect_deadline(1_000, now) - tokio::time::Instant::now() < Duration::from_millis(50));
+        assert_eq!(
+            app_connect_deadline(1_010, now, start),
+            start + Duration::from_millis(8_100)
+        );
+        assert_eq!(app_connect_deadline(1_000, now, start), start);
     }
 
     #[test]
