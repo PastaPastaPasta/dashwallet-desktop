@@ -311,7 +311,8 @@ export function Pay({
   const available = useAvailable(walletId, advanced, sheets.held);
   const pools = usePoolBalances(walletId);
   const walletBalance = useBalance(walletId).data;
-  const coinjoin = useCoinJoinStatus(walletId).data;
+  const coinjoinRead = useCoinJoinStatus(walletId);
+  const coinjoin = coinjoinRead.data;
   const plainRead = usePlainSpendable(walletId);
   const plainSpendable = plainRead.data;
   const rescanHeld = heldForRescan(plainRead.error);
@@ -346,7 +347,10 @@ export function Pay({
   const userPick: PaySource | null = explicit !== null
     ? (explicit === "core" && advanced.coins === "mixed" ? "mixed" : explicit)
     : advanced.coins !== DEFAULT_ADVANCED.coins ? (advanced.coins === "mixed" ? "mixed" : "core") : null;
-  const sourcesRead = contact === null || detail.data !== undefined || detail.isError;
+  // Mixed reads as empty until the mixer's status and what its coins can pay are read: the start
+  // waits for them, as for the contact's detail (which can rule Platform out).
+  const mixedRead = (coinjoin !== undefined || coinjoinRead.isError) && (typeof mixedDuffs !== "number" || mixedDuffs === 0 || mixedAvailable !== undefined);
+  const sourcesRead = walletBalance !== undefined && mixedRead && (contact === null || detail.data !== undefined || detail.isError);
   const suggested = sourcesRead ? defaultSource(rows, recipientPool, userPick) : null;
   useEffect(() => {
     if (started !== null || recipientPool || sheets.held) return;
