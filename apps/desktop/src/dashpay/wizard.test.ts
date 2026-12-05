@@ -2,7 +2,7 @@
 // grant), IOS-068 (Continue, Choose another username, Finish transfers) and the design's D6–D8,
 // D10, D12.
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { hasCode } from "../api/backend";
 import type { RegistrationQuote } from "../api/generated/RegistrationQuote";
 import type { RegistrationRequest } from "../api/generated/RegistrationRequest";
@@ -10,11 +10,14 @@ import type { RegistrationStatus } from "../api/generated/RegistrationStatus";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
 import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome";
-import { resetShielded, shieldedEstimate, shieldedFor } from "../shielded/flow";
+import { noteShieldedRegistrations, resetShielded, shieldedEstimate, shieldedFor } from "../shielded/flow";
 import { CLAIM_COPY, CLAIM_KEPT, claimErrorText } from "./claim";
 import type { PaySource } from "./payWith";
 import { QUOTE_LABEL } from "./status";
 import { coreRequest, invitationRequest, platformRequest, RegistrationWizard, resetWizards, shieldedRequest, wizardFor } from "./wizard";
+
+// A Shielded start leaves its registration counted until a read of its row: each test starts clean.
+afterEach(() => resetShielded());
 
 const quote = (label: string): RegistrationQuote => ({
   contested: label.length < 6,
@@ -572,6 +575,34 @@ describe("the source step (C-funding F18, F19, mobile parity)", () => {
       }
     });
   }
+
+  it("a registration from Shielded counts as spending until a read shows its funding past: a sheet send before then drops", async () => {
+    const vault = fakeVault({ encrypted: false });
+    /** A sheet send of 0.2 from the engine's 1.0, its status read now. */
+    const sheetSend = async () => {
+      await new Promise((r) => setTimeout(r, 2));
+      const shieldedSend = vi.fn(async (): Promise<ShieldedSpendOutcome> => ({ credits: "20000000000", balance: "0", to: "tdash1to", state: "done", unresolved: null, pendingReason: null }));
+      const sheet = shieldedFor({ ...vault.api, shieldedSend } as never, WALLET_A);
+      sheet.begin("send");
+      sheet.next({ kind: "send", credits: "20000000000", to: "tdash1to", memo: null });
+      await sheet.run({ maxDuffs: 0, maxCredits: "20000000000" }, false, undefined, { deltaDuffs: -20_000_000, amountCredits: "20000000000", baselineDuffs: 100_000_000, baselineReadAt: Date.now() });
+      return shieldedEstimate(WALLET_A);
+    };
+    const { wiz, api } = setup();
+    viaSource(wiz, "shielded");
+    await wiz.confirm(shieldedQuote);
+    expect(api.startRegistration).toHaveBeenCalledTimes(1);
+    // The start returned; its 0.3 funding spends later in the run. A send confirmed first must not
+    // stack 1.0 - 0.2 = 0.8 while the wallet will hold 0.5.
+    expect(await sheetSend()).toBeNull();
+    noteShieldedRegistrations(WALLET_A, [row({ draft: "reg-9", phase: "keysPrepared", fundsCommitted: false, fromShielded: true })], Date.now());
+    expect(await sheetSend()).toBeNull();
+    // An engine re-run the renderer never started counts the same, from its row.
+    noteShieldedRegistrations(WALLET_A, [row({ draft: "reg-9", phase: "fundingSent", fundsCommitted: true, fromShielded: true }), row({ draft: "reg-7", phase: "draft", fundsCommitted: false, fromShielded: true })], Date.now());
+    expect(await sheetSend()).toBeNull();
+    noteShieldedRegistrations(WALLET_A, [row({ draft: "reg-9", phase: "done", fundsCommitted: true, fromShielded: true }), row({ draft: "reg-7", phase: "failed", fundsCommitted: false, fromShielded: true })], Date.now());
+    expect((await sheetSend())?.duffs).toBe(80_000_000);
+  });
 
   it("a Shielded start under a quote with no denomination authorizes and starts nothing, as a changed cost", async () => {
     const { wiz, api, vault } = setup();

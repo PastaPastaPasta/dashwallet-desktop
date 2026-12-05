@@ -22,7 +22,7 @@ import { CLAIM_KEPT, claimFoundIdentity } from "./claim";
 import { LIVE_SOURCES, type PaySource } from "./payWith";
 import { isExistingNamePair } from "./registration";
 import { checksAgain, QUOTE_REQUEST } from "./status";
-import { outsideShieldedSpend } from "../shielded/flow";
+import { outsideShieldedSpend, shieldedRegistrationStarted } from "../shielded/flow";
 
 export type WizardApi = Pick<
   Backend,
@@ -359,7 +359,7 @@ export class RegistrationWizard extends Model {
             past.length === 0
               ? this.api.startRegistration(this.walletId, request, g.id)
               : this.api.startRegistrationPastUnknownFunding(this.walletId, request, g.id, past);
-          return this.fromShielded ? outsideShieldedSpend(this.walletId, start) : start();
+          return this.fromShielded ? outsideShieldedSpend(this.walletId, () => start().then((d) => (shieldedRegistrationStarted(this.walletId, d), d))) : start();
         });
         if (draft !== null) this.#started(draft);
       } catch (e) {
@@ -385,7 +385,9 @@ export class RegistrationWizard extends Model {
   async resume(row: RegistrationStatus): Promise<void> {
     await this.#call("resume", async () => {
       // A Shielded payment no run is checking is checked again by its evidence alone: no grant.
-      const spend = <T,>(fn: () => Promise<T>) => (row.fromShielded ? outsideShieldedSpend(this.walletId, fn) : fn());
+      // Its funding spends in the run the resume starts, after the call returns.
+      const spend = <T,>(fn: () => Promise<T>) =>
+        row.fromShielded ? outsideShieldedSpend(this.walletId, () => fn().then((v) => (shieldedRegistrationStarted(this.walletId, row.draft), v))) : fn();
       if (checksAgain(row)) {
         await spend(() => this.api.resumeRegistration(this.walletId, row.draft, null));
         this.draft = row.draft;

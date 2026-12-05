@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending";
-import { keys, shieldedDuffs, shieldedHold, useBackend, useShieldedBind, useRereadWhenBound, useShieldedEstimate, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo, type ShieldedQuoteView } from "../api/queries";
+import { keys, latestSyncRead, shieldedDuffs, shieldedHold, useBackend, useShieldedBind, useRereadWhenBound, useShieldedEstimate, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo, type ShieldedQuoteView } from "../api/queries";
 import { useDebounced } from "../app/useDebounced";
 import { ui, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
@@ -203,14 +203,15 @@ function FormStep({ flow, network, status }: { flow: ShieldedFlow; network: Netw
   );
 }
 
-function optimisticMoveOf(q: ShieldedQuoteView, status: ShieldedStatus | null): OptimisticShieldedMove {
+function optimisticMoveOf(walletId: string, q: ShieldedQuoteView, status: ShieldedStatus | null): OptimisticShieldedMove {
   const baselineDuffs = status?.active && status.ready ? creditsToDuffs(status.balance) : undefined;
+  const baselineReadAt = latestSyncRead(`status:${walletId}`)?.takenAt;
   if (q.kind === "add") {
-    return { deltaDuffs: creditsToDuffs(q.quote.credits), amountCredits: q.quote.credits, baselineDuffs };
+    return { deltaDuffs: creditsToDuffs(q.quote.credits), amountCredits: q.quote.credits, baselineDuffs, baselineReadAt };
   }
   const amountCredits =
     q.quote.expectedDuffs !== null ? String(BigInt(q.quote.expectedDuffs) * CREDITS_PER_DUFF) : q.quote.credits;
-  return { deltaDuffs: -creditsToDuffs(q.quote.totalCredits), amountCredits, baselineDuffs };
+  return { deltaDuffs: -creditsToDuffs(q.quote.totalCredits), amountCredits, baselineDuffs, baselineReadAt };
 }
 
 export function ShieldedReview({ quote: q, request, fmt }: {
@@ -325,7 +326,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
         <DashButton variant="tintedGray" size="large" data-testid="shielded-back" disabled={flow.running} onClick={() => flow.back()}>
           {C.confirm.back}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" data-testid="shielded-go" why={spendBlocked ? spendsOffText(kind) : syncing ? shieldedWaitText(status) : quote.isError ? C.confirm.quoteFailed : flow.running ? C.running.title : C.confirm.quoting} disabled={!q || quote.isError || quote.isFetching || flow.running || syncing || spendBlocked} onClick={() => q && (unrecorded ? setAsking(true) : void flow.run(q.quote.grant, false, q.kind === "add" ? q.quote.max?.coinSet : undefined, optimisticMoveOf(q, status)))}>
+        <DashButton variant="filledBlue" size="large" data-testid="shielded-go" why={spendBlocked ? spendsOffText(kind) : syncing ? shieldedWaitText(status) : quote.isError ? C.confirm.quoteFailed : flow.running ? C.running.title : C.confirm.quoting} disabled={!q || quote.isError || quote.isFetching || flow.running || syncing || spendBlocked} onClick={() => q && (unrecorded ? setAsking(true) : void flow.run(q.quote.grant, false, q.kind === "add" ? q.quote.max?.coinSet : undefined, optimisticMoveOf(flow.walletId, q, status)))}>
           {C.confirm.go}
         </DashButton>
       </div>
@@ -344,7 +345,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
               data-testid="shielded-unrecorded-go"
               onClick={() => {
                 setAsking(false);
-                void flow.run(q.quote.grant, true, undefined, optimisticMoveOf(q, status));
+                void flow.run(q.quote.grant, true, undefined, optimisticMoveOf(flow.walletId, q, status));
               }}
             >
               {C.unrecorded.go[kind === "send" ? "send" : "out"]}

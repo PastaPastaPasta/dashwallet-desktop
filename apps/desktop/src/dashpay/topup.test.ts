@@ -13,7 +13,7 @@ import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
 import { amountCanChange, FINISH_GRANT, identityShortfall, minTopUp, onTopUpSettled, outcomeText, resetTopUps, routesToRepair, topUpCredits, topUpDuffs, topUpErrorText, topUpFor, TopUpFlow, unshieldCreditsFor } from "./topup";
 import { fromPlatformErrorText } from "./topupSource";
-import { resetShielded, shieldedEstimate, shieldedFor } from "../shielded/flow";
+import { outsideShieldedSpend, resetShielded, shieldedEstimate, shieldedFor } from "../shielded/flow";
 
 it("prefills enough to cover a proved shortfall and the Platform fee, rounded up", () => {
   const costs = { creditsPerDuff: 1_000, topUpFee: "50000000", topUpMinDuffs: 1_000_000 };
@@ -426,7 +426,7 @@ describe("the Shielded estimate beside a top-up from Shielded", () => {
   afterEach(() => resetShielded());
 
   /** A sheet move of `kind` from a baseline of 1.0 (the engine's figure) whose call waits until `answer`. */
-  function heldSheetMove(api: ReturnType<typeof setup>["api"], kind: "send" | "add") {
+  function heldSheetMove(api: ReturnType<typeof setup>["api"], kind: "send" | "add", baselineReadAt?: number) {
     let answer!: () => void;
     const answered = new Promise<void>((resolve) => (answer = resolve));
     const sheetApi = {
@@ -439,7 +439,7 @@ describe("the Shielded estimate beside a top-up from Shielded", () => {
     if (kind === "send") sheet.next({ kind: "send", credits: "20000000000", to: "tdash1to", memo: null });
     else sheet.next({ kind: "add", duffs: 50_000_000 });
     const delta = kind === "send" ? -20_000_000 : 50_000_000;
-    const going = sheet.run({ maxDuffs: kind === "add" ? 50_100_000 : 0, maxCredits: kind === "send" ? "20000000000" : "0" }, false, undefined, { deltaDuffs: delta, amountCredits: String(Math.abs(delta) * 1000), baselineDuffs: 100_000_000 });
+    const going = sheet.run({ maxDuffs: kind === "add" ? 50_100_000 : 0, maxCredits: kind === "send" ? "20000000000" : "0" }, false, undefined, { deltaDuffs: delta, amountCredits: String(Math.abs(delta) * 1000), baselineDuffs: 100_000_000, baselineReadAt });
     const call = kind === "send" ? sheetApi.shieldedSend : sheetApi.shieldFromCore;
     return { call, finish: async () => (answer(), await going) };
   }
@@ -482,8 +482,40 @@ describe("the Shielded estimate beside a top-up from Shielded", () => {
     await paying;
     await during.finish();
     expect(shieldedEstimate(WALLET_A)).toBeNull();
-    const after = heldSheetMove(api, "send");
+    // A status read taken after the top-up ended counts its spend: a move on it stacks.
+    await new Promise((r) => setTimeout(r, 2));
+    const after = heldSheetMove(api, "send", Date.now());
     await after.finish();
+    expect(shieldedEstimate(WALLET_A)?.duffs).toBe(80_000_000);
+  });
+
+  const tick = () => new Promise((r) => setTimeout(r, 2));
+
+  it("a sheet move on a status read before a top-up from Shielded ended drops instead of stacking", async () => {
+    const { flow, api } = setup();
+    const readAt = Date.now();
+    await tick();
+    await topUp(api, flow);
+    // Go pressed on the cached status from before the top-up: its 1.0 still counts the 0.3 spent.
+    await heldSheetMove(api, "send", readAt).finish();
+    expect(shieldedEstimate(WALLET_A)).toBeNull();
+  });
+
+  it("a sheet move on a status read after a top-up from Shielded ended stacks", async () => {
+    const { flow, api } = setup();
+    await topUp(api, flow);
+    await tick();
+    await heldSheetMove(api, "send", Date.now()).finish();
+    expect(shieldedEstimate(WALLET_A)?.duffs).toBe(80_000_000);
+  });
+
+  it("an outside spend that throws at once still ends: a later sheet move stacks", async () => {
+    const { api } = setup();
+    await expect((async () => outsideShieldedSpend(WALLET_A, () => {
+      throw new Error("refused before any call");
+    }))()).rejects.toThrow("refused before any call");
+    await tick();
+    await heldSheetMove(api, "send", Date.now()).finish();
     expect(shieldedEstimate(WALLET_A)?.duffs).toBe(80_000_000);
   });
 

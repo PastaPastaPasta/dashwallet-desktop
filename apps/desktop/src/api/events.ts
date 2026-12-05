@@ -349,6 +349,8 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
       );
     }
     void client.invalidateQueries({ queryKey: keys.dashpayAll });
+    // A quote read before the call may count notes it spent.
+    void client.invalidateQueries({ queryKey: ["shieldedQuote"] });
   });
   // A finished transfer leaves the unfinished list and joins the Shielded balance.
   const stopRecovery = onRecoverySettled(() => void client.invalidateQueries({ queryKey: keys.dashpayAll }));
