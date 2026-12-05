@@ -18,7 +18,7 @@ dw-message = { workspace = true }
 dw-p2p = { workspace = true }
 hex = { workspace = true }
 secp256k1 = { version = "0.33.1", default-features = false }
-serde = "1"
+serde = "1.0.229"
 # `raw_value`: numbers are read from their text as UniValue does;
 # `unbounded_depth`: UniValue nests 512 deep, serde_json stops at 128
 # (`validate::depth_ok` bounds it instead).

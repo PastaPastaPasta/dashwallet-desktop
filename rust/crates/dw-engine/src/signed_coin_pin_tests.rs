@@ -11,13 +11,14 @@
 //! fully-mixed send page take none of it.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use dashcore::{OutPoint, ScriptBuf, Transaction, TxIn, TxOut, Txid};
 use dw_coinjoin::client::MixingWallet;
 use dw_vault::{Credential, GrantPurpose};
 
 use super::own_spend_disk_tests::{FUNDED_AT, TIP, foreign, funding};
-use super::{engine_wallet, mempool, mined, reopen, rows};
+use super::{engine_wallet, instant_lock, mempool, mined, reopen, rows};
 use crate::coinjoin::SweepDestination;
 use crate::coinjoin::sweep_test_hooks::{Broadcast, Hooks};
 use crate::history::TxStatusKind;
@@ -1111,4 +1112,285 @@ fn psbt_sign_and_broadcast_refuse_coinjoin_handoff_input() {
         engine.block_on(session.broadcast_psbt(pre_signed_legacy)),
         coin_legacy,
     );
+}
+
+/// #1682: what Home and the CoinJoin card show of the wallet's Core chain
+/// funds: Home's total (confirmed plus the pending it counts) and the
+/// CoinJoin pool (Mixing plus Mixed).
+#[derive(Debug, PartialEq, Eq)]
+struct Shown {
+    home_total: u64,
+    pool: u64,
+}
+
+fn shown(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId) -> Shown {
+    session.hub.settle_rereads();
+    let b = super::balances(session, id);
+    let s = Arc::clone(session);
+    engine
+        .block_on(session.on_runtime(async move {
+            s.refresh_coinjoin_status(id).await;
+            Ok(())
+        }))
+        .unwrap();
+    let pool = session.coinjoin_status(id).unwrap().balances.pool_balance;
+    // Home caps Mixing at the confirmed balance.
+    assert!(pool <= b.confirmed, "pool {pool} within {b:?}");
+    Shown {
+        home_total: b.confirmed + b.unconfirmed.saturating_sub(b.restore_held),
+        pool,
+    }
+}
+
+/// The network's verified InstantSend lock of `tx`, heard before the
+/// wallet sees `tx` itself.
+fn hear_lock(session: &NetworkSession, tx: &Transaction) {
+    use dash_spv::EventHandler;
+    session
+        .hub
+        .on_sync_event(&dash_spv::SyncEvent::InstantLockReceived {
+            instant_lock: dashcore::InstantLock {
+                txid: tx.txid(),
+                inputs: tx.input.iter().map(|i| i.previous_output).collect(),
+                ..dashcore::InstantLock::default()
+            },
+            validated: true,
+        });
+}
+
+fn in_round(session: &NetworkSession, id: WalletId) -> u64 {
+    session
+        .hub
+        .wallet_state(&id)
+        .unwrap()
+        .excluded
+        .in_round
+        .total()
+}
+
+/// #1682: the round's lock arrives before the round's transaction. The
+/// coin signed into it stays in Home's total and the CoinJoin pool, and
+/// is still offered nowhere, until the transaction is seen; then its
+/// output counts instead, never both.
+fn a_locked_rounds_coin_counts_until_the_round_is_seen(seen_in_mempool: bool) {
+    let (_dir, engine, session, id) = engine_wallet();
+    denomination(&engine, &session, id);
+    let coin = denomination(&engine, &session, id);
+    let before = shown(&engine, &session, id);
+    assert_eq!(before.pool, 2 * DENOM);
+
+    let round = sign_into_round(
+        &engine,
+        &session,
+        id,
+        coin,
+        crate::coins::now_secs(),
+        |_| {},
+    );
+    assert_eq!(shown(&engine, &session, id), before, "signed, not seen");
+
+    hear_lock(&session, &round);
+    assert_eq!(shown(&engine, &session, id), before, "locked, not seen");
+    assert_eq!(in_round(&session, id), DENOM);
+    let excluded = session.hub.wallet_state(&id).unwrap().excluded;
+    assert!(
+        excluded.coins.contains_key(&coin),
+        "still kept from spending"
+    );
+    // "Move mixed coins" moves the other denomination only.
+    assert_eq!(
+        offered(&engine, &session, id, coin),
+        Offered {
+            move_total: DENOM,
+            ..NOWHERE
+        }
+    );
+    assert_no_payment_takes(&session, &engine, id, coin);
+
+    if seen_in_mempool {
+        mempool(&engine, &session, id, &round);
+        // The input is spent and the output counts in the total once,
+        // pending under Core until it is locked or mined (#1633).
+        assert_eq!(
+            shown(&engine, &session, id),
+            Shown {
+                home_total: before.home_total,
+                pool: before.pool - DENOM,
+            },
+            "seen in the mempool"
+        );
+        assert_eq!(in_round(&session, id), 0);
+    }
+    mined(&engine, &session, id, TIP + 1, vec![round.clone()]);
+    assert_eq!(shown(&engine, &session, id), before, "mined");
+    assert_eq!(in_round(&session, id), 0);
+    let output = OutPoint::new(round.txid(), 0);
+    assert!(offered(&engine, &session, id, output).listed_free);
+}
+
+#[test]
+fn coinjoin_locked_round_coin_counts_until_the_round_is_seen_in_the_mempool() {
+    a_locked_rounds_coin_counts_until_the_round_is_seen(true);
+}
+
+#[test]
+fn coinjoin_locked_round_coin_counts_until_the_round_is_mined() {
+    a_locked_rounds_coin_counts_until_the_round_is_seen(false);
+}
+
+/// #1682: a round that fails after the wallet signed (no lock, no
+/// transaction, the observation timeout past) leaves the coin where it
+/// was: in Home's total and the CoinJoin pool.
+#[test]
+fn coinjoin_failed_rounds_coin_stays_where_it_was() {
+    let (_dir, engine, session, id) = engine_wallet();
+    let coin = denomination(&engine, &session, id);
+    let before = shown(&engine, &session, id);
+    assert_eq!(before.pool, DENOM);
+
+    let ended = crate::coins::now_secs() - crate::coinjoin::PENDING_OBSERVATION_FOR_TEST;
+    sign_into_round(&engine, &session, id, coin, ended, |_| {});
+    session.expire_held_for_test(id);
+    assert_eq!(shown(&engine, &session, id), before, "timed out");
+    assert_eq!(in_round(&session, id), 0);
+}
+
+/// #1682: a lock of an unseen transaction spending a coin never signed
+/// into a round still keeps it out of every figure: only a round's own
+/// input counts.
+#[test]
+fn coinjoin_lock_on_a_coin_never_signed_into_a_round_still_drops_it() {
+    let (_dir, engine, session, id) = engine_wallet();
+    denomination(&engine, &session, id);
+    let coin = denomination(&engine, &session, id);
+    let before = shown(&engine, &session, id);
+
+    let spend = Transaction {
+        version: 1,
+        lock_time: 0,
+        input: vec![TxIn {
+            previous_output: coin,
+            sequence: u32::MAX,
+            ..Default::default()
+        }],
+        output: vec![TxOut {
+            value: DENOM - 1_000,
+            script_pubkey: ScriptBuf::from_bytes(
+                [&[0x76, 0xa9, 0x14][..], &[0xf1; 20], &[0x88, 0xac]].concat(),
+            ),
+        }],
+        special_transaction_payload: None,
+    };
+    hear_lock(&session, &spend);
+    assert_eq!(
+        shown(&engine, &session, id),
+        Shown {
+            home_total: before.home_total - DENOM,
+            pool: before.pool - DENOM,
+        }
+    );
+    assert_eq!(in_round(&session, id), 0);
+}
+
+/// #1682: a signed round's coin that a rebroadcast hold also keeps is not
+/// counted back when the round's lock arrives: only a coin the lock alone
+/// holds is.
+#[test]
+fn coinjoin_locked_round_coin_held_for_another_reason_does_not_count() {
+    let (_dir, engine, session, id) = engine_wallet();
+    denomination(&engine, &session, id);
+    let coin = denomination(&engine, &session, id);
+    let round = sign_into_round(
+        &engine,
+        &session,
+        id,
+        coin,
+        crate::coins::now_secs(),
+        |_| {},
+    );
+    let before = shown(&engine, &session, id);
+    session.hub.begin_rebroadcast_holds();
+    session.hub.hold_rebroadcast_coins(id, &[coin]);
+    hear_lock(&session, &round);
+    assert_eq!(
+        shown(&engine, &session, id),
+        Shown {
+            home_total: before.home_total - DENOM,
+            pool: before.pool - DENOM,
+        }
+    );
+    assert_eq!(in_round(&session, id), 0);
+}
+
+/// #1682: a restart between the round's lock and its transaction keeps the
+/// coin in both figures, and the block then replaces it with the output.
+#[test]
+fn coinjoin_locked_round_coin_counts_across_a_restart() {
+    let (_dir, engine, session, id) = engine_wallet();
+    denomination(&engine, &session, id);
+    let coin = denomination(&engine, &session, id);
+    let before = shown(&engine, &session, id);
+    let round = sign_into_round(
+        &engine,
+        &session,
+        id,
+        coin,
+        crate::coins::now_secs(),
+        |_| {},
+    );
+    hear_lock(&session, &round);
+    assert_eq!(shown(&engine, &session, id), before, "locked, not seen");
+
+    let session = reopen(&engine, session);
+    assert_eq!(shown(&engine, &session, id), before, "after a restart");
+    mined(&engine, &session, id, TIP + 1, vec![round]);
+    assert_eq!(shown(&engine, &session, id), before, "mined");
+    assert_eq!(in_round(&session, id), 0);
+}
+
+/// #1753: a block that confirms the wallet's InstantSend-locked CoinJoin
+/// coins changes no balance (a lock already counts them confirmed), so no
+/// host reads the status again; the status (the Move mixed coins card)
+/// still follows the block. A coin fence held when the block lands delays
+/// the update and does not drop it.
+#[test]
+fn a_block_confirming_coinjoin_coins_refreshes_an_unwatched_status() {
+    let (_dir, engine, session, id) = engine_wallet();
+    session.hub.tracker().set_tip_height(TIP);
+    mined(&engine, &session, id, TIP, vec![foreign()]);
+    let s = Arc::clone(&session);
+    let to = engine
+        .block_on(
+            session.on_runtime(async move { s.reserve_coinjoin_addresses(id, 1, false).await }),
+        )
+        .unwrap();
+    let paid = funding(44, &to, DENOM);
+    mempool(&engine, &session, id, &paid);
+    instant_lock(&engine, &session, id, &paid);
+    let status = session.coinjoin_status(id).unwrap();
+    assert_eq!(status.balances.coinjoin_account, 0);
+    session.unwatch_coinjoin_status(id);
+    let balance = || session.hub.wallet_state(&id).unwrap().balance;
+    let locked = balance();
+    let account = || {
+        let status = session.cached_coinjoin_status(id).expect("cached");
+        status.balances.coinjoin_account
+    };
+
+    let fence = engine.block_on(session.coin_fence(id)).unwrap();
+    session.hub.tracker().set_tip_height(TIP + 1);
+    mined(&engine, &session, id, TIP + 1, vec![paid]);
+    assert_eq!(balance(), locked, "the block moves no balance");
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(account(), 0, "the refresh waits for the held fence");
+
+    drop(fence);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while account() != DENOM {
+        assert!(
+            Instant::now() < deadline,
+            "the confirmed coin never reached the status"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }

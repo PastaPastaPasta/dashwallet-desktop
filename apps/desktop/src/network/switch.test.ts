@@ -91,7 +91,7 @@ describe("switchOutcome", () => {
     expect(switchOutcome(busy([], false, true), "mainnet", "testnet")).toEqual({ problem: "Wait for the payment to finish before switching networks." });
     expect(switchOutcome(busy([], true, false), "mainnet", "testnet")).toEqual({ problem: "Stop mixing before switching networks." });
     expect(switchOutcome(busy(["topUp", "withdraw"], true, true), "mainnet", "testnet")).toEqual({
-      problem: "Wait for the payment, Platform top-up and Platform withdrawal to finish, or stop mixing, before switching networks.",
+      problem: "Wait for the payment, identity balance top-up and identity balance withdrawal to finish, or stop mixing, before switching networks.",
     });
   });
 

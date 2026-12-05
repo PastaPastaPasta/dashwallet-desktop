@@ -15,7 +15,7 @@
 //!   balance before anything is spent ([`name_cost`]);
 //! - the temporary-name policy ([`check_temporary_name`]): a non-contested
 //!   name registered next to a contested request, used as the main name until
-//!   the contest resolves (F5);
+//!   the contest resolves (F5) unless the identity owns a name it won;
 //! - the main name: the user's pick in `dp_prefs`, which no sync rewrites
 //!   (platform #4978's rule), resolved against the names the identity owns
 //!   ([`resolve_main_name`], the one rule: DP1-05's `identities()` applies
@@ -68,6 +68,8 @@ const MAX_LENGTH: usize = 23;
 const PREF_TEMPORARY_NAME: &str = "temporary_name";
 /// The label the identity last contended for.
 const PREF_CONTESTED_NAME: &str = "contested_name";
+/// The contested label the identity owned when it contended for another.
+const PREF_WON_NAME: &str = "won_name";
 /// Labels whose write may be in flight, one per line (a valid label has no
 /// line break): an intent record only, added just before a write and
 /// removed by the first definitive Platform answer about it. A pending
@@ -289,9 +291,12 @@ pub(crate) fn check_temporary_name(requested: &str, temporary: &str) -> Result<(
 /// 1. the user's pick, while the identity owns it. A pick the identity no
 ///    longer owns stays stored and counts again if the name comes back: no
 ///    sync rewrites it (platform #4978, `PersistentIdentity.ownedMainDpnsName`);
-/// 2. the temporary name, while a contest of the identity is open (F5);
-/// 3. the label the identity contended for, once it owns it (a won contest);
-/// 4. the name the identity got first, by Platform's acquisition time
+/// 2. the label the identity last contended for, once it owns it (a won
+///    contest);
+/// 3. the contested label it owned when it contended for another, while it
+///    owns it: a later contest does not take the main name from it (#1771);
+/// 4. the temporary name, while a contest of the identity is open (F5);
+/// 5. the name the identity got first, by Platform's acquisition time
 ///    ([`owned_names`]); names with no time come last, ties in list order
 ///    (DP1-05's default).
 ///
@@ -324,8 +329,9 @@ pub(crate) fn resolve_main_name(
         .pick
         .as_ref()
         .and_then(owned_as)
-        .or_else(temporary)
         .or_else(|| prefs.contested.as_ref().and_then(owned_as))
+        .or_else(|| prefs.won.as_ref().and_then(owned_as))
+        .or_else(temporary)
         .or_else(first)
 }
 
@@ -389,6 +395,8 @@ pub(crate) struct MainNamePrefs {
     pub(crate) temporary: Option<String>,
     /// The label the identity last contended for.
     pub(crate) contested: Option<String>,
+    /// The contested label it owned when it contended for another.
+    pub(crate) won: Option<String>,
     /// Labels whose write may be in flight ([`PREF_PENDING_NAME`]).
     pub(crate) pending: Vec<String>,
     /// Labels refused for good after a write ([`PREF_REFUSED_NAME`]).
@@ -397,13 +405,14 @@ pub(crate) struct MainNamePrefs {
 
 impl MainNamePrefs {
     /// Applies one `dp_prefs` row as stored (`None`: unset): the pick
-    /// ([`MAIN_NAME_PREF`]), the temporary, contested, pending or refused
-    /// labels; any other key is not a main-name row and is ignored.
+    /// ([`MAIN_NAME_PREF`]), the temporary, contested, won, pending or
+    /// refused labels; any other key is not a main-name row and is ignored.
     pub(crate) fn set(&mut self, key: &str, value: Option<String>) {
         match key {
             MAIN_NAME_PREF => self.pick = value,
             PREF_TEMPORARY_NAME => self.temporary = value,
             PREF_CONTESTED_NAME => self.contested = value,
+            PREF_WON_NAME => self.won = value,
             PREF_PENDING_NAME => self.pending = labels(value),
             PREF_REFUSED_NAME => self.refused = labels(value),
             _ => {}
@@ -1295,7 +1304,8 @@ impl DashPay {
     /// non-contested one asked for while the identity contends for another
     /// is its temporary name and a contested one its won contest.
     /// `ContestStarted`: it is in the open contests ([`record_contest`]) and
-    /// is the contested name, and the contest watch watches it (after the
+    /// is the contested name (an owned one it replaces is kept as the won
+    /// name), and the contest watch watches it (after the
     /// state lock: the watch takes the wallet's write fence, then that lock).
     /// The user's pick is never written.
     async fn settle(
@@ -1335,6 +1345,15 @@ impl DashPay {
             (NameKind::Temporary, NameOutcome::Registered) if ask.ours => Some(PREF_TEMPORARY_NAME),
             _ => None,
         };
+        if key == Some(PREF_CONTESTED_NAME) {
+            let (names, prefs) = Self::view(session, wallet, ask.wallet_id, ask.identity).await?;
+            let won = (prefs.contested.as_deref())
+                .filter(|c| !same_name(c, label))
+                .and_then(|c| owned_spelling(&names.owned, &names.open_contests, c));
+            if won.is_some() {
+                Self::set_name_pref(session, ask, PREF_WON_NAME, won).await?;
+            }
+        }
         if let Some(key) = key {
             Self::set_name_pref(session, ask, key, Some(label.to_string())).await?;
         }

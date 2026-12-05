@@ -26,6 +26,29 @@ const row = (page: Page, name: string) => page.getByTestId("contact-row").filter
 const search = (page: Page) => page.getByRole("searchbox", { name: "Search contacts or a username" });
 const deliver = (page: Page, routes: LinkRoute[]) => page.evaluate((r) => window.__dwFixture!.deliverLinks(r), routes);
 
+test("#1703: a request row beside the pane keeps the sender's name and username whole", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("dashpay-registered", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(() => {
+    const grace = window.__dwFixture!.world.dashpay!.contacts.find((c) => c.summary.displayName === "Grace Hopper")!.summary;
+    grace.displayName = "BL-162 2026-11-22T19:15";
+    grace.unverified = true;
+  });
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
+  const request = row(page, "BL-162");
+  await request.click();
+  await expect(page.getByTestId("contact-detail")).toBeVisible();
+  await expect(request.getByTestId("contact-chip-unverified")).toBeVisible();
+  await expect(request.locator(".contact-row-note")).toHaveText("Request received");
+  for (const part of [".contact-row-name", ".contact-row-username"]) {
+    const cut = await request.locator(part).evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(cut, part).toBe(false);
+  }
+  expect(errors).toEqual([]);
+});
+
 test("IOS-072 groups requests, contacts, pending and a closed Hidden, with the rows' names, chips and notes", async ({ page }) => {
   const errors = await openContacts(page);
   await expect(page.getByTestId("page-contacts").locator("h2.contacts-group-title")).toHaveText([
@@ -168,9 +191,22 @@ test("IOS-072 the setup hint: finishing while unlocked, Unlock when unlocked for
   await expect(page.getByTestId("unlock-sheet").first()).toBeVisible();
 });
 
+test("with a list taller than the window, the empty slot's message stays in view as the page scrolls", async ({ page }) => {
+  await page.setViewportSize({ width: 920, height: 600 });
+  const errors = await openContacts(page);
+  const title = page.getByTestId("contact-pane-empty").getByText("Choose a contact");
+  await expect(title).toBeInViewport({ ratio: 1 });
+  // The list is taller than the window: scroll the page to its end.
+  const last = page.locator('[data-testid^="contacts-group-"]').last();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await expect(title).toBeInViewport({ ratio: 1 });
+  expect(errors).toEqual([]);
+});
+
 test("selecting a row shows it in the detail slot; a search that filters it out keeps it there", async ({ page }) => {
   await openContacts(page);
-  await expect(page.getByTestId("contact-pane-empty")).toHaveText("Select a contact to see the details.");
+  await expect(page.getByTestId("contact-pane-empty")).toContainText("Choose a contact");
   await row(page, "Carol").click();
   await expect(row(page, "Carol")).toHaveAttribute("aria-current", "true");
   const detail = page.getByTestId("contact-detail");
@@ -253,7 +289,8 @@ test("D11 a selection the search hides leaves the slot when another identity bec
     f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId, change: { domain: "identities" } });
   });
   await expect(page.getByTestId("contacts-no-match")).toBeVisible();
-  await expect(page.getByTestId("contact-pane-empty")).toBeVisible();
+  // The list says no one matched; the slot says nothing more.
+  await expect(page.getByTestId("contact-pane-empty")).toHaveCount(0);
   await expect(detail).toHaveCount(0);
   expect(errors).toEqual([]);
 });

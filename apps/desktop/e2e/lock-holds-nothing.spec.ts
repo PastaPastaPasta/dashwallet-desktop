@@ -11,7 +11,7 @@ import { PAYEE } from "./wallet";
 const BALANCE = "32.04698287";
 
 /** What the renderer may ask the engine while locked: the window, the lock and its report, the menus. */
-const LOCKED_CALLS = new Set(["launch_info", "ui_settings", "open_network", "lock_status", "last_lock_report", "leases", "dispatch_status", "shell_sync", "take_links"]);
+const LOCKED_CALLS = new Set(["launch_info", "ui_settings", "get_network_choice", "open_network", "lock_status", "last_lock_report", "leases", "dispatch_status", "shell_sync", "take_links"]);
 
 const world = <T>(page: Page, read: (w: World) => T) => page.evaluate(`(${read.toString()})(window.__dwFixture.world)`) as Promise<T>;
 const calls = (page: Page) => page.evaluate(() => [...window.__dwFixture!.calls]);
@@ -293,7 +293,7 @@ test("an export the lock caught while it wrote the file says where it went after
   expect(errors).toEqual([]);
 });
 
-const SEED = "0f".repeat(32);
+const SEED = "0f".repeat(64);
 /** What the shell was last told: whether a view that shows or takes a secret is open. */
 const secretShown = (page: Page) => world(page, (w) => w.shellSync?.secretShown ?? false);
 

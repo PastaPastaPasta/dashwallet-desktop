@@ -15,8 +15,9 @@ import type { ShieldedActivity } from "../api/generated/ShieldedActivity";
 import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
 import { BackendContext, keys } from "../api/queries";
 import { SourceDetailSheet } from "../screens/SourceDetailSheet";
-import { activityRowTitle, decorateActivityRow, dedupeCoreWithdrawals, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle } from "./sourceRows";
+import { activityRowTitle, decorateActivityRow, dedupeCoreWithdrawals, filterExtra, findSourceRecord, heldActivities, isMayLandRow, isReplacedRow, isSettledUnknownRow, mergeActivity, pendingShieldDispatches, platformRow, rowSource, settledUnknownText, shieldedRow, SourceRowText, sourceRowTitle, withShieldedLegs } from "./sourceRows";
 import { creditsToDuffs } from "../api/pending";
+import { TxTitle, txTitle } from "../format/tx";
 
 const act = (id: string, over: Partial<PlatformActivity> = {}): PlatformActivity => ({
   id,
@@ -205,6 +206,27 @@ describe("pending transfer labels", () => {
     const pendingAdd = renderShielded({ ...shield("s5", { kind: "shieldFromCore", direction: "selfTransfer", status: "pending" }), pendingDispatch: "queued" });
     expect(pendingAdd).not.toContain('data-testid="source-detail-pending-note"');
   });
+
+  it("draws no facts card for a Shielded receipt with no memo, sender, fee or block (#1723)", () => {
+    const network: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
+    const render = (record: ShieldedActivity) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+      client.setQueryData(keys.shieldedHistory("w1"), [record]);
+      return renderToStaticMarkup(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(BackendContext.Provider, { value: { locale: "en-US" } as Backend }, createElement(SourceDetailSheet, { walletId: "w1", txid: shieldedRow(record).txid, network })),
+        ),
+      );
+    };
+    const bare = render(shield("r1", { memo: null, blockHeight: null }));
+    expect(bare).toContain('data-testid="source-detail-title"');
+    expect(bare).not.toContain('data-testid="source-detail-facts"');
+    const withBlock = render(shield("r2", { memo: null, blockHeight: 12 }));
+    expect(withBlock).toContain('data-testid="source-detail-facts"');
+    expect(withBlock).toContain('data-testid="source-detail-block"');
+  });
 });
 
 describe("platform activity rows", () => {
@@ -290,7 +312,7 @@ describe("a group that settled with no named winner", () => {
   const unknown = (id: string, over: Partial<PlatformActivity>) => platformRow(act(id, { address: null, winnerKnown: false, ...over }));
   const MOVE = "This move and another payment or move from the same Platform addresses couldn't both go through, and only one did. DashPay Desktop can't tell which. Check your Platform balance and Dash wallet before moving again.";
   const PAY = "This payment and another payment or move from the same Platform addresses couldn't both go through, and only one did. DashPay Desktop can't tell which. Before paying again, check whether the recipient was paid.";
-  const TOP_UP = "This top-up and another payment or move from the same Platform addresses couldn't both go through, and only one did. DashPay Desktop can't tell which. Check your identity's balance before topping up again.";
+  const TOP_UP = "This top-up and another payment or move from the same Platform addresses couldn't both go through, and only one did. DashPay Desktop can't tell which. Check your identity balance before topping up again.";
 
   it("titles every row of each kind as settled with another, with the kind's text", () => {
     const rows = [
@@ -333,6 +355,12 @@ describe("shielded activity rows", () => {
     const sent = shieldedRow(shield("b", { kind: "sent", direction: "out", credits: "10000000000", counterparty: "tdash1zxyz" }));
     expect(sent).toMatchObject({ txType: "sendToAddress", amount: -10_000_000, address: "tdash1zxyz" });
     expect(sourceRowTitle(sent)).toBe("Sent from Shielded");
+    const sentWithFee = shieldedRow(shield("b2", { kind: "sent", direction: "out", credits: "50000000000", feeCredits: "114140000", counterparty: "tdash1zxyz" }));
+    expect(sentWithFee.amount).toBe(-50_114_140);
+    const refused = shieldedRow(shield("b3", { kind: "sent", direction: "out", status: "failed", refusal: "released", credits: "50000000000", feeCredits: "114140000" }));
+    expect(refused.amount).toBe(-50_000_000);
+    const addWithFee = shieldedRow(shield("c2", { kind: "shieldFromCore", direction: "selfTransfer", credits: "85000000000", feeCredits: "10000000" }));
+    expect(addWithFee.amount).toBe(85_000_000);
     const add = shieldedRow(shield("c", { kind: "shieldFromCore", direction: "selfTransfer" }));
     expect(add).toMatchObject({ txType: "platformTransfer", category: "platform" });
     expect(sourceRowTitle(add)).toBe("Added to Shielded");
@@ -479,6 +507,25 @@ describe("merging into Activity", () => {
     const smallSynth = shieldedRow(shield("w-small", { kind: "withdrawal", direction: "out", credits: "1190000", counterparty: "XsmallAddr", status: "confirmed", createdAt: 3995 }));
     expect(ids(mergeActivity([smallCore], false, [smallSynth]))).toEqual(["core-small"]);
   });
+
+  it("lists a confirmed add from Core once, as its asset lock (#1718)", () => {
+    const lock = (txid: string, timestamp: number, amount: number): TxRow => ({ ...core(txid, timestamp), txType: "assetLock", category: "platform", amount, purpose: { kind: "shield" } });
+    const add = (id: string, credits: string, createdAt: number, status: ShieldedActivity["status"] = "confirmed") =>
+      shieldedRow(shield(id, { kind: "shieldFromCore", direction: "selfTransfer", credits, status, createdAt }));
+    // 2.00000263 locked; 1.9983586 added after the pool and Core fees.
+    expect(ids(mergeActivity([lock("lock-2", 5000, -200_000_263)], false, [add("a2", "199835860000", 5010)]))).toEqual(["lock-2"]);
+    // Two adds, each paired with its own lock by time.
+    const twoLocks = [lock("lock-b", 9000, -30_000_263), lock("lock-a", 5000, -30_000_263)];
+    expect(ids(mergeActivity(twoLocks, false, [add("b", "29835860000", 9005), add("a", "29835860000", 5005)]))).toEqual(["lock-b", "lock-a"]);
+    // Not yet confirmed, an amount the lock can't hold, and a lock for a username stay as they are.
+    expect(ids(mergeActivity([lock("lock-p", 5000, -200_000_263)], false, [add("p", "199835860000", 5010, "pending")]))).toEqual(["shielded:shieldFromCore:p", "lock-p"]);
+    expect(ids(mergeActivity([lock("lock-s", 5000, -100_000_263)], false, [add("s", "199835860000", 5010)]))).toEqual(["shielded:shieldFromCore:s", "lock-s"]);
+    // An add with no time (a restored wallet's first scan) pairs after the timed ones, so it can't take their locks.
+    const untimed = shieldedRow(shield("n", { kind: "shieldFromCore", direction: "selfTransfer", credits: "29835860000", status: "confirmed", createdAt: null }));
+    expect(ids(mergeActivity([lock("lock-t", 9000, -30_000_263)], false, [untimed, add("t", "29835860000", 9005)]))).toEqual(["shielded:shieldFromCore:n", "lock-t"]);
+    const username: TxRow = { ...lock("lock-u", 5000, -200_000_263), purpose: { kind: "usernameRegistration", username: "a" } };
+    expect(ids(mergeActivity([username], false, [add("u", "199835860000", 5010)]))).toEqual(["shielded:shieldFromCore:u", "lock-u"]);
+  });
 });
 
 describe("findSourceRecord", () => {
@@ -513,5 +560,36 @@ describe("findSourceRecord", () => {
     expect(findSourceRecord("shielded:received:pa-1", platform, shielded)).toBeNull();
     expect(findSourceRecord("shielded:received:sh-9", platform, shielded)).toBeNull();
     expect(findSourceRecord("platform:incoming:pa-1", undefined, shielded)).toBeNull();
+  });
+});
+
+describe("a rescanned Shielded round trip (issue 283)", () => {
+  const lock: TxRow = { ...core("lock1", 900, -20_000_263), txType: "assetLock", category: "sent" };
+  const unlock: TxRow = { ...core("unlock1", 1200, 19_609_190), txType: "platformTransfer", category: "received", address: "yUnshield" };
+  const history = [
+    shield("w1", { kind: "withdrawal", direction: "out", credits: "19609190000", feeCredits: "226670000", counterparty: "yUnshield", createdAt: 1200, coreTxid: "unlock1" }),
+    shield("s1", { kind: "shieldFromCore", credits: "19835860000", createdAt: 900, coreTxid: "lock1" }),
+  ];
+
+  it("reads the Core legs as the device that made them did", () => {
+    const [shown, unlocked, other] = withShieldedLegs([lock, unlock, core("pay1", 100)], history);
+    expect(shown.purpose).toEqual({ kind: "shield" });
+    expect(txTitle(shown)).toBe(TxTitle.shield);
+    expect(decorateActivityRow(shown, new Map())).toEqual({ tag: "Shielded" });
+    expect(txTitle(unlocked)).toBe(SourceRowText.unshield);
+    expect(decorateActivityRow(unlocked, new Map())).toEqual({ tag: "Shielded" });
+    expect(other).toEqual(core("pay1", 100));
+  });
+
+  it("keeps what the wallet already says of a row", () => {
+    const labeled = { ...unlock, label: "Rent" };
+    const named: TxRow = { ...lock, purpose: { kind: "usernameRegistration", username: "alice" } };
+    expect(withShieldedLegs([labeled, named], history)).toEqual([labeled, named]);
+  });
+
+  it("leaves Core rows as they are without a rescanned leg", () => {
+    const rows = [lock, unlock];
+    expect(withShieldedLegs(rows, undefined)).toBe(rows);
+    expect(withShieldedLegs(rows, history.map(({ coreTxid: _, ...a }) => a))).toBe(rows);
   });
 });

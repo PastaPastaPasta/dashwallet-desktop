@@ -31,13 +31,13 @@ export function NetworkCapsule({ network, testId }: { network: NetworkInfo; test
   );
 }
 
-/** "Experimental", beside the name of a feature that is not release quality yet (CoinJoin in 0.1). */
-export function ExperimentalBadge({ testId }: { testId?: string }) {
-  const t = useT();
+export function EyeIcon({ hidden }: { hidden: boolean }) {
   return (
-    <span className="experimental-badge" data-testid={testId}>
-      {t("shell.experimental")}
-    </span>
+    <svg viewBox="0 0 20 20" aria-hidden="true" className="toolbar-icon">
+      <path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10Z" />
+      <circle cx="10" cy="10" r="2.5" />
+      {hidden && <path d="M3 17 17 3" />}
+    </svg>
   );
 }
 

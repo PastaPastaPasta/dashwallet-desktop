@@ -192,7 +192,7 @@
 
 .dex-asset-list {
   display: grid;
-  max-height: 224px; /* 4 full 56px rows so action footer fits above the fold at 1280x820 */
+  max-height: 196px; /* 3.5 rows: the half row shows the list scrolls, and the estimate stays above the fold at 1280x820 */
   overflow-y: auto;
   margin: 0;
   padding: 0;
@@ -330,6 +330,33 @@
   color: var(--dw-role-danger);
 }
 
+.dex-route-tag.is-unverified {
+  background: var(--dw-role-warning-tint);
+  color: var(--dw-role-warning);
+  flex-shrink: 0;
+}
+
+.dex-asset-contract {
+  font-size: var(--dw-type-caption2-size);
+  color: var(--dw-role-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dex-picker-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-s) var(--dw-space-l);
+  flex-wrap: wrap;
+}
+
+.dex-amount-part {
+  padding-top: var(--dw-space-l);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
 .dex-quote-box {
   display: grid;
   gap: var(--dw-space-xs);
@@ -348,6 +375,17 @@
 
 .dex-quote-box.is-empty {
   border-style: dashed;
+}
+
+.dex-quote-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-s);
+}
+
+.dex-quote-error .form-problem {
+  margin: 0;
 }
 
 .dex-quote-big {

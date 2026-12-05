@@ -12,8 +12,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dashcore::hashes::sha256;
 use dw_engine::{
-    DashNetwork, HistoryFilter, HistoryQuery, HistorySort, NetworkSession, PreparedOutput,
-    Recipient, TxCategory, TxRecord, TxStatusKind, TxType, WalletId,
+    ChangePolicy, CoinSource, DashNetwork, EngineError, FeeMode, HistoryFilter, HistoryQuery, HistorySort, NetworkSession, PreparedOutput,
+    PreparedSummary, Recipient, SendFailure, TxCategory, TxRecord, TxStatusKind, TxType, WalletId,
 };
 use dw_vault::LockState;
 use serde::{Deserialize, Serialize};
@@ -44,13 +44,64 @@ const WALLET_MATCH_HISTORY_LIMIT: u32 = 200;
 /// How long an issued Sell quote stays known after it expires, so a draft
 /// made from it can still be broadcast or recorded once.
 const SELL_QUOTE_GRACE_SECS: u64 = 86_400;
+/// The fee a Sell deposit may pay beyond twice the minimum relay fee for
+/// its size: change below Dash Core's dust threshold for a P2PKH output
+/// (546 duffs) goes to the fee.
+const SELL_FEE_DUST_ALLOWANCE: u64 = 546;
+/// The fee rate the pre-signing reset sets: `FeeMode::Recommended` pays the
+/// minimum relay fee on SPV.
+const SELL_FEE_PER_KB: u64 = 1_000;
+const SELL_CONF_TARGET: u32 = 6;
 
 pub(crate) struct Dex {
     clients: OnceLock<Result<DexClients, AppError>>,
     cache: Mutex<Option<CachedCatalog>>,
     /// Live Sell quotes this app issued, by [`SellQuote::key`]: the only
-    /// deposits a Sell draft may pay.
-    sell_quotes: Mutex<HashMap<[u8; 32], SellQuote>>,
+    /// deposits a Sell draft may pay, and the terms its order is saved with.
+    sell_quotes: Mutex<HashMap<[u8; 32], (SellQuote, SellTerms)>>,
+}
+
+/// What an issued Sell quote swaps, for its order record: the provider, the
+/// asset, the destination and the amounts the backend quoted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SellTerms {
+    provider: DexProvider,
+    asset_id: String,
+    symbol: String,
+    chain: String,
+    to_address: String,
+    from_amount: String,
+    expected_to_amount: String,
+}
+
+impl SellTerms {
+    fn of(quote: &DexQuote, asset: &DexAsset, to_address: &str) -> Self {
+        Self {
+            provider: quote.provider,
+            asset_id: quote.asset_id.clone(),
+            symbol: asset.symbol.clone(),
+            chain: asset.chain.clone(),
+            to_address: to_address.to_owned(),
+            from_amount: quote.from_amount.clone(),
+            expected_to_amount: quote.expected_to_amount.clone(),
+        }
+    }
+
+    /// Refuses an order record that names other terms than the quote's.
+    fn check_record(&self, input: &DexRecordSellInput) -> Result<(), AppError> {
+        let same = self.provider == input.provider
+            && self.asset_id == input.asset_id
+            && self.symbol == input.symbol
+            && self.chain == input.chain
+            && self.to_address == input.to_address.trim()
+            && self.from_amount == input.from_amount
+            && self.expected_to_amount == input.expected_to_amount;
+        if same {
+            Ok(())
+        } else {
+            Err(fail("The swap order does not match the quote that was sent."))
+        }
+    }
 }
 
 /// What a Sell deposit pays: the reviewed quote's deposit address, amount,
@@ -88,7 +139,7 @@ impl SellQuote {
 
     /// The prepared deposit pays exactly this quote: one output to the
     /// deposit address for the amount, the memo output only with a memo, and
-    /// otherwise change.
+    /// otherwise change to the wallet itself.
     fn check_outputs(&self, outputs: &[PreparedOutput]) -> Result<(), AppError> {
         let deposit = |o: &PreparedOutput| {
             !o.is_change
@@ -99,7 +150,8 @@ impl SellQuote {
         let memo = |o: &PreparedOutput| !o.is_change && !o.is_mine && o.address.is_none() && o.amount == 0;
         let deposits = outputs.iter().filter(|o| deposit(o)).count();
         let memos = outputs.iter().filter(|o| memo(o)).count();
-        let others = outputs.iter().any(|o| !deposit(o) && !memo(o) && !o.is_change);
+        let own_change = |o: &PreparedOutput| o.is_change && o.is_mine;
+        let others = outputs.iter().any(|o| !deposit(o) && !memo(o) && !own_change(o));
         if deposits != 1 || memos != usize::from(self.memo.is_some()) || others {
             return Err(fail("The swap deposit differs from the reviewed quote. Review the swap again."));
         }
@@ -138,32 +190,36 @@ impl Dex {
             .then(|| (entry.catalog.clone(), entry.dash_near_id.clone()))
     }
 
-    fn quotes(&self) -> std::sync::MutexGuard<'_, HashMap<[u8; 32], SellQuote>> {
+    fn quotes(&self) -> std::sync::MutexGuard<'_, HashMap<[u8; 32], (SellQuote, SellTerms)>> {
         self.sell_quotes.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Remembers a live Sell quote handed to the renderer.
-    fn issue_sell(&self, quote: &DexQuote, amount_duffs: u64, now: u64) {
+    /// Remembers a live Sell quote handed to the renderer, with its terms.
+    fn issue_sell(&self, quote: &DexQuote, amount_duffs: u64, terms: SellTerms, now: u64) {
         let (Some(address), Some(expires_at)) = (quote.deposit_address.as_deref(), quote.expires_at) else {
             return;
         };
         let issued = SellQuote::new(address, amount_duffs, quote.deposit_memo.as_deref(), expires_at);
         let mut quotes = self.quotes();
-        quotes.retain(|_, q| q.expires_at.saturating_add(SELL_QUOTE_GRACE_SECS) > now);
-        quotes.insert(issued.key(), issued);
+        quotes.retain(|_, (q, _)| q.expires_at.saturating_add(SELL_QUOTE_GRACE_SECS) > now);
+        quotes.insert(issued.key(), (issued, terms));
     }
 
     /// The key of `quote`, refused unless this app issued exactly that quote.
     fn reviewed_sell(&self, quote: &SellQuote) -> Result<[u8; 32], AppError> {
         let key = quote.key();
         match self.quotes().get(&key) {
-            Some(issued) if issued == quote => Ok(key),
+            Some((issued, _)) if issued == quote => Ok(key),
             _ => Err(fail("This swap quote changed. Review the swap again.")),
         }
     }
 
     pub(crate) fn sell_quote(&self, key: &[u8; 32]) -> Option<SellQuote> {
-        self.quotes().get(key).cloned()
+        self.quotes().get(key).map(|(q, _)| q.clone())
+    }
+
+    fn sell_terms(&self, key: &[u8; 32]) -> Option<SellTerms> {
+        self.quotes().get(key).map(|(_, t)| t.clone())
     }
 
     fn store_cache(&self, catalog: DexCatalog, dash_near_id: Option<String>) {
@@ -178,6 +234,43 @@ impl Dex {
 
 pub(super) fn fail(message: impl Into<String>) -> AppError {
     AppError::invalid_argument(message)
+}
+
+fn explain_near_quote_error(mut err: AppError, decimals: u8, symbol: &str) -> AppError {
+    const TRY_AT_LEAST: &str = "try at least ";
+    let lower = err.message.to_ascii_lowercase();
+    let minimum = lower.find(TRY_AT_LEAST).map(|at| {
+        let rest = &err.message[at + TRY_AT_LEAST.len()..];
+        &rest[..rest.bytes().take_while(u8::is_ascii_digit).count()]
+    });
+    if let Some(digits) = minimum.filter(|d| d.bytes().any(|b| b != b'0')) {
+        err.message = format!(
+            "The minimum for this swap is {} {symbol}.",
+            base_units_to_human(digits, decimals)
+        );
+    } else if lower.trim().trim_end_matches('.') == "failed to get quote" {
+        err.message = "NEAR Intents could not quote this amount. Try a larger amount.".into();
+    }
+    err
+}
+
+fn explain_address_refusal(err: AppError, direction: DexDirection, chain: &str) -> AppError {
+    let message = err.message.to_ascii_lowercase();
+    let (refused, role) = match direction {
+        DexDirection::Buy => (message.contains("refundto is not valid"), "refund"),
+        DexDirection::Sell => (
+            message.contains("recipient is not valid")
+                || message.contains("bad destination address"),
+            "destination",
+        ),
+    };
+    if !refused {
+        return err;
+    }
+    fail(format!(
+        "That {role} address isn't a valid {} address. Check it and try again.",
+        chain_display_name(chain)
+    ))
 }
 
 fn now_secs() -> u64 {
@@ -917,8 +1010,9 @@ fn check_sell_draft(
 }
 
 /// Points `draft` at `quote` again right before it is signed: its one
-/// recipient, the deposit for the quote's amount, and the quote's memo.
-/// Refused once the quote expired or a payment for it was recorded.
+/// recipient, the deposit for the quote's amount, the quote's memo, change
+/// back to the wallet and the wallet's ordinary coins. Refused once the quote
+/// expired or a payment for it was recorded.
 pub(crate) async fn check_sell_before_prepare(
     state: &AppState,
     draft: u64,
@@ -933,7 +1027,46 @@ pub(crate) async fn check_sell_before_prepare(
     refuse_paid(&session, key, None).await?;
     d.set_recipients(vec![deposit_recipient(&quote)])?;
     d.set_swap_memo(quote.memo.map(String::into_bytes))?;
+    d.set_change(ChangePolicy::Auto)?;
+    d.set_source(CoinSource::Any)?;
+    d.set_fee(FeeMode::Recommended { target_blocks: SELL_CONF_TARGET })?;
     Ok(())
+}
+
+/// Refuses a deposit whose fee is more than a recommended-rate fee for its
+/// size and a dust change: what a CoinJoin-only source or a raised fee rate
+/// set between the pre-signing reset and signing would pay.
+fn check_sell_fee(summary: &PreparedSummary) -> Result<(), AppError> {
+    let normal = u64::from(summary.size_bytes)
+        .saturating_mul(SELL_FEE_PER_KB)
+        .div_ceil(1000);
+    if summary.fee > normal.saturating_mul(2).saturating_add(SELL_FEE_DUST_ALLOWANCE) {
+        return Err(fail("The swap deposit pays more fee than expected. Review the swap again."));
+    }
+    Ok(())
+}
+
+/// A hand-off the quote's expiry cut short says the quote expired, not that
+/// a lease's deadline passed.
+fn name_the_quote(e: EngineError, expires_at: u64, now_secs: u64) -> EngineError {
+    match e {
+        EngineError::Send(SendFailure::BroadcastUnknown { reason })
+            if now_secs >= expires_at && reason.contains("deadline passed") =>
+        {
+            SendFailure::BroadcastUnknown {
+                reason: "the swap quote expired during the hand-off".into(),
+            }
+            .into()
+        }
+        e => e,
+    }
+}
+
+/// When the engine must have handed a Sell deposit to the network: the
+/// quote's expiry, `now_secs` being `now`. A quote already expired gives
+/// `now`, so a first broadcast is refused and a retry stays unknown.
+fn sell_deadline(expires_at: u64, now_secs: u64, now: tokio::time::Instant) -> tokio::time::Instant {
+    now + Duration::from_secs(expires_at.saturating_sub(now_secs))
 }
 
 fn deposit_recipient(quote: &SellQuote) -> Recipient {
@@ -957,16 +1090,23 @@ async fn refuse_paid(session: &NetworkSession, key: [u8; 32], txid: Option<&str>
     }
 }
 
-/// The order record names the quote the sent transaction paid.
-async fn check_recorded_sell(session: &NetworkSession, input: &DexRecordSellInput) -> Result<(), AppError> {
+/// The order record names the quote the sent transaction paid, with the
+/// terms this app issued that quote with.
+async fn check_recorded_sell(
+    dex: &Dex,
+    session: &NetworkSession,
+    input: &DexRecordSellInput,
+) -> Result<SellTerms, AppError> {
     let mismatch = || fail("The swap order does not match the sent transaction.");
     let amount_duffs = human_to_base_units(&input.from_amount, 8)?
         .parse::<u64>()
         .map_err(|_| mismatch())?;
     let expires_at = input.expires_at.ok_or_else(mismatch)?;
     let quote = SellQuote::new(&input.deposit_address, amount_duffs, input.deposit_memo.as_deref(), expires_at);
+    let terms = dex.sell_terms(&quote.key()).ok_or_else(mismatch)?;
+    terms.check_record(input)?;
     match session.invoice_payment(quote.key()).await? {
-        Some(txid) if txid == input.dash_txid => Ok(()),
+        Some(txid) if txid == input.dash_txid => Ok(terms),
         _ => Err(mismatch()),
     }
 }
@@ -1046,7 +1186,16 @@ commands! {
                     deadline: &deadline_iso,
                     deposit_mode: "SIMPLE",
                 };
-                let resp = clients.near_quote(&body).await?;
+                let resp = clients
+                    .near_quote(&body)
+                    .await
+                    .map_err(|e| {
+                        explain_address_refusal(
+                            explain_near_quote_error(e, asset.decimals, &asset.symbol),
+                            DexDirection::Buy,
+                            &asset.chain,
+                        )
+                    })?;
                 let expected = resp
                     .quote
                     .amount_out_formatted
@@ -1162,7 +1311,12 @@ commands! {
                         deadline: &deadline_iso,
                         deposit_mode: "SIMPLE",
                     };
-                    Some(clients.near_quote(&body).await)
+                    Some(
+                        clients
+                            .near_quote(&body)
+                            .await
+                            .map_err(|e| explain_near_quote_error(e, 8, "DASH")),
+                    )
                 };
 
                 let maya_future = async {
@@ -1222,7 +1376,7 @@ commands! {
                     let quote = DexQuote {
                         direction: DexDirection::Sell,
                         provider: DexProvider::Near,
-                        asset_id: asset.id,
+                        asset_id: asset.id.clone(),
                         from_amount: base_units_to_human(&duffs_str, 8),
                         expected_to_amount: expected,
                         min_to_amount: min_out,
@@ -1235,7 +1389,7 @@ commands! {
                         order_id: None,
                     };
                     if !request.dry {
-                        state.dex.issue_sell(&quote, duffs, now);
+                        state.dex.issue_sell(&quote, duffs, SellTerms::of(&quote, &asset, &dest_addr), now);
                     }
                     return Ok(quote);
                 }
@@ -1265,7 +1419,7 @@ commands! {
                     let quote = DexQuote {
                         direction: DexDirection::Sell,
                         provider: DexProvider::Maya,
-                        asset_id: asset.id,
+                        asset_id: asset.id.clone(),
                         from_amount: base_units_to_human(&duffs_str, 8),
                         expected_to_amount: expected,
                         min_to_amount: min_out,
@@ -1278,22 +1432,23 @@ commands! {
                         order_id: None,
                     };
                     if !request.dry {
-                        state.dex.issue_sell(&quote, duffs, now);
+                        state.dex.issue_sell(&quote, duffs, SellTerms::of(&quote, &asset, &dest_addr), now);
                     }
                     return Ok(quote);
                 }
 
                 // Surface the most informative provider error.
+                let explain = |e| explain_address_refusal(e, DexDirection::Sell, &asset.chain);
                 if let Some(Err(e)) = near_opt {
-                    return Err(e);
+                    return Err(explain(e));
                 }
                 if let Some(Err(e)) = maya_opt {
-                    return Err(e);
+                    return Err(explain(e));
                 }
                 if let Some(Ok(q)) = maya_opt
                     && let Some(err) = q.error
                 {
-                    return Err(fail(err));
+                    return Err(explain(fail(err)));
                 }
                 Err(fail("No swap route is currently available for this amount."))
             }
@@ -1477,13 +1632,14 @@ commands! {
 
     /// Broadcasts a Sell deposit draft, at most one transaction per reviewed
     /// quote: the engine records the quote's payment before the hand-off and
-    /// refuses a second transaction for it.
+    /// refuses a second transaction for it, and hands it off only before the
+    /// quote expires.
     #[facade(
         "NetworkSession::vault",
         "Vault::status",
         "PreparedTx::summary",
         "NetworkSession::invoice_payment",
-        "TxDraft::broadcast_invoice"
+        "TxDraft::broadcast_invoice_before"
     )]
     fn dex_sell_broadcast(state, draft: u64, prepared: u64) -> BroadcastOutcome {
         let not_swap = || fail("This draft is not a swap deposit.");
@@ -1493,8 +1649,11 @@ commands! {
         let d = state.sends.for_payment(draft, Some(key))?;
         let tx = send::prepared_of(&state, draft, prepared)?;
         quote.check_outputs(&tx.summary().outputs)?;
+        check_sell_fee(tx.summary())?;
         refuse_paid(&session, key, Some(&tx.summary().txid)).await?;
-        Ok(send::broadcast(&state, d, tx, prepared, Some(key)).await?.into())
+        let deadline = sell_deadline(quote.expires_at, now_secs(), tokio::time::Instant::now());
+        let sent = send::broadcast_before(&state, d, tx, prepared, key, deadline).await;
+        Ok(sent.map_err(|e| name_the_quote(e, quote.expires_at, now_secs()))?.into())
     }
 
     /// Persists a broadcast Sell order and (for NEAR Intents) submits the tx hash to
@@ -1510,7 +1669,7 @@ commands! {
     fn dex_record_sell_order(state, wallet_id: String, input: DexRecordSellInput) -> DexOrder {
         let wid = check_wallet_id(&wallet_id)?;
         let (session, _) = open_mainnet(&state).await?;
-        check_recorded_sell(&session, &input).await?;
+        let terms = check_recorded_sell(&state.dex, &session, &input).await?;
         let now = now_secs();
         let explorer_url = match input.provider {
             DexProvider::Near => Some(format!(
@@ -1525,14 +1684,14 @@ commands! {
         let order = DexOrder {
             id: input.dash_txid.clone(),
             direction: DexDirection::Sell,
-            provider: input.provider,
-            asset_id: input.asset_id,
-            symbol: input.symbol,
-            chain: input.chain,
-            from_amount: input.from_amount,
-            expected_to_amount: input.expected_to_amount,
+            provider: terms.provider,
+            asset_id: terms.asset_id,
+            symbol: terms.symbol,
+            chain: terms.chain,
+            from_amount: terms.from_amount,
+            expected_to_amount: terms.expected_to_amount,
             actual_to_amount: None,
-            to_address: input.to_address,
+            to_address: terms.to_address,
             refund_address: None,
             deposit_address: input.deposit_address.clone(),
             deposit_memo: input.deposit_memo,
@@ -1646,6 +1805,7 @@ mod tests {
             counterparty: None,
             fiat_then: None,
             purpose: None,
+            spend_depth: 0,
         }
     }
 
@@ -1667,6 +1827,25 @@ mod tests {
         }
     }
 
+    const DEST: &str = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+
+    fn terms(quote: &DexQuote) -> SellTerms {
+        SellTerms {
+            provider: quote.provider,
+            asset_id: quote.asset_id.clone(),
+            symbol: "BTC".into(),
+            chain: "BTC".into(),
+            to_address: DEST.into(),
+            from_amount: quote.from_amount.clone(),
+            expected_to_amount: quote.expected_to_amount.clone(),
+        }
+    }
+
+    fn issue(dex: &Dex, quote: DexQuote, amount_duffs: u64, now: u64) {
+        let t = terms(&quote);
+        dex.issue_sell(&quote, amount_duffs, t, now);
+    }
+
     fn output(address: Option<&str>, amount: u64, is_change: bool, is_mine: bool) -> PreparedOutput {
         PreparedOutput {
             address: address.map(str::to_owned),
@@ -1674,6 +1853,56 @@ mod tests {
             is_change,
             is_mine,
             label: None,
+        }
+    }
+
+    #[test]
+    fn near_too_low_names_the_minimum_in_the_origin_assets_unit() {
+        let explain = |raw: &str, decimals, symbol| explain_near_quote_error(fail(raw), decimals, symbol);
+
+        let btc = explain("Amount is too low for bridge, try at least 8300", 8, "BTC");
+        assert_eq!(btc.message, "The minimum for this swap is 0.000083 BTC.");
+        assert_eq!(btc.code, fail("").code);
+        assert_eq!(
+            explain("Amount is too low for bridge, try at least 150000", 8, "DASH").message,
+            "The minimum for this swap is 0.0015 DASH."
+        );
+        assert_eq!(
+            explain("Amount is too low for bridge, try at least 1250000", 6, "USDC").message,
+            "The minimum for this swap is 1.25 USDC."
+        );
+        assert_eq!(
+            explain("Amount is too low for bridge, try at least 2000000000000000", 18, "ETH").message,
+            "The minimum for this swap is 0.002 ETH."
+        );
+        assert_eq!(
+            explain("Amount is too low, Try At Least 8522.", 8, "BTC").message,
+            "The minimum for this swap is 0.00008522 BTC."
+        );
+    }
+
+    #[test]
+    fn near_failed_quote_asks_for_a_larger_amount() {
+        assert_eq!(
+            explain_near_quote_error(fail("Failed to get quote"), 8, "BTC").message,
+            "NEAR Intents could not quote this amount. Try a larger amount."
+        );
+        assert_eq!(
+            explain_near_quote_error(fail(" failed to get quote. "), 8, "BTC").message,
+            "NEAR Intents could not quote this amount. Try a larger amount."
+        );
+    }
+
+    #[test]
+    fn other_near_quote_errors_pass_through() {
+        for raw in [
+            "NEAR Intents declined the request (HTTP 500).",
+            "Could not reach NEAR Intents. Check your connection and try again.",
+            "Amount is too low for bridge, try at least",
+            "try at least abc",
+            "try at least 0",
+        ] {
+            assert_eq!(explain_near_quote_error(fail(raw), 8, "BTC").message, raw);
         }
     }
 
@@ -1698,7 +1927,7 @@ mod tests {
         let dex = Dex::default();
         let reviewed = SellQuote::new(DEPOSIT, 150_000_000, Some(LIMITED), 2_000);
         assert!(dex.reviewed_sell(&reviewed).is_err(), "an unknown quote is refused");
-        dex.issue_sell(&sell_quote(Some(LIMITED), 2_000), 150_000_000, 1_000);
+        issue(&dex, sell_quote(Some(LIMITED), 2_000), 150_000_000, 1_000);
         assert_eq!(dex.reviewed_sell(&reviewed).unwrap(), reviewed.key());
         // A newer quote's memo (another price limit) with the reviewed deposit.
         let refetched = LIMITED.replace("2717540", "2600000");
@@ -1717,14 +1946,14 @@ mod tests {
     #[test]
     fn issued_sell_quotes_are_forgotten_a_day_after_they_expire() {
         let dex = Dex::default();
-        dex.issue_sell(&sell_quote(None, 2_000), 150_000_000, 1_000);
+        issue(&dex, sell_quote(None, 2_000), 150_000_000, 1_000);
         let first = SellQuote::new(DEPOSIT, 150_000_000, None, 2_000);
         assert!(dex.sell_quote(&first.key()).is_some());
-        dex.issue_sell(&sell_quote(None, 200_000), 150_000_000, 2_000 + SELL_QUOTE_GRACE_SECS);
+        issue(&dex, sell_quote(None, 200_000), 150_000_000, 2_000 + SELL_QUOTE_GRACE_SECS);
         assert!(dex.sell_quote(&first.key()).is_none());
         let mut no_deposit = sell_quote(None, 3_000);
         no_deposit.deposit_address = None;
-        dex.issue_sell(&no_deposit, 150_000_000, 1_000);
+        issue(&dex, no_deposit, 150_000_000, 1_000);
         assert_eq!(dex.quotes().len(), 1);
     }
 
@@ -1744,6 +1973,8 @@ mod tests {
             (&near, vec![pay.clone(), pay.clone()]),
             (&near, vec![pay.clone(), output(Some("yOther"), 1_000, false, false)]),
             (&near, vec![pay.clone(), output(Some("yMine"), 1_000, false, true)]),
+            (&near, vec![pay.clone(), output(Some("yOther"), 5_000, true, false)]),
+            (&maya, vec![pay.clone(), memo.clone(), output(Some("yOther"), 5_000, true, false)]),
         ] {
             assert!(quote.check_outputs(&outputs).is_err(), "{outputs:?}");
         }
@@ -1758,7 +1989,7 @@ mod tests {
         let wallet: WalletId = created["walletId"].as_str().unwrap().parse().unwrap();
         let state = demo.state();
         let expires_at = now_secs() + 600;
-        state.dex.issue_sell(&sell_quote(Some(LIMITED), expires_at), 150_000_000, now_secs());
+        issue(&state.dex, sell_quote(Some(LIMITED), expires_at), 150_000_000, now_secs());
         let quote = SellQuote::new(DEPOSIT, 150_000_000, Some(LIMITED), expires_at);
         let (session, epoch) = tauri::async_runtime::block_on(state.session_and_epoch()).unwrap();
         let draft = state
@@ -1789,6 +2020,7 @@ mod tests {
     fn an_order_record_must_name_the_quote_that_was_paid() {
         let demo = crate::ipc_tests::Demo::new();
         let (session, quote, _) = sell_draft(&demo);
+        let state = demo.state();
         dw_engine::test_support::bind_invoice_payment(&session, quote.key(), PAID_TXID);
         let input = |memo: &str, txid: &str| DexRecordSellInput {
             provider: DexProvider::Maya,
@@ -1797,17 +2029,143 @@ mod tests {
             chain: "BTC".into(),
             from_amount: "1.5".into(),
             expected_to_amount: "0.0005".into(),
-            to_address: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4".into(),
+            to_address: DEST.into(),
             deposit_address: DEPOSIT.into(),
             deposit_memo: Some(memo.into()),
             dash_txid: txid.into(),
             expires_at: Some(quote.expires_at),
         };
-        let check = |i: DexRecordSellInput| tauri::async_runtime::block_on(check_recorded_sell(&session, &i));
-        check(input(LIMITED, PAID_TXID)).unwrap();
+        let check = |i: DexRecordSellInput| tauri::async_runtime::block_on(check_recorded_sell(&state.dex, &session, &i));
+        let kept = check(input(LIMITED, PAID_TXID)).unwrap();
+        assert_eq!(kept, terms(&sell_quote(Some(LIMITED), quote.expires_at)));
         let refetched = LIMITED.replace("2717540", "2600000");
         assert!(check(input(&refetched, PAID_TXID)).is_err(), "a re-fetched quote is not the one sent");
         assert!(check(input(LIMITED, &"cd".repeat(32))).is_err());
+    }
+
+    #[test]
+    fn an_order_record_keeps_the_terms_the_quote_was_issued_with() {
+        let demo = crate::ipc_tests::Demo::new();
+        let (session, quote, _) = sell_draft(&demo);
+        let state = demo.state();
+        dw_engine::test_support::bind_invoice_payment(&session, quote.key(), PAID_TXID);
+        let paid = DexRecordSellInput {
+            provider: DexProvider::Maya,
+            asset_id: "BTC.BTC".into(),
+            symbol: "BTC".into(),
+            chain: "BTC".into(),
+            from_amount: "1.5".into(),
+            expected_to_amount: "0.0005".into(),
+            to_address: format!(" {DEST} "),
+            deposit_address: DEPOSIT.into(),
+            deposit_memo: Some(LIMITED.into()),
+            dash_txid: PAID_TXID.into(),
+            expires_at: Some(quote.expires_at),
+        };
+        let check = |i: &DexRecordSellInput| tauri::async_runtime::block_on(check_recorded_sell(&state.dex, &session, i));
+        check(&paid).unwrap();
+        let changed: [fn(&mut DexRecordSellInput); 6] = [
+            |i| i.provider = DexProvider::Near,
+            |i| i.asset_id = "ETH.ETH".into(),
+            |i| i.symbol = "ETH".into(),
+            |i| i.chain = "ETH".into(),
+            |i| i.to_address = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq".into(),
+            |i| i.expected_to_amount = "0.0006".into(),
+        ];
+        for change in changed {
+            let mut other = paid.clone();
+            change(&mut other);
+            let err = check(&other).unwrap_err();
+            assert!(err.message.contains("does not match"), "{other:?}: {}", err.message);
+        }
+        state.dex.quotes().clear();
+        assert!(check(&paid).is_err(), "a quote this app did not issue has no terms to record");
+    }
+
+    fn summary(fee: u64, size_bytes: u32) -> PreparedSummary {
+        PreparedSummary {
+            txid: PAID_TXID.into(),
+            fee,
+            fee_rate_per_kb: fee.saturating_mul(1000) / u64::from(size_bytes),
+            size_bytes,
+            inputs: Vec::new(),
+            outputs: vec![output(Some(DEPOSIT), 150_000_000, false, false)],
+            total_sent: 150_000_000,
+            external_sent: 150_000_000,
+            total_debit: 150_000_000 + fee,
+        }
+    }
+
+    #[test]
+    fn a_sell_deposit_pays_no_more_than_a_recommended_fee_and_a_dust_change() {
+        check_sell_fee(&summary(226, 226)).unwrap();
+        check_sell_fee(&summary(226 + 545, 226)).unwrap();
+        check_sell_fee(&summary(2 * 226 + SELL_FEE_DUST_ALLOWANCE, 226)).unwrap();
+        // A CoinJoin-only source pays everything above the deposit as fee.
+        for fee in [2 * 226 + SELL_FEE_DUST_ALLOWANCE + 1, 50_000, dw_engine::MAX_TX_FEE] {
+            let err = check_sell_fee(&summary(fee, 226)).unwrap_err();
+            assert!(err.message.contains("more fee than expected"), "{fee}: {}", err.message);
+        }
+    }
+
+    #[test]
+    fn a_hand_off_cut_by_the_quotes_expiry_names_the_quote() {
+        let cut = || -> EngineError {
+            SendFailure::BroadcastUnknown {
+                reason: "the lease's deadline passed during the hand-off".into(),
+            }
+            .into()
+        };
+        let reason = |e: EngineError| match e {
+            EngineError::Send(SendFailure::BroadcastUnknown { reason }) => reason,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(reason(name_the_quote(cut(), 1_000, 1_000)), "the swap quote expired during the hand-off");
+        assert!(reason(name_the_quote(cut(), 1_000, 999)).contains("lease"), "a lease cut before expiry keeps its reason");
+        let other = SendFailure::BroadcastUnknown { reason: "no answer from the network".into() }.into();
+        assert_eq!(reason(name_the_quote(other, 1_000, 2_000)), "no answer from the network");
+        assert!(matches!(
+            name_the_quote(SendFailure::Cancelled.into(), 1_000, 2_000),
+            EngineError::Send(SendFailure::Cancelled)
+        ));
+    }
+
+    #[test]
+    fn a_sell_deposit_is_handed_off_only_before_its_quote_expires() {
+        let now = tokio::time::Instant::now();
+        assert_eq!(sell_deadline(1_600, 1_000, now), now + Duration::from_secs(600));
+        assert_eq!(sell_deadline(1_000, 1_000, now), now);
+        assert_eq!(sell_deadline(900, 1_000, now), now, "an expired quote leaves no time");
+    }
+
+    #[test]
+    fn signing_a_swap_resets_change_and_coins_to_the_wallets_own() {
+        let demo = crate::ipc_tests::Demo::new();
+        let (_session, _quote, draft) = sell_draft(&demo);
+        let state = demo.state();
+        let d = state.sends.draft(draft).unwrap();
+        d.set_recipients(vec![Recipient {
+            address: DEPOSIT.into(),
+            amount: 150_000_000,
+            subtract_fee_from_amount: false,
+            label: None,
+            message: None,
+        }])
+        .unwrap();
+        d.set_swap_memo(Some(LIMITED.as_bytes().to_vec())).unwrap();
+        let estimate = || tauri::async_runtime::block_on(d.estimate()).unwrap_err().to_string();
+        let prepare = || tauri::async_runtime::block_on(super::super::gift_cards::check_before_prepare(&state, draft));
+        let edits: [&dyn Fn(); 2] = [
+            &|| d.set_change(ChangePolicy::Address(DEPOSIT.into())).unwrap(),
+            &|| d.set_source(CoinSource::FullyMixedOnly).unwrap(),
+        ];
+        for edit in edits {
+            edit();
+            assert!(estimate().contains("automatic change"), "the edit reached the draft");
+            prepare().unwrap();
+            let after = estimate();
+            assert!(!after.contains("automatic change"), "{after}");
+        }
     }
 
     #[test]
@@ -2090,6 +2448,44 @@ mod tests {
         assert_eq!(order.dash_txid, None);
         assert_eq!(order.actual_to_amount, None);
         assert_eq!(order.refund_reason.as_deref(), Some("slippage exceeded"));
+    }
+
+    #[test]
+    fn provider_address_refusals_read_as_plain_text() {
+        let explained = |message: &str, direction| {
+            explain_address_refusal(fail(message), direction, "BTC").message
+        };
+        assert_eq!(
+            explained("refundTo is not valid", DexDirection::Buy),
+            "That refund address isn't a valid Bitcoin address. Check it and try again."
+        );
+        let destination =
+            "That destination address isn't a valid Bitcoin address. Check it and try again.";
+        assert_eq!(explained("recipient is not valid", DexDirection::Sell), destination);
+        assert_eq!(
+            explained(
+                "bad destination address: unable to parse address: MAYAName doesn't exist: \
+                 bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdx / address format not supported",
+                DexDirection::Sell,
+            ),
+            destination
+        );
+        assert_eq!(
+            explain_address_refusal(fail("recipient is not valid"), DexDirection::Sell, "LTC").message,
+            "That destination address isn't a valid Litecoin address. Check it and try again."
+        );
+        assert_eq!(
+            explained("recipient is not valid", DexDirection::Buy),
+            "recipient is not valid"
+        );
+        assert_eq!(
+            explained("refundTo is not valid", DexDirection::Sell),
+            "refundTo is not valid"
+        );
+        assert_eq!(
+            explained("Amount is too low for bridge", DexDirection::Buy),
+            "Amount is too low for bridge"
+        );
     }
 
     #[test]

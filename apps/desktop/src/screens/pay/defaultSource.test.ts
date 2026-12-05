@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import { defaultSource } from "./defaultSource";
+import { fromRows, type FromInputs } from "./fromBalance";
+
+const base: FromInputs = {
+  coreDuffs: 0,
+  shielded: 0,
+  platform: 0,
+  amount: (d) => `${d / 1e8} tDASH`,
+  discreet: false,
+  acceptsToo: false,
+};
+const address = { ...base, directAddress: true };
+
+describe("defaultSource", () => {
+  it("starts on a funded Dash wallet", () => {
+    expect(defaultSource(fromRows({ ...address, coreDuffs: 5e8, mixedDuffs: 2e8, mixedAvailable: 2e8 }), undefined, null)).toEqual({ source: "core", by: "fallback" });
+  });
+
+  it("starts on the funded source when the Dash wallet is empty", () => {
+    expect(defaultSource(fromRows({ ...address, coreDuffs: 0, mixedDuffs: 2e8, mixedAvailable: 2e8 }), undefined, null)).toEqual({ source: "mixed", by: "funded" });
+    expect(defaultSource(fromRows({ ...base, coreDuffs: 0, platform: 4e7 }), undefined, null)).toEqual({ source: "platform", by: "funded" });
+  });
+
+  it("never starts on a funded source that cannot pay this recipient", () => {
+    // A Dash address: Shielded and Platform cannot pay it, however much they hold.
+    expect(defaultSource(fromRows({ ...address, coreDuffs: 0, shielded: 19.4e8, platform: 4e7 }), undefined, null)).toEqual({ source: "core", by: "fallback" });
+  });
+
+  it("starts on Shielded for an address that takes a shielded payment", () => {
+    const rows = fromRows({ ...address, coreDuffs: 5e8, shielded: 19.4e8, recipientPool: "shielded", coreReason: "Enter a Dash address" });
+    expect(defaultSource(rows, "shielded", null)).toEqual({ source: "shielded", by: "recipient" });
+    expect(defaultSource(rows, "shielded", "core")).toEqual({ source: "shielded", by: "recipient" });
+  });
+
+  it("falls back to the Dash wallet when every source is empty", () => {
+    expect(defaultSource(fromRows({ ...base, coreDuffs: 0, shielded: "absent", platform: "absent" }), undefined, null)).toEqual({ source: "core", by: "fallback" });
+  });
+
+  it("keeps an explicit choice, even of an empty source", () => {
+    const rows = fromRows({ ...base, coreDuffs: 5e8, platform: 0 });
+    expect(defaultSource(rows, undefined, "platform")).toEqual({ source: "platform", by: "user" });
+    expect(defaultSource(fromRows({ ...base, coreDuffs: 0, platform: 4e7 }), undefined, "core")).toEqual({ source: "core", by: "user" });
+  });
+
+  it("decides nothing while a source that could pay is unread", () => {
+    expect(defaultSource(fromRows({ ...base, coreDuffs: undefined, platform: 4e7 }), undefined, null)).toBeNull();
+    expect(defaultSource(fromRows({ ...base, coreDuffs: 0, platform: "loading" }), undefined, null)).toBeNull();
+    // An unread source that cannot pay this recipient does not hold the decision.
+    expect(defaultSource(fromRows({ ...address, coreDuffs: 5e8, shielded: "loading" }), undefined, null)).toEqual({ source: "core", by: "fallback" });
+  });
+});

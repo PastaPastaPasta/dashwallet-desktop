@@ -292,7 +292,7 @@ describe("D4 steps and D5 failure copy", () => {
     expect(failureText(failure("platform.timeout"), amount)).toBe("The Dash network did not answer.");
     expect(failureText(failure("rescan_interrupted"), amount)).toBe("The last rescan was interrupted. Finish it in Repair ▸ Rescan before sending.");
     // Credits are not Dash: no amounts for them.
-    expect(failureText(failure("platform.insufficient_credits", { needed: "5", available: "1" }), amount)).toBe("The identity's Platform balance does not cover the username.");
+    expect(failureText(failure("platform.insufficient_credits", { needed: "5", available: "1" }), amount)).toBe("The identity balance does not cover the username.");
     expect(failureText(failure("platform.grant_exceeded"), amount)).toBe("The cost went above what you approved.");
     expect(failureText(failure("name.taken"), amount)).toBe("It stopped with name.taken.");
     // C-funding F10: a paid failure from the Platform balance; another source's has no copy yet.
@@ -445,7 +445,7 @@ describe("the voting card's instant username (D4 reversed)", () => {
 
   it("credits short of a name: the short line and Top up", () => {
     expect(homeCard(inputs(CONTEST, { main: named(null, "100"), instant: on }))).toMatchObject({
-      lines: [...base, "Your Platform balance cannot cover an instant username."],
+      lines: [...base, "Your identity balance cannot cover an instant username."],
       action: { kind: "buyCredits", label: "Top up" },
       secondary: { kind: "votingInfo" },
     });
@@ -476,7 +476,7 @@ describe("the voting card's instant username (D4 reversed)", () => {
     // Failed with credits short of the name: Top up, as for a new one, not Try again.
     expect(homeCard(inputs(CONTEST, { main: named(null, "100"), instant: asked("failed") }))).toMatchObject({
       tone: "problem",
-      lines: [...base, INSTANT_COPY.failure("alice2"), "Your Platform balance cannot cover an instant username."],
+      lines: [...base, INSTANT_COPY.failure("alice2"), "Your identity balance cannot cover an instant username."],
       action: { kind: "buyCredits", label: "Top up" },
       secondary: { kind: "votingInfo" },
     });

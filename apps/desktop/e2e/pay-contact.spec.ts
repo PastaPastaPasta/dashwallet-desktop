@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 
 // DP3-06: Pay ▸ To a contact on the fixture backend, whose contact payments follow DP3-01's
 // engine rules (src/fixture/payContact.test.ts): the frequent strip and the picker, U-03's confirm
@@ -97,6 +97,7 @@ test("PAY-MIX r1 a refusal under Selected coins gives no normal-payment or mixin
   await page.evaluate(`(() => { const f = window.__dwFixture; f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId }); })()`);
   await page.getByTestId("pay-frequent-chip").first().click();
   await page.getByTestId("pay-amount").fill("0.2");
+  await openPaySection(page, "pay-more-options");
   await page.getByTestId("pay-advanced").locator("summary").click();
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
   await page.getByTestId("coin-choice-selected").check();
@@ -113,6 +114,7 @@ test("IOS-050 pays a frequent contact; the confirm sheet names them and Activity
   await expect(page.getByTestId("pay-payee-name")).toHaveText("Bob Builder");
   await expect(page.getByTestId("pay-payee")).toContainText("@bob");
   await expect(page.getByTestId("pay-banner")).toHaveCount(0);
+  await openPaySection(page, "pay-add-note");
   await page.getByTestId("pay-note").fill("Lunch");
   await fillAmount(page, "0.01");
   const sheet = page.getByTestId("pay-confirm");

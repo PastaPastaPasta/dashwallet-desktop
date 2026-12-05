@@ -1,6 +1,7 @@
 //! The background check of restored transfers. A restore reads every past
 //! Core → Shielded and Core → Platform address lock back from the chain as
-//! `RecoveredFromChain`, and each lists Checking: Platform may already have
+//! `RecoveredFromChain`, or with no proof when it saw the block before its
+//! ChainLock (#1717), and each lists Checking: Platform may already have
 //! used it. Once the kind's side has caught up, this check reads Platform's
 //! proved state of each such lock, one at a time ([`check_next`]), the read
 //! a restored lock's Check again makes first ([`LockKind::check`]). It

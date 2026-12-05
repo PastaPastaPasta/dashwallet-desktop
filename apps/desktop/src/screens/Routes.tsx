@@ -12,34 +12,40 @@ import { Pay } from "./pay/Pay";
 import { ShieldedSendLink } from "./ShieldedSheet";
 import { UpgradeReplayNotice } from "./UpgradeReplayNotice";
 
+/** How wide a page's column grows: `form` for one focused form, `content` for a reading column,
+ * `page` (the default) for lists and panes. The column centres in the window at that width. */
+export type PageWidth = "form" | "content" | "page";
+
 export function Page({
   route,
   title,
-  badge,
   actions,
   actionsTestId,
+  width = "page",
+  fill = false,
   children,
 }: {
   route: Route;
   title?: string;
-  badge?: ReactNode;
   actions?: ReactNode;
   actionsTestId?: string;
+  width?: PageWidth;
+  /** The content below the header fills the window's height (list and detail panes). */
+  fill?: boolean;
   children?: ReactNode;
 }) {
   const t = useT();
+  const column = ["page-column", width !== "page" && `page-width-${width}`, fill && "page-fill"].filter(Boolean).join(" ");
   return (
-    <main className={`page page-${route}`} data-testid={`page-${route}`}>
-      <div className="page-column">
+    <main className={`page page-${route}${fill ? " page-filled" : ""}`} data-testid={`page-${route}`}>
+      <div className={column}>
         <header className="top-intro" data-testid="page-header">
           <h1 className="top-intro-title">
             {title ?? t(`routes.${route}`)}
-            {badge && " "}
-            {badge}
           </h1>
           {actions && <div className="top-intro-actions" data-testid={actionsTestId}>{actions}</div>}
         </header>
-        {children}
+        {fill ? <div className="page-fill-body">{children}</div> : children}
       </div>
     </main>
   );
@@ -124,7 +130,7 @@ export function PayPage({ walletId, network }: { walletId: string; network: Netw
   const links = useUi((s) => s.payLinks);
   const coins = useUi((s) => s.payCoins);
   return (
-    <Page route="pay">
+    <Page route="pay" width="content">
       <UpgradeReplayNotice walletId={walletId} />
       <Pay key={`${network.dirName}:${walletId}:${links}`} prefill={prefill} coins={coins} walletId={walletId} network={network} />
       <ShieldedSendLink walletId={walletId} network={network} />

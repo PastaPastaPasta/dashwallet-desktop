@@ -237,8 +237,8 @@ impl From<engine::ShieldedAddress> for ShieldedAddress {
 }
 
 /// How much of the Core balance a shield or an "Add from Dash wallet"
-/// moves: `duffs`, its fee on top, or everything in the Dash wallet's
-/// account 0 (Max), the fee out of it.
+/// moves: `duffs`, its fee on top, or everything the Dash wallet can fund
+/// a lock from, payments from contacts included (Max), the fee out of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(
     tag = "kind",
@@ -268,7 +268,7 @@ impl From<FundAmount> for engine::FundAmount {
 }
 
 /// What a Max quote adds: the coins it spends, and what stays in the Dash
-/// wallet (other accounts' coins, coins still arriving).
+/// wallet (CoinJoin coins, coins still arriving).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CoreMax {
@@ -947,6 +947,11 @@ pub struct ShieldedActivity {
     #[ts(optional)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<ShieldedRefusal>,
+    /// The Core transaction (txid) of a shield or a withdrawal a scan
+    /// rebuilt after a restore or a restart, when its notes match one.
+    #[ts(optional)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_txid: Option<String>,
 }
 
 impl From<engine::ShieldedActivity> for ShieldedActivity {
@@ -964,6 +969,7 @@ impl From<engine::ShieldedActivity> for ShieldedActivity {
             created_at,
             contact,
             refusal,
+            core_txid,
         } = a;
         ShieldedActivity {
             id,
@@ -980,6 +986,7 @@ impl From<engine::ShieldedActivity> for ShieldedActivity {
             created_at,
             contact: contact.map(Into::into),
             refusal: refusal.map(Into::into),
+            core_txid,
         }
     }
 }

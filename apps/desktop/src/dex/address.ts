@@ -3,6 +3,8 @@
 // to Dash DEX with destination asset, address, and amount pre-filled, as well as
 // on the DEX screen for client-side destination/refund address validation.
 
+import { t } from "../i18n";
+
 export interface ExternalCryptoOption {
   assetId: string;
   symbol: string;
@@ -55,7 +57,7 @@ const EVM_CHAIN_BY_ID: Record<string, { chain: string; chainName: string; symbol
   "43114": { chain: "AVAX", chainName: "Avalanche", symbol: "AVAX", assetId: "AVAX.AVAX" },
 };
 
-const SPL_TOKENS: Record<string, { symbol: string; assetId: string }> = {
+export const SPL_TOKENS: Record<string, { symbol: string; assetId: string }> = {
   EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: { symbol: "USDC", assetId: "SOL.USDC-EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
   Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: { symbol: "USDT", assetId: "SOL.USDT-Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB" },
 };
@@ -67,6 +69,55 @@ function evmToken(chain: string, contract: string): ExternalCryptoOption | null 
 }
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
+const BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+const BECH32_GENERATOR = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+const BECH32_CONST = 1;
+const BECH32M_CONST = 0x2bc830a3;
+
+function bech32Polymod(values: number[]): number {
+  let chk = 1;
+  for (const v of values) {
+    const top = chk >>> 25;
+    chk = ((chk & 0x1ffffff) << 5) ^ v;
+    for (let i = 0; i < 5; i++) if ((top >>> i) & 1) chk ^= BECH32_GENERATOR[i];
+  }
+  return chk >>> 0;
+}
+
+function bech32Decode(raw: string): { hrp: string; data: number[]; constant: number } | null {
+  const s = raw.toLowerCase();
+  const sep = s.lastIndexOf("1");
+  if (sep < 1 || sep + 7 > s.length) return null;
+  const hrp = s.slice(0, sep);
+  const data: number[] = [];
+  for (const ch of s.slice(sep + 1)) {
+    const v = BECH32_CHARSET.indexOf(ch);
+    if (v < 0) return null;
+    data.push(v);
+  }
+  const expanded = [...hrp].map((c) => c.charCodeAt(0) >> 5);
+  expanded.push(0);
+  for (const c of hrp) expanded.push(c.charCodeAt(0) & 31);
+  return { hrp, data: data.slice(0, -6), constant: bech32Polymod([...expanded, ...data]) };
+}
+
+function segwitChecksumOk(s: string, hrp: string): boolean {
+  const d = bech32Decode(s);
+  if (!d || d.hrp !== hrp || d.data.length === 0) return false;
+  return d.constant === (d.data[0] === 0 ? BECH32_CONST : BECH32M_CONST);
+}
+
+function bech32ChecksumOk(s: string, hrp: string): boolean {
+  const d = bech32Decode(s);
+  return d !== null && d.hrp === hrp && d.constant === BECH32_CONST;
+}
+
+const BECH32_CHECKS: Record<string, { name: string; prefix: string; ok: (s: string) => boolean }> = {
+  BTC: { name: "Bitcoin", prefix: "bc1", ok: (s) => segwitChecksumOk(s, "bc") },
+  LTC: { name: "Litecoin", prefix: "ltc1", ok: (s) => segwitChecksumOk(s, "ltc") },
+  THOR: { name: "THORChain", prefix: "thor1", ok: (s) => bech32ChecksumOk(s, "thor") },
+  MAYA: { name: "Maya", prefix: "maya1", ok: (s) => bech32ChecksumOk(s, "maya") },
+};
 const DASH_LIKE_BASE58 = /^[X7y8][1-9A-HJ-NP-Za-km-z]{33}$/;
 const DASH_LIKE_BECH32 = /^(?:t?dash1|pts1|ps1)[a-z0-9]+$/i;
 const DASH_URI = /^(?:dash:|pay:|dashpay:|dashwallet:)/i;
@@ -318,6 +369,17 @@ export function detectExternalCrypto(raw: string): ExternalCryptoMatch | null {
 
 /** Validates an address for a specific DEX chain (client-side helper mirroring dw-app). */
 export function validateDexAddress(chain: string, raw: string): string | null {
+  const shapeError = validateDexAddressShape(chain, raw);
+  if (shapeError) return shapeError;
+  const s = raw.trim();
+  const check = BECH32_CHECKS[chain.toUpperCase()];
+  if (check && s.toLowerCase().startsWith(check.prefix) && !check.ok(s)) {
+    return t("dex.address.typo", { chain: check.name });
+  }
+  return null;
+}
+
+function validateDexAddressShape(chain: string, raw: string): string | null {
   const s = raw.trim();
   if (!s) return "Enter an address.";
   if (isDashLike(s)) return "This looks like a Dash address. Enter an address for the selected external asset.";

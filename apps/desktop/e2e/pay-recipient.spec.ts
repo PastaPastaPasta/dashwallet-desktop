@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { MARKER_SCRIPT } from "../e2e-tauri/atspi-marker";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl } from "./helpers";
+import { fixtureUrl, openPaySection } from "./helpers";
 
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 
@@ -42,6 +42,7 @@ test("keyboard suggestions lead to the contact send, with no layout shift", asyn
   await field.press("Enter");
   await expect(page.getByTestId("pay-recipient-chip")).toContainText("Bob Builder");
   await amount.fill("0.01");
+  await openPaySection(page, "pay-add-note");
   await page.getByTestId("pay-note").fill("Lunch");
   await page.getByTestId("pay-continue").click();
   await expect(page.getByTestId("pay-confirm-contact")).toContainText("Bob Builder");
@@ -119,6 +120,27 @@ test("a late payment link cannot replace a contact selected while it was resolvi
   await expect(page.getByTestId("pay-confirm-contact")).toContainText("Bob Builder");
   await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.01");
 });
+
+for (const scenario of ["dashpay-registered", "funded"]) {
+  test(`a name that is a saved address's label is offered with the suggestions, not called invalid (${scenario})`, async ({ page }) => {
+    await page.goto(fixtureUrl(scenario, "light"));
+    await page.getByTestId("sidebar-pay").click();
+    const field = page.getByRole("combobox", { name: "Pay to" });
+    const amount = page.getByTestId("pay-amount");
+    const before = await amount.boundingBox();
+    await field.fill("Bob's shop");
+    const saved = page.getByRole("group", { name: "Saved addresses" }).getByRole("option");
+    await expect(saved).toHaveCount(1);
+    await expect(saved).toContainText("Bob's shop");
+    await expect(page.locator(".pay-recipient-feedback .field-error")).toHaveCount(0);
+    await expect(page.getByTestId("pay-search-announce")).not.toHaveText("No one found");
+    expect(await amount.boundingBox()).toEqual(before);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await saved.click();
+    await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
+    await expect(page.getByTestId("pay-label")).toHaveValue("Bob's shop");
+  });
+}
 
 test("an invalid address reports the existing inline error without moving the form", async ({ page }) => {
   const field = await pay(page);
@@ -360,6 +382,7 @@ test("link-derived amount, label and message clear when the recipient changes, w
   await expect(page.getByTestId("pay-label")).toHaveValue("Rent");
   await expect(page.getByTestId("pay-message")).toHaveValue("June");
 
+  await openPaySection(page, "pay-add-note");
   await page.getByTestId("pay-message").fill("Personal");
   await field.fill(next);
   await expect(page.getByTestId("pay-recipient-chip")).toBeVisible();
