@@ -611,6 +611,8 @@ commands! {
 
     /// Approves `choice` under `grant` (an `appConnect` grant from this
     /// request's quote): adds the keys and sends the app its response.
+    /// `connect.stale` when the request expired while it ran, though the
+    /// keys may be on the identity.
     #[facade("DashPay::app_connect_approve")]
     fn app_connect_approve(
         state,
@@ -660,7 +662,9 @@ commands! {
             approving.disarm();
         }
         let done = answered(links, &link_id, &link, Refused::ByApproval, done)?;
-        links.complete(&link_id, done.identity.clone(), done.keys_added.clone());
+        if !links.complete(&link_id, done.identity.clone(), done.keys_added.clone()) {
+            return Err(engine::ConnectError::Stale.into());
+        }
         Ok(done.into())
     }
 
@@ -676,7 +680,9 @@ commands! {
         let dashpay = state.dashpay(&wallet_id).await?;
         let done = dashpay.app_connect_retry_send(link.uri.clone()).await;
         let done = answered(links, &link_id, &link, Refused::ByApproval, done)?;
-        links.complete(&link_id, done.identity.clone(), done.keys_added.clone());
+        if !links.complete(&link_id, done.identity.clone(), done.keys_added.clone()) {
+            return Err(engine::ConnectError::Stale.into());
+        }
         Ok(done.into())
     }
 

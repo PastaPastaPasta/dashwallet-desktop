@@ -1026,7 +1026,8 @@ fn collect_public_identities(
 /// The answer to send for the App Connect request `link_id`: what its inbox
 /// entry answers within `wait`; past it, an entry with no approval started
 /// is declined, and a started approval is waited for until `deadline`, the
-/// dapp's own, after which the request has expired.
+/// dapp's own, after which the request has expired and its entry answers
+/// so.
 async fn await_app_connect_outcome(
     inbox: &Inbox,
     link_id: &str,
@@ -1048,12 +1049,25 @@ async fn await_app_connect_outcome(
                 inbox.drop_pre_routed(link_id);
                 rejected()
             } else {
-                match tokio::time::timeout_at(deadline, rx).await {
+                match tokio::time::timeout_at(deadline, &mut rx).await {
                     Ok(outcome) => outcome.unwrap_or_else(|_| rejected()),
-                    Err(_) => ConnectOutcome::Rejected {
-                        code: WC_ERR_EXPIRED,
-                        message: "Request expired".into(),
-                    },
+                    Err(_) => {
+                        // The entry answers expired, as the app is told, so
+                        // an approval that returns later records no success;
+                        // one that answered first still gets its outcome.
+                        if inbox.connect.expire(link_id) {
+                            ConnectOutcome::Rejected {
+                                code: WC_ERR_EXPIRED,
+                                message: "Request expired".into(),
+                            }
+                        } else {
+                            tokio::time::timeout(Duration::from_secs(1), rx)
+                                .await
+                                .ok()
+                                .and_then(Result::ok)
+                                .unwrap_or_else(rejected)
+                        }
+                    }
                 }
             }
         }
@@ -1763,6 +1777,15 @@ mod tests {
             }
         );
         assert!(inbox.connect.started(&id).is_some());
+        assert_eq!(
+            inbox.connect.get(&id).unwrap().answer,
+            Some(dw_uri::connect::Status::Stale)
+        );
+        assert!(!inbox.connect.complete(&id, "identity-b58".into(), vec![2]));
+        assert_eq!(
+            inbox.connect.get(&id).unwrap().answer,
+            Some(dw_uri::connect::Status::Stale)
+        );
     }
 
     #[test]

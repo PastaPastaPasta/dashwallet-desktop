@@ -525,26 +525,30 @@ impl ConnectLinks {
 
     /// Records an approved App Connect outcome and delivers it on the return
     /// channel (if WalletConnect), unless `id` was answered already: the
-    /// app gets the outcome recorded first.
-    pub fn complete(&self, id: &str, identity: String, keys_added: Vec<u32>) {
-        let wc_reply = self
+    /// app gets the outcome recorded first. `false` when that first answer
+    /// is not an approval, such as a WalletConnect request that expired
+    /// while its approval ran.
+    pub fn complete(&self, id: &str, identity: String, keys_added: Vec<u32>) -> bool {
+        let (approved, wc_reply) = self
             .with(id, |l| {
-                if l.answer.is_some() {
-                    return None;
+                if let Some(answer) = l.answer {
+                    return (answer == dw_uri::connect::Status::Ok, None);
                 }
                 l.answer = Some(dw_uri::connect::Status::Ok);
-                match &l.return_channel {
+                let reply = match &l.return_channel {
                     ConnectReturnChannel::WalletConnect(reply) => Some(reply.clone()),
                     ConnectReturnChannel::DeepLink => None,
-                }
+                };
+                (true, reply)
             })
-            .flatten();
+            .unwrap_or((true, None));
         if let Some(reply) = wc_reply {
             reply.send(ConnectOutcome::Approved {
                 identity,
                 keys_added,
             });
         }
+        approved
     }
 
     /// Marks an approval of `id` started and running: the link, unless it
@@ -558,6 +562,19 @@ impl ConnectLinks {
             })
         })
         .flatten()
+    }
+
+    /// Answers `id` expired, sending nothing: its WalletConnect waiter
+    /// answers the app itself. `false` when it was answered already.
+    pub fn expire(&self, id: &str) -> bool {
+        self.with(id, |l| {
+            let open = l.answer.is_none();
+            if open {
+                l.answer = Some(dw_uri::connect::Status::Stale);
+            }
+            open
+        })
+        .unwrap_or(false)
     }
 
     /// The approval or resend of `id` returned, its outcome recorded:
