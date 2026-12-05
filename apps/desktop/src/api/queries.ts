@@ -541,16 +541,16 @@ const HANDOVER_RETRY_MS = 5_000;
 
 /** Reads the wallet's Shielded status again and ends the estimate once a read comes back: only such
  * a read counts the moves' notes. A failed read is tried again `retries` times, so the estimate and
- * its "Syncing" hint don't stick. Returns a stop. */
+ * its "Syncing" hint don't stick. Returns a stop of the retries. */
 export function handOverEstimate(client: QueryClient, walletId: string, endedAt: number, retries = 3): () => void {
   const key = keys.shieldedStatus(walletId);
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const read = (left: number) =>
     void client.refetchQueries({ queryKey: key }).then(() => {
-      if (stopped) return;
+      // A read that came back ends it even after a stop: a newer read restarting the hand-over must not drop it.
       if (!client.getQueryState(key)?.error) endShieldedRefresh(walletId, endedAt);
-      else if (left > 0) timer = setTimeout(() => read(left - 1), HANDOVER_RETRY_MS);
+      else if (!stopped && left > 0) timer = setTimeout(() => read(left - 1), HANDOVER_RETRY_MS);
     });
   read(retries);
   return () => {
