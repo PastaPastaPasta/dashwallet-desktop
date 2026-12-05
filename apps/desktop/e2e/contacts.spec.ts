@@ -379,6 +379,55 @@ test("without an identity Contacts offers Join DashPay; while registering it say
   await expect(page.getByTestId("contacts-registering")).toContainText("Your username is being registered");
 });
 
+test("contact cards and detail show verified local data: avatars and fall back to initials on absence, decode failure or error", async ({ page }) => {
+  const remote: string[] = [];
+  page.on("request", (req) => {
+    const url = req.url();
+    if (/^https?:\/\//i.test(url) && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(url)) remote.push(url);
+  });
+
+  const errors = await openContacts(page, "dashpay-avatars", "light");
+  const bobRow = row(page, "Bob Builder");
+  const bobImg = bobRow.locator(".contact-avatar[data-picture] img.contact-avatar-img");
+  await expect(bobImg).toHaveCount(1);
+  await expect(bobImg).toHaveAttribute("src", /^data:image\/png;base64,/);
+  const rowBox = await bobImg.boundingBox();
+  expect(rowBox && rowBox.width <= 30.5 && rowBox.height <= 30.5).toBe(true);
+
+  const graceImg = row(page, "Grace Hopper").locator(".contact-avatar[data-picture] img.contact-avatar-img");
+  await expect(graceImg).toHaveAttribute("src", /^data:image\/png;base64,/);
+
+  // Carol has no avatar; Erin's payload is invalid base64 so onError restores initials.
+  await expect(row(page, "Carol").locator(".contact-avatar:not([data-picture])")).toHaveText("C");
+  await expect(row(page, "Carol").locator("img")).toHaveCount(0);
+  await expect(row(page, "Erin").locator(".contact-avatar:not([data-picture])")).toHaveText("E");
+  await expect(row(page, "Erin").locator("img")).toHaveCount(0);
+
+  // Contact detail header shows the verified data: avatar for Bob and initials for Carol.
+  await bobRow.click();
+  const detail = page.getByTestId("contact-detail");
+  const paneImg = detail.locator(".contact-avatar-pane[data-picture] img.contact-avatar-img");
+  await expect(paneImg).toHaveCount(1);
+  await expect(paneImg).toHaveAttribute("src", /^data:image\/png;base64,/);
+  const paneBox = await paneImg.boundingBox();
+  expect(paneBox && paneBox.width <= 56.5 && paneBox.height <= 56.5).toBe(true);
+
+  await row(page, "Carol").click();
+  await expect(detail.locator(".contact-avatar-pane:not([data-picture])")).toHaveText("C");
+  await expect(detail.locator(".contact-avatar-pane img")).toHaveCount(0);
+
+  // When dashpay_avatar fails (e.g. fetch/hash error), cards and detail fall back to initials.
+  await page.goto(fixtureUrl("dashpay-avatars", "light", "&fail=dashpay_avatar:none"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "contacts" }));
+  await expect(row(page, "Bob Builder").locator(".contact-avatar:not([data-picture])")).toHaveText("BB");
+  await row(page, "Bob Builder").click();
+  await expect(detail.locator(".contact-avatar-pane:not([data-picture])")).toHaveText("BB");
+
+  expect(remote).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 // Every state of the page in light and dark, with 0 serious axe issues.
 const STATES: Record<string, { scenario: string; go: (page: Page) => Promise<void> }> = {
   list: {
