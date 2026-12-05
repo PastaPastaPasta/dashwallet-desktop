@@ -46,12 +46,13 @@ for (const theme of THEMES) {
   });
 }
 
-test("WalletConnect toggle is disabled on mainnet and never connects", async ({ page }) => {
+test("WalletConnect has no entry point on mainnet", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
   await expect(page.getByTestId("sidebar-walletConnect")).toHaveCount(0);
   await page.getByTestId("sidebar-settings").click();
-  await expect(wcToggle(page)).toBeDisabled();
-  await expect(wcToggle(page)).not.toBeChecked();
+  await expect(page.getByTestId("settings-display")).toBeVisible();
+  await expect(page.getByTestId("settings-walletconnect")).toHaveCount(0);
+  await expect(wcToggle(page)).toHaveCount(0);
 });
 
 test("WalletConnect shows not configured when DW_WALLETCONNECT_PROJECT_ID is missing", async ({ page }) => {

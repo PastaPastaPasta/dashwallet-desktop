@@ -593,7 +593,7 @@ impl WalletConnectHost {
                 "WalletConnect is not available right now.",
             ));
         }
-        let config = ClientConfig::from_env(true);
+        let config = client_config(&state.data_root);
         if !config.is_configured() {
             return Err(AppError::invalid_argument(
                 "WalletConnect is not configured",
@@ -936,6 +936,18 @@ fn session_dto(s: &SessionSummary) -> WalletConnectSession {
 /// WalletConnect is unavailable rather than saving sessions any other way.
 const PLATFORM_SUPPORTED: bool = cfg!(not(windows));
 
+/// The relay configuration from the environment; unit tests point a data
+/// root at a local relay instead.
+fn client_config(data_root: &Path) -> ClientConfig {
+    #[cfg(test)]
+    if let Some(config) = tests::config_override(data_root) {
+        return config;
+    }
+    #[cfg(not(test))]
+    let _ = data_root;
+    ClientConfig::from_env(true)
+}
+
 fn is_flag_enabled(data_root: &Path) -> bool {
     settings::read(data_root)
         .wallet_connect_networks
@@ -966,7 +978,7 @@ async fn active(state: &AppState) -> Result<Arc<NetworkSession>, AppError> {
             "Enable experimental WalletConnect in Settings first.",
         ));
     }
-    if !ClientConfig::from_env(true).is_configured() {
+    if !client_config(&state.data_root).is_configured() {
         return Err(AppError::invalid_argument(
             "WalletConnect is not configured",
         ));
@@ -1285,7 +1297,7 @@ commands! {
         let network_supported =
             PLATFORM_SUPPORTED && state.window_network() == DashNetwork::Testnet;
         let enabled = network_supported && is_flag_enabled(&state.data_root);
-        let configured = ClientConfig::from_env(true).is_configured();
+        let configured = client_config(&state.data_root).is_configured();
         let session_now = state.session_now();
         let active = enabled
             && configured
@@ -3756,5 +3768,282 @@ mod tests {
             });
         }
         assert_eq!(resumes.load(Ordering::SeqCst), 2);
+    }
+
+    static CONFIG_OVERRIDES: StdMutex<Vec<(PathBuf, ClientConfig)>> = StdMutex::new(Vec::new());
+
+    pub(super) fn config_override(data_root: &Path) -> Option<ClientConfig> {
+        CONFIG_OVERRIDES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|(root, _)| root == data_root)
+            .map(|(_, config)| config.clone())
+    }
+
+    /// Configures the app at `data_root` with a project id and the relay at
+    /// `relay_url`, so only the gates under test stand between it and a
+    /// relay connection.
+    fn configure_relay(data_root: &Path, relay_url: String) {
+        CONFIG_OVERRIDES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((data_root.to_owned(), test_config(relay_url)));
+    }
+
+    /// A launch on `network` with an open, unencrypted vault and one wallet,
+    /// configured against a counting relay.
+    fn launch_on(
+        network: DashNetwork,
+    ) -> (
+        crate::ipc_tests::Demo,
+        Arc<NetworkSession>,
+        String,
+        Arc<std::sync::atomic::AtomicUsize>,
+    ) {
+        use tauri::Manager as _;
+
+        let launched = network.clone();
+        let demo = crate::ipc_tests::Demo::launched(move |launch, _| {
+            launch.network = launched;
+            launch.sync = Some(false);
+            launch.no_platform = true;
+            launch.spv_peers = vec!["127.0.0.1:1".into()];
+            launch.dapi_addresses = vec!["https://127.0.0.1:1".into()];
+        });
+        demo.ok("open_network", serde_json::json!({}));
+        demo.ok("create_vault", serde_json::json!({ "passphrase": null }));
+        let wallet = new_wallet(&demo);
+        let state = demo.handle().state::<AppState>();
+        state.set_window_network(network.clone());
+        let session = state.session_now().expect("session open");
+        assert_eq!(session.network(), &network);
+        let (url, accepted) = spawn_counting_relay();
+        configure_relay(&state.data_root, url);
+        (demo, session, wallet, accepted)
+    }
+
+    fn enable_flag(data_root: &Path) {
+        let mut ui = settings::read(data_root);
+        ui.wallet_connect_networks = vec!["testnet".into()];
+        settings::write(data_root, &ui).unwrap();
+    }
+
+    /// Every WalletConnect command that could pair, restore or answer.
+    fn command_errors(demo: &crate::ipc_tests::Demo, wallet: &str) -> Vec<(&'static str, Value)> {
+        let uri = format!(
+            "wc:{}@2?relay-protocol=irn&symKey={}",
+            "ab".repeat(32),
+            "cd".repeat(32)
+        );
+        let calls = [
+            ("walletconnect_pair", serde_json::json!({ "uri": uri })),
+            ("walletconnect_proposals", serde_json::json!({})),
+            (
+                "walletconnect_approve_proposal",
+                serde_json::json!({ "proposalHandle": "1", "walletId": wallet }),
+            ),
+            (
+                "walletconnect_reject_proposal",
+                serde_json::json!({ "proposalHandle": "1" }),
+            ),
+            ("walletconnect_sessions", serde_json::json!({})),
+            ("walletconnect_disconnect", serde_json::json!({ "topic": topic(1) })),
+            ("walletconnect_retry_save", serde_json::json!({})),
+            ("walletconnect_reset_saved_sessions", serde_json::json!({})),
+        ];
+        calls
+            .into_iter()
+            .map(|(command, args)| {
+                let err = demo
+                    .call(command, args)
+                    .expect_err("a WalletConnect command is refused");
+                (command, err)
+            })
+            .collect()
+    }
+
+    /// Waits long enough for a spawned connect to reach the relay.
+    fn settle_connects() {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+
+    #[test]
+    fn the_setting_is_off_by_default_and_never_keeps_mainnet() {
+        assert!(settings::UiSettings::default().wallet_connect_networks.is_empty());
+        let demo = crate::ipc_tests::Demo::new();
+        let read: settings::UiSettings =
+            serde_json::from_value(demo.ok("ui_settings", serde_json::json!({}))).unwrap();
+        assert!(read.wallet_connect_networks.is_empty());
+
+        let mut wanted = read;
+        wanted.wallet_connect_networks = vec!["mainnet".into(), "testnet".into(), "regtest".into()];
+        let saved: settings::UiSettings = serde_json::from_value(demo.ok(
+            "set_ui_settings",
+            serde_json::json!({ "settings": wanted }),
+        ))
+        .unwrap();
+        assert_eq!(saved.wallet_connect_networks, vec!["testnet".to_owned()]);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_mainnet_launch_never_pairs_restores_or_connects_even_with_the_flag_on() {
+        use tauri::Manager as _;
+
+        let (demo, session, wallet, accepted) = launch_on(DashNetwork::Mainnet);
+        let state = demo.handle().state::<AppState>();
+        enable_flag(&state.data_root);
+        assert!(is_flag_enabled(&state.data_root));
+        assert!(client_config(&state.data_root).is_configured());
+        seed_file(&session, &wallet, &[1]);
+        let saved_before = std::fs::read(state_path(&session, &parse_wallet_id(&wallet).unwrap())).unwrap();
+
+        let status: WalletConnectStatus =
+            serde_json::from_value(demo.ok("walletconnect_status", serde_json::json!({}))).unwrap();
+        assert!(!status.network_supported && !status.enabled && !status.active);
+        for (command, err) in command_errors(&demo, &wallet) {
+            assert_eq!(
+                err["message"], "WalletConnect is available on testnet only.",
+                "{command}"
+            );
+        }
+
+        tauri::async_runtime::block_on(state.walletconnect.sync_settings(&state));
+        tauri::async_runtime::block_on(state.walletconnect.resume(&state));
+        let err = tauri::async_runtime::block_on(state.walletconnect.ensure_client(&state, &session))
+            .err()
+            .expect("refused on mainnet");
+        assert_eq!(err.message, "WalletConnect is not available right now.");
+        assert!(tauri::async_runtime::block_on(state.walletconnect.live.lock()).is_none());
+
+        settle_connects();
+        assert_eq!(accepted.load(Ordering::SeqCst), 0, "no relay socket on mainnet");
+        assert_eq!(
+            std::fs::read(state_path(&session, &parse_wallet_id(&wallet).unwrap())).unwrap(),
+            saved_before
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_testnet_launch_with_the_setting_off_never_pairs_restores_or_connects() {
+        use tauri::Manager as _;
+
+        let (demo, session, wallet, accepted) = launch_on(DashNetwork::Testnet);
+        let state = demo.handle().state::<AppState>();
+        assert!(!is_flag_enabled(&state.data_root));
+        seed_file(&session, &wallet, &[1]);
+
+        let status: WalletConnectStatus =
+            serde_json::from_value(demo.ok("walletconnect_status", serde_json::json!({}))).unwrap();
+        assert!(status.network_supported && status.configured);
+        assert!(!status.enabled && !status.active);
+        for (command, err) in command_errors(&demo, &wallet) {
+            assert_eq!(
+                err["message"], "Enable experimental WalletConnect in Settings first.",
+                "{command}"
+            );
+        }
+
+        tauri::async_runtime::block_on(state.walletconnect.sync_settings(&state));
+        tauri::async_runtime::block_on(state.walletconnect.resume(&state));
+        assert!(tauri::async_runtime::block_on(state.walletconnect.live.lock()).is_none());
+        settle_connects();
+        assert_eq!(accepted.load(Ordering::SeqCst), 0, "no relay socket while off");
+
+        // The same launch with the setting on restores the saved session and
+        // reaches the relay, so the zero above is the gate, not the seam.
+        enable_flag(&state.data_root);
+        tauri::async_runtime::block_on(state.walletconnect.resume(&state));
+        tauri::async_runtime::block_on(async {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while accepted.load(Ordering::SeqCst) == 0 {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("the restored session connects once the setting is on");
+            state.walletconnect.stop_and_clear().await;
+        });
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_request_on_a_mainnet_session_is_rejected_before_it_reaches_the_inbox() {
+        let (demo, session, wallet, _accepted) = launch_on(DashNetwork::Mainnet);
+        use tauri::Manager as _;
+        let state = demo.handle().state::<AppState>();
+        enable_flag(&state.data_root);
+        assert!(is_vault_open(&session));
+
+        let topic = hex::encode([7u8; 32]);
+        let sym_key = [9u8; 32];
+        let (url, published, release) = spawn_holding_relay(topic.clone(), sym_key);
+        let shell = Arc::new(Shell::new(None));
+        let reveals = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let reveals_hook = Arc::clone(&reveals);
+        let reveal: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            reveals_hook.fetch_add(1, Ordering::SeqCst);
+        });
+        let emitted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let emitted_hook = Arc::clone(&emitted);
+        let emit: Arc<dyn Fn(ShellEvent) + Send + Sync> = Arc::new(move |_| {
+            emitted_hook.fetch_add(1, Ordering::SeqCst);
+        });
+        let limiter = SessionRequestRateLimiter::new(SESSION_REQUEST_RATE_WINDOW, SESSION_REQUEST_RATE_MAX);
+        let throttle = RevealThrottle::new(Duration::ZERO);
+
+        tauri::async_runtime::block_on(async {
+            let (client, mut events) = WalletConnectClient::new(
+                test_config(url),
+                Some(app_connect_session_state(&topic, sym_key, &wallet)),
+            )
+            .unwrap();
+            client.connect().await.unwrap();
+            let req = tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    if let Some(WalletEvent::SessionRequest(req)) = events.recv().await {
+                        break req;
+                    }
+                }
+            })
+            .await
+            .expect("the relay delivers the request");
+
+            let handled = {
+                let (client, session, shell, data_root) =
+                    (client.clone(), Arc::clone(&session), Arc::clone(&shell), state.data_root.clone());
+                let (emit, reveal) = (Arc::clone(&emit), Arc::clone(&reveal));
+                tokio::spawn(async move {
+                    handle_session_request(
+                        &client, &session, &shell, &data_root, &emit, &reveal, &limiter, &throttle,
+                        req,
+                    )
+                    .await;
+                })
+            };
+            let answer = tokio::task::spawn_blocking(move || {
+                published.recv_timeout(Duration::from_secs(10))
+            })
+            .await
+            .unwrap()
+            .expect("the request is answered");
+            release.send(()).unwrap();
+            handled.await.unwrap();
+
+            let plain =
+                dw_walletconnect::decrypt_type0(&sym_key, answer["message"].as_str().unwrap())
+                    .unwrap();
+            assert!(matches!(
+                dw_walletconnect::JsonRpcMessage::parse(&plain).unwrap(),
+                dw_walletconnect::JsonRpcMessage::Error { id: 5, error } if error.code == WC_ERR_USER_REJECTED
+            ));
+            assert!(!client.request_is_live(&topic, 5, 0).await);
+            client.clear_memory().await;
+        });
+        assert_eq!(shell.inbox.decline_walletconnect(None), 0, "no App Connect link was kept");
+        assert_eq!(reveals.load(Ordering::SeqCst), 0);
+        assert_eq!(emitted.load(Ordering::SeqCst), 0);
     }
 }

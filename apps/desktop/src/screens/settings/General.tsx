@@ -202,14 +202,13 @@ export function GeneralTab({ network }: { network: NetworkInfo }) {
         <Hint>{t("giftCards.bitrefillSettingHint")}</Hint>
       </SettingsCard>
       <WalletCard />
-      {walletConnectPlatformSupported() && (
+      {walletConnectPlatformSupported() && network.kind === "testnet" && (
         <SettingsCard title={t("walletconnect.title")} testId="settings-walletconnect">
           <label className="checkbox-row">
             <input
               type="checkbox"
               data-testid="settings-walletconnect-toggle"
-              disabled={network.kind !== "testnet"}
-              checked={network.kind === "testnet" && prefs.walletConnectNetworks.includes("testnet")}
+              checked={prefs.walletConnectNetworks.includes("testnet")}
               aria-describedby={`${id}-walletconnect-hint`}
               onChange={(e) => void save({
                 walletConnectNetworks: e.target.checked
