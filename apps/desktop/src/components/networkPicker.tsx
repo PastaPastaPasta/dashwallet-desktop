@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { ChosenNetwork } from "../api/generated/ChosenNetwork";
 import type { NetworkChoiceView } from "../api/generated/NetworkChoiceView";
+import { errorMessage } from "../api/backend";
 import { keys, useBackend, useLockStatus, useNetworkChoice, useWallets } from "../api/queries";
 import { ui, useUi } from "../app/ui";
 import { NETWORK_CHOICES, NetworkText } from "../network/choice";
@@ -33,8 +34,10 @@ export function useNetworkPicker() {
   const backend = useBackend();
   const client = useQueryClient();
   const query = useNetworkChoice();
-  const wallets = useWallets();
-  const lock = useLockStatus();
+  // A first run (#1867): no network is open until this choice opens one.
+  const firstRun = query.data?.firstRun === true;
+  const wallets = useWallets(!firstRun);
+  const lock = useLockStatus(!firstRun);
   const [confirming, setConfirming] = useState<ChosenNetwork | null>(null);
   // Each question reads afresh: one asked again does not go by the answer to the last.
   const [attempt, setAttempt] = useState(0);
@@ -43,12 +46,13 @@ export function useNetworkPicker() {
   const switching = useUi((s) => s.switching);
   const view = query.data ?? null;
   const pinned = view?.forcedByFlag ?? false;
-  // The segment shown pressed is always the network this window runs; a pinned window says what the next start opens.
-  const current = view ? selectedNetwork(view) : null;
+  // The segment shown pressed is always the network this window runs, none before a first run's
+  // choice; a pinned window says what the next start opens.
+  const current = view && !firstRun ? selectedNetwork(view) : null;
   const nextStart = view ? nextStartNetwork(view) : null;
   const walletIds = wallets.data?.map((w) => w.walletId) ?? [];
   // Asks unless the network is known to have no wallet (the list may still be loading, or failed).
-  const noWallet = wallets.isSuccess && walletIds.length === 0;
+  const noWallet = firstRun || (wallets.isSuccess && walletIds.length === 0);
   // While the question is up: whether a wallet has a transfer or a lock to finish, read for this
   // question, and again when the wallet list arrives or changes. A list or a read that failed
   // counts as one.
@@ -75,6 +79,11 @@ export function useNetworkPicker() {
     },
     onError: (e, to) => {
       const outcome = switchOutcome(e, to, current ?? to, lock.data?.encrypted === true);
+      // A first run had nothing open, and still has not: it says so where the choice is.
+      if ("reboot" in outcome && firstRun) {
+        ui.set({ switching: null });
+        return setProblem(NetworkText.notSwitchedBecause(errorMessage(e)));
+      }
       if ("reboot" in outcome) return void bootAgain(outcome.reboot);
       if ("recovery" in outcome) return void ui.set({ switching: null, switchRefusal: { network: to, refusal: outcome.recovery } });
       ui.set({ switching: null });
@@ -85,6 +94,7 @@ export function useNetworkPicker() {
     if (switching) return;
     // A pinned window cannot switch, but the next start's choice can still be saved.
     if (pinned) return to === view?.chosen ? undefined : run.mutate(to);
+    if (firstRun) return run.mutate(to);
     if (to === current) return;
     if (noWallet) return run.mutate(to);
     setAttempt((n) => n + 1);
@@ -93,6 +103,8 @@ export function useNetworkPicker() {
   return {
     /** The network the control shows pressed; `null` while it is read, or when dw-app has no such command. */
     choice: current,
+    /** No network is open yet: a wallet waits for the choice. */
+    firstRun,
     available: view !== null,
     loading: query.isPending,
     /** The network the window is moving to, behind the switching card. */

@@ -261,7 +261,7 @@ describe("Dash wallet to Platform", () => {
   });
 
   it("Close is marked alone and reads the outcome, not beside Finish once the approval ended", () => {
-    soleResult(fund({ kind: "applied", credits: "50000000000" }), "platform-fund-done", "Added to Platform About 0.50000000 tDASH was added");
+    soleResult(fund({ kind: "applied", credits: "50000000000" }), "platform-fund-done", "Added to Platform");
     const ended = fund({ kind: "notApplied", error: "platform.cancelled" });
     expect(button(ended, "platform-fund-outcome-finish")).toBeDefined();
     expect(marked(ended)).toEqual([]);
@@ -288,7 +288,7 @@ describe("Platform to Dash wallet", () => {
 
   it("Close is marked and reads the outcome, except where Transfer's Continue is beside it", () => {
     const move = (soleClose?: boolean) => render(inSheet(createElement(MoveBody, { flow: moveFlow(moveDone("done")), walletId: WALLET, network, block: null, soleClose })));
-    soleResult(move(), "platform-move-done", "Moved About 0.39990000 tDASH is on its way to your Dash wallet.");
+    soleResult(move(), "platform-move-done", "About 0.39990000 tDASH on its way to your Dash wallet");
     expect(marked(move(false))).toEqual([]);
   });
 
@@ -347,7 +347,7 @@ describe("Shielded moves", () => {
       f.step = "done";
       f.result = { kind: "shield", outcome: { txid: TXID, state: { kind: "applied", balance: "29900000000" } } };
     });
-    soleResult(html, "shielded-done", "Added to Shielded Your Shielded balance on Home updates after sync.");
+    soleResult(html, "shielded-done", "Added to Shielded New balance 0.29900000 tDASH");
   });
 });
 
@@ -404,7 +404,7 @@ describe("Move mixed coins", () => {
   });
 
   it("Close is marked on a move done and reads the outcome", () => {
-    soleResult(done(null, null), "move-mixed-close", "Coins moved 0.29999812 tDASH is on its way");
+    soleResult(done(null, null), "move-mixed-close", "0.29999812 tDASH sent to your Dash wallet");
   });
 
   it("not beside Resend after an unknown outcome; marked once the resend resolved it", () => {
@@ -453,7 +453,7 @@ describe("Return to Core", () => {
   });
 
   it("Close is marked on a return done and reads the outcome", () => {
-    soleResult(done(null, null), "return-to-core-close", "Coins returning to Core 0.29999812 tDASH is on its way");
+    soleResult(done(null, null), "return-to-core-close", "0.29999812 tDASH sent to your Dash wallet");
   });
 
   it("not beside Again after a partial return", () => {

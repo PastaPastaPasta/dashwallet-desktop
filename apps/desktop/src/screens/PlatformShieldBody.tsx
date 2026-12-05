@@ -1,37 +1,28 @@
 // Platform → Shielded's steps after the form (platform/shield.ts): the review of the quoted amount, the
 // move while Dash Platform confirms it, and its outcome. One step, from the Platform balance.
 
-import { useId } from "react";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import { creditsToDuffs } from "../api/pending";
 import { usePlatformActivity } from "../api/queries";
 import { useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
+import { ReviewSummary } from "../components/ReviewSummary";
+import { TransferOutcome } from "../components/TransferOutcome";
 import { useDisplay } from "../format/display";
+import { useT } from "../i18n";
 import { useModel } from "../onboarding/model";
 import { moveCanRetry } from "../platform/move";
 import { PLATFORM_SHIELD_COPY as C, platformShieldErrorText, type PlatformShieldFlow } from "../platform/shield";
 import { reviewFigures } from "../transfer/review";
 
-function Row({ label, value, testId, total }: { label: string; value: string; testId: string; total?: boolean }) {
-  return (
-    <div className={total ? "detail-row topup-total" : "detail-row"}>
-      <dt className="detail-label">{label}</dt>
-      <dd className="detail-value detail-amount" data-testid={testId}>
-        <bdi dir="ltr">{value}</bdi>
-      </dd>
-    </div>
-  );
-}
-
-export function PlatformShieldBody({ flow, walletId, network }: { flow: PlatformShieldFlow; walletId: string; network: NetworkInfo }) {
+export function PlatformShieldBody({ flow, walletId, network, onAnother }: { flow: PlatformShieldFlow; walletId: string; network: NetworkInfo; onAnother?: () => void }) {
   useModel(flow);
+  const tr = useT();
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const activity = usePlatformActivity(walletId);
   const amount = (duffs: number) => (discreet ? shown.masked() : `${shown.full(duffs)} ${shown.name}`);
   const credits = (c: string | bigint) => amount(creditsToDuffs(String(c)));
-  const outcomeId = useId();
   const { step, quote: q } = flow;
   const row = activity.data?.find((a) => a.id === flow.outcome?.id);
   const pending = flow.outcome?.state === "pending" && row?.state !== "done";
@@ -39,7 +30,7 @@ export function PlatformShieldBody({ flow, walletId, network }: { flow: Platform
   return (
     <div data-testid="platform-shield-body" data-step={step}>
       {step === "confirm" && (
-        <div className="topup-outcome">
+        <>
           {flow.quoteError ? (
             <p className="form-problem" role="alert" data-testid="platform-shield-quote-error">
               {platformShieldErrorText(flow.quoteError, credits, activity.data)}
@@ -49,22 +40,19 @@ export function PlatformShieldBody({ flow, walletId, network }: { flow: Platform
               {C.quoting}
             </p>
           ) : (
-            <>
-              <dl className="detail-list topup-quote" data-testid="platform-shield-quote">
-                <Row label={C.rows.taken} value={credits(figures.taken)} testId="platform-shield-quote-taken" />
-                <Row label={C.rows.fee} value={credits(figures.fees)} testId="platform-shield-quote-fee" />
-                <Row label={C.rows.receive} value={credits(figures.received)} testId="platform-shield-quote-receive" total />
-                <div className="detail-row">
-                  <dt className="detail-label">{C.rows.to}</dt>
-                  <dd className="detail-value" data-testid="platform-shield-quote-to">
-                    {C.rows.toValue}
-                  </dd>
-                </div>
-              </dl>
-              <p className="field-hint" data-testid="platform-shield-fee-note">
-                {C.feeNote}
-              </p>
-            </>
+            <ReviewSummary
+              testId="platform-shield-quote"
+              receive={tr.rich("transfer.review.receive.shieldedExact", { amount: <bdi dir="ltr" data-testid="platform-shield-quote-receive">{credits(figures.received)}</bdi> })}
+              source="platform"
+              total={credits(figures.taken)}
+              totalId="platform-shield-quote-taken"
+              destination={tr("transfer.pools.shielded")}
+              destinationId="platform-shield-quote-to"
+              feeTotal={credits(figures.fees)}
+              feeBound="about"
+              fees={[{ label: tr("transfer.review.platformFeeAbout"), value: credits(figures.fees), testId: "platform-shield-quote-fee" }]}
+              note={<p className="field-hint" data-testid="platform-shield-fee-note">{C.feeNote}</p>}
+            />
           )}
           <div className="sheet-actions">
             <DashButton variant="tintedGray" size="large" data-testid="platform-shield-back" disabled={flow.running} onClick={() => flow.back()}>
@@ -74,33 +62,19 @@ export function PlatformShieldBody({ flow, walletId, network }: { flow: Platform
               {C.go}
             </DashButton>
           </div>
-        </div>
+        </>
       )}
-      {step === "running" && (
-        <div className="topup-running" role="status">
-          <p className="topup-title">
-            {C.running.title}
-            <span className="spinner" aria-hidden="true" />
-          </p>
-          <p className="sheet-text">{C.running.text}</p>
-        </div>
-      )}
-      {step === "done" && flow.outcome && (
-        <div className="topup-outcome">
-          <div role="status">
-            <p className="topup-title" id={`${outcomeId}-title`} data-testid="platform-shield-outcome-title">
-              {pending ? C.pending.title : C.done.title}
-            </p>
-            <p className="sheet-text" id={`${outcomeId}-text`} data-testid="platform-shield-outcome-text">
-              {pending ? C.pending.text : C.done.text(credits(flow.outcome.credits))}
-            </p>
-          </div>
-          <div className="sheet-actions">
-            <DashButton variant="filledBlue" size="large" data-testid="platform-shield-done" data-result-action="" aria-describedby={`${outcomeId}-title ${outcomeId}-text`} onClick={() => flow.close()}>
-              {C.close}
-            </DashButton>
-          </div>
-        </div>
+      {(step === "running" || (step === "done" && flow.outcome)) && (
+        <TransferOutcome
+          kind={network.kind}
+          prefix="platform-shield"
+          success={step === "done" && !pending}
+          title={step === "running" ? C.running.title : pending ? C.pending.title : C.done.title}
+          text={step === "running" ? C.running.text : pending ? C.pending.text : C.done.text(credits(flow.outcome!.credits))}
+          identifiers={step === "done" && flow.outcome ? [{ value: flow.outcome.id }] : undefined}
+          onDone={step === "done" ? () => flow.close() : undefined}
+          onAnother={onAnother}
+        />
       )}
       {step === "refused" && (
         <div className="topup-outcome">

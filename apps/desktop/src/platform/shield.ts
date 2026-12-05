@@ -23,23 +23,6 @@ export const PLATFORM_SHIELD_COPY = {
   get intro() {
     return t("transfer.platformShield.intro");
   },
-  rows: {
-    get taken() {
-      return t("transfer.platformShield.rows.taken");
-    },
-    get fee() {
-      return t("transfer.platformShield.rows.fee");
-    },
-    get receive() {
-      return t("transfer.platformShield.rows.receive");
-    },
-    get to() {
-      return t("transfer.platformShield.rows.to");
-    },
-    get toValue() {
-      return t("transfer.platformShield.rows.toValue");
-    },
-  },
   get feeNote() {
     return t("transfer.platformShield.feeNote");
   },

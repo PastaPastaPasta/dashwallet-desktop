@@ -335,6 +335,11 @@ async function lefts(root: Locator, re: RegExp): Promise<[number, number] | null
 /** An amount's first digit and its unit: the digit is drawn first. */
 const AMOUNT_UNIT = /(\p{Nd})[\p{Nd}.,٫٬]* (t?DASH)/u;
 
+/** The review's Fees rows are collapsed; open them to measure their rows. */
+async function openFees(page: Page) {
+  await page.locator('details[data-testid$="-fees"]:not([open]) > summary').click();
+}
+
 async function inOrder(root: Locator, what: string, re: RegExp = AMOUNT_UNIT) {
   await expect(root).toContainText(/\p{Nd}/u);
   const at = await lefts(root, re);
@@ -389,6 +394,7 @@ test.describe("amounts keep their order under ar-XB", () => {
     test(`Platform → Dash wallet's confirm row ${row}`, async ({ page }) => {
       await open(page);
       await confirm(page, "platformToCore");
+      await openFees(page);
       await inOrder(page.getByTestId(`platform-move-quote-${row}`), row);
     });
 
@@ -396,6 +402,7 @@ test.describe("amounts keep their order under ar-XB", () => {
     test(`Dash wallet → Platform's confirm row ${row}`, async ({ page }) => {
       await open(page);
       await confirm(page, "coreToPlatform");
+      await openFees(page);
       await inOrder(page.getByTestId(`platform-fund-confirm-${row}`), row);
     });
 
@@ -403,6 +410,7 @@ test.describe("amounts keep their order under ar-XB", () => {
     test(`Dash wallet → Shielded's quote row ${row}`, async ({ page }) => {
       await open(page);
       await confirm(page, "coreToShielded");
+      await openFees(page);
       await inOrder(page.getByTestId(`shielded-quote-${row}`), row);
     });
 
@@ -410,6 +418,7 @@ test.describe("amounts keep their order under ar-XB", () => {
     test(`Shielded → Dash wallet's quote row ${row}`, async ({ page }) => {
       await open(page);
       await confirm(page, "shieldedToCore");
+      await openFees(page);
       await inOrder(page.getByTestId(`shielded-quote-${row}`), row);
     });
 
