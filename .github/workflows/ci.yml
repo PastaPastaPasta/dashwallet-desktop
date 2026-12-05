@@ -808,6 +808,15 @@ jobs:
           bundle=$(compgen -G "$dir/$glob" | head -n 1)
           [[ -n "$bundle" ]] || { echo "::error::no $kind bundle"; exit 1; }
           echo "BUNDLE=$bundle" >> "$GITHUB_ENV"
+      # Saves the cold start's network choice as a returning user has one (deep-links.sh).
+      - name: dwcli
+        working-directory: rust
+        run: |
+          cargo build -p dwcli --locked
+          dir=$(cd target/debug && pwd)
+          exe=dwcli
+          [[ "$MATRIX_OS" != windows ]] || exe=dwcli.exe
+          echo "DWCLI=$dir/$exe" >> "$GITHUB_ENV"
       - name: Upgrade the installed rc.4 package
         if: matrix.os != 'macos'
         timeout-minutes: 5
