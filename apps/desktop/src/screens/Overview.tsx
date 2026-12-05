@@ -324,8 +324,8 @@ function BackupReminder({ walletId }: { walletId: string }) {
       <p className="home-backup-reminder-text">{tr("home.backupReminder.text")}</p>
       <div className="card-actions">
         <DashButton variant="filledBlue" data-testid="home-backup-reminder-open" onClick={() => navigate("settings", { settingsTab: "backups" })}>{tr("home.backupReminder.backup")}</DashButton>
-        <DashButton variant="plainBlue" data-testid="home-backup-reminder-later" onClick={() => { snoozeBackupReminder(walletId, now); setRevision((n) => n + 1); }}>{tr("home.backupReminder.later")}</DashButton>
-        <DashButton variant="plainBlue" data-testid="home-backup-reminder-dismiss" onClick={() => { dismissBackupReminder(walletId, now); setRevision((n) => n + 1); }}>{tr("home.backupReminder.dismiss")}</DashButton>
+        <DashButton variant="tintedGray" data-testid="home-backup-reminder-later" onClick={() => { snoozeBackupReminder(walletId, now); setRevision((n) => n + 1); }}>{tr("home.backupReminder.later")}</DashButton>
+        <DashButton variant="tintedGray" data-testid="home-backup-reminder-dismiss" onClick={() => { dismissBackupReminder(walletId, now); setRevision((n) => n + 1); }}>{tr("home.backupReminder.dismiss")}</DashButton>
       </div>
     </section>
   );
@@ -366,7 +366,7 @@ function HomeInvitationCard() {
       {dismissProblem && <p className="form-problem" role="alert" data-testid="home-invitation-error">{dismissProblem}</p>}
       <div className="card-actions">
         <DashButton variant="filledBlue" data-testid="home-invitation-claim" onClick={() => ui.set({ route: "joinDashPay", invitation: { linkId: invitation.id, entry: "welcome" } })}>{tr("home.invitation.claim")}</DashButton>
-        <DashButton variant="plainBlue" data-testid="home-invitation-dismiss" disabled={dismissBusy} onClick={() => void dismiss()}>{tr("home.invitation.dismiss")}</DashButton>
+        <DashButton variant="tintedGray" data-testid="home-invitation-dismiss" disabled={dismissBusy} onClick={() => void dismiss()}>{tr("home.invitation.dismiss")}</DashButton>
       </div>
     </section>
   );
@@ -512,7 +512,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             <h2 className="history-title">{tr("home.history.title")}</h2>
             <span className="history-actions">
               {syncing && percent !== null && <span className="history-syncing">{tr("home.history.syncing", { percent: oneDecimal(percent) })}</span>}
-              <DashButton variant="plainBlue" size="small" onClick={() => navigate("activity")}>
+              <DashButton variant="tintedBlue" size="small" onClick={() => navigate("activity")}>
                 {tr("home.history.filter")}
               </DashButton>
             </span>
@@ -525,7 +525,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
               title={tr("home.history.failed")}
               message={errorMessage(recent.error)}
               action={
-                <DashButton variant="plainBlue" data-testid="history-retry" onClick={() => void recent.refetch()}>
+                <DashButton variant="tintedBlue" data-testid="history-retry" onClick={() => void recent.refetch()}>
                   {tr("home.history.tryAgain")}
                 </DashButton>
               }
@@ -540,7 +540,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             <>
               <TxGroups rows={rows} ctx={ctx} onOpen={onOpen} testIdPrefix="overview" decorate={decorate} />
               <div className="see-all" data-testid="see-all">
-                <DashButton variant="plainBlue" size="medium" onClick={() => navigate("activity")}>
+                <DashButton variant="tintedBlue" size="medium" onClick={() => navigate("activity")}>
                   {tr("home.history.seeAll")}
                 </DashButton>
               </div>

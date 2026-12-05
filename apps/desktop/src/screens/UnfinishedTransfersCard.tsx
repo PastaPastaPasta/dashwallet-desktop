@@ -127,7 +127,7 @@ export function UnfinishedTransfersCard({ walletId, network }: { walletId: strin
                 ) : (
                   S.card.unfinished(fmt.duffs(p.duffs))
                 )}{" "}
-                <DashButton variant="plainBlue" size="small" data-testid="shielded-finish" disabled={shieldWhy !== null} why={shieldWhy} whyId={shielded.unseen && !shieldSyncing && !shielded.running ? "shielded-unseen-line" : undefined} onClick={() => void shielded.resume(p.txid)}>
+                <DashButton variant="tintedBlue" size="small" data-testid="shielded-finish" disabled={shieldWhy !== null} why={shieldWhy} whyId={shielded.unseen && !shieldSyncing && !shielded.running ? "shielded-unseen-line" : undefined} onClick={() => void shielded.resume(p.txid)}>
                   {p.consumptionUnknown ? S.card.checkAgain : S.card.finish}
                 </DashButton>
               </p>
@@ -140,7 +140,7 @@ export function UnfinishedTransfersCard({ walletId, network }: { walletId: strin
                   </>
                 )}
                 {row.text}{" "}
-                <DashButton variant="plainBlue" size="small" data-testid="platform-fund-finish" disabled={fund.running} why={fund.running ? F.card.busy : null} onClick={() => void fund.resume(p.txid)}>
+                <DashButton variant="tintedBlue" size="small" data-testid="platform-fund-finish" disabled={fund.running} why={fund.running ? F.card.busy : null} onClick={() => void fund.resume(p.txid)}>
                   {row.action === "checkAgain" ? F.card.checkAgain : F.card.finish}
                 </DashButton>
               </p>
@@ -148,7 +148,7 @@ export function UnfinishedTransfersCard({ walletId, network }: { walletId: strin
             {shielded.unseen && (
               <p className="platform-card-text" id="shielded-unseen-line" data-testid="shielded-unseen">
                 {S.unseen}{" "}
-                <DashButton variant="plainBlue" size="small" data-testid="shielded-show" onClick={() => (showRoute === "send" ? shielded.begin("send") : transfer.start(showRoute))}>
+                <DashButton variant="tintedBlue" size="small" data-testid="shielded-show" onClick={() => (showRoute === "send" ? shielded.begin("send") : transfer.start(showRoute))}>
                   {S.show}
                 </DashButton>
               </p>
@@ -156,7 +156,7 @@ export function UnfinishedTransfersCard({ walletId, network }: { walletId: strin
             {fund.unseen && (
               <p className="platform-card-text" data-testid="platform-fund-unseen">
                 {F.unseen}{" "}
-                <DashButton variant="plainBlue" size="small" data-testid="platform-fund-show" onClick={() => transfer.start("coreToPlatform")}>
+                <DashButton variant="tintedBlue" size="small" data-testid="platform-fund-show" onClick={() => transfer.start("coreToPlatform")}>
                   {F.show}
                 </DashButton>
               </p>
@@ -164,7 +164,7 @@ export function UnfinishedTransfersCard({ walletId, network }: { walletId: strin
             {move.unseen && (
               <p className="platform-card-text" data-testid="platform-move-unseen">
                 {M.unseen}{" "}
-                <DashButton variant="plainBlue" size="small" data-testid="platform-move-show" onClick={() => transfer.start("platformToCore")}>
+                <DashButton variant="tintedBlue" size="small" data-testid="platform-move-show" onClick={() => transfer.start("platformToCore")}>
                   {M.show}
                 </DashButton>
               </p>
@@ -172,7 +172,7 @@ export function UnfinishedTransfersCard({ walletId, network }: { walletId: strin
             {checkFailed && (
               <p className="platform-card-text" data-testid="platform-move-why">
                 {M.check.failed}{" "}
-                <DashButton variant="plainBlue" size="small" data-testid="platform-move-check-again" onClick={() => void activity.refetch()}>
+                <DashButton variant="tintedBlue" size="small" data-testid="platform-move-check-again" onClick={() => void activity.refetch()}>
                   {M.check.again}
                 </DashButton>
               </p>
@@ -271,7 +271,7 @@ export function UnfinishedTransfersSheet({ model, walletId, network, onClose }: 
                 {action && (
                   <div>
                     <DashButton
-                      variant="plainBlue"
+                      variant="tintedBlue"
                       size="small"
                       data-testid={`unfinished-row-${action}`}
                       disabled={model.running}

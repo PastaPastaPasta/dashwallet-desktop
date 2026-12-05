@@ -136,7 +136,7 @@ export function AddContact({ ctx, intent, link }: { ctx: AddContext; intent: Add
         <h2 id="add-contact-title" className="add-contact-title">
           {t("contacts.addContact.title")}
         </h2>
-        <DashButton variant="plainBlue" size="small" data-testid="add-contact-close" onClick={close}>
+        <DashButton variant="tintedGray" size="small" data-testid="add-contact-close" onClick={close}>
           {t("contacts.addContact.close")}
         </DashButton>
       </header>
@@ -167,7 +167,7 @@ function ScanProblem({ text, retry, testId }: { text: string; retry: (() => void
       {retry && (
         <>
           {" "}
-          <DashButton variant="plainBlue" size="small" onClick={retry}>
+          <DashButton variant="tintedBlue" size="small" onClick={retry}>
             {t("contacts.tryAgain")}
           </DashButton>
         </>
@@ -223,7 +223,7 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
       break;
     case "retry":
       button = (
-        <DashButton key="retry" variant="plainBlue" data-testid="add-contact-retry" onClick={() => void eligibility.refetch()}>
+        <DashButton key="retry" variant="tintedBlue" data-testid="add-contact-retry" onClick={() => void eligibility.refetch()}>
           {t("contacts.tryAgain")}
         </DashButton>
       );
@@ -345,7 +345,7 @@ function SearchTab({
       return (
         <p className="contacts-network-note" role="alert" data-testid="add-contact-search-error">
           {t("contacts.searchFailed")}{" "}
-          <DashButton variant="plainBlue" size="small" onClick={() => void search.refetch()}>
+          <DashButton variant="tintedBlue" size="small" onClick={() => void search.refetch()}>
             {t("contacts.tryAgain")}
           </DashButton>
         </p>
@@ -517,7 +517,7 @@ export function MyQrTab({ walletId, identity, qrSize = 220, username = null }: {
       body = (
         <p className="placeholder-note" data-testid="add-contact-qr-updating">
           {t("contacts.addContact.usernameUpdating")}{" "}
-          <DashButton variant="plainBlue" size="small" onClick={() => void link.refetch()}>
+          <DashButton variant="tintedBlue" size="small" onClick={() => void link.refetch()}>
             {t("contacts.tryAgain")}
           </DashButton>
         </p>

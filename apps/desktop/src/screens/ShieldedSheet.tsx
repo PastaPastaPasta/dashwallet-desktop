@@ -614,7 +614,7 @@ export function ShieldedSendLink({ walletId, network }: { walletId: string; netw
   return (
     <>
       <p className="pay-shielded" data-testid="pay-shielded">
-        <DashButton variant="plainBlue" size="medium" data-testid="shielded-send" disabled={why !== null} why={why} onClick={() => (flow.payTo ? flow.sendTo(flow.payTo.to, flow.payTo.text) : flow.begin("send"))}>
+        <DashButton variant="tintedBlue" size="medium" data-testid="shielded-send" disabled={why !== null} why={why} onClick={() => (flow.payTo ? flow.sendTo(flow.payTo.to, flow.payTo.text) : flow.begin("send"))}>
           {C.titles.send}
         </DashButton>
       </p>

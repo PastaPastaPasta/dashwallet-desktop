@@ -28,8 +28,8 @@ export const network = {
   busyItem: {
     payment: "the payment",
     registration: "username registration",
-    topUp: "Platform top-up",
-    withdraw: "Platform withdrawal",
+    topUp: "identity balance top-up",
+    withdraw: "identity balance withdrawal",
     nameRegistration: "name registration",
     profileEdit: "profile update",
     contactRequest: "contact request",

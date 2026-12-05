@@ -62,7 +62,7 @@ function CheckLine({ state, checked, reached, quiet, onMore }: { state: CheckSta
               : t("marketplace.check.done", { count: checked })}
       </p>
       {state === "paused" && (
-        <DashButton variant="plainBlue" size="small" onClick={onMore} data-testid="marketplace-check-more">
+        <DashButton variant="tintedBlue" size="small" onClick={onMore} data-testid="marketplace-check-more">
           {t("marketplace.check.more")}
         </DashButton>
       )}
@@ -134,7 +134,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
     />
   );
   const showAll = (
-    <DashButton variant="plainBlue" size="small" onClick={() => setView("all")} data-testid="marketplace-show-all">
+    <DashButton variant="tintedBlue" size="small" onClick={() => setView("all")} data-testid="marketplace-show-all">
       {t("marketplace.empty.showAll")}
     </DashButton>
   );
@@ -148,7 +148,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
         message={t("marketplace.errors.platform")}
         testId="marketplace-error"
         action={
-          <DashButton variant="plainBlue" size="small" onClick={() => read.refetch()}>
+          <DashButton variant="tintedBlue" size="small" onClick={() => read.refetch()}>
             {t("marketplace.retry")}
           </DashButton>
         }
@@ -197,7 +197,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
             message={t("marketplace.errors.platform")}
             testId="marketplace-error"
             action={
-              <DashButton variant="plainBlue" size="small" onClick={() => (nextFailed ? read.fetchNextPage() : read.refetch())}>
+              <DashButton variant="tintedBlue" size="small" onClick={() => (nextFailed ? read.fetchNextPage() : read.refetch())}>
                 {t("marketplace.retry")}
               </DashButton>
             }

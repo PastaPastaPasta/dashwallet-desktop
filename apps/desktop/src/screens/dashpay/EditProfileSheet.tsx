@@ -130,7 +130,7 @@ function Picture({ m, letters }: { m: EditProfileModel; letters: string }) {
         {p.kind !== "keep" && (
           <p className="edit-profile-picture-state" data-testid="edit-profile-picture-state">
             <span role="status">{p.kind === "new" ? C.picture.isNew : C.picture.isRemoved}</span>{" "}
-            <DashButton variant="plainBlue" size="small" data-testid="edit-profile-undo" disabled={busy} onClick={() => m.undoPicture()}>
+            <DashButton variant="tintedGray" size="small" data-testid="edit-profile-undo" disabled={busy} onClick={() => m.undoPicture()}>
               {C.picture.undo}
             </DashButton>
           </p>
@@ -150,7 +150,7 @@ function Picture({ m, letters }: { m: EditProfileModel; letters: string }) {
         ) : (
           <p className="field-hint" data-testid="edit-profile-pictures-off">
             {C.picture.off}{" "}
-            <DashButton variant="plainBlue" size="small" data-testid="edit-profile-open-settings" onClick={() => navigate("settings", { settingsTab: "general" })}>
+            <DashButton variant="tintedBlue" size="small" data-testid="edit-profile-open-settings" onClick={() => navigate("settings", { settingsTab: "general" })}>
               {C.picture.openSettings}
             </DashButton>
           </p>

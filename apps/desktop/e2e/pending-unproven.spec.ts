@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { en } from "../src/i18n/en";
 import { seriousAxeViolations } from "./axe";
 import { PAYEE } from "./wallet";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 
 // A coin withheld while the payment that sent it may never confirm: Home shows it pending, Coin
 // Selection says why it can't be picked, and the payment's details show the line and Abandon's hint.
@@ -32,6 +32,7 @@ test.describe("A withheld coin", () => {
       await page.getByTestId("sidebar-pay").click();
       await page.getByTestId("pay-address").fill(PAYEE);
       await page.getByTestId("pay-amount").fill("0.1");
+      await openPaySection(page, "pay-more-options");
       await page.getByTestId("pay-advanced").locator("summary").click();
       await page.getByTestId("coin-choice-selected").check();
       const coin = page.getByTestId(`coin-${TXID.slice(0, 8)}-1`);

@@ -372,7 +372,7 @@ export function PayFromPlatform({ walletId, network, to, amount, onSent, recipie
               {waiting && (
                 <>
                   {" "}
-                  <DashButton variant="plainBlue" size="small" data-testid="platform-send-waiting-view" onClick={() => navigate("activity")}>
+                  <DashButton variant="tintedBlue" size="small" data-testid="platform-send-waiting-view" onClick={() => navigate("activity")}>
                     {C.view}
                   </DashButton>
                 </>
