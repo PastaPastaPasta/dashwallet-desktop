@@ -3011,6 +3011,46 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_removal_never_unlinks_its_file_before_its_record_is_durable() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let (_demo, session, w) = wc_demo(1);
+        let a = &w[0];
+        let wa = parse_wallet_id(a).unwrap();
+        seed_file(&session, a, &[1]);
+        let retired = session.data_dir().join(store::RETIRED_DIR);
+        let retired_mode =
+            |mode| std::fs::set_permissions(&retired, std::fs::Permissions::from_mode(mode)).unwrap();
+        tauri::async_runtime::block_on(async {
+            let host = test_host();
+            std::fs::create_dir(&retired).unwrap();
+            retired_mode(0o500);
+            store::FAIL_DIR_SYNC.set(true);
+            host.wallet_removed(&session, wa).await;
+            assert_eq!(
+                status(&host, &session, a).await,
+                Some(store::Status::Retired { marked: false })
+            );
+            assert!(state_path(&session, &wa).exists());
+
+            retired_mode(0o700);
+            assert_eq!(
+                status(&host, &session, a).await,
+                Some(store::Status::Retired { marked: false })
+            );
+            assert!(state_path(&session, &wa).exists());
+            store::FAIL_DIR_SYNC.set(false);
+            assert!(host.save_failed());
+
+            assert_eq!(status(&host, &session, a).await, None);
+            assert!(!state_path(&session, &wa).exists());
+            assert!(!retired.join(a).exists());
+            assert!(!host.save_failed());
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn deleting_and_replacing_a_file_report_an_unsynced_folder_alike() {
         let (_demo, session, w) = wc_demo(2);
         let (a, b) = (&w[0], &w[1]);
@@ -3487,7 +3527,7 @@ mod tests {
         );
         assert!(!state_path(&session, &parse_wallet_id(a).unwrap()).exists());
         assert_eq!(saved(&session, b), Some(vec![topic(2)]));
-        assert!(!session.data_dir().join(store::RETIRED_DIR).exists());
+        assert!(!session.data_dir().join(store::RETIRED_DIR).join(a).exists());
     }
 
     #[test]

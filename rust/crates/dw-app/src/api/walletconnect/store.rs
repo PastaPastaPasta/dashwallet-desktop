@@ -49,9 +49,10 @@ pub(super) enum Status {
     /// A file proven unreadable: not a sole owner-only regular file, of an
     /// invalid size, or one its seed cannot open. Only a reset deletes it.
     Blocked,
-    /// The wallet was removed but its file could not be deleted. Never loaded;
-    /// every later operation retries the deletion, after recording the
-    /// removal in [`RETIRED_DIR`] until that record is `marked` durable.
+    /// The wallet was removed but its file is not durably deleted yet. Never
+    /// loaded; every later operation records the removal in [`RETIRED_DIR`]
+    /// until that record is `marked` durable, and only then retries the
+    /// deletion.
     Retired { marked: bool },
 }
 
@@ -439,12 +440,17 @@ impl Locked<'_> {
         result
     }
 
-    /// Deletes a removed wallet's file. When that is not durable, the wallet
-    /// is retired: its file is never loaded again until a retry deletes it,
-    /// and the removal is recorded in [`RETIRED_DIR`] for later runs.
+    /// Deletes a removed wallet's file once its removal is recorded durably
+    /// in [`RETIRED_DIR`], so a crash leaves either no file or the record.
+    /// A wallet with no file needs no record. Until both are durable the
+    /// wallet is retired: its file is never loaded again and every later
+    /// lock retries.
     pub(super) fn remove_wallet(&mut self, wallet: &WalletId) -> Result<(), AppError> {
         self.wallets().remove(wallet);
-        if matches!(delete_entry(self.session, &state_file(wallet)), Ok(Replaced::Durable)) {
+        let name = state_file(wallet);
+        let has_file = listed(open_state_dir(self.session, false))
+            .map_or(true, |names| names.contains(&name));
+        if !has_file && matches!(delete_entry(self.session, &name), Ok(Replaced::Durable)) {
             return Ok(());
         }
         self.wallets()
@@ -458,10 +464,10 @@ impl Locked<'_> {
         }
     }
 
-    /// Records `wallet`'s removal durably, unless it is, then deletes its
-    /// file; the record goes once the deletion is durable. Until both are,
-    /// the wallet stays retired for the next retry, which writes an
-    /// unrecorded removal's record again.
+    /// Records `wallet`'s removal durably, unless it is, and only then
+    /// deletes its file; the record goes once the deletion is durable. Until
+    /// both are, the wallet stays retired for the next retry, which writes an
+    /// unrecorded removal's record again before touching the file.
     fn retire(&mut self, wallet: &WalletId) -> Result<(), AppError> {
         let mark = hex::encode(wallet.0);
         if self.inv().wallets.get(wallet) == Some(&Status::Retired { marked: false }) {
@@ -470,9 +476,7 @@ impl Locked<'_> {
                     self.wallets()
                         .insert(*wallet, Status::Retired { marked: true });
                 }
-                Ok(Replaced::Unsynced(e)) | Err(e) => {
-                    tracing::warn!(error = %e, "could not record the removal of a wallet's WalletConnect sessions");
-                }
+                Ok(Replaced::Unsynced(e)) | Err(e) => return Err(storage_error(e)),
             }
         }
         match delete_entry(self.session, &state_file(wallet)) {
