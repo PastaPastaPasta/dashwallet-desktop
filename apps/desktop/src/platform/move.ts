@@ -17,6 +17,7 @@ import { toastPendingTransfer } from "../transfer/dispatch";
 import { isAddressSendsOff, MAINNET_OFF_COPY } from "./mainnetOff";
 import { platformHoldText } from "../api/platformHold";
 import { MoveProgress, PLATFORM_TO_CORE_STAGES, type MoveProgressEvent } from "../transfer/progress";
+import { reviewFigures } from "../transfer/review";
 
 export type PlatformMoveApi = Pick<Backend, "platformMoveToCore" | "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly">;
 
@@ -353,7 +354,7 @@ export const moveCanRetry = (e: unknown) => hasCode(e, "platform.grant_exceeded"
 /** A move, send, contact payment or top-up from Platform that Platform has not answered (`pending`) or
  * that may still execute (`mayLand`: also a `failed` one by height). They share one hold on the wallet's
  * Platform addresses. */
-const holdingKind = (a: PlatformActivity) => a.kind === "moveToCore" || a.kind === "send" || a.kind === "contactPayment" || a.kind === "toIdentity";
+const holdingKind = (a: PlatformActivity) => a.kind === "moveToCore" || a.kind === "send" || a.kind === "contactPayment" || a.kind === "toIdentity" || a.kind === "toShielded";
 export const isHeldOp = (a: PlatformActivity): boolean => holdingKind(a) && (a.state === "pending" || a.mayLand);
 
 export const isPendingPlatformCredit = (a: PlatformActivity): boolean =>
@@ -558,6 +559,13 @@ export function moveFor(api: PlatformMoveApi, walletId: string): PlatformMoveFlo
 /** Tests: forget every flow (a fresh app). */
 export function resetPlatformMoves() {
   flows.clear();
+}
+
+/** The review's rows of a move to the Dash wallet (credits): everything it takes, the fee estimate it
+ * keeps and the payout's Core fee as the fees, and what arrives; taken less the fees is what arrives. */
+export function moveReviewRows(q: Pick<MoveToCoreQuote, "credits" | "feeCredits" | "expectedDuffs">): { taken: string; fees: string; received: string } {
+  const f = reviewFigures({ route: "platformToCore", quote: q as MoveToCoreQuote });
+  return { taken: String(f.taken), fees: String(f.fees), received: String(f.received) };
 }
 
 /** The withdrawal excludes the fee reserve included in the grant cap. */

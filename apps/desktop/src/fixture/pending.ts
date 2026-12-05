@@ -4,7 +4,7 @@
 // here second). A test makes one "absent" by setting its field to `null`: the
 // handler then rejects as an unknown command does.
 
-import type { AppError, AuthGrant, CredentialSpec, FundAmount, PaymentSourceName, WithdrawAmount, MoveToCoreOutcome, MoveToCoreQuote, ChosenNetwork, NetworkChoiceView, NetworkInfo, NetworkSwitch, PlatformActivity, PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PendingPlatformFund, PlatformFundOutcome, PlatformFundQuote, PlatformSendOutcome, PlatformSendQuote, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, RestoreStatus } from "../api/generated/types";
+import type { AppError, AuthGrant, CredentialSpec, FundAmount, PaymentSourceName, WithdrawAmount, MoveToCoreOutcome, MoveToCoreQuote, ChosenNetwork, NetworkChoiceView, NetworkInfo, NetworkSwitch, PlatformActivity, PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PendingPlatformFund, PlatformFundOutcome, PlatformFundQuote, PlatformSendOutcome, PlatformSendQuote, PlatformShieldOutcome, PlatformShieldQuote, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, RestoreStatus } from "../api/generated/types";
 import type { CommandArgs } from "../api/generated/commands";
 import { PLATFORM_ADDRESS_FUND, PLATFORM_ADDRESS_SENDS } from "../platform/mainnetOff";
 import { heldExitOp, isHeldCancel, isHeldOp, isHeldSend } from "../platform/move";
@@ -110,6 +110,8 @@ export interface PlatformWorld {
   /** What the next top-up of an identity from these addresses comes to: done, unanswered
    * (`pending`), failed by height and able to land still (`held`), or never executing (`failed`). */
   nextTopUp: "done" | "pending" | "held" | "failed";
+  /** What the next move into Shielded comes to: done, or unanswered (`pending`). Unset: done. */
+  nextShield?: "done" | "pending";
   /** The addresses each top-up from Platform not done yet signed at (by id): its exit moves those. */
   heldInputs?: Record<string, string[]>;
   /** What each of those claimed for which identity: it lands with that if it executes in its exit's place. */
@@ -454,6 +456,71 @@ function quote(ctx: Ctx, walletId: string, amount: WithdrawAmount): MoveToCoreQu
   }
   const to = HANDLERS.current_receive_address!({ walletId }, ctx).address;
   return { credits: String(credits), feeCredits: String(MOVE_FEE_CREDITS), expectedDuffs: Number((credits - MOVE_FEE_CREDITS) / CREDITS_PER_DUFF), to, grant: { maxDuffs: 0, maxCredits: String(credits) }, exitOf: namedExitOf(p)?.id ?? null };
+}
+
+/** A shield from the Platform addresses' rules (credits, C-routes C1-4): the pool's flat fee, which input 0
+ * claims besides and Platform meters about, and the reserve input 0 keeps unclaimed (two fees). */
+export const PLATFORM_SHIELD_RULES = { poolFee: 2_000_000n, reserve: 4_000_000n } as const;
+
+/** `platform_shield_quote`, as the engine's: a hold first, then the plan (the addresses in order, input 0
+ * keeping the reserve; Max is what they hold less it; at least one credit). */
+function shieldQuote(ctx: Ctx, walletId: string, amount: WithdrawAmount, call: string): PlatformShieldQuote {
+  wallet(ctx.world, walletId);
+  // As the engine: the pool's gate first, while this build cannot spend from Shielded.
+  if (ctx.world.pending.shielded?.spendsAvailable === false) throw fail("platform.unavailable", "this build cannot spend from Shielded");
+  const p = platformOf(ctx.world, call);
+  const held = p.activity.find(isHeldOp);
+  if (held) throw moveHeld(held.id);
+  const R = PLATFORM_SHIELD_RULES;
+  const ordered = [...p.addresses].sort((a, b) => (a.address < b.address ? -1 : 1)).filter((a) => BigInt(a.credits) > 0n);
+  const usable = sum(ordered);
+  const max = usable > R.reserve ? usable - R.reserve : 0n;
+  const credits = amount.kind === "all" ? max : BigInt(amount.credits);
+  if (credits < 1n) throw fail("credits.send_out_of_range", "below the minimum", { kind: "creditMinimum", min: "1" });
+  if (credits > max) throw fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(credits + R.reserve), available: String(usable) });
+  const inputs: PlatformAddressRow[] = [];
+  let left = credits;
+  for (const [i, a] of ordered.entries()) {
+    if (left === 0n) break;
+    const can = BigInt(a.credits) - (i === 0 ? R.reserve : 0n);
+    const claim = can < left ? can : left;
+    if (claim <= 0n) continue;
+    inputs.push({ address: a.address, credits: String(claim + (inputs.length === 0 ? R.poolFee : 0n)) });
+    left -= claim;
+  }
+  const debit = credits + R.poolFee + R.reserve;
+  return { credits: String(credits), poolFeeCredits: String(R.poolFee), feeReserveCredits: String(R.reserve), debitCredits: String(debit), inputs, grant: { maxDuffs: 0, maxCredits: String(debit) } };
+}
+
+/** `platform_shield`: the quote's plan, the pre-check, the grant; done, the note's value reaches the
+ * shielded balance and input 0 pays the pool fee (what Platform meters, about it). */
+function platformShield(ctx: Ctx, walletId: string, amount: WithdrawAmount, grant: string): PlatformShieldOutcome {
+  const { world } = ctx;
+  const q = shieldQuote(ctx, walletId, amount, "platform_shield");
+  const p = platformOf(world, "platform_shield");
+  preCheck(p);
+  const g = checkGrant(world, grant, walletId, ["platformOp"]);
+  if (g?.grant.purpose.kind !== "platformOp") throw fail("platform.grant_invalid", "grant invalid");
+  if (BigInt(g.grant.purpose.maxCredits) < BigInt(q.debitCredits))
+    throw fail("platform.grant_exceeded", "grant exceeded", { kind: "budget", purpose: "credits", needed: q.debitCredits, remaining: g.grant.purpose.maxCredits });
+  useGrant(world, grant);
+  const state = p.nextShield === "pending" ? "pending" : "done";
+  p.nextShield = undefined;
+  const fee = PLATFORM_SHIELD_RULES.poolFee;
+  const credits = BigInt(q.credits);
+  const id = `ps-${p.activity.length + 1}`;
+  const s = world.pending.shielded;
+  if (state === "done") {
+    // Each input gives its claim: its share, and on input 0 the fee Platform meters (here the pool fee).
+    const shares = new Map(q.inputs.map((x) => [x.address, BigInt(x.credits)]));
+    p.addresses = p.addresses.map((a) => (shares.has(a.address) ? { ...a, credits: String(BigInt(a.credits) - shares.get(a.address)!) } : a)).filter((a) => BigInt(a.credits) > 0n);
+    if (s) s.balance = String(BigInt(s.balance) + credits);
+  }
+  p.activity = [
+    { id, kind: "toShielded", state, credits: String(state === "done" ? credits + fee : credits), address: null, to: s?.address ?? null, expectedDuffs: null, feeCredits: state === "done" ? String(fee) : null, at: Math.floor(FIXTURE_NOW.getTime() / 1000), mayLand: state === "pending", estimated: false },
+    ...p.activity,
+  ];
+  return { id, credits: q.credits, feeCredits: state === "done" ? String(fee) : null, state, mayLand: state === "pending" };
 }
 
 /** `platform_cancel_quote`, as the engine's: the held move or contact payment `of`, answered, beside no
@@ -996,6 +1063,8 @@ export const PENDING_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown
     return { txid, state: { kind: "applied", credits: String(credits) } };
   },
   platform_move_to_core_quote: ({ walletId, amount }: { walletId: string; amount: WithdrawAmount }, ctx: Ctx) => quote(ctx, walletId, amount),
+  platform_shield_quote: ({ walletId, amount }: { walletId: string; amount: WithdrawAmount }, ctx: Ctx) => shieldQuote(ctx, walletId, amount, "platform_shield_quote"),
+  platform_shield: ({ walletId, amount, grant }: { walletId: string; amount: WithdrawAmount; grant: string }, ctx: Ctx) => platformShield(ctx, walletId, amount, grant),
   platform_move_to_core: ({ walletId, amount, to, exitOf, grant }: { walletId: string; amount: WithdrawAmount; to: string; exitOf: string | null; grant: string }, ctx: Ctx): MoveToCoreOutcome => {
     const { world } = ctx;
     // As the engine, first: the exit of a top-up, send, cancel or too small move or payment that no longer

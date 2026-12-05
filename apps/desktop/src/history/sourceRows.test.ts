@@ -226,6 +226,14 @@ describe("pending transfer labels", () => {
 });
 
 describe("platform activity rows", () => {
+  it("shows a move into Shielded as an internal move, unsigned, and held while it may still go through", () => {
+    const done = platformRow(act("ps-1", { kind: "toShielded", credits: "10002000000", to: "tdash1shielded" }));
+    expect([rowSource(done), sourceRowTitle(done), done.category, done.txType, done.amount, done.address]).toEqual(["platform", "Moved to Shielded", "platform", "platformTransfer", 10_002_000, "tdash1shielded"]);
+    const held = platformRow(act("ps-2", { kind: "toShielded", state: "failed", mayLand: true }));
+    expect(isMayLandRow(held)).toBe(true);
+    expect(held.status.kind).toBe("unconfirmed");
+  });
+
   it("shows an add from the Dash wallet as a receipt on Platform", () => {
     const done = platformRow(act("f", { kind: "fromCore", credits: "49944000000" }));
     expect([rowSource(done), sourceRowTitle(done), done.category, done.txType, done.amount, done.address, done.status]).toEqual(["platform", "Moved from Dash wallet", "received", "recvWithAddress", 49_944_000, "tdash1abc", done.status]);

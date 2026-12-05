@@ -298,25 +298,18 @@ describe("Platform to Dash wallet", () => {
 
 describe("Transfer, Platform to Shielded: the move's Close", () => {
   afterEach(resetTransfers);
-  const transfer = (state: "done" | "pending") => {
-    const t = transferFor(backend as unknown as TransferApi, `${WALLET}-${state}`);
-    (t as unknown as { begun: string }).begun = "platformToShielded";
-    t.compoundPhase = "move";
-    t.flows.move.open = true;
-    moveDone(state)(t.flows.move);
-    return render(createElement(TransferSheet, { walletId: `${WALLET}-${state}`, network }));
-  };
 
-  it("is not marked beside Continue once the move is done", () => {
-    const html = transfer("done");
-    expect(button(html, "transfer-compound-advance")).toBeDefined();
-    expect(marked(html)).toEqual([]);
-  });
-
-  it("is marked while the move is pending, when Continue is hidden", () => {
-    const html = transfer("pending");
-    expect(button(html, "transfer-compound-advance")).toBeUndefined();
-    expect(marked(html)).toEqual(["platform-move-done"]);
+  it("is the one result action once the move is done, and while it is pending", () => {
+    for (const state of ["done", "pending"] as const) {
+      const t = transferFor(backend as unknown as TransferApi, `${WALLET}-${state}`);
+      const f = t.flows.platformShield;
+      (t as unknown as { begun: string }).begun = "platformToShielded";
+      f.open = true;
+      f.step = "done";
+      f.outcome = { id: "ps-1", credits: "100000000", feeCredits: state === "done" ? "2000000" : null, state, mayLand: state === "pending" };
+      const html = render(createElement(TransferSheet, { walletId: `${WALLET}-${state}`, network }));
+      expect(marked(html), state).toEqual(["platform-shield-done"]);
+    }
   });
 });
 
