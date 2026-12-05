@@ -74,9 +74,6 @@ export interface FixtureWallet {
   scanHeight?: number | null;
   /** Dropped payments whose notice was dismissed. */
   droppedSeen?: string[];
-  /** Coins ("txid:vout") of a funding account other than BIP44 account 0 (BIP32, DashPay), which a
-   * Core Max leaves out. */
-  otherAccounts?: string[];
 }
 
 /** A 4 x 4 PNG in the DashPay blue: the fixture's avatar thumbnail (DP4-02). */
@@ -117,6 +114,9 @@ export interface World {
   openRestore?: StoreRestoreData;
   /** `open_network` stops on the machine while it upgrades the store, every time. */
   openRetry?: boolean;
+  /** A build that keeps the Platform addresses' funds paths off on mainnet (the engine's
+   * `ADDRESS_SENDS_ON_MAINNET` turned off): `sendsOff` and the flag's refusals there. */
+  addressSendsOff?: boolean;
   /** The store upgrade's notice every `open_network` carries (`OpenedNetwork.notice`). */
   upgradeNotice?: StoreLine;
   /** A verified snapshot is there (`restore_available`); `request_restore` refuses without one. */
@@ -956,6 +956,13 @@ const SCENARIOS = {
     w.lock = { ...unlocked([]), state: "noVault", encrypted: false };
     w.launch = { ...w.launch, network: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" } };
     w.pending.networkChoice = { chosen: "mainnet", saved: false };
+    return w;
+  },
+  /** A returning user on mainnet whose build saved no choice (#1867): its data is there, so it opens as before. */
+  "returning-no-choice-mainnet": (t) => {
+    const w = base(t);
+    w.launch = { ...w.launch, network: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" } };
+    w.pending.networkChoice = { chosen: "mainnet", saved: false, earlierData: true };
     return w;
   },
   /** The funded wallet when dw-app has no shielded or Platform command: Home has neither row, and no breakdown. */

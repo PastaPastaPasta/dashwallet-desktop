@@ -673,7 +673,7 @@ the focus.
 
 ### 8.7 Settings
 
-- [ ] **Settings**: the tabs **General**, **Security**, **Wallets**, **CoinJoin (experimental)**, **Backups**,
+- [ ] **Settings**: the tabs **General**, **Security**, **Wallets**, **CoinJoin**, **Backups**,
       **Advanced** and **About**, announced as tabs, Left and Right arrow moving between them.
 - [ ] **General**: "Appearance" (System, Light, Dark), "Unit to show amounts in", "Language" and "Load contact
       pictures", each control read with its label and its state; a hint read after its control.

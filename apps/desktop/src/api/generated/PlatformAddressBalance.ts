@@ -31,8 +31,8 @@ syncedAt: number | null, syncing: boolean,
 sendsActive: boolean,
 /**
  * `"platform_address_sends"`: this build keeps sends and moves from
- * these addresses off on this network (mainnet), whatever its
- * protocol version (`platform.feature_off` with that feature), and
- * `sendsActive` is `false`. `null` elsewhere.
+ * these addresses off on this network, whatever its protocol version
+ * (`platform.feature_off` with that feature), and `sendsActive` is
+ * `false`. `null` where they are on: every network in this build.
  */
 sendsOff: string | null, };

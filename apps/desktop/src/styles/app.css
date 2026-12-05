@@ -220,7 +220,6 @@ input[type="radio"]:disabled {
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);
   white-space: nowrap;
-  cursor: default;
 }
 
 .identity-chip:hover {
@@ -250,7 +249,6 @@ input[type="radio"]:disabled {
 
 .toolbar-wallet-trigger {
   max-width: var(--dw-layout-sidebar-ideal-width);
-  cursor: pointer;
 }
 
 .toolbar-wallet-name {
@@ -307,7 +305,6 @@ input[type="radio"]:disabled {
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);
   text-align: start;
-  cursor: pointer;
 }
 
 .wallet-menu-item .identity-chip-avatar {
@@ -390,7 +387,6 @@ input[type="radio"]:disabled {
   border-radius: var(--dw-radius-small);
   background: transparent;
   color: var(--dw-role-text-secondary);
-  cursor: default;
 }
 
 .toolbar-button:hover:not(:disabled) {
@@ -419,8 +415,25 @@ input[type="radio"]:disabled {
   min-height: 0;
 }
 
+/* The sidebar's width, and where the content pane starts: overlays and toasts centre in the pane,
+   so they follow the sidebar as it collapses (app/sidebar.ts). Without a sidebar (lock screen), or
+   under onboarding, which covers it, the pane is the whole window. */
+:root {
+  --shell-sidebar-width: var(--dw-layout-sidebar-ideal-width);
+  --shell-content-left: 0px;
+}
+
+/* The collapsed rail: the icon (20) inside the item's padding and the sidebar's own. */
+:root:has(.sidebar.is-collapsed) {
+  --shell-sidebar-width: 64px;
+}
+
+:root:has(.app-body > .sidebar):not(:has(.onboarding)) {
+  --shell-content-left: var(--shell-sidebar-width);
+}
+
 .sidebar {
-  width: var(--dw-layout-sidebar-ideal-width);
+  width: var(--shell-sidebar-width);
   padding: var(--dw-space-sm);
   border-inline-end: 1px solid var(--dw-role-separator);
   background: var(--dw-role-canvas);
@@ -455,12 +468,73 @@ input[type="radio"]:disabled {
   background: transparent;
   color: var(--dw-role-text-primary);
   text-align: start;
-  cursor: default;
   transition: background-color var(--dw-motion-hover);
 }
 
 .sidebar-title {
   flex: 1;
+}
+
+/* Collapsed: icons only, each name kept for screen readers and shown as the item's tooltip. */
+.sidebar.is-collapsed .sidebar-item {
+  position: relative;
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.sidebar.is-collapsed .sidebar-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sidebar.is-collapsed .sidebar-badge {
+  position: absolute;
+  top: 0;
+  inset-inline-end: var(--dw-space-xxs);
+}
+
+.sidebar-toggle {
+  display: grid;
+  place-items: center;
+  align-self: flex-end;
+  width: 28px; /* the toolbar's icon buttons */
+  height: 28px;
+  margin-top: var(--dw-space-xs);
+  padding: 0;
+  border: 0;
+  border-radius: var(--dw-radius-small);
+  background: transparent;
+  color: var(--dw-role-text-secondary);
+}
+
+.sidebar.is-collapsed .sidebar-toggle {
+  align-self: center;
+}
+
+.sidebar-toggle:hover {
+  background: var(--dw-role-field-fill);
+}
+
+.sidebar-toggle-chevron {
+  width: 12px;
+  height: 12px;
+  background-color: currentColor;
+  -webkit-mask: var(--disclosure-chevron) center / contain no-repeat;
+  mask: var(--disclosure-chevron) center / contain no-repeat;
+  transform: rotate(90deg);
+}
+
+.sidebar.is-collapsed .sidebar-toggle-chevron,
+[dir="rtl"] .sidebar-toggle-chevron {
+  transform: rotate(-90deg);
+}
+
+[dir="rtl"] .sidebar.is-collapsed .sidebar-toggle-chevron {
+  transform: rotate(90deg);
 }
 
 .sidebar-item .sidebar-icon {
@@ -526,7 +600,6 @@ input[type="radio"]:disabled {
   background: transparent;
   color: inherit;
   font: inherit;
-  cursor: pointer;
 }
 
 .status-sync-trigger:hover {
@@ -583,7 +656,6 @@ input[type="radio"]:disabled {
   font-size: var(--dw-type-footnote-medium-size);
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);
-  cursor: default;
 }
 
 .tab[aria-selected="true"] {
@@ -989,6 +1061,41 @@ input[type="radio"]:disabled {
   min-width: 0;
 }
 
+/* Contacts in the page shell's fill (Page `fill`): the list and the detail pane reach the bottom of
+   the window side by side, the list's last card and the pane stretching to it; a longer list makes
+   the page scroll as before, so focus never scrolls a pane under the pointer. The feedback row takes
+   no room until a banner or a hint first shows; from then on it keeps its height, so one going away
+   moves nothing. */
+.page-contacts .page-column.page-fill,
+.page-contacts .page-fill-body {
+  flex: 1 0 auto;
+}
+
+.page-contacts .contacts-feedback.is-unused {
+  display: none;
+}
+
+.page-contacts .page-fill-body > .contacts-split {
+  flex: 1 0 auto;
+  align-items: stretch;
+}
+
+.page-contacts .contacts-list > .tx-groups,
+.page-contacts .contacts-list > .tx-groups > .tx-group:last-child {
+  flex: 1 0 auto;
+}
+
+.page-contacts .contacts-pane {
+  display: flex;
+  flex-direction: column;
+}
+
+.page-contacts .contacts-pane > * {
+  position: sticky;
+  top: var(--dw-space-l);
+  flex: 0 0 auto;
+}
+
 .contacts-group-title {
   margin: 0;
   padding: var(--dw-space-s) var(--dw-space-l) var(--dw-space-xxs);
@@ -1007,16 +1114,24 @@ input[type="radio"]:disabled {
   background: transparent;
 }
 
+/* The shared disclosure chevron (see the disclosures' rule): to the side closed, down open. */
 .contacts-disclosure::before {
+  width: 0.75em;
+  height: 0.75em;
+  background-color: currentColor;
   content: "";
-  border-top: 4px solid transparent;
-  border-bottom: 4px solid transparent;
-  border-inline-start: 5px solid currentColor;
+  -webkit-mask: var(--disclosure-chevron) center / contain no-repeat;
+  mask: var(--disclosure-chevron) center / contain no-repeat;
+  transform: rotate(-90deg);
   transition: transform var(--dw-motion-hover);
 }
 
-.contacts-disclosure[aria-expanded="true"]::before {
+[dir="rtl"] .contacts-disclosure::before {
   transform: rotate(90deg);
+}
+
+.contacts-disclosure[aria-expanded="true"]::before {
+  transform: none;
 }
 
 .contact-row[aria-current="true"] {
@@ -1211,6 +1326,12 @@ input[type="radio"]:disabled {
   max-width: var(--dw-layout-content-max-width);
 }
 
+/* A column holding a form-wide form or card (Pay's form, Join DashPay's registration) that names no
+   width of its own narrows to it, header included, so the form centres in the pane as well. */
+.page-column:not(.page-width-content, .page-width-page, .page-fill):has(:is(.pay-form, .registration)) {
+  max-width: var(--dw-layout-form-max-width);
+}
+
 .top-intro {
   display: flex;
   flex-wrap: wrap;
@@ -1303,26 +1424,6 @@ input[type="radio"]:disabled {
   letter-spacing: 1.2px; /* UX-SPEC §2.2: tracking 1.2 */
 }
 
-.experimental-badge {
-  display: inline-block;
-  margin-inline-start: var(--dw-space-xs);
-  padding: 0 var(--dw-space-xs);
-  border-radius: var(--dw-radius-capsule);
-  background: var(--dw-role-warning-tint);
-  color: var(--dw-role-warning);
-  font-size: var(--dw-type-caption2-size);
-  font-weight: 700;
-  line-height: var(--dw-type-caption2-line);
-  vertical-align: middle;
-  white-space: nowrap;
-}
-
-/* The selected item's accent fill sits under the badge in both themes, so it gets its own fixed pair. */
-.sidebar-item.is-current .experimental-badge {
-  background: var(--dw-c-white);
-  color: var(--dw-c-black);
-}
-
 .network-capsule-slot {
   display: block;
   height: 19px; /* capsule height, so the hero never jumps on mainnet */
@@ -1334,7 +1435,6 @@ input[type="radio"]:disabled {
   justify-content: center;
   border: 0;
   font-family: inherit;
-  cursor: default;
   transition: filter var(--dw-motion-hover);
 }
 
@@ -1441,7 +1541,7 @@ input[type="radio"]:disabled {
 
 /* A disabled button stays readable in both themes (DEC-1058): the generated disabled tokens are
  * 40 % ink, and in the dark theme dark ink on a dark card. Text takes the tertiary role colour
- * (AA on both surfaces) on a neutral tint, whatever the style, and the cursor says "not here". */
+ * (AA on both surfaces) on a neutral tint, whatever the style. */
 .dash-button:disabled:not(.dash-button-plainBlue):not(.dash-button-plainRed):not(.dash-button-plainWhite) {
   background: var(--dw-c-button-tinted-gray-background);
   color: var(--dw-role-text-tertiary);
@@ -1450,10 +1550,6 @@ input[type="radio"]:disabled {
 .dash-button-plainBlue:disabled,
 .dash-button-plainRed:disabled {
   color: var(--dw-role-text-tertiary);
-}
-
-.dash-button:disabled {
-  cursor: not-allowed;
 }
 
 .dash-button-plainWhite {
@@ -1510,7 +1606,6 @@ input[type="radio"]:disabled {
   font-size: var(--dw-type-large-title-size);
   font-weight: var(--dw-type-large-title-weight);
   line-height: var(--dw-type-large-title-line);
-  cursor: default;
 }
 
 /* The decimals past the second, smaller, as the mobile wallets draw them; still exact. */
@@ -1568,7 +1663,6 @@ input[type="radio"]:disabled {
   font-weight: var(--dw-type-footnote-medium-weight);
   text-decoration: underline;
   text-underline-offset: 2px;
-  cursor: pointer;
 }
 
 .hero-fiat {
@@ -1618,7 +1712,8 @@ input[type="radio"]:disabled {
 .hero-breakdown {
   display: flex;
   width: 100%;
-  max-width: var(--dw-layout-hero-strip-max-width);
+  /* Home's one column: the strip, the action bar and the history share the content width. */
+  max-width: var(--dw-layout-content-max-width);
   margin-top: var(--dw-space-l);
   border-radius: var(--dw-radius-standard);
   background: color-mix(in srgb, var(--dw-role-hero-card) calc(var(--dw-opacity-hero-card) * 100%), transparent);
@@ -1683,10 +1778,6 @@ input[type="radio"]:disabled {
   font-weight: var(--dw-type-caption2-weight);
   line-height: var(--dw-type-caption2-line);
   opacity: var(--dw-opacity-hero-secondary-text);
-}
-
-.breakdown-cell[aria-describedby] {
-  cursor: help;
 }
 
 .breakdown-tooltip {
@@ -1760,7 +1851,7 @@ input[type="radio"]:disabled {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   width: calc(100% - 2 * var(--dw-layout-page-padding-h));
-  max-width: var(--dw-layout-shortcut-card-max-width);
+  max-width: var(--dw-layout-content-max-width);
   padding: var(--dw-space-xxs);
   border: var(--dw-border-floating);
   border-radius: var(--dw-radius-card);
@@ -1779,7 +1870,6 @@ input[type="radio"]:disabled {
   border-radius: var(--dw-radius-text-field);
   background: transparent;
   color: var(--dw-role-text-primary);
-  cursor: default;
   transition: background-color var(--dw-motion-hover);
 }
 
@@ -1822,8 +1912,10 @@ input[type="radio"]:disabled {
   scrollbar-gutter: stable;
 }
 
-/* The card's lower half (icon frame + caption + paddings ≈ 92 / 2) plus the section gap. */
+/* The card's lower half (icon frame + caption + paddings ≈ 92 / 2) plus the section gap. Under
+   the hero, Home's cards and history keep the strip's and the action bar's content width. */
 .page-overview .page-column {
+  max-width: var(--dw-layout-content-max-width);
   padding-top: calc(var(--dw-layout-shortcut-icon-size) + var(--dw-layout-section-gap));
 }
 
@@ -1876,7 +1968,6 @@ input[type="radio"]:disabled {
 }
 
 .history-title {
-  padding-inline-start: var(--dw-space-xxs);
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-subhead-size);
   font-weight: var(--dw-type-subhead-weight);
@@ -1955,7 +2046,6 @@ input[type="radio"]:disabled {
   border-radius: var(--dw-radius-group);
   background: transparent;
   text-align: start;
-  cursor: default;
   transition: background-color var(--dw-motion-hover);
 }
 
@@ -2205,7 +2295,6 @@ input[type="radio"]:disabled {
   color: var(--dw-role-text-primary);
   font-size: var(--dw-type-footnote-medium-size);
   font-weight: var(--dw-type-footnote-medium-weight);
-  cursor: default;
 }
 
 .filter-chip.is-selected {
@@ -2235,12 +2324,17 @@ input[type="radio"]:disabled {
 
 /* ------------------------------------------------------------------ sheet (C23) and detail (§4.9) */
 
+/* The scrim covers the whole window; its sheet centres in the content pane, beside the sidebar.
+   One track the size of the pane: an auto track would grow to a sheet wider than the pane (the
+   large size at a narrow window) and start it at the pane's edge instead of centring it. */
 .sheet-scrim {
   position: fixed;
   inset: 0;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   padding: var(--dw-space-xxxl);
+  padding-inline-start: calc(var(--dw-space-xxxl) + var(--shell-content-left));
   background: var(--dw-role-overlay);
 }
 
@@ -2404,7 +2498,6 @@ input[type="radio"]:disabled {
   line-height: var(--dw-type-subhead-medium-line);
   text-decoration: underline;
   text-underline-offset: 0.15em;
-  cursor: pointer;
 }
 
 .tx-detail-explorer:disabled {
@@ -2633,7 +2726,10 @@ input[type="radio"]:disabled {
   margin-inline-start: 0;
 }
 
+/* Relative, so screen-reader-only labels in a wide table scroll with it instead of widening the
+   window. */
 .table-card {
+  position: relative;
   overflow-x: auto;
   border-radius: var(--dw-radius-card);
 }
@@ -2810,7 +2906,6 @@ input[type="radio"]:disabled {
   gap: var(--dw-space-s);
   padding: var(--dw-space-xs) var(--dw-space-s);
   border-radius: var(--dw-radius-text-field);
-  cursor: pointer;
 }
 
 .pay-recipient-popover [role="option"]:is(:hover, [aria-selected="true"]) {
@@ -2931,6 +3026,233 @@ input[type="radio"]:disabled {
   margin: 0;
 }
 
+/* Pay as one focused card in the page shell's content column: the recipient, then the amount with
+   its source beside it, the note and the advanced options folded away, and a footer with the fee,
+   the total and Review that stays in view while the form scrolls. */
+.pay-form.pay-panel {
+  container: pay-panel / inline-size;
+  gap: var(--dw-space-l);
+  max-width: none;
+  padding: var(--dw-space-xl) var(--dw-space-xl) 0;
+  border-radius: var(--dw-radius-card);
+}
+
+/* Without the footer that closes it (Pay from Platform, a held contact, a found user) the card
+   keeps its own bottom padding. */
+.pay-form.pay-panel:not(:has(> .pay-footer)) {
+  padding-bottom: var(--dw-space-xl);
+}
+
+.pay-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+  min-width: 0;
+}
+
+/* The recipient: one field, its contact, address book and QR actions inside it. */
+.pay-panel .pay-recipient-entry {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-xxs);
+  padding: var(--dw-space-xxs);
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-role-card);
+}
+
+.pay-panel .pay-recipient-entry:focus-within {
+  outline: 2px solid var(--dw-role-accent);
+  outline-offset: 1px;
+}
+
+.pay-panel .pay-recipient-control {
+  flex: 1 1 16rem;
+}
+
+.pay-panel .pay-recipient-control > input,
+.pay-panel .pay-recipient-control.is-picked {
+  border-color: transparent;
+  background: transparent;
+}
+
+.pay-panel .pay-recipient-control > input:focus-visible {
+  outline: none;
+}
+
+.pay-panel .pay-recipient-actions {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  gap: var(--dw-space-xs);
+  padding: var(--dw-space-xxs);
+}
+
+/* The amount, large, with the source picker beside it; stacked when the card is narrow. */
+.pay-amount-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 18rem);
+  gap: var(--dw-space-l);
+  align-items: start;
+}
+
+@container pay-panel (inline-size < 600px) {
+  .pay-amount-section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.pay-amount-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+  min-width: 0;
+}
+
+.pay-amount-main .amount-entry input {
+  padding-block: var(--dw-space-s);
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-title2-weight);
+  line-height: var(--dw-type-title2-line);
+  font-variant-numeric: tabular-nums;
+}
+
+.pay-from {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pay-from > legend {
+  padding: 0;
+  margin-bottom: var(--dw-space-xxs);
+  font-size: var(--dw-type-footnote-medium-size);
+  font-weight: var(--dw-type-footnote-medium-weight);
+  line-height: var(--dw-type-footnote-medium-line);
+}
+
+.pay-from-list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--dw-role-field-stroke);
+  border-radius: var(--dw-radius-text-field);
+  background: var(--dw-role-card);
+}
+
+.pay-from-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: var(--dw-space-s);
+  align-items: center;
+  padding: var(--dw-space-xs) var(--dw-space-sm);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.pay-from-row + .pay-from-row {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.pay-from-row:has(input:checked) {
+  box-shadow: inset 3px 0 0 var(--dw-role-accent);
+}
+
+.pay-from-row input {
+  margin: 0;
+}
+
+.pay-from-name {
+  overflow-wrap: anywhere;
+  font-weight: var(--dw-type-footnote-medium-weight);
+}
+
+.pay-from-balance {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.pay-from-note {
+  grid-column: 2 / -1;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-caption1-size);
+  line-height: var(--dw-type-caption1-line);
+}
+
+.pay-from-row[data-disabled] :is(.pay-from-name, .pay-from-balance) {
+  color: var(--dw-role-text-secondary);
+}
+
+.pay-from-chosen {
+  margin: 0;
+}
+
+/* "Add note" and "Advanced": folded sections of the card, a hairline above each across the card's
+   width, as the footer's is; their label and fields stay on the rows' edge. */
+.pay-disclosure {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.pay-panel > .pay-disclosure {
+  margin-inline: calc(-1 * var(--dw-space-xl));
+  padding-inline: var(--dw-space-xl);
+}
+
+.pay-disclosure > summary {
+  padding-block: var(--dw-space-m) 0;
+  color: var(--dw-role-text-link);
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+.pay-disclosure-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+  padding-top: var(--dw-space-m);
+}
+
+.pay-disclosure-body > .disclosure {
+  border: 1px solid var(--dw-role-separator);
+  box-shadow: none;
+}
+
+/* The footer: the fee and total, or why Review waits, right beside Review. */
+.pay-panel > .pay-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-inline: calc(-1 * var(--dw-space-xl));
+  padding: var(--dw-space-m) var(--dw-space-xl);
+  border-top: 1px solid var(--dw-role-separator);
+  border-radius: 0 0 var(--dw-radius-card) var(--dw-radius-card);
+  background: var(--dw-role-card);
+}
+
+.pay-panel > .pay-footer .pay-footer-text {
+  flex: 1 1 12rem;
+  text-align: end;
+}
+
+.pay-footer-sum {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--dw-space-xxs) var(--dw-space-m);
+}
+
+.pay-total-line {
+  font-weight: var(--dw-type-subhead-medium-weight);
+}
+
 /* Pay ▸ To a contact (DP3-06): the frequent strip, the payee card and the confirm sheet's payee. */
 /* The chooser is a column: the search field keeps its 32 px height instead of growing. */
 .pay-contact-chooser .search-field {
@@ -3030,12 +3352,6 @@ input[type="radio"]:disabled {
 .pay-found-name {
   font-size: inherit;
   line-height: inherit;
-}
-
-/* Flush with the card's edge, as the picker's line under the search. */
-.pay-found-address > .dash-button-plainBlue {
-  padding-inline-start: 0;
-  padding-inline-end: 0;
 }
 
 .pay-banner {
@@ -3193,6 +3509,21 @@ input[type="radio"]:disabled {
   align-self: center;
 }
 
+/* The address and its actions sit centred under the centred QR code. */
+.receive-columns > .receive-card > :is(.address-full, .withdraw-to) {
+  align-self: center;
+  text-align: center;
+}
+
+.receive-columns > .receive-card > .card-actions {
+  justify-content: center;
+}
+
+.receive-columns > .receive-card > .shielded-receive-scan {
+  align-items: center;
+  text-align: center;
+}
+
 .request-form .placeholder-note,
 .receive-card .form-problem {
   margin: 0;
@@ -3292,7 +3623,6 @@ input[type="radio"]:disabled {
   font-size: var(--dw-type-footnote-medium-size);
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);
-  cursor: default;
 }
 
 .segment[aria-pressed="true"] {
@@ -3350,8 +3680,15 @@ input[type="radio"]:disabled {
   color: var(--dw-role-danger);
 }
 
+.tx-table-type {
+  white-space: nowrap;
+}
+
+/* The address takes the table's spare width and is the one column cut short, so a narrow window
+   still shows every amount. */
 .tx-table-party {
-  max-width: 360px;
+  width: 100%;
+  max-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3364,7 +3701,6 @@ input[type="radio"]:disabled {
   background: transparent;
   color: inherit;
   font: inherit;
-  cursor: default;
 }
 
 .sort-button {
@@ -3544,8 +3880,8 @@ input[type="radio"]:disabled {
 .toast-stack {
   position: fixed;
   bottom: calc(var(--dw-layout-status-bar-height) + var(--dw-space-xxl));
-  left: 50%;
-  transform: translateX(-50%);
+  /* Across the content pane, beside the sidebar: toasts centre in it. */
+  inset-inline: var(--shell-content-left) 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3580,7 +3916,6 @@ input[type="radio"]:disabled {
   font: inherit;
   font-weight: var(--dw-type-callout-medium-weight);
   text-decoration: underline;
-  cursor: pointer;
 }
 
 .toast,
@@ -3736,7 +4071,6 @@ input[type="radio"]:disabled {
 
 .onboarding-advanced > summary {
   color: var(--dw-role-text-link);
-  cursor: default;
 }
 
 .onboarding-advanced[open] > summary {
@@ -4003,9 +4337,7 @@ input[type="radio"]:disabled {
 
 /* ------------------------------------------------------------------ settings (U-04) */
 
-.settings-card > .dash-button-plainBlue,
-.settings-card > .dash-button-plainRed,
-.settings-backup-failed > .dash-button-plainBlue {
+.settings-card > .dash-button-plainRed {
   padding-inline-start: 0;
   padding-inline-end: 0;
 }
@@ -4030,6 +4362,17 @@ input[type="radio"]:disabled {
 
 .settings-row-title {
   font-weight: var(--dw-type-footnote-medium-weight);
+}
+
+.settings-row-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+  text-align: end;
+}
+
+.settings-row-value .copy-value {
+  align-items: center;
 }
 
 .settings-not-yet {
@@ -4231,6 +4574,14 @@ input[type="radio"]:disabled {
   gap: var(--dw-space-xs);
   padding: var(--dw-space-m) 0;
   min-width: 0;
+}
+
+.settings-backup-list {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.settings-backup:last-child {
+  padding-bottom: 0;
 }
 
 .settings-wallet + .settings-wallet,
@@ -4505,7 +4856,6 @@ input[type="radio"]:disabled {
 }
 
 .peers-table .table-open {
-  cursor: pointer;
   text-align: start;
 }
 
@@ -4572,7 +4922,6 @@ input[type="radio"]:disabled {
   background: none;
   color: inherit;
   font: inherit;
-  cursor: default;
 }
 
 .coin-table-detail th,
@@ -4604,7 +4953,6 @@ input[type="radio"]:disabled {
   font-size: var(--dw-button-small-font);
   font-weight: var(--dw-type-footnote-medium-weight);
   list-style: none;
-  cursor: default;
 }
 
 .row-menu > summary::-webkit-details-marker {
@@ -4784,12 +5132,16 @@ input[type="radio"]:disabled {
   box-shadow: var(--dw-shadow-floating);
 }
 
+/* The scroll box reaches into the popover's padding, so a new event's dot and a row's focus ring
+   aren't clipped at its edge. */
 .bell-content {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-s);
   flex: 1;
   overflow: auto;
+  margin-inline: calc(-1 * var(--dw-space-s));
+  padding-inline: var(--dw-space-s);
 }
 
 .bell-title {
@@ -4838,6 +5190,7 @@ input[type="radio"]:disabled {
 }
 
 .bell-row-open {
+  position: relative;
   display: flex;
   flex: 1;
   align-items: center;
@@ -4884,12 +5237,21 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-footnote-line);
 }
 
+/* A new event's dot sits in the row's leading gutter, so its avatar and text line up with the
+   rows above and below. */
 .bell-dot {
-  flex: none;
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: calc(-1 * var(--dw-space-xxxs));
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--dw-role-accent);
+  transform: translateY(-50%);
+}
+
+.bell-popover .bell-dot {
+  inset-inline-start: calc(-1 * var(--dw-space-s));
 }
 
 .bell-all {
@@ -5017,7 +5379,6 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-link);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
-  cursor: pointer;
 }
 
 .dashpay-card-note:hover {
@@ -5350,7 +5711,6 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-primary);
   font: inherit;
   text-align: start;
-  cursor: default;
   transition: background-color var(--dw-motion-hover);
 }
 
@@ -5467,7 +5827,6 @@ button.bell-row-open:focus-visible {
 }
 
 .about-dashpay-question summary {
-  cursor: pointer;
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);
@@ -5550,7 +5909,6 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-primary);
   font: inherit;
   text-align: start;
-  cursor: pointer;
 }
 
 .card-transfer::after {
@@ -5619,7 +5977,6 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-primary);
   font: inherit;
   text-align: start;
-  cursor: pointer;
 }
 
 .transfer-end[aria-expanded="true"],
@@ -5658,12 +6015,10 @@ button.bell-row-open:focus-visible {
   border: 0;
   border-radius: 50%;
   background: transparent;
-  cursor: pointer;
 }
 
 .transfer-swap:disabled {
   opacity: 0.4;
-  cursor: default;
 }
 
 .transfer-picker {
@@ -5715,13 +6070,12 @@ button.bell-row-open:focus-visible {
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
   text-align: start;
-  cursor: pointer;
 }
 
 /* Every disclosure, a <details> summary or a disclosure button, draws the same chevron before its
    label (the wallet menu's): to the side while closed, down while open. */
 :root {
-  --disclosure-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5l3-3' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --disclosure-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.25 4.25 6 8l3.75-3.75' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 details:not(.row-menu) > summary {
@@ -5735,8 +6089,8 @@ details:not(.row-menu) > summary::-webkit-details-marker {
 details:not(.row-menu) > summary::before,
 .disclosure-toggle::before {
   display: inline-block;
-  width: 0.75em;
-  height: 0.75em;
+  width: max(1em, 12px);
+  height: max(1em, 12px);
   margin-inline-end: var(--dw-space-xs);
   background-color: currentColor;
   content: "";
@@ -5757,9 +6111,18 @@ details[open]:not(.row-menu) > summary::before,
   transform: none;
 }
 
+/* High contrast forces backgrounds to the canvas colour: the masked chevron is drawn in the
+   text colour instead, as the copy icon is. */
+@media (forced-colors: active) {
+  details:not(.row-menu) > summary::before,
+  .disclosure-toggle::before,
+  .sidebar-toggle-chevron {
+    background-color: ButtonText;
+  }
+}
+
 .disclosure-toggle:disabled {
   color: var(--dw-role-text-secondary);
-  cursor: default;
 }
 
 .disclosure-why {
@@ -5767,8 +6130,23 @@ details[open]:not(.row-menu) > summary::before,
   padding: 0 var(--dw-layout-card-padding) var(--dw-space-m);
 }
 
+/* Send from Shielded under the Pay card: an inline notice the card's width, its button first and,
+   while it waits, why on the rest of the row (or the next one). */
 .pay-shielded {
-  margin: var(--dw-space-m) 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-xs) var(--dw-space-m);
+  margin: var(--dw-space-l) 0 0;
+  padding: var(--dw-space-s) var(--dw-layout-card-padding);
+  border: 1px solid var(--dw-role-separator);
+  border-radius: var(--dw-radius-card);
+  background: var(--dw-role-card);
+}
+
+.pay-shielded > .dash-button-why {
+  flex: 1 1 16rem;
+  min-width: 0;
 }
 
 .pay-shielded-route {
@@ -5819,7 +6197,6 @@ details[open]:not(.row-menu) > summary::before,
 
 .pay-unit-segmented .segment:disabled {
   opacity: 0.45;
-  cursor: not-allowed;
 }
 
 .pay-external-feedback {
@@ -5888,7 +6265,6 @@ details[open]:not(.row-menu) > summary::before,
   font-weight: var(--dw-type-footnote-medium-weight);
   line-height: var(--dw-type-footnote-medium-line);
   text-decoration: underline;
-  cursor: pointer;
 }
 
 .protocol-advisory-link:disabled {
@@ -5992,16 +6368,11 @@ details[open]:not(.row-menu) > summary::before,
   font: inherit;
   font-size: var(--dw-type-subhead-size);
   text-align: start;
-  cursor: pointer;
 }
 
 .currency-row[aria-pressed="true"] {
   background: var(--dw-role-accent-tint);
   font-weight: var(--dw-type-subhead-medium-weight);
-}
-
-.currency-row:disabled {
-  cursor: default;
 }
 
 .currency-code {
@@ -6062,7 +6433,6 @@ details[open]:not(.row-menu) > summary::before,
   color: inherit;
   font: inherit;
   text-align: start;
-  cursor: pointer;
 }
 
 .coinjoin-card-open:hover {
@@ -6145,7 +6515,6 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
-.coinjoin-notes,
 .coinjoin-levels,
 .coinjoin-mix-amount,
 .coinjoin-move {
@@ -6157,11 +6526,82 @@ details[open]:not(.row-menu) > summary::before,
   border-radius: var(--dw-radius-card);
 }
 
-.coinjoin-notes p {
+/* The CoinJoin page in the shell's content column: status, then one card with the amount, the
+   level and the one Start or Stop, then the move card, then the secondary area. */
+.page-coinJoin .coinjoin-status {
+  grid-template-columns: auto 1fr;
+}
+
+.page-coinJoin .coinjoin-mix-amount {
+  gap: var(--dw-space-m);
+}
+
+.page-coinJoin .coinjoin-mix-amount .sheet-actions {
+  justify-content: flex-start;
+}
+
+.coinjoin-levels {
   margin: 0;
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
+  padding: 0;
+}
+
+.coinjoin-levels-title {
+  margin: 0;
+  font-size: var(--dw-type-subhead-medium-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: var(--dw-type-subhead-medium-line);
+}
+
+.coinjoin-caveats {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+}
+
+.coinjoin-caveat {
+  margin: 0;
+}
+
+.coinjoin-more {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+  margin-bottom: var(--dw-space-l);
+  padding: var(--dw-layout-card-padding);
+  border-radius: var(--dw-radius-card);
+}
+
+.coinjoin-more > p {
+  margin: 0;
+}
+
+/* Session details: a folded section of the card, hairlines across the card's width above and below
+   it (as Pay's are), its label, rows and table on the edge of the card's other rows. */
+.coinjoin-more > .coinjoin-details {
+  align-self: stretch;
+  margin-inline: calc(-1 * var(--dw-layout-card-padding));
+  padding-inline: var(--dw-layout-card-padding);
+  border-block: 1px solid var(--dw-role-separator);
+  border-radius: 0;
+}
+
+.coinjoin-more > .coinjoin-details > summary {
+  padding-inline: 0;
+}
+
+.coinjoin-more .coinjoin-details-list {
+  padding-inline: 0;
+}
+
+/* Inside the secondary card the session table has less room: its cells wrap rather than scroll. */
+.coinjoin-more .coinjoin-sessions {
+  padding-inline: 0;
+}
+
+.coinjoin-more .coinjoin-sessions :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .coinjoin-move-actions {
@@ -6181,7 +6621,6 @@ details[open]:not(.row-menu) > summary::before,
   align-items: start;
   gap: var(--dw-space-sm);
   padding: var(--dw-space-sm) 0;
-  cursor: pointer;
 }
 
 .coinjoin-level + .coinjoin-level {
@@ -6270,6 +6709,11 @@ details[open]:not(.row-menu) > summary::before,
 .profile-outcomes {
   padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
+}
+
+/* The card already pads its rows: the list adds none, so its labels line up with the other cards. */
+.profile-details > .detail-list {
+  padding-inline: 0;
 }
 
 .profile-header {
@@ -6361,6 +6805,74 @@ details[open]:not(.row-menu) > summary::before,
   margin: 0;
 }
 
+.profile-credits-head {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+}
+
+.info-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.info-tip-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 18px;
+  block-size: 18px;
+  padding: 0;
+  border: 1px solid var(--dw-role-separator);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dw-role-text-secondary);
+  font: inherit;
+  font-size: var(--dw-type-caption2-size);
+  font-weight: var(--dw-type-subhead-medium-weight);
+  line-height: 1;
+  cursor: help;
+}
+
+.info-tip-trigger:hover,
+.info-tip-trigger:focus-visible {
+  border-color: var(--dw-role-text-secondary);
+  color: var(--dw-role-text-primary);
+}
+
+.info-tip-bubble {
+  display: none;
+  position: absolute;
+  inset-block-start: calc(100% + var(--dw-space-xs));
+  inset-inline-start: 0;
+  z-index: 2;
+  inline-size: max-content;
+  max-inline-size: min(320px, calc(100vw - 48px));
+  padding: var(--dw-space-s);
+  border: 1px solid var(--dw-role-separator);
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card);
+  color: var(--dw-role-text-primary);
+  box-shadow: var(--dw-shadow-card);
+  font-size: var(--dw-type-footnote-size);
+  font-weight: normal;
+  line-height: var(--dw-type-footnote-line);
+  overflow-wrap: anywhere;
+}
+
+.info-tip-bubble::before {
+  content: "";
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline: 0;
+  block-size: var(--dw-space-xs);
+}
+
+.info-tip:is(:hover, :focus-within):not([data-dismissed]) .info-tip-bubble {
+  display: block;
+}
+
 .profile-credits-figure {
   display: flex;
   align-items: baseline;
@@ -6447,6 +6959,10 @@ details[open]:not(.row-menu) > summary::before,
   gap: var(--dw-space-m);
 }
 
+.mix-amount-fields {
+  display: contents;
+}
+
 .topup-choices {
   display: flex;
   flex-direction: column;
@@ -6464,16 +6980,10 @@ details[open]:not(.row-menu) > summary::before,
   padding: var(--dw-space-s) var(--dw-space-m);
   border: 1px solid var(--dw-role-separator);
   border-radius: var(--dw-radius-card);
-  cursor: pointer;
 }
 
 .topup-choice:has(input:checked) {
   border-color: var(--dw-role-text-link);
-}
-
-/* "Pay with": a source that cannot pay says why under it. */
-.topup-choice[data-disabled] {
-  cursor: default;
 }
 
 .topup-sources {
@@ -6494,11 +7004,6 @@ details[open]:not(.row-menu) > summary::before,
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
-}
-
-/* C-funding F19: a source that cannot pay shows why and cannot be chosen. */
-.pay-with-source[data-disabled] {
-  cursor: default;
 }
 
 .pay-with-source[data-disabled] .topup-choice-amount {
@@ -7039,10 +7544,11 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* Governance clock card: the cycle as a bar with the voting cutoff and the superblock. */
+/* The budget column starts where the detail pane's content does below it. */
 .mg-clock {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-  gap: var(--dw-space-xl);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--dw-space-xl) calc(2 * var(--dw-layout-card-padding) + var(--dw-space-l));
   margin-bottom: var(--dw-layout-section-gap);
   padding: var(--dw-layout-card-padding);
   border-radius: var(--dw-radius-card);
@@ -7431,7 +7937,6 @@ details[open]:not(.row-menu) > summary::before,
   color: var(--dw-role-text-primary);
   font: inherit;
   text-align: start;
-  cursor: pointer;
 }
 
 .mg-menu button:hover,
@@ -7443,7 +7948,6 @@ details[open]:not(.row-menu) > summary::before,
 
 .mg-menu button[aria-disabled="true"] {
   color: var(--dw-role-text-secondary);
-  cursor: default;
 }
 
 .mg-menu button[aria-disabled="true"]:hover,
@@ -7486,21 +7990,29 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* MG-09's own: the toolbar, the list, the pane's parts and the syncing card. */
+/* The search spans the list below it; the filters start over the detail pane. */
 .mg-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--dw-space-m);
+  gap: var(--dw-space-m) var(--dw-space-l);
   margin-bottom: var(--dw-space-l);
 }
 
 .mg-toolbar .search-field {
-  flex: 1;
+  flex: 1 1 0;
+  max-width: calc((100% - var(--dw-space-l)) / 2);
 }
 
 .mg-list {
   margin: 0;
   padding: var(--dw-space-xs);
   list-style: none;
+}
+
+/* With the list's inset, a row's text lines up with its group title and the card's other content. */
+.mg-list .mg-row {
+  padding-inline: var(--dw-space-transaction-row-horizontal);
 }
 
 .mg-flush {
@@ -7955,9 +8467,11 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 /* My masternodes (MG-10 §1.2), from MG-00's frames. */
+/* Its two halves split where the list and the detail pane do below it. */
 .mg-summary {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--dw-space-l);
   margin-bottom: var(--dw-space-l);
   padding: var(--dw-space-m) 0;
   border-radius: var(--dw-radius-group);
@@ -7972,7 +8486,7 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-summary > div + div {
-  border-left: 1px solid var(--dw-role-separator);
+  border-inline-start: 1px solid var(--dw-role-separator);
 }
 
 .mg-summary-label {
@@ -8420,7 +8934,6 @@ details[open]:not(.row-menu) > summary::before,
   color: var(--dw-role-text-primary);
   font: inherit;
   text-align: start;
-  cursor: pointer;
 }
 
 .marketplace-card.is-unpriced {
@@ -8611,4 +9124,159 @@ details[open]:not(.row-menu) > summary::before,
   .marketplace-detail {
     position: static;
   }
+}
+/* ------------------------------------------------------------------ shared interaction affordances
+
+   Shared cursor, hover, and focus-visible rules for interactive controls across screens.
+   Component rules above own resting surfaces; this block ensures every clickable control uses a
+   pointer cursor, disabled controls show not-allowed, and interactive tiles, buttons, rows, and
+   cards expose visible hover and keyboard focus states without shifting layout. */
+
+:where(
+  button,
+  a[href],
+  [role="button"],
+  [role="link"],
+  [role="tab"],
+  [role="option"],
+  [role="menuitem"],
+  [role="menuitemcheckbox"],
+  [role="menuitemradio"],
+  [role="switch"],
+  [role="radio"],
+  [role="checkbox"],
+  input[type="button"],
+  input[type="submit"],
+  input[type="reset"],
+  input[type="checkbox"],
+  input[type="radio"],
+  select,
+  summary
+):not(:disabled):not([aria-disabled="true"]):not([data-disabled]),
+label:has(input[type="checkbox"]:not(:disabled):not([aria-disabled="true"]), input[type="radio"]:not(:disabled):not([aria-disabled="true"])):not([data-disabled]),
+input[type="checkbox"]:not(:disabled):not([aria-disabled="true"]) + label[for],
+input[type="radio"]:not(:disabled):not([aria-disabled="true"]) + label[for],
+.tx-table tbody tr {
+  cursor: pointer;
+}
+
+:where(
+  button,
+  a[href],
+  [role="button"],
+  [role="link"],
+  [role="tab"],
+  [role="option"],
+  [role="menuitem"],
+  [role="menuitemcheckbox"],
+  [role="menuitemradio"],
+  [role="switch"],
+  [role="radio"],
+  [role="checkbox"],
+  input[type="button"],
+  input[type="submit"],
+  input[type="reset"],
+  input[type="checkbox"],
+  input[type="radio"],
+  select,
+  summary
+):is(:disabled, [aria-disabled="true"], [data-disabled]),
+label:has(input[type="checkbox"]:is(:disabled, [aria-disabled="true"]), input[type="radio"]:is(:disabled, [aria-disabled="true"])),
+input[type="checkbox"]:is(:disabled, [aria-disabled="true"]) + label[for],
+input[type="radio"]:is(:disabled, [aria-disabled="true"]) + label[for],
+label[data-disabled] {
+  cursor: not-allowed;
+}
+
+/* Home hero balance tiles and balance toggle sit on the blue hero surface, so hover uses the
+   hero's translucent white token and rounded corners match the enclosing strip without layout shift. */
+.breakdown-cell {
+  border-radius: var(--dw-radius-standard);
+  transition: background-color var(--dw-motion-hover);
+}
+
+button.hero-amount {
+  transition: background-color var(--dw-motion-hover);
+}
+
+.breakdown-cell:hover:not([aria-disabled="true"]),
+button.hero-amount:hover:not(:disabled) {
+  background: var(--dw-c-white-alpha15);
+}
+
+/* Shared DashButton variants (filledBlue uses the existing 4% brightness darken on .dash-button;
+   tinted and plain variants strengthen their token fills so hover is clear in light and dark). */
+.dash-button {
+  transition: filter var(--dw-motion-hover), background-color var(--dw-motion-hover);
+}
+
+.dash-button-tintedBlue:hover:not(:disabled):not([aria-disabled="true"]),
+.dash-button-plainBlue:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--dw-role-accent-tint);
+}
+
+.dash-button-tintedGray:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--dw-role-neutral-tint);
+}
+
+.dash-button-plainRed:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--dw-role-danger-tint);
+}
+
+.dash-button-plainWhite:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--dw-c-white-alpha15);
+}
+
+/* Shared hover states for tabs, segments, filter chips, pickers, rows, cards, disclosures and links. */
+:where(
+  .tab,
+  .segment,
+  .filter-chip,
+  .transfer-end,
+  .transfer-picker-item,
+  .transfer-swap,
+  .currency-row,
+  .marketplace-card,
+  .topup-choice,
+  .coinjoin-level,
+  .disclosure-toggle,
+  .tx-table tbody tr
+) {
+  transition: background-color var(--dw-motion-hover), color var(--dw-motion-hover);
+}
+
+.tab:hover:not(:disabled):not([aria-selected="true"]),
+.segment:hover:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-checked="true"]),
+.transfer-end:hover:not(:disabled),
+.transfer-picker-item:hover:not(:disabled),
+.transfer-swap:hover:not(:disabled),
+.currency-row:hover:not(:disabled),
+.topup-choice:hover:not([data-disabled]):not(:has(input:disabled)):not(:has(input[aria-disabled="true"])),
+.coinjoin-level:hover:not([data-disabled]):not(:has(input:disabled)):not(:has(input[aria-disabled="true"])),
+.tx-table tbody tr:hover {
+  background: var(--dw-role-accent-tint);
+}
+
+.marketplace-card:hover:not(:disabled) {
+  background: linear-gradient(var(--dw-role-accent-tint), var(--dw-role-accent-tint)), var(--dw-role-card);
+}
+
+.filter-chip:hover:not(:disabled):not(.is-selected) {
+  background: var(--dw-role-neutral-tint);
+}
+
+.filter-chip.is-selected:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.sort-button:hover:not(:disabled),
+.sort-header:hover:not(:disabled),
+.disclosure-toggle:hover:not(:disabled),
+details > summary:hover,
+a[href]:hover {
+  color: var(--dw-role-text-link);
+}
+
+a[href]:hover {
+  text-decoration: underline;
 }

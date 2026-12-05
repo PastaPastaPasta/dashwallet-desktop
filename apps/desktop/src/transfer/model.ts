@@ -38,7 +38,7 @@ export const ROUTES: Record<RouteId, { from: Pool; to: Pool }> = {
 };
 
 /** The routes the engine keeps off on mainnet (`platform.feature_off`), each by its flag. Platform →
- * Dash wallet is off there too, but still exits a held move (`platformToCoreOff`). */
+ * Dash wallet is on there; a build that keeps it off still exits a held move (`platformToCoreOff`). */
 export const OFF_ON_MAINNET: ReadonlySet<RouteId> = new Set<RouteId>(["shieldedToPlatform", "coreToPlatform", "platformToShielded"]);
 
 /** The route from `from` to `to`; `"unsupported"` where no desktop command moves it (Platform →
@@ -69,10 +69,12 @@ export function platformToCoreOff(pools: Pools): string | null {
   return off && !off.held && pools.platform?.block !== "pending" ? off.text : null;
 }
 
-/** The picker's Platform row says it can't be reached from this end on this network. */
-export function platformChip(pools: Pools, end: "from" | "to"): boolean {
+/** The picker's Platform row says it can't be reached from this end on this network. On `mainnet`
+ * every route into Platform is off (`OFF_ON_MAINNET`), whatever the addresses' own flag. */
+export function platformChip(pools: Pools, end: "from" | "to", mainnet = false): boolean {
   const off = pools.platform?.mainnet;
-  return !!off && (end === "to" || !off.held);
+  if (off) return end === "to" || !off.held;
+  return mainnet && end === "to";
 }
 
 export const TRANSFER_COPY = {
@@ -641,11 +643,9 @@ export type CoreRouteId = "coreToShielded" | "coreToPlatform";
 
 export const isCoreRoute = (route: RouteId): route is CoreRouteId => route === "coreToShielded" || route === "coreToPlatform";
 
-/** What a Core Max leaves in the Dash wallet, each with its amount: the other accounts' coins, and the
- * coins still arriving. */
+/** What a Core Max leaves in the Dash wallet, with its amount: the coins still arriving. */
 export function coreMaxNotes(max: CoreMax | null | undefined, fmt: (d: number) => string): string[] {
   const notes: string[] = [];
-  if (max && max.leftDuffs > 0) notes.push(t("transfer.maxLeft", { left: fmt(max.leftDuffs) }));
   if (max && max.arrivingDuffs > 0) notes.push(t("transfer.maxArriving", { arriving: fmt(max.arrivingDuffs) }));
   return notes;
 }

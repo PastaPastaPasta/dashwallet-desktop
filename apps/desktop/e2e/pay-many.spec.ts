@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
 import { PAYEE } from "./wallet";
 
 // QT-052 on the fixture: Add recipient pays several addresses in one transaction; the confirm sheet
@@ -36,6 +36,7 @@ for (const theme of THEMES)
     const errors = await open(page, "funded", theme);
     await page.getByTestId("pay-address").fill(PAYEE);
     await page.getByTestId("pay-amount").fill("0.3");
+    await openPaySection(page, "pay-add-note");
     await page.getByTestId("pay-label").fill("Alice");
     await page.getByTestId("pay-add-recipient").click();
     await expect(page.getByTestId("pay-more-2")).toBeVisible();

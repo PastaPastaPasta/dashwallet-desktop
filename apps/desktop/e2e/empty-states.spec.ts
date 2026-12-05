@@ -388,7 +388,12 @@ for (const theme of THEMES) {
   });
 
   test(`a saved first wallet whose list cannot be read stays on the ready step and retries (${theme})`, async ({ page }) => {
-    const errors = await open(page, "no-wallet-mainnet", theme);
+    // A first run: Mainnet is chosen before a wallet can be made, and only then does the shell open (#1867).
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("no-wallet-mainnet", theme));
+    await page.getByTestId("onboarding-network-mainnet").click();
+    await page.getByTestId("toolbar").waitFor();
+    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
     // The first list read succeeded and was empty. The refresh after the save fails.
     await page.evaluate(() => window.__dwFixture!.fail("list_wallets", "none"));

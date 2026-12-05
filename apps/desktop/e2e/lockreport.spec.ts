@@ -37,7 +37,7 @@ test("flows omitted after pending ones keep the report unresolved whatever settl
   await expect(notice.getByRole("status")).toHaveText("Lock stops new signatures; a transaction already signed may still be sent");
   await expect(page.getByTestId("lock-report-flow")).toHaveCount(16);
   // Listed unresolved first by outcome: the registration reads Sent (its funding was), so it is last.
-  await expect(page.getByTestId("lock-report-flow").first()).toHaveText("Platform top-up: Will be sent");
+  await expect(page.getByTestId("lock-report-flow").first()).toHaveText("Identity balance top-up: Will be sent");
   await expect(page.getByTestId("lock-report-flow").last()).toHaveText("Username registration: Sent");
   await expect(page.getByTestId("lock-report-omitted")).toHaveText("3 more actions, 7 more steps, 2 more wallets not listed here.");
   const beyondReach = "The app cannot check all of these actions, so some may still be sent.";

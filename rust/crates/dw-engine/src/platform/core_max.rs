@@ -1,31 +1,40 @@
 //! Core Max (ROUTE-05; C-routes D-C2): a shield or an "Add from Dash
-//! wallet" of everything in BIP44 account 0, as one `DrainAll` asset lock
-//! with the fee out of the lock, under the shield's or the fund's own
-//! lease and step (`shield/<k>/funding`, `paddr/<k>/funding`), so their
-//! pending listings, resumes and Repair treat it as any of theirs.
+//! wallet" of every final coin of the funding accounts the library's pooled
+//! lock funds from (BIP44 and BIP32 account 0, and every DashPay receiving
+//! account, where a payment from a contact lands), as
+//! one asset lock with the fee out of the lock, under the shield's or the
+//! fund's own lease and step (`shield/<k>/funding`, `paddr/<k>/funding`),
+//! so their pending listings, resumes and Repair treat it as any of theirs.
 //!
-//! The library's drain spends every final coin of the account (confirmed
-//! or InstantSend-locked) and cannot be told to skip one, so Max refuses
-//! while any such coin is held (a user's lock, a reservation, a
-//! denomination Dash Core counts as mixed, which funding leaves alone), past
-//! [`MAX_LOCK_INPUTS`] coins, and below the lock's floor, all before
-//! signing. A coin not final yet stays behind (`arriving_duffs`), as do
-//! the other accounts' coins (`left_duffs`); below the floor, the refusal
-//! says whether the plan would clear it were every arriving coin final
-//! (`arriving_clears`). It takes the wallet's
+//! When every planned coin is in BIP44 account 0, the library's `DrainAll`
+//! of that account builds it: it spends every final coin of the account
+//! and cannot be told to skip one. The library drains no other funding
+//! account, so a plan with coins elsewhere is its pooled exact lock of the
+//! plan's sum less the fee bound, whose change returns to the BIP44 change
+//! chain. Either way Max refuses while any funding coin is held (a user's
+//! lock, a reservation, a denomination Dash Core counts as mixed, which
+//! funding leaves alone), past [`MAX_LOCK_INPUTS`] coins, and below the
+//! lock's floor, all before signing. A coin not final yet stays behind
+//! (`arriving_duffs`), as do the coins of every other account, CoinJoin's
+//! (`left_duffs`);
+//! below the floor, the refusal says whether the plan would clear it were
+//! every arriving coin final (`arriving_clears`). It takes the wallet's
 //! CoinJoin claim (`CoinJoinRuntime::claim_sweep`) through the funding:
 //! the mixer denominates BIP44 coins, so Max is refused while the wallet
 //! mixes or another move of its coins runs, and no mixing starts
-//! meanwhile. The vault cannot see the debit: the call's drain signer
+//! meanwhile. The vault cannot see the debit: a drain's signer
 //! (`shield_drain::drain_signer`) signs only the planned coins, within the
-//! grant, and only a build that is exactly the plan; anything else is
-//! `coins_changed`, unsigned.
+//! grant, and only a build that is exactly the plan; a pooled lock's signs
+//! only planned coins (`CountingFundingSigner::with_checked_inputs`).
+//! Anything else is `coins_changed`, unsigned.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use dashcore::OutPoint;
 use dashcore::hashes::{HashEngine, sha256};
-use key_wallet::bip32::DerivationPath;
+use dw_vault::paths;
+use key_wallet::bip32::{ChildNumber, DerivationPath};
 use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
 use key_wallet::wallet::managed_wallet_info::asset_lock_builder::AssetLockFundingAccount;
 
@@ -39,8 +48,9 @@ use crate::coinjoin::{CoinJoinFailure, SweepClaim};
 use crate::coins::{CoinFence, CoinSnapshot};
 use crate::{NetworkSession, WalletId};
 
-/// BIP44 account 0 as a Core Max reads it: its final coins, and what
-/// stays behind. `arriving` are the account's coins not final yet, never
+/// The funding accounts as a Core Max reads them (BIP44 and BIP32 account
+/// 0, every DashPay receiving account): their final coins, and what stays
+/// behind. `arriving` are their coins not final yet, never
 /// planned, only weighed below the floor; `arriving_duffs` is their sum.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CoreCoins {
@@ -203,9 +213,10 @@ pub(crate) fn plan(
     })
 }
 
-/// [`CoreCoins`] of `snapshot`, `account` being BIP44 account 0's coins
-/// with their address paths. A coin of the account the wallet cannot place
-/// on a BIP44 address reads held: the drain signer could not sign it.
+/// [`CoreCoins`] of `snapshot`, `account` being the funding accounts'
+/// coins with their address paths. A coin the wallet cannot place on a
+/// funding address (BIP44, BIP32, DashPay receiving) reads held: no
+/// funding signer could sign it.
 pub(crate) fn coins_of(
     snapshot: CoinSnapshot,
     account: &HashMap<OutPoint, Option<DerivationPath>>,
@@ -230,7 +241,7 @@ pub(crate) fn coins_of(
         if !fin && c.excluded.is_some() {
             continue;
         }
-        let path = (path.clone()).filter(|p| dw_vault::paths::is_bip44_address(p, network));
+        let path = (path.clone()).filter(|p| is_funding_address(p, network));
         let coin = DrainCoin {
             outpoint: utxo.outpoint,
             value,
@@ -264,26 +275,44 @@ pub(crate) async fn read(
         let snapshot = session.coin_snapshot(fence, &wallet).await?;
         let state = crate::wallet_read::info_of(&wallet).await?;
         let info = &state.core_wallet;
-        let account: HashMap<_, _> = (info.accounts.standard_bip44_accounts.get(&0))
-            .map(|a| {
-                (a.utxos.values())
-                    .map(|u| {
-                        let path = crate::coins::own_address_info(info, &u.address);
-                        (u.outpoint, path.map(|i| i.path))
-                    })
-                    .collect()
+        let accounts = &info.accounts;
+        let pooled = (accounts.standard_bip44_accounts.get(&0).into_iter())
+            .chain(accounts.standard_bip32_accounts.get(&0))
+            .chain(accounts.dashpay_receival_accounts.values());
+        let account: HashMap<_, _> = pooled
+            .flat_map(|a| a.utxos.values())
+            .map(|u| {
+                let path = crate::coins::own_address_info(info, &u.address);
+                (u.outpoint, path.map(|i| i.path))
             })
-            .unwrap_or_default();
+            .collect();
         Ok::<_, crate::EngineError>((snapshot, account))
     };
     let (snapshot, account) = session.replay_guarded(id, read).await?;
     Ok(coins_of(snapshot, &account, session.network.core_network()))
 }
 
-/// The library's `DrainAll` lock of BIP44 account 0 of `key`'s type,
-/// signed by `permit`'s drain signer for `coins` worth `total_duffs`
-/// crediting `credit_script`: built, tracked, broadcast and waited for its
-/// proof. A build that is not the plan is refused before any signature.
+/// Whether `path` is an address a funding signer signs for: BIP44, BIP32
+/// or DashPay receiving (the vault's `PlatformFunding` scope).
+fn is_funding_address(path: &DerivationPath, network: dashcore::Network) -> bool {
+    paths::is_bip44_address(path, network)
+        || paths::is_bip32_address(path)
+        || paths::is_dashpay_receiving_address(path, network)
+}
+
+/// Whether `path` is a BIP44 account-0 address, a coin `DrainAll` of that
+/// account spends.
+fn in_bip44_account_0(path: &DerivationPath, network: dashcore::Network) -> bool {
+    paths::is_bip44_address(path, network)
+        && path.as_ref().get(2) == Some(&ChildNumber::Hardened { index: 0 })
+}
+
+/// The lock of a Core Max plan of `coins` worth `total_duffs` of `key`'s
+/// type, signed under `permit`: built, tracked, broadcast and waited for
+/// its proof. A plan wholly in BIP44 account 0 is the library's `DrainAll`
+/// of it crediting `credit_script`, under the drain signer; any other is
+/// [`fund_pooled`]. A build that is not the plan is refused before any
+/// signature.
 pub(crate) async fn fund(
     pw: &PwLib,
     permit: &CallPermit,
@@ -292,6 +321,10 @@ pub(crate) async fn fund(
     key: FundingKey,
     credit_script: dashcore::ScriptBuf,
 ) -> Result<OutPoint, FundError> {
+    let network = pw.session.network.core_network();
+    if !coins.iter().all(|c| in_bip44_account_0(&c.path, network)) {
+        return fund_pooled(pw, permit, (coins, total_duffs), minimum_lock_duffs, key).await;
+    }
     let signer = drain_signer(
         permit,
         coins,
@@ -313,6 +346,44 @@ pub(crate) async fn fund(
         }),
         funded => funded,
     }
+}
+
+/// A plan with coins outside BIP44 account 0: the library's pooled exact
+/// lock (BIP44, BIP32 and DashPay receiving) of the plan's sum less its
+/// fee bound, the lock the plan quoted. Its signer signs only the plan's
+/// coins and at most [`MAX_LOCK_INPUTS`]: a build that selects any other
+/// coin is refused before any signature, `CoinsChanged`. What the fee
+/// bound leaves over the build's fee returns to the BIP44 change chain.
+async fn fund_pooled(
+    pw: &PwLib,
+    permit: &CallPermit,
+    (coins, total_duffs): (&[DrainCoin], u64),
+    minimum_lock_duffs: u64,
+    key: FundingKey,
+) -> Result<OutPoint, FundError> {
+    let duffs = total_duffs.saturating_sub(crate::fees::asset_lock_fee_bound(coins.len()));
+    if duffs < minimum_lock_duffs {
+        permit.abort_unsent();
+        return Err(FundError::BelowMinimum {
+            min: minimum_lock_duffs,
+        });
+    }
+    let free: HashSet<_> = coins.iter().map(|c| c.outpoint).collect();
+    let signer = (permit.funding_signer())
+        .map_err(|e| FundError::Refused(e.into()))?
+        .with_input_cap(MAX_LOCK_INPUTS)
+        .with_checked_inputs(Arc::new(free));
+    let funded = (pw.fund_lock_with(key.funding_type, duffs, key.identity_index, &signer)).await;
+    if signer.coins_changed() {
+        permit.abort_unsent();
+        return Err(FundError::CoinsChanged);
+    }
+    if signer.capped() {
+        return Err(FundError::TooManyInputs {
+            max: MAX_LOCK_INPUTS as u64,
+        });
+    }
+    funded
 }
 
 /// The script the library's next lock of `funding_type` (a shield's or a

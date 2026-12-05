@@ -276,7 +276,7 @@ export function RecipientField({
             />
           )}
           {(address || external || selectedUser) && (
-            <DashButton variant="plainBlue" size="small" data-testid={contact ? "pay-payee-change" : "pay-recipient-clear"} disabled={disabled} onClick={() => {
+            <DashButton variant="tintedGray" size="small" data-testid={contact ? "pay-payee-change" : "pay-recipient-clear"} disabled={disabled} onClick={() => {
               close();
               scanner.dismiss();
               onClear();
@@ -302,9 +302,9 @@ export function RecipientField({
             {t("pay.scan.openImage")}
           </DashButton>
           {scanMode.data === "picker" && (scan.kind === "capturing" ? (
-            <DashButton key="cancel" variant="plainBlue" size="small" data-testid="pay-scan-screen-cancel" onClick={() => scanner.cancelScreen()}>{t("pay.scan.cancel")}</DashButton>
+            <DashButton key="cancel" variant="tintedBlue" size="small" data-testid="pay-scan-screen-cancel" onClick={() => scanner.cancelScreen()}>{t("pay.scan.cancel")}</DashButton>
           ) : (
-            <DashButton key="screen" variant="plainBlue" size="small" data-testid="pay-scan-screen" disabled={disabled || scanner.busy} onClick={() => { close(); void scanner.screen(); }}>{t("pay.scan.screen")}</DashButton>
+            <DashButton key="screen" variant="tintedBlue" size="small" data-testid="pay-scan-screen" disabled={disabled || scanner.busy} onClick={() => { close(); void scanner.screen(); }}>{t("pay.scan.screen")}</DashButton>
           ))}
         </div>
         {open && (
@@ -348,7 +348,7 @@ export function RecipientField({
               })}
             </div>}
             {networkHits?.more && prefix !== null && (
-              <DashButton variant="plainBlue" size="small" data-testid="contacts-network-more" onClick={() => navigate("contacts", { addContact: { walletId, query: prefix, hit: null }, contact: null, contactPrefill: null })}>
+              <DashButton variant="tintedBlue" size="small" data-testid="contacts-network-more" onClick={() => navigate("contacts", { addContact: { walletId, query: prefix, hit: null }, contact: null, contactPrefill: null })}>
                 {t("contacts.network.more")}
               </DashButton>
             )}
@@ -356,8 +356,8 @@ export function RecipientField({
               owner.kind === "starting" ? <p role="status">{t("pay.contact.starting")}</p> : (
                 <div data-testid="pay-contact-none">
                   <p>{ownerNote?.next === "join" ? t("pay.contact.joinLine") : ownerNote?.message ?? ownerNote?.title}</p>
-                  {owner.kind === "error" && <DashButton variant="plainBlue" size="small" onClick={retryOwner}>{t("pay.contact.retry")}</DashButton>}
-                  {owner.kind === "join" && owner.reason === null && <DashButton variant="plainBlue" size="small" data-testid="pay-contact-join" onClick={() => navigate("joinDashPay")}>{t("pay.contact.join")}</DashButton>}
+                  {owner.kind === "error" && <DashButton variant="tintedBlue" size="small" onClick={retryOwner}>{t("pay.contact.retry")}</DashButton>}
+                  {owner.kind === "join" && owner.reason === null && <DashButton variant="tintedBlue" size="small" data-testid="pay-contact-join" onClick={() => navigate("joinDashPay")}>{t("pay.contact.join")}</DashButton>}
                 </div>
               )
             ) : (
@@ -365,7 +365,7 @@ export function RecipientField({
                 {(local.isError || (!browsing && remoteReady && remote.isError)) && (
                   <p role="status" data-testid={local.isError ? "pay-picker-error" : "contacts-network-error"}>
                     {t("pay.contact.searchFailed")}{" "}
-                    <DashButton size="small" variant="plainBlue" onClick={() => void (local.isError ? local.refetch() : remote.refetch())}>{t("pay.contact.retry")}</DashButton>
+                    <DashButton size="small" variant="tintedBlue" onClick={() => void (local.isError ? local.refetch() : remote.refetch())}>{t("pay.contact.retry")}</DashButton>
                   </p>
                 )}
                 {!listing || (!browsing && !remoteReady) ? <p role="status">{t("pay.recipient.checking")}</p> : (

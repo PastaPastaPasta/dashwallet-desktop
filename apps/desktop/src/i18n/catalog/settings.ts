@@ -5,7 +5,7 @@ export const settings = {
     general: "General",
     security: "Security",
     wallets: "Wallets",
-    coinjoin: "CoinJoin (experimental)",
+    coinjoin: "CoinJoin",
     backups: "Backups",
     advanced: "Advanced",
     about: "About",
@@ -163,7 +163,7 @@ export const settings = {
     join: "Join DashPay",
   },
   coinjoin: {
-    title: "CoinJoin (experimental)",
+    title: "CoinJoin",
     /** The card of the mixing numbers: rounds, target balance, sessions, inputs. */
     mixing: "Mixing",
     restore: "Restore",
@@ -303,7 +303,7 @@ export const settings = {
       byName: "Found by username {username}",
       noUsername: "No username",
       own: "This is one of your identities",
-      balance: "Platform balance",
+      balance: "Identity balance",
     },
     errors: {
       unavailable: "Dash Platform did not answer. Try again.",

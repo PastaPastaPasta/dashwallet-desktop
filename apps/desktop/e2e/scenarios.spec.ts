@@ -78,7 +78,9 @@ for (const scenario of SCENARIO_NAMES) {
     const fixture = await page.evaluate(() => ({ sentinel: window.__dwFixture?.sentinel, scenario: window.__dwFixture?.scenario, calls: window.__dwFixture?.calls }));
     expect(fixture.sentinel).toBe("dw-fixture-backend:U-07");
     expect(fixture.scenario).toBe(scenario);
-    expect(fixture.calls).toContain("open_network");
+    // A first run opens no network until Welcome's choice (#1867).
+    if (scenario === "no-wallet-mainnet") expect(fixture.calls).not.toContain("open_network");
+    else expect(fixture.calls).toContain("open_network");
     expect(errors).toEqual([]);
   });
 }

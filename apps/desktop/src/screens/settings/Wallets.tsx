@@ -45,17 +45,19 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
   return (
     <>
       <SettingsCard title={t("settings.wallets.title")} testId="settings-wallet">
-        <DashButton variant="plainBlue" data-testid="settings-add-wallet" onClick={() => ui.set({ onboarding: true })}>
-          {t("settings.wallets.addWallet")}
-        </DashButton>
-        {!restoreOnly && (
-          <DashButton variant="plainBlue" data-testid="settings-add-watch-only" onClick={() => setSheet({ kind: "watchOnly" })}>
-            {t("settings.wallets.addWatchOnly")}
+        <div className="card-actions">
+          <DashButton variant="filledBlue" data-testid="settings-add-wallet" onClick={() => ui.set({ onboarding: true })}>
+            {t("settings.wallets.addWallet")}
           </DashButton>
-        )}
-        <DashButton variant="plainBlue" data-testid="settings-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null })}>
-          {t("settings.wallets.showPhrase")}
-        </DashButton>
+          {!restoreOnly && (
+            <DashButton variant="tintedBlue" data-testid="settings-add-watch-only" onClick={() => setSheet({ kind: "watchOnly" })}>
+              {t("settings.wallets.addWatchOnly")}
+            </DashButton>
+          )}
+          <DashButton variant="tintedBlue" data-testid="settings-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null })}>
+            {t("settings.wallets.showPhrase")}
+          </DashButton>
+        </div>
       </SettingsCard>
       <SettingsCard title={t("settings.wallets.list")} testId="settings-wallets">
         <Done text={notice} testId="settings-wallets-notice" />

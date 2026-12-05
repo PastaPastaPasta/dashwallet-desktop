@@ -6,7 +6,7 @@ import type { LaunchInfo } from "../api/generated/LaunchInfo";
 import type { TxRow } from "../api/generated/TxRow";
 import type { WalletSummary } from "../api/generated/WalletSummary";
 import { closeWalletGate, forgetWalletContent, lockGeneration, useWalletGateClosed } from "../api/lockGate";
-import { useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
+import { isFirstRun, networkOpenAllowed, useBackend, useDashPayShell, useHistoryGapReads, useLockStatus, useNetworkChoice, useOpenNetwork, useRestoreStatus, useSyncStatus, useWalletDashPayInfoMap, useWallets } from "../api/queries";
 import { useSyncItems } from "../api/syncItems";
 import { DashButton, DashLogo } from "../components/basics";
 import { EMPTY, walletListGate, walletReadyToOpen } from "../components/emptyStates";
@@ -96,7 +96,7 @@ function Splash({ error, retrying, onRetry }: { error: OpenFailure | null; retry
             {error.text}
           </p>
           {error.retry && (
-            <DashButton variant="plainBlue" onClick={onRetry}>
+            <DashButton variant="tintedBlue" onClick={onRetry}>
               {tr("app.tryAgain")}
             </DashButton>
           )}
@@ -363,29 +363,7 @@ function Shell() {
   };
   useShellBridge(backend, network.dirName, launch.selftestLinkTrace, lockNow);
   useAutoLock(backend, client, lock.data, useUi((s) => s.prefs.autoLockSecs));
-  // The native menus' Discreet Mode check and Lock Wallet follow the window, and so does its
-  // content protection while a flow that shows or takes a recovery phrase is open (U-02 D15).
-  // One call at a time, in order: a stale `secretShown` never lands last (review r1 #2). The
-  // shell answers once the protection is in effect, and only then do those flows show their
-  // secret part (`protection: "on"`, D27); only the latest call's answer counts.
-  const protectionTries = useUi((s) => s.protectionTries);
-  const shellSynced = useRef(Promise.resolve());
-  const syncs = useRef(0);
-  useEffect(() => {
-    const sync = { discreet, canLock, secretShown };
-    const call = ++syncs.current;
-    if (!secretShown) ui.set({ protection: "off" });
-    else if (ui.get().protection !== "on" && ui.get().protection !== "unavailable") ui.set({ protection: "pending" });
-    const settle = (protection: "on" | "failed" | "unavailable") => {
-      if (secretShown && call === syncs.current) ui.set({ protection });
-    };
-    shellSynced.current = shellSynced.current.then(() =>
-      backend.shellSync(sync).then(
-        () => settle("on"),
-        (e) => settle(hasCode(e, "app.screen_capture_unavailable") ? "unavailable" : "failed"),
-      ),
-    );
-  }, [backend, discreet, canLock, secretShown, protectionTries]);
+  useShellProtection(backend, discreet, canLock, secretShown);
 
   // Onboarding (U-02 D1): a network without a wallet opens it, and it stays open until its
   // Done. The lock screen replaces it, and drops what it held: Add Wallet… closes, the first
@@ -483,13 +461,68 @@ function Shell() {
   );
 }
 
+/** The native menus' Discreet Mode check and Lock Wallet follow the window, and so does its
+ * content protection while a flow that shows or takes a recovery phrase is open (U-02 D15).
+ * One call at a time, in order: a stale `secretShown` never lands last (review r1 #2). The
+ * shell answers once the protection is in effect, and only then do those flows show their
+ * secret part (`protection: "on"`, D27); only the latest call's answer counts. */
+function useShellProtection(backend: Backend, discreet: boolean, canLock: boolean, secretShown: boolean) {
+  const protectionTries = useUi((s) => s.protectionTries);
+  const shellSynced = useRef(Promise.resolve());
+  const syncs = useRef(0);
+  useEffect(() => {
+    const sync = { discreet, canLock, secretShown };
+    const call = ++syncs.current;
+    if (!secretShown) ui.set({ protection: "off" });
+    else if (ui.get().protection !== "on" && ui.get().protection !== "unavailable") ui.set({ protection: "pending" });
+    const settle = (protection: "on" | "failed" | "unavailable") => {
+      if (secretShown && call === syncs.current) ui.set({ protection });
+    };
+    shellSynced.current = shellSynced.current.then(() =>
+      backend.shellSync(sync).then(
+        () => settle("on"),
+        (e) => settle(hasCode(e, "app.screen_capture_unavailable") ? "unavailable" : "failed"),
+      ),
+    );
+  }, [backend, discreet, canLock, secretShown, protectionTries]);
+}
+
+/** A first run before its network is chosen (#1867): Welcome and the first-run notice, with no
+ * network open, so nothing syncs and no network's folder is made until the choice opens one. */
+function FirstRun() {
+  const backend = useBackend();
+  const launch = useLaunch();
+  const discreet = useUi((s) => s.discreet);
+  const secretShown = useUi((s) => s.secrets > 0);
+  useShellProtection(backend, discreet, false, secretShown);
+  const [noticeClosed, setNoticeClosed] = useState(false);
+  const noticeSaved = useUi((s) => s.prefs.preReleaseNoticeDismissed);
+  const notice = !noticeSaved && !noticeClosed;
+  return (
+    <>
+      <Onboarding network={launch.network} inert={notice} onCancel={null} onDone={() => undefined} />
+      {notice && (
+        <PreReleaseNotice
+          onDismiss={() => {
+            setNoticeClosed(true);
+            void savePrefs(backend, launch, { preReleaseNoticeDismissed: true }).catch(() => undefined);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 export function App() {
   useThemeAttribute();
   // The whole tree renders again in a new language: the screens' text and the formats that read
   // the locale (`Backend.locale`).
   useLanguageAttributes();
-  // Opening the network loads the wallet database; the splash is up meanwhile.
-  const network = useOpenNetwork();
+  const choice = useNetworkChoice();
+  // Opening the network loads the wallet database; the splash is up meanwhile. A first run opens
+  // none until Welcome's Mainnet/Testnet choice (#1867).
+  const firstRun = isFirstRun(choice);
+  const network = useOpenNetwork(networkOpenAllowed(choice));
   useEffect(() => mark("shell"), []);
   const backend = useBackend();
   useAutomaticUpdateCheck(backend);
@@ -509,6 +542,8 @@ export function App() {
         {switchRefusal ? (
           <StoreRefusalScreen refusal={switchRefusal.refusal} recoveryNetwork={switchRefusal.network} retrying={false}
             onReopen={() => void bootAgain()} onBack={() => void bootAgain()} />
+        ) : firstRun ? (
+          <FirstRun />
         ) : network.isSuccess ? (
           <Shell />
         ) : (
