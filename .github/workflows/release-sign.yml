@@ -24,7 +24,8 @@
 #             that commit, which must be that branch's tip. This job attaches it and checks it against the pinned
 #             certificate (windows_leaf_sha256) before it signs anything else.
 #
-# A stable tag vX.Y.Z is refused: its updater feed needs the stable updater key, which is not in CI.
+# A stable tag vX.Y.Z is refused: CI's key never signs a stable release (its SHA256SUMS.asc and stable update
+# manifest are the release key's, docs/release/STABLE-UPDATES.md).
 name: Sign release in CI
 
 on:

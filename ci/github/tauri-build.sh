@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # release.yml: `pnpm tauri build "$@"`, optionally embedding the stable or the candidate updater endpoint.
 #
-# Stable signing keys never live in CI (docs/release/SIGNING.md):
-#   - DW_ENABLE_UPDATER=1 (set on stable vX.Y.Z tags): merges tauri.updater.conf.json (the stable
-#     feed URL; the public key is already in tauri.conf.json) with createUpdaterArtifacts=false so
-#     CI builds the unsigned app with the updater enabled and zero private keys.
+# No key the stable track trusts lives in CI (docs/release/STABLE-UPDATES.md):
+#   - DW_ENABLE_UPDATER=1 (set on stable vX.Y.Z tags): merges tauri.updater.conf.json (the stable manifest URL) with
+#     createUpdaterArtifacts=false. The stable track is signed with the owner's offline OpenPGP key, pinned in the
+#     app at build time, and has no minisign key: a non-empty plugins.updater.pubkey in tauri.conf.json, a sibling
+#     tauri.*.conf.json, a --config argument or TAURI_CONFIG is refused.
 #   - DW_RC_UPDATER=1 (set on release candidates that get the candidate feed, decide's rc_feed): merges
 #     tauri.candidate.conf.json (the candidate feed URL only; the app pins the candidate public key,
-#     dashpay-desktop-rc-updater.pub, which must not be the stable key) with createUpdaterArtifacts=false.
+#     dashpay-desktop-rc-updater.pub) with createUpdaterArtifacts=false.
 #     The build holds no key: the dashpay-desktop-rc-feed job signs its bundles (docs/release/updater.md).
-#   - TAURI_SIGNING_PRIVATE_KEY (local developer builds only, docs/release/updater.md): merges
-#     tauri.updater.conf.json with createUpdaterArtifacts=true and sets UPDATER=1.
+#   - TAURI_SIGNING_PRIVATE_KEY set: refused. No build of this app makes minisign updater artifacts.
 #   - Otherwise (main, dry runs, dispatches, candidates without the feed): plain build without an updater endpoint.
 set -euo pipefail
 
@@ -33,9 +33,8 @@ if [[ -n "${DW_BUILD_VERSION:-}" ]]; then
 fi
 
 if [[ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]]; then
-  echo "tauri-build: local updater signing key is set: building with updater artifacts"
-  [[ -z "${GITHUB_ENV:-}" ]] || echo "UPDATER=1" >> "$GITHUB_ENV"
-  exec pnpm tauri build "$@" --config ../../rust/crates/dw-app/tauri.updater.conf.json
+  echo "::error::tauri-build: TAURI_SIGNING_PRIVATE_KEY is set: no build makes minisign updater artifacts; unset it (docs/release/STABLE-UPDATES.md)" >&2
+  exit 1
 fi
 
 if [[ "${DW_RC_UPDATER:-}" == 1 ]]; then
@@ -51,21 +50,33 @@ fi
 
 if [[ "${DW_ENABLE_UPDATER:-}" == 1 ]]; then
   tauri_conf=${TAURI_CONF:-../../rust/crates/dw-app/tauri.conf.json}
-  # L1/L2/N5: Single source of truth in verify-minisign.py checks format, prime-order subgroup,
-  # retired key IDs + pubkey SHA-256, and refuses pubkey overrides in any overlay or --config arg.
-  check_args=(--check-key-only --pubkey-from-tauri "$tauri_conf")
-  prev=
-  for a in "$@"; do
-    case "$prev" in
-      -c|--config) check_args+=(--extra-config "$a") ;;
-    esac
-    case "$a" in
-      --config=*) check_args+=(--extra-config "${a#--config=}") ;;
-    esac
-    prev=$a
-  done
-  python3 "$here/verify-minisign.py" "${check_args[@]}"
-  echo "tauri-build: DW_ENABLE_UPDATER=1: embedding stable updater endpoint (unsigned; signed locally)"
+  python3 -I - "$tauri_conf" "$@" <<'PY'
+import json, os, sys
+from pathlib import Path
+
+conf = Path(sys.argv[1])
+sources = [(str(conf), conf)] + [(str(p), p) for p in sorted(conf.parent.glob("tauri.*.conf.json"))]
+prev = None
+extra = [os.environ["TAURI_CONFIG"]] if os.environ.get("TAURI_CONFIG") else []
+for a in sys.argv[2:]:
+    if prev in ("-c", "--config"):
+        extra.append(a)
+    elif a.startswith("--config="):
+        extra.append(a[len("--config="):])
+    prev = a
+for value in extra:
+    sources.append(("inline --config JSON", value) if value.lstrip().startswith("{") else (value, Path(value)))
+for label, src in sources:
+    try:
+        data = json.loads(src.read_text() if isinstance(src, Path) else src)
+    except (OSError, ValueError) as e:
+        sys.exit(f"::error::tauri-build: cannot read {label} to check plugins.updater.pubkey: {e}")
+    updater = data.get("plugins", {}).get("updater", {}) if isinstance(data, dict) else {}
+    if isinstance(updater, dict) and updater.get("pubkey", "") != "":
+        sys.exit(f"::error::tauri-build: refusing plugins.updater.pubkey in {label}: the stable track trusts only "
+                 "the pinned OpenPGP key, and the app reads no feed while a minisign key is set (docs/release/STABLE-UPDATES.md)")
+PY
+  echo "tauri-build: DW_ENABLE_UPDATER=1: embedding the stable update manifest URL (signed offline by the owner)"
   exec pnpm tauri build "$@" \
     --config ../../rust/crates/dw-app/tauri.updater.conf.json \
     --config '{"bundle":{"createUpdaterArtifacts":false}}'

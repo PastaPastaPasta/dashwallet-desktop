@@ -48,10 +48,12 @@
 #                             Pull requests (forks included) build nothing. None reaches the publish job.
 #
 # On stable vX.Y.Z tags only, the build jobs pass DW_ENABLE_UPDATER=1 to ci/github/tauri-build.sh so
-# the compiled app embeds the stable updater feed URL (public config only; no private keys in CI).
-# For a stable tag, the updater feed (latest.json), macOS Developer ID + notarization, Windows Authenticode,
-# and PGP SHA256SUMS.asc are all signed locally by the release signer and re-attached via
-# ci/github/release-attach.sh / .github/workflows/release-publish-signed.yml.
+# the compiled app embeds the stable update manifest URL (public config only; no private keys in CI).
+# For a stable tag, macOS Developer ID + notarization, Windows Authenticode and PGP SHA256SUMS.asc are all
+# signed locally by the release signer and re-attached via ci/github/release-attach.sh /
+# .github/workflows/release-publish-signed.yml. A stable release never carries latest.json; after it is
+# published, the owner signs and uploads stable-update.json with the offline release key
+# (scripts/sign-stable-release.sh, docs/release/STABLE-UPDATES.md).
 #
 # A release candidate opts in to the same detached signing when the repository variable DW_SIGN_RC=1
 # is set before its tag is pushed (decide: signed_rc, docs/release/RC-SIGNING.md): the run packs the
@@ -95,6 +97,7 @@ on:
       - .github/workflows/release-publish-signed.yml
       - .github/workflows/release-sign.yml
       - ci/**
+      - scripts/sign-stable-release*.sh
       - packaging/**
       - rust/crates/dw-app/linux/**
       - rust/crates/dw-app/tauri.conf.json
@@ -145,6 +148,7 @@ jobs:
       - name: Check the Windows installer version of a release candidate
         run: ci/github/windows-package-version-test.sh
       - run: ci/github/release-publish-test.sh
+      - run: scripts/sign-stable-release-test.sh
       - run: ci/github/linux-host-deps-test.sh
 
   script-tests-macos:
@@ -173,6 +177,7 @@ jobs:
           ln -sf /bin/bash "$RUNNER_TEMP/bash32-bin/bash"
           PATH="$RUNNER_TEMP/bash32-bin:$PATH" /bin/bash -c '[[ "${BASH_VERSINFO[0]}" -eq 3 ]] || { echo "expected bash 3.x, got $BASH_VERSION" >&2; exit 1; }'
           PATH="$RUNNER_TEMP/bash32-bin:$PATH" /bin/bash ci/github/release-publish-test.sh
+          PATH="$RUNNER_TEMP/bash32-bin:$PATH" /bin/bash scripts/sign-stable-release-test.sh
 
   # Read-only: what this run builds and whether it may publish. Gates the builds (docs-only branch and
   # pull-request changes skip them) and the publish job (a release tag outside main never starts it).
@@ -242,7 +247,7 @@ jobs:
         working-directory: apps/desktop
         run: pnpm install --frozen-lockfile
       # signingIdentity "-" in tauri.conf.json: ad-hoc signed, no notarization (no secrets in this job).
-      # Stable vX.Y.Z tags embed the public updater feed URL (DW_ENABLE_UPDATER=1); signing happens locally.
+      # Stable vX.Y.Z tags embed the stable update manifest URL (DW_ENABLE_UPDATER=1); signing happens offline.
       - name: pnpm tauri build (universal-apple-darwin, dmg)
         working-directory: apps/desktop
         env:

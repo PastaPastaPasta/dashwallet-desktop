@@ -15,7 +15,7 @@
 #             read-only job; release-publish.sh repeats it.
 # stable_tag     publish, on a final stable tag vX.Y.Z (never rc, dry-run, main or dispatch).
 # signed_stable  stable_tag, unless DW_ALLOW_UNSIGNED_STABLE=1 is set (and DW_SIGNING_REQUIRED != 1).
-#                Only signed_stable=true embeds the stable updater feed URL, packs unsigned-macos /
+#                Only signed_stable=true embeds the stable update manifest URL, packs unsigned-macos /
 #                unsigned.SHA256SUMS, and waits for detached signatures; under DW_ALLOW_UNSIGNED_STABLE=1
 #                the build ships without an updater endpoint so it never trusts an unrotated key.
 # signed_rc      publish, on a release candidate tag vX.Y.Z-rc.N, when the repository variable DW_SIGN_RC=1

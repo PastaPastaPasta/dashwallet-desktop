@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Verify Tauri updater latest.json minisign signatures against a public key and version.
+"""Verify the release-candidate feed's latest.json minisign signatures against a public key and version.
+
+The stable track has no minisign key (docs/release/STABLE-UPDATES.md): tauri.conf.json's plugins.updater.pubkey is
+empty, and the retired keys below must never sign anything again.
 
 Uses only Python 3 stdlib (pure-Python RFC 8032 Ed25519 verification + hashlib SHA-512 /
 BLAKE2b-512), so it runs identically on macOS (regardless of LibreSSL / OpenSSL 1.1.1w)
@@ -16,7 +19,7 @@ import hashlib
 import json
 from pathlib import Path
 
-# Retired / dead CI updater key IDs and Ed25519 public-key SHA-256 fingerprints that must NEVER sign a stable feed.
+# Retired / dead updater key IDs and Ed25519 public-key SHA-256 fingerprints that must NEVER sign a feed.
 RETIRED_UPDATER_KEY_IDS = frozenset({
     "ED322B963B527B21",  # former GitHub Actions `release` environment key (PK-03)
     "7A4629E8E5438F3C",  # earlier dead test key
@@ -171,50 +174,19 @@ def validate_updater_pubkey(pubkey_b64: str, source: str = "pubkey") -> tuple[by
         raise SystemExit(
             f"verify-minisign: refusing retired updater key (key ID {key_id_hex}, "
             f"ed25519 sha256:{pub_sha256[:16]}...) in {source} "
-            "(rotate to a fresh local-only stable updater key in tauri.conf.json before tagging 1.0)"
+            "(these keys must never sign a feed again)"
         )
     return pub_key_id, pub_ed25519
 
 
-def load_pubkey_from_tauri(conf_path: Path, extra_configs: list[str] | None = None) -> str:
-    """Read plugins.updater.pubkey from tauri.conf.json and refuse pubkey overrides in any overlay config."""
+def load_pubkey_from_tauri(conf_path: Path) -> str:
+    """plugins.updater.pubkey of tauri.conf.json: empty when the stable track has no minisign key."""
     if not conf_path.is_file():
         raise SystemExit(f"verify-minisign: missing tauri.conf.json at {conf_path}")
-    conf = json.loads(conf_path.read_text())
-    pubkey_b64 = conf.get("plugins", {}).get("updater", {}).get("pubkey", "")
-    if not isinstance(pubkey_b64, str) or not pubkey_b64.strip():
-        raise SystemExit(f"verify-minisign: missing plugins.updater.pubkey in {conf_path}")
-
-    # L1: Refuse plugins.updater.pubkey in any sibling Tauri overlay/platform config (tauri.*.conf.json)
-    # or extra merged --config file/JSON so no overlay can smuggle an unchecked or retired key.
-    for sib in sorted(conf_path.parent.glob("tauri.*.conf.json")):
-        if sib.resolve() == conf_path.resolve() or not sib.is_file():
-            continue
-        sib_data = json.loads(sib.read_text())
-        if isinstance(sib_data, dict) and "pubkey" in sib_data.get("plugins", {}).get("updater", {}):
-            raise SystemExit(
-                f"verify-minisign: refusing plugins.updater.pubkey override in overlay config {sib} "
-                f"(keep plugins.updater.pubkey exclusively in {conf_path.name})"
-            )
-    for extra in extra_configs or []:
-        extra_str = extra.strip()
-        if extra_str.startswith("{"):
-            extra_data = json.loads(extra_str)
-            label = "inline --config JSON"
-        else:
-            p = Path(extra)
-            if not p.is_file():
-                continue
-            if p.resolve() == conf_path.resolve():
-                continue
-            extra_data = json.loads(p.read_text())
-            label = str(p)
-        if isinstance(extra_data, dict) and "pubkey" in extra_data.get("plugins", {}).get("updater", {}):
-            raise SystemExit(
-                f"verify-minisign: refusing plugins.updater.pubkey override in {label} "
-                f"(keep plugins.updater.pubkey exclusively in {conf_path.name})"
-            )
-    return pubkey_b64
+    pubkey_b64 = json.loads(conf_path.read_text()).get("plugins", {}).get("updater", {}).get("pubkey", "")
+    if not isinstance(pubkey_b64, str):
+        raise SystemExit(f"verify-minisign: plugins.updater.pubkey in {conf_path} is not a string")
+    return pubkey_b64.strip()
 
 
 def ed25519_verify(pub_ed25519: bytes, message: bytes, signature: bytes) -> bool:
@@ -292,24 +264,16 @@ def find_file(dirs: list[Path], filename: str) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--pubkey-from-tauri", help="Path to tauri.conf.json")
-    group.add_argument("--pubkey", help="Base64-encoded minisign public key")
-    parser.add_argument(
-        "--extra-config",
-        action="append",
-        default=[],
-        help="Optional extra Tauri --config file path or JSON string to check for pubkey overrides",
-    )
+    parser.add_argument("--pubkey", required=True, help="Base64-encoded minisign public key")
     parser.add_argument(
         "--distinct-from-tauri",
-        help="Path to tauri.conf.json whose stable plugins.updater.pubkey the checked key must not be "
+        help="Path to tauri.conf.json whose plugins.updater.pubkey, when not empty, the checked key must not be "
         "(the candidate updater key, docs/release/updater.md)",
     )
     parser.add_argument(
         "--check-key-only",
         action="store_true",
-        help="Validate the updater public key (format, prime-order subgroup, non-retired, no overlay overrides) and exit",
+        help="Validate the updater public key (format, prime-order subgroup, non-retired) and exit",
     )
     parser.add_argument("--latest-json", help="Path to latest.json")
     parser.add_argument("--version", help="Expected release version (X.Y.Z)")
@@ -322,19 +286,14 @@ def main() -> None:
     parser.add_argument("--repo", help="Expected GitHub owner/repo in download URLs (required unless --check-key-only)")
     args = parser.parse_args()
 
-    if args.pubkey_from_tauri:
-        source = args.pubkey_from_tauri
-        pubkey_b64 = load_pubkey_from_tauri(Path(args.pubkey_from_tauri), args.extra_config)
-    else:
-        source = "--pubkey"
-        pubkey_b64 = args.pubkey
-
-    pub_key_id, pub_ed25519 = validate_updater_pubkey(pubkey_b64, source)
-    if args.distinct_from_tauri:
-        stable_id, stable_ed25519 = decode_minisign_pubkey(load_pubkey_from_tauri(Path(args.distinct_from_tauri)))
+    source = "--pubkey"
+    pub_key_id, pub_ed25519 = validate_updater_pubkey(args.pubkey, source)
+    stable_b64 = load_pubkey_from_tauri(Path(args.distinct_from_tauri)) if args.distinct_from_tauri else ""
+    if stable_b64:
+        stable_id, stable_ed25519 = decode_minisign_pubkey(stable_b64)
         if stable_id == pub_key_id or stable_ed25519 == pub_ed25519:
             raise SystemExit(
-                f"verify-minisign: refusing {source}: it is the stable updater key of {args.distinct_from_tauri} "
+                f"verify-minisign: refusing {source}: it is the minisign key in {args.distinct_from_tauri} "
                 f"(key ID {stable_id[::-1].hex().upper()}); the candidate feed needs a key of its own"
             )
     if args.check_key_only:

@@ -4,8 +4,9 @@ Only the release signer (Pasta) can do these steps, because each one needs his k
 on the repository. Everything else is ready. Each block is meant to be pasted as it stands into a terminal on the
 Mac that holds the Dash Core signing identities.
 
-- **Part A, once, before the 1.0 tag:** about 15 minutes. A new PGP release key with its signing subkey on the
-  YubiKey, a new stable updater key, one pull request that pins both public keys, and GitHub settings cleanup.
+- **Part A, once, before the 1.0 tag:** about 10 minutes. The release key and the backup key are already chosen and
+  pinned (A3), so A1 is needed only if the release key's signing subkey is not yet usable on this Mac; then GitHub
+  settings cleanup.
 - **Part B, release day:** about 15 minutes of typing PINs and passwords, plus waiting for the Release build, Apple's
   notary service and two workflow runs.
 
@@ -16,7 +17,7 @@ read its last line before going on.
 
 Rules: no secret goes into chat, a pull request, a commit or a GitHub secret. Private keys stay on the YubiKey,
 on this Mac (passphrase-protected) or on the offline backup drive. Prompts for passphrases, PINs and passwords
-come from pinentry, osslsigncode or tauri on this Mac; type them only there.
+come from pinentry or osslsigncode on this Mac; type them only there.
 
 **Already done and pinned at `main`:**
 
@@ -40,7 +41,6 @@ brew install osslsigncode libp11 yubico-piv-tool ykman opensc gnupg gh jq pnpm
 export R=PastaPastaPasta/dashwallet-desktop
 [ -d ~/src/dashwallet-desktop ] || git clone https://github.com/$R ~/src/dashwallet-desktop
 cd ~/src/dashwallet-desktop && git fetch origin && git switch --detach origin/main
-pnpm --dir apps/desktop install --frozen-lockfile        # the tauri CLI, for the updater key
 security find-identity -v -p codesigning | grep 44RJ69WHFF   # expect: "Developer ID Application: … (44RJ69WHFF)"
 xcrun notarytool history --keychain-profile dash-notary >/dev/null && echo "notary profile ok"
 ```
@@ -109,7 +109,7 @@ Put the public key into your normal keyring, link the card, and delete the throw
 Optional: require a touch for every signature with `gpgconf --kill scdaemon && ykman openpgp keys set-touch sig on`
 (asks for the Admin PIN).
 
-Write `PGP_FPR` down: Part B needs it, and it is public. Keep the backup drive mounted for A2.
+Write `PGP_FPR` down: Part B needs it, and it is public.
 
 **Fallback, if the card's signature slot is taken:** skip `gpg --edit-key`. Before the block that deletes the
 throwaway keyring, run
@@ -117,24 +117,12 @@ throwaway keyring, run
 `--import` line, also run `gpg --import "$BACKUP/dashpay-desktop-release-$PGP_FPR.subkeys.asc"`. The Mac then holds
 only the passphrase-protected signing subkey, and `gpg --list-secret-keys` shows `sec#` and `ssb`.
 
-### A2. The stable updater key: rotate off `ED322B963B527B21` (3 min)
+### A2. Delete the old updater secrets (1 min)
 
-`ED322B963B527B21` was once stored as a GitHub secret, so it never signs a stable feed. `release.yml` refuses to
-build a stable tag with it, and `verify-minisign.py` refuses it. The new key lives only on this Mac and on the
-backup drive. **No GitHub secret is set for it.**
-
-```sh
-mkdir -p -m 700 ~/.config/dashpay-desktop-release
-pnpm --dir apps/desktop tauri signer generate -w ~/.config/dashpay-desktop-release/stable-updater.key
-#   asks for a password twice: long, into your password manager (Part B asks for it once)
-chmod 600 ~/.config/dashpay-desktop-release/stable-updater.key
-cp ~/.config/dashpay-desktop-release/stable-updater.key ~/.config/dashpay-desktop-release/stable-updater.key.pub "$BACKUP/" &&
-  ls -l "$BACKUP"/stable-updater.key*
-```
-
-Now eject the backup drive and keep it offline.
-
-Delete the old key from GitHub. These are the only two secrets in the `release` environment, and nothing reads them:
+There is no stable minisign key any more. `ED322B963B527B21` was once stored as a GitHub secret, so it is retired:
+no stable release carries `latest.json`, and `verify-minisign.py` refuses that key. Stable updates are a manifest
+signed with the release key or the backup key ([`STABLE-UPDATES.md`](STABLE-UPDATES.md)). Delete the old secrets.
+They are the only two in the `release` environment, and nothing reads them:
 
 ```sh
 gh secret delete TAURI_SIGNING_PRIVATE_KEY --env release --repo "$R"
@@ -149,22 +137,23 @@ The `release-signing` environment keeps its five candidate secrets (`APPLE_CERTI
 `APPLE_CERTIFICATE_PASSWORD`, `APPLE_API_KEY_P8`, `RELEASE_PGP_PRIVATE_KEY`, `RELEASE_PGP_PASSPHRASE`). They are
 CI's own certificate and CI's own PGP key, for candidates only. Leave them.
 
-### A3. Pin both public keys: one pull request (2 min)
+### A3. The pinned keys (done)
+
+The release key `29590362EC878A81FD3C202B52527BEDABE87984` and the backup key
+`60ACF70BF712645049EE6F15EFEAF16686225F64` are pinned at `main` (`docs/release/release-key.asc`,
+`docs/release/release-backup-key.asc`, `signing-identities.json`). To pin a refreshed export, for example after
+extending the release key's expiry (it expires 2028-08-16), do this in one pull request:
 
 ```sh
-cd ~/src/dashwallet-desktop && git fetch origin && git switch -c release/pin-1.0-keys origin/main
-ci/release/pin-release-keys.sh --pgp-fpr "$PGP_FPR" \
-  --updater-pub ~/.config/dashpay-desktop-release/stable-updater.key.pub
-# expect: "pinned release PGP key <PGP_FPR>" and "pinned stable updater key <16 hex>"
-git status --short     # exactly these 4 files, nothing else (above all, no .key file):
-git add docs/release/release-key.asc docs/release/signing-identities.json \
-  rust/crates/dw-app/tauri.conf.json rust/crates/dw-app/src/updates_tests.rs
-git commit -m "release: pin the DashPay Desktop 1.0 release PGP key and stable updater key"
+cd ~/src/dashwallet-desktop && git fetch origin && git switch -c release/repin-keys origin/main
+ci/release/pin-release-keys.sh --pgp-fpr 29590362EC878A81FD3C202B52527BEDABE87984
+git status --short     # only docs/release/release-key.asc (and signing-identities.json if a fingerprint changed)
+git add docs/release/release-key.asc docs/release/signing-identities.json
+git commit -m "release: pin the refreshed release key"
 git push -u origin HEAD && gh pr create --repo "$R" --base main --fill
 ```
 
-The script reads public keys only. It refuses CI's key, a key without a signing subkey, the retired updater key and
-a private-key file. Post the PR link in the PM thread; review and merge are handled there.
+The script reads public keys only. It refuses CI's key, a key that cannot sign, and a backup that is the release key.
 
 ### A4. GitHub settings (2 min)
 
@@ -248,8 +237,7 @@ Paste the whole block. Prompts appear in this order:
 
 1. macOS may ask to let `codesign` use the Developer ID key: choose Always Allow.
 2. osslsigncode asks for `Password`: that is the **PIV PIN**.
-3. tauri asks for the **updater key password**.
-4. pinentry asks for the **OpenPGP card PIN**. Touch the key if asked.
+3. pinentry asks for the **OpenPGP card PIN**. Touch the key if asked.
 
 ```sh
 export WORK="$HOME/dashpay-desktop-release-work/$TAG"
@@ -269,8 +257,6 @@ ci/release/sign-windows.sh --version "$VERSION" --unsigned-dir "$UNSIGNED" --sig
 for s in linux-x86_64.AppImage linux-amd64.deb linux-x86_64.flatpak sbom-rust.cdx.json sbom-npm.cdx.json; do
   cp "$UNSIGNED/dashpay-desktop-$VERSION-$s" "$OUT/dist/"
 done &&
-ci/release/sign-updater.sh --version "$VERSION" --dist-dir "$OUT/dist" --feed-dir "$OUT/feed" --sigs-dir "$SIGS" \
-  --key-file ~/.config/dashpay-desktop-release/stable-updater.key --repo "$R" &&
 ci/release/sign-checksums.sh --version "$VERSION" --dist-dir "$OUT/dist" --feed-dir "$OUT/feed" --sigs-dir "$SIGS" \
   --gpg-key "$PGP_FPR" &&
 SIGS_COMMIT=$(ci/release/push-detached-sigs.sh --tag "$TAG" --sigs-dir "$SIGS" --gpg-key "$PGP_FPR") &&
@@ -283,8 +269,7 @@ What to expect, in order:
 - `"status": "Accepted"` twice from notarytool, then `source=Notarized Developer ID` and `sign-macos: done`;
 - `Signature verification: ok`, `Succeeded` and `sign-windows: done`. If the PIV certificate is in slot 9a, not 9c,
   use `id=%01` in both URIs;
-- `verify-minisign: verified all 4 platform signatures`;
-- `gpg: Good signature` with `Primary key fingerprint` = `PGP_FPR`, and 9 lines of `SHA256SUMS`;
+- `gpg: Good signature` with `Primary key fingerprint` = `PGP_FPR`, and 8 lines of `SHA256SUMS`;
 - `push-detached-sigs: pushed … files to detached-sigs/v1.0.0`, and `SIGS_COMMIT=<40 hex>`.
 
 The `&&` chain stops at the first failure. The failing script prints why. Fix that, then paste the block again: it
@@ -309,8 +294,18 @@ gh workflow run release-publish-signed.yml --repo "$R" --ref "$TAG" \
 ```
 
 The workflow holds no secret. It re-attaches every signature to CI's own bytes and checks each one against the keys
-pinned at the tag. It then attests the 11 files and publishes `v1.0.0` as Latest. Post "1.0 published" in the PM
-thread; agents run the verification in [`verifying.md`](verifying.md) and [`CHECKLIST.md`](CHECKLIST.md) §7.
+pinned at the tag. It then attests the 10 files and publishes `v1.0.0` as Latest.
+
+### B4. Sign the stable update manifest (1 min)
+
+```sh
+scripts/sign-stable-release.sh --version "$VERSION"     # the release key; card PIN
+# expect, last: "sign-stable-release: v1.0.0 serves the signed manifest"
+```
+
+If the release key is not at hand, sign with the backup YubiKey instead: add `--backup`. Post "1.0 published" in the
+PM thread; agents run the verification in [`verifying.md`](verifying.md) and [`CHECKLIST.md`](CHECKLIST.md) §7. Re-run
+this step before the manifest expires (180 days) to keep 1.0 offered to installed copies.
 
 If any run fails, nothing is published. The staging draft and `detached-sigs/v1.0.0` stay. Post the failing run's
 link in the PM thread.
@@ -319,7 +314,7 @@ link in the PM thread.
 
 ## If the final candidate (`v1.0.0-rc.N`) is signed too
 
-A candidate has no updater feed and is signed with CI's keys plus your YubiKey. That takes about 5 minutes of your
+A signed candidate has no update feed and is signed with CI's keys plus your YubiKey. That takes about 5 minutes of your
 time. It needs A4 (the `release-signing` tag rule) and the repository variable set **before** the candidate's tag:
 `gh variable set DW_SIGN_RC --body 1 --repo "$R"`. After the candidate's Release run is green, sign the Windows
 installer and dispatch `release-sign.yml`:
@@ -357,7 +352,7 @@ details.
 | PGP public key | `docs/release/release-key.asc`, through `pin-release-keys.sh` (A3) | public |
 | PGP primary secret key, revocation certificate | offline backup drive only | **secret** |
 | PGP signing subkey | YubiKey OpenPGP applet (or this Mac, passphrase-protected) | **secret** |
-| `stable-updater.key.pub` | `tauri.conf.json` → `plugins.updater.pubkey`, and `updates_tests.rs`, through `pin-release-keys.sh` (A3) | public |
-| `stable-updater.key` and its password | `~/.config/dashpay-desktop-release/`, the backup drive, your password manager. Never GitHub | **secret** |
+| Backup key fingerprint and public key | `pgp_backup_fingerprint`, `docs/release/release-backup-key.asc`, through `pin-release-keys.sh` (A3) | public |
+| `stable-update.json` and `.asc` | the release, through `sign-stable-release.sh` (B4) | public |
 | Detached signatures | branch `detached-sigs/<tag>` of this repository, through `push-detached-sigs.sh` | public |
 | Signed `.dmg` | draft release `staging-dmg-<tag>`, deleted after publishing | public |

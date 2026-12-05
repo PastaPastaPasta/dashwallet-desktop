@@ -2,10 +2,10 @@
 # Local final SHA256SUMS + PGP detached signature step (runs on the release signer's Mac with his
 # real PGP key).
 #
-# Writes SHA256SUMS over all 9 final release files (5 bundles, 2 SBOMs, latest.json, and macOS
-# .app.tar.gz), signs it into SHA256SUMS.asc with `gpg --detach-sign --armor`, and verifies the
-# signature against --gpg-key. For a release candidate (--version X.Y.Z-rc.N) there is no updater
-# feed: SHA256SUMS lists the 7 bundles and SBOMs and --feed-dir is ignored.
+# Writes SHA256SUMS over all 8 final release files (5 bundles, 2 SBOMs and the macOS .app.tar.gz the stable
+# update manifest names), signs it into SHA256SUMS.asc with `gpg --detach-sign --armor`, and verifies the
+# signature against --gpg-key. A stable release has no latest.json; one in --feed-dir is refused. For a release
+# candidate (--version X.Y.Z-rc.N) SHA256SUMS lists the 7 bundles and SBOMs and --feed-dir is ignored.
 #
 #   ci/release/sign-checksums.sh \
 #     --version <X.Y.Z> \
@@ -47,6 +47,8 @@ rc=0
 ((rc)) || [[ -d "$feed_dir" ]] || die "--feed-dir must exist"
 [[ -n "$sigs_dir" && -n "$gpg_key" ]] || die "--sigs-dir and --gpg-key are required"
 [[ -z "$passphrase_fd" || "$passphrase_fd" =~ ^[0-9]+$ ]] || die "--passphrase-fd must be a file descriptor number"
+((rc)) || [[ ! -e "$feed_dir/latest.json" ]] ||
+  die "$feed_dir/latest.json: a stable release carries no latest.json (docs/release/STABLE-UPDATES.md); remove it"
 
 sha256_line() {
   local dir=$1 name=$2
@@ -92,7 +94,6 @@ dist_names=(
 )
 feed_names=(
   "dashpay-desktop-$version-macos-universal.app.tar.gz"
-  "latest.json"
 )
 
 for name in "${dist_names[@]}"; do

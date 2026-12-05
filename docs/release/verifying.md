@@ -7,7 +7,7 @@ Signed stable releases (starting with 1.0) also carry a detached PGP signature (
 Developer ID signing and notarization on macOS, and Windows Authenticode signing. Release candidates
 (`vX.Y.Z-rc.N`), `main` builds, and `continuous` ship keyless: attestations only, with ad-hoc macOS and
 unsigned Windows installers. A candidate the release signer signs ([`RC-SIGNING.md`](RC-SIGNING.md)) has the same
-signatures as a stable release except the updater feed: `SHA256SUMS.asc`, a notarized `.dmg` and an
+signatures as a stable release except the update files: `SHA256SUMS.asc`, a notarized `.dmg` and an
 Authenticode-signed installer, attested by `release-publish-signed.yml`.
 
 An attestation proves **where and from what the file was built**, not that the code is safe. For early
@@ -99,6 +99,22 @@ gh attestation verify SHA256SUMS.asc --repo PastaPastaPasta/dashwallet-desktop \
 
 The other fingerprint is not a pass: the publish workflow refuses it too. `docs/release/ci-release-key.asc` on
 `main` also carries every CI key that was revoked since; import it as well to learn of a revocation.
+
+## Check the stable update manifest
+
+A stable release (1.0 and later) also has `stable-update.json` and `stable-update.json.asc`, which the owner adds
+after publishing. It is what installed copies update from ([`STABLE-UPDATES.md`](STABLE-UPDATES.md)). It is not
+attested; its OpenPGP signature is what counts. It must verify against the release key (`pgp_fingerprint`) or the
+backup key (`pgp_backup_fingerprint`), and name only this release's files with their hashes:
+
+```sh
+gpg --import docs/release/release-key.asc docs/release/release-backup-key.asc
+gpg --verify stable-update.json.asc stable-update.json   # Primary key fingerprint: one of the two
+jq -r '.platforms[] | "\(.sha256)  \(.url | split("/") | last)"' stable-update.json | sort -u | sha256sum -c --ignore-missing
+```
+
+From 1.0 on, a stable release never has `latest.json` (0.x releases did, signed with a key that is now retired). One on
+a 1.0 or later release did not come from the release process.
 
 ## Check the macOS signature and notarization
 
