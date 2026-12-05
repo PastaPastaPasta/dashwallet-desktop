@@ -739,13 +739,13 @@ function contestPending(w: World, endsAt: number | null): World {
   return w;
 }
 
-/** "alice" registered, her summary patched (DP1-10). */
 /** The main identity's tokens (tokens.ts `heldTokens`). */
 function withTokens(w: World): World {
   w.tokens = heldTokens(w.dashpay.identities[0].identity, w.wallets[0].summary.walletId);
   return w;
 }
 
+/** "alice" registered, her summary patched (DP1-10). */
 function withAlice(w: World, patch: Partial<IdentitySummary>): World {
   w.dashpay = registered();
   w.dashpay.identities = w.dashpay.identities.map((i) => ({ ...i, ...patch }));
