@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import type { ShieldedStatus } from "../api/generated/ShieldedStatus";
 import { CREDITS_PER_DUFF, creditsToDuffs, SHIELDED_CODES } from "../api/pending";
-import { keys, shieldedDuffs, shieldedHold, useBackend, useShieldedBind, useRereadWhenBound, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo, type ShieldedQuoteView } from "../api/queries";
+import { keys, latestSyncRead, shieldedDuffs, shieldedHold, useBackend, useShieldedBind, useRereadWhenBound, useShieldedEstimate, useShieldedQuote, useShieldedStatus, useShieldedSyncInfo, type ShieldedQuoteView } from "../api/queries";
 import { useDebounced } from "../app/useDebounced";
 import { ui, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
@@ -203,14 +203,15 @@ function FormStep({ flow, network, status }: { flow: ShieldedFlow; network: Netw
   );
 }
 
-function optimisticMoveOf(q: ShieldedQuoteView, status: ShieldedStatus | null): OptimisticShieldedMove {
+function optimisticMoveOf(walletId: string, q: ShieldedQuoteView, status: ShieldedStatus | null): OptimisticShieldedMove {
   const baselineDuffs = status?.active && status.ready ? creditsToDuffs(status.balance) : undefined;
+  const baselineReadAt = latestSyncRead(`status:${walletId}`)?.takenAt;
   if (q.kind === "add") {
-    return { deltaDuffs: creditsToDuffs(q.quote.credits), amountCredits: q.quote.credits, baselineDuffs };
+    return { deltaDuffs: creditsToDuffs(q.quote.credits), amountCredits: q.quote.credits, baselineDuffs, baselineReadAt };
   }
   const amountCredits =
     q.quote.expectedDuffs !== null ? String(BigInt(q.quote.expectedDuffs) * CREDITS_PER_DUFF) : q.quote.credits;
-  return { deltaDuffs: -creditsToDuffs(q.quote.totalCredits), amountCredits, baselineDuffs };
+  return { deltaDuffs: -creditsToDuffs(q.quote.totalCredits), amountCredits, baselineDuffs, baselineReadAt };
 }
 
 export function ShieldedReview({ quote: q, request, fmt }: {
@@ -325,7 +326,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
         <DashButton variant="tintedGray" size="large" data-testid="shielded-back" disabled={flow.running} onClick={() => flow.back()}>
           {C.confirm.back}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" data-testid="shielded-go" why={spendBlocked ? spendsOffText(kind) : syncing ? shieldedWaitText(status) : quote.isError ? C.confirm.quoteFailed : flow.running ? C.running.title : C.confirm.quoting} disabled={!q || quote.isError || quote.isFetching || flow.running || syncing || spendBlocked} onClick={() => q && (unrecorded ? setAsking(true) : void flow.run(q.quote.grant, false, q.kind === "add" ? q.quote.max?.coinSet : undefined, optimisticMoveOf(q, status)))}>
+        <DashButton variant="filledBlue" size="large" data-testid="shielded-go" why={spendBlocked ? spendsOffText(kind) : syncing ? shieldedWaitText(status) : quote.isError ? C.confirm.quoteFailed : flow.running ? C.running.title : C.confirm.quoting} disabled={!q || quote.isError || quote.isFetching || flow.running || syncing || spendBlocked} onClick={() => q && (unrecorded ? setAsking(true) : void flow.run(q.quote.grant, false, q.kind === "add" ? q.quote.max?.coinSet : undefined, optimisticMoveOf(flow.walletId, q, status)))}>
           {C.confirm.go}
         </DashButton>
       </div>
@@ -344,7 +345,7 @@ function ConfirmStep({ flow, walletId, status, fmt }: { flow: ShieldedFlow; wall
               data-testid="shielded-unrecorded-go"
               onClick={() => {
                 setAsking(false);
-                void flow.run(q.quote.grant, true, undefined, optimisticMoveOf(q, status));
+                void flow.run(q.quote.grant, true, undefined, optimisticMoveOf(flow.walletId, q, status));
               }}
             >
               {C.unrecorded.go[kind === "send" ? "send" : "out"]}
@@ -415,7 +416,8 @@ function ShieldedTransferOutcome({ flow, fmt, network, onAnother }: {
   const t = useT();
   const result = flow.result;
   const running = flow.displayStep === "running";
-  const refreshing = flow.displayStep === "confirmedRefreshing";
+  const estimating = useShieldedEstimate(flow.walletId) !== null;
+  const refreshing = flow.displayStep === "confirmedRefreshing" || (flow.displayStep === "done" && estimating);
   const steps = flow.moveSteps;
   const stage = steps.find((item) => item.state === "current")?.stage;
   const progress = steps.length > 0 && <MoveSteps steps={steps} testId="shielded-progress" />;
@@ -434,10 +436,10 @@ function ShieldedTransferOutcome({ flow, fmt, network, onAnother }: {
     : t(flow.kind === "add" ? "transfer.shielded.done.backgroundAdd" : flow.kind === "toPlatform" ? "transfer.shielded.done.backgroundToPlatform" : "transfer.shielded.done.backgroundOut", { amount: moved });
   const refreshLine = refreshing && refreshText;
   if (result?.kind === "shield" && result.outcome.state.kind === "applied") {
-    const { txid, state } = result.outcome;
-    return <TransferOutcome {...common} {...actions} success refreshing={refreshLine}
-      title={C.done.add.title}
-      balance={refreshing ? undefined : fmt.credits(state.balance)} identifiers={[{ value: txid, transaction: true }]} />;
+    // The engine read its balance before any pass found the new note: never a "New balance". A resumed
+    // lock has no estimate to end its refreshing line.
+    return <TransferOutcome {...common} {...actions} success refreshing={(refreshing || flow.kind === "resume") && refreshText}
+      title={C.done.add.title} identifiers={[{ value: result.outcome.txid, transaction: true }]} />;
   }
   if (result?.kind === "spend" && result.outcome.state === "done") {
     const { outcome } = result;
@@ -641,9 +643,10 @@ export function ShieldedSendLink({ walletId, network }: { walletId: string; netw
   const flow = shieldedFor(backend, walletId);
   useModel(flow);
   const status = useShieldedStatus(walletId, flow.open).data ?? null;
+  const estimating = useShieldedEstimate(walletId) !== null;
   const sheet = <ShieldedSheet flow={flow} walletId={walletId} network={network} status={status} />;
   if (!status?.active) return sheet;
-  const why = sendWhy(flow, status);
+  const why = sendWhy(flow, status, estimating);
   return (
     <>
       <p className="pay-shielded" data-testid="pay-shielded">
@@ -658,9 +661,10 @@ export function ShieldedSendLink({ walletId, network }: { walletId: string; netw
 
 /** Why Send from Shielded waits: this build cannot spend from Shielded, syncing, a call running, another kind's result not yet seen (a
  * Transfer move, opened from Transfer), or nothing to send; `null` when it can open. */
-function sendWhy(flow: ShieldedFlow, status: ShieldedStatus): string | null {
+/** `estimating`: a confirmed move's change or new note is not the engine's yet (`useShieldedEstimate`). */
+function sendWhy(flow: ShieldedFlow, status: ShieldedStatus, estimating: boolean): string | null {
   if (shieldedSpendsOff(status) && !(flow.kind === "send" && (flow.running || flow.unseen))) return SHIELDED_SPENDS_COPY.unavailable;
-  return shieldedWaitText(status) ?? (flow.running ? C.card.why.busy : flow.unseen && flow.kind !== "send" ? C.unseenSend : !shieldedDuffs(status) ? C.card.why.empty : null);
+  return shieldedWaitText(status) ?? (flow.running ? C.card.why.busy : flow.unseen && flow.kind !== "send" ? C.unseenSend : !shieldedDuffs(status) ? (estimating ? C.card.why.refreshing : C.card.why.empty) : null);
 }
 
 /** Pay's Shielded address: Send from Shielded, opened with the address and amount typed in Pay (the
@@ -668,7 +672,7 @@ function sendWhy(flow: ShieldedFlow, status: ShieldedStatus): string | null {
 export function ShieldedPayButton({ walletId, status, to, text }: { walletId: string; status: ShieldedStatus; to: string; text: string }) {
   const flow = shieldedFor(useBackend(), walletId);
   useModel(flow);
-  const why = sendWhy(flow, status);
+  const why = sendWhy(flow, status, useShieldedEstimate(walletId) !== null);
   return (
     <DashButton variant="tintedBlue" size="small" data-testid="pay-shielded-route" disabled={why !== null} why={why} onClick={() => flow.sendTo(to, text)}>
       {C.titles.send}

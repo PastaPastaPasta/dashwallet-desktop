@@ -20,6 +20,7 @@ import type { PoolReading } from "../../format/homeBalance";
 import { t } from "../../i18n";
 import { failureText, Model } from "../../onboarding/model";
 import { isHeldOp, moveErrorText, onMoveSettledNotify } from "../../platform/move";
+import { outsideShieldedSpend } from "../../shielded/flow";
 import { SHIELDED_SPENDS_COPY } from "../../shielded/spends";
 import { GrantModel, PAYMENT_PROMPT } from "../../tools/grant";
 import { platformHoldText } from "../../api/platformHold";
@@ -271,7 +272,8 @@ export class ContactPayFlow extends Model {
         ran = true;
         this.step = "running";
         this.changed();
-        return this.api.contactPay(this.walletId, this.identity, this.contact, { credits: quote.credits, source: quote.source, note, confirmUnrecorded: false }, g.id);
+        const pay = () => this.api.contactPay(this.walletId, this.identity, this.contact, { credits: quote.credits, source: quote.source, note, confirmUnrecorded: false }, g.id);
+        return quote.source === "shielded" ? outsideShieldedSpend(this.walletId, pay) : pay();
       });
       if (got) {
         this.outcome = got.value;
