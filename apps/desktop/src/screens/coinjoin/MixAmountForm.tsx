@@ -31,6 +31,7 @@ export function MixAmountForm({
   level,
   idleAction,
   keepIdleAction = false,
+  idleNote,
   caveat,
 }: {
   flow: MixAmountFlow;
@@ -48,6 +49,8 @@ export function MixAmountForm({
   idleAction?: ReactNode;
   /** Keep the page's action beside Start even with an amount typed (Stop, while mixing). */
   keepIdleAction?: boolean;
+  /** Under the page's action while it stands in for Start (what an empty Start does). */
+  idleNote?: ReactNode;
   /** One line under the button: what stops mixing, when it applies. */
   caveat?: ReactNode;
 }) {
@@ -170,6 +173,7 @@ export function MixAmountForm({
           </DashButton>
         )}
       </div>
+      {!showStart && idleNote}
       {caveat}
     </>
   );

@@ -519,3 +519,12 @@ test("while mixing, Stop stays beside the amount's Start, and Enter on a level s
   expect(await calls(page)).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("with no amount typed, the page says which target Start mixes toward, and not once an amount is typed", async ({ page }) => {
+  const errors = await openPage(page, "funded");
+  const line = page.getByTestId("coinjoin-start-toward");
+  await expect(line).toHaveText(/^Start mixing works toward 1,?000(\.0+)? tDASH, the target in Settings ▸ CoinJoin\./);
+  await page.getByTestId("mix-amount-amount").fill("2.5");
+  await expect(line).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

@@ -318,9 +318,15 @@ describe("pageFacts (the CoinJoin page's status)", () => {
     expect(pageFacts(mixing, amount(25_000_000))).toBe(mixing);
   });
 
-  it("says the mixed balance alone once a run stopped, and nothing while there is no status", () => {
-    expect(pageFacts(view(status({ stopReason: "userRequested" })), amount(25_000_000))).toMatchObject({ percent: null, mixed: "0.25000000 tDASH mixed" });
-    expect(pageFacts(view(status({ stopReason: "userRequested" })), null)).toMatchObject({ percent: null, mixed: null });
+  it("keeps the progress once mixing has made some, after a stop by the user, a lock or an error", () => {
+    const stopped = view(status({ stopReason: "userRequested" }));
+    expect(pageFacts(stopped, amount(25_000_000))).toBe(stopped);
+    expect(pageFacts(stopped, amount(25_000_000))).toMatchObject({ percent: 42, mixed: "0.25000000 tDASH of 1.00000000 tDASH" });
+    const locked = view(status({ stopReason: "vaultLocked" }));
+    expect(pageFacts(locked, amount(25_000_000))).toMatchObject({ state: "locked", percent: 42 });
+  });
+
+  it("says nothing while there is no status", () => {
     expect(pageFacts(view(undefined), null)).toMatchObject({ state: "loading", mixed: null });
   });
 });

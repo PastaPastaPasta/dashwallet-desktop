@@ -115,7 +115,20 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
           )}
         </div>
       </section>
-      <MixAmountCard walletId={walletId} network={network} level={<LevelCard mixing={status?.state === "mixing"} />} primary={primary} keepPrimary={action?.kind === "stop"} caveat={caveat} />
+      <MixAmountCard
+        walletId={walletId}
+        network={network}
+        level={<LevelCard mixing={status?.state === "mixing"} />}
+        primary={primary}
+        keepPrimary={action?.kind === "stop"}
+        // Start with no amount typed mixes toward the settings' target: said beside it.
+        primaryNote={action?.kind === "start" && status ? (
+          <p className="field-hint coinjoin-start-toward" data-testid="coinjoin-start-toward">
+            {CoinJoinText.startToward(masked ?? amount(status.amountAndRounds.amount))}
+          </p>
+        ) : null}
+        caveat={caveat}
+      />
       {status && <MoveMixedCard walletId={walletId} network={network} status={status} />}
       <section className="coinjoin-more card-l1" data-testid="coinjoin-more" aria-labelledby={`${id}-more`}>
         <h2 className="card-title" id={`${id}-more`}>
@@ -132,7 +145,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
 }
 
 /** Mix an amount from the Dash wallet: the same move Transfer offers as Dash wallet → Mixing. */
-function MixAmountCard({ walletId, network, level, primary, keepPrimary, caveat }: { walletId: string; network: NetworkInfo; level: ReactNode; primary: ReactNode; keepPrimary: boolean; caveat: ReactNode }) {
+function MixAmountCard({ walletId, network, level, primary, keepPrimary, primaryNote, caveat }: { walletId: string; network: NetworkInfo; level: ReactNode; primary: ReactNode; keepPrimary: boolean; primaryNote: ReactNode; caveat: ReactNode }) {
   const balance = useBalance(walletId).data;
   const { status } = useCoinJoinView(walletId, network);
   const spendable = usePlainSpendable(walletId).data;
@@ -144,7 +157,7 @@ function MixAmountCard({ walletId, network, level, primary, keepPrimary, caveat 
       <h2 className="card-title" id={`${id}-title`}>
         {MIX_AMOUNT_COPY.title}
       </h2>
-      <MixAmountForm flow={mixAmountFor(b, walletId, "coinjoin")} walletId={walletId} network={network} coreDuffs={core} intro={MIX_AMOUNT_COPY.intro} level={level} idleAction={primary} keepIdleAction={keepPrimary} caveat={caveat} />
+      <MixAmountForm flow={mixAmountFor(b, walletId, "coinjoin")} walletId={walletId} network={network} coreDuffs={core} intro={MIX_AMOUNT_COPY.intro} level={level} idleAction={primary} keepIdleAction={keepPrimary} idleNote={primaryNote} caveat={caveat} />
     </section>
   );
 }

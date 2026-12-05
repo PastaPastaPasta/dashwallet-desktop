@@ -6125,7 +6125,6 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
-.coinjoin-notes,
 .coinjoin-levels,
 .coinjoin-mix-amount,
 .coinjoin-move {
@@ -6200,13 +6199,6 @@ details[open]:not(.row-menu) > summary::before,
 .coinjoin-more .coinjoin-sessions :is(th, td) {
   white-space: normal;
   overflow-wrap: anywhere;
-}
-
-.coinjoin-notes p {
-  margin: 0;
-  color: var(--dw-role-text-secondary);
-  font-size: var(--dw-type-footnote-size);
-  line-height: var(--dw-type-footnote-line);
 }
 
 .coinjoin-move-actions {

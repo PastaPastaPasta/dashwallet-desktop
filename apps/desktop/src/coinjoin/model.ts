@@ -86,6 +86,7 @@ export const CoinJoinText = {
   minimumBalance: (amount: string) => t("coinjoin.minimumBalance", { amount }),
   mixedOf: (mixed: string, of: string) => t("coinjoin.mixedOf", { mixed, of }),
   mixedBalance: (mixed: string) => t("coinjoin.mixedBalance", { mixed }),
+  startToward: (target: string) => t("coinjoin.startToward", { target }),
   get levelTitle() {
     return t("coinjoin.levelTitle");
   },
@@ -455,10 +456,11 @@ export function coinjoinView({ status, readFailed, readError, amount, masked, to
 const RUNNING: ReadonlySet<ViewState> = new Set<ViewState>(["starting", "mixing", "paused", "finished", "stopping"]);
 
 /** The CoinJoin page's status (the Home card keeps `coinjoinView`'s): progress toward the target
- * only while a run is going, since before one the target is a setting the user may never have
- * chosen; otherwise the mixed balance alone (`mixed`, with its unit, masked in discreet mode). */
+ * while a run is going or once mixing has made some (stopped by a lock, an error, the user or a
+ * restart); before any, the target is only a setting the user may never have chosen, so the
+ * mixed balance shows alone (`mixed`, with its unit, masked in discreet mode). */
 export function pageFacts(view: CoinJoinView, mixed: string | null): CoinJoinView {
-  if (RUNNING.has(view.state) || view.mixed === null) return view;
+  if (RUNNING.has(view.state) || view.mixed === null || (view.percent ?? 0) > 0) return view;
   return { ...view, percent: null, mixed: mixed === null ? null : CoinJoinText.mixedBalance(mixed) };
 }
 

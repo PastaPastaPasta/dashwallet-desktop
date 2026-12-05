@@ -4,7 +4,6 @@ export const coinjoin = {
   subtitle: "Mixing your Dash coins will make your transactions more private",
   loading: "Loading…",
   mixingProgress: "Mixing progress",
-  whileMixing: "While mixing",
   settingsButton: "CoinJoin settings",
   start: "Start mixing",
   stop: "Stop mixing",
@@ -31,6 +30,8 @@ export const coinjoin = {
   mixedOf: "{mixed} of {of}",
   /** The CoinJoin page while no run is going: the mixed balance alone, with its unit. */
   mixedBalance: "{mixed} mixed",
+  /** Under Start while no amount is typed: the target Start mixes toward (`target`, with its unit). */
+  startToward: "Start mixing works toward {target}, the target in Settings ▸ CoinJoin. Type an amount above to mix that much instead.",
   /** The heading of the page's secondary area: the session's details and the CoinJoin settings. */
   more: "Session details and settings",
   announcement: "{title}. {line}",
