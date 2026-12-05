@@ -546,6 +546,33 @@ describe("the source step (C-funding F18, F19, mobile parity)", () => {
     }
   });
 
+  for (const [name, r] of [
+    ["checked again with no grant", { waiting: "paymentUnknown", running: false, fundsCommitted: true, fromShielded: true }],
+    ["continued under its grant", { waiting: "authorize", running: false, fundsCommitted: false, fromShielded: true }],
+  ] as const) {
+    it(`a Shielded-funded row ${name} drops the Shielded estimate; a Core row keeps it`, async () => {
+      try {
+        const vault = fakeVault({ encrypted: false });
+        const shieldedSend = vi.fn(async (): Promise<ShieldedSpendOutcome> => ({ credits: "50000000000", balance: "0", to: "tdash1to", state: "done", unresolved: null, pendingReason: null }));
+        const sheet = shieldedFor({ ...vault.api, shieldedSend } as never, WALLET_A);
+        sheet.begin("send");
+        sheet.next({ kind: "send", credits: "50000000000", to: "tdash1to", memo: null });
+        await sheet.run({ maxDuffs: 0, maxCredits: "50000000000" }, false, undefined, { deltaDuffs: 50_000_000, amountCredits: "50000000000", baselineDuffs: 100_000_000 });
+        expect(shieldedEstimate(WALLET_A)?.duffs).toBe(150_000_000);
+        const core = setup();
+        await core.wiz.resume(row());
+        expect(core.api.resumeRegistration).toHaveBeenCalledTimes(1);
+        expect(shieldedEstimate(WALLET_A)?.duffs).toBe(150_000_000);
+        const { wiz, api } = setup();
+        await wiz.resume(row(r));
+        expect(api.resumeRegistration).toHaveBeenCalledTimes(1);
+        expect(shieldedEstimate(WALLET_A)).toBeNull();
+      } finally {
+        resetShielded();
+      }
+    });
+  }
+
   it("a Shielded start under a quote with no denomination authorizes and starts nothing, as a changed cost", async () => {
     const { wiz, api, vault } = setup();
     viaSource(wiz, "shielded");

@@ -761,6 +761,8 @@ export class ShieldedFlow extends Model {
     const request = this.request;
     if (this.running || request === null) return;
     let ran = false;
+    const { generation: generationAtStart, running } = outsideOf(this.walletId);
+    const outsideAtStart = running > 0;
     this.running = true;
     this.error = null;
     this.progressId = undefined;
@@ -805,9 +807,12 @@ export class ShieldedFlow extends Model {
         latestProgress.status.kind === "running";
       const progressSettled = this.progressId !== undefined && latestProgress?.status.kind === "done";
       // A done or applied result is Platform's confirmation, whichever of it and its progress came first.
-      if (confirmedBalance !== undefined) stackEstimate(this.walletId, move);
+      // A spend outside the sheet that began since, or ran when this move began, is not in its baseline.
+      const outside = outsideOf(this.walletId);
+      if (confirmedBalance !== undefined && !outsideAtStart && outside.generation === generationAtStart) stackEstimate(this.walletId, move);
+      else if (confirmedBalance !== undefined) dropEstimate(this.walletId);
       // A move that ran but is not confirmed may land later: no estimate can say what it did.
-      else if (ran) dropShieldedEstimate(this.walletId);
+      else if (ran) dropEstimate(this.walletId);
       this.running = false;
       if (waitingOnRefreshEvent) {
         this.awaitingFinalProgress = true;
@@ -901,21 +906,53 @@ function stackEstimate(walletId: string, move: OptimisticShieldedMove | null) {
   notifyOptimistic();
 }
 
-/** A Shielded spend made outside the sheet's flow (a top-up, a contact payment, a registration paid from
- * Shielded) is not in the estimate: drop it, so Home shows the engine's figure, which never over-reports. */
-export function dropShieldedEstimate(walletId: string) {
+function dropEstimate(walletId: string) {
   if (estimates.delete(walletId)) notifyOptimistic();
+}
+
+/** Per wallet: how many Shielded spends outside the sheet's flow began (`generation`) and how many
+ * are still running (`running`). */
+const outsideSpends = new Map<string, { generation: number; running: number }>();
+
+function outsideOf(walletId: string) {
+  let o = outsideSpends.get(walletId);
+  if (!o) outsideSpends.set(walletId, (o = { generation: 0, running: 0 }));
+  return o;
+}
+
+/** A Shielded spend made outside the sheet's flow (a top-up, a contact payment, a registration paid from
+ * Shielded) is in no estimate: it drops the wallet's estimate, and a sheet move running beside it or
+ * started while it runs drops instead of stacking on a baseline that still counts its notes. Home then
+ * shows the engine's figure, which never over-reports. Returns its end, for when the spend's call returns. */
+export function startOutsideShieldedSpend(walletId: string): () => void {
+  const o = outsideOf(walletId);
+  o.generation += 1;
+  o.running += 1;
+  dropEstimate(walletId);
+  let ended = false;
+  return () => {
+    if (ended) return;
+    ended = true;
+    o.running -= 1;
+  };
+}
+
+/** `fn`, as a Shielded spend outside the sheet's flow. */
+export function outsideShieldedSpend<T>(walletId: string, fn: () => Promise<T>): Promise<T> {
+  const end = startOutsideShieldedSpend(walletId);
+  return fn().finally(end);
 }
 
 /** A sync read taken at `takenAt` (ms) says the pass after the wallet's last move ended. */
 export function endShieldedRefresh(walletId: string, takenAt: number) {
   const estimate = estimates.get(walletId);
-  if (estimate && takenAt > estimate.settledAt) dropShieldedEstimate(walletId);
+  if (estimate && takenAt > estimate.settledAt) dropEstimate(walletId);
 }
 
 /** Tests: forget every flow (a fresh app). */
 export function resetShielded() {
   flows.clear();
   estimates.clear();
+  outsideSpends.clear();
   notifyOptimistic();
 }

@@ -22,7 +22,7 @@ import { CLAIM_KEPT, claimFoundIdentity } from "./claim";
 import { LIVE_SOURCES, type PaySource } from "./payWith";
 import { isExistingNamePair } from "./registration";
 import { checksAgain, QUOTE_REQUEST } from "./status";
-import { dropShieldedEstimate } from "../shielded/flow";
+import { outsideShieldedSpend } from "../shielded/flow";
 
 export type WizardApi = Pick<
   Backend,
@@ -355,10 +355,11 @@ export class RegistrationWizard extends Model {
     await this.#call("start", async () => {
       try {
         const draft = await this.#withGrant(quote.grant, (g) => {
-          if (this.fromShielded) dropShieldedEstimate(this.walletId);
-          return past.length === 0
-            ? this.api.startRegistration(this.walletId, request, g.id)
-            : this.api.startRegistrationPastUnknownFunding(this.walletId, request, g.id, past);
+          const start = () =>
+            past.length === 0
+              ? this.api.startRegistration(this.walletId, request, g.id)
+              : this.api.startRegistrationPastUnknownFunding(this.walletId, request, g.id, past);
+          return this.fromShielded ? outsideShieldedSpend(this.walletId, start) : start();
         });
         if (draft !== null) this.#started(draft);
       } catch (e) {
@@ -384,9 +385,9 @@ export class RegistrationWizard extends Model {
   async resume(row: RegistrationStatus): Promise<void> {
     await this.#call("resume", async () => {
       // A Shielded payment no run is checking is checked again by its evidence alone: no grant.
-      if (row.fromShielded) dropShieldedEstimate(this.walletId);
+      const spend = <T,>(fn: () => Promise<T>) => (row.fromShielded ? outsideShieldedSpend(this.walletId, fn) : fn());
       if (checksAgain(row)) {
-        await this.api.resumeRegistration(this.walletId, row.draft, null);
+        await spend(() => this.api.resumeRegistration(this.walletId, row.draft, null));
         this.draft = row.draft;
         return;
       }
@@ -396,7 +397,7 @@ export class RegistrationWizard extends Model {
       const grant = row.invitation || row.fromPlatform || row.fromShielded || isExistingNamePair(row)
         ? await this.api.registrationResumeGrant(this.walletId, row.draft)
         : (await this.api.registrationQuote(this.walletId, coreRequest(row.label, row.temporaryLabel))).grant;
-      const done = await this.#withGrant(grant, (g) => this.api.resumeRegistration(this.walletId, row.draft, g.id).then(() => true));
+      const done = await this.#withGrant(grant, (g) => spend(() => this.api.resumeRegistration(this.walletId, row.draft, g.id)).then(() => true));
       if (done) this.draft = row.draft;
     });
   }
