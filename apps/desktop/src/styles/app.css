@@ -1541,7 +1541,7 @@ input[type="radio"]:disabled {
 /* A disabled button stays readable in both themes (DEC-1058): the generated disabled tokens are
  * 40 % ink, and in the dark theme dark ink on a dark card. Text takes the tertiary role colour
  * (AA on both surfaces) on a neutral tint, whatever the style. */
-.dash-button:disabled:not(.dash-button-plainBlue):not(.dash-button-plainRed):not(.dash-button-plainWhite) {
+.dash-button:disabled:not(.dash-button-plainBlue):not(.dash-button-plainRed):not(.dash-button-plainWhite):not(.dash-button-tintedWhite) {
   background: var(--dw-c-button-tinted-gray-background);
   color: var(--dw-role-text-tertiary);
 }
@@ -1554,6 +1554,17 @@ input[type="radio"]:disabled {
 .dash-button-plainWhite {
   background: transparent;
   color: var(--dw-c-button-plain-white-content);
+}
+
+.dash-button-tintedWhite {
+  background: var(--dw-c-white-alpha10);
+  box-shadow: inset 0 0 0 1px var(--dw-c-white-alpha20);
+  color: var(--dw-c-button-plain-white-content);
+}
+
+.dash-button-tintedWhite:disabled {
+  background: var(--dw-c-button-filled-white-background-disabled);
+  color: var(--dw-c-button-filled-white-content-disabled);
 }
 
 /* ------------------------------------------------------------------ hero (C4, C5) */
@@ -1572,7 +1583,7 @@ input[type="radio"]:disabled {
 
 /* The line of coins a dropped payment holds: the band grows by it while it shows. */
 .hero-band:has(.hero-held) {
-  --hero-held-line: calc(var(--dw-space-s) + var(--dw-type-footnote-line));
+  --hero-held-line: calc(var(--dw-space-s) + var(--dw-type-footnote-line) + 2 * var(--dw-space-xs));
 }
 
 .hero {
@@ -1633,35 +1644,20 @@ input[type="radio"]:disabled {
 }
 
 .hero-held {
-  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space-xs) var(--dw-space-s);
+  align-items: center;
+  justify-content: center;
+  margin: var(--dw-space-s) 0 0;
   font-size: var(--dw-type-footnote-size);
   font-weight: var(--dw-type-footnote-weight);
   line-height: var(--dw-type-footnote-line);
+  text-align: center;
 }
 
 .hero-held-text {
   opacity: var(--dw-opacity-hero-secondary-text);
-}
-
-.hero-held {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--dw-space-xs) var(--dw-space-s);
-  align-items: baseline;
-  justify-content: center;
-  margin-top: var(--dw-space-s);
-  text-align: center;
-}
-
-.hero-held-link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--dw-role-text-on-hero);
-  font: inherit;
-  font-weight: var(--dw-type-footnote-medium-weight);
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 
 .hero-fiat {
@@ -3912,13 +3908,6 @@ input[type="radio"]:disabled {
 
 .toast-alert-dismiss {
   flex: none;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-weight: var(--dw-type-callout-medium-weight);
-  text-decoration: underline;
 }
 
 .toast,
@@ -9385,6 +9374,10 @@ button.hero-amount:hover:not(:disabled) {
 
 .dash-button-plainWhite:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--dw-c-white-alpha15);
+}
+
+.dash-button-tintedWhite:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--dw-c-white-alpha20);
 }
 
 /* Shared hover states for tabs, segments, filter chips, pickers, rows, cards, disclosures and links. */
