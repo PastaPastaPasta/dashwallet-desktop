@@ -83,7 +83,7 @@ pub(crate) enum PlatformSignal {
     /// schedule again.
     Contests,
     /// A shielded move was confirmed: a forced shielded pass now, in the
-    /// background, and the schedule again ([`PlatformRuntime::refresh_shielded`]).
+    /// background ([`PlatformRuntime::refresh_shielded`]).
     ShieldedRefresh,
 }
 

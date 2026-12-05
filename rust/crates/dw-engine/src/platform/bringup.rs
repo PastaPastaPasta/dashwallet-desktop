@@ -268,6 +268,8 @@ impl NetworkSession {
         }
         if let Err(e) = self.start_spv_inner(&manager).await {
             guard(&self.platform.supervisor).take();
+            // No supervisor takes a refresh asked for meanwhile.
+            (self.platform.shielded_refreshing).store(false, Ordering::Release);
             self.sink.emit(EngineEvent::Notice {
                 network: Some(self.network.clone()),
                 code: NoticeCode::SpvError,

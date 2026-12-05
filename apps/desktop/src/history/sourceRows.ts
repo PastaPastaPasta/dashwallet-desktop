@@ -307,7 +307,7 @@ const PAYOUT_PAIRABLE: ReadonlySet<TxRow["status"]["kind"]> = new Set(["confirme
 /** A pending move's payout comes after it: at most this much earlier by the clocks. */
 const PENDING_PAYOUT_SKEW_SECS = 60;
 /** Ranks every pending pairing after every confirmed one. */
-const PENDING_AFTER = Number.MAX_SAFE_INTEGER / 2;
+const PENDING_AFTER = 1e12;
 
 function dedupePayouts(coreRows: readonly TxRow[], extra: TxRow[]): TxRow[] {
   if (extra.length === 0 || coreRows.length === 0) return extra;
