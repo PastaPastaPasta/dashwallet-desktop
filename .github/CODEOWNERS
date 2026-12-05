@@ -21,11 +21,14 @@
 /.npmrc @PastaPastaPasta
 /packaging/ @PastaPastaPasta
 
-# The in-app updater and the candidate key it pins.
+# The in-app updater, the candidate key it pins, and the stable manifest check and signing script.
 /rust/crates/dw-app/src/updates.rs @PastaPastaPasta
 /rust/crates/dw-app/src/updates_tests.rs @PastaPastaPasta
 /rust/crates/dw-app/src/api/updates.rs @PastaPastaPasta
 /rust/crates/dw-app/dashpay-desktop-rc-updater.pub @PastaPastaPasta
+/rust/crates/dw-update-manifest/ @PastaPastaPasta
+/scripts/sign-stable-release.sh @PastaPastaPasta
+/scripts/sign-stable-release-test.sh @PastaPastaPasta
 
 # Pinned signer identities, release keys and the signing runbooks.
 /docs/release/signing-identities.json @PastaPastaPasta
@@ -36,3 +39,4 @@
 /docs/release/RC-SIGNING.md @PastaPastaPasta
 /docs/release/SIGNER-CHECKLIST-1.0.md @PastaPastaPasta
 /docs/release/updater.md @PastaPastaPasta
+/docs/release/STABLE-UPDATES.md @PastaPastaPasta
