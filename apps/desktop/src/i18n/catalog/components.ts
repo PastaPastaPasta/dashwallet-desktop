@@ -20,6 +20,11 @@ export const components = {
     /** A copy button's name, made from the noun a screen passes ("address"). */
     value: "Copy {label}",
   },
+  review: {
+    fees: "Fees",
+    destination: "Destination",
+    copyAddress: "Copy address",
+  },
   phrase: {
     preparing: "Preparing…",
     failed: "DashPay Desktop could not keep this window out of screenshots and screen sharing, so it will not show or take a recovery phrase.",

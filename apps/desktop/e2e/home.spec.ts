@@ -36,13 +36,13 @@ for (const theme of THEMES) {
     for (const id of POOL_CARDS) await expect(page.getByTestId(id)).toHaveCount(0);
     await page.getByTestId("shielded-finish").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     await expect(page.getByTestId("shielded-unfinished")).toHaveCount(0);
     await expect(card.getByTestId("platform-fund-unfinished")).toBeVisible();
     await page.getByTestId("platform-fund-finish").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Added to Platform");
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
     await page.getByTestId("platform-fund-done").click();
     await expect(page.getByTestId("platform-fund-unfinished")).toHaveCount(0);
     await expect(card).toHaveCount(0);
@@ -101,7 +101,7 @@ test("An open Shielded passphrase prompt survives the Home section appearing and
   await input.pressSequentially("mo");
   await input.press("Enter");
   await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
-  await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+  await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
 });
 
 for (const theme of THEMES) {

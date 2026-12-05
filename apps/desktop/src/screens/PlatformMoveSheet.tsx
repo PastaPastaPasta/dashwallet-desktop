@@ -4,9 +4,13 @@
 import { useEffect, useId } from "react";
 import type { NetworkInfo } from "../api/generated/NetworkInfo";
 import { creditsToDuffs } from "../api/pending";
-import { usePlatformActivity, usePlatformMoveQuote } from "../api/queries";
+import { useBalance, usePlatformActivity, usePlatformMoveQuote } from "../api/queries";
 import { navigate, useUi } from "../app/ui";
 import { DashButton } from "../components/basics";
+import { useT } from "../i18n";
+import { DetailRow } from "../components/detail";
+import { TransferOutcome } from "../components/TransferOutcome";
+import { ReviewSummary } from "../components/ReviewSummary";
 import { MoveSteps } from "../components/MoveSteps";
 import { useDisplay } from "../format/display";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
@@ -16,6 +20,7 @@ import { platformHoldText } from "../api/platformHold";
 import { toastTransferFailure } from "../transfer/dispatch";
 
 function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: PlatformMoveFlow; walletId: string; credits: (c: string) => string; amount: (duffs: number) => string; block: MoveBlock | null }) {
+  const tr = useT();
   const quote = usePlatformMoveQuote(walletId, true);
   const activity = usePlatformActivity(walletId);
   const q = quote.data;
@@ -60,32 +65,20 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
           {C.quoting}
         </p>
       ) : (
-        <dl className="detail-list topup-quote" data-testid="platform-move-quote">
-          <div className="detail-row">
-            <dt className="detail-label">{C.rows.taken}</dt>
-            <dd className="detail-value detail-amount" data-testid="platform-move-quote-credits">
-              <bdi dir="ltr">{credits(plannedWithdrawalCredits(q))}</bdi>
-            </dd>
-          </div>
-          <div className="detail-row">
-            <dt className="detail-label">{C.rows.fee}</dt>
-            <dd className="detail-value detail-amount" data-testid="platform-move-quote-fee">
-              <bdi dir="ltr">{credits(q.feeCredits)}</bdi>
-            </dd>
-          </div>
-          <div className="detail-row topup-total">
-            <dt className="detail-label">{C.rows.receive}</dt>
-            <dd className="detail-value detail-amount" data-testid="platform-move-quote-duffs">
-              <bdi dir="ltr">{amount(q.expectedDuffs)}</bdi>
-            </dd>
-          </div>
-          <div className="detail-row">
-            <dt className="detail-label">{C.rows.to}</dt>
-            <dd className="detail-value withdraw-to" data-testid="platform-move-quote-to">
-              {q.to}
-            </dd>
-          </div>
-        </dl>
+        <ReviewSummary
+          testId="platform-move-quote"
+          receive={tr.rich("transfer.review.receive.core", { amount: <bdi dir="ltr" data-testid="platform-move-quote-duffs">{amount(q.expectedDuffs)}</bdi> })}
+          source="platform"
+          total={credits(q.credits)}
+          totalId="platform-move-quote-total"
+          destination={tr("transfer.pools.core")}
+          address={q.to}
+          addressId="platform-move-quote-to"
+          feeTotal={credits(q.feeCredits)}
+          fees={[{ label: tr("transfer.review.platformFee"), value: credits(q.feeCredits), fromAmount: q.exitOf === null, testId: "platform-move-quote-fee" }]}
+        >
+          <DetailRow label={tr("transfer.fund.confirm.rows.amount")}><bdi dir="ltr" data-testid="platform-move-quote-credits">{credits(plannedWithdrawalCredits(q))}</bdi></DetailRow>
+        </ReviewSummary>
       )}
       {warning && (
         <p className="fee-warning" role="alert" data-testid="platform-move-fee-warning">
@@ -94,7 +87,7 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
       )}
       <div className="sheet-actions">
         <DashButton variant="tintedGray" size="large" data-testid="platform-move-cancel" disabled={flow.running} onClick={() => flow.close()}>
-          {C.cancel}
+          {C.back}
         </DashButton>
         {block === "pending" ? (
           <DashButton variant="filledBlue" size="large" data-testid="platform-move-blocked-view" onClick={() => { flow.close(); navigate("activity"); }}>
@@ -120,8 +113,10 @@ function ConfirmStep({ flow, walletId, credits, amount, block }: { flow: Platfor
 
 /** The steps of a move: the quote's confirmation, progress and outcome (Transfer shows them,
  * TransferSheet.tsx). */
-export function MoveBody({ flow, walletId, network, block, soleClose = true }: { flow: PlatformMoveFlow; walletId: string; network: NetworkInfo; block: MoveBlock | null; soleClose?: boolean }) {
+export function MoveBody({ flow, walletId, network, block, soleClose = true, onAnother }: { flow: PlatformMoveFlow; walletId: string; network: NetworkInfo; block: MoveBlock | null; soleClose?: boolean; onAnother?: () => void }) {
   useModel(flow);
+  const tr = useT();
+  const balance = useBalance(walletId);
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const activity = usePlatformActivity(walletId);
@@ -142,25 +137,31 @@ export function MoveBody({ flow, walletId, network, block, soleClose = true }: {
   const copy = outcome ? moveOutcomeCopy(outcome, failed, credits, amount, moveExit(activity.data, flow.exitOf)) : null;
   const settledStage = step !== "done" || outcome?.winnerKnown === false ? undefined : outcome?.state === "done" ? "done" : failedId !== null ? "failed" : undefined;
   const steps = flow.moveSteps(settledStage);
+  const stage = steps.find((item) => item.state === "current")?.stage;
   const failedStage = steps.some((stage) => stage.state === "failed");
   const refusal = step === "refused" ? moveErrorText(flow.error, credits, activity.data, flow.exitOf) : "";
   const outcomeId = useId();
   return (
     <div data-testid="platform-move-body" data-step={step}>
       {step === "confirm" && <ConfirmStep flow={flow} walletId={walletId} credits={credits} amount={amount} block={block} />}
-      {step === "running" && (
-        <div className="topup-running">
-          <div role="status">
-            <p className="topup-title">
-              {C.running.title}
-              {!steps.length && <span className="spinner" aria-hidden="true" />}
-            </p>
-            <p className="sheet-text">{C.running.text}</p>
-          </div>
-          <MoveSteps steps={steps} testId="platform-move-progress" />
-        </div>
+      {(step === "running" || (step === "done" && outcome?.state === "done" && outcome.winnerKnown !== false && outcome.expectedDuffs !== null)) && (
+        <TransferOutcome
+          kind={network.kind} prefix="platform-move"
+          success={step === "done"}
+          detailsOpen={step === "running"}
+          title={step === "done" && outcome?.expectedDuffs != null
+            ? tr.rich("transfer.outcome.toWallet", { amount: <bdi dir="ltr">{amount(outcome.expectedDuffs)}</bdi> })
+            : C.running.title}
+          currentStep={stage && tr(`transfer.shielded.progress.stage.${stage}`)}
+          text={step === "done" ? copy?.text : C.running.text}
+          balance={step === "done" && balance.data && !balance.isFetching && !balance.data.catchingUp ? amount(balance.data.total) : undefined}
+          details={<MoveSteps steps={steps} testId="platform-move-progress" />}
+          identifiers={step === "done" && outcome ? [{ value: outcome.id }] : undefined}
+          onDone={step === "done" ? () => flow.close() : undefined}
+          onAnother={onAnother} focusDone={soleClose}
+        />
       )}
-      {step === "done" && copy && (
+      {step === "done" && copy && (outcome?.state !== "done" || outcome.winnerKnown === false || outcome.expectedDuffs === null) && (
         <div>
           <div role="status">
             <p className="topup-title" id={`${outcomeId}-title`} data-testid="platform-move-outcome-title">{copy.title}</p>

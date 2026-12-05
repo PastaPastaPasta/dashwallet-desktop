@@ -7,8 +7,10 @@
 import { useId } from "react";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { DashButton } from "../../components/basics";
+import { ReviewSummary } from "../../components/ReviewSummary";
+import { TransferOutcome } from "../../components/TransferOutcome";
 import { Sheet } from "../../components/sheet";
-import { creditsToDuffs } from "../../api/pending";
+import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
 import {
   canRetry,
   combineResultText,
@@ -22,7 +24,7 @@ import {
 } from "../../coinjoin/move";
 import { useCoinJoinAmount, useMaskedAmount } from "../../coinjoin/queries";
 import { useT } from "../../i18n";
-import { useShieldedStatus } from "../../api/queries";
+import { useBalance, useShieldedHistory, useShieldedStatus } from "../../api/queries";
 import { shieldedWait } from "../../shielded/syncing";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
@@ -38,8 +40,10 @@ function Row({ label, value, testId, total }: { label: string; value: string; te
   );
 }
 
-export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network: NetworkInfo }) {
-  useT();
+export function MoveMixedSheet({ flow, network, onAnother }: { flow: MoveMixedFlow; network: NetworkInfo; onAnother?: () => void }) {
+  const t = useT();
+  const balance = useBalance(flow.walletId);
+  const history = useShieldedHistory(flow.walletId);
   useModel(flow);
   const shieldedStatus = useShieldedStatus(flow.walletId).data;
   const plain = useCoinJoinAmount(network);
@@ -59,6 +63,10 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
           : result
             ? resultText(result, amount)
             : null;
+  const shield = flow.shielded;
+  const shieldApplied = shield?.state.kind === "applied" ? shield.state : null;
+  const shieldAmount = shieldApplied && history.data?.find((row) => row.coreTxid === shield?.txid && row.kind === "shieldFromCore" && row.status === "confirmed");
+  const swept = step === "done" && result && !flow.combined && result.failureCode === null ? result : null;
   const replanned = flow.replanned && (
     <p className="form-problem" role="alert" data-testid="move-mixed-replanned">
       {MOVE_COPY.planChanged}
@@ -113,11 +121,17 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
             <>
               {replanned}
               <p className="sheet-text">{MOVE_COPY.confirm.message}</p>
-              <dl className="detail-list topup-quote" data-testid="move-mixed-plan">
+              <ReviewSummary
+                testId="move-mixed-plan"
+                receive={t.rich("transfer.review.receive.core", { amount: <bdi dir="ltr" data-testid="move-mixed-receive">{amount(planReceives(plan))}</bdi> })}
+                source="mixed"
+                total={amount(plan.total)}
+                destination={t("transfer.pools.core")}
+                feeTotal={amount(planFee(plan))}
+                fees={[{ label: MOVE_COPY.confirm.fee, value: amount(planFee(plan)), fromAmount: true, testId: "move-mixed-fee" }]}
+              >
                 {mixedRows(plan.fullyMixed, plan.notFullyMixed)}
-                <Row label={MOVE_COPY.confirm.fee} value={amount(planFee(plan))} testId="move-mixed-fee" />
-                <Row label={MOVE_COPY.confirm.receive} value={amount(planReceives(plan))} testId="move-mixed-receive" total />
-              </dl>
+              </ReviewSummary>
               {combinedNote(plan.fullyMixed)}
               <p className="sheet-text" data-testid="move-mixed-transactions">
                 {MOVE_COPY.confirm.transactions(plan.chunks.length)}
@@ -130,12 +144,20 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
             <>
               {replanned}
               <p className="sheet-text">{MOVE_COPY.shielded.message}</p>
-              <dl className="detail-list topup-quote" data-testid="move-mixed-plan">
+              <ReviewSummary
+                testId="move-mixed-plan"
+                receive={t.rich("transfer.review.receive.shielded", { amount: <bdi dir="ltr" data-testid="move-mixed-receive">{credits(quote.credits)}</bdi> })}
+                source="mixed"
+                total={amount(quote.totalDuffs)}
+                destination={t("transfer.pools.shielded")}
+                feeTotal={credits(String(BigInt(quote.feeDuffs) * CREDITS_PER_DUFF + BigInt(quote.poolFeeCredits)))}
+                fees={[
+                  { label: MOVE_COPY.shielded.fee, value: amount(quote.feeDuffs), fromAmount: true, testId: "move-mixed-fee" },
+                  { label: MOVE_COPY.shielded.poolFee, value: credits(quote.poolFeeCredits), fromAmount: true, testId: "move-mixed-pool-fee" },
+                ]}
+              >
                 {mixedRows(quote.fullyMixedDuffs, quote.notFullyMixedDuffs)}
-                <Row label={MOVE_COPY.shielded.fee} value={amount(quote.feeDuffs)} testId="move-mixed-fee" />
-                <Row label={MOVE_COPY.shielded.poolFee} value={credits(quote.poolFeeCredits)} testId="move-mixed-pool-fee" />
-                <Row label={MOVE_COPY.shielded.gain} value={credits(quote.credits)} testId="move-mixed-receive" total />
-              </dl>
+              </ReviewSummary>
               {combinedNote(quote.fullyMixedDuffs)}
               {actions(MOVE_COPY.confirm.move, "move-mixed-confirm", () => void flow.move())}
             </>
@@ -166,16 +188,20 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
               {actions(MOVE_COPY.mixing.stop, "move-mixed-stop", () => void flow.stopMixing())}
             </>
           )}
-          {step === "running" && (
-            <div role="status" className="topup-running">
-              <p className="topup-title">
-                {MOVE_COPY.running.title}
-                <span className="spinner" aria-hidden="true" />
-              </p>
-              <p className="sheet-text">{MOVE_COPY.running.text}</p>
-            </div>
+          {(step === "running" || swept || (step === "done" && shieldApplied)) && (
+            <TransferOutcome kind={network.kind} prefix="move-mixed" detailsOpen={step === "running"} success={step === "done"}
+              title={swept
+                ? t.rich("transfer.outcome.toWallet", { amount: <bdi dir="ltr">{amount(swept.received)}</bdi> })
+                : shieldAmount
+                ? t.rich("transfer.outcome.addedShielded", { amount: <bdi dir="ltr">{credits(shieldAmount.credits)}</bdi> })
+                : step === "done" ? outcome?.title : MOVE_COPY.running.title}
+              text={step === "done" ? outcome?.text : MOVE_COPY.running.text}
+              balance={shieldApplied ? credits(shieldApplied.balance) : swept && balance.data && !balance.isFetching && !balance.data.catchingUp ? amount(balance.data.total) : undefined}
+              identifiers={swept ? swept.txids.map((value) => ({ value, transaction: true })) : shield ? [{ value: shield.txid, transaction: true }] : undefined}
+              doneId="move-mixed-close" onDone={step === "done" ? () => flow.close() : undefined} onAnother={onAnother && (() => { flow.close(); onAnother(); })}
+            />
           )}
-          {outcome && (
+          {outcome && !swept && !shieldApplied && (
             <div role="status" className="coinjoin-move-outcome">
               <p className="topup-title" id={`${outcomeId}-title`} data-testid="move-mixed-outcome-title">
                 {outcome.title}

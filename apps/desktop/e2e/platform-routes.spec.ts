@@ -359,7 +359,7 @@ test.describe("Pay from Platform", () => {
     await page.getByTestId("transfer-continue").click();
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("Moved");
+    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/sent to your Dash wallet/);
   });
 
   test("a held send has no Home card, and the move Transfer offers is its exit", async ({ page }) => {
@@ -417,21 +417,22 @@ test.describe("Home", () => {
     await page.getByTestId("transfer-amount").fill("0.5");
     await page.getByTestId("transfer-continue").click();
     const confirm = page.getByTestId("platform-fund-confirm");
-    await expect(confirm).toContainText("Your Dash wallet");
+    await expect(confirm).toContainText("leaves your Dash wallet");
     await expect(page.getByTestId("platform-fund-confirm-to-label")).toHaveText("Your Platform address");
     const to = page.getByTestId("platform-fund-confirm-to");
-    await expect(to).toHaveText("tdash1k9w4v7d2n8x3c5m0q6z8r2t4y6u8p0s2a4d6f8h0");
+    await expect(to.locator("bdi")).toHaveAttribute("title", "tdash1k9w4v7d2n8x3c5m0q6z8r2t4y6u8p0s2a4d6f8h0");
+    await expect(to.getByRole("button", { name: "Copy address" })).toBeVisible();
     // The address sits on its own line, below its name, never run into it.
     const [label, address] = [await page.getByTestId("platform-fund-confirm-to-label").boundingBox(), await to.boundingBox()];
     expect(address!.y).toBeGreaterThanOrEqual(label!.y + label!.height);
-    await expect(confirm).toContainText("Total from your wallet");
+    await expect(confirm.getByTestId("platform-fund-confirm-total")).toContainText("0.50001000");
     await expect(confirm).toContainText("Platform fee");
-    await expect(confirm).toContainText("You receive about");
+    await expect(confirm).toContainText(/You’ll receive (about|at least)/);
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("platform-fund-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Added to Platform");
-    await expect(page.getByTestId("platform-fund-outcome-text")).toContainText("was added to your Platform balance.");
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
+    await expect(page.getByTestId("platform-fund-body")).toContainText("New balance");
     await page.getByTestId("platform-fund-done").click();
     await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
     await expect(page.getByTestId("platform-fund-finish")).toHaveCount(0);
@@ -453,7 +454,7 @@ test.describe("Home", () => {
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("platform-fund-outcome-finish").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Added to Platform");
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
     await page.getByTestId("platform-fund-done").click();
     await expect(page.getByTestId("platform-fund-unfinished")).toHaveCount(0);
     const calls = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_fund" || c === "resume_platform_fund"));
@@ -472,7 +473,7 @@ test.describe("Home", () => {
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("platform-fund-refused-finish").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Added to Platform");
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
     await page.getByTestId("platform-fund-done").click();
     await expect(page.getByTestId("platform-fund-unfinished")).toHaveCount(0);
     const calls = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_fund" || c === "resume_platform_fund"));
@@ -497,7 +498,7 @@ test.describe("Home", () => {
     await expect(page.getByTestId("platform-fund-finish")).toHaveText("Finish");
     await page.getByTestId("platform-fund-finish").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Added to Platform");
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
     await page.getByTestId("platform-fund-done").click();
     await expect(page.getByTestId("platform-fund-unfinished")).toHaveCount(0);
     expect(errors).toEqual([]);
@@ -514,7 +515,7 @@ test.describe("Home", () => {
     await expect(page.getByTestId("transfer-unavailable")).toHaveCount(0);
     await page.getByTestId("transfer-amount").fill("0.5");
     await page.getByTestId("transfer-continue").click();
-    await expect(page.getByTestId("platform-fund-confirm")).toContainText("You receive about");
+    await expect(page.getByTestId("platform-fund-confirm")).toContainText(/You’ll receive (about|at least)/);
     await expect(page.getByTestId("platform-fund-quote-error")).toHaveCount(0);
     await expect(page.getByTestId("platform-fund-go")).toBeEnabled();
     expect(errors).toEqual([]);
@@ -537,7 +538,7 @@ test.describe("Home", () => {
     await expect(page.getByTestId("platform-fund-finish")).toHaveText("Check again");
     await page.getByTestId("platform-fund-finish").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Added to Platform");
+    await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
     await page.getByTestId("platform-fund-done").click();
     await expect(page.getByTestId("platform-fund-checking")).toHaveCount(0);
   });

@@ -4,6 +4,9 @@
 import { useId } from "react";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { DashButton } from "../../components/basics";
+import { ReviewSummary } from "../../components/ReviewSummary";
+import { TransferOutcome } from "../../components/TransferOutcome";
+import { useBalance } from "../../api/queries";
 import { Sheet } from "../../components/sheet";
 import {
   canRetry,
@@ -20,19 +23,9 @@ import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
 
-function Row({ label, value, testId, total }: { label: string; value: string; testId: string; total?: boolean }) {
-  return (
-    <div className={total ? "detail-row topup-total" : "detail-row"}>
-      <dt className="detail-label">{label}</dt>
-      <dd className="detail-value" data-testid={testId}>
-        <bdi dir="ltr">{value}</bdi>
-      </dd>
-    </div>
-  );
-}
-
-export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; network: NetworkInfo }) {
-  useT();
+export function ReturnToCoreSheet({ flow, network, onAnother }: { flow: ReturnToCoreFlow; network: NetworkInfo; onAnother?: () => void }) {
+  const t = useT();
+  const balance = useBalance(flow.walletId);
   useModel(flow);
   const plain = useCoinJoinAmount(network);
   const masked = useMaskedAmount(network);
@@ -42,7 +35,7 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
   const { step, plan, result } = flow;
   const outcome = step === "done" && result ? returnResultText(result, amount) : null;
   const close = (
-    <DashButton variant="filledBlue" size="large" data-testid="return-to-core-close" data-result-action={outcome?.kind === "done" || (outcome?.kind === "unknown" && flow.resent === "resolved") ? "" : undefined} aria-describedby={outcome ? `${outcomeId}-title ${outcomeId}-text` : undefined} onClick={() => flow.close()}>
+    <DashButton variant="filledBlue" size="large" data-testid="return-to-core-close" data-result-action={outcome?.kind === "unknown" && flow.resent === "resolved" ? "" : undefined} aria-describedby={outcome ? `${outcomeId}-title ${outcomeId}-text` : undefined} onClick={() => flow.close()}>
       {MOVE_COPY.close}
     </DashButton>
   );
@@ -64,12 +57,17 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
                 </p>
               )}
               <p className="sheet-text">{RETURN_COPY.confirm.message}</p>
-              <dl className="detail-list topup-quote" data-testid="return-to-core-plan">
-                <Row label={RETURN_COPY.confirm.heldAmount} value={amount(plan.total)} testId="return-to-core-amount" />
-                <Row label={RETURN_COPY.confirm.destination} value={RETURN_COPY.confirm.destinationCore} testId="return-to-core-destination" />
-                <Row label={MOVE_COPY.confirm.fee} value={amount(planFee(plan))} testId="return-to-core-fee" />
-                <Row label={MOVE_COPY.confirm.receive} value={amount(planReceives(plan))} testId="return-to-core-receive" total />
-              </dl>
+              <ReviewSummary
+                testId="return-to-core-plan"
+                receive={t.rich("transfer.review.receive.core", { amount: <bdi dir="ltr" data-testid="return-to-core-receive">{amount(planReceives(plan))}</bdi> })}
+                source="mixed"
+                total={amount(plan.total)}
+                totalId="return-to-core-amount"
+                destination={RETURN_COPY.confirm.destinationCore}
+                destinationId="return-to-core-destination"
+                feeTotal={amount(planFee(plan))}
+                fees={[{ label: MOVE_COPY.confirm.fee, value: amount(planFee(plan)), fromAmount: true, testId: "return-to-core-fee" }]}
+              />
               {plan.fullyMixed > 0 && (
                 <p className="sheet-text" data-testid="return-to-core-combined">
                   {MOVE_COPY.confirm.combined}
@@ -108,16 +106,18 @@ export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; n
               </div>
             </>
           )}
-          {step === "running" && (
-            <div role="status" className="topup-running">
-              <p className="topup-title">
-                {RETURN_COPY.running.title}
-                <span className="spinner" aria-hidden="true" />
-              </p>
-              <p className="sheet-text">{MOVE_COPY.running.text}</p>
-            </div>
+          {(step === "running" || outcome?.kind === "done") && (
+            <TransferOutcome kind={network.kind} prefix="return-to-core" detailsOpen={step === "running"} success={outcome?.kind === "done"}
+              title={result && outcome?.kind === "done"
+                ? t.rich("transfer.outcome.toWallet", { amount: <bdi dir="ltr">{amount(result.received)}</bdi> })
+                : RETURN_COPY.running.title}
+              text={outcome?.text ?? MOVE_COPY.running.text}
+              balance={outcome?.kind === "done" && balance.data && !balance.isFetching && !balance.data.catchingUp ? amount(balance.data.total) : undefined}
+              identifiers={result?.txids.map((value) => ({ value, transaction: true }))}
+              doneId="return-to-core-close" onDone={outcome?.kind === "done" ? () => flow.close() : undefined} onAnother={onAnother && (() => { flow.close(); onAnother(); })}
+            />
           )}
-          {outcome && (
+          {outcome && outcome.kind !== "done" && (
             <div role="status" className="coinjoin-move-outcome">
               <p className="topup-title" id={`${outcomeId}-title`} data-testid="return-to-core-outcome-title">
                 {outcome.title}

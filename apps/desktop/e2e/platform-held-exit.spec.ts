@@ -109,7 +109,7 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
     await page.getByTestId("transfer-continue").click();
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("Moved");
+    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/sent to your Dash wallet/);
     await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("Moved to Dash wallet. The payment to tdash1kq7r3m…8p0s2a4d6f8h didn't go through, so tdash1kq7r3m…8p0s2a4d6f8h wasn't paid.");
     expect(await calls(page, "platform_move_to_core")).toBe(1);
     expect(await page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity.find((a) => a.id === "ps-held"))).toMatchObject({ state: "failed", mayLand: false });
@@ -248,7 +248,7 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
     await moveFromDetails(page);
     await page.getByTestId("platform-move-go").click();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("Moved");
+    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/sent to your Dash wallet/);
     await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("Moved to Dash wallet. The cancel and the earlier move didn't go through.");
     const rows = await page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity.filter((a) => a.id === "pm-held" || a.id === "pc-held"));
     expect(rows.map((a) => [a.id, a.state, a.mayLand])).toEqual([

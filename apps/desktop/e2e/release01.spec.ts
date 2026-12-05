@@ -903,13 +903,13 @@ test.describe("Move to Dash wallet", () => {
     await moveFromPlatform(page);
     await expect(page.getByTestId("platform-move-quote")).toBeVisible();
     await expect(page.getByTestId("platform-move-quote-duffs")).toContainText("0.39998");
-    await expect(page.getByTestId("platform-move-quote-to")).toHaveText(/^y/);
+    await expect(page.getByTestId("platform-move-quote-to").locator("bdi")).toHaveAttribute("title", /^y/);
     await shot(page, "light-platform-move-quote");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("platform-move-go").click();
     await expect(page.getByTestId("grant-sheet")).toBeVisible();
     await authorize(page);
-    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("Moved");
+    await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/sent to your Dash wallet/);
     await shot(page, "light-platform-move-done");
     await page.getByTestId("platform-move-done").click();
     await expect(page.getByTestId("platform-card-amount")).toHaveCount(0);
@@ -1090,7 +1090,7 @@ test.describe("Shielded", () => {
     await shot(page, "light-shielded-add-quote");
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     // 1.25 plus the lock less the pool's fee, DASH.
     await expect.poll(() => shielded(page, `(s) => s.balance`)).toBe("125090000000");
@@ -1109,7 +1109,7 @@ test.describe("Shielded", () => {
     await expect(page.getByTestId("shielded-unfinished")).toContainText("not applied yet");
     await page.getByTestId("shielded-finish").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     await page.getByTestId("shielded-done").click();
     await expect(page.getByTestId("shielded-unfinished")).toHaveCount(0);
   });
@@ -1124,14 +1124,15 @@ test.describe("Shielded", () => {
     await page.getByTestId("shielded-to").fill("tdash1zabcdef");
     await page.getByTestId("shielded-memo").fill("Lunch");
     await page.getByTestId("shielded-next").click();
-    await expect(page.getByTestId("shielded-quote-to")).toHaveText("tdash1zabcdef");
+    await expect(page.getByTestId("shielded-quote-to").locator("bdi")).toHaveAttribute("title", "tdash1zabcdef");
+    await page.getByTestId("shielded-quote-fees").locator("summary").click();
     await expect(page.getByTestId("shielded-quote-memo")).toHaveText("Lunch");
     await expect(page.getByTestId("shielded-slow")).toContainText("Making the private proof takes up to a minute");
     await shot(page, "light-shielded-send-quote");
     expect(await seriousAxeViolations(page)).toEqual([]);
     await page.getByTestId("shielded-go").click();
     await authorize(page);
-    await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
+    await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/tDASH sent/);
     await page.getByTestId("shielded-done").click();
     await page.getByTestId("sidebar-home").click();
     await expect(page.getByTestId("breakdown-shielded")).toContainText("0.74");
@@ -1151,6 +1152,7 @@ test.describe("Shielded", () => {
     await page.getByTestId("transfer-continue").click();
     await expect(page.getByTestId("shielded-quote")).toBeVisible();
     // The quote's own pool fee, not a constant.
+    await page.getByTestId("shielded-quote-fees").locator("summary").click();
     await expect(page.getByTestId("shielded-quote-pool-fee")).toHaveText("0.00010000 tDASH");
     await expect(page.getByTestId("shielded-pool-fee-note")).toHaveText("The Platform pool fee is fixed at about 0.00010000 tDASH, whatever you add.");
     await expect(page.getByTestId("shielded-fee-warning")).toHaveText("Most of this goes to fees.");

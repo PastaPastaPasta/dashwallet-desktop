@@ -323,7 +323,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "coreToShielded");
-      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Added to Shielded");
+      await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Shielded/i);
     },
   },
   {
@@ -416,7 +416,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await confirm(page, "coreToPlatform", "0.5");
-      await expect(page.getByTestId("platform-fund-confirm")).toContainText("You receive about");
+      await expect(page.getByTestId("platform-fund-confirm")).toContainText(/You’ll receive (about|at least)/);
     },
   },
   { id: "coreToPlatform-progress", scenario: "funded", go: (page) => inProgress(page, "coreToPlatform", "platform_fund", (p) => expect(p.getByTestId("platform-fund-progress").locator('[aria-current="step"]')).toHaveAttribute("data-stage", "coreAssetLock")) },
@@ -425,7 +425,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "coreToPlatform");
-      await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText("Added to Platform");
+      await expect(page.getByTestId("platform-fund-outcome-title")).toHaveText(/added to Platform/i);
     },
   },
   {
@@ -583,8 +583,8 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "shieldedToPlatform");
-      await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Moved");
-      await expect(page.getByTestId("shielded-outcome-text")).toHaveText(`Moved to your Platform address ${PLATFORM_RECEIVE}.`);
+      await expect(page.getByTestId("shielded-outcome-title")).toHaveText(/added to Platform$/);
+      await expect(page.getByTestId("shielded-body")).toContainText("New balance");
     },
   },
   {
@@ -716,7 +716,7 @@ export const TRANSFER_STATES: TransferState[] = [
     scenario: "funded",
     go: async (page) => {
       await run(page, "platformToCore");
-      await expect(page.getByTestId("platform-move-outcome-title")).toHaveText("Moved");
+      await expect(page.getByTestId("platform-move-outcome-title")).toHaveText(/sent to your Dash wallet/);
     },
   },
   {
@@ -788,7 +788,7 @@ export const TRANSFER_STATES: TransferState[] = [
     id: "running-line",
     scenario: "funded",
     go: async (page) => {
-      await inProgress(page, "coreToShielded", "shield_from_core", (p) => expect(p.getByTestId("shielded-progress")).toBeVisible());
+      await inProgress(page, "coreToShielded", "shield_from_core", (p) => expect(p.getByTestId("shielded-progress")).toHaveCount(1));
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("transfer-sheet")).toHaveCount(0);
       await openTransfer(page, "platformToCore");
