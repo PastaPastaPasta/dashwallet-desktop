@@ -2187,6 +2187,59 @@ fn webp_malformed_riff_and_anmf_chunks_are_refused() {
         avatar_image::ingest(&anmf_bomb, None, false),
         Err(AvatarError::Unsupported)
     );
+
+    // Trailing EXIF header sitting in the 10-byte window past `riff_end` that
+    // `image_webp` 0.2.5's `VP8X` loop otherwise scans if given the full slice.
+    let one_px = encode(&solid(1, 1, [0, 0, 0, 255]), ImageFormat::WebP);
+    let vp8l_chunk = &one_px[12..];
+    let mut trailing_exif = Vec::new();
+    trailing_exif.extend_from_slice(b"RIFF\0\0\0\0WEBP");
+    trailing_exif.extend_from_slice(b"VP8X");
+    trailing_exif.extend_from_slice(&10u32.to_le_bytes());
+    trailing_exif.extend_from_slice(&[0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // EXIF flag, 1x1
+    trailing_exif.extend_from_slice(vp8l_chunk);
+    if !vp8l_chunk.len().is_multiple_of(2) {
+        trailing_exif.push(0);
+    }
+    let inner_riff_size = (trailing_exif.len() - 8) as u32;
+    trailing_exif[4..8].copy_from_slice(&inner_riff_size.to_le_bytes());
+    // Append an EXIF chunk claiming ~4 GiB strictly after `riff_end`.
+    trailing_exif.extend_from_slice(b"EXIF");
+    trailing_exif.extend_from_slice(&0xFFFF_FF00u32.to_le_bytes());
+    assert_eq!(
+        avatar_image::ingest(&trailing_exif, None, false),
+        Err(AvatarError::Unsupported)
+    );
+
+    // Valid ANMF with two sub-chunks (`ALPH` + `VP8L`) whose first sub-chunk's
+    // payload starts with `EXIF` + `0xFFFF_FF00`: `image_webp` 0.2.5's second
+    // sub-chunk header read does not seek past the first sub-chunk's payload.
+    let mut anmf_misread = Vec::new();
+    anmf_misread.extend_from_slice(b"RIFF\0\0\0\0WEBP");
+    anmf_misread.extend_from_slice(b"VP8X");
+    anmf_misread.extend_from_slice(&10u32.to_le_bytes());
+    anmf_misread.extend_from_slice(&[0x1A, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // ALPHA|EXIF|ANIM, 1x1
+    anmf_misread.extend_from_slice(b"ANIM");
+    anmf_misread.extend_from_slice(&6u32.to_le_bytes());
+    anmf_misread.extend_from_slice(&[0u8; 6]);
+    let mut anmf_payload = vec![0u8; 16]; // 16-byte ANMF frame header
+    anmf_payload.extend_from_slice(b"ALPH");
+    anmf_payload.extend_from_slice(&8u32.to_le_bytes());
+    anmf_payload.extend_from_slice(b"EXIF");
+    anmf_payload.extend_from_slice(&0xFFFF_FF00u32.to_le_bytes());
+    anmf_payload.extend_from_slice(vp8l_chunk);
+    if !vp8l_chunk.len().is_multiple_of(2) {
+        anmf_payload.push(0);
+    }
+    anmf_misread.extend_from_slice(b"ANMF");
+    anmf_misread.extend_from_slice(&(anmf_payload.len() as u32).to_le_bytes());
+    anmf_misread.extend_from_slice(&anmf_payload);
+    let anmf_riff_size = (anmf_misread.len() - 8) as u32;
+    anmf_misread[4..8].copy_from_slice(&anmf_riff_size.to_le_bytes());
+    assert_eq!(
+        avatar_image::ingest(&anmf_misread, None, false),
+        Err(AvatarError::Unsupported)
+    );
 }
 
 /// Failed avatar reads log at `warn` level with the error `code` and `host`,
@@ -2381,25 +2434,26 @@ async fn survey_public_dashpay_avatars() {
             )
             .unwrap();
         }
-        let prefetched: Arc<std::collections::HashMap<String, (u16, Option<Vec<u8>>)>> =
-            if let Ok(path) = std::env::var("DW_SURVEY_PREFETCH") {
-                let raw: std::collections::HashMap<String, serde_json::Value> =
-                    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-                let map = raw
-                    .into_iter()
-                    .map(|(url, v)| {
-                        let status = v["status"].as_u64().unwrap_or(0) as u16;
-                        let bytes = v["b64"].as_str().and_then(|s| {
-                            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, s)
-                                .ok()
-                        });
-                        (url, (status, bytes))
-                    })
-                    .collect();
-                Arc::new(map)
-            } else {
-                Arc::new(std::collections::HashMap::new())
-            };
+        type PrefetchedResponses = std::collections::HashMap<String, (u16, Option<Vec<u8>>)>;
+        let prefetched: Arc<PrefetchedResponses> = if let Ok(path) =
+            std::env::var("DW_SURVEY_PREFETCH")
+        {
+            let raw: std::collections::HashMap<String, serde_json::Value> =
+                serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let map = raw
+                .into_iter()
+                .map(|(url, v)| {
+                    let status = v["status"].as_u64().unwrap_or(0) as u16;
+                    let bytes = v["b64"].as_str().and_then(|s| {
+                        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, s).ok()
+                    });
+                    (url, (status, bytes))
+                })
+                .collect();
+            Arc::new(map)
+        } else {
+            Arc::new(std::collections::HashMap::new())
+        };
 
         let fetcher = Arc::new(Fetcher::new(
             FetchPolicy::STRICT,
