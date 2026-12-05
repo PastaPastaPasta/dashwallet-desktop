@@ -618,9 +618,9 @@ fn an_exit_the_restore_hold_refused_goes_through_once_the_hold_clears() {
     }
 }
 
-/// On mainnet, where new moves, sends and cancels stay off (#758), the
-/// exit of a held cancel and of a held withdrawal too small to cancel pay
-/// no one but the wallet and finish a record signed before: they pass.
+/// On mainnet the exit of a held cancel and of a held withdrawal too small
+/// to cancel pay no one but the wallet and finish a record signed before:
+/// they pass the mainnet flag (#758), on since #1873.
 #[test]
 fn the_exit_of_a_held_cancel_passes_the_mainnet_flag() {
     for too_small in [false, true] {

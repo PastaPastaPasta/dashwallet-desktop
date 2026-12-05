@@ -105,7 +105,7 @@ function ForgotStep({
             {ForgotText.consequences(model.others)}
           </p>
           <div className="sheet-actions">
-            <DashButton variant="plainBlue" data-testid="forgot-back" onClick={() => model.back()}>
+            <DashButton variant="tintedGray" data-testid="forgot-back" onClick={() => model.back()}>
               {t("onboarding.back")}
             </DashButton>
             <DashButton variant="filledBlue" data-autofocus data-testid="forgot-accept" onClick={() => model.acceptConsequences()}>
@@ -142,7 +142,7 @@ function ForgotStep({
           />
           <div className="sheet-actions">
             {model.wallets.length > 1 && (
-              <DashButton variant="plainBlue" data-testid="forgot-back" onClick={() => model.back()}>
+              <DashButton variant="tintedGray" data-testid="forgot-back" onClick={() => model.back()}>
                 {t("onboarding.back")}
               </DashButton>
             )}
@@ -162,7 +162,7 @@ function ForgotStep({
             onEdit={() => model.passphraseEdited()}
             onSubmit={(text, confirmation) => model.submitNewPassphrase(text, confirmation)}
           />
-          <DashButton variant="plainBlue" data-testid="forgot-back" onClick={() => model.back()}>
+          <DashButton variant="tintedGray" data-testid="forgot-back" onClick={() => model.back()}>
             {t("onboarding.back")}
           </DashButton>
         </>

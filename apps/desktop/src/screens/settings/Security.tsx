@@ -45,27 +45,27 @@ export function SecurityTab() {
           <span>{encrypted ? SecurityText.encrypted : SecurityText.notEncrypted}</span>
         </p>
         <Done text={notice} testId="settings-security-notice" />
-        {status && !encrypted && status.state !== "noVault" && (
-          <>
-            <Hint>{SecurityText.encryptHint}</Hint>
-            <DashButton variant="plainBlue" data-testid="settings-encrypt" onClick={() => setSheet("encrypt")}>
+        {status && !encrypted && status.state !== "noVault" && <Hint>{SecurityText.encryptHint}</Hint>}
+        <div className="card-actions">
+          {status && !encrypted && status.state !== "noVault" && (
+            <DashButton variant="filledBlue" data-testid="settings-encrypt" onClick={() => setSheet("encrypt")}>
               {t("settings.security.encrypt")}
             </DashButton>
-          </>
-        )}
-        {encrypted && (
-          <DashButton variant="plainBlue" data-testid="settings-change-passphrase" onClick={() => setSheet("change")}>
-            {t("settings.security.change")}
+          )}
+          {encrypted && (
+            <DashButton variant="tintedBlue" data-testid="settings-change-passphrase" onClick={() => setSheet("change")}>
+              {t("settings.security.change")}
+            </DashButton>
+          )}
+          <DashButton variant="tintedBlue" data-testid="settings-security-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null })}>
+            {t("settings.security.showPhrase")}
           </DashButton>
-        )}
-        <DashButton variant="plainBlue" data-testid="settings-security-recovery-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: null })}>
-          {t("settings.security.showPhrase")}
-        </DashButton>
-        {canForget && (
-          <DashButton variant="plainBlue" data-testid="settings-forgot" onClick={() => ui.set({ forgotPassphrase: true })}>
-            {t("settings.security.forgot")}
-          </DashButton>
-        )}
+          {canForget && (
+            <DashButton variant="tintedGray" data-testid="settings-forgot" onClick={() => ui.set({ forgotPassphrase: true })}>
+              {t("settings.security.forgot")}
+            </DashButton>
+          )}
+        </div>
       </SettingsCard>
       <SettingsCard title={t("settings.security.unlocking")} testId="settings-unlocking">
         <NotYetRow

@@ -3,16 +3,16 @@
 // panel and advanced view in a collapsed "Session details" (QT-042, D10). The numbers behind the
 // level are on Settings ▸ CoinJoin. "How CoinJoin works" is dash-qt's CoinJoin information.
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import type { CoinJoinStatus } from "../../api/generated/CoinJoinStatus";
 import type { NetworkInfo } from "../../api/generated/NetworkInfo";
 import { useBackend, useBalance, useLockStatus, usePlainSpendable, useShieldedStatus } from "../../api/queries";
 import { MIX_AMOUNT_COPY, mixAmountFor, mixCore } from "../../coinjoin/mixAmount";
 import { MOVE_COPY, moveMixedFor, moveShieldWait, RETURN_COPY, returnToCoreFor, showsMoveCard } from "../../coinjoin/move";
 import { navigate, ui, useUi } from "../../app/ui";
-import { DashButton, ExperimentalBadge, Icon } from "../../components/basics";
+import { DashButton, Icon } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
-import { CoinJoinText, LEVELS, levelOf, lockLine, poolMessageText, POOL_STATE_TEXT, settingsFailureText } from "../../coinjoin/model";
+import { CoinJoinText, coinjoinCaveats, LEVELS, levelOf, pageFacts, poolMessageText, POOL_STATE_TEXT, settingsFailureText } from "../../coinjoin/model";
 import { useCoinJoinAmount, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useSaveCoinJoinSettings } from "../../coinjoin/queries";
 import { useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
@@ -35,7 +35,8 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
   const autoLockSecs = useUi((s) => s.prefs.autoLockSecs);
   const id = useId();
   const { action } = view;
-  const lockText = lockLine(lock.data?.state);
+  const caveats = coinjoinCaveats(lock.data?.state, lock.data?.encrypted, autoLockSecs);
+  const autoLockShown = caveats.autoLock && autoLockSecs !== null && action?.kind !== "settings" && view.state !== "watchOnly";
   const [explainer, setExplainer] = useState<"help" | "start" | null>(null);
   const seenExplainer = useExplainerSeen(walletId);
   const closeExplainer = () => {
@@ -50,10 +51,44 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
     closeExplainer();
     act.press("start");
   };
+  const amount = useCoinJoinAmount(network);
+  const masked = useMaskedAmount(network);
+  const facts = pageFacts(view, status ? (masked ?? amount(status.balances.fullyMixed)) : null);
+  // What may stop mixing, each line only while it applies (coinjoinCaveats).
+  const caveat = (caveats.lock || autoLockShown) && (
+    <div className="coinjoin-caveats">
+      {caveats.lock && (
+        <p className="field-hint coinjoin-caveat" data-testid="coinjoin-lock-line">
+          {caveats.lock}
+        </p>
+      )}
+      {autoLockShown && (
+        <p className="field-hint coinjoin-caveat" data-testid="coinjoin-auto-lock">
+          {CoinJoinText.autoLock(autoLockText(autoLockSecs))}
+        </p>
+      )}
+    </div>
+  );
+  const primary = action && ((amountBusy: boolean) => (
+    <>
+      <DashButton
+        ref={actionButton}
+        variant={action.kind === "stop" ? "tintedBlue" : "filledBlue"}
+        size="large"
+        className="coinjoin-status-action"
+        data-testid="coinjoin-action"
+        disabled={action.disabled || act.busy || amountBusy}
+        onClick={() => action.kind === "start" && !seenExplainer ? setExplainer("start") : act.press(action.kind)}
+      >
+        {action.label}
+      </DashButton>
+      {act.sheet}
+    </>
+  ));
   return (
-    <Page route="coinJoin" badge={<ExperimentalBadge testId="coinjoin-experimental" />}>
+    <Page route="coinJoin" width="content">
       <p className="coinjoin-subtitle">{CoinJoinText.subtitle}</p>
-      <DashButton ref={explainerOpener} variant="plainBlue" className="coinjoin-explainer-link" data-testid="coinjoin-explainer-open" onClick={() => setExplainer("help")}>
+      <DashButton ref={explainerOpener} variant="tintedBlue" size="small" className="coinjoin-explainer-link" data-testid="coinjoin-explainer-open" onClick={() => setExplainer("help")}>
         {t("coinjoin.explainer.link")}
       </DashButton>
       {explainer && (
@@ -71,7 +106,7 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
               {view.state === "loading" ? t("coinjoin.loading") : view.title}
               {view.busy && <span className="spinner coinjoin-spinner" aria-hidden="true" />}
             </h2>
-            <ViewFacts view={view} testId="coinjoin-status" />
+            <ViewFacts view={facts} testId="coinjoin-status" />
           </div>
           {act.problem && (
             <p className="form-problem" role="alert" data-testid="coinjoin-problem">
@@ -79,38 +114,38 @@ export function CoinJoinPage({ walletId, network }: { walletId: string; network:
             </p>
           )}
         </div>
-        {action && (
-          <DashButton
-            ref={actionButton}
-            variant={action.kind === "stop" ? "tintedBlue" : "filledBlue"}
-            className="coinjoin-status-action"
-            data-testid="coinjoin-action"
-            disabled={action.disabled || act.busy}
-            onClick={() => action.kind === "start" && !seenExplainer ? setExplainer("start") : act.press(action.kind)}
-          >
-            {action.label}
-          </DashButton>
-        )}
-        {act.sheet}
       </section>
-      <section className="coinjoin-notes card-l1" data-testid="coinjoin-notes" aria-label={t("coinjoin.whileMixing")}>
-        <p>{CoinJoinText.keepOpen}</p>
-        {lockText && <p data-testid="coinjoin-lock-line">{lockText}</p>}
-        {autoLockSecs !== null && <p data-testid="coinjoin-auto-lock">{CoinJoinText.autoLock(autoLockText(autoLockSecs))}</p>}
-      </section>
-      <MixAmountCard walletId={walletId} network={network} />
-      <LevelCard mixing={status?.state === "mixing"} />
+      <MixAmountCard
+        walletId={walletId}
+        network={network}
+        level={<LevelCard mixing={status?.state === "mixing"} />}
+        primary={primary}
+        keepPrimary={action?.kind === "stop"}
+        // Start with no amount typed mixes toward the settings' target: said beside it.
+        primaryNote={action?.kind === "start" && !action.disabled && status ? (
+          <p className="field-hint coinjoin-start-toward" data-testid="coinjoin-start-toward">
+            {CoinJoinText.startToward(masked ?? amount(status.amountAndRounds.amount))}
+          </p>
+        ) : null}
+        caveat={caveat}
+      />
       {status && <MoveMixedCard walletId={walletId} network={network} status={status} />}
-      {status && <SessionDetails status={status} network={network} />}
-      <DashButton variant="plainBlue" data-testid="coinjoin-open-settings" onClick={() => navigate("settings", { settingsTab: "coinjoin" })}>
-        {t("coinjoin.settingsButton")}
-      </DashButton>
+      <section className="coinjoin-more card-l1" data-testid="coinjoin-more" aria-labelledby={`${id}-more`}>
+        <h2 className="card-title" id={`${id}-more`}>
+          {CoinJoinText.more}
+        </h2>
+        <p className="field-hint" data-testid="coinjoin-keep-open">{CoinJoinText.keepOpen}</p>
+        {status && <SessionDetails status={status} network={network} />}
+        <DashButton variant="tintedGray" size="small" className="coinjoin-settings-link" data-testid="coinjoin-open-settings" onClick={() => navigate("settings", { settingsTab: "coinjoin" })}>
+          {t("coinjoin.settingsButton")}
+        </DashButton>
+      </section>
     </Page>
   );
 }
 
 /** Mix an amount from the Dash wallet: the same move Transfer offers as Dash wallet → Mixing. */
-function MixAmountCard({ walletId, network }: { walletId: string; network: NetworkInfo }) {
+function MixAmountCard({ walletId, network, level, primary, keepPrimary, primaryNote, caveat }: { walletId: string; network: NetworkInfo; level: ReactNode; primary: ((busy: boolean) => ReactNode) | null | undefined; keepPrimary: boolean; primaryNote: ReactNode; caveat: ReactNode }) {
   const balance = useBalance(walletId).data;
   const { status } = useCoinJoinView(walletId, network);
   const spendable = usePlainSpendable(walletId).data;
@@ -122,7 +157,7 @@ function MixAmountCard({ walletId, network }: { walletId: string; network: Netwo
       <h2 className="card-title" id={`${id}-title`}>
         {MIX_AMOUNT_COPY.title}
       </h2>
-      <MixAmountForm flow={mixAmountFor(b, walletId, "coinjoin")} walletId={walletId} network={network} coreDuffs={core} intro={MIX_AMOUNT_COPY.intro} />
+      <MixAmountForm flow={mixAmountFor(b, walletId, "coinjoin")} walletId={walletId} network={network} coreDuffs={core} intro={MIX_AMOUNT_COPY.intro} level={level} idleAction={primary ?? undefined} keepIdleAction={keepPrimary} idleNote={primaryNote} caveat={caveat} />
     </section>
   );
 }
@@ -217,10 +252,10 @@ function LevelCard({ mixing }: { mixing: boolean }) {
     }
   };
   return (
-    <section className="coinjoin-levels card-l1" data-testid="coinjoin-levels" aria-labelledby={`${id}-title`}>
-      <h2 className="card-title" id={`${id}-title`}>
+    <section className="coinjoin-levels" data-testid="coinjoin-levels" aria-labelledby={`${id}-title`}>
+      <h3 className="coinjoin-levels-title" id={`${id}-title`}>
         {CoinJoinText.levelTitle}
-      </h2>
+      </h3>
       <p className="field-hint">{CoinJoinText.levelSubtitle}</p>
       {settings.isError && (
         <p className="form-problem" role="alert" data-testid="coinjoin-levels-error">
@@ -281,7 +316,7 @@ function SessionDetails({ status, network }: { status: CoinJoinStatus; network: 
   const { progress, amountAndRounds: ar } = status;
   const pct = (n: number) => `${Math.floor(n)}%`;
   return (
-    <details className="disclosure card-l1 coinjoin-details" data-testid="coinjoin-details">
+    <details className="disclosure coinjoin-details" data-testid="coinjoin-details">
       <summary>{CoinJoinText.details}</summary>
       <dl className="coinjoin-details-list">
         <DetailRow label={CoinJoinText.overallProgress} testId="coinjoin-detail-progress">

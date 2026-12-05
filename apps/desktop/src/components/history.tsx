@@ -329,7 +329,7 @@ export function TxTable({
                     {date ? detailDate(date, ctx.locale) : t("components.history.undated")}
                   </button>
                 </td>
-                <td>{tableTypeTitle(row.txType)}</td>
+                <td className="tx-table-type">{tableTypeTitle(row.txType)}</td>
                 <td className="tx-table-party" title={row.address ?? undefined}>
                   {rowParty(row)}
                 </td>

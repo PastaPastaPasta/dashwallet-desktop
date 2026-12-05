@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import type { Route } from "../src/api/generated/Route";
+import type { ToolsTab } from "../src/api/generated/ToolsTab";
 import { EXPLORE_NETWORK, fixtureUrl, fontsReady, openExplore } from "./helpers";
 
 const config = JSON.parse(readFileSync(new URL("../../../rust/crates/dw-app/tauri.conf.json", import.meta.url), "utf8")) as {
@@ -81,6 +82,17 @@ for (const width of widths) {
     for (const route of routes) {
       test(`${route} fits horizontally`, async ({ page }) => {
         await open(page, route);
+        expect(await horizontalOverflow(page)).toEqual([]);
+      });
+    }
+    // The Tools tabs with wide tables: a table scrolls inside its card, and nothing in it widens the window.
+    for (const [tab, ready] of [["coinSelection", "coin-table"], ["peers", "peers-table"], ["addressBook", "address-book-table"]] as [ToolsTab, string][]) {
+      test(`Tools ${tab} fits horizontally`, async ({ page }) => {
+        await page.goto(fixtureUrl("funded", "light"));
+        await page.getByTestId("sidebar").waitFor();
+        await page.evaluate((tab) => window.__dwFixture!.shellCommand({ kind: "tools", tab }), tab);
+        await page.getByTestId(ready).waitFor();
+        await fontsReady(page);
         expect(await horizontalOverflow(page)).toEqual([]);
       });
     }

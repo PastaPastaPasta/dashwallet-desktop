@@ -329,7 +329,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
                   {JOIN_COPY.waiting}
                 </button>
               )}
-              <DashButton variant="plainBlue" data-testid="join-invitation" onClick={() => setSheet("invitation")}>
+              <DashButton variant="tintedBlue" data-testid="join-invitation" onClick={() => setSheet("invitation")}>
                 {CLAIM_COPY.paste.open}
               </DashButton>
             </div>
@@ -348,10 +348,10 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         )}
       </div>
       <div className="join-links">
-        <DashButton variant="plainBlue" size="small" data-testid="join-voting-info" onClick={() => setSheet("voting")}>
+        <DashButton variant="tintedBlue" size="small" data-testid="join-voting-info" onClick={() => setSheet("voting")}>
           {JOIN_COPY.votingLink}
         </DashButton>
-        <DashButton variant="plainBlue" size="small" data-testid="join-faq" onClick={() => setSheet("faq")}>
+        <DashButton variant="tintedBlue" size="small" data-testid="join-faq" onClick={() => setSheet("faq")}>
           {JOIN_COPY.faqLink}
         </DashButton>
       </div>

@@ -9,6 +9,8 @@ const [width, height] = (process.env.DW_VIEWPORT ?? "1280x820").split("x").map(N
 const port = Number(process.env.DW_E2E_PORT ?? 1420);
 export default defineConfig({
   testDir: "e2e",
+  // The layout sweep (scripts/layout-sweep.sh) runs only when asked for.
+  testIgnore: process.env.DW_SWEEP_DIR ? [] : ["layout-sweep.spec.ts"],
   outputDir: "test-results",
   fullyParallel: true,
   reporter: [["list"], ["html", { open: "never" }]],

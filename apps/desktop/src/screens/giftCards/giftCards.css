@@ -1164,3 +1164,22 @@
     position: static;
   }
 }
+.explore-marketplace-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  margin-block-end: var(--dw-space-l);
+  padding: var(--dw-space-m) var(--dw-space-l);
+  border-radius: var(--dw-radius-card);
+}
+
+.explore-marketplace-card .card-title,
+.explore-marketplace-card .placeholder-note {
+  margin: 0;
+}
+
+.explore-marketplace-card .placeholder-note {
+  margin-block-start: var(--dw-space-xs);
+}
+

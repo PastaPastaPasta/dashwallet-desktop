@@ -31,7 +31,7 @@ export const SourceRowText = {
   moveToCore: "Moved to Dash wallet",
   platformSend: "Sent to a Platform address",
   /** A top-up of the wallet's own identity paid from the Platform addresses. */
-  toIdentity: "Platform top-up",
+  toIdentity: "Identity balance top-up",
   /** "Add from Dash wallet": the lock of the Core coins and what Platform added for it. */
   fromCore: "Moved from Dash wallet",
   /** An unshield to this wallet's own Platform address, seen from the address (C-routes D-C1). */

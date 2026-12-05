@@ -138,7 +138,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
             <CopyDashButton variant="tintedBlue" data-testid="receive-copy-uri" disabled={!uri.data} why={t("receive.dash.linkNotReady")} text={uri.data ?? null}>
               {t("receive.dash.copyLink")}
             </CopyDashButton>
-            <DashButton variant="plainBlue" data-testid="receive-new-address" onClick={() => void newAddress()}>
+            <DashButton variant="tintedBlue" data-testid="receive-new-address" onClick={() => void newAddress()}>
               {t("receive.dash.newAddress")}
             </DashButton>
           </div>
@@ -153,8 +153,9 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   };
 }
 
-/** The selected Platform address uses a bare QR; Dash payment URIs cannot carry it. `off`: this version
- * keeps the address off on this network (mainnet), so the line takes its place and nothing is read. */
+/** The selected Platform address uses a bare QR; Dash payment URIs cannot carry it. `off`: the build
+ * keeps the address off on this network (the balance's `sendsOff`), so the line takes its place and
+ * nothing is read. */
 function usePlatformReceiveContent(walletId: string, enabled: boolean, off: boolean) {
   const t = useT();
   const b = useBackend();
@@ -465,7 +466,7 @@ function RequestList({ walletId, network, onShow }: { walletId: string; network:
                     )}
                   </td>
                   <td className="row-actions">
-                    <DashButton variant="plainBlue" size="small" data-testid={`request-show-${r.id}`} onClick={() => onShow(r)}>
+                    <DashButton variant="tintedBlue" size="small" data-testid={`request-show-${r.id}`} onClick={() => onShow(r)}>
                       {t("receive.list.show")}
                     </DashButton>
                     <DashButton variant="plainRed" size="small" data-testid={`request-remove-${r.id}`} aria-label={t("receive.list.removeLabel", { request: r.label || shortAddress(r.address) })} onClick={() => void remove(r)}>
@@ -511,7 +512,7 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
     </div>
   );
   const dashContent = useDashReceiveContent(walletId, network);
-  const platformOff = addressSendsOff(network, platform.data);
+  const platformOff = addressSendsOff(platform.data);
   const platformContent = usePlatformReceiveContent(walletId, pool === "platform", platformOff);
   const shieldedContent = useShieldedReceiveContent(walletId, network, pool === "shielded");
   const content = pool === "dash" ? dashContent : pool === "platform" ? platformContent : {
