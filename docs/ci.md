@@ -518,6 +518,10 @@ On a tag `v*`, the 02:47 UTC schedule and a dispatch; a push to `main` no longer
 | Linux | `ubuntu-24.04` | `pnpm tauri build --bundles appimage,deb`: `linux-x86_64.AppImage`, `linux-amd64.deb` | 16 min (build 13) |
 | Linux Flatpak | `ubuntu-24.04` | `flatpak-builder` from the linux job's `.deb` (`packaging/flatpak`, `ci/github/flatpak-bundle.sh`, which gives the metainfo the version as its release): `linux-x86_64.flatpak`; a `cmp` checks its binary is the `.deb`'s, `flatpak info` its version, then `flatpak run` takes the launch check | 12 min (apt 9, build 2) |
 
+Before the launch, the Linux, macOS and Windows jobs run the built binary (macOS: out of the staged dmg; Windows:
+the installed exe) with `--build-facts` and `ci/github/release-build-facts.sh` fails the job unless it names this
+run's version and says Shielded spends are on for mainnet and testnet (`ShieldedStatus.spendsAvailable`, #1951).
+
 Each job then launches the built app for 30 s on an empty `--datadir` with `--network regtest --no-platform
 --dapi https://127.0.0.1:1 --window-size 960x640` (nothing syncs, nothing leaves the runner), fails if the
 process dies (on Linux also if the page never logs its first frame, `dw-app: startup shell`), and uploads `launch-<os>`. Linux runs the AppImage under Xvfb (`linux-release-launch.sh`); the Flatpak job runs

@@ -337,6 +337,10 @@ pub fn run() {
             println!("{}", launch::usage());
             return;
         }
+        Ok(ParseOutcome::BuildFacts) => {
+            println!("{}", launch::build_facts());
+            return;
+        }
         Err(e) => {
             eprintln!("{}\n{}", launch_error(&e), launch::usage());
             std::process::exit(2);
