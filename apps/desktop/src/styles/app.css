@@ -1047,16 +1047,24 @@ input[type="radio"]:disabled {
   background: transparent;
 }
 
+/* The shared disclosure chevron (see the disclosures' rule): to the side closed, down open. */
 .contacts-disclosure::before {
+  width: 0.75em;
+  height: 0.75em;
+  background-color: currentColor;
   content: "";
-  border-top: 4px solid transparent;
-  border-bottom: 4px solid transparent;
-  border-inline-start: 5px solid currentColor;
+  -webkit-mask: var(--disclosure-chevron) center / contain no-repeat;
+  mask: var(--disclosure-chevron) center / contain no-repeat;
+  transform: rotate(-90deg);
   transition: transform var(--dw-motion-hover);
 }
 
-.contacts-disclosure[aria-expanded="true"]::before {
+[dir="rtl"] .contacts-disclosure::before {
   transform: rotate(90deg);
+}
+
+.contacts-disclosure[aria-expanded="true"]::before {
+  transform: none;
 }
 
 .contact-row[aria-current="true"] {
