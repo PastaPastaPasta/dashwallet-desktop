@@ -7497,7 +7497,8 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-toolbar .search-field {
-  flex: 0 1 calc((100% - var(--dw-space-l)) / 2);
+  flex: 1 1 0;
+  max-width: calc((100% - var(--dw-space-l)) / 2);
 }
 
 .mg-list {
@@ -7982,7 +7983,7 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-summary > div + div {
-  border-left: 1px solid var(--dw-role-separator);
+  border-inline-start: 1px solid var(--dw-role-separator);
 }
 
 .mg-summary-label {
