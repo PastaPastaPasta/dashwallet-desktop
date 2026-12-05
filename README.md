@@ -43,7 +43,7 @@ View your Dash wallet, Shielded balance and Platform balance together with sync 
 
 ### Pay
 
-Send to a Dash address, a Platform address, a DashPay contact, a `dash:` payment link or a scanned QR code. Review fees, InstantSend, change, coin control and multi-recipient payments before signing.
+Send to a Dash address, a Platform address, a DashPay contact, a `dash:` payment link or a QR code read from an image or your screen. Review fees, InstantSend, change, coin control and multi-recipient payments before signing.
 
 <p><img src="docs/screenshots/readme/pay-dark.png" alt="Pay screen in the dark theme" width="900"></p>
 
@@ -61,7 +61,7 @@ Move Dash between your Dash wallet and the Shielded pool—including Transfer Ma
 
 ### Swap
 
-Buy or sell Dash on mainnet through the built-in swap portal (NEAR Intents and Maya Protocol): pick the asset and network first, review a live quote and follow the order through settlement.
+Buy Dash on mainnet through NEAR Intents, or sell it through NEAR Intents or Maya Protocol, in the built-in swap portal: pick the asset and network first, review a live quote and follow the order through settlement.
 
 <p><img src="docs/screenshots/readme/swap-dark.png" alt="Swap flow with asset picker and live quote in the dark theme" width="900"></p>
 
@@ -93,7 +93,7 @@ Keep separate wallets in one app, switch between them from the toolbar and choos
 
 - **Recovery phrase:** Write down your 12- or 24-word recovery phrase, verify it during setup and keep a copy offline. The phrase restores your wallet, DashPay identity and balances, but it does not restore imported masternode keys or shared-masternode standby files.
 - **Passphrase lock and auto-lock:** Protect the vault with a passphrase or your operating system's secret store where supported, and configure auto-lock plus the payment authorization spending limit in **Settings → Security**. (Touch ID and Windows Hello unlock are not in 1.0.)
-- **Encrypted backups:** Make an encrypted `.dwbackup` in **Settings → Backups** before upgrades, or turn on automatic backups in wallet settings. You can also import from and export for Dash Core (`wallet.dat`, `dumpwallet`, `importdescriptors`).
+- **Encrypted backups:** Make an encrypted `.dwbackup` in **Settings → Backups** before upgrades. Automatic backups are on by default and keep the last 10 for each wallet; change how many to keep in **Settings → Backups → Automatic backups**. You can also import from and export for Dash Core (`wallet.dat`, `dumpwallet`, `importdescriptors`).
 - **Security status:** No security review has been completed yet. Use small amounts only, and check the [1.0 release notes](docs/release/1.0.0-notes.md#off-on-mainnet-in-10) for features that stay off on mainnet.
 - **Verify downloads:** Every release file and `SHA256SUMS` carries a GitHub build attestation proving where and from what commit it was built (not that the code is safe). Verify both before installing:
 
