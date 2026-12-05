@@ -71,6 +71,7 @@ domains!(
     rates,
     gift_cards,
     dex,
+    walletconnect,
     updates,
     selftest,
 );

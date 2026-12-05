@@ -49,6 +49,8 @@ pub enum ShellEvent {
     LinksPending,
     /// A menu, tray or shortcut command.
     Command { command: ShellCommand },
+    /// WalletConnect proposals or sessions changed on the testnet relay.
+    WalletConnectChanged,
 }
 
 /// A command from the native menus or the tray.
@@ -91,6 +93,8 @@ pub enum Route {
     Swap,
     Explore,
     Marketplace,
+    /// Experimental WalletConnect v2 (testnet only).
+    WalletConnect,
     /// Masternodes ▸ Governance (MG-09); My masternodes comes with MG-10.
     Masternodes,
     Notifications,

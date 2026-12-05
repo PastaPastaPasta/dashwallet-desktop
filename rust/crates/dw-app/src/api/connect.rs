@@ -5,7 +5,6 @@
 //! is built and opened here.
 
 use dw_engine::platform as engine;
-use dw_uri::connect::Status;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -463,8 +462,39 @@ impl From<engine::DisconnectDone> for DisconnectDone {
     }
 }
 
+/// An approval or resend finished after its WalletConnect request was
+/// answered expired: the keys are on the identity all the same.
+fn expired_granted() -> AppError {
+    AppError::app(
+        AppCode::ConnectExpiredGranted,
+        "the request expired before the app got its response; the keys were added",
+    )
+}
+
 fn unknown_link() -> AppError {
     AppError::invalid_argument("no such sign-in request")
+}
+
+/// A WalletConnect request may only be shown, quoted, approved or resent
+/// for the wallet its session was approved for.
+fn wallet_scope(link: &crate::shell::links::ConnectLink, wallet_id: &str) -> Result<(), AppError> {
+    if let crate::shell::links::ConnectReturnChannel::WalletConnect(reply) = &link.return_channel {
+        let approved = crate::state::parse_wallet_id(&reply.wallet_id).ok();
+        if approved.is_none() || approved != crate::state::parse_wallet_id(wallet_id).ok() {
+            return Err(AppError::invalid_argument(
+                "this sign-in request belongs to another wallet",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Who a refusal came from: the request's approval answers it whatever its
+/// state; a read for its sheet or quote only while no approval started.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refused {
+    ByApproval,
+    ByRead,
 }
 
 /// Records the status a refusal answers the app with, then passes it on.
@@ -472,14 +502,17 @@ fn answered<T>(
     links: &crate::shell::links::ConnectLinks,
     link_id: &str,
     link: &ConnectLink,
+    by: Refused,
     result: Result<T, engine::ConnectError>,
 ) -> Result<T, AppError> {
     let e = match result {
         Ok(v) => return Ok(v),
         Err(e) => e,
     };
-    if let Some(status) = e.status() {
-        links.answer(link_id, status);
+    match (e.status(), by) {
+        (Some(status), Refused::ByApproval) => links.answer(link_id, status),
+        (Some(status), Refused::ByRead) => links.refuse(link_id, status),
+        (None, _) => {}
     }
     let network = matches!(e, engine::ConnectError::Network);
     let mut e = AppError::from(e);
@@ -491,6 +524,57 @@ fn answered<T>(
     Err(e)
 }
 
+/// Holds a started request as approving while its approval or a resend
+/// runs, until the command returns with its outcome recorded, however it
+/// returns, unless an approval that left the request open disarmed it.
+struct Approving<'a> {
+    links: &'a crate::shell::links::ConnectLinks,
+    link_id: &'a str,
+    armed: bool,
+}
+
+impl<'a> Approving<'a> {
+    fn new(links: &'a crate::shell::links::ConnectLinks, link_id: &'a str) -> Self {
+        Self {
+            links,
+            link_id,
+            armed: true,
+        }
+    }
+
+    /// The request reopened: a later approval owns it now.
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for Approving<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.links.finish(self.link_id);
+        }
+    }
+}
+
+/// Claims the started request "Retry sending" may resend: refused,
+/// unanswered, while its approval or another resend still runs
+/// (`connect.answered`), since that one's outcome answers the app, and
+/// once the request is answered (`connect.stale` when it expired, so no
+/// response goes out after the app was told so).
+fn resendable<'a>(
+    links: &'a crate::shell::links::ConnectLinks,
+    link_id: &'a str,
+) -> Result<(ConnectLink, Approving<'a>), AppError> {
+    match links.resend(link_id).ok_or_else(unknown_link)? {
+        crate::shell::links::Resend::Ready(link) => Ok((*link, Approving::new(links, link_id))),
+        crate::shell::links::Resend::Approving => Err(engine::ConnectError::Answered.into()),
+        crate::shell::links::Resend::Answered(dw_uri::connect::Status::Stale) => {
+            Err(engine::ConnectError::Stale.into())
+        }
+        crate::shell::links::Resend::Answered(_) => Err(engine::ConnectError::Answered.into()),
+    }
+}
+
 commands! {
     /// The approval sheet of the App Connect request `link_id` for the
     /// wallet `wallet_id`, which the inbox then keeps as the one on screen.
@@ -499,9 +583,16 @@ commands! {
     #[facade("DashPay::app_connect_sheet")]
     fn app_connect_sheet(state, wallet_id: String, link_id: String) -> ConnectSheet {
         let links = &state.shell.inbox.connect;
+        wallet_scope(&links.get(&link_id).ok_or_else(unknown_link)?, &wallet_id)?;
         let link = links.show(&link_id).ok_or_else(unknown_link)?;
         let dashpay = state.dashpay(&wallet_id).await?;
-        let sheet = answered(links, &link_id, &link, dashpay.app_connect_sheet(link.uri.clone()).await)?;
+        let sheet = answered(
+            links,
+            &link_id,
+            &link,
+            Refused::ByRead,
+            dashpay.app_connect_sheet(link.uri.clone()).await,
+        )?;
         Ok(sheet_of(sheet, &link))
     }
 
@@ -516,9 +607,10 @@ commands! {
     ) -> ConnectQuote {
         let links = &state.shell.inbox.connect;
         let link = links.get(&link_id).ok_or_else(unknown_link)?;
+        wallet_scope(&link, &wallet_id)?;
         let dashpay = state.dashpay(&wallet_id).await?;
         let q = dashpay.app_connect_quote(link.uri.clone(), choice.into()).await;
-        let q = answered(links, &link_id, &link, q)?;
+        let q = answered(links, &link_id, &link, Refused::ByRead, q)?;
         Ok(ConnectQuote {
             grant: crate::api::vault::GrantPurposeSpec::AppConnect {
                 max_credits: q.max_credits,
@@ -534,6 +626,8 @@ commands! {
 
     /// Approves `choice` under `grant` (an `appConnect` grant from this
     /// request's quote): adds the keys and sends the app its response.
+    /// `app.connect_expired_granted` when the request expired while it ran
+    /// and the keys were added all the same.
     #[facade("DashPay::app_connect_approve")]
     fn app_connect_approve(
         state,
@@ -543,27 +637,67 @@ commands! {
         grant: String,
     ) -> ConnectDone {
         let links = &state.shell.inbox.connect;
+        if let Some(link) = links.get(&link_id) {
+            wallet_scope(&link, &wallet_id)?;
+        }
         let dashpay = state.dashpay(&wallet_id).await?;
-        let link = links.start(&link_id).ok_or(engine::ConnectError::Answered)?;
+        let reserved = match links.get(&link_id) {
+            Some(crate::shell::links::ConnectLink {
+                return_channel: crate::shell::links::ConnectReturnChannel::WalletConnect(reply),
+                started: false,
+                answer: None,
+                ..
+            }) => state
+                .walletconnect
+                .reserve_live_request(&reply.session_topic, reply.request_id, || links.start(&link_id))
+                .await,
+            _ => Some(links.start(&link_id)),
+        };
+        let Some(reserved) = reserved else {
+            if links.decline(&link_id) {
+                state.shell.inbox.drop_pre_routed(&link_id);
+            }
+            return Err(engine::ConnectError::Stale.into());
+        };
+        let link = reserved.ok_or(engine::ConnectError::Answered)?;
+        let mut approving = Approving::new(links, &link_id);
         let done = dashpay.app_connect_approve(link.uri.clone(), choice.into(), grant).await;
         if done.as_ref().is_err_and(engine::ConnectError::keeps_open) {
-            links.unstart(&link_id);
+            match &link.return_channel {
+                crate::shell::links::ConnectReturnChannel::WalletConnect(reply) => {
+                    if !(state.walletconnect)
+                        .reopen_app_connect(&reply.session_topic, reply.request_id, &link_id)
+                        .await
+                    {
+                        return Err(engine::ConnectError::Stale.into());
+                    }
+                }
+                crate::shell::links::ConnectReturnChannel::DeepLink => links.unstart(&link_id),
+            }
+            approving.disarm();
         }
-        let done = answered(links, &link_id, &link, done)?;
-        links.answer(&link_id, Status::Ok);
+        let done = answered(links, &link_id, &link, Refused::ByApproval, done)?;
+        if !links.complete(&link_id, done.identity.clone(), done.keys_added.clone()) {
+            return Err(expired_granted());
+        }
         Ok(done.into())
     }
 
     /// Sends the response an approval of `link_id` could not send; a
-    /// request with no approval started has none (`invalid_argument`).
+    /// request with no approval started has none (`invalid_argument`), and
+    /// one whose approval or another resend still runs is refused
+    /// unanswered (`connect.answered`).
     #[facade("DashPay::app_connect_retry_send")]
     fn app_connect_retry_send(state, wallet_id: String, link_id: String) -> ConnectDone {
         let links = &state.shell.inbox.connect;
-        let link = links.started(&link_id).ok_or_else(unknown_link)?;
+        let (link, _resending) = resendable(links, &link_id)?;
+        wallet_scope(&link, &wallet_id)?;
         let dashpay = state.dashpay(&wallet_id).await?;
         let done = dashpay.app_connect_retry_send(link.uri.clone()).await;
-        let done = answered(links, &link_id, &link, done)?;
-        links.answer(&link_id, Status::Ok);
+        let done = answered(links, &link_id, &link, Refused::ByApproval, done)?;
+        if !links.complete(&link_id, done.identity.clone(), done.keys_added.clone()) {
+            return Err(expired_granted());
+        }
         Ok(done.into())
     }
 
@@ -586,6 +720,16 @@ commands! {
     #[facade()]
     fn app_connect_return(state, link_id: String) -> () {
         let link = (state.shell.inbox.connect).get(&link_id).ok_or_else(unknown_link)?;
+        if matches!(
+            link.return_channel,
+            crate::shell::links::ConnectReturnChannel::WalletConnect(_)
+        ) {
+            if link.answer.is_none() {
+                return Err(AppError::invalid_argument("no return link to open"));
+            }
+            // Answer was already sent over WalletConnect JSON-RPC; never open a browser URL.
+            return Ok(());
+        }
         let url = link
             .return_url()
             .ok_or_else(|| AppError::invalid_argument("no return link to open"))?;

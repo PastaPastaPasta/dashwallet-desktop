@@ -157,7 +157,9 @@ export function applyLink(route: LinkRoute) {
       break;
     // A sheet over the page, not a page: it opens once a wallet is open and unlocked (App).
     case "appConnect": {
-      const request = { linkId: route.linkId, returnsTo: route.returnsTo };
+      const request = route.walletConnect
+        ? { linkId: route.linkId, returnsTo: route.returnsTo, walletConnect: route.walletConnect }
+        : { linkId: route.linkId, returnsTo: route.returnsTo };
       const { appConnect, appConnectQueue } = ui.get();
       if (appConnect === null) ui.set({ appConnect: request, detail: null });
       else ui.set({ appConnectQueue: [...appConnectQueue, request] });
@@ -364,7 +366,7 @@ export function useShellBridge(backend: Backend, network: string, trace: boolean
     const take = () => (drains = drains.then(drain));
     const unlisten = backend.onShellEvent((event) => {
       if (event.kind === "linksPending") void take();
-      else runCommand(event.command, lockNow);
+      else if (event.kind === "command") runCommand(event.command, lockNow);
     });
     // The first take once the listener is in: a link queued in between still gets heard.
     void unlisten

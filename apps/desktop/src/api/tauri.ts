@@ -123,6 +123,8 @@ export class IpcBackend implements Backend {
   platformActivity = (walletId: string) => orAbsent(cmd.platformActivity(walletId));
   platformMoveToCoreQuote = (...a: Parameters<typeof cmd.platformMoveToCoreQuote>) => orUnavailable(cmd.platformMoveToCoreQuote(...a));
   platformMoveToCore: Backend["platformMoveToCore"] = (walletId, amount, to, exitOf, grant, progressId) => orUnavailable(cmd.platformMoveToCore(walletId, amount, to, exitOf, grant, progressId ?? null));
+  platformShieldQuote = (...a: Parameters<typeof cmd.platformShieldQuote>) => orUnavailable(cmd.platformShieldQuote(...a));
+  platformShield = (...a: Parameters<typeof cmd.platformShield>) => orUnavailable(cmd.platformShield(...a));
   platformAddressesSync = (...a: Parameters<typeof cmd.platformAddressesSync>) => orUnavailable(cmd.platformAddressesSync(...a));
   platformReceiveAddress = (...a: Parameters<typeof cmd.platformReceiveAddress>) => orUnavailable(cmd.platformReceiveAddress(...a));
   platformSendQuote = (...a: Parameters<typeof cmd.platformSendQuote>) => orUnavailable(cmd.platformSendQuote(...a));
@@ -504,6 +506,15 @@ export class IpcBackend implements Backend {
   mnSharedStartKeyChange = cmd.mnSharedStartKeyChange;
   mnSharedApproveMaintenance = cmd.mnSharedApproveMaintenance;
   mnSharedSendMaintenance = cmd.mnSharedSendMaintenance;
+  walletconnectStatus = cmd.walletconnectStatus;
+  walletconnectPair = cmd.walletconnectPair;
+  walletconnectProposals = cmd.walletconnectProposals;
+  walletconnectApproveProposal = cmd.walletconnectApproveProposal;
+  walletconnectRejectProposal = cmd.walletconnectRejectProposal;
+  walletconnectSessions = cmd.walletconnectSessions;
+  walletconnectDisconnect = cmd.walletconnectDisconnect;
+  walletconnectResetSavedSessions = cmd.walletconnectResetSavedSessions;
+  walletconnectRetrySave = cmd.walletconnectRetrySave;
   onEvent = (listener: (e: AppEvent) => void) => tracked(listen<AppEvent>(cmd.ENGINE_EVENT, (e) => listener(e.payload)));
   onShellEvent = (listener: (e: ShellEvent) => void) => tracked(listen<ShellEvent>(cmd.SHELL_EVENT, (e) => listener(e.payload)));
   now = () => this.clock();

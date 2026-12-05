@@ -3,8 +3,9 @@ import type { LinkRejected } from "./LinkRejected";
 import type { PaymentUri } from "./PaymentUri";
 import type { StashedLinkInfo } from "./StashedLinkInfo";
 import type { UnsupportedLink } from "./UnsupportedLink";
+import type { WalletConnectOrigin } from "./WalletConnectOrigin";
 
 /**
  * Where a link sends the window.
  */
-export type LinkRoute = { "kind": "pay", uri: PaymentUri, username: string | null, } | { "kind": "scanQr" } | { "kind": "addContact", identity: string, username: string, } | { "kind": "invitation", linkId: string, } | { "kind": "appConnect", linkId: string, returnsTo: string | null, } | { "kind": "saved", link: StashedLinkInfo, } | { "kind": "unsupported", what: UnsupportedLink, } | { "kind": "rejected", reason: LinkRejected, };
+export type LinkRoute = { "kind": "pay", uri: PaymentUri, username: string | null, } | { "kind": "scanQr" } | { "kind": "addContact", identity: string, username: string, } | { "kind": "invitation", linkId: string, } | { "kind": "appConnect", linkId: string, returnsTo: string | null, walletConnect?: WalletConnectOrigin, } | { "kind": "saved", link: StashedLinkInfo, } | { "kind": "unsupported", what: UnsupportedLink, } | { "kind": "rejected", reason: LinkRejected, };

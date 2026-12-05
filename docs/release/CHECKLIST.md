@@ -30,7 +30,6 @@ test build" warning unless the build version is exactly that, so Cargo and Tauri
 - [ ] `rust/Cargo.toml`: `[workspace.package] version = "X.Y.Z"`, then `cargo metadata --manifest-path rust/Cargo.toml
       --format-version 1 > /dev/null` to rewrite the workspace crates in `rust/Cargo.lock`.
 - [ ] `apps/desktop/package.json`: `"version": "X.Y.Z"` (the npm SBOM's root component).
-- [ ] `Apps/macOS/project.yml`: `MARKETING_VERSION: "X.Y.Z"`, while the Swift app is in the tree (U-08 removes it).
 - [ ] Leave the fixture versions alone (`apps/desktop/src/fixture/scenarios.ts` and the tests that read it): they are
       test data, not the app's version.
 - [ ] The release notes, `docs/release/X.Y.Z-notes.md` (section 3), in the same pull request.

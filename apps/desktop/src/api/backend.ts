@@ -21,6 +21,10 @@ import type { GiftOrder } from "./generated/GiftOrder";
 import type { GiftOrderDetails } from "./generated/GiftOrderDetails";
 import type { GiftSignup } from "./generated/GiftSignup";
 import type { GiftStoredAccount } from "./generated/GiftStoredAccount";
+import type { WalletConnectPairing } from "./generated/WalletConnectPairing";
+import type { WalletConnectProposal } from "./generated/WalletConnectProposal";
+import type { WalletConnectSession } from "./generated/WalletConnectSession";
+import type { WalletConnectStatus } from "./generated/WalletConnectStatus";
 // The renderer's view of the engine: dw-app's commands through the generated
 // `generated/commands.ts` (`IpcBackend`, api/tauri.ts). Every call maps 1:1 to a dw-app
 // command; the screens use this subset, the rest of the facade is in `generated/commands.ts`.
@@ -34,6 +38,8 @@ import type { CsvUnitName } from "./generated/CsvUnitName";
 import type { HistoryFilterRequest } from "./generated/HistoryFilterRequest";
 import type { HistorySortName } from "./generated/HistorySortName";
 import type { MoveToCoreOutcome } from "./generated/MoveToCoreOutcome";
+import type { PlatformShieldOutcome } from "./generated/PlatformShieldOutcome";
+import type { PlatformShieldQuote } from "./generated/PlatformShieldQuote";
 import type { MoveToCoreQuote } from "./generated/MoveToCoreQuote";
 import type { PlatformReceiveAddress } from "./generated/PlatformReceiveAddress";
 import type { PendingPlatformFund } from "./generated/PendingPlatformFund";
@@ -363,6 +369,10 @@ export interface Backend {
   /** Moves the Platform addresses' credits to `to`, one of the wallet's own receive addresses (the
    * quote's), under `grant`; `exitOf` is the quote's, the held record this move is the exit of. */
   platformMoveToCore(walletId: string, amount: WithdrawAmount, to: string, exitOf: string | null, grant: string, progressId?: number): Promise<MoveToCoreOutcome>;
+  /** C-routes C1a: what moving `amount` of the Platform addresses' credits into Shielded in one step takes; `all` keeps the fee reserve on the first input. */
+  platformShieldQuote(walletId: string, amount: WithdrawAmount): Promise<PlatformShieldQuote>;
+  /** Moves `amount` of the Platform addresses' credits into the wallet's own shielded account under the quote's `platformOp` grant. */
+  platformShield(walletId: string, amount: WithdrawAmount, grant: string): Promise<PlatformShieldOutcome>;
   /** Reads the Platform addresses from the network now (`platform_addresses_sync`). */
   platformAddressesSync(walletId: string): Promise<PlatformAddressBalance>;
   /** The payment account's lowest unused Platform address (`platform_receive_address`), bech32m. */
@@ -963,6 +973,15 @@ export interface Backend {
   mnSharedApproveMaintenance(walletId: string, session: string, grant: string, acceptActorFee: boolean): Promise<SharedOutcome>;
   /** A dissolution together only (`app.shared_send_unsupported` for a key change). */
   mnSharedSendMaintenance(walletId: string, session: string, grant: string): Promise<MaintenanceSent>;
+  walletconnectStatus(): Promise<WalletConnectStatus>;
+  walletconnectPair(uri: string): Promise<WalletConnectPairing>;
+  walletconnectProposals(): Promise<WalletConnectProposal[]>;
+  walletconnectApproveProposal(proposalHandle: string, walletId: string): Promise<WalletConnectSession>;
+  walletconnectRejectProposal(proposalHandle: string): Promise<null>;
+  walletconnectSessions(): Promise<WalletConnectSession[]>;
+  walletconnectDisconnect(topic: string): Promise<null>;
+  walletconnectResetSavedSessions(): Promise<null>;
+  walletconnectRetrySave(): Promise<null>;
   /** Subscribes to engine events; returns the unsubscribe function. */
   onEvent(listener: (event: AppEvent) => void): Promise<() => void>;
   /** Subscribes to the shell's events (menus, tray, deep links). */

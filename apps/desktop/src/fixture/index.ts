@@ -44,7 +44,9 @@ import { CONNECT_REQUEST, CONNECT_STEP_DELAY_MS } from "./connect";
 import { HANDLERS, registrationRun, type Ctx } from "./handlers";
 import { restarted } from "./registration";
 import { buildWorld, DEFAULT_SCENARIO, FIXTURE_WALLET_ID, isScenario, type ScenarioName, type World } from "./scenarios";
+import { withPrices } from "./rates";
 import { receivePayment, type PaymentSource } from "./send";
+import { replaceWalletConnectProposals } from "./walletconnect";
 import { FIXTURE_NOW } from "./wallet";
 import { ui } from "../app/ui";
 import { isLanguage } from "../i18n";
@@ -104,6 +106,14 @@ export interface FixtureOptions {
   restoreAvailable?: boolean;
   /** `restored=yes`: the network's wallet data was restored and RESTORED is still set (a fresh world only). */
   restored?: boolean;
+  /** `mainnetLook=1`: deterministic mainnet presentation for release screenshots (mainnet network,
+   * fresh USD prices, 1.0.0 version label, and mainnet-shaped seeded addresses and masternode ports
+   * on the initial fixture world). */
+  mainnetLook?: boolean;
+  /** `wcConfigured=yes|no`: whether DW_WALLETCONNECT_PROJECT_ID is configured in the fixture world. */
+  wcConfigured?: boolean;
+  /** `wcPersistenceBlocked=yes|no`: simulate an unreadable saved WalletConnect state file. */
+  wcPersistenceBlocked?: boolean;
 }
 
 export interface FixtureHandle {
@@ -121,6 +131,8 @@ export interface FixtureHandle {
   deliverLinks(routes: LinkRoute[]): void;
   /** A native menu or tray command. */
   shellCommand(command: ShellCommand): void;
+  /** Every pending WalletConnect proposal goes away and a different dapp proposes. */
+  replaceWalletConnectProposals(): void;
   /** The app's language as Settings ▸ General sets it, with no navigation: what is open stays open. */
   setLanguage(tag: string | null): void;
   /** Makes `command` reject with a sample of `cls` from now on (`null` clears it). */
@@ -197,9 +209,62 @@ function relaunchedWorld(): World | null {
   return restarted(JSON.parse(saved) as World);
 }
 
+/** Rewrites seeded testnet-shaped fixture fields (Shielded, Platform, wallet rows/coins and
+ * masternode addresses/ports) to mainnet-shaped values for product screenshots. */
+function applyMainnetLook(world: World) {
+  const mainnetAddr = (address: string | null) => (address?.startsWith("y") ? `X${address.slice(1)}` : address);
+  const mainnetBech32 = (address: string | null) => (address?.startsWith("tdash1") ? address.slice(1) : address);
+  const mainnetService = (service: string | null) => (service ? service.replace(/:19999$/, ":9999") : service);
+
+  withPrices(world);
+  world.launch = { ...world.launch, appVersion: "1.0.0", buildVersion: "1.0.0" };
+
+  if (world.pending.shielded) {
+    world.pending.shielded.address = mainnetBech32(world.pending.shielded.address) ?? world.pending.shielded.address;
+    for (const item of world.pending.shielded.activity) {
+      item.counterparty = mainnetBech32(item.counterparty);
+    }
+  }
+
+  if (world.pending.platform) {
+    const p = world.pending.platform;
+    p.receive = { ...p.receive, address: mainnetBech32(p.receive.address) ?? p.receive.address };
+    p.addresses = p.addresses.map((a) => ({ ...a, address: mainnetBech32(a.address) ?? a.address }));
+    p.activity = p.activity.map((item) => ({
+      ...item,
+      address: mainnetBech32(item.address),
+      to: mainnetBech32(item.to),
+    }));
+  }
+
+  for (const w of world.wallets) {
+    for (const row of w.rows) row.address = mainnetAddr(row.address);
+    for (const coin of w.coins) coin.address = mainnetAddr(coin.address) ?? coin.address;
+  }
+
+  const m = world.masternodes;
+  if (m.listState.height !== null) m.listState = { ...m.listState, height: 2_184_880 };
+  for (const item of m.listed) {
+    item.facts = {
+      ...item.facts,
+      service: mainnetService(item.facts.service),
+      votingAddress: mainnetAddr(item.facts.votingAddress) ?? item.facts.votingAddress,
+      platformHttpPort: item.facts.platformHttpPort === 1443 ? 443 : item.facts.platformHttpPort,
+    };
+  }
+  for (const row of m.rows) {
+    row.service = mainnetService(row.service);
+    row.payoutAddress = mainnetAddr(row.payoutAddress);
+  }
+  for (const list of Object.values(m.payouts)) {
+    for (const p of list) p.address = mainnetAddr(p.address) ?? p.address;
+  }
+}
+
 export function installFixture(opts: FixtureOptions): FixtureHandle {
   const carried = relaunchedWorld() ?? switchedWorld();
   const world = carried ?? buildWorld(opts.scenario, opts.theme ?? null);
+  if (!carried && opts.mainnetLook) applyMainnetLook(world);
   if (!carried && opts.savedLanguage) world.settings.ui = { ...world.settings.ui, language: opts.savedLanguage };
   if (opts.language) world.settings.ui = { ...world.settings.ui, language: opts.language };
   if (opts.updates) world.updates.availability = opts.updates;
@@ -231,6 +296,10 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   if (!carried && opts.upgradeNotice) world.upgradeNotice = UPGRADE_NOTICES[opts.upgradeNotice];
   if (!carried && opts.restoreAvailable !== undefined) world.restoreAvailable = opts.restoreAvailable;
   if (!carried && opts.restored) world.restored = true;
+  if (opts.wcConfigured !== undefined) world.walletConnect = { ...world.walletConnect, configured: opts.wcConfigured };
+  if (opts.wcPersistenceBlocked !== undefined) {
+    world.walletConnect = { ...world.walletConnect, persistenceBlocked: opts.wcPersistenceBlocked };
+  }
   const failures = new Map(Object.entries(opts.failures ?? {}) as [CommandName, ErrorClass][]);
   const calls: string[] = [];
   let heldSettlement: Promise<void> | null = null;
@@ -342,6 +411,10 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       void emit(SHELL_EVENT, { kind: "linksPending" } satisfies ShellEvent);
     },
     shellCommand: (command) => void emit(SHELL_EVENT, { kind: "command", command } satisfies ShellEvent),
+    replaceWalletConnectProposals: () => {
+      replaceWalletConnectProposals(world);
+      void emit(SHELL_EVENT, { kind: "walletConnectChanged" } satisfies ShellEvent);
+    },
     setLanguage: (language) => ui.set({ prefs: { ...ui.get().prefs, language } }),
     fail: (command, cls) => (cls ? failures.set(command, cls) : failures.delete(command)),
     hold: startHold,
@@ -363,7 +436,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   };
 }
 
-/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
+/** `?scenario=<name>&theme=light|dark&network=mainnet|testnet|regtest&mainnetLook=1&lang=<tag>&savedLang=<tag>&updates=<availability>&update=<version>&updatePhase=<kind>&updateFault=<fault>&fail=<command>:<class>&hold=<command>&delay=<ms>&openRefused=<screen>&notPrivate=<reason>&storageInUse=retry|restart&openRestore=<state>:<cause>&restoreAvailable=yes|no&restored=yes`. `fail` and `hold` repeat; an
  * `error-<class>` scenario is `funded` with `list_wallets` failing with that class. Unknown
  * names throw, so a typo in a test URL fails loudly instead of showing the default. */
 export function fixtureOptionsFromUrl(search: string): FixtureOptions {
@@ -415,6 +488,9 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
   const addressSendsOff = oneOf(p, "addressSendsOff", ["yes"] as const) === "yes" || undefined;
   const upgradeNotice = oneOf(p, "upgradeNotice", UPGRADE_NOTICE_NAMES);
   const restored = oneOf(p, "restored", ["yes"] as const) === "yes" || undefined;
+  const mainnetLook = oneOf(p, "mainnetLook", ["1", "yes"] as const) !== undefined || undefined;
+  const wcCfg = oneOf(p, "wcConfigured", ["yes", "no"] as const);
+  const wcBlocked = oneOf(p, "wcPersistenceBlocked", ["yes", "no"] as const);
   return {
     scenario,
     theme,
@@ -439,6 +515,9 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     upgradeNotice,
     restoreAvailable: available === undefined ? undefined : available === "yes",
     restored,
+    mainnetLook,
+    wcConfigured: wcCfg === undefined ? undefined : wcCfg === "yes",
+    wcPersistenceBlocked: wcBlocked === undefined ? undefined : wcBlocked === "yes",
   };
 
 }
