@@ -2190,9 +2190,14 @@ fn webp_malformed_riff_and_anmf_chunks_are_refused() {
 }
 
 /// Failed avatar reads log at `warn` level with the error `code` and `host`,
-/// never logging an identity ID or URL path.
-#[tokio::test(flavor = "current_thread")]
-async fn failed_avatar_read_logs_warn_with_code_and_host_only() {
+/// never logging an identity ID or URL path. Runs in a child process so global
+/// `tracing` callsite interest caching from parallel tests cannot suppress it.
+#[test]
+fn failed_avatar_read_logs_warn_with_code_and_host_only() {
+    let name = "platform::avatar_tests::failed_avatar_read_logs_warn_with_code_and_host_only";
+    if !in_child(name, "DW_AVATAR_WARN_CHILD") {
+        return;
+    }
     use std::sync::atomic::{AtomicU64, Ordering};
     use tracing::field::{Field, Visit};
     use tracing::{Event, Id, Level, Metadata, Subscriber};
@@ -2236,22 +2241,27 @@ async fn failed_avatar_read_logs_warn_with_code_and_host_only() {
     }
 
     let events = Arc::new(Mutex::new(Vec::new()));
-    let subscriber = Capture(Arc::clone(&events));
-    let _guard = tracing::subscriber::set_default(subscriber);
+    tracing::subscriber::set_global_default(Capture(Arc::clone(&events))).unwrap();
 
-    let rig = Rig::new().await;
-    let bytes = png(16, 16);
-    let secret_path = "/private/user-token-xyz/pic.png";
-    rig.server.route(secret_path, Route::ok(bytes.clone()));
-    let mut wrong = profile_for(&rig.server.url("good.test", secret_path), &bytes);
-    wrong.avatar_hash = Some("00".repeat(32));
-    wrong.avatar_fingerprint = Some(hex::encode(dhash(&bytes).map(|b| !b)));
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let rig = Rig::new().await;
+        let bytes = png(16, 16);
+        let secret_path = "/private/user-token-xyz/pic.png";
+        rig.server.route(secret_path, Route::ok(bytes.clone()));
+        let mut wrong = profile_for(&rig.server.url("good.test", secret_path), &bytes);
+        wrong.avatar_hash = Some("00".repeat(32));
+        wrong.avatar_fingerprint = Some(hex::encode(dhash(&bytes).map(|b| !b)));
 
-    assert_eq!(rig.read(&wrong).await, Err(AvatarError::HashMismatch));
+        assert_eq!(rig.read(&wrong).await, Err(AvatarError::HashMismatch));
 
-    let missing_path = "/private/other-secret/missing.png";
-    let missing = profile_for(&rig.server.url("good.test", missing_path), &bytes);
-    assert_eq!(rig.read(&missing).await, Err(AvatarError::FetchFailed));
+        let missing_path = "/private/other-secret/missing.png";
+        let missing = profile_for(&rig.server.url("good.test", missing_path), &bytes);
+        assert_eq!(rig.read(&missing).await, Err(AvatarError::FetchFailed));
+    });
 
     let logged = events.lock().unwrap().clone();
     let warns: Vec<&str> = logged
