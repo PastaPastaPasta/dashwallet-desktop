@@ -97,7 +97,7 @@ export function fromRows(i: FromInputs): FromRow[] {
     if (i.directAddress && i.recipientPool !== source) return t("pay.contact.from.addressSource", { source: LABEL[source] });
     if (source === "shielded") {
       if (i.shieldedSpendsOff || (!i.directAddress && !live.has(source))) return SHIELDED_SPENDS_COPY.source;
-    } else if (!live.has(source)) return t("pay.contact.from.notOffered");
+    } else if (!i.directAddress && !live.has(source)) return t("pay.contact.from.notOffered");
     if (i.acceptsToo) return t("pay.contact.from.acceptsToo");
     if (duffs !== 0) return null;
     return source === "shielded" && i.shieldedHold ? t("pay.contact.from.shieldedHeld") : t("pay.contact.from.empty");

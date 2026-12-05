@@ -72,7 +72,7 @@ function ConfirmStep({ flow, walletId, fmt }: { flow: PlatformFundFlow; walletId
       )}
       {q && request?.all && (
         <div className="core-max-confirm" data-testid="core-max-confirm">
-          <p className="sheet-text">{tr("transfer.fund.confirm.maxAll", { total: duffs(q.totalDuffs), fee: duffs(q.feeDuffs) })}</p>
+          <p className="sheet-text">{tr("transfer.fund.confirm.maxAll", { total: duffs(q.totalDuffs), fee: duffs(q.feeDuffs), platformFee: credits(q.feeCredits), receive: credits(q.credits) })}</p>
           {coreMaxNotes(q.max, duffs).map((note) => (
             <p key={note} className="field-hint" data-testid="core-max-note">
               {note}
