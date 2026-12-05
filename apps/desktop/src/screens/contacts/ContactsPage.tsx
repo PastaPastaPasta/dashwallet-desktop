@@ -60,6 +60,7 @@ export function ContactsPage({ walletId, network }: { walletId: string; network:
   return (
     <Page
       route="contacts"
+      fill
       title={t("contacts.title")}
       actions={owner.kind === "identity" && !emptyCard && <HeaderAdd walletId={walletId} addOpen={addOpen} linkOpen={linkOpen} />}
     >
@@ -291,6 +292,9 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
       </>
     );
 
+  // The feedback row takes room from the first banner or hint on, never before (app.css).
+  const [feedbackUsed, setFeedbackUsed] = useState(false);
+  if (!feedbackUsed && (banner || hint)) setFeedbackUsed(true);
   const noContacts = display.kind === "empty";
   const solo = noContacts && !prefill && !add;
   return (
@@ -324,7 +328,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
           </select>
         </label>
       </div>
-      <div className="contacts-feedback">
+      <div className={feedbackUsed ? "contacts-feedback" : "contacts-feedback is-unused"}>
         {banner && <EnableDashPay banner={banner} network={network} actions={actions} onDone={enableDone} />}
         {hint && (
           <div className={`contacts-hint card-l1 is-${hint.kind}`} role="status" data-testid="contacts-setup-hint">
@@ -366,6 +370,7 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
             }
             selected={selected}
             pane={{ walletId, identity, network, actions, hasKeys }}
+            quiet={display.kind === "search"}
           />
         )}
       </div>

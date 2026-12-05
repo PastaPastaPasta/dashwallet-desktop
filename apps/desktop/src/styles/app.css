@@ -1068,6 +1068,41 @@ input[type="radio"]:disabled {
   min-width: 0;
 }
 
+/* Contacts in the page shell's fill (Page `fill`): the list and the detail pane reach the bottom of
+   the window side by side, the list's last card and the pane stretching to it; a longer list makes
+   the page scroll as before, so focus never scrolls a pane under the pointer. The feedback row takes
+   no room until a banner or a hint first shows; from then on it keeps its height, so one going away
+   moves nothing. */
+.page-contacts .page-column.page-fill,
+.page-contacts .page-fill-body {
+  flex: 1 0 auto;
+}
+
+.page-contacts .contacts-feedback.is-unused {
+  display: none;
+}
+
+.page-contacts .page-fill-body > .contacts-split {
+  flex: 1 0 auto;
+  align-items: stretch;
+}
+
+.page-contacts .contacts-list > .tx-groups,
+.page-contacts .contacts-list > .tx-groups > .tx-group:last-child {
+  flex: 1 0 auto;
+}
+
+.page-contacts .contacts-pane {
+  display: flex;
+  flex-direction: column;
+}
+
+.page-contacts .contacts-pane > * {
+  position: sticky;
+  top: var(--dw-space-l);
+  flex: 0 0 auto;
+}
+
 .contacts-group-title {
   margin: 0;
   padding: var(--dw-space-s) var(--dw-space-l) var(--dw-space-xxs);
@@ -1086,16 +1121,24 @@ input[type="radio"]:disabled {
   background: transparent;
 }
 
+/* The shared disclosure chevron (see the disclosures' rule): to the side closed, down open. */
 .contacts-disclosure::before {
+  width: 0.75em;
+  height: 0.75em;
+  background-color: currentColor;
   content: "";
-  border-top: 4px solid transparent;
-  border-bottom: 4px solid transparent;
-  border-inline-start: 5px solid currentColor;
+  -webkit-mask: var(--disclosure-chevron) center / contain no-repeat;
+  mask: var(--disclosure-chevron) center / contain no-repeat;
+  transform: rotate(-90deg);
   transition: transform var(--dw-motion-hover);
 }
 
-.contacts-disclosure[aria-expanded="true"]::before {
+[dir="rtl"] .contacts-disclosure::before {
   transform: rotate(90deg);
+}
+
+.contacts-disclosure[aria-expanded="true"]::before {
+  transform: none;
 }
 
 .contact-row[aria-current="true"] {
