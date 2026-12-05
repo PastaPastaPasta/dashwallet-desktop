@@ -14,14 +14,14 @@ import { PAYEE } from "./wallet";
 // the sidebar open (and collapsed, where the shell can collapse it), in light and dark. Each shot
 // also records where the page's header, column and blocks sit, so edges that don't line up can be
 // listed without measuring by eye. Opt-in: `scripts/layout-sweep.sh <dir>` runs it in the
-// Playwright image and writes the PNGs and `<dir>/metrics.jsonl` there.
+// Playwright image and writes each PNG with a .json of its metrics beside it.
 
 const DIR = process.env.DW_SWEEP_DIR;
 test.skip(!DIR, "the layout sweep runs only with DW_SWEEP_DIR (scripts/layout-sweep.sh)");
 test.skip(({ browserName }) => browserName !== "chromium", "the sweep shoots Chromium");
 
 const SIZES = (process.env.DW_SWEEP_SIZES ?? "1024x700,1280x820,1920x1080").split(",").map((s) => s.split("x").map(Number) as [number, number]);
-const SIDEBARS = (process.env.DW_SWEEP_SIDEBAR ?? "open,collapsed").split(",") as ("open" | "collapsed")[];
+const SIDEBARS = (process.env.DW_SWEEP_SIDEBAR ?? "open").split(",") as ("open" | "collapsed")[];
 const ONLY = process.env.DW_SWEEP_ONLY ? new RegExp(process.env.DW_SWEEP_ONLY) : null;
 
 type Go = (page: Page) => Promise<unknown>;
@@ -340,6 +340,9 @@ function measure(page: Page) {
       main: box(main),
       column: box(column),
       header: box(main?.querySelector("[data-testid=page-header]") ?? null),
+      sideways: [...document.querySelectorAll("body *")]
+        .filter((el) => ["auto", "scroll"].includes(getComputedStyle(el).overflowX) && el.scrollWidth > el.clientWidth + 1)
+        .map((el) => `${name(el)} ${el.scrollWidth} > ${el.clientWidth}`),
       title: box(main?.querySelector("h1") ?? null),
       sheet: sheet && { name: name(sheet), ...box(sheet)! },
       popover: box(document.querySelector("[data-testid=toolbar-wallet-menu], [data-testid=bell-popover], [role=menu]")),

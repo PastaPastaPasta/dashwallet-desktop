@@ -20,13 +20,16 @@ for (const s of shots) {
   if (s.theme !== "light") continue;
   const at = `${s.state} ${s.size} sidebar-${s.sidebar}`;
   if (s.scrollWidth > s.window.width) lines.push(`${at}: page scrolls sideways (${s.scrollWidth} > ${s.window.width})`);
+  for (const what of s.sideways ?? []) lines.push(`${at}: ${what} scrolls sideways`);
   if (s.sheet && s.main) {
     const paneCentre = (s.main.left + s.main.right) / 2;
     const sheetCentre = (s.sheet.left + s.sheet.right) / 2;
     if (Math.abs(paneCentre - sheetCentre) > 2) lines.push(`${at}: ${s.sheet.name} centre ${sheetCentre} vs pane centre ${paneCentre}`);
   }
-  if (!s.header) continue;
-  const { left, right } = s.header;
+  // Home has no page header: its column is the edge.
+  const edge = s.header ?? s.column;
+  if (!edge) continue;
+  const { left, right } = edge;
   for (const b of s.blocks) {
     if (b.depth > 2) continue;
     const dl = b.left - left;

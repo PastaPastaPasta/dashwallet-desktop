@@ -29,6 +29,7 @@ if [[ -n "${DW_ROUTE_SHOTS:-}" ]]; then
 fi
 # DW_SWEEP_DIR=<dir>: e2e/layout-sweep.spec.ts writes its shots and metrics there (scripts/layout-sweep.sh).
 if [[ -n "${DW_SWEEP_DIR:-}" ]]; then
+  [[ "$DW_SWEEP_DIR" == /* ]] || { echo "DW_SWEEP_DIR must be an absolute path" >&2; exit 2; }
   mkdir -p "$DW_SWEEP_DIR"
   shots+=(-e "DW_SWEEP_DIR=$DW_SWEEP_DIR" -v "$DW_SWEEP_DIR:$DW_SWEEP_DIR")
   for var in DW_SWEEP_SIZES DW_SWEEP_SIDEBAR DW_SWEEP_ONLY; do
