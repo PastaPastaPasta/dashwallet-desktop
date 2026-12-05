@@ -1,0 +1,206 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Backend } from "../../api/backend";
+import type { CtxMerchant } from "../../api/generated/CtxMerchant";
+import type { GiftCardProduct } from "../../api/generated/GiftCardProduct";
+import type { NetworkInfo } from "../../api/generated/NetworkInfo";
+import { BackendContext, keys } from "../../api/queries";
+import { ConfirmSheet } from "../pay/ConfirmSheet";
+import { confirmedOf, type Advanced, type Sending } from "../pay/model";
+import type { DraftApi, DraftSpec } from "../pay/useDraft";
+import { CtxAccountPanel, PiggyAccountPanel } from "./AccountForms";
+import { chooseOffer, invoiceRecipient, pickOffersForAmount, providerCatalogs, type ProviderOffer, type UnifiedMerchant } from "./model";
+import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow } from "./ProviderIdentity";
+import { placeGiftOrder } from "./PurchasePane";
+
+const CTX: CtxMerchant[] = [
+  { id: "ctx-1", name: "Fixture Groceries", values: [], min: 500, max: 25_000, wholeDollarsOnly: false, discountBps: 500, hasLogo: true },
+];
+const PIGGY: GiftCardProduct[] = [
+  { id: 21, name: "Fixture Groceries", values: [1000, 2500, 5000], min: null, max: null, discountBps: 350, instantDelivery: true },
+];
+const SIGNED_IN = { ctx: true, piggy: true };
+const INVOICE = { address: "yS9g2k4M6n8P1q3R5t7V9w2X4y6Z8a1B3c", duffs: 2_345_678 };
+const CHANGE_ADDRESS = "yC3d5e7F9g1H3j5K7m9N2p4Q6r8S1t3U5v";
+const NETWORK: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
+
+const merchant = (over: Partial<UnifiedMerchant>): UnifiedMerchant => ({
+  key: "fixture groceries",
+  name: "Fixture Groceries",
+  currency: "USD",
+  bestDiscountBps: 500,
+  minCents: 500,
+  maxCents: 25_000,
+  hasFixed: true,
+  hasRange: true,
+  ctx: CTX[0],
+  ctxOffers: CTX,
+  piggy: { brand: { id: "45", name: "Fixture Groceries" } as never, summary: null },
+  bitrefill: null,
+  ...over,
+});
+
+function render(node: ReactNode, seed?: (client: QueryClient) => void, backend: Partial<Backend> = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  seed?.(client);
+  return renderToStaticMarkup(
+    createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend as Backend }, node)),
+  );
+}
+
+const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+function checked(html: string): string[] {
+  return [...html.matchAll(/<input[^>]*value="(\w+)"[^>]*>/g)].filter((m) => / checked=""/.test(m[0])).map((m) => m[1]);
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("gift card provider labels", () => {
+  it("names CTX and PiggyCards with their bundled logos, and Bitrefill by name", () => {
+    const ctx = render(createElement(ProviderIdentity, { provider: "ctx", context: "soldBy" }));
+    expect(text(ctx)).toContain("Sold by CTX");
+    expect(ctx).toMatch(/<img src="[^"]*ctx\.svg"/);
+    const piggy = render(createElement(ProviderIdentity, { provider: "piggy", context: "paymentGoesTo" }));
+    expect(text(piggy)).toContain("Payment goes to PiggyCards");
+    expect(piggy).toMatch(/<img src="[^"]*piggycards\.svg"/);
+    for (const html of [ctx, piggy]) expect(html).not.toMatch(/src="(https?:)?\/\//);
+    const bitrefill = render(createElement(ProviderIdentity, { provider: "bitrefill" }));
+    expect(text(bitrefill)).toContain("Bitrefill");
+    expect(bitrefill).not.toContain("<img");
+  });
+
+  it("lists every provider of a merchant on its list row and detail page", () => {
+    const row = render(createElement(MerchantProviders, { merchant: merchant({}) }));
+    expect(row).toContain('data-provider="ctx"');
+    expect(row).toContain('data-provider="piggy"');
+    expect(row).not.toContain('data-provider="bitrefill"');
+    const detail = render(createElement(MerchantProviders, { merchant: merchant({ piggy: null }), context: "soldBy" }));
+    expect(text(detail)).toContain("Sold by CTX");
+    expect(detail).not.toContain("PiggyCards");
+  });
+
+  it("names the provider on the sign-in boxes that block a purchase", () => {
+    const ctx = render(createElement(CtxAccountPanel, { walletId: "w1", status: { kind: "signedOut" }, compact: true }));
+    expect(text(ctx)).toContain("Sign in to CTX to complete purchase");
+    expect(text(ctx)).toContain("buy this gift card from CTX");
+    const piggy = render(createElement(PiggyAccountPanel, { walletId: "w1", status: { kind: "signedOut" }, stored: [], compact: true }));
+    expect(text(piggy)).toContain("Sign in to PiggyCards to complete purchase");
+    const piggyCode = render(createElement(PiggyAccountPanel, { walletId: "w1", status: { kind: "codeSent", email: "a@example.invalid" }, stored: [], compact: true }));
+    expect(text(piggyCode)).toContain("Sign in to PiggyCards to complete purchase");
+  });
+});
+
+describe("gift card provider offers", () => {
+  it("shows each provider's discount and denominations, better discount first", () => {
+    const catalogs = providerCatalogs(CTX, PIGGY, null);
+    expect(catalogs.map((c) => [c.provider, c.discountBps])).toEqual([["ctx", 500], ["piggy", 350]]);
+    expect(catalogs[0].range).toEqual({ min: 500, max: 25_000 });
+    expect(catalogs[1].fixedValues).toEqual([1000, 2500, 5000]);
+    const better = providerCatalogs(CTX, [{ ...PIGGY[0], discountBps: 800 }], null);
+    expect(better.map((c) => c.provider)).toEqual(["piggy", "ctx"]);
+
+    const html = render(createElement(ProviderOfferPicker, {
+      catalogs, offers: [], selected: catalogs[0].provider, cents: null, currency: "USD", onSelect: () => undefined,
+    }));
+    const shown = text(html);
+    expect(shown).toContain("Save 5%");
+    expect(shown).toContain("Save 3.5%");
+    expect(shown).toContain("$5.00–$250.00");
+    expect(shown).toContain("$10.00, $25.00, $50.00");
+  });
+
+  it("preselects the better offer for the chosen amount", () => {
+    const offers = pickOffersForAmount(2500, CTX, "45", PIGGY, SIGNED_IN);
+    const chosen = chooseOffer(offers, null);
+    expect(chosen?.provider).toBe("ctx");
+    const html = render(createElement(ProviderOfferPicker, {
+      catalogs: providerCatalogs(CTX, PIGGY, null), offers, selected: chosen!.provider, cents: 2500, currency: "USD", onSelect: () => undefined,
+    }));
+    expect(checked(html)).toEqual(["ctx"]);
+    expect(text(html)).toContain("You pay about $23.75 USD");
+    expect(text(html)).toContain("You pay about $24.13 USD");
+  });
+
+  it("re-quotes with the other provider when the user switches, and falls back when it does not sell the amount", () => {
+    const offers = pickOffersForAmount(2500, CTX, "45", PIGGY, SIGNED_IN);
+    const switched = chooseOffer(offers, "piggy");
+    expect(switched).toMatchObject({ provider: "piggy", productId: 21, paymentCents: 2413 });
+    const quote = render(createElement("dl", null, createElement(QuoteProviderRow, { offer: switched! })));
+    expect(quote).toContain('data-provider="piggy"');
+    expect(text(quote)).toContain("Paid to PiggyCards");
+
+    const onlyCtx = pickOffersForAmount(700, CTX, "45", PIGGY, SIGNED_IN);
+    expect(chooseOffer(onlyCtx, "piggy")?.provider).toBe("ctx");
+    const html = render(createElement(ProviderOfferPicker, {
+      catalogs: providerCatalogs(CTX, PIGGY, null), offers: onlyCtx, selected: "ctx", cents: 700, currency: "USD", onSelect: () => undefined,
+    }));
+    expect(html).toMatch(/<input(?=[^>]*value="piggy")(?=[^>]*disabled="")/);
+    expect(text(html)).toContain("Not sold at this amount");
+  });
+
+  it("orders from, and pays, the provider the quote names", async () => {
+    const offers = pickOffersForAmount(2500, CTX, "45", PIGGY, SIGNED_IN);
+    for (const preferred of ["ctx", "piggy"] as const) {
+      const backend = {
+        ctxGiftCardPurchase: vi.fn().mockResolvedValue({ id: "ctx-order" }),
+        giftCardCreateOrder: vi.fn().mockResolvedValue({ id: "piggy-order" }),
+        bitrefillGiftCardPurchase: vi.fn(),
+      };
+      const chosen = chooseOffer(offers, preferred) as ProviderOffer;
+      const quote = render(createElement("dl", null, createElement(QuoteProviderRow, { offer: chosen })));
+      const created = await placeGiftOrder(backend as unknown as Backend, "w1", chosen, 2500, "Fixture Groceries", "");
+      expect(quote).toContain(`data-provider="${created.provider}"`);
+      expect(created.provider).toBe(preferred);
+      if (preferred === "ctx") {
+        expect(backend.ctxGiftCardPurchase).toHaveBeenCalledExactlyOnceWith("w1", "ctx-1", 2500);
+        expect(backend.giftCardCreateOrder).not.toHaveBeenCalled();
+      } else {
+        expect(backend.giftCardCreateOrder).toHaveBeenCalledExactlyOnceWith("w1", "45", 21, 2500);
+        expect(backend.ctxGiftCardPurchase).not.toHaveBeenCalled();
+      }
+      expect(backend.bitrefillGiftCardPurchase).not.toHaveBeenCalled();
+    }
+  });
+
+  it("names the paying provider on the confirm step without changing the invoice", () => {
+    const recipient = invoiceRecipient(INVOICE, "CTX", "CTX gift card order ctx-order");
+    expect(recipient).toEqual({
+      address: INVOICE.address,
+      amount: INVOICE.duffs,
+      subtractFeeFromAmount: false,
+      label: "CTX",
+      message: "CTX gift card order ctx-order",
+    });
+    const spec: DraftSpec = {
+      recipient,
+      more: [],
+      source: { kind: "any" },
+      fee: { kind: "recommended", targetBlocks: 2 },
+      change: { kind: "address", address: CHANGE_ADDRESS },
+    };
+    const confirmed = confirmedOf(recipient, { fee: 226, sizeBytes: 226, inputCount: 1, change: 1_000, totalSent: INVOICE.duffs, leftOver: 0 }, spec.change);
+    const coins: Advanced = { coins: "any", selected: [], fee: { kind: "recommended", targetBlocks: 2 }, changeAddress: CHANGE_ADDRESS };
+    const draft: DraftApi = { estimate: vi.fn(), prepare: vi.fn(), broadcast: vi.fn(), abandon: vi.fn(), createUnsigned: vi.fn(), close: vi.fn() };
+    const html = render(
+      createElement(ConfirmSheet, {
+        confirmed, spec, coins, walletId: "w1", network: NETWORK, draft,
+        returnFocus: () => null,
+        onCancel: () => undefined,
+        onOutcome: () => undefined,
+        onSend: (_sending: Sending) => ({ broadcasting: vi.fn(), outcome: vi.fn(), notice: vi.fn(), release: vi.fn() }),
+      }),
+      (client) => {
+        client.setQueryData(keys.wallets, [{ walletId: "w1", label: "Main", watchOnly: false }]);
+        client.setQueryData(keys.lockStatus, { locked: false, retryAfterSecs: 0 });
+        client.setQueryData(keys.paymentAuth, false);
+      },
+    );
+    const payTo = html.slice(html.indexOf('data-testid="pay-confirm-address"'));
+    expect(payTo).toMatch(/^[^]*?<span class="confirm-label">CTX<\/span><span class="address-full">yS9g2k4M6n8P1q3R5t7V9w2X4y6Z8a1B3c<\/span>/);
+  });
+});

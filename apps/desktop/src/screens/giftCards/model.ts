@@ -11,6 +11,7 @@ import type { GiftBrandSummary } from "../../api/generated/GiftBrandSummary";
 import type { GiftCardProduct } from "../../api/generated/GiftCardProduct";
 import type { GiftOrder } from "../../api/generated/GiftOrder";
 import type { GiftOrderDetails } from "../../api/generated/GiftOrderDetails";
+import type { Recipient } from "../../api/generated/Recipient";
 import { formatMinor, minorUnits } from "../../format/fiat";
 import type { Outcome } from "../pay/model";
 
@@ -567,6 +568,79 @@ export function pickOffersForAmount(
   });
 
   return offers;
+}
+
+export interface ProviderCatalog {
+  provider: ProviderId;
+  discountBps: number | null;
+  fixedValues: number[];
+  range: { min: number; max: number } | null;
+}
+
+function widen(range: { min: number; max: number } | null, min: number, max: number) {
+  return range ? { min: Math.min(range.min, min), max: Math.max(range.max, max) } : { min, max };
+}
+
+/** Each provider's offer for a merchant, built only from the listings already loaded: best
+ * discount first, then CTX, PiggyCards, Bitrefill. */
+export function providerCatalogs(
+  ctxOffers: CtxOffers,
+  piggyProducts: readonly GiftCardProduct[] | null,
+  bitrefill: BitrefillMerchantDetails | null,
+): ProviderCatalog[] {
+  const out: ProviderCatalog[] = [];
+  const ctx = ctxList(ctxOffers);
+  if (ctx.length > 0) {
+    const entry: ProviderCatalog = { provider: "ctx", discountBps: 0, fixedValues: [], range: null };
+    for (const c of ctx) {
+      entry.discountBps = Math.max(entry.discountBps ?? 0, c.discountBps);
+      entry.fixedValues.push(...c.values);
+      if (c.min !== null && c.max !== null) entry.range = widen(entry.range, c.min, c.max);
+    }
+    out.push(entry);
+  }
+  if (piggyProducts && piggyProducts.length > 0) {
+    const entry: ProviderCatalog = { provider: "piggy", discountBps: 0, fixedValues: [], range: null };
+    for (const p of piggyProducts) {
+      entry.discountBps = Math.max(entry.discountBps ?? 0, p.discountBps);
+      entry.fixedValues.push(...p.values);
+      if (p.min !== null && p.max !== null) entry.range = widen(entry.range, p.min, p.max);
+    }
+    out.push(entry);
+  }
+  if (bitrefill && bitrefill.inStock && bitrefill.supportsDash) {
+    const known = bitrefill.packages.flatMap((p) =>
+      p.faceMinor > 0 && p.paymentMinor !== null ? [Math.round(((p.faceMinor - p.paymentMinor) / p.faceMinor) * 10_000)] : [],
+    );
+    out.push({
+      provider: "bitrefill",
+      discountBps: known.length > 0 ? Math.max(...known) : null,
+      fixedValues: bitrefill.packages.map((p) => p.faceMinor),
+      range: bitrefill.minMinor !== null && bitrefill.maxMinor !== null ? { min: bitrefill.minMinor, max: bitrefill.maxMinor } : null,
+    });
+  }
+  for (const entry of out) entry.fixedValues = Array.from(new Set(entry.fixedValues)).sort((a, b) => a - b);
+  return out.sort((a, b) => {
+    if ((a.discountBps === null) !== (b.discountBps === null)) return a.discountBps === null ? 1 : -1;
+    if (a.discountBps !== null && b.discountBps !== null && a.discountBps !== b.discountBps) return b.discountBps - a.discountBps;
+    return providerRank(a.provider) - providerRank(b.provider);
+  });
+}
+
+/** The offer the purchase uses: the user's pick when that provider sells this amount, else the
+ * best offer. `offers` comes sorted best first from `pickOffersForAmount`. */
+export function chooseOffer(offers: readonly ProviderOffer[], preferred: ProviderId | null): ProviderOffer | null {
+  return (preferred ? offers.find((o) => o.provider === preferred) : undefined) ?? offers[0] ?? null;
+}
+
+/** The payment for a provider's invoice: its address and amount exactly as quoted, labelled with
+ * the provider that receives it so the confirm step says who is paid. */
+export function invoiceRecipient(
+  invoice: { address: string; duffs: number },
+  provider: string,
+  message: string,
+): Recipient {
+  return { address: invoice.address, amount: invoice.duffs, subtractFeeFromAmount: false, label: provider, message };
 }
 
 export function formatDiscountBps(bps: number): string {

@@ -121,6 +121,48 @@ for (const theme of THEMES) {
   });
 }
 
+for (const theme of THEMES) {
+  test(`both providers' offers sit side by side, and the quote, order and confirmation name the provider paid (${theme})`, async ({ page }) => {
+    await signIn(page, theme);
+    await page.getByTestId("sidebar-settings").click();
+    await ctxToggle(page).check({ timeout: 3000 });
+    await page.getByTestId("sidebar-explore").click();
+
+    const row = page.getByTestId("gift-merchant-fixture groceries");
+    await expect(row.getByTestId("gift-provider-ctx")).toContainText("CTX");
+    await expect(row.getByTestId("gift-provider-piggy")).toContainText("PiggyCards");
+    await row.click();
+    await expect(page.getByTestId("gift-purchase-pane").getByTestId("gift-merchant-providers")).toContainText("Sold by CTX");
+
+    const offers = page.getByTestId("gift-provider-offers");
+    await expect(offers.getByTestId("gift-offer-ctx")).toContainText("Save 5%");
+    await expect(offers.getByTestId("gift-offer-ctx")).toContainText("$5.00–$250.00");
+    await expect(offers.getByTestId("gift-offer-piggy")).toContainText("Save 3.5%");
+    await expect(offers.getByTestId("gift-offer-piggy")).toContainText("$25.00, $50.00, $100.00");
+    await expect(offers.getByRole("radio", { name: /CTX/ })).toBeChecked();
+
+    await page.getByTestId("gift-mode-fixed").click();
+    await page.getByTestId("gift-amount-2500").click();
+    await expect(page.getByTestId("gift-summary-provider")).toHaveAttribute("data-provider", "ctx");
+    await expect(page.getByTestId("gift-summary")).toContainText("$23.75 USD");
+
+    await offers.getByRole("radio", { name: /PiggyCards/ }).check();
+    await expect(page.getByTestId("gift-summary-provider")).toHaveAttribute("data-provider", "piggy");
+    await expect(page.getByTestId("gift-summary")).toContainText("Paid to");
+    await expect(page.getByTestId("gift-summary")).toContainText("$24.13 USD");
+
+    await page.getByTestId("gift-quote-submit").click();
+    const order = page.getByTestId("gift-order-pane");
+    await expect(order).toContainText("Sold by PiggyCards");
+    await expect(order).toContainText("Payment goes to PiggyCards");
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await expect(page.getByTestId("pay-confirm-address")).toContainText("PiggyCards");
+    const calls = await page.evaluate(() => window.__dwFixture!.calls);
+    expect(calls).toContain("gift_card_create_order");
+    expect(calls).not.toContain("ctx_gift_card_purchase");
+  });
+}
+
 async function openConfirmation(page: Page) {
   await page.getByRole("button", { name: "Continue to Pay" }).click();
   await expect(page.getByTestId("pay-confirm")).toBeVisible();
