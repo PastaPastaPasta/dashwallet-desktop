@@ -1,3 +1,7 @@
+> Historical record. The Swift apps and their binding (`Sources/`, `DashWalletCore.swift`, generated from
+> dw-ffi) are retired; every Swift path below is in git history before #1916. The engine side,
+> [`m3-engine.md`](m3-engine.md), is the live contract.
+
 # M3 Swift contract (WalletRuntime seams, view models)
 
 Status: **contract**, 2026-10-07. Code: `Sources/WalletRuntime/Contracts/M3{CoinJoin,MasternodeKeys,Tools}.swift`

@@ -390,7 +390,7 @@ Measured over the 24 hours to 11-25 05:40Z (Actions API: 13 finished `ci.yml` ma
 
 So, trimming only (no new runners):
 
-- `macos-swift` runs the Swift side beside `macos` instead of after it.
+- `macos-swift` ran the Swift side beside `macos` instead of after it (both since removed with the Swift apps).
 - A main CI run always finishes; merges during it queue one run for the newest commit, which covers them.
 - A docs-only merge starts no CI run (the docs that tests read still do; on a very large push
   GitHub matches only part of the changed files). A merge never cancels the 02:47 UTC run or a dispatch: the event
@@ -415,8 +415,7 @@ So, trimming only (no new runners):
 
 GitHub runs `schedule` triggers only from the repository's default branch, which is `main`. To start a run by
 hand: `gh workflow run nightly.yml --ref main`. The nightly's overall status is the regtest,
-shielded, release-check, fuzz and kill -9 jobs': the AT-SPI demo shows its own red X without failing the run, so check its log
-separately.
+shielded, release-check, fuzz and kill -9 jobs'.
 
 A scheduled run ends with the job "Report the nightly's result" (not in the table: it tests nothing). If one of
 those five jobs failed or was cancelled, it opens the issue "Nightly failure: GitHub Actions", labelled

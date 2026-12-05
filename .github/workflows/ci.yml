@@ -38,7 +38,8 @@ on:
   push:
     branches: [main]
     # A docs-only merge runs nothing, as a docs-only pull request does (the `changes` job): docs/ and *.md,
-    # except the docs that tests read. The 02:47 UTC run still runs everything. On a very large push GitHub matches only part of the changed files.
+    # except the docs that tests read. The 02:47 UTC run still runs everything. On a very large push GitHub
+    # matches only part of the changed files.
     paths:
       - "**"
       - "!docs/**"

@@ -47,10 +47,9 @@ creation, the masternode and governance scope (DEC-01) and DESIGN-opus's M4 plan
 ## R3. Local environment rules (all agents)
 - Rust target dir: on the dev Mac one shared dir, `~/workspace/dashwallet-desktop-deps/target`
   (`$DWD_DEPS_DIR/target` when `DWD_DEPS_DIR` is set); on Linux hosts that run several worktrees (agentbox) one
-  `rust/target` per checkout, never shared, with sccache deduplicating compiles. `scripts/build-core.sh` applies
-  this. Linux Swift builds run in Docker (`ci/linux/Dockerfile.swift`, `Dockerfile.crossui`) with shared
-  `dwd-cargo-registry` / `dwd-cargo-git` volumes and target / SwiftPM volumes per checkout off macOS
-  (`scripts/docker-volumes.sh`).
+  `rust/target` per checkout, never shared, with sccache deduplicating compiles. The current agent rules
+  (offscreen QA, Docker for Linux GUI checks) are in `AGENTS.md`; the Swift-era build rules here (`build-core.sh`,
+  the Swift Docker images and their volumes) are retired with the Swift apps.
 - Never build `release`/`dist` locally except when explicitly assigned; `dev` profile on the host triple.
 - Disk guard: abort builds when free space < 15 GB (`scripts/disk-guard.sh`).
 - `swift build`/`swift test`/`git` writes must run outside the Claude sandbox.
