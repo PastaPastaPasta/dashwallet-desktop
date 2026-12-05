@@ -184,6 +184,8 @@ fn a_shield_from_the_platform_addresses_has_no_mainnet_flag() {
         panic!("a mainnet flag refused the shield: {feature}");
     }
     not_off(quoted);
+    // A quote stores, redeems and signs nothing.
+    w.untouched();
 }
 
 /// A "Move to Dash wallet" a build before the flag signed and that may
