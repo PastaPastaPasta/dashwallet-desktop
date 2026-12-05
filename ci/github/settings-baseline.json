@@ -1,0 +1,115 @@
+{
+  "environments": {
+    "release": {
+      "branch_policies": [
+        {
+          "name": "v*",
+          "type": "tag"
+        }
+      ],
+      "can_admins_bypass": true,
+      "deployment_branch_policy": {
+        "custom_branch_policies": true,
+        "protected_branches": false
+      },
+      "prevent_self_review": null,
+      "required_reviewers": [],
+      "wait_timer": 0
+    },
+    "release-signing": {
+      "branch_policies": [
+        {
+          "name": "v*",
+          "type": "tag"
+        }
+      ],
+      "can_admins_bypass": true,
+      "deployment_branch_policy": {
+        "custom_branch_policies": true,
+        "protected_branches": false
+      },
+      "prevent_self_review": null,
+      "required_reviewers": [],
+      "wait_timer": 0
+    }
+  },
+  "main": {
+    "protected": true,
+    "required_checks": [
+      {
+        "app_id": 15368,
+        "context": "Rust lint (fmt, clippy)"
+      },
+      {
+        "app_id": 15368,
+        "context": "Rust tests (Linux)"
+      },
+      {
+        "app_id": 15368,
+        "context": "Tauri renderer (tokens, tsc, vitest)"
+      },
+      {
+        "app_id": 15368,
+        "context": "UI tests (Playwright, axe)"
+      },
+      {
+        "app_id": 15368,
+        "context": "What this pull request changes"
+      }
+    ]
+  },
+  "rulesets": {
+    "drain-batch-only": {
+      "conditions": {
+        "ref_name": {
+          "exclude": [],
+          "include": [
+            "refs/heads/main"
+          ]
+        }
+      },
+      "enforcement": "active",
+      "rules": [
+        {
+          "parameters": {
+            "do_not_enforce_on_create": false,
+            "required_status_checks": [
+              {
+                "context": "drain-batch"
+              }
+            ],
+            "strict_required_status_checks_policy": false
+          },
+          "type": "required_status_checks"
+        }
+      ],
+      "target": "branch"
+    },
+    "release-tags": {
+      "conditions": {
+        "ref_name": {
+          "exclude": [],
+          "include": [
+            "refs/tags/v*"
+          ]
+        }
+      },
+      "enforcement": "active",
+      "rules": [
+        {
+          "parameters": null,
+          "type": "creation"
+        },
+        {
+          "parameters": null,
+          "type": "deletion"
+        },
+        {
+          "parameters": null,
+          "type": "update"
+        }
+      ],
+      "target": "tag"
+    }
+  }
+}

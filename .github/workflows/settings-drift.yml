@@ -1,0 +1,67 @@
+# The repository settings the release path relies on (#1929), compared every day by
+# ci/github/settings-drift.py. A difference fails the run, which GitHub reports to whoever last changed
+# the schedule. docs/release/SIGNING.md, "Repository settings".
+#
+# `public` compares what the public API shows (the environments, the rulesets without bypass actors,
+# main's required checks) with the committed ci/github/settings-baseline.json, using the workflow's own
+# token. It also runs on pull requests that change the check.
+#
+# `admin` compares the admin-only settings with the SETTINGS_ADMIN_BASELINE secret, read with the
+# SETTINGS_AUDIT_TOKEN secret (a fine-grained token for this repository, read-only Administration and
+# Webhooks). Both are secrets of the `settings-audit` environment, whose deployment branches are meant to
+# be main only; the job runs only on main's scheduled or dispatched runs. It prints one line either way,
+# so its log does not say why a check failed.
+name: Settings drift
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/settings-drift.yml
+      - ci/github/settings-drift.py
+      - ci/github/settings-drift-test.sh
+      - ci/github/settings-baseline.json
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: settings-drift-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  public:
+    name: Release settings match the baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/github/settings-drift-test.sh
+      - name: Compare the public settings with ci/github/settings-baseline.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I ci/github/settings-drift.py --repo "$GITHUB_REPOSITORY" --baseline ci/github/settings-baseline.json
+
+  admin:
+    name: Admin-only settings match their baseline
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    environment: settings-audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the admin-only settings with SETTINGS_ADMIN_BASELINE
+        env:
+          GH_TOKEN: ${{ secrets.SETTINGS_AUDIT_TOKEN }}
+          SETTINGS_ADMIN_BASELINE: ${{ secrets.SETTINGS_ADMIN_BASELINE }}
+        run: python3 -I ci/github/settings-drift.py --repo "$GITHUB_REPOSITORY" --admin
