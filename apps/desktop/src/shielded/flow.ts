@@ -804,8 +804,8 @@ export class ShieldedFlow extends Model {
         latestProgress?.stage === "refreshShielded" &&
         latestProgress.status.kind === "running";
       const progressSettled = this.progressId !== undefined && latestProgress?.status.kind === "done";
-      // Confirmed: by its progress, or (a send, which has none) by its result.
-      if (confirmedBalance !== undefined && (this.progressId === undefined || progressSettled)) stackEstimate(this.walletId, move);
+      // A done or applied result is Platform's confirmation, whichever of it and its progress came first.
+      if (confirmedBalance !== undefined) stackEstimate(this.walletId, move);
       this.running = false;
       if (waitingOnRefreshEvent) {
         this.awaitingFinalProgress = true;

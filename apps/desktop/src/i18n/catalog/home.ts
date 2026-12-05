@@ -96,6 +96,8 @@ export const home = {
   shielded: {
     /** The Shielded row's subtitle while a sync pass runs on a ready account, such as the refresh after a transfer. */
     syncing: "Syncing, balance may change",
+    /** While the last sync pass of a ready account failed: the balance may lack a recent move's change. */
+    stale: "Balance may be out of date",
     pending: "Pending history (in + out): {amount}",
     credits: { one: "{amount}", other: "{amount}" },
     held: {

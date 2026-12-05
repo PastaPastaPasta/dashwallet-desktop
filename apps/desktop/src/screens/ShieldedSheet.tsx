@@ -608,9 +608,10 @@ export function ShieldedSendLink({ walletId, network }: { walletId: string; netw
   const flow = shieldedFor(backend, walletId);
   useModel(flow);
   const status = useShieldedStatus(walletId, flow.open).data ?? null;
+  const estimating = useShieldedEstimate(walletId) !== null;
   const sheet = <ShieldedSheet flow={flow} walletId={walletId} network={network} status={status} />;
   if (!status?.active) return sheet;
-  const why = sendWhy(flow, status, useShieldedEstimate(walletId) !== null);
+  const why = sendWhy(flow, status, estimating);
   return (
     <>
       <p className="pay-shielded" data-testid="pay-shielded">

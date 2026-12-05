@@ -612,6 +612,7 @@ describe("merging into Activity", () => {
         const own = payouts.filter((p) => tight(m, p));
         expect(own).toHaveLength(1);
         expect(confirmed.some((c) => confirmedLists(c, own[0]))).toBe(false);
+        expect(moves.some((o) => o !== m && o.status.kind !== "confirmed" && tight(o, own[0]))).toBe(false);
       }
       // The confirmed moves fold as they do with no unconfirmed move beside them.
       const alone = new Set(ids(dedupeCoreWithdrawals(payouts, confirmed)));

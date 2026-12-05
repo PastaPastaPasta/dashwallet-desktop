@@ -7,7 +7,8 @@ import type { ShieldedSpendOutcome } from "../api/generated/ShieldedSpendOutcome
 import type { ShieldOutcome } from "../api/generated/ShieldOutcome";
 import type { FundAmount } from "../api/generated/FundAmount";
 import { appError, WALLET_A } from "../onboarding/testWorld";
-import { moveRefreshEndedAt } from "../api/queries";
+import { latestSyncRead, moveRefreshEndedAt, takenRead } from "../api/queries";
+import { QueryClient } from "@tanstack/react-query";
 import { fakeVault } from "../tools/testApi";
 import { endShieldedRefresh, onShieldedSettled, resetShielded, shieldedEstimate, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow } from "./flow";
 
@@ -483,15 +484,36 @@ describe("a move ends on Platform's confirmation; the balance refreshes after it
     expect(shieldedEstimate(WALLET_A)).toBeNull();
   });
 
-  it("hands over from the estimate only on a read taken after the last move that says its pass ended without failing", () => {
+  it("hands over from the estimate only on a read taken after the last move that says its pass ended", () => {
     const at = 1_000;
-    const done = { syncing: false, lastPassFailed: false };
-    expect(moveRefreshEndedAt(undefined, [{ takenAt: 2_000, data: done }])).toBeNull();
-    expect(moveRefreshEndedAt(at, [{ takenAt: 900, data: done }])).toBeNull();
-    expect(moveRefreshEndedAt(at, [{ takenAt: undefined, data: done }])).toBeNull();
-    expect(moveRefreshEndedAt(at, [{ takenAt: 2_000, data: { syncing: true, lastPassFailed: false } }])).toBeNull();
-    expect(moveRefreshEndedAt(at, [{ takenAt: 2_000, data: { syncing: false, lastPassFailed: true } }])).toBeNull();
-    expect(moveRefreshEndedAt(at, [{ takenAt: 2_000, data: null }, { takenAt: 1_500, data: done }])).toBe(1_500);
+    const read = (takenAt: number, syncing: boolean, lastPassFailed = false) => ({ takenAt, syncing, lastPassFailed });
+    expect(moveRefreshEndedAt(undefined, [read(2_000, false)])).toBeNull();
+    expect(moveRefreshEndedAt(at, [read(900, false)])).toBeNull();
+    expect(moveRefreshEndedAt(at, [undefined])).toBeNull();
+    expect(moveRefreshEndedAt(at, [read(2_000, true)])).toBeNull();
+    // A failed pass ends it too (Home then says the balance may be out of date).
+    expect(moveRefreshEndedAt(at, [read(2_000, false, true)])).toBe(2_000);
+    expect(moveRefreshEndedAt(at, [read(2_000, true), read(1_500, false)])).toBe(1_500);
+  });
+
+  it("records each sync read's time through the query cache, which shares equal data", async () => {
+    const client = new QueryClient();
+    const key = ["syncInfo", "w-taken"];
+    let answer = { syncing: true, lastPassFailed: false };
+    const fetch = () => client.fetchQuery({ queryKey: key, queryFn: () => takenRead("info:w-taken", async () => answer), staleTime: 0 });
+    await fetch();
+    const first = latestSyncRead("info:w-taken")!;
+    expect(first.syncing).toBe(true);
+    const settledAt = first.takenAt;
+    await new Promise((r) => setTimeout(r, 5));
+    answer = { syncing: false, lastPassFailed: false };
+    await fetch();
+    await new Promise((r) => setTimeout(r, 5));
+    // The same data again: TanStack keeps the earlier object, the read's time still moves on.
+    await fetch();
+    const last = latestSyncRead("info:w-taken")!;
+    expect(last.syncing).toBe(false);
+    expect(moveRefreshEndedAt(settledAt, [last])).toBe(last.takenAt);
   });
 
   it("does not emit a balance cache hint for send (no progressId)", async () => {

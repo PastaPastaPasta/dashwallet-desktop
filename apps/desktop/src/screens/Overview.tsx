@@ -146,7 +146,7 @@ function HeldLine({ text, walletId, awaiting }: { text: string; walletId: string
   );
 }
 
-function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shieldedHold, shieldedSyncing, platform, platformHold, coinjoin, network, hero }: { walletId: string; balances: Balances | null; shielded: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; shieldedSyncing: boolean; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync }) {
+function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shieldedHold, shieldedSyncing, shieldedStale, platform, platformHold, coinjoin, network, hero }: { walletId: string; balances: Balances | null; shielded: PoolReading; shieldedPendingCredits: string; shieldedHold: ShieldedHold | null; shieldedSyncing: boolean; shieldedStale: boolean; platform: PoolReading; platformHold: ReturnType<typeof usePlatformHold>; coinjoin: CoinJoinStatus | undefined; network: NetworkInfo; hero: HeroSync }) {
   const tr = useT();
   const discreet = useUi((s) => s.discreet);
   const shown = useDisplay(network);
@@ -194,7 +194,7 @@ function BalanceHero({ walletId, balances, shielded, shieldedPendingCredits, shi
               detail = coreDetails(balances, fmt);
             }
             if (row.pool === "mixing" && coinjoin && coinjoin.state === "idle") subtitle = tr("coinjoin.stopped");
-            if (row.pool === "shielded" && shieldedSyncing && known(reading)) subtitle = tr("home.shielded.syncing");
+            if (row.pool === "shielded" && known(reading)) subtitle = shieldedSyncing ? tr("home.shielded.syncing") : shieldedStale ? tr("home.shielded.stale") : subtitle;
             if (!discreet && row.pool === "shielded") detail = shieldedDetails(shieldedHold, (duffs) => `${fmt(duffs)} ${unit}`, shieldedPendingCredits);
             if (!discreet && row.pool === "platform" && known(reading)) {
               const status = platformHold.activity.isError ? "failed" : platformHold.block;
@@ -429,6 +429,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
   // A pass is running on a ready account, such as the refresh after a confirmed move: the balance may still change.
   const shieldedSync = useShieldedSyncInfo(walletId).data;
   const shieldedSyncing = !!shieldedSync?.active && shieldedSync.established && shieldedSync.syncing;
+  const shieldedStale = !!shieldedSync?.active && shieldedSync.established && !shieldedSync.syncing && shieldedSync.lastPassFailed;
   const dexOrdersQuery = useDexOrders(walletId, network.kind === "mainnet");
   const dexOrders = useMemo(() => dexOrdersByTxid(dexOrdersQuery.data), [dexOrdersQuery.data]);
   const pendingShields = useMemo(
@@ -500,6 +501,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             shieldedPendingCredits={pools.shieldedPendingCredits}
             shieldedHold={pools.shieldedHold}
             shieldedSyncing={shieldedSyncing || pools.shieldedEstimating}
+            shieldedStale={shieldedStale}
             platform={pools.platform}
             platformHold={platformHold}
             coinjoin={coinjoin}
